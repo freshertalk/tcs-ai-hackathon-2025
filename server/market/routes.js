@@ -8,7 +8,7 @@ const { isOwnFault, whereOf } = require("../ownfault");
 const { tickPipe } = require("./tickpipe");
 const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the merged-stream cap follows the "sharedWorker" switch
 
-function mountMarket(app, deps) {
+function mountMarket(/** @type {Application} */ app, /** @type {Deps} */ deps) {
   const { market, requireAdmin, limiter, currentUser, adminBase, helpers } = deps;
   // The site's own Zerodha connection is the OWNER's account: its key and its disconnect are the owner's alone. (Before
   // other people could have accounts of their own here, any admin could change them; one could then have pointed the
@@ -22,10 +22,10 @@ function mountMarket(app, deps) {
   // 13 Dec 2026 (the owner: "connecting with Zerodha account should be from /vdesk itself"): a login started on the home
   // page comes back to the home page. Only this one word is accepted ("home"); it travels in the signed state cookie, so
   // nobody can be sent anywhere else by a link.
-  const backTo = (from) => (from === "home" ? adminBase : page);
+  const backTo = /** @param {string | null} [from] */ (from) => (from === "home" ? adminBase : page);
 
   // one place that turns any failure into a calm JSON answer
-  const wrap = (fn) => async (req, res) => {
+  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req, res));
     } catch (err) {
@@ -46,7 +46,7 @@ function mountMarket(app, deps) {
     }
   };
 
-  const symbolOf = (req) => {
+  const symbolOf = (/** @type {Req} */ req) => {
     const s = String(req.params.symbol || "").trim().toUpperCase();
     if (!SYMBOL_RE.test(s)) throw new MarketError("That is not a valid symbol.", "invalid");
     return s;
@@ -61,7 +61,7 @@ function mountMarket(app, deps) {
 
   /* ------------------------------------------------- Zerodha connection */
   app.put("/api/admin/market/kite", requireOwner, wrap(async (req) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     market.setKiteCredentials(b.apiKey, b.apiSecret);
     console.log(`[market] Kite API credentials updated by ${req.user.email}`);
     return market.status();
@@ -70,7 +70,7 @@ function mountMarket(app, deps) {
   // Step 1 of the daily login: send the browser to Zerodha's own login page.
   // (The password and 2FA are typed on kite.zerodha.com — never on this site.)
   // the site's own Zerodha account: only a superadmin may log it in (a plain admin used to be able to replace its session)
-  const mayLogin = (u) => Boolean(u && (u.role === "superadmin" || u.owner));
+  const mayLogin = (/** @type {CurrentUser} */ u) => Boolean(u && (u.role === "superadmin" || u.owner));
   app.get(`${STATE_PATH}/login`, limiter(20, 15 * 60 * 1000), (req, res) => {
     if (!currentUser(req)) return res.redirect(adminBase);
     const from = req.query.from === "home" ? "home" : "";
@@ -90,7 +90,7 @@ function mountMarket(app, deps) {
     // where this login began: read from the signed cookie this site set (never from the address Zerodha sends back)
     const pending = verify(parseCookies(req.headers.cookie)[STATE_COOKIE], sessionKey);
     const back = backTo(pending && pending.from);
-    const fail = (reason) => {
+    const fail = (/** @type {string} */ reason) => {
       res.append("Set-Cookie", clear);
       res.redirect(`${back}?kite=error&reason=${encodeURIComponent(reason)}`);
     };
@@ -118,7 +118,7 @@ function mountMarket(app, deps) {
   }));
 
   app.put("/api/admin/market/demo", requireAdmin, wrap(async (req) => {
-    market.setDemo(Boolean((req.body || {}).on));
+    market.setDemo(Boolean(req.body?.on));
     return { ...market.status(), watchlist: market.watchlist() };
   }));
 
@@ -130,7 +130,7 @@ function mountMarket(app, deps) {
   // several named watchlists: one is open at a time and is "the watchlist" for every engine
   app.get("/api/admin/market/lists", requireAdmin, wrap(async () => market.lists()));
   app.post("/api/admin/market/lists", requireAdmin, wrap(async (req) => market.listAction(req.body || {})));
-  app.put("/api/admin/market/watchlist", requireAdmin, wrap(async (req) => ({ watchlist: market.setWatchlist((req.body || {}).symbols) })));
+  app.put("/api/admin/market/watchlist", requireAdmin, wrap(async (req) => ({ watchlist: market.setWatchlist(req.body?.symbols) })));
 
   app.get("/api/admin/market/quotes", requireAdmin, wrap(async (req) => {
     const extra = String(req.query.symbols || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
@@ -144,7 +144,7 @@ function mountMarket(app, deps) {
   // (in the background, a few minutes); after that a search takes a few seconds.
   app.get("/api/admin/market/screener/status", requireAdmin, wrap(async () => market.screenerStatus()));
 
-  app.post("/api/admin/market/screener/sync", requireAdmin, limiter(20, 60 * 60 * 1000), wrap(async (req) => market.screenerStart({ force: Boolean((req.body || {}).force) })));
+  app.post("/api/admin/market/screener/sync", requireAdmin, limiter(20, 60 * 60 * 1000), wrap(async (req) => market.screenerStart({ force: Boolean(req.body?.force) })));
 
   app.post("/api/admin/market/screener/stop", requireAdmin, wrap(async () => market.screenerStop()));
 
@@ -180,7 +180,7 @@ function mountMarket(app, deps) {
     // a page that stopped reading (a stalled tab, a sleeping laptop) must not make the server hold megabytes for it: past 1 MB
     // waiting to go out, ticks are dropped (the next one carries the newest price anyway); past 4 MB the stream is closed and
     // the page reconnects by itself when it wakes (robustness review, 23 Nov 2026)
-    const write = (event, list) => {
+    const write = (/** @type {string} */ event, /** @type {ListRow[]} */ list) => {
       if (!open) return;
       const backlog = res.writableLength || 0;
       if (backlog > 4 * 1048576) {
@@ -196,13 +196,13 @@ function mountMarket(app, deps) {
       res.write(list.map((data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(""));
     };
     const pipe = tickPipe((list) => write("tick", list));
-    const send = (ev) => {
+    const send = (/** @type {Ev} */ ev) => {
       if (ev.type === "tick") pipe.push(ev.symbol, ev.tick);
       else write("status", [{ state: ev.state, reason: ev.reason || "" }]);
     };
     const beat = setInterval(() => open && res.write(": keep-alive\n\n"), 15000);
     // the same connection carries what changes for everyone: a price alert set, fired or removed …
-    const onAlerts = (ev) => write("alert", [ev]);
+    const onAlerts = (/** @type {unknown} */ ev) => write("alert", [ev]);
     if (market.events) market.events.on("alerts", onAlerts);
     // … and, for a page that asks (?scan=1), the live NIFTY 100 scanner on every change
     const offScan = req.query.scan === "1" && market.scanner ? market.scanner.watch((v) => write("scan", [v])) : () => {};
@@ -236,7 +236,7 @@ function mountMarket(app, deps) {
   // price alerts: notes kept in the database; the open page watches the price and reports a crossing
   app.get("/api/admin/market/alerts", requireAdmin, wrap(async () => market.alerts()));
   app.post("/api/admin/market/alerts", requireAdmin, limiter(60, 60 * 1000), wrap(async (req) => market.addAlert(req.body || {}, req.user ? req.user.email : "")));
-  app.post("/api/admin/market/alerts/:id/fired", requireAdmin, wrap(async (req) => market.fireAlert(String(req.params.id).slice(0, 40), (req.body || {}).price)));
+  app.post("/api/admin/market/alerts/:id/fired", requireAdmin, wrap(async (req) => market.fireAlert(String(req.params.id).slice(0, 40), req.body?.price)));
   app.delete("/api/admin/market/alerts/:id", requireAdmin, wrap(async (req) => market.removeAlert(String(req.params.id).slice(0, 40))));
 
   app.get("/api/admin/market/signals", requireAdmin, wrap(async (req) => market.signals({ symbol: String(req.query.symbol || "").toUpperCase().slice(0, 25) })));
@@ -269,3 +269,22 @@ function mountMarket(app, deps) {
 }
 
 module.exports = { mountMarket };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/http").Guard} Guard */
+/** @typedef {import("../types/http").Handler} Handler */
+/** @typedef {import("../types/http").Limiter} Limiter */
+/** @typedef {import("../types/http").Req} Req */
+/** @typedef {import("./service").TickQuoteOut} TickQuoteOut */
+/** @typedef {import("./ticker").BookOfDepth} BookOfDepth */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ market: MarketService, requireAdmin: Guard, requireSuper: Guard, limiter: Limiter, currentUser: (req: Req) => CurrentUser | null, origin: (req: Req) => string, adminBase: string, helpers: Helpers }} Deps */
+/** @typedef {{ state?: string, reason?: string, s?: string, last?: number, streamed?: boolean, asOf?: string, prevClose?: number, change?: number, changePct?: number, open?: number, high?: number, low?: number, avgPrice?: number, bid?: number, ask?: number, volume?: number, buyQty?: number, sellQty?: number, bidQty?: number, askQty?: number, lastQty?: number, time?: string, depth?: BookOfDepth, flow?: FlowSnapshot }} ListRow */
+/** @typedef {{ available: boolean, at: number, bid: number, ask: number, spread: number, spreadTicks: number, spreadPct: number, mid: number, micro: number, bidQty: number, askQty: number, buyTotal: number, sellTotal: number, imbalancePct: number, imbalanceTotalPct: number, avgBid: number, avgAsk: number, wall: null, oneSided: null, pressure: number, label: string, delta30: number, delta60: number, delta300: number, volume60: number, deltaRatio60Pct: number, lean: Lean, ofi60?: null, ofi300?: null }} FlowSnapshot */
+/** @typedef {{ dir: string, upPct: number, horizonSec: number, trained: boolean, samples: number, needed: number, calls: number, hits: number, hitRatePct: null, recentRatePct: null, reliable: boolean }} Lean */
+/** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} CurrentUser */
+/** @typedef {{ cookie: (name: string, value: string, o2: { maxAge: number, path: string, secure: boolean }) => string, parseCookies: (header?: string) => { vpt_oauth?: string, vpt_session?: string, vpt_kite?: string }, sign: (payload: Payload, key: Buffer, ttlSeconds: number) => string, verify: (token: string, key: Buffer) => Payload | null, safeEqual: (a: string, b: string) => boolean, randomToken: (bytes?: number) => string, sessionKey: Buffer, isSecure: (req: Req) => boolean }} Helpers */
+/** @typedef {{ state: string, nonce?: string, email?: string, name?: string, picture?: string, v?: number, typ?: string, j?: string, a?: string, s?: string, b?: number, p?: string, exp?: number }} Payload */
+/** @typedef {{ type: string, state: string, reason?: string, symbol: string, tick: TickQuoteOut }} Ev */

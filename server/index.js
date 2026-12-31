@@ -119,7 +119,7 @@ async function main() {
   // and the trading lease (6 Dec 2026) is let go, so the server pm2 starts next takes over automatic orders at once
   // 6 Dec 2026: the guardians' and the flight deck's timers are stopped first (the flight deck saves its state), so nothing starts an
   // order round while the process is closing; the stops already at Zerodha stay there and the next process adopts them
-  const stopIf = (o, fn = "stop") => () => o && typeof o[fn] === "function" && o[fn]();
+  const stopIf = (/** @type {unknown} */ o, /** @type {unknown} */ fn = "stop") => () => o && typeof o[fn] === "function" && o[fn]();
   const shutdown = makeShutdown({
     server,
     closers: [stopIf(made.warmup), stopIf(made.warmTier), stopIf(made.riskGuardian), stopIf(made.exitGuard), stopIf(made.chatTrade), stopIf(made.flight), stopIf(made.trading, "stopSweeper"), () => recorder.stop(), () => optionRecorder.stop(), () => tradingLease && tradingLease.release(), () => docs.close()],

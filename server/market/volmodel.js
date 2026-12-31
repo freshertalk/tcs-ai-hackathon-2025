@@ -26,12 +26,11 @@ const LAMBDA = 10;
 const DIM = 5;
 const FEATURES = ["bias", "day", "week", "month", "market"];
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
+const { num, r4 } = require("../figures");
+const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => (x < lo ? lo : x > hi ? hi : x);
+const mean = (/** @type {number[]} */ xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 
-function solve(A, b) {
+function solve(/** @type {number[][]} */ A, /** @type {number[]} */ b) {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);
   for (let c = 0; c < n; c += 1) {
@@ -49,8 +48,8 @@ function solve(A, b) {
 }
 
 /** The squared 5-minute log returns of one session, by slot (bars cleaned and slotted: { s, o, c }). */
-function sessionReturns(bars) {
-  const out = [];
+function sessionReturns(/** @type {Bar[]} */ bars) {
+  /** @type {{ s: number, r2: number }[]} */ const out = [];
   let prev = null;
   for (const b of bars || []) {
     if (!b || !num(b.c) || b.c <= 0 || !num(b.s)) continue;
@@ -62,7 +61,7 @@ function sessionReturns(bars) {
 }
 
 /** One session's realized variance per bar (the mean squared 5-minute return); null with too few bars. */
-function dayVariance(bars) {
+function dayVariance(/** @type {Bar[]} */ bars) {
   const r = sessionReturns(bars);
   if (r.length < 30) return null;
   const v = mean(r.map((x) => x.r2));
@@ -71,9 +70,9 @@ function dayVariance(bars) {
 
 /**
  * One stock's history boiled down (so the bars need not be held): its daily variances, and its returns' sums by slot in its own
- * units (for the intraday pattern). @param days [[date, bars], …] (bars cleaned and slotted)
+ * units (for the intraday pattern). @param days - [[date, bars], …] (bars cleaned and slotted)
  */
-function summarizeStock(days) {
+function summarizeStock(/** @type {((string | Bar[])[])[]} */ days) {
   const pts = days.map(([date, b]) => [date, dayVariance(b)]).filter(([, v]) => num(v));
   const sum = new Array(SLOTS).fill(0);
   const cnt = new Array(SLOTS).fill(0);
@@ -91,7 +90,7 @@ function summarizeStock(days) {
 }
 
 /** The intraday pattern: each slot's usual share of the variance (mean 1), pooled over the stocks' summaries. */
-function seasonFrom(summaries) {
+function seasonFrom(/** @type {SummarizeStockOut[]} */ summaries) {
   const sum = new Float64Array(SLOTS);
   const cnt = new Float64Array(SLOTS);
   for (const sm of summaries) {
@@ -111,7 +110,7 @@ function seasonFrom(summaries) {
 }
 
 /** The HAR inputs for day t of a stock's daily variances `v` (ascending), against its usual; null when the history is short. */
-function harInputs(v, t, marketDay = 0) {
+function harInputs(/** @type {number[]} */ v, /** @type {number} */ t, /** @type {number} */ marketDay = 0) {
   if (t < 21) return null;
   const from = Math.max(0, t - USUAL_DAYS + 1);
   const u = mean(v.slice(from, t + 1));
@@ -124,12 +123,12 @@ function harInputs(v, t, marketDay = 0) {
 
 /**
  * Fit the model from the stored sessions.
- * @param perStock { SYMBOL: [[date, bars], …] } (bars cleaned and slotted) — or { SYMBOL: summarizeStock(…) }
- * @returns { coef, resVar, season, forecasts: { SYMBOL: { ratio, after } }, judge: { n, har, usual, yesterday, skill }, … }
+ * @param perStock - { SYMBOL: [[date, bars], …] } (bars cleaned and slotted) — or { SYMBOL: summarizeStock(…) }
+ * Returns { coef, resVar, season, forecasts: { SYMBOL: { ratio, after } }, judge: { n, har, usual, yesterday, skill }, … }
  */
-function fitVolModel(perStock) {
-  const series = {};
-  const sums = {};
+function fitVolModel(/** @type {Record<string, SummarizeStockOut>} */ perStock) {
+  /** @type {Record<string, ((string | number)[])[]>} */ const series = {};
+  /** @type {Record<string, SummarizeStockOut>} */ const sums = {};
   for (const [sym, val] of Object.entries(perStock)) {
     const sm = Array.isArray(val) ? summarizeStock(val) : val;
     if (!sm || !Array.isArray(sm.pts)) continue;
@@ -139,7 +138,7 @@ function fitVolModel(perStock) {
   const syms = Object.keys(series);
   if (syms.length < 3) return null;
   // the whole market's day: the average over stocks of log(day / usual), by date
-  const mk = new Map();
+  /** @type {Map<string, number[]>} */ const mk = new Map();
   for (const sym of syms) {
     const pts = series[sym];
     const v = pts.map((p) => p[1]);
@@ -151,13 +150,13 @@ function fitVolModel(perStock) {
       mk.set(pts[t][0], a);
     }
   }
-  const mkDay = (date) => {
+  const mkDay = (/** @type {string} */ date) => {
     const a = mk.get(date);
     return a && a[1] >= 3 ? a[0] / a[1] : 0;
   };
   const dates = [...new Set(syms.flatMap((s) => series[s].map((p) => p[0])))].sort();
   const cut = dates[Math.floor(dates.length * 0.75)];
-  const rows = [];
+  /** @type {{ x: number[], y: number, date: string }[]} */ const rows = [];
   for (const sym of syms) {
     const pts = series[sym];
     const v = pts.map((p) => p[1]);
@@ -167,7 +166,7 @@ function fitVolModel(perStock) {
       rows.push({ x: hi.x, y: clamp(Math.log(v[t + 1] / hi.u), -4, 4), date: pts[t + 1][0] });
     }
   }
-  const fitOn = (list) => {
+  const fitOn = (/** @type {{ x: number[], y: number, date: string }[]} */ list) => {
     const A = Array.from({ length: DIM }, (_, i) => Array.from({ length: DIM }, (__, j) => (i === j && i > 0 ? LAMBDA : 0)));
     const b = new Array(DIM).fill(0);
     for (const r of list) {
@@ -195,7 +194,7 @@ function fitVolModel(perStock) {
   const coef = fitOn(rows) || w;
   const resVar = seH / test.length;
   // each stock's forecast for the session after its last stored one
-  const forecasts = {};
+  /** @type {Record<string, { ratio: number, after: string }>} */ const forecasts = {};
   for (const sym of syms) {
     const pts = series[sym];
     const v = pts.map((p) => p[1]);
@@ -226,7 +225,7 @@ function fitVolModel(perStock) {
  * @param sigmaPct the usual 5-minute move, in percent (the forecaster's)
  * @param slot    the slot of the bar the forecast starts from
  */
-function scaleFor({ prior = null, season = null, bars = [], sigmaPct, slot, h }) {
+function scaleFor(/** @type {{ prior?: number | null, season?: number[] | null, bars?: CleanBar[], sigmaPct: number, slot: number, h: number }} */ { prior = null, season = null, bars = [], sigmaPct, slot, h }) {
   if (!num(sigmaPct) || sigmaPct <= 0 || !num(slot) || !num(h) || h < 1) return null;
   const S = Array.isArray(season) && season.length === SLOTS ? season : new Array(SLOTS).fill(1);
   const s2 = (sigmaPct / 100) ** 2;
@@ -250,7 +249,7 @@ function scaleFor({ prior = null, season = null, bars = [], sigmaPct, slot, h })
 }
 
 /** The history's forecast for a stock today: only when it was made from the session just before (within a week). */
-function priorFor(model, symbol, today) {
+function priorFor(/** @type {VolModelOut} */ model, /** @type {string} */ symbol, /** @type {string} */ today) {
   const f = model && model.forecasts ? model.forecasts[symbol] : null;
   if (!f || !f.after || f.after >= today) return null;
   const gap = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${f.after}T00:00:00Z`)) / 86400000;
@@ -258,3 +257,9 @@ function priorFor(model, symbol, today) {
 }
 
 module.exports = { SLOTS, FEATURES, summarizeStock, fitVolModel, scaleFor, priorFor };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../consensus").VolModelOut} VolModelOut */
+/** @typedef {import("./horizon").CleanBar} CleanBar */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, s: number }} Bar */
+/** @typedef {NonNullable<ReturnType<typeof summarizeStock>>} SummarizeStockOut */

@@ -18,23 +18,22 @@ const { chargeParts } = require("./journal");
 
 const TICK = 0.05;
 const EPS = 1e-9;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const { num, r2 } = require("../figures");
+const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, x));
 /** To the exchange's tick: nearest, up, down (in whole ticks, so 1,218.90 never becomes 1,218.8999). */
-const onTick = (x) => r2(Math.round(x / TICK + EPS) * TICK);
-const upTick = (x) => r2(Math.ceil(x / TICK - 1e-6) * TICK);
-const downTick = (x) => r2(Math.floor(x / TICK + 1e-6) * TICK);
-const rs = (x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const clock = (ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", second: "2-digit" }).toUpperCase();
+const onTick = (/** @type {number} */ x) => r2(Math.round(x / TICK + EPS) * TICK);
+const upTick = (/** @type {number} */ x) => r2(Math.ceil(x / TICK - 1e-6) * TICK);
+const downTick = (/** @type {number} */ x) => r2(Math.floor(x / TICK + 1e-6) * TICK);
+const rs = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const clock = (/** @type {number} */ ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", second: "2-digit" }).toUpperCase();
 
 /** The three sensitivities. Only figures differ; the rules are the same. */
-const PROFILES = {
+/** @type {Record<string, ProfilesRow>} */ const PROFILES = {
   early: { label: "Early", armR: 3, armPct: 0.3, ticks: 3, pullR: 0.8, pullRun: 0.05, confirm: 1, giveback: 0.25 },
   balanced: { label: "Balanced", armR: 4, armPct: 0.4, ticks: 3, pullR: 1.0, pullRun: 0.075, confirm: 2, giveback: 1 / 3 },
   patient: { label: "Patient", armR: 6, armPct: 0.6, ticks: 4, pullR: 1.5, pullRun: 0.12, confirm: 3, giveback: 0.45 },
 };
-const DEFAULTS = { enabled: true, sensitivity: "balanced", minProfit: 250, approveSecs: 90, snoozeMins: 3, sound: true };
+/** @type {Record<string, boolean | string | number>} */ const DEFAULTS = { enabled: true, sensitivity: "balanced", minProfit: 250, approveSecs: 90, snoozeMins: 3, sound: true };
 const SPIKE = { r: 3, pct: 0.35, windowMs: 180000, ease: 0.6 }; // a sudden jump: the last leg into the best, and how much tighter the pullback is
 const HOLD = { looks: 3, ms: 2000 }; // a pullback counts once it has held this long (one stray print is not a turn)
 const RSI = { hot: 68, cold: 32, turn: 4 };
@@ -42,12 +41,12 @@ const TAPE_MS = 5 * 60000;
 const TAPE_MAX = 400;
 
 /** Settings as they may be saved: unknown keys dropped, figures inside their limits. */
-function cleanSettings(patch = {}, current = DEFAULTS) {
+function cleanSettings(/** @type {Patch} */ patch = {}, /** @type {Patch} */ current = DEFAULTS) {
   const out = { ...DEFAULTS, ...current };
   if (typeof patch.enabled === "boolean") out.enabled = patch.enabled;
   if (typeof patch.sound === "boolean") out.sound = patch.sound;
   if (typeof patch.sensitivity === "string" && PROFILES[patch.sensitivity]) out.sensitivity = patch.sensitivity;
-  const n = (v, lo, hi, was) => (num(Number(v)) && v !== "" && v !== null ? clamp(Math.round(Number(v)), lo, hi) : was);
+  const n = (/** @type {string | number} */ v, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ was) => (num(Number(v)) && v !== "" && v !== null ? clamp(Math.round(Number(v)), lo, hi) : was);
   if (patch.minProfit !== undefined) out.minProfit = n(patch.minProfit, 0, 1000000, out.minProfit);
   if (patch.approveSecs !== undefined) out.approveSecs = n(patch.approveSecs, 30, 180, out.approveSecs);
   if (patch.snoozeMins !== undefined) out.snoozeMins = n(patch.snoozeMins, 1, 30, out.snoozeMins);
@@ -59,9 +58,9 @@ function cleanSettings(patch = {}, current = DEFAULTS) {
 /**
  * What closing the whole position at `price` leaves. Charges are Zerodha's published rates for an NSE/BSE equity round trip
  * (the same estimator the Journal uses, corrected against the owner's own statements): the contract note is the truth.
- * @param pos { side: "long"|"short", qty, avg, exchange, product, overnight? }
+ * @param pos - { side: "long"|"short", qty, avg, exchange, product, overnight? }
  */
-function money(pos, price) {
+function money(/** @type {Pos} */ pos, /** @type {number} */ price) {
   const long = pos.side !== "short";
   const qty = Math.abs(pos.qty);
   const buy = (long ? pos.avg : price) * qty;
@@ -84,7 +83,7 @@ function money(pos, price) {
 }
 
 /** The first tick at which closing leaves a net profit after every charge: the lowest such price for a long, the highest for a short. */
-function floorOf(pos) {
+function floorOf(/** @type {Pos} */ pos) {
   const long = pos.side !== "short";
   const qty = Math.max(1, Math.abs(pos.qty));
   const c = money(pos, pos.avg).charges.total / qty;
@@ -98,7 +97,7 @@ function floorOf(pos) {
 }
 
 /** How far the price must move for the round trip to pay its own charges, in percent of the entry (0.11 on a small order, less on a large one). */
-function breakEvenPct(pos) {
+function breakEvenPct(/** @type {Pos} */ pos) {
   if (!num(pos.avg) || pos.avg <= 0) return 0.11;
   const f = floorOf(pos);
   return num(f) ? Math.abs(f / pos.avg - 1) * 100 : 0.11;
@@ -107,7 +106,7 @@ function breakEvenPct(pos) {
 /* --------------------------------------------------------------------------------- the stock's own noise */
 
 /** R: the average high-to-low of the last ten finished one-minute bars. Without bars: the coach's trail unit, else 0.1% of the price. */
-function rangeOf(bars, now, { unit = null, avg = null } = {}) {
+function rangeOf(/** @type {Bar[]} */ bars, /** @type {number} */ now, /** @type {{ unit?: number | null, avg?: number | null }} */ { unit = null, avg = null } = {}) {
   const done = (bars || []).filter((b) => b && num(b.h) && num(b.l) && b.t + 60000 <= now).slice(-10);
   let R = done.length >= 3 ? done.reduce((a, b) => a + (b.h - b.l), 0) / done.length : num(unit) && unit > 0 ? unit / 2.5 : num(avg) ? avg * 0.001 : TICK * 4;
   if (num(avg) && avg > 0) R = Math.min(R, avg * 0.005); // one wild minute does not make the whole stock wild
@@ -115,13 +114,13 @@ function rangeOf(bars, now, { unit = null, avg = null } = {}) {
 }
 
 /** How far an approved order may follow the price: a quarter of R, at least 2 ticks, at most 0.05% of the price. */
-function bandOf(R, price) {
+function bandOf(/** @type {number} */ R, /** @type {number} */ price) {
   const lo = 2 * TICK;
   return onTick(clamp(0.25 * R, lo, Math.max(lo, price * 0.0005)));
 }
 
 /** How far the price may have moved against the owner between what he saw and his press before he is asked again. */
-function driftOf(band, price) {
+function driftOf(/** @type {number} */ band, /** @type {number} */ price) {
   return onTick(Math.max(2 * band, price * 0.0008));
 }
 
@@ -134,12 +133,13 @@ function driftOf(band, price) {
  * book's own levels. Nothing is computed and then sent, so the exchange's tick size for that stock (1 paisa, 5 paise, 10 paise…
  * it differs by price and is revised by the exchange) is always respected. The floor and the band are BOUNDS: prices are
  * compared with them, never set to them.
- * @param quote  { bid, ask } — the live touch
- * @param opts   { floor, band, anchor?, depth? }  anchor: the touch at the moment of approval (the band is measured from it;
+ * @param quote - { bid, ask } — the live touch
+ * @param opts - { floor, band, anchor?, depth? }  anchor: the touch at the moment of approval (the band is measured from it;
  *               without one the band is measured from the touch itself); depth: { b: [[price, qty]…], a: [[price, qty]…] }
- * @returns { ok: true, limit, touch, anchor, worst, swept } | { ok: false, reason: "no_quote" | "below_floor" | "out_of_band" }
+ * Returns { ok: true, limit, touch, anchor, worst, swept } | { ok: false, reason: "no_quote" | "below_floor" | "out_of_band" }
+ * @returns {PriceForResult}
  */
-function priceFor(pos, quote, { floor, band, anchor = null, depth = null } = {}) {
+function priceFor(/** @type {Pos} */ pos, /** @type {Quote} */ quote, /** @type {{ floor: number, band: number, anchor?: number | null, depth?: { b: number[][], a: number[][] } | null }} */ { floor, band, anchor = null, depth = null } = {}) {
   const long = pos.side !== "short";
   const s = long ? 1 : -1;
   const touch = quote ? (long ? quote.bid : quote.ask) : null;
@@ -152,7 +152,7 @@ function priceFor(pos, quote, { floor, band, anchor = null, depth = null } = {})
   let limit = touch;
   let swept = false;
   // the top level is smaller than the quantity: the limit is the level that completes it, so the order is not left half done
-  const levels = depth && Array.isArray(long ? depth.b : depth.a) ? (long ? depth.b : depth.a).filter((l) => Array.isArray(l) && l[0] > 0 && l[1] > 0) : [];
+  const levels = depth && Array.isArray(long ? depth.b : depth.a) ? (long ? depth.b : depth.a).filter((/** @type {number[]} */ l) => Array.isArray(l) && l[0] > 0 && l[1] > 0) : [];
   if (levels.length) {
     let left = Math.abs(pos.qty);
     for (const [px, q] of levels) {
@@ -174,9 +174,9 @@ function priceFor(pos, quote, { floor, band, anchor = null, depth = null } = {})
 
 const PROTECT = { looks: 2, ms: 1500, evidenceShare: 0.25, evidenceMin: 250, clearLooks: 3, maxSnoozeMs: 30 * 60000, maxUnansweredMs: 15 * 60000, growShare: 0.5 };
 /** In place of the break-even floor for a protective exit: no floor (the band alone holds the order). */
-const protectFloor = (pos) => (pos.side === "short" ? 1e9 : 0.01);
+const protectFloor = (/** @type {Pos} */ pos) => (pos.side === "short" ? 1e9 : 0.01);
 /** How far a protective exit may follow the price: three quarters of R, at least 4 ticks, at most 0.15% of the price. */
-function protectBand(R, price) {
+function protectBand(/** @type {number} */ R, /** @type {number} */ price) {
   const lo = 4 * TICK;
   return onTick(clamp(0.75 * (num(R) ? R : 0), lo, Math.max(lo, price * 0.0015)));
 }
@@ -188,33 +188,38 @@ const newProtect = () => ({ rule: "", holdN: 0, holdSince: 0, mutedUntil: 0, okN
  * A loss that has grown by `protectStep` since then is asked about at once, whatever the wait (rules.protect).
  * @param mem     the position's protect memory, BEFORE this ending is counted
  * @param state   how the proposal ended: "dismissed" | "expired" | "withdrawn" | …
- * @returns { ms, nos, unanswered }
+ * Returns { ms, nos, unanswered }
  */
-function protectQuiet(mem, state, snoozeMins) {
+function protectQuiet(/** @type {Mem} */ mem, /** @type {string} */ state, /** @type {number} */ snoozeMins) {
   const m = { ...newProtect(), ...(mem || {}) };
   if (state === "dismissed") return { ms: Math.min(PROTECT.maxSnoozeMs, Math.max(1, snoozeMins) * 60000 * 2 ** m.nos), nos: m.nos + 1, unanswered: m.unanswered };
   if (state === "expired") return { ms: Math.min(PROTECT.maxUnansweredMs, 60000 * 2 ** m.unanswered), nos: m.nos, unanswered: m.unanswered + 1 };
   return { ms: state === "withdrawn" ? 0 : 15000, nos: m.nos, unanswered: m.unanswered };
 }
 /** The further loss that ends a wait early: half of the limit for one trade, or half of the loss it was left at. */
-const protectStep = (tradeCap, lossAtMute) => r2(PROTECT.growShare * (num(tradeCap) && tradeCap > 0 ? tradeCap : lossAtMute));
+const protectStep = (/** @type {number | null} */ tradeCap, /** @type {number} */ lossAtMute) => r2(PROTECT.growShare * (num(tradeCap) && tradeCap > 0 ? tradeCap : lossAtMute));
 
 /**
  * Should the owner be asked to close this LOSING position?
- * @param pos      { side, qty, avg, exchange, product, overnight? }
- * @param reading  { now, last, bid, ask, coach: { state, reasons? } }
+ * @param pos - { side, qty, avg, exchange, product, overnight? }
+ * @param reading - { now, last, bid, ask, coach: { state, reasons? } }
  * @param shield   TradingService.shieldFor(key): { on, tradeCap, lock, stop, stopSide }
  * @param memIn    the last answer's `memory`, or null
- * @returns { fire, breach, rule, loss, reasons, memory }
+ * Returns { fire, breach, rule, loss, reasons, memory }
  *   rule  "stop"  the price reached the stop named with the entry
  *         "cap"   the loss after charges reached the limit for one trade
  *         "day"   the day's (or the week's) loss limit is reached and this position is losing
  *         "coach" the desk's own exit reading says exit now, and the loss is a real amount
  *   breach: a rule holds on this look · fire: it has held long enough and the position is not snoozed
+ * @param {Pos} pos
+ * @param {Reading} reading
+ * @param {Shield | null} shield
+ * @param {Mem} [memIn]
+ * @returns {ProtectResult}
  */
 function protect(pos, reading, shield, memIn) {
   const mem = { ...newProtect(), ...(memIn || {}) };
-  const none = (loss = 0) => {
+  const none = (/** @type {number} */ loss = 0) => {
     Object.assign(mem, { rule: "", holdN: 0, holdSince: 0 });
     return { fire: false, breach: false, rule: "", loss, reasons: [], memory: mem };
   };
@@ -228,9 +233,9 @@ function protect(pos, reading, shield, memIn) {
   const loss = net < 0 ? r2(-net) : 0;
   if (!(loss > 0)) return none();
   const named = num(shield.stop) && shield.stop > 0 && (shield.stopSide === "BUY") === long ? shield.stop : null;
-  const coach = reading.coach || {};
+  /** @type {Partial<NonNullable<typeof reading.coach>>} */ const coach = reading.coach || {};
   let rule = "";
-  const reasons = [];
+  /** @type {string[]} */ const reasons = [];
   if (named !== null && num(reading.last) && s * (reading.last - named) <= EPS) {
     rule = "stop";
     reasons.push(`The price (${rs(reading.last)}) reached the stop you named with this trade: ${rs(named)}.`);
@@ -264,24 +269,24 @@ function protect(pos, reading, shield, memIn) {
 
 /* ------------------------------------------------------------------------------------ the detector */
 
-const newMemory = (pos) => ({ best: pos.avg, bestAt: pos.entryAt || 0, rsiBest: null, rsiAt: 0, tape: [], holdN: 0, holdSince: 0, mutedUntil: 0, mutedBest: null, firedAt: 0 });
+const newMemory = (/** @type {Pos} */ pos) => ({ best: pos.avg, bestAt: pos.entryAt || 0, rsiBest: null, rsiAt: 0, tape: [], holdN: 0, holdSince: 0, mutedUntil: 0, mutedBest: null, firedAt: 0 });
 
 /** The last few DIFFERENT prices on the tape, oldest first. */
-function prints(tape, n) {
-  const out = [];
+function prints(/** @type {number[][]} */ tape, /** @type {number} */ n) {
+  /** @type {number[]} */ const out = [];
   for (let i = tape.length - 1; i >= 0 && out.length < n; i -= 1) if (!out.length || Math.abs(tape[i][1] - out[0]) > EPS) out.unshift(tape[i][1]);
   return out;
 }
 
 /**
  * One look at one position.
- * @param pos      { symbol, side, qty, avg, entryAt, exchange, product }
- * @param reading  { now, last, bid, ask, bars, unit, rsi, flow: { pressure, deltaRatio60Pct }, coach: { state, word, pressure }, peak: { price, at } }
+ * @param pos - { symbol, side, qty, avg, entryAt, exchange, product }
+ * @param reading - { now, last, bid, ask, bars, unit, rsi, flow: { pressure, deltaRatio60Pct }, coach: { state, word, pressure }, peak: { price, at } }
  * @param memIn    the memory this function returned last time (null the first time)
- * @param settings { sensitivity, minProfit }
- * @returns { memory, armed, fire, mode, best, bestAt, run, pull, need, R, spike, givebackPct, score, wanted, checks, hard, reasons, exit, blocked }
+ * @param settings - { sensitivity, minProfit }
+ * Returns { memory, armed, fire, mode, best, bestAt, run, pull, need, R, spike, givebackPct, score, wanted, checks, hard, reasons, exit, blocked }
  */
-function detect(pos, reading, memIn, settings = DEFAULTS) {
+function detect(/** @type {Pos} */ pos, /** @type {Reading} */ reading, /** @type {MemIn | null} */ memIn, /** @type {Patch} */ settings = DEFAULTS) {
   const P = PROFILES[settings.sensitivity] || PROFILES.balanced;
   const long = pos.side !== "short";
   const s = long ? 1 : -1;
@@ -289,7 +294,7 @@ function detect(pos, reading, memIn, settings = DEFAULTS) {
   const last = reading.last;
   const mem = { ...newMemory(pos), ...(memIn || {}) };
   mem.tape = (mem.tape || []).slice();
-  const out = { memory: mem, armed: false, fire: false, mode: "turn", best: mem.best, bestAt: mem.bestAt, run: 0, pull: 0, need: 0, R: 0, spike: false, givebackPct: 0, score: 0, wanted: P.confirm, checks: [], hard: false, reasons: [], exit: null, blocked: null };
+  /** @type {Out} */ const out = { memory: mem, armed: false, fire: false, mode: "turn", best: mem.best, bestAt: mem.bestAt, run: 0, pull: 0, need: 0, R: 0, spike: false, givebackPct: 0, score: 0, wanted: P.confirm, checks: [], hard: false, reasons: [], exit: null, blocked: null };
   if (!num(last) || last <= 0 || !num(pos.avg) || pos.avg <= 0) {
     out.blocked = "no_price";
     return out;
@@ -337,7 +342,7 @@ function detect(pos, reading, memIn, settings = DEFAULTS) {
   /* ---- was the last leg into the best a sudden jump? */
   const before = mem.bestAt - SPIKE.windowMs;
   let pxBefore = null;
-  const t0 = mem.tape.find((x) => x[0] >= before);
+  const t0 = mem.tape.find((/** @type {number[]} */ x) => x[0] >= before);
   if (t0 && mem.tape[0][0] <= mem.bestAt - 60000 && t0[0] < mem.bestAt) pxBefore = t0[1];
   if (pxBefore === null) {
     const bar = (reading.bars || []).filter((b) => b && b.t <= before).slice(-1)[0];
@@ -366,7 +371,7 @@ function detect(pos, reading, memIn, settings = DEFAULTS) {
   out.held = held;
 
   /* ---- the confirmations */
-  const checks = [];
+  /** @type {{ key: string, text: string }[]} */ const checks = [];
   const side = long ? "high" : "low";
   const p4 = prints(mem.tape, 4);
   if (p4.length === 4 && s * (p4[1] - p4[0]) < 0 && s * (p4[2] - p4[1]) < 0 && s * (p4[3] - p4[2]) < 0) checks.push({ key: "prints", text: `Three prices in a row, each ${long ? "lower" : "higher"}: ${p4.map((x) => rs(x)).join(" → ")}.` });
@@ -426,15 +431,15 @@ function detect(pos, reading, memIn, settings = DEFAULTS) {
  * the exit (and back, if it is not filled); anything else it leaves alone and says why.
  * @param orders  today's orders as the trading service shapes them
  * @param isLive  (status) => is this order still waiting?
- * @returns { reuse: order | null, blocked: string | null, notes: string[] }
+ * Returns { reuse: order | null, blocked: string | null, notes: string[] }
  */
-function planFor(pos, orders, isLive) {
+function planFor(/** @type {Pos} */ pos, /** @type {Order2[]} */ orders, /** @type {(s: string) => boolean} */ isLive) {
   const long = pos.side !== "short";
   const closeSide = long ? "SELL" : "BUY";
   const mine = (orders || []).filter((o) => o && isLive(o.status) && o.symbol === pos.symbol && o.exchange === pos.exchange && o.product === pos.product);
   const closing = mine.filter((o) => o.side === closeSide);
   const adding = mine.filter((o) => o.side !== closeSide);
-  const word = (o) => `${o.side} ${o.pending || o.quantity} ${o.type}${o.trigger > 0 ? `, trigger ${rs(o.trigger)}` : ""}${o.price > 0 ? `, price ${rs(o.price)}` : ""}`;
+  const word = (/** @type {Order2} */ o) => `${o.side} ${o.pending || o.quantity} ${o.type}${o.trigger > 0 ? `, trigger ${rs(o.trigger)}` : ""}${o.price > 0 ? `, price ${rs(o.price)}` : ""}`;
   const notes = adding.map((o) => `A ${o.side} order is also waiting in ${pos.symbol} (${word(o)}). The Exit Guard leaves it alone: cancel it yourself if you no longer want it.`);
   if (!closing.length) return { reuse: null, blocked: null, notes };
   if (closing.some((o) => o.variety !== "regular" || o.parentId)) return { reuse: null, blocked: `A cover or after-market order is waiting for this position (${word(closing[0])}). Close this one from Kite.`, notes };
@@ -454,13 +459,13 @@ function planFor(pos, orders, isLive) {
  * Was exiting at `ref` better than waiting? `bars` are the one-minute bars after the proposal ended.
  * saved > 0: the price went on against the position, so the exit kept that much; saved < 0: it went on in favour.
  */
-function outcomeOf(pos, ref, endAt, bars) {
+function outcomeOf(/** @type {ProposeOut} */ pos, /** @type {number} */ ref, /** @type {number} */ endAt, /** @type {Bar[]} */ bars) {
   const long = pos.side !== "short";
   const s = long ? 1 : -1;
   const qty = Math.abs(pos.qty);
   const after = (bars || []).filter((b) => b && num(b.c) && b.t >= endAt - 60000 && b.t <= endAt + 16 * 60000);
   if (!after.length || !num(ref)) return null;
-  const at = (mins) => {
+  const at = (/** @type {number} */ mins) => {
     const b = after.filter((x) => x.t <= endAt + mins * 60000).slice(-1)[0];
     return b ? b.c : null;
   };
@@ -473,9 +478,42 @@ function outcomeOf(pos, ref, endAt, bars) {
 }
 
 /** What is still waiting of an order (Zerodha's pending, else quantity − filled − cancelled). */
-const pendingOf = (o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : Math.max(0, (Number(o.quantity) || 0) - (Number(o.filled) || 0) - (Number(o.cancelled) || 0)));
+const pendingOf = (/** @type {Order2} */ o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : Math.max(0, (Number(o.quantity) || 0) - (Number(o.filled) || 0) - (Number(o.cancelled) || 0)));
 
 /** The Risk Guardian's order tags (riskguardian/venue.js isOurs). */
 const RG_TAG_RE = /^RG[0-9A-Z]{7}$/;
 
 module.exports = { PROTECT, protect, protectFloor, protectBand, newProtect, protectQuiet, protectStep, pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, HOLD, cleanSettings, money, floorOf, breakEvenPct, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, rs, clock };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../horizon").FlowForRead} FlowForRead */
+/** @typedef {import("../market/flow").BookNowLean} BookNowLean */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./exitguard").ProposeOut} ProposeOut */
+/** @typedef {import("./exitguard").ViewEvent} ViewEvent */
+/** @typedef {import("./exitguard").ViewPrice} ViewPrice */
+/** @typedef {import("./exitguard").ViewSending} ViewSending */
+/** @typedef {import("./exitguard").ViewTrigger} ViewTrigger */
+/** @typedef {{ no: number, date: string, emi: number, principal: number, interest: number, closing: number, rate: null }} Row */
+/** @typedef {NonNullable<ReturnType<typeof planFor>> & { rows?: Row[], how?: string, amount?: number, rate?: number, docId?: string, uploadedAt?: string }} PlanForOut */
+/** @typedef {{ minProfit?: number, sensitivity?: string, approveSecs?: number, nonsense?: boolean, enabled?: boolean, snoozeMins?: number, sound?: boolean }} Patch */
+/** @typedef {{ symbol?: string, side: string, qty: number, avg: number, entryAt?: number, product?: string, key?: string, exchange?: string, overnight?: number, id?: string, action?: string, state?: string, kind?: string, protect?: Protect | null, createdAt?: number, expiresAt?: number, endAt?: number | null, mode?: string, sensitivity?: string, trigger?: ViewTrigger, reasons?: string[], price?: ViewPrice, money?: Money, plan?: PlanForOut | null, approval?: Approval | null, order?: Order | null, result?: null, outcome?: null, why?: string, alert?: string, events?: ViewEvent[], entryBrokerage?: number, sending?: ViewSending, scoreTries?: number }} Pos */
+/** @typedef {{ rule: string, loss: number, cap: number, stop: number | null }} Protect */
+/** @typedef {{ price: number, qty: number, gross: number, charges: MoneyCharges, net: number, perShare: number, bestNet: number, givenBack: number }} Money */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof money>>["charges"]>} MoneyCharges */
+/** @typedef {{ by: string, at: number, ref?: string, answer: string, seen?: number, touch?: number }} Approval */
+/** @typedef {{ id: string, variety: string, reused: PlanForReuse | null, placedAt: number, price: number, anchor: number, worst: number, floor: number, qty: number, filled: number, average: number | null, status: string, message: string, moves: { at: number, from: number, to: number }[], steps: number, misses: number, nextAt: number, asked: string, unconfirmed?: boolean, checks?: number, limbo: number, blind: number, short: number }} Order */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof planFor>>["reuse"]>} PlanForReuse */
+/** @typedef {{ last: number, bid: number, ask: number, at: number }} Quote */
+/** @typedef {{ rule: string, holdN: number, holdSince: number, mutedUntil: number, okN: number, nos: number, unanswered: number, lossAtMute: number }} Mem */
+/** @typedef {{ now: number, last: number, bid: number, ask: number, coach: { state: string, reasons?: string[], word?: string, pressure?: number }, bars: unknown[], unit?: number, rsi?: number, flow?: Flow | null, peak?: null }} Reading */
+/** @typedef {{ read?: FlowForRead, on?: boolean, tilts?: number[] | null, gain?: number | null, evidence?: number, at?: string, buyShare?: number, imb?: number, oi15Pct?: number, position?: string, inUse?: boolean, tilt?: number, gain15?: number | null, scored?: number, available?: boolean, pressure?: number, label?: string, buyTotal?: number, sellTotal?: number, deltaRatio60Pct?: number, volume60?: number, lean?: BookNowLean, wall?: null, spread?: number, bid?: number, ask?: number, spreadTicks?: number, snapshot?: () => unknown }} Flow */
+/** @typedef {{ on: boolean, tradeCap: number | null, lock: Lock | null, stop: number | null, stopSide: null, leave: null }} Shield */
+/** @typedef {{ kind?: string, day?: string, week?: string, reason?: string, at?: string | number, net?: number, level?: number }} Lock */
+/** @typedef {{ best: number, bestAt: number, rsiBest: number | null, rsiAt: number, tape: number[][], holdN: number, holdSince: number, mutedUntil: number, mutedBest: number | null, firedAt: number }} MemIn */
+/** @typedef {{ id: string, status: string, variety: string, exchange: string, symbol: string, side: string, type: string, product: string, quantity: number, pending: number, filled: number, cancelled: number, price: number, trigger: number, average: number, tag: string, parentId?: null, exchangeId?: null, message?: string, token?: undefined, validity?: string, placedAt?: string | null, exchangeAt?: null, placedBy?: string }} Order2 */
+/** @typedef {NonNullable<ReturnType<typeof money>>} MoneyOut */
+/** @typedef {{ memory: MemIn, armed: boolean, fire: boolean, mode: string, best: number, bestAt: number, run: number, pull: number, need: number, R: number, spike: boolean, givebackPct: number, score: number, wanted: number, checks: { key: string, text: string }[], hard: boolean, reasons: string[], exit: MoneyOut | null, blocked: null, armRun?: number, leg?: number | null, held?: boolean }} Out */
+/** @typedef {{ label: string, armR: number, armPct: number, ticks: number, pullR: number, pullRun: number, confirm: number, giveback: number }} ProfilesRow */
+/** @typedef {{ ok: boolean, limit?: number, touch?: number, anchor?: number, worst?: number, swept?: boolean, reason?: string }} PriceForResult */
+/** @typedef {{ fire: boolean, breach: boolean, rule: string, loss: number, reasons: string[], memory: Mem }} ProtectResult */

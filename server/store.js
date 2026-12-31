@@ -27,13 +27,13 @@ class Store {
    * @param dir   server/data/ — used when no docs store is given
    * @param docs  where to keep the record (server/docs.js)
    */
-  constructor(dir, docs = null) {
+  constructor(/** @type {string} */ dir, /** @type {FileDocs2 | null} */ docs = null) {
     this.dir = dir;
     this.docs = docs || new FileDocs(dir);
     this.data = this._shape(this.docs.read("db.json", null));
   }
 
-  _shape(raw) {
+  _shape(/** @type {ReadOut | CloneOut | null} */ raw) {
     const base = EMPTY();
     if (!raw || typeof raw !== "object") return base;
     const market = raw.market && typeof raw.market === "object" ? raw.market : {};
@@ -55,10 +55,19 @@ class Store {
   }
 
   /** Run a mutation, then persist. The callback edits `data` in place. */
-  update(fn) {
+  update(/** @type {(d: EMPTYOut) => void} */ fn) {
     fn(this.data);
     this.docs.write("db.json", this.data);
   }
 }
 
 module.exports = { Store };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs2 */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./types/records").Stored} CloneOut */
+/** @typedef {import("./types/records").Stored} ReadOut */
+/** @typedef {import("./types/records").Stored} ReadSignedOutRow */
+/** @typedef {import("./types/records").Stored} ReadSomethingNew */
+/** @typedef {NonNullable<ReturnType<typeof EMPTY>> & { trading?: TradingService | null, signedOut?: ReadSignedOutRow[], somethingNew?: ReadSomethingNew }} EMPTYOut */

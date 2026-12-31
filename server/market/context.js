@@ -12,12 +12,9 @@
 const I = require("./indicators");
 const { sessionAt } = require("./intraday");
 
-const num = I.isNum;
+const { num, r2, clamp, pct } = require("../figures");
 const IST = 5.5 * 3600 * 1000;
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
-const sign = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
+const sign = (/** @type {number} */ x, /** @type {number} */ d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const SECTORS = [
@@ -34,13 +31,13 @@ const SECTORS = [
 ];
 
 /** The quote keys to ask Zerodha for. Monthly futures are tried for this month and the next. */
-function contextKeys(nowMs) {
+function contextKeys(/** @type {number} */ nowMs) {
   const d = new Date(nowMs + IST);
-  const code = (add) => {
+  const code = (/** @type {number} */ add) => {
     const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + add, 1));
     return `${String(m.getUTCFullYear()).slice(2)}${MONTHS[m.getUTCMonth()]}`;
   };
-  const fut = (exchange, root) => [0, 1].map((a) => `${exchange}:${root}${code(a)}FUT`);
+  const fut = (/** @type {string} */ exchange, /** @type {string} */ root) => [0, 1].map((a) => `${exchange}:${root}${code(a)}FUT`);
   const plan = {
     nifty: "NSE:NIFTY 50",
     sensex: "BSE:SENSEX",
@@ -63,15 +60,22 @@ function contextKeys(nowMs) {
   return plan;
 }
 
-const usable = (q) => q && num(q.last) && q.last > 0;
+const usable = /** @param {Shape | null} [q] */ (q) => q && num(q.last) && q.last > 0;
 /** Of this month's and next month's contract, the one that is actually trading (more volume wins). */
-function front(quotes, keys) {
+function front(/** @type {Record<string, Shape>} */ quotes, /** @type {string[]} */ keys) {
   const live = keys.map((k) => ({ k, q: quotes[k] })).filter((x) => usable(x.q));
   if (!live.length) return null;
   live.sort((a, b) => (b.q.volume || 0) - (a.q.volume || 0));
   return { key: live[0].k, ...live[0].q };
 }
 
+/** 
+ * @param {string} id
+ * @param {string} name
+ * @param {Shape | null} [q]
+ * @param {Extra} [extra]
+ * @returns {ItemResult}
+ */
 function item(id, name, q, extra = {}) {
   if (!usable(q)) return { id, name, available: false, ...extra };
   return {
@@ -88,12 +92,13 @@ function item(id, name, q, extra = {}) {
 }
 
 /**
- * @param quotes    { "NSE:NIFTY 50": { last, open, high, low, prevClose, changePct, volume }, … }
+ * @param quotes - { "NSE:NIFTY 50": { last, open, high, low, prevClose, changePct, volume }, … }
  * @param plan      contextKeys(nowMs)
  * @param niftyBars today's 5-minute Nifty bars (empty outside market hours)
  * @param priorBars earlier days' 5-minute Nifty bars (warm-up for the averages)
+ * @returns {BuildContextResult}
  */
-function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs }) {
+function buildContext(/** @type {{ quotes?: Record<string, Shape>, plan: ContextKeysOut, niftyBars?: HistoricalRow[], priorBars?: HistoricalRow[], nowMs: number }} */ { quotes = {}, plan, niftyBars = [], priorBars = [], nowMs }) {
   const session = sessionAt(nowMs);
   const nq = quotes[plan.nifty];
   if (!usable(nq)) {
@@ -120,8 +125,8 @@ function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs
 
   /* -------------------------------------------------------------- the tide */
   const bq = quotes[plan.bank];
-  const factors = [];
-  const add = (name, reading, pts, max) => factors.push({ name, reading, pts: Math.round(pts), max });
+  /** @type {Shape2[]} */ const factors = [];
+  const add = (/** @type {string} */ name, /** @type {string} */ reading, /** @type {number} */ pts, /** @type {number} */ max) => factors.push({ name, reading, pts: Math.round(pts), max });
   add("Nifty vs yesterday's close", sign(changePct), num(changePct) ? clamp(changePct / 0.6, -1, 1) * 25 : 0, 25);
   add("Nifty since today's open", open ? sign(fromOpenPct) : "no open yet", num(fromOpenPct) ? clamp(fromOpenPct / 0.4, -1, 1) * 25 : 0, 25);
   add("Nifty's place in today's range", span > 0 ? `${Math.round(dayPos * 100)}% of the way from the low to the high` : "no range yet", span > 0 ? (dayPos - 0.5) * 2 * 15 : 0, 15);
@@ -141,7 +146,7 @@ function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs
   add("Bank Nifty since the open", num(bankFromOpen) ? sign(bankFromOpen) : "not available", num(bankFromOpen) ? clamp(bankFromOpen / 0.5, -1, 1) * 10 : 0, 10);
   add("Sectors rising vs falling", breadth.total ? `${up} up, ${down} down of ${breadth.total}` : "not available", breadth.total ? ((up - down) / breadth.total) * 10 : 0, 10);
 
-  const score = clamp(Math.round(factors.reduce((s, f) => s + f.pts, 0)), -100, 100);
+  const score = clamp(Math.round(factors.reduce((/** @type {number} */ s, /** @type {Shape2} */ f) => s + f.pts, 0)), -100, 100);
   const label = score >= 30 ? "Rising" : score <= -30 ? "Falling" : "Slack";
   const tide = {
     score,
@@ -172,7 +177,7 @@ function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs
     item("gold", "Gold (MCX)", gold, { group: "world", note: "front-month mini future, ₹ per 10 g" }),
   ];
 
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   if (vix && num(vix.changePct) && vix.changePct >= 7) notes.push(`India VIX is up ${vix.changePct.toFixed(1)}% today (at ${vix.last}): swings are getting wider, so stops are hit more easily. Smaller size.`);
   else if (vix && vix.level === "high") notes.push(`India VIX is at ${vix.last} — a nervous market. Expect wider ranges than the ATR suggests.`);
   if (breadth.total >= 6 && up >= breadth.total - 1) notes.push("Almost every sector is up: a broad move, which favours longs in strong stocks.");
@@ -192,3 +197,17 @@ function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs
 }
 
 module.exports = { buildContext, contextKeys, SECTORS, front };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./intraday").SessionAtOut} SessionAtOut */
+/** @typedef {import("./kite").HistoricalRow} HistoricalRow */
+/** @typedef {{ token?: number | null, last: number, prevClose: number, change?: number, changePct: number, open: number, high?: number, low?: number, volume?: number | null, avgPrice?: number | null, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, time?: string | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] } | null, key?: string }} Shape */
+/** @typedef {{ group?: string, symbol?: string, inverse?: boolean, note?: string }} Extra */
+/** @typedef {NonNullable<ReturnType<typeof contextKeys>>} ContextKeysOut */
+/** @typedef {{ name: string, reading: string, pts: number, max: number }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof item>>} ItemOut */
+/** @typedef {{ id: string, name: string, available: boolean, last: number, changePct: number, fromOpenPct?: number | null, prevClose: number, group?: string, symbol?: string, inverse?: boolean, note?: string }} ItemResult */
+/** @typedef {{ available: boolean, reason?: string, session: SessionAtOut, items: ItemOut[], sectors: ItemResult[], notes: string[], at?: string, tide?: Tide, nifty?: Nifty, sensex?: { last: number, prevClose: number, changePct: number } | null, vix?: { last: number, changePct: number, level: string } | null, breadth?: Breadth, world?: null, streaming?: boolean, stale?: boolean }} BuildContextResult */
+/** @typedef {{ score: number, label: string, summary: string, factors: Shape2[], live: boolean }} Tide */
+/** @typedef {{ last: number, open: number, high: number, low: number, prevClose: number, changePct: number, fromOpenPct: number, dayPosPct: number }} Nifty */
+/** @typedef {{ up: number, down: number, flat: number, total: number }} Breadth */

@@ -20,16 +20,15 @@ const { onBand } = require("./ticks");
 const { BUILT_IN } = require("./callproof");
 const { standing } = require("./standing");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => Math.round(x * 100) / 100;
-const fx = (x) => `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const { num, round2: r2 } = require("../figures");
+const fx = (/** @type {number} */ x) => `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const TENTH = 0.952; // of one side's usual reach: a level that far is reached 10 times in 100 (wall.js TOUCH)
 
 /** Which way each reading points: 1 up, -1 down, 0 neither, null not a direction. */
-function signsOf({ frames = [], day }) {
-  const out = [];
-  const add = (name, dir, text) => out.push({ name, dir, text });
-  const NAMES = { Weekly: "Week", Daily: "Day", "Intraday (5 min)": "5 minutes" };
+function signsOf(/** @type {{ frames?: FrameOut[], day: Day | null }} */ { frames = [], day }) {
+  /** @type {({ name: string, dir: number | null, text: string })[]} */ const out = [];
+  const add = (/** @type {string} */ name, /** @type {number | null} */ dir, /** @type {string} */ text) => out.push({ name, dir, text });
+  /** @type {Record<string, string>} */ const NAMES = { Weekly: "Week", Daily: "Day", "Intraday (5 min)": "5 minutes" };
   for (const f of frames || []) if (f && NAMES[f.name]) add(NAMES[f.name], f.dir === "up" ? 1 : f.dir === "down" ? -1 : 0, f.dir === "up" ? "up" : f.dir === "down" ? "down" : "sideways");
   const m = (day && day.available && day.movement) || null;
   if (!m) return out;
@@ -41,13 +40,13 @@ function signsOf({ frames = [], day }) {
 }
 
 /** One side: its plan as it stands, whether or not it is the call's side. */
-function sideOf(side, { day, next, last, reach, near, table, atr, min }) {
+function sideOf(/** @type {string} */ side, /** @type {SideOfArgs} */ { day, next, last, reach, near, table, atr, min }) {
   const long = side === "long";
   const live = Boolean(day && day.available);
   const p = live && day.plan && day.plan.side === side ? day.plan : null;
   const n = next && next[side];
-  let entry = null;
-  let stop = null;
+  /** @type {number | null} */ let entry = null;
+  /** @type {number | null} */ let stop = null;
   let how = "";
   let state = "waits";
   if (p) {
@@ -66,11 +65,11 @@ function sideOf(side, { day, next, last, reach, near, table, atr, min }) {
   if (!(risk > 0)) return null;
   // the targets are the call's own, or the same rule's for the side that waits (market/planner.js); with too little of the day left there
   // is no price to offer at all (30 Dec 2026)
-  const own = p && Array.isArray(p.targets) ? p.targets.map((t) => t.price).filter(num) : [];
+  const own = p && Array.isArray(p.targets) ? p.targets.map((/** @type {{ label: string, price: number, rr?: number }} */ t) => t.price).filter(num) : [];
   const plan = own.length ? null : PLAN.planOf({ side, entry, stop, atr: atr > 0 ? atr : 2 * risk, min: live && num(min) ? Math.max(min, PLAN.NEXT) : PLAN.NEXT, reach: live ? reach : null });
   if (plan && !plan.ok) return null;
   if (plan) stop = plan.stop;
-  const at = (price) => {
+  const at = (/** @type {number} */ price) => {
     const o = live && reach > 0 ? RACE.odds({ entry, stop, target: price }, reach, table) : null;
     return { price, first: o ? o.target : null, stop: o ? o.stop : null };
   };
@@ -80,12 +79,12 @@ function sideOf(side, { day, next, last, reach, near, table, atr, min }) {
 }
 
 // what is said while the market trades and there is no live reading (29 Dec 2026: it said "Market closed. For the next session …")
-const BLIND = {
+/** @type {Record<string, string>} */ const BLIND = {
   opening: "The market has just opened. No trade yet: the opening range is set at 9:30 AM.",
   other: "No live reading right now, so no trade from here. The market is open: this fills in by itself when Zerodha answers.",
 };
 
-function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }) {
+function sayOf(/** @type {SayOfArgs} */ { day, buy, sell, signs, blind, shut, next, opensToday, stand }) {
   const up = signs.filter((s) => s.dir === 1).length;
   const down = signs.filter((s) => s.dir === -1).length;
   const all = signs.filter((s) => s.dir !== null).length;
@@ -96,7 +95,7 @@ function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }) 
   // and the two prices shown with the market shut are the last session's high and low: the live call takes the opening range's from 9:30 AM
   if ((!day || !day.available) && opensToday) return pair ? `The market opens at 9:15 AM. From the last session's high and low: ${pair}. Today's own prices are set at 9:30 AM; no entry before then.` : "The market opens at 9:15 AM. Today's prices are set from 9:30 AM.";
   if (!day || !day.available) return pair ? `Market closed. From the last session's high and low: ${pair}. The next session sets its own prices at 9:30 AM.` : "The session is over. The next one sets new prices from 9:30 AM.";
-  const s = day.session || {};
+  /** @type {Partial<NonNullable<typeof day.session>>} */ const s = day.session || {};
   // after 2:45 PM nothing new is started: no entry prices are offered, so none are drawn (it said "the prices below are for managing what is open")
   if (shut) {
     const at = s.squareOffClock ? ` at ${s.squareOffClock}` : "";
@@ -128,9 +127,9 @@ function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }) 
  * @param trading true while the exchange trades (a trading day, 9:15 AM to 3:30 PM); a missing live call is then not "closed"
  * @param atr the stock's daily range, ₹  @param min the minute of the day
  * @param opensToday true on a trading day before 9:15 AM: the session ahead is today's
- * @returns { say, signs, buy, sell, likely, trust, ladder }
+ * Returns { say, signs, buy, sell, likely, trust, ladder }
  */
-function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE, trust = BUILT_IN, trading = false, opensToday = false, atr = null, min = null } = {}) {
+function pictureOf(/** @type {PictureOfArgs} */ { day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE, trust = BUILT_IN, trading = false, opensToday = false, atr = null, min = null } = {}) {
   const live = Boolean(day && day.available);
   const reach = live && num(day.reach) && day.reach > 0 ? day.reach : null;
   const near = reach && num(day.touchReach) && day.touchReach > 0 ? day.touchReach : reach; // for the chance of a touch
@@ -140,7 +139,7 @@ function pictureOf({ day = null, next = null, frames = [], ladder = [], last = n
   const over = blind || (!live && (!next || next.forSession === "today")); // today's prices say nothing once the session is over
   const shut = live && Boolean(day.session) && (day.session.phase === "late" || day.session.phase === "squareoff");
   // 9:15 to 9:30 AM: the range the two prices come from is still forming, so they would move under the reader
-  const forming = live && Boolean(day.triggers) && day.triggers.rangeSet === false && !(day.session || {}).entries;
+  const forming = live && Boolean(day.triggers) && day.triggers.rangeSet === false && !day.session?.entries;
   const buy = over || shut || forming ? null : sideOf("long", o);
   const sell = over || shut || forming ? null : sideOf("short", o);
   const m = (live && day.movement) || {};
@@ -154,8 +153,9 @@ function pictureOf({ day = null, next = null, frames = [], ladder = [], last = n
  * The derivatives' side of it, for a stock in the F&O list: what the future's open interest did today, and the strikes with the most calls
  * and puts open. Shown as facts, not as votes: whether they lean the price is measured on its own (oistudy.js).
  * @param v a verdict with its picture  @param chain market/options.js buildOptionChain  @returns v, or a copy with them on it
+ * @returns {WithOptionsResult}
  */
-function withOptions(v, chain) {
+function withOptions(/** @type {VerdictOut} */ v, /** @type {Chain} */ chain) {
   if (!v || !v.picture || !chain || !chain.available) return v;
   const signs = [...v.picture.signs];
   const f = chain.future;
@@ -164,9 +164,44 @@ function withOptions(v, chain) {
   const walls = [support && `most puts at ₹${support.strike}`, resistance && `most calls at ₹${resistance.strike}`].filter(Boolean).join(", ");
   if (walls) signs.push({ name: "Options", dir: null, text: `${walls}${num(pcr) ? `, put-call ratio ${pcr}` : ""}` });
   const reach = v.day && v.day.available && num(v.day.reach) ? v.day.touchReach || v.day.reach : null;
-  const rung = (label, w) => w && w.strike > 0 && { label, price: w.strike, kind: "options", awayPct: num(v.last) && v.last > 0 ? r2((w.strike / v.last - 1) * 100) : null, ...(reach ? { chance: WALL.touchPct(v.last, w.strike, reach) } : {}) };
+  const rung = (/** @type {string} */ label, /** @type {{ strike: number }} */ w) => w && w.strike > 0 && { label, price: w.strike, kind: "options", awayPct: num(v.last) && v.last > 0 ? r2((w.strike / v.last - 1) * 100) : null, ...(reach ? { chance: WALL.touchPct(v.last, w.strike, reach) } : {}) };
   const ladder = [...(v.ladder || []), rung("Most calls open", resistance), rung("Most puts open", support)].filter(Boolean).sort((x, y) => y.price - x.price || (x.kind === "price" ? -1 : 1));
   return { ...v, picture: { ...v.picture, signs }, ladder };
 }
 
 module.exports = { pictureOf, withOptions };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./intraday").FastReadOut} FastReadOut */
+/** @typedef {import("./intraday").SessionAtOut} SessionAtOut */
+/** @typedef {import("./intraday").TapeOut} TapeOut */
+/** @typedef {import("./service").VerdictOut} VerdictOut */
+/** @typedef {import("./standing").StandingOut} StandingOut */
+/** @typedef {import("./standing").WithStandingOut} WithStandingOut */
+/** @typedef {import("./verdict").FrameOut} FrameOut */
+/** @typedef {import("./verdict").VerdictCircuit} VerdictCircuit */
+/** @typedef {import("./verdict").VerdictIntraday} VerdictIntraday */
+/** @typedef {import("./verdict").VerdictMovement} VerdictMovement */
+/** @typedef {import("./verdict").VerdictSwing} VerdictSwing */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof pictureOf>>["ladder"]>[number]} PictureOfLadderRow */
+/** @typedef {{ available: boolean, session: SessionAtOut | null, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily?: string, factors?: MarketFactor[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: null, fast?: FastReadOut | null, plan?: Plan | null, triggers: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number, reason?: string }} Day */
+/** @typedef {{ name: string, reading: string, pts: number, max: number }} MarketFactor */
+/** @typedef {{ side: string, entry: number, entryNote: string, stop: number, riskPerShare?: number, riskPct?: number, costR?: number, no?: null, targets?: { label: string, price: number, rr?: number }[], clipped?: boolean, nextLevels?: { label: string, price: number }[] }} Plan */
+/** @typedef {{ long?: number, short?: number, rangeSet: boolean, closedAbove?: boolean, closedBelow?: boolean, shut?: string | null }} Triggers */
+/** @typedef {{ last: number, changePct?: number, gapPct?: number, fromOpenPct?: number, open?: number, vwap?: number, vsVwapPct: number, dayHigh: number, dayLow: number, dayPosPct?: number, rangeUsedPct?: number, atr?: number, m15Pct?: number, m30Pct?: number, orHigh: number, orLow: number, orSet: boolean, rsi5?: number | null, volume?: number, volumePace: number, volumeSurge?: number | null, bars?: number, lastBarAt?: string, quoteAgeSec?: number | null }} Movement */
+/** @typedef {{ basedOn?: string, forSession: string, preferred?: string, preferredNote?: string, state?: string, long: Long, short: Long, vwap?: number | null, stopRule?: string }} Next */
+/** @typedef {{ entry: number, stop: number, riskPerShare?: number, targets?: number[], rr?: number, ok?: boolean, note?: string }} Long */
+/** @typedef {{ day: WithStandingOut | null, next: Next, last: number, reach: number | null, near: number | null, table: number[][][], atr: number | null, min: number | null }} SideOfArgs */
+/** @typedef {NonNullable<ReturnType<typeof sideOf>>} SideOfOut */
+/** @typedef {{ day: Day | null, buy: SideOfOut | null, sell: SideOfOut | null, signs: ({ name: string, dir: number | null, text: string })[], blind: string | null, shut: boolean, next: Next | null, opensToday: boolean, stand: StandingOut }} SayOfArgs */
+/** @typedef {{ label: string, price: number, kind: string, awayPct?: number, chance?: number }} LadderRow */
+/** @typedef {{ sessions: number, calls: number, hit1: number, chance1: number, hit2: number, chance2: number, net: number, t: number, own: boolean }} Trust */
+/** @typedef {{ day?: Day | null, next?: Next | null, frames?: FrameOut[], ladder?: LadderRow[], last?: number | null, table?: number[][][], trust?: Trust, trading?: boolean, opensToday?: boolean, atr?: number | null, min?: number | null }} PictureOfArgs */
+/** @typedef {{ available: boolean, future: { changePct: number, oiChange: number, buildup: string }, support: { strike: number }, resistance: { strike: number }, pcr: number, at: string }} Chain */
+/** @typedef {{ last: number, day: Day, ladder: LadderRow[], picture: Picture, symbol?: string, source?: string, fetchedAt?: string, stale?: boolean, staleReason?: string, at?: string, marketHours?: boolean, quoteLive?: boolean, quoteNote?: string, streaming?: boolean, tape?: TapeOut, available?: boolean, direction?: string, stance?: string, composite?: number, conviction?: number, convictionLabel?: string, summary?: string, live?: boolean, asOf?: string, completedSession?: string, frames?: FrameOut[], dailyScore?: number, swing?: VerdictSwing, intraday?: VerdictIntraday, longTerm?: LongTerm, circuit?: VerdictCircuit, movement?: VerdictMovement, against?: string[], activeSetups?: string[], warnings?: unknown[] }} WithOptionsResult */
+/** @typedef {{ say: string, signs: ({ name: string, dir: number | null, text: string })[], buy: SideOfOut, sell: SideOfOut | null, likely: PictureOfLikely, trust: PictureOfTrust, ladder?: PictureOfLadderRow[] }} Picture */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof pictureOf>>["likely"]>} PictureOfLikely */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof pictureOf>>["trust"]>} PictureOfTrust */
+/** @typedef {{ available: boolean, trend: string, stance: string, met: number, total: number, checks: { name: string, ok: boolean, reading: string }[], rule: string, notes: string[], levels: Levels, returns: Returns, risk: { maxDrawdownPct: number, currentDrawdownPct: number, volatilityPct: number }, caveat: string }} LongTerm */
+/** @typedef {{ ema200: number, ema50: number, week30: number, week40: number, line: number, lineName: string, zoneLow: number, zoneHigh: number, week52High: number, week52Low: number, peak: number, peakDate: string, fromPeakPct: number, stretchPct: number }} Levels */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number | null, years: number, since: string, vsIndex1y: number, indexName: string }} Returns */

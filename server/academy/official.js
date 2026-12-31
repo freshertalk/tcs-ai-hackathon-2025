@@ -9,7 +9,7 @@
 
 const AS_OF = "2026-11-29";
 
-const L = (name, url, by, checked = "loaded") => ({ name, url, by, checked });
+const L = (/** @type {string} */ name, /** @type {string} */ url, /** @type {string} */ by, /** @type {string} */ checked = "loaded") => ({ name, url, by, checked });
 
 const LINKS = {
   nse: L("NSE India", "https://www.nseindia.com/", "NSE", "unchecked"),
@@ -46,7 +46,7 @@ const LINKS = {
 };
 
 /** The topics whose facts change: what to confirm, and where. */
-const RULES = {
+/** @type {Record<string, { title: string, verify: string, links: string[] }>} */ const RULES = {
   ipo: { title: "IPO, FPO, OFS and SME rules", verify: "Application limits, lot values, allotment and listing timelines and SME IPO conditions.", links: ["sebi", "sebi-investor", "nse", "bse"] },
   regulators: { title: "Regulators, participants and their rules", verify: "Who regulates what, registration categories, shareholding rules and current SEBI regulations.", links: ["sebi", "sebi-investor", "nse", "bse", "nsdl", "cdsl"] },
   orders: { title: "Order types and order rules", verify: "Which order types the exchange and your broker accept today, and their conditions.", links: ["nse", "nse-circulars", "bse"] },
@@ -71,12 +71,12 @@ const RULES = {
 };
 
 /** The Tools module's own links, beside its chapters. */
-const TOOL_LINKS = { m15c1: ["nse", "bse", "sebi", "sebi-investor"], m15c2: ["tradingview", "kite"], m15c3: ["sensibull", "opstra"], m15c4: ["chartink", "moneycontrol", "screener", "tijori"] };
+/** @type {Record<string, string[]>} */ const TOOL_LINKS = { m15c1: ["nse", "bse", "sebi", "sebi-investor"], m15c2: ["tradingview", "kite"], m15c3: ["sensibull", "opstra"], m15c4: ["chartink", "moneycontrol", "screener", "tijori"] };
 
-const link = (id) => (LINKS[id] ? { id, ...LINKS[id] } : null);
+const link = (/** @type {string} */ id) => (LINKS[id] ? { id, ...LINKS[id] } : null);
 
 /** The cards a chapter carries. */
-function cardsFor(chapter) {
+function cardsFor(/** @type {Chapter} */ chapter) {
   const out = (chapter.rules || []).filter((id) => RULES[id]).map((id) => ({ id, title: RULES[id].title, verify: RULES[id].verify, links: RULES[id].links.map(link).filter(Boolean), asOf: AS_OF }));
   const tools = TOOL_LINKS[chapter.id];
   if (tools) out.unshift({ id: "tools", title: "The sites this chapter is about", verify: "Features, plans and prices change; the site itself is the authority.", links: tools.map(link).filter(Boolean), asOf: AS_OF });
@@ -89,10 +89,15 @@ function cardsFor(chapter) {
  */
 const CHANGING = /\b(lot size|expir(?:y|e|es|ed|ing)|stt|securities transaction tax|stamp duty|brokerage|gst|margin requirement|price band|circuit (?:breaker|limit|filter)|settlement cycle|repo rate|reverse repo|market (?:hours|timings?)|pre-open|session (?:runs|opens|closes|timings?))\b/i;
 const FIGURE = /(\d{1,2}:\d{2}|\d+(?:\.\d+)?\s?(?:%|percent\b|am\b|a\.m|pm\b|p\.m)|\b(?:monday|tuesday|wednesday|thursday|friday)\b|\blot size\b[^.]{0,50}?\b(?:is|of|at)\s+\d+|₹\s?\d+\s+(?:per order|brokerage))/i;
-function needsCheck(text) {
+function needsCheck(/** @type {string} */ text) {
   return String(text || "")
     .split(/(?<=[.!?])\s+|\n+/)
     .some((s) => CHANGING.test(s) && FIGURE.test(s));
 }
 
 module.exports = { AS_OF, LINKS, RULES, cardsFor, needsCheck, link };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./curriculum").ChFixedRow} ChFixedRow */
+/** @typedef {NonNullable<ReturnType<typeof link>>} LinkOut */
+/** @typedef {{ title: string, subs: { number: string, title: string }[], terms: string[], rules: string[], figures: string[], note: string, kind: string, fixed: ChFixedRow[], module: number, id: string, number: string }} Chapter */

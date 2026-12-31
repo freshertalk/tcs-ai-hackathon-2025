@@ -32,24 +32,22 @@ const TABLE = "market/shots.json";
 const SLIP = "trading/slippage.json";
 const KEEP_DAYS = 200;
 const IST = 5.5 * 3600000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOf = (ms) => {
+const { num, r2, istDate } = require("./figures");
+const minuteOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const dayStart = (date) => Date.parse(`${date}T00:00:00Z`) - IST;
-const fail = (message, code = "invalid", status = 409) => Object.assign(new Error(message), { code, status });
-const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
-const roundTo = (x, step) => r2(Math.round(x / step) * step);
+const dayStart = (/** @type {string} */ date) => Date.parse(`${date}T00:00:00Z`) - IST;
+const fail = (/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 409) => Object.assign(new Error(message), { code, status });
+const clone = (/** @type {OddsOut} */ v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+const roundTo = (/** @type {number} */ x, /** @type {number} */ step) => r2(Math.round(x / step) * step);
 
 /** What the board shows of the measurement: what was said against what happened, and which ways out paid. */
-const saidOf = (rec) => {
-  const w = rec.walk || {};
+const saidOf = (/** @type {ReadOut} */ rec) => {
+  /** @type {Partial<NonNullable<typeof rec.walk>>} */ const w = rec.walk || {};
   return { rows: (w.calibration || []).map((b) => ({ from: b.from, to: b.to, n: b.n, said: b.said, happened: b.happened, lo: b.lo, hi: b.hi, ok: b.ok })), picked: w.picked && w.picked.n ? { n: w.picked.n, hitPct: w.picked.hitPct, avgR: w.picked.avgR, perWeek: w.picked.perWeek } : null };
 };
-const exitsOf = (rec) => {
+const exitsOf = (/** @type {ReadOut} */ rec) => {
   const all = rec.exits && rec.exits.rows && rec.exits.rows["*"];
   return all ? [...all.early, ...all.hold].map((x) => ({ id: x.id, kind: x.kind, name: x.name, text: x.text, keep: x.keep, why: x.why })) : [];
 };
@@ -61,19 +59,31 @@ class Sniper {
    * @param group    (id) → { symbols } of a Watchlist group   @param suggest () → [symbols] of the morning list
    * @param tell     ({ id, kind, level, title, text, symbol, paper, phone }) → a critical alert, and the phone
    */
-  constructor({ core, scanner, chat, trading, market, docs, group = null, suggest = null, tell = () => {}, publish = () => {}, now = () => Date.now(), log = console, isTradingDay = () => true }) {
-    Object.assign(this, { core, scanner, chat, trading, market, docs, groupOf: group, suggestOf: suggest, tell, publish, now, log, isTradingDay });
-    this.mem = new Map(); // "SBIN|long" → the state machine's memory
-    this.rowsNow = new Map(); // symbol → what the board shows
-    this._cards = new Map(); // symbol → { at, card }
-    this._shield = new Map();
+  constructor(/** @type {ConstructorArgs} */ { core, scanner, chat, trading, market, docs, group = null, suggest = null, tell = () => {}, publish = () => {}, now = () => Date.now(), log = console, isTradingDay = () => true }) {
+    this.core = core;
+    this.scanner = scanner;
+    this.chat = chat;
+    this.trading = trading;
+    this.market = market;
+    this.docs = docs;
+    this.groupOf = group;
+    this.suggestOf = suggest;
+    this.tell = tell;
+    this.publish = publish;
+    this.now = now;
+    this.log = log;
+    this.isTradingDay = isTradingDay;
+    /** @type {Map<string, Memory>} */ this.mem = new Map(); // "SBIN|long" → the state machine's memory
+    /** @type {Map<string, RowOut>} */ this.rowsNow = new Map(); // symbol → what the board shows
+    /** @type {Map<string, { at: number, card: Card2 }>} */ this._cards = new Map(); // symbol → { at, card }
+    /** @type {Map<string, { key: string, at: number, res: Res }>} */ this._shield = new Map();
     this._day = "";
     this._busy = false;
     this._print = "";
     this._tableAt = "";
     this._table = null;
-    this._lookAt = new Map();
-    this._nowR = new Map(); // open shots: how far ahead or behind, in units of risk
+    /** @type {Map<string, number | { at: number, readAt: number }>} */ this._lookAt = new Map();
+    /** @type {Map<string, number>} */ this._nowR = new Map(); // open shots: how far ahead or behind, in units of risk
     this._lastError = "";
     this._reading = null;
   }
@@ -85,33 +95,33 @@ class Sniper {
   settings() {
     return S.clean(this._doc().settings || {}, S.DEFAULTS);
   }
-  setSettings(input) {
+  setSettings(/** @type {{ stocks: string[] }} */ input) {
     const next = S.clean(input, this.settings());
     this.docs.write(DOC, { ...this._doc(), settings: next });
     for (const sym of [...this.rowsNow.keys()]) if (!this.watched(next).includes(sym)) this.rowsNow.delete(sym);
     this._changed(true);
     return next;
   }
-  watched(cfg = this.settings()) {
+  watched(/** @type {CleanOut} */ cfg = this.settings()) {
     let more = [];
     if (cfg.group && this.groupOf) {
       try {
-        more = (this.groupOf(cfg.group) || {}).symbols || [];
+        more = this.groupOf(cfg.group)?.symbols || [];
       } catch (_) {
         more = [];
       }
     }
     return [...new Set([...cfg.stocks, ...more])].filter((s) => S.SYMBOL_RE.test(s)).slice(0, S.MAX_STOCKS);
   }
-  shots({ days = 90 } = {}) {
+  shots(/** @type {{ days?: number }} */ { days = 90 } = {}) {
     const from = istDate(this.now() - days * 86400000);
-    return (this.docs.items(SHOTS) || []).filter((r) => r.date >= from).sort((a, b) => a.at - b.at);
+    return (this.docs.items(SHOTS) || []).filter((/** @type {Shape} */ r) => r.date >= from).sort((/** @type {number} */ a, b) => a.at - b.at);
   }
-  _save(rec) {
+  _save(/** @type {Shape} */ rec) {
     this.docs.putItems(SHOTS, [rec]);
   }
-  _get(id) {
-    const rec = (this.docs.items(SHOTS) || []).find((r) => r.id === id);
+  _get(/** @type {string} */ id) {
+    const rec = (this.docs.items(SHOTS) || []).find((/** @type {Shape} */ r) => r.id === id);
     if (!rec) throw fail("There is no such shot.", "not_found", 404);
     return rec;
   }
@@ -140,7 +150,7 @@ class Sniper {
     if (this._reading) this.scanner.off("read", this._reading);
     this._reading = null;
   }
-  _oops(err) {
+  _oops(/** @type {unknown} */ err) {
     const text = err && err.message ? err.message : String(err);
     if (text !== this._lastError) this.log.error(`[sniper] ${text}`);
     this._lastError = text;
@@ -148,8 +158,8 @@ class Sniper {
 
   /** The market's and each sector's mean move from the open: the same figure the odds were measured with. */
   _ground() {
-    const all = [];
-    const by = new Map();
+    /** @type {number[]} */ const all = [];
+    /** @type {Map<string, number[]>} */ const by = new Map();
     for (const [sym, r] of this.scanner.rows) {
       if (!r.ready || !num(r.f.last) || !num(r.f.dayOpen) || !(r.f.dayOpen > 0)) continue;
       const mv = (r.f.last / r.f.dayOpen - 1) * 100;
@@ -159,7 +169,7 @@ class Sniper {
       if (!by.has(sec)) by.set(sec, []);
       by.get(sec).push(mv);
     }
-    const mean = (xs) => (xs.length ? r2(xs.reduce((a, x) => a + x, 0) / xs.length) : null);
+    const mean = (/** @type {number[]} */ xs) => (xs.length ? r2(xs.reduce((a, x) => a + x, 0) / xs.length) : null);
     return { market: all.length >= 20 ? mean(all) : null, sectors: new Map([...by].map(([k, xs]) => [k, mean(xs)])) };
   }
 
@@ -182,7 +192,7 @@ class Sniper {
       if (!cfg.enabled || !this.isTradingDay(today) || min < 555 || min >= sessionFor(today).closeMin) return;
       const ground = this._ground();
       const list = this.watched(cfg);
-      const core = new Set(this.core.core().map((c) => c.id));
+      const core = new Set(this.core.core().map((/** @type {ChooseCoreRow} */ c) => c.id));
       let reads = 0;
       for (const symbol of list) {
         const row = this.scanner.rows.get(symbol);
@@ -190,8 +200,8 @@ class Sniper {
           this.rowsNow.set(symbol, { symbol, state: "idle", side: null, missing: row ? row.reason || "The scanner is still reading this stock." : "Set-ups are read for NIFTY 100 stocks only, so this one cannot become ready.", checks: [], followed: Boolean(row) });
           continue;
         }
-        const fired = (row.f.setups || []).filter((s) => core.has(s.id));
-        const near = ["long", "short"].some((side) => S.RANK[(this.mem.get(`${symbol}|${side}`) || {}).state || "idle"] >= 2);
+        const fired = (row.f.setups || []).filter((/** @type {Shape2} */ s) => core.has(s.id));
+        const near = ["long", "short"].some((side) => S.RANK[this.mem.get(`${symbol}|${side}`)?.state || "idle"] >= 2);
         const kept = this._cards.get(symbol);
         // a stock where something has fired is read every two seconds, the others every quarter of a minute
         if ((!kept || now - kept.at >= (fired.length || near ? 1900 : 15000)) && reads < 6) {
@@ -213,7 +223,7 @@ class Sniper {
     }
   }
 
-  async _judge(symbol, row, fired, ground, cfg, now) {
+  async _judge(/** @type {string} */ symbol, /** @type {{ ready: boolean, f: Shape3 }} */ row, /** @type {Shape2[]} */ fired, /** @type {GroundOut} */ ground, /** @type {CleanOut} */ cfg, /** @type {number} */ now) {
     const kept = this._cards.get(symbol);
     const card = kept && now - kept.at < 30000 ? kept.card : null;
     let quote = null;
@@ -222,7 +232,7 @@ class Sniper {
     } catch (_) {
       quote = null;
     }
-    const taken = this.shots({ days: 1 }).filter((r) => r.date === this._day && r.status === "taken");
+    const taken = this.shots({ days: 1 }).filter((/** @type {Shape} */ r) => r.date === this._day && r.status === "taken");
     let best = null;
     for (const side of ["long", "short"]) {
       const x = this._facts({ symbol, side, row, fired, card, quote, ground, cfg, now, taken });
@@ -241,10 +251,13 @@ class Sniper {
     this.rowsNow.set(symbol, best);
   }
 
-  /** After a restart: the side's last shot of the past fifteen minutes, still open or already answered, so it is not offered as new. */
-  _remembered(symbol, side, now) {
+  /**
+   * After a restart: the side's last shot of the past fifteen minutes, still open or already answered, so it is not offered as new.
+   * @returns {Memory}
+   */
+  _remembered(/** @type {string} */ symbol, /** @type {string} */ side, /** @type {number} */ now) {
     const r = this.shots({ days: 1 })
-      .filter((x) => x.symbol === symbol && x.side === side && now - x.at < 15 * 60000)
+      .filter((/** @type {Shape} */ x) => x.symbol === symbol && x.side === side && now - x.at < 15 * 60000)
       .pop();
     if (!r) return S.newMemory();
     const mem = { ...S.newMemory(), key: r.setup };
@@ -252,11 +265,11 @@ class Sniper {
   }
 
   /** The trade plan's own second opinion (a paid AI, under its need test and the spend guard). Never waited for. */
-  _second(symbol) {
+  _second(/** @type {string} */ symbol) {
     Promise.resolve(this.core.card(symbol, { trading: this.trading, record: false, source: "sniper", ai: true })).catch(() => {});
   }
 
-  _facts({ symbol, side, row, fired, card, quote, ground, cfg, now, taken }) {
+  _facts(/** @type {FactsArgs} */ { symbol, side, row, fired, card, quote, ground, cfg, now, taken }) {
     const f = row.f;
     const long = side === "long";
     // 30 Dec 2026: only the first fire of a set-up in a day is a shot (the odds table holds no other)
@@ -276,14 +289,14 @@ class Sniper {
     let qty = atPlan && card.size ? Math.min(card.size.qty, Math.floor(risk / atPlan.riskPerShare)) : 0;
     let sizeWhy = "";
     if (plan && !card.size) sizeWhy = card.gate && card.gate.reasons && card.gate.reasons.length ? card.gate.reasons[card.gate.reasons.length - 1].text : "No size can be worked out yet.";
-    const within = atPlan ? (long ? (d && d.a) || [] : (d && d.b) || []).filter((l) => l[0] > 0 && (long ? l[0] <= at.price : l[0] >= at.price)) : [];
+    const within = atPlan ? (long ? (d && d.a) || [] : (d && d.b) || []).filter((/** @type {number[]} */ l) => l[0] > 0 && (long ? l[0] <= at.price : l[0] >= at.price)) : [];
     const sector = sectorOf(symbol);
     const sectorPct = ground.sectors.has(sector) ? ground.sectors.get(sector) : null;
     const min = minuteOf(now);
     let odds = null;
     let shot = null;
     if (triggered && atPlan) {
-      const bars = (this.scanner.states.get(symbol) || {}).bars || [];
+      const bars = this.scanner.states.get(symbol)?.bars || [];
       const barMin = bars.length ? minuteOf(bars[bars.length - 1].t) + 5 : min;
       const m = T.money(atPlan, Math.max(1, qty || Math.floor(100000 / atPlan.entry)), costOf);
       const slipR = ((this._slipPct() / 100) * atPlan.entry * 2) / atPlan.riskPerShare;
@@ -310,11 +323,11 @@ class Sniper {
       sizeWhy,
       riskRs: risk,
       spreadR: plan && bid && ask ? r2((ask - bid) / plan.riskPerShare) : null,
-      depth: d ? within.reduce((a, l) => a + (Number(l[1]) || 0), 0) : null,
+      depth: d ? within.reduce((/** @type {number} */ a, /** @type {number[]} */ l) => a + (Number(l[1]) || 0), 0) : null,
       marketPct: ground.market,
       sectorPct,
       sector,
-      levels: S.levelsOf(f, S.settledRange((this.scanner.states.get(symbol) || {}).bars, now, dayStart(istDate(now)))),
+      levels: S.levelsOf(f, S.settledRange(this.scanner.states.get(symbol)?.bars, now, dayStart(istDate(now)))),
       event: card ? card.event : null,
       min,
       minsLeft: Math.round((sq - now) / 60000),
@@ -336,7 +349,7 @@ class Sniper {
   }
 
   /** The nearest price that would break something on this side: where the eye should be while nothing has triggered. */
-  _trigger(side, f) {
+  _trigger(/** @type {string} */ side, /** @type {Shape3} */ f) {
     const long = side === "long";
     const c = (long ? [["the opening range's high", f.orh], ["yesterday's high", f.pdh], ["today's high", f.dayHigh]] : [["the opening range's low", f.orl], ["yesterday's low", f.pdl], ["today's low", f.dayLow]]).filter(([, p]) => num(p) && (long ? p > f.last : p < f.last));
     if (!c.length) return null;
@@ -344,7 +357,7 @@ class Sniper {
     return { name, price: r2(price), awayPct: r2((Math.abs(price - f.last) / f.last) * 100) };
   }
 
-  _holds(symbol, simulated = this.chat.mode() !== "live") {
+  _holds(/** @type {string} */ symbol, /** @type {boolean} */ simulated = this.chat.mode() !== "live") {
     try {
       if (simulated) {
         const p = this.chat.paper.s && this.chat.paper.s.day === this._day ? this.chat.paper.s.pos[symbol] : null;
@@ -358,7 +371,7 @@ class Sniper {
   }
 
   /** Would the Loss Shield take it, and at what size? Asked at most every four seconds a stock. */
-  async _fit(x, now) {
+  async _fit(/** @type {Shape4} */ x, /** @type {number} */ now) {
     const key = `${x.symbol}|${x.side}|${x.at.price}|${x.qty}`;
     let hit = this._shield.get(x.symbol);
     if (!hit || hit.key !== key || now - hit.at >= 4000) {
@@ -375,7 +388,7 @@ class Sniper {
     if (hit.res.ok && hit.res.qty < x.qty) x.qty = hit.res.qty;
   }
 
-  _row(x, st) {
+  _row(/** @type {Shape4} */ x, /** @type {St} */ st) {
     return {
       symbol: x.symbol,
       side: x.lean ? x.side : null,
@@ -394,19 +407,19 @@ class Sniper {
       chaseR: x.at ? x.at.chase : null,
       trigger: x.triggered ? null : x.trigger,
       odds: x.odds ? { p: x.odds.p, enough: x.odds.enough, clears: x.odds.clears, words: x.odds.words } : null,
-      ok: x.checks.filter((c) => c.ok).length,
-      checks: x.checks.map(({ id, name, ok, text }) => ({ id, name, ok, text })),
+      ok: x.checks.filter((/** @type {Check} */ c) => c.ok).length,
+      checks: x.checks.map((/** @type {{ id: string, name: string, ok: boolean, text: string }} */ { id, name, ok, text }) => ({ id, name, ok, text })),
       followed: true,
     };
   }
 
   /* ------------------------------------------------------------------------------------------- a ready shot */
-  _ready(x, st, now, cfg) {
+  _ready(/** @type {Shape4} */ x, /** @type {St} */ st, /** @type {number} */ now, /** @type {CleanOut} */ cfg) {
     const p = x.atPlan;
     const m = T.money(p, x.qty, costOf) || {};
     const practice = !x.odds.enough;
     const long = x.side === "long";
-    const bars = (this.scanner.states.get(x.symbol) || {}).bars || [];
+    const bars = this.scanner.states.get(x.symbol)?.bars || [];
     const lastBar = bars[bars.length - 1] || null;
     const vwap = this.scanner.rows.get(x.symbol).f.vwap;
     const hm = new Date(now + IST).toISOString().slice(11, 16).replace(":", "");
@@ -443,7 +456,7 @@ class Sniper {
       charges: num(m.charges) ? r2(m.charges) : null,
       margin: x.card.margin && num(x.card.margin.required) ? r2((x.card.margin.required * x.qty) / Math.max(1, x.card.size.qty)) : null,
       odds: clone(x.odds),
-      checks: x.checks.map(({ id, name, text }) => ({ id, name, text })),
+      checks: x.checks.map((/** @type {{ id: string, name: string, text: string }} */ { id, name, text }) => ({ id, name, text })),
       market: x.marketPct,
       level: lastBar ? (long ? lastBar.l : lastBar.h) : null,
       right: num(vwap) && lastBar ? (lastBar.c - vwap) * (long ? 1 : -1) >= 0 : false,
@@ -457,7 +470,7 @@ class Sniper {
     this._tell({ id: `sniper:${rec.id}`, kind: "sniper", level: "warn", symbol: rec.symbol, paper: mode !== "live", phone: cfg.phone, title: `${rec.symbol}: a ${rec.side} shot is ready${mode === "live" ? "" : " (simulated)"}`, text: `${rec.setupName}, grade ${rec.grade}. ${long ? "Buy" : "Sell"} ${rec.qty} at ${T.px(rec.entry)} or better, stop ${T.px(rec.stop)}, target ${T.px(rec.target)}, risk ${T.rs(rec.riskRs)}. ${rec.odds.words}${rec.odds.enough ? "" : "."} Open the desk to take it within ${cfg.countdownSec} seconds, or let it pass.` });
   }
 
-  _tell(a) {
+  _tell(/** @type {Shape5} */ a) {
     try {
       this.tell(a);
     } catch (err) {
@@ -465,15 +478,15 @@ class Sniper {
     }
   }
 
-  _open(symbol, side) {
-    return this.shots({ days: 1 }).filter((r) => r.symbol === symbol && r.side === side && r.status === "open");
+  _open(/** @type {string} */ symbol, /** @type {string} */ side) {
+    return this.shots({ days: 1 }).filter((/** @type {Shape} */ r) => r.symbol === symbol && r.side === side && r.status === "open");
   }
-  _gone(symbol, side, how, why) {
+  _gone(/** @type {string} */ symbol, /** @type {string} */ side, /** @type {string} */ how, /** @type {string} */ why) {
     for (const r of this._open(symbol, side)) this._save({ ...r, status: how, endedAt: this.now(), endWhy: how === "lost" ? why : "It was not taken in time." });
   }
 
   /** The owner's press on a ready shot. `shown` is what the popup showed: nothing else is sent under it. */
-  async take(id, shown = {}, by = "") {
+  async take(/** @type {string} */ id, /** @type {Shown} */ shown = {}, /** @type {string} */ by = "") {
     const rec = this._get(id);
     const now = this.now();
     if (rec.status === "taken") throw fail("This shot was already sent.", "repeated");
@@ -502,7 +515,7 @@ class Sniper {
   }
 
   /** "Not this one", or "Not now" on a proposal about an open shot. */
-  pass(id, kind = "ready") {
+  pass(/** @type {string} */ id, /** @type {string} */ kind = "ready") {
     const rec = this._get(id);
     if (kind === "ready") {
       if (rec.status === "open") this._save({ ...rec, status: "passed", endedAt: this.now(), endWhy: "You passed on it." });
@@ -515,7 +528,7 @@ class Sniper {
 
   /* ------------------------------------------------------------------------------------------- an open shot */
   /** The proposals about a shot under way. Each names its own press. */
-  async act(id, kind, by = "") {
+  async act(/** @type {string} */ id, /** @type {string} */ kind, /** @type {string} */ by = "") {
     const rec = this._get(id);
     if (!rec.cardId || !rec.live) throw fail("This shot is over.", "closed");
     const a = this._ask(rec);
@@ -537,10 +550,10 @@ class Sniper {
   }
 
   /** A limit that leaves at the price on offer now, with 0.05% to spare. */
-  async _out(rec) {
+  async _out(/** @type {Shape} */ rec) {
     const q = (await this.market.quotes([rec.symbol])).quotes[rec.symbol];
     if (!q || !(q.last > 0)) throw fail(`No live price for ${rec.symbol} just now. Nothing was sent.`, "no_price", 503);
-    const d = q.depth || {};
+    /** @type {Partial<NonNullable<typeof q.depth>>} */ const d = q.depth || {};
     const long = rec.side === "long";
     const touch = long ? (d.b && d.b[0] && d.b[0][0] > 0 ? d.b[0][0] : q.last) : d.a && d.a[0] && d.a[0][0] > 0 ? d.a[0][0] : q.last;
     const step = rec.tick || 0.05;
@@ -548,15 +561,15 @@ class Sniper {
     return r2((long ? Math.floor(x / step + 1e-6) : Math.ceil(x / step - 1e-6)) * step);
   }
 
-  async _after(cfg, now) {
-    for (const rec of this.shots({ days: 1 }).filter((r) => r.live)) await this._look(rec, cfg, now).catch((err) => this._oops(err));
+  async _after(/** @type {CleanOut} */ cfg, /** @type {number} */ now) {
+    for (const rec of this.shots({ days: 1 }).filter((/** @type {Shape} */ r) => r.live)) await this._look(rec, cfg, now).catch((err) => this._oops(err));
   }
 
   /** One look at a shot under way: its orders, its price, what to propose. */
-  async _look(rec, cfg, now, read = false) {
+  async _look(/** @type {Shape} */ rec, /** @type {CleanOut} */ cfg, /** @type {number} */ now, /** @type {boolean} */ read = false) {
     const last = this._lookAt.get(rec.id) || { at: 0, readAt: 0 };
     if (!read && now - last.at < 2500) return;
-    const old = rec.view || {};
+    /** @type {Partial<NonNullable<typeof rec.view>>} */ const old = rec.view || {};
     // the live stream says most things; the book is read when something should have happened by now, and every 20 s
     const wants = read || now - last.readAt >= 20000 || (old.stop && old.stop.state === "sending" && now - last.readAt >= 4000);
     this._lookAt.set(rec.id, { at: now, readAt: wants ? now : last.readAt });
@@ -602,7 +615,7 @@ class Sniper {
    * Closed by something other than the shot's own orders (the end-of-day square-off, Kite, the Risk Guardian, the Exit Guard): the fills
    * that did it, from the order book, so the shot still gets its result (28 Dec 2026: it was left out of the record).
    */
-  async _elsewhere(rec, v, need) {
+  async _elsewhere(/** @type {Shape} */ rec, /** @type {ViewOut} */ v, /** @type {number} */ need) {
     let book;
     try {
       book = await (v.simulated ? this.chat.paper.orders() : this.trading.orders());
@@ -614,7 +627,7 @@ class Sniper {
     const rows = (Array.isArray(book) ? book : [])
       .filter((o) => o.symbol === rec.symbol && o.side === side && o.product === "MIS" && o.filled > 0 && o.average > 0 && !own.has(String(o.id)) && istMs(o.placedAt) >= rec.takenAt - 1000)
       .sort((a, b) => istMs(a.placedAt) - istMs(b.placedAt));
-    const out = [];
+    /** @type {number[][]} */ const out = [];
     for (const o of rows) {
       const q = Math.min(o.filled, need);
       if (q > 0) out.push([q, o.average]);
@@ -624,7 +637,7 @@ class Sniper {
   }
 
   /** What to propose on an open shot, worked out from the closed 5-minute bars and the price now. Sends nothing. */
-  _manage(rec, cfg, now) {
+  _manage(/** @type {Shape} */ rec, /** @type {CleanOut} */ cfg, /** @type {number} */ now) {
     const sg = rec.side === "long" ? 1 : -1;
     const row = this.scanner.rows.get(rec.symbol);
     const st = this.scanner.states.get(rec.symbol);
@@ -634,7 +647,7 @@ class Sniper {
     this._nowR.set(rec.id, r2(((last - rec.fill) * sg) / risk)); // kept aside: a moving price is not a change worth saving
     this.table();
     const rules = X.rulesFor(this._exits, rec.setup);
-    rec.rules = { measured: rules.measured, early: rules.early.map((v) => v.name), hold: rules.hold ? rules.hold.name : "" };
+    rec.rules = { measured: rules.measured, early: rules.early.map((/** @type {Check} */ v) => v.name), hold: rules.hold ? rules.hold.name : "" };
     // paper may use what has not been measured yet, and says so; a real position gets only what proved itself
     const paper = Boolean(rec.simulated);
     const half = rules.hold ? rules.hold.id === "half" : paper && cfg.half;
@@ -659,7 +672,7 @@ class Sniper {
     // a trailing stop that has moved up (for a short, down) is proposed at its new price
     if (c.armed && rules.hold && (rules.hold.id === "trail-atr" || rules.hold.id === "trail-bars")) {
       const three = st.bars.slice(-3);
-      const to = rules.hold.id === "trail-atr" ? rec.fill + sg * mfe * risk - sg * 2 * P.atr[i] : sg > 0 ? Math.min(...three.map((b) => b.l)) : Math.max(...three.map((b) => b.h));
+      const to = rules.hold.id === "trail-atr" ? rec.fill + sg * mfe * risk - sg * 2 * P.atr[i] : sg > 0 ? Math.min(...three.map((/** @type {BarsSinceRow} */ b) => b.l)) : Math.max(...three.map((b) => b.h));
       const cur = rec.view && rec.view.stop.trigger;
       if (num(to) && num(cur) && (to - cur) * sg > 0.2 * risk && (last - to) * sg > 0) rec.trailTo = roundTo(to, rec.tick || 0.05);
       // a price proposed earlier that no longer tightens (the stop was moved past it by hand), or that the market has passed, goes
@@ -667,12 +680,15 @@ class Sniper {
     }
   }
 
-  /** The one proposal a shot under way has now, the most urgent first, or null. */
-  _ask(rec) {
+  /**
+   * The one proposal a shot under way has now, the most urgent first, or null.
+   * @returns {AskResult | null}
+   */
+  _ask(/** @type {Shape} */ rec) {
     if (!rec.live || !rec.view) return null;
     const v = rec.view;
-    const said = rec.declined || {};
-    const quiet = (k, mins = 10) => said[k] && this.now() - said[k] < mins * 60000;
+    /** @type {Partial<NonNullable<typeof rec.declined>>} */ const said = rec.declined || {};
+    const quiet = (/** @type {string} */ k, /** @type {number} */ mins = 10) => said[k] && this.now() - said[k] < mins * 60000;
     const busy = [v.half, v.close].some((x) => x && !x.done);
     const base = { shotId: rec.id, symbol: rec.symbol, side: rec.side, simulated: v.simulated, nowR: this._nowR.has(rec.id) ? this._nowR.get(rec.id) : null, quantity: v.left, fill: rec.fill || null };
     if (busy || !(v.left > 0)) return null;
@@ -686,9 +702,9 @@ class Sniper {
   }
 
   /** For the Exit Guard (trading/exitguard-rules.js protect): a real, losing shot that a proved rule says to leave. */
-  leaveFor(key) {
+  leaveFor(/** @type {string} */ key) {
     const symbol = String(key || "").split(":")[1];
-    const rec = this.shots({ days: 1 }).find((r) => r.live && !r.simulated && r.symbol === symbol && r.leave);
+    const rec = this.shots({ days: 1 }).find((/** @type {ReadR1} */ r) => r.live && !r.simulated && r.symbol === symbol && r.leave);
     return rec ? { rule: rec.leave.rule, text: rec.leave.text } : null;
   }
 
@@ -700,7 +716,7 @@ class Sniper {
    * One fill against the price expected, kept for the board. 30 Dec 2026: the figure the costs use is no longer worked out here from the
    * shots alone; it is measured on every real order of the owner (server/realfeedback.js), which writes it into this record.
    */
-  slip({ symbol, side, kind, expected, filled, qty = 0, paper = false }) {
+  slip(/** @type {{ symbol: string, side: string, kind: string, expected: number, filled: number, qty?: number, paper?: boolean }} */ { symbol, side, kind, expected, filled, qty = 0, paper = false }) {
     const pct = S.slipOf({ side, expected, filled });
     if (pct === null || Math.abs(pct) > 5) return null;
     const cur = this.docs.read(SLIP, null) || { rows: [] };
@@ -711,7 +727,7 @@ class Sniper {
     return pct;
   }
   /** A real stop order that filled (Zerodha's stream): expected at its trigger. */
-  noteOrder(o) {
+  noteOrder(/** @type {Shape6} */ o) {
     if (!o || String(o.status).toUpperCase() !== "COMPLETE" || !/^SL/.test(String(o.order_type || "")) || !(Number(o.trigger_price) > 0)) return;
     if (this._noted === o.order_id) return; // Zerodha repeats the last message now and then
     this._noted = o.order_id;
@@ -720,15 +736,15 @@ class Sniper {
   slippage() {
     const s = this.docs.read(SLIP, null);
     const rows = s && s.rows ? s.rows : [];
-    const cut = (list) => ({ n: list.length, avgPct: list.length ? Math.round((list.reduce((a, r) => a + r.pct, 0) / list.length) * 1000) / 1000 : null });
-    const by = (list, f) => {
-      const m = new Map();
+    const cut = (/** @type {ListRow[]} */ list) => ({ n: list.length, avgPct: list.length ? Math.round((list.reduce((a, r) => a + r.pct, 0) / list.length) * 1000) / 1000 : null });
+    const by = (/** @type {ListRow[]} */ list, /** @type {(r: ListRow) => string} */ f) => {
+      /** @type {Map<string, ListRow[]>} */ const m = new Map();
       for (const r of list) m.set(f(r), [...(m.get(f(r)) || []), r]);
       return [...m].map(([k, l]) => ({ key: k, ...cut(l) })).sort((a, b) => b.n - a.n);
     };
-    const real = rows.filter((r) => !r.paper);
+    const real = rows.filter((/** @type {ReadRow2} */ r) => !r.paper);
     const src = COSTS.slipSource();
-    return { used: src.pct, measured: src.measured, from: src.measured ? src.text : (s && s.from) || src.text, real: { ...cut(real), entry: cut(real.filter((r) => r.kind === "entry")), stop: cut(real.filter((r) => r.kind === "stop")) }, paper: cut(rows.filter((r) => r.paper)), byStock: by(real, (r) => r.symbol).slice(0, 12), byTime: by(real, (r) => S.bucketOf(r.min)) };
+    return { used: src.pct, measured: src.measured, from: src.measured ? src.text : (s && s.from) || src.text, real: { ...cut(real), entry: cut(real.filter((/** @type {ListRow} */ r) => r.kind === "entry")), stop: cut(real.filter((/** @type {ListRow} */ r) => r.kind === "stop")) }, paper: cut(rows.filter((/** @type {ReadRow2} */ r) => r.paper)), byStock: by(real, (r) => r.symbol).slice(0, 12), byTime: by(real, (r) => S.bucketOf(r.min)) };
   }
 
   /* ------------------------------------------------------------------------------------------- once a minute */
@@ -751,7 +767,7 @@ class Sniper {
     const now = this.now();
     const today = istDate(now);
     let n = 0;
-    for (const r of this.shots({ days: 6 }).filter((x) => !x.outcome)) {
+    for (const r of this.shots({ days: 6 }).filter((/** @type {Shape} */ x) => !x.outcome)) {
       const end = squareOffAt(dayStart(r.date) + 6 * 3600000);
       const done = now >= end;
       const seen = this._lookAt.get(`s:${r.id}`) || 0;
@@ -777,10 +793,10 @@ class Sniper {
     const t = this.table();
     if (!t) return;
     const since = this._measured && this._measured.at ? Date.parse(this._measured.at) : 0;
-    const live = this.shots({ days: KEEP_DAYS }).filter((r) => r.outcome && num(r.outcome.r) && r.at >= since).map((r) => ({ setup: r.setup, side: r.side, backdrop: r.backdrop, R: r.outcome.r, how: r.outcome.how }));
+    const live = this.shots({ days: KEEP_DAYS }).filter((/** @type {Shape} */ r) => r.outcome && num(r.outcome.r) && r.at >= since).map((/** @type {Shape} */ r) => ({ setup: r.setup, side: r.side, backdrop: r.backdrop, R: r.outcome.r, how: r.outcome.how }));
     const found = O.demote({ cells: t.cells }, live);
     const doc = this._doc();
-    const was = doc.demoted || {};
+    /** @type {Partial<NonNullable<typeof doc.demoted>>} */ const was = doc.demoted || {};
     if (Object.keys(found).join() === Object.keys(was).join()) return;
     this.docs.write(DOC, { ...doc, demoted: found });
     for (const [k, d] of Object.entries(found)) {
@@ -791,7 +807,7 @@ class Sniper {
   }
 
   /* ------------------------------------------------------------------------------------------- what the pages read */
-  _shotView(r) {
+  _shotView(/** @type {Shape} */ r) {
     const { checks, odds, view, declined, ...rest } = r;
     return { ...rest, nowR: this._nowR.has(r.id) && r.live ? this._nowR.get(r.id) : null, odds: odds ? { p: odds.p, enough: odds.enough, words: odds.words } : null, orders: view || null };
   }
@@ -799,7 +815,7 @@ class Sniper {
   asks() {
     const now = this.now();
     const mode = this.chat.mode();
-    const out = [];
+    /** @type {OutRow[]} */ const out = [];
     for (const r of this.shots({ days: 1 })) {
       if (r.date !== istDate(now)) continue;
       const a = this._ask(r);
@@ -807,17 +823,17 @@ class Sniper {
       if (r.status !== "open" || now >= r.until || (r.practice && mode === "live")) continue;
       out.push({ id: `${r.id}:ready`, kind: "ready", shotId: r.id, symbol: r.symbol, side: r.side, mode, simulated: mode !== "live", practice: r.practice, until: r.until, at: r.at, setup: r.setupName, proof: r.proof, why: r.why, grade: r.grade, order: { quantity: r.qty, price: r.entry, stop: r.stop, target: r.target, touch: r.touch, riskRs: r.riskRs, gainRs: r.gainRs, charges: r.charges, margin: r.margin, rr: r.rr }, odds: r.odds, checks: r.checks, cancels: r.cancels, second: r.second || "" });
     }
-    return out.sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)));
+    return out.sort((/** @type {number} */ a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)));
   }
 
   record() {
     const all = this.shots({ days: 90 });
-    const sum = (list) => {
+    const sum = (/** @type {Shape[]} */ list) => {
       const s = list.filter((r) => r.outcome && num(r.outcome.r));
       return { ready: list.length, graded: s.length, hits: s.filter((r) => r.outcome.how === "target").length, avgR: s.length ? r2(s.reduce((a, r) => a + r.outcome.r, 0) / s.length) : null, totalR: s.length ? r2(s.reduce((a, r) => a + r.outcome.r, 0)) : null };
     };
-    const real = all.filter((r) => !r.practice);
-    return { all: sum(real), taken: sum(real.filter((r) => r.status === "taken")), left: sum(real.filter((r) => r.status !== "taken")), practice: sum(all.filter((r) => r.practice)) };
+    const real = all.filter((/** @type {Shape} */ r) => !r.practice);
+    return { all: sum(real), taken: sum(real.filter((/** @type {Shape} */ r) => r.status === "taken")), left: sum(real.filter((/** @type {Shape} */ r) => r.status !== "taken")), practice: sum(all.filter((/** @type {Shape} */ r) => r.practice)) };
   }
 
   view() {
@@ -827,7 +843,7 @@ class Sniper {
     const list = this.watched(cfg);
     const table = this.table();
     const fams = table && table.families ? [...table.families.values()] : [];
-    const shots = this.shots({ days: 1 }).filter((r) => r.date === today);
+    const shots = this.shots({ days: 1 }).filter((/** @type {Shape} */ r) => r.date === today);
     const min = minuteOf(now);
     const open = this.isTradingDay(today) && min >= 555 && min < sessionFor(today).closeMin;
     let suggested = [];
@@ -847,7 +863,7 @@ class Sniper {
       rows: list.map((s) => this.rowsNow.get(s) || { symbol: s, state: "idle", side: null, missing: open ? "Waiting for the first reading." : "", checks: [], followed: true }),
       asks: this.asks(),
       suggested,
-      today: { taken: shots.filter((r) => r.status === "taken").length, max: cfg.maxShots, ready: shots.filter((r) => !r.practice).length, practice: shots.filter((r) => r.practice).length, shots: shots.map((r) => this._shotView(r)).reverse() },
+      today: { taken: shots.filter((/** @type {Shape} */ r) => r.status === "taken").length, max: cfg.maxShots, ready: shots.filter((/** @type {Shape} */ r) => !r.practice).length, practice: shots.filter((/** @type {Shape} */ r) => r.practice).length, shots: shots.map((/** @type {Shape} */ r) => this._shotView(r)).reverse() },
       measured: this._measured ? { ...this._measured, kinds: fams.length, proven: fams.filter((f) => f.pass).length } : null,
       demoted: this._doc().demoted || {},
       record: this.record(),
@@ -856,8 +872,8 @@ class Sniper {
   }
 
   /** Tells the pages only when something they show has changed. A price on its own is not such a thing: they have it live. */
-  _changed(force = false) {
-    const print = JSON.stringify([[...this.rowsNow.values()].map((r) => [r.symbol, r.side, r.state, r.setup, r.grade, r.checks.map((c) => (c.ok ? 1 : 0)).join("")]), this.shots({ days: 1 }).map((r) => [r.id, r.status, r.live, r.half, r.reached, r.leave && r.leave.rule, r.trailTo, r.view && [r.view.entry.status, r.view.stop.state, r.view.left]])]);
+  _changed(/** @type {boolean} */ force = false) {
+    const print = JSON.stringify([[...this.rowsNow.values()].map((r) => [r.symbol, r.side, r.state, r.setup, r.grade, r.checks.map((/** @type {RowCheck} */ c) => (c.ok ? 1 : 0)).join("")]), this.shots({ days: 1 }).map((/** @type {Shape} */ r) => [r.id, r.status, r.live, r.half, r.reached, r.leave && r.leave.rule, r.trailTo, r.view && [r.view.entry.status, r.view.stop.state, r.view.left]])]);
     if (!force && print === this._print) return;
     this._print = print;
     this.publish();
@@ -870,3 +886,55 @@ class Sniper {
 }
 
 module.exports = { Sniper, SHOTS, DOC };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./chattrade/engine").ChatTrade>} ChatTrade */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./scanner").Scanner>} Scanner */
+/** @typedef {InstanceType<typeof import("./tradecore").TradeCore>} TradeCore */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./chattrade/shots").ViewOut} ViewOut */
+/** @typedef {import("./types/records").Stored} ReadOut */
+/** @typedef {import("./types/records").Stored} ReadR1 */
+/** @typedef {import("./types/records").Stored} ReadRow2 */
+/** @typedef {import("./live").PublishOut} PublishOut */
+/** @typedef {import("./market/service").QuotesQuotesSBIN} QuotesQuotesSBIN */
+/** @typedef {import("./market/shotodds").OddsOut} OddsOut */
+/** @typedef {import("./market/since").BarsSinceRow} BarsSinceRow */
+/** @typedef {import("./market/sniper").CleanOut} CleanOut */
+/** @typedef {import("./market/sniper").PlanAtOut} PlanAtOut */
+/** @typedef {import("./market/sniper").PriceOfOut} PriceOfOut */
+/** @typedef {import("./market/tradecore").ChooseCoreRow} ChooseCoreRow */
+/** @typedef {import("./trading/service").ShieldFitOut} ShieldFitOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<Sniper["_trigger"]>>} TriggerOut */
+/** @typedef {{ core: TradeCore, scanner: Scanner, chat: ChatTrade, trading: TradingService, market: MarketService, docs: FileDocs, group?: ((id: string) => unknown) | null, suggest?: (() => unknown[]) | null, tell?: (a: number) => void, publish?: () => PublishOut, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
+/** @typedef {{ id: string, date: string, at: number, until: number, symbol: string, side: string, setup: string, setupName: string, proof: string, why: string, grade: string, backdrop: string, bucket: string, band: string, practice: boolean, status: string, entry: number, planEntry: number, stop: number, target: number, riskPerShare: number, rr: number, tick: number, holdMin: number | null, touch: number, qty: number, riskRs: number, gainRs: number, charges: number, margin: null, odds: Odds, checks: { id: string, name: string, text: string }[], market: number, level: number, right: boolean, cancels: string, takenAt?: number, endedAt?: number, endWhy?: string, cardId?: string, simulated?: boolean, live?: boolean, view?: View, fill: number, fillAt?: number, rules?: { measured: boolean, early: unknown[], hold: string }, half?: boolean, reached?: boolean, barAt?: number, closeTouch?: number, stopped?: boolean, overAt?: number, real?: { exit: number, net: number, r: number }, outcome: Outcome }} Shape */
+/** @typedef {{ known: boolean, enough: boolean, clears: boolean, p: number | null, lo: number | null, hi: number | null, n: number, hits?: number, days: number, independent?: number, avgR: number | null, breakEven: number | null, family?: Family, words: string, range?: string, why: string }} Odds */
+/** @typedef {{ key: string, n: number, days: number, avgR: number, t: number, tried: number, pass: boolean }} Family */
+/** @typedef {{ cardId: string, simulated: boolean, symbol: string, side: string, sentAt: string, entry: Entry, stop: Stop, half: Entry | null, close: Entry | null, left: number }} View */
+/** @typedef {{ quantity: number, price: number, status: string, filled: number, average: number, error: string, withdrawn?: boolean, orderId?: string, done?: string, stopTo?: number }} Entry */
+/** @typedef {{ orderId: string, trigger: number, state: string, status: string, error: string, average: number, filled: number }} Stop */
+/** @typedef {{ how: string, price: number, r: number, grossR: number, costR: number, mfeR: number, maeR: number, at: number }} Outcome */
+/** @typedef {{ id: string, name: string, side: string, entry: number, stop: number, target: number, quality: number }} Shape2 */
+/** @typedef {{ last: number, dayOpen: number, vwap: number, tickAge: number, chgPct: number, orh: number, orl: number, pdh: number, pdl: number, dayHigh: number, dayLow: number, pivots: Record<string, never>, setups: Shape2[] }} Shape3 */
+/** @typedef {NonNullable<ReturnType<Sniper["_ground"]>>} GroundOut */
+/** @typedef {{ symbol: string, grade: string, side: string, plan: Plan, setup: { id: string, name: string, why: string }, size: { qty: number, riskRs: number, charges: number }, gate: { allowed: boolean, reasons: string[] }, event: { level: string, text: string } | null, margin: null }} Card2 */
+/** @typedef {{ side: string, entry: number, stop: number, target: number, riskPerShare: number, rr: number, tickSize: number, source: string, holdMin: number | null }} Plan */
+/** @typedef {{ symbol: string, side: string, row: { ready: boolean, f: Shape3 }, fired: Shape2[], card: Card2, quote: QuotesQuotesSBIN, ground: GroundOut, cfg: CleanOut, now: number, taken: Shape[] }} FactsArgs */
+/** @typedef {{ symbol: string, side: string, lean: boolean, key: string, setup: { id: string, name: string, why: string } | null, triggered: boolean, again: null, grade: string | null, plan: Plan | null, atPlan: PlanAtOut | null, at: PriceOfOut | null, last: number, chgPct: number, qty: number, sizeWhy: string, riskRs: number, spreadR: number | null, depth: number, marketPct: number, sectorPct: number, sector: string, levels: { name: string, price: number }[], event: { level: string, text: string } | null, min: number, minsLeft: number, shield: ShieldFitOut | null, odds: OddsOut | null, shot: Shot | null, quoteAgeSec: number, taken: number, stoppedOut: boolean, open: boolean, trigger: TriggerOut | null, card: Card2, checks?: Check[] }} Shape4 */
+/** @typedef {{ setup: string, side: string, backdrop: string, bucket: string, band: string, rr: number, costR: number }} Shot */
+/** @typedef {{ id: string, name: string, ok?: boolean, text: string, kind: string, hard?: boolean }} Check */
+/** @typedef {{ memory: Memory, state: string, missing: string, became: string | null }} St */
+/** @typedef {{ state: string, since: number, okN: number, badN: number, until: number, key: string, quietKey: string, quietUntil: number }} Memory */
+/** @typedef {{ id: string, kind: string, level: string, symbol: string, paper: boolean, phone: boolean, title: string, text: string }} Shape5 */
+/** @typedef {{ quantity: number, price: number, stop: number, mode: string }} Shown */
+/** @typedef {{ order_id: string, parent_order_id?: null, status: string, status_message?: string, variety?: string, exchange?: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product?: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price?: number, trigger_price?: number, average_price?: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string }} Shape6 */
+/** @typedef {{ at: number, min: number, symbol: string, side: string, kind: string, expected: number, filled: number, qty: number, pct: number, paper: boolean }} ListRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<Sniper["_row"]>>["checks"]>[number]} RowCheck */
+/** @typedef {NonNullable<ReturnType<Sniper["_row"]>>} RowOut */
+/** @typedef {{ ok: boolean, qty: number, text: string, standing: boolean }} Res */
+/** @typedef {{ id: string, kind: string, shotId: string, symbol: string, side: string, mode?: string, simulated: boolean, practice?: boolean, until?: number, at?: number, setup?: string, proof?: string, why?: string, grade?: string, order?: Order, odds?: Odds, checks: { id: string, name: string, text: string }[], cancels?: string, second?: string, nowR?: number, quantity?: number, fill: number, title?: string, text?: string, yes?: string, act?: string }} OutRow */
+/** @typedef {{ quantity: number, price: number, stop: number, target: number, touch: number, riskRs: number, gainRs: number, charges: number, margin: null, rr: number }} Order */
+/** @typedef {{ shotId: string, symbol: string, side: string, simulated: boolean, nowR: number, quantity: number, fill: number, kind: string, title: string, text: string, yes: string, act: string, urgent?: undefined, trigger?: undefined }} AskResult */

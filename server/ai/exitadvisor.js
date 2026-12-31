@@ -82,19 +82,19 @@ const LEVELS_SCHEMA = {
   },
 };
 
-const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const price = (x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null);
+const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const price = (/** @type {number | null} */ x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null);
 
-const subjectOf = (snapshot) => (snapshot && snapshot.position ? { symbol: snapshot.position.symbol, last: snapshot.position.last } : null);
+const subjectOf = (/** @type {Snapshot} */ snapshot) => (snapshot && snapshot.position ? { symbol: snapshot.position.symbol, last: snapshot.position.last } : null);
 
 /**
  * What is wrong with the prices of an exit opinion (30 Dec 2026, server/ai/grounded.js): the stop belongs on the losing side of
  * the last price and no further away than the coach's, and both prices must be ones that were sent.
  */
-function exitProblems(d, snapshot, ctx) {
+function exitProblems(/** @type {Shape} */ d, /** @type {Snapshot} */ snapshot, /** @type {ContextOfOut} */ ctx) {
   const pos = (snapshot && snapshot.position) || {};
   const coach = snapshot && snapshot.deskExitCoach ? snapshot.deskExitCoach.stop : null;
-  const out = [];
+  /** @type {string[]} */ const out = [];
   const stop = price(d && d.stop);
   const exit = price(d && d.exit_price);
   const long = pos.side !== "short";
@@ -107,7 +107,7 @@ function exitProblems(d, snapshot, ctx) {
 }
 
 class ExitAdvisor {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
   }
 
@@ -117,12 +117,12 @@ class ExitAdvisor {
 
   /**
    * @param snapshot what the flight deck gathered for one position
-   * @returns { action, exitPrice, stop, confidence, reason, watch, by, cached } or null when no model answered
+   * Returns { action, exitPrice, stop, confidence, reason, watch, by, cached } or null when no model answered
    */
-  async advise(snapshot, { fresh = false } = {}) {
+  async advise(/** @type {Snapshot} */ snapshot, /** @type {{ fresh?: boolean }} */ { fresh = false } = {}) {
     const ctx = G.contextOf(snapshot, { last: snapshot && snapshot.position ? snapshot.position.last : null });
     const askedAt = this.ai.now ? this.ai.now() : 0;
-    const ask = (more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(markOutside(snapshotView(snapshot)))}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
+    const ask = (/** @type {string} */ more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(markOutside(snapshotView(snapshot)))}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
     const { answer: r, problems } = await G.askTwice(ask, (a) => (a.data ? exitProblems(a.data, snapshot, ctx) : []));
     if (!r.data) return null;
     // "hold" and "tighten" are followed as the position held on for thirty minutes, the other two as closing it now; beside it the
@@ -141,7 +141,7 @@ class ExitAdvisor {
       reason: [str(d.reason, 400), problems.length ? G.PLAN_NOTE : "", late ? late.note : ""].filter(Boolean).join(" "),
       watch: str(d.watch, 240),
       by: r.by[0] || "AI",
-      cached: (r.tried || []).some((t) => t.ok && t.cached),
+      cached: (r.tried || []).some((/** @type {Shape2} */ t) => t.ok && t.cached),
     };
   }
 
@@ -149,14 +149,14 @@ class ExitAdvisor {
    * The exit levels of one position, chosen by id from the desk's level map. The answer is raw:
    * the flight deck checks it (trading/exitlevels.js `verify`) before anything is shown.
    * @param snapshot what the flight deck gathered, with `levelMap`
-   * @returns { targets: [{ anchor, price, why }], stop: { anchor, price, why }, reversal: { anchor, sign },
+   * Returns { targets: [{ anchor, price, why }], stop: { anchor, price, why }, reversal: { anchor, sign },
    *            outlook, confidence, summary, by, cached } or null when no model answered
    */
-  async research(snapshot, { fresh = false } = {}) {
+  async research(/** @type {unknown} */ snapshot, /** @type {{ fresh?: unknown }} */ { fresh = false } = {}) {
     const r = await askDefault(this.ai, { system: LEVELS_SYSTEM, user: `The position and the desk's level map now:\n${JSON.stringify(markOutside(snapshotView(snapshot)))}\n\nWhere should this trade be exited?`, schema: LEVELS_SCHEMA, maxTokens: 4000, effort: "medium", timeoutSec: 60, fresh, subject: subjectOf(snapshot) });
     if (!r.data) return null;
     const d = r.data;
-    const one = (x) => (x && typeof x === "object" ? { anchor: str(x.anchor, 8), price: price(x.price), why: str(x.why, 240) } : null);
+    const one = (/** @type {unknown} */ x) => (x && typeof x === "object" ? { anchor: str(x.anchor, 8), price: price(x.price), why: str(x.why, 240) } : null);
     return {
       targets: (Array.isArray(d.targets) ? d.targets : []).map(one).filter(Boolean).slice(0, 4),
       stop: one(d.stop),
@@ -174,3 +174,10 @@ require("./brains").register("exit", SYSTEM, "Exit advisor (Execution Lab)");
 require("./brains").register("exit-levels", LEVELS_SYSTEM, "Exit levels research (Execution Lab)");
 
 module.exports = { ExitAdvisor, SYSTEM, SCHEMA, exitProblems };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("./grounded").ContextOfOut} ContextOfOut */
+/** @typedef {{ position: { symbol: string, side: string, last: number }, deskExitCoach: { stop: number }, levels: unknown[] }} Snapshot */
+/** @typedef {{ action: string, exit_price: number, stop: number, confidence: string, reason: string, watch: string }} Shape */
+/** @typedef {{ id: string, name: string, ok: boolean, ms: number }} Shape2 */

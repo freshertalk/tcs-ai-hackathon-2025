@@ -8,8 +8,9 @@
 const { monitorEventLoopDelay } = require("node:perf_hooks");
 
 const KEEP = 2048;
-const r1 = (x) => Math.round(x * 10) / 10;
+const { round1: r1 } = require("./figures");
 
+/** @param {string} name @param {Labels} [labels] */
 function nameOf(name, labels) {
   if (!labels) return name;
   const parts = Object.keys(labels)
@@ -18,37 +19,40 @@ function nameOf(name, labels) {
   return parts.length ? `${name}{${parts.join(",")}}` : name;
 }
 
-function summary(values, count, sum) {
+/** @returns {SummaryResult} */
+function summary(/** @type {number[]} */ values, /** @type {number} */ count, /** @type {number} */ sum) {
   if (!values.length) return { n: count || 0 };
   const s = [...values].sort((a, b) => a - b);
-  const at = (p) => s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
+  const at = (/** @type {number} */ p) => s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
   return { n: count, recent: s.length, p50: r1(at(50)), p95: r1(at(95)), p99: r1(at(99)), max: r1(s[s.length - 1]), mean: r1(sum / Math.max(1, count)) };
 }
 
 class Metrics {
-  constructor({ now = () => Date.now() } = {}) {
+  constructor(/** @type {{ now?: () => number }} */ { now = () => Date.now() } = {}) {
     this.now = now;
     this.startedAt = now();
-    this.counters = new Map();
-    this.gauges = new Map(); // name → number or () => number
-    this.hists = new Map(); // name → { values, i, count, sum }
+    /** @type {Map<string, number>} */ this.counters = new Map();
+    /** @type {Map<string, unknown>} */ this.gauges = new Map(); // name → number or () => number
+    /** @type {Map<string, Hist>} */ this.hists = new Map(); // name → { values, i, count, sum }
     this.loop = null;
   }
 
+  /** @param {string} name @param {number} [n] @param {Labels} [labels] */
   inc(name, n = 1, labels) {
     const k = nameOf(name, labels);
     this.counters.set(k, (this.counters.get(k) || 0) + n);
   }
 
-  set(name, value, labels) {
+  set(/** @type {string} */ name, /** @type {unknown} */ value, /** @type {unknown} */ labels) {
     this.gauges.set(nameOf(name, labels), value);
   }
 
   /** A gauge read only when the snapshot is taken. */
-  gauge(name, fn, labels) {
+  gauge(/** @type {string} */ name, /** @type {unknown} */ fn, /** @type {unknown} */ labels) {
     this.gauges.set(nameOf(name, labels), fn);
   }
 
+  /** @param {string} name @param {number} value @param {Labels} [labels] */
   observe(name, value, labels) {
     if (!Number.isFinite(value)) return;
     const k = nameOf(name, labels);
@@ -64,7 +68,7 @@ class Metrics {
   }
 
   /** Time an async job into a histogram (ms). */
-  async time(name, fn, labels) {
+  async time(/** @type {string} */ name, /** @type {unknown} */ fn, /** @type {unknown} */ labels) {
     const t0 = process.hrtime.bigint();
     try {
       return await fn();
@@ -84,14 +88,14 @@ class Metrics {
     }
   }
 
-  hitRatio(prefix) {
+  hitRatio(/** @type {string} */ prefix) {
     const hit = this.counters.get(`${prefix}.hit`) || 0;
     const miss = this.counters.get(`${prefix}.miss`) || 0;
     return hit + miss ? Math.round((hit / (hit + miss)) * 1000) / 10 : null;
   }
 
   snapshot() {
-    const gauges = {};
+    /** @type {Record<string, unknown>} */ const gauges = {};
     for (const [k, v] of this.gauges) {
       try {
         gauges[k] = typeof v === "function" ? v() : v;
@@ -99,7 +103,7 @@ class Metrics {
         gauges[k] = null;
       }
     }
-    const hist = {};
+    /** @type {Record<string, SummaryOut>} */ const hist = {};
     for (const [k, h] of this.hists) hist[k] = summary(h.values, h.count, h.sum);
     const m = process.memoryUsage();
     const loop = this.loop
@@ -121,3 +125,10 @@ class Metrics {
 const metrics = new Metrics();
 
 module.exports = { Metrics, metrics, nameOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ cache?: string, kind?: string, result?: string, reason?: string, bucket?: string, lane?: string, step?: string, how?: string }} Labels */
+/** @typedef {NonNullable<ReturnType<Metrics["snapshot"]>>} SnapshotOut */
+/** @typedef {{ values: number[], i: number, count: number, sum: number }} Hist */
+/** @typedef {NonNullable<ReturnType<typeof summary>>} SummaryOut */
+/** @typedef {{ n: number, recent: number, p50: number, p95: number, p99: number, max: number, mean: number }} SummaryResult */

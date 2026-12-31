@@ -15,7 +15,7 @@ const IST = 5.5 * 3600 * 1000;
 const EVERY_MS = 5 * 60 * 1000;
 
 /** Monday–Friday, 9:10 AM to 11:59 PM IST (holidays simply have no trades). */
-function captureWindow(ms) {
+function captureWindow(/** @type {number} */ ms) {
   const d = new Date(ms + IST);
   const day = d.getUTCDay();
   const m = d.getUTCHours() * 60 + d.getUTCMinutes();
@@ -23,7 +23,7 @@ function captureWindow(ms) {
 }
 
 class JournalCapture {
-  constructor({ trading, market, now = () => Date.now(), log = console, every = EVERY_MS }) {
+  constructor(/** @type {ConstructorArgs} */ { trading, market, now = () => Date.now(), log = console, every = EVERY_MS }) {
     this.trading = trading;
     this.market = market;
     this.now = now;
@@ -31,7 +31,7 @@ class JournalCapture {
     this.every = every;
     this.timer = null;
     this.busy = false;
-    this.last = { at: null, day: null, trades: 0, added: 0, error: "" };
+    /** @type {LastState} */ this.last = { at: null, day: null, trades: 0, added: 0, error: "" };
     this.after = null; // () => void, after each read (30 Dec 2026: realfeedback.js measures the new fills)
   }
 
@@ -56,7 +56,7 @@ class JournalCapture {
   }
 
   /** One read of today's trades. force: outside the window too (a page asked for it). */
-  async tick({ force = false } = {}) {
+  async tick(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this.busy) return null;
     if (!force && !captureWindow(this.now())) return null;
     if (!this.market.kiteAuth || !this.market.kiteAuth()) return null;
@@ -94,3 +94,10 @@ class JournalCapture {
 }
 
 module.exports = { JournalCapture, captureWindow };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ trading: TradingService, market: MarketService, now?: () => number, log?: Log, every?: number }} ConstructorArgs */
+/** @typedef {{ at: null, day: null, trades: number, added: number, error: string }} LastState */

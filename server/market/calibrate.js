@@ -19,50 +19,53 @@
 
 const { buildOutlook, W } = require("./outlook");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
-const sd = (xs) => {
+const { num, r2 } = require("../figures");
+const mean = (/** @type {number[]} */ xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+const sd = (/** @type {number[]} */ xs) => {
   if (xs.length < 2) return 0;
   const m = mean(xs);
   return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1));
 };
 const BUCKETS = [
-  { id: "strong-down", label: "≤ −40", test: (s) => s <= -40 },
-  { id: "down", label: "−40 to −22", test: (s) => s > -40 && s <= -22 },
-  { id: "weak-down", label: "−22 to −8", test: (s) => s > -22 && s <= -8 },
-  { id: "flat", label: "−8 to +8", test: (s) => s > -8 && s < 8 },
-  { id: "weak-up", label: "+8 to +22", test: (s) => s >= 8 && s < 22 },
-  { id: "up", label: "+22 to +40", test: (s) => s >= 22 && s < 40 },
-  { id: "strong-up", label: "≥ +40", test: (s) => s >= 40 },
+  { id: "strong-down", label: "≤ −40", test: (/** @type {number} */ s) => s <= -40 },
+  { id: "down", label: "−40 to −22", test: (/** @type {number} */ s) => s > -40 && s <= -22 },
+  { id: "weak-down", label: "−22 to −8", test: (/** @type {number} */ s) => s > -22 && s <= -8 },
+  { id: "flat", label: "−8 to +8", test: (/** @type {number} */ s) => s > -8 && s < 8 },
+  { id: "weak-up", label: "+8 to +22", test: (/** @type {number} */ s) => s >= 8 && s < 22 },
+  { id: "up", label: "+22 to +40", test: (/** @type {number} */ s) => s >= 22 && s < 40 },
+  { id: "strong-up", label: "≥ +40", test: (/** @type {number} */ s) => s >= 40 },
 ];
-const bucketOf = (score) => (BUCKETS.find((b) => b.test(score)) || BUCKETS[3]).id;
+const bucketOf = (/** @type {number} */ score) => (BUCKETS.find((b) => b.test(score)) || BUCKETS[3]).id;
 
 /**
  * Grade the outlook across a set of stocks.
- * @param series  [{ symbol, daily: [{ t, o, h, l, c }] oldest first }]
- * @param opts    { lookback: sessions per stock to grade (default 220), minHistory: bars before the first graded session (default 80) }
+ * @param series - [{ symbol, daily: [{ t, o, h, l, c }] oldest first }]
+ * @param opts - { lookback: sessions per stock to grade (default 220), minHistory: bars before the first graded session (default 80) }
  */
+/** @param {{ symbol: string, daily: DayBar[] }[]} series @param {{ lookback: number }} [opts] */
 function calibrate(series, opts) {
   return summarise((series || []).flatMap((s) => gradeStock(s, opts)));
 }
 
 /** One stock's graded sessions: the slow half. A server that has pages to answer takes a breath after each stock (server/autopilot.js). */
-function gradeStock({ symbol, daily }, { lookback = 220, minHistory = 80 } = {}) {
-  const rows = [];
+function gradeStock(/** @type {{ symbol: string, daily: DayBar[] }} */ { symbol, daily }, /** @type {{ lookback?: number, minHistory?: number }} */ { lookback = 220, minHistory = 80 } = {}) {
+  /** @type {Row[]} */ const rows = [];
   if (!Array.isArray(daily) || daily.length < minHistory + 5) return rows;
   for (let i = Math.max(minHistory, daily.length - 1 - lookback); i < daily.length - 1; i += 1) {
     const o = buildOutlook({ candles: daily.slice(0, i + 1), forming: false });
     if (!o || !o.available) continue;
     const next = daily[i + 1];
     const cc = (next.c / daily[i].c - 1) * 100; // the next close against this close
-    rows.push({ symbol, date: String(next.t).slice(0, 10), score: o.score, comps: o.components.map((c) => ({ id: c.id, vote: c.vote })), cc });
+    rows.push({ symbol, date: String(next.t).slice(0, 10), score: o.score, comps: o.components.map((/** @type {Shape} */ c) => ({ id: c.id, vote: c.vote })), cc });
   }
   return rows;
 }
 
-/** What the graded sessions of all stocks say. */
-function summarise(rows) {
+/**
+ * What the graded sessions of all stocks say.
+ * @returns {SummariseResult}
+ */
+function summarise(/** @type {Row[]} */ rows) {
   const n = rows.length;
   if (n < 60) return { available: false, reason: `Only ${n} graded sessions: too few to say how reliable the outlook is.`, n };
 
@@ -108,11 +111,21 @@ function summarise(rows) {
 }
 
 /** What the record says about one lean, in a sentence — "when the lean was this strong, ...". */
-function sentenceFor(cal, score) {
+function sentenceFor(/** @type {null} */ cal, /** @type {number} */ score) {
   if (!cal || !cal.available || !num(score)) return "";
-  const b = cal.buckets.find((x) => x.id === bucketOf(score));
+  const b = cal.buckets.find((/** @type {SummariseBucket} */ x) => x.id === bucketOf(score));
   if (!b || b.n < 15 || !num(b.upPct)) return "";
   return `When the outlook's lean was ${b.label} (${b.n} past sessions across ${cal.overall.stocks} stocks), the next session closed higher ${b.upPct}% of the time, ${b.avgPct >= 0 ? "+" : ""}${b.avgPct}% on average; any next session closes higher ${cal.overall.baseUpPct}% of the time.`;
 }
 
 module.exports = { calibrate, gradeStock, summarise, sentenceFor, bucketOf, BUCKETS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */
+/** @typedef {{ symbol: string, date: string, score: number, comps: { id: string, vote: number }[], cc: number }} Row */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof summarise>>["buckets"]>[number]} SummariseBucket */
+/** @typedef {{ available: boolean, from?: string, to?: string, buckets?: Bucket[], overall?: Overall, voices?: Voice[], rule?: string, reason?: string, n?: number }} SummariseResult */
+/** @typedef {{ id: string, label: string, n: number, upPct: number, avgPct: number }} Bucket */
+/** @typedef {{ n: number, stocks: number, sessions: number, called: number, hitPct: number, baseUpPct: number, avgCalledPct: number, t: number }} Overall */
+/** @typedef {{ id: string, weight: number, n: number, hitPct: number, avgPct: number, t: number, multiplier: number, verdict: string }} Voice */

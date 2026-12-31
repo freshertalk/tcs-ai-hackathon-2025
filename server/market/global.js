@@ -16,9 +16,9 @@ const API = "https://financialmodelingprep.com/stable";
 const DOC = "market/global-feed.json";
 const CACHE = "market/global-cache.json";
 const IST = 5.5 * 3600 * 1000;
-const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const n = (x) => {
+const istDay = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { num } = require("../figures");
+const n = /** @param {number} [x] */ (x) => {
   const v = Number(x);
   return Number.isFinite(v) ? v : null;
 };
@@ -42,20 +42,26 @@ const HISTORY = ["spx", "ixic", "dax", "n225"]; // daily closes for the measured
 const DAILY_CAP = 240; // stays under the free plan's 250 calls a day
 
 /** Local weekday, minutes and date in a time zone. */
-function local(tz, ms) {
+function local(/** @type {string} */ tz, /** @type {number} */ ms) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", year: "numeric", month: "2-digit", day: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return { dow: p.weekday, mins: Number(p.hour) * 60 + Number(p.minute), date: `${p.year}-${p.month}-${p.day}` };
 }
-const toMins = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+const toMins = (/** @type {string} */ hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /** "live", "pre" (before today's open), "closed" (after the close or a weekend) — holidays are not known. */
-function sessionOf(m, ms) {
+function sessionOf(/** @type {Shape} */ m, /** @type {number} */ ms) {
   const l = local(m.tz, ms);
   if (l.dow === "Sat" || l.dow === "Sun") return "closed";
   if (l.mins < toMins(m.open)) return "pre";
   return l.mins < toMins(m.close) ? "live" : "closed";
 }
 
-/** One provider row, whatever its shape (quote, batch quote, short quote) → the desk's shape. */
+/**
+ * One provider row, whatever its shape (quote, batch quote, short quote) → the desk's shape.
+ * @param {Shape} m
+ * @param {GetRow | undefined} r
+ * @param {number} ms
+ * @returns {ShapeQuoteResult}
+ */
 function shapeQuote(m, r, ms) {
   if (!r) return { id: m.id, name: m.name, region: m.region, available: false };
   const last = n(r.price ?? r.lastPrice ?? r.close);
@@ -86,7 +92,7 @@ function shapeQuote(m, r, ms) {
 }
 
 class GlobalFeed {
-  constructor({ docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.secrets = secrets;
     this.fetch = fetchImpl;
@@ -127,7 +133,7 @@ class GlobalFeed {
   }
 
   /** Save or remove the owner's key. The key is never returned. */
-  setKey({ key, remove = false } = {}) {
+  setKey(/** @type {{ key?: string, remove?: boolean }} */ { key, remove = false } = {}) {
     const s = this._state();
     if (remove) {
       delete s.key;
@@ -155,7 +161,7 @@ class GlobalFeed {
     this.docs.write(DOC, s);
   }
 
-  async _get(path) {
+  async _get(/** @type {string} */ path) {
     const key = this._key();
     if (!key) throw Object.assign(new Error("No FMP key saved."), { code: "not_configured" });
     this._count();
@@ -182,14 +188,15 @@ class GlobalFeed {
   /**
    * Every followed index now. Kept 10 minutes while any of their exchanges is open (30 otherwise);
    * a failed read returns the last good one, marked stale.
+   * @returns {Promise<QuotesResult | Promise<unknown>>}
    */
-  async quotes({ refresh = false } = {}) {
+  async quotes(/** @type {{ refresh?: boolean }} */ { refresh = false } = {}) {
     if (!this.configured()) return { available: false, reason: "Add a Financial Modeling Prep API key to see the overseas indices.", markets: [] };
     const now = this.now();
     const cache = (this.docs && this.docs.read(CACHE, null)) || {};
     const anyLive = MARKETS.some((m) => sessionOf(m, now) === "live");
     const ttl = (anyLive ? 10 : 30) * 60000;
-    const restamp = (list) => list.map((q) => ({ ...q, session: sessionOf(MARKETS.find((m) => m.id === q.id), now) }));
+    const restamp = (/** @type {ReadMarket2[]} */ list) => list.map((q) => ({ ...q, session: sessionOf(MARKETS.find((m) => m.id === q.id), now) }));
     if (!refresh && cache.at && now - Date.parse(cache.at) < ttl && Array.isArray(cache.markets)) return { available: true, at: cache.at, markets: restamp(cache.markets), stale: false };
     if (this._busy) return this._busy;
     this._busy = (async () => {
@@ -230,7 +237,7 @@ class GlobalFeed {
     const day = istDay(this.now());
     if (cache.history && cache.historyDay === day) return cache.history;
     const from = new Date(this.now() - 400 * 86400000).toISOString().slice(0, 10);
-    const out = {};
+    /** @type {Record<string, { d: string, c: number }[]>} */ const out = {};
     for (const id of HISTORY) {
       const m = MARKETS.find((x) => x.id === id);
       try {
@@ -249,3 +256,14 @@ class GlobalFeed {
 }
 
 module.exports = { GlobalFeed, MARKETS, sessionOf, local };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadMarket2 */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {{ id: string, name: string, region: string, fmp: string, tz: string, open: string, close: string, inverse?: boolean }} Shape */
+/** @typedef {NonNullable<Awaited<ReturnType<GlobalFeed["_get"]>>>[number]} GetRow */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => unknown }, fetchImpl?: Function, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, region: string, available: boolean, last?: number, change?: number | null, changePct?: number, prevClose?: number, open?: null, high?: number | null, low?: number | null, volume?: number | null, asOf?: string, session?: string, inverse?: boolean, source?: string }} ShapeQuoteResult */
+/** @typedef {{ available: boolean, reason?: string, markets: MarketService[], at?: string, stale?: boolean }} QuotesResult */

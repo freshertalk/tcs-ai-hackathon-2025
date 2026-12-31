@@ -12,8 +12,8 @@
 const { AiError } = require("./client");
 const { outside } = require("./contract");
 
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {unknown} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const LESSON_SYSTEM = `You write ONE lesson for an intraday trader in Indian markets (NSE/BSE cash equities, with F&O context), for a private study wiki the trader keeps.
 
@@ -77,23 +77,23 @@ const DIGEST_SCHEMA = {
 };
 
 class LearnWriter {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
   }
 
   /**
    * @param area     the area's name
-   * @param pages    [{ title, rules: [..] }] the knowledge base's pages for the area
-   * @param updates  [{ key, by, title, at, text }] the newest official updates filed under it
-   * @param notes    [{ title, kind, body }] the owner's own learnings there
-   * @param reading  [{ id, name, url }] the official reading it may cite
+   * @param pages - [{ title, rules: [..] }] the knowledge base's pages for the area
+   * @param updates - [{ key, by, title, at, text }] the newest official updates filed under it
+   * @param notes - [{ title, kind, body }] the owner's own learnings there
+   * @param reading - [{ id, name, url }] the official reading it may cite
    */
-  async lesson({ area, pages = [], updates = [], notes = [], reading = [] }) {
+  async lesson(/** @type {{ area: string, pages?: unknown, updates?: unknown, notes?: unknown, reading?: string }} */ { area, pages = [], updates = [], notes = [], reading = [] }) {
     const client = this.ai._client(undefined, { job: true }); // no key → a clear error before anything is sent
     const material = {
       area,
       knowledgePages: pages.slice(0, 16).map((p) => ({ title: p.title, rules: (p.rules || []).slice(0, 10) })),
-      officialUpdates: updates.slice(0, 10).map((u) => ({ by: u.by, date: String(u.at || "").slice(0, 10), title: u.title, excerpt: str(u.text, 300) })),
+      officialUpdates: updates.slice(0, 10).map((/** @type {string} */ u) => ({ by: u.by, date: String(u.at || "").slice(0, 10), title: u.title, excerpt: str(u.text, 300) })),
       tradersOwnNotes: notes.slice(0, 12).map((n) => ({ kind: n.kind, title: n.title, text: str(n.body, 600) })),
       officialReading: reading.map((r) => ({ id: r.id, name: r.name })),
     };
@@ -119,14 +119,14 @@ class LearnWriter {
     };
   }
 
-  /** @param updates  [{ key, by, title, at, text, link }] */
-  async digest({ updates = [] }) {
+  /** @param updates - [{ key, by, title, at, text, link }] */
+  async digest(/** @type {{ updates?: unknown }} */ { updates = [] }) {
     const client = this.ai._client(undefined, { job: true });
-    const given = updates.slice(0, 30).map((u) => ({ key: u.key, by: u.by, date: String(u.at || "").slice(0, 10), title: u.title, excerpt: str(u.text, 300) }));
+    const given = updates.slice(0, 30).map((/** @type {string} */ u) => ({ key: u.key, by: u.by, date: String(u.at || "").slice(0, 10), title: u.title, excerpt: str(u.text, 300) }));
     const answer = await client.ask({ system: DIGEST_SYSTEM, user: `The updates:\n\n${JSON.stringify(outside(given), null, 1)}`, schema: DIGEST_SCHEMA, effort: "low", maxTokens: 3000 });
     const d = answer.data;
     if (!d || typeof d !== "object") throw new AiError("The model's answer was not in the expected format.", "bad_output", 502);
-    const byKey = new Map(updates.map((u) => [u.key, u]));
+    const byKey = new Map(updates.map((/** @type {string} */ u) => [u.key, u]));
     return {
       at: new Date(this.ai.now()).toISOString(),
       model: answer.model,
@@ -151,3 +151,6 @@ require("./brains").register("vinaypedia", LESSON_SYSTEM, "Vinaypedia lesson");
 require("./brains").register("vinaypedia", DIGEST_SYSTEM, "Vinaypedia digest of official updates");
 
 module.exports = { LearnWriter };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

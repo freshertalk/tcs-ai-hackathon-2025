@@ -16,14 +16,14 @@ const { nseOpen } = require("./alert-watch");
 const EVERY_MS = 15000;
 
 class DisciplineWatch {
-  constructor({ trading, now = () => Date.now(), log = console, every = EVERY_MS }) {
+  constructor(/** @type {{ trading: TradingService, now?: () => number, log?: Log, every?: number }} */ { trading, now = () => Date.now(), log = console, every = EVERY_MS }) {
     this.trading = trading;
     this.now = now;
     this.log = log;
     this.every = every;
     this.timer = null;
     this.busy = false;
-    this.last = { at: null, state: null, error: "" };
+    /** @type {{ at: null, state: string | null, error: string }} */ this.last = { at: null, state: null, error: "" };
   }
 
   start() {
@@ -68,3 +68,7 @@ class DisciplineWatch {
 }
 
 module.exports = { DisciplineWatch };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./types/http").Log} Log */

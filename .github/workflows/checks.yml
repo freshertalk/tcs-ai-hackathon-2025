@@ -33,6 +33,21 @@ jobs:
       - run: npm test
         working-directory: server
 
+  types: # TypeScript's strict rules over the plain JavaScript of server/ (docs/architecture/65); nothing is built from it
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: npm run types
+        working-directory: server
+
   pages:
     runs-on: ubuntu-latest
     timeout-minutes: 25

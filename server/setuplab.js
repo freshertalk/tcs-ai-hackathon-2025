@@ -30,7 +30,7 @@ const COSTS = require("./market/costs");
 const { VERSION: RULE } = require("./market/planner"); // a record made under other stops and targets is not this rule's record
 
 /** The round trip's charges in rupees: Zerodha-style intraday equity on NSE (the journal's own calculation). */
-function costOf(entry, exit, qty, long) {
+function costOf(/** @type {number} */ entry, /** @type {number} */ exit, /** @type {number} */ qty, /** @type {boolean} */ long) {
   const buy = (long ? entry : exit) * qty;
   const sell = (long ? exit : entry) * qty;
   const p = chargeParts({ exchange: "NSE", turnoverBuy: buy, turnoverSell: sell, intraday: true });
@@ -47,22 +47,21 @@ const WARM = 10; // sessions a stock needs behind it before its set-ups are read
 const YEAR = 370; // calendar days of the stored bars the record starts from
 const SLICE = 40; // sessions worked out in one go: about 50 ms of the server's one thread
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
+const { num, istDate } = require("./figures");
+const istMin = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (ms) => {
+const weekday = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST).getUTCDay();
   return d >= 1 && d <= 5;
 };
 const { sleep } = require("./heal");
 
-const RANK = { proven: 0, "not proven": 1, losing: 2 };
+/** @type {Record<string, number>} */ const RANK = { proven: 0, "not proven": 1, losing: 2 };
 
 class SetupLabError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -71,7 +70,7 @@ class SetupLabError extends Error {
 
 class SetupLab {
   /** @param members  server/members.js: who counts on which day   @param stored  async (symbol) → its stored year of 5-minute bars */
-  constructor({ market, ai = null, docs, now = () => Date.now(), log = console, universe = null, gapMs = GAP_MS, members = null, stored = null }) {
+  constructor(/** @type {ConstructorArgs} */ { market, ai = null, docs, now = () => Date.now(), log = console, universe = null, gapMs = GAP_MS, members = null, stored = null }) {
     this.members = members;
     this.stored = stored;
     this.market = market;
@@ -82,7 +81,7 @@ class SetupLab {
     this.fixedUniverse = universe;
     this.gapMs = gapMs;
     this.job = null; // { at, trigger, done, total, current, error }
-    this.timers = [];
+    /** @type {NodeJS.Timeout[]} */ this.timers = [];
     this._edges = null;
   }
 
@@ -106,25 +105,28 @@ class SetupLab {
   }
 
   /** Is the measurement older than the last finished session (the evening's run was missed)? For the supervisor. */
-  behind(lastSession) {
+  behind(/** @type {string} */ lastSession) {
     if (!this._live() || (this.job && !this.job.finishedAt)) return false;
     const last = this.docs.read(LAB, null);
     return !last || !last.at || last.rule !== RULE || istDate(Date.parse(last.at)) < lastSession;
   }
 
-  /** The saved record, each set-up with what has been proven of it, or { available: false }. */
+  /**
+   * The saved record, each set-up with what has been proven of it, or { available: false }.
+   * @returns {Rec}
+   */
   view() {
     const d = this.docs ? this.docs.read(LAB, null) : null;
     const job = this.job ? { ...this.job } : null;
     if (!d) return { available: false, running: Boolean(job && !job.finishedAt), job, reason: "Not measured yet: the lab runs by itself each weekday evening after the close while Zerodha is connected, or on Run now." };
     const p = this._proof();
-    const row = (r) => ({ ...r, earlier: (p.choice && p.choice.claims[r.key]) || null, later: (p.answer && p.answer.rows[r.key]) || null, proof: this._standing(p, r.key), words: LP.words(p.answer && p.answer.rows[r.key]) });
-    const summary = d.summary ? { ...d.summary, rows: (d.summary.rows || []).map(row).sort((x, y) => RANK[x.proof] - RANK[y.proof] || (y.later ? y.later.avgR || 0 : 0) - (x.later ? x.later.avgR || 0 : 0)) } : d.summary;
+    const row = (/** @type {Shape2} */ r) => ({ ...r, earlier: (p.choice && p.choice.claims[r.key]) || null, later: (p.answer && p.answer.rows[r.key]) || null, proof: this._standing(p, r.key), words: LP.words(p.answer && p.answer.rows[r.key]) });
+    const summary = d.summary ? { ...d.summary, rows: (d.summary.rows || []).map(row).sort((/** @type {Shape2} */ x, /** @type {Shape2} */ y) => RANK[x.proof] - RANK[y.proof] || (y.later ? y.later.avgR || 0 : 0) - (x.later ? x.later.avgR || 0 : 0)) } : d.summary;
     return { available: true, ...d, summary, proof: this._told(p), running: Boolean(job && !job.finishedAt), job };
   }
 
   /** The proof record of the trading rule in force (an empty one before the first run); `own`: a copy that may be changed. */
-  _proof({ own = false } = {}) {
+  _proof(/** @type {{ own?: boolean }} */ { own = false } = {}) {
     const p = this.docs ? (own ? this.docs.read(PROOF, null) : peek(this.docs, PROOF)) : null;
     const slip = COSTS.slipPct();
     // days added up at another slippage are not this record's: once the desk's own orders say it is a hundredth of a percent or more
@@ -133,17 +135,20 @@ class SetupLab {
     return p && p.rule === RULE && p.days && !other ? p : { rule: RULE, slip, days: {}, choice: null, answer: null };
   }
 
-  _standing(p, key) {
+  _standing(/** @type {PeekOut} */ p, /** @type {string} */ key) {
     const x = p.answer && p.answer.rows[key];
     return x ? x.proof : "not proven";
   }
 
-  /** How the proof was reached, in numbers and one sentence. */
-  _told(p) {
+  /**
+   * How the proof was reached, in numbers and one sentence.
+   * @returns {ToldResult}
+   */
+  _told(/** @type {PeekOut} */ p) {
     const n = Object.keys(p.days).length;
     const c = p.choice;
     const x = p.answer;
-    const count = (k) => (x ? Object.values(x.rows).filter((r) => r.proof === k).length : 0);
+    const count = (/** @type {string} */ k) => (x ? Object.values(x.rows).filter((r) => r.proof === k).length : 0);
     const later = c ? Object.keys(p.days).filter((d) => d >= c.cut).length : 0;
     const base = { sessions: n, cut: c ? c.cut : null, earlier: c ? c.sessions : 0, later: x ? x.sessions : 0, look: x ? x.look : 0, tries: x ? x.tries : c ? c.tries : 0, pays: count("proven"), loses: count("losing"), membership: p.membership || null };
     if (!c) return { ...base, text: `Nothing is proven yet: ${n} of the ${LP.RULES.first} sessions the proof needs.` };
@@ -156,7 +161,7 @@ class SetupLab {
   edges() {
     // kept until the lab runs again: the scanner asks several times a second, and the record is large
     if (!this._edges) {
-      const map = {};
+      /** @type {Record<string, unknown>} */ const map = {};
       const p = this._proof();
       for (const [key, r] of Object.entries((p.answer && p.answer.rows) || {})) if (r.n) map[key] = { n: r.n, days: r.days, winPct: r.winPct, avgR: r.avgR, proof: r.proof };
       this._edges = { map: Object.keys(map).length ? map : null };
@@ -164,7 +169,10 @@ class SetupLab {
     return this._edges.map;
   }
 
-  /** A short form for the AI (TradeAI's agent, the scanner's review). */
+  /**
+   * A short form for the AI (TradeAI's agent, the scanner's review).
+   * @returns {BriefResult}
+   */
   brief() {
     const d = this.docs ? this.docs.read(LAB, null) : null;
     if (!d || !d.summary) return { available: false };
@@ -174,12 +182,12 @@ class SetupLab {
       at: d.at,
       basis: d.basis,
       proof: this._told(p).text,
-      setups: (d.summary.rows || []).map((r) => ({ setup: r.name, side: r.side, standing: this._standing(p, r.key), record: LP.words(p.answer && p.answer.rows[r.key]) })),
+      setups: (d.summary.rows || []).map((/** @type {Shape2} */ r) => ({ setup: r.name, side: r.side, standing: this._standing(p, r.key), record: LP.words(p.answer && p.answer.rows[r.key]) })),
     };
   }
 
   /** Run the lab now (one run at a time). Resolves when it is done. */
-  run({ trigger = "itself" } = {}) {
+  run(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this.job && !this.job.finishedAt) throw new SetupLabError("The lab is already running.", "busy", 409);
     if (!this._live()) throw new SetupLabError("Connect Zerodha (live data) first: the lab reads its 5-minute history.", "not_connected", 409);
     const uni = this.universe();
@@ -193,7 +201,7 @@ class SetupLab {
     return p;
   }
 
-  async _run(uni) {
+  async _run(/** @type {string[]} */ uni) {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const to = new Date(this.now());
     const from = new Date(this.now() - DAYS * 86400000);
@@ -201,27 +209,27 @@ class SetupLab {
     // One that has left since is read too, one that has just joined is not given the weeks before
     const who = await this._who();
     if (who) uni = [...new Set([...uni, ...who.since(istDate(from.getTime()))])];
-    const member = (symbol, date) => !who || who.member(symbol, date);
+    const member = (/** @type {string} */ symbol, /** @type {string} */ date) => !who || who.member(symbol, date);
     const proof = await this._year(who);
     this.job.total = uni.length;
     this.job.done = 0;
-    const read = new Map(); // session → the stocks read for it, past their warm-up
-    const trades = [];
-    const days = new Set();
+    /** @type {Map<string, number>} */ const read = new Map(); // session → the stocks read for it, past their warm-up
+    /** @type {Trade[]} */ const trades = [];
+    /** @type {Set<string>} */ const days = new Set();
     let stocks = 0;
-    const failed = [];
+    /** @type {{ symbol: string, error: string }[]} */ const failed = [];
     for (const symbol of uni) {
       this.job.current = symbol;
       try {
         const it = await this.market._instrument(symbol);
-        const raw = await this.market._call((k) => k.historical(it.t, "5minute", from, to));
-        const bars = (raw || []).map((b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((b) => num(b.t));
+        const raw = await this.market._call((/** @type {{ historical: (tok: string) => Promise<DayBar[]> }} */ k) => k.historical(it.t, "5minute", from, to));
+        const bars = (raw || []).map((/** @type {Shape} */ b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((/** @type {Bar} */ b) => num(b.t));
         // today's unfinished session is left out: only whole sessions are measured
         const today = istDate(this.now());
         const whole = istMin(this.now()) < 930 ? bars.filter((b) => istDate(b.t) !== today) : bars;
         if (whole.length > 200) {
           stocks += 1;
-          const own = [...new Set(whole.map((b) => istDate(b.t)))];
+          const own = [...new Set(whole.map((/** @type {Bar} */ b) => istDate(b.t)))];
           for (const d of own) days.add(d);
           for (const d of own.slice(WARM)) if (member(symbol, d)) read.set(d, (read.get(d) || 0) + 1);
           for (const t of SU.backtest(whole, { symbol, cost: costOf })) if (member(symbol, t.date)) trades.push(t);
@@ -276,19 +284,19 @@ class SetupLab {
   }
 
   /** The proof record; when it does not reach back yet (the first run, a new trading rule), a year of it from the stored bars. */
-  async _year(who) {
+  async _year(/** @type {AsOfOut | null} */ who) {
     const p = this._proof({ own: true });
     if (p.year || !who || typeof this.stored !== "function") return p;
     const today = istDate(this.now());
     const from = istDate(this.now() - YEAR * 86400000);
     const uni = [...new Set([...this.universe(), ...who.since(from)])];
     this.job.total = uni.length;
-    const read = new Map();
-    const sums = {};
+    /** @type {Map<string, number>} */ const read = new Map();
+    /** @type {Record<string, Record<string, number[]>>} */ const sums = {};
     for (const symbol of uni) {
       this.job.current = `${symbol}, a year`;
       try {
-        const by = new Map(); // session → its bars; today's may not be whole
+        /** @type {Map<string, Bar[]>} */ const by = new Map(); // session → its bars; today's may not be whole
         for (const b of (await this.stored(symbol)) || []) {
           const d = istDate(b.t);
           if (d >= from && d < today) (by.get(d) || by.set(d, []).get(d)).push(b);
@@ -315,7 +323,7 @@ class SetupLab {
   }
 
   /** Decide what can be decided, and keep the record. */
-  _settle(p, who) {
+  _settle(/** @type {ProofOut} */ p, /** @type {AsOfOut | null} */ who) {
     const dates = Object.keys(p.days).sort();
     for (const d of dates.slice(0, Math.max(0, dates.length - LP.RULES.keep))) delete p.days[d];
     const next = LP.decide(p);
@@ -324,11 +332,11 @@ class SetupLab {
   }
 
   /** What is proven to pay and to lose, written into the trading-skills file every AI feature reads. */
-  _lessons(rec) {
+  _lessons(/** @type {Rec} */ rec) {
     if (!this.ai || !this.ai.playbook || !rec.summary) return;
     if (!rec.summary.rows.some((r) => r.n >= MIN_TRADES)) return;
     const p = this._proof();
-    const of = (proof) => rec.summary.rows.filter((r) => this._standing(p, r.key) === proof).map((r) => `- ${r.name}, ${r.side}: ${LP.words(p.answer && p.answer.rows[r.key])}.`);
+    const of = (/** @type {string} */ proof) => rec.summary.rows.filter((r) => this._standing(p, r.key) === proof).map((r) => `- ${r.name}, ${r.side}: ${LP.words(p.answer && p.answer.rows[r.key])}.`);
     const pays = of("proven");
     const loses = of("losing");
     const body = [
@@ -378,10 +386,32 @@ class SetupLab {
   }
 }
 
-function msOf(t) {
+function msOf(/** @type {string | number} */ t) {
   if (num(t)) return t;
   const x = String(t || "").replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
   return Date.parse(/[+-]\d{2}:\d{2}$|Z$/.test(x) ? x : `${x}+05:30`);
 }
 
 module.exports = { SetupLab, SetupLabError, SECTION, LAB, PROOF, costOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./types/records").Stored} PeekOut */
+/** @typedef {import("./market/asof").AsOfOut} AsOfOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<SetupLab["_proof"]>>} ProofOut */
+/** @typedef {{ t: string | number, o: number, h: number, l: number, c: number, v: number }} Shape */
+/** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log, universe?: null, gapMs?: number, members?: number | null, stored?: boolean | null }} ConstructorArgs */
+/** @typedef {{ key: string, id?: string, name?: string, side?: string, n: number, winPct?: number, avgR?: number, avgGrossR?: number, avgCostR?: number, totalR?: number, targets?: number, stops?: number, timed?: number, hours?: Shape2[], label?: string, earlier?: Earlier | null, later?: (ms?: number) => void | null, proof: string, words?: string }} Shape2 */
+/** @typedef {{ n?: number, sessions?: number, hitPct?: number, hitRange?: number[], avgR?: number, totalR?: number, profitFactor?: number | null, maxDrawdownR?: number, falsePct?: number, stopPct?: number, targetPct?: number, timePct?: number, t?: number | null, monthsUpPct?: number, tests?: number, levelTests?: number, mirrorTests?: number, holdPct?: number, mirrorPct?: number, edgePct?: number, undecidedPct?: number }} Earlier */
+/** @typedef {{ rule?: string, at: string, trigger?: string, sessions?: number, from?: string, to?: string, stocks?: number, trades?: number, failed?: unknown[], membership?: string, caution?: string, basis?: string, summary?: { all: Shape2, rows: Shape2[] }, available?: boolean, running?: boolean, job?: Job | null, reason?: string, proof: ToldOut }} Rec */
+/** @typedef {{ at: string, trigger: string, total: number, done: number, current: string, error: string, finishedAt: string }} Job */
+/** @typedef {NonNullable<ReturnType<SetupLab["_told"]>>} ToldOut */
+/** @typedef {{ symbol: string, id: string, side: string, date: string, min: number, how: string, rr: number, R: number, grossR: number, costR: number, hold?: number }} Trade */
+/** @typedef {{ sessions: number, cut: string | null, earlier: number, later: number, look: number, tries: number, pays: number, loses: number, membership: string | null, text: string }} ToldResult */
+/** @typedef {{ available: boolean, at: string, basis: string, proof: string, setups: Setup[] }} BriefResult */
+/** @typedef {{ setup: string, side: string, standing: string, record: string }} Setup */

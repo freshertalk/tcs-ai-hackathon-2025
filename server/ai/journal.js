@@ -7,17 +7,17 @@
 // later allowed to learn from.
 
 
-const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+const r2 = (/** @type {number} */ x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
 const MAX_ENTRIES = 400;
 const SWING_MAX_BARS = 20; // a swing plan that has not resolved in 20 sessions is closed at the market
 
 /**
  * What happened to one plan, given the bars that came after it.
  *
- * @param plan   { side: "long"|"short", entry, stop, target, entryType: "at_market"|"on_trigger" }
+ * @param plan - { side: "long"|"short", entry, stop, target, entryType: "at_market"|"on_trigger" }
  * @param bars   bars AFTER the plan was made, oldest first: { t, o, h, l, c }
- * @param opts   { expire: true when no more bars will ever come (the day is over / the window has passed) }
- * @returns { status, r, entryAt, exitAt, exitPrice, note }
+ * @param opts - { expire: true when no more bars will ever come (the day is over / the window has passed) }
+ * Returns { status, r, entryAt, exitAt, exitPrice, note }
  *   status: "pending" (not entered, still time) | "not-triggered" | "open" | "target" | "stop" | "expired"
  *   r: result in multiples of the planned risk (target +, stop −), or null when never entered
  *
@@ -25,12 +25,13 @@ const SWING_MAX_BARS = 20; // a swing plan that has not resolved in 20 sessions 
  *   • when a bar touches both the stop and the target, the stop is counted
  *   • a gap through the stop is filled at the open, so the loss can exceed −1R
  *   • the bar that triggers the entry can also stop it out
+ * @returns {Outcome}
  */
-function scorePlan(plan, bars, { expire = false } = {}) {
+function scorePlan(/** @type {Plan} */ plan, /** @type {DayBar[]} */ bars, /** @type {{ expire?: boolean }} */ { expire = false } = {}) {
   const long = plan.side === "long";
   const risk = Math.abs(plan.entry - plan.stop);
   if (!(risk > 0) || !Number.isFinite(plan.target)) return { status: "invalid", r: null, note: "The plan has no usable entry, stop or target." };
-  const rOf = (px) => r2(((long ? px - plan.entry : plan.entry - px) / risk));
+  const rOf = (/** @type {number} */ px) => r2(((long ? px - plan.entry : plan.entry - px) / risk));
   let entered = plan.entryType === "at_market";
   let entryAt = entered ? "at the time of the plan" : null;
 
@@ -64,8 +65,8 @@ function scorePlan(plan, bars, { expire = false } = {}) {
 }
 
 /** Wins, losses and average R over resolved plans. Small numbers prove little, and the caller says so. */
-function summarize(entries) {
-  const out = { total: 0, resolved: 0, target: 0, stop: 0, expired: 0, notTriggered: 0, pending: 0, rejected: 0, sumR: 0, avgR: null, winRatePct: null };
+function summarize(/** @type {Entry[]} */ entries) {
+  /** @type {Out} */ const out = { total: 0, resolved: 0, target: 0, stop: 0, expired: 0, notTriggered: 0, pending: 0, rejected: 0, sumR: 0, avgR: null, winRatePct: null };
   for (const e of entries) {
     for (const p of e.plans || []) {
       if (p.action === "no_trade") continue;
@@ -91,7 +92,7 @@ function summarize(entries) {
   return out;
 }
 // an expired plan closed in profit counts as a win
-function entriesWon(entries) {
+function entriesWon(/** @type {Entry[]} */ entries) {
   let n = 0;
   for (const e of entries) for (const p of e.plans || []) if (p.checkStatus !== "rejected" && p.outcome && p.outcome.status === "expired" && p.outcome.r > 0) n += 1;
   return n;
@@ -99,7 +100,7 @@ function entriesWon(entries) {
 
 class Journal {
   /** @param docs  the record store (server/docs.js); the journal is "ai/journal.json" */
-  constructor({ docs }) {
+  constructor(/** @type {{ docs: FileDocs }} */ { docs }) {
     this.docs = docs;
     const raw = docs.read("ai/journal.json", []);
     this.entries = Array.isArray(raw) ? raw : [];
@@ -109,7 +110,7 @@ class Journal {
     this.docs.write("ai/journal.json", this.entries);
   }
 
-  add(entry) {
+  add(/** @type {Entry} */ entry) {
     this.entries.push(entry);
     if (this.entries.length > MAX_ENTRIES) this.entries = this.entries.slice(-MAX_ENTRIES);
     this._save();
@@ -120,7 +121,7 @@ class Journal {
     this._save();
   }
 
-  list({ symbol = null, limit = 30 } = {}) {
+  list(/** @type {{ symbol?: string | null, limit?: number }} */ { symbol = null, limit = 30 } = {}) {
     const rows = symbol ? this.entries.filter((e) => e.symbol === symbol) : this.entries;
     return rows.slice(-limit).reverse();
   }
@@ -134,8 +135,8 @@ class Journal {
  * The same record, split by the model that wrote each plan. Models change; the yardstick does not:
  * every plan, whoever wrote it, is scored by the same arithmetic on the prices that followed.
  */
-function summarizeByModel(entries) {
-  const groups = new Map();
+function summarizeByModel(/** @type {AddOut[]} */ entries) {
+  /** @type {Map<string, unknown>} */ const groups = new Map();
   for (const e of entries) {
     const k = e.model || "unknown";
     if (!groups.has(k)) groups.set(k, []);
@@ -148,3 +149,17 @@ function summarizeByModel(entries) {
 }
 
 module.exports = { Journal, scorePlan, summarize, summarizeByModel, SWING_MAX_BARS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {NonNullable<NonNullable<ReturnType<Journal["add"]>>["plans"]>[number] & { take?: boolean, t1?: number }} AddPlan */
+/** @typedef {{ side: string, entry: number, stop: number, target: number, entryType: string }} Plan */
+/** @typedef {{ id?: string, at?: string, symbol?: string, source?: string, horizon?: string, provider?: string, model?: string, servedBy?: string, stance?: string, confidence?: string, summary?: string, evidence?: string[], risks?: string[], changeMind?: string[], skillsUsed?: string[], plans: Plan2[], lessons?: string[], context?: Context, knowledge?: { vote: number | null, cautions: number, notes: Note[] }, usage?: { inputTokens: number, outputTokens: number, cacheReadTokens: number }, learnedAt?: string | null }} Entry */
+/** @typedef {{ horizon?: string, action: string, side?: string | null, entryType?: string, entry?: number | null, stop?: number | null, targets?: number[], target?: number | null, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number, checks?: { name: string, ok: boolean, detail: string }[], checkStatus?: string, notes?: Note[], outcome?: Outcome | null }} Plan2 */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ status: string, r: number | null, entryAt?: string, exitAt?: string, exitPrice?: number, note?: string, scoredAt?: string }} Outcome */
+/** @typedef {{ last: number, atr: number, live: boolean, stale: boolean, phase: string, engineIntraday: string, engineSwing: string }} Context */
+/** @typedef {NonNullable<ReturnType<Journal["add"]>> & { repeated?: boolean }} AddOut */
+/** @typedef {NonNullable<ReturnType<typeof summarize>>} SummarizeOut */
+/** @typedef {{ total: number, resolved: number, target: number, stop: number, expired: number, notTriggered: number, pending: number, rejected: number, sumR: number, avgR: number | null, winRatePct: number | null }} Out */

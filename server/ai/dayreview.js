@@ -10,8 +10,8 @@
 const { AiError } = require("./client");
 const { unitOf, masked, withRupees, unitNote, PRIVATE_NOTE } = require("./private");
 
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const list = (/** @type {unknown[]} */ x, /** @type {number} */ max, /** @type {number} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const SYSTEM = `You review ONE trader's single trading day (Indian markets, mostly NSE equities, intraday). The trader reads it after the close to learn from it.
 
@@ -41,15 +41,15 @@ const SCHEMA = {
 };
 
 class DayReview {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
   }
 
   /** @param day  a Trade Analysis day report (analysis/day.js) */
-  async write(day) {
+  async write(/** @type {Day} */ day) {
     const client = this.ai._client(undefined, { job: true }); // no key → a clear error before anything is sent
     // 30 Dec 2026: amounts go out in R, never in rupees or numbers of shares; the page gets the rupees back below (private.js)
-    const sm = day.summary || {};
+    /** @type {Partial<NonNullable<typeof day.summary>>} */ const sm = day.summary || {};
     const unit = unitOf({ avgLoss: sm.avgLoss, capital: day.margin && day.margin.opening, avgWin: sm.avgWin });
     const facts = {
       moneyUnit: unit ? unit.what : "not known",
@@ -89,3 +89,10 @@ class DayReview {
 require("./brains").register("dayreview", SYSTEM, "Trade Analysis day review");
 
 module.exports = { DayReview, SCHEMA, SYSTEM };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {{ date: string, summary: Summary, margin: { available: number, opening: number }, trades: Trade[], practices: Practices, why: string[] }} Day */
+/** @typedef {{ net: number, avgLoss: number, avgWin: number, winRatePct: number }} Summary */
+/** @typedef {{ key: string, symbol: string, qty: number, entryAvg: number, exitAvg: number, pnl: number, charges: number, net: number }} Trade */
+/** @typedef {{ good: { id: string, title: string, detail: string }[], bad: { title: string, detail: string, impact: number }[] }} Practices */

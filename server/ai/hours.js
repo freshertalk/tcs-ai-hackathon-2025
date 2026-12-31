@@ -17,7 +17,7 @@ const { isTradingDay, nextTradingDay } = require("../market/nse-holidays");
 const IST = 5.5 * 3600000;
 
 /** The day the next intraday trade belongs to: today until the close, then the next trading day. */
-function tradingDate(ms) {
+function tradingDate(/** @type {number} */ ms) {
   const d = new Date(ms + IST);
   const date = d.toISOString().slice(0, 10);
   const min = d.getUTCHours() * 60 + d.getUTCMinutes();
@@ -25,21 +25,25 @@ function tradingDate(ms) {
 }
 
 /** Where intraday positions are squared off on a date, in a few words: "3:25 PM in every stock". */
-function squareOffWords(date) {
+function squareOffWords(/** @type {string} */ date) {
   const a = sessionFor(date, { cas: true });
   const b = sessionFor(date, { cas: false });
   if (a.squareOffMin === b.squareOffMin) return `${a.squareOffClock} in every stock`;
   return `${a.squareOffClock} in a stock with a closing auction (every stock with futures and options), ${b.squareOffClock} in any other`;
 }
 
-function ruleWords(date) {
+function ruleWords(/** @type {string} */ date) {
   const a = sessionFor(date, { cas: true });
   const b = sessionFor(date, { cas: false });
   const trades = a.closeMin === b.closeMin ? `every stock trades to ${a.closeClock}` : `those stocks trade to ${a.closeClock} and the others to ${b.closeClock}`;
   return `squared off by Zerodha at ${squareOffWords(date)}; ${trades}${a.auction ? ` and the closing auction starts at ${clockOf(a.auction[0])}` : ""}`;
 }
 
-/** An instruction with its marks filled in for the moment `ms`. */
+/**
+ * An instruction with its marks filled in for the moment `ms`.
+ * @param {string | undefined} text
+ * @param {number} ms
+ */
 function withHours(text, ms) {
   if (typeof text !== "string" || !text.includes("{{square-off")) return text;
   const date = tradingDate(ms);

@@ -49,7 +49,7 @@ const PASS = { sessions: 30, t: 2, skill: 2, off68: 7, off90: 5 };
 const BEATS = "beats the average-range rule";
 const WORSE = "worse than the average-range rule";
 const YARD = "the yardstick";
-const CANDS = {
+/** @type {Record<string, string>} */ const CANDS = {
   adr: "Average daily range (20 sessions)",
   park: "Parkinson range estimator",
   gk: "Garman-Klass estimator",
@@ -62,17 +62,14 @@ const CANDS = {
 };
 const IDS = Object.keys(CANDS);
 const FLOOR = 1e-10;
-const GAPPED = { hargap: "har", hargapm: "harm" }; // needs today's open → what stands in the evening before
+/** @type {Record<string, string>} */ const GAPPED = { hargap: "har", hargapm: "harm" }; // needs today's open → what stands in the evening before
 const MARKET_MIN = 20; // stocks a date needs before their average is called the market
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const dot = (b, x) => b.reduce((s, v, j) => s + v * x[j], 0);
+const { num, r1, r2, r4 } = require("../figures");
+const dot = (/** @type {number[]} */ b, /** @type {number[]} */ x) => b.reduce((s, v, j) => s + v * x[j], 0);
 
 /** Sessions → one row each: { date, o, h, l, c, rv } with rv the realized variance of the session's 5-minute returns. */
-function seriesOf(S) {
+function seriesOf(/** @type {SRow[]} */ S) {
   return S.map((s) => {
     let rv = 0;
     let prev = s.o;
@@ -86,7 +83,7 @@ function seriesOf(S) {
 }
 
 /** The HAR inputs for session k, from sessions before it: [1, ln rv(1), ln rv(5), ln rv(22)], or null. */
-function harX(D, k) {
+function harX(/** @type {DRow[]} */ D, /** @type {number} */ k) {
   if (k < WARM) return null;
   let s5 = 0;
   let s22 = 0;
@@ -99,16 +96,16 @@ function harX(D, k) {
   return [1, Math.log(a), Math.log(s5 / 5), Math.log(s22 / 22)];
 }
 /** The opening gap's size against the month's volatility: ln(1 + |gap| / σ22). */
-function gapX(D, k, open) {
+function gapX(/** @type {DRow[]} */ D, /** @type {number} */ k, /** @type {number | null} */ open) {
   let s22 = 0;
   for (let j = k - 22; j < k; j += 1) s22 += D[j].rv;
   if (!(s22 > FLOOR) || !num(open) || !(open > 0)) return null;
   return Math.log(1 + Math.abs(Math.log(open / D[k - 1].c)) / Math.sqrt(s22 / 22));
 }
 
-/** How wild the market was: date → the average ln(realized variance) over the stocks. @param stocks [{ days }] */
-function marketOf(stocks) {
-  const by = new Map();
+/** How wild the market was: date → the average ln(realized variance) over the stocks. @param stocks - [{ days }] */
+function marketOf(/** @type {{ symbol: string, days: DRow[] }[]} */ stocks) {
+  /** @type {Map<string, number[]>} */ const by = new Map();
   for (const { days } of stocks)
     for (const d of days) {
       if (!(d.rv > FLOOR) || d.n < 30) continue;
@@ -119,7 +116,7 @@ function marketOf(stocks) {
   return new Map([...by].filter(([, a]) => a[1] >= MARKET_MIN).map(([date, a]) => [date, a[0] / a[1]]));
 }
 /** The market's inputs for session k: [yesterday, the last five sessions], or null when a date is missing. */
-function marketX(D, k, market) {
+function marketX(/** @type {DRow[]} */ D, /** @type {number} */ k, /** @type {MarketService | null} */ market) {
   if (!market || k < 5) return null;
   let s = 0;
   for (let j = k - 5; j < k; j += 1) {
@@ -131,7 +128,7 @@ function marketX(D, k, market) {
 }
 
 /** The EWMA of realized variance going into each session (index k: from sessions before k). */
-function ewmaOf(D) {
+function ewmaOf(/** @type {DRow[]} */ D) {
   const out = new Array(D.length + 1).fill(null);
   if (D.length < 5) return out;
   let v = 0;
@@ -146,17 +143,17 @@ function ewmaOf(D) {
 
 /**
  * Every candidate's volatility for session k (a standard deviation of log returns per session), from sessions before k.
- * @param har { har: [b…], hargap, harm, hargapm } or null   @param open the session's open (for the gap), or null   @param market marketOf(…)
+ * @param har - { har: [b…], hargap, harm, hargapm } or null   @param open the session's open (for the gap), or null   @param market marketOf(…)
  */
-function sigmasAt(D, k, ew, har = null, open = null, market = null) {
+function sigmasAt(/** @type {DRow[]} */ D, /** @type {number} */ k, /** @type {(number | null)[]} */ ew, /** @type {Har | null} */ har = null, /** @type {number | null} */ open = null, /** @type {MarketService | null} */ market = null) {
   if (k < WARM || k > D.length) return null;
   const past = D.slice(Math.max(0, k - 21), k);
   let adr = 0;
   for (let j = k - 20; j < k; j += 1) adr += Math.log(D[j].h / D[j].l);
   adr /= 20;
   if (!(adr > 0)) return null;
-  const root = (v) => (num(v) && v > 0 ? Math.sqrt(v) : null);
-  const out = { adr, park: root(ST.parkinson(past, 20)), gk: root(ST.garmanKlass(past, 20)), yz: root(ST.yangZhang(past, 20)), ewma: root(ew[k]), har: null, hargap: null, harm: null, hargapm: null };
+  const root = (/** @type {number} */ v) => (num(v) && v > 0 ? Math.sqrt(v) : null);
+  /** @type {Out} */ const out = { adr, park: root(ST.parkinson(past, 20)), gk: root(ST.garmanKlass(past, 20)), yz: root(ST.yangZhang(past, 20)), ewma: root(ew[k]), har: null, hargap: null, harm: null, hargapm: null };
   if (har) {
     const x = harX(D, k);
     if (x && har.har) out.har = Math.sqrt(Math.exp(dot(har.har, x)));
@@ -170,9 +167,9 @@ function sigmasAt(D, k, ew, har = null, open = null, market = null) {
 }
 
 /** The pooled HAR fits on sessions before the cut. */
-function fitHar(stocks, cut, market = null) {
-  const a = [];
-  const b = [];
+function fitHar(/** @type {{ symbol: string, days: DRow[] }[]} */ stocks, /** @type {string} */ cut, /** @type {MarketService | null} */ market = null) {
+  /** @type {((number | number[])[])[]} */ const a = [];
+  /** @type {((number | number[])[])[]} */ const b = [];
   const c = [];
   const e = [];
   for (const { days: D } of stocks) {
@@ -189,15 +186,16 @@ function fitHar(stocks, cut, market = null) {
       if (m && g !== null) e.push([[...x, g, ...m], y]);
     }
   }
-  const fit = (rows) => (rows.length >= 200 ? ST.solve(rows, 1e-6, 1) : null);
+  const fit = (/** @type {((number | number[])[])[]} */ rows) => (rows.length >= 200 ? ST.solve(rows, 1e-6, 1) : null);
   return { har: fit(a), hargap: fit(b), harm: fit(c), hargapm: fit(e), rows: a.length };
 }
 
 /**
  * The bench: fit on the earlier part, score every candidate on the latest part.
- * @param stocks [{ symbol, days: seriesOf(...) }]
+ * @param stocks - [{ symbol, days: seriesOf(...) }]
+ * @returns {BenchResult}
  */
-function bench(stocks, { split = 0.7 } = {}) {
+function bench(/** @type {{ symbol: string, days: DRow[] }[]} */ stocks, /** @type {{ split?: number }} */ { split = 0.7 } = {}) {
   const list = (stocks || []).filter((s) => s && s.days && s.days.length > WARM + 10);
   const dates = [...new Set(list.flatMap((s) => s.days.slice(WARM).map((d) => d.date)))].sort();
   if (dates.length < 60) return { version: VERSION, available: false, reason: `Too few sessions: ${dates.length} (needs 60).`, rows: [], model: null };
@@ -207,7 +205,7 @@ function bench(stocks, { split = 0.7 } = {}) {
   // pass 1: every candidate's volatility for every stock-day, and the earlier part's scaled moves
   const pool = Object.fromEntries(IDS.map((id) => [id, { up: [], down: [] }]));
   const night = Object.fromEntries(IDS.map((id) => [id, []])); // both moves from the last close
-  const late = []; // [date, up, down, weight, sig]
+  /** @type {((string | number | Out)[])[]} */ const late = []; // [date, up, down, weight, sig]
   for (const { days: D } of list) {
     const ew = ewmaOf(D);
     for (let k = WARM; k < D.length; k += 1) {
@@ -229,7 +227,7 @@ function bench(stocks, { split = 0.7 } = {}) {
       } else late.push([d.date, up, down, sig.adr, sig]);
     }
   }
-  const lines = {};
+  /** @type {Record<string, { up: number[], down: number[], fromClose?: number[] }>} */ const lines = {};
   for (const id of IDS) {
     if (pool[id].up.length < 500) continue;
     const u = pool[id].up.sort((a, z) => a - z);
@@ -241,7 +239,7 @@ function bench(stocks, { split = 0.7 } = {}) {
   if (!lines.adr) return { version: VERSION, available: false, reason: "Too little history before the split to draw the lines.", rows: [], model: null };
   // pass 2: the latest part. Only stock-days every drawn candidate could forecast are scored, so all are judged on the same set
   const live = IDS.filter((id) => lines[id]);
-  const by = new Map(); // date → { n, loss: {id}, hit: {id: [6]}, miss: {id} }
+  /** @type {Map<string, By>} */ const by = new Map(); // date → { n, loss: {id}, hit: {id: [6]}, miss: {id} }
   let tests = 0;
   for (const [date, up, down, w, sig] of late) {
     if (!live.every((id) => sig[id] > 0)) continue;
@@ -265,7 +263,7 @@ function bench(stocks, { split = 0.7 } = {}) {
   const D = by.size;
   if (D < 10) return { version: VERSION, available: false, reason: `Too few sessions after the split: ${D}.`, rows: [], model: null };
   const all = [...by.values()];
-  const mean = (id) => all.reduce((s, a) => s + a.loss[id], 0) / tests;
+  const mean = (/** @type {string} */ id) => all.reduce((s, a) => s + a.loss[id], 0) / tests;
   const base = mean("adr");
   const rows = live.map((id) => {
     const loss = mean(id);
@@ -291,7 +289,7 @@ function bench(stocks, { split = 0.7 } = {}) {
     return row;
   });
   const tried = rows.filter((r) => r.key !== "adr");
-  holm(tried, { passWord: BEATS, tOf: (r) => r.t, dfOf: (r) => r.sessions - 1 });
+  holm(tried, { passWord: BEATS, tOf: (/** @type {Shape} */ r) => r.t, dfOf: (/** @type {Shape} */ r) => r.sessions - 1 });
   for (const r of tried) {
     r.strict.why = r.strict.why.replace("the plain bench", "the plain test").replace("engines tried", "estimators tried");
     r.leads = Boolean(r.verdict === BEATS && r.strict.pass && r.calibrated && r.skillPct >= PASS.skill);
@@ -318,8 +316,9 @@ function bench(stocks, { split = 0.7 } = {}) {
  * The lines for a stock now. @param rawBars 5-minute bars (history plus today's so far)   @param model bench(...).model
  * @param today the IST date now: a last session of that date is today's (lines from its open); otherwise the lines are drawn
  *              from the last close for the next session, and redrawn at the open
+ * @returns {ForecastNowResult}
  */
-function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
+function forecastNow(/** @type {null} */ rawBars, /** @type {Model | null} */ model, /** @type {{ today?: string | null, sessions?: SessionsOfRow[] | null }} */ { today = null, sessions = null } = {}) {
   if (!model || !model.lines || !model.lines.adr) return { version: VERSION, available: false, reason: "Not measured yet: the bench runs once a day outside market hours." };
   const S = sessions || sessionsOf(rawBars);
   if (S.length < WARM + 1) return { version: VERSION, available: false, reason: "Too little price history for a range forecast yet." };
@@ -339,7 +338,7 @@ function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
   if (!model.lines[id] || !(sig[id] > 0)) id = "adr";
   const from = live ? last.o : last.c;
   const s = sig[id];
-  const line = (mult, dir) => r2(from * Math.exp(dir * mult * s));
+  const line = (/** @type {number} */ mult, /** @type {number} */ dir) => r2(from * Math.exp(dir * mult * s));
   const names = ["half", "p68", "p90"];
   const L = model.lines[id];
   const eve = !live && L.fromClose ? L.fromClose : null; // a model measured before 28 Dec 2026 has none
@@ -364,3 +363,22 @@ function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
 }
 
 module.exports = { VERSION, Q, CANDS, BEATS, WORSE, PASS, seriesOf, gapX, marketOf, ewmaOf, sigmasAt, bench, forecastNow };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./bench").HolmRowStrict} HolmRowStrict */
+/** @typedef {import("./levelmap").SessionsOfRow} SessionsOfRow */
+/** @typedef {{ date: string, wk: string, mo: string, bars: Bar[], o: number, h: number, l: number, c: number, v: number }} SRow */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, rv: number, n: number }} DRow */
+/** @typedef {{ har: number[] | null, hargap: number[] | null, harm?: null, hargapm?: null, rows?: number }} Har */
+/** @typedef {{ id: string, key: string, name: string, loss: number, skillPct: number, t: number | null, sessions: number, tests: number, missPct: number, cover: { high: number[], low: number[] }, calibrated: boolean, verdict: string, why: string, lead?: string, strict?: HolmRowStrict, leads?: boolean }} Shape */
+/** @typedef {{ leader: string, lines: { adr: { up: number[], down: number[] } }, har: { har: null, hargap: null } }} Model */
+/** @typedef {{ adr: number | number[] | { up: number[], down: number[], fromClose: number[] }, park: number | number[] | { up: number[], down: number[], fromClose: number[] }, gk: number | number[] | { up: number[], down: number[], fromClose: number[] }, yz: number | number[] | { up: number[], down: number[], fromClose: number[] }, ewma: number | number[] | { up: number[], down: number[], fromClose: number[] }, har: number | number[] | { up: number[], down: number[], fromClose: number[] } | null, hargap: number | number[] | { up: number[], down: number[] } | null, harm?: number | null, hargapm?: number | null }} Out */
+/** @typedef {{ n: number, loss: Out, hit: Out, miss: Out }} By */
+/** @typedef {NonNullable<ReturnType<typeof forecastNow>>} ForecastNowOut */
+/** @typedef {{ version: string, available: boolean, reason?: string, rows: Shape[], model: Model2 | null, sessions?: number, from?: string, to?: string, cut?: string, stocks?: number, heldOut?: { sessions: number, tests: number }, rules?: { quantiles: number[], pass: Pass, score: string }, leader?: string }} BenchResult */
+/** @typedef {{ version: string, cut: string, to: string, leader: string, q: number[], lines: Out, har: Har, market: unknown[] }} Model2 */
+/** @typedef {{ sessions: number, t: number, skill: number, off68: number, off90: number }} Pass */
+/** @typedef {{ version: string, available: boolean, reason?: string, forSession?: string, from?: number, fromWhat?: string, method?: string, methodId?: string, proven?: boolean, sigmaPct?: number, high?: { half: number, p68: number, p90: number }, low?: { half: number, p68: number, p90: number }, soFar?: SoFar | null, note?: string }} ForecastNowResult */
+/** @typedef {{ high: number, low: number, highPast: null, lowPast: string | null }} SoFar */

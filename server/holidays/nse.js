@@ -12,13 +12,13 @@
 // not match its date, a date out of order, a list too short or too long) is REFUSED with a reason, and the caller keeps
 // the last good copy. Pure: no clock, no network.
 
-const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+/** @type {Record<string, number>} */ const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MIN_PER_YEAR = 5; // NSE lists 14–25 a year; fewer than this is a broken page, not a quiet year
 const MAX_PER_YEAR = 40;
 
 /** "24-Nov-2026" → "2026-11-24"; null for anything that is not a real date in that form. */
-function parseNseDate(text) {
+function parseNseDate(/** @type {string} */ text) {
   const m = /^\s*(\d{1,2})-([A-Za-z]{3})-(\d{4})\s*$/.exec(String(text || ""));
   if (!m) return null;
   const day = Number(m[1]);
@@ -31,20 +31,24 @@ function parseNseDate(text) {
   return d.toISOString().slice(0, 10);
 }
 
-const weekdayOf = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+const weekdayOf = (/** @type {string} */ date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 
 /** "Diwali Laxmi Pujan*" → { name: "Diwali Laxmi Pujan", muhurat: true } */
-function cleanName(text) {
+function cleanName(/** @type {string} */ text) {
   const raw = String(text || "").replace(/\s+/g, " ").trim();
   const muhurat = /\*\s*$/.test(raw);
   const name = raw.replace(/\*+\s*$/, "").trim();
   return { name, muhurat };
 }
 
-/** One segment's list → entries, oldest first. Throws with a reason when it is not a believable list. */
+/**
+ * One segment's list → entries, oldest first. Throws with a reason when it is not a believable list.
+ * @param {ListRow[] | undefined} list
+ * @param {string} label
+ */
 function readSegment(list, label) {
   if (!Array.isArray(list)) throw new Error(`the ${label} list is missing`);
-  const out = [];
+  /** @type {OutRow[]} */ const out = [];
   for (const [i, e] of list.entries()) {
     if (!e || typeof e !== "object") throw new Error(`${label} entry ${i + 1} is not an object`);
     const date = parseNseDate(e.tradingDate);
@@ -66,17 +70,17 @@ function readSegment(list, label) {
   return out;
 }
 
-const byYear = (entries) => {
-  const years = {};
+const byYear = (/** @type {ReadSegmentRow[]} */ entries) => {
+  /** @type {Record<string, ReadSegmentRow[]>} */ const years = {};
   for (const e of entries) (years[e.date.slice(0, 4)] = years[e.date.slice(0, 4)] || []).push(e);
   return years;
 };
 
 /**
  * Parse the holiday-master JSON (text or already-parsed object).
- * @returns { years: { "2026": [entry…] }, segment: "CM", derivatives: { same: boolean, onlyEquity: [date], onlyDerivatives: [date] } | null }
+ * Returns { years: { "2026": [entry…] }, segment: "CM", derivatives: { same: boolean, onlyEquity: [date], onlyDerivatives: [date] } | null }
  */
-function parseNseHolidayMaster(input, { segment = "CM" } = {}) {
+function parseNseHolidayMaster(/** @type {string} */ input, /** @type {{ segment?: string }} */ { segment = "CM" } = {}) {
   let data = input;
   if (typeof input === "string") {
     const text = input.trim();
@@ -114,3 +118,8 @@ function parseNseHolidayMaster(input, { segment = "CM" } = {}) {
 }
 
 module.exports = { parseNseHolidayMaster, parseNseDate, cleanName, weekdayOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof readSegment>>[number]} ReadSegmentRow */
+/** @typedef {{ tradingDate: string, weekDay: string, description: string, morning_session?: null, evening_session?: null, Sr_no?: number }} ListRow */
+/** @typedef {{ date: string, weekday: string, name: string, kind: string, note: string }} OutRow */

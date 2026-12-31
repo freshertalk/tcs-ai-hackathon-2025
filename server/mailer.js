@@ -11,17 +11,17 @@ const nodemailer = require("nodemailer");
 const { BRAND } = require("./brand");
 const { EMAIL_RE, SMTP_HOST_RE } = require("./config");
 
-const clean = (x, max = 200) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+const clean = (/** @type {unknown} */ x, /** @type {number} */ max = 200) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 
 class MailError extends Error {
-  constructor(message, code = "mail") {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "mail") {
     super(message);
     this.code = code;
   }
 }
 
 /** What a person can act on, for what the mail library throws. The raw text goes to the log only. */
-function friendly(err, host, port) {
+function friendly(/** @type {unknown} */ err, /** @type {unknown} */ host, /** @type {number} */ port) {
   const code = String((err && err.code) || "");
   const text = String((err && err.message) || "");
   if (code === "EAUTH" || /invalid login|authentication|535|534/i.test(text)) return "The mail server did not accept the user name or password. (Gmail and Outlook need an app password, not your normal one.)";
@@ -35,11 +35,11 @@ function friendly(err, host, port) {
 class Mailer {
   /**
    * @param store    the private record (settings.smtp)
-   * @param secrets  { encrypt, decrypt } for the password
+   * @param secrets - { encrypt, decrypt } for the password
    * @param env      process.env or a stand-in
    * @param createTransport  nodemailer.createTransport, replaced in tests
    */
-  constructor({ store, secrets, env = {}, createTransport = nodemailer.createTransport.bind(nodemailer), log = console } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { store, secrets, env = {}, createTransport = nodemailer.createTransport.bind(nodemailer), log = console } = {}) {
     this.store = store;
     this.secrets = secrets;
     this.env = env;
@@ -77,7 +77,7 @@ class Mailer {
     return Boolean(c.host && SMTP_HOST_RE.test(c.host) && EMAIL_RE.test(c.fromEmail) && (!c.user || c.pass));
   }
 
-  _transport(c) {
+  _transport(/** @type {unknown} */ c) {
     return this.createTransport({
       host: c.host,
       port: c.port,
@@ -93,7 +93,7 @@ class Mailer {
   }
 
   /** Send one message. Throws MailError with a sentence for the owner. */
-  async send({ to, subject, text, html }) {
+  async send(/** @type {{ to: unknown, subject: unknown, text: string, html: string }} */ { to, subject, text, html }) {
     if (!this.configured()) throw new MailError("Email is not set up yet.", "not_configured");
     if (!EMAIL_RE.test(String(to || "")) || /[\r\n]/.test(String(to))) throw new MailError("That is not a valid email address.", "bad_address");
     const c = this.config();
@@ -127,3 +127,8 @@ class Mailer {
 }
 
 module.exports = { Mailer, MailError, friendly };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./store").Store>} Store */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ store: Store, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => unknown }, env?: Record<string, string>, createTransport?: Function, log?: Log }} ConstructorArgs */

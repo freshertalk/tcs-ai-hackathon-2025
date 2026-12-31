@@ -24,7 +24,7 @@ const KEEP = 300;
 const NOTIFY_KINDS = new Set(["stop-hit", "exit", "rejected", "risk-lock", "loss-limit", "kill", "kite-login", "exit-proposal", "guardian", "price-alert", "fill", "sniper", "no-stop", "ops"]);
 
 class CriticalAlerts {
-  constructor({ docs = null, now = () => Date.now(), log = console, publish = () => {}, flags = null, metrics = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs = null, now = () => Date.now(), log = console, publish = () => {}, flags = null, metrics = null } = {}) {
     this.docs = docs;
     this.now = now;
     this.log = log;
@@ -52,16 +52,16 @@ class CriticalAlerts {
 
   /**
    * Add an alert. Returns the alert, or null (switched off, empty, or already added under the same id).
-   * @param a { id?, kind, level: info|ok|warn|warning|danger, title, body, symbol?, at? }
+   * @param a - { id?, kind, level: info|ok|warn|warning|danger, title, body, symbol?, at? }
    */
-  add(a = {}) {
+  add(/** @type {Shape} */ a = {}) {
     if (!this._on()) return null;
     const title = String(a.title || "").slice(0, 140);
     const body = String(a.body || a.text || "").slice(0, 600);
     if (!title && !body) return null;
     const s = this._state();
     const id = String(a.id || "").slice(0, 120) || crypto.randomBytes(6).toString("hex");
-    if (s.items.some((x) => x.id === id)) return null;
+    if (s.items.some((/** @type {AddOut} */ x) => x.id === id)) return null;
     const level = a.level === "warning" ? "warn" : ["info", "ok", "warn", "danger"].includes(a.level) ? a.level : "info";
     const kind = String(a.kind || "notice").slice(0, 40);
     const item = {
@@ -89,21 +89,21 @@ class CriticalAlerts {
   }
 
   /** Alerts after `seq` (oldest first), at most `limit`. `reset` true: the list started again (a fresh record) — re-read all. */
-  since(seq = 0, limit = 100) {
+  since(/** @type {number} */ seq = 0, /** @type {number} */ limit = 100) {
     const s = this._state();
     const n = Number(seq) || 0;
-    const items = s.items.filter((x) => x.seq > n).slice(-Math.max(1, Math.min(300, limit)));
+    const items = s.items.filter((/** @type {AddOut | StateItem} */ x) => x.seq > n).slice(-Math.max(1, Math.min(300, limit)));
     return { seq: s.seq, items, reset: n > s.seq };
   }
 
   /** The person's "seen up to" number (an alert is popped up once across all their tabs and devices). */
-  seen(email) {
+  seen(/** @type {string} */ email) {
     if (!this.docs || !email) return 0;
     const m = this.docs.read(SEEN, {}) || {};
     return Number(m[String(email).toLowerCase()]) || 0;
   }
 
-  markSeen(email, seq) {
+  markSeen(/** @type {string} */ email, /** @type {number} */ seq) {
     if (!this.docs || !email) return 0;
     const key = String(email).toLowerCase();
     const m = { ...(this.docs.read(SEEN, {}) || {}) };
@@ -126,8 +126,9 @@ class CriticalAlerts {
  * A stop order that completes AND closes what is held is a stop hit; a rejected order always tells; other fills are kept quieter.
  * @param held  "long" | "short" when a position in this stock was open when the order filled, else "" (30 Dec 2026: "buy above ₹812" is
  *              a stop order too, and its fill was announced as "stop-loss hit" the moment the trade began)
+ * @returns {Shape | null}
  */
-function alertForOrder(o, held = "") {
+function alertForOrder(/** @type {Shape2} */ o, /** @type {string} */ held = "") {
   if (!o || !o.order_id) return null;
   const st = String(o.status || "").toUpperCase();
   const sym = String(o.tradingsymbol || "");
@@ -145,3 +146,15 @@ function alertForOrder(o, held = "") {
 }
 
 module.exports = { CriticalAlerts, alertForOrder };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./flags").Flags>} Flags */
+/** @typedef {InstanceType<typeof import("./metrics").Metrics>} Metrics */
+/** @typedef {import("./live").PublishOut} PublishOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs?: FileDocs | null, now?: () => number, log?: Log, publish?: () => PublishOut, flags?: Flags | null, metrics?: Metrics | null }} ConstructorArgs */
+/** @typedef {{ id?: string, kind: string, level: string, symbol?: string, title: string, body: string, notify?: boolean, paper?: boolean }} Shape */
+/** @typedef {NonNullable<ReturnType<CriticalAlerts["add"]>>} AddOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<CriticalAlerts["_state"]>>["items"]>[number]} StateItem */
+/** @typedef {{ order_id: string, parent_order_id?: null, status: string, status_message?: string, variety?: string, exchange?: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product?: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price?: number, trigger_price?: number, average_price?: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string }} Shape2 */

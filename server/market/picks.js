@@ -27,26 +27,22 @@
 // Pure arithmetic: no AI, no network, no timer, no order. A ranking of evidence with its reasons — not a
 // promise, and not advice.
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
-const sgn = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
+const { num, z2: r2, z1: r1, clamp, pct } = require("../figures");
+const sgn = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const KC = require("./situation");
 const { stats } = require("./tradecore");
 const { dayShare } = require("./session");
 const MAX_PER_SECTOR = 3;
 const MIN_MARGIN = 8; // points between the two sides for a stock to have a side at all
 
-function ema(closes, n) {
+function ema(/** @type {number[]} */ closes, /** @type {number} */ n) {
   if (closes.length < n) return null;
   let e = closes.slice(0, n).reduce((a, x) => a + x, 0) / n;
   const k = 2 / (n + 1);
   for (let i = n; i < closes.length; i += 1) e = closes[i] * k + e * (1 - k);
   return e;
 }
-function rsi(closes, n = 14) {
+function rsi(/** @type {number[]} */ closes, /** @type {number} */ n = 14) {
   if (closes.length < n + 1) return null;
   let up = 0;
   let dn = 0;
@@ -66,20 +62,20 @@ function rsi(closes, n = 14) {
 }
 
 /**
- * What the completed daily candles say. @param candles [{ t|d, o, h, l, c, v }], oldest first (completed sessions only)
+ * What the completed daily candles say. @param candles - [{ t|d, o, h, l, c, v }], oldest first (completed sessions only)
  */
-function dailyFeatures(candles) {
+function dailyFeatures(/** @type {DayBar[]} */ candles) {
   const d = (candles || []).filter((c) => c && num(c.c) && c.c > 0);
   if (d.length < 60) return null;
   const closes = d.map((c) => c.c);
   const last = d[d.length - 1];
   const prev = d[d.length - 2];
-  const back = (n) => (d.length > n ? pct(last.c, d[d.length - 1 - n].c) : null);
+  const back = (/** @type {number} */ n) => (d.length > n ? pct(last.c, d[d.length - 1 - n].c) : null);
   const e20 = ema(closes, 20);
   const e20b = ema(closes.slice(0, -5), 20);
   const e50 = ema(closes, 50);
   const e200 = ema(closes, 200);
-  const trs = [];
+  /** @type {number[]} */ const trs = [];
   for (let i = Math.max(1, d.length - 14); i < d.length; i += 1) trs.push(Math.max(d[i].h - d[i].l, Math.abs(d[i].h - d[i - 1].c), Math.abs(d[i].l - d[i - 1].c)));
   const atr = trs.reduce((a, x) => a + x, 0) / trs.length;
   const w20 = d.slice(-21, -1); // the twenty sessions before the last
@@ -129,10 +125,10 @@ function dailyFeatures(candles) {
 }
 
 /**
- * What the live quote adds. @param q { last, prevClose, open, high, low, volume, avgPrice, buyQty, sellQty }
+ * What the live quote adds. @param q - { last, prevClose, open, high, low, volume, avgPrice, buyQty, sellQty }
  * @param minutesIn minutes since 9:15 (0–375)
  */
-function liveFeatures(q, df, { minutesIn = 375 } = {}) {
+function liveFeatures(/** @type {Shape} */ q, /** @type {DailyFeaturesOut} */ df, /** @type {{ minutesIn?: number }} */ { minutesIn = 375 } = {}) {
   if (!q || !num(q.last) || q.last <= 0) return null;
   const pc = num(q.prevClose) && q.prevClose > 0 ? q.prevClose : df ? df.close : null;
   const range = num(q.high) && num(q.low) ? q.high - q.low : null;
@@ -152,11 +148,11 @@ function liveFeatures(q, df, { minutesIn = 375 } = {}) {
   };
 }
 
-/** One stock scored on both sides. @param ctx { niftyRet20, niftyChangePct, world: { score, firm, word }, tide: { score }, sector: { name, vsNiftyPct }, news: { sentiment, high, mentions, title }, live: bool } */
-function score(df, lf, ctx = {}) {
-  const parts = { long: [], short: [] };
-  const add = (side, id, pts, text) => parts[side].push({ id, pts, text });
-  const both = (id, pts, text) => {
+/** One stock scored on both sides. @param ctx - { niftyRet20, niftyChangePct, world: { score, firm, word }, tide: { score }, sector: { name, vsNiftyPct }, news: { sentiment, high, mentions, title }, live: bool } */
+function score(/** @type {DailyFeaturesOut} */ df, /** @type {LiveFeaturesOut | null} */ lf, /** @type {Ctx} */ ctx = {}) {
+  /** @type {{ long: FinishPartsLongRow[], short: FinishPartsShortRow[] }} */ const parts = { long: [], short: [] };
+  const add = (/** @type {string} */ side, /** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => parts[side].push({ id, pts, text });
+  const both = (/** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => {
     add("long", id, pts, text);
     add("short", id, pts, text);
   };
@@ -258,10 +254,10 @@ function score(df, lf, ctx = {}) {
 }
 
 
-/** The second pass: the desk's own engines, added to a first-pass score. @param eng { verdict, edge, plan, pulse, live } */
-function deepen(first, eng = {}) {
+/** The second pass: the desk's own engines, added to a first-pass score. @param eng - { verdict, edge, plan, pulse, live } */
+function deepen(/** @type {FinishOut} */ first, /** @type {Eng} */ eng = {}) {
   const parts = { long: first.parts.long.slice(), short: first.parts.short.slice() };
-  const add = (side, id, pts, text) => parts[side].push({ id, pts, text });
+  const add = (/** @type {string} */ side, /** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => parts[side].push({ id, pts, text });
   let excluded = first.excluded;
   let plan = null;
   const v = eng.verdict;
@@ -274,7 +270,7 @@ function deepen(first, eng = {}) {
   }
   const e = eng.edge;
   if (e && e.available !== false && e.kinds) {
-    let best = { long: null, short: null };
+    /** @type {{ long: null, short: null }} */ let best = { long: null, short: null };
     for (const [kind, sides] of Object.entries(e.kinds)) {
       if (kind !== "day") continue;
       for (const side of ["long", "short"]) {
@@ -285,7 +281,7 @@ function deepen(first, eng = {}) {
     for (const side of ["long", "short"]) {
       const x = best[side];
       if (!x) continue;
-      const live = x.live || {};
+      /** @type {Partial<NonNullable<typeof x.live>>} */ const live = x.live || {};
       add(side, "odds", x.grade === "A" ? 12 : 7, `Measured odds, grade ${x.grade}: on the days most like today a ${side} day trade won ${live.winPct ?? "—"}% of ${live.n ?? "—"} times (${num(live.expR) ? `${live.expR > 0 ? "+" : ""}${live.expR}R` : "—"} a trade).`);
     }
   }
@@ -320,8 +316,8 @@ function deepen(first, eng = {}) {
   return out;
 }
 
-function finish(parts, excluded) {
-  const sum = (xs) => xs.reduce((a, x) => a + x.pts, 0);
+function finish(/** @type {Parts} */ parts, /** @type {string} */ excluded) {
+  const sum = (/** @type {{ id: string, pts: number, text: string }[]} */ xs) => xs.reduce((a, x) => a + x.pts, 0);
   const L = sum(parts.long);
   const S = sum(parts.short);
   const side = L >= S ? "long" : "short";
@@ -345,10 +341,10 @@ function finish(parts, excluded) {
 }
 
 /** The final list: the clear ones, best first, at most three per sector. */
-function rank(rows, { limit = 10 } = {}) {
+function rank(/** @type {Row[]} */ rows, /** @type {{ limit?: number }} */ { limit = 10 } = {}) {
   const ok = rows.filter((r) => r.s && !r.s.excluded).sort((a, b) => b.s.score - a.s.score || b.s.margin - a.s.margin);
-  const per = new Map();
-  const out = [];
+  /** @type {Map<string, number>} */ const per = new Map();
+  /** @type {Row[]} */ const out = [];
   for (const r of ok) {
     // a stock in no known sector is not capped with the others
     const k = r.sector || null;
@@ -362,10 +358,10 @@ function rank(rows, { limit = 10 } = {}) {
 
 /**
  * How a list did in its session: each pick from the open to the close in its direction, and against the
- * same move for the whole universe. @param picks [{ symbol, side }] @param day { [symbol]: { o, h, l, c } } that session's candles
+ * same move for the whole universe. @param picks - [{ symbol, side }] @param day - { [symbol]: { o, h, l, c } } that session's candles
  */
-function scoreList(picks, day, universe = []) {
-  const rows = [];
+function scoreList(/** @type {(ReadPrePick | ReadPostPick)[]} */ picks, /** @type {Record<string, Day>} */ day, /** @type {string[]} */ universe = []) {
+  /** @type {Shape2[]} */ const rows = [];
   for (const p of picks) {
     const c = day[p.symbol];
     if (!c || !num(c.o) || c.o <= 0 || !num(c.c)) continue;
@@ -378,13 +374,13 @@ function scoreList(picks, day, universe = []) {
   const base = universe.map((sym) => day[sym]).filter((c) => c && num(c.o) && c.o > 0 && num(c.c)).map((c) => ((c.c - c.o) / c.o) * 100);
   const baseAvg = base.length ? base.reduce((a, x) => a + x, 0) / base.length : null;
   const n = rows.length;
-  const avg = n ? rows.reduce((a, x) => a + x.movePct, 0) / n : null;
+  const avg = n ? rows.reduce((/** @type {number} */ a, /** @type {Shape2} */ x) => a + x.movePct, 0) / n : null;
   // the same side mix in the whole universe: a long is measured against the average stock, a short against its opposite
-  const baseSide = n && num(baseAvg) ? rows.reduce((a, x) => a + (x.side === "short" ? -baseAvg : baseAvg), 0) / n : null;
+  const baseSide = n && num(baseAvg) ? rows.reduce((/** @type {number} */ a, /** @type {Shape2} */ x) => a + (x.side === "short" ? -baseAvg : baseAvg), 0) / n : null;
   return {
     n,
-    hits: rows.filter((x) => x.hit).length,
-    hitRate: n ? Math.round((rows.filter((x) => x.hit).length / n) * 100) : null,
+    hits: rows.filter((/** @type {Shape2} */ x) => x.hit).length,
+    hitRate: n ? Math.round((rows.filter((/** @type {Shape2} */ x) => x.hit).length / n) * 100) : null,
     avgPct: r2(avg),
     universeAvgPct: r2(baseAvg),
     baselinePct: r2(baseSide),
@@ -397,17 +393,17 @@ function scoreList(picks, day, universe = []) {
  * The reasons whose picks have paid, or lost, beyond luck: 20 picks over 10 sessions and twice the average's own error.
  * 28 Dec 2026: eight picks were enough for the skills file, and the AI was given the most common reasons as "reasons that paid".
  */
-function provenReasons(byReason = []) {
+function provenReasons(/** @type {RecordByReasonRow[]} */ byReason = []) {
   const enough = byReason.filter((x) => x.n >= 20 && x.days >= 10 && num(x.t)).sort((a, b) => b.avgPct - a.avgPct);
   return { paid: enough.filter((x) => x.t >= 2), lost: enough.filter((x) => x.t <= -2).reverse() };
 }
 
 /** The record over many scored lists: overall, and by reason, so the desk learns which reasons paid. */
-function record(lists) {
+function record(/** @type {ReadList[]} */ lists) {
   const all = lists.flatMap((l) => (l.result ? l.result.rows : []));
   const n = all.length;
-  const by = new Map();
-  const dated = lists.flatMap((l, i) => (l.result ? l.result.rows.map((r) => [r, l.session || `list ${i}`]) : []));
+  /** @type {Map<string, By>} */ const by = new Map();
+  const dated = lists.flatMap((l, i) => (l.result ? l.result.rows.map((/** @type {Shape2} */ r) => [r, l.session || `list ${i}`]) : []));
   for (const [r, day] of dated) for (const t of new Set(r.tags || [])) {
     const x = by.get(t) || { tag: t, n: 0, hits: 0, sum: 0, moves: [], days: [] };
     x.moves.push(r.movePct);
@@ -418,7 +414,7 @@ function record(lists) {
     by.set(t, x);
   }
   // a session has up to two lists (last evening's and the pre-open one): it is one session, its edge the average of its lists
-  const perDay = new Map();
+  /** @type {Map<string, number[]>} */ const perDay = new Map();
   lists.forEach((l, i) => {
     if (!l.result || !l.result.n) return;
     const k = l.session || `list ${i}`;
@@ -447,7 +443,7 @@ function record(lists) {
   };
 }
 
-const TAG_NAME = {
+/** @type {Record<string, string>} */ const TAG_NAME = {
   trend: "Trend (above or below the 20/50/200-day averages)",
   slope: "The 20-day average's slope",
   rs: "Relative strength against the NIFTY",
@@ -479,3 +475,30 @@ const TAG_NAME = {
 };
 
 module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, record, provenReasons, TAG_NAME, MIN_MARGIN, ema, rsi };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadList */
+/** @typedef {import("../types/records").Stored} ReadPostPick */
+/** @typedef {import("../types/records").Stored} ReadPrePick */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./situation").BriefOut} BriefOut */
+/** @typedef {{ last: number, prevClose: number, changePct: number, open: number, high: number, low: number, volume: number, avgPrice: number }} Shape */
+/** @typedef {NonNullable<ReturnType<typeof dailyFeatures>>} DailyFeaturesOut */
+/** @typedef {NonNullable<ReturnType<typeof liveFeatures>>} LiveFeaturesOut */
+/** @typedef {{ niftyRet20: number, niftyChangePct?: number, world: World, tide: { score: number, label: string } | null, sector: string | null, news: null, live: boolean, minutesIn: number | null }} Ctx */
+/** @typedef {{ score: number, word: string, firm: boolean, headline: string }} World */
+/** @typedef {{ kind: string, entry?: number, stop?: number, target?: number, target2?: number, record?: { trades: number, winRate: number, avgR: number }, why: string }} Plan */
+/** @typedef {NonNullable<ReturnType<typeof finish>> & { knowledge?: BriefOut | null, plan?: Plan | null, deep?: boolean }} FinishOut */
+/** @typedef {{ live: boolean, verdict: Verdict, edge: { available: boolean, kinds: Record<string, never> }, plan: Plan2, pulse?: { available: boolean, score: number } }} Eng */
+/** @typedef {{ available: boolean, direction: string, conviction: number, convictionLabel: string, day: { available: boolean, state: string } }} Verdict */
+/** @typedef {{ available: boolean, decision: { kind: string, why: string }, plans: Plans, record: { lean: Lean } }} Plan2 */
+/** @typedef {{ long?: { entry: number, stop: number, targets: number[] }, short?: { entry: number, stop: number, targets: number[] } }} Plans */
+/** @typedef {{ long?: { trades: number, winRate: number, avgR: number }, short?: { trades: number, winRate: number, avgR: number } }} Lean */
+/** @typedef {{ long: { id: string, pts: number, text: string }[], short: { id: string, pts: number, text: string }[] }} Parts */
+/** @typedef {{ symbol: string, sector: string | null, df?: DailyFeaturesOut, lf?: LiveFeaturesOut | null, s: FinishOut }} Row */
+/** @typedef {{ o: number, h: number, l: number, c: number }} Day */
+/** @typedef {{ symbol: string, side: string, rank?: number, movePct: number, bestPct?: number, worstPct?: number, hit: boolean, tags: string[] }} Shape2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof record>>["byReason"]>[number]} RecordByReasonRow */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["parts"]>["long"]>[number]} FinishPartsLongRow */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["parts"]>["short"]>[number]} FinishPartsShortRow */
+/** @typedef {{ tag: string, n: number, hits: number, sum: number, moves: number[], days: string[] }} By */

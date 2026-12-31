@@ -24,9 +24,9 @@ const MIN_DAYS = 60;
 const tick = () => new Promise((r) => setImmediate(r));
 
 /** Whole sessions only, oldest first. */
-function wholeBars(all) {
+function wholeBars(/** @type {Bar[]} */ all) {
   const keep = wholeSessions(all || []);
-  const out = [];
+  /** @type {Bar[]} */ const out = [];
   for (const d of [...keep.keys()].sort()) out.push(...keep.get(d));
   return out;
 }
@@ -37,11 +37,12 @@ function wholeBars(all) {
  * @param slipPct   slippage per side in %, the desk's own measured figure when it has one
  * @param where     words: which computer measured it
  * @param step      (text) → void, progress
+ * @returns {Promise<MeasureResult>}
  */
-async function measure({ symbols, bars, slipPct = B.RULES.slipPct, now = Date.now(), where = "", step = null, pause = tick }) {
+async function measure(/** @type {MeasureArgs} */ { symbols, bars, slipPct = B.RULES.slipPct, now = Date.now(), where = "", step = null, pause = tick }) {
   const groups = O.newGroups();
-  const dates = new Set();
-  const names = [];
+  /** @type {Set<string>} */ const dates = new Set();
+  /** @type {string[]} */ const names = [];
   for (const s of symbols) {
     const b = wholeBars(bars(s));
     if (b.length >= 200) {
@@ -57,7 +58,7 @@ async function measure({ symbols, bars, slipPct = B.RULES.slipPct, now = Date.no
   if (!names.length) return { ...base, available: false, enough: false, reason: "No stored 5-minute history on this computer.", shots: 0 };
   const cut = B.cutOf(days);
   const acc = X.newAcc();
-  const shots = [];
+  /** @type {Shot[]} */ const shots = [];
   for (const s of names) {
     const b = wholeBars(bars(s));
     const prep = B.prepare(b);
@@ -101,7 +102,7 @@ async function measure({ symbols, bars, slipPct = B.RULES.slipPct, now = Date.no
 }
 
 /** The record in a few plain lines, for the command line and the log. */
-function sayShots(r) {
+function sayShots(/** @type {MeasureOut} */ r) {
   if (!r.available) return [r.reason];
   const out = [`${r.shots.toLocaleString("en-IN")} shots of ${r.stocks} stocks over ${r.sessions} sessions (${r.from} to ${r.to}), slippage ${r.slipPct}% a side.`];
   if (!r.enough) out.push(`NOT ENOUGH: ${r.reason}`);
@@ -115,3 +116,14 @@ function sayShots(r) {
 }
 
 module.exports = { measure, sayShots, DOC, MIN_STOCKS, MIN_DAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./market/shotodds").PackOut} PackOut */
+/** @typedef {import("./market/shotodds").WalkOut} WalkOut */
+/** @typedef {import("./market/shotrules").ReportOut} ReportOut */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {{ symbols: string[], bars: (s: string) => Bar[], slipPct?: number, now?: number, where?: string, step?: ((t: string) => void) | null, pause?: () => Promise<unknown> }} MeasureArgs */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof measure>>>} MeasureOut */
+/** @typedef {{ date: string, symbol: string, setup: string, side: string, backdrop: string, bucket: string, band: string, rr: number, how: string, R: number, costR: number, mfeR: number }} Shot */
+/** @typedef {{ version: number, at: string, where: string, stocks: number, sessions: number, from: string, to: string, slipPct: number, bar: { minShots: number, minDays: number, alpha: number }, available: boolean, enough: boolean, reason: string, shots: number, tried: number, passed: number, kinds: Kind[], walk: WalkOut, exits: ReportOut, table: PackOut }} MeasureResult */
+/** @typedef {{ key: string, side: string, setup: string, name: string, backdrop: string, n: number, days: number, hitPct: number, lo: number, hi: number, avgR: number, t: number | null, pass: boolean }} Kind */

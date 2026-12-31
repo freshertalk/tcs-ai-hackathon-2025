@@ -20,7 +20,7 @@ const GROUPS = {
   Chemicals: "SRF PIIND UPL TATACHEM DEEPAKNTR AARTIIND NAVINFLUOR ATUL",
 };
 
-const MAP = new Map();
+/** @type {Map<string, string>} */ const MAP = new Map();
 for (const [sector, list] of Object.entries(GROUPS)) for (const s of list.split(" ")) if (!MAP.has(s)) MAP.set(s, sector);
 
 // 31 Dec 2026: the table above names about 120 stocks, and 17 of the NIFTY 100 were not among them (new listings, new symbols
@@ -52,6 +52,6 @@ try {
 }
 
 /** The sector of a stock, or "Other". */
-const sectorOf = (symbol) => MAP.get(String(symbol || "").toUpperCase()) || "Other";
+const sectorOf = (/** @type {string} */ symbol) => MAP.get(String(symbol || "").toUpperCase()) || "Other";
 
 module.exports = { sectorOf, GROUPS };

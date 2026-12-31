@@ -19,23 +19,22 @@
 const { OUTCOMES, PATTERNS } = require("./snapshot");
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const sum = (list, f) => list.reduce((a, x) => a + (num(f(x)) ? f(x) : 0), 0);
-const weekday = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+const { num, r2 } = require("../figures");
+const sum = (/** @type {ListRow[]} */ list, /** @type {(t: ListRow) => number} */ f) => list.reduce((a, x) => a + (num(f(x)) ? f(x) : 0), 0);
+const weekday = (/** @type {string} */ date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 const AVOID = PATTERNS.filter((p) => p.kind === "avoid");
-const order = (a, b) => (a.date === b.date ? (a.entryAt || 0) - (b.entryAt || 0) : a.date < b.date ? -1 : 1);
+const order = (/** @type {Shape} */ a, /** @type {Shape} */ b) => (a.date === b.date ? (a.entryAt || 0) - (b.entryAt || 0) : a.date < b.date ? -1 : 1);
 
 /**
  * Which time each costly habit happened, over the whole record: { rowId: [{ id, title, nth }] } and the totals by habit.
  * A habit seen before (nth ≥ 2) is a repeat.
  */
-function repeatsOf(allRows) {
+function repeatsOf(/** @type {Shape[]} */ allRows) {
   const sorted = [...allRows].sort(order);
-  const seen = {};
-  const byRow = {};
+  /** @type {Record<string, number>} */ const seen = {};
+  /** @type {Record<string, Habit[]>} */ const byRow = {};
   for (const r of sorted) {
-    const hits = [];
+    /** @type {Habit[]} */ const hits = [];
     for (const p of AVOID) {
       if (!p.match(r)) continue;
       seen[p.id] = (seen[p.id] || 0) + 1;
@@ -50,15 +49,15 @@ function repeatsOf(allRows) {
  * @param a.rows      every outcome row on record (any dates): { id, date, symbol, side, qty, entryAt, exitAt, entryClock, exitClock,
  *                    net, pnl, peakClock, peakPnl, leftOnTable, avoided, missed, outcome, text, flags, holdMin }
  * @param a.days      the journal's own days in the range (what was booked, replayed or not): [{ date, net, gross, charges, trades }]
- * @param a.events    { date: [{ label, kind }] } for the range
+ * @param a.events - { date: [{ label, kind }] } for the range
  * @param a.from / a.to  the range (YYYY-MM-DD)
  */
-function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }) {
+function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByDateOut, from: string, to: string, dates?: null }} */ { rows = [], days = [], events = {}, from, to, dates = null }) {
   // `dates`: only these days (the page's own filter); the repeat counts still run over the whole record
-  const inRange = (d) => (!from || d >= from) && (!to || d <= to) && (!dates || dates.has(d));
+  const inRange = (/** @type {string} */ d) => (!from || d >= from) && (!to || d <= to) && (!dates || dates.has(d));
   const { byRow, totals } = repeatsOf(rows);
   const mine = rows.filter((r) => inRange(r.date)).sort(order);
-  const byDate = new Map();
+  /** @type {Map<string, ByDate>} */ const byDate = new Map();
   for (const d of days.filter((x) => inRange(x.date))) byDate.set(d.date, { date: d.date, booked: { net: r2(d.net), gross: r2(d.gross), charges: r2(d.charges) }, tradesBooked: d.trades || 0, rows: [] });
   for (const r of mine) {
     if (!byDate.has(r.date)) byDate.set(r.date, { date: r.date, booked: null, tradesBooked: 0, rows: [] });
@@ -105,7 +104,7 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
     const bookedProfit = sum(trades.filter((t) => (t.gross || 0) > 0), (t) => t.gross);
     // set against the best possible only where that was measured (31 Dec 2026): a delivery sale nobody replayed made "kept" 153%
     const keptProfit = sum(trades.filter((t) => t.best && (t.gross || 0) > 0), (t) => t.gross);
-    const habits = {};
+    /** @type {Record<string, Habit>} */ const habits = {};
     for (const t of trades) for (const h of t.habits) {
       const x = habits[h.id] || (habits[h.id] = { id: h.id, title: h.title, count: 0, upTo: 0, repeat: false });
       x.count += 1;
@@ -165,8 +164,8 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
   })
     .filter(Boolean)
     .sort((a, b) => b.count - a.count || b.cost - a.cost);
-  const group = (key) => {
-    const m = new Map();
+  const group = (/** @type {(d: ListRow) => string} */ key) => {
+    /** @type {Map<string, Shape3>} */ const m = new Map();
     for (const d of out) {
       const k = key(d);
       if (k == null) continue;
@@ -182,7 +181,7 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
   };
   const weekdays = group((d) => d.weekday).sort((a, b) => WEEKDAYS.indexOf(a.key) - WEEKDAYS.indexOf(b.key));
   const kinds = group((d) => (d.events.length ? (d.events.some((e) => e.kind === "monthly") ? "Monthly expiry" : d.events.some((e) => e.kind === "weekly") ? "Weekly expiry" : d.events.some((e) => e.kind === "results") ? "Results day" : "Your event") : "Plain day"));
-  const hours = new Map();
+  /** @type {Map<number, Hour>} */ const hours = new Map();
   for (const t of all) {
     if (!t.exitClock) continue;
     const h = Number(t.exitClock.slice(0, 2));
@@ -225,13 +224,13 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
 }
 
 /** Events by date for a range: weekly/monthly expiries ({ date, kind, what }) and your own ({ date, title|name, type }). */
-function eventsByDate({ expiries = [], custom = [], from, to }) {
-  const out = {};
-  const add = (date, e) => {
+function eventsByDate(/** @type {{ expiries?: Expiry[], custom?: CustomRow[], from: string, to: string }} */ { expiries = [], custom = [], from, to }) {
+  /** @type {Record<string, { kind: string, label: string }[]>} */ const out = {};
+  const add = (/** @type {string} */ date, /** @type {{ kind: string, label: string }} */ e) => {
     if ((from && date < from) || (to && date > to)) return;
     (out[date] = out[date] || []).push(e);
   };
-  const seen = new Set();
+  /** @type {Set<string>} */ const seen = new Set();
   for (const x of expiries) {
     if (!x || !x.date) continue;
     const kind = x.kind === "monthly" ? "monthly" : "weekly";
@@ -255,7 +254,7 @@ module.exports = { retroDays, repeatsOf, eventsByDate, WEEKDAYS };
  * Your record on one stock (the Research page): every replayed trade of it, newest first, with which time each costly habit
  * was (counted over your whole record), the habits seen on this stock with their counts, and the outcomes' mix.
  */
-function stockHistory({ rows = [], symbol }) {
+function stockHistory(/** @type {{ rows?: Shape[], symbol: string }} */ { rows = [], symbol }) {
   const { byRow } = repeatsOf(rows);
   const mine = rows.filter((r) => r.symbol === symbol).sort(order);
   const trades = mine
@@ -275,7 +274,7 @@ function stockHistory({ rows = [], symbol }) {
       outcomeName: (OUTCOMES[r.outcome] || OUTCOMES.unmeasured).name,
       habits: byRow[r.id] || [],
     }));
-  const habits = {};
+  /** @type {Record<string, Habit2>} */ const habits = {};
   for (const t of trades) for (const h of t.habits) {
     const x = habits[h.id] || (habits[h.id] = { id: h.id, title: h.title, onThisStock: 0, ever: 0 });
     x.onThisStock += 1;
@@ -302,10 +301,10 @@ module.exports.stockHistory = stockHistory;
  * repeats, habits: [{ title, onThisStock, ever }] } } for the symbols asked (all traded symbols when none are named). Each habit's
  * "ever" is how many times it has happened in the whole record.
  */
-function recordsBySymbol({ rows = [], symbols = null }) {
+function recordsBySymbol(/** @type {{ rows?: Shape[], symbols?: string[] | null }} */ { rows = [], symbols = null }) {
   const { byRow } = repeatsOf(rows);
   const want = Array.isArray(symbols) && symbols.length ? new Set(symbols) : null;
-  const out = {};
+  /** @type {Record<string, Out>} */ const out = {};
   for (const r of [...rows].sort(order)) {
     if (want && !want.has(r.symbol)) continue;
     const g = out[r.symbol] || (out[r.symbol] = { trades: 0, wins: 0, net: 0, repeats: 0, habits: {} });
@@ -332,12 +331,12 @@ module.exports.recordsBySymbol = recordsBySymbol;
  * Your results by the kind of day (28 Nov 2026, the Calendar): monthly expiry, weekly expiry or an ordinary session, and by
  * weekday — trades, wins, net and the average per trade, from the outcome rows and the expiry list ({date, kind}). Pure.
  */
-function dayTypeStats({ rows = [], expiries = [] }) {
-  const kindOf = {};
+function dayTypeStats(/** @type {{ rows?: Shape[], expiries?: { date: string, kind: string }[] }} */ { rows = [], expiries = [] }) {
+  /** @type {Record<string, string>} */ const kindOf = {};
   for (const x of expiries) if (x && x.date) kindOf[x.date] = kindOf[x.date] === "monthly" || x.kind === "monthly" ? "monthly" : "weekly";
   const blank = () => ({ trades: 0, wins: 0, net: 0, days: new Set() });
   const types = { monthly: blank(), weekly: blank(), normal: blank() };
-  const days = {};
+  /** @type {Record<string, Shape2>} */ const days = {};
   for (const r of rows) {
     if (!r || !r.date) continue;
     const t = types[kindOf[r.date] || "normal"];
@@ -350,10 +349,34 @@ function dayTypeStats({ rows = [], expiries = [] }) {
       g.days.add(r.date);
     }
   }
-  const done = (g) => ({ trades: g.trades, wins: g.wins, days: g.days.size, net: r2(g.net), perTrade: g.trades ? r2(g.net / g.trades) : null, winPct: g.trades ? Math.round((g.wins / g.trades) * 100) : null });
+  const done = (/** @type {Shape2} */ g) => ({ trades: g.trades, wins: g.wins, days: g.days.size, net: r2(g.net), perTrade: g.trades ? r2(g.net / g.trades) : null, winPct: g.trades ? Math.round((g.wins / g.trades) * 100) : null });
   return {
     byType: Object.fromEntries(Object.entries(types).map(([k, g]) => [k, done(g)])),
     byWeekday: WEEKDAYS.filter((d) => days[d]).map((d) => ({ day: d, ...done(days[d]) })),
   };
 }
 module.exports.dayTypeStats = dayTypeStats;
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof retroDays>>["days"]>[number]["bestTrade"]>} RetroDaysDayBestTrade */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["days"]>[number]} RetroDaysDay */
+/** @typedef {{ date?: string, weekday?: string, events?: { kind: string, label: string }[], trades?: number, replayed?: number, booked: number, gross?: number | null, charges?: number | null, bookedProfit?: number, keptProfit?: number, bookedLoss?: number, peak?: number | null, bestTrade?: BestTrade | null, left?: number | null, leastLoss?: number | null, extraLoss?: number | null, capture?: number | null, firstExit?: string | null, lastExit?: string | null, habits: Habit[], tradesList?: ListRow[], id?: string, symbol?: string, side?: string, qty?: number, entryClock?: string | null, exitClock?: string | null, holdMin?: number | null, best?: { pnl: number, clock: string | null, kind: string } | null, outcome?: string, outcomeName?: string, tone?: string, text?: string }} ListRow */
+/** @typedef {{ symbol: string, pnl: number, clock: string | null, bookedAt: string | null, booked: number }} BestTrade */
+/** @typedef {{ id: string, title: string, nth: number, repeat: boolean, count?: number, upTo: number }} Habit */
+/** @typedef {{ id: string, date: string, symbol: string, side: string, qty: number, entryAt?: number, exitAt?: number, entryClock?: string, exitClock?: string, net: number, charges?: number, outcome: string, flags?: string[], pnl?: number, peakPnl: number | null, peakClock?: string | null, key?: string, holdMin?: number, leftOnTable?: number | null, text?: string, entryAvg?: number, exitAvg?: number, peakPct?: number | null, gapMin?: number | null, efficiency?: number | null, ranOn?: number | null, missed?: number, avoided?: number | null, tone?: string, vsVwapPct?: number | null, opening?: string | null, minutesIn?: number | null }} Shape */
+/** @typedef {{ date: string, net: number, gross: number, charges: number, trades: number }} Day */
+/** @typedef {NonNullable<ReturnType<typeof eventsByDate>>} EventsByDateOut */
+/** @typedef {{ name?: string, date: string, kind: string, index?: boolean, exchange?: string, status?: string, what?: string }} Expiry */
+/** @typedef {{ date: string, kind: string, title: string, symbols?: string[] }} CustomRow */
+/** @typedef {{ trades: number, wins: number, net: number, days: Set<string> }} Shape2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["totals"]>} RetroDaysTotals */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["outcomes"]>[number]} RetroDaysOutcome */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["habits"]>[number]} RetroDaysHabit */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["weekdays"]>[number]} RetroDaysWeekday */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["eventKinds"]>[number]} RetroDaysEventKind */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["hours"]>[number]} RetroDaysHour */
+/** @typedef {{ date: string, booked: { net: number, gross: number | null, charges: number | null } | null, tradesBooked: number, rows: Shape[] }} ByDate */
+/** @typedef {{ key: string, days: number, net: number, peak: number, profit: number, wins: number }} Shape3 */
+/** @typedef {{ hour: number, trades: number, net: number, left: number }} Hour */
+/** @typedef {{ id: string, title: string, onThisStock: number, ever: number }} Habit2 */
+/** @typedef {{ trades: number, wins: number, net: number, repeats: number, habits: Habit2[] }} Out */

@@ -21,7 +21,7 @@ const API = "https://api.kite.trade";
 const LOGIN = "https://kite.zerodha.com/connect/login";
 
 class KiteError extends Error {
-  constructor(message, { type = "GeneralException", status = 0 } = {}) {
+  constructor(/** @type {string} */ message, /** @type {{ type?: string | null, status?: number }} */ { type = "GeneralException", status = 0 } = {}) {
     super(message);
     this.name = "KiteError";
     this.type = type;
@@ -42,16 +42,17 @@ class KiteError extends Error {
  * waited `maxWaitMs` by the time its turn comes is refused instead of being sent late — its caller has moved on anyway.
  */
 class Throttle {
-  constructor(gapMs, { maxQueue = 40, maxWaitMs = 30000 } = {}) {
+  constructor(/** @type {number} */ gapMs, /** @type {{ maxQueue?: number, maxWaitMs?: number }} */ { maxQueue = 40, maxWaitMs = 30000 } = {}) {
     this.gapMs = gapMs;
     this.last = 0;
-    this.chain = Promise.resolve();
+    /** @type {Promise<unknown>} */ this.chain = Promise.resolve();
     this.maxQueue = maxQueue;
     this.maxWaitMs = maxWaitMs;
     this.waiting = 0;
     this.refused = 0;
   }
 
+  /** @template T @param {() => T | Promise<T>} fn @returns {Promise<T>} */
   run(fn) {
     if (this.waiting >= this.maxQueue) {
       this.refused += 1;
@@ -75,14 +76,14 @@ class Throttle {
   }
 }
 
-function loginUrl(apiKey, state) {
+function loginUrl(/** @type {string} */ apiKey, /** @type {string} */ state) {
   const q = new URLSearchParams({ v: "3", api_key: apiKey });
   // redirect_params is handed back, untouched, on the redirect — used as a CSRF state
   if (state) q.set("redirect_params", `state=${state}`);
   return `${LOGIN}?${q}`;
 }
 
-async function parse(res) {
+async function parse(/** @type {Res} */ res) {
   let body = null;
   try {
     body = await res.json();
@@ -99,7 +100,7 @@ async function parse(res) {
 }
 
 /** Swap the one-time request_token for the day's access_token. */
-async function exchangeToken({ apiKey, apiSecret, requestToken, fetchImpl = globalThis.fetch }) {
+async function exchangeToken(/** @type {{ apiKey: string, apiSecret: string, requestToken: string, fetchImpl?: (url: string, init?: any) => Promise<Res> }} */ { apiKey, apiSecret, requestToken, fetchImpl = globalThis.fetch }) {
   const checksum = crypto.createHash("sha256").update(apiKey + requestToken + apiSecret).digest("hex");
   const res = await fetchImpl(`${API}/session/token`, {
     method: "POST",
@@ -113,9 +114,9 @@ async function exchangeToken({ apiKey, apiSecret, requestToken, fetchImpl = glob
 }
 
 /** Minimal CSV reader (handles quoted fields with commas). */
-function parseCsv(text) {
-  const rows = [];
-  let row = [];
+function parseCsv(/** @type {string} */ text) {
+  /** @type {string[][]} */ const rows = [];
+  /** @type {string[]} */ let row = [];
   let cur = "";
   let quoted = false;
   for (let i = 0; i < text.length; i += 1) {
@@ -145,16 +146,16 @@ function parseCsv(text) {
   return rows;
 }
 
-const stamp = (d) => {
+const stamp = (/** @type {Date} */ d) => {
   // "yyyy-mm-dd hh:mm:ss" in IST, which is what the API expects
   const ist = new Date(d.getTime() + 5.5 * 3600 * 1000).toISOString();
   return `${ist.slice(0, 10)} ${ist.slice(11, 19)}`;
 };
 
-const quotePath = (keys) => `/quote?${keys.map((k) => `i=${encodeURIComponent(k)}`).join("&")}`;
+const quotePath = (/** @type {string[]} */ keys) => `/quote?${keys.map((k) => `i=${encodeURIComponent(k)}`).join("&")}`;
 
 class KiteClient {
-  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gaps = { quote: 1050, historical: 350, other: 110 }, governor }) {
+  constructor(/** @type {ConstructorArgs} */ { apiKey, accessToken, fetchImpl = globalThis.fetch, gaps = { quote: 1050, historical: 350, other: 110 }, governor }) {
     this.apiKey = apiKey;
     this.accessToken = accessToken;
     this.fetch = fetchImpl;
@@ -162,7 +163,9 @@ class KiteClient {
     // (zero gaps = a simulator or a test that asked for no spacing: no budget either)
     const noSpacing = gaps && !gaps.quote && !gaps.historical && !gaps.other;
     this.governor = governor !== undefined ? governor : noSpacing ? null : governorFor(apiKey);
-    this.throttles = {
+    /** @type {BatchRow[]} */ this._quoteWait = [];
+    /** @type {Map<string, any>} */ this._candlesOnWay = new Map();
+    /** @type {Record<string, Throttle>} */ this.throttles = {
       quote: new Throttle(gaps.quote),
       historical: new Throttle(gaps.historical),
       other: new Throttle(gaps.other),
@@ -173,7 +176,7 @@ class KiteClient {
     return { "X-Kite-Version": "3", Authorization: `token ${this.apiKey}:${this.accessToken}` };
   }
 
-  _get(bucket, path, { timeout = 15000 } = {}) {
+  _get(/** @type {string} */ bucket, /** @type {string} */ path, /** @type {{ timeout?: number }} */ { timeout = 15000 } = {}) {
     const send = () => this.fetch(`${API}${path}`, { headers: this._headers(), signal: AbortSignal.timeout(timeout) });
     if (this.governor && governed()) return this.governor.run(bucket, send);
     return this.throttles[bucket].run(send);
@@ -183,11 +186,11 @@ class KiteClient {
    * Full quotes for up to 500 instruments ("NSE:INFY").
    * Returns { "INFY": { last, prevClose, change, changePct, open, high, low, volume, … } }.
    */
-  async quotes(keys) {
+  async quotes(/** @type {string[]} */ keys) {
     if (!keys.length) return {};
     const want = keys.slice(0, 500);
     const data = this.governor && governed() ? await this._quoteTogether(want) : await parse(await this._get("quote", quotePath(want)));
-    const out = {};
+    /** @type {Record<string, Out>} */ const out = {};
     for (const key of data ? new Set(want) : []) {
       const v = data[key];
       if (!v) continue;
@@ -216,7 +219,7 @@ class KiteClient {
         oiHigh: v.oi_day_high ?? null,
         oiLow: v.oi_day_low ?? null,
         // the order book: the 5 best bids and offers, each [price, shares, orders] (the evidence desk reads it, server/evidence.js)
-        depth: v.depth && (Array.isArray(v.depth.buy) || Array.isArray(v.depth.sell)) ? { b: (v.depth.buy || []).map((l) => [l.price, l.quantity, l.orders]), a: (v.depth.sell || []).map((l) => [l.price, l.quantity, l.orders]) } : null,
+        depth: v.depth && (Array.isArray(v.depth.buy) || Array.isArray(v.depth.sell)) ? { b: (v.depth.buy || []).map((/** @type {{ price: number, quantity: number, orders: number }} */ l) => [l.price, l.quantity, l.orders]), a: (v.depth.sell || []).map((/** @type {{ price: number, quantity: number, orders: number }} */ l) => [l.price, l.quantity, l.orders]) } : null,
       };
     }
     return out;
@@ -229,13 +232,16 @@ class KiteClient {
    * 100 others with it, so its answer is not made slower by a long list. Nothing is answered from memory: the request leaves
    * after everybody in it has asked. @returns the raw answer, by key (it may hold other callers' keys too)
    */
-  _quoteTogether(keys) {
-    if (!this._quoteWait) this._quoteWait = [];
+  _quoteTogether(/** @type {string[]} */ keys) {
     const waiting = this._quoteWait;
-    const me = { keys, lane: currentPriority(), sent: false };
-    const answer = new Promise((resolve, reject) => Object.assign(me, { resolve, reject }));
+    /** @type {BatchRow} */ const me = { keys, lane: currentPriority(), sent: false, resolve: () => {}, reject: () => {} };
+    const answer = new Promise((resolve, reject) => {
+      me.resolve = resolve;
+      me.reject = reject;
+    });
     waiting.push(me);
-    let batch = null;
+    /** @type {BatchRow[] | null} */ let batch = null;
+    /** @type {string[]} */ let asked = [];
     const leave = () => {
       const i = waiting.indexOf(me);
       if (i >= 0) waiting.splice(i, 1);
@@ -244,36 +250,36 @@ class KiteClient {
       if (!batch) {
         const room = me.lane === "trade" ? keys.length + 100 : 500;
         const all = new Set(keys);
-        batch = [me];
+        const taken = (batch = [me]);
         for (const x of [...waiting].sort((a, b) => PRIORITIES.indexOf(a.lane) - PRIORITIES.indexOf(b.lane))) {
           if (x === me) continue;
-          const more = x.keys.filter((k) => !all.has(k));
+          const more = x.keys.filter((/** @type {string} */ k) => !all.has(k));
           if (all.size + more.length > room) continue;
-          more.forEach((k) => all.add(k));
-          batch.push(x);
+          more.forEach((/** @type {string} */ k) => all.add(k));
+          taken.push(x);
         }
-        for (const x of batch) {
+        for (const x of taken) {
           x.sent = true;
           waiting.splice(waiting.indexOf(x), 1);
         }
-        batch.all = [...all];
+        asked = [...all];
       }
-      return this.fetch(`${API}${quotePath(batch.all)}`, { headers: this._headers(), signal: AbortSignal.timeout(8000) });
+      return this.fetch(`${API}${quotePath(asked)}`, { headers: this._headers(), signal: AbortSignal.timeout(8000) });
     };
-    this.governor
+    /** @type {Governor} */ (this.governor)
       .run("quote", send, { drop: () => me.sent })
-      .then((res) => (res === undefined ? undefined : parse(res)))
+      .then(/** @param {Res} [res] */ (res) => (res === undefined ? undefined : parse(res)))
       .then(
-        (data) => {
+        /** @param {ParseOut} [data] */ (data) => {
           if (batch) batch.forEach((x) => x.resolve(data || {}));
         },
-        (err) => {
+        (/** @type {KiteError | Error} */ err) => {
           if (!batch && me.sent) return; // another request already carries this answer: it settles there
           leave();
           // a refusal of the request itself may be about somebody else's instrument: the others ask again on their own
           const alone = batch && batch.length > 1 && err instanceof KiteError && err.status === 400;
           for (const x of batch || [me]) {
-            if (alone) this._get("quote", quotePath(x.keys)).then(parse).then((d) => x.resolve(d || {}), x.reject);
+            if (alone) this._get("quote", quotePath(x.keys)).then(parse).then((/** @type {ParseOut} */ d) => x.resolve(d || {}), x.reject);
             else x.reject(err);
           }
         }
@@ -285,35 +291,34 @@ class KiteClient {
    * Historical candles, asked once: callers who want the same candles while they are on the way share the answer (each gets its
    * own copy), and a caller in a better lane lifts the request to it.
    */
-  async historical(token, interval, from, to, opts = {}) {
+  async historical(/** @type {number} */ token, /** @type {string} */ interval, /** @type {Date} */ from, /** @type {Date} */ to, /** @type {{ oi?: boolean, continuous?: boolean }} */ opts = {}) {
     if (!(this.governor && governed())) return this._historical(token, interval, from, to, opts);
-    const minute = (d) => Math.floor(d.getTime() / 60000);
+    const minute = (/** @type {Date} */ d) => Math.floor(d.getTime() / 60000);
     const key = `${token}|${interval}|${minute(from)}|${minute(to)}|${opts.oi ? 1 : 0}${opts.continuous ? "c" : ""}`;
-    if (!this._candlesOnWay) this._candlesOnWay = new Map();
     let job = this._candlesOnWay.get(key);
     if (!job) {
       job = shared(() => this._historical(token, interval, from, to, opts).finally(() => this._candlesOnWay.delete(key)));
       this._candlesOnWay.set(key, job);
       const rows = await job.promise;
-      return job.joined ? rows.map((b) => ({ ...b })) : rows;
+      return job.joined ? rows.map((/** @type {HistoricalRow} */ b) => ({ ...b })) : rows;
     }
     job.joined = true;
-    return (await job.join()).map((b) => ({ ...b }));
+    return (await job.join()).map((/** @type {HistoricalRow} */ b) => ({ ...b }));
   }
 
   /**
    * Historical candles. `interval`: "day", "5minute", …
    * Daily bars are keyed by date ("YYYY-MM-DD"); intraday bars keep the full timestamp.
    */
-  async _historical(token, interval, from, to, { oi = false, continuous = false } = {}) {
+  async _historical(/** @type {number} */ token, /** @type {string} */ interval, /** @type {Date} */ from, /** @type {Date} */ to, /** @type {{ oi?: boolean, continuous?: boolean }} */ { oi = false, continuous = false } = {}) {
     const q = new URLSearchParams({ from: stamp(from), to: stamp(to) });
     if (oi) q.set("oi", "1"); // futures and options: each candle's open interest (the 7th column)
     if (continuous) q.set("continuous", "1"); // futures, daily only: the expired front months joined before this contract
     const data = await parse(await this._get("historical", `/instruments/historical/${encodeURIComponent(token)}/${interval}?${q}`, { timeout: 25000 }));
     const rows = (data && data.candles) || [];
     return rows
-      .filter((r) => Array.isArray(r) && r.length >= 6 && r.slice(1, 5).every((x) => Number.isFinite(x) && x > 0))
-      .map((r) => ({
+      .filter((/** @type {any[]} */ r) => Array.isArray(r) && r.length >= 6 && r.slice(1, 5).every((x) => Number.isFinite(x) && x > 0))
+      .map((/** @type {any[]} */ r) => ({
         t: interval === "day" ? String(r[0]).slice(0, 10) : String(r[0]),
         o: r[1],
         h: r[2],
@@ -325,12 +330,12 @@ class KiteClient {
   }
 
   /** The exchange's instrument list (a large CSV), reduced to what the Analyzer needs. */
-  async instruments(exchange = "NSE") {
+  async instruments(/** @type {string} */ exchange = "NSE") {
     const res = await this._get("other", `/instruments/${exchange}`, { timeout: 40000 });
     if (!res.ok) throw new KiteError(`Kite answered HTTP ${res.status} for the instrument list`, { status: res.status });
     const rows = parseCsv(await res.text());
     const head = rows.shift() || [];
-    const col = (name) => head.indexOf(name);
+    const col = (/** @type {string} */ name) => head.indexOf(name);
     const c = {
       token: col("instrument_token"),
       symbol: col("tradingsymbol"),
@@ -341,12 +346,12 @@ class KiteClient {
       tick: col("tick_size"),
     };
     if (c.token < 0 || c.symbol < 0) throw new KiteError("The instrument list has an unexpected format");
-    const out = [];
+    /** @type {OutRow[]} */ const out = [];
     for (const r of rows) {
       if (r[c.exchange] !== exchange) continue;
       const isIndex = r[c.segment] === "INDICES";
       if (!isIndex && r[c.type] !== "EQ") continue;
-      const row = { s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), k: isIndex ? "INDEX" : "EQ" };
+      /** @type {OutRow} */ const row = { s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), k: isIndex ? "INDEX" : "EQ" };
       // Tick size (added for Chat Trade, which puts every price on the stock's own tick). Kept only when the list has it.
       const z = c.tick >= 0 ? Number(r[c.tick]) : NaN;
       if (!isIndex && Number.isFinite(z) && z > 0) row.z = z;
@@ -354,29 +359,41 @@ class KiteClient {
     }
     return out;
   }
+
+  /**
+   * The NFO contract list (futures and options on NSE stocks and indices), reduced to what the option
+   * chain needs: { s: tradingsymbol, n: underlying name, t: token, e: expiry "YYYY-MM-DD", k: strike,
+   * y: "CE" | "PE" | "FUT", l: lot size }.
+   */
+  async derivatives() {
+    const res = await this._get("other", "/instruments/NFO", { timeout: 60000 });
+    if (!res.ok) throw new KiteError(`Kite answered HTTP ${res.status} for the NFO instrument list`, { status: res.status });
+    const rows = parseCsv(await res.text());
+    const head = rows.shift() || [];
+    const col = (/** @type {string} */ name) => head.indexOf(name);
+    const c = { token: col("instrument_token"), symbol: col("tradingsymbol"), name: col("name"), expiry: col("expiry"), strike: col("strike"), lot: col("lot_size"), type: col("instrument_type"), exchange: col("exchange") };
+    if (c.token < 0 || c.symbol < 0 || c.type < 0) throw new KiteError("The NFO instrument list has an unexpected format");
+    /** @type {OutRow[]} */ const out = [];
+    for (const r of rows) {
+      const y = r[c.type];
+      if (y !== "CE" && y !== "PE" && y !== "FUT") continue;
+      if (c.exchange >= 0 && r[c.exchange] && r[c.exchange] !== "NFO") continue;
+      out.push({ s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), e: String(r[c.expiry] || "").slice(0, 10), k: Number(r[c.strike]) || 0, y, l: Number(r[c.lot]) || 1 });
+    }
+    return out;
+  }
 }
 
-/**
- * The NFO contract list (futures and options on NSE stocks and indices), reduced to what the option
- * chain needs: { s: tradingsymbol, n: underlying name, t: token, e: expiry "YYYY-MM-DD", k: strike,
- * y: "CE" | "PE" | "FUT", l: lot size }.
- */
-KiteClient.prototype.derivatives = async function derivatives() {
-  const res = await this._get("other", "/instruments/NFO", { timeout: 60000 });
-  if (!res.ok) throw new KiteError(`Kite answered HTTP ${res.status} for the NFO instrument list`, { status: res.status });
-  const rows = parseCsv(await res.text());
-  const head = rows.shift() || [];
-  const col = (name) => head.indexOf(name);
-  const c = { token: col("instrument_token"), symbol: col("tradingsymbol"), name: col("name"), expiry: col("expiry"), strike: col("strike"), lot: col("lot_size"), type: col("instrument_type"), exchange: col("exchange") };
-  if (c.token < 0 || c.symbol < 0 || c.type < 0) throw new KiteError("The NFO instrument list has an unexpected format");
-  const out = [];
-  for (const r of rows) {
-    const y = r[c.type];
-    if (y !== "CE" && y !== "PE" && y !== "FUT") continue;
-    if (c.exchange >= 0 && r[c.exchange] && r[c.exchange] !== "NFO") continue;
-    out.push({ s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), e: String(r[c.expiry] || "").slice(0, 10), k: Number(r[c.strike]) || 0, y, l: Number(r[c.lot]) || 1 });
-  }
-  return out;
-};
-
 module.exports = { KiteClient, KiteError, Throttle, loginUrl, exchangeToken, parseCsv, API };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<Awaited<ReturnType<KiteClient["_historical"]>>>[number]} HistoricalRow */
+/** @typedef {{ ok: boolean, status: number, json: () => Promise<any>, text: () => Promise<string>, headers?: any }} Res */
+/** @typedef {{ apiKey: string, accessToken: string, fetchImpl?: (url: string, init?: any) => Promise<Res>, gaps?: { quote: number, historical: number, other: number }, governor?: Governor | null }} ConstructorArgs */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof parse>>>} ParseOut */
+/** @typedef {NonNullable<Awaited<ReturnType<KiteClient["quotes"]>>>} QuotesOut */
+/** @typedef {NonNullable<Awaited<ReturnType<KiteClient["instruments"]>>>[number]} Instrument */
+/** @typedef {{ token: number | null, last: number, prevClose?: number, change: number | null, changePct: number | null, open?: number, high?: number, low?: number, volume: number | null, avgPrice: number | null, buyQty: number | null, sellQty: number | null, upperCircuit: number | null, lowerCircuit: number | null, time: string | null, oi: number | null, oiHigh: null, oiLow: null, depth: { b: number[][], a: number[][] } | null }} Out */
+/** @typedef {{ keys: string[], lane: string, sent: boolean, resolve: (v: any) => void, reject: (e: any) => void }} BatchRow */
+/** @typedef {{ s: string, n: string, t: number, k: string | number, z?: number, e?: string, y?: string, l?: number }} OutRow */
+/** @typedef {InstanceType<typeof import("../kite-governor").KiteGovernor>} Governor */

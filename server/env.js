@@ -7,7 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 
-function loadEnv(file = path.join(__dirname, ".env"), env = process.env) {
+function loadEnv(/** @type {string} */ file = path.join(__dirname, ".env"), /** @type {unknown} */ env = process.env) {
   let text;
   try {
     text = fs.readFileSync(file, "utf8");

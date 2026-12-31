@@ -99,7 +99,7 @@ const API_CSP = ["default-src 'none'", "img-src 'self' data:", "style-src 'unsaf
  * whole /64 (billions of addresses), so counting each address alone let one machine dodge every limit: its first four
  * groups are the key.
  */
-function addressKey(ip) {
+function addressKey(/** @type {string} */ ip) {
   const a = String(ip || "?").toLowerCase();
   if (!a.includes(":") || a.startsWith("::ffff:")) return a;
   let [head, tail = ""] = a.split("::");
@@ -110,7 +110,7 @@ function addressKey(ip) {
 }
 
 /** Host names that are this machine or its local network (health checks, the deploy doctor, development). */
-function isLocalName(h) {
+function isLocalName(/** @type {string} */ h) {
   if (["localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0", ""].includes(h)) return true;
   if (h.endsWith(".localhost") || h.endsWith(".local")) return true;
   const m = h.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
@@ -120,7 +120,7 @@ function isLocalName(h) {
 }
 
 /** The host names the site answers to: ALLOWED_HOSTS (comma-separated), else PUBLIC_ORIGIN's host and its www twin. */
-function allowedHostsFrom(env = {}) {
+function allowedHostsFrom(/** @type {Record<string, string>} */ env = {}) {
   const list = String(env.ALLOWED_HOSTS || "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -137,7 +137,7 @@ function allowedHostsFrom(env = {}) {
 }
 
 /** The host name of a request, lower-case, without its port; "" when it is not a plain name or address. */
-function hostOf(req) {
+function hostOf(/** @type {Req2} */ req) {
   const raw = String((req.headers && req.headers.host) || "").trim().toLowerCase();
   if (!/^(\[[0-9a-f:.]+\]|[a-z0-9.-]*)(:\d{1,5})?$/.test(raw)) return null; // anything else in a Host header is a forgery
   return raw.startsWith("[") ? raw.slice(0, raw.indexOf("]") + 1) : raw.replace(/:\d+$/, "");
@@ -147,7 +147,7 @@ function hostOf(req) {
  * Checks one request's address, method and host. Returns null when it may pass, else [status, reason].
  * Exported on its own so it can be tested without a server.
  */
-function inspect(req, { allowedHosts = [] } = {}) {
+function inspect(/** @type {Req2} */ req, /** @type {{ allowedHosts?: string[] }} */ { allowedHosts = [] } = {}) {
   const method = String(req.method || "").toUpperCase();
   if (!METHODS.has(method)) return [405, "method"];
   const url = String(req.url || "");
@@ -173,7 +173,7 @@ function inspect(req, { allowedHosts = [] } = {}) {
   return null;
 }
 
-const MESSAGES = {
+/** @type {Record<string, string>} */ const MESSAGES = {
   method: "This method is not allowed.",
   too_long: "The address is too long.",
   control_characters: "The address contains characters that are not allowed.",
@@ -184,7 +184,14 @@ const MESSAGES = {
   too_many_open: "Too many requests at once from your connection. Please wait a moment.",
 };
 
-/** A refusal: short, never cached, JSON for the API and plain text elsewhere — and the connection is not kept. */
+/**
+ * A refusal: short, never cached, JSON for the API and plain text elsewhere — and the connection is not kept.
+ * @param {Req2} req
+ * @param {Response2} res
+ * @param {number} status
+ * @param {string} reason
+ * @param {number} [retryAfter]
+ */
 function refuse(req, res, status, reason, retryAfter) {
   if (res.headersSent) return;
   res.statusCode = status;
@@ -209,9 +216,9 @@ function refuse(req, res, status, reason, retryAfter) {
  *  opts.who(req)  — the signed-in person or null (signed-in people are shed last)
  *  opts.lag()     — test hook: the event loop's delay in ms (default: measured)
  */
-function createShield(opts = {}) {
-  const env = opts.env || {};
-  const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+function createShield(/** @type {Opts} */ opts = {}) {
+  /** @type {Partial<NonNullable<typeof opts.env>>} */ const env = opts.env || {};
+  const num = /** @param {string | undefined} v @param {number} d */ (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   const allowedHosts = allowedHostsFrom(env);
   const lagLimit = num(env.SHIELD_LAG_MS, 400); // visitors who are not signed in wait when the loop is this far behind…
   const hardLag = num(env.SHIELD_HARD_LAG_MS, 2500); // …and everyone but the health check past this
@@ -222,8 +229,8 @@ function createShield(opts = {}) {
   // the event loop's delay, averaged over each second; two slow seconds in a row count as overload (one is a hiccup)
   let measured = 0;
   let slowRuns = 0;
-  let hist = null;
-  let timer = null;
+  /** @type {object | null} */ let hist = null;
+  /** @type {NodeJS.Timeout | null} */ let timer = null;
   if (typeof opts.lag !== "function") {
     try {
       hist = monitorEventLoopDelay({ resolution: 20 });
@@ -242,15 +249,15 @@ function createShield(opts = {}) {
   const overloaded = () => (typeof opts.lag === "function" ? lagNow() > lagLimit : slowRuns >= 2);
 
   let inflight = 0;
-  const open = new Map(); // address → open requests (visitors who are not signed in)
+  /** @type {Map<string, unknown>} */ const open = new Map(); // address → open requests (visitors who are not signed in)
   const stats = { refused: 0, shed: 0, since: Date.now() };
 
   // the health check always answers, so pm2's watchdog and the deploy doctor never mistake overload for a crash
-  const essential = (path) => path === "/api/live" || path === "/api/auth/status";
+  const essential = (/** @type {string} */ path) => path === "/api/live" || path === "/api/auth/status";
   // by path, never by a header: anyone can send "Accept: text/event-stream" and would skip the limit (28 Dec 2026, finding R9)
-  const longLived = (req) => /\/stream$/.test(req.path || "") || req.path === "/api/admin/live";
+  const longLived = (/** @type {Req2} */ req) => /\/stream$/.test(req.path || "") || req.path === "/api/admin/live";
 
-  function middleware(req, res, next) {
+  function middleware(/** @type {Req2} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) {
     const bad = inspect(req, { allowedHosts });
     if (bad) {
       stats.refused += 1;
@@ -318,9 +325,9 @@ function createShield(opts = {}) {
  * close after 5 s, at most 100 headers, and a malformed request (bad CR/LF framing, smuggling attempts) is answered 400
  * and closed without a stack trace in the log. Live streams are not affected: these limits end once a request is in.
  */
-function hardenServer(server, opts = {}) {
+function hardenServer(/** @type {Server} */ server, /** @type {{ headersTimeout: number, requestTimeout: number }} */ opts = {}) {
   if (!server) return server;
-  const set = (k, v) => {
+  const set = (/** @type {string} */ k, /** @type {number} */ v) => {
     try {
       server[k] = v;
     } catch (_) {
@@ -349,3 +356,11 @@ function hardenServer(server, opts = {}) {
 }
 
 module.exports = { createShield, hardenServer, inspect, addressKey, allowedHostsFrom, PUBLIC_CSP, PRIVATE_CSP, API_CSP, PUBLIC_HEADERS, METHODS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Req} Req2 */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {import("node:http").Server} Server */
+/** @typedef {{ method: string, url: string, path?: string, headers: { host: string, accept?: string }, socket?: { remoteAddress: string }, on?: Function, once?: Function }} Req */
+/** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} Who */
+/** @typedef {{ env: Record<string, string>, who: (req: Req2) => Who | null, lag: undefined }} Opts */

@@ -21,15 +21,12 @@
 // evidence, not a promise and not advice; what it has been worth is shown beside it from its own record.
 
 const COSTS = require("./costs");
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const rs = (x) => `₹${num(x) ? Math.round(x).toLocaleString("en-IN") : "—"}`;
-const px = (x) => `₹${num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}`;
+const { num, z1: r1, z2: r2, clamp } = require("../figures");
+const rs = (/** @type {number} */ x) => `₹${num(x) ? Math.round(x).toLocaleString("en-IN") : "—"}`;
+const px = (/** @type {number} */ x) => `₹${num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}`;
 const TICK = 0.05;
 /** A price put on the stock's own price step (Zerodha's tick size for it; 5 paise when the list does not say). */
-const tick = (x, step = TICK) => {
+const tick = (/** @type {number} */ x, /** @type {number} */ step = TICK) => {
   if (!num(x)) return null;
   const z = num(step) && step > 0 ? step : TICK;
   return Math.round(Math.round(x / z) * z * 100) / 100;
@@ -41,7 +38,7 @@ const FAR_PCT = 10; // a target reached first less often than this earns no cred
 const BOOK_FRESH_SEC = 60; // an order-book reading older than this says nothing about now
 /** The default six until the bench has spoken: four that go with the move, one pullback, one counter-trend. */
 const DEFAULT_CORE = ["orb5", "orb", "noise-break", "vwap-pullback", "pd-break", "vwap-fade"];
-const WHAT = {
+/** @type {Record<string, string>} */ const WHAT = {
   orb5: "The first 5-minute bar of a stock with unusual opening volume, broken in its own direction before 10:30.",
   orb: "A 5-minute close beyond the 9:15–9:30 range, on volume, on VWAP's side.",
   "noise-break": "At a half-hour mark, the price further from its open than this stock usually is by then, on VWAP's side.",
@@ -67,7 +64,7 @@ const BUCKETS = [
   { id: "afternoon", label: "1:30–2:45", from: 13 * 60 + 30, to: 14 * 60 + 45 },
   { id: "late", label: "after 2:45", from: 14 * 60 + 45, to: 24 * 60 },
 ];
-const bucketOf = (min) => (BUCKETS.find((b) => min >= b.from && min < b.to) || { id: "closed", label: "outside market hours" });
+const bucketOf = (/** @type {number} */ min) => (BUCKETS.find((b) => min >= b.from && min < b.to) || { id: "closed", label: "outside market hours" });
 const LAST_ENTRY_MIN = 14 * 60 + 45;
 const VOLUME_SHARE = 0.1; // of the average five minutes traded today: the most one order should be (a rule of practice, not measured)
 const DELIVERY_ONLY = /-(BE|BZ|ST|SZ)$/; // NSE series settled trade by trade, as Zerodha writes them
@@ -83,8 +80,9 @@ const PROOF = { minCalls: 30, minDays: 20, minT: 3, demoteAfter: 20, demoteAvgR:
  * n, hit rate, average R, total R, profit factor and a t-statistic of a list of R results (after costs).
  * @param dates the session of each result, in the same order: `days` and `t` are then counted by whole sessions; without it
  *              days is null and t is counted result by result (good for a look, never for a proof)
+ * @returns {StatsResult}
  */
-function stats(rsList, dates = null) {
+function stats(/** @type {number[]} */ rsList, /** @type {string[] | null} */ dates = null) {
   const pairs = (rsList || []).map((r, i) => [r, dates ? dates[i] : null]).filter((p) => num(p[0]));
   const x = pairs.map((p) => p[0]);
   const n = x.length;
@@ -93,7 +91,7 @@ function stats(rsList, dates = null) {
   const mean = sum / n;
   const wins = x.filter((v) => v > 0);
   const lossSum = -x.filter((v) => v < 0).reduce((s, v) => s + v, 0);
-  const byDay = new Map(); // session → the sum of its distances from the mean
+  /** @type {Map<string | number, number>} */ const byDay = new Map(); // session → the sum of its distances from the mean
   for (let i = 0; i < n; i += 1) {
     const k = dates ? String(pairs[i][1]) : i;
     byDay.set(k, (byDay.get(k) || 0) + (x[i] - mean));
@@ -112,31 +110,35 @@ function stats(rsList, dates = null) {
   };
 }
 
-/** A record's standing: "proven", "losing" (demoted), or "not proven" with the reason in words. */
+/**
+ * A record's standing: "proven", "losing" (demoted), or "not proven" with the reason in words.
+ * @param {StatsOut} [st]
+ */
 function standingOf(st) {
   if (!st || !st.n) return { proof: "not proven", why: "No settled calls yet." };
   if (st.n >= PROOF.minCalls && num(st.days) && st.days >= PROOF.minDays && st.avgR > 0 && num(st.t) && st.t >= PROOF.minT) return { proof: "proven", why: `${st.n} of its own calls over ${st.days} sessions: ${sg(st.avgR)}R each after costs.` };
   if (st.n >= PROOF.demoteAfter && st.avgR <= PROOF.demoteAvgR) return { proof: "losing", why: `Its last ${st.n} calls lost ${Math.abs(st.avgR)}R each after costs.` };
   return { proof: "not proven", why: st.n < PROOF.minCalls ? `${st.n} settled calls so far; ${PROOF.minCalls} are needed before a record counts.` : num(st.days) && st.days < PROOF.minDays ? `${st.n} calls over ${st.days} ${st.days === 1 ? "session" : "sessions"} so far; ${PROOF.minDays} sessions are needed before a record counts.` : `${st.n} calls at ${sg(st.avgR)}R each: not clear of chance yet.` };
 }
-const sg = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x}` : "—");
+const sg = (/** @type {unknown} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x}` : "—");
 
 /* ------------------------------------------------------------------------------------------- the core six */
 /**
  * Which set-ups are the core today.
- * @param names   { id: name } of every set-up the detector knows (setups.NAMES)
+ * @param names - { id: name } of every set-up the detector knows (setups.NAMES)
  * @param bench   the bench's rows ([{ id: "setup:<id>", verdict, avgR, n, strict }]) or [] when it has not run
  * @param record  this core's own settled calls per set-up, all of them: { id: stats } — what can prove a set-up
  * @param recent  the same for the newest PROOF.demoteAfter calls only: { id: stats } — what demotes one. (The whole record demotes too
  *                when it loses, PROOF.demoteAvgR a call: stricter than "the newest calls only", and kept so on purpose, 30 Dec 2026:
  *                a kind that lost over its whole record does not return on twenty better calls alone.)
- * @returns [{ id, name, what, proof: "proven"|"not proven", source, n, avgR, why }] — at most six, never a losing one;
+ * Returns [{ id, name, what, proof: "proven"|"not proven", source, n, avgR, why }] — at most six, never a losing one;
  *          plus `.dropped` [{ id, name, why }]
  */
-function chooseCore({ names = {}, bench = [], record = {}, recent = {} } = {}) {
+function chooseCore(/** @type {{ names?: Record<string, string>, bench?: unknown[], record?: ReviewRecord, recent?: ReviewRecent }} */ { names = {}, bench = [], record = {}, recent = {} } = {}) {
   const row = new Map((bench || []).filter((r) => r && typeof r.id === "string" && r.id.startsWith("setup:")).map((r) => [r.id.slice(6), r]));
   const dropped = [];
-  const info = (id) => {
+  /** @returns {InfoResult} */
+  const info = (/** @type {string} */ id) => {
     const b = row.get(id) || null;
     const own = standingOf(record[id]);
     const late = standingOf(recent[id]);
@@ -177,8 +179,8 @@ function chooseCore({ names = {}, bench = [], record = {}, recent = {} } = {}) {
  * @param setup  a fired set-up ({ id, side, entry, stop, target }) or null
  * The entry is a LIMIT at the plan's own price: when the price has already run past it the order waits there, it is not chased.
  */
-function planOf({ day, setup = null, tickSize = TICK } = {}) {
-  const onStep = (x) => tick(x, tickSize);
+function planOf(/** @type {{ day: WithStandingOut, setup?: Setup | null, tickSize?: number }} */ { day, setup = null, tickSize = TICK } = {}) {
+  const onStep = (/** @type {number} */ x) => tick(x, tickSize);
   const side = day && (day.state === "long" || day.state === "short") ? day.state : null;
   if (!side) return null;
   const long = side === "long";
@@ -199,7 +201,7 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
     entry = day.plan.entry;
     stop = day.plan.stop;
     entryNote = day.plan.entryNote || "";
-    const ts = (day.plan.targets || []).map((t) => (t && num(t.price) ? t.price : null)).filter(num);
+    const ts = (day.plan.targets || []).map((/** @type {{ label?: string, price: number, rr?: number }} */ t) => (t && num(t.price) ? t.price : null)).filter(num);
     // 30 Dec 2026: the first target leads. The plan offers none that does not pay for the risk after costs (market/planner.js)
     target = ts[0] || null;
   }
@@ -222,11 +224,11 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
  * The plan in rupees for a size: charges, what the target and the stop are worth after them, and R after costs.
  * @param cost (entry, exit, qty, long) => rupees for the round trip (server/setuplab.js costOf); a rough 0.1% when none
  */
-function money(plan, qty, cost = null) {
+function money(/** @type {PlanAtOut | PlanOfOut} */ plan, /** @type {number} */ qty, /** @type {((entry: number, exit: number, qty: number, long: boolean) => number) | null} */ cost = null) {
   if (!plan || !(qty > 0)) return null;
   const long = plan.side === "long";
-  const fee = (exit) => (typeof cost === "function" ? cost(plan.entry, exit, qty, long) : (COSTS.roundTripPct({ slip: 0 }) / 100) * plan.entry * qty);
-  const gross = (exit) => (long ? exit - plan.entry : plan.entry - exit) * qty;
+  const fee = (/** @type {number} */ exit) => (typeof cost === "function" ? cost(plan.entry, exit, qty, long) : (COSTS.roundTripPct({ slip: 0 }) / 100) * plan.entry * qty);
+  const gross = (/** @type {number} */ exit) => (long ? exit - plan.entry : plan.entry - exit) * qty;
   const atTarget = gross(plan.target) - fee(plan.target);
   const atStop = gross(plan.stop) - fee(plan.stop);
   return {
@@ -244,7 +246,7 @@ function money(plan, qty, cost = null) {
  * How often of 100 the target must come first for the trade to pay for its costs, when `neither` of 100 end at the square-off
  * about where they began. @param m money(): atTarget and atStop after charges  @returns whole number, or null; over 100 = it cannot pay
  */
-function needOf(m, neither) {
+function needOf(/** @type {Shape} */ m, /** @type {number} */ neither) {
   if (!m || !num(m.atTarget) || !num(m.atStop) || !num(m.charges) || !num(neither) || !(m.atTarget > 0) || !(m.atStop < 0)) return null;
   return Math.ceil(((100 - neither) * -m.atStop + neither * m.charges) / (m.atTarget - m.atStop));
 }
@@ -279,24 +281,25 @@ function needOf(m, neither) {
  *   quoteAgeSec  seconds since the last price
  *   ai           { action: "take"|"wait"|"avoid", why } — the paid AI's answer, when one was needed and came
  *   gate         the risk gate's result ({ allowed, reasons })
- * @returns { grade: "A"|"B"|"C"|"none", action: "enter"|"watch"|"wait"|"stand-aside", score, max, headline, checks: [{ id, ok, text }], caps: [text] }
+ * Returns { grade: "A"|"B"|"C"|"none", action: "enter"|"watch"|"wait"|"stand-aside", score, max, headline, checks: [{ id, ok, text }], caps: [text] }
+ * @returns {GradeOfResult}
  */
-function gradeOf(f = {}) {
+function gradeOf(/** @type {Shape2} */ f = {}) {
   const side = f.state === "long" || f.state === "short" ? f.state : null;
   const long = side === "long";
-  const checks = [];
-  const caps = [];
+  /** @type {({ id: string, ok: boolean | null, text: string })[]} */ const checks = [];
+  /** @type {string[]} */ const caps = [];
   let got = 0;
   let max = 0;
   let read = 0; // the chosen weights that had a reading: learned ones must not make a full card look empty
-  const add = (id, chosen, share, text) => {
+  const add = (/** @type {string} */ id, /** @type {number} */ chosen, /** @type {number} */ share, /** @type {string} */ text) => {
     const weight = chosen * (f.weights && num(f.weights[id]) ? f.weights[id] : 1);
     read += chosen;
     max += weight;
     got += weight * clamp(share, 0, 1);
     checks.push({ id, ok: share >= 0.99 ? true : share <= 0.01 ? false : null, text });
   };
-  const none = (headline, action = "stand-aside") => ({ grade: "none", action, score: 0, max: 0, headline, checks, caps });
+  const none = (/** @type {string} */ headline, /** @type {string} */ action = "stand-aside") => ({ grade: "none", action, score: 0, max: 0, headline, checks, caps });
 
   if (!side) {
     const waiting = f.state === "wait-long" || f.state === "wait-short";
@@ -352,7 +355,7 @@ function gradeOf(f = {}) {
 
   const score = max > 0 ? Math.round((got / max) * 100) : 0;
   let grade = score >= 75 ? "A" : score >= 55 ? "B" : "C";
-  const cap = (to, text) => {
+  const cap = (/** @type {string} */ to, /** @type {string} */ text) => {
     const order = ["A", "B", "C"];
     if (order.indexOf(to) > order.indexOf(grade)) grade = to;
     caps.push(text);
@@ -377,14 +380,15 @@ function gradeOf(f = {}) {
 /* ------------------------------------------------------------------------------------- the gate's extras */
 /**
  * What the risk gate (risk-gate.js) does not ask: the clock, the day's order room and loss room.
- * It can only refuse or reduce. @returns { allowed, qty, reasons }
+ * It can only refuse or reduce. Returns { allowed, qty, reasons }
+ * @returns {Gate}
  */
-function gateExtras({ gate, plan, standing = null, min = null, symbol = "", fiveMin = null } = {}) {
+function gateExtras(/** @type {{ gate: Gate, plan: PlanOfOut, standing?: RiskStatusOut | null, min?: number | null, symbol?: string, fiveMin?: number | null }} */ { gate, plan, standing = null, min = null, symbol = "", fiveMin = null } = {}) {
   if (!gate || !plan) return gate;
   const reasons = [...(gate.reasons || [])].filter((r) => r.level !== "ok");
   let qty = gate.qty || 0;
   let allowed = Boolean(gate.allowed);
-  const block = (text) => {
+  const block = (/** @type {string} */ text) => {
     reasons.push({ level: "block", text });
     allowed = false;
     qty = 0;
@@ -421,13 +425,13 @@ function gateExtras({ gate, plan, standing = null, min = null, symbol = "", five
  * The entry is a limit: the call counts only from the minute the price trades at it; a call whose price never came back
  * to the entry is "missed" (no trade, no R). A minute that touches both the stop and the target counts as the stop, and the
  * target is not counted in the minute of the fill. The result is in R after the round trip's charges.
- * @param call  { side, entry, stop, target, riskPerShare, at (ms) }
+ * @param call - { side, entry, stop, target, riskPerShare, at (ms) }
  * @param bars  1-minute bars [{ t (ms), o, h, l, c }] from the call's minute on
  * @param done  true once the session's square-off has passed (an open call then exits at the last bar's close)
  * @param cost  (entry, exit, qty, long) => rupees; charges are counted on ₹1 lakh of the stock, as the bench does
  * @returns null while still open, else { how: "stop"|"target"|"time"|"missed", price, r, grossR, costR, mfeR, maeR, at }
  */
-function settle(call, bars, { done = false, cost = null, notional = 100000 } = {}) {
+function settle(/** @type {Call} */ call, /** @type {Bar[]} */ bars, /** @type {{ done?: boolean, cost?: ((entry: number, exit: number, qty: number, long: boolean) => number) | null, notional?: number }} */ { done = false, cost = null, notional = 100000 } = {}) {
   if (!call || !(call.riskPerShare > 0)) return null;
   const long = call.side === "long";
   const after = (bars || []).filter((b) => b && num(b.t) && b.t >= call.at && num(b.h) && num(b.l)).sort((a, z) => a.t - z.t);
@@ -490,7 +494,7 @@ function settle(call, bars, { done = false, cost = null, notional = 100000 } = {
  * What the core's own calls have been worth: overall and by grade, set-up, side and time of day, after costs.
  * @param calls settled and open calls [{ grade, setup, side, bucket, took, outcome: { r, how } }]
  */
-function review(calls = [], { names = {} } = {}) {
+function review(/** @type {Call2[]} */ calls = [], /** @type {{ names?: Record<string, string> }} */ { names = {} } = {}) {
   // a call refused because its kind loses is still followed (grade "none"), so that a kind that recovers can return; it counts
   // for its kind only, never for the desk's grades and totals
   // a card taken after the day's first call of its kind had ended is kept as a call of its own (`again`, 30 Dec 2026): it counts
@@ -500,9 +504,9 @@ function review(calls = [], { names = {} } = {}) {
   const every = calls.filter((c) => c && c.outcome && num(c.outcome.r));
   calls = calls.filter((c) => c && c.grade !== "none");
   const settled = every.filter((c) => c.grade !== "none");
-  const statsOf = (list) => stats(list.map((c) => c.outcome.r), list.map((c) => c.date || ""));
-  const group = (key, label = (k) => k, from = settled) => {
-    const m = new Map();
+  const statsOf = (/** @type {Call2[]} */ list) => stats(list.map((c) => c.outcome.r), list.map((c) => c.date || ""));
+  const group = (/** @type {(c: Call2) => string} */ key, /** @type {(k: string) => string} */ label = (k) => k, /** @type {Call2[]} */ from = settled) => {
+    /** @type {Map<string, Call2[]>} */ const m = new Map();
     for (const c of from) {
       const k = key(c);
       if (k === null || k === undefined || k === "") continue;
@@ -515,7 +519,7 @@ function review(calls = [], { names = {} } = {}) {
   const byGrade = group((c) => c.grade, (k) => `Grade ${k}`).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const bySetup = group((c) => c.setup || "level", (k) => (k === "level" ? "Level break, no set-up" : names[k] || k), every);
   // demotion reads the newest calls only, so a set-up that has stopped working is caught, and one that recovers returns
-  const recent = {};
+  /** @type {Record<string, StatsOut>} */ const recent = {};
   for (const s of bySetup) {
     const last = every.filter((c) => (c.setup || "level") === s.id).slice(-PROOF.demoteAfter);
     recent[s.id] = statsOf(last);
@@ -526,7 +530,7 @@ function review(calls = [], { names = {} } = {}) {
   const lo = c && c.n >= 10 ? c : b && b.n >= 10 ? b : null;
   const hi = a && a.n >= 10 ? a : b && b.n >= 10 && lo !== b ? b : null;
   // said only when the two differ by more than twice their joint error (28 Dec 2026): ten calls each differ by luck alone
-  const errOf = (x) => (num(x.se) ? x.se : x.days > 1 ? 0 : null); // no error is stored for results that were all alike
+  const errOf = (/** @type {unknown} */ x) => (num(x.se) ? x.se : x.days > 1 ? 0 : null); // no error is stored for results that were all alike
   const apart = hi && lo && errOf(hi) !== null && errOf(lo) !== null ? 2 * Math.hypot(errOf(hi), errOf(lo)) : null;
   const gradesWork = apart === null || Math.abs(hi.avgR - lo.avgR) <= apart ? "unknown" : hi.avgR > lo.avgR ? "yes" : "no";
   return {
@@ -559,3 +563,32 @@ function review(calls = [], { names = {} } = {}) {
 }
 
 module.exports = { MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, needOf, gradeOf, gateExtras, settle, review, px, rs };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../ai/route").ReplyForecast} ReplyForecast */
+/** @typedef {import("../ai/verdict").DeskVerdictForecast} DeskVerdictForecast */
+/** @typedef {import("../tradecore").Call} Call2 */
+/** @typedef {import("../trading/service").RiskStatusOut} RiskStatusOut */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./race").OddsOut} OddsOut */
+/** @typedef {import("./sniper").PlanAtOut} PlanAtOut */
+/** @typedef {import("./standing").StandingOut} StandingOut */
+/** @typedef {import("./standing").WithStandingOut} WithStandingOut */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof review>>["record"]>["level"]>} ReviewRecordLevel */
+/** @typedef {NonNullable<ReturnType<typeof planOf>>} PlanOfOut */
+/** @typedef {NonNullable<ReturnType<typeof stats>>} StatsOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof review>>["record"]>} ReviewRecord */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof review>>["recent"]>} ReviewRecent */
+/** @typedef {{ id: string, name: string, what: string, proof: string, why: string, entry: number, stop: number, target: number, side: string, hold: null, quality: null }} Setup */
+/** @typedef {{ qty: number, value: number, riskRs: number, charges: number, atTarget: number, atStop: number, rrAfterCosts: number, capital: number, capitalFrom: string, riskPct: number }} Shape */
+/** @typedef {{ odds: OddsOut | null, weights: { daily: number } | null, learned: unknown[], state: string, detail: string, setup: Setup | null, losing: null, stand?: StandingOut, tide: number, withDaily: boolean, volumePace: number, rangeUsedPct: number, rr: number | null, costR: number | null, book: null, spreadR: number | null, chaseR: number | null, min: number, minsToSquareOff: number, forecast: ReplyForecast | DeskVerdictForecast | null, event: string | null, quoteAgeSec: number, ai: null, gate: GateExtrasOut | null }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof gateExtras>>} GateExtrasOut */
+/** @typedef {{ allowed: boolean, qty: number, riskRs: number, riskOfCapitalPct?: number, valueRs: number, capitalPct?: number, rr?: number, sizeFactor?: number, reasons: { level: string, text: string }[], exposure?: Exposure }} Gate */
+/** @typedef {{ grossRs: number, sector: string, sectorRs: number, open: number }} Exposure */
+/** @typedef {{ id: string, date: string, at: number, until: number, symbol: string, side: string, setup: string, setupName: string, proof: string, why: string, grade: string, backdrop: string, bucket: string, band: string, practice: boolean, status: string, entry: number, planEntry: number, stop: number, target: number, riskPerShare: number, rr: number, tick: number, holdMin: number | null, touch: number, qty: number, riskRs: number, gainRs: number, charges: number, margin: null, odds: Odds, checks: { id: string, name: string, text: string }[], market: number, level: number, right: boolean, cancels: string, endedAt: number, endWhy: string }} Call */
+/** @typedef {{ known: boolean, enough: boolean, clears: boolean, p: number, lo: number, hi: number, n: number, hits: number, days: number, independent: number, avgR: number, breakEven: number, family: Family, words: string, range: string, why: string }} Odds */
+/** @typedef {{ key: string, n: number, days: number, avgR: number, t: number, tried: number, pass: boolean }} Family */
+/** @typedef {NonNullable<ReturnType<typeof chooseCore>>[number]} ChooseCoreRow */
+/** @typedef {{ n: number, days: number | null, hitPct: number | null, avgR: number | null, totalR: number, profitFactor: number | null, t: number | null, se?: number | null }} StatsResult */
+/** @typedef {{ id: string, name: string, what: string, proof: string, source: string, n: number, avgR: number | null, why: string, losing?: undefined }} InfoResult */
+/** @typedef {{ grade: string, action: string, score: number, max: number, headline: string, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[] }} GradeOfResult */

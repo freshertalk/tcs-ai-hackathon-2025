@@ -8,17 +8,17 @@
 const crypto = require("node:crypto");
 
 class PdfPasswordError extends Error {
-  constructor(message, code = "password") {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "password") {
     super(message);
     this.code = code;
   }
 }
 
 const PAD = Buffer.from("28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a", "hex");
-const md5 = (...parts) => crypto.createHash("md5").update(Buffer.concat(parts)).digest();
+const md5 = (/** @type {Buffer[]} */ ...parts) => crypto.createHash("md5").update(Buffer.concat(parts)).digest();
 
 /** RC4 (not offered by newer OpenSSL builds, so written here). */
-function rc4(key, data) {
+function rc4(/** @type {Buffer} */ key, /** @type {Buffer} */ data) {
   const s = new Uint8Array(256);
   for (let i = 0; i < 256; i += 1) s[i] = i;
   for (let i = 0, j = 0; i < 256; i += 1) {
@@ -40,7 +40,7 @@ function rc4(key, data) {
 }
 
 /** A PDF string as it stands in the file — (literal with escapes) or <hex> — as bytes. */
-function pdfBytes(v) {
+function pdfBytes(/** @type {string} */ v) {
   const s = String(v || "").trim();
   if (s.startsWith("<") && !s.startsWith("<<")) {
     const hex = s.slice(1, s.indexOf(">")).replace(/\s+/g, "");
@@ -48,7 +48,7 @@ function pdfBytes(v) {
   }
   if (!s.startsWith("(")) return Buffer.alloc(0);
   const out = [];
-  const esc = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
+  /** @type {Record<string, number>} */ const esc = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
   for (let i = 1; i < s.length - 1; i += 1) {
     const c = s[i];
     if (c !== "\\") {
@@ -75,9 +75,9 @@ function pdfBytes(v) {
 }
 
 /* ---------------------------------------------------------------- revisions 2–4 */
-const padPassword = (pw) => Buffer.concat([pw.subarray(0, 32), PAD]).subarray(0, 32);
+const padPassword = (/** @type {Buffer} */ pw) => Buffer.concat([pw.subarray(0, 32), PAD]).subarray(0, 32);
 
-function fileKey(pw, p) {
+function fileKey(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer | null>} */ p) {
   const perms = Buffer.alloc(4);
   perms.writeInt32LE(p.P | 0);
   const parts = [padPassword(pw), p.O.subarray(0, 32), perms, p.id];
@@ -86,10 +86,10 @@ function fileKey(pw, p) {
   if (p.R >= 3) for (let i = 0; i < 50; i += 1) key = md5(key.subarray(0, p.n));
   return key.subarray(0, p.n);
 }
-const xorKey = (key, i) => Buffer.from(key.map((b) => b ^ i));
+const xorKey = (/** @type {Buffer} */ key, /** @type {number} */ i) => Buffer.from(key.map((b) => b ^ i));
 
 /** The file key when `pw` is the user password, else null. */
-function tryUser(pw, p) {
+function tryUser(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer | null>} */ p) {
   const key = fileKey(pw, p);
   if (p.R === 2) return rc4(key, PAD).equals(p.U.subarray(0, 32)) ? key : null;
   let x = rc4(key, md5(PAD, p.id));
@@ -97,7 +97,7 @@ function tryUser(pw, p) {
   return x.subarray(0, 16).equals(p.U.subarray(0, 16)) ? key : null;
 }
 /** …or when it is the owner password: it unlocks the user password kept inside /O. */
-function tryOwner(pw, p) {
+function tryOwner(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer | null>} */ p) {
   let h = md5(padPassword(pw));
   if (p.R >= 3) for (let i = 0; i < 50; i += 1) h = md5(h);
   const okey = h.subarray(0, p.n);
@@ -108,13 +108,13 @@ function tryOwner(pw, p) {
 }
 
 /* ---------------------------------------------------------------- revisions 5 and 6 (AES-256) */
-const sha = (bits, ...parts) => crypto.createHash(`sha${bits}`).update(Buffer.concat(parts)).digest();
-const aesCbc = (enc, bits, key, iv, data) => {
+const sha = (/** @type {number} */ bits, /** @type {Buffer[]} */ ...parts) => crypto.createHash(`sha${bits}`).update(Buffer.concat(parts)).digest();
+const aesCbc = (/** @type {boolean} */ enc, /** @type {number} */ bits, /** @type {Buffer} */ key, /** @type {Buffer} */ iv, /** @type {Buffer} */ data) => {
   const c = (enc ? crypto.createCipheriv : crypto.createDecipheriv)(`aes-${bits}-cbc`, key, iv);
   c.setAutoPadding(false);
   return Buffer.concat([c.update(data), c.final()]);
 };
-function hash256(pw, salt, udata, R) {
+function hash256(/** @type {Buffer} */ pw, /** @type {Buffer} */ salt, /** @type {Buffer} */ udata, /** @type {number} */ R) {
   let k = sha(256, pw, salt, udata);
   if (R === 5) return k;
   for (let round = 0; ; round += 1) {
@@ -128,7 +128,7 @@ function hash256(pw, salt, udata, R) {
   }
   return k.subarray(0, 32);
 }
-function key256(pw, p) {
+function key256(/** @type {Buffer} */ pw, /** @type {Record<string, number | boolean | Buffer>} */ p) {
   const word = pw.subarray(0, 127);
   const zero = Buffer.alloc(16);
   const U48 = p.U.subarray(0, 48);
@@ -138,7 +138,7 @@ function key256(pw, p) {
 }
 
 /* ---------------------------------------------------------------- the handler */
-const num = (v) => (v === null || v === undefined ? NaN : Number(String(v).trim()));
+const num = (/** @type {string} */ v) => (v === null || v === undefined ? NaN : Number(String(v).trim()));
 
 /**
  * Is the file encrypted, and with this password, how is a stream opened?
@@ -148,7 +148,7 @@ const num = (v) => (v === null || v === undefined ? NaN : Number(String(v).trim(
  * @returns null when not encrypted, else (num, gen, bytes) → bytes
  * @throws PdfPasswordError with code "password" (needed or wrong) or "unsupported"
  */
-function decryptorFor(file, objs, entry, password = "") {
+function decryptorFor(/** @type {string} */ file, /** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ objs, /** @type {(dict: string, key: string) => string | null} */ entry, /** @type {string} */ password = "") {
   const found = [...file.matchAll(/\/Encrypt\s+(\d+)\s+\d+\s+R/g)].pop();
   let dict = null;
   if (found) {
@@ -189,10 +189,10 @@ function decryptorFor(file, objs, entry, password = "") {
     }
   }
   const tries = [Buffer.from(String(password || ""), R >= 5 ? "utf8" : "latin1")];
-  let key = null;
+  /** @type {Buffer | null} */ let key = null;
   for (const pw of tries) key = R >= 5 ? key256(pw, params) : tryUser(pw, params) || tryOwner(pw, params);
   if (!key) throw new PdfPasswordError(password ? "That password did not open this PDF. Check it and try again." : "This PDF is password-protected. Type its password (lenders often use your date of birth or part of the loan number; their email says which).");
-  return (objNum, gen, bytes) => {
+  return (/** @type {number} */ objNum, /** @type {number} */ gen, /** @type {Buffer} */ bytes) => {
     if (method === "none") return bytes;
     let k = key;
     if (method !== "aes256") {

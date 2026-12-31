@@ -15,15 +15,13 @@
 // Nifty's opens actually followed the S&P 500 — a count of the past, with how many days it rests on.
 // No network, no clock, no order: the market service hands it the numbers. Not a promise; not advice.
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
-const pctOf = (txt) => {
+const { num, r2, clamp } = require("../figures");
+const mean = (/** @type {number[]} */ a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const pctOf = (/** @type {string} */ txt) => {
   const m = /([+\-−]?\s*\d+(?:\.\d+)?)\s*%/.exec(String(txt || ""));
   return m ? Number(m[1].replace("−", "-").replace(/\s/g, "")) : null;
 };
-const crore = (txt) => {
+const crore = (/** @type {string} */ txt) => {
   // "₹-1,234.5 crore", "net sold Rs 2,300 cr", "+850 cr"
   const s = String(txt || "").replace(/,/g, "");
   const m = /([+\-−]?\s*\d+(?:\.\d+)?)\s*(cr|crore)/i.exec(s);
@@ -35,7 +33,7 @@ const crore = (txt) => {
 
 // names in the world brief → the desk's ids
 const NAME_IDS = [
-  [/futures/i, "usfut", (t) => /s&p|nasdaq|dow|us |u\.s\./i.test(t)],
+  [/futures/i, "usfut", (/** @type {string} */ t) => /s&p|nasdaq|dow|us |u\.s\./i.test(t)],
   [/s&p\s*500/i, "spx"],
   [/nasdaq/i, "ixic"],
   [/dow/i, "dji"],
@@ -56,20 +54,20 @@ const NAME_IDS = [
   [/usd\s*\/?\s*inr|rupee/i, "usdinr"],
   [/\bvix\b/i, "vixw"],
 ];
-function idOfCue(name) {
+function idOfCue(/** @type {string} */ name) {
   for (const [re, id, extra] of NAME_IDS) if (re.test(name) && (!extra || extra(name))) return id;
   return null;
 }
-const REGION = { spx: "US", ixic: "US", dji: "US", usfut: "US", vix: "US", vixw: "US", ftse: "Europe", dax: "Europe", cac: "Europe", n225: "Japan", sti: "Singapore", hsi: "Hong Kong", kospi: "Korea", sse: "China", gift: "India (GIFT City)", crude: "Commodities", dxy: "Currency", us10y: "Rates", fii: "Flows", dii: "Flows", usdinr: "Currency" };
+/** @type {Record<string, string>} */ const REGION = { spx: "US", ixic: "US", dji: "US", usfut: "US", vix: "US", vixw: "US", ftse: "Europe", dax: "Europe", cac: "Europe", n225: "Japan", sti: "Singapore", hsi: "Hong Kong", kospi: "Korea", sse: "China", gift: "India (GIFT City)", crude: "Commodities", dxy: "Currency", us10y: "Rates", fii: "Flows", dii: "Flows", usdinr: "Currency" };
 
 /**
  * How the Nifty's opening gaps followed an overseas index's previous session.
  * @param nifty daily bars { t, o, c } oldest first; us: [{ d, c }] oldest first
  */
-function measureFollow(nifty, us, { minMove = 0.5 } = {}) {
+function measureFollow(/** @type {DayBar[]} */ nifty, /** @type {{ d: string, c: number }[]} */ us, /** @type {{ minMove?: number }} */ { minMove = 0.5 } = {}) {
   if (!Array.isArray(nifty) || !Array.isArray(us) || nifty.length < 60 || us.length < 60) return null;
-  const xs = [];
-  const ys = [];
+  /** @type {number[]} */ const xs = [];
+  /** @type {number[]} */ const ys = [];
   let j = 1;
   for (let i = 1; i < nifty.length; i += 1) {
     const t = nifty[i].t;
@@ -100,7 +98,7 @@ function measureFollow(nifty, us, { minMove = 0.5 } = {}) {
 
 /**
  * @param phase    "pre" | "open" | "post" | "closed" (the NSE session at `now`)
- * @param nifty    { prevClose, last, open, changePct } and `daily` bars
+ * @param nifty - { prevClose, last, open, changePct } and `daily` bars
  * @param kite     the context's items by id: { gift, usdinr, crude, gold, vix } (Zerodha), and `tide`
  * @param global   the overseas feed's markets [{ id, name, region, last, changePct, prevClose, session, … }] or null
  * @param world    the world brief (web search by the paid model), or null
@@ -108,14 +106,14 @@ function measureFollow(nifty, us, { minMove = 0.5 } = {}) {
  * @param history  overseas daily closes { spx, ixic, dax, n225 } or null
  * @param record   how the kept morning leans turned out (server/worldlean.js): a lean is firm only when its record is proven
  */
-function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = null, global = null, world = null, options = null, history = null, nextSession = null, social = null, giftGap = null, record = null } = {}) {
+function buildMarketForecast(/** @type {BuildMarketForecastArgs} */ { phase = "pre", nifty = null, kite = {}, tide = null, global = null, world = null, options = null, history = null, nextSession = null, social = null, giftGap = null, record = null } = {}) {
   // one table of every cue, the provider's numbers first, the world brief filling gaps
-  const rows = new Map();
-  const put = (id, row) => {
+  /** @type {Map<string, Row>} */ const rows = new Map();
+  const put = (/** @type {string} */ id, /** @type {Row} */ row) => {
     if (!rows.has(id) || (!num(rows.get(id).changePct) && num(row.changePct))) rows.set(id, row);
   };
   for (const m of Array.isArray(global) ? global : []) if (m.available) put(m.id, { id: m.id, name: m.name, region: m.region, last: m.last, changePct: m.changePct, prevClose: m.prevClose, volume: m.volume, session: m.session, asOf: m.asOf, source: m.source || "FMP" });
-  const kiteName = { gift: "GIFT Nifty", usdinr: "USD / INR", crude: "Crude oil (MCX)", gold: "Gold (MCX)", vix: "India VIX" };
+  /** @type {Record<string, string>} */ const kiteName = { gift: "GIFT Nifty", usdinr: "USD / INR", crude: "Crude oil (MCX)", gold: "Gold (MCX)", vix: "India VIX" };
   for (const [id, it] of Object.entries(kite || {})) if (it && it.available) put(id === "vix" ? "indiavix" : id, { id: id === "vix" ? "indiavix" : id, name: kiteName[id] || it.name, region: id === "gift" ? "India (GIFT City)" : id === "vix" ? "India" : REGION[id] || "India", last: it.last, changePct: it.changePct, session: null, asOf: null, source: "Zerodha" });
   const fresh = world && world.at ? world : null;
   for (const c of fresh ? fresh.cues || [] : []) {
@@ -135,18 +133,18 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
     giftNote = `GIFT Nifty shows 0.00% because it has settled for the day${num(prem) ? `; it stands ${prem > 0 ? "+" : ""}${prem}% above the Nifty's close, which includes the usual futures premium` : ""} — so it is left out of the expected open.`;
     rows.set("gift", { ...giftRow, changePct: null, session: "settled for the day" });
   }
-  const ch = (id) => (rows.get(id) && num(rows.get(id).changePct) ? rows.get(id).changePct : null);
-  const avg = (ids) => {
+  const ch = (/** @type {string} */ id) => (rows.get(id) && num(rows.get(id).changePct) ? rows.get(id).changePct : null);
+  const avg = (/** @type {string[]} */ ids) => {
     const v = ids.map(ch).filter(num);
     return v.length ? mean(v) : null;
   };
 
   const live = phase === "open";
-  const votes = [];
-  const add = (id, label, weight, vote, why) => {
+  /** @type {Shape[]} */ const votes = [];
+  const add = (/** @type {string} */ id, /** @type {string} */ label, /** @type {number} */ weight, /** @type {number} */ vote, /** @type {string} */ why) => {
     if (num(vote)) votes.push({ id, label, weight, vote: r2(clamp(vote, -1, 1)), why });
   };
-  const s = (x, d = 2) => `${x > 0 ? "+" : ""}${Number(x).toFixed(d)}%`;
+  const s = (/** @type {number} */ x, /** @type {number} */ d = 2) => `${x > 0 ? "+" : ""}${Number(x).toFixed(d)}%`;
   const gift = ch("gift");
   const giftVs = giftGap && num(giftGap.pct) ? giftGap.vs || `against the NSE Nifty future's close (${Number(giftGap.futLast).toLocaleString("en-IN")}), so the usual futures premium cancels out` : "from its last settlement";
   if (!live && num(gift)) add("gift", "GIFT Nifty (trades through the night)", 2.5, gift / 0.6, `GIFT Nifty ${s(gift)} ${giftVs} — the closest thing to the Nifty overnight`);
@@ -175,11 +173,11 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
     add("social", "Social & news mood (last 6 hours)", live ? 0.5 : 0.7, social.mood.score / 60, `${social.mood.label} across ${social.items} market items${social.brief && social.brief.headline ? ` — ${social.brief.headline}` : top ? ` — ${top.title}` : ""}`);
   }
 
-  const wsum = votes.reduce((a, v) => a + v.weight, 0);
-  const lean = wsum ? votes.reduce((a, v) => a + v.vote * v.weight, 0) / wsum : 0;
+  const wsum = votes.reduce((/** @type {number} */ a, /** @type {Shape} */ v) => a + v.weight, 0);
+  const lean = wsum ? votes.reduce((/** @type {number} */ a, /** @type {Shape} */ v) => a + v.vote * v.weight, 0) / wsum : 0;
   const score = Math.round(lean * 100);
   const side = Math.sign(score);
-  const agreeW = side ? votes.filter((v) => Math.sign(v.vote) === side && Math.abs(v.vote) >= 0.1).reduce((a, v) => a + v.weight, 0) : 0;
+  const agreeW = side ? votes.filter((/** @type {Shape} */ v) => Math.sign(v.vote) === side && Math.abs(v.vote) >= 0.1).reduce((/** @type {number} */ a, /** @type {Shape} */ v) => a + v.weight, 0) : 0;
   const agreement = wsum ? Math.round((agreeW / wsum) * 100) : 0;
   const word = score >= 20 ? "up" : score <= -20 ? "down" : "sideways";
   const agreed = Math.abs(score) >= 20 && agreement >= 60; // the cues agree; whether the day follows them is for the record to say
@@ -232,8 +230,8 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
   }
 
   // sectors most exposed to tonight's cues
-  const sectors = [];
-  const sec = (sector, bias, why) => sectors.push({ sector, bias, why });
+  /** @type {{ sector: string, bias: string, why: string }[]} */ const sectors = [];
+  const sec = (/** @type {string} */ sector, /** @type {string} */ bias, /** @type {string} */ why) => sectors.push({ sector, bias, why });
   if (num(ch("ixic")) && Math.abs(ch("ixic")) >= 0.7) sec("IT", ch("ixic") > 0 ? "tailwind" : "headwind", `Nasdaq ${s(ch("ixic"))} — Indian IT trades with US tech`);
   if (num(ch("usdinr")) && Math.abs(ch("usdinr")) >= 0.2) sec("IT and pharma exporters", ch("usdinr") > 0 ? "tailwind" : "headwind", `the rupee ${ch("usdinr") > 0 ? "weaker" : "stronger"} (USD/INR ${s(ch("usdinr"))})`);
   const china = avg(["hsi", "sse"]);
@@ -242,7 +240,7 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
   if (num(fii) && Math.abs(fii) >= 1500) sec("Large banks and financials", fii > 0 ? "tailwind" : "headwind", `FIIs ${fii > 0 ? "bought" : "sold"} ₹${Math.abs(Math.round(fii)).toLocaleString("en-IN")} crore`);
   for (const x of fresh ? fresh.sectors || [] : []) if (!sectors.some((y) => y.sector.toLowerCase() === String(x.sector).toLowerCase())) sec(x.sector, x.bias, `${x.why} (world brief)`);
 
-  const cautions = [];
+  /** @type {string[]} */ const cautions = [];
   if (!votes.length) cautions.push("No overseas cue could be read: connect Zerodha (GIFT Nifty, the rupee, crude), add an FMP key for the overseas indices, or refresh the world brief.");
   if (giftNote) cautions.push(giftNote);
   if (!num(gift) && !live && !giftNote) cautions.push("No GIFT Nifty reading: the expected open rests on the overseas closes alone, which explain only a part of the Nifty's opens.");
@@ -270,7 +268,7 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
     lean: { score, word, agreement, firm, ...(record ? { record } : {}) },
     open,
     range,
-    votes: votes.sort((a, b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight)),
+    votes: votes.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight)),
     markets: [...rows.values()].sort((a, b) => ["India (GIFT City)", "US", "Europe", "Japan", "Singapore", "Hong Kong", "Korea", "China", "India", "Currency", "Commodities", "Rates", "Flows"].indexOf(a.region) - ["India (GIFT City)", "US", "Europe", "Japan", "Singapore", "Hong Kong", "Korea", "China", "India", "Currency", "Commodities", "Rates", "Flows"].indexOf(b.region)),
     measured: { us: follow, europe: followEu },
     sectors,
@@ -283,3 +281,21 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
 }
 
 module.exports = { buildMarketForecast, measureFollow, idOfCue, pctOf, crore };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../social/service").SocialService>} SocialService */
+/** @typedef {InstanceType<typeof import("./global").GlobalFeed>} GlobalFeed */
+/** @typedef {import("../recorder").WorkMHistoryRow} WorkMHistoryRow */
+/** @typedef {import("../setup").RecordFromClose} RecordFromClose */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./context").ItemOut} ItemOut */
+/** @typedef {import("./evidence").RecordOfOut} RecordOfOut */
+/** @typedef {import("./tradecore").ReviewRecordLevel} ReviewRecordLevel */
+/** @typedef {{ prevClose: number, last: number, changePct: number, daily: DayBar[] }} Nifty */
+/** @typedef {{ gift: ItemOut, usdinr: ItemOut, crude: ItemOut, gold: ItemOut, vix: ItemOut }} Kite */
+/** @typedef {{ score: number, label: string, summary: string, factors: Factor[], live: boolean }} Tide */
+/** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor */
+/** @typedef {{ "5"?: RecordOfOut, "15"?: RecordOfOut, total?: number, resolved?: number, target?: number, stop?: number, expired?: number, notTriggered?: number, pending?: number, rejected?: number, sumR?: number, avgR?: number | null, winRatePct?: number | null, called?: number, right?: number, hitRate?: number | null, avgPct?: number | null, t?: null, proven?: boolean, need?: number, fromClose?: RecordFromClose, last?: unknown[], rule?: string, level?: ReviewRecordLevel }} RecordT */
+/** @typedef {{ phase?: string, nifty?: Nifty | null, kite?: Kite, tide?: Tide | null, global?: GlobalFeed | null, world?: null, options?: null, history?: WorkMHistoryRow[] | null, nextSession?: string | null, social?: SocialService | null, giftGap?: null, record?: RecordT | null }} BuildMarketForecastArgs */
+/** @typedef {{ id: string, name: string, region: string, last: string | number, changePct: number | null, session: string | null, asOf?: string | null, source: string, prevClose?: undefined, volume?: undefined, flowCr?: number | null }} Row */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */

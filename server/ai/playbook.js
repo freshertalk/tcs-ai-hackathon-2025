@@ -83,7 +83,7 @@ const NAME = "ai/trading-skills.md";
 /** A part an engine writes, by its heading; every other part is the owner's and is never shortened. */
 const BY_ITSELF = /^## (.*\((written|automatic)|The Desk's forecast for the next 5|The consensus forecast)/;
 /** The first whole lines of a part that fit: its heading and at least one line under it, or nothing at all. */
-function shorten(part, max) {
+function shorten(/** @type {string} */ part, /** @type {number} */ max) {
   if (part.length <= max) return part;
   const lines = part.trimEnd().split("\n");
   let out = lines[0];
@@ -92,13 +92,13 @@ function shorten(part, max) {
   return n > 1 ? out : "";
 }
 /** The rules with the engines' findings shortened evenly until they fit: the short ones stay whole, the long ones share what is left. */
-function fitTo(text, max) {
+function fitTo(/** @type {string} */ text, /** @type {number} */ max) {
   if (text.length <= max) return text;
   const parts = text.split(/\n(?=## )/);
   const own = parts.map((p) => BY_ITSELF.test(p));
   let room = max - parts.reduce((s, p, i) => s + (own[i] ? 1 : p.length + 1), 0);
   let left = parts.filter((_, i) => own[i]).length;
-  const cap = new Map();
+  /** @type {Map<number, number>} */ const cap = new Map();
   for (const i of parts.map((_, k) => k).filter((k) => own[k]).sort((a, b) => parts[a].length - parts[b].length)) {
     cap.set(i, Math.max(0, Math.min(parts[i].length, Math.floor(room / left))));
     room -= cap.get(i);
@@ -111,7 +111,7 @@ const OLD_SQUARE_OFF = "(3:12 PM in a stock with a closing auction — every sto
 
 class Playbook {
   /** @param docs  the record store (server/docs.js); the file is "ai/trading-skills.md" */
-  constructor({ docs }) {
+  constructor(/** @type {{ docs: FileDocs }} */ { docs }) {
     this.docs = docs;
     this.trials = null; // the lessons on trial (server/ai/lessons.js), set by the AI service
   }
@@ -121,7 +121,7 @@ class Playbook {
     return typeof text === "string" && text.trim() ? text.replace(OLD_SQUARE_OFF, `(${SQUARE_OFF})`) : SEED;
   }
 
-  write(text) {
+  write(/** @type {string} */ text) {
     const clean = String(text || "").replace(/\r\n/g, "\n").trim();
     if (!clean) throw new Error("The skills file cannot be empty. Use Reset to restore the starting rules.");
     if (clean.length > MAX_CHARS) throw new Error(`The skills file is limited to ${MAX_CHARS} characters.`);
@@ -150,7 +150,7 @@ class Playbook {
   }
 
   /** What a prompt gets: the rules without the record of lessons, and the lessons being tried (for a key: this stock-day's half). */
-  forPrompt(key = null) {
+  forPrompt(/** @type {string | null} */ key = null) {
     const text = this.read();
     const i = text.indexOf(LESSONS_HEAD);
     let rules = text;
@@ -167,7 +167,7 @@ class Playbook {
    * Replace (or add) one named section, just above the lessons. Used for findings that are
    * rewritten as a whole each time (paper trading), so they never pile up.
    */
-  setSection(head, body) {
+  setSection(/** @type {string} */ head, /** @type {string} */ body) {
     const text = this.read();
     const block = `${head}\n${String(body || "").trim()}`;
     const at = text.indexOf(head);
@@ -185,7 +185,7 @@ class Playbook {
   }
 
   /** Add dated lessons, keeping only the newest MAX_LESSONS. Everything above and below the lessons section is untouched. */
-  appendLessons(lessons, date) {
+  appendLessons(/** @type {string[]} */ lessons, /** @type {string} */ date) {
     const fresh = (lessons || []).map((l) => String(l || "").replace(/\s+/g, " ").trim()).filter(Boolean).map((l) => `${date}: ${l.slice(0, 400)}`);
     if (fresh.length === 0) return this.read();
     const text = this.read();
@@ -206,3 +206,6 @@ class Playbook {
 }
 
 module.exports = { Playbook, SEED, MAX_CHARS, MAX_SENT, MAX_LESSONS, LESSONS_HEAD };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */

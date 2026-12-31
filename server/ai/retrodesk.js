@@ -18,10 +18,10 @@ const { unitOf, masked, withRupees, unitNote, PRIVATE_NOTE } = require("./privat
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
-const limitOf = (ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
+const limitOf = (/** @type {Ai} */ ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
-const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
-const list = (items) => ({ type: "array", items });
+const obj = (/** @type {Properties} */ properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+const list = (/** @type {ObjOut | ObjPropertiesWhat} */ items) => ({ type: "array", items });
 
 const SYSTEM = `You are a trading coach doing a retrospective of one intraday trader's OWN record (Indian stock market, NSE), for a private journal. You are given figures the journal has already worked out: day by day, the best moment each trade reached while it was held (its peak profit, or its least loss when it never paid) with the time, against what was booked and when; the event of the day (weekly or monthly expiry, results, the trader's own events); the costly habits found on each trade and how many times each has happened in the whole record (a habit seen before is a REPEAT). Use only these figures: never invent or recalculate numbers, and quote the figures you rely on. ${PRIVATE_NOTE} "moneyUnit" says what the amounts are counted in.
 The figures also carry "analytics" (win rate, results by entry time, side, holding time, trades a day and stock): use them.
@@ -50,25 +50,28 @@ const SCHEMA = obj({
 tag(SYSTEM, "retro", "Journal retrospective");
 
 class RetroDesk {
-  constructor({ ai }) {
+  constructor(/** @type {{ ai: Ai | null }} */ { ai }) {
     this.ai = ai;
   }
 
-  _has(pid) {
+  _has(/** @type {string} */ pid) {
     return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
   }
 
-  /** The models that can be chosen: NVIDIA's free ones first, then every company with a saved key. */
+  /**
+   * The models that can be chosen: NVIDIA's free ones first, then every company with a saved key.
+   * @returns {ChoicesResult}
+   */
   choices() {
     if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
-    const companies = [];
+    /** @type {Shape[]} */ const companies = [];
     const ids = COMPANY_ORDER;
     for (const pid of ids) {
       const p = providerOf(pid);
       if (!p || !this._has(pid)) continue;
       companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
     }
-    const free = companies.find((c) => c.free) || null;
+    const free = companies.find((/** @type {Shape} */ c) => c.free) || null;
     return {
       ready: companies.length > 0,
       free: free ? { id: free.id, name: free.name, model: free.model } : null,
@@ -81,10 +84,10 @@ class RetroDesk {
    * The review of the figures. With no provider: NVIDIA's free models (the chosen one, then the free backup), never a paid one.
    * With a provider and model: that one only.
    */
-  async review(figures, { provider = "", model = "" } = {}) {
+  async review(/** @type {RetroFiguresOut} */ figures, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const pid = provider || FREE;
     if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
-    const models = [];
+    /** @type {string[]} */ const models = [];
     if (model && this.ai.validModel(pid, model)) models.push(model);
     else {
       models.push(this.ai._modelOf(pid));
@@ -111,3 +114,16 @@ class RetroDesk {
 }
 
 module.exports = { RetroDesk, SYSTEM, SCHEMA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../analysis/service").RetroFiguresOut} RetroFiguresOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>} ObjProperties */
+/** @typedef {{ _key: (pid: string) => string, modelsFor: (pid: string) => object[], _modelOf: (pid: string) => string, validModel: (pid: string, id: string) => boolean, _settings: () => { aiFreeBackup: string }, engine: { client: (cfg: Cfg) => { ask: Function } } }} Ai */
+/** @typedef {{ providerId: string, apiKey: string, timeoutMs: number, model: string }} Cfg */
+/** @typedef {{ what?: { type: string }, why?: { type: string }, habit?: ObjPropertiesWhat, times?: ObjPropertiesWhat, cost?: ObjPropertiesWhat, title?: ObjPropertiesWhat, evidence?: ObjPropertiesWhat, rule?: ObjPropertiesWhat, summary?: ObjPropertiesWhat, behaviour?: ObjPropertiesWhat, avoid?: ListOut, repeating?: ListOut, keep?: ListOut, rules?: ListOut, events?: ObjPropertiesWhat, timing?: ObjPropertiesWhat, next?: ListOut }} Properties */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>["what"]>} ObjPropertiesWhat */
+/** @typedef {NonNullable<ReturnType<typeof list>>} ListOut */
+/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
+/** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Shape */
+/** @typedef {NonNullable<Awaited<ReturnType<RetroDesk["review"]>>>} ReviewOut */
+/** @typedef {{ ready: boolean, free: { id: string, name: string, model: string } | null, companies: Shape[], setup?: string }} ChoicesResult */

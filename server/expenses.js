@@ -103,20 +103,20 @@ const CAT = new Map(CATEGORIES.map((c) => [c.id, c]));
 const METHOD = new Set(METHODS.map((m) => m.id));
 
 class ExpenseError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
   }
 }
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const realDate = (s) => {
+const { istDate } = require("./figures");
+const realDate = (/** @type {string} */ s) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ""))) return false;
   const t = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
 };
-const text = (v, max) =>
+const text = /** @param {string | undefined} v @param {number} max */ (v, max) =>
   String(v === undefined || v === null ? "" : v)
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\s+/g, " ")
@@ -124,7 +124,7 @@ const text = (v, max) =>
     .slice(0, max);
 
 /** What was typed, as an entry's fields — or an ExpenseError saying, in words, what is wrong. */
-function clean(input, now = Date.now()) {
+function clean(/** @type {Input} */ input, /** @type {number} */ now = Date.now()) {
   const b = input && typeof input === "object" ? input : {};
   const date = String(b.date || "");
   if (!realDate(date)) throw new ExpenseError("Choose the day it was spent.");
@@ -143,10 +143,10 @@ function clean(input, now = Date.now()) {
 }
 
 /** Newest day first; on one day, the latest entry first. */
-const byDay = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.createdAt).localeCompare(String(a.createdAt)));
+const byDay = (/** @type {ReadE9db525d0b97fc956 | ReadE5f982c7c2e1dfd57} */ a, /** @type {ReadEf5ea11b17a04f11d | ReadE5f982c7c2e1dfd57} */ b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.createdAt).localeCompare(String(a.createdAt)));
 
 class Expenses {
-  constructor({ docs, now = () => Date.now() }) {
+  constructor(/** @type {{ docs: FileDocs, now?: () => number }} */ { docs, now = () => Date.now() }) {
     this.docs = docs;
     this.now = now;
   }
@@ -160,7 +160,7 @@ class Expenses {
     return this.docs.items(NAME).slice().sort(byDay);
   }
 
-  add(input, by = "") {
+  add(/** @type {Input} */ input, /** @type {string} */ by = "") {
     const fields = clean(input, this.now());
     if (this.docs.items(NAME).length >= MAX_ITEMS) throw new ExpenseError(`The ledger holds at most ${MAX_ITEMS.toLocaleString("en-IN")} entries.`);
     const at = new Date(this.now()).toISOString();
@@ -169,7 +169,7 @@ class Expenses {
     return item;
   }
 
-  update(id, input, by = "") {
+  update(/** @type {string} */ id, /** @type {Input} */ input, /** @type {string} */ by = "") {
     const old = this.docs.items(NAME).find((x) => x.id === String(id || ""));
     if (!old) throw new ExpenseError("That entry is no longer there.", "not_found", 404);
     const item = { ...old, ...clean(input, this.now()), updatedAt: new Date(this.now()).toISOString(), by: by || old.by };
@@ -177,7 +177,7 @@ class Expenses {
     return item;
   }
 
-  remove(id) {
+  remove(/** @type {string} */ id) {
     const old = this.docs.items(NAME).find((x) => x.id === String(id || ""));
     if (!old) throw new ExpenseError("That entry is no longer there.", "not_found", 404);
     this.docs.removeItems(NAME, [old.id]);
@@ -186,8 +186,8 @@ class Expenses {
 }
 
 /** The routes. Superadmins only: it is the owner's own ledger, not an admin's page. */
-function mountExpenses(app, { expenses, review = null, requireSuper, limiter }) {
-  const wrap = (fn, status = 200) => async (req, res) => {
+function mountExpenses(/** @type {Application} */ app, /** @type {MountExpensesArgs} */ { expenses, review = null, requireSuper, limiter }) {
+  const wrap = (/** @type {Handler} */ fn, /** @type {number} */ status = 200) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.status(status).json(await fn(req));
     } catch (err) {
@@ -196,11 +196,11 @@ function mountExpenses(app, { expenses, review = null, requireSuper, limiter }) 
       res.status(500).json({ error: "expenses_failed", message: "The expense could not be saved." });
     }
   };
-  const by = (req) => (req.user && req.user.email) || "";
+  const by = (/** @type {Req} */ req) => (req.user && req.user.email) || "";
   app.get("/api/admin/expenses", requireSuper, wrap(async () => ({ items: expenses.list(), ...expenses.meta() })));
   if (review) {
     // the AI's reading of the totals: superadmins only, like the ledger itself
-    const reviewWrap = (fn) => async (req, res) => {
+    const reviewWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
       try {
         res.json(await fn(req));
       } catch (err) {
@@ -208,11 +208,26 @@ function mountExpenses(app, { expenses, review = null, requireSuper, limiter }) 
       }
     };
     app.get("/api/admin/expenses/review", requireSuper, limiter(240, 15 * 60 * 1000), reviewWrap(async () => review.view()));
-    app.post("/api/admin/expenses/review/ai", requireSuper, limiter(20, 60 * 60 * 1000), reviewWrap(async (req) => review.analyse({ provider: (req.body || {}).provider, model: (req.body || {}).model })));
+    app.post("/api/admin/expenses/review/ai", requireSuper, limiter(20, 60 * 60 * 1000), reviewWrap(async (/** @type {Req} */ req) => review.analyse({ provider: req.body?.provider, model: req.body?.model })));
   }
-  app.post("/api/admin/expenses", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (req) => ({ item: expenses.add(req.body, by(req)) }), 201));
-  app.put("/api/admin/expenses/:id", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (req) => ({ item: expenses.update(String(req.params.id), req.body, by(req)) })));
-  app.delete("/api/admin/expenses/:id", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (req) => ({ ok: true, removed: expenses.remove(String(req.params.id)).id })));
+  app.post("/api/admin/expenses", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => ({ item: expenses.add(req.body, by(req)) }), 201));
+  app.put("/api/admin/expenses/:id", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => ({ item: expenses.update(String(req.params.id), req.body, by(req)) })));
+  app.delete("/api/admin/expenses/:id", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => ({ ok: true, removed: expenses.remove(String(req.params.id)).id })));
 }
 
 module.exports = { Expenses, ExpenseError, mountExpenses, clean, GROUPS, CATEGORIES, METHODS, NAME };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./expense-review").ExpenseReview>} ExpenseReview */
+/** @typedef {import("./types/records").Stored} ReadE5f982c7c2e1dfd57 */
+/** @typedef {import("./types/records").Stored} ReadE9db525d0b97fc956 */
+/** @typedef {import("./types/records").Stored} ReadEf5ea11b17a04f11d */
+/** @typedef {import("./types/http").Guard} Guard */
+/** @typedef {import("./types/http").Handler} Handler */
+/** @typedef {import("./types/http").Limiter} Limiter */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ date: string, amount: number, category: string, title?: string, method?: string, note?: string }} Input */
+/** @typedef {{ expenses: Expenses, review?: ExpenseReview | null, requireSuper: Guard, limiter: Limiter }} MountExpensesArgs */

@@ -31,12 +31,12 @@ const IST_MS = 5.5 * 3600 * 1000;
 const AFTER_MIN = 15 * 60 + 30; // the daily check: after the 3:30 PM close (IST)
 const RETRY_MS = 60 * 60 * 1000; // a failed daily check: again an hour later…
 const MAX_TRIES = 3; // …at most three tries a day
-const istDay = (ms) => new Date(ms + IST_MS).toISOString().slice(0, 10);
-const istMin = (ms) => {
+const istDay = (/** @type {number} */ ms) => new Date(ms + IST_MS).toISOString().slice(0, 10);
+const istMin = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST_MS);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const istDow = (ms) => new Date(ms + IST_MS).getUTCDay();
+const istDow = (/** @type {number} */ ms) => new Date(ms + IST_MS).getUTCDay();
 
 const empty = () => ({
   sourceName: "NSE",
@@ -52,7 +52,7 @@ const empty = () => ({
 });
 
 class NseHolidayService {
-  constructor({ dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, calendar = calendarModule, onChange = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, calendar = calendarModule, onChange = null } = {}) {
     this.file = path.join(dir, "nse-holidays.json");
     this.fetch = fetchImpl;
     this.now = now;
@@ -65,6 +65,7 @@ class NseHolidayService {
     this._apply();
   }
 
+  /** @returns {LoadResult} */
   _load() {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, "utf8"));
@@ -89,7 +90,7 @@ class NseHolidayService {
   /** Hand the stored official list to the trading-day rules. */
   _apply() {
     if (!this.calendar || typeof this.calendar.setOfficial !== "function") return;
-    const years = {};
+    /** @type {Record<string, Shape[]>} */ const years = {};
     for (const [y, v] of Object.entries(this.state.years || {})) if (v && Array.isArray(v.entries)) years[y] = v.entries;
     this.calendar.setOfficial(years);
   }
@@ -99,10 +100,10 @@ class NseHolidayService {
    * means NSE changed its list after the table was written — NSE's list is the one in force.)
    */
   verify() {
-    const out = [];
+    /** @type {OutRow[]} */ const out = [];
     for (const [y, v] of Object.entries(this.state.years || {}).sort()) {
       const table = this.calendar && typeof this.calendar.localClosed === "function" ? this.calendar.localClosed(Number(y)) : {};
-      const nse = new Set((v.entries || []).map((e) => e.date));
+      const nse = new Set((v.entries || []).map((/** @type {Shape} */ e) => e.date));
       const local = new Set(Object.keys(table));
       const onlyNse = [...nse].filter((d) => !local.has(d)).sort();
       const onlyTable = [...local].filter((d) => !nse.has(d)).sort();
@@ -110,7 +111,7 @@ class NseHolidayService {
         year: Number(y),
         holidays: nse.size,
         status: !local.size ? "nse-only" : onlyNse.length || onlyTable.length ? "differs" : "match",
-        onlyNse: onlyNse.map((d) => ({ date: d, name: (v.entries.find((e) => e.date === d) || {}).name || "" })),
+        onlyNse: onlyNse.map((d) => ({ date: d, name: v.entries.find((/** @type {ReadSegmentRow} */ e) => e.date === d)?.name || "" })),
         onlyTable: onlyTable.map((d) => ({ date: d, name: table[d] })),
       });
     }
@@ -156,7 +157,7 @@ class NseHolidayService {
   }
 
   /** Check NSE now. Concurrent calls share one request; calls closer than a minute to the last one use the copy. */
-  refresh({ force = false } = {}) {
+  refresh(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this._inflight) return this._inflight;
     const last = this.state.lastAttemptAt ? Date.parse(this.state.lastAttemptAt) : 0;
     if (!force && this.now() - last < MIN_GAP_MS) return Promise.resolve({ ...this.snapshot(), throttled: true });
@@ -208,7 +209,7 @@ class NseHolidayService {
    * Is the daily check due at `ms`? Monday–Friday (IST), after 3:30 PM, not yet done that day (a success ends the day;
    * a failure allows another try an hour later, three tries at most).
    */
-  dailyDue(ms = this.now()) {
+  dailyDue(/** @type {number} */ ms = this.now()) {
     const dow = istDow(ms);
     if (dow === 0 || dow === 6 || istMin(ms) < AFTER_MIN) return false;
     const day = istDay(ms);
@@ -218,7 +219,7 @@ class NseHolidayService {
   }
 
   /** One look at the clock: run the daily check when it is due. @returns the refresh promise, or null */
-  tickDaily(ms = this.now()) {
+  tickDaily(/** @type {number} */ ms = this.now()) {
     if (!this.dailyDue(ms)) return null;
     const day = istDay(ms);
     const d = this.state.daily && this.state.daily.day === day ? this.state.daily : { day, tries: 0, done: false, lastTry: 0 };
@@ -237,7 +238,7 @@ class NseHolidayService {
    * start-up only when there is no copy at all. `{ everyMs }` keeps the old plain interval (a check now and every
    * `everyMs`), for a caller that wants it. The timer never keeps the process alive.
    */
-  start(opts = {}) {
+  start(/** @type {Record<string, never>} */ opts = {}) {
     const everyMs = typeof opts === "number" ? opts : opts && opts.everyMs;
     if (everyMs) {
       this.refresh({ force: true }).catch(() => {});
@@ -262,7 +263,7 @@ class NseHolidayService {
 }
 
 /** "added 2026-12-31 X; removed 2026-07-03 Y; renamed 2026-11-10" — for the log line and the change list. */
-function describe(before, after) {
+function describe(/** @type {ReadSegmentRow[]} */ before, /** @type {ReadSegmentRow[]} */ after) {
   const a = new Map(before.map((e) => [e.date, e]));
   const b = new Map(after.map((e) => [e.date, e]));
   const added = after.filter((e) => !a.has(e.date)).map((e) => `${e.date} ${e.name}`);
@@ -272,3 +273,16 @@ function describe(before, after) {
 }
 
 module.exports = { NseHolidayService, NSE_API_URL };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../live").PublishOut} PublishOut */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./nse").ReadSegmentRow} ReadSegmentRow */
+/** @typedef {{ HOURS: Record<string, { from: number, to: number }>, hoursOf: (date: string) => { from: number, to: number, squareOff?: number } | null, isOpenAt: (ms: number) => boolean, muhuratWithoutHours: (from: string, days?: number) => string, certainClosures: (year: number) => Record<string, string>, isTradingDay: (date: string) => boolean, nextTradingDay: (date: string) => string, prevTradingDay: (date: string) => string, holidayName: (date: string) => string, closuresBetween: (from: string, days: number) => object[], lastTradingDayOfMonth: (date: string) => string, known: (date: string) => boolean, isWeekend: (date: string) => boolean, SPECIAL: Record<string, string>, setOfficial: (years: Record<string, object[]>) => number[], officialLists: () => Record<string, object[]>, isOfficial: (date: string) => boolean, sourceOf: (year: number) => string, localClosed: (year: number) => Record<string, string> }} Calendar */
+/** @typedef {{ dir: string, fetchImpl?: () => Promise<void>, now?: () => number, log?: Log, calendar?: Calendar, onChange?: (() => PublishOut) | null }} ConstructorArgs */
+/** @typedef {{ date: string, weekday: string, name: string, kind: string, note: string }} Shape */
+/** @typedef {NonNullable<ReturnType<NseHolidayService["snapshot"]>>} SnapshotOut */
+/** @typedef {{ year: number, holidays: number, status: string, onlyNse: unknown[], onlyTable: unknown[] }} OutRow */
+/** @typedef {{ sourceName: string, sourceUrl: string, apiUrl: string, segment: string, years: EmptyYears, derivatives: { same: boolean, onlyEquity: unknown[], onlyDerivatives: unknown[] } | null, lastAttemptAt: string | null, lastSuccessAt: string | null, lastError: string, changes: { at: string, year: number, text: string }[], daily?: Daily }} LoadResult */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["years"]>} EmptyYears */
+/** @typedef {{ day: string, tries: number, done: boolean, lastTry: number }} Daily */

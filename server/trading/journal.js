@@ -38,11 +38,11 @@ const MAX_FILLS = 300000;
 // state by state, so its answer would be shown as "Zerodha's own" while being wrong. Those days keep the estimate until the
 // Console Ledger of that year is matched (Day book -> Match with Zerodha Console), which sets each day to Zerodha's own figure.
 const RATES_FROM = "2020-07-01";
-const r2 = (x) => Math.round(x * 100) / 100;
-const istIso = (ms) => new Date(ms + IST).toISOString();
-const DAYS = new Map(); // day number → "2026-12-28"
+const { round2: r2, num } = require("../figures");
+const istIso = (/** @type {number} */ ms) => new Date(ms + IST).toISOString();
+/** @type {Map<number, string>} */ const DAYS = new Map(); // day number → "2026-12-28"
 /** The Indian day of a time. 1 Jan 2027: asked several times for every fill on record, so each day's name is written once. */
-const istDay = (ms) => {
+const istDay = (/** @type {number} */ ms) => {
   const n = Math.floor((ms + IST) / 86400000);
   let d = DAYS.get(n);
   if (!d) DAYS.set(n, (d = istIso(ms).slice(0, 10)));
@@ -52,7 +52,7 @@ const istDay = (ms) => {
 /* ------------------------------------------------------------------ fills */
 
 /** "2026-11-12 09:30:01" (IST, as Zerodha writes it) or an ISO time → ms. */
-function parseTime(s) {
+function parseTime(/** @type {string} */ s) {
   if (!s) return NaN;
   const t = String(s).trim();
   if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(t)) return Date.parse(`${t.replace(" ", "T")}${t.length === 16 ? ":00" : ""}+05:30`);
@@ -61,23 +61,23 @@ function parseTime(s) {
 }
 
 /** A trade from the broker (server/trading/broker.js shapeTrade) → a journal fill. */
-function fromKite(t) {
+function fromKite(/** @type {Shape} */ t) {
   const at = parseTime(t.at);
   if (!t.id || !Number.isFinite(at) || !(t.quantity > 0) || !(t.price > 0)) return null;
   return { id: `k:${t.exchange}:${t.id}`, orderId: t.orderId || "", exchange: t.exchange, symbol: t.symbol, side: t.side === "SELL" ? "SELL" : "BUY", qty: t.quantity, price: t.price, at, product: t.product || "", source: "kite" };
 }
 
 /** A minimal CSV reader (quoted fields, separators inside quotes; comma, semicolon or tab). */
-function csvRows(text) {
-  const rows = [];
-  let row = [];
+function csvRows(/** @type {string} */ text) {
+  /** @type {string[][]} */ const rows = [];
+  /** @type {string[]} */ let row = [];
   let cur = "";
   let q = false;
   const s = String(text || "").replace(/^﻿/, "");
   // the separator of the table itself: the line with the column names, else the first line
   const lines = s.split(/\r?\n/).slice(0, 40);
   const first = (lines.find((l) => /symbol/i.test(l)) || lines.find((l) => l.trim()) || "").replace(/"[^"]*"/g, "");
-  const count = (ch) => first.split(ch).length - 1;
+  const count = (/** @type {string} */ ch) => first.split(ch).length - 1;
   const sep = count("\t") > count(",") && count("\t") > count(";") ? "\t" : count(";") > count(",") ? ";" : ",";
   for (let i = 0; i < s.length; i += 1) {
     const ch = s[i];
@@ -111,9 +111,9 @@ function csvRows(text) {
  * "2026-11-12 09:30:01" (IST); a spreadsheet may hold an Excel date number (45607.396) or a
  * day-first "12-11-2026 09:30" / "12/11/2026". The date column fills in a time without a date.
  */
-function parseWhen(time, date) {
-  const cell = (v) => String(v === undefined || v === null ? "" : v).trim();
-  const one = (v) => {
+function parseWhen(/** @type {string} */ time, /** @type {string} */ date) {
+  const cell = (/** @type {string} */ v) => String(v === undefined || v === null ? "" : v).trim();
+  const one = (/** @type {string} */ v) => {
     const t = cell(v);
     if (!t) return NaN;
     if (/^\d{4,6}(\.\d+)?$/.test(t) && Number(t) > 20000 && Number(t) < 80000) {
@@ -139,7 +139,7 @@ function parseWhen(time, date) {
 }
 
 /** A tradebook's segment → the exchange code the journal uses (equity stays NSE / BSE). */
-function exchangeOf(exchange, segment) {
+function exchangeOf(/** @type {string} */ exchange, /** @type {string} */ segment) {
   const ex = String(exchange || "").trim().toUpperCase() || "NSE";
   const seg = String(segment || "").trim().toUpperCase().replace(/[^A-Z&]/g, "");
   if (["NFO", "BFO", "CDS", "BCD", "MCX", "NCO"].includes(ex)) return ex;
@@ -149,31 +149,32 @@ function exchangeOf(exchange, segment) {
   return ex;
 }
 
-const normHead = (h) => String(h || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+const normHead = (/** @type {string} */ h) => String(h || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 
 /**
  * Tradebook rows (from a CSV or a spreadsheet) → fills. The header row is found among the first 40
  * rows (Console's .xlsx has a few title rows above it). Columns are matched by name in any order:
  * symbol, trade type, quantity and price are needed; trade id, order id, exchange, segment, series,
  * ISIN, product, auction, trade date and execution time are kept when present. Rows that cannot be
- * read are counted, not guessed. @returns { fills, skipped, error, segments, fromDay, toDay, rows }
+ * read are counted, not guessed. Returns { fills, skipped, error, segments, fromDay, toDay, rows }
+ * @returns {FromRowsResult}
  */
-function fromRows(rows, { file = "" } = {}) {
+function fromRows(/** @type {string[][]} */ rows, /** @type {{ file?: string }} */ { file = "" } = {}) {
   const hi = rows.slice(0, 40).findIndex((r) => {
     const h = r.map(normHead);
     return h.some((x) => x === "symbol" || x === "tradingsymbol") && h.some((x) => ["trade_type", "type", "transaction_type", "buy_sell"].includes(x)) && h.some((x) => ["quantity", "qty"].includes(x));
   });
   if (hi < 0) return { fills: [], skipped: Math.max(0, rows.length - 1), error: "This does not look like a Zerodha Console tradebook: it needs symbol, trade type, quantity and price columns.", segments: [], rows: 0 };
   const head = rows[hi].map(normHead);
-  const col = (...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0);
+  const col = (/** @type {string[]} */ ...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0);
   const c = { symbol: col("symbol", "tradingsymbol"), exchange: col("exchange"), side: col("trade_type", "type", "transaction_type", "buy_sell"), qty: col("quantity", "qty"), price: col("price", "trade_price", "average_price"), id: col("trade_id"), order: col("order_id"), time: col("order_execution_time", "trade_time", "execution_time", "time"), date: col("trade_date", "date"), segment: col("segment"), product: col("product"), series: col("series"), isin: col("isin"), auction: col("auction") };
   if (c.price === undefined) return { fills: [], skipped: rows.length - hi - 1, error: "The tradebook has no price column.", segments: [], rows: 0 };
-  const fills = [];
+  /** @type {Shape[]} */ const fills = [];
   let skipped = 0;
-  const segs = new Set();
+  /** @type {Set<string>} */ const segs = new Set();
   rows.slice(hi + 1).forEach((r, i) => {
     if (!r || !r.some((x) => String(x || "").trim())) return; // an empty line
-    const get = (k) => (c[k] === undefined ? "" : String(r[c[k]] === undefined || r[c[k]] === null ? "" : r[c[k]]).trim());
+    const get = (/** @type {string} */ k) => (c[k] === undefined ? "" : String(r[c[k]] === undefined || r[c[k]] === null ? "" : r[c[k]]).trim());
     const side = get("side").toUpperCase().replace(/^B$/, "BUY").replace(/^S$/, "SELL");
     // a spreadsheet re-save may add thousands separators: "1,510.00"
     const qty = Math.abs(Number(get("qty").replace(/,/g, "")));
@@ -198,12 +199,15 @@ function fromRows(rows, { file = "" } = {}) {
     if (file) f.file = file;
     fills.push(f);
   });
-  const ats = fills.map((f) => f.at);
+  const ats = fills.map((/** @type {Shape} */ f) => f.at);
   return { fills, skipped, error: fills.length || !skipped ? "" : "No trade could be read from the file.", segments: [...segs], fromDay: ats.length ? istIso(Math.min(...ats)).slice(0, 10) : null, toDay: ats.length ? istIso(Math.max(...ats)).slice(0, 10) : null, rows: fills.length + skipped };
 }
 
-/** Zerodha Console tradebook CSV → fills (see fromRows). */
-function fromConsoleCsv(text, opts) {
+/**
+ * Zerodha Console tradebook CSV → fills (see fromRows).
+ * @returns {FromRowsResult}
+ */
+function fromConsoleCsv(/** @type {string} */ text, /** @type {{ file?: string }} */ opts) {
   const rows = csvRows(text);
   if (rows.length < 2) return { fills: [], skipped: 0, error: "The file has no trades in it.", segments: [], rows: 0 };
   return fromRows(rows, opts);
@@ -212,8 +216,9 @@ function fromConsoleCsv(text, opts) {
 /**
  * Any tradebook file — .xlsx (Excel) or .csv — as bytes. The first sheet with a tradebook header
  * is read. @returns fromRows' result plus { kind: "xlsx" | "csv", sheet }
+ * @returns {FromRowsResult}
  */
-function readTradebook(buf, opts = {}) {
+function readTradebook(/** @type {Buffer} */ buf, /** @type {{ file: string }} */ opts = {}) {
   const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf || ""), "utf8");
   if (b.length >= 4 && b.readUInt32LE(0) === 0x04034b50) {
     let sheets;
@@ -240,10 +245,10 @@ function readTradebook(buf, opts = {}) {
  * among the day's closed trades in proportion to their estimated charges, and carried as the "other" charge, so every page —
  * the Journal, the Day book, the calendar, the returns — shows the corrected charges and net without knowing about it.
  */
-function applyChargeFix(trips, fixes) {
+function applyChargeFix(/** @type {TripsNowRow[]} */ trips, /** @type {LoadChargeFix | ReadChargeFix} */ fixes) {
   const days = Object.keys(fixes || {});
   if (!days.length) return trips;
-  const by = new Map();
+  /** @type {Map<string, TripsNowRow[]>} */ const by = new Map();
   for (const t of trips) {
     if (t.open) continue;
     const k = istDay(t.exitAt);
@@ -263,7 +268,7 @@ function applyChargeFix(trips, fixes) {
     }
     if (!Number.isFinite(extra) || !extra) continue;
     const base = list.reduce((a, t) => a + t.chargesEst, 0);
-    const ratio = (t) => (base > 0 ? t.chargesEst / base : 1 / list.length);
+    const ratio = (/** @type {unknown} */ t) => (base > 0 ? t.chargesEst / base : 1 / list.length);
     // a correction that knows its heads (from Console's P&L statement) lands on those heads; otherwise on "other"
     const given = fix.parts && typeof fix.parts === "object" && Object.keys(fix.parts).length ? fix.parts : null;
     const names = given ? Object.keys(given) : [];
@@ -312,8 +317,8 @@ function applyChargeFix(trips, fixes) {
 const HEADS = ["brokerage", "stt", "exchange", "sebi", "gst", "stamp"];
 
 /** Every order the fills show (side + order id): what it was, for Zerodha's charge calculator and to know when it changed. */
-function orderBookOf(fills) {
-  const book = new Map();
+function orderBookOf(/** @type {Shape[]} */ fills) {
+  /** @type {Map<string, Shape2>} */ const book = new Map();
   for (const f of fills) {
     if (!f || !f.orderId || f.source === "manual") continue;
     const k = `${f.side}:${f.orderId}`;
@@ -326,14 +331,14 @@ function orderBookOf(fills) {
   for (const o of book.values()) o.sig = sigOf(o);
   return book;
 }
-const sigOf = (o) => `${o.exchange}|${o.symbol}|${o.product}|${o.qty}|${r2(o.value / o.qty)}`;
+const sigOf = (/** @type {Shape2} */ o) => `${o.exchange}|${o.symbol}|${o.product}|${o.qty}|${r2(o.value / o.qty)}`;
 /**
  * A tradebook does not say MIS or CNC. An order of the cash market that is part of no trade opened and closed on one day was for
  * delivery (30 Dec 2026: every one was asked for as MIS, so a holding sold months later was charged ₹20 of brokerage it never paid
  * and a fraction of the STT it did). Its mark changes with it, so an answer taken at the wrong rates is asked for again.
  */
-function deliveryOrders(book, trips) {
-  const same = new Set();
+function deliveryOrders(/** @type {Map<string, Shape2>} */ book, /** @type {TripsNowRow[]} */ trips) {
+  /** @type {Set<string>} */ const same = new Set();
   for (const t of trips) if (!t.open && t.intraday) for (const [k] of t.orderShares || []) same.add(k);
   for (const o of book.values()) {
     if (o.product || !CASH.has(o.exchange) || same.has(o.key)) continue;
@@ -344,7 +349,7 @@ function deliveryOrders(book, trips) {
 }
 
 /** 8 Dec 2026: are these the charges of a day whose published-rate estimate is `pub`? (positive, half to twice the estimate) */
-function plausibleCharges(implied, pub) {
+function plausibleCharges(/** @type {number} */ implied, /** @type {number} */ pub) {
   return Number.isFinite(implied) && Number.isFinite(pub) && pub > 0 && implied > 0 && implied >= pub * 0.5 && implied <= pub * 2;
 }
 
@@ -354,10 +359,10 @@ function plausibleCharges(implied, pub) {
  * well above the intraday figure (half again, plus a rupee for rounding), or with no brokerage where intraday has some, is
  * delivery-priced. Delivery and F&O trades are not judged here.
  */
-function deliveryLike(t, kite) {
+function deliveryLike(/** @type {TripsNowRow} */ t, /** @type {Kite} */ kite) {
   if (!t.intraday || !["NSE", "BSE"].includes(t.exchange) || !t.partsEst) return false;
   const est = t.partsEst;
-  const over = (h) => (kite[h] || 0) > (est[h] || 0) * 1.5 + 1;
+  const over = (/** @type {string} */ h) => (kite[h] || 0) > (est[h] || 0) * 1.5 + 1;
   return over("stt") || over("stamp") || (!(kite.brokerage > 0) && est.brokerage >= 1);
 }
 
@@ -366,7 +371,7 @@ function deliveryLike(t, kite) {
  * them: each order's heads, split by the trade's share of the order, plus the estimated DP charge (the depository's, not in the
  * note). The estimate stays what the corrections (a ledger, a P&L statement) are measured against — now a much closer one.
  */
-function applyKiteCharges(trips, kc, book) {
+function applyKiteCharges(/** @type {TripsNowRow[]} */ trips, /** @type {LoadKiteCharges | ReadKiteCharges} */ kc, /** @type {Map<string, Shape2>} */ book) {
   if (!kc || !Object.keys(kc).length) return trips;
   for (const t of trips) {
     if (t.open || !t.orderShares || !t.orderShares.length) continue;
@@ -411,19 +416,19 @@ function applyKiteCharges(trips, kc, book) {
  * charges & taxes + other credits & debits. A line posted on a day with no closed trades goes to the next day that has some
  * (or the last one before it); with no closed trade at all it stays in the Other credits & debits list only.
  */
-function applyOther(trips, entries) {
+function applyOther(/** @type {TripsNowRow[]} */ trips, /** @type {(ReadOtherRow | LoadOtherRow)[]} */ entries) {
   if (!entries || !entries.length) return trips;
   const closed = trips.filter((t) => !t.open);
   if (!closed.length) return trips;
-  const byDay = new Map();
-  const dp = new Map();
+  /** @type {Map<string, TripsNowRow[]>} */ const byDay = new Map();
+  /** @type {Map<string, unknown>} */ const dp = new Map();
   for (const t of closed) {
     const k = istDay(t.exitAt);
     (byDay.get(k) || byDay.set(k, []).get(k)).push(t);
     if (t.parts && t.parts.dp) dp.set(k, (dp.get(k) || 0) + t.parts.dp);
   }
   const days = [...byDay.keys()].sort();
-  const sums = new Map();
+  /** @type {Map<string, number>} */ const sums = new Map();
   for (const e of O.counted(entries, {}, dp)) {
     if (!e.counts) continue;
     const target = days.find((k) => k >= e.date) || days[days.length - 1];
@@ -446,7 +451,7 @@ function applyOther(trips, entries) {
  * What a file from Zerodha Console is, read from its own headers (not its name): "tradebook" (symbol, trade type, quantity),
  * "ledger" (particulars, debit, credit) or "pnl" (Console's P&L statement — recognised, not read yet), else "unknown".
  */
-function detectKind(buf) {
+function detectKind(/** @type {Buffer} */ buf) {
   const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf || ""), "utf8");
   let sheets;
   try {
@@ -455,9 +460,9 @@ function detectKind(buf) {
   } catch (_) {
     return "unknown";
   }
-  const heads = [];
+  /** @type {string[][]} */ const heads = [];
   for (const rows of sheets) for (const r of rows.slice(0, 40)) heads.push(r.map(normHead));
-  const has = (h, ...names) => names.some((n) => h.includes(n));
+  const has = (/** @type {string[]} */ h, /** @type {string[]} */ ...names) => names.some((n) => h.includes(n));
   // the order matters: a P&L statement also holds a sheet of other debits and credits that looks like a ledger
   if (heads.some((h) => has(h, "symbol", "tradingsymbol") && has(h, "trade_type", "type", "transaction_type", "buy_sell") && has(h, "quantity", "qty"))) return "tradebook";
   if (heads.some((h) => has(h, "symbol") && (has(h, "realized_p_l", "realised_p_l", "realized_profit", "profit") || (has(h, "buy_value") && has(h, "sell_value"))))) return "pnl";
@@ -465,8 +470,11 @@ function detectKind(buf) {
   return "unknown";
 }
 
-/** A Console ledger file (.xlsx or .csv bytes) → { entries, left, rows, error, kind }. See otherbook.js. */
-function readLedger(buf) {
+/**
+ * A Console ledger file (.xlsx or .csv bytes) → { entries, left, rows, error, kind }. See otherbook.js.
+ * @returns {ReadLedgerResult}
+ */
+function readLedger(/** @type {Buffer} */ buf) {
   const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf || ""), "utf8");
   if (b.length >= 4 && b.readUInt32LE(0) === 0x04034b50) {
     let sheets;
@@ -502,18 +510,18 @@ function readLedger(buf) {
 /* ---------------------------------------------------------------- periods */
 // Every date here is an Indian (IST) calendar day, "YYYY-MM-DD".
 
-const dayStartMs = (d) => Date.parse(`${d}T00:00:00+05:30`);
-const dayEndMs = (d) => Date.parse(`${d}T23:59:59.999+05:30`);
+const dayStartMs = (/** @type {string} */ d) => Date.parse(`${d}T00:00:00+05:30`);
+const dayEndMs = (/** @type {string} */ d) => Date.parse(`${d}T23:59:59.999+05:30`);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const validDay = (d) => DATE_RE.test(String(d || "")) && Number.isFinite(dayStartMs(d)) && istDay(dayStartMs(d)) === d;
+const validDay = (/** @type {string} */ d) => DATE_RE.test(String(d || "")) && Number.isFinite(dayStartMs(d)) && istDay(dayStartMs(d)) === d;
 /** d + n days */
-function addDays(d, n) {
+function addDays(/** @type {string} */ d, /** @type {number} */ n) {
   const t = new Date(`${d}T00:00:00Z`);
   t.setUTCDate(t.getUTCDate() + n);
   return t.toISOString().slice(0, 10);
 }
 /** d − n months, the day clamped to the month's length (31 May − 3 months = 28/29 Feb) */
-function minusMonths(d, n) {
+function minusMonths(/** @type {string} */ d, /** @type {number} */ n) {
   const [y, m, dd] = d.split("-").map(Number);
   const total = y * 12 + (m - 1) - n;
   const yy = Math.floor(total / 12);
@@ -521,15 +529,15 @@ function minusMonths(d, n) {
   const len = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
   return `${yy}-${String(mm).padStart(2, "0")}-${String(Math.min(dd, len)).padStart(2, "0")}`;
 }
-const weekday = (d) => new Date(`${d}T00:00:00Z`).getUTCDay(); // 0 Sunday
+const weekday = (/** @type {string} */ d) => new Date(`${d}T00:00:00Z`).getUTCDay(); // 0 Sunday
 /** The financial year (April to March) a day falls in, by its starting year: 2026-11-15 → 2026. */
-const fyOf = (d) => {
+const fyOf = (/** @type {string} */ d) => {
   const [y, m] = d.split("-").map(Number);
   return m >= 4 ? y : y - 1;
 };
-const fyLabel = (y) => `FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+const fyLabel = (/** @type {number} */ y) => `FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const shortDay = (d) => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+const shortDay = (/** @type {string} */ d) => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 
 /**
  * A named period → its first and last day (IST). Trades count on the day they were closed.
@@ -537,11 +545,11 @@ const shortDay = (d) => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 
  *   week (Monday to today) · month · quarter (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar)
  *   6m · 9m · 12m (the same date that many months ago, to today) · fy (this financial year)
  *   fy-2024 (1 Apr 2024 – 31 Mar 2025) · all (since the first trade) · custom (from, to)
- * @returns { id, label, fromDay, toDay, from, to } or null when the period is not valid
+ * Returns { id, label, fromDay, toDay, from, to } or null when the period is not valid
  */
-function periodRange(id, now = Date.now(), { from = "", to = "", firstAt = null } = {}) {
+function periodRange(/** @type {string} */ id, /** @type {number} */ now = Date.now(), /** @type {{ from?: string, to?: string, firstAt?: number | null }} */ { from = "", to = "", firstAt = null } = {}) {
   const today = istDay(now);
-  const out = (label, fromDay, toDay) => (fromDay && toDay && fromDay > toDay ? null : { id, label, fromDay, toDay, from: fromDay ? dayStartMs(fromDay) : null, to: toDay ? dayEndMs(toDay) : null });
+  const out = (/** @type {string} */ label, /** @type {string | null} */ fromDay, /** @type {string} */ toDay) => (fromDay && toDay && fromDay > toDay ? null : { id, label, fromDay, toDay, from: fromDay ? dayStartMs(fromDay) : null, to: toDay ? dayEndMs(toDay) : null });
   switch (id) {
     case "today":
       return out("Today", today, today);
@@ -595,11 +603,11 @@ function periodRange(id, now = Date.now(), { from = "", to = "", firstAt = null 
  * 31 Dec 2026: a tradebook from Console says no product. Its cash-market fills of a day that comes back to zero are that day's own
  * trade too: a stock held for delivery and day-traded besides showed no trade and no loss until the holding itself was sold.
  */
-function misApart(fills) {
-  const unsaid = (f) => !f.product && CASH.has(f.exchange);
-  const days = new Map(); // "NSE:SBIN|2026-12-28" → { net of MIS, whether anything but MIS traded in the symbol }
-  const last = new Map();
-  const mixed = new Set();
+function misApart(/** @type {Shape[]} */ fills) {
+  const unsaid = (/** @type {Shape} */ f) => !f.product && CASH.has(f.exchange);
+  /** @type {Map<string, number>} */ const days = new Map(); // "NSE:SBIN|2026-12-28" → { net of MIS, whether anything but MIS traded in the symbol }
+  /** @type {Map<string, string>} */ const last = new Map();
+  /** @type {Set<string>} */ const mixed = new Set();
   for (const f of fills) {
     const sym = `${f.exchange}:${f.symbol}`;
     const day = istDay(f.at);
@@ -609,7 +617,7 @@ function misApart(fills) {
     const k = `${sym}|${day}`;
     days.set(k, (days.get(k) || 0) + (f.side === "BUY" ? f.qty : -f.qty));
   }
-  return (f) => {
+  return (/** @type {Shape} */ f) => {
     if (f.product !== "MIS" && !unsaid(f)) return false;
     const sym = `${f.exchange}:${f.symbol}`;
     const day = istDay(f.at);
@@ -628,8 +636,8 @@ const CASH = new Set(["NSE", "BSE"]);
  * Shares bought on NSE and sold on BSE (or the other way) are one holding: the symbols whose delivery fills have more bought on
  * one exchange and more sold on the other are read as one list (30 Dec 2026).
  */
-function twoExchanges(fills, apart) {
-  const net = new Map();
+function twoExchanges(/** @type {Shape[]} */ fills, /** @type {(f: Shape) => boolean} */ apart) {
+  /** @type {Map<string, Record<string, number>>} */ const net = new Map();
   for (const f of fills) {
     if (!CASH.has(f.exchange) || apart(f)) continue;
     const n = net.get(f.symbol) || { NSE: 0, BSE: 0 };
@@ -644,22 +652,22 @@ function twoExchanges(fills, apart) {
  * @param unmatched  an array that receives what is only half here (30 Dec 2026): shares sold whose purchase is not in the journal (a
  *                   bonus, an IPO, bought before the first tradebook) and an intraday position whose exit was never read. Such a half
  *                   used to be paired with the next, unrelated fill, and a profit or loss that never was went into the totals.
- * @returns [{ key, symbol, exchange, side, qty, entryAvg, exitAvg, entryAt, exitAt, pnl, open, fills, intraday, product }]
+ * Returns [{ key, symbol, exchange, side, qty, entryAvg, exitAvg, entryAt, exitAt, pnl, open, fills, intraday, product }]
  */
-function roundTrips(fills, { unmatched = [] } = {}) {
+function roundTrips(/** @type {Shape[]} */ fills, /** @type {{ unmatched?: unknown[] }} */ { unmatched = [] } = {}) {
   const newest = fills.reduce((a, f) => Math.max(a, f.at), 0);
   return inOrder([...bySymbol(fills).values()].map((own) => tripsOf(own, newest)), unmatched);
 }
 
 /** Fills by stock, whatever the exchange: what one stock's round trips are made of says nothing about another's (1 Jan 2027). */
-function bySymbol(fills) {
-  const m = new Map();
+function bySymbol(/** @type {Shape[]} */ fills) {
+  /** @type {Map<string, Shape[]>} */ const m = new Map();
   for (const f of fills) (m.get(f.symbol) || m.set(f.symbol, []).get(f.symbol)).push(f);
   return m;
 }
 
 /** The stocks' lists put together: by the time of each trade's entry, and those of one moment by whichever list began first. */
-function inOrder(parts, unmatched) {
+function inOrder(/** @type {{ lists: { first: Shape, trips: PricedOut[], aside: AsideRow[] }[], tail: boolean }[]} */ parts, /** @type {unknown[]} */ unmatched) {
   const lists = parts.flatMap((x) => x.lists).sort((a, b) => a.first.at - b.first.at || (a.first.id < b.first.id ? -1 : 1));
   for (const l of lists) unmatched.push(...l.aside);
   return lists.flatMap((l) => l.trips).sort((a, b) => a.entryAt - b.entryAt);
@@ -669,10 +677,10 @@ function inOrder(parts, unmatched) {
  * One stock's fills → { lists: [{ first, trips, aside }], tail }. `tail`: something is still open, so the day of the newest fill on
  * record (any stock's) has a say in it; without one the answer never changes until the stock itself trades again.
  */
-function tripsOf(fills, newest) {
-  const by = new Map();
+function tripsOf(/** @type {Shape[]} */ fills, /** @type {number} */ newest) {
+  /** @type {Map<string, Shape[]>} */ const by = new Map();
   // the whole value of every order (Zerodha charges intraday brokerage per executed ORDER: ₹20 or 0.03%, whichever is lower)
-  const orderValue = new Map();
+  /** @type {Map<string, number>} */ const orderValue = new Map();
   for (const f of fills) if (f && f.orderId) orderValue.set(`${f.side}:${f.orderId}`, (orderValue.get(`${f.side}:${f.orderId}`) || 0) + f.qty * f.price);
   const apart = misApart(fills);
   const joined = twoExchanges(fills, apart);
@@ -682,19 +690,19 @@ function tripsOf(fills, newest) {
     if (!by.has(k)) by.set(k, []);
     by.get(k).push(f);
   }
-  const lists = [];
+  /** @type {({ first: Shape, trips: (PricedOut | FinishOut)[], aside: AsideRow[] })[]} */ const lists = [];
   let tail = false;
   for (const list of by.values()) {
-    const trips = [];
-    const unmatched = [];
-    let cur = null;
+    /** @type {FinishOut[]} */ const trips = [];
+    /** @type {AsideRow[]} */ const unmatched = [];
+    /** @type {Trip2 | null} */ let cur = null;
     let pos = 0;
-    const start = (f, qty) => {
+    const start = (/** @type {Shape} */ f, /** @type {number} */ qty) => {
       cur = { symbol: f.symbol, exchange: f.exchange, side: f.side === "BUY" ? "long" : "short", entryAt: f.at, exitAt: null, buyQty: 0, buyVal: 0, sellQty: 0, sellVal: 0, maxQty: 0, fills: 0, products: new Set(), sources: new Set(), orders: new Map(), noOrder: false };
       pos = 0;
       return qty;
     };
-    const add = (f, qty) => {
+    const add = (/** @type {Shape} */ f, /** @type {number} */ qty) => {
       if (f.side === "BUY") {
         cur.buyQty += qty;
         cur.buyVal += qty * f.price;
@@ -724,13 +732,13 @@ function tripsOf(fills, newest) {
       pos = 0;
     };
     // the half of a trade that is here without the other one, by the day `ms`: set aside with the reason, or null while it may still be whole
-    const half = (ms, next = null) => {
+    const half = (/** @type {number} */ ms, /** @type {Shape | null} */ next = null) => {
       if (!cur || pos === 0 || !CASH.has(cur.exchange) || dayOf(cur.entryAt) === dayOf(ms)) return null;
       if (pos < 0) return "sold";
       const mis = cur.products.size === 1 && cur.products.has("MIS");
       return mis && next && next.product === "MIS" ? "exit" : null;
     };
-    const aside = (why) => {
+    const aside = (/** @type {string} */ why) => {
       unmatched.push({ ...finish(cur, true), why, left: Math.abs(pos) });
       cur = null;
       pos = 0;
@@ -765,7 +773,7 @@ function tripsOf(fills, newest) {
  * order shared between two trips split by value. null when a fill has no order id (an old import): the per-side estimate
  * is used then.
  */
-function orderBrokerage(trip, orderValue) {
+function orderBrokerage(/** @type {Trip2} */ trip, /** @type {Map<string, number>} */ orderValue) {
   if (trip.noOrder || !trip.orders || !trip.orders.size) return null;
   let total = 0;
   for (const [k, part] of trip.orders) {
@@ -775,7 +783,7 @@ function orderBrokerage(trip, orderValue) {
   return total;
 }
 
-function finish(t, open) {
+function finish(/** @type {Trip2} */ t, /** @type {boolean} */ open) {
   const long = t.side === "long";
   const qty = long ? t.buyQty : t.sellQty;
   const entryAvg = long ? t.buyVal / t.buyQty : t.sellVal / t.sellQty;
@@ -817,8 +825,9 @@ function finish(t, open) {
 /**
  * An estimate of Zerodha's charges on an NSE/BSE equity round trip (published rates; they
  * change — the contract note is the truth). F&O and commodities are not estimated (0).
+ * @returns {Kite}
  */
-function chargeParts(t) {
+function chargeParts(/** @type {AsideRow} */ t) {
   const zero = { brokerage: 0, stt: 0, exchange: 0, sebi: 0, gst: 0, stamp: 0, dp: 0 };
   if (!["NSE", "BSE"].includes(t.exchange)) return zero;
   const buy = t.turnoverBuy;
@@ -837,13 +846,13 @@ function chargeParts(t) {
   return { brokerage, stt, exchange, sebi, gst, stamp, dp };
 }
 
-function charges(t) {
+function charges(/** @type {FinishOut} */ t) {
   const p = chargeParts(t);
   return r2(p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + p.dp);
 }
 
 /** A round trip with its charges by the published rates, each on its own (brokerage, STT, exchange, SEBI, GST, stamp duty, DP). */
-function priced(t) {
+function priced(/** @type {FinishOut} */ t) {
   const c = t.open ? 0 : charges(t);
   const parts = t.open ? null : chargeParts(t);
   // chargesPub (8 Dec 2026): the estimate by the published rates, kept whatever Zerodha's calculator says later
@@ -855,13 +864,12 @@ function priced(t) {
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** The money a trade put in: its size at the entry price (what the percentage returns are measured on). */
-const entryValue = (t) => (num(t.entryAvg) && num(t.maxQty || t.qty) ? t.entryAvg * (t.maxQty || t.qty) : 0);
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const entryValue = (/** @type {AsideRow} */ t) => (num(t.entryAvg) && num(t.maxQty || t.qty) ? t.entryAvg * (t.maxQty || t.qty) : 0);
 /** A result as a percentage of the money put in (null when nothing was put in). */
-const pctOf = (x, base) => (base > 0 ? Math.round((x / base) * 10000) / 100 : null);
+const pctOf = (/** @type {number} */ x, /** @type {number} */ base) => (base > 0 ? Math.round((x / base) * 10000) / 100 : null);
 
-function group(trips, keyOf) {
-  const m = new Map();
+function group(/** @type {AsideRow[]} */ trips, /** @type {(t: AsideRow) => string} */ keyOf) {
+  /** @type {Map<string, Shape4>} */ const m = new Map();
   for (const t of trips) {
     const k = keyOf(t);
     if (k === null || k === undefined || k === "") continue;
@@ -886,11 +894,11 @@ function group(trips, keyOf) {
 /**
  * The numbers for a set of closed round trips (each with .net = pnl − charges, and .tags).
  */
-function stats(trips) {
+function stats(/** @type {Trip[]} */ trips) {
   const closed = trips.filter((t) => !t.open);
   const wins = closed.filter((t) => t.net > 0);
   const losses = closed.filter((t) => t.net <= 0);
-  const sum = (a, f) => a.reduce((s, t) => s + f(t), 0);
+  const sum = (/** @type {AsideRow[]} */ a, /** @type {(t: AsideRow) => number} */ f) => a.reduce((s, t) => s + f(t), 0);
   const grossWin = sum(wins, (t) => t.net);
   const grossLoss = -sum(losses, (t) => t.net);
   // equity curve and drawdown, in exit order
@@ -900,7 +908,7 @@ function stats(trips) {
   let streak = 0;
   let bestStreak = 0;
   let worstStreak = 0;
-  const curve = [];
+  /** @type {CurveRow[]} */ const curve = [];
   for (const t of [...closed].sort((a, b) => a.exitAt - b.exitAt)) {
     eq += t.net + (t.other || 0);
     peak = Math.max(peak, eq);
@@ -953,7 +961,7 @@ function stats(trips) {
       hour: group(closed, (t) => `${String(new Date(t.entryAt + IST).getUTCHours()).padStart(2, "0")}:00`).sort((a, b) => (a.key < b.key ? -1 : 1)),
       setup: group(closed, (t) => (t.tags && t.tags.setup) || null).sort((a, b) => b.net - a.net),
       mistake: group(
-        closed.flatMap((t) => ((t.tags && t.tags.mistakes) || []).map((m) => ({ ...t, _m: m }))),
+        closed.flatMap((t) => ((t.tags && t.tags.mistakes) || []).map((/** @type {string} */ m) => ({ ...t, _m: m }))),
         (t) => t._m
       ).sort((a, b) => a.net - b.net),
     },
@@ -968,7 +976,7 @@ const EXC_V = 2;
  * MAE / MFE: how far a trip went against you and in your favour while it was open, from
  * 1-minute bars ({ t: ms, h, l }). Rupees on the trip's largest size, and percent of entry.
  */
-function excursion(trip, bars) {
+function excursion(/** @type {AsideRow} */ trip, /** @type {Bar[]} */ bars) {
   const inside = barsSince(bars, trip.entryAt, trip.exitAt ? { to: trip.exitAt, exit: trip.exitAvg } : {});
   if (!inside.length) return null;
   const hi = Math.max(...inside.map((b) => b.h));
@@ -996,8 +1004,8 @@ function excursion(trip, bars) {
  * gross, charges (brokerage and taxes), net, profit factor, expectancy, average win and loss,
  * the largest fall from a high (drawdown), the best and worst day, and charges as a share of gross.
  */
-function summarize(closed) {
-  const days = new Map();
+function summarize(/** @type {AsideRow[]} */ closed) {
+  /** @type {Map<string, number>} */ const days = new Map();
   let wins = 0;
   let gross = 0;
   let ch = 0;
@@ -1057,8 +1065,8 @@ function summarize(closed) {
 }
 
 /** Closed trips → one row per calendar month (newest first), each with its summary. */
-function byMonth(closed) {
-  const m = new Map();
+function byMonth(/** @type {Trip[]} */ closed) {
+  /** @type {Map<string, Trip[]>} */ const m = new Map();
   for (const t of closed) {
     const k = istDay(t.exitAt).slice(0, 7);
     if (!m.has(k)) m.set(k, []);
@@ -1072,14 +1080,14 @@ function byMonth(closed) {
 const MISTAKES = ["Chased the entry", "No stop", "Moved the stop", "Exited too early", "Held a loser", "Oversized", "Against the trend", "Revenge trade", "Overtraded", "Ignored the plan"];
 
 /** The last day of a "YYYY-MM" month. */
-const monthEnd = (m) => `${m}-${String(new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate()).padStart(2, "0")}`;
+const monthEnd = (/** @type {string} */ m) => `${m}-${String(new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate()).padStart(2, "0")}`;
 
 class TradeJournal {
-  constructor(docs) {
+  constructor(/** @type {object | FileDocs | MongoDocs} */ docs) {
     this.docs = docs;
     this._ver = 0; // bumped on every change: the round trips are worked out again only then
     this._memo = null;
-    this._own = new Map(); // symbol → its round trips as last worked out, with what they were made of (see _tripsNow)
+    /** @type {Map<string, unknown>} */ this._own = new Map(); // symbol → its round trips as last worked out, with what they were made of (see _tripsNow)
     this._migrated = false;
   }
 
@@ -1119,7 +1127,7 @@ class TradeJournal {
     return out;
   }
 
-  _save(d) {
+  _save(/** @type {LoadOut} */ d) {
     this._ver += 1;
     this.docs.write(NAME, d);
   }
@@ -1128,10 +1136,10 @@ class TradeJournal {
    * Adds the fills it has not seen (by id: a trade from Kite and the same trade in a Console file are
    * one). @param meta for an import: { name, kind, file, segments, skipped } @returns how many were new
    */
-  add(fills, source, meta = null) {
-    const have = new Map(this._fillsList().map((f) => [f.id, f]));
-    const fresh = [];
-    const same = (a, b) => a.symbol === b.symbol && a.side === b.side && istDay(a.at) === istDay(b.at);
+  add(/** @type {Shape[]} */ fills, /** @type {string} */ source, /** @type {Meta | null} */ meta = null) {
+    const have = new Map(this._fillsList().map((/** @type {Shape} */ f) => [f.id, f]));
+    /** @type {Shape[]} */ const fresh = [];
+    const same = (/** @type {Shape} */ a, /** @type {FromKiteOut} */ b) => a.symbol === b.symbol && a.side === b.side && istDay(a.at) === istDay(b.at);
     for (let f of fills) {
       if (!f || !f.id) continue;
       const old = have.get(f.id);
@@ -1163,7 +1171,7 @@ class TradeJournal {
   }
 
   /** A day Kite's trades were read (the server's automatic capture, or a page read): proof the day is complete. */
-  markCaptured(dayKey, trades) {
+  markCaptured(/** @type {string} */ dayKey, /** @type {number} */ trades) {
     if (!validDay(dayKey)) return;
     const d = this._load();
     const prev = d.captured[dayKey];
@@ -1174,8 +1182,11 @@ class TradeJournal {
     this._save(d);
   }
 
-  /** When the Zerodha account was opened (optional; Kite's API does not say): the financial years are listed from it. */
-  setAccountSince(dayKey) {
+  /**
+   * When the Zerodha account was opened (optional; Kite's API does not say): the financial years are listed from it.
+   * @returns {{ accountSince?: string, error?: string }}
+   */
+  setAccountSince(/** @type {string} */ dayKey) {
     const v = String(dayKey || "").trim();
     if (v && (!validDay(v) || v > istDay(Date.now()) || v < "2000-01-01")) return { error: "Give the date the account was opened, as a past date." };
     const d = this._load();
@@ -1191,8 +1202,11 @@ class TradeJournal {
     return R.ledger(this._load().capital).map((e) => ({ ...e }));
   }
 
-  /** Record money added (positive) or taken out (negative) on a day. The principal may never go below zero. */
-  addCapital({ date, amount, note = "" } = {}, now = Date.now()) {
+  /**
+   * Record money added (positive) or taken out (negative) on a day. The principal may never go below zero.
+   * @returns {{ entry?: FreshRow, capital?: CapitalRow[], error?: string }}
+   */
+  addCapital(/** @type {{ date: string, amount: number, note?: string }} */ { date, amount, note = "" } = {}, /** @type {number} */ now = Date.now()) {
     const day = String(date || "").trim();
     const amt = Number(amount);
     if (!validDay(day) || day > istDay(now) || day < "2000-01-01") return { error: "Give the day the money went in as a date that has passed (YYYY-MM-DD)." };
@@ -1208,9 +1222,10 @@ class TradeJournal {
     return { entry, capital: this.capital() };
   }
 
-  removeCapital(id) {
+  /** @returns {{ capital?: CapitalRow[], error?: string }} */
+  removeCapital(/** @type {string} */ id) {
     const d = this._load();
-    const left = (d.capital || []).filter((e) => e.id !== String(id));
+    const left = (d.capital || []).filter((/** @type {ReadCapitalRow} */ e) => e.id !== String(id));
     if (left.length === (d.capital || []).length) return { error: "There is no such entry." };
     const bad = R.overdrawn(left);
     if (bad) return { error: `Removing it would take the principal below zero on ${bad.date}: remove the later withdrawal first.` };
@@ -1222,9 +1237,9 @@ class TradeJournal {
   /* ------------------------------------------------------------------ Zerodha's own charges per order */
 
   /** The orders that still need Zerodha's charge figure (none yet, or the order changed), newest first. */
-  chargeQueue(limit = 100) {
+  chargeQueue(/** @type {number} */ limit = 100) {
     const kc = this._load().kiteCharges;
-    const IST_DAY = (ms) => istDay(ms);
+    const IST_DAY = (/** @type {number} */ ms) => istDay(ms);
     this._baseTrips();
     return [...this._memo.book.values()]
       .filter((o) => o.qty > 0 && o.value > 0 && (!kc[o.key] || kc[o.key].sig !== o.sig))
@@ -1235,7 +1250,7 @@ class TradeJournal {
   }
 
   /** Keep what Zerodha said for these orders: [{ key, sig, parts, total }]. */
-  setKiteCharges(items, now = Date.now()) {
+  setKiteCharges(/** @type {Item[]} */ items, /** @type {number} */ now = Date.now()) {
     if (!items.length) return 0;
     const d = this._load();
     for (const it of items) d.kiteCharges[it.key] = { sig: it.sig, parts: it.parts, total: it.total, at: new Date(now).toISOString() };
@@ -1255,7 +1270,7 @@ class TradeJournal {
 
   /** The estimated DP charge inside each day's charges (a DP charge entered or read from the ledger is not counted twice). */
   _dpByDay() {
-    const m = new Map();
+    /** @type {Map<string, number>} */ const m = new Map();
     for (const t of this.trips({})) {
       if (t.open || !t.parts || !t.parts.dp) continue;
       const k = istDay(t.exitAt);
@@ -1265,7 +1280,7 @@ class TradeJournal {
   }
 
   /** The other credits & debits of a period (all when no days given): each entry with what counts, and the totals. */
-  others({ fromDay = "", toDay = "" } = {}) {
+  others(/** @type {{ fromDay?: string, toDay?: string }} */ { fromDay = "", toDay = "" } = {}) {
     const list = O.counted(this._load().other, { fromDay, toDay }, this._dpByDay());
     return { entries: list, ...O.totals(list), kinds: O.KINDS };
   }
@@ -1275,8 +1290,11 @@ class TradeJournal {
     return [...new Set(this._baseTrips().filter((t) => !t.open && t.other).map((t) => istDay(t.exitAt)))].sort();
   }
 
-  /** One entry by hand: a credit is positive, a debit negative. */
-  addOther({ date, amount, kind = "other", note = "" } = {}, now = Date.now()) {
+  /**
+   * One entry by hand: a credit is positive, a debit negative.
+   * @returns {AddOtherResult}
+   */
+  addOther(/** @type {{ date: string, amount: number, kind?: string, note?: string }} */ { date, amount, kind = "other", note = "" } = {}, /** @type {number} */ now = Date.now()) {
     const day = String(date || "").trim();
     const amt = Number(amount);
     if (!validDay(day) || day > istDay(now) || day < "2000-01-01") return { error: "Give the day as a date that has passed (YYYY-MM-DD)." };
@@ -1291,22 +1309,26 @@ class TradeJournal {
     return { entry, ...this.others() };
   }
 
-  removeOther(id) {
+  /** @returns {AddOtherResult} */
+  removeOther(/** @type {string} */ id) {
     const d = this._load();
-    const left = d.other.filter((e) => e.id !== String(id));
+    const left = d.other.filter((/** @type {ReadOtherRow} */ e) => e.id !== String(id));
     if (left.length === d.other.length) return { error: "There is no such entry." };
     d.other = left;
     this._save(d);
     return this.others();
   }
 
-  /** A Console ledger file → the other credits & debits it holds (lines already here are skipped). @returns { added, read, left, error, kind } */
-  importLedger(buf, { name = "" } = {}, now = Date.now()) {
+  /**
+   * A Console ledger file → the other credits & debits it holds (lines already here are skipped). Returns { added, read, left, error, kind }
+   * @returns {ImportLedgerResult}
+   */
+  importLedger(/** @type {Buffer} */ buf, /** @type {{ name?: string }} */ { name = "" } = {}, /** @type {number} */ now = Date.now()) {
     const r = readLedger(buf);
     if (r.error) return { added: 0, read: 0, left: {}, error: r.error, kind: r.kind };
     const d = this._load();
-    const have = new Set(d.other.map((e) => e.key).filter(Boolean));
-    const fresh = [];
+    const have = new Set(d.other.map((/** @type {ReadOtherRow} */ e) => e.key).filter(Boolean));
+    /** @type {FreshRow[]} */ const fresh = [];
     for (const e of r.entries) {
       if (have.has(e.key)) continue;
       have.add(e.key);
@@ -1338,16 +1360,17 @@ class TradeJournal {
    *   check        differs by more than ₹50, or the ledger has a day the journal has no trades for
    *   later        trades the ledger does not hold yet (after its last day)
    *   skip         not comparable: delivery, futures & options or an open position (their settlement is not the day's P&L)
-   * @returns { days: [{ date, ledger, app, appNow, diff, fix, status, trades }], counts, from, to, file }
+   * Returns { days: [{ date, ledger, app, appNow, diff, fix, status, trades }], counts, from, to, file }
+   * @returns {ReconcileResult}
    */
-  reconcile({ fromDay = "", toDay = "" } = {}) {
+  reconcile(/** @type {{ fromDay?: string, toDay?: string }} */ { fromDay = "", toDay = "" } = {}) {
     const d = this._load();
     const ledger = d.ledgerDays;
     const keys = Object.keys(ledger).sort();
     if (!keys.length) return { days: [], counts: {}, from: null, to: null, file: null };
     const lo = fromDay && fromDay > keys[0] ? fromDay : keys[0];
     const hi = toDay && toDay < keys[keys.length - 1] ? toDay : keys[keys.length - 1];
-    const byDay = new Map();
+    /** @type {Map<string, ByDay>} */ const byDay = new Map();
     for (const t of this._baseTrips()) {
       const k = t.open ? null : istDay(t.exitAt);
       if (!k) continue;
@@ -1387,7 +1410,7 @@ class TradeJournal {
       }
       return { date, ledger: L === undefined ? null : L, gross: g ? r2(g.pnl) : null, app, appNow, diff, fix: r2(fix), status, trades: g ? g.n : 0, note: ledger[date] ? undefined : "not in the ledger" };
     });
-    const counts = {};
+    /** @type {Record<string, number>} */ const counts = {};
     for (const x of rows) counts[x.status] = (counts[x.status] || 0) + 1;
     const last = keys.map((k) => ledger[k]).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
     return { days: rows, counts, from: keys[0], to: keys[keys.length - 1], file: last ? last.file : null, at: last ? last.at : null };
@@ -1396,13 +1419,13 @@ class TradeJournal {
   /**
    * Make the days that differ a little match the ledger: the day's charges are set so its net is the ledger's. Without `days`,
    * every day that is "off" (and every corrected day whose trades changed since). A day that already matches loses its correction.
-   * @returns { corrected: [dates], reconcile }
+   * Returns { corrected: [dates], reconcile }
    */
-  applyMatch({ days = null } = {}, now = Date.now()) {
+  applyMatch(/** @type {{ days?: number | null }} */ { days = null } = {}, /** @type {number} */ now = Date.now()) {
     const want = Array.isArray(days) ? new Set(days.map(String)) : null;
     const rec = this.reconcile();
     const d = this._load();
-    const corrected = [];
+    /** @type {string[]} */ const corrected = [];
     for (const x of rec.days) {
       if (want && !want.has(x.date)) continue;
       if (x.status === "off" || (x.status === "corrected" && x.diff !== null && Math.abs(x.diff + x.fix) > 0.5)) {
@@ -1419,8 +1442,11 @@ class TradeJournal {
 
   /* ------------------------------------------------------------------ Console's P&L statement */
 
-  /** A Console P&L statement (.xlsx bytes) → kept as the reference for its period; its other debits and credits are read too. */
-  importPnl(buf, { name = "" } = {}, now = Date.now()) {
+  /**
+   * A Console P&L statement (.xlsx bytes) → kept as the reference for its period; its other debits and credits are read too.
+   * @returns {ImportPnlResult}
+   */
+  importPnl(/** @type {Buffer} */ buf, /** @type {{ name?: string }} */ { name = "" } = {}, /** @type {number} */ now = Date.now()) {
     const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf || ""), "utf8");
     let sheets;
     try {
@@ -1449,7 +1475,7 @@ class TradeJournal {
   }
 
   /** The closed equity trades of a period: what the statement of that period is about (futures and options have their own statement). */
-  _pnlTrips(from, to) {
+  _pnlTrips(/** @type {string} */ from, /** @type {string} */ to) {
     return this._baseTrips().filter((t) => !t.open && ["NSE", "BSE"].includes(t.exchange) && istDay(t.exitAt) >= from && istDay(t.exitAt) <= to);
   }
 
@@ -1464,10 +1490,10 @@ class TradeJournal {
       .sort((a, b) => (a.to < b.to ? 1 : -1))
       .map((ref) => {
         const trips = this._pnlTrips(ref.from, ref.to);
-        const sum = (f) => r2(trips.reduce((a, t) => a + f(t), 0));
+        const sum = (/** @type {(t: TripsNowRow) => number} */ f) => r2(trips.reduce((a, t) => a + f(t), 0));
         const app = { realised: sum((t) => t.pnl), charges: sum((t) => t.charges), est: sum((t) => t.chargesEst) };
         const oth = O.totals(O.counted(d.other, { fromDay: ref.from, toDay: ref.to }, dp));
-        const row = (label, theirs, mine, tol) => ({ label, console: theirs, app: mine, diff: r2(mine - theirs), ok: Math.abs(mine - theirs) <= tol });
+        const row = (/** @type {string} */ label, /** @type {number} */ theirs, /** @type {number} */ mine, /** @type {number} */ tol) => ({ label, console: theirs, app: mine, diff: r2(mine - theirs), ok: Math.abs(mine - theirs) <= tol });
         const heads = ["brokerage", "stt", "exchange", "gst", "sebi", "stamp", "dp", "other"]
           .map((h) => {
             const mine = r2(trips.reduce((a, t) => a + ((t.parts && t.parts[h]) || 0), 0));
@@ -1476,11 +1502,11 @@ class TradeJournal {
             return { head: h, console: r2(c), app: mine, est, diff: r2(mine - c), ok: Math.abs(mine - c) <= 0.5 };
           })
           .filter((h) => h.console || h.app || h.est);
-        const mine = new Map();
+        /** @type {Map<string, number>} */ const mine = new Map();
         for (const t of trips) mine.set(t.symbol, r2((mine.get(t.symbol) || 0) + t.pnl));
-        const names = new Set([...mine.keys(), ...ref.symbols.map((x) => x.symbol)]);
+        const names = new Set([...mine.keys(), ...ref.symbols.map((/** @type {Shape3} */ x) => x.symbol)]);
         const symbols = [...names].sort().map((s) => {
-          const c = (ref.symbols.find((x) => x.symbol === s) || {}).pnl;
+          const c = ref.symbols.find((/** @type {Shape3} */ x) => x.symbol === s)?.pnl;
           const m = mine.has(s) ? mine.get(s) : null;
           return { symbol: s, console: c === undefined ? null : c, app: m, diff: c === undefined || m === null ? null : r2(m - c), ok: c !== undefined && m !== null && Math.abs(m - c) <= 1 };
         });
@@ -1496,27 +1522,28 @@ class TradeJournal {
    * Make a period's charges Console's, head by head: what the statement says for each head less what the estimate says, spread
    * over the days that closed trades (in proportion to their estimated charges), kept as a correction of those days. A day the
    * ledger has settled is set to the ledger afterwards if it still differs by more than ₹1.
+   * @returns {ApplyPnlMatchResult}
    */
-  applyPnlMatch(key, now = Date.now()) {
+  applyPnlMatch(/** @type {string} */ key, /** @type {number} */ now = Date.now()) {
     const d = this._load();
     const ref = d.pnlRefs[key];
     if (!ref) return { error: "That statement is not kept any more." };
     const trips = this._pnlTrips(ref.from, ref.to);
     if (!trips.length) return { error: "The journal has no closed equity trades in that period, so there is nothing to correct." };
-    const heads = {};
+    /** @type {Record<string, number>} */ const heads = {};
     for (const h of ["brokerage", "stt", "exchange", "gst", "sebi", "stamp", "dp", "other"]) {
       const est = trips.reduce((a, t) => a + ((t.partsEst && t.partsEst[h]) || 0), 0);
       const c = ref.heads[h] || 0;
       if (Math.abs(c - est) >= 0.005) heads[h] = r2(c - est);
     }
-    const w = new Map();
+    /** @type {Map<string, number>} */ const w = new Map();
     for (const t of trips) w.set(istDay(t.exitAt), (w.get(istDay(t.exitAt)) || 0) + t.chargesEst);
     const days = [...w.keys()].sort();
     const total = [...w.values()].reduce((a, v) => a + v, 0);
     const left = { ...heads };
     days.forEach((day, i) => {
       const last = i === days.length - 1;
-      const parts = {};
+      /** @type {Record<string, number>} */ const parts = {};
       for (const h of Object.keys(heads)) {
         const v = last ? left[h] : r2(heads[h] * (total > 0 ? w.get(day) / total : 1 / days.length));
         left[h] = r2(left[h] - v);
@@ -1534,15 +1561,18 @@ class TradeJournal {
     if (Math.abs(off) >= 0.01 && Math.abs(off) <= 0.1 && d.chargeFix[lastDay]) {
       const f = d.chargeFix[lastDay];
       f.amount = r2(f.amount + off);
-      f.parts = { ...(f.parts || {}), other: r2(((f.parts || {}).other || 0) + off) };
+      f.parts = { ...(f.parts || {}), other: r2((f.parts?.other || 0) + off) };
       this._save(d);
     }
     const m = this.applyMatch({}, now);
     return { days, ledger: m.corrected, compare: this.pnlCompare() };
   }
 
-  /** Take a statement's correction back (the days it corrected have the estimate again). */
-  removePnlMatch(key) {
+  /**
+   * Take a statement's correction back (the days it corrected have the estimate again).
+   * @returns {{ error?: string, days?: string[], compare?: PnlCompareRow[] }}
+   */
+  removePnlMatch(/** @type {string} */ key) {
     const d = this._load();
     const gone = Object.keys(d.chargeFix).filter((day) => d.chargeFix[day].ref === key);
     if (!gone.length) return { error: "That statement has no correction in place." };
@@ -1551,8 +1581,11 @@ class TradeJournal {
     return { days: gone, compare: this.pnlCompare() };
   }
 
-  /** Take a day's correction back: its charges are the estimate again. */
-  removeMatch(day) {
+  /**
+   * Take a day's correction back: its charges are the estimate again.
+   * @returns {{ error?: string, reconcile?: ReconcileOut }}
+   */
+  removeMatch(/** @type {string} */ day) {
     const d = this._load();
     if (!d.chargeFix[day]) return { error: "That day has no correction." };
     delete d.chargeFix[day];
@@ -1564,7 +1597,7 @@ class TradeJournal {
    * The returns on the principal for a period (or all trades when none): by month, by day, the risk ratios.
    * @param filters the journal's filters (period, from, to, symbol, side, kind, setup)
    */
-  returns(filters = {}, now = Date.now()) {
+  returns(/** @type {Filters} */ filters = {}, /** @type {number} */ now = Date.now()) {
     const closed = this.trips(filters).filter((t) => !t.open);
     const first = this.firstAt();
     const fromDay = (filters.period && filters.period.fromDay) || (filters.from ? istDay(filters.from) : first ? istDay(first) : istDay(now));
@@ -1572,16 +1605,19 @@ class TradeJournal {
     return R.compute({ trips: closed, entries: this._load().capital, fromDay, toDay });
   }
 
-  ingestKite(trades) {
+  ingestKite(/** @type {CopyRow[]} */ trades) {
     return this.add(trades.map(fromKite).filter(Boolean), "kite");
   }
 
-  importCsv(text) {
+  importCsv(/** @type {string} */ text) {
     return this.importFile(Buffer.from(String(text || ""), "utf8"), { name: "tradebook.csv" });
   }
 
-  /** A tradebook file (.xlsx or .csv bytes) → the journal. @returns { added, read, skipped, error, kind, segments, fromDay, toDay } */
-  importFile(buf, { name = "", file = "" } = {}) {
+  /**
+   * A tradebook file (.xlsx or .csv bytes) → the journal. Returns { added, read, skipped, error, kind, segments, fromDay, toDay }
+   * @returns {ImportFileResult}
+   */
+  importFile(/** @type {Buffer} */ buf, /** @type {{ name?: string, file?: string }} */ { name = "", file = "" } = {}) {
     const r = readTradebook(buf, { file });
     if (r.error && !r.fills.length) return { added: 0, read: 0, skipped: r.skipped, error: r.error, kind: r.kind };
     const added = this.add(r.fills, "console", { name: String(name).slice(0, 120), kind: r.kind, file, segments: r.segments, skipped: r.skipped, sheet: r.sheet || undefined });
@@ -1593,8 +1629,11 @@ class TradeJournal {
     return this._load().views;
   }
 
-  /** Save a named view of the journal: a period (or a custom range) and the filters. Same name: replaced. */
-  saveView(input = {}, now = Date.now()) {
+  /**
+   * Save a named view of the journal: a period (or a custom range) and the filters. Same name: replaced.
+   * @returns {{ view?: Filters, views?: Filters[], error?: string }}
+   */
+  saveView(/** @type {Filters} */ input = {}, /** @type {number} */ now = Date.now()) {
     const name = String(input.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
     if (!name) return { error: "Give the view a name." };
     const period = String(input.period || "");
@@ -1612,20 +1651,20 @@ class TradeJournal {
       at: new Date(now).toISOString(),
     };
     const d = this._load();
-    d.views = [view, ...d.views.filter((v) => v.id !== view.id)].slice(0, 40);
+    d.views = [view, ...d.views.filter((/** @type {ReadView} */ v) => v.id !== view.id)].slice(0, 40);
     this._save(d);
     return { view, views: d.views };
   }
 
-  removeView(id) {
+  removeView(/** @type {string} */ id) {
     const d = this._load();
     const before = d.views.length;
-    d.views = d.views.filter((v) => v.id !== String(id));
+    d.views = d.views.filter((/** @type {ReadView} */ v) => v.id !== String(id));
     if (d.views.length !== before) this._save(d);
     return { removed: before - d.views.length, views: d.views };
   }
 
-  setTags(key, { setup, mistakes, note, rating } = {}) {
+  setTags(/** @type {string} */ key, /** @type {{ setup: string, mistakes: string[], note: string, rating: number }} */ { setup, mistakes, note, rating } = {}) {
     const d = this._load();
     const clean = {
       setup: String(setup || "").trim().slice(0, 60),
@@ -1639,7 +1678,7 @@ class TradeJournal {
     return clean;
   }
 
-  setExcursion(key, value) {
+  setExcursion(/** @type {string} */ key, /** @type {unknown} */ value) {
     const d = this._load();
     d.excursions[key] = value;
     this._save(d);
@@ -1649,10 +1688,10 @@ class TradeJournal {
    * The round trips with their estimated charges. 1 Jan 2027: one new fill used to pair every fill on record again, and on the
    * server that held everything else for 1.6 s, in the middle of trading. Only the stocks whose fills changed are worked out now.
    */
-  _tripsNow(fills, unmatched) {
+  _tripsNow(/** @type {Shape[]} */ fills, /** @type {unknown[]} */ unmatched) {
     const newest = fills.reduce((a, f) => Math.max(a, f.at), 0);
     const today = istDay(newest);
-    const own = new Map();
+    /** @type {Map<string, Own>} */ const own = new Map();
     for (const [symbol, list] of bySymbol(fills)) {
       const sig = list.reduce((a, f) => [a[0] + f.at, a[1] + f.qty * f.price * (f.side === "BUY" ? 1 : -1.5) + (f.product ? f.product.charCodeAt(0) : 0)], [0, 0]).join("|");
       const was = this._own.get(symbol);
@@ -1674,8 +1713,8 @@ class TradeJournal {
     const list = this._fillsList();
     if (this._memo && this._memo.ver === this._ver && this._memo.n === list.length) return this._memo.trips;
     // only Zerodha's own fills (Kite and Console imports); hand-typed ones of an earlier version are not counted
-    const unmatched = [];
-    const trips = this._tripsNow(list.filter((f) => f.source !== "manual"), unmatched);
+    /** @type {AsideRow[]} */ const unmatched = [];
+    const trips = this._tripsNow(list.filter((/** @type {Shape} */ f) => f.source !== "manual"), unmatched);
     const dd = this._load();
     const book = deliveryOrders(orderBookOf(list), trips);
     applyKiteCharges(trips, dd.kiteCharges, book);
@@ -1692,7 +1731,7 @@ class TradeJournal {
   }
 
   /** Round trips with charges, tags and excursions attached, filtered. */
-  trips({ from = null, to = null, symbol = "", side = "", kind = "", setup = "" } = {}) {
+  trips(/** @type {{ from?: number | null, to?: number | null, symbol?: string, side?: string, kind?: string, setup?: string }} */ { from = null, to = null, symbol = "", side = "", kind = "", setup = "" } = {}) {
     const d = this._load();
     return this._baseTrips()
       .map((t) => ({ ...t, tags: d.tags[t.key] || null, exc: d.excursions[t.key] || null }))
@@ -1706,7 +1745,7 @@ class TradeJournal {
 
   /** The first trade on record (ms), from Zerodha's fills only, or null. */
   firstAt() {
-    const at = this._fillsList().reduce((a, f) => (f.source === "manual" ? a : Math.min(a, f.at)), Infinity);
+    const at = this._fillsList().reduce((/** @type {number} */ a, /** @type {Shape} */ f) => (f.source === "manual" ? a : Math.min(a, f.at)), Infinity);
     return Number.isFinite(at) ? at : null;
   }
 
@@ -1716,22 +1755,22 @@ class TradeJournal {
    * Its figures are the owner's: gross P&L and each charge. A day that has Zerodha's own trades can never be entered or changed
    * by hand — those figures come from Zerodha alone. Kept apart from the fills; counted only where the page says so.
    */
-  manualDays({ fromDay = "", toDay = "" } = {}) {
+  manualDays(/** @type {{ fromDay?: string, toDay?: string }} */ { fromDay = "", toDay = "" } = {}) {
     const d = this._load();
     return Object.values(d.manualDays || {})
       .filter((m) => (!fromDay || m.date >= fromDay) && (!toDay || m.date <= toDay))
       .sort((a, b) => (a.date < b.date ? -1 : 1));
   }
   /** Does Zerodha's own record have a trade on this IST day? (Then the day is not open to hand entry.) */
-  zerodhaDay(date) {
-    return this._fillsList().some((f) => f.source !== "manual" && istDay(f.at) === date);
+  zerodhaDay(/** @type {string} */ date) {
+    return this._fillsList().some((/** @type {Shape} */ f) => f.source !== "manual" && istDay(f.at) === date);
   }
-  setManualDay(date, input = {}, by = "", now = Date.now()) {
+  setManualDay(/** @type {string} */ date, /** @type {Input} */ input = {}, /** @type {string} */ by = "", /** @type {number} */ now = Date.now()) {
     const day = String(date || "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) throw Object.assign(new Error("Give the day as YYYY-MM-DD."), { status: 400 });
     if (day > istDay(now)) throw Object.assign(new Error("A day in the future cannot be entered."), { status: 400 });
     if (this.zerodhaDay(day)) throw Object.assign(new Error("This day has trades from Zerodha: its figures come from Zerodha alone and cannot be entered or changed by hand."), { status: 409, code: "zerodha_day" });
-    const n = (k, { min = -1e10, max = 1e10 } = {}) => {
+    const n = (/** @type {string} */ k, /** @type {{ min?: number, max?: number }} */ { min = -1e10, max = 1e10 } = {}) => {
       const v = input[k] === "" || input[k] === undefined || input[k] === null ? 0 : Number(input[k]);
       if (!Number.isFinite(v) || v < min || v > max) throw Object.assign(new Error(`"${k}" must be a number${min === 0 ? " of 0 or more" : ""}.`), { status: 400 });
       return Math.round(v * 100) / 100;
@@ -1747,7 +1786,7 @@ class TradeJournal {
     this._save(d);
     return rec;
   }
-  removeManualDay(date) {
+  removeManualDay(/** @type {string} */ date) {
     const d = this._load();
     if (!d.manualDays[String(date)]) return false;
     const next = { ...d.manualDays };
@@ -1762,13 +1801,13 @@ class TradeJournal {
    * closed trades (each on the day it was closed, as in Zerodha's P&L), with its figures and its trades — so a click on a
    * day opens its table with no second request. Days entered by hand in the range come apart, marked as such.
    * @param fromDay, toDay  "YYYY-MM-DD" (IST), both included
-   * @returns { fromDay, toDay, days: [{ date, trades, wins, gross, charges, brokerage, taxes, net, trips: [...] }], manual, totals }
+   * Returns { fromDay, toDay, days: [{ date, trades, wins, gross, charges, brokerage, taxes, net, trips: [...] }], manual, totals }
    */
-  days({ fromDay, toDay, side = "", kind = "", setup = "", symbol = "" } = {}) {
+  days(/** @type {{ fromDay: string, toDay: string, side?: string, kind?: string, setup?: string, symbol?: string }} */ { fromDay, toDay, side = "", kind = "", setup = "", symbol = "" } = {}) {
     const from = Date.parse(`${fromDay}T00:00:00+05:30`);
     const to = Date.parse(`${toDay}T23:59:59.999+05:30`);
     const closed = this.trips({ from, to, side, kind, setup, symbol }).filter((t) => !t.open);
-    const by = new Map();
+    /** @type {Map<string, By>} */ const by = new Map();
     for (const t of closed) {
       const k = istDay(t.exitAt);
       const g = by.get(k) || { date: k, trades: 0, wins: 0, gross: 0, charges: 0, brokerage: 0, net: 0, other: 0, trips: [] };
@@ -1805,7 +1844,7 @@ class TradeJournal {
       .sort((a, b) => (a.date < b.date ? -1 : 1))
       .map((g) => ({ ...g, gross: r2(g.gross), charges: r2(g.charges), brokerage: r2(g.brokerage), taxes: r2(g.charges - g.brokerage), other: r2(g.other), net: r2(g.net), trips: g.trips.sort((a, b) => a.exitAt - b.exitAt) }));
     const manual = this.manualDays({ fromDay, toDay }).map((m) => ({ date: m.date, trades: m.trades, gross: m.gross, charges: m.charges, net: m.net, note: m.note, manual: true }));
-    const sum = (f) => r2(days.reduce((a, g) => a + g[f], 0));
+    const sum = (/** @type {string} */ f) => r2(days.reduce((a, g) => a + g[f], 0));
     return {
       fromDay,
       toDay,
@@ -1815,7 +1854,7 @@ class TradeJournal {
     };
   }
 
-  view(filters = {}) {
+  view(/** @type {Filters} */ filters = {}) {
     const d = this._load();
     const trips = this.trips(filters);
     const setups = [...new Set(Object.values(d.tags).map((t) => t.setup).filter(Boolean))].sort();
@@ -1823,8 +1862,8 @@ class TradeJournal {
     return {
       stats: stats(trips),
       trips: trips.slice(-500).reverse(),
-      fills: all.filter((f) => f.source !== "manual").length,
-      ignoredManual: all.filter((f) => f.source === "manual").length,
+      fills: all.filter((/** @type {Shape} */ f) => f.source !== "manual").length,
+      ignoredManual: all.filter((/** @type {Shape} */ f) => f.source === "manual").length,
       imports: d.imports,
       setups,
       mistakes: MISTAKES,
@@ -1832,7 +1871,7 @@ class TradeJournal {
       period: filters.period || null,
       // the charges of the period's closed trades, one by one (Zerodha's published rates — an estimate; the contract note is the truth)
       chargeParts: (() => {
-        const sum = { brokerage: 0, stt: 0, exchange: 0, sebi: 0, gst: 0, stamp: 0, dp: 0, other: 0 };
+        /** @type {Record<string, number>} */ const sum = { brokerage: 0, stt: 0, exchange: 0, sebi: 0, gst: 0, stamp: 0, dp: 0, other: 0 };
         for (const t of trips) if (!t.open && t.parts) for (const k of Object.keys(sum)) sum[k] += t.parts[k] || 0;
         // "other" (a correction that makes a day match the ledger) is there only when there is one
         return Object.fromEntries(Object.entries(sum).filter(([k, v]) => k !== "other" || v !== 0).map(([k, v]) => [k, r2(v)]));
@@ -1850,13 +1889,13 @@ class TradeJournal {
    * the first trade), and since the first trade — plus where the history comes from and the gaps
    * in it. Closed trades only, each on the day it was closed.
    */
-  periods(now = Date.now()) {
+  periods(/** @type {number} */ now = Date.now()) {
     const d = this._load();
     const firstAt = this.firstAt();
     const today = istDay(now);
     const closed = this.trips({}).filter((t) => !t.open);
     const entries = d.capital || [];
-    const row = (id) => {
+    const row = (/** @type {string} */ id) => {
       const p = periodRange(id, now, { firstAt });
       if (!p) return null;
       const inside = closed.filter((t) => (!p.from || t.exitAt >= p.from) && t.exitAt <= p.to);
@@ -1864,12 +1903,12 @@ class TradeJournal {
       return { ...p, ...summarize(inside), pct: rp.pct, base: rp.base };
     };
     const startDay = d.accountSince || (firstAt ? istDay(firstAt) : today);
-    const fys = [];
+    /** @type {Fy[]} */ const fys = [];
     for (let y = fyOf(today) - 1; y >= fyOf(startDay) && fys.length < 40; y -= 1) fys.push(row(`fy-${y}`));
     // where the history comes from, and runs of 10+ weekdays with nothing on record
     const known = new Set([...closed.map((t) => istDay(t.exitAt)), ...closed.map((t) => istDay(t.entryAt)), ...Object.keys(d.captured)]);
     for (const imp of d.imports) if (imp.fromDay && imp.toDay) for (let k = imp.fromDay, n = 0; k <= imp.toDay && n < 800; k = addDays(k, 1), n += 1) known.add(k);
-    const gaps = [];
+    /** @type {{ fromDay: string, toDay: string, weekdays: number }[]} */ const gaps = [];
     let run = null;
     for (let k = startDay, n = 0; k < today && n < 20000; k = addDays(k, 1), n += 1) {
       if (weekday(k) === 0 || weekday(k) === 6) continue;
@@ -1891,25 +1930,25 @@ class TradeJournal {
       fys: fys.filter(Boolean),
       all: row("all"),
       sources: {
-        kite: this._fillsList().filter((f) => f.source === "kite").length,
-        console: this._fillsList().filter((f) => f.source === "console").length,
-        segments: [...new Set(this._fillsList().map((f) => f.exchange))].sort(),
+        kite: this._fillsList().filter((/** @type {Shape} */ f) => f.source === "kite").length,
+        console: this._fillsList().filter((/** @type {Shape} */ f) => f.source === "console").length,
+        segments: [...new Set(this._fillsList().map((/** @type {Shape} */ f) => f.exchange))].sort(),
         store: this._itemMode() ? (this.docs.kind === "mongodb" ? "MongoDB (collection journal_fills)" : "files (collections/journal_fills.json)") : "the journal record",
         imports: d.imports.slice(0, 20),
         capturedDays: capturedDays.length,
         lastCaptured: capturedDays.length ? { day: capturedDays[capturedDays.length - 1], ...d.captured[capturedDays[capturedDays.length - 1]] } : null,
       },
-      gaps: gaps.sort((a, b) => b.weekdays - a.weekdays).slice(0, 12).sort((a, b) => (a.fromDay < b.fromDay ? 1 : -1)),
+      gaps: gaps.sort((/** @type {{ fromDay: string, toDay: string, weekdays: number }} */ a, /** @type {{ fromDay: string, toDay: string, weekdays: number }} */ b) => b.weekdays - a.weekdays).slice(0, 12).sort((/** @type {{ fromDay: string, toDay: string, weekdays: number }} */ a, /** @type {{ fromDay: string, toDay: string, weekdays: number }} */ b) => (a.fromDay < b.fromDay ? 1 : -1)),
       unmatched: this.unmatched().slice(0, 100),
       // every month since the first trade, for the heatmap (financial year × month)
       capital: R.ledger(entries).length,
-      months: byMonth(closed).map((x) => ({ month: x.month, fy: fyOf(`${x.month}-01`), pct: (R.compute({ trips: closed.filter((t) => istDay(t.exitAt).startsWith(x.month)), entries, fromDay: `${x.month}-01`, toDay: monthEnd(x.month) }).months[0] || {}).pct ?? null, net: x.net, gross: x.gross, charges: x.charges, trades: x.trades, winRate: x.winRate, profitFactor: x.profitFactor })),
+      months: byMonth(closed).map((x) => ({ month: x.month, fy: fyOf(`${x.month}-01`), pct: R.compute({ trips: closed.filter((t) => istDay(t.exitAt).startsWith(x.month)), entries, fromDay: `${x.month}-01`, toDay: monthEnd(x.month) }).months[0]?.pct ?? null, net: x.net, gross: x.gross, charges: x.charges, trades: x.trades, winRate: x.winRate, profitFactor: x.profitFactor })),
       views: d.views,
     };
   }
 
   /** The period just before one of the same length (for "compared with before"), or null. */
-  _prevOf(filters) {
+  _prevOf(/** @type {Filters} */ filters) {
     if (!filters.from || !filters.to) return null;
     const len = filters.to - filters.from;
     const from = filters.from - len - 1;
@@ -1923,7 +1962,7 @@ class TradeJournal {
    * the running total and its falls, costs by kind, holding time, the spread of results, the rolling
    * win rate, the kinds of trade, the health score, and the period before for comparison.
    */
-  analytics(filters = {}) {
+  analytics(/** @type {Filters} */ filters = {}) {
     const closed = this.trips(filters).filter((t) => !t.open);
     const months = byMonth(closed);
     const best = months.reduce((a, x) => (!a || x.net > a.net ? x : a), null);
@@ -1944,7 +1983,7 @@ class TradeJournal {
    * Trading 2.0 (6 Dec 2026, the owner): every closed trade on record before the day it began against every one from that day,
    * each era measured the same way (eras.js). Independent of the page's period; kind "intraday" / "delivery" narrows both.
    */
-  eras({ split = "", kind = "" } = {}, now = Date.now()) {
+  eras(/** @type {{ split?: string, kind?: string }} */ { split = "", kind = "" } = {}, /** @type {number} */ now = Date.now()) {
     const closed = this.trips({ kind }).filter((t) => !t.open);
     return { ...eras.compareEras(closed, { summarize, split: split || undefined, now }), kind: kind || "", firstAt: this.firstAt() };
   }
@@ -1952,7 +1991,7 @@ class TradeJournal {
   /* -------------------------------------------------------------- the retrospective */
 
   /** What went well, what went wrong, what to keep, stop and try — for one period, saved in the database. */
-  retrospective(filters = {}, now = Date.now()) {
+  retrospective(/** @type {{ from: number, to: number, period: Period }} */ filters = {}, /** @type {number} */ now = Date.now()) {
     const closed = this.trips(filters).filter((t) => !t.open);
     const summary = summarize(closed);
     const period = filters.period || { id: "all", label: "All time", fromDay: closed.length ? istDay(Math.min(...closed.map((t) => t.exitAt))) : null, toDay: istDay(now) };
@@ -1966,17 +2005,17 @@ class TradeJournal {
 
   /** Earlier retrospectives (newest first), light for a list. */
   retros() {
-    return this._load().retros.map((r) => ({ id: r.id, at: r.at, period: r.period, verdict: r.verdict, headline: r.headline, score: r.score, net: r.summary ? r.summary.net : null, filters: r.filters }));
+    return this._load().retros.map((/** @type {ReadRetro} */ r) => ({ id: r.id, at: r.at, period: r.period, verdict: r.verdict, headline: r.headline, score: r.score, net: r.summary ? r.summary.net : null, filters: r.filters }));
   }
 
-  retro(id) {
-    return this._load().retros.find((r) => r.id === String(id)) || null;
+  retro(/** @type {string} */ id) {
+    return this._load().retros.find((/** @type {ReadRetro} */ r) => r.id === String(id)) || null;
   }
 
-  removeRetro(id) {
+  removeRetro(/** @type {string} */ id) {
     const d = this._load();
     const before = d.retros.length;
-    d.retros = d.retros.filter((r) => r.id !== String(id));
+    d.retros = d.retros.filter((/** @type {ReadRetro} */ r) => r.id !== String(id));
     if (d.retros.length !== before) this._save(d);
     return this.retros();
   }
@@ -1986,7 +2025,7 @@ class TradeJournal {
    * compact line per period per day (the last 800 days), so how each period stood on any day is
    * kept for your own analysis. Written only when something changed.
    */
-  snapshot(now = Date.now()) {
+  snapshot(/** @type {number} */ now = Date.now()) {
     const NAME_S = "trading/pnl-snapshots.json";
     const per = this.periods(now);
     const rows = [...per.rows, ...per.fys, ...(per.all ? [per.all] : [])];
@@ -2010,3 +2049,81 @@ class TradeJournal {
 }
 
 module.exports = { TradeJournal, detectKind, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, EXC_V, fromConsoleCsv, readTradebook, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../docs").MongoDocs>} MongoDocs */
+/** @typedef {import("../types/records").Stored} ReadCapitalRow */
+/** @typedef {import("../types/records").Stored} ReadChargeFix */
+/** @typedef {import("../types/records").Stored} ReadKiteCharges */
+/** @typedef {import("../types/records").Stored} ReadOtherRow */
+/** @typedef {import("../types/records").Stored} ReadRetro */
+/** @typedef {import("../types/records").Stored} ReadView */
+/** @typedef {import("../paper/service").SizeDayRow} SizeDayRow */
+/** @typedef {import("../paper/service").StateDayTrade} StateDayTrade */
+/** @typedef {import("../paper/service").StateLastRuns} StateLastRuns */
+/** @typedef {import("../paper/service").StateLedgerRow} StateLedgerRow */
+/** @typedef {import("../paper/service").StateSettings} StateSettings */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./broker").ChargesParts} ChargesParts */
+/** @typedef {import("./otherbook").CountedRow} CountedRow */
+/** @typedef {import("./otherbook").NumberedRow} NumberedRow */
+/** @typedef {import("./otherbook").TotalsByKind} TotalsByKind */
+/** @typedef {import("./readcache").CopyRow} CopyRow */
+/** @typedef {NonNullable<ReturnType<typeof finish>>} FinishOut */
+/** @typedef {NonNullable<ReturnType<typeof chargeParts>>} ChargePartsOut */
+/** @typedef {NonNullable<ReturnType<TradeJournal["trips"]>>[number] & { _m: string }} Trip */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["days"]>>["days"]>[number]} DaysDay */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["chargeQueue"]>>[number]["order"]>} ChargeQueueRowOrder */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof priced>>["parts"]>} PricedParts */
+/** @typedef {{ id: string, orderId?: string, exchange: string, symbol: string, side: string, product?: string, quantity?: number, price: number, at: string | number, qty: number, source?: string, segment?: string, file?: string, series?: string, isin?: string, tradeDate?: string, batch?: string }} Shape */
+/** @typedef {NonNullable<ReturnType<TradeJournal["_tripsNow"]>>[number] & { chargeSource?: string, kiteRefused?: boolean, other?: number }} TripsNowRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["_load"]>>["chargeFix"]>} LoadChargeFix */
+/** @typedef {{ key: string, orderId: string, side: string, exchange: string, symbol: string, product: string, qty: number, value: number, at: number, sig?: string }} Shape2 */
+/** @typedef {{ brokerage: number, stt: number, exchange: number, sebi: number, gst: number, stamp: number, dp: number }} Kite */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["_load"]>>["kiteCharges"]>} LoadKiteCharges */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["_load"]>>["other"]>[number]} LoadOtherRow */
+/** @typedef {NonNullable<ReturnType<typeof priced>>} PricedOut */
+/** @typedef {{ key?: string, symbol?: string, exchange: string, side?: string, qty?: number, maxQty?: number, entryAvg: number, exitAvg?: number | null, entryAt: number, exitAt: number | null, turnoverBuy?: number, turnoverSell?: number, pnl: number, open?: boolean, fills?: number, product?: string, intraday?: boolean, sources?: string[], orderBrokerage?: number | null, orderShares?: ((string | number)[])[] | null, orders?: number | null, holdMin?: number | null, why?: string, left?: number, parts?: PricedParts | TripParts, charges?: number, net: number, chargesEst?: number, chargesPub?: number, partsEst?: ChargePartsOut | TripPartsEst, brokerage?: number, tags?: Tags | null, exc?: null, chargeSource?: string, other?: number, _m?: string }} AsideRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["trips"]>>[number]["parts"]>} TripParts */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["trips"]>>[number]["partsEst"]>} TripPartsEst */
+/** @typedef {{ setup: string, mistakes: string[], note?: string, rating?: number }} Tags */
+/** @typedef {{ symbol: string, exchange: string, side: string, entryAt: number, exitAt: number | null, buyQty: number, buyVal: number, sellQty: number, sellVal: number, maxQty: number, fills: number, products: Set<string>, sources: Set<string>, orders: Map<string, number>, noOrder: boolean, lastAt: number, orderBrokerage?: number | null, orderCount?: number, orderShares?: ((string | number)[])[] | null }} Trip2 */
+/** @typedef {{ date: string, trades: (SizeDayRow | StateDayTrade)[], at: string }} Day */
+/** @typedef {{ at: string, setup: string, trades: Trade[], sessions: number, symbols: string[], from: string | null, to: null }} History */
+/** @typedef {{ side: string, at: string, entry: number, stop: number, target: number, riskPerShare: number, exit: number, exitAt: string, why: string, r: number, netR: number, withDaily: boolean, date: string, symbol: string, setup: string, source: string }} Trade */
+/** @typedef {NonNullable<ReturnType<TradeJournal["_load"]>> & { auto?: boolean, autoSince?: string | null, settings?: StateSettings, symbols?: string[] | null, day?: Day, ledger?: (StateDayTrade | StateLedgerRow)[], history?: History | null, findings?: null, lastRuns?: StateLastRuns, log?: { at: string, text: string }[] }} LoadOut */
+/** @typedef {NonNullable<ReturnType<typeof fromKite>> & { segment?: string, file?: string, series?: string, isin?: string, tradeDate?: string }} FromKiteOut */
+/** @typedef {{ name: string, kind: string, file: string, segments: string[], skipped: number, sheet: undefined }} Meta */
+/** @typedef {{ key: string, sig: string, parts: ChargesParts, total: number }} Item */
+/** @typedef {{ symbol: string, qty: number, buy: number, sell: number, pnl: number }} Shape3 */
+/** @typedef {{ from?: string | number | null, to?: string | number, period?: string | Period, symbol?: string, side?: string, kind?: string, setup?: string, name?: string, id?: string, at?: string }} Filters */
+/** @typedef {{ id?: string, label: string, fromDay?: string | null, toDay?: string }} Period */
+/** @typedef {{ gross?: number, brokerage?: number, stt?: number, trades?: number, note?: string }} Input */
+/** @typedef {NonNullable<ReturnType<typeof summarize>>} SummarizeOut */
+/** @typedef {NonNullable<ReturnType<TradeJournal["_prevOf"]>>} PrevOfOut */
+/** @typedef {{ key: string, trades: number, wins: number, net: number, other: number, gross: number, charges: number, brokerage: number, invested: number, qty: number, buyValue: number, sellValue: number }} Shape4 */
+/** @typedef {{ at: number, equity: number, net: number, symbol: string }} CurveRow */
+/** @typedef {{ id: string, date: string, amount: number, kind?: string, note: string, key?: string, source?: string, file?: string, at: string }} FreshRow */
+/** @typedef {{ pnl: number, est: number, now: number, pub: number, n: number, plain: boolean }} ByDay */
+/** @typedef {{ n: number, sig: string, today: string, made: { lists: { first: object, trips: PricedOut[], aside: object[] }[], tail: boolean } }} Own */
+/** @typedef {{ date: string, trades: number, wins: number, gross: number, charges: number, brokerage: number, net: number, other: number, trips: Trip3[] }} By */
+/** @typedef {{ key: string, symbol: string, exchange: string, side: string, product: string, intraday: boolean, qty: number, entryAt: number, exitAt: number, entryAvg: number, exitAvg: number, buyValue: number, sellValue: number, holdMin: number, gross: number, charges: number, net: number, setup: string }} Trip3 */
+/** @typedef {{ id: string, label: string, fromDay: string, toDay: string, from: number, to: number, trades: number, wins: number, losses: number, winRate: number, gross: number, charges: number, brokerage: number, taxes: number, net: number, invested: number, netPct: number | null, profitFactor: number | null, expectancy: number, avgWin: number, avgLoss: number, maxDrawdown: number, days: number, greenDays: number, bestDay: SummarizeBestDay | null, worstDay: SummarizeWorstDay | null, chargesPct: number | null, pct: number | null, base: null }} Fy */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof summarize>>["bestDay"]>} SummarizeBestDay */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof summarize>>["worstDay"]>} SummarizeWorstDay */
+/** @typedef {{ fills: Shape[], skipped: number, error: string, segments: string[], fromDay?: string, toDay?: string, rows: number, kind?: string, sheet?: string }} FromRowsResult */
+/** @typedef {{ entries: NumberedRow[], left: Record<string, number>, settle: Record<string, number>, rows: number, error: string, kind: string }} ReadLedgerResult */
+/** @typedef {NonNullable<ReturnType<TradeJournal["capital"]>>[number]} CapitalRow */
+/** @typedef {{ error?: string, entry?: FreshRow, entries?: CountedRow[], total?: number, credits?: number, debits?: number, count?: number, covered?: number, byKind?: TotalsByKind, kinds?: OthersKinds }} AddOtherResult */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeJournal["others"]>>["kinds"]>} OthersKinds */
+/** @typedef {{ added: number, read: number, left: Record<string, number>, rows?: number, settledDays?: number, error: string, kind: string }} ImportLedgerResult */
+/** @typedef {{ days: Day2[], counts: Counts, from: string | null, to: string | null, file: string | null, at: string }} ReconcileResult */
+/** @typedef {{ date: string, ledger: number, gross: number | null, app: number | null, appNow: number | null, diff: number | null, fix: number, status: string, trades: number, note: undefined }} Day2 */
+/** @typedef {{ off?: number, corrected?: number, check?: number, match?: number }} Counts */
+/** @typedef {{ key: string, from: string, to: string, added: number, summary: Summary, symbols: number, error?: undefined }} ImportPnlResult */
+/** @typedef {{ charges: number, other: number, realised: number, unrealised: number }} Summary */
+/** @typedef {{ days: string[], ledger: unknown[], compare: PnlCompareRow[], error?: undefined }} ApplyPnlMatchResult */
+/** @typedef {NonNullable<ReturnType<TradeJournal["pnlCompare"]>>[number]} PnlCompareRow */
+/** @typedef {NonNullable<ReturnType<TradeJournal["reconcile"]>>} ReconcileOut */
+/** @typedef {{ added: number, read: number, skipped: number, error: string, kind: string, segments: string[], fromDay: string, toDay: string, sheet: null }} ImportFileResult */

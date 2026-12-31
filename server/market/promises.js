@@ -10,11 +10,13 @@
 // Pure: no clock, no network, no record.
 
 const RULE = { last: 20, min: 8, t: 2 };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r1 = (x) => Math.round(x * 10) / 10;
+const { num, round1: r1 } = require("../figures");
 
-/** @param p { id, name, promise (%), days: [{ date, held (%), n }] } @returns { id, name, promise, held, days, verdict, text } */
-function judge(p) {
+/**
+ * @param p - { id, name, promise (%), days: [{ date, held (%), n }] } Returns { id, name, promise, held, days, verdict, text }
+ * @returns {JudgeResult}
+ */
+function judge(/** @type {Shape} */ p) {
   const list = (p.days || []).filter((d) => d && num(d.held) && d.n > 0).sort((a, z) => (a.date < z.date ? -1 : 1)).slice(-RULE.last);
   const n = list.length;
   const base = { id: p.id, name: p.name, promise: p.promise, days: n, to: n ? list[n - 1].date : null, last: n ? r1(list[n - 1].held) : null };
@@ -29,9 +31,9 @@ function judge(p) {
   return { ...base, held: r1(m), verdict, text: verdict === "broken" ? `${said}: do not lean on it until it recovers.` : verdict === "too wide" ? `${said}: safe, but wider than it needs to be.` : `${said}.` };
 }
 
-/** Records → one row a day. @param rows [{ date, ok }] */
-function byDay(rows) {
-  const m = new Map();
+/** Records → one row a day. @param rows - [{ date, ok }] */
+function byDay(/** @type {{ date: string, ok: boolean }[]} */ rows) {
+  /** @type {Map<string, number[]>} */ const m = new Map();
   for (const r of rows) {
     if (!r.date || typeof r.ok !== "boolean") continue;
     const a = m.get(r.date) || m.set(r.date, [0, 0]).get(r.date);
@@ -42,7 +44,7 @@ function byDay(rows) {
 }
 
 /** How many standard errors hold p% of a bell curve (Winitzki's inverse error function): 1.04 for 70%, 2.58 for 99%. */
-function widthOf(p) {
+function widthOf(/** @type {number} */ p) {
   const x = Math.min(99.9, Math.max(5, p)) / 100;
   const l = Math.log(1 - x * x);
   const a = 2 / (Math.PI * 0.147) + l / 2;
@@ -50,6 +52,13 @@ function widthOf(p) {
 }
 
 /** By how much a range that broke its promise is widened until it keeps it again: 1 for the rest, never over 1.6. @param row judge(…) */
-const stretchOf = (row) => (row && row.verdict === "broken" && num(row.held) ? Math.round(Math.min(1.6, Math.max(1, widthOf(row.promise) / widthOf(row.held))) * 100) / 100 : 1);
+const stretchOf = (/** @type {CopyNetRow | HolmRow | null} */ row) => (row && row.verdict === "broken" && num(row.held) ? Math.round(Math.min(1.6, Math.max(1, widthOf(row.promise) / widthOf(row.held))) * 100) / 100 : 1);
 
 module.exports = { RULE, judge, byDay, widthOf, stretchOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
+/** @typedef {import("./bench").HolmRow} HolmRow */
+/** @typedef {NonNullable<ReturnType<typeof judge>>} JudgeOut */
+/** @typedef {{ id: string, name: string, promise: number, days: { date: string, n: number, held: number }[] }} Shape */
+/** @typedef {{ id: string, name: string, promise: number, days: number, to: string, last: number, held: number, verdict: string, text: string }} JudgeResult */

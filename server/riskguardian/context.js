@@ -13,11 +13,11 @@ const OR_MIN = 15; // the opening range: the first 15 minutes
 
 /**
  * @param bars  bars of ONE timeframe, oldest first, any number of sessions (intraday), or daily bars with opts.daily
- * @param opts  { minutes (bar size), daily: false, profile, prior: { h, l, c } (the session before the first bar, when known) }
+ * @param opts - { minutes (bar size), daily: false, profile, prior: { h, l, c } (the session before the first bar, when known) }
  */
-function build(bars, { minutes = 5, daily = false, profile = null, prior = null } = {}) {
+function build(/** @type {AggregateRow[]} */ bars, /** @type {{ minutes?: number, daily?: boolean, profile?: Profile | null, prior?: null }} */ { minutes = 5, daily = false, profile = null, prior = null } = {}) {
   const n = bars.length;
-  const f = { bars, n, minutes, daily, profile, atr: [], atrH: new Array(n).fill(null), vwap: new Array(n).fill(null), adx: [], rsi: [], hist: [], st: [], day: new Array(n).fill(0), days: [], _fade: new Map(), _lev: new Map() };
+  /** @type {Shape2} */ const f = { bars, n, minutes, daily, profile, atr: [], atrH: new Array(n).fill(null), vwap: new Array(n).fill(null), adx: [], rsi: [], hist: [], st: [], day: new Array(n).fill(0), days: [], _fade: new Map(), _lev: new Map() };
   if (!n) return f;
   f.atr = daily ? M.atrSeries(bars, 14) : P.sessionAtr(bars, 14);
   // before 14 bars exist the average range of what there is stands in (a first session must not run blind)
@@ -41,7 +41,7 @@ function build(bars, { minutes = 5, daily = false, profile = null, prior = null 
     }
   }
   if (daily) f.days = [{ lo: 0, hi: n, day: M.istDay(bars[0].t) }];
-  f.days.forEach((d, k) => {
+  f.days.forEach((/** @type {{ lo: number, hi: number, day: string }} */ d, /** @type {number} */ k) => {
     let pv = 0;
     let v = 0;
     let hi = -Infinity;
@@ -71,13 +71,13 @@ function build(bars, { minutes = 5, daily = false, profile = null, prior = null 
     d.prior = before ? { h: before.h, l: before.l, c: before.c } : prior;
     // the turning points of this stretch, each usable only from the bar that confirmed it
     const seg = bars.slice(d.lo, d.hi);
-    d.swings = M.swings(seg, (j) => f.atr[d.lo + j] || null).filter((p) => !p.open).map((p) => ({ i: d.lo + p.i, seen: d.lo + p.seen, price: p.price, kind: p.kind }));
+    d.swings = M.swings(seg, (j) => f.atr[d.lo + j] || null).filter((/** @type {Shape} */ p) => !p.open).map((/** @type {Shape} */ p) => ({ i: d.lo + p.i, seen: d.lo + p.seen, price: p.price, kind: p.kind }));
   });
 
   // the higher timeframe's ATR, as it stood at the last FINISHED higher bar (a forming bar would look ahead in a replay)
   if (!daily) {
-    const hb = [];
-    const endOf = []; // index in `bars` of the last bar of each higher bar
+    /** @type {Bar2[]} */ const hb = [];
+    /** @type {number[]} */ const endOf = []; // index in `bars` of the last bar of each higher bar
     for (const d of f.days) {
       for (let i = d.lo; i < d.hi; i += HIGHER) {
         const seg = bars.slice(i, Math.min(i + HIGHER, d.hi));
@@ -100,12 +100,12 @@ function build(bars, { minutes = 5, daily = false, profile = null, prior = null 
 }
 
 /** Signs that the move is tiring, for the side of the trade. Two signs, or a reversal bar at a key level, switch it on. */
-function fading(f, i, side) {
+function fading(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {string} */ side) {
   const key = `${i}:${side}`;
   if (f._fade.has(key)) return f._fade.get(key);
   const long = side !== "short";
   const b = f.bars;
-  const why = [];
+  /** @type {string[]} */ const why = [];
   let strong = false;
   const d = f.days[f.day[i]];
   const unit = f.atr[i] || 0;
@@ -113,13 +113,13 @@ function fading(f, i, side) {
   if (i >= 3 && M.num(f.adx[i]) && M.num(f.adx[i - 3]) && f.adx[i] <= f.adx[i - 3] - 2 && f.adx[i] < f.adx[i - 1]) why.push("ADX falling");
   // 2. volume drying up (three bars against the ten before them, inside this session)
   if (i - d.lo >= 13) {
-    const v = (a, z) => M.mean(b.slice(a, z).map((x) => (M.num(x.v) ? x.v : 0)));
+    const v = (/** @type {number} */ a, /** @type {number} */ z) => M.mean(b.slice(a, z).map((/** @type {Bar} */ x) => (M.num(x.v) ? x.v : 0)));
     const recent = v(i - 2, i + 1);
     const base = v(i - 12, i - 2);
     if (base > 0 && recent < 0.6 * base) why.push("volume shrinking");
   }
   // 3. the last swing extreme was made on weaker momentum than the one before (RSI or MACD divergence)
-  const mine = d.swings.filter((p) => p.seen <= i && p.kind === (long ? "high" : "low"));
+  const mine = d.swings.filter((/** @type {Shape} */ p) => p.seen <= i && p.kind === (long ? "high" : "low"));
   if (mine.length >= 2) {
     const a = mine[mine.length - 2];
     const z = mine[mine.length - 1];
@@ -128,8 +128,8 @@ function fading(f, i, side) {
     else if (further && M.num(f.hist[a.i]) && M.num(f.hist[z.i]) && (long ? f.hist[z.i] < f.hist[a.i] && f.hist[a.i] > 0 : f.hist[z.i] > f.hist[a.i] && f.hist[a.i] < 0)) why.push("MACD divergence");
   }
   // 4. price pressing on a major level that stands in its way
-  const ahead = levels(f, i, long ? "short" : "long").filter((l) => l.major);
-  const wall = unit > 0 ? ahead.find((l) => Math.abs(l.price - b[i].c) <= 0.35 * unit || (long ? b[i].h >= l.price && b[i].c < l.price : b[i].l <= l.price && b[i].c > l.price)) : null;
+  const ahead = levels(f, i, long ? "short" : "long").filter((/** @type {{ price: number, name: string, major: boolean }} */ l) => l.major);
+  const wall = unit > 0 ? ahead.find((/** @type {{ price: number, name: string, major: boolean }} */ l) => Math.abs(l.price - b[i].c) <= 0.35 * unit || (long ? b[i].h >= l.price && b[i].c < l.price : b[i].l <= l.price && b[i].c > l.price)) : null;
   if (wall) why.push(`at ${wall.name}`);
   // 5. a reversal bar: a long wick against the trade, closing in the far third of the bar
   const rng = b[i].h - b[i].l;
@@ -140,7 +140,7 @@ function fading(f, i, side) {
     const engulf = i > d.lo && (long ? b[i].c < b[i].o && b[i - 1].c > b[i - 1].o && b[i].c < b[i - 1].o && b[i].o >= b[i - 1].c : b[i].c > b[i].o && b[i - 1].c < b[i - 1].o && b[i].c > b[i - 1].o && b[i].o <= b[i - 1].c);
     if ((wick >= 2 * Math.max(body, rng * 0.1) && closeAt <= 0.34) || engulf) {
       why.push("reversal bar");
-      const atExtreme = long ? b[i].h >= Math.max(...b.slice(d.lo, i + 1).map((x) => x.h)) : b[i].l <= Math.min(...b.slice(d.lo, i + 1).map((x) => x.l));
+      const atExtreme = long ? b[i].h >= Math.max(...b.slice(d.lo, i + 1).map((/** @type {Bar} */ x) => x.h)) : b[i].l <= Math.min(...b.slice(d.lo, i + 1).map((/** @type {Bar} */ x) => x.l));
       if (wall || atExtreme) strong = true;
     }
   }
@@ -151,21 +151,21 @@ function fading(f, i, side) {
 
 /**
  * The real levels on the protective side of a trade at bar i: supports for a long, resistances for a short.
- * @returns [{ price, name, major }] — only levels on the far side of the last price
+ * Returns [{ price, name, major }] — only levels on the far side of the last price
  */
-function levels(f, i, side) {
+function levels(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {string} */ side) {
   const long = side !== "short";
   const memo = `${i}:${long ? "l" : "s"}`;
   if (f._lev.has(memo)) return f._lev.get(memo);
   const b = f.bars;
   const d = f.days[f.day[i]];
   const last = b[i].c;
-  const out = [];
-  const add = (price, name, major = false) => {
+  /** @type {{ price: number, name: string, major: boolean }[]} */ const out = [];
+  const add = (/** @type {number} */ price, /** @type {string} */ name, /** @type {boolean} */ major = false) => {
     if (!M.num(price) || price <= 0) return;
     if (long ? price < last : price > last) out.push({ price, name, major });
   };
-  for (const p of d.swings.filter((x) => x.seen <= i && x.kind === (long ? "low" : "high")).slice(-3)) add(p.price, long ? "swing low" : "swing high");
+  for (const p of d.swings.filter((/** @type {Shape} */ x) => x.seen <= i && x.kind === (long ? "low" : "high")).slice(-3)) add(p.price, long ? "swing low" : "swing high");
   if (!f.daily) add(f.vwap[i], "VWAP", true);
   const st = f.st[i];
   if (st && st.up === long) add(st.line, "Supertrend");
@@ -195,7 +195,7 @@ function levels(f, i, side) {
  * The view at bar i. `extra` carries what bars cannot tell: { tick, bid, ask, upperCircuit, lowerCircuit, costPerShare,
  * noise (profile.noiseAt), implied (₹ a bar, from options), minutesLeft, last (a live price newer than the bar), tightenAll }.
  */
-function at(f, i, side, extra = {}) {
+function at(/** @type {Shape2} */ f, /** @type {number} */ i, /** @type {string} */ side, /** @type {Extra} */ extra = {}) {
   const b = f.bars[i];
   const last = M.num(extra.last) && extra.last > 0 ? extra.last : b.c;
   const atr = f.atr[i];
@@ -219,3 +219,17 @@ function at(f, i, side, extra = {}) {
 }
 
 module.exports = { build, at, levels, fading };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar2 */
+/** @typedef {import("./math").AggregateRow} AggregateRow */
+/** @typedef {import("./profile").TableOut} TableOut */
+/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: TodRow[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number }} Profile */
+/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
+/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
+/** @typedef {{ i: number, t?: number, price: number, kind: string, seen: number, open?: boolean }} Shape */
+/** @typedef {{ bars: Bar[], n: number, minutes: number, daily: boolean, profile: Profile | null, atr: number[], atrH: (number | null)[], vwap: number[], adx: (number | null)[], rsi: (number | null)[], hist: number[], st: ({ line: number, up: boolean } | null)[], day: number[], days: Day[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Shape2 */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n?: number }} Bar */
+/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: { h: number, l: number, c: number } | null, swings: Shape[] }} Day */
+/** @typedef {{ last?: number, high?: number, low?: number, tick: number, bid: number, ask: number, upperCircuit?: number, lowerCircuit?: number, implied?: null, minutesLeft: number | null, profile?: Profile | null, costPerShare: number, fallbackPct?: number, tightenAll?: number | null }} Extra */
+/** @typedef {NonNullable<ReturnType<typeof at>>} AtOut */

@@ -15,21 +15,18 @@
 //
 // Pure functions: the market service supplies the quotes. No network, no clock, no order.
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const { num, r2, r1, clamp } = require("../figures");
 const RATE = 0.065; // a short-term rupee rate for discounting
 const YEAR_MS = 365 * 86400000;
 
 /* ---------------------------------------------------------------------------- Black-76 */
-function ncdf(x) {
+function ncdf(/** @type {number} */ x) {
   // Abramowitz–Stegun 7.1.26
   const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2);
   const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(x * x) / 2);
   return x >= 0 ? 0.5 * (1 + y) : 0.5 * (1 - y);
 }
-function black76(type, F, K, T, sigma, r = RATE) {
+function black76(/** @type {string} */ type, /** @type {number} */ F, /** @type {number} */ K, /** @type {number} */ T, /** @type {number} */ sigma, /** @type {number} */ r = RATE) {
   if (!(F > 0 && K > 0 && T > 0 && sigma > 0)) return null;
   const sd = sigma * Math.sqrt(T);
   const d1 = (Math.log(F / K) + 0.5 * sd * sd) / sd;
@@ -40,13 +37,13 @@ function black76(type, F, K, T, sigma, r = RATE) {
   return { price, delta };
 }
 /** The volatility that prices the option at `price` (bisection), or null when no volatility can. */
-function impliedVol(type, price, F, K, T, r = RATE) {
+function impliedVol(/** @type {string} */ type, /** @type {number} */ price, /** @type {number} */ F, /** @type {number} */ K, /** @type {number} */ T, /** @type {number} */ r = RATE) {
   if (!(price > 0 && F > 0 && K > 0 && T > 0)) return null;
   const intrinsic = Math.exp(-r * T) * Math.max(0, type === "CE" ? F - K : K - F);
   if (price <= intrinsic + 0.01) return null;
   let lo = 0.005;
   let hi = 4;
-  const at = (s) => black76(type, F, K, T, s, r).price;
+  const at = (/** @type {number} */ s) => black76(type, F, K, T, s, r).price;
   if (at(hi) < price) return null;
   for (let i = 0; i < 70; i += 1) {
     const mid = (lo + hi) / 2;
@@ -57,12 +54,12 @@ function impliedVol(type, price, F, K, T, r = RATE) {
 }
 
 /** Years to 3:30 PM IST on the expiry day; never less than an hour. */
-function yearsTo(expiry, now) {
+function yearsTo(/** @type {string} */ expiry, /** @type {number} */ now) {
   const end = Date.parse(`${expiry}T15:30:00+05:30`);
   return Math.max(3600000, end - now) / YEAR_MS;
 }
 
-const buildup = (dPrice, dOi) => {
+const buildup = (/** @type {number | null} */ dPrice, /** @type {number | null} */ dOi) => {
   if (!num(dPrice) || !num(dOi) || dOi === 0 || dPrice === 0) return null;
   if (dPrice > 0 && dOi > 0) return "long build-up";
   if (dPrice < 0 && dOi > 0) return "short build-up";
@@ -72,14 +69,15 @@ const buildup = (dPrice, dOi) => {
 
 /**
  * @param spot     the underlying's last price
- * @param future   { last, prevClose, oi, prevOi } of the expiry's future (or the nearest), or null
+ * @param future - { last, prevClose, oi, prevOi } of the expiry's future (or the nearest), or null
  * @param expiry   "YYYY-MM-DD"
  * @param now      ms
  * @param lot      lot size
- * @param rows     [{ strike, ce: { last, prevClose, oi, volume, prevOi }, pe: {…} }] (prevOi may be null)
+ * @param rows - [{ strike, ce: { last, prevClose, oi, volume, prevOi }, pe: {…} }] (prevOi may be null)
  * @param dayAtrPct the underlying's normal daily range as % (optional, for "near a wall")
+ * @returns {BuildOptionChainResult}
  */
-function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = [], dayAtrPct = null, prevOiAt = null }) {
+function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = null, expiry, now, lot = 1, rows = [], dayAtrPct = null, prevOiAt = null }) {
   if (!(spot > 0) || !rows.length) return { available: false, reason: "No option prices to read." };
   const F = future && future.last > 0 ? future.last : spot;
   const T = yearsTo(expiry, now);
@@ -88,7 +86,7 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
   const atm = strikes.reduce((b, k) => (Math.abs(k - spot) < Math.abs(b - spot) ? k : b), strikes[0]);
   const hasPrev = rows.some((r) => (r.ce && num(r.ce.prevOi)) || (r.pe && num(r.pe.prevOi)));
 
-  const side = (type, k, q) => {
+  const side = (/** @type {string} */ type, /** @type {number} */ k, /** @type {Future} */ q) => {
     if (!q) return null;
     const last = num(q.last) && q.last > 0 ? q.last : null;
     const iv = last ? impliedVol(type, last, F, k, T) : null;
@@ -102,7 +100,7 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
     .sort((a, b) => a.strike - b.strike)
     .map((r) => ({ strike: r.strike, ce: side("CE", r.strike, r.ce), pe: side("PE", r.strike, r.pe), atm: r.strike === atm }));
 
-  const sum = (f) => table.reduce((s, r) => s + (f(r) || 0), 0);
+  const sum = (/** @type {(r: Shape) => number} */ f) => table.reduce((s, r) => s + (f(r) || 0), 0);
   const ceOi = sum((r) => r.ce && r.ce.oi);
   const peOi = sum((r) => r.pe && r.pe.oi);
   const ceVol = sum((r) => r.ce && r.ce.volume);
@@ -125,7 +123,7 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
     }
   }
 
-  const top = (pick, n = 3) =>
+  const top = (/** @type {string} */ pick, /** @type {number} */ n = 3) =>
     table
       .filter((r) => r[pick] && r[pick].oi > 0)
       .sort((a, b) => b[pick].oi - a[pick].oi)
@@ -141,7 +139,7 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
   const atmIv = atmRow ? (num(atmRow.ce && atmRow.ce.iv) && num(atmRow.pe && atmRow.pe.iv) ? r1((atmRow.ce.iv + atmRow.pe.iv) / 2) : (atmRow.ce && atmRow.ce.iv) || (atmRow.pe && atmRow.pe.iv) || null) : null;
   const dayMove = num(atmIv) ? r2((atmIv / 100) * spot * Math.sqrt(1 / 252)) : null;
   // skew: puts about 4% below against calls about 4% above
-  const near = (target, pick) => table.filter((r) => r[pick] && num(r[pick].iv)).sort((a, b) => Math.abs(a.strike - target) - Math.abs(b.strike - target))[0];
+  const near = (/** @type {number} */ target, /** @type {string} */ pick) => table.filter((r) => r[pick] && num(r[pick].iv)).sort((a, b) => Math.abs(a.strike - target) - Math.abs(b.strike - target))[0];
   const pOtm = near(spot * 0.96, "pe");
   const cOtm = near(spot * 1.04, "ce");
   const skew = pOtm && cOtm ? r1(pOtm.pe.iv - cOtm.ce.iv) : null;
@@ -149,7 +147,7 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
   // fresh writing near the money (ATM ± 4 strikes)
   const i0 = strikes.indexOf(atm);
   const band = new Set(strikes.slice(Math.max(0, i0 - 4), i0 + 5));
-  const added = (pick) => (hasPrev ? table.filter((r) => band.has(r.strike) && r[pick] && num(r[pick].oiChange)).reduce((s, r) => s + r[pick].oiChange, 0) : null);
+  const added = (/** @type {string} */ pick) => (hasPrev ? table.filter((r) => band.has(r.strike) && r[pick] && num(r[pick].oiChange)).reduce((s, r) => s + r[pick].oiChange, 0) : null);
   const ceAdd = added("ce");
   const peAdd = added("pe");
 
@@ -158,8 +156,8 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
   const basis = fut ? r2(fut.last - spot) : null;
 
   /* ------------------------------------------------------------------------------ the bias */
-  const votes = [];
-  const add = (id, label, weight, vote, why) => votes.push({ id, label, weight, vote: r2(clamp(vote, -1, 1)), why });
+  /** @type {Shape2[]} */ const votes = [];
+  const add = (/** @type {string} */ id, /** @type {string} */ label, /** @type {number} */ weight, /** @type {number} */ vote, /** @type {string} */ why) => votes.push({ id, label, weight, vote: r2(clamp(vote, -1, 1)), why });
   if (num(pcr)) {
     // more puts written than calls reads as support; an extreme reading is crowded and pulls back
     let v = clamp((pcr - 1) / 0.45, -1, 1);
@@ -183,17 +181,17 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
     const gap = (maxPain - spot) / spot;
     add("maxpain", "Pull toward max pain", 0.6 * (1 - daysToExpiry / 6), clamp(gap * 40, -1, 1), `max pain ₹${maxPain} with ${daysToExpiry} day${daysToExpiry === 1 ? "" : "s"} to expiry — prices often drift toward it into expiry`);
   }
-  const wsum = votes.reduce((s, v) => s + v.weight, 0);
-  const lean = wsum ? votes.reduce((s, v) => s + v.vote * v.weight, 0) / wsum : 0;
+  const wsum = votes.reduce((/** @type {number} */ s, /** @type {Shape2} */ v) => s + v.weight, 0);
+  const lean = wsum ? votes.reduce((/** @type {number} */ s, /** @type {Shape2} */ v) => s + v.vote * v.weight, 0) / wsum : 0;
   const score = Math.round(lean * 100);
   const label = score >= 25 ? "Bullish" : score >= 10 ? "Mildly bullish" : score <= -25 ? "Bearish" : score <= -10 ? "Mildly bearish" : "Neutral";
-  const cautions = [];
+  /** @type {string[]} */ const cautions = [];
   if (num(atmIv) && atmIv >= 35) cautions.push(`ATM implied volatility is ${atmIv}%: the options market expects wide swings — smaller size, wider stops.`);
   if (num(skew) && skew >= 6) cautions.push(`Puts are priced ${skew} volatility points above calls: traders are paying up for downside protection.`);
   if (daysToExpiry <= 1) cautions.push("Expiry is today or tomorrow: option-driven moves (pinning near big strikes, sharp swings late) are common.");
   if (!hasPrev) cautions.push("No earlier reading of open interest is saved yet, so OI changes and build-ups are not shown. They appear from the next session.");
 
-  const nearWall = (w) => (w && num(dayAtrPct) ? Math.abs(w.strike - spot) / spot <= (dayAtrPct / 100) * 0.5 : false);
+  const nearWall = (/** @type {{ strike: number, oi: number, oiChange: number | null }} */ w) => (w && num(dayAtrPct) ? Math.abs(w.strike - spot) / spot <= (dayAtrPct / 100) * 0.5 : false);
   return {
     available: true,
     expiry,
@@ -225,3 +223,14 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
 }
 
 module.exports = { buildOptionChain, impliedVol, black76, yearsTo, buildup };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ last: number, prevClose: number | null, oi: number, prevOi: number | null, volume?: number }} Future */
+/** @typedef {{ spot: number, future?: Future | null, expiry: string, now: number, lot?: number, rows?: { strike: number, ce: Future, pe: Future }[], dayAtrPct?: null, prevOiAt?: null }} BuildOptionChainArgs */
+/** @typedef {{ strike: number, ce: Ce, pe: Ce, atm: boolean }} Shape */
+/** @typedef {{ last: number | null, change: number | null, oi: number, oiChange: number | null, volume: number, iv: number | null, delta: number | null, buildup: string | null }} Ce */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape2 */
+/** @typedef {{ available: boolean, expiry: string, daysToExpiry: number, spot: number, future: Future2 | null, basis: number | null, lot: number, atm: number, pcr: number, pcrVol: number, maxPain: number, callWalls: ({ strike: number, oi: number, oiChange: number | null })[], putWalls: ({ strike: number, oi: number, oiChange: number | null })[], resistance: { strike: number, oi: number, oiChange: number | null }, support: { strike: number, oi: number, oiChange: number | null }, nearResistance: boolean, nearSupport: boolean, straddle: number | null, expectedMove: ExpectedMove, atmIv: number | null, skew: number | null, freshWriting: { ce: number | null, pe: number | null }, oiChangeSince: null, bias: Bias, rows: Shape[], rule: string, reason?: undefined }} BuildOptionChainResult */
+/** @typedef {{ last: number, changePct: number, oi: number, oiChange: number | null, buildup: string | null }} Future2 */
+/** @typedef {{ toExpiry: number | null, low: number | null, high: number | null, day: number | null }} ExpectedMove */
+/** @typedef {{ score: number, label: string, votes: Shape2[], cautions: string[] }} Bias */

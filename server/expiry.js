@@ -27,17 +27,17 @@ const MORNING = 8 * 60; // the day's list is out well before the 9:15 AM open
 const KEEP_CHANGES = 40;
 const TIMEOUT_MS = 90000;
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const iso = (ms) => new Date(ms).toISOString();
-const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+const { istDate } = require("./figures");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+const daysBetween = (/** @type {string} */ a, /** @type {string} */ b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 class ExpiryCalendar {
   /**
    * @param docs       the record store
-   * @param cal        { isTradingDay(date), holidayName(date), known(date) } — the trading-holiday calendar
+   * @param cal - { isTradingDay(date), holidayName(date), known(date) } — the trading-holiday calendar
    * @param fetchImpl  fetch, or null where the network must not be touched (the calendar is then the rule's alone)
    */
-  constructor({ docs, cal, fetchImpl = null, now = () => Date.now(), log = console, base = BASE }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, cal, fetchImpl = null, now = () => Date.now(), log = console, base = BASE }) {
     this.docs = docs;
     this.cal = cal;
     this.fetch = fetchImpl;
@@ -70,7 +70,7 @@ class ExpiryCalendar {
   }
 
   /* --------------------------------------------------------------------------- reading the exchanges' lists */
-  async _download(file) {
+  async _download(/** @type {string} */ file) {
     const ctl = typeof AbortController === "function" ? new AbortController() : null;
     const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
     try {
@@ -84,8 +84,8 @@ class ExpiryCalendar {
     }
   }
 
-  /** Read both lists now, work the calendar out again and keep what changed. One read at a time. @returns { ok, changed, error } */
-  refresh({ trigger = "itself" } = {}) {
+  /** Read both lists now, work the calendar out again and keep what changed. One read at a time. Returns { ok, changed, error } */
+  refresh(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this._busy) return this._busy;
     if (!this.fetch) return Promise.resolve({ ok: false, skipped: "no network here", changed: 0 });
     this._busy = this._refresh(trigger).finally(() => {
@@ -94,11 +94,11 @@ class ExpiryCalendar {
     return this._busy;
   }
 
-  async _refresh(trigger) {
+  async _refresh(/** @type {string} */ trigger) {
     const r = this._load();
     const now = this.now();
     r.triedAt = iso(now);
-    const failed = [];
+    /** @type {string[]} */ const failed = [];
     let got = 0;
     for (const ex of X.EXCHANGES) {
       try {
@@ -122,8 +122,8 @@ class ExpiryCalendar {
     const r = this._load();
     const today = istDate(this.now());
     const h = X.horizon(today);
-    const after = {};
-    const found = [];
+    /** @type {Record<string, string>} */ const after = {};
+    /** @type {FoundRow[]} */ const found = [];
     for (const ex of X.EXCHANGES) {
       const seen = r.seen[ex] || (r.seen[ex] = {});
       const b = X.build({ exchange: ex, parsed: r.lists[ex] || null, today, from: h.from, until: h.until, cal: this.cal, seen });
@@ -191,7 +191,7 @@ class ExpiryCalendar {
    * Every expiry of one calendar year (28 Nov 2026, the printable calendar): LISTED where the exchange lists it, otherwise worked
    * out from the exchange's rule — the same build as the page's own list, for any year.
    */
-  forYear(year) {
+  forYear(/** @type {number} */ year) {
     const y = Number(year);
     const today = istDate(this.now());
     const r = this._load();
@@ -207,7 +207,7 @@ class ExpiryCalendar {
     const age = r.fetchedAt ? now - Date.parse(r.fetchedAt) : Infinity;
     return { on: Boolean(this.fetch), checkedAt: r.fetchedAt, error: r.error, due: Boolean(this.fetch) && this._due(now), ageHours: Number.isFinite(age) ? Math.round(age / 360000) / 10 : null, changes: r.changes.length };
   }
-  _due(now) {
+  _due(/** @type {number} */ now) {
     const r = this._load();
     const tried = r.triedAt ? now - Date.parse(r.triedAt) : Infinity;
     if (tried < RETRY_MS) return false;
@@ -248,3 +248,10 @@ class ExpiryCalendar {
 }
 
 module.exports = { ExpiryCalendar, NAME, BASE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ isTradingDay: (date: string) => boolean, holidayName: (date: string) => string, known: (date: string) => boolean }} Cal */
+/** @typedef {{ docs: FileDocs, cal: Cal, fetchImpl?: ((url: string, init: { method: string, headers: Record<string, string>, signal: AbortSignal }) => Promise<{ ok: boolean, status: number, text: Function }>) | null, now?: () => number, log?: Log, base?: string }} ConstructorArgs */
+/** @typedef {{ at: string, exchange: string, kind: string, nominal?: string, was: string, now: string, text: string }} FoundRow */

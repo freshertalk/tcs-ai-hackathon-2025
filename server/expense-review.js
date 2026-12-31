@@ -13,38 +13,38 @@ const { PageDesk } = require("./ai/pagedesk");
 const DOC = "expenses/review.json";
 const RETRY_MS = 30 * 60000;
 const IST = 5.5 * 3600000;
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const r0 = (x) => Math.round(x);
-const ymOf = (d) => String(d).slice(0, 7);
-const addMonths = (ym, n) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7);
-const median = (list) => {
+const { istDate } = require("./figures");
+const r0 = (/** @type {number} */ x) => Math.round(x);
+const ymOf = (/** @type {string} */ d) => String(d).slice(0, 7);
+const addMonths = (/** @type {string} */ ym, /** @type {number} */ n) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7);
+const median = (/** @type {number[]} */ list) => {
   const v = [...list].sort((a, b) => a - b);
   return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : 0;
 };
 
 /** The totals the AI reads. No title, note, date of a single entry or person is in it. */
-function figuresOf({ items = [], groups = [], categories = [], methods = [], today }) {
+function figuresOf(/** @type {FiguresOfArgs} */ { items = [], groups = [], categories = [], methods = [], today }) {
   const cat = new Map(categories.map((c) => [c.id, c]));
   const groupName = new Map(groups.map((g) => [g.id, g.label]));
   const methodName = new Map(methods.map((m) => [m.id, m.label]));
-  const label = (id) => (cat.get(id) || { label: "Other" }).label;
-  const sum = (list) => r0(list.reduce((a, x) => a + x.amount, 0));
-  const grouped = (list, key, name, top = 99) => {
-    const m = new Map();
+  const label = (/** @type {string} */ id) => (cat.get(id) || { label: "Other" }).label;
+  const sum = (/** @type {Item[]} */ list) => r0(list.reduce((a, x) => a + x.amount, 0));
+  const grouped = (/** @type {Item[]} */ list, /** @type {(x: Item) => string} */ key, /** @type {(g: string) => string} */ name, /** @type {number} */ top = 99) => {
+    /** @type {Map<string | number, number>} */ const m = new Map();
     for (const x of list) m.set(key(x), (m.get(key(x)) || 0) + x.amount);
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, top).map(([k, v]) => `${name(k)}: ${r0(v)}`);
   };
-  const byGroup = (list) => grouped(list, (x) => (cat.get(x.category) || { group: "other" }).group, (g) => groupName.get(g) || g);
-  const byCat = (list, top) => grouped(list, (x) => x.category, label, top);
+  const byGroup = (/** @type {Item[]} */ list) => grouped(list, (x) => (cat.get(x.category) || { group: "other" }).group, (g) => groupName.get(g) || g);
+  const byCat = (/** @type {Item[]} */ list, /** @type {number} */ top) => grouped(list, (x) => x.category, label, top);
   const ym = ymOf(today);
   const day = Number(today.slice(8, 10));
-  const month = (m) => items.filter((x) => ymOf(x.date) === m);
+  const month = (/** @type {string} */ m) => items.filter((x) => ymOf(x.date) === m);
   const now = month(ym);
   const last = month(addMonths(ym, -1));
   const year = items.filter((x) => ymOf(x.date) > addMonths(ym, -12) && ymOf(x.date) <= ym);
   const recent = items.filter((x) => x.date > istDate(Date.parse(`${today}T00:00:00Z`) - 90 * 86400000) && x.date <= today);
   const past = [1, 2, 3].map((n) => addMonths(ym, -n));
-  const repeat = new Map();
+  /** @type {Map<string, { months: Map<string, { total: number, count: number }>, now: boolean }>} */ const repeat = new Map();
   for (const x of items) {
     const m = ymOf(x.date);
     if (m !== ym && !past.includes(m)) continue;
@@ -85,7 +85,7 @@ function figuresOf({ items = [], groups = [], categories = [], methods = [], tod
 const SENT = "Totals only: by month, group, category and way of paying, and the costs that come round. Never your descriptions, notes or single entries.";
 
 class ExpenseReview {
-  constructor({ docs, ai, expenses, now = () => Date.now() }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, ai, expenses, now = () => Date.now() }) {
     this.docs = docs;
     this.expenses = expenses;
     this.desk = new PageDesk({ ai });
@@ -105,7 +105,7 @@ class ExpenseReview {
     return figuresOf({ items, ...meta });
   }
 
-  _write(review, by, extra = {}) {
+  _write(/** @type {MarkAllAnswer} */ review, /** @type {By} */ by, /** @type {Record<string, never>} */ extra = {}) {
     const rec = { day: istDate(this.now()), at: new Date(this.now()).toISOString(), review, by, ...extra };
     this.docs.write(DOC, rec);
     return rec;
@@ -136,7 +136,7 @@ class ExpenseReview {
   }
 
   /** A review on a press: NVIDIA's free models by default, or the company and model chosen. */
-  async analyse({ provider = "", model = "" } = {}) {
+  async analyse(/** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const x = await this.desk.review("expenses", this._figures(), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
     const rec = this._write(x.data, { company: x.company, model: x.model, free: x.free, auto: false });
     return { review: rec.review, by: rec.by, at: rec.at, current: true };
@@ -144,3 +144,16 @@ class ExpenseReview {
 }
 
 module.exports = { ExpenseReview, figuresOf, SENT, DOC };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./expenses").Expenses>} Expenses */
+/** @typedef {import("./ai/grounded").MarkAllAnswer} MarkAllAnswer */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof figuresOf>>["thisMonth"]>} FiguresOfThisMonth */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof figuresOf>>["lastMonth"]>} FiguresOfLastMonth */
+/** @typedef {NonNullable<ReturnType<typeof figuresOf>>} FiguresOfOut */
+/** @typedef {{ id: string, date: string, amount: number, category: string, title: string, method: string, note: string, by: string }} Item */
+/** @typedef {{ items?: Item[], groups?: { id: string, label: string }[], categories?: { id: string, label: string, group: string }[], methods?: { id: string, label: string }[], today: string }} FiguresOfArgs */
+/** @typedef {{ docs: FileDocs, ai: AiService, expenses: Expenses, now?: () => number }} ConstructorArgs */
+/** @typedef {{ company: string, model: string, free: boolean, auto: boolean }} By */

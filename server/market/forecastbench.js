@@ -48,12 +48,9 @@ const RULES = {
 };
 const BINS = [[0.5, 0.55], [0.55, 0.6], [0.6, 0.7], [0.7, 1.01]];
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
+const { num, z1: r1, z2: r2, z3: r3 } = require("../figures");
 
-function wilson(k, n) {
+function wilson(/** @type {number} */ k, /** @type {number} */ n) {
   if (!n) return [null, null];
   const z = 1.96;
   const p = k / n;
@@ -73,9 +70,9 @@ function newAcc() {
 
 /**
  * Add one checked call.
- * @param c { date, symbol, lean: "up"|"down"|null, pUp: number|null, movePct: number, inBand: boolean|null }
+ * @param c - { date, symbol, lean: "up"|"down"|null, pUp: number|null, movePct: number, inBand: boolean|null }
  */
-function addCall(acc, c) {
+function addCall(/** @type {NewAccOut} */ acc, /** @type {Shape} */ c) {
   if (!c || !c.date || !num(c.movePct)) return acc;
   let d = acc.days.get(c.date);
   if (!d) acc.days.set(c.date, (d = emptyDay()));
@@ -126,16 +123,19 @@ function addCall(acc, c) {
   return acc;
 }
 
-/** The figures over the days in [from, to). */
-function core(acc, { from = null, to = null } = {}) {
+/**
+ * The figures over the days in [from, to).
+ * @returns {CoreResult}
+ */
+function core(/** @type {NewAccOut} */ acc, /** @type {{ from?: string | null, to?: string | null }} */ { from = null, to = null } = {}) {
   const dates = [...acc.days.keys()].filter((d) => (!from || d >= from) && (!to || d < to)).sort();
   const T = emptyDay();
-  const perDay = [];
-  const nets = [];
+  /** @type {number[]} */ const perDay = [];
+  /** @type {number[]} */ const nets = [];
   for (const date of dates) {
     const d = acc.days.get(date);
     for (const k of ["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn", "eN", "eAbs", "eSq", "rwAbs", "rwSq", "net", "paid"]) T[k] += d[k] || 0;
-    d.bins.forEach((b, i) => {
+    d.bins.forEach((/** @type {number[]} */ b, /** @type {number} */ i) => {
       T.bins[i][0] += b[0];
       T.bins[i][1] += b[1];
     });
@@ -181,7 +181,7 @@ function core(acc, { from = null, to = null } = {}) {
   };
 }
 
-function tOf(list) {
+function tOf(/** @type {number[]} */ list) {
   const n = list.length;
   if (n < 2) return null;
   const m = list.reduce((a, x) => a + x, 0) / n;
@@ -189,16 +189,16 @@ function tOf(list) {
   return sd > 0 ? m / (sd / Math.sqrt(n)) : null;
 }
 
-function cutOf(dates, split = RULES.split) {
+function cutOf(/** @type {string[]} */ dates, /** @type {number} */ split = RULES.split) {
   const all = [...new Set(dates)].sort();
   if (all.length < 2) return null;
   return all[Math.min(all.length - 1, Math.floor(all.length * split))];
 }
 
 /** One engine: its figures, its two parts, and the verdict in words. */
-function judge(acc, { cut = null } = {}) {
+function judge(/** @type {NewAccOut} */ acc, /** @type {{ cut?: string | null }} */ { cut = null } = {}) {
   const all = core(acc);
-  const strip = (x) => (x && x.n ? { n: x.n, sessions: x.sessions, judged: x.judged, hitPct: x.hitPct, t: x.t, brierSkill: x.brierSkill, bandPct: x.bandPct } : { n: 0 });
+  const strip = (/** @type {CoreOut} */ x) => (x && x.n ? { n: x.n, sessions: x.sessions, judged: x.judged, hitPct: x.hitPct, t: x.t, brierSkill: x.brierSkill, bandPct: x.bandPct } : { n: 0 });
   const earlier = cut ? core(acc, { to: cut }) : { n: 0 };
   const latest = cut ? core(acc, { from: cut }) : { n: 0 };
   const P = RULES.pass;
@@ -224,14 +224,14 @@ function judge(acc, { cut = null } = {}) {
 // Each reader turns one stored record into checked calls { engine, date, symbol, lean, pUp, movePct, inBand }.
 // A record that was never checked (or was set aside as void) gives none.
 
-const leanOfP = (p, edge) => (num(p) && Math.max(p, 1 - p) >= edge ? (p >= 0.5 ? "up" : "down") : null);
+const leanOfP = (/** @type {number} */ p, /** @type {number} */ edge) => (num(p) && Math.max(p, 1 - p) >= edge ? (p >= 0.5 ? "up" : "down") : null);
 const H_KEYS = [[1, "5"], [3, "15"]];
 
 /**
  * One checked call from the price at the moment it was made. @param close the price it was worked out from @param now the price then, or
  * null (then the side is not judged) @param end the price it is checked on
  */
-function fromNow({ close, now, end, pred = null }) {
+function fromNow(/** @type {{ close: number, now: number | null, end: number, pred?: number | null }} */ { close, now, end, pred = null }) {
   if (!(now > 0)) return { judged: false, movePct: (end / close - 1) * 100, predPct: pred > 0 ? (pred / close - 1) * 100 : null };
   return { judged: true, movePct: (end / now - 1) * 100, predPct: pred > 0 ? (pred / now - 1) * 100 : null };
 }
@@ -239,9 +239,9 @@ const NEAR_MS = 20000;
 const noPrice = () => null;
 
 /** The 15-minute forecaster (horizon_forecasts): lean at 55% or more one way, as its screen says. @param near (symbol, ms) → a price another record kept then */
-function fromHorizon(rec, near = noPrice) {
+function fromHorizon(/** @type {Rec} */ rec, /** @type {(symbol: string, t: number) => number | null} */ near = noPrice) {
   if (!rec || !rec.settled || !rec.actual || rec.void) return [];
-  const out = [];
+  /** @type {Shape[]} */ const out = [];
   const now = num(rec.lp) ? rec.lp : near(rec.symbol, Date.parse(rec.madeAt));
   for (const [h, m] of H_KEYS) {
     const f = rec.horizons && rec.horizons[h];
@@ -254,9 +254,9 @@ function fromHorizon(rec, near = noPrice) {
 }
 
 /** The evidence desk (evidence_calls): c[h] = [pUp, pDown, side, tier, on]; the outcome in usual moves. */
-function fromEvidence(rec) {
+function fromEvidence(/** @type {Rec} */ rec) {
   if (!rec || !rec.settled || !rec.actual || rec.void || !num(rec.sigma)) return [];
-  const out = [];
+  /** @type {Shape[]} */ const out = [];
   for (const [h, m] of H_KEYS) {
     const c = rec.c && rec.c[h];
     const y = rec.actual[h];
@@ -274,9 +274,9 @@ function fromEvidence(rec) {
 }
 
 /** The consensus (consensus_calls), from 4 Dec 2026 when it began keeping what it showed (`s`). */
-function fromConsensus(rec, near = noPrice) {
+function fromConsensus(/** @type {Rec} */ rec, /** @type {(symbol: string, t: number) => number | null} */ near = noPrice) {
   if (!rec || !rec.settled || !rec.actual || !rec.s || !num(rec.sigma)) return [];
-  const out = [];
+  /** @type {Shape[]} */ const out = [];
   const now = num(rec.lp) ? rec.lp : near(rec.symbol, Date.parse(rec.at));
   // 31 Dec 2026: its target is the first bar end 2½ (15) minutes away or more, so its 15-minute forecast is mostly the FOURTH bar
   // and its late 5-minute one the second. Only the third was read: 13 calls of 15 minutes were counted beside 5,594 of 5
@@ -294,7 +294,7 @@ function fromConsensus(rec, near = noPrice) {
 }
 
 /** The Desk's own forecast (bestcast_calls), as the screen stated it, from the price on the screen. */
-function fromBestcast(rec) {
+function fromBestcast(/** @type {Rec2} */ rec) {
   const s = rec && rec.shown;
   if (!s || !rec.settled || rec.void || !(rec.actual > 0) || !(rec.nowPrice > 0) || !["5", "15"].includes(String(rec.key))) return [];
   const k = fromNow({ close: rec.nowPrice, now: rec.nowPrice, end: rec.actual, pred: s.price });
@@ -303,14 +303,14 @@ function fromBestcast(rec) {
 }
 
 /** The prices other records kept: (symbol, ms) → the one nearest in time, 20 seconds off at the most, or null. */
-function pricesKept(items) {
-  const by = new Map();
-  const put = (symbol, t, p) => {
+function pricesKept(/** @type {(name: string) => object[]} */ items) {
+  /** @type {Map<string, number[][]>} */ const by = new Map();
+  const put = (/** @type {string} */ symbol, /** @type {number} */ t, /** @type {number} */ p) => {
     if (!(p > 0) || !num(t)) return;
     const k = `${symbol}|${Math.floor(t / NEAR_MS)}`;
     (by.get(k) || by.set(k, []).get(k)).push([t, p]);
   };
-  const each = (name, fn) => {
+  const each = (/** @type {string} */ name, /** @type {(r: { symbol: string, madeAt: string, lp: number }) => unknown} */ fn) => {
     try {
       for (const r of items(name) || []) fn(r);
     } catch (_) {
@@ -319,7 +319,7 @@ function pricesKept(items) {
   };
   each("evidence_calls", (r) => put(r.symbol, Date.parse(r.madeAt), r.lp));
   each("bestcast_calls", (r) => put(r.symbol, Date.parse(r.at), r.nowPrice));
-  return (symbol, t) => {
+  return (/** @type {string} */ symbol, /** @type {number} */ t) => {
     if (!num(t)) return null;
     let best = null;
     for (const d of [-1, 0, 1]) for (const [at, p] of by.get(`${symbol}|${Math.floor(t / NEAR_MS) + d}`) || []) if (Math.abs(at - t) <= NEAR_MS && (!best || Math.abs(at - t) < Math.abs(best[0] - t))) best = [at, p];
@@ -328,17 +328,17 @@ function pricesKept(items) {
 }
 
 /** The morning call (morning_calls): the price at 9:45 against the reference price, in ATR units. */
-function fromMorning(rec) {
+function fromMorning(/** @type {Rec3} */ rec) {
   if (!rec || rec.void || !rec.y45 || !num(rec.y45.c45) || !num(rec.atr) || !num(rec.L) || !(rec.L > 0)) return [];
   const group = rec.stage === "pre" ? "pre" : rec.stage === "auction" ? "auction" : "opening";
   return [{ engine: `morning:${group}`, date: rec.date, symbol: rec.symbol, lean: rec.side === "up" || rec.side === "down" ? rec.side : null, pUp: num(rec.p45) ? rec.p45 : null, movePct: ((rec.y45.c45 * rec.atr) / rec.L) * 100, inBand: typeof rec.inBand45 === "boolean" ? rec.inBand45 : null }];
 }
 
 /** Stocks of the Day (daypick_calls): the 5- and 15-minute forecasts shown beside each call; ret* is % in the call's direction. */
-function fromDaypicks(rec) {
+function fromDaypicks(/** @type {Rec4} */ rec) {
   const o = rec && rec.outcome;
   if (!o || o.result === "unchecked" || !rec.forecast || !num(rec.side)) return [];
-  const out = [];
+  /** @type {Shape[]} */ const out = [];
   for (const [k, ret, m] of [["h5", "ret5", "5"], ["h15", "ret15", "15"]]) {
     const f = rec.forecast[k];
     if (!f || !num(o[ret])) continue;
@@ -348,14 +348,14 @@ function fromDaypicks(rec) {
 }
 
 /** The opening-price forecast (open_forecasts): the gap it forecast against the gap that came; a lean is 0.1% or more. */
-function fromOpen(rec) {
+function fromOpen(/** @type {Rec5} */ rec) {
   if (!rec || !rec.actual || !num(rec.actual.gapPct) || !num(rec.gapPct) || rec.isIndex) return [];
   return [{ engine: "open", date: rec.date, symbol: rec.symbol, lean: Math.abs(rec.gapPct) >= 0.1 ? (rec.gapPct > 0 ? "up" : "down") : null, pUp: null, movePct: rec.actual.gapPct, predPct: rec.gapPct, inBand: typeof rec.inBand === "boolean" ? rec.inBand : null }];
 }
 
 /** The call card's kept next-day, week and month calls (callcard_calls, 4 Dec 2026): the first card of the session for each
  * stock, scored on the close h sessions later; the band is the 68% range. */
-function fromCallcard(rec) {
+function fromCallcard(/** @type {Rec6} */ rec) {
   if (!rec || !rec.actual || !num(rec.actual.movePct) || !num(rec.h)) return [];
   if (rec.trend) return []; // the trend block's outlooks keep their own live record (callcard.js `live().trend`)
   const id = rec.h === 1 ? "day" : rec.h === 5 ? "week" : rec.h === 21 ? "month" : null;
@@ -402,8 +402,8 @@ const ENGINES = [
  * Every engine's stored calls, summed.
  * @param items  (collection) → the stored records (docs.items)
  */
-function collect(items) {
-  const accs = {};
+function collect(/** @type {(name: string) => object[]} */ items) {
+  /** @type {Record<string, NewAccOut>} */ const accs = {};
   const near = pricesKept(items);
   for (const src of SOURCES) {
     let list = [];
@@ -419,8 +419,8 @@ function collect(items) {
   return accs;
 }
 
-function report(accs) {
-  const dates = new Set();
+function report(/** @type {CollectOut} */ accs) {
+  /** @type {Set<string>} */ const dates = new Set();
   for (const a of Object.values(accs)) for (const d of a.days.keys()) dates.add(d);
   const cut = cutOf([...dates]);
   const all = [...dates].sort();
@@ -429,3 +429,20 @@ function report(accs) {
 }
 
 module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromBestcast, pricesKept, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof newAcc>>} NewAccOut */
+/** @typedef {{ engine: string, date: string, symbol: string, lean: string | null, pUp: number | null, movePct: number, inBand: boolean | null, predPct?: number | null }} Shape */
+/** @typedef {NonNullable<ReturnType<typeof core>>} CoreOut */
+/** @typedef {{ id?: string, at: string | number, symbol: string, p0?: number, pUp?: number, h?: number, settled?: boolean, date?: string, price: number, lp?: number | null, horizons?: Record<string, { pUp: number }>, actual?: Record<string, number | { pct: number, inBand: boolean }>, sigma?: number, c?: Record<string, number[]>, anchorEnd?: number, x?: Record<string, number[]>, z?: Record<string, number[]>, rf?: Record<string, Rf>, s?: Record<string, Shape2> }} Rec */
+/** @typedef {{ x: number[], zl: number, zr: number, zs: number, scale: number, hc: number | null, ho: number }} Rf */
+/** @typedef {{ pUp?: number, lean?: string, tier?: string, low?: number, high?: number, price: number }} Shape2 */
+/** @typedef {{ settled: boolean, key: number, date?: string, symbol?: string, nowPrice: number, actual: number | null, shown: Shape2 }} Rec2 */
+/** @typedef {{ date: string, symbol: string, stage: string, side: string, p45: number, L: number, atr: number, y45: { c45: number }, inBand45: boolean }} Rec3 */
+/** @typedef {{ date?: string, symbol?: string, side: number, forecast: { h5?: { lean: string, pUp: number }, h15?: { lean: string } }, outcome: { result: string, ret5?: number, ret15?: number } }} Rec4 */
+/** @typedef {{ date?: string, symbol?: string, gapPct: number, actual: { gapPct: number }, inBand?: boolean, isIndex?: boolean }} Rec5 */
+/** @typedef {{ id: string, symbol: string, date: string, h: number, horizon: string, at: string, from: number, direction: string | null, pUp: number, predPct: number, low68: number, high68: number, low90: number, high90: number, stop: number | null, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual?: Actual, trend?: boolean }} Rec6 */
+/** @typedef {{ date?: string, close?: number, movePct: number, in68?: boolean, in90?: boolean, hitStop?: null, hitT1?: null }} Actual */
+/** @typedef {NonNullable<ReturnType<typeof collect>>} CollectOut */
+/** @typedef {{ n: number, sessions: number, leaning: number, leaningPct: number, flat: number, judged: number, hitPct: number | null, hitRange: (number | null)[], t: number | null, netPct: number | null, netT: number | null, paidPct: number | null, brier: number | null, brierSkill: number | null, brierN: number, bandN: number, bandPct: number | null, errN: number, maePct: number | null, rmsePct: number | null, rwMaePct: number | null, rwRmsePct: number | null, rmseSkill: number | null, calibration: CalibrationRow[] }} CoreResult */
+/** @typedef {{ from: number, to: number, n: number, hitPct: number }} CalibrationRow */

@@ -6,11 +6,11 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const b64u = (buf) => Buffer.from(buf).toString("base64url");
-const unb64u = (s) => Buffer.from(String(s), "base64url");
+const b64u = (/** @type {string | Buffer} */ buf) => Buffer.from(buf).toString("base64url");
+const unb64u = (/** @type {string} */ s) => Buffer.from(String(s), "base64url");
 
 /** Constant-time string comparison that is safe for unequal lengths. */
-function safeEqual(a, b) {
+function safeEqual(/** @type {string} */ a, /** @type {string} */ b) {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
   if (x.length !== y.length) {
@@ -21,11 +21,14 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(x, y);
 }
 
-const randomToken = (bytes = 24) => crypto.randomBytes(bytes).toString("base64url");
+const randomToken = (/** @type {number} */ bytes = 24) => crypto.randomBytes(bytes).toString("base64url");
 
 /**
  * A 32-byte key. An environment value wins (hex or base64); otherwise one is
  * created in the data folder on first run and reused afterwards.
+ * @param {string} dir
+ * @param {string} fileName
+ * @param {unknown} [fromEnv]
  */
 function loadKey(dir, fileName, fromEnv) {
   if (fromEnv) {
@@ -44,14 +47,14 @@ function loadKey(dir, fileName, fromEnv) {
 }
 
 /** AES-256-GCM. Output: v1.<iv>.<tag>.<ciphertext>, all base64url. */
-function encrypt(plain, key) {
+function encrypt(/** @type {string} */ plain, /** @type {Buffer} */ key) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv("aes-256-gcm", key, iv);
   const ct = Buffer.concat([c.update(String(plain), "utf8"), c.final()]);
   return ["v1", b64u(iv), b64u(c.getAuthTag()), b64u(ct)].join(".");
 }
 
-function decrypt(blob, key) {
+function decrypt(/** @type {string} */ blob, /** @type {Buffer} */ key) {
   const [v, iv, tag, ct] = String(blob).split(".");
   if (v !== "v1" || !iv || !tag || !ct) throw new Error("bad ciphertext");
   const d = crypto.createDecipheriv("aes-256-gcm", key, unb64u(iv));
@@ -60,7 +63,7 @@ function decrypt(blob, key) {
 }
 
 /** payload + expiry → "<body>.<hmac>". */
-function sign(payload, key, ttlSeconds) {
+function sign(/** @type {Payload} */ payload, /** @type {Buffer} */ key, /** @type {number} */ ttlSeconds) {
   const body = b64u(
     JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + ttlSeconds })
   );
@@ -68,7 +71,11 @@ function sign(payload, key, ttlSeconds) {
   return `${body}.${mac}`;
 }
 
-/** Returns the payload, or null if the signature is wrong or it has expired. */
+/**
+ * Returns the payload, or null if the signature is wrong or it has expired.
+ * @param {string | undefined} token
+ * @param {Buffer} key
+ */
 function verify(token, key) {
   if (typeof token !== "string") return null;
   const dot = token.indexOf(".");
@@ -86,3 +93,6 @@ function verify(token, key) {
 }
 
 module.exports = { loadKey, encrypt, decrypt, sign, verify, safeEqual, randomToken };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ state?: string, nonce?: string, email?: string, name?: string, picture?: string, v?: number, typ?: string, j?: string, a?: string, s?: string, b?: number, p?: string }} Payload */

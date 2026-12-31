@@ -41,41 +41,41 @@ const DEFAULT_SETTINGS = {
   modelTimeoutSec: 30,
 };
 
-const rs = (x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-const rs0 = (x) => `₹${Math.round(Number(x)).toLocaleString("en-IN")}`;
-const sh = (n) => `${n} share${n === 1 ? "" : "s"}`;
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-const paise = (x) => Math.round(Number(x) * 100);
+const rs = (/** @type {number} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const rs0 = (/** @type {number} */ x) => `₹${Math.round(Number(x)).toLocaleString("en-IN")}`;
+const sh = (/** @type {number} */ n) => `${n} share${n === 1 ? "" : "s"}`;
+const { num: isNum } = require("../figures");
+const paise = (/** @type {number} */ x) => Math.round(Number(x) * 100);
 
 /** A price put on the tick. mode: "down" | "up" | "near". Worked in paise, so 0.05 steps do not drift. */
-function onTick(price, tick, mode = "near") {
+function onTick(/** @type {number} */ price, /** @type {number} */ tick, /** @type {string} */ mode = "near") {
   const p = paise(price);
   const t = Math.max(1, paise(tick));
   const k = mode === "down" ? Math.floor(p / t) : mode === "up" ? Math.ceil(p / t) : Math.round(p / t);
   return (k * t) / 100;
 }
 
-const tickOf = (entry, price) => (entry && Number(entry.z) > 0 ? { tick: Number(entry.z), assumed: false } : { tick: bandTick(price), assumed: true });
+const tickOf = (/** @type {Entry | null} */ entry, /** @type {number} */ price) => (entry && Number(entry.z) > 0 ? { tick: Number(entry.z), assumed: false } : { tick: bandTick(price), assumed: true });
 
 /** A short tag for every order of one card (Kite: letters and digits, 20 at most). Never the Risk Guardian's "RG" form. */
 const newTag = () => `CT${crypto.randomBytes(5).toString("hex").toUpperCase().slice(0, 8)}`;
 const newId = () => `c${crypto.randomBytes(6).toString("hex")}`;
 
-const refusal = (code, text, extra = {}) => ({ type: "refusal", code, text, ...extra });
-const question = (about, text, options) => ({ type: "question", about, text, options: options.slice(0, 4) });
+const refusal = (/** @type {string} */ code, /** @type {string} */ text, /** @type {{ candidates?: Candidate[] }} */ extra = {}) => ({ type: "refusal", code, text, ...extra });
+const question = (/** @type {string} */ about, /** @type {string} */ text, /** @type {string[]} */ options) => ({ type: "question", about, text, options: options.slice(0, 4) });
 
 /** Open NSE intraday positions only. */
-const misPositions = (positions) => (positions || []).filter((p) => p && p.exchange === EXCHANGE && p.product === PRODUCT && Number(p.quantity) !== 0);
-const pendingMis = (orders) => (orders || []).filter((o) => o && PENDING.has(String(o.status)) && o.exchange === EXCHANGE && o.product === PRODUCT && !o.parentId);
-const unrealised = (p) => (Number(p.last) - Number(p.average)) * Number(p.quantity);
+const misPositions = (/** @type {Position[]} */ positions) => (positions || []).filter((p) => p && p.exchange === EXCHANGE && p.product === PRODUCT && Number(p.quantity) !== 0);
+const pendingMis = (/** @type {Order[]} */ orders) => (orders || []).filter((o) => o && PENDING.has(String(o.status)) && o.exchange === EXCHANGE && o.product === PRODUCT && !o.parentId);
+const unrealised = (/** @type {MisPosition | CopyNetRow} */ p) => (Number(p.last) - Number(p.average)) * Number(p.quantity);
 
 /* ============================================================================================ place_order */
 
 /**
  * @param call  the place_order arguments
- * @param f     { resolved, quote, positions, orders, clock, settings, mode: "live"|"paper", rgLive, usualValue, message }
+ * @param f - { resolved, quote, positions, orders, clock, settings, mode: "live"|"paper", rgLive, usualValue, message }
  */
-function preparePlace(call, f) {
+function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   const symbol = String(call.symbol || "").trim().toUpperCase();
   const pos = misPositions(f.positions).find((p) => p.symbol === symbol) || null;
@@ -86,7 +86,7 @@ function preparePlace(call, f) {
   let entry = resolved.ok ? resolved.entry : null;
   if (!entry && !pos) {
     const c = (resolved.candidates || []).slice(0, 4);
-    return refusal(resolved.code || "unknown_symbol", `${resolved.message || `"${symbol}" cannot be traded here.`}${c.length ? ` Nearest: ${c.map((x) => `${x.symbol} (${x.name})`).join(", ")}. Ask the trader which one they mean.` : ""}`, { candidates: c });
+    return refusal(resolved.code || "unknown_symbol", `${resolved.message || `"${symbol}" cannot be traded here.`}${c.length ? ` Nearest: ${c.map((/** @type {Candidate} */ x) => `${x.symbol} (${x.name})`).join(", ")}. Ask the trader which one they mean.` : ""}`, { candidates: c });
   }
   if (!entry) entry = resolved.entry || { s: symbol, n: symbol, z: null, lev: null };
 
@@ -94,7 +94,7 @@ function preparePlace(call, f) {
   const side = call.side;
   const wantsOpen = call.purpose === "open_or_add";
   let role; // "long" | "add_long" | "short" | "add_short" | "exit_long" | "cover"
-  const flags = [];
+  /** @type {{ level: string, text: string }[]} */ const flags = [];
   if (side === "BUY") {
     if (held < 0) {
       if (!wantsOpen) role = "cover";
@@ -130,7 +130,7 @@ function preparePlace(call, f) {
   // 5. order type and prices
   const q = f.quote || null;
   const last = q && q.last > 0 ? q.last : pos && pos.last > 0 ? pos.last : null;
-  const defaults = [];
+  /** @type {string[]} */ const defaults = [];
   let type = call.order_type;
   if (!type) {
     type = opening ? s.entryType : s.exitType;
@@ -151,7 +151,7 @@ function preparePlace(call, f) {
   const { tick, assumed } = tickOf(entry, ref);
   let price = null;
   let trigger = null;
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   if (needPrice) {
     price = onTick(call.price, tick, side === "BUY" ? "down" : "up");
     if (price !== call.price) notes.push(`Limit price put on the ${rs(tick)} tick: ${rs(call.price)} → ${rs(price)}.`);
@@ -223,8 +223,8 @@ function preparePlace(call, f) {
     // 1 Jan 2027: a resting stop protects the shares, it does not sell them: a plain exit ("sell my SBIN") is not refused because
     // of one. The exit itself withdraws the stop, or makes it smaller, for the shares it closes (trading.exit; the paper book does
     // the same), and puts it back if it could not go. A market exit also takes the place of a target the price is not at.
-    const isStop = (o) => String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M");
-    const farTarget = (o) => type === "MARKET" && o.type === "LIMIT" && last > 0 && Number(o.price) > 0 && !(Number(o.filled) > 0) && (side === "SELL" ? o.price > last : o.price < last);
+    const isStop = (/** @type {Order} */ o) => String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M");
+    const farTarget = (/** @type {Order} */ o) => type === "MARKET" && o.type === "LIMIT" && last > 0 && Number(o.price) > 0 && !(Number(o.filled) > 0) && (side === "SELL" ? o.price > last : o.price < last);
     // a limit that fills at once is such an exit too; a target further away is not: it would leave the shares with no stop while it waits
     const plain = type === "MARKET" || (type === "LIMIT" && last > 0 && (side === "SELL" ? price <= last : price >= last));
     const yields = plain ? sameSide.filter((o) => !guardStops.includes(o) && (isStop(o) || (!o.uncertain && farTarget(o)))) : [];
@@ -289,7 +289,7 @@ function preparePlace(call, f) {
   }
   if (resolved.mis && resolved.mis.stale) flags.push({ level: "warn", text: `Zerodha's intraday list could not be read today; the list of ${resolved.mis.day} was used.` });
 
-  const roleWords = { long: "BUY (new long)", add_long: "BUY (add to long)", short: "SHORT SELL (new short)", add_short: "SHORT SELL (add to short)", exit_long: "SELL (exit long)", cover: "BUY (cover short)" };
+  /** @type {Record<string, string>} */ const roleWords = { long: "BUY (new long)", add_long: "BUY (add to long)", short: "SHORT SELL (new short)", add_short: "SHORT SELL (add to short)", exit_long: "SELL (exit long)", cover: "BUY (cover short)" };
   const leg = {
     n: 1,
     action: opening ? "place" : "exit",
@@ -332,7 +332,7 @@ function preparePlace(call, f) {
 
 /* ============================================================================================ modify_order */
 
-function prepareModify(call, f) {
+function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   const id = String(call.order_id || "");
   const o = (f.orders || []).find((x) => x && x.id === id);
@@ -351,7 +351,7 @@ function prepareModify(call, f) {
   const last = q && q.last > 0 ? q.last : null;
   const entry = f.resolved && f.resolved.entry ? f.resolved.entry : null;
   const { tick, assumed } = tickOf(entry, last || call.new_price || o.price || o.trigger);
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   let price = needPrice ? (isNum(call.new_price) ? call.new_price : o.price > 0 ? o.price : null) : null;
   let trigger = needTrigger ? (isNum(call.new_trigger_price) ? call.new_trigger_price : o.trigger > 0 ? o.trigger : null) : null;
   if (needPrice && !(price > 0)) return question("price", `A ${type} order needs a limit price. What price for order ${id} (${o.side} ${o.symbol})?`, ["Cancel"]);
@@ -396,7 +396,7 @@ function prepareModify(call, f) {
     if (left + others > held) return refusal("over_exit", `Order ${id} closes your ${pos.quantity > 0 ? "long" : "short"} ${o.symbol} of ${held}${others ? ` (other exits for ${others} are waiting too)` : ""}. Making it ${quantity} would ${o.side === "SELL" ? "sell" : "buy"} more than is held and open a position the other way${o.side === "SELL" ? " (a SHORT)" : ""}. At most ${Math.max(0, held - others + Number(o.filled || 0))} in all.`);
   }
   const opens = !reduces && quantity > o.quantity; // makes larger an order that opens (or adds to) a position
-  const flags = [];
+  /** @type {FinishCardFlag[]} */ const flags = [];
   if (opens) flags.push({ level: "warn", text: `This makes larger (${o.quantity} → ${quantity}) an order that opens ${o.side === "SELL" ? "or adds to a SHORT position" : "or adds to a position"} in ${o.symbol}.` });
   if (type === "LIMIT" && last && (Math.abs(price - last) / last) * 100 > s.limitFarPct) flags.push({ level: "warn", text: `The new limit ${rs(price)} is ${((Math.abs(price - last) / last) * 100).toFixed(1)}% from the last price (${rs(last)}).` });
   const before = { type: o.type, quantity: o.quantity, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null };
@@ -409,7 +409,7 @@ function prepareModify(call, f) {
 
 /* ============================================================================================ cancel_orders */
 
-function prepareCancel(call, f) {
+function prepareCancel(/** @type {{ scope: string, order_id: string | null, symbol: string | null }} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   const pend = pendingMis(f.orders);
   let pick;
@@ -445,7 +445,7 @@ function prepareCancel(call, f) {
 
 /* ============================================================================================ square_off */
 
-function prepareSquareOff(call, f) {
+function prepareSquareOff(/** @type {Call3} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   if (!f.clock.exitsOpen) return refusal("market_closed", f.clock.message);
   const open = misPositions(f.positions);
@@ -461,7 +461,7 @@ function prepareSquareOff(call, f) {
   const pct = call.percent === null || call.percent === undefined ? 100 : call.percent;
   if (!(pct > 0 && pct <= 100)) return refusal("bad_percent", "The share to close must be above 0% and at most 100%.");
   let type = call.order_type;
-  const defaults = [];
+  /** @type {string[]} */ const defaults = [];
   if (!type) {
     type = s.exitType === "LIMIT" ? "MARKET" : s.exitType; // a LIMIT default needs a price per stock: square-offs go at market unless a price is given
     defaults.push(`Order type ${type} (your default for exits)`);
@@ -469,9 +469,9 @@ function prepareSquareOff(call, f) {
   if (type === "LIMIT" && pick.length > 1) return refusal("limit_many", "A limit price can be given for one stock at a time. Square off several at market, or name one stock with its price.");
   if (type === "LIMIT" && !(isNum(call.price) && call.price > 0)) return question("price", `At what price should ${pick[0].symbol} be closed?`, ["At market", "Cancel"]);
   const pend = pendingMis(f.orders);
-  const flags = [];
-  const notes = [];
-  const legs = [];
+  /** @type {FinishCardFlag[]} */ const flags = [];
+  /** @type {string[]} */ const notes = [];
+  /** @type {FinishCardLeg[]} */ const legs = [];
   let n = 0;
   for (const p of pick) {
     const qty = pct === 100 ? Math.abs(p.quantity) : Math.max(1, Math.floor((Math.abs(p.quantity) * pct) / 100));
@@ -483,7 +483,7 @@ function prepareSquareOff(call, f) {
     const rg = waiting.filter((o) => RG_TAG.test(String(o.tag || "")));
     // 1 Jan 2027: a resting stop goes with the exit, not before it (`guard`): withdrawn first, the shares stood open with no stop
     // when the exit was then refused or its answer lost. Closing a part leaves the stop for the rest: the exit makes it smaller.
-    const guards = (o) => o.side === side && String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M");
+    const guards = (/** @type {Order} */ o) => o.side === side && String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M");
     if (pct < 100 && own.some(guards)) notes.push(`${p.symbol}: your resting stop stays for the shares that are left (made smaller by this exit).`);
     for (const o of pct === 100 ? own : own.filter((x) => x.side === side && !guards(x))) {
       n += 1;
@@ -519,11 +519,11 @@ function prepareSquareOff(call, f) {
 /* ============================================================================================ the card */
 
 /** Fills in what every card has, and decides how it is confirmed. */
-function finish(card, f, s) {
+function finish(/** @type {Card} */ card, /** @type {Shape} */ f, /** @type {Settings} */ s) {
   const simulated = f.mode !== "live";
   const exits = card.legs.filter((l) => l.action === "exit" || l.action === "place");
   const value = exits.reduce((a, l) => a + (l.value || 0), 0);
-  const reasons = [];
+  /** @type {string[]} */ const reasons = [];
   if (card.short) reasons.push("it is a SHORT SELL");
   if (card.kind === "square_off") reasons.push("it squares off positions");
   if (card.legs.filter((l) => l.action !== "cancel" || card.kind === "cancel").length > 1) reasons.push("it has more than one order");
@@ -561,10 +561,37 @@ function finish(card, f, s) {
 }
 
 /** The parts of a card that must not change between showing it and sending it. */
-function essence(card) {
+function essence(/** @type {FinishCard} */ card) {
   // 6 Dec 2026 (the in-depth review): the stop that follows the fill is part of it — who places it (chat, or the Guardian when it
   // is Live) and where. A Guardian switched to Live between the card and the press used to leave chat placing a second stop.
   return JSON.stringify((card.legs || []).map((l) => [l.action, l.symbol, l.side, l.quantity, l.type, l.price, l.trigger, l.orderId || "", l.variety || "", l.role || "", l.stop ? `${l.stop.by}@${l.stop.trigger}` : ""]).concat([card.short ? "short" : ""]));
 }
 
 module.exports = { preparePlace, prepareModify, prepareCancel, prepareSquareOff, essence, onTick, misPositions, pendingMis, unrealised, DEFAULT_SETTINGS, PENDING, RG_TAG, EXCHANGE, PRODUCT, MAX_QTY };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
+/** @typedef {import("./clock").ClockForOut} ClockForOut */
+/** @typedef {import("./engine").SettingsOut} SettingsOut */
+/** @typedef {import("./tools").NullableOut} NullableOut */
+/** @typedef {NonNullable<ReturnType<typeof misPositions>>[number]} MisPosition */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof finish>>["card"]>} FinishCard */
+/** @typedef {{ orderId: string, quantity: number, rest?: number, held?: number, price: number, stopTo?: number, at: number, status: string, filled: number, average?: number, message?: string, done?: string, moved?: boolean, n?: number, why?: string }} Half */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["card"]>["legs"]>[number] & { trying?: boolean, ok?: boolean, status?: string, filled?: number, average?: number, note?: string, error?: string, uncertain?: boolean, uncertainSince?: string, lostAnswer?: string, half?: Half, close: Half, withdrawn?: string, message?: string }} FinishCardLeg */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["card"]>["flags"]>[number]} FinishCardFlag */
+/** @typedef {{ symbol: string, name: string, leverage?: number, marginPct?: number, how?: string }} Candidate */
+/** @typedef {NonNullable<ReturnType<typeof finish>> & { about?: string, text: string, options?: string[], code: string, candidates?: Candidate[] }} FinishOut */
+/** @typedef {{ s: string, n: string, t?: number, z: number, lev: number, marginPct?: number, fund?: boolean, tradable?: boolean, reason?: string, why?: string }} Entry */
+/** @typedef {{ exchange: string, symbol: string, token?: number, product: string, quantity: number, overnight?: number, multiplier?: number, average: number, last: number, close?: number, pnl?: number, m2m?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number, simulated?: boolean }} Position */
+/** @typedef {{ id: string, parentId?: null, exchangeId?: null, status: string, message?: string, variety?: string, exchange: string, symbol: string, token?: number, side: string, type: string, product: string, validity?: string, quantity: number, pending?: number, filled: number, cancelled?: number, price: number | null, trigger: number | null, average?: number, tag: string, placedAt?: string | null, exchangeAt?: null, placedBy?: string, uncertain?: boolean, simulated?: boolean }} Order */
+/** @typedef {{ symbol: string, side: string, purpose: string, quantity_mode: string, quantity_value: number, order_type: string | null, price: number | null, trigger_price: number | null, iceberg_legs: number | null, stop_loss_trigger: number | null, inferred_fields: string[] }} Call */
+/** @typedef {{ positions: Position[], orders: Order[], clock: ClockForOut, settings: SettingsOut, mode: string, rgLive: boolean, rgUnmanaged?: boolean, usualValue: number, now: number, resolved?: Resolved, quote?: Quote | null, entries?: Map<string, Entry> }} Shape */
+/** @typedef {{ ok: boolean, entry: Entry, mis?: Mis, code?: string, message?: string }} Resolved */
+/** @typedef {{ day: string, stale: boolean, tooOld?: boolean, age?: number, count?: number }} Mis */
+/** @typedef {{ token?: number, last: number, prevClose?: number, change?: number, changePct?: number, open?: number, high?: number, low?: number, volume?: number, avgPrice?: number, buyQty?: number, sellQty?: number, upperCircuit: number, lowerCircuit: number, time?: string, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] }, asOf?: string }} Quote */
+/** @typedef {{ order_id: string, new_price: number | null, new_trigger_price: number | null, new_quantity: number | null, new_order_type: NullableOut | null }} Call2 */
+/** @typedef {{ scope: string, symbol: string | null, percent: number | null, order_type: string | null, price: number | null }} Call3 */
+/** @typedef {{ kind: string, legs: Leg[], short: boolean, flags: { level: string, text: string }[], notes: string[], defaults: string[], inferred: string[], leverage?: number, title: string, scope?: string, opens?: boolean }} Card */
+/** @typedef {{ n: number, action: string, exchange: string, product: string, symbol: string, name?: string, side: string, role: string, roleText: string, quantity: number, how?: string, type: string, price: number | null, trigger: number | null, variety: string, iceberg?: { legs: number, legQty: number } | null, last?: number | null, value: number, position?: number, stop?: { trigger: number, by: string, text: string } | null, pnl?: number, orderId?: string, before?: Before, after?: Before, tag?: string, guard?: boolean }} Leg */
+/** @typedef {{ type: string, quantity: number, price: number, trigger: number | null }} Before */
+/** @typedef {{ provider?: string, model?: string, effort?: string, etfs?: boolean, entryType?: string, exitType?: string, fastConfirm?: boolean, fastMax: number, largeValue?: number, largeTimesUsual?: number, limitFarPct?: number, entryCutoffMin?: number, warnMin?: number, squareOffMin?: number, autoSquareOff?: boolean, paperCapital?: number, cardSeconds?: number, modelTimeoutSec?: number }} Settings */

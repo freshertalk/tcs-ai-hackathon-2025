@@ -19,26 +19,25 @@
 // Pure arithmetic on closed trades and the ledger: no clock, no network, no orders.
 
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const dayOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const isWeekday = (day) => {
+const { num, r2 } = require("../figures");
+const dayOf = (/** @type {number | null} */ ms) => new Date(Number(ms) + IST).toISOString().slice(0, 10);
+const isWeekday = (/** @type {string} */ day) => {
   const d = new Date(`${day}T12:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const addDays = (/** @type {string} */ day, /** @type {number} */ n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const TRADING_DAYS = 250;
 
 /** Every weekday from `from` to `to`, inclusive. */
-function weekdays(from, to) {
-  const out = [];
+function weekdays(/** @type {string} */ from, /** @type {string} */ to) {
+  /** @type {string[]} */ const out = [];
   for (let d = from, n = 0; d <= to && n < 20000; d = addDays(d, 1), n += 1) if (isWeekday(d)) out.push(d);
   return out;
 }
 
-/** The ledger as a list sorted by date, ready for lookups. @param entries [{ date, amount }] */
-function ledger(entries) {
+/** The ledger as a list sorted by date, ready for lookups. @param entries - [{ date, amount }] */
+function ledger(/** @type {Entry[]} */ entries) {
   return (entries || [])
     .filter((e) => e && DAY_RE.test(e.date) && num(e.amount) && e.amount !== 0)
     .map((e) => ({ id: e.id, date: e.date, amount: e.amount, note: e.note || "" }))
@@ -46,7 +45,7 @@ function ledger(entries) {
 }
 
 /** The principal on a day: every entry dated on or before it, added up (never below zero). */
-function principalOn(entries, day) {
+function principalOn(/** @type {LedgerRow[]} */ entries, /** @type {string} */ day) {
   let p = 0;
   for (const e of entries) {
     if (e.date > day) break;
@@ -56,7 +55,7 @@ function principalOn(entries, day) {
 }
 
 /** Whether the ledger would ever go below zero (a withdrawal of money that was not there). */
-function overdrawn(entries) {
+function overdrawn(/** @type {Entry[]} */ entries) {
   let p = 0;
   for (const e of ledger(entries)) {
     p += e.amount;
@@ -65,23 +64,28 @@ function overdrawn(entries) {
   return null;
 }
 
-const mean = (xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
-const sd = (xs) => {
+const avgOf = (/** @type {number[]} */ xs) => xs.reduce((a, x) => a + x, 0) / xs.length;
+const mean = (/** @type {number[]} */ xs) => (xs.length ? avgOf(xs) : null);
+const sd = (/** @type {number[]} */ xs) => {
   if (xs.length < 2) return null;
-  const m = mean(xs);
+  const m = avgOf(xs);
   return Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1));
 };
+
+/** The row with the highest (way 1) or lowest (way −1) percentage, the first of equals. @template {{ pct: number }} T @param {T[]} rows @param {1 | -1} way @returns {T | null} */
+const most = (rows, way) => rows.reduce((a, x) => (!a || (x.pct - a.pct) * way > 0 ? x : a), /** @type {T | null} */ (null));
 
 /**
  * The returns of a period.
  * @param trips     closed trades { exitAt, net, pnl } inside the period (filters already applied)
  * @param entries   the capital ledger
  * @param fromDay   first day of the period; toDay the last
+ * @returns {ComputeResult}
  */
-function compute({ trips = [], entries = [], fromDay, toDay }) {
+function compute(/** @type {{ trips?: (Trip & { other?: number })[], entries?: ReadCapitalRow[], fromDay: string, toDay: string }} */ { trips = [], entries = [], fromDay, toDay }) {
   const led = ledger(entries);
   if (!DAY_RE.test(fromDay || "") || !DAY_RE.test(toDay || "") || fromDay > toDay) return empty(led, "The period is not valid.");
-  const byDay = new Map();
+  /** @type {Map<string, { net: number, gross: number, trades: number }>} */ const byDay = new Map();
   for (const t of trips) {
     const d = dayOf(t.exitAt);
     const x = byDay.get(d) || { net: 0, gross: 0, trades: 0 };
@@ -96,16 +100,16 @@ function compute({ trips = [], entries = [], fromDay, toDay }) {
   days.sort();
   const hasCapital = led.length > 0 && led[0].date <= toDay;
   // month by month
-  const months = [];
+  /** @type {Shape[]} */ const months = [];
   const monthKeys = [...new Set(days.map((d) => d.slice(0, 7)))];
   for (const m of monthKeys) {
     const ds = days.filter((d) => d.startsWith(m));
     const withP = ds.map((d) => ({ d, p: principalOn(led, d) })).filter((x) => x.p > 0);
     const base = withP.length ? mean(withP.map((x) => x.p)) : null;
-    const net = ds.reduce((a, d) => a + (byDay.get(d) ? byDay.get(d).net : 0), 0);
-    const gross = ds.reduce((a, d) => a + (byDay.get(d) ? byDay.get(d).gross : 0), 0);
+    const net = ds.reduce((a, d) => a + (byDay.get(d)?.net || 0), 0);
+    const gross = ds.reduce((a, d) => a + (byDay.get(d)?.gross || 0), 0);
     const added = led.filter((e) => e.date > ds[0] && e.date <= ds[ds.length - 1]); // after the first trading day: that one is the starting principal
-    const trades = ds.reduce((a, d) => a + (byDay.get(d) ? byDay.get(d).trades : 0), 0);
+    const trades = ds.reduce((a, d) => a + (byDay.get(d)?.trades || 0), 0);
     months.push({ month: m, from: ds[0], to: ds[ds.length - 1], startPrincipal: withP.length ? r2(withP[0].p) : null, endPrincipal: r2(principalOn(led, ds[ds.length - 1])), base: base === null ? null : r2(base), additions: added.map((e) => ({ date: e.date, amount: e.amount, note: e.note })), net: r2(net), gross: r2(gross), trades, tradingDays: ds.filter((d) => byDay.has(d)).length, pct: base ? r2((net / base) * 100) : null, grossPct: base ? r2((gross / base) * 100) : null });
   }
   let cum = 0;
@@ -114,9 +118,9 @@ function compute({ trips = [], entries = [], fromDay, toDay }) {
     m.cumPct = num(m.pct) ? r2(cum) : null;
   }
   // day by day
-  const daily = [];
+  /** @type {DailyRow[]} */ const daily = [];
   let run = 0;
-  const all = [];
+  /** @type {{ d: string, pct: number, cum: number }[]} */ const all = [];
   for (const d of days) {
     const p = principalOn(led, d);
     const x = byDay.get(d);
@@ -138,15 +142,15 @@ function compute({ trips = [], entries = [], fromDay, toDay }) {
     peak = Math.max(peak, x.cum);
     maxDd = Math.max(maxDd, peak - x.cum);
   }
-  const scored = months.filter((x) => num(x.pct));
+  const scored = /** @type {(Shape & { pct: number })[]} */ (months.filter((/** @type {Shape} */ x) => num(x.pct)));
   const total = scored.length ? scored.reduce((a, x) => a + x.pct, 0) : null;
   const enough = pcts.length >= 20;
   const annual = enough && m !== null ? m * TRADING_DAYS : null;
-  const best = scored.reduce((a, x) => (!a || x.pct > a.pct ? x : a), null);
-  const worst = scored.reduce((a, x) => (!a || x.pct < a.pct ? x : a), null);
-  const dayRows = daily.filter((x) => num(x.pct));
-  const bestDay = dayRows.reduce((a, x) => (!a || x.pct > a.pct ? x : a), null);
-  const worstDay = dayRows.reduce((a, x) => (!a || x.pct < a.pct ? x : a), null);
+  const best = most(scored, 1);
+  const worst = most(scored, -1);
+  const dayRows = /** @type {(DailyRow & { pct: number })[]} */ (daily.filter((x) => num(x.pct)));
+  const bestDay = most(dayRows, 1);
+  const worstDay = most(dayRows, -1);
   return {
     hasCapital,
     needsCapital: !hasCapital,
@@ -154,7 +158,7 @@ function compute({ trips = [], entries = [], fromDay, toDay }) {
     toDay,
     principal: { start: r2(principalOn(led, fromDay)), now: r2(principalOn(led, toDay)), added: r2(led.filter((e) => e.date >= fromDay && e.date <= toDay && e.amount > 0).reduce((a, e) => a + e.amount, 0)), withdrawn: r2(-led.filter((e) => e.date >= fromDay && e.date <= toDay && e.amount < 0).reduce((a, e) => a + e.amount, 0)) },
     totalPct: total === null ? null : r2(total),
-    avgMonthPct: scored.length ? r2(total / scored.length) : null,
+    avgMonthPct: total !== null ? r2(total / scored.length) : null,
     months,
     daily,
     bestMonth: best ? { month: best.month, pct: best.pct, net: best.net } : null,
@@ -167,8 +171,8 @@ function compute({ trips = [], entries = [], fromDay, toDay }) {
       enough,
       volPct: s === null ? null : r2(s),
       annualVolPct: s === null || !enough ? null : r2(s * Math.sqrt(TRADING_DAYS)),
-      sharpe: enough && s > 0 ? r2((m / s) * Math.sqrt(TRADING_DAYS)) : null,
-      sortino: enough && dd > 0 ? r2((m / dd) * Math.sqrt(TRADING_DAYS)) : null,
+      sharpe: enough && m !== null && s !== null && s > 0 ? r2((m / s) * Math.sqrt(TRADING_DAYS)) : null,
+      sortino: enough && m !== null && dd !== null && dd > 0 ? r2((m / dd) * Math.sqrt(TRADING_DAYS)) : null,
       maxDrawdownPct: all.length ? r2(maxDd) : null,
       annualPct: annual === null ? null : r2(annual),
       calmar: annual !== null && maxDd > 0 ? r2(annual / maxDd) : null,
@@ -179,14 +183,25 @@ function compute({ trips = [], entries = [], fromDay, toDay }) {
   };
 }
 
-function empty(led, why) {
+function empty(/** @type {LedgerRow[]} */ led, /** @type {string} */ why) {
   return { hasCapital: led.length > 0, needsCapital: led.length === 0, error: why, months: [], daily: [], curve: [], principal: { start: null, now: null, added: null, withdrawn: null }, totalPct: null, avgMonthPct: null, risk: { days: 0, enough: false, note: why } };
 }
 
 /** The percentage of a set of trades over the principal for the period, or null (used by the period table). */
-function periodPct(trips, entries, fromDay, toDay) {
+function periodPct(/** @type {Trip[]} */ trips, /** @type {ReadCapitalRow[]} */ entries, /** @type {string} */ fromDay, /** @type {string} */ toDay) {
   const r = compute({ trips, entries, fromDay, toDay });
   return { pct: r.totalPct, base: r.months.length ? r.months[r.months.length - 1].base : null };
 }
 
 module.exports = { compute, periodPct, ledger, principalOn, overdrawn, weekdays };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadCapitalRow */
+/** @typedef {import("./journal").Trip} Trip */
+/** @typedef {{ id?: string, date: string, amount: number, note?: string, at?: string }} Entry */
+/** @typedef {NonNullable<ReturnType<typeof ledger>>[number]} LedgerRow */
+/** @typedef {{ month: string, from: string, to: string, startPrincipal: number | null, endPrincipal: number, base: number | null, additions: { date: string, amount: number, note: string }[], net: number, gross: number, trades: number, tradingDays: number, pct: number | null, grossPct: number | null, cumPct?: number | null }} Shape */
+/** @typedef {{ date: string, net: number, trades: number, principal: number, pct: number | null, cumPct: number | null }} DailyRow */
+/** @typedef {{ hasCapital: boolean, needsCapital: boolean, fromDay?: string, toDay?: string, principal: Principal, totalPct: number | null, avgMonthPct: number | null, months: Shape[], daily: DailyRow[], bestMonth?: { month: string, pct: number, net: number } | null, worstMonth?: { month: string, pct: number, net: number } | null, greenMonths?: number, bestDay?: { date: string, pct: number, net: number } | null, worstDay?: { date: string, pct: number, net: number } | null, risk: Risk, curve: { date: string, cumPct: number }[], method?: string, error?: string }} ComputeResult */
+/** @typedef {{ start: number | null, now: number | null, added: number | null, withdrawn: number | null }} Principal */
+/** @typedef {{ days: number, enough: boolean, volPct?: number | null, annualVolPct?: number | null, sharpe?: number | null, sortino?: number | null, maxDrawdownPct?: number | null, annualPct?: number | null, calmar?: number | null, note: string }} Risk */

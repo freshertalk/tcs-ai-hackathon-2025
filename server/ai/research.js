@@ -23,9 +23,9 @@ const KEEP = 20;
 const MAX_STOCKS = 12;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&_-]{0,29}$/;
 const IST = 5.5 * 3600 * 1000;
-const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
-const nums = (x, max) => (Array.isArray(x) ? x : []).map(Number).filter((v) => Number.isFinite(v) && v > 0).slice(0, max);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {unknown} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const nums = (/** @type {unknown} */ x, /** @type {number} */ max) => (Array.isArray(x) ? x : []).map(Number).filter((v) => Number.isFinite(v) && v > 0).slice(0, max);
 
 const RESEARCH_SYSTEM = `You are the research analyst on a private trading desk for NSE (India) cash equities. You prepare one stock for the trader's next session. It is either PRE-MARKET (before the open: what to expect today) or POST-MARKET (after the close: what today did, and how to prepare for tomorrow).
 
@@ -104,11 +104,11 @@ const SUMMARY_SCHEMA = {
 };
 
 /** The parts of the brief a person reads first: a data sheet that needs no AI. */
-function sheet(b, v) {
-  const d = b.daily || {};
-  const ind = d.indicators || {};
-  const lv = d.levels || {};
-  const eng = b.ruleEngine || {};
+function sheet(/** @type {unknown} */ b, /** @type {unknown} */ v) {
+  /** @type {Partial<NonNullable<typeof b.daily>>} */ const d = b.daily || {};
+  /** @type {Partial<NonNullable<typeof d.indicators>>} */ const ind = d.indicators || {};
+  /** @type {Partial<NonNullable<typeof d.levels>>} */ const lv = d.levels || {};
+  /** @type {Partial<NonNullable<typeof b.ruleEngine>>} */ const eng = b.ruleEngine || {};
   return {
     price: b.price,
     atr: b.atr,
@@ -129,7 +129,7 @@ function sheet(b, v) {
     swing: eng.swing ? { stance: eng.swing.stance, score: eng.swing.score, conviction: eng.swing.conviction } : null,
     longTerm: eng.longTerm && eng.longTerm.stance ? { stance: eng.longTerm.stance, checks: eng.longTerm.checksMet } : null,
     intraday: eng.intraday && eng.intraday.call ? { call: eng.intraday.call, state: eng.intraday.state, score: eng.intraday.tapeScore } : null,
-    bestBacktests: (b.backtestsOnThisStock || []).filter((x) => x.trades > 0).sort((x, y) => (y.avgPerTradePct || 0) - (x.avgPerTradePct || 0)).slice(0, 3),
+    bestBacktests: (b.backtestsOnThisStock || []).filter((x) => x.trades > 0).sort((x, /** @type {number} */ y) => (y.avgPerTradePct || 0) - (x.avgPerTradePct || 0)).slice(0, 3),
     news: b.companyNews ? { tone: b.companyNews.tone, headline: b.companyNews.headline, at: b.companyNews.gatheredAt } : null,
     circuit: v && v.circuit ? v.circuit : null,
     dataNotes: b.dataNotes || [],
@@ -137,7 +137,7 @@ function sheet(b, v) {
 }
 
 class Research {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
     this.name = "ai/research.json";
     this.job = null; // { id, phase, symbols, done, current, startedAt, finishedAt, error, reportId }
@@ -164,7 +164,7 @@ class Research {
     };
   }
 
-  report(id) {
+  report(/** @type {string} */ id) {
     const r = this._all().find((x) => x.id === id);
     if (!r) throw new AiError("No such research report.", "not_found", 404);
     const first = r.stocks.find((s) => s.by);
@@ -172,7 +172,7 @@ class Research {
   }
 
   /** Starts a research job and returns at once; the page follows it through status(). */
-  start({ symbols, phase, news = false, world = false, useAi = true } = {}) {
+  start(/** @type {{ symbols: unknown, phase: unknown, news?: unknown, world?: unknown, useAi?: unknown }} */ { symbols, phase, news = false, world = false, useAi = true } = {}) {
     if (this.job && !this.job.finishedAt) throw new AiError("Research is already running. Wait for it to finish.", "busy", 409);
     const want = (Array.isArray(symbols) && symbols.length ? symbols : this.ai.market.watchlist()).map((s) => String(s).trim().toUpperCase()).filter((s) => SYMBOL_RE.test(s));
     const list2 = [...new Set(want)].slice(0, MAX_STOCKS);
@@ -189,7 +189,7 @@ class Research {
     return this.status();
   }
 
-  async _run(job, { news, world }) {
+  async _run(/** @type {unknown} */ job, /** @type {{ news: unknown, world: unknown }} */ { news, world }) {
     const ai = this.ai;
     if (world) {
       job.step = "world brief";
@@ -237,12 +237,12 @@ class Research {
           const user = `Trading-skills file:\n\n${ai.playbook.forPrompt()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
           // 30 Dec 2026: its levels and triggers must be prices that were sent (server/ai/grounded.js)
           const sent = G.contextOf({ brief, direction: row.direction }, { last: verdict.last, atr: verdict.movement ? verdict.movement.atr : null, circuit: job.phase === "pre" ? verdict.circuit : null });
-          const triggers = (x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
+          const triggers = (/** @type {unknown} */ x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
           const { answer, problems } = await G.askTwice((more) => client.ask({ system: RESEARCH_SYSTEM, user: user + more, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => triggers(a.data));
           const d = G.markAll(answer.data, sent, { skip: ["bias", "conviction"] }).answer;
-          const kl = d.key_levels || {};
+          /** @type {Partial<NonNullable<typeof d.key_levels>>} */ const kl = d.key_levels || {};
           const pl = problems.length ? { ...(d.plan || {}), long_trigger: "", short_trigger: "" } : d.plan || {};
-          const sentOnly = (xs) => nums(xs, 4).filter((v) => G.wasSent(v, sent));
+          const sentOnly = (/** @type {unknown} */ xs) => nums(xs, 4).filter((v) => G.wasSent(v, sent));
           row.note = {
             bias: ["bullish", "bearish", "neutral"].includes(d.bias) ? d.bias : "neutral",
             conviction: ["low", "medium", "high"].includes(d.conviction) ? d.conviction : "low",
@@ -288,7 +288,7 @@ class Research {
         const facts = { phase: job.phase, market, world: outside(ai.worldSummary() || null), stocks: noted.map((s) => ({ symbol: s.symbol, bias: s.note.bias, conviction: s.note.conviction, summary: s.note.summary, levels: s.note.levels, plan: s.note.plan, risks: s.note.risks })) };
         const a = await client.ask({ system: SUMMARY_SYSTEM, user: JSON.stringify(facts), schema: SUMMARY_SCHEMA, effort: "medium", maxTokens: 8000 });
         const d = a.data;
-        const pair = (x) => (Array.isArray(x) ? x : []).slice(0, 6).map((y) => ({ symbol: str(y.symbol, 30), why: str(y.why, 400) }));
+        const pair = (/** @type {unknown} */ x) => (Array.isArray(x) ? x : []).slice(0, 6).map((y) => ({ symbol: str(y.symbol, 30), why: str(y.why, 400) }));
         summary = { headline: str(d.headline, 200), market: str(d.market_view, 1200), focus: pair(d.focus), avoid: pair(d.avoid), checklist: list(d.open_checklist, 6, 250), caveat: str(d.caveat, 400) };
       } catch (err) {
         job.failures.push({ symbol: "summary", error: err.message });
@@ -310,3 +310,6 @@ require("./brains").register("research", RESEARCH_SYSTEM, "Research note (one st
 require("./brains").register("research", SUMMARY_SYSTEM, "Research summary (the whole list)");
 
 module.exports = { Research, RESEARCH_SYSTEM, RESEARCH_SCHEMA, sheet };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

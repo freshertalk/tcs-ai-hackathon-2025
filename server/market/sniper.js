@@ -15,14 +15,13 @@
 
 const { backdropOf, bucketOf, bandOf, DEAD } = require("./shotodds");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const px = (x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const hm = (min) => `${Math.floor(min / 60) > 12 ? Math.floor(min / 60) - 12 : Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "PM" : "AM"}`;
-const pc = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%`;
+const { num, r2 } = require("../figures");
+const px = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const hm = (/** @type {number} */ min) => `${Math.floor(min / 60) > 12 ? Math.floor(min / 60) - 12 : Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "PM" : "AM"}`;
+const pc = (/** @type {number} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%`;
 
 /** The one place the sniper's figures live. All of them are cautious first values, not measured ones. */
-const DEFAULTS = {
+/** @type {Input} */ const DEFAULTS = {
   enabled: true,
   stocks: [], // the owner's pins
   group: "", // or a group of the Watchlist ("" = the pins only)
@@ -44,7 +43,7 @@ const RANGE = { maxShots: [1, 10], fromMin: [9 * 60 + 15, 13 * 60], toMin: [10 *
 const MAX_STOCKS = 15;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&-]{0,24}$/;
 
-function clean(input = {}, cur = DEFAULTS) {
+function clean(/** @type {Input} */ input = {}, /** @type {Input} */ cur = DEFAULTS) {
   const src = input && typeof input === "object" ? input : {};
   const out = { ...DEFAULTS, ...cur };
   for (const k of ["enabled", "practice", "phone", "half"]) if (typeof src[k] === "boolean") out[k] = src[k];
@@ -66,9 +65,9 @@ function clean(input = {}, cur = DEFAULTS) {
  * The limit price of an entry, and where the price stands now.
  * The limit is the chase line itself: the most a shot may pay. It fills at the price on offer or better, it does not change while
  * the owner reads the popup, and the size is worked out from it, so the risk is never more than shown.
- * @returns { price, touch, chase } — chase in units of the plan's risk (negative = better than the plan's entry), or null
+ * Returns { price, touch, chase } — chase in units of the plan's risk (negative = better than the plan's entry), or null
  */
-function priceOf({ plan, bid, ask, last, chaseR = DEFAULTS.chaseR }) {
+function priceOf(/** @type {{ plan: Plan | null, bid: number, ask: number, last: number, chaseR?: number }} */ { plan, bid, ask, last, chaseR = DEFAULTS.chaseR }) {
   if (!plan || !(plan.riskPerShare > 0)) return null;
   const long = plan.side === "long";
   const touch = long ? (num(ask) && ask > 0 ? ask : last) : num(bid) && bid > 0 ? bid : last;
@@ -82,7 +81,7 @@ function priceOf({ plan, bid, ask, last, chaseR = DEFAULTS.chaseR }) {
 }
 
 /** The plan measured at the price the order would carry. */
-function planAt(plan, price) {
+function planAt(/** @type {Plan} */ plan, /** @type {number} */ price) {
   if (!plan || !num(price)) return null;
   const sg = plan.side === "long" ? 1 : -1;
   const risk = (price - plan.stop) * sg;
@@ -95,12 +94,12 @@ function planAt(plan, price) {
 
 const LEVEL_NAMES = { pdh: "yesterday's high", pdl: "yesterday's low", orh: "the opening range's high", orl: "the opening range's low", dayHigh: "today's high", dayLow: "today's low" };
 /** The levels the price can stall at, from the scanner's readings. */
-function levelsOf(f, own = undefined) {
+function levelsOf(/** @type {Shape} */ f, /** @type {SettledRangeOut} */ own = undefined) {
   if (!f) return [];
-  const out = [];
+  /** @type {{ name: string, price: number }[]} */ const out = [];
   const of = own ? { ...f, dayHigh: own.high, dayLow: own.low } : f;
   for (const [k, name] of Object.entries(LEVEL_NAMES)) if (num(of[k])) out.push({ name, price: of[k] });
-  const p = f.pivots || {};
+  /** @type {Partial<NonNullable<typeof f.pivots>>} */ const p = f.pivots || {};
   for (const k of ["p", "r1", "r2", "r3", "s1", "s2", "s3"]) if (num(p[k])) out.push({ name: k === "p" ? "the pivot" : k.toUpperCase(), price: p[k] });
   return out;
 }
@@ -108,9 +107,9 @@ function levelsOf(f, own = undefined) {
 /**
  * Today's high and low as LEVELS: made at least a quarter of an hour ago. A break makes the day's high itself, tick by tick; counted
  * at once, that high stood just ahead of the price of nearly every breakout and refused it (found on the made-up day, 28 Dec 2026).
- * @param bars today's and earlier 5-minute bars { t (ms), h, l }   @returns { high, low }, null while nothing is that old
+ * @param bars today's and earlier 5-minute bars { t (ms), h, l }   Returns { high, low }, null while nothing is that old
  */
-function settledRange(bars, now, dayStart) {
+function settledRange(/** @type {Bar[]} */ bars, /** @type {number} */ now, /** @type {number} */ dayStart) {
   let high = null;
   let low = null;
   for (const b of bars || []) {
@@ -121,8 +120,11 @@ function settledRange(bars, now, dayStart) {
   return { high, low };
 }
 
-/** The first level standing between the price and the target, or null. */
-function firstLevel({ side, price, target, levels, room = DEFAULTS.room }) {
+/**
+ * The first level standing between the price and the target, or null.
+ * @returns {{ name: string, price: number, share: number } | null}
+ */
+function firstLevel(/** @type {{ side: string, price: number, target: number, levels: { name: string, price: number }[], room?: number }} */ { side, price, target, levels, room = DEFAULTS.room }) {
   const sg = side === "long" ? 1 : -1;
   const way = (target - price) * sg;
   if (!(way > 0)) return null;
@@ -136,18 +138,18 @@ function firstLevel({ side, price, target, levels, room = DEFAULTS.room }) {
 }
 
 const OPENING_RE = /open|orb|gap/i;
-const rank = (g) => (g === "A" ? 3 : g === "B" ? 2 : g === "C" ? 1 : 0);
+const rank = (/** @type {string} */ g) => (g === "A" ? 3 : g === "B" ? 2 : g === "C" ? 1 : 0);
 
 /**
  * Every condition of a shot, each with its figure.
- * @param x { side, lean, setup:{id,name}|null, triggered, grade, plan, at (priceOf), marketPct, sectorPct, sector, levels, spreadR,
+ * @param x - { side, lean, setup:{id,name}|null, triggered, grade, plan, at (priceOf), marketPct, sectorPct, sector, levels, spreadR,
  *            depth, qty, sizeWhy, event, min, minsLeft, shield:{ok,text}, gate:{allowed,text}, odds, taken, stoppedOut, quoteAgeSec, open }
- * @returns [{ id, name, ok, text, kind }]  kind "ground" (must hold before arming), "trigger" (what an armed stock waits for),
+ * Returns [{ id, name, ok, text, kind }]  kind "ground" (must hold before arming), "trigger" (what an armed stock waits for),
  *          "hard" (fails at once, without waiting for a second reading)
  */
-function check(x, cfg = DEFAULTS) {
-  const out = [];
-  const add = (id, name, ok, text, kind = "ground", hard = false) => out.push({ id, name, ok: Boolean(ok), text, kind, hard });
+function check(/** @type {Shape2} */ x, /** @type {CleanOut} */ cfg = DEFAULTS) {
+  /** @type {Check[]} */ const out = [];
+  const add = (/** @type {string} */ id, /** @type {string} */ name, /** @type {boolean | null} */ ok, /** @type {string} */ text, /** @type {string} */ kind = "ground", /** @type {boolean} */ hard = false) => out.push({ id, name, ok: Boolean(ok), text, kind, hard });
   const long = x.side === "long";
   const word = long ? "long" : "short";
 
@@ -197,24 +199,24 @@ function check(x, cfg = DEFAULTS) {
 
 /* ------------------------------------------------------------------------------------------- the states */
 
-const RANK = { idle: 0, forming: 1, armed: 2, ready: 3 };
+/** @type {Record<string, number>} */ const RANK = { idle: 0, forming: 1, armed: 2, ready: 3 };
 const newMemory = () => ({ state: "idle", since: 0, okN: 0, badN: 0, until: 0, key: "", quietKey: "", quietUntil: 0 });
 
 /**
  * One reading → the next state, with the hysteresis that keeps it from flickering: two good readings to become ready, two bad ones
  * to fall back, except when a check marked "hard" fails, which counts at once.
  * @param mem   the memory of this stock and side
- * @param x     { checks, lean (this side leans or has a set-up), key (what a shot is about: the set-up and its bar) }
- * @returns { memory, state, missing, became } — `became` "ready" | "lost" | "expired" | null
+ * @param x - { checks, lean (this side leans or has a set-up), key (what a shot is about: the set-up and its bar) }
+ * Returns { memory, state, missing, became } — `became` "ready" | "lost" | "expired" | null
  */
-function step(mem, x, now, cfg = DEFAULTS) {
+function step(/** @type {Mem} */ mem, /** @type {Shape2} */ x, /** @type {number} */ now, /** @type {CleanOut} */ cfg = DEFAULTS) {
   const m = { ...newMemory(), ...(mem || {}) };
-  const bad = x.checks.filter((c) => !c.ok);
-  const ground = bad.filter((c) => c.kind === "ground");
+  const bad = x.checks.filter((/** @type {Check} */ c) => !c.ok);
+  const ground = bad.filter((/** @type {Check} */ c) => c.kind === "ground");
   const all = bad.length === 0;
   const was = m.state;
   let became = null;
-  const go = (s) => {
+  const go = (/** @type {string} */ s) => {
     if (m.state !== s) {
       m.state = s;
       m.since = now;
@@ -229,7 +231,7 @@ function step(mem, x, now, cfg = DEFAULTS) {
       m.quietUntil = now + 15 * 60000;
       m.okN = 0;
       settle();
-    } else if (bad.some((c) => c.hard) || m.badN >= 2) {
+    } else if (bad.some((/** @type {Check} */ c) => c.hard) || m.badN >= 2) {
       became = "lost";
       // offered once, whichever way it ended (31 Dec 2026): back four seconds later, it was a second alert and a second loss on the record
       m.quietKey = m.key;
@@ -253,12 +255,12 @@ function step(mem, x, now, cfg = DEFAULTS) {
 }
 
 /** The answered shot is over: the same one is not offered again for a while. */
-function answered(mem, now, minutes = 15) {
+function answered(/** @type {Mem} */ mem, /** @type {number} */ now, /** @type {number} */ minutes = 15) {
   return { ...mem, state: "forming", since: now, okN: 0, badN: 0, until: 0, quietKey: mem.key, quietUntil: now + minutes * 60000 };
 }
 
 /** One plain line: what is still missing. */
-function missingOf(x, state) {
+function missingOf(/** @type {Shape2} */ x, /** @type {string} */ state) {
   if (state === "ready") return "Everything lines up.";
   const bad = x.checks.filter((c) => !c.ok);
   if (!x.lean) return "Nothing is building here.";
@@ -271,15 +273,35 @@ function missingOf(x, state) {
 /* ------------------------------------------------------------------------------------------- after a shot */
 
 /** Is "book half, stop to the entry" due: 1R has been reached and still stands, and half was not booked or declined already. */
-function halfDue({ side, entry, risk, last, qty, done }) {
+function halfDue(/** @type {{ side: string, entry: number, risk: number, last: number, qty: number, done: boolean }} */ { side, entry, risk, last, qty, done }) {
   if (done || !(qty >= 2) || !(risk > 0) || !num(last)) return false;
   return ((last - entry) * (side === "long" ? 1 : -1)) / risk >= 1;
 }
 
 /** Slippage of one fill against the price expected, in per cent (positive = worse), or null. */
-function slipOf({ side, expected, filled }) {
+function slipOf(/** @type {{ side: string, expected: number, filled: number }} */ { side, expected, filled }) {
   if (!(expected > 0) || !(filled > 0)) return null;
   return Math.round((((filled - expected) * (side === "BUY" ? 1 : -1)) / expected) * 1e5) / 1e3;
 }
 
 module.exports = { DEFAULTS, RANGE, MAX_STOCKS, SYMBOL_RE, DEAD, RANK, clean, priceOf, planAt, levelsOf, settledRange, firstLevel, check, newMemory, step, answered, halfDue, slipOf, bucketOf, bandOf, backdropOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../sniper").TriggerOut} TriggerOut */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./shotodds").OddsFamily} OddsFamily */
+/** @typedef {{ stocks?: string[], enabled?: boolean, group?: string, maxShots?: number, grade?: string, fromMin?: number, toMin: number, leftMin: number, chaseR: number, spreadR: number, room?: number, countdownSec: number, fillSec?: number, practice?: boolean, phone?: boolean, half?: boolean }} Input */
+/** @typedef {{ side: string, entry: number, stop: number, target: number, riskPerShare: number, rr: number, tickSize: number, source: string, holdMin: number | null }} Plan */
+/** @typedef {{ last: number, dayOpen: number, vwap: number, tickAge: number, chgPct: number, orh: number, orl: number, pdh: number, pdl: number, dayHigh: number, dayLow: number, pivots: Record<string, never>, setups: Setup[] }} Shape */
+/** @typedef {{ id: string, name: string, side: string, entry: number, stop: number, target: number, quality: number }} Setup */
+/** @typedef {NonNullable<ReturnType<typeof settledRange>>} SettledRangeOut */
+/** @typedef {{ symbol?: string, side: string, lean: boolean, key: string, setup: { id: string, name: string, why?: string } | null, triggered: boolean, again?: null, grade: string | null, plan: Plan | null, atPlan?: PlanAtOut | null, at: PriceOfOut | null, last?: number, chgPct?: number, qty: number, sizeWhy?: string, riskRs?: number, spreadR: number | null, depth: number, marketPct: number, sectorPct: number, sector: string, levels: { name: string, price: number }[], event: { text: string } | null, min: number, minsLeft: number, shield: Shield | null, odds: Odds | null, shot?: Shot | null, quoteAgeSec: number, taken: number, stoppedOut: boolean, open: boolean, trigger?: TriggerOut | null, card?: Card, checks?: Check[] }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof planAt>> & { protectAt?: number, riskPct?: number, entryNote?: string }} PlanAtOut */
+/** @typedef {NonNullable<ReturnType<typeof priceOf>>} PriceOfOut */
+/** @typedef {{ ok: boolean, text: string, qty?: number, standing?: boolean }} Shield */
+/** @typedef {{ enough: boolean, clears: boolean, words: string, why: string, known?: boolean, p?: number | null, lo?: number | null, hi?: number | null, n?: number, days?: number, avgR?: number | null, breakEven?: number | null, hits?: number, independent?: number, family?: OddsFamily, range?: string }} Odds */
+/** @typedef {{ setup: string, side: string, backdrop: string, bucket: string, band: string, rr: number, costR: number }} Shot */
+/** @typedef {{ symbol: string, grade: string, side: string, plan: Plan, setup: { id: string, name: string, why: string }, size: { qty: number, riskRs: number, charges: number }, gate: { allowed: boolean, reasons: string[] }, event: string | null, margin: null }} Card */
+/** @typedef {{ id: string, name: string, ok: boolean, text: string, kind: string, hard: boolean }} Check */
+/** @typedef {NonNullable<ReturnType<typeof clean>>} CleanOut */
+/** @typedef {{ state: string, since: number, okN: number, badN: number, until: number, key: string, quietKey: string, quietUntil: number }} Mem */

@@ -20,10 +20,10 @@ const { onArrival, gone, goneNote } = require("./arrival");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
-const limitOf = (ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
+const limitOf = (/** @type {Ai} */ ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
-const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
-const list = (items) => ({ type: "array", items });
+const obj = (/** @type {Properties} */ properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+const list = (/** @type {ObjPropertiesPrice | ObjOut} */ items) => ({ type: "array", items });
 
 const SYSTEM = `You are a careful equity research analyst for one Indian stock (NSE), writing for a private trading desk. You are given the desk's own research dossier for the stock — the live quote, the multi-timeframe verdict and intraday plan, daily indicators, moving averages, supports and resistances, returns against the NIFTY, delivery, futures build-ups, the measured forecasts with their records, the market's tide — the stock's event days (results, weekly or monthly expiry) and the trader's own record on this stock (outcomes and the mistakes that repeat). Use only these figures: never invent prices, levels or numbers, and say when something is missing.
 Write plainly:
@@ -54,16 +54,16 @@ const MAX_DATA = 60000;
 const ORDER = ["symbol", "asOf", "quote", "session", "daily", "consensus", "forecaster", "events", "yourRecord", "earlyCalls", "evidence", "market", "delivery", "setup", "news", "habits", "world"];
 
 /** What the answer's prices are checked against (30 Dec 2026, server/ai/grounded.js). */
-function checkedAgainst(sections) {
-  const q = sections.quote || {};
+function checkedAgainst(/** @type {Sections} */ sections) {
+  /** @type {Partial<NonNullable<typeof sections.quote>>} */ const q = sections.quote || {};
   const last = typeof q.last === "number" ? q.last : null;
   const atrPct = sections.daily && typeof sections.daily.atrPct === "number" ? sections.daily.atrPct : null;
   return G.contextOf(sections, { last, atr: last && atrPct ? (last * atrPct) / 100 : null, circuit: q.upperCircuit && q.lowerCircuit ? { upper: q.upperCircuit, lower: q.lowerCircuit } : null });
 }
-const planProblems = (d, ctx) => (d && d.plan && ctx.last ? ["long", "short"].flatMap((side) => G.textPlanProblems(d.plan[side], ctx, { side })) : []);
+const planProblems = (/** @type {AskInTurnRData} */ d, /** @type {ContextOfOut} */ ctx) => (d && d.plan && ctx.last ? ["long", "short"].flatMap((side) => G.textPlanProblems(d.plan[side], ctx, { side })) : []);
 
 /** The answer as it may be shown: no plan that failed, no level that was not sent, unknown figures marked. */
-function shown(d, ctx) {
+function shown(/** @type {AskInTurnRData} */ d, /** @type {ContextOfOut} */ ctx) {
   if (!d || typeof d !== "object") return d;
   const out = { ...d };
   if (d.plan && ctx.last) {
@@ -73,12 +73,12 @@ function shown(d, ctx) {
       out.planNote = G.PLAN_NOTE;
     }
   }
-  if (Array.isArray(d.levels) && ctx.last) out.levels = d.levels.filter((l) => l && G.plainNumbers(l.price).every((n) => G.wasSent(n.v, ctx)));
+  if (Array.isArray(d.levels) && ctx.last) out.levels = d.levels.filter((/** @type {{ kind: string, price: string, why: string }} */ l) => l && G.plainNumbers(l.price).every((/** @type {{ v: number, i: number, end: number }} */ n) => G.wasSent(n.v, ctx)));
   return G.markAll(out, ctx, { skip: ["stance", "conviction", "kind", "price", "planNote"] }).answer;
 }
 
 /** A slow answer at the price now: how far it moved, and no plan whose entry is gone (server/ai/arrival.js). */
-function arrived(d, was, late) {
+function arrived(/** @type {MarkAllAnswer} */ d, /** @type {number} */ was, /** @type {null} */ late) {
   if (!late || !d || !d.plan) return d;
   const out = { ...d, moved: late.note };
   for (const side of ["long", "short"]) {
@@ -90,29 +90,32 @@ function arrived(d, was, late) {
 }
 
 class StockDesk {
-  constructor({ ai }) {
+  constructor(/** @type {{ ai: AiService }} */ { ai }) {
     this.ai = ai;
   }
 
-  _has(pid) {
+  _has(/** @type {string} */ pid) {
     return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
   }
 
-  /** The companies that can be chosen: NVIDIA's free models first, then every company with a saved key. */
+  /**
+   * The companies that can be chosen: NVIDIA's free models first, then every company with a saved key.
+   * @returns {ChoicesResult}
+   */
   choices() {
     if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
-    const companies = [];
+    /** @type {Shape[]} */ const companies = [];
     for (const pid of COMPANY_ORDER) {
       const p = providerOf(pid);
       if (!p || !this._has(pid)) continue;
       companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
     }
-    const free = companies.find((c) => c.free) || null;
+    const free = companies.find((/** @type {Shape} */ c) => c.free) || null;
     return { ready: companies.length > 0, free: free ? { id: free.id, name: free.name, model: free.model } : null, companies, setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the analysis then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there." };
   }
 
   /** Its stance as an opinion on the coming session, followed after costs every evening (server/ai/opinions.js). */
-  _tell(d, sections, by) {
+  _tell(/** @type {MarkAllAnswer} */ d, /** @type {Sections} */ sections, /** @type {string} */ by) {
     const side = d && { bullish: "long", bearish: "short", avoid: "avoid" }[d.stance];
     if (!side || !sections.symbol) return;
     const p = side === "avoid" || !d.plan ? { entry: null, stop: null, targets: [] } : G.planInText(d.plan[side]);
@@ -120,14 +123,14 @@ class StockDesk {
   }
 
   /** The record beside a stored answer. */
-  track(by) {
+  track(/** @type {string} */ by) {
     return trackOf(this.ai, "stock-research", by);
   }
 
-  async review(figures, { provider = "", model = "" } = {}) {
+  async review(/** @type {FiguresOut} */ figures, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const pid = provider || FREE;
     if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
-    const models = [];
+    /** @type {string[]} */ const models = [];
     if (model && this.ai.validModel(pid, model)) models.push(model);
     else {
       models.push(this.ai._modelOf(pid));
@@ -135,7 +138,7 @@ class StockDesk {
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
     // the dossier's own parts, the events and the record side by side, so that what does not fit is left out whole
-    const { dossier, ...rest } = figures || {};
+    /** @type {Partial<NonNullable<typeof figures>>} */ const { dossier, ...rest } = figures || {};
     const sections = { ...(dossier && typeof dossier === "object" ? dossier : {}), ...rest };
     const ctx = checkedAgainst(sections);
     const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(markOutside(sections), MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
@@ -165,3 +168,23 @@ class StockDesk {
 }
 
 module.exports = { StockDesk, SYSTEM, SCHEMA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../stock-research").FiguresOut} FiguresOut */
+/** @typedef {import("../stock-research").FiguresYourRecord} FiguresYourRecord */
+/** @typedef {import("./engine").AskInTurnRData} AskInTurnRData */
+/** @typedef {import("./grounded").ContextOfOut} ContextOfOut */
+/** @typedef {import("./grounded").MarkAllAnswer} MarkAllAnswer */
+/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
+/** @typedef {{ _key?: (pid: string) => string, _modelOf?: (pid: string) => string, _settings?: () => Record<string, never>, validModel?: (pid: string, id: string) => boolean, modelsFor?: (pid: string) => object[], engine?: { client: (cfg: Cfg) => { ask: Function } }, now?: () => number, docs?: FileDocs }} Ai */
+/** @typedef {{ providerId: string, apiKey: string, timeoutMs: number, model: string }} Cfg */
+/** @typedef {{ kind?: { type: string, enum: string[] }, price?: { type: string }, why?: { type: string }, long?: ObjPropertiesPrice, short?: ObjPropertiesPrice, standAside?: ObjPropertiesPrice, summary?: ObjPropertiesPrice, stance?: { type: string, enum: string[] }, conviction?: { type: string, enum: string[] }, levels?: ListOut, plan?: ObjOut, events?: ObjPropertiesPrice, yourRecord?: ObjPropertiesPrice, risks?: ListOut, checklist?: ListOut }} Properties */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>} ObjProperties */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>["price"]> & { additionalProperties?: boolean, required?: string[], properties?: ObjProperties }} ObjPropertiesPrice */
+/** @typedef {NonNullable<ReturnType<typeof list>>} ListOut */
+/** @typedef {{ symbol: string, quote: Quote, daily?: { atrPct: number, supports: { price: number }[], resistances: { price: number }[] }, events?: string[], yourRecord?: FiguresYourRecord | null, news?: string[] }} Sections */
+/** @typedef {{ last: number, high?: number, low?: number, vwap?: number, upperCircuit?: number, lowerCircuit?: number }} Quote */
+/** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Shape */
+/** @typedef {{ ready: boolean, free: { id: string, name: string, model: string }, companies: Shape[], setup: string }} ChoicesResult */

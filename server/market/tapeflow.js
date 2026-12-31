@@ -47,23 +47,21 @@ const SLOTS = 376; // 9:15 … 15:30, one a minute
 const FIELDS = ["p", "v", "a", "b", "s", "fp", "fv", "oi"];
 const FLOW = ["imb", "dImb", "imbAvg", "imbRel", "mktImb", "oi15", "oiDay", "build", "cover", "basis", "top", "five", "lean"];
 const F = FLOW.length;
-const BOOK = { sp: 10, i1: 100, i5: 100, wm: 10 }; // from the order book, kept as whole numbers: bps × 10, share × 100
-const STEP = { p: 100, a: 100, fp: 100, v: 1, fv: 1, oi: 1 }; // stored as the change since the reading before it: a third smaller
+/** @type {Record<string, number>} */ const BOOK = { sp: 10, i1: 100, i5: 100, wm: 10 }; // from the order book, kept as whole numbers: bps × 10, share × 100
+/** @type {Record<string, number>} */ const STEP = { p: 100, a: 100, fp: 100, v: 1, fv: 1, oi: 1 }; // stored as the change since the reading before it: a third smaller
 const PRE = [9 * 60 + 1, 9 * 60 + 3, 9 * 60 + 5, 9 * 60 + 7, 9 * 60 + 8]; // the minutes the pre-open is read in
 const VERSION = 2; // 1: whole numbers in every column; 2 (30 Dec 2026): the changes (STEP)
 const LAMBDA = 0.01; // ridge strength per row: these are small effects, so the weights are held close to zero
 const MIN_ROWS = 3000; // fewer rows than this and no weights are fitted at all
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const minOf = (ms) => {
+const { num, r2, r4 } = require("../figures");
+const clip = (/** @type {number} */ x, /** @type {number} */ a) => (x > a ? a : x < -a ? -a : x);
+const minOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 /** The minute slot of a time: 0 at 9:15 … 375 at 15:30; −1 outside the session. */
-const slotOf = (ms) => {
+const slotOf = (/** @type {number} */ ms) => {
   const s = minOf(ms) - OPEN_MIN;
   return s >= 0 && s < SLOTS ? s : -1;
 };
@@ -71,25 +69,25 @@ const slotOf = (ms) => {
  * The newest reading taken before a moment (30 Dec 2026). The reading of minute 9:20 is taken some seconds after 9:20:00: for the bar
  * that ended then it is the future. That bar is given the reading of 9:19.
  */
-const readBefore = (day, ms) => {
+const readBefore = (/** @type {Day} */ day, /** @type {number} */ ms) => {
   const slot = slotOf(ms);
   const took = slot >= 0 && day.sec ? day.sec[slot] : null;
   return num(took) && took < (ms % 60000) / 1000 ? slot : slot - 1;
 };
 /** The minutes of a date in which the auctions are read: the pre-open's, and the closing auction's where it comes after 3:30 PM. */
-function auctionMinutes(date) {
+function auctionMinutes(/** @type {string} */ date) {
   const a = sessionFor(date, { cas: true }).auction;
   return { pre: PRE, post: a && a[0] >= OPEN_MIN + SLOTS ? [a[0], a[0] + 2, a[0] + 4, a[0] + 6, a[1]] : [] };
 }
-const clockOf = (slot) => {
+const clockOf = (/** @type {number} */ slot) => {
   const m = OPEN_MIN + slot;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 
 /* ============================================================================ a day */
 
-function emptyDay(date, symbols, fut = {}) {
-  const cols = {};
+function emptyDay(/** @type {string} */ date, /** @type {string[]} */ symbols, /** @type {Record<string, string>} */ fut = {}) {
+  /** @type {Record<string, Col>} */ const cols = {};
   for (const s of symbols) cols[s] = Object.fromEntries(FIELDS.map((f) => [f, new Array(SLOTS).fill(null)]));
   return {
     date,
@@ -106,25 +104,25 @@ function emptyDay(date, symbols, fut = {}) {
   };
 }
 
-/** What the five best bids and offers say. @param depth { b: [[price, qty, orders]], a: [...] } @returns null without a book */
-function bookOf(depth) {
-  const side = (list) => (list || []).filter((l) => l[0] > 0 && l[1] > 0).slice(0, 5);
+/** What the five best bids and offers say. @param depth - { b: [[price, qty, orders]], a: [...] } @returns null without a book */
+function bookOf(/** @type {{ b: number[][], a: number[][] }} */ depth) {
+  const side = (/** @type {number[][] | null} */ list) => (list || []).filter((l) => l[0] > 0 && l[1] > 0).slice(0, 5);
   const [b, a] = [side(depth && depth.b), side(depth && depth.a)];
   if (!b.length && !a.length) return null;
-  const qty = (list) => list.reduce((t, l) => t + l[1], 0);
-  const lean = (x, y) => (x - y) / (x + y);
-  const out = { sp: null, i1: lean(b.length ? b[0][1] : 0, a.length ? a[0][1] : 0), i5: lean(qty(b), qty(a)), wm: null };
+  const qty = (/** @type {number[][]} */ list) => list.reduce((t, l) => t + l[1], 0);
+  const lean = (/** @type {number} */ x, /** @type {number} */ y) => (x - y) / (x + y);
+  /** @type {Out} */ const out = { sp: null, i1: lean(b.length ? b[0][1] : 0, a.length ? a[0][1] : 0), i5: lean(qty(b), qty(a)), wm: null };
   if (!b.length || !a.length || a[0][0] < b[0][0]) return out; // one side empty (at a price band), or crossed
   const mid = (b[0][0] + a[0][0]) / 2;
-  const avg = (list) => list.reduce((t, l) => t + l[0] * l[1], 0) / qty(list);
+  const avg = (/** @type {number[][]} */ list) => list.reduce((t, l) => t + l[0] * l[1], 0) / qty(list);
   out.sp = ((a[0][0] - b[0][0]) / mid) * 1e4;
   out.wm = (((avg(b) * qty(a) + avg(a) * qty(b)) / (qty(a) + qty(b)) - mid) / mid) * 1e4;
   return out;
 }
 
 /** The order book's readings at or just before a slot: { spreadBps, imb1, imb5, midBps } (null where it was not read or not recorded). */
-function bookAt(col, slot, back = 2) {
-  const v = (f) => {
+function bookAt(/** @type {Col} */ col, /** @type {number} */ slot, /** @type {number} */ back = 2) {
+  const v = (/** @type {string} */ f) => {
     const x = col && col[f] ? at(col[f], slot, back) : null;
     return x === null ? null : x / BOOK[f];
   };
@@ -132,21 +130,21 @@ function bookAt(col, slot, back = 2) {
 }
 
 /** A stock that joins during the day (the watchlist changed, a future appeared) gets empty columns. */
-function addSymbol(day, symbol) {
+function addSymbol(/** @type {Day} */ day, /** @type {string} */ symbol) {
   if (day.cols[symbol]) return;
   day.symbols.push(symbol);
   day.cols[symbol] = Object.fromEntries(FIELDS.map((f) => [f, new Array(SLOTS).fill(null)]));
 }
 
 /**
- * Write one minute's readings. @param eq { SYM: { last, volume, avgPrice, buyQty, sellQty, depth } }  @param fu { SYM: { last, volume, oi } }
+ * Write one minute's readings. @param eq - { SYM: { last, volume, avgPrice, buyQty, sellQty, depth } }  @param fu - { SYM: { last, volume, oi } }
  * @param sec  the second of that minute the answer came back in, rounded up
  * @returns how many stocks had a price
  */
-function putSnapshot(day, slot, eq, fu = {}, atIso = null, sec = null) {
+function putSnapshot(/** @type {Day} */ day, /** @type {number} */ slot, /** @type {Record<string, Eq>} */ eq, /** @type {Record<string, { last: number, volume: number, oi: number }>} */ fu = {}, /** @type {string | null} */ atIso = null, /** @type {number | null} */ sec = null) {
   if (slot < 0 || slot >= SLOTS) return 0;
   let n = 0;
-  const pos = (x) => (num(x) && x > 0 ? x : null);
+  const pos = /** @param {number} [x] */ (x) => (num(x) && x > 0 ? x : null);
   for (const sym of day.symbols) {
     const c = day.cols[sym];
     const q = eq[sym];
@@ -183,7 +181,7 @@ function putSnapshot(day, slot, eq, fu = {}, atIso = null, sec = null) {
 }
 
 /** One reading of an auction. @param min the minute of the day it was taken in @returns how many stocks had a price */
-function putAuction(day, min, eq) {
+function putAuction(/** @type {Day} */ day, /** @type {number} */ min, /** @type {Record<string, Eq>} */ eq) {
   const x = day.extra || { at: [], cols: {} };
   const k = x.at.length;
   let n = 0;
@@ -191,7 +189,7 @@ function putAuction(day, min, eq) {
     const q = eq[sym];
     if (!q || !num(q.last) || q.last <= 0) continue;
     const c = x.cols[sym] || (x.cols[sym] = { p: [], v: [], b: [], s: [] });
-    const put = (f, v) => {
+    const put = (/** @type {string} */ f, /** @type {number} */ v) => {
       while (c[f].length < k) c[f].push(null);
       c[f][k] = num(v) ? v : null;
     };
@@ -209,15 +207,15 @@ function putAuction(day, min, eq) {
 }
 
 /** A stock's auction readings, oldest first: [{ min, p, v, b, s }]. */
-function auctionOf(day, symbol, part = "pre") {
+function auctionOf(/** @type {Day} */ day, /** @type {string} */ symbol, /** @type {string} */ part = "pre") {
   const c = day && day.extra ? day.extra.cols[symbol] : null;
   if (!c) return [];
-  return day.extra.at.map((min, k) => ({ min, p: c.p[k] ?? null, v: c.v[k] ?? null, b: c.b[k] ?? null, s: c.s[k] ?? null })).filter((x) => x.p !== null && (part === "pre") === x.min < OPEN_MIN);
+  return day.extra.at.map((/** @type {number} */ min, /** @type {number} */ k) => ({ min, p: c.p[k] ?? null, v: c.v[k] ?? null, b: c.b[k] ?? null, s: c.s[k] ?? null })).filter((/** @type {Shape} */ x) => x.p !== null && (part === "pre") === x.min < OPEN_MIN);
 }
 
 /** The minutes from 9:15 to `upTo` (a slot) that were not read: { n, of, spans: [["10:42", "10:44"]] }. */
-function gapsOf(day, upTo = SLOTS - 1) {
-  const spans = [];
+function gapsOf(/** @type {Day} */ day, /** @type {number} */ upTo = SLOTS - 1) {
+  /** @type {string[][]} */ const spans = [];
   let n = 0;
   for (let i = 0; i <= upTo && i < SLOTS; i += 1) {
     if (day.slotsTaken[i]) continue;
@@ -228,7 +226,7 @@ function gapsOf(day, upTo = SLOTS - 1) {
   return { n, of: Math.min(SLOTS, upTo + 1), spans };
 }
 
-const changes = (list, k) => {
+const changes = (/** @type {(number | null)[]} */ list, /** @type {number} */ k) => {
   let was = 0;
   return list.map((x) => {
     if (!num(x)) return null;
@@ -238,14 +236,14 @@ const changes = (list, k) => {
     return d;
   });
 };
-const whole = (list, k) => {
+const whole = (/** @type {(number | null)[]} */ list, /** @type {number} */ k) => {
   let sum = 0;
   return list.map((x) => (x === null ? null : (sum += x) / k));
 };
-const stepped = (cols, fn) => Object.fromEntries(Object.entries(cols).map(([s, c]) => [s, Object.fromEntries(Object.entries(c).map(([f, list]) => [f, STEP[f] ? fn(list, STEP[f]) : list]))]));
+const stepped = (/** @type {Record<string, Col>} */ cols, /** @type {(list: (number | null)[], k: number) => (number | null)[]} */ fn) => Object.fromEntries(Object.entries(cols).map(([s, c]) => [s, Object.fromEntries(Object.entries(c).map(([f, list]) => [f, STEP[f] ? fn(list, STEP[f]) : list]))]));
 
 /** A day → the record that is stored: its columns compressed (about a megabyte for a hundred stocks). @param upTo the last slot that has passed */
-function packDay(day, { upTo = SLOTS - 1 } = {}) {
+function packDay(/** @type {Day} */ day, /** @type {{ upTo?: number }} */ { upTo = SLOTS - 1 } = {}) {
   const body = { cols: stepped(day.cols, changes), slotsTaken: day.slotsTaken, sec: day.sec, extra: day.extra || null };
   return {
     gaps: { ...gapsOf(day, upTo), failed: day.failed || 0 },
@@ -262,7 +260,7 @@ function packDay(day, { upTo = SLOTS - 1 } = {}) {
   };
 }
 
-function unpackDay(rec) {
+function unpackDay(/** @type {Rec} */ rec) {
   if (!rec || !rec.z) return null;
   const body = JSON.parse(zlib.gunzipSync(Buffer.from(rec.z, "base64")).toString("utf8"));
   return {
@@ -281,13 +279,13 @@ function unpackDay(rec) {
 }
 
 /** The day as rows of a spreadsheet: one line per stock per minute that was read. */
-function dayCsv(day) {
+function dayCsv(/** @type {Day} */ day) {
   const out = ["date,time,symbol,price,day_volume,avg_price,buy_qty_waiting,sell_qty_waiting,future,future_price,future_volume,open_interest,spread_bps,best_level_imbalance,five_level_imbalance,weighted_mid_bps"];
-  const cell = (x) => (x === null || x === undefined ? "" : String(x));
+  const cell = (/** @type {number | null} */ x) => (x === null || x === undefined ? "" : String(x));
   for (const sym of day.symbols) {
     const c = day.cols[sym];
     const name = /[",\n]/.test(sym) ? `"${sym.replace(/"/g, '""')}"` : sym;
-    const auction = (part) => {
+    const auction = (/** @type {string} */ part) => {
       for (const x of auctionOf(day, sym, part)) out.push([day.date, clockOf(x.min - OPEN_MIN), name, cell(x.p), cell(x.v), "", cell(x.b), cell(x.s), day.fut[sym] || "", "", "", "", "", "", "", ""].join(","));
     };
     auction("pre");
@@ -304,13 +302,13 @@ function dayCsv(day) {
 /* ============================================================================ the readings */
 
 /** The last value at or just before a slot (a missed minute borrows the one before it, up to `back` minutes). */
-function at(arr, slot, back = 2) {
+function at(/** @type {(number | null)[]} */ arr, /** @type {number} */ slot, /** @type {number} */ back = 2) {
   for (let i = slot; i >= 0 && i >= slot - back; i -= 1) if (num(arr[i])) return arr[i];
   return null;
 }
 
 /** (buy − sell) ÷ (buy + sell) of the quantity waiting at a slot, or null. */
-function imbAt(col, slot, back = 2) {
+function imbAt(/** @type {Col} */ col, /** @type {number} */ slot, /** @type {number} */ back = 2) {
   for (let i = slot; i >= 0 && i >= slot - back; i -= 1) {
     const b = col.b[i];
     const s = col.s[i];
@@ -320,7 +318,7 @@ function imbAt(col, slot, back = 2) {
 }
 
 /** The market's own imbalance at each minute: the average over the stocks read (at least ten), NaN otherwise. */
-function marketImb(day) {
+function marketImb(/** @type {Day} */ day) {
   const out = new Float64Array(SLOTS).fill(NaN);
   for (let i = 0; i < SLOTS; i += 1) {
     let sum = 0;
@@ -341,7 +339,7 @@ function marketImb(day) {
  * The thirteen readings for a stock at a minute, or null when its order book was not read then.
  * Open-interest readings are 0 (they say nothing) for a stock with no future or no reading.
  */
-function featuresAt(day, symbol, slot, mkt = null) {
+function featuresAt(/** @type {Day} */ day, /** @type {string} */ symbol, /** @type {number} */ slot, /** @type {Float64Array | null} */ mkt = null) {
   const col = day && day.cols ? day.cols[symbol] : null;
   if (!col || slot < 0 || slot >= SLOTS) return null;
   const imb = imbAt(col, slot);
@@ -393,7 +391,7 @@ function featuresAt(day, symbol, slot, mkt = null) {
 }
 
 /** The readings in plain numbers and words, for the screen. */
-function describe(day, symbol, slot, mkt = null) {
+function describe(/** @type {Day} */ day, /** @type {string} */ symbol, /** @type {number} */ slot, /** @type {Float64Array | null} */ mkt = null) {
   const col = day && day.cols ? day.cols[symbol] : null;
   const z = featuresAt(day, symbol, slot, mkt);
   if (!col || !z) return null;
@@ -429,7 +427,7 @@ function describe(day, symbol, slot, mkt = null) {
 
 /** Sums that add (and fade): readings × readings, and readings × what the forecaster missed, for K horizons. */
 class Sums {
-  constructor(K) {
+  constructor(/** @type {number} */ K) {
     this.K = K;
     this.n = 0;
     this.w = 0;
@@ -437,7 +435,7 @@ class Sums {
     this.zty = new Float64Array(K * F);
   }
 
-  add(z, res, weight = 1) {
+  add(/** @type {Float64Array} */ z, /** @type {Float64Array} */ res, /** @type {number} */ weight = 1) {
     this.n += 1;
     this.w += weight;
     for (let a = 0; a < F; a += 1) {
@@ -448,7 +446,7 @@ class Sums {
     }
   }
 
-  scale(f) {
+  scale(/** @type {number} */ f) {
     this.w *= f;
     for (let i = 0; i < this.ztz.length; i += 1) this.ztz[i] *= f;
     for (let i = 0; i < this.zty.length; i += 1) this.zty[i] *= f;
@@ -464,7 +462,7 @@ class Sums {
     };
   }
 
-  static from(o, K) {
+  static from(/** @type {Shape2 | null} */ o, /** @type {number} */ K) {
     const s = new Sums(K);
     if (!o || o.K !== K || !Array.isArray(o.ztz) || o.ztz.length !== F * F || o.zty.length !== K * F) return s;
     s.n = o.n || 0;
@@ -476,7 +474,7 @@ class Sums {
 }
 
 /** Gauss–Jordan with partial pivoting on a small dense system. */
-function solve(A, b, n) {
+function solve(/** @type {Float64Array} */ A, /** @type {Float64Array} */ b, /** @type {number} */ n) {
   const M = new Float64Array(n * (n + 1));
   for (let i = 0; i < n; i += 1) {
     for (let j = 0; j < n; j += 1) M[i * (n + 1) + j] = A[i * n + j];
@@ -500,12 +498,12 @@ function solve(A, b, n) {
 }
 
 /** The weights for each horizon: K arrays of F numbers, or null when there are too few rows to say anything. */
-function fitSums(sums, { lambda = LAMBDA, minRows = MIN_ROWS } = {}) {
+function fitSums(/** @type {Sums} */ sums, /** @type {{ lambda?: number, minRows?: number }} */ { lambda = LAMBDA, minRows = MIN_ROWS } = {}) {
   if (!sums || sums.n < minRows) return null;
   const A = new Float64Array(F * F);
   for (let a = 0; a < F; a += 1) for (let b = a; b < F; b += 1) A[a * F + b] = A[b * F + a] = sums.ztz[a * F + b];
   for (let a = 0; a < F; a += 1) A[a * F + a] += lambda * sums.w + 1e-9;
-  const W = [];
+  /** @type {number[][]} */ const W = [];
   for (let k = 0; k < sums.K; k += 1) {
     const w = solve(A, sums.zty.subarray(k * F, k * F + F), F);
     if (!w) return null;
@@ -515,7 +513,7 @@ function fitSums(sums, { lambda = LAMBDA, minRows = MIN_ROWS } = {}) {
 }
 
 /** The correction the weights make of a set of readings, one per horizon (in the stock's own units), held to ±cap. */
-function tiltsOf(W, z, cap = 0.5) {
+function tiltsOf(/** @type {number[][]} */ W, /** @type {Float64Array} */ z, /** @type {number} */ cap = 0.5) {
   if (!W || !z) return null;
   return W.map((w) => {
     let s = 0;
@@ -557,3 +555,17 @@ module.exports = {
   fitSums,
   tiltsOf,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ColdGetFut */
+/** @typedef {{ date: string, symbols: string[], fut: ColdGetFut | EmptyDayFut, cols: SteppedOut | EmptyDayCols, taken: number, first: string | null, last: string | null, slotsTaken: number[], sec: (number | null)[], failed: number, extra: { at: number[], cols: Record<string, Shape> } | null }} Day */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyDay>>["fut"]>} EmptyDayFut */
+/** @typedef {NonNullable<ReturnType<typeof stepped>>} SteppedOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyDay>>["cols"]>} EmptyDayCols */
+/** @typedef {{ min?: number, p: number | number[], v: number | number[], b: number | number[], s: number | number[] }} Shape */
+/** @typedef {{ p: (number | null)[], v: (number | null)[], a?: (number | null)[], b: (number | null)[], s: (number | null)[], fp: (number | null)[], fv: (number | null)[], oi: (number | null)[], sp?: (number | null)[], i1?: (number | null)[], i5?: (number | null)[], wm?: (number | null)[] }} Col */
+/** @typedef {{ last: number, volume: number, avgPrice: number, buyQty: number, sellQty: number }} Eq */
+/** @typedef {{ gaps: Gaps, id: string, date: string, version: number, slots: number, symbols: string[], fut: ColdGetFut | EmptyDayFut, taken: number, first: string | null, last: string | null, z: string }} Rec */
+/** @typedef {{ n: number, of: number, spans: string[][], failed: number }} Gaps */
+/** @typedef {{ K: number, n: number, w: number, ztz: number[], zty: number[] }} Shape2 */
+/** @typedef {{ sp: number | null, i1: number, i5: number, wm: number | null }} Out */

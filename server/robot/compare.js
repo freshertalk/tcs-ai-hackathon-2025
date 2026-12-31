@@ -16,14 +16,13 @@
 
 const { FLAGS } = require("../analysis/lab");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const sum = (xs, f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
-const rs = (x) => (num(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
-const sg = (x) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
+const { num, r2 } = require("../figures");
+const sum = (/** @type {Shape[]} */ xs, /** @type {(t: NormOut2) => number} */ f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
+const rs = (/** @type {number} */ x) => (num(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
+const sg = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 
 /** The rule the robot trades by that stands against each of the trader's habits. */
-const ANSWER = {
+/** @type {Record<string, string>} */ const ANSWER = {
   revenge: "The robot waits 30 minutes before it enters the same stock again.",
   afterStop: "The robot takes no new entry once the day is down 1.5% of its capital.",
   afterTarget: "The robot's give-back exit and trailing stop protect a good day.",
@@ -37,7 +36,7 @@ const ANSWER = {
   costs: "The robot's size comes from the risk to the stop, and the costs are taken off every trade.",
 };
 
-const stats = (list) => {
+const stats = (/** @type {NormOut2[]} */ list) => {
   const done = list.filter((t) => num(t.net));
   const eff = list.filter((t) => num(t.efficiency));
   return {
@@ -51,7 +50,7 @@ const stats = (list) => {
 };
 
 /** The shape both sides are compared in. */
-const norm = (t, who) => ({
+const norm = (/** @type {Shape2} */ t, /** @type {string} */ who) => ({
   who,
   key: t.key || t.id,
   symbol: t.symbol,
@@ -80,13 +79,13 @@ const norm = (t, who) => ({
  * @param actual  the trader's trades of the day (the Trade Analysis snapshot's trades)
  * @param skips   the robot's decisions of the day: [{ symbol, action: "skip"|"enter", why, at }]
  */
-function compareDay({ date, robot = [], actual = [], skips = [] }) {
+function compareDay(/** @type {{ date: string, robot?: Shape2[], actual?: Shape[], skips?: ReadDecision[] }} */ { date, robot = [], actual = [], skips = [] }) {
   const R = robot.map((t) => norm(t, "robot"));
   const Y = actual.map((t) => norm(t, "you"));
-  const used = new Set();
-  const pairs = [];
+  /** @type {Set<number>} */ const used = new Set();
+  /** @type {Pair[]} */ const pairs = [];
   for (const y of Y) {
-    let best = null;
+    /** @type {{ i: number, d: number } | null} */ let best = null;
     R.forEach((r, i) => {
       if (used.has(i) || r.symbol !== y.symbol || r.side !== y.side || !(r.entryAt <= y.exitAt && y.entryAt <= r.exitAt)) return;
       const d = Math.abs(r.entryAt - y.entryAt);
@@ -109,9 +108,9 @@ function compareDay({ date, robot = [], actual = [], skips = [] }) {
       });
     }
   }
-  const youPaired = new Set(pairs.map((p) => p.you.key));
+  const youPaired = new Set(pairs.map((/** @type {Pair} */ p) => p.you.key));
   const robotOnly = R.filter((_, i) => !used.has(i));
-  const reasonFor = (sym) => {
+  const reasonFor = (/** @type {string} */ sym) => {
     const rows = skips.filter((s) => s.symbol === sym && s.action === "skip");
     if (rows.length) return rows[rows.length - 1].why;
     return "the scanner never listed it as eligible";
@@ -121,24 +120,24 @@ function compareDay({ date, robot = [], actual = [], skips = [] }) {
   const bot = stats(R);
   const gap = r2((bot.net || 0) - (you.net || 0));
   // the trader's habits of the day
-  const counts = {};
+  /** @type {Record<string, number>} */ const counts = {};
   for (const y of Y) for (const f of y.flags || []) counts[f] = (counts[f] || 0) + 1;
   const habits = Object.entries(counts)
     .filter(([id]) => FLAGS[id])
     .map(([id, n]) => ({ id, name: FLAGS[id].name, count: n, net: r2(sum(Y.filter((y) => (y.flags || []).includes(id)), (y) => y.net)), answer: ANSWER[id] || "" }))
     .sort((a, b) => a.net - b.net);
   // the lessons, in plain words
-  const lessons = [];
+  /** @type {string[]} */ const lessons = [];
   if (R.length && !Y.length) lessons.push(`The robot took ${R.length} trade${R.length === 1 ? "" : "s"} and made ${sg(bot.net)}; you took none.`);
   else if (!R.length && Y.length) lessons.push(`You took ${Y.length} trade${Y.length === 1 ? "" : "s"} and made ${sg(you.net)}; the robot took none.`);
   else if (R.length || Y.length) lessons.push(`The robot took ${R.length} trade${R.length === 1 ? "" : "s"} and made ${sg(bot.net)}; you took ${Y.length} and made ${sg(you.net)}${R.length && Y.length ? ` — ${gap >= 0 ? "the robot" : "you"} made ${rs(Math.abs(gap))} more` : ""}.`);
   if (pairs.length) {
-    const rb = pairs.filter((p) => p.better === "robot");
-    const yb = pairs.filter((p) => p.better === "you");
-    const entry = pairs.reduce((a, p) => a + (p.entryEdgePct || 0), 0) / pairs.length;
-    const exit = pairs.reduce((a, p) => a + (p.exitEdgePct || 0), 0) / pairs.length;
+    const rb = pairs.filter((/** @type {Pair} */ p) => p.better === "robot");
+    const yb = pairs.filter((/** @type {Pair} */ p) => p.better === "you");
+    const entry = pairs.reduce((/** @type {number} */ a, /** @type {Pair} */ p) => a + (p.entryEdgePct || 0), 0) / pairs.length;
+    const exit = pairs.reduce((/** @type {number} */ a, /** @type {Pair} */ p) => a + (p.exitEdgePct || 0), 0) / pairs.length;
     lessons.push(`On the ${pairs.length} stock${pairs.length === 1 ? "" : "s"} you both traded the robot made more on ${rb.length} and you on ${yb.length}. On average you came in ${Math.abs(r2(entry))}% ${entry >= 0 ? "better" : "worse"} than the robot and left ${Math.abs(r2(exit))}% ${exit >= 0 ? "better" : "worse"}.`);
-    const late = pairs.filter((p) => p.youLaterMin >= 5).length;
+    const late = pairs.filter((/** @type {Pair} */ p) => p.youLaterMin >= 5).length;
     if (late >= 2) lessons.push(`You came in five minutes or more after the robot on ${late} of them: the advisor's call was there first.`);
   }
   if (robotOnly.length) lessons.push(`${robotOnly.length} advisor call${robotOnly.length === 1 ? "" : "s"} you did not take made ${sg(sum(robotOnly, (t) => t.net))} on paper (${robotOnly.filter((t) => t.net > 0).length} won).`);
@@ -151,8 +150,8 @@ function compareDay({ date, robot = [], actual = [], skips = [] }) {
   return { date, available: true, you, robot: bot, gap, pairs, robotOnly, youOnly, habits, lessons, sample: "One day is a small sample. The comparison says what happened on this day, not what will happen next." };
 }
 
-/** The comparisons of many days added up. @param days [compareDay(...)] */
-function compareRange(days) {
+/** The comparisons of many days added up. @param days - [compareDay(...)] */
+function compareRange(/** @type {Shape[]} */ days) {
   const d = days.filter((x) => x && x.available);
   const n = d.length;
   return {
@@ -168,3 +167,25 @@ function compareRange(days) {
 }
 
 module.exports = { compareDay, compareRange, ANSWER };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadDecision */
+/** @typedef {import("../market/situation").ForAiCheck} ForAiCheck */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof norm>>["outcome"]>} NormOutcome */
+/** @typedef {{ who?: string, key?: string, symbol?: string, side?: string, qty?: number, entryAt?: number, exitAt?: number, entryClock?: string, exitClock?: string, entryAvg?: number, exitAvg?: number, net?: number, pnl?: number, peakClock?: string | null, peakPnl?: number | null, leftOnTable?: number | null, efficiency?: number | null, outcome?: NormOutcome, flags?: string[], why?: string | null, reason?: string, date?: string, available?: boolean, you?: You, robot?: You, gap?: number, pairs?: Pair[], robotOnly?: NormOut2[], youOnly?: Shape[], habits?: Habit[], lessons?: string[], sample?: string }} Shape */
+/** @typedef {{ trades: number, net: number, wins: number, winPct: number | null, leftOnTable: number, efficiency: number | null }} You */
+/** @typedef {{ symbol: string, side: string, you: NormOut2, robot: NormOut2, youLaterMin: number, entryEdgePct: number, exitEdgePct: number, netDiff: number, better: string }} Pair */
+/** @typedef {NonNullable<ReturnType<typeof norm>>} NormOut */
+/** @typedef {{ id: string, name: string, count: number, net: number, answer: string }} Habit */
+/** @typedef {NonNullable<ReturnType<typeof norm>> & { reason?: string, date: string, available?: boolean, you: You, robot: You, gap: number, pairs: Pair[], robotOnly?: NormOut[], youOnly?: Shape[], habits?: Habit[], lessons?: string[], sample?: string }} NormOut2 */
+/** @typedef {{ id?: string, date: string, symbol: string, side: string, qty0?: number, entryAt: number, exitAt: number, entryAvg: number, exitAvg: number, pnl: number, net: number, netR?: number, peakPnl?: number, peakR?: number, hour?: number, score?: number, midday?: boolean, lean?: number, why?: string, outcome: Outcome, riskRs?: number, key?: string, peak?: Peak, leftOnTable?: number, efficiency?: number | null, flags?: string[], qty?: number, entryClock?: string, stop?: number, stop0?: number, t1?: number, t2?: number, risk?: number, agree?: number, knowledge?: Knowledge | null, aiKept?: null, level?: Level, nextLevel?: { name: string, roomR: number }, realised?: number, exits?: Exit[], trough?: { price: number, at: number, clock: string }, t1Hit?: boolean, beDone?: boolean, trailLogged?: number, events?: Exit[], status?: string, last?: number, dayPick?: null, frameAt?: number, exitClock?: string, charges?: number, peakPct?: number, holdMin?: number, after?: After }} Shape2 */
+/** @typedef {{ id: string, name: string, tone: string, text?: string }} Outcome */
+/** @typedef {{ clock: string, pnl?: number, price?: number, at?: number }} Peak */
+/** @typedef {{ vote?: number | null, cautions?: number, notes?: { id: string, topic: string, title: string, stance: string, side: string, text: string }[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge */
+/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
+/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
+/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {{ kind: string, name: string, play: string, level: number, ev: null, hit: null, n: number | null }} Level */
+/** @typedef {{ at: number, clock: string, price: number, qty?: number, why?: string, kind?: string, text?: string }} Exit */
+/** @typedef {{ until: number, best: { price: number, at: number } | null, worst: { price: number, at: number } | null, done?: boolean }} After */

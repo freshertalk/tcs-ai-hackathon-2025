@@ -9,7 +9,7 @@
 const { isFree } = require("./providers");
 
 // $ per million tokens: input, output, cache read
-const PRICES = {
+/** @type {Record<string, number[]>} */ const PRICES = {
   "claude-fable-5-2": [8, 40, 0.8],
   "claude-opus-5-5": [4, 20, 0.2],
   "claude-sonnet-5-5": [2, 10, 0.1],
@@ -18,19 +18,19 @@ const PRICES = {
 // $ per web search the model runs (the search tool is billed per search, on top of the tokens)
 const SEARCH_USD = { anthropic: 0.01 };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { num } = require("../figures");
 
-/** @returns [input, output, cacheRead] in $ per million tokens, or null when the price is not on file */
-function priceOf(model) {
+/** Returns [input, output, cacheRead] in $ per million tokens, or null when the price is not on file */
+function priceOf(/** @type {string} */ model) {
   return PRICES[String(model || "")] || null;
 }
 
 /**
  * The estimated cost of one request.
- * @param usage { input, output, cacheRead, searches } (tokens and searches)
- * @returns { usd, priced } — usd is null when the model's price is not on file (priced: false); 0 for a free model
+ * @param usage - { input, output, cacheRead, searches } (tokens and searches)
+ * Returns { usd, priced } — usd is null when the model's price is not on file (priced: false); 0 for a free model
  */
-function costOf({ provider = "", model = "", usage = {} } = {}) {
+function costOf(/** @type {{ provider?: string, model?: string, usage?: Usage }} */ { provider = "", model = "", usage = {} } = {}) {
   if (provider && isFree(provider)) return { usd: 0, priced: true, free: true };
   const p = priceOf(model);
   const searches = num(usage.searches) ? usage.searches : 0;
@@ -43,9 +43,9 @@ function costOf({ provider = "", model = "", usage = {} } = {}) {
 /**
  * What a request counts against the day's limit (30 Dec 2026): its estimated cost, or — when the model's price is not on file — the
  * same tokens at the dearest price on file. A limit that left those requests out would be no limit.
- * @returns { usd, assumed: true when the price was not on file }
+ * Returns { usd, assumed: true when the price was not on file }
  */
-function countedCost({ provider = "", model = "", usage = {} } = {}) {
+function countedCost(/** @type {{ provider?: string, model?: string, usage?: Usage }} */ { provider = "", model = "", usage = {} } = {}) {
   const c = costOf({ provider, model, usage });
   if (c.priced) return { usd: c.usd, assumed: false };
   const top = Object.values(PRICES).reduce((a, p) => (p[1] > a[1] ? p : a), [0, 0, 0]);
@@ -54,3 +54,6 @@ function countedCost({ provider = "", model = "", usage = {} } = {}) {
 }
 
 module.exports = { countedCost, PRICES, priceOf, costOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ input?: number, output?: number, cacheRead?: number, searches?: number }} Usage */

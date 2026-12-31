@@ -13,8 +13,8 @@ const NH = require("./market/nse-holidays");
 const { deadline } = require("./heal");
 
 const IST = 5.5 * 3600 * 1000;
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const ago = (iso, now) => {
+const { istDate } = require("./figures");
+const ago = /** @param {string | null | undefined} iso @param {number} now */ (iso, now) => {
   if (!iso) return "never";
   const s = Math.round((now - Date.parse(iso)) / 1000);
   if (!Number.isFinite(s)) return "unknown";
@@ -24,10 +24,10 @@ const ago = (iso, now) => {
   return `${Math.round(s / 86400)} days ago`;
 };
 
-async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}) {
+async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean, host?: string, owner?: boolean }} */ { secure = false, host = "", owner = true } = {}) {
   const now = ctx.now ? ctx.now() : Date.now();
-  const out = [];
-  const check = async (id, group, name, fn) => {
+  /** @type {Shape[]} */ const out = [];
+  const check = async (/** @type {string} */ id, /** @type {string} */ group, /** @type {string} */ name, /** @type {() => { status: string, detail: string, hint?: string }} */ fn) => {
     try {
       const r = await fn();
       if (r) out.push({ id, group, name, ...r });
@@ -164,7 +164,7 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
   await check("alerts", "Market data", "Price alerts (server watch)", () => {
     const w = ctx.alertWatch ? ctx.alertWatch.status() : null;
     if (!w) return { status: "off", detail: "Not running on this server." };
-    const waiting = market.alerts().alerts.filter((a) => !a.firedAt).length;
+    const waiting = market.alerts().alerts.filter((/** @type {number} */ a) => !a.firedAt).length;
     if (!w.running) return { status: "warn", detail: `The watcher is stopped; ${waiting} alert(s) waiting are checked only while a terminal is open.` };
     if (w.error) return { status: "warn", detail: `Last look ${ago(w.at, now)} failed: ${w.error}` };
     if (w.unsent) return { status: "warn", detail: `${w.unsent} alert message${w.unsent === 1 ? " has" : "s have"} not reached the phone yet and ${w.unsent === 1 ? "is" : "are"} tried again; the bell in the app shows them.` };
@@ -196,7 +196,7 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
 
   // What comes from NSE's own site (30 Dec 2026): each with its last good read. A feed that stopped weeks ago was seen only by its absence.
   const FEEDS = "Data from NSE's site";
-  const daysOld = (iso) => (now - Date.parse(iso)) / 86400000;
+  const daysOld = (/** @type {string} */ iso) => (now - Date.parse(iso)) / 86400000;
   const lastSession = tradingDay && minute >= 21 * 60 ? today : NH.prevTradingDay(today); // the day files are out by the evening
   if (ctx.nseHolidays) {
     await check("feed-holidays", FEEDS, "Trading holidays", () => {
@@ -227,8 +227,8 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
   }
   if (ctx.setup && ctx.setup.state && ctx.setup.timer) {
     const st = ctx.setup.state;
-    const at = st.times || {};
-    const err = ctx.setup.errors || {};
+    /** @type {Partial<NonNullable<typeof st.times>>} */ const at = st.times || {};
+    /** @type {Partial<NonNullable<typeof ctx.setup.errors>>} */ const err = ctx.setup.errors || {};
     await check("feed-ban", FEEDS, "F&O ban list", () => {
       const has = Boolean(st.ban && st.ban.date === today);
       const late = tradingDay && minute >= 9 * 60 && !has;
@@ -242,11 +242,11 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
   }
   if (market && market.indexList && market.indexList.fetch) {
     await check("feed-indexes", FEEDS, "Index lists", () => {
-      const all = market.indexList.catalog().map((c) => market.indexList.status(c.id));
+      const all = market.indexList.catalog().map((/** @type {CatalogRow} */ c) => market.indexList.status(c.id));
       // each is read again when it is a week old and used; a list nobody opens keeps its age
-      const old = all.filter((x) => ["nifty50", "nifty100", "nifty500"].includes(x.id) && (!x.fetchedAt || daysOld(x.fetchedAt) > 14));
-      const dates = all.map((x) => x.fetchedAt).filter(Boolean).sort();
-      return { status: old.length ? "warn" : "ok", detail: `${dates.length} of ${all.length} read from NSE${dates.length ? `, the newest ${ago(dates[dates.length - 1], now)}` : ""}${old.length ? ` · ${old.map((x) => `${x.index}: ${x.fetchedAt ? ago(x.fetchedAt, now) : `the list of ${x.asOf} that came with the site`}`).join("; ")}` : ""}.` };
+      const old = all.filter((/** @type {StatusOut} */ x) => ["nifty50", "nifty100", "nifty500"].includes(x.id) && (!x.fetchedAt || daysOld(x.fetchedAt) > 14));
+      const dates = all.map((/** @type {StatusOut} */ x) => x.fetchedAt).filter(Boolean).sort();
+      return { status: old.length ? "warn" : "ok", detail: `${dates.length} of ${all.length} read from NSE${dates.length ? `, the newest ${ago(dates[dates.length - 1], now)}` : ""}${old.length ? ` · ${old.map((/** @type {StatusOut} */ x) => `${x.index}: ${x.fetchedAt ? ago(x.fetchedAt, now) : `the list of ${x.asOf} that came with the site`}`).join("; ")}` : ""}.` };
     });
   }
 
@@ -287,12 +287,12 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
   });
 
   /* ---------------------------------------------------------------- the automation brains */
-  const daysSince = (date) => (date ? Math.round((Date.parse(istDate(now)) - Date.parse(date)) / 86400000) : null);
+  const daysSince = (/** @type {string} */ date) => (date ? Math.round((Date.parse(istDate(now)) - Date.parse(date)) / 86400000) : null);
   if (ctx.supervisor) {
     await check("supervisor", "Automation brains", "Automation supervisor", () => {
       const st = ctx.supervisor.status();
       const behind = st.duties.filter((d) => d.state !== "ok");
-      if (st.running) return { status: "ok", detail: `Catching up now: ${(st.duties.find((d) => d.id === st.running.id) || {}).name || st.running.id} (${st.running.reason}).` };
+      if (st.running) return { status: "ok", detail: `Catching up now: ${st.duties.find((d) => d.id === st.running.id)?.name || st.running.id} (${st.running.reason}).` };
       if (!behind.length) return { status: "ok", detail: `Nothing is behind: ${st.duties.length} duties checked every minute.` };
       const failed = behind.filter((d) => d.state === "failed");
       return { status: failed.length ? "warn" : "ok", detail: `${behind.length} behind — ${behind.map((d) => `${d.name}: ${d.reason}${d.state === "waiting" ? " (waits for the market to close)" : d.lastError ? ` (last try failed: ${d.lastError})` : ""}`).join("; ")}.`, hint: failed.length ? "/vdesk → Automation shows each try." : undefined };
@@ -309,8 +309,8 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     await check("daily-evening", "Daily check", "Did the forecasts keep their promises? (7 PM)", () => {
       const e = d.evening;
       if (!e) return { status: "ok", detail: "The first check comes at 7 PM after the next session." };
-      const bad = e.rows.filter((r) => r.verdict === "broken");
-      return { status: bad.length ? "warn" : "ok", detail: `To ${e.date}. ${e.rows.map((r) => `${r.name}: ${r.text}`).join(" ")}`, hint: bad.length ? `Do not lean on ${bad.map((r) => r.name).join(", ")} until it recovers.` : undefined };
+      const bad = e.rows.filter((/** @type {ReadEveningRow} */ r) => r.verdict === "broken");
+      return { status: bad.length ? "warn" : "ok", detail: `To ${e.date}. ${e.rows.map((/** @type {ReadEveningRow} */ r) => `${r.name}: ${r.text}`).join(" ")}`, hint: bad.length ? `Do not lean on ${bad.map((/** @type {ReadEveningRow} */ r) => r.name).join(", ")} until it recovers.` : undefined };
     });
   }
   if (ctx.recorder) {
@@ -354,7 +354,7 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
         const h = b.history;
         return { status: h && h.stocks >= 30 ? "warn" : "off", detail: h ? `Not trained yet; ${h.stocks} of ${h.expected} stocks' history is stored. It trains by itself once 30 are stored.` : "Not trained yet: it needs the paper robot's stored history (Zerodha connected).", hint: "Paper trading downloads the history; then Research → 15-minute forecaster." };
       }
-      const h15 = ((b.validation || {}).horizons || []).find((x) => x.h === 3) || {};
+      const h15 = (b.validation?.horizons || []).find((x) => x.h === 3) || {};
       const stale = daysSince(b.learning.lastDate);
       const live = b.live && b.live.n ? ` · ${b.live.n} live forecasts scored` : "";
       return { status: stale !== null && stale > 5 ? "warn" : "ok", detail: `${b.learning.examples.toLocaleString("en-IN")} examples · tested 15 min ahead: direction ${h15.dirAcc != null ? Math.round(h15.dirAcc * 1000) / 10 + "%" : "—"}, band held ${h15.coverage != null ? Math.round(h15.coverage * 100) + "%" : "—"} · learned to ${b.learning.lastDate}${stale > 5 ? " — it has not learned for " + stale + " days" : ""}${live}.`, hint: stale > 5 ? "Research → 15-minute forecaster → Learn new sessions." : undefined };
@@ -429,15 +429,48 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     return { status: "ok", detail: `${what} · volume ${Math.round(s.volume * 100)}%${s.autoplay ? " · starts by itself" : ""}.` };
   });
 
-  const rank = { error: 3, warn: 2, ok: 1, off: 0 };
-  const worst = out.reduce((w, c) => (rank[c.status] > rank[w] ? c.status : w), "ok");
+  /** @type {Record<string, number>} */ const rank = { error: 3, warn: 2, ok: 1, off: 0 };
+  const worst = out.reduce((/** @type {string} */ w, /** @type {Shape} */ c) => (rank[c.status] > rank[w] ? c.status : w), "ok");
   return {
     at: new Date(now).toISOString(),
     overall: worst === "off" ? "ok" : worst,
-    counts: { ok: out.filter((c) => c.status === "ok").length, warn: out.filter((c) => c.status === "warn").length, error: out.filter((c) => c.status === "error").length, off: out.filter((c) => c.status === "off").length },
+    counts: { ok: out.filter((/** @type {Shape} */ c) => c.status === "ok").length, warn: out.filter((/** @type {Shape} */ c) => c.status === "warn").length, error: out.filter((/** @type {Shape} */ c) => c.status === "error").length, off: out.filter((/** @type {Shape} */ c) => c.status === "off").length },
     checks: out,
   };
 }
 
 module.exports = { buildHealth, ago };
 
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./alert-watch").AlertWatch>} AlertWatch */
+/** @typedef {InstanceType<typeof import("./analysis/service").DayAnalysis>} DayAnalysis */
+/** @typedef {InstanceType<typeof import("./autopilot").Autopilot>} Autopilot */
+/** @typedef {InstanceType<typeof import("./clock").ExchangeClock>} ExchangeClock */
+/** @typedef {InstanceType<typeof import("./dailycheck").DailyCheck>} DailyCheck */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./filings").Filings>} Filings */
+/** @typedef {InstanceType<typeof import("./holidays/nse-service").NseHolidayService>} NseHolidayService */
+/** @typedef {InstanceType<typeof import("./holidays/service").HolidayService>} HolidayService */
+/** @typedef {InstanceType<typeof import("./horizon").Horizon>} Horizon2 */
+/** @typedef {InstanceType<typeof import("./market/delivery").DeliveryStore>} DeliveryStore */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./memory").MemoryGovernor>} MemoryGovernor */
+/** @typedef {InstanceType<typeof import("./notify").Notifier>} Notifier */
+/** @typedef {InstanceType<typeof import("./open-forecast").OpenForecast>} OpenForecast */
+/** @typedef {InstanceType<typeof import("./paper/service").PaperService>} PaperService */
+/** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder */
+/** @typedef {InstanceType<typeof import("./research-auto").ResearchAuto>} ResearchAuto */
+/** @typedef {InstanceType<typeof import("./robot/service").PaperRobot>} PaperRobot */
+/** @typedef {InstanceType<typeof import("./setup").TradeSetup>} TradeSetup */
+/** @typedef {InstanceType<typeof import("./supervisor").Supervisor>} Supervisor */
+/** @typedef {InstanceType<typeof import("./temple").Temple>} Temple */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {InstanceType<typeof import("./vault").Vault>} Vault */
+/** @typedef {InstanceType<typeof import("./whatsapp").WhatsAppService>} WhatsAppService */
+/** @typedef {import("./types/records").Stored} ReadEveningRow */
+/** @typedef {import("./market/indexlist").CatalogRow} CatalogRow */
+/** @typedef {import("./market/indexlist").StatusOut} StatusOut */
+/** @typedef {{ now?: () => number, dailyCheck: DailyCheck, docs: FileDocs, dataDir: string, memory: MemoryGovernor, trainGuard: null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
+/** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
+/** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} Shape */

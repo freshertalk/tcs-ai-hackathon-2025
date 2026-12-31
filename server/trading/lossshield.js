@@ -38,19 +38,18 @@
 
 const IST = 5.5 * 3600 * 1000;
 const DAY = 24 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { num, round2: r2 } = require("../figures");
+const istDay = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
 /** The Monday (IST) of the week `ms` falls in, as YYYY-MM-DD. */
-function weekStart(ms) {
+function weekStart(/** @type {number} */ ms) {
   const d = new Date(ms + IST);
   return new Date(ms + IST - ((d.getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10);
 }
-const rs = (x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
-const clock = (ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).toUpperCase();
-const r2 = (x) => Math.round(x * 100) / 100;
+const rs = (/** @type {number} */ x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
+const clock = (/** @type {number} */ ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).toUpperCase();
 
 const MIN_STOP_PCT = 0.1; // the least distance a named stop is measured at, in percent of the price
-const DEFAULTS = {
+/** @type {Record<string, boolean | number>} */ const DEFAULTS = {
   enabled: true,
   capital: 0, // rupees the limits are measured against; 0 = the morning's available margin (opening balance + collateral)
   dayLossPct: 2,
@@ -70,13 +69,13 @@ const DEFAULTS = {
   corrMax: 0.7,
   exits: true, // the closing popups during a trade (the Exit Guard sends them; an order goes only on the owner's press)
 };
-const RANGE = { capital: [0, 1e9], dayLossPct: [0, 10], weekLossPct: [0, 25], tradeLossPct: [0, 5], assumedStopPct: [0.25, 10], streak: [0, 10], coolMin: [5, 240], circuitPct: [0, 10], tradesPerDay: [0, 50], costPct: [0, 100], sectorMax: [0, 20], sectorLossPct: [0, 10], corrMax: [0, 0.95] };
+/** @type {Record<string, number[]>} */ const RANGE = { capital: [0, 1e9], dayLossPct: [0, 10], weekLossPct: [0, 25], tradeLossPct: [0, 5], assumedStopPct: [0.25, 10], streak: [0, 10], coolMin: [5, 240], circuitPct: [0, 10], tradesPerDay: [0, 50], costPct: [0, 100], sectorMax: [0, 20], sectorLossPct: [0, 10], corrMax: [0, 0.95] };
 const WHOLE = new Set(["capital", "streak", "coolMin", "tradesPerDay", "sectorMax"]);
 const ALIKE_FROM = 2; // corrMax speaks from the third position the same way: two that move together are still two
 
 /** Settings as they may be saved: unknown keys dropped, every figure inside its limits. */
-function clean(input, base = DEFAULTS) {
-  const c = input || {};
+function clean(/** @type {Input} */ input, /** @type {Input} */ base = DEFAULTS) {
+  /** @type {Partial<NonNullable<typeof input>>} */ const c = input || {};
   const out = { ...DEFAULTS, ...base };
   for (const k of Object.keys(RANGE)) {
     if (c[k] === "" || c[k] === null || c[k] === undefined) continue;
@@ -90,13 +89,13 @@ function clean(input, base = DEFAULTS) {
 }
 
 /** Would `next` loosen any protection of `cur`? (0 means "off": the loosest of all.) */
-function loosens(cur, next) {
+function loosens(/** @type {CleanOut} */ cur, /** @type {CleanOut} */ next) {
   if (cur.enabled && !next.enabled) return true;
   if (cur.exits && !next.exits) return true;
   if (cur.noAddToLoser && !next.noAddToLoser) return true;
   if (cur.countOpen && !next.countOpen) return true;
   if (cur.afterCharges && !next.afterCharges) return true;
-  const wider = (a, b) => a > 0 && (b === 0 || b > a); // a limit that grew, or was switched off
+  const wider = (/** @type {number} */ a, /** @type {number} */ b) => a > 0 && (b === 0 || b > a); // a limit that grew, or was switched off
   if (wider(cur.dayLossPct, next.dayLossPct) || wider(cur.weekLossPct, next.weekLossPct) || wider(cur.tradeLossPct, next.tradeLossPct) || wider(cur.streak, next.streak) || wider(cur.tradesPerDay, next.tradesPerDay) || wider(cur.costPct, next.costPct)) return true;
   if (wider(cur.sectorMax, next.sectorMax) || wider(cur.sectorLossPct, next.sectorLossPct) || wider(cur.corrMax, next.corrMax)) return true;
   if (cur.circuitPct > 0 && next.circuitPct < cur.circuitPct) return true;
@@ -107,21 +106,25 @@ function loosens(cur, next) {
   return false;
 }
 
-/** A stored lock that still holds: a day's lock for its IST day, a week's lock until that week ends. */
+/**
+ * A stored lock that still holds: a day's lock for its IST day, a week's lock until that week ends.
+ * @param {Lock | null | undefined} lock
+ * @param {number} now
+ */
 function lockLive(lock, now) {
   if (!lock) return null;
   if (lock.kind === "week") return lock.week === weekStart(now) ? lock : null;
   return lock.day === istDay(now) ? lock : null;
 }
 
-const netOf = (t) => (num(t.net) ? t.net : num(t.pnl) ? t.pnl : 0);
+const netOf = (/** @type {Trip2} */ t) => (num(t.net) ? t.net : num(t.pnl) ? t.pnl : 0);
 
 /**
  * The run of losing trades that ends with today's last closed trade.
  * @param trips  closed round trips (any day; only today's count), each { exitAt, net | pnl }
- * @returns { count, need, lastAt, coolUntil, cooling }
+ * Returns { count, need, lastAt, coolUntil, cooling }
  */
-function streakOf(trips, now, cfg = DEFAULTS) {
+function streakOf(/** @type {Trip[]} */ trips, /** @type {number} */ now, /** @type {CleanOut} */ cfg = DEFAULTS) {
   const today = istDay(now);
   const mine = (trips || []).filter((t) => t && num(t.exitAt) && istDay(t.exitAt) === today).sort((a, b) => a.exitAt - b.exitAt);
   let count = 0;
@@ -133,12 +136,12 @@ function streakOf(trips, now, cfg = DEFAULTS) {
 
 /**
  * Where the account stands against the shield right now.
- * @param a { cfg, capital, dayPnl, weekPnl (today included; null when unknown), trips (closed, this week), openNow (open intraday positions), now, lock }
- * @returns { enabled, capital, day{limit,loss,left}, week{limit,loss,left}, trade{cap}, streak, lock, breach, locked }
+ * @param a - { cfg, capital, dayPnl, weekPnl (today included; null when unknown), trips (closed, this week), openNow (open intraday positions), now, lock }
+ * Returns { enabled, capital, day{limit,loss,left}, week{limit,loss,left}, trade{cap}, streak, lock, breach, locked }
  */
-function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], openNow = 0, now, lock = null }) {
+function standing(/** @type {{ cfg: CleanOut, capital: number | null, dayPnl?: number, weekPnl?: number | null, trips?: Trip2[], openNow?: number, now: number, lock?: Lock | null }} */ { cfg, capital, dayPnl = 0, weekPnl = null, trips = [], openNow = 0, now, lock = null }) {
   const cap = num(capital) && capital > 0 ? capital : null;
-  const lim = (pct) => (cap && pct > 0 ? r2((cap * pct) / 100) : null);
+  const lim = (/** @type {number} */ pct) => (cap && pct > 0 ? r2((cap * pct) / 100) : null);
   const dayLimit = lim(cfg.dayLossPct);
   const weekLimit = lim(cfg.weekLossPct);
   const dayLoss = r2(Math.max(0, -(num(dayPnl) ? dayPnl : 0)));
@@ -166,7 +169,7 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], openNo
 
 /**
  * May this order go out? Only an order that ADDS risk is ever refused.
- * @param a {
+ * @param a - {
  *   cfg, st: standing(...), now,
  *   order: { side: "BUY"|"SELL", quantity, price (its own, or the server's reading), stop (named with the entry, or null), exchange, symbol },
  *   reduces: true when it closes or reduces what is held,
@@ -178,21 +181,21 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], openNo
  *   alike: { symbol: correlation of its daily returns with this stock's } for the open legs, where it could be read,
  *   charges: rupees for the round trip of an intraday share order out at its named stop, or null (not measured),
  * }
- * @returns { ok, code, message, checks: [{ id, ok, text }], risk: { loss, distance, named, allowed, maxQty } | null }
+ * Returns { ok, code, message, checks: [{ id, ok, text }], risk: { loss, distance, named, allowed, maxQty } | null }
  */
-function judge({ cfg, st, order, reduces = false, position = null, quote = null, open = null, charges = null, sectorOf = null, alike = null }) {
-  const checks = [];
-  const done = (ok, code = "", message = "", risk = null) => ({ ok, code, message, checks, risk });
+function judge(/** @type {JudgeArgs} */ { cfg, st, order, reduces = false, position = null, quote = null, open = null, charges = null, sectorOf = null, alike = null }) {
+  /** @type {{ id: string, ok: boolean, text: string }[]} */ const checks = [];
+  const done = (/** @type {boolean} */ ok, /** @type {string} */ code = "", /** @type {string} */ message = "", /** @type {Risk | null} */ risk = null) => ({ ok, code, message, checks, risk });
   if (!cfg.enabled) return done(true);
   if (reduces) {
     checks.push({ id: "reduces", ok: true, text: "It closes or reduces what you hold: the Loss Shield never blocks a way out." });
     return done(true);
   }
-  const no = (id, code, text, risk = null) => {
+  const no = (/** @type {string} */ id, /** @type {string} */ code, /** @type {string} */ text, /** @type {Risk | null} */ risk = null) => {
     checks.push({ id, ok: false, text });
     return done(false, code, `Loss Shield: ${text}`, risk);
   };
-  const yes = (id, text) => checks.push({ id, ok: true, text });
+  const yes = (/** @type {string} */ id, /** @type {string} */ text) => checks.push({ id, ok: true, text });
   const buy = order.side === "BUY";
   const sym = order.symbol || "This stock";
 
@@ -309,12 +312,29 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
  * unjudged, which is the one moment the shield is needed most (a broker that answers badly on a fast day). A new position is refused
  * instead; a way out never comes here (see judge: reduces).
  */
-function unread(what) {
+function unread(/** @type {string} */ what) {
   const text = `${what} So this order cannot be measured against your limits, and no new position is opened until it can. An order that closes what you hold still goes. Try again in a moment.`;
   return { ok: false, code: "shield_unread", message: `Loss Shield: ${text}`, checks: [{ id: "unread", ok: false, text }], risk: null };
 }
 
 /** Does any limit that is switched on need the capital? */
-const needsCapital = (cfg) => cfg.dayLossPct > 0 || cfg.weekLossPct > 0 || cfg.tradeLossPct > 0 || cfg.sectorLossPct > 0;
+const needsCapital = (/** @type {CleanOut} */ cfg) => cfg.dayLossPct > 0 || cfg.weekLossPct > 0 || cfg.tradeLossPct > 0 || cfg.sectorLossPct > 0;
 
 module.exports = { DEFAULTS, RANGE, MIN_STOP_PCT, ALIKE_FROM, clean, loosens, lockLive, streakOf, standing, judge, unread, needsCapital, istDay, weekStart };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./journal").ChargePartsOut} ChargePartsOut */
+/** @typedef {import("./journal").PricedParts} PricedParts */
+/** @typedef {import("./journal").Trip} Trip2 */
+/** @typedef {import("./service").AlikeOut} AlikeOut */
+/** @typedef {import("./service").OpenRiskOut} OpenRiskOut */
+/** @typedef {import("./service").ShieldStatusOut} ShieldStatusOut */
+/** @typedef {NonNullable<ReturnType<typeof clean>>} CleanOut */
+/** @typedef {{ enabled?: boolean, capital?: number, dayLossPct: number, weekLossPct: number, tradeLossPct: number, assumedStopPct: number, noAddToLoser?: boolean, countOpen?: boolean, afterCharges?: boolean, streak: number, coolMin: number, circuitPct: number, tradesPerDay: number, costPct: number, sectorMax: number, sectorLossPct: number, corrMax: number, exits?: boolean }} Input */
+/** @typedef {{ kind?: string, day?: string, reason?: string, week?: string, at?: string | number, net?: number, level?: number }} Lock */
+/** @typedef {{ key?: string, symbol?: string, exchange?: string, side?: string, qty?: number, maxQty?: number, entryAvg?: number, exitAvg?: number, entryAt?: number, exitAt: number, turnoverBuy?: number, turnoverSell?: number, pnl?: number, open?: boolean, fills?: number, product?: string, intraday?: boolean, sources?: string[], orderBrokerage?: number, orderShares?: ((string | number)[])[], orders?: number, holdMin?: number, charges?: number, chargesEst?: number, chargesPub?: number, partsEst?: ChargePartsOut, brokerage?: number, parts?: PricedParts, net: number, tags?: null, exc?: null }} Trip */
+/** @typedef {{ side: string, quantity: number, exchange: string, symbol: string, product: string, price: number | null, stop: number | null }} Order */
+/** @typedef {{ token: number, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number, avgPrice: number, buyQty: number, sellQty: number, upperCircuit: number, lowerCircuit: number, time: string, oi: number | null, oiHigh: null, oiLow: null, depth: { b: number[][], a: number[][] }, asOf: string }} Quote */
+/** @typedef {{ cfg: CleanOut, st: ShieldStatusOut | null, order: Order, reduces?: boolean, position?: { quantity: number, average: number, last: number } | null, quote?: Quote | null, open?: OpenRiskOut | null, charges?: number | null, sectorOf?: ((symbol: string) => string) | null, alike?: AlikeOut | null }} JudgeArgs */
+/** @typedef {{ loss: number, distance: number, named: boolean, allowed: number, maxQty: number }} Risk */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof standing>>["breach"]>} StandingBreach */

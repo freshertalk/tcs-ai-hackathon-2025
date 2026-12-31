@@ -20,8 +20,8 @@ const MIN_TAKEN = 60; // a session with fewer minutes read than this is passed o
 const MAX_PER_RUN = 40;
 const IST = 5.5 * 3600 * 1000;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const iso = (ms) => new Date(ms).toISOString();
+const { num } = require("./figures");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 const tick = () => new Promise((r) => setImmediate(r));
 
 class Nowcast {
@@ -30,7 +30,7 @@ class Nowcast {
    * @param recorder  the market recorder (recordedDates, openDate, dayOf) — or a function returning it
    * @param horizon   the forecaster (ready, storedTo, replay, model)
    */
-  constructor({ docs, recorder, horizon, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, recorder, horizon, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.recorder = recorder;
     this.horizon = horizon;
@@ -56,7 +56,7 @@ class Nowcast {
     return this._model;
   }
 
-  _save(m) {
+  _save(/** @type {Shape} */ m) {
     this._model = m;
     this._rev += 1;
     this.docs.write(MODEL, m);
@@ -94,8 +94,8 @@ class Nowcast {
     const last = this.model().lastDate || "";
     return rec
       .recordedDates()
-      .filter((d) => d.taken >= MIN_TAKEN && d.date > last && d.date <= to && d.date !== open)
-      .map((d) => d.date);
+      .filter((/** @type {{ date: string, taken: number }} */ d) => d.taken >= MIN_TAKEN && d.date > last && d.date <= to && d.date !== open)
+      .map((/** @type {{ date: string, taken: number }} */ d) => d.date);
   }
 
   /** For the supervisor: how many recorded sessions wait (0 while a run is on). */
@@ -108,7 +108,7 @@ class Nowcast {
     return this._job ? { ...this._job } : null;
   }
 
-  learn({ trigger = "itself" } = {}) {
+  learn(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this._job && !this._job.finishedAt) return Promise.resolve({ busy: true });
     const dates = this.pendingDates().slice(0, MAX_PER_RUN);
     if (!dates.length) return Promise.resolve({ days: 0 });
@@ -129,14 +129,14 @@ class Nowcast {
 
   /** The forecaster's usual miss and band multiplier for a target and regime, as the live forecast uses them. */
   _sdFn() {
-    let hm = null;
+    /** @type {Hm | null} */ let hm = null;
     try {
       hm = this.horizon && typeof this.horizon.model === "function" ? this.horizon.model() : null;
     } catch (_) {
       hm = null;
     }
     if (!hm || !Array.isArray(hm.resSd)) return () => null;
-    return (k, bucket, slot) => {
+    return /** @param {number} k @param {number} bucket @param {number} [slot] */ (k, bucket, slot) => {
       const row = hm.resSd[k];
       if (!row || !num(row[bucket])) return null;
       const S = Array.isArray(hm.bandK) && num(hm.bandK[k]) ? hm.bandK[k] : num(hm.bandScale) ? hm.bandScale : 1;
@@ -144,7 +144,8 @@ class Nowcast {
     };
   }
 
-  async _learn(dates) {
+  /** @returns {Promise<LearnResult>} */
+  async _learn(/** @type {string[]} */ dates) {
     const job = this._job;
     const r = typeof this.apart === "function" ? await this.apart(this, dates) : await this._work(dates);
     if (!r) {
@@ -156,13 +157,13 @@ class Nowcast {
     this._save(m);
     job.phase = "done";
     const s = N.summary(m);
-    const pct = (x) => (x === null || x === undefined ? "—" : `${x.toFixed(1)}%`);
+    const pct = (/** @type {number} */ x) => (x === null || x === undefined ? "—" : `${x.toFixed(1)}%`);
     this.log.log(`[nowcast] replayed ${learned} recorded session(s) to ${m.lastDate || "—"}: live-price update ${s.leads ? "LEADS" : "does not lead"} (${s.mode}); miss cut at 5–10 min ${pct(s.short.gainPct)}, at 15–30 min ${pct(s.long.gainPct)}, over ${s.short.n.toLocaleString("en-IN")} + ${s.long.n.toLocaleString("en-IN")} scored forecasts`);
     return { days: learned, to: m.lastDate, leads: s.leads };
   }
 
-  /** The arithmetic of a run: nothing is saved here. @returns { m: the new record, learned: sessions } */
-  async _work(dates) {
+  /** The arithmetic of a run: nothing is saved here. Returns { m: the new record, learned: sessions } */
+  async _work(/** @type {string[]} */ dates) {
     const job = this._job;
     const rec = this._rec();
     let m = JSON.parse(JSON.stringify(this.model()));
@@ -171,7 +172,7 @@ class Nowcast {
     for (const date of dates) {
       if (!this._ready()) break; // the forecaster lost its model meanwhile (it is retraining): the rest waits
       job.phase = `replaying ${date}`;
-      let day = null;
+      /** @type {Day | null} */ let day = null;
       try {
         day = await rec.dayOf(date);
       } catch (_) {
@@ -218,3 +219,28 @@ class Nowcast {
 }
 
 module.exports = { Nowcast, MODEL };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./horizon").Horizon>} Horizon2 */
+/** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder */
+/** @typedef {import("./market/tapeflow").EmptyDayFut} EmptyDayFut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs: FileDocs, recorder: Recorder, horizon: Horizon2, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ version: number, cells: CellRow[][], evidence: EvidenceRowRow[][], ll: { short: number[], long: number[] }, bins: { short: number[][], long: number[][] }, llN: { short: number, long: number }, mode: string, leads: boolean, days: number, rows: number, lastDate: string, history: HistoryRow[], changed: null }} Shape */
+/** @typedef {{ n: number, fl: number, oo: number, om: number, mm: number, oy: number, my: number, yy: number }} CellRow */
+/** @typedef {{ n: number, bar: number, bridge: number, fit: number, hitNow: number, hitBar: number, nd: number, coverBar: number, coverNow: number, nc: number }} EvidenceRowRow */
+/** @typedef {{ date: string, rows: number, short: number, long: number }} HistoryRow */
+/** @typedef {NonNullable<ReturnType<Nowcast["status"]>>} StatusOut */
+/** @typedef {{ version?: number, champion?: string, Wall?: number[][][], arena?: { n: number, se: number[][] }, stockCal?: StockCal, trainedAt?: string, lastDate?: string, stats?: Stats, W?: number[][], resSd: number[][], z70: number[], slope?: number[], bandScale: number, recipe?: number, market?: string, bandT?: number[][], bandK?: number[], temp?: number[], tempEv?: { n: number, ll: number[][] }, profiles?: Record<string, Profile>, seg?: Seg, live?: { bias: Record<string, never>, tilt: Record<string, never>, n: number }, validation?: Validation, learned?: { days: number, lastAt: string | null }, touch?: number[][][][], rows?: number, boost?: Boost }} Hm */
+/** @typedef {{ on: boolean, recs: Record<string, { pp: number, pa: number }>, se: number[], n: number }} StockCal */
+/** @typedef {{ w: number, n: number, xtx: number[], xty: number[], yy: number[] }} Stats */
+/** @typedef {{ sigma: number, day: number, beta: number, vol: number[], closes: ((string | number)[])[], n: number, lastDate: string }} Profile */
+/** @typedef {{ stats: Stats[], W: (number[][] | null)[], alpha: number[], evidence: { n: number, se: number[][] } }} Seg */
+/** @typedef {{ from: string, to: string, trainTo: string, sessions: number, stocks: number, examples: number, horizons: Horizon[], pooled: { h: number, skill: number, dirAcc: number }[], recipe: number, split: string, scales: string, choose: number, measure: number, chooseSessions: number, measureSessions: number }} Validation */
+/** @typedef {{ h: number, minutes: number, n: number, dirAcc: number, skill: number, missPct: number, naivePct: number, coverage: number, bins: object[] }} Horizon */
+/** @typedef {{ on: boolean[], trees: unknown[][], record: RecordRow[], trainedRows: number, features: number, trainedAt: string }} Boost */
+/** @typedef {{ trees: number, gainPick: number, gainJudge: number, judged: number, on: boolean }} RecordRow */
+/** @typedef {{ date: string, symbols?: string[], fut?: EmptyDayFut, cols: Record<string, Col>, taken: number, first: string, last?: string, slotsTaken?: number[], sec?: null[], failed?: number, extra?: number | null }} Day */
+/** @typedef {{ p: number[], v?: number[], a?: number[], b?: number[], s?: number[], fp?: number[], fv?: number[], oi?: number[] }} Col */
+/** @typedef {{ days: number, to?: string, leads?: boolean, reason?: string, ok?: boolean, trained?: boolean, trainedAt?: string, trainedTo?: string, sessions?: number, testSessions?: number, stocks?: number, rows?: number, busy?: boolean, error?: string, history?: { stocks: number, sessions: number, to: string }, calls?: number, on?: boolean }} LearnResult */

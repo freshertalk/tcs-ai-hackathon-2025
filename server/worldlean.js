@@ -12,8 +12,8 @@
 // It reads the market. It never trades. Its look runs on the price alerts' timer (alertWatch.beside).
 
 const IST = 5.5 * 3600 * 1000;
-const today = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minutesNow = (ms) => Math.floor(((ms + IST) % 86400000) / 60000);
+const today = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const minutesNow = (/** @type {number} */ ms) => Math.floor(((ms + IST) % 86400000) / 60000);
 const DOC = "market/world-lean.json";
 const KEEP = 250; // sessions
 const NEED = { days: 30, z: 3 }; // proven: this many days with a lean, and this far above one in two: the desk's one bar (market/standing.js). Looked at every day, 1.64 let a coin pass one time in four (1 Jan 2027)
@@ -22,11 +22,10 @@ const FROM = 9 * 60;
 const TO = 9 * 60 + 14;
 const CHECK = 15 * 60 + 40;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("./figures");
 
-/** The count over the kept days. @param days [{ date, score, dayPct }] */
-function recordOf(days) {
+/** The count over the kept days. @param days - [{ date, score, dayPct }] */
+function recordOf(/** @type {Day[]} */ days) {
   const led = days.filter((d) => Math.abs(d.score) >= LEAN && num(d.dayPct));
   const right = led.filter((d) => d.dayPct !== 0 && d.score > 0 === d.dayPct > 0).length;
   const n = led.length;
@@ -43,8 +42,13 @@ class WorldLean {
    * @param forecast () => the NSE forecast from the world (MarketService.marketForecast)
    * @param daily    (id) => an index's daily candles (MarketService.indexDaily)
    */
-  constructor({ forecast, daily, docs, isTradingDay = () => true, now = () => Date.now(), log = console }) {
-    Object.assign(this, { forecast, daily, docs, isTradingDay, now, log });
+  constructor(/** @type {ConstructorArgs} */ { forecast, daily, docs, isTradingDay = () => true, now = () => Date.now(), log = console }) {
+    this.forecast = forecast;
+    this.daily = daily;
+    this.docs = docs;
+    this.isTradingDay = isTradingDay;
+    this.now = now;
+    this.log = log;
     this._tryAt = 0;
     this._rec = null;
   }
@@ -53,7 +57,7 @@ class WorldLean {
     const d = this.docs.read(DOC, null);
     return d && Array.isArray(d.days) ? d.days : [];
   }
-  _save(days) {
+  _save(/** @type {Day2[]} */ days) {
     this.docs.write(DOC, { days: days.slice(-KEEP) });
     this._rec = null;
   }
@@ -70,8 +74,8 @@ class WorldLean {
     const date = today(now);
     const min = minutesNow(now);
     const days = this._days();
-    const morning = min >= FROM && min <= TO && this.isTradingDay(date) && !days.some((d) => d.date === date);
-    const evening = !morning && (min >= CHECK || min < FROM) && days.some((d) => !num(d.dayPct) && (d.date < date || min >= CHECK));
+    const morning = min >= FROM && min <= TO && this.isTradingDay(date) && !days.some((/** @type {Day} */ d) => d.date === date);
+    const evening = !morning && (min >= CHECK || min < FROM) && days.some((/** @type {Day} */ d) => !num(d.dayPct) && (d.date < date || min >= CHECK));
     if ((!morning && !evening) || now - this._tryAt < (morning ? 60000 : 20 * 60000)) return;
     this._tryAt = now;
     try {
@@ -80,9 +84,9 @@ class WorldLean {
         if (f && f.available && f.lean && num(f.lean.score)) this._save([...this._days(), { date, at: new Date(now).toISOString(), score: f.lean.score, agreement: f.lean.agreement ?? null, gapPct: f.open ? r2(f.open.gapPct) : null }]);
         return;
       }
-      const by = new Map(((await this.daily("NIFTY", { fromMs: now - 20 * 86400000 })) || []).map((c) => [String(c.t).slice(0, 10), c]));
+      const by = new Map(((await this.daily("NIFTY", { fromMs: now - 20 * 86400000 })) || []).map((/** @type {DayBar} */ c) => [String(c.t).slice(0, 10), c]));
       let changed = false;
-      const next = this._days().map((d) => {
+      const next = this._days().map((/** @type {Day} */ d) => {
         const c = by.get(d.date);
         if (num(d.dayPct) || !c || !(c.o > 0) || (d.date === date && min < CHECK)) return d;
         changed = true;
@@ -96,3 +100,11 @@ class WorldLean {
 }
 
 module.exports = { WorldLean, recordOf, DOC, NEED, LEAN };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<WorldLean["_days"]>>[number] & { dayPct?: number }} Day */
+/** @typedef {{ forecast: () => unknown, daily: (id: string, o: unknown) => unknown, docs: FileDocs, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ date: string, at: string, score: number, agreement: number, gapPct: number, dayPct?: number }} Day2 */

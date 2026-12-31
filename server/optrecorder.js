@@ -30,10 +30,9 @@ const TRIES = 3; // a minute whose reading failed is asked for again, ten second
 const IST = 5.5 * 3600 * 1000;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const iso = (ms) => new Date(ms).toISOString();
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const weekday = (date) => {
+const { num, istDate } = require("./figures");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
@@ -43,7 +42,7 @@ class OptionRecorder {
    * @param market    the MarketService (_call(k => k.quotes(keys)), derivatives(), mode(), watchlist())
    * @param universe  () → the NIFTY 100 symbols
    */
-  constructor({ market, docs, universe = () => [], isTradingDay = weekday, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, universe = () => [], isTradingDay = weekday, now = () => Date.now(), log = console }) {
     this.market = market;
     this.docs = docs;
     this.universe = universe;
@@ -52,7 +51,7 @@ class OptionRecorder {
     this.log = log;
     this.timer = null;
     this.day = null;
-    this.plans = new Map(); // name → plan (today's)
+    /** @type {Map<string, unknown>} */ this.plans = new Map(); // name → plan (today's)
     this._slot = -1;
     this._dirty = false;
     this._savedAt = 0;
@@ -60,7 +59,7 @@ class OptionRecorder {
     this._idx = null;
     this._rev = 0;
     this.lastError = "";
-    this.stats = { rounds: 0, failed: 0, lastAt: null, lastChains: 0, lastMs: 0, requests: 0 };
+    /** @type {StatsState} */ this.stats = { rounds: 0, failed: 0, lastAt: null, lastChains: 0, lastMs: 0, requests: 0 };
   }
 
   _connected() {
@@ -86,9 +85,9 @@ class OptionRecorder {
   }
 
   /** F&O stocks to read: the NIFTY 100 and the watchlist, those that have options. */
-  _stocks(list) {
+  _stocks(/** @type {ListRow[]} */ list) {
     const fno = new Set(list.filter((x) => x.y === "CE").map((x) => x.n));
-    const set = new Set();
+    /** @type {Set<string>} */ const set = new Set();
     for (const src of [() => this.universe() || [], () => (this.market.watchlist ? this.market.watchlist() : [])]) {
       try {
         for (const s of src()) if (SYMBOL_RE.test(s) && fno.has(s)) set.add(s);
@@ -99,17 +98,17 @@ class OptionRecorder {
     return [...set].slice(0, MAX_STOCKS);
   }
 
-  async _quotes(keys) {
+  async _quotes(/** @type {string[]} */ keys) {
     const raw = {};
     for (let i = 0; i < keys.length; i += CHUNK) {
       this.stats.requests += 1;
-      Object.assign(raw, await this.market._call((k) => k.quotes(keys.slice(i, i + CHUNK))));
+      Object.assign(raw, await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(keys.slice(i, i + CHUNK))));
     }
     return raw;
   }
 
   /** One round: the indices always, the stocks on every fifth minute; kept under the minute it came back in. @returns chains recorded */
-  async round(slot) {
+  async round(/** @type {number} */ slot) {
     const day = this.day;
     if (!day) return 0;
     const started = this.now();
@@ -127,9 +126,9 @@ class OptionRecorder {
     const names = [...INDEXES, ...(slot % STOCK_EVERY === 0 ? this._stocks(list) : [])];
     try {
       // the prices first, to centre the strikes
-      const spotKey = (n) => `NSE:${OT.INDEX_SPOT[n] || n}`;
+      const spotKey = (/** @type {string} */ n) => `NSE:${OT.INDEX_SPOT[n] || n}`;
       const spots = await this._quotes(names.map(spotKey));
-      const plans = [];
+      /** @type {{ plan: Plan, sp: number }[]} */ const plans = [];
       for (const n of names) {
         const q = spots[spotKey(n)];
         const sp = q && num(q.last) && q.last > 0 ? q.last : null;
@@ -150,7 +149,7 @@ class OptionRecorder {
       if (then >= 0) for (const { plan, sp } of plans) if (OT.put(day, plan, then, OT.reading(plan, sp, raw, got), at)) n += 1;
       if (n) {
         this._slot = then;
-        if (!day.slots) day.slots = [...new Set(Object.values(day.chains).flatMap((c) => c.rows.map((r) => r.slot)))];
+        if (!day.slots) day.slots = [...new Set(Object.values(day.chains).flatMap((c) => c.rows.map((/** @type {Shape} */ r) => r.slot)))];
         if (!day.slots.includes(then)) day.slots.push(then);
         this._dirty = true;
         this.stats.rounds += 1;
@@ -171,7 +170,7 @@ class OptionRecorder {
     }
   }
 
-  async _open(date) {
+  async _open(/** @type {string} */ date) {
     let day = null;
     const rec = typeof this.docs.coldGet === "function" ? await this.docs.coldGet(COLD, date) : null; // not answered: the next tick asks again
     try {
@@ -198,9 +197,9 @@ class OptionRecorder {
     // the closing summary per underlying, for the IV percentile
     const closes = this.docs.read(DAYS, {}) || {};
     for (const [name, c] of Object.entries(OT.closeOf(day))) {
-      const list = (closes[name] || []).filter((x) => x.date !== c.date);
+      const list = (closes[name] || []).filter((/** @type {Shape2} */ x) => x.date !== c.date);
       list.push(c);
-      list.sort((a, z) => (a.date < z.date ? -1 : 1));
+      list.sort((/** @type {number} */ a, /** @type {number} */ z) => (a.date < z.date ? -1 : 1));
       closes[name] = list.slice(-KEEP_CLOSES);
     }
     this.docs.write(DAYS, closes);
@@ -265,19 +264,19 @@ class OptionRecorder {
     if (this._dirty) await this._save().catch(() => {});
   }
 
-  async dayOf(date) {
+  async dayOf(/** @type {string} */ date) {
     if (this.day && this.day.date === date) return this.day;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || typeof this.docs.coldGet !== "function") return null;
     return OT.unpack(await this.docs.coldGet(COLD, date));
   }
 
-  async csv(date) {
+  async csv(/** @type {string} */ date) {
     const day = await this.dayOf(date);
     return day ? OT.csv(day) : null;
   }
 
   /** An underlying's kept closes and where today's ATM IV ranks among them. */
-  history(symbol) {
+  history(/** @type {string} */ symbol) {
     const name = { "NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY" }[symbol] || symbol;
     const closes = ((this.docs.read(DAYS, {}) || {})[name] || []).slice(-252);
     let nowIv = null;
@@ -319,3 +318,18 @@ class OptionRecorder {
 }
 
 module.exports = { OptionRecorder, COLD, DAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./market/optiontape").PlanOneCe} PlanOneCe */
+/** @typedef {import("./market/optiontape").PlanOnePe} PlanOnePe */
+/** @typedef {import("./market/optiontape").ReadingSum} ReadingSum */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<Awaited<ReturnType<OptionRecorder["_quotes"]>>>} QuotesOut */
+/** @typedef {{ market: MarketService, docs: FileDocs, universe?: () => unknown, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ n: string, y: string, e: string, k: number, s: string, l: number }} ListRow */
+/** @typedef {{ slot: number, set: number, sp: number, fu: number, foi: number, ce: number[][], pe: number[][], sum: ReadingSum }} Shape */
+/** @typedef {{ date: string, spot: number, atmIv: number, pcr: number, maxPain: number, straddle: number, skew: number, foi: number }} Shape2 */
+/** @typedef {{ rounds: number, failed: number, lastAt: string | null, lastChains: number, lastMs: number, requests: number }} StatsState */
+/** @typedef {{ name: string, spot: string, exp: string, fut: string, lot: number, strikes: number[], ce: PlanOneCe, pe: PlanOnePe, centre: number, date: string }} Plan */

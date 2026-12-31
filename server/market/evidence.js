@@ -62,21 +62,19 @@ const LEDGER_Z = 2.5; // …and its average must stand this many standard errors
 const DECAY_DAY = H.DECAY_DAY;
 const TIERS = ["strong", "clear", "slight"];
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2, r4 } = require("../figures");
 const { onBand } = require("./ticks"); // the step of the stock's price band
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
-const sgn = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
-const px = (x) => (num(x) ? onBand(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
-const pc0 = (p) => `${Math.round(p * 100)}%`;
-const qty = (n) => (num(n) ? Math.round(n).toLocaleString("en-IN") : "—");
-const sp = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
+const clip = (/** @type {number} */ x, /** @type {number} */ a) => (x > a ? a : x < -a ? -a : x);
+const sgn = (/** @type {number} */ x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
+const px = (/** @type {number} */ x) => (num(x) ? onBand(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+const pc0 = (/** @type {number} */ p) => `${Math.round(p * 100)}%`;
+const qty = (/** @type {number} */ n) => (num(n) ? Math.round(n).toLocaleString("en-IN") : "—");
+const sp = (/** @type {number} */ x, /** @type {number} */ d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
 
 /* ================================================================================ a session, prepared */
 
 /** An exponential average that starts at the first value (no empty warm-up: a session has only 75 bars). */
-function emaSeed(values, n) {
+function emaSeed(/** @type {number[]} */ values, /** @type {number} */ n) {
   const k = 2 / (n + 1);
   const out = new Array(values.length);
   let e = values[0];
@@ -90,9 +88,9 @@ function emaSeed(values, n) {
 /**
  * Everything the witnesses read, worked out once for a session's bars so far.
  * @param rawBars  the session's 5-minute bars (cleaned here)
- * @param ctx      { sigma, day, beta, vol[75], prevClose, prevHigh, prevLow, mkt: Float64Array|null } — the forecaster's own context
+ * @param ctx - { sigma, day, beta, vol[75], prevClose, prevHigh, prevLow, mkt: Float64Array|null } — the forecaster's own context
  */
-function prep(rawBars, ctx = {}) {
+function prep(/** @type {Bar[]} */ rawBars, /** @type {Ctx} */ ctx = {}) {
   const bars = H.cleanBars(rawBars);
   const n = bars.length;
   if (!n) return null;
@@ -147,7 +145,7 @@ function prep(rawBars, ctx = {}) {
     }
   }
   // the opening range (first 15 minutes) and the first hour: known once those bars are over
-  const rangeOf = (lastSlot) => {
+  const rangeOf = (/** @type {number} */ lastSlot) => {
     let h = -Infinity;
     let l = Infinity;
     let at = -1;
@@ -226,11 +224,11 @@ function prep(rawBars, ctx = {}) {
 
 /* ================================================================================ the bar witnesses */
 
-const rng = (b) => b.h - b.l;
-const upWick = (b) => b.h - Math.max(b.o, b.c);
-const dnWick = (b) => Math.min(b.o, b.c) - b.l;
-const bodyOf = (b) => Math.abs(b.c - b.o);
-const crossed = (P, i, level, margin, vol = 0) => {
+const rng = (/** @type {Shape} */ b) => b.h - b.l;
+const upWick = (/** @type {Shape} */ b) => b.h - Math.max(b.o, b.c);
+const dnWick = (/** @type {Shape} */ b) => Math.min(b.o, b.c) - b.l;
+const bodyOf = (/** @type {Shape} */ b) => Math.abs(b.c - b.o);
+const crossed = (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ level, /** @type {number} */ margin, /** @type {number} */ vol = 0) => {
   if (!num(level) || i < 1) return 0;
   const m = margin * P.u[i];
   if (P.rvol[i] < vol) return 0;
@@ -238,7 +236,7 @@ const crossed = (P, i, level, margin, vol = 0) => {
   if (P.c[i] < level - m && P.c[i - 1] >= level - m) return -1;
   return 0;
 };
-const side = (s, up, down) => (s > 0 ? up : down);
+const side = (/** @type {number} */ s, /** @type {string} */ up, /** @type {string} */ down) => (s > 0 ? up : down);
 
 /**
  * Every bar witness: `ev(P, i)` is what the bar says by itself (+1 up, −1 down, 0 nothing); a witness with `hold` keeps
@@ -248,13 +246,13 @@ const WITS = [
   {
     id: "orbBreak", fam: "Breakout", name: "Opening-range breakout", hold: 3,
     what: "A close beyond the first 15 minutes' high or low on above-usual volume. The oldest day-trading rule there is: the side that wins the opening range tends to keep the day.",
-    ev: (P, i) => (P.orAt < 0 || i < P.orAt ? 0 : crossed(P, i, P.c[i] > P.orH ? P.orH : P.orL, 0.2, 1.2) * (P.c[i] > P.orH || P.c[i] < P.orL ? 1 : 0)),
-    say: (P, i, s) => `closed ${side(s, "above", "below")} the opening range (${px(P.orL)}–${px(P.orH)}) on ${r2(P.rvol[i])}× usual volume`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (P.orAt < 0 || i < P.orAt ? 0 : crossed(P, i, P.c[i] > P.orH ? P.orH : P.orL, 0.2, 1.2) * (P.c[i] > P.orH || P.c[i] < P.orL ? 1 : 0)),
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `closed ${side(s, "above", "below")} the opening range (${px(P.orL)}–${px(P.orH)}) on ${r2(P.rvol[i])}× usual volume`,
   },
   {
     id: "orbFail", fam: "Reversal", name: "Failed opening-range break (trap)", hold: 3,
     what: "The price looked beyond the opening range and came back inside. Breakout buyers are trapped and their stops feed the move the other way.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (P.orAt < 0 || i < P.orAt + 1) return 0;
       let above = false;
       let below = false;
@@ -267,18 +265,18 @@ const WITS = [
       if (below && P.c[i] > P.orL + m && P.c[i - 1] <= P.orL + m) return 1;
       return 0;
     },
-    say: (P, i, s) => `went ${side(s, "below", "above")} the opening range and came back ${side(s, "above", "below")} ${px(s > 0 ? P.orL : P.orH)}`,
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `went ${side(s, "below", "above")} the opening range and came back ${side(s, "above", "below")} ${px(s > 0 ? P.orL : P.orH)}`,
   },
   {
     id: "ibBreak", fam: "Breakout", name: "First-hour range break", hold: 3,
     what: "A close beyond the first hour's high or low (the market-profile school's initial balance): the day is extending its range.",
-    ev: (P, i) => (P.ibAt < 0 || i < P.ibAt ? 0 : P.c[i] > P.ibH ? Math.max(0, crossed(P, i, P.ibH, 0.2)) : P.c[i] < P.ibL ? Math.min(0, crossed(P, i, P.ibL, 0.2)) : 0),
-    say: (P, i, s) => `closed ${side(s, "above", "below")} the first hour's ${side(s, "high", "low")} ${px(s > 0 ? P.ibH : P.ibL)}`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (P.ibAt < 0 || i < P.ibAt ? 0 : P.c[i] > P.ibH ? Math.max(0, crossed(P, i, P.ibH, 0.2)) : P.c[i] < P.ibL ? Math.min(0, crossed(P, i, P.ibL, 0.2)) : 0),
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `closed ${side(s, "above", "below")} the first hour's ${side(s, "high", "low")} ${px(s > 0 ? P.ibH : P.ibL)}`,
   },
   {
     id: "vwapTrend", fam: "Trend", name: "Holding one side of VWAP", hold: 1,
     what: "Eight closes in a row on one side of VWAP while VWAP itself moves that way: institutions are being filled on that side, the mark of a trend day.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 8) return 0;
       let up = true;
       let down = true;
@@ -288,12 +286,12 @@ const WITS = [
       }
       return up && P.vwap[i] > P.vwap[i - 6] ? 1 : down && P.vwap[i] < P.vwap[i - 6] ? -1 : 0;
     },
-    say: (P, i, s) => `the last 8 closes are all ${side(s, "above", "below")} VWAP ${px(P.vwap[i])}, and VWAP is ${side(s, "rising", "falling")}`,
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `the last 8 closes are all ${side(s, "above", "below")} VWAP ${px(P.vwap[i])}, and VWAP is ${side(s, "rising", "falling")}`,
   },
   {
     id: "vwapPull", fam: "Pullback", name: "Pullback to VWAP in a trend", hold: 2,
     what: "In a move that has stayed on one side of VWAP, the price came back to VWAP and closed away from it again. The classic lower-risk entry with the trend.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 12) return 0;
       let above = 0;
       for (let j = i - 11; j <= i; j += 1) if (P.c[j] > P.vwap[j]) above += 1;
@@ -303,28 +301,28 @@ const WITS = [
       if (above <= 3 && P.c[i] < P.c[i - 12] && Math.max(b.h, P.bars[i - 1].h) >= P.vwap[i] - m && b.c < P.vwap[i] && b.c < b.o) return -1;
       return 0;
     },
-    say: (P, i, s) => `came back to VWAP ${px(P.vwap[i])} in ${side(s, "an up", "a down")}-move and closed ${side(s, "up", "down")} from it`,
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `came back to VWAP ${px(P.vwap[i])} in ${side(s, "an up", "a down")}-move and closed ${side(s, "up", "down")} from it`,
   },
   {
     id: "vwapCross", fam: "Trend", name: "VWAP reclaimed or lost", hold: 2,
     what: "A close across VWAP on at least usual volume: the day's average buyer has just gone from losing to winning (or the reverse).",
-    ev: (P, i) => (i < 3 ? 0 : crossed(P, i, P.vwap[i], 0.3, 1)),
-    say: (P, i, s) => `closed ${side(s, "back above", "below")} VWAP ${px(P.vwap[i])} on ${r2(P.rvol[i])}× usual volume`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i < 3 ? 0 : crossed(P, i, P.vwap[i], 0.3, 1)),
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `closed ${side(s, "back above", "below")} VWAP ${px(P.vwap[i])} on ${r2(P.rvol[i])}× usual volume`,
   },
   {
     id: "vwapBand", fam: "Reversal", name: "Stretched beyond the VWAP band", hold: 1,
     what: "Two volume-weighted standard deviations from VWAP. Prices that far from the day's average tend to be pulled back toward it, unless the day is a strong trend.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 6 || !(P.vsd[i] > 0.5 * P.u[i])) return 0;
       const z = (P.c[i] - P.vwap[i]) / P.vsd[i];
       return z >= 2 ? -1 : z <= -2 ? 1 : 0;
     },
-    say: (P, i, s) => `${r2(Math.abs((P.c[i] - P.vwap[i]) / P.vsd[i]))} band-widths ${side(s, "below", "above")} VWAP ${px(P.vwap[i])}`,
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `${r2(Math.abs((P.c[i] - P.vwap[i]) / P.vsd[i]))} band-widths ${side(s, "below", "above")} VWAP ${px(P.vwap[i])}`,
   },
   {
     id: "emaPull", fam: "Pullback", name: "Pullback to the 20 EMA", hold: 2,
     what: "With the 9 EMA over a rising 20 EMA, the price dipped to the 20 EMA and closed back over the 9. The trend trader's bread and butter.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 10) return 0;
       const b = P.bars[i];
       const m = 0.3 * P.u[i];
@@ -332,51 +330,51 @@ const WITS = [
       if (P.ema9[i] < P.ema20[i] && P.ema20[i] < P.ema20[i - 3] && Math.max(b.h, P.bars[i - 1].h) >= P.ema20[i] - m && b.c < P.ema9[i] && b.c < b.o) return -1;
       return 0;
     },
-    say: (P, i, s) => `tested the 20 EMA ${px(P.ema20[i])} and closed ${side(s, "above", "below")} the 9 EMA ${px(P.ema9[i])}`,
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `tested the 20 EMA ${px(P.ema20[i])} and closed ${side(s, "above", "below")} the 9 EMA ${px(P.ema9[i])}`,
   },
   {
     id: "emaCross", fam: "Trend", name: "9 EMA crossing the 20 EMA", hold: 3,
     what: "The fast average crossing the slow one: the short-term trend has changed side.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 6) return 0;
       const d1 = P.ema9[i] - P.ema20[i];
       const d0 = P.ema9[i - 1] - P.ema20[i - 1];
       return d0 <= 0 && d1 > 0 ? 1 : d0 >= 0 && d1 < 0 ? -1 : 0;
     },
-    say: (P, i, s) => `the 9 EMA crossed ${side(s, "above", "below")} the 20 EMA near ${px(P.ema20[i])}`,
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `the 9 EMA crossed ${side(s, "above", "below")} the 20 EMA near ${px(P.ema20[i])}`,
   },
   {
     id: "stFlip", fam: "Trend", name: "Supertrend flip", hold: 3,
     what: "Supertrend (10, 3) changed side: the price closed through an ATR-based trailing line. Among the most-followed signals on Indian intraday charts.",
-    ev: (P, i) => (i >= 1 && P.st.dir[i] !== null && P.st.dir[i - 1] !== null && P.st.dir[i] !== P.st.dir[i - 1] ? P.st.dir[i] : 0),
-    say: (P, i, s) => `Supertrend turned ${side(s, "up", "down")} (line ${px(P.st.line[i])})`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i >= 1 && P.st.dir[i] !== null && P.st.dir[i - 1] !== null && P.st.dir[i] !== P.st.dir[i - 1] ? P.st.dir[i] : 0),
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `Supertrend turned ${side(s, "up", "down")} (line ${px(P.st.line[i])})`,
   },
   {
     id: "macdCross", fam: "Trend", name: "MACD histogram through zero", hold: 2,
     what: "MACD (12, 26, 9) crossing its signal line: momentum has changed sign.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       const h = P.macd.hist;
       if (i < 1 || !num(h[i]) || !num(h[i - 1])) return 0;
       return h[i - 1] <= 0 && h[i] > 0 ? 1 : h[i - 1] >= 0 && h[i] < 0 ? -1 : 0;
     },
-    say: (P, i, s) => `MACD crossed ${side(s, "above", "below")} its signal line`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `MACD crossed ${side(s, "above", "below")} its signal line`,
   },
   {
     id: "adxTrend", fam: "Trend", name: "ADX trend strength", hold: 1,
     what: "ADX above 25 and rising says a trend is on and strengthening; +DI against −DI says which way.",
-    ev: (P, i) => (i >= 3 && num(P.adx.adx[i]) && num(P.adx.adx[i - 3]) && P.adx.adx[i] >= 25 && P.adx.adx[i] > P.adx.adx[i - 3] ? sgn(P.adx.plusDI[i] - P.adx.minusDI[i]) : 0),
-    say: (P, i, s) => `ADX ${r2(P.adx.adx[i])} and rising, ${side(s, "+DI over −DI", "−DI over +DI")}`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i >= 3 && num(P.adx.adx[i]) && num(P.adx.adx[i - 3]) && P.adx.adx[i] >= 25 && P.adx.adx[i] > P.adx.adx[i - 3] ? sgn(P.adx.plusDI[i] - P.adx.minusDI[i]) : 0),
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `ADX ${r2(P.adx.adx[i])} and rising, ${side(s, "+DI over −DI", "−DI over +DI")}`,
   },
   {
     id: "pdBreak", fam: "Breakout", name: "Yesterday's high or low broken", hold: 3,
     what: "A close beyond yesterday's high or low: the level every chart shows, and where yesterday's traders have their stops.",
-    ev: (P, i) => (P.pdH === null ? 0 : P.c[i] > P.pdH ? Math.max(0, crossed(P, i, P.pdH, 0.2)) : P.c[i] < P.pdL ? Math.min(0, crossed(P, i, P.pdL, 0.2)) : 0),
-    say: (P, i, s) => `closed ${side(s, "above yesterday's high", "below yesterday's low")} ${px(s > 0 ? P.pdH : P.pdL)}`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (P.pdH === null ? 0 : P.c[i] > P.pdH ? Math.max(0, crossed(P, i, P.pdH, 0.2)) : P.c[i] < P.pdL ? Math.min(0, crossed(P, i, P.pdL, 0.2)) : 0),
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `closed ${side(s, "above yesterday's high", "below yesterday's low")} ${px(s > 0 ? P.pdH : P.pdL)}`,
   },
   {
     id: "pdReject", fam: "Reversal", name: "Rejected at yesterday's high or low", hold: 2,
     what: "The price reached yesterday's high (or low) and was thrown back, leaving a wick: the level held.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (P.pdH === null) return 0;
       const b = P.bars[i];
       const r = rng(b);
@@ -385,79 +383,79 @@ const WITS = [
       if (b.l <= P.pdL && b.c > P.pdL + 0.3 * P.u[i] && dnWick(b) >= 0.4 * r) return 1;
       return 0;
     },
-    say: (P, i, s) => `touched yesterday's ${side(s, "low", "high")} ${px(s > 0 ? P.pdL : P.pdH)} and was turned back`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `touched yesterday's ${side(s, "low", "high")} ${px(s > 0 ? P.pdL : P.pdH)} and was turned back`,
   },
   {
     id: "cprSide", fam: "Trend", name: "Side of the central pivot range", hold: 1,
     what: "Above the central pivot range (from yesterday's high, low and close) the day's bias is up; below it, down. The first thing an Indian intraday desk marks.",
-    ev: (P, i) => (!P.piv ? 0 : P.c[i] > P.piv.top + 0.2 * P.u[i] ? 1 : P.c[i] < P.piv.bottom - 0.2 * P.u[i] ? -1 : 0),
-    say: (P, i, s) => `${side(s, "above", "below")} the central pivot range (${px(P.piv.bottom)}–${px(P.piv.top)})`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (!P.piv ? 0 : P.c[i] > P.piv.top + 0.2 * P.u[i] ? 1 : P.c[i] < P.piv.bottom - 0.2 * P.u[i] ? -1 : 0),
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `${side(s, "above", "below")} the central pivot range (${px(P.piv.bottom)}–${px(P.piv.top)})`,
   },
   {
     id: "camFade", fam: "Reversal", name: "Camarilla H3 / L3 rejection", hold: 2,
     what: "Camarilla's third level is where range days turn: a touch of H3 that closes back under it is faded, and L3 the same from below.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (!P.cam) return 0;
       const b = P.bars[i];
       if (b.h >= P.cam.h3 && b.c < P.cam.h3 && b.c < b.o) return -1;
       if (b.l <= P.cam.l3 && b.c > P.cam.l3 && b.c > b.o) return 1;
       return 0;
     },
-    say: (P, i, s) => `turned back from Camarilla ${side(s, "L3", "H3")} ${px(s > 0 ? P.cam.l3 : P.cam.h3)}`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `turned back from Camarilla ${side(s, "L3", "H3")} ${px(s > 0 ? P.cam.l3 : P.cam.h3)}`,
   },
   {
     id: "camBreak", fam: "Breakout", name: "Camarilla H4 / L4 break", hold: 3,
     what: "A close beyond Camarilla's fourth level: the range has failed and the day has become a trend.",
-    ev: (P, i) => (!P.cam ? 0 : P.c[i] > P.cam.h4 ? Math.max(0, crossed(P, i, P.cam.h4, 0.2)) : P.c[i] < P.cam.l4 ? Math.min(0, crossed(P, i, P.cam.l4, 0.2)) : 0),
-    say: (P, i, s) => `closed ${side(s, "above Camarilla H4", "below Camarilla L4")} ${px(s > 0 ? P.cam.h4 : P.cam.l4)}`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (!P.cam ? 0 : P.c[i] > P.cam.h4 ? Math.max(0, crossed(P, i, P.cam.h4, 0.2)) : P.c[i] < P.cam.l4 ? Math.min(0, crossed(P, i, P.cam.l4, 0.2)) : 0),
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `closed ${side(s, "above Camarilla H4", "below Camarilla L4")} ${px(s > 0 ? P.cam.h4 : P.cam.l4)}`,
   },
   {
     id: "gapGo", fam: "Breakout", name: "Gap and go", hold: 1,
     what: "A real gap at the open that the first hours extend beyond the opening range: the news is being bought (or sold), not faded.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       const s = P.bars[i].s;
       if (P.gap === null || P.orAt < 0 || s < 3 || s > 24 || Math.abs(P.gap) < 0.3 * P.dayR) return 0;
       return P.gap > 0 && P.c[i] > P.orH ? 1 : P.gap < 0 && P.c[i] < P.orL ? -1 : 0;
     },
-    say: (P, i, s) => `gapped ${side(s, "up", "down")} ${sp(P.gap * 100)} and is ${side(s, "above", "below")} the opening range`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `gapped ${side(s, "up", "down")} ${sp(P.gap * 100)} and is ${side(s, "above", "below")} the opening range`,
   },
   {
     id: "gapFill", fam: "Reversal", name: "Gap being filled", hold: 1,
     what: "A gap that loses its opening range heads back to yesterday's close more often than not: the gap is being filled.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       const s = P.bars[i].s;
       if (P.gap === null || P.orAt < 0 || s < 3 || s > 24 || Math.abs(P.gap) < 0.3 * P.dayR) return 0;
       return P.gap > 0 && P.c[i] < P.orL && P.c[i] > P.prevClose ? -1 : P.gap < 0 && P.c[i] > P.orH && P.c[i] < P.prevClose ? 1 : 0;
     },
-    say: (P, i, s) => `gapped ${side(s, "down", "up")} ${sp(P.gap * 100)}, lost its opening range and is heading for yesterday's close ${px(P.prevClose)}`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `gapped ${side(s, "down", "up")} ${sp(P.gap * 100)}, lost its opening range and is heading for yesterday's close ${px(P.prevClose)}`,
   },
   {
     id: "nr7Break", fam: "Breakout", name: "Break of a narrow bar (NR7)", hold: 2,
     what: "After the narrowest bar of the last seven, the next close beyond it: quiet is followed by movement (Crabel's volatility contraction).",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 7) return 0;
       const r = rng(P.bars[i - 1]);
       for (let j = i - 7; j < i - 1; j += 1) if (rng(P.bars[j]) < r) return 0;
       return P.c[i] > P.bars[i - 1].h ? 1 : P.c[i] < P.bars[i - 1].l ? -1 : 0;
     },
-    say: (P, i, s) => `broke ${side(s, "above", "below")} the narrowest bar of the last seven`,
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `broke ${side(s, "above", "below")} the narrowest bar of the last seven`,
   },
   {
     id: "insideBreak", fam: "Breakout", name: "Inside-bar break", hold: 2,
     what: "A bar wholly inside the one before it, then a close beyond that mother bar: indecision resolved.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 2) return 0;
       const a = P.bars[i - 2];
       const b = P.bars[i - 1];
       if (!(b.h <= a.h && b.l >= a.l)) return 0;
       return P.c[i] > a.h ? 1 : P.c[i] < a.l ? -1 : 0;
     },
-    say: (P, i, s) => `closed ${side(s, "above", "below")} an inside bar's mother bar`,
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `closed ${side(s, "above", "below")} an inside bar's mother bar`,
   },
   {
     id: "sqzBreak", fam: "Breakout", name: "Bollinger squeeze released", hold: 3,
     what: "The bands (20, 2) were at their tightest of the last 20 bars and the price has now closed outside one: the squeeze has fired.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       const w = P.bb.width;
       if (i < 12 || !num(w[i - 1]) || !num(P.bb.pctB[i])) return 0;
       let min = Infinity;
@@ -471,29 +469,29 @@ const WITS = [
       if (k < 8 || w[i - 1] > 1.15 * min) return 0;
       return P.bb.pctB[i] > 1 ? 1 : P.bb.pctB[i] < 0 ? -1 : 0;
     },
-    say: (P, i, s) => `closed ${side(s, "above the upper", "below the lower")} Bollinger band out of a squeeze`,
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `closed ${side(s, "above the upper", "below the lower")} Bollinger band out of a squeeze`,
   },
   {
     id: "bbFade", fam: "Reversal", name: "Outside the band with RSI at an extreme", hold: 1,
     what: "A close outside the Bollinger band with RSI(14) past 70 or 30 while ADX shows no strong trend: the range-trader's fade.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       const b = P.bb.pctB[i];
       const r = P.rsi14[i];
       if (!num(b) || !num(r) || (num(P.adx.adx[i]) && P.adx.adx[i] >= 25)) return 0;
       return b > 1.05 && r >= 70 ? -1 : b < -0.05 && r <= 30 ? 1 : 0;
     },
-    say: (P, i, s) => `${side(s, "below the lower", "above the upper")} Bollinger band with RSI ${r2(P.rsi14[i])} and no strong trend`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `${side(s, "below the lower", "above the upper")} Bollinger band with RSI ${r2(P.rsi14[i])} and no strong trend`,
   },
   {
     id: "rsi2", fam: "Reversal", name: "RSI(2) at an extreme", hold: 1,
     what: "Connors' two-period RSI below 5 or above 95: the last two bars have run as far as they usually do before a bounce.",
-    ev: (P, i) => (i < 4 || !num(P.rsi2[i]) ? 0 : P.rsi2[i] >= 95 ? -1 : P.rsi2[i] <= 5 ? 1 : 0),
-    say: (P, i) => `RSI(2) is ${r2(P.rsi2[i])}`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i < 4 || !num(P.rsi2[i]) ? 0 : P.rsi2[i] >= 95 ? -1 : P.rsi2[i] <= 5 ? 1 : 0),
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i) => `RSI(2) is ${r2(P.rsi2[i])}`,
   },
   {
     id: "rsiDiv", fam: "Reversal", name: "RSI divergence", hold: 3,
     what: "A new high in price on a lower RSI than the last high (or a new low on a higher RSI): the move is running out of force (Wilder).",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       const r = P.rsi14;
       if (i < 20 || !num(r[i])) return 0;
       const j = P.hcAt[i];
@@ -502,24 +500,24 @@ const WITS = [
       if (k >= 0 && k <= i - 4 && P.c[i] < P.lcBefore[i] && num(r[k]) && r[k] <= 40 && r[i] >= r[k] + 3) return 1;
       return 0;
     },
-    say: (P, i, s) => `a new ${side(s, "low", "high")} for the day, but RSI ${r2(P.rsi14[i])} is ${side(s, "higher", "lower")} than at the last one`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `a new ${side(s, "low", "high")} for the day, but RSI ${r2(P.rsi14[i])} is ${side(s, "higher", "lower")} than at the last one`,
   },
   {
     id: "climax", fam: "Reversal", name: "Volume climax", hold: 2,
     what: "After an extended run, one very wide bar on three times the usual volume: the last buyers (or sellers) have rushed in, and there is nobody left to continue.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 6) return 0;
       const b = P.bars[i];
       const d = sgn(b.c - b.o);
       const move = P.c[i] - P.c[i - 6];
       return d && P.rvol[i] >= 3 && rng(b) >= 2.5 * P.u[i] && sgn(move) === d && Math.abs(move) >= 3 * P.u[i] ? -d : 0;
     },
-    say: (P, i, s) => `a very wide ${side(s, "falling", "rising")} bar on ${r2(P.rvol[i])}× usual volume after a long run: exhaustion`,
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `a very wide ${side(s, "falling", "rising")} bar on ${r2(P.rvol[i])}× usual volume after a long run: exhaustion`,
   },
   {
     id: "sweep", fam: "Reversal", name: "Liquidity sweep (stop hunt)", hold: 2,
     what: "The bar took out the day's high (or low), where the stops rest, and closed back inside with a long wick: Wyckoff's upthrust and spring.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 6) return 0;
       const b = P.bars[i];
       const r = rng(b);
@@ -528,23 +526,23 @@ const WITS = [
       if (b.l < P.loBefore[i] && b.c > P.loBefore[i] && dnWick(b) >= 0.5 * r) return 1;
       return 0;
     },
-    say: (P, i, s) => `took out the day's ${side(s, "low", "high")} ${px(s > 0 ? P.loBefore[i] : P.hiBefore[i])} and closed back inside`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `took out the day's ${side(s, "low", "high")} ${px(s > 0 ? P.loBefore[i] : P.hiBefore[i])} and closed back inside`,
   },
   {
     id: "pinBar", fam: "Reversal", name: "Pin bar (long rejection wick)", hold: 1,
     what: "A bar whose wick is most of its range: the price was pushed one way and rejected within five minutes.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       const b = P.bars[i];
       const r = rng(b);
       if (r < 1.3 * P.u[i]) return 0;
       return dnWick(b) >= 0.6 * r ? 1 : upWick(b) >= 0.6 * r ? -1 : 0;
     },
-    say: (P, i, s) => `a long ${side(s, "lower", "upper")} wick: the ${side(s, "fall", "rise")} was rejected`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `a long ${side(s, "lower", "upper")} wick: the ${side(s, "fall", "rise")} was rejected`,
   },
   {
     id: "engulf", fam: "Reversal", name: "Engulfing bar on volume", hold: 1,
     what: "A bar whose body swallows the previous bar's body the other way, on above-usual volume: control changed hands.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 1) return 0;
       const a = P.bars[i - 1];
       const b = P.bars[i];
@@ -553,12 +551,12 @@ const WITS = [
       if (Math.max(b.o, b.c) < Math.max(a.o, a.c) || Math.min(b.o, b.c) > Math.min(a.o, a.c)) return 0;
       return rng(b) >= 1.2 * P.u[i] && P.rvol[i] >= 1.2 ? d : 0;
     },
-    say: (P, i, s) => `a ${side(s, "bullish", "bearish")} engulfing bar on ${r2(P.rvol[i])}× usual volume`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `a ${side(s, "bullish", "bearish")} engulfing bar on ${r2(P.rvol[i])}× usual volume`,
   },
   {
     id: "threeBar", fam: "Trend", name: "Three pushes in a row", hold: 1,
     what: "Three bars each with a higher high, a higher low and a higher close (or the mirror): momentum in its plainest form.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 3) return 0;
       let up = true;
       let down = true;
@@ -570,12 +568,12 @@ const WITS = [
       }
       return up ? 1 : down ? -1 : 0;
     },
-    say: (P, i, s) => `three bars in a row with ${side(s, "higher highs and higher lows", "lower highs and lower lows")}`,
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `three bars in a row with ${side(s, "higher highs and higher lows", "lower highs and lower lows")}`,
   },
   {
     id: "volPush", fam: "Volume", name: "Up-volume against down-volume", hold: 1,
     what: "Of the last half-hour's volume, how much traded in rising bars against falling ones: who has been the aggressor.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (i < 5) return 0;
       let signed = 0;
       let all = 0;
@@ -586,77 +584,77 @@ const WITS = [
       const x = all > 0 ? signed / all : 0;
       return x >= 0.5 ? 1 : x <= -0.5 ? -1 : 0;
     },
-    say: (P, i, s) => `most of the last half-hour's volume traded in ${side(s, "rising", "falling")} bars`,
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `most of the last half-hour's volume traded in ${side(s, "rising", "falling")} bars`,
   },
   {
     id: "newHighVol", fam: "Volume", name: "New high or low on heavy volume", hold: 2,
     what: "A new closing high (or low) for the day on nearly twice the usual volume: the breakout has real participation behind it.",
-    ev: (P, i) => (i < 6 || P.rvol[i] < 1.8 ? 0 : P.c[i] > P.hcBefore[i] ? 1 : P.c[i] < P.lcBefore[i] ? -1 : 0),
-    say: (P, i, s) => `a new closing ${side(s, "high", "low")} for the day on ${r2(P.rvol[i])}× usual volume`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i < 6 || P.rvol[i] < 1.8 ? 0 : P.c[i] > P.hcBefore[i] ? 1 : P.c[i] < P.lcBefore[i] ? -1 : 0),
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i, /** @type {number} */ s) => `a new closing ${side(s, "high", "low")} for the day on ${r2(P.rvol[i])}× usual volume`,
   },
   {
     id: "thinHigh", fam: "Volume", name: "New high or low on thin volume", hold: 2,
     what: "A new closing high (or low) on well under the usual volume: nobody followed the move, and such breaks often fail.",
-    ev: (P, i) => (i < 6 || P.rvol[i] > 0.6 ? 0 : P.c[i] > P.hcBefore[i] ? -1 : P.c[i] < P.lcBefore[i] ? 1 : 0),
-    say: (P, i, s) => `a new closing ${side(s, "low", "high")} for the day on only ${r2(P.rvol[i])}× usual volume`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i < 6 || P.rvol[i] > 0.6 ? 0 : P.c[i] > P.hcBefore[i] ? -1 : P.c[i] < P.lcBefore[i] ? 1 : 0),
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `a new closing ${side(s, "low", "high")} for the day on only ${r2(P.rvol[i])}× usual volume`,
   },
   {
     id: "mktPush", fam: "Market", name: "The market's own last 15 minutes", hold: 1,
     what: "NIFTY's move over the last three bars, scaled by this stock's beta: most stocks are carried by the index most of the time.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (!P.mk || i < 3) return 0;
       const m3 = P.mk[i] - P.mk[i - 3];
       return Math.abs(m3) * P.beta >= 0.5 * P.sigma * Math.sqrt(3) ? sgn(m3) : 0;
     },
-    say: (P, i, s) => `the market ${side(s, "rose", "fell")} ${sp((P.mk[i] - P.mk[i - 3]) * 100)} in the last 15 minutes`,
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `the market ${side(s, "rose", "fell")} ${sp((P.mk[i] - P.mk[i - 3]) * 100)} in the last 15 minutes`,
   },
   {
     id: "rsLead", fam: "Market", name: "Relative strength against the market", hold: 1,
     what: "The stock's move since the open beyond what the market's move (times its beta) explains. Leaders tend to keep leading, laggards to keep lagging.",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (!P.mk || i < 3) return 0;
       const rel = P.c[i] / P.bars[0].o - 1 - P.beta * P.mk[i];
       return Math.abs(rel) >= 1.2 * P.sigma * Math.sqrt(i + 1) ? sgn(rel) : 0;
     },
-    say: (P, i, s) => `${side(s, "stronger", "weaker")} than the market since the open by ${sp(Math.abs(P.c[i] / P.bars[0].o - 1 - P.beta * P.mk[i]) * 100)}`,
+    say: (/** @type {Shape2} */ P, /** @type {number} */ i, /** @type {number} */ s) => `${side(s, "stronger", "weaker")} than the market since the open by ${sp(Math.abs(P.c[i] / P.bars[0].o - 1 - P.beta * P.mk[i]) * 100)}`,
   },
   // ---- added on 2026-11-20 from published research (each is measured here like the rest; none is assumed to work on NSE) ----
   {
     id: "eodMkt", fam: "Time of day", name: "The market's day carried into the last half-hour", hold: 1,
     what: "In the last 30 minutes of continuous trading the index tends to continue the move it has made since the previous close, as hedgers and funds finish the day's orders (Baltussen, Da, Lammers & Martens 2021).",
-    ev: (P, i) => {
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => {
       if (!P.mk || P.bars[i].s < P.closeSlot - 6) return 0;
       return Math.abs(P.mk[i]) * P.beta >= 0.6 * P.sigma * Math.sqrt(i + 1) ? sgn(P.mk[i]) : 0;
     },
-    say: (P, i, s) => `the market is ${sp(P.mk[i] * 100)} since the open with the last half-hour under way: such days tend to finish the same way`,
+    say: (/** @type {number} */ P, /** @type {number} */ i, /** @type {unknown} */ s) => `the market is ${sp(P.mk[i] * 100)} since the open with the last half-hour under way: such days tend to finish the same way`,
   },
   {
     id: "eodLoser", fam: "Time of day", name: "The day's laggard bouncing into the close", hold: 1,
     what: "A stock that has fallen behind the market by an hour before the close tends to recover part of it in the last half-hour: sellers who had to sell are done, and intraday shorts are covered (Soebhag, Baltussen & Da 2025).",
-    ev: (P, i) => (eodRel(P, i) <= -0.8 ? 1 : 0),
-    say: (P) => `an hour before the close it was ${sp(eodRelPct(P))} behind what the market's move explains`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (eodRel(P, i) <= -0.8 ? 1 : 0),
+    say: (/** @type {number} */ P) => `an hour before the close it was ${sp(eodRelPct(P))} behind what the market's move explains`,
   },
   {
     id: "eodWinner", fam: "Time of day", name: "The day's leader given back into the close", hold: 1,
     what: "The mirror of the laggard's bounce: a stock well ahead of the market an hour before the close tends to give a little back in the last half-hour. The published effect is weaker than for laggards.",
-    ev: (P, i) => (eodRel(P, i) >= 0.8 ? -1 : 0),
-    say: (P) => `an hour before the close it was ${sp(eodRelPct(P))} ahead of what the market's move explains`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (eodRel(P, i) >= 0.8 ? -1 : 0),
+    say: (/** @type {number} */ P) => `an hour before the close it was ${sp(eodRelPct(P))} ahead of what the market's move explains`,
   },
   {
     id: "jumpDown", fam: "Reversal", name: "A sudden drop with nothing behind it", hold: 2,
     what: "A 5-minute fall three and a half times the size of the moves just before it. Jumps that come without news tend to be reversed over the next 15 to 60 minutes, falls more than rises (Xiao, Yin & Zhao 2020). The desk cannot see the news here, so the record below says how often it held.",
-    ev: (P, i) => (i >= 3 && (P.c[i] - P.c[i - 1]) / P.c[i - 1] <= -3.5 * P.sloc[i - 1] ? 1 : 0),
-    say: (P, i) => `fell ${sp(((P.c[i] - P.c[i - 1]) / P.c[i - 1]) * 100)} in one bar, ${r2(Math.abs((P.c[i] - P.c[i - 1]) / P.c[i - 1]) / P.sloc[i - 1])}× the moves just before it`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i >= 3 && (P.c[i] - P.c[i - 1]) / P.c[i - 1] <= -3.5 * P.sloc[i - 1] ? 1 : 0),
+    say: (/** @type {PrepOut} */ P, /** @type {number} */ i) => `fell ${sp(((P.c[i] - P.c[i - 1]) / P.c[i - 1]) * 100)} in one bar, ${r2(Math.abs((P.c[i] - P.c[i - 1]) / P.c[i - 1]) / P.sloc[i - 1])}× the moves just before it`,
   },
   {
     id: "jumpUp", fam: "Reversal", name: "A sudden spike with nothing behind it", hold: 2,
     what: "A 5-minute rise three and a half times the size of the moves just before it. Without news behind it such a spike tends to be given back, though less reliably than a sudden drop is recovered.",
-    ev: (P, i) => (i >= 3 && (P.c[i] - P.c[i - 1]) / P.c[i - 1] >= 3.5 * P.sloc[i - 1] ? -1 : 0),
-    say: (P, i) => `rose ${sp(((P.c[i] - P.c[i - 1]) / P.c[i - 1]) * 100)} in one bar, ${r2(Math.abs((P.c[i] - P.c[i - 1]) / P.c[i - 1]) / P.sloc[i - 1])}× the moves just before it`,
+    ev: (/** @type {Shape2} */ P, /** @type {number} */ i) => (i >= 3 && (P.c[i] - P.c[i - 1]) / P.c[i - 1] >= 3.5 * P.sloc[i - 1] ? -1 : 0),
+    say: (/** @type {number} */ P, /** @type {number} */ i) => `rose ${sp(((P.c[i] - P.c[i - 1]) / P.c[i - 1]) * 100)} in one bar, ${r2(Math.abs((P.c[i] - P.c[i - 1]) / P.c[i - 1]) / P.sloc[i - 1])}× the moves just before it`,
   },
 ];
 /** The bar an hour before continuous trading ends (or the last one before it). */
-function eodAnchor(P) {
+function eodAnchor(/** @type {PrepOut} */ P) {
   let j = -1;
   for (let k = 0; k < P.n; k += 1) {
     if (P.bars[k].s <= P.closeSlot - 13) j = k;
@@ -665,14 +663,14 @@ function eodAnchor(P) {
   return j;
 }
 /** In the last half-hour: how far the stock stood from what the market's move explained, an hour before the close (as a fraction). */
-function eodRelPct(P) {
+function eodRelPct(/** @type {number} */ P) {
   const j = eodAnchor(P);
   if (j < 0 || !P.mk) return null;
   const from = P.prevClose || P.bars[0].o;
   return ((P.c[j] / from - 1) - P.beta * P.mk[j]) * 100;
 }
 /** …the same in the stock's usual moves for that stretch of the day; 0 outside the last half-hour. */
-function eodRel(P, i) {
+function eodRel(/** @type {Shape2} */ P, /** @type {number} */ i) {
   if (!P.mk || P.bars[i].s < P.closeSlot - 6) return 0;
   const j = eodAnchor(P);
   if (j < 6) return 0;
@@ -683,14 +681,14 @@ const W = WITS.length;
 const WIX = Object.fromEntries(WITS.map((w, k) => [w.id, k]));
 const D = 2 + 2 * W; // the intercept, the forecaster's own call, then every bar witness twice: in a trend, and in a range
 /** Is the stock trending on this bar (as against ranging)? */
-const trendAt = (P, i) => P.er[i] >= TREND_ER;
+const trendAt = (/** @type {Shape2} */ P, /** @type {number} */ i) => P.er[i] >= TREND_ER;
 const FAMILIES = ["Breakout", "Trend", "Pullback", "Reversal", "Volume", "Market", "Time of day"];
 
 /**
  * What every bar witness says on every bar of the session: an n × W table of −1 / 0 / +1.
  * A witness with `hold` repeats its last event for that many bars.
  */
-function statesAll(P) {
+function statesAll(/** @type {Shape2} */ P) {
   const out = new Array(P.n);
   const last = new Int16Array(W).fill(-1000);
   const lastS = new Int8Array(W);
@@ -717,13 +715,13 @@ function statesAll(P) {
 /**
  * A session as the evidence model reads it: one row per bar with what the witnesses said and, when `labels`, what the
  * price then did 5 and 15 minutes on in usual moves for that time (NaN when the session does not hold that bar).
- * @returns [{ s, t, price, w: Int8Array(W), y: [y5, y15] }]
+ * Returns [{ s, t, price, w: Int8Array(W), y: [y5, y15] }]
  */
-function witnessRows(rawBars, ctx, { labels = true } = {}) {
+function witnessRows(/** @type {Bar[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type {{ labels?: boolean }} */ { labels = true } = {}) {
   const P = prep(rawBars, ctx);
   if (!P) return [];
   const states = statesAll(P);
-  const rows = [];
+  /** @type {Shape3[]} */ const rows = [];
   for (let i = 0; i < P.n; i += 1) {
     const b = P.bars[i];
     const y = [NaN, NaN];
@@ -741,10 +739,10 @@ function witnessRows(rawBars, ctx, { labels = true } = {}) {
 /**
  * Which comes first after bar i, within TB_BARS bars: the price one usual 15-minute move higher, or the same move lower?
  * `sigma` is the usual 5-minute move of the moment (prep's `sloc`).
- * @returns [up first, down first] (both 0 = neither within the time), or null when it cannot be known: the session ends
+ * Returns [up first, down first] (both 0 = neither within the time), or null when it cannot be known: the session ends
  *          before the time is up with neither reached, or both lie inside one 5-minute bar (which came first is not in the bar)
  */
-function firstBarrier(bars, i, sigma) {
+function firstBarrier(/** @type {Shape[]} */ bars, /** @type {number} */ i, /** @type {number} */ sigma) {
   const base = bars[i].c;
   const up = base * (1 + sigma * TB_UNIT);
   const down = base * (1 - sigma * TB_UNIT);
@@ -765,7 +763,7 @@ function firstBarrier(bars, i, sigma) {
  * What one of the model's questions turned out to be for a row: { y: [first outcome, second], yv (its sign says which) },
  * or null when the session does not hold the answer. k: 0 = 5 minutes, 1 = 15 minutes, 2 = which comes first.
  */
-function outcomeAt(r, k) {
+function outcomeAt(/** @type {Shape3} */ r, /** @type {number} */ k) {
   if (k < HZ.length) {
     const y = outcomesOf(r.y[k]);
     return y ? { y, yv: r.y[k] } : null;
@@ -774,13 +772,13 @@ function outcomeAt(r, k) {
 }
 
 /** The forecaster's own call for one of its rows, in usual moves for that time: [5 minutes, 15 minutes]. */
-function forecasterOf(p) {
+function forecasterOf(/** @type {Float64Array} */ p) {
   if (!p) return [0, 0];
   return HZ.map((h) => clip((p[H.tIndex(`r${h}`)] || 0) / Math.sqrt(h), 2.5));
 }
 
 /** The inputs of the stacked model for one bar and one question: each technique speaks in the regime the bar is in. */
-function inputsOf(f, w, trend = true) {
+function inputsOf(/** @type {number} */ f, /** @type {Int8Array} */ w, /** @type {number} */ trend = true) {
   const z = new Float64Array(D);
   z[0] = 1;
   z[1] = f;
@@ -789,9 +787,9 @@ function inputsOf(f, w, trend = true) {
   return z;
 }
 /** Where a technique's weight sits among the model's inputs, for the regime. */
-const weightAt = (k, trend) => 2 + (trend ? 0 : W) + k;
+const weightAt = (/** @type {number} */ k, /** @type {boolean} */ trend) => 2 + (trend ? 0 : W) + k;
 /** The two outcomes of a bar at one horizon: [it rose, it fell]; null when the session does not hold that bar. */
-const outcomesOf = (y) => (num(y) ? [y >= UP_MIN ? 1 : 0, y <= -UP_MIN ? 1 : 0] : null);
+const outcomesOf = (/** @type {number} */ y) => (num(y) ? [y >= UP_MIN ? 1 : 0, y <= -UP_MIN ? 1 : 0] : null);
 
 /* ================================================================================ the fit */
 
@@ -803,7 +801,7 @@ class Sums {
     this.xtx = new Float64Array(D * D);
     this.xty = new Float64Array(2 * D);
   }
-  add(z, y, w = 1) {
+  add(/** @type {Float64Array} */ z, /** @type {number[]} */ y, /** @type {number} */ w = 1) {
     this.n += 1;
     this.w += w;
     for (let a = 0; a < D; a += 1) {
@@ -814,13 +812,13 @@ class Sums {
     }
     for (let k = 0; k < 2; k += 1) if (y[k]) for (let a = 0; a < D; a += 1) this.xty[k * D + a] += w * z[a];
   }
-  scale(f) {
+  scale(/** @type {number} */ f) {
     this.w *= f;
     for (let i = 0; i < this.xtx.length; i += 1) this.xtx[i] *= f;
     for (let i = 0; i < this.xty.length; i += 1) this.xty[i] *= f;
     return this;
   }
-  merge(o) {
+  merge(/** @type {Sums} */ o) {
     this.w += o.w;
     this.n += o.n;
     for (let i = 0; i < this.xtx.length; i += 1) this.xtx[i] += o.xtx[i];
@@ -832,10 +830,10 @@ class Sums {
     return [0, 1].map((k) => (this.w > 0 ? this.xty[k * D] / this.w : 0));
   }
   toJSON() {
-    const rnd = (a) => Array.from(a, (v) => Math.round(v * 1e5) / 1e5);
+    const rnd = (/** @type {Float64Array} */ a) => Array.from(a, (v) => Math.round(v * 1e5) / 1e5);
     return { D, w: this.w, n: this.n, xtx: rnd(this.xtx), xty: rnd(this.xty) };
   }
-  static from(o) {
+  static from(/** @type {ToJSONOut} */ o) {
     const s = new Sums();
     if (!o || o.D !== D || !Array.isArray(o.xtx) || o.xtx.length !== D * D || !Array.isArray(o.xty) || o.xty.length !== 2 * D) return s;
     s.w = o.w;
@@ -848,14 +846,14 @@ class Sums {
 
 /**
  * Ridge weights for both outcomes from the sums, using the first `dims` inputs only (2 = the forecaster alone: the
- * model the techniques have to beat). @returns [wUp, wDown] or null
+ * model the techniques have to beat). Returns [wUp, wDown] or null
  */
-function fit(sums, dims = D, lambda = LAMBDA, minRows = MIN_ROWS) {
+function fit(/** @type {Sums} */ sums, /** @type {number} */ dims = D, /** @type {number} */ lambda = LAMBDA, /** @type {number} */ minRows = MIN_ROWS) {
   if (!sums || sums.n < minRows) return null;
   const A = new Float64Array(dims * dims);
   for (let a = 0; a < dims; a += 1) for (let b = a; b < dims; b += 1) A[a * dims + b] = A[b * dims + a] = sums.xtx[a * D + b];
   for (let a = 1; a < dims; a += 1) A[a * dims + a] += lambda * sums.w; // the intercept is not shrunk
-  const out = [];
+  /** @type {number[][]} */ const out = [];
   for (let k = 0; k < 2; k += 1) {
     const w = H.solve(A, sums.xty.subarray(k * D, k * D + dims), dims);
     if (!w) return null;
@@ -863,16 +861,16 @@ function fit(sums, dims = D, lambda = LAMBDA, minRows = MIN_ROWS) {
   }
   return out;
 }
-const rawOf = (w, z) => {
+const rawOf = (/** @type {number[]} */ w, /** @type {Float64Array | Float32Array} */ z) => {
   let s = 0;
   for (let a = 0; a < w.length; a += 1) s += w[a] * z[a];
   return s;
 };
-const binOf = (raw) => Math.max(0, Math.min(NB - 1, Math.floor(raw * NB)));
+const binOf = (/** @type {number} */ raw) => Math.max(0, Math.min(NB - 1, Math.floor(raw * NB)));
 
 /* ----------------------------------------------------------------------------- calibration: 60% must mean 60% */
 const emptyCal = () => ({ n: [new Array(NB).fill(0), new Array(NB).fill(0)], hit: [new Array(NB).fill(0), new Array(NB).fill(0)] });
-function calAdd(cal, Wk, z, y, w = 1) {
+function calAdd(/** @type {EmptyCalOut} */ cal, /** @type {number[][]} */ Wk, /** @type {Float32Array | Float64Array} */ z, /** @type {number[]} */ y, /** @type {number} */ w = 1) {
   for (let k = 0; k < 2; k += 1) {
     const b = binOf(rawOf(Wk[k], z));
     cal.n[k][b] += w;
@@ -880,16 +878,16 @@ function calAdd(cal, Wk, z, y, w = 1) {
   }
   return cal;
 }
-function calScale(cal, f) {
+function calScale(/** @type {EmptyCalOut} */ cal, /** @type {number} */ f) {
   for (const key of ["n", "hit"]) for (const row of cal[key]) for (let b = 0; b < NB; b += 1) row[b] *= f;
   return cal;
 }
 /** The measured frequency in each score bin, made to rise with the score (pooled adjacent violators), or null when too thin. */
-function calCurve(n, hit, base) {
+function calCurve(/** @type {number[]} */ n, /** @type {number[]} */ hit, /** @type {number} */ base) {
   let total = 0;
   for (let b = 0; b < NB; b += 1) total += n[b];
   if (total < MIN_CAL) return null;
-  const blocks = [];
+  /** @type {{ w: number, v: number, from: number }[]} */ const blocks = [];
   for (let b = 0; b < NB; b += 1) {
     if (n[b] <= 0) continue;
     blocks.push({ w: n[b] + CAL_PRIOR, v: (hit[b] + base * CAL_PRIOR) / (n[b] + CAL_PRIOR), from: b });
@@ -909,16 +907,16 @@ function calCurve(n, hit, base) {
   }
   return out;
 }
-const probOf = (raw, curve, base) => (curve ? curve[binOf(raw)] : Math.max(0.03, Math.min(0.9, 0.5 * Math.max(0, Math.min(1, raw)) + 0.5 * base)));
-const curvesOf = (cal, base) => [0, 1].map((k) => (cal ? calCurve(cal.n[k], cal.hit[k], base[k]) : null));
+const probOf = (/** @type {number} */ raw, /** @type {number[]} */ curve, /** @type {number} */ base) => (curve ? curve[binOf(raw)] : Math.max(0.03, Math.min(0.9, 0.5 * Math.max(0, Math.min(1, raw)) + 0.5 * base)));
+const curvesOf = (/** @type {EmptyCalOut} */ cal, /** @type {number[]} */ base) => [0, 1].map((k) => (cal ? calCurve(cal.n[k], cal.hit[k], base[k]) : null));
 
 /* ----------------------------------------------------------------------------- the lean, and what proves it */
 /**
  * From the chance of a rise and of a fall, set beside their usual rates: which way the evidence leans and how firmly.
  * strong = more likely than not; clear = at least a fifth above the usual rate; slight = a little above it.
  */
-function leanOf(pUp, pDown, bUp, bDown) {
-  const tier = (p, base, other) => (p >= 0.5 ? "strong" : p >= Math.max(base * 1.2, base + 0.05) ? "clear" : p >= base + 0.02 && p - other >= 0.04 ? "slight" : "");
+function leanOf(/** @type {number} */ pUp, /** @type {number} */ pDown, /** @type {number} */ bUp, /** @type {number} */ bDown) {
+  const tier = (/** @type {number} */ p, /** @type {number} */ base, /** @type {number} */ other) => (p >= 0.5 ? "strong" : p >= Math.max(base * 1.2, base + 0.05) ? "clear" : p >= base + 0.02 && p - other >= 0.04 ? "slight" : "");
   const tu = tier(pUp, bUp, pDown);
   const td = tier(pDown, bDown, pUp);
   if (tu && pUp > pDown && (!td || pUp - bUp >= pDown - bDown)) return { side: 1, tier: tu };
@@ -927,7 +925,7 @@ function leanOf(pUp, pDown, bUp, bDown) {
 }
 
 /** A model's chances for one bar: { pUp, pDown, lean }. `m` = { W: [wUp, wDown], base, curves }. */
-function callOf(m, z) {
+function callOf(/** @type {{ W: number[][], base: number[], curves: number[][] }} */ m, /** @type {Float64Array | Float32Array} */ z) {
   const pUp = probOf(rawOf(m.W[0], z), m.curves ? m.curves[0] : null, m.base[0]);
   const pDown = probOf(rawOf(m.W[1], z), m.curves ? m.curves[1] : null, m.base[1]);
   return { pUp, pDown, ...leanOf(pUp, pDown, m.base[0], m.base[1]) };
@@ -943,7 +941,7 @@ const emptyEv = () => ({ n: 0, bs: 0, bs0: 0, qb: 0, tiers: pairs(), alone: pair
  * one's lean — when it leaned — was right (the price ended on the side it named). The bars of a session are held in
  * `ev.cur` until `evClose` folds the session in.
  */
-function evAdd(ev, full, alone, z, y, yv) {
+function evAdd(/** @type {EmptyEvOut} */ ev, /** @type {{ W: number[][], base: number[], curves: number[][] }} */ full, /** @type {{ W: number[][], base: number[], curves: number[][] }} */ alone, /** @type {Float32Array | Float64Array} */ z, /** @type {number[]} */ y, /** @type {number} */ yv) {
   const a = callOf(full, z);
   const b = callOf(alone, z);
   const cur = ev.cur || (ev.cur = { d: 0, tiers: Object.fromEntries(TIERS.map((t) => [t, [0, 0]])), alone: Object.fromEntries(TIERS.map((t) => [t, [0, 0]])) });
@@ -965,7 +963,7 @@ function evAdd(ev, full, alone, z, y, yv) {
   return ev;
 }
 /** The session is over: fold its bars into the totals, and its own result into the between-session spread. */
-function evClose(ev) {
+function evClose(/** @type {EmptyEvOut} */ ev) {
   const c = ev.cur;
   if (!c) return ev;
   ev.qb += c.d * c.d;
@@ -980,7 +978,7 @@ function evClose(ev) {
   ev.cur = null;
   return ev;
 }
-function evScale(ev, f) {
+function evScale(/** @type {EmptyEvOut} */ ev, /** @type {number} */ f) {
   evClose(ev);
   ev.n *= f;
   ev.bs *= f;
@@ -989,34 +987,34 @@ function evScale(ev, f) {
   for (const key of ["tiers", "alone"]) for (const t of TIERS) ev[key][t] = [ev[key][t][0] * f, ev[key][t][1] * f, (ev[key][t][2] || 0) * f * f];
   return ev;
 }
-function evMerge(a, b) {
+function evMerge(/** @type {EmptyEvOut} */ a, /** @type {EmptyEvOut} */ b) {
   evClose(a);
   evClose(b);
   a.n += b.n;
   a.bs += b.bs;
   a.bs0 += b.bs0;
   a.qb += b.qb;
-  for (const key of ["tiers", "alone"]) for (const t of TIERS) a[key][t] = a[key][t].map((v, i) => v + (b[key][t][i] || 0));
+  for (const key of ["tiers", "alone"]) for (const t of TIERS) a[key][t] = a[key][t].map((/** @type {number} */ v, /** @type {number} */ i) => v + (b[key][t][i] || 0));
   return a;
 }
 /** How much less the model with the techniques missed than the forecaster alone, on unseen bars (a fraction; ≤ 0 = nothing). */
-const addsOf = (ev) => (ev && ev.n > 0 && ev.bs0 > 0 ? 1 - ev.bs / ev.bs0 : 0);
+const addsOf = (/** @type {EmptyEvOut} */ ev) => (ev && ev.n > 0 && ev.bs0 > 0 ? 1 - ev.bs / ev.bs0 : 0);
 /**
  * Do the techniques earn their place at this horizon? Enough unseen bars, a real cut in the miss, and the cut must hold
  * session after session (two standard errors clear of nothing, counted between sessions).
  */
-const techniquesOn = (ev) => Boolean(ev && ev.n >= 5000 && addsOf(ev) >= MIN_ADD && ev.qb > 0 && (ev.bs0 - ev.bs) / Math.sqrt(ev.qb) > 2);
+const techniquesOn = (/** @type {EmptyEvOut} */ ev) => Boolean(ev && ev.n >= 5000 && addsOf(ev) >= MIN_ADD && ev.qb > 0 && (ev.bs0 - ev.bs) / Math.sqrt(ev.qb) > 2);
 /** Is a lean of this firmness proven — right clearly more often than a coin, on enough unseen calls, session after session? */
-function provenOf(pair) {
+function provenOf(/** @type {number[]} */ pair) {
   const [n, ok, q] = pair || [0, 0, 0];
   return n >= MIN_PROOF && q > 0 && ok / n > 0.5 && (ok - 0.5 * n) / Math.sqrt(q) > 2;
 }
 /** One horizon's evidence in plain numbers, for the page. */
-function summarise(ev) {
+function summarise(/** @type {EmptyEvOut} */ ev) {
   evClose(ev);
-  const row = (pair) => ({ n: Math.round(pair[0]), right: pair[0] > 0 ? r4(pair[1] / pair[0]) : null, proven: provenOf(pair) });
+  const row = (/** @type {number[]} */ pair) => ({ n: Math.round(pair[0]), right: pair[0] > 0 ? r4(pair[1] / pair[0]) : null, proven: provenOf(pair) });
   // every firmness together: their spreads are added as standard deviations (they share sessions), which errs on the careful side
-  const all = (set) => TIERS.reduce((a, t) => [a[0] + set[t][0], a[1] + set[t][1], (Math.sqrt(a[2]) + Math.sqrt(set[t][2] || 0)) ** 2], [0, 0, 0]);
+  const all = (/** @type {PairsOut} */ set) => TIERS.reduce((a, t) => [a[0] + set[t][0], a[1] + set[t][1], (Math.sqrt(a[2]) + Math.sqrt(set[t][2] || 0)) ** 2], [0, 0, 0]);
   return {
     n: Math.round(ev.n),
     adds: r4(addsOf(ev)),
@@ -1032,10 +1030,10 @@ function summarise(ev) {
 //   [times it spoke, times the price ended its way, Σ move its way (in usual moves), Σ S², Σ S·n, Σ n², sessions]
 // where S and n are one session's sum and count: the last four give the spread BETWEEN sessions (see the note above).
 const emptyCell = () => [0, 0, 0, 0, 0, 0, 0];
-const emptyLedger = (ids = WITS.map((w) => w.id)) => Object.fromEntries(ids.map((id) => [id, HZ.map(emptyCell)]));
+const emptyLedger = (/** @type {string[]} */ ids = WITS.map((w) => w.id)) => Object.fromEntries(ids.map((id) => [id, HZ.map(emptyCell)]));
 /** One session's tally, before it is folded into the ledger: { id: [[n, right, S] per horizon] }. */
 const emptyDay = () => ({});
-function dayAdd(day, id, k, state, y) {
+function dayAdd(/** @type {EmptyDayOut} */ day, /** @type {string} */ id, /** @type {number} */ k, /** @type {number} */ state, /** @type {number} */ y) {
   if (!state || !num(y)) return;
   const c = (day[id] || (day[id] = HZ.map(() => [0, 0, 0])))[k];
   const m = state * y;
@@ -1043,10 +1041,10 @@ function dayAdd(day, id, k, state, y) {
   if (m > 0) c[1] += 1;
   c[2] += m;
 }
-function ledgerFold(led, day) {
+function ledgerFold(/** @type {EmptyLedgerOut} */ led, /** @type {EmptyDayOut} */ day) {
   for (const [id, cells] of Object.entries(day || {})) {
     if (!led[id]) led[id] = HZ.map(emptyCell);
-    cells.forEach(([n, ok, S], k) => {
+    cells.forEach((/** @type {number[]} */ [n, ok, S], /** @type {number} */ k) => {
       if (!n) return;
       const c = led[id][k];
       c[0] += n;
@@ -1060,7 +1058,7 @@ function ledgerFold(led, day) {
   }
   return led;
 }
-function ledgerScale(led, f) {
+function ledgerScale(/** @type {EmptyLedgerOut} */ led, /** @type {number} */ f) {
   for (const cells of Object.values(led)) {
     for (const c of cells) {
       for (let i = 0; i < 3; i += 1) c[i] *= f;
@@ -1069,10 +1067,10 @@ function ledgerScale(led, f) {
   }
   return led;
 }
-function ledgerMerge(a, b) {
+function ledgerMerge(/** @type {Record<string, never>} */ a, /** @type {LiveLedger | ReadLedger} */ b) {
   for (const [id, cells] of Object.entries(b)) {
     if (!a[id]) a[id] = HZ.map(emptyCell);
-    cells.forEach((c, k) => c.forEach((v, i) => (a[id][k][i] = (a[id][k][i] || 0) + v)));
+    cells.forEach((/** @type {number[]} */ c, /** @type {number} */ k) => c.forEach((/** @type {number} */ v, /** @type {number} */ i) => (a[id][k][i] = (a[id][k][i] || 0) + v)));
   }
   return a;
 }
@@ -1080,7 +1078,10 @@ function ledgerMerge(a, b) {
  * What a witness's record says: "works" (the price went its way clearly more than not), "backwards" (clearly the other
  * way: here it is a signal to fade), "none" (no edge found) or "thin" (it has not spoken often enough, or on too few
  * sessions, to say). The test counts sessions, not bars.
- * @returns { n, days, right, edge (average move its way, in usual moves), verdict }
+ * Returns { n, days, right, edge (average move its way, in usual moves), verdict }
+ * @param {number[]} [cell]
+ * @param {number} [min]
+ * @param {number} [minDays]
  */
 function recordOf(cell, min = LEDGER_MIN, minDays = LEDGER_DAYS) {
   const [n, ok, sum, ss, sn, nn, days] = cell && cell.length >= 7 ? cell : emptyCell();
@@ -1094,7 +1095,7 @@ function recordOf(cell, min = LEDGER_MIN, minDays = LEDGER_DAYS) {
 /* ================================================================================ reading a session now */
 
 /** The levels a trader has on the chart, each with how far it is from the price in % and in usual 5-minute moves. */
-function levelsOf(P) {
+function levelsOf(/** @type {Shape2} */ P) {
   const i = P.n - 1;
   const last = P.c[i];
   const list = [
@@ -1129,10 +1130,10 @@ function levelsOf(P) {
 }
 
 /** The indicators as numbers, for the page and for whoever reads the evidence. */
-function indicatorsOf(P) {
+function indicatorsOf(/** @type {Shape2} */ P) {
   const i = P.n - 1;
   const last = P.c[i];
-  const at = (a) => (a && num(a[i]) ? r2(a[i]) : null);
+  const at = (/** @type {(number | null)[]} */ a) => (a && num(a[i]) ? r2(a[i]) : null);
   return {
     rsi14: at(P.rsi14), rsi2: at(P.rsi2),
     vwap: r2(P.vwap[i]), vsVwapPct: r2((last / P.vwap[i] - 1) * 100), vwapBands: P.vsd[i] > 0 ? r2((last - P.vwap[i]) / P.vsd[i]) : null,
@@ -1145,14 +1146,14 @@ function indicatorsOf(P) {
 }
 
 /**
- * The bar witnesses for the newest bar, in words. @returns { P, states: Int8Array, said: [{ id, name, fam, what, state, text }] }
+ * The bar witnesses for the newest bar, in words. Returns { P, states: Int8Array, said: [{ id, name, fam, what, state, text }] }
  */
-function readNow(rawBars, ctx) {
+function readNow(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {ComputeCtx} */ ctx) {
   const P = prep(rawBars, ctx);
   if (!P) return null;
   const i = P.n - 1;
   const states = statesAll(P)[i];
-  const said = [];
+  /** @type {SaidRow[]} */ const said = [];
   for (let k = 0; k < W; k += 1) {
     if (!states[k]) continue;
     let text = "";
@@ -1195,15 +1196,15 @@ const LIVE_IX = Object.fromEntries(LIVE.map((w, i) => [w.id, i]));
 
 /**
  * What is only known now, each as a witness with its lean. Anything missing is simply left out.
- * @param L { last, minute (of the day, IST), book: { b, a, buyQty, sellQty }, flow, tape, chain, market, sector: { name, changePct },
+ * @param L - { last, minute (of the day, IST), book: { b, a, buyQty, sellQty }, flow, tape, chain, market, sector: { name, changePct },
  *            world: [{ id, name, changePct, session }], bse: { last, changePct, volume, book }, sensex: { changePct }, nseVolume }
- * @returns { rows: [{ id, name, fam, state, text }], book, bseBook }   (state 0 = a reading with no lean)
+ * Returns { rows: [{ id, name, fam, state, text }], book, bseBook }   (state 0 = a reading with no lean)
  */
-function liveWitnesses(L = {}) {
-  const rows = [];
-  const say = (id, state, text) => rows.push({ id, name: LIVE[LIVE_IX[id]].name, fam: LIVE[LIVE_IX[id]].fam, state, text });
+function liveWitnesses(/** @type {Shape4} */ L = {}) {
+  /** @type {SaidRow[]} */ const rows = [];
+  const say = (/** @type {string} */ id, /** @type {number} */ state, /** @type {string} */ text) => rows.push({ id, name: LIVE[LIVE_IX[id]].name, fam: LIVE[LIVE_IX[id]].fam, state, text });
   const minute = num(L.minute) ? L.minute : 12 * 60;
-  const statsOf = (bk) => (bk ? bookStats({ depth: { b: bk.b || [], a: bk.a || [] }, buyQty: bk.buyQty, sellQty: bk.sellQty }) : null);
+  const statsOf = /** @param {BookOfOut2} [bk] */ (bk) => (bk ? bookStats({ depth: { b: bk.b || [], a: bk.a || [] }, buyQty: bk.buyQty, sellQty: bk.sellQty }) : null);
   const book = statsOf(L.book);
   if (book) {
     if (book.bidQty + book.askQty > 0) {
@@ -1266,7 +1267,7 @@ function liveWitnesses(L = {}) {
       say("breadth", b >= 0.5 ? 1 : b <= -0.5 ? -1 : 0, `${mk.breadth.up} sectors up, ${mk.breadth.down} down of ${mk.breadth.total}`);
     }
     if (mk.vix && num(mk.vix.changePct)) say("vix", mk.vix.changePct >= 5 ? -1 : mk.vix.changePct <= -5 ? 1 : 0, `India VIX ${r2(mk.vix.last)} (${sp(mk.vix.changePct)} today)`);
-    const gift = (mk.items || []).find((x) => x.id === "gift" && x.available !== false && num(x.changePct));
+    const gift = (mk.items || []).find((/** @type {{ id: string, available: boolean, changePct: number }} */ x) => x.id === "gift" && x.available !== false && num(x.changePct));
     if (gift && nifty !== null) {
       const gap = gift.changePct - nifty;
       say("gift", gap >= 0.2 ? 1 : gap <= -0.2 ? -1 : 0, `GIFT NIFTY ${sp(gift.changePct)} against NIFTY ${sp(nifty)}${Math.abs(gap) >= 0.2 ? `: it is pricing the index ${gap > 0 ? "higher" : "lower"}` : ": in line"}`);
@@ -1279,19 +1280,19 @@ function liveWitnesses(L = {}) {
     const vShare = num(L.bse.volume) && num(L.nseVolume) && L.bse.volume + L.nseVolume > 0 ? L.bse.volume / (L.bse.volume + L.nseVolume) : null;
     say("bseBook", bseBook.imbalance >= 0.3 ? 1 : bseBook.imbalance <= -0.3 ? -1 : 0, `on BSE ${qty(bseBook.bidQty)} bid against ${qty(bseBook.askQty)} offered (buyers ${pc0(share)})${num(L.bse.last) ? `, last ${px(L.bse.last)}` : ""}${vShare !== null ? `; BSE has ${pc0(vShare)} of today's volume` : ""}`);
   }
-  const world = Array.isArray(L.world) ? L.world.filter((m) => m && m.available !== false && num(m.changePct)) : [];
-  const get = (id) => world.find((m) => m.id === id || m.symbol === id);
+  const world = Array.isArray(L.world) ? L.world.filter((/** @type {WorldRow} */ m) => m && m.available !== false && num(m.changePct)) : [];
+  const get = (/** @type {string} */ id) => world.find((/** @type {WorldRow} */ m) => m.id === id || m.symbol === id);
   const spx = get("spx") || world.find((m) => /S&P/i.test(m.name || ""));
-  const ndq = get("ixic") || world.find((m) => /Nasdaq/i.test(m.name || ""));
+  const ndq = get("ixic") || world.find((/** @type {WorldRow} */ m) => /Nasdaq/i.test(m.name || ""));
   if (spx) {
     const early = minute < 10 * 60 + 15;
     const s = spx.changePct >= 0.6 ? 1 : spx.changePct <= -0.6 ? -1 : 0;
     say("us", early ? s : 0, `S&P 500 ${sp(spx.changePct)}${ndq ? `, Nasdaq ${sp(ndq.changePct)}` : ""} in its last session${early ? "" : " (in the price since the open)"}`);
   }
-  const asia = world.filter((m) => /Nikkei|Hang Seng|KOSPI/i.test(m.name || ""));
+  const asia = world.filter((/** @type {WorldRow} */ m) => /Nikkei|Hang Seng|KOSPI/i.test(m.name || ""));
   if (asia.length) {
-    const avg = asia.reduce((a, m) => a + m.changePct, 0) / asia.length;
-    say("asia", avg >= 0.6 ? 1 : avg <= -0.6 ? -1 : 0, asia.map((m) => `${m.name} ${sp(m.changePct)}`).join(", "));
+    const avg = asia.reduce((/** @type {number} */ a, /** @type {WorldRow} */ m) => a + m.changePct, 0) / asia.length;
+    say("asia", avg >= 0.6 ? 1 : avg <= -0.6 ? -1 : 0, asia.map((/** @type {WorldRow} */ m) => `${m.name} ${sp(m.changePct)}`).join(", "));
   }
   return { rows, book, bseBook };
 }
@@ -1299,9 +1300,9 @@ function liveWitnesses(L = {}) {
 /* ================================================================================ a kept call, checked */
 
 /** What the price did 5 and 15 minutes after a kept call, in usual moves for that time: { 1: y, 3: y } (missing when the bar is not there). */
-function settle(rec, rawBars) {
+function settle(/** @type {Rec} */ rec, /** @type {Bar[]} */ rawBars) {
   const bars = H.cleanBars(rawBars);
-  const out = {};
+  /** @type {Record<string, number>} */ const out = {};
   const at = H.slotOf(rec.anchorEnd - BAR);
   for (const h of HZ) {
     const b = bars.find((x) => x.s === at + h);
@@ -1320,7 +1321,7 @@ function settle(rec, rawBars) {
  * The move of a kept call's bar (`y`, as `settle` gives it, from the bar the call stands on) from the price at the moment of the
  * READING (`rec.lp`), in the same usual moves. Null when that price was not kept.
  */
-function fromPrice(rec, y, h) {
+function fromPrice(/** @type {Rec} */ rec, /** @type {number} */ y, /** @type {number} */ h) {
   if (!num(rec.lp) || !(rec.lp > 0) || !num(y) || !(rec.price > 0) || !(rec.sigma > 0)) return null;
   const unit = rec.sigma * Math.sqrt(h);
   return r4(clip((rec.price * (1 + y * unit) - rec.lp) / rec.lp / unit, 8));
@@ -1336,3 +1337,44 @@ module.exports = {
   emptyLedger, emptyDay, dayAdd, ledgerFold, ledgerScale, ledgerMerge, recordOf,
   levelsOf, indicatorsOf, readNow, liveWitnesses, settle,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadLedger */
+/** @typedef {import("../evidence").BookOfOut2} BookOfOut2 */
+/** @typedef {import("../evidence").LiveLedger} LiveLedger */
+/** @typedef {import("../horizon").ComputeCtx} ComputeCtx */
+/** @typedef {import("../horizon").FlowForRead} FlowForRead */
+/** @typedef {import("../horizon").TodayBarsTodayRow} TodayBarsTodayRow */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./flow").BookNowLean} BookNowLean */
+/** @typedef {import("./intraday").FastReadOut} FastReadOut */
+/** @typedef {import("./intraday").TapeOut} TapeOut */
+/** @typedef {NonNullable<ReturnType<typeof recordOf>>} RecordOfOut */
+/** @typedef {NonNullable<ReturnType<Sums["toJSON"]>>} ToJSONOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyCal>>} EmptyCalOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyEv>>} EmptyEvOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyLedger>>} EmptyLedgerOut */
+/** @typedef {NonNullable<ReturnType<typeof summarise>>} SummariseOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyDay>>} EmptyDayOut */
+/** @typedef {NonNullable<ReturnType<typeof prep>>} PrepOut */
+/** @typedef {NonNullable<ReturnType<typeof levelsOf>>[number]} LevelsOfRow */
+/** @typedef {{ sigma: number, vol: number[], prevClose?: number, prevHigh?: number, prevLow?: number, day?: number, beta?: number, prevDayRet?: number | null, trend?: number, mkt?: Float64Array, noise?: Float64Array, tod?: Float64Array, closeSlot?: number }} Ctx */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, s: number }} Shape */
+/** @typedef {{ bars: Shape[], n: number, c: number[], u: number[], sigma: number, dayR: number, er: number[], sloc: number[], closeSlot: number, beta: number, vwap: number[], vsd: number[], rvol: number[], hiBefore: number[], loBefore: number[], hcBefore: number[], hcAt: number[], lcBefore: number[], lcAt: number[], ema9: number[], ema20: number[], rsi14: (number | null)[], rsi2: (number | null)[], bb: Bb, macd: { macd: (number | null)[], signal: (number | null)[], hist: (number | null)[] }, st: { line: (number | null)[], dir: (number | null)[] }, adx: { adx: (number | null)[], plusDI: (number | null)[], minusDI: (number | null)[] }, atr: (number | null)[], orH: number, orL: number, orAt: number, ibH: number, ibL: number, ibAt: number, prevClose: number | null, pdH: number | null, pdL: number | null, piv: Piv | null, cam: Cam | null, mk: number[] | null, gap: number | null, dayHigh: number, dayLow: number }} Shape2 */
+/** @typedef {{ mid: (number | null)[], upper: (number | null)[], lower: (number | null)[], width: (number | null)[], pctB: (number | null)[] }} Bb */
+/** @typedef {{ p: number, top: number, bottom: number, r1: number, s1: number }} Piv */
+/** @typedef {{ h3: number, l3: number, h4: number, l4: number }} Cam */
+/** @typedef {{ s: number, t: number, price: number, w: Int8Array, y: number[], tr: number, sl: number, tb: number[] | null }} Shape3 */
+/** @typedef {NonNullable<ReturnType<typeof pairs>>} PairsOut */
+/** @typedef {{ minute: number, last: number, seen: boolean, nseVolume: number, book: BookOfOut2, flow: Flow | null, tape: (symbol: string, interval: number) => Promise<Tape> | null, market: MarketService, bse?: Bse, sensex?: { last: number, changePct: number }, chain?: Chain, world?: WorldRow[] }} Shape4 */
+/** @typedef {{ read?: FlowForRead, on?: boolean, tilts?: number[] | null, gain?: number | null, evidence?: number, at?: string, buyShare?: number, imb?: number, oi15Pct?: number, position?: string, inUse?: boolean, tilt?: number, gain15?: number | null, scored?: number, available?: boolean, pressure?: number, label?: string, buyTotal?: number, sellTotal?: number, deltaRatio60Pct?: number, volume60?: number, lean?: BookNowLean, wall?: null, spread?: number, bid?: number, ask?: number, spreadTicks?: number, snapshot?: () => unknown }} Flow */
+/** @typedef {{ available: boolean, step?: number, tape?: TapeOut, fast?: FastReadOut, reason?: string }} Tape */
+/** @typedef {{ last: number, changePct: number, volume: number, book: BookOfOut2 }} Bse */
+/** @typedef {{ available: boolean, spot: number, pcr: number, maxPain: number, resistance: { strike: number }, support: { strike: number }, bias: { score: number, label: string } }} Chain */
+/** @typedef {{ id: string, name: string, changePct: number, available: boolean }} WorldRow */
+/** @typedef {{ id?: string, date: string, symbol: string, anchorEnd: number, madeAt?: string, price: number, lp?: number, sigma: number, sl?: number, c?: Record<string, number[]>, lw?: Lw, settled: boolean, actual?: SettleOut | null, at?: string, lean?: string, confidence?: string, why?: string, watch?: string, invalid?: null, risk?: string, by?: string, trigger?: string, auto?: boolean, owner?: boolean }} Rec */
+/** @typedef {{ book5?: number, bookAll?: number, micro?: number, optBias?: number, tide?: number, breadth?: number, vix?: number, gift?: number, bseBook?: number, asia?: number }} Lw */
+/** @typedef {NonNullable<ReturnType<typeof settle>>} SettleOut */
+/** @typedef {NonNullable<ReturnType<typeof indicatorsOf>>} IndicatorsOfOut */
+/** @typedef {{ id: string, name: string, fam: string, state: number, text: string }} SaidRow */

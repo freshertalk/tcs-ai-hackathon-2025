@@ -20,9 +20,7 @@ const DP = require("./daypicks");
 const { exitMinFor } = require("./session");
 
 const VERSION = 1;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
+const { num, z2: r2, z3: r3 } = require("../figures");
 // `changed` (30 Dec 2026): a rule is judged on the trades it CHANGES. The t is over day sums of (rule − plan), which are zero on
 // most days, so nine trades changed by +0.10R each among 405 gave t 3.1 and the rule was kept; on a random walk, where no exit
 // rule can help, six such rules were kept in six runs. At least thirty changed trades, ten of them in the latest part.
@@ -51,10 +49,10 @@ const UNMEASURED = [
 /**
  * Does this way of managing say "leave", now that a bar has closed? The replay and the live desk (server/sniper.js) both ask
  * here, so a rule cannot mean one thing in the measurement and another on the screen.
- * @param c { sg: +1 long | −1 short, now: R at the close, age: bars held, mfe: best R seen, armed: 1R has been seen, close,
+ * @param c - { sg: +1 long | −1 short, now: R at the close, age: bars held, mfe: best R seen, armed: 1R has been seen, close,
  *            level, right: entered on VWAP's side, vwap, atr, m0, m: the market's move from the open at the entry and now }
  */
-function says(v, c) {
+function says(/** @type {Shape} */ v, /** @type {Shape2} */ c) {
   const losing = c.now < 0;
   if (v.id === "level") return losing && num(c.level) && (c.close - c.level) * c.sg < 0;
   if (v.id === "vwap") return losing && Boolean(c.right) && num(c.vwap) && num(c.atr) && (c.close - c.vwap) * c.sg <= -0.1 * c.atr;
@@ -69,12 +67,12 @@ function says(v, c) {
 /**
  * One shot managed one way.
  * @param F, P   bench.frame and setups.prep of the same bars
- * @param s      { i, side, stop, rr, hold }
+ * @param s - { i, side, stop, rr, hold }
  * @param v      one of VARIANTS, or null for the plan itself
  * @param marketOf (bar index) → the market's move from the open in %, or null
- * @returns { R, how, mfeR, bars } or null (no trade)
+ * Returns { R, how, mfeR, bars } or null (no trade)
  */
-function manage(F, P, s, v, { cost = B.roughCost, slipPct = B.RULES.slipPct, notional = B.RULES.notional, marketOf = null } = {}) {
+function manage(/** @type {FrameOut} */ F, /** @type {PrepOut} */ P, /** @type {Shape3} */ s, /** @type {Shape | null} */ v, /** @type {{ cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, notional?: number, marketOf?: ((i: number) => number) | null }} */ { cost = B.roughCost, slipPct = B.RULES.slipPct, notional = B.RULES.notional, marketOf = null } = {}) {
   const j0 = s.i + 1;
   if (!(j0 < F.n) || F.day[j0] !== F.day[s.i]) return null;
   const date = F.day[s.i];
@@ -86,7 +84,7 @@ function manage(F, P, s, v, { cost = B.roughCost, slipPct = B.RULES.slipPct, not
   const entry = F.b[j0].o * (1 + sg * slip);
   const risk = (entry - s.stop) * sg;
   if (!(risk > 0)) return null;
-  const rOf = (px) => ((px - entry) * sg) / risk;
+  const rOf = (/** @type {number} */ px) => ((px - entry) * sg) / risk;
   const id = v ? v.id : "";
   const trail = id === "trail-atr" || id === "trail-vwap" || id === "trail-bars";
   let stop = s.stop;
@@ -98,7 +96,7 @@ function manage(F, P, s, v, { cost = B.roughCost, slipPct = B.RULES.slipPct, not
   let how = "time";
   let leave = false; // decided at the last close
   const qty = Math.max(1, Math.floor(notional / entry));
-  const book = (share, px) => {
+  const book = (/** @type {number} */ share, /** @type {number} */ px) => {
     const q = Math.max(1, Math.round(qty * share));
     R += share * (rOf(px) - cost(entry, px, q, long) / q / risk);
     open -= share;
@@ -170,7 +168,7 @@ function manage(F, P, s, v, { cost = B.roughCost, slipPct = B.RULES.slipPct, not
 
 const newAcc = () => new Map(); // "variant|set-up" → { early: sums, late: sums }
 const newSums = () => ({ n: 0, base: 0, rule: 0, saved: 0, cost: 0, changed: 0, lossN: 0, loss: 0, ruleLossN: 0, ruleLoss: 0, days: new Map() });
-function put(acc, key, late, date, base, rule) {
+function put(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>} */ acc, /** @type {string} */ key, /** @type {boolean} */ late, /** @type {string} */ date, /** @type {number} */ base, /** @type {number} */ rule) {
   let x = acc.get(key);
   if (!x) acc.set(key, (x = { early: newSums(), late: newSums() }));
   const c = late ? x.late : x.early;
@@ -196,15 +194,15 @@ function put(acc, key, late, date, base, rule) {
  * Every way of leaving, for one stock's shots, added to `acc`.
  * @param cut  the date at which the latest part begins (nothing is chosen on or after it)
  */
-function addStock(acc, bars, { P, F = null, signals, groups = null, cut, cost = B.roughCost, slipPct = B.RULES.slipPct } = {}) {
+function addStock(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>} */ acc, /** @type {Bar[]} */ bars, /** @type {AddStockArgs} */ { P, F = null, signals, groups = null, cut, cost = B.roughCost, slipPct = B.RULES.slipPct } = {}) {
   const frame = F || B.frame(bars);
   const marketOf = groups
-    ? (i) => {
+    ? (/** @type {number} */ i) => {
         const x = DP.marketAt(groups.market, frame.day[i], DP.slotOf(frame.b[i].t));
         return x ? x.fromOpen : null;
       }
     : null;
-  const taken = new Set();
+  /** @type {Set<string>} */ const taken = new Set();
   const o = { cost, slipPct, marketOf };
   for (const s of [...signals].sort((a, z) => a.i - z.i)) {
     const key = `${frame.day[s.i]}|${s.key}`;
@@ -224,24 +222,24 @@ function addStock(acc, bars, { P, F = null, signals, groups = null, cut, cost = 
   return acc;
 }
 
-const tOfDays = (maps) => {
+const tOfDays = (/** @type {Map<string, number>[]} */ maps) => {
   const xs = maps.flatMap((m) => [...m.values()]);
   if (xs.length < 3) return null;
   const mean = xs.reduce((a, x) => a + x, 0) / xs.length;
   const sd = Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (xs.length - 1));
   return sd > 0 ? r2(mean / (sd / Math.sqrt(xs.length))) : null;
 };
-const part = (c) => (c.n ? { n: c.n, days: c.days.size, baseR: r3(c.base / c.n), ruleR: r3(c.rule / c.n), changed: c.changed, saved: r3(c.saved / c.n), cost: r3(c.cost / c.n), avgLoss: c.lossN ? r3(c.loss / c.lossN) : null, avgLossRule: c.ruleLossN ? r3(c.ruleLoss / c.ruleLossN) : null } : { n: 0 });
+const part = (/** @type {NewSumsOut} */ c) => (c.n ? { n: c.n, days: c.days.size, baseR: r3(c.base / c.n), ruleR: r3(c.rule / c.n), changed: c.changed, saved: r3(c.saved / c.n), cost: r3(c.cost / c.n), avgLoss: c.lossN ? r3(c.loss / c.lossN) : null, avgLossRule: c.ruleLossN ? r3(c.ruleLoss / c.ruleLossN) : null } : { n: 0 });
 
 /** One rule's figures for one set-up ("*" = every set-up together), and whether it is kept. */
-function judge(x, v) {
+function judge(/** @type {{ early: NewSumsOut, late: NewSumsOut }} */ x, /** @type {Shape} */ v) {
   const e = part(x.early);
   const l = part(x.late);
   const t = tOfDays([x.early.days, x.late.days]);
   const n = e.n + l.n;
   const days = (e.days || 0) + (l.days || 0);
   let why = "";
-  const gain = (p) => (p.n ? p.ruleR - p.baseR : 0);
+  const gain = (/** @type {PartOut} */ p) => (p.n ? p.ruleR - p.baseR : 0);
   const need = v.kind === "early" ? SHIP.t : SHIP.tHold;
   const changed = (e.changed || 0) + (l.changed || 0);
   if (n < SHIP.trades || days < SHIP.days) why = `Too few: ${n} trades over ${days} days (needs ${SHIP.trades} over ${SHIP.days}).`;
@@ -251,17 +249,17 @@ function judge(x, v) {
   else if (v.kind === "early" && !(l.saved > l.cost && Math.abs(l.avgLossRule || 0) < Math.abs(l.avgLoss || 0))) why = "It does not make the average loss smaller by more than it takes from winners.";
   return { id: v.id, family: v.family, kind: v.kind, name: v.name, text: v.text, n, days, t, earlier: e, latest: l, keep: !why, why: why || `Kept: ${sgn(gain(e))}R a trade earlier and ${sgn(gain(l))}R in the latest part, t ${t}.` };
 }
-const sgn = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(r3(x))}`;
+const sgn = (/** @type {number} */ x) => `${x >= 0 ? "+" : "−"}${Math.abs(r3(x))}`;
 
 /**
  * The verdict: for each set-up (and "*"), the best setting of each family (picked on the EARLIER part alone) with its figures,
  * the early exits that are kept, and the one way of holding a winner that is shipped (null: the plan as it is).
  */
-function report(acc, { names = {}, cut = null } = {}) {
+function report(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>} */ acc, /** @type {{ names?: Record<string, string>, cut?: string | null }} */ { names = {}, cut = null } = {}) {
   const setups = [...new Set([...acc.keys()].map((k) => k.slice(k.indexOf("|") + 1)))].sort();
-  const rows = {};
+  /** @type {Record<string, Row>} */ const rows = {};
   for (const su of setups) {
-    const best = new Map();
+    /** @type {Map<string, { v: Shape, x: { early: NewSumsOut, late: NewSumsOut }, e: number }>} */ const best = new Map();
     for (const v of VARIANTS) {
       const x = acc.get(`${v.id}|${su}`);
       if (!x) continue;
@@ -276,13 +274,16 @@ function report(acc, { names = {}, cut = null } = {}) {
   return { version: VERSION, cut, rule: SHIP, rows, unmeasured: UNMEASURED };
 }
 
-/** What applies to one set-up now: its own kept rules, else those that hold over every set-up. @param rec report() or null */
-function rulesFor(rec, setup) {
-  const none = { measured: false, early: [], hold: null };
+/**
+ * What applies to one set-up now: its own kept rules, else those that hold over every set-up. @param rec report() or null
+ * @returns {RulesForResult}
+ */
+function rulesFor(/** @type {null} */ rec, /** @type {string} */ setup) {
+  /** @type {{ measured: boolean, early: unknown[], hold: null }} */ const none = { measured: false, early: [], hold: null };
   if (!rec || !rec.rows) return none;
   const own = rec.rows[setup] || null;
   const all = rec.rows["*"] || null;
-  const byId = (id) => VARIANTS.find((v) => v.id === id) || null;
+  const byId = (/** @type {string} */ id) => VARIANTS.find((v) => v.id === id) || null;
   const enough = own && own.early.length && own.early[0].n >= SHIP.trades;
   const src = enough ? own : all;
   if (!src) return none;
@@ -290,3 +291,19 @@ function rulesFor(rec, setup) {
 }
 
 module.exports = { VERSION, VARIANTS, SHIP, says, manage, newAcc, addStock, report, rulesFor, judge };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./bench").FrameOut} FrameOut */
+/** @typedef {import("./setups").PrepOut} PrepOut */
+/** @typedef {import("./shotodds").NewGroupsOut} NewGroupsOut */
+/** @typedef {{ id: string, family: string, kind: string, name: string, text: string, bars?: number, line?: number, pct?: number }} Shape */
+/** @typedef {{ sg: number, now: number, age: number, mfe: number, armed: boolean, close: number, level: number, right: boolean, vwap: number, atr: number, m0: number | null, m: number | null }} Shape2 */
+/** @typedef {{ i: number, side: string, stop: number, rr: number, hold: number | null, key: string, id: string, quality: number }} Shape3 */
+/** @typedef {NonNullable<ReturnType<typeof newSums>>} NewSumsOut */
+/** @typedef {{ P: PrepOut, F?: FrameOut | null, signals: Shape3[], groups?: NewGroupsOut | null, cut: string, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number }} AddStockArgs */
+/** @typedef {NonNullable<ReturnType<typeof part>>} PartOut */
+/** @typedef {{ id: string, name: string, early: JudgeOut[], hold: JudgeOut[], keepEarly: string[], ship: string | null }} Row */
+/** @typedef {NonNullable<ReturnType<typeof judge>>} JudgeOut */
+/** @typedef {{ measured: boolean, early: Shape[], hold: Shape | null, from?: string }} RulesForResult */
+/** @typedef {NonNullable<ReturnType<typeof report>>} ReportOut */

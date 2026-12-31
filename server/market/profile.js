@@ -13,10 +13,10 @@
 
 const I = require("./indicators");
 
-const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
-const pct = (a, b) => (b ? ((a - b) / b) * 100 : null);
-const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
-const sd = (a) => {
+const r2 = (/** @type {number | null} */ x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+const pct = (/** @type {number} */ a, /** @type {number} */ b) => (b ? ((a - b) / b) * 100 : null);
+const mean = (/** @type {number[]} */ a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const sd = (/** @type {number[]} */ a) => {
   const m = mean(a);
   return a.length > 1 ? Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)) : null;
 };
@@ -24,7 +24,7 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MIN_BARS = 120;
 
 /** The state of the trend on bar i: price against the 50-day average and that average's slope. */
-function stateAt(c, e50, i) {
+function stateAt(/** @type {number[]} */ c, /** @type {(number | null)[]} */ e50, /** @type {number} */ i) {
   if (!Number.isFinite(e50[i]) || !Number.isFinite(e50[i - 10])) return "unknown";
   const slope = pct(e50[i], e50[i - 10]);
   if (c[i] > e50[i] && slope > 0.5) return "uptrend";
@@ -36,8 +36,9 @@ function stateAt(c, e50, i) {
  * @param bars  daily candles { t: "YYYY-MM-DD", o, h, l, c, v }, oldest first (two years is
  *              plenty: one is measured, the year before only warms up the averages)
  * @returns     the profile, or { available: false, reason }
+ * @returns {BuildProfileResult}
  */
-function buildProfile(symbol, bars, { days = 252 } = {}) {
+function buildProfile(/** @type {string} */ symbol, /** @type {DayBar[]} */ bars, /** @type {{ days?: number }} */ { days = 252 } = {}) {
   const all = (bars || []).filter((b) => [b.o, b.h, b.l, b.c].every((x) => Number.isFinite(x) && x > 0));
   if (all.length < MIN_BARS) return { available: false, symbol, reason: `Only ${all.length} daily bars: a behaviour profile needs at least ${MIN_BARS}.` };
   const closesAll = all.map((b) => b.c);
@@ -46,24 +47,24 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
   const e200a = I.ema(closesAll, 200);
   const atrA = I.atr(all, 14);
   const start = Math.max(1, all.length - days);
-  const idx = [];
+  /** @type {number[]} */ const idx = [];
   for (let i = start; i < all.length; i += 1) idx.push(i);
   const B = all;
   const c = closesAll;
   const last = B.length - 1;
-  const ret = (i) => pct(c[i], c[i - 1]);
+  const ret = (/** @type {number} */ i) => pct(c[i], c[i - 1]);
   const rets = idx.map(ret);
-  const volAvg = (i, n = 20) => mean(B.slice(Math.max(0, i - n), i).map((b) => b.v || 0));
+  const volAvg = (/** @type {number} */ i, /** @type {number} */ n = 20) => mean(B.slice(Math.max(0, i - n), i).map((b) => b.v || 0));
 
   /* ---- price and position */
   const yr = idx.map((i) => B[i]);
   const hi52 = Math.max(...yr.map((b) => b.h));
   const lo52 = Math.min(...yr.map((b) => b.l));
-  const back = (n) => (last - n >= 0 ? r2(pct(c[last], c[last - n])) : null);
+  const back = (/** @type {number} */ n) => (last - n >= 0 ? r2(pct(c[last], c[last - n])) : null);
 
   /* ---- trend and regimes */
   const states = idx.map((i) => ({ t: B[i].t, s: stateAt(c, e50a, i) }));
-  const regimes = [];
+  /** @type {Regime[]} */ const regimes = [];
   for (const x of states) {
     const cur = regimes[regimes.length - 1];
     if (cur && cur.state === x.s) {
@@ -72,7 +73,7 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
     } else regimes.push({ state: x.s, from: x.t, to: x.t, days: 1 });
   }
   // short flickers (under 5 days) are merged into what came before, so the history reads as phases
-  const phases = [];
+  /** @type {Regime[]} */ const phases = [];
   for (const r of regimes) {
     const p = phases[phases.length - 1];
     if (p && (r.days < 5 || p.state === r.state)) {
@@ -80,14 +81,14 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
       p.days += r.days;
     } else phases.push({ ...r });
   }
-  const shareOf = (s) => r2((states.filter((x) => x.s === s).length / states.length) * 100);
+  const shareOf = (/** @type {string} */ s) => r2((states.filter((x) => x.s === s).length / states.length) * 100);
 
   /* ---- swing structure */
   const sw = I.swings(yr, 3);
-  const lastHighs = sw.highs.slice(-3).map((x) => x.price);
-  const lastLows = sw.lows.slice(-3).map((x) => x.price);
-  const rising = (a) => a.length >= 2 && a.every((x, k) => k === 0 || x > a[k - 1]);
-  const falling = (a) => a.length >= 2 && a.every((x, k) => k === 0 || x < a[k - 1]);
+  const lastHighs = sw.highs.slice(-3).map((/** @type {{ i: number, price: number, t: string }} */ x) => x.price);
+  const lastLows = sw.lows.slice(-3).map((/** @type {{ i: number, price: number, t: string }} */ x) => x.price);
+  const rising = (/** @type {number[]} */ a) => a.length >= 2 && a.every((x, k) => k === 0 || x > a[k - 1]);
+  const falling = (/** @type {number[]} */ a) => a.length >= 2 && a.every((x, k) => k === 0 || x < a[k - 1]);
   const structure = rising(lastHighs) && rising(lastLows) ? "higher highs and higher lows" : falling(lastHighs) && falling(lastLows) ? "lower highs and lower lows" : "mixed swings (range or transition)";
 
   /* ---- volatility */
@@ -99,7 +100,7 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
   const ranges = yr.map((b) => ((b.h - b.l) / b.l) * 100);
 
   /* ---- gaps */
-  const gaps = [];
+  /** @type {{ i: number, g: number, filled: boolean }[]} */ const gaps = [];
   for (const i of idx) {
     const g = pct(B[i].o, c[i - 1]);
     if (Math.abs(g) >= 0.75) {
@@ -107,10 +108,10 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
       gaps.push({ i, g, filled });
     }
   }
-  const gapStats = (list) => ({ n: list.length, avgPct: r2(mean(list.map((x) => x.g))), fillRatePct: list.length ? r2((list.filter((x) => x.filled).length / list.length) * 100) : null });
+  const gapStats = (/** @type {{ i: number, g: number, filled: boolean }[]} */ list) => ({ n: list.length, avgPct: r2(mean(list.map((x) => x.g))), fillRatePct: list.length ? r2((list.filter((x) => x.filled).length / list.length) * 100) : null });
 
   /* ---- what follows a big day */
-  const after = (pick) => {
+  const after = (/** @type {(r: number) => boolean} */ pick) => {
     const ix = idx.filter((i) => i + 1 <= last && pick(ret(i)));
     const n1 = ix.map((i) => ret(i + 1));
     const n5 = ix.filter((i) => i + 5 <= last).map((i) => pct(c[i + 5], c[i]));
@@ -149,7 +150,7 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
   }
 
   /* ---- breakouts and breakdowns of the 20-day range */
-  const brk = (up) => {
+  const brk = (/** @type {boolean} */ up) => {
     const ix = idx.filter((i) => i >= 21 && i + 5 <= last && (up ? c[i] > Math.max(...B.slice(i - 20, i).map((b) => b.h)) : c[i] < Math.min(...B.slice(i - 20, i).map((b) => b.l))));
     // count only the first day of a run: a breakout that keeps making highs is one event
     const firsts = ix.filter((i, k) => k === 0 || i - ix[k - 1] > 3);
@@ -165,7 +166,7 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
   const sr = I.supportResistance(B, { span: 3, lookback: days, tolPct: 1.2, max: 5 });
 
   /* ---- weekdays */
-  const wk = {};
+  /** @type {Record<string, number[]>} */ const wk = {};
   for (const i of idx) {
     const d = WEEKDAYS[new Date(`${B[i].t}T00:00:00Z`).getUTCDay()];
     (wk[d] = wk[d] || []).push(ret(i));
@@ -188,10 +189,10 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
   const curDd = pct(c[last], Math.max(...idx.map((i) => c[i])));
 
   /* ---- the log of notable days */
-  const log = [];
+  /** @type {LogRow[]} */ const log = [];
   let prevState = null;
   for (const i of idx) {
-    const ev = [];
+    /** @type {string[]} */ const ev = [];
     const g = pct(B[i].o, c[i - 1]);
     if (Math.abs(g) >= 1) ev.push(`gap ${g > 0 ? "up" : "down"} ${Math.abs(r2(g))}%${(g > 0 ? B[i].l <= c[i - 1] : B[i].h >= c[i - 1]) ? " (filled)" : ""}`);
     if (Math.abs(ret(i)) >= big) ev.push(`${ret(i) > 0 ? "big up" : "big down"} day ${r2(ret(i))}%`);
@@ -215,9 +216,9 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
   const trendNow = stateAt(c, e50a, last);
   const curPhase = phases[phases.length - 1];
   // 28 Dec 2026: a share of a few cases is said with what it is worth (twice its error around a coin toss), to the reader and to the AI
-  const chance = (p, n) => (Math.abs(p - 50) < 100 / Math.sqrt(n) ? " On so few cases that is no more than chance." : "");
+  const chance = (/** @type {number} */ p, /** @type {number} */ n) => (Math.abs(p - 50) < 100 / Math.sqrt(n) ? " On so few cases that is no more than chance." : "");
   const acMin = Math.max(0.08, 2 / Math.sqrt(rets.length));
-  const facts = [];
+  /** @type {string[]} */ const facts = [];
   facts.push(`Trend now: ${trendNow} for about ${curPhase ? curPhase.days : 0} sessions; over the year it spent ${shareOf("uptrend")}% of days in an uptrend and ${shareOf("downtrend")}% in a downtrend.`);
   facts.push(`Swings: ${structure}.`);
   if (Number.isFinite(atrNow) && Number.isFinite(atrAvg)) facts.push(`Daily range (ATR) is ${r2(atrNow)}% of price against a 1-year normal of ${r2(atrAvg)}% — volatility is ${atrNow > atrAvg * 1.25 ? "above" : atrNow < atrAvg * 0.8 ? "below" : "near"} its usual.`);
@@ -239,7 +240,7 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
     from: B[start].t,
     price: { last: r2(c[last]), high52: r2(hi52), low52: r2(lo52), pos52Pct: r2(((c[last] - lo52) / (hi52 - lo52 || 1)) * 100), changePct: { d1: back(1), w1: back(5), m1: back(21), m3: back(63), m6: back(126), y1: back(Math.min(252, last)) } },
     trend: { now: trendNow, sessions: curPhase ? curPhase.days : 0, ema20: r2(e20a[last]), ema50: r2(e50a[last]), ema200: r2(e200a[last]), slope50Pct: r2(pct(e50a[last], e50a[last - 10])), shareUp: shareOf("uptrend"), shareDown: shareOf("downtrend"), shareSideways: shareOf("sideways"), phases: phases.slice(-10) },
-    structure: { pattern: structure, swingHighs: sw.highs.slice(-4).map((x) => ({ t: x.t, price: r2(x.price) })), swingLows: sw.lows.slice(-4).map((x) => ({ t: x.t, price: r2(x.price) })) },
+    structure: { pattern: structure, swingHighs: sw.highs.slice(-4).map((/** @type {{ i: number, price: number, t: string }} */ x) => ({ t: x.t, price: r2(x.price) })), swingLows: sw.lows.slice(-4).map((/** @type {{ i: number, price: number, t: string }} */ x) => ({ t: x.t, price: r2(x.price) })) },
     volatility: { atrPct: r2(atrNow), atrAvgPct: r2(atrAvg), dailySdPct: r2(dsd), bigMovePct: r2(big), avgRangePct: r2(mean(ranges)), regime: atrNow > atrAvg * 1.25 ? "high" : atrNow < atrAvg * 0.8 ? "low" : "normal" },
     gaps: g,
     returns: { upDaysPct: r2((rets.filter((x) => x > 0).length / rets.length) * 100), avgUpPct: r2(mean(rets.filter((x) => x > 0))), avgDownPct: r2(mean(rets.filter((x) => x < 0))), autocorr1: r2(ac), longestUpRun: maxUp, longestDownRun: maxDn, afterBigUp: aU, afterBigDown: aD },
@@ -256,3 +257,34 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
 }
 
 module.exports = { buildProfile, stateAt, MIN_BARS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<typeof buildProfile>>} ProfileOut */
+/** @typedef {{ state: string, from: string, to: string, days: number }} Regime */
+/** @typedef {{ t: string, c: number, retPct: number, events: string[] }} LogRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["price"]>} ProfilePrice */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof buildProfile>>["trend"]>["phases"]>[number]} ProfileTrendPhase */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["structure"]>} ProfileStructure */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["volatility"]>} ProfileVolatility */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["gaps"]>} ProfileGaps */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["returns"]> & { y1?: number, cagr3?: null, cagr5?: null, cagrAll?: number, years?: number, since?: string, vsIndex1y?: null, indexName?: null }} ProfileReturns */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["breakouts"]>} ProfileBreakouts */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["breakdowns"]>} ProfileBreakdowns */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["ema50Tests"]>} ProfileEma50Tests */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["levels"]>} ProfileLevels */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["weekday"]>[number]} ProfileWeekdayRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["volume"]>} ProfileVolume */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildProfile>>["drawdown"]>} ProfileDrawdown */
+/** @typedef {{ available: boolean, symbol: string, asOf?: string, days?: number, from?: string, price?: Price, trend?: Trend, structure?: Structure, volatility?: Volatility, gaps?: Gaps, returns?: Returns, breakouts?: { n: number, followThroughPct: number | null, avg5dPct: number | null }, breakdowns?: { n: number, followThroughPct: number | null, avg5dPct: number | null }, ema50Tests?: { n: number, heldPct: number | null }, levels?: Levels, weekday?: WeekdayRow[], volume?: Volume, drawdown?: { maxPct: number, currentPct: number }, facts?: string[], log?: LogRow[], reason?: string }} BuildProfileResult */
+/** @typedef {{ last: number, high52: number, low52: number, pos52Pct: number, changePct: ChangePct }} Price */
+/** @typedef {{ d1: number, w1: number, m1: number, m3: number, m6: number, y1: number }} ChangePct */
+/** @typedef {{ now: string, sessions: number, ema20: number, ema50: number, ema200: number, slope50Pct: number, shareUp: number, shareDown: number, shareSideways: number, phases: Regime[] }} Trend */
+/** @typedef {{ pattern: string, swingHighs: { t: string, price: number }[], swingLows: { t: string, price: number }[] }} Structure */
+/** @typedef {{ atrPct: number, atrAvgPct: number, dailySdPct: number, bigMovePct: number, avgRangePct: number, regime: string }} Volatility */
+/** @typedef {{ up: { n: number, avgPct: number | null, fillRatePct: number | null }, down: { n: number, avgPct: number | null, fillRatePct: number | null } }} Gaps */
+/** @typedef {{ upDaysPct: number, avgUpPct: number, avgDownPct: number | null, autocorr1: number, longestUpRun: number, longestDownRun: number, afterBigUp: AfterBigUp, afterBigDown: AfterBigUp }} Returns */
+/** @typedef {{ n: number, next1AvgPct: number | null, next1UpPct: number | null, next5AvgPct: number | null }} AfterBigUp */
+/** @typedef {{ supports: { price: number, touches: number }[], resistances: { price: number, touches: number }[] }} Levels */
+/** @typedef {{ day: string, n: number, avgPct: number, upPct: number }} WeekdayRow */
+/** @typedef {{ avg20: number, avg1y: number, ratioNow: number, upVsDown: number | null, spikes: unknown[] }} Volume */

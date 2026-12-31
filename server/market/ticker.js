@@ -21,16 +21,17 @@ const SEG_CDS = 3;
 const SEG_BCD = 6;
 const SEG_INDEX = 9;
 
-const divisorFor = (token) => {
+const divisorFor = (/** @type {number} */ token) => {
   const seg = token & 0xff;
   return seg === SEG_CDS ? 10000000 : seg === SEG_BCD ? 10000 : 100;
 };
 
-function parsePacket(p) {
+/** @returns {Tick | null} */
+function parsePacket(/** @type {Buffer} */ p) {
   if (p.length < 8) return null;
   const token = p.readUInt32BE(0);
   const div = divisorFor(token);
-  const px = (o) => p.readInt32BE(o) / div;
+  const px = (/** @type {number} */ o) => p.readInt32BE(o) / div;
   if (p.length === 8) return { token, last: px(4) };
 
   if ((token & 0xff) === SEG_INDEX) {
@@ -69,8 +70,8 @@ function parsePacket(p) {
   if (p.length >= 184) {
     // market depth: five bids from byte 64, five offers from byte 124. Each level is 12 bytes:
     // quantity, price, a 2-byte count of the resting orders at that price, and 2 bytes of padding.
-    const side = (from) => {
-      const rows = [];
+    const side = (/** @type {number} */ from) => {
+      /** @type {number[][]} */ const rows = [];
       for (let k = 0; k < 5; k += 1) {
         const o = from + k * 12;
         const price = px(o + 4);
@@ -87,17 +88,20 @@ function parsePacket(p) {
   return t;
 }
 
-/** The touch and the five levels as a tick carries them; null on a side that is empty or not known. */
+/**
+ * The touch and the five levels as a tick carries them; null on a side that is empty or not known.
+ * @param {{ b: number[][], a: number[][] } | null} [depth]
+ */
 function bookOf(depth) {
-  const top = (side) => (depth && Array.isArray(depth[side]) && depth[side][0] && depth[side][0][0] > 0 ? depth[side][0] : null);
+  const top = (/** @type {string} */ side) => (depth && Array.isArray(depth[side]) && depth[side][0] && depth[side][0][0] > 0 ? depth[side][0] : null);
   const b = top("b");
   const a = top("a");
   return { bid: b ? b[0] : null, bidQty: b ? b[1] : null, ask: a ? a[0] : null, askQty: a ? a[1] : null, depth: b || a ? depth : null };
 }
 
 /** One binary WebSocket message → the ticks inside it. Heartbeats (1 byte) and junk give []. */
-function parseTicks(buf) {
-  const out = [];
+function parseTicks(/** @type {Buffer} */ buf) {
+  /** @type {ParsePacketOut[]} */ const out = [];
   if (!Buffer.isBuffer(buf) || buf.length < 4) return out;
   const count = buf.readInt16BE(0);
   let off = 2;
@@ -113,12 +117,12 @@ function parseTicks(buf) {
 }
 
 /** The inverse of parseTicks — builds a message from ticks. Used by the tests and by simulators. */
-function encodeTicks(ticks) {
-  const parts = [];
+function encodeTicks(/** @type {Tick[]} */ ticks) {
+  /** @type {Buffer[]} */ const parts = [];
   for (const t of ticks) {
     const div = divisorFor(t.token);
-    const i = (x) => Math.round((x || 0) * div);
-    let p;
+    const i = /** @param {number} [x] */ (x) => Math.round((x || 0) * div);
+    /** @type {Buffer | undefined} */ let p;
     if ((t.token & 0xff) === SEG_INDEX) {
       p = Buffer.alloc(32);
       p.writeUInt32BE(t.token, 0);
@@ -140,7 +144,7 @@ function encodeTicks(ticks) {
       p.writeUInt32BE(t.oiHigh || 0, 52);
       p.writeUInt32BE(t.oiLow || 0, 56);
       p.writeInt32BE(Math.floor((t.exchangeTime || 0) / 1000), 60);
-      const levels = (rows, from) =>
+      const levels = (/** @type {number[][]} */ rows, /** @type {number} */ from) =>
         rows.slice(0, 5).forEach(([price, qty, count], k) => {
           p.writeInt32BE(qty || 0, from + k * 12);
           p.writeInt32BE(i(price), from + k * 12 + 4);
@@ -177,13 +181,13 @@ const QUICK_GAP_MS = 4000; // the usual pause between two ticks of an instrument
 const QUICK_TICKS = 10; // …known after so many
 const MUTE_MS = 45000; // not one price from anything for this long: the stream is not working, whatever is asked for
 const MUTE_MAX_MS = 300000; // a reconnect that brought nothing is tried again after 40 s, 80 s … at most this
-const sessionStart = (ms) => {
+const sessionStart = (/** @type {number} */ ms) => {
   const day = Math.floor((ms + 19800000) / 86400000) * 86400000;
   return day - 19800000 + (hoursOf(new Date(day).toISOString().slice(0, 10)) || { from: 555 }).from * 60000;
 };
 /** 09:15–15:30 IST on a trading day (a special session: its own hours): when an index's price moves every second. */
 const inSession = isOpenAt;
-const PRIORITY = { position: 0, order: 1, page: 2, watchlist: 3, universe: 4 };
+/** @type {Record<string, number>} */ const PRIORITY = { position: 0, order: 1, page: 2, watchlist: 3, universe: 4 };
 const MODES = ["full", "quote", "ltp"]; // heaviest first
 const plannerOn = () => {
   try {
@@ -194,7 +198,7 @@ const plannerOn = () => {
 };
 
 class KiteTicker extends EventEmitter {
-  constructor({ WebSocketImpl, now = () => Date.now(), retryMs = 1000, maxRetryMs = 30000, idleMs = 30000, staleMs = 15000 } = {}) {
+  constructor(/** @type {{ WebSocketImpl?: Function, now?: () => number, retryMs?: number, maxRetryMs?: number, idleMs?: number, staleMs?: number }} */ { WebSocketImpl, now = () => Date.now(), retryMs = 1000, maxRetryMs = 30000, idleMs = 30000, staleMs = 15000 } = {}) {
     super();
     this.setMaxListeners(500);
     this.WS = WebSocketImpl || require("ws");
@@ -211,25 +215,25 @@ class KiteTicker extends EventEmitter {
     this.attempt = 0;
     this.lastMessageAt = 0;
     this.tickAt = 0; // the last price of all, whichever connection brought it
-    this.refs = new Map(); // token → how many listeners want it
-    this.ticks = new Map(); // token → latest merged tick
-    this.trail = new Map(); // token → [[ms, price], …]: about one point a second, a few minutes deep
-    this.pace = new Map(); // token → { n, gap, at }: ticks heard, the usual pause between two, the last one (kept through a reconnect)
+    /** @type {Map<number, number>} */ this.refs = new Map(); // token → how many listeners want it
+    /** @type {Map<number, Tick>} */ this.ticks = new Map(); // token → latest merged tick
+    /** @type {Map<string, unknown>} */ this.trail = new Map(); // token → [[ms, price], …]: about one point a second, a few minutes deep
+    /** @type {Map<number, { n: number, gap: number, at: number }>} */ this.pace = new Map(); // token → { n, gap, at }: ticks heard, the usual pause between two, the last one (kept through a reconnect)
     this.openedAt = 0;
     this.mutes = 0; // reconnects in a row because the stream was silent
     // the planner (6 Dec 2026): token → { full, quote, ltp, pri: [counts by priority] }; what is subscribed at Zerodha and how
-    this.need = new Map();
-    this.active = new Map(); // token → mode sent to Zerodha
+    /** @type {Map<number, Need>} */ this.need = new Map();
+    /** @type {Map<number, string>} */ this.active = new Map(); // token → mode sent to Zerodha
     this.cap = CAP_PER_CONNECTION;
   }
 
-  _needOf(t) {
+  _needOf(/** @type {number} */ t) {
     let n = this.need.get(t);
     if (!n) this.need.set(t, (n = { full: 0, quote: 0, ltp: 0, pri: [0, 0, 0, 0, 0] }));
     return n;
   }
 
-  _note(tokens, { mode = "full", priority = "page" } = {}, dir = 1) {
+  _note(/** @type {number[]} */ tokens, /** @type {{ mode?: string, priority?: string }} */ { mode = "full", priority = "page" } = {}, /** @type {number} */ dir = 1) {
     const m = MODES.includes(mode) ? mode : "full";
     const p = PRIORITY[priority] !== undefined ? PRIORITY[priority] : PRIORITY.page;
     for (const t of tokens) {
@@ -242,15 +246,15 @@ class KiteTicker extends EventEmitter {
 
   /** The plan: which tokens go to Zerodha and in which mode (the most important first, at most `cap`). */
   plan() {
-    const rows = [];
+    /** @type {{ t: number, rank: number, mode: string }[]} */ const rows = [];
     for (const t of this.refs.keys()) {
       const n = this.need.get(t) || { full: 1, quote: 0, ltp: 0, pri: [0, 0, 1, 0, 0] };
-      const rank = n.pri.findIndex((c) => c > 0);
+      const rank = n.pri.findIndex((/** @type {number} */ c) => c > 0);
       rows.push({ t, rank: rank < 0 ? PRIORITY.page : rank, mode: n.full ? "full" : n.quote ? "quote" : "ltp" });
     }
     rows.sort((a, b) => a.rank - b.rank);
-    const keep = new Map();
-    const parked = [];
+    /** @type {Map<number, string>} */ const keep = new Map();
+    /** @type {number[]} */ const parked = [];
     for (const r of rows) {
       if (keep.size < this.cap) keep.set(r.t, r.mode);
       else parked.push(r.t);
@@ -263,9 +267,9 @@ class KiteTicker extends EventEmitter {
     if (this.state !== "live" || !this.ws) return;
     const { keep, parked } = this.plan();
     this.parked = parked.length;
-    const add = { full: [], quote: [], ltp: [] };
-    const remode = { full: [], quote: [], ltp: [] };
-    const gone = [];
+    /** @type {{ full: number[], quote: number[], ltp: unknown[] }} */ const add = { full: [], quote: [], ltp: [] };
+    /** @type {{ full: number[], quote: number[], ltp: unknown[] }} */ const remode = { full: [], quote: [], ltp: [] };
+    /** @type {number[]} */ const gone = [];
     for (const [t, mode] of keep) {
       const was = this.active.get(t);
       if (!was) add[mode].push(t);
@@ -295,15 +299,15 @@ class KiteTicker extends EventEmitter {
   /** For Site health: what is streamed, in which modes, and what had to be parked. */
   status() {
     const s = this.state === "live" ? this.silence() : { quick: 0, silent: [] };
-    const byMode = { full: 0, quote: 0, ltp: 0 };
+    /** @type {Record<string, number>} */ const byMode = { full: 0, quote: 0, ltp: 0 };
     for (const m of this.active.values()) byMode[m] += 1;
     return { state: this.state, planner: plannerOn(), wanted: this.refs.size, subscribed: plannerOn() ? this.active.size : this.state === "live" ? this.refs.size : 0, parked: this.parked || 0, cap: this.cap, byMode, connections: this.ws ? 1 : 0, maxConnections: 3, quick: s.quick, silent: s.silent.length, lastTickAt: this.tickAt ? new Date(this.tickAt).toISOString() : null };
   }
 
   /** Give (or take away) the session. A changed session drops the socket and starts again. */
-  setCredentials(apiKey, accessToken) {
+  setCredentials(/** @type {string | null} */ apiKey, /** @type {string | null} */ accessToken) {
     const next = apiKey && accessToken ? { apiKey, accessToken } : null;
-    const same = (a, b) => (!a && !b) || (a && b && a.apiKey === b.apiKey && a.accessToken === b.accessToken);
+    const same = (/** @type {{ apiKey: string, accessToken: string } | null} */ a, /** @type {{ apiKey: string, accessToken: string } | null} */ b) => (!a && !b) || (a && b && a.apiKey === b.apiKey && a.accessToken === b.accessToken);
     if (same(this.creds, next)) return;
     this.creds = next;
     this.denied = false;
@@ -314,11 +318,12 @@ class KiteTicker extends EventEmitter {
     else this._set(next ? "idle" : "off");
   }
 
-  /** @param opts { mode: "full" | "quote" | "ltp", priority: "position" | "order" | "page" | "watchlist" | "universe" } — callers
+  /** @param opts - { mode: "full" | "quote" | "ltp", priority: "position" | "order" | "page" | "watchlist" | "universe" } — callers
    *  that pass nothing get what everyone got before: full mode, page priority. Pass the same opts to unsubscribe. */
+  /** @param {number[]} tokens @param {unknown} [opts] */
   subscribe(tokens, opts) {
     this._note(tokens, opts, 1);
-    const fresh = [];
+    /** @type {number[]} */ const fresh = [];
     for (const t of tokens) {
       const n = this.refs.get(t) || 0;
       this.refs.set(t, n + 1);
@@ -333,9 +338,10 @@ class KiteTicker extends EventEmitter {
     }
   }
 
+  /** @param {number[]} tokens @param {unknown} [opts] */
   unsubscribe(tokens, opts) {
     this._note(tokens, opts, -1);
-    const gone = [];
+    /** @type {number[]} */ const gone = [];
     for (const t of tokens) {
       const n = (this.refs.get(t) || 0) - 1;
       if (n <= 0) {
@@ -366,7 +372,7 @@ class KiteTicker extends EventEmitter {
   }
 
   /** Is this instrument usually quick, and silent now? Only in the session, counted from its first second and from the connection's. */
-  silent(token, now = this.now()) {
+  silent(/** @type {number} */ token, /** @type {number} */ now = this.now()) {
     const p = this.pace.get(token);
     const quick = (token & 0xff) === SEG_INDEX || Boolean(p && p.n >= QUICK_TICKS && p.gap <= QUICK_GAP_MS);
     return quick && this.state === "live" && inSession(now) && now - Math.max((p && p.at) || 0, this.openedAt, sessionStart(now)) > SILENT_MS;
@@ -383,7 +389,7 @@ class KiteTicker extends EventEmitter {
   }
 
   /** Heartbeats but no prices in the session: most of the quick instruments are silent, or nothing at all has spoken for longer. */
-  _mute({ quick, silent }) {
+  _mute(/** @type {{ quick: number, silent: number[] }} */ { quick, silent }) {
     const now = this.now();
     if (!inSession(now)) return false;
     const from = Math.max(this.openedAt, sessionStart(now));
@@ -405,7 +411,7 @@ class KiteTicker extends EventEmitter {
   }
 
   /** The latest tick for a token — only while the stream is live, so a stale price is never served as current. */
-  get(token) {
+  get(/** @type {number} */ token) {
     return this.state === "live" ? this.ticks.get(token) || null : null;
   }
 
@@ -413,7 +419,7 @@ class KiteTicker extends EventEmitter {
    * The stream is live but silent for this one instrument, and Zerodha's own quote has a newer price (market/service.js quotes):
    * that price goes out to every listener as this instrument's tick, marked `polled` so nobody takes it for the stream's own.
    */
-  correct(token, quote, at) {
+  correct(/** @type {number} */ token, /** @type {Quote} */ quote, /** @type {number} */ at) {
     const old = this.ticks.get(token);
     if (this.state !== "live" || !old || !(quote.last > 0) || at < old.at) return;
     // …with the book of the same moment, or none: the old bid beside the new price hid a loss from the Loss Shield (30 Dec 2026)
@@ -424,7 +430,7 @@ class KiteTicker extends EventEmitter {
   }
 
   /** Recent prices for a token, oldest first — only while the stream is live. */
-  recent(token) {
+  recent(/** @type {number} */ token) {
     return this.state === "live" ? this.trail.get(token) || [] : [];
   }
 
@@ -435,14 +441,14 @@ class KiteTicker extends EventEmitter {
     this._set("off");
   }
 
-  _set(state, reason = "") {
+  _set(/** @type {string} */ state, /** @type {string} */ reason = "") {
     if (this.state === state && this.reason === reason) return;
     this.state = state;
     this.reason = reason;
     this.emit("state", { state, reason });
   }
 
-  _write(obj) {
+  _write(/** @type {{ a: string, v: (string | number | number[])[] }} */ obj) {
     try {
       this.ws.send(JSON.stringify(obj));
     } catch (_) {
@@ -450,7 +456,7 @@ class KiteTicker extends EventEmitter {
     }
   }
 
-  _ask(tokens) {
+  _ask(/** @type {number[]} */ tokens) {
     if (!tokens.length) return;
     this._write({ a: "subscribe", v: tokens });
     this._write({ a: "mode", v: ["full", tokens] });
@@ -474,7 +480,7 @@ class KiteTicker extends EventEmitter {
     }
   }
 
-  _retry(reason) {
+  _retry(/** @type {string} */ reason) {
     this._drop();
     this._set("down", reason);
     const wait = Math.min(this.maxRetryMs, this.retryMs * 2 ** this.attempt);
@@ -491,7 +497,7 @@ class KiteTicker extends EventEmitter {
    * book…) is logged — at most once a minute — and the others still get the tick. Before, one throw here was an uncaught
    * exception, which ends the process; ticks kept coming after the restart, so it would repeat all session.
    */
-  _safeEmit(name, value) {
+  _safeEmit(/** @type {string} */ name, /** @type {number[] | Tick} */ value) {
     for (const fn of this.rawListeners(name)) {
       try {
         fn.call(this, value);
@@ -509,7 +515,7 @@ class KiteTicker extends EventEmitter {
   _connect() {
     if (this.ws || !this.creds) return;
     this._set("connecting");
-    let ws;
+    /** @type {object | undefined} */ let ws;
     try {
       // the session travels in the query string because that is Zerodha's protocol; this URL is never logged
       // handshakeTimeout: an upgrade that never answers ends in an error (and a retry) instead of "connecting" for ever
@@ -537,7 +543,7 @@ class KiteTicker extends EventEmitter {
       if (this._watchTimer.unref) this._watchTimer.unref();
     });
 
-    ws.on("message", (data, isBinary) => {
+    ws.on("message", (/** @type {Buffer} */ data, /** @type {boolean} */ isBinary) => {
       if (this.ws !== ws) return;
       this.lastMessageAt = this.now();
       this.attempt = 0; // the connection works. (Not at "open": accepted and closed at once, it was tried again every second for ever)
@@ -575,7 +581,7 @@ class KiteTicker extends EventEmitter {
       }
     });
 
-    ws.on("unexpected-response", (req, res) => {
+    ws.on("unexpected-response", (/** @type {Req} */ req, /** @type {{ statusCode: number }} */ res) => {
       if (this.ws !== ws) return;
       const code = res && res.statusCode;
       if (code === 401 || code === 403) {
@@ -598,3 +604,11 @@ class KiteTicker extends EventEmitter {
 }
 
 module.exports = { KiteTicker, parseTicks, encodeTicks };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/http").Req} Req */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof bookOf>>["depth"]>} BookOfDepth */
+/** @typedef {{ token: number, last: number, lastQty?: number, avgPrice?: number, volume?: number, buyQty?: number, sellQty?: number, open?: number, high?: number, low?: number, prevClose?: number, oi?: number, oiHigh?: number, oiLow?: number, lastTradeTime?: number, exchangeTime?: number, mode?: string, bid?: number | null, bidQty?: number | null, ask?: number | null, askQty?: number | null, depth?: { b: number[][], a: number[][] } | null, at?: number, polled?: boolean, index?: boolean }} Tick */
+/** @typedef {{ token: number, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number, avgPrice: number, buyQty: number, sellQty: number, upperCircuit: number, lowerCircuit: number, time: string, oi: number | null, oiHigh: null, oiLow: null, depth: { b: number[][], a: number[][] } }} Quote */
+/** @typedef {NonNullable<ReturnType<typeof parsePacket>>} ParsePacketOut */
+/** @typedef {{ full: number, quote: number, ltp: number, pri: number[] }} Need */

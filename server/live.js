@@ -94,14 +94,14 @@ const ROUTE_TOPICS = [
   ["/api/admin/warmup", ["health"]],
 ];
 
-function topicsForRoute(path) {
+function topicsForRoute(/** @type {string} */ path) {
   const p = String(path || "").split("?")[0];
   for (const [prefix, topics] of ROUTE_TOPICS) if (p === prefix || p.startsWith(`${prefix}/`)) return topics;
   return ["misc"];
 }
 
 class LiveHub {
-  constructor({ now = () => Date.now(), log = console, watchMs = WATCH_MS, beatMs = BEAT_MS, keep = KEEP_NOW } = {}) {
+  constructor(/** @type {{ now?: () => number, log?: Log, watchMs?: number, beatMs?: number, keep?: number }} */ { now = () => Date.now(), log = console, watchMs = WATCH_MS, beatMs = BEAT_MS, keep = KEEP_NOW } = {}) {
     this.keep = keep;
     this.now = now;
     this.log = log;
@@ -109,9 +109,9 @@ class LiveHub {
     this.beatMs = beatMs;
     this.boot = crypto.randomBytes(5).toString("hex");
     this.seq = 0;
-    this.ring = [];
-    this.clients = new Set();
-    this.watchers = new Map(); // topic → { fn, last }
+    /** @type {PublishOut[]} */ this.ring = [];
+    /** @type {Set<{ res: Res, at: number }>} */ this.clients = new Set();
+    /** @type {Map<string, { fn: () => string, last?: string }>} */ this.watchers = new Map(); // topic → { fn, last }
     this.timer = null;
     this.beat = null;
     this.stats = { published: 0, connected: 0, replayed: 0, resyncs: 0 };
@@ -119,7 +119,7 @@ class LiveHub {
 
   /* --------------------------------------------------------------------------- publishing */
   /** Tell every page that `topic` changed. `via` says why ("api", "watch", …). */
-  publish(topic, via = "api") {
+  publish(/** @type {string} */ topic, /** @type {string} */ via = "api") {
     const ev = { id: ++this.seq, topic, at: this.now(), via };
     this.ring.push(ev);
     const keep = this.keep || KEEP_NOW;
@@ -129,7 +129,7 @@ class LiveHub {
     return ev;
   }
 
-  _send(c, ev) {
+  _send(/** @type {{ res: Response2, at: number }} */ c, /** @type {Ev} */ ev) {
     try {
       // backpressure (6 Dec 2026): a client that has stopped reading is let go instead of buffered without end
       if (c.res.writableLength > BACKLOG_MAX) {
@@ -146,11 +146,11 @@ class LiveHub {
 
   /* --------------------------------------------------------------------------- the watchers */
   /** `fn()` returns anything cheap that changes when the topic's state does; its fingerprint is compared every tick. */
-  watch(topic, fn) {
+  watch(/** @type {string} */ topic, /** @type {() => string} */ fn) {
     this.watchers.set(topic, { fn, last: undefined });
   }
 
-  _fp(fn) {
+  _fp(/** @type {() => string} */ fn) {
     let v;
     try {
       v = fn();
@@ -211,7 +211,7 @@ class LiveHub {
   /* --------------------------------------------------------------------------- the connection */
   /** The SSE route. Mount it behind the sign-in check. */
   handler() {
-    return (req, res) => {
+    return (/** @type {Req} */ req, /** @type {Response2} */ res) => {
       if (this.clients.size >= MAX_CLIENTS) return res.status(503).json({ error: "busy", message: "Too many live connections." });
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
@@ -248,7 +248,7 @@ class LiveHub {
 
   /** Publish the topics of every successful state-changing request under /api/admin. */
   middleware() {
-    return (req, res, next) => {
+    return (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) => {
       if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
       res.on("finish", () => {
         if (res.statusCode >= 400) return;
@@ -311,7 +311,7 @@ const DOC_TOPICS = [
   [/^tradeai\/|^ai\/tradeai(?!-activity)/, ["tradeai"]],
   [/^ai\/(brains|decisions|reviews|ensemble\.json|trading-skills)/, ["ai"]],
 ];
-function topicsForDoc(name) {
+function topicsForDoc(/** @type {string} */ name) {
   const n = String(name || "");
   for (const [re, topics] of DOC_TOPICS) if (re.test(n)) return topics;
   return null;
@@ -321,10 +321,10 @@ function topicsForDoc(name) {
  * Hook a record store so every save publishes its topics on `hub` (gathered for `gap` ms). Returns a function that undoes it.
  * The store's own behaviour is untouched: the original method runs first, and a failure to publish can never fail a save.
  */
-function watchDocs(docs, hub, { gap = 400 } = {}) {
+function watchDocs(/** @type {FileDocs} */ docs, /** @type {LiveHub} */ hub, /** @type {{ gap?: number }} */ { gap = 400 } = {}) {
   if (!docs || !hub || docs.__liveWatched) return () => {};
-  const pending = new Set();
-  let timer = null;
+  /** @type {Set<string>} */ const pending = new Set();
+  /** @type {NodeJS.Timeout | null} */ let timer = null;
   const flush = () => {
     timer = null;
     const list = [...pending];
@@ -337,7 +337,7 @@ function watchDocs(docs, hub, { gap = 400 } = {}) {
       }
     }
   };
-  const touch = (name) => {
+  const touch = (/** @type {string} */ name) => {
     const topics = topicsForDoc(name);
     if (!topics) return;
     for (const t of topics) pending.add(t);
@@ -346,12 +346,12 @@ function watchDocs(docs, hub, { gap = 400 } = {}) {
       if (timer.unref) timer.unref();
     }
   };
-  const originals = {};
+  /** @type {Record<string, (n: string, v: { a?: number }) => string>} */ const originals = {};
   for (const m of ["write", "putItems", "removeItems", "append"]) {
     if (typeof docs[m] !== "function") continue;
     const orig = docs[m];
     originals[m] = orig;
-    docs[m] = function liveWrite(name, ...rest) {
+    docs[m] = function liveWrite(/** @type {string} */ name, /** @type {(string | (string | Record<string, string | number | boolean | (string | Record<string, string | number | boolean | (string | number | object)[] | object | null>)[] | Record<string, string | number | boolean | (string | number | string[] | Record<string, string | number | boolean | unknown[] | object>)[] | Record<string, string | number | boolean | (string | number | unknown[] | object)[] | object> | null> | null | undefined>)[] | Record<string, string | number | boolean | (string | Record<string, string | number | boolean | string[] | Record<string, string | number | boolean | (string | object)[] | Record<string, string | number | boolean | unknown[] | object | null> | null> | null | undefined>)[] | Record<string, string | number | boolean | (string | number | Record<string, string | number | boolean | (string | object)[] | object | null>)[] | Record<string, string | number | boolean | (string | number | string[] | Record<string, string | number | boolean | unknown[] | object>)[] | Record<string, string | number | boolean | (string | number | unknown[] | object)[] | Record<string, string | number | boolean | object | null> | null> | null | undefined> | null | undefined> | null | undefined>)[]} */ ...rest) {
       const out = orig.call(this, name, ...rest);
       try {
         touch(name);
@@ -370,3 +370,12 @@ function watchDocs(docs, hub, { gap = 400 } = {}) {
 }
 
 module.exports = { LiveHub, topicsForRoute, topicsForDoc, watchDocs };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {NonNullable<ReturnType<LiveHub["publish"]>>} PublishOut */
+/** @typedef {{ chunks?: string[], head?: { code: number, h: Record<string, string> }, write: (t: string) => number, writeHead?: Function, end: () => number, writableLength?: number }} Res */
+/** @typedef {{ id: number, topic: string, at: number, via: string }} Ev */

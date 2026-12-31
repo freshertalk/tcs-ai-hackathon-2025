@@ -10,14 +10,14 @@
 const SLOW_MS = 20000;
 const CHASED = 0.25; // beyond the entry by more than this share of the risk, an entry is being chased
 
-const pos = (x) => typeof x === "number" && Number.isFinite(x) && x > 0;
-const r2 = (x) => Math.round(x * 100) / 100;
+const pos = (/** @type {number | null} */ x) => typeof x === "number" && Number.isFinite(x) && x > 0;
+const { round2: r2 } = require("../figures");
 
 /**
- * @param o { symbol, askedAt (ms), last (the price the model was given) }
- * @returns {Promise<{ last, movedPct, note } | null>} null when the answer was quick or no newer price could be read
+ * @param o - { symbol, askedAt (ms), last (the price the model was given) }
+ * Returns {Promise<{ last, movedPct, note } | null>} null when the answer was quick or no newer price could be read
  */
-async function onArrival(ai, { symbol, askedAt, last }) {
+async function onArrival(/** @type {AiService} */ ai, /** @type {{ symbol: string, askedAt: number, last: number }} */ { symbol, askedAt, last }) {
   if (!symbol || !pos(last) || typeof ai.now !== "function" || !(ai.now() - askedAt > SLOW_MS) || !ai.market || typeof ai.market.quotes !== "function") return null;
   let now = null;
   try {
@@ -31,8 +31,8 @@ async function onArrival(ai, { symbol, askedAt, last }) {
   return { last: now, movedPct, note: movedPct ? `The price has moved ${movedPct > 0 ? "+" : "−"}${Math.abs(movedPct).toFixed(2)}% since it was asked (₹${last} then, ₹${now} now).` : "The price has not moved since it was asked." };
 }
 
-/** Why a plan is no longer there at the new price, or "". Pure. @param plan { side, entry, stop } */
-function gone(plan, was, now) {
+/** Why a plan is no longer there at the new price, or "". Pure. @param plan - { side, entry, stop } */
+function gone(/** @type {Plan} */ plan, /** @type {number} */ was, /** @type {number} */ now) {
   if (!plan || !pos(plan.entry) || !pos(now) || (plan.side !== "long" && plan.side !== "short")) return "";
   const s = plan.side === "short" ? -1 : 1;
   if (pos(plan.stop) && (now - plan.stop) * s <= 0) return `the price is already beyond its stop of ${plan.stop}`;
@@ -43,6 +43,10 @@ function gone(plan, was, now) {
 }
 
 /** The sentence shown in place of a plan that is gone. */
-const goneNote = (why) => `Its plan is not shown: ${why}.`;
+const goneNote = (/** @type {string} */ why) => `Its plan is not shown: ${why}.`;
 
 module.exports = { onArrival, gone, goneNote, SLOW_MS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {{ side: string, entry: number, stop: number, targets: number[], source?: string, n?: number, horizon?: string, action?: string, entryType?: string, target?: number, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number }} Plan */

@@ -56,20 +56,16 @@ const ENTRY_TO = 885; // 14:45: no new intraday entry after this
 const MAX_BARS = 1600;
 const READ_BARS = 600; // what the indicators read, as before
 const MIN_BARS = 30;
-const RULES = { minScore: 35, minAgree: 0.65, minAdx: 18, minRelVol: 0.8, minTurnoverCr: 50, maxRsiLong: 78, minRsiShort: 22, maxStretchAtr: 2.5, counterScore: 55, minRoomR: 1, middayExtra: 10 };
+/** @type {Record<string, number>} */ const RULES = { minScore: 35, minAgree: 0.65, minAdx: 18, minRelVol: 0.8, minTurnoverCr: 50, maxRsiLong: 78, minRsiShort: 22, maxStretchAtr: 2.5, counterScore: 55, minRoomR: 1, middayExtra: 10 };
 const MIDDAY_FROM = 690; // 11:30: the midday lull, when the knowledge base asks for a stronger reading
 const MIDDAY_TO = 810; // 13:30
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
-const lastOf = (arr) => {
+const { num, z2: r2, z1: r1, clamp, pct } = require("../figures");
+const lastOf = (/** @type {(number | null)[]} */ arr) => {
   for (let i = arr.length - 1; i >= 0; i -= 1) if (num(arr[i])) return arr[i];
   return null;
 };
-const prevOf = (arr) => {
+const prevOf = (/** @type {(number | null)[]} */ arr) => {
   let seen = false;
   for (let i = arr.length - 1; i >= 0; i -= 1) {
     if (!num(arr[i])) continue;
@@ -79,19 +75,19 @@ const prevOf = (arr) => {
   return null;
 };
 const { istDate, istMin } = require("./istclock");
-const bucket = (ms) => Math.floor((ms + IST) / BAR_MS) * BAR_MS - IST;
-const rs = (x) => `₹${num(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}`;
-const sg = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}` : "—");
+const bucket = (/** @type {number} */ ms) => Math.floor((ms + IST) / BAR_MS) * BAR_MS - IST;
+const rs = (/** @type {number} */ x) => `₹${num(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}`;
+const sg = /** @param {number} [x] @param {number} [d] */ (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}` : "—");
 
 /** Zerodha writes "2026-11-12T09:15:00+0530": a colon in the offset makes every engine read it. */
-function msOf(t) {
+function msOf(/** @type {string | number} */ t) {
   if (num(t)) return t;
   const x = String(t || "").replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
   return Date.parse(/[+-]\d{2}:\d{2}$|Z$/.test(x) ? x : `${x}+05:30`);
 }
 
 /* ------------------------------------------------------------------------ the buffer */
-function newState(symbol, token = null) {
+function newState(/** @type {string} */ symbol, /** @type {number | null} */ token = null) {
   return { symbol, token, bars: [], forming: null, tick: null, prevVol: null, daily: null, seededAt: 0, ticks: 0, dirty: false };
 }
 
@@ -104,14 +100,14 @@ function newState(symbol, token = null) {
  * restart at 10:03:50 the 10:00 bar was the stream's last 70 seconds, and a restart at 9:28 made the opening range's high ₹8 too low.
  * @param asked  when the request was sent (the answer may come in the next bar)
  */
-function seed(st, bars, now, asked = now) {
+function seed(/** @type {NewStateOut} */ st, /** @type {DayBar[]} */ bars, /** @type {number} */ now, /** @type {number} */ asked = now) {
   const rows = (bars || [])
     .map((b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: num(b.v) ? b.v : 0 }))
     .filter((b) => num(b.t) && num(b.c) && b.c > 0)
     .sort((a, b) => a.t - b.t);
   const cur = bucket(now);
   const edge = Math.min(bucket(asked), cur); // from here on the history is not the whole bar
-  const both = (h, x) => ({ t: h.t, o: h.o, h: Math.max(h.h, x.h), l: Math.min(h.l, x.l), c: x.c, v: Math.max(h.v || 0, x.v || 0) });
+  const both = (/** @type {Bar} */ h, /** @type {Shape} */ x) => ({ t: h.t, o: h.o, h: Math.max(h.h, x.h), l: Math.min(h.l, x.l), c: x.c, v: Math.max(h.v || 0, x.v || 0) });
   const own = new Map(st.bars.filter((b) => b.t >= edge).map((b) => [b.t, b]));
   if (st.forming && st.forming.t >= edge && st.forming.t < cur) own.set(st.forming.t, st.forming);
   const done = rows.filter((b) => b.t < cur).map((b) => {
@@ -135,7 +131,7 @@ function seed(st, bars, now, asked = now) {
 }
 
 /** One streamed tick into the buffer. Returns true when it changed anything. */
-function addTick(st, t, now) {
+function addTick(/** @type {NewStateOut} */ st, /** @type {Shape2} */ t, /** @type {number} */ now) {
   if (!t || !num(t.last) || t.last <= 0) return false;
   const at = num(t.at) ? t.at : now;
   st.tick = {
@@ -187,7 +183,7 @@ function addTick(st, t, now) {
 }
 
 /** The same bars with each session moved to open where the one before it closed: every bar's own range kept, the overnight gap gone. */
-function gapless(bars) {
+function gapless(/** @type {Bar[]} */ bars) {
   const out = new Array(bars.length);
   let off = 0;
   let day = null;
@@ -204,7 +200,7 @@ function gapless(bars) {
 }
 
 /** Yesterday (the last completed session before `today`) and the daily trend, from daily candles. */
-function dailyContext(candles, today) {
+function dailyContext(/** @type {DayBar[]} */ candles, /** @type {string} */ today) {
   const done = (candles || []).filter((c) => c && num(c.c) && String(c.t || c.d || "").slice(0, 10) < today);
   const f = dailyFeatures(done);
   const prev = done[done.length - 1];
@@ -216,16 +212,17 @@ function dailyContext(candles, today) {
 /* ---------------------------------------------------------------------- the readings */
 /**
  * Every reading for one stock (or the index) now.
- * @param ctx { now, nifty: features of the NIFTY 50 (for the stock's strength against it) }
+ * @param ctx - { now, nifty: features of the NIFTY 50 (for the stock's strength against it) }
+ * @returns {Nifty}
  */
-function features(st, ctx = {}) {
+function features(/** @type {NewStateOut} */ st, /** @type {Ctx} */ ctx = {}) {
   const now = num(ctx.now) ? ctx.now : Date.now();
   const kept = st.bars.length > READ_BARS ? st.bars.slice(-READ_BARS) : st.bars;
   const all = st.forming ? [...kept, { t: st.forming.t, o: st.forming.o, h: st.forming.h, l: st.forming.l, c: st.forming.c, v: st.forming.v || 0 }] : kept.slice();
   if (all.length < MIN_BARS) return { ready: false, reason: all.length ? `${all.length} of ${MIN_BARS} bars in the buffer` : "waiting for the buffer" };
   const today = istDate(now);
   const todays = all.filter((b) => istDate(b.t) === today);
-  const tk = st.tick || {};
+  /** @type {Partial<NonNullable<typeof st.tick>>} */ const tk = st.tick || {};
   const last = num(tk.last) ? tk.last : all[all.length - 1].c;
   const closes = all.map((b) => b.c);
   const e9 = I.ema(closes, 9);
@@ -242,7 +239,7 @@ function features(st, ctx = {}) {
   const atr5 = lastOf(atrA);
   const widths = bb.width.slice(-60).filter(num);
   const width = lastOf(bb.width);
-  const d = st.daily || {};
+  /** @type {Partial<NonNullable<typeof st.daily>>} */ const d = st.daily || {};
   const prevClose = num(tk.prevClose) ? tk.prevClose : num(d.pdc) ? d.pdc : null;
   const dayOpen = num(tk.open) ? tk.open : todays.length ? todays[0].o : null;
   const dayHigh = num(tk.high) ? Math.max(tk.high, last) : todays.length ? Math.max(...todays.map((b) => b.h), last) : null;
@@ -263,7 +260,7 @@ function features(st, ctx = {}) {
   // 30 Dec 2026: "the last 30 minutes" and "the last 15" stay inside today. Before 9:45 (9:30 for the 15) the bar counted back to
   // was yesterday's, so the overnight gap came out as the half-hour's move: a stock that gapped up 1% and had fallen 0.6% since
   // the open read +0.4% "over 30 minutes" and voted as the stronger one. Until there are that many bars today, it is since the open.
-  const backIn = (n) => (todays.length > n ? todays[todays.length - 1 - n].c : todays.length ? todays[0].o : all.length > n ? all[all.length - 1 - n].c : null);
+  const backIn = (/** @type {number} */ n) => (todays.length > n ? todays[todays.length - 1 - n].c : todays.length ? todays[0].o : all.length > n ? all[all.length - 1 - n].c : null);
   const ret30 = pct(last, backIn(6));
   const roc3 = pct(last, backIn(3));
   const nifty = ctx.nifty && ctx.nifty.ready !== false ? ctx.nifty : null;
@@ -330,12 +327,12 @@ function features(st, ctx = {}) {
 /* ---------------------------------------------------------------------------- the score */
 /**
  * Each reading's vote (−1 down … +1 up) and weight, with its reason in words.
- * @param market { score } the market's lean (the NIFTY and the breadth), −100…+100, optional
+ * @param market - { score } the market's lean (the NIFTY and the breadth), −100…+100, optional
  * @param edges  each set-up's proof ("orb:long"), and the knowledge base's own ("knowledge": scanner.js), optional
  */
-function votes(f, market = null, edges = null) {
-  const out = [];
-  const add = (id, w, v, why) => {
+function votes(/** @type {Nifty} */ f, /** @type {MarketService | null} */ market = null, /** @type {EdgesOut | null} */ edges = null) {
+  /** @type {Shape3[]} */ const out = [];
+  const add = (/** @type {string} */ id, /** @type {number} */ w, /** @type {number} */ v, /** @type {string} */ why) => {
     if (!num(v)) return;
     out.push({ id, w, v: clamp(v, -1, 1), why });
   };
@@ -385,36 +382,39 @@ function votes(f, market = null, edges = null) {
   return out;
 }
 
-/** The weighted score (−100…+100), the agreement (0…1), and the reasons for and against. */
-function score(f, market = null, edges = null) {
+/**
+ * The weighted score (−100…+100), the agreement (0…1), and the reasons for and against.
+ * @returns {Shape5}
+ */
+function score(/** @type {Nifty} */ f, /** @type {MarketService | null} */ market = null, /** @type {EdgesOut | null} */ edges = null) {
   const vs = votes(f, market, edges);
-  const W = vs.reduce((a, x) => a + x.w, 0);
+  const W = vs.reduce((/** @type {number} */ a, /** @type {Shape3} */ x) => a + x.w, 0);
   if (!W) return { score: 0, agree: 0, reasons: [], against: [] };
-  const s = (vs.reduce((a, x) => a + x.w * x.v, 0) / W) * 100;
+  const s = (vs.reduce((/** @type {number} */ a, /** @type {Shape3} */ x) => a + x.w * x.v, 0) / W) * 100;
   const sign = Math.sign(s) || 1;
-  const strong = vs.reduce((a, x) => a + x.w * Math.abs(x.v), 0);
-  const agree = strong ? vs.filter((x) => Math.sign(x.v) === sign).reduce((a, x) => a + x.w * Math.abs(x.v), 0) / strong : 0;
-  const by = (x) => -x.w * Math.abs(x.v);
+  const strong = vs.reduce((/** @type {number} */ a, /** @type {Shape3} */ x) => a + x.w * Math.abs(x.v), 0);
+  const agree = strong ? vs.filter((/** @type {Shape3} */ x) => Math.sign(x.v) === sign).reduce((/** @type {number} */ a, /** @type {Shape3} */ x) => a + x.w * Math.abs(x.v), 0) / strong : 0;
+  const by = (/** @type {Shape3} */ x) => -x.w * Math.abs(x.v);
   // a set-up behind this side that has been proven to lose money: the score falls, and never rises or turns
   const side = sign > 0 ? "long" : "short";
-  const behind = (f.setups || []).filter((su) => su.side === side).map((su) => ({ su, e: (edges && edges[`${su.id}:${su.side}`]) || null }));
-  const bad = behind.some((x) => x.e && x.e.proof === "proven") ? null : behind.filter((x) => SU.edgeFactor(x.e) < 1).sort((a, b) => SU.edgeFactor(a.e) - SU.edgeFactor(b.e))[0];
+  const behind = (f.setups || []).filter((/** @type {Setup} */ su) => su.side === side).map((/** @type {Setup} */ su) => ({ su, e: (edges && edges[`${su.id}:${su.side}`]) || null }));
+  const bad = behind.some((/** @type {{ su: Setup, e: Shape4 | null }} */ x) => x.e && x.e.proof === "proven") ? null : behind.filter((/** @type {{ su: Setup, e: Shape4 | null }} */ x) => SU.edgeFactor(x.e) < 1).sort((/** @type {number} */ a, b) => SU.edgeFactor(a.e) - SU.edgeFactor(b.e))[0];
   const factor = bad ? SU.edgeFactor(bad.e) : 1;
   return {
     score: Math.round(s * factor),
     ...(bad ? { factor } : {}),
     agree: r2(agree),
-    reasons: vs.filter((x) => Math.sign(x.v) === sign && Math.abs(x.v) >= 0.15).sort((a, b) => by(a) - by(b)).map((x) => ({ id: x.id, text: x.why, weight: Math.round(x.w * Math.abs(x.v) * 10) / 10 })),
+    reasons: vs.filter((/** @type {Shape3} */ x) => Math.sign(x.v) === sign && Math.abs(x.v) >= 0.15).sort((/** @type {Shape3} */ a, /** @type {Shape3} */ b) => by(a) - by(b)).map((/** @type {Shape3} */ x) => ({ id: x.id, text: x.why, weight: Math.round(x.w * Math.abs(x.v) * 10) / 10 })),
     against: [
       ...(bad ? [{ id: "setup", text: `${bad.su.name} ${side} ${LP.words(bad.e)}; the score is lowered to ${Math.round(factor * 100)}%`, weight: 12 }] : []),
-      ...vs.filter((x) => Math.sign(x.v) === -sign && Math.abs(x.v) >= 0.15).sort((a, b) => by(a) - by(b)).map((x) => ({ id: x.id, text: x.why, weight: Math.round(x.w * Math.abs(x.v) * 10) / 10 })),
+      ...vs.filter((/** @type {Shape3} */ x) => Math.sign(x.v) === -sign && Math.abs(x.v) >= 0.15).sort((/** @type {Shape3} */ a, /** @type {Shape3} */ b) => by(a) - by(b)).map((/** @type {Shape3} */ x) => ({ id: x.id, text: x.why, weight: Math.round(x.w * Math.abs(x.v) * 10) / 10 })),
     ],
-    votes: Object.fromEntries(vs.map((x) => [x.id, r2(x.v)])),
+    votes: Object.fromEntries(vs.map((/** @type {Shape3} */ x) => [x.id, r2(x.v)])),
   };
 }
 
 /** The lean for the next 15–30 minutes, and the range the stock usually covers in that time. */
-function nextMove(f, s) {
+function nextMove(/** @type {Nifty} */ f, /** @type {Shape5} */ s) {
   const dir = s.score >= 12 ? "up" : s.score <= -12 ? "down" : "flat";
   const a = Math.abs(s.score);
   const strength = dir === "flat" ? "none" : a >= 50 && s.agree >= 0.75 ? "strong" : a >= 30 && s.agree >= 0.6 ? "moderate" : "weak";
@@ -425,12 +425,12 @@ function nextMove(f, s) {
     horizon: "15–30 min",
     rangeLow: num(span) ? r2(f.last - span) : null,
     rangeHigh: num(span) ? r2(f.last + span) : null,
-    text: dir === "flat" ? "No clear lean: the evidence is split." : `Leans ${dir === "up" ? "UP" : "DOWN"} (${strength}) for the next 15–30 minutes: ${s.reasons.slice(0, 2).map((x) => x.text).join("; ")}.`,
+    text: dir === "flat" ? "No clear lean: the evidence is split." : `Leans ${dir === "up" ? "UP" : "DOWN"} (${strength}) for the next 15–30 minutes: ${s.reasons.slice(0, 2).map((/** @type {{ id: string, text: string, weight: number }} */ x) => x.text).join("; ")}.`,
   };
 }
 
 /** Entry, stop and two targets for a side, by the one rule (market/planner.js), and the nearest level against it. */
-function plan(f, side) {
+function plan(/** @type {Nifty} */ f, /** @type {string} */ side) {
   const atr = num(f.atr5) && f.atr5 > 0 ? f.atr5 : null;
   if (!atr || !num(f.last)) return null;
   const long = side === "long";
@@ -466,11 +466,11 @@ function plan(f, side) {
 
 /**
  * Whether the stock may be traded intraday now, on which side, and every rule that fails.
- * @param market { score } the market's lean
+ * @param market - { score } the market's lean
  */
-function eligibility(f, s, nm, market = null, rules = RULES) {
+function eligibility(/** @type {Nifty} */ f, /** @type {Shape5} */ s, /** @type {Next} */ nm, /** @type {MarketService | null} */ market = null, /** @type {ViewRules} */ rules = RULES) {
   const side = nm.dir === "up" ? "long" : nm.dir === "down" ? "short" : null;
-  const blocks = [];
+  /** @type {string[]} */ const blocks = [];
   const m = istMin(f.at);
   if (!side) blocks.push("no clear side: the evidence is split");
   if (m < ENTRY_FROM) blocks.push("before 9:30 AM: the opening range is still forming");
@@ -499,7 +499,7 @@ function eligibility(f, s, nm, market = null, rules = RULES) {
 
 /** The full reading of one stock: readings, score, next move, eligibility, plan. */
 /** The set-ups that fired on this stock's last closed bar today (cached until the next bar closes). */
-function liveSetups(st, now) {
+function liveSetups(/** @type {NewStateOut} */ st, /** @type {number} */ now) {
   const last = st.bars[st.bars.length - 1];
   if (!last || istDate(last.t) !== istDate(now) || now - last.t > 2 * BAR_MS) return [];
   const key = `${st.bars.length}:${last.t}`;
@@ -511,9 +511,9 @@ function liveSetups(st, now) {
     // 30 Dec 2026: a set-up's record (the bench, the odds) holds ONE trade per set-up, side, stock and day: the first fire. A later
     // fire of the same one is marked, so it is shown but not acted on: its odds were never measured.
     if (list.length) {
-      const seen = new Set();
+      /** @type {Set<string>} */ const seen = new Set();
       for (let i = P.s0[P.n - 1]; i < P.n - 1; i += 1) for (const s of SU.detect(P, i)) seen.add(`${s.id}:${s.side}`);
-      list = list.map((s) => (seen.has(`${s.id}:${s.side}`) ? { ...s, again: true } : s));
+      list = list.map((/** @type {Setup} */ s) => (seen.has(`${s.id}:${s.side}`) ? { ...s, again: true } : s));
     }
   } catch (_) {
     list = [];
@@ -522,7 +522,8 @@ function liveSetups(st, now) {
   return list;
 }
 
-function read(st, ctx = {}) {
+/** @returns {Nifty3} */
+function read(/** @type {NewStateOut} */ st, /** @type {Ctx} */ ctx = {}) {
   const f = features(st, ctx);
   if (!f.ready) return { symbol: st.symbol, ready: false, reason: f.reason };
   f.setups = liveSetups(st, num(ctx.now) ? ctx.now : Date.now());
@@ -550,12 +551,12 @@ function read(st, ctx = {}) {
  * The market's lean from the NIFTY's own reading and the breadth of the hundred.
  * @param rows the stocks' readings
  */
-function marketLean(nifty, rows) {
-  const ready = rows.filter((r) => r.ready);
+function marketLean(/** @type {Nifty3} */ nifty, /** @type {Nifty3[]} */ rows) {
+  const ready = rows.filter((/** @type {Nifty3} */ r) => r.ready);
   const n = ready.length;
-  const up = ready.filter((r) => num(r.f.chgPct) && r.f.chgPct > 0).length;
-  const aboveVwap = ready.filter((r) => num(r.f.vwap) && r.f.last > r.f.vwap).length;
-  const emaUp = ready.filter((r) => num(r.f.ema9) && num(r.f.ema21) && r.f.ema9 > r.f.ema21).length;
+  const up = ready.filter((/** @type {Nifty3} */ r) => num(r.f.chgPct) && r.f.chgPct > 0).length;
+  const aboveVwap = ready.filter((/** @type {Nifty3} */ r) => num(r.f.vwap) && r.f.last > r.f.vwap).length;
+  const emaUp = ready.filter((/** @type {Nifty3} */ r) => num(r.f.ema9) && num(r.f.ema21) && r.f.ema9 > r.f.ema21).length;
   const breadth = n ? ((up / n - 0.5) * 2 * 0.4 + (aboveVwap / n - 0.5) * 2 * 0.35 + (emaUp / n - 0.5) * 2 * 0.25) * 100 : null;
   const ns = nifty && nifty.ready ? nifty.score : null;
   const sc = num(ns) && num(breadth) ? Math.round(ns * 0.6 + breadth * 0.4) : num(ns) ? ns : num(breadth) ? Math.round(breadth) : null;
@@ -578,15 +579,15 @@ const FOLLOW = "plan";
 const GAP_MS = 10 * 60000; // no price for this long while a call runs: what it met first is not known
 
 /** A fresh record for a day. */
-function newRecord(date) {
+function newRecord(/** @type {string} */ date) {
   return { date, rule: FOLLOW, calls: [], leans: [], leanStats: { strong: { n: 0, right: 0, wrong: 0 }, moderate: { n: 0, right: 0, wrong: 0 }, weak: { n: 0, right: 0, wrong: 0 } } };
 }
 
 /** A stock has just become eligible on a side: follow the call. */
-function openCall(rec, r, now, market = null) {
+function openCall(/** @type {NewRecordOut} */ rec, /** @type {Nifty3} */ r, /** @type {number} */ now, /** @type {MarketService | null} */ market = null) {
   const p = r.plan;
   if (!p) return null;
-  const c = { id: `${r.symbol}-${now}`, symbol: r.symbol, side: r.side, at: now, entry: p.entry, stop: p.stop, t1: p.t1, score: r.score, agree: r.agree, outcome: null, settledAt: null, moveR: null, reasons: r.reasons.slice(0, 3).map((x) => x.id), setups: ((r.f && r.f.setups) || []).filter((x) => x.side === r.side).map((x) => x.id) };
+  /** @type {Shape6} */ const c = { id: `${r.symbol}-${now}`, symbol: r.symbol, side: r.side, at: now, entry: p.entry, stop: p.stop, t1: p.t1, score: r.score, agree: r.agree, outcome: null, settledAt: null, moveR: null, reasons: r.reasons.slice(0, 3).map((/** @type {{ id: string, text?: string, weight?: number }} */ x) => x.id), setups: ((r.f && r.f.setups) || []).filter((/** @type {Setup} */ x) => x.side === r.side).map((/** @type {Setup} */ x) => x.id) };
   // did the market lean the call's way when it was made? (counted apart in the record)
   if (market && num(market.score)) c.with = market.dir === "flat" ? "flat" : (market.dir === "up") === (r.side === "long") ? "with" : "against";
   rec.calls.push(c);
@@ -598,7 +599,7 @@ function openCall(rec, r, now, market = null) {
  * Move every open call along with the stock's price: its first target, its stop, or the day's square-off.
  * @param endAt when intraday positions are squared off on this day (ms): the session's own time when it is not given
  */
-function followCalls(rec, priceOf, now, endAt = squareOffAt(now)) {
+function followCalls(/** @type {NewRecordOut} */ rec, /** @type {(s: string) => number | null} */ priceOf, /** @type {number} */ now, /** @type {number} */ endAt = squareOffAt(now)) {
   for (const c of rec.calls) {
     if (c.outcome) continue;
     const px = priceOf(c.symbol);
@@ -622,15 +623,15 @@ function followCalls(rec, priceOf, now, endAt = squareOffAt(now)) {
 }
 
 /** Every lean given at a bar's close is checked three bars later: right, wrong, or no move. */
-function addLeans(rec, rows, now) {
+function addLeans(/** @type {NewRecordOut} */ rec, /** @type {Nifty3[]} */ rows, /** @type {number} */ now) {
   for (const r of rows) {
     if (!r.ready || r.next.dir === "flat" || !num(r.f.atr5)) continue;
     rec.leans.push({ s: r.symbol, at: now, dir: r.next.dir, str: r.next.strength, px: r.f.last, atr: r.f.atr5 });
   }
   if (rec.leans.length > 3000) rec.leans.splice(0, rec.leans.length - 3000);
 }
-function settleLeans(rec, priceOf, now) {
-  const keep = [];
+function settleLeans(/** @type {NewRecordOut} */ rec, /** @type {(s: unknown) => unknown} */ priceOf, /** @type {number} */ now) {
+  /** @type {KeepRow[]} */ const keep = [];
   for (const l of rec.leans) {
     if (now - l.at < 15 * 60000) {
       keep.push(l);
@@ -652,7 +653,7 @@ function settleLeans(rec, priceOf, now) {
  * trade for fifteen minutes. rec.kb adds up the day: { n, sum: % after charges and slippage, all counted alike }.
  */
 const KB_LEAN = 0.25;
-function addKnowledge(rec, rows, now) {
+function addKnowledge(/** @type {NewRecordOut} */ rec, /** @type {Nifty3[]} */ rows, /** @type {number} */ now) {
   if (!Array.isArray(rec.kbOpen)) rec.kbOpen = [];
   for (const r of rows) {
     const v = r.ready && r.f.knowledge ? r.f.knowledge.vote : null;
@@ -661,9 +662,9 @@ function addKnowledge(rec, rows, now) {
   }
   if (rec.kbOpen.length > 3000) rec.kbOpen.splice(0, rec.kbOpen.length - 3000);
 }
-function settleKnowledge(rec, priceOf, now, cost = COSTS.roundTripPct()) {
+function settleKnowledge(/** @type {NewRecordOut} */ rec, /** @type {(s: unknown) => unknown} */ priceOf, /** @type {number} */ now, /** @type {number} */ cost = COSTS.roundTripPct()) {
   if (!Array.isArray(rec.kbOpen) || !rec.kbOpen.length) return;
-  const keep = [];
+  /** @type {KbOpenRow[]} */ const keep = [];
   for (const k of rec.kbOpen) {
     if (now - k.at < 15 * 60000) {
       keep.push(k);
@@ -677,8 +678,11 @@ function settleKnowledge(rec, priceOf, now, cost = COSTS.roundTripPct()) {
   }
   rec.kbOpen = keep;
 }
-/** The vote's own record over the sessions kept (the followed calls' too): whole sessions are the unit of error. @param days [{ date, n, net }] @returns { calls, sessions, net, t, proof } */
-function knowledgeTrust(days) {
+/**
+ * The vote's own record over the sessions kept (the followed calls' too): whole sessions are the unit of error. @param days - [{ date, n, net }] Returns { calls, sessions, net, t, proof }
+ * @returns {KnowledgeTrustResult}
+ */
+function knowledgeTrust(/** @type {Day[]} */ days) {
   const d = (days || []).filter((x) => x && x.n > 0 && num(x.net));
   if (!d.length) return { calls: 0, sessions: 0, net: null, t: null, proof: "not proven" };
   const net = d.reduce((a, x) => a + x.net, 0) / d.length;
@@ -692,10 +696,11 @@ function knowledgeTrust(days) {
  * side only while that record shows it right clearly more often than a coin: 53% or more, and two of its own errors clear of a half.
  * It was first held back only while right was below wrong, so a strength at 50.1% of 34,000 spoke again: over 150,000 leans every
  * strength has been right 49 to 50% of the time, and a side named on that is noise. It goes on being written down and checked.
- * @param next what `nextMove` gave @param past { sessions, lean: { strength: { right, wrong } } } the last sessions' record
+ * @param next what `nextMove` gave @param past - { sessions, lean: { strength: { right, wrong } } } the last sessions' record
  */
 const LEAN_HOLD = { moved: 300, sessions: 10, right: 0.53, clear: 2 };
-function shownLean(next, past) {
+/** @returns {Next} */
+function shownLean(/** @type {Next} */ next, /** @type {HistorySummary} */ past) {
   if (!next || next.dir === "flat" || !past || !(past.sessions >= LEAN_HOLD.sessions)) return next;
   const r = (past.lean || {})[next.strength];
   const moved = r ? r.right + r.wrong : 0;
@@ -710,7 +715,7 @@ function shownLean(next, past) {
  * What one followed call made, in % of its price after charges (31 Dec 2026). A target fills at its own price, never better; a stop or
  * the square-off at the price that was seen. null while it runs.
  */
-function netOf(c, cost = null) {
+function netOf(/** @type {Shape6} */ c, /** @type {number | null} */ cost = null) {
   // with no figure handed in, the cost is this stock's own at the hour of the call (market/costs.js slipFor)
   if (!num(cost)) cost = COSTS.roundTripPct(c && c.symbol ? { symbol: c.symbol, min: num(c.at) ? istMin(c.at) : null } : {});
   if (!c || !c.outcome || !num(c.moveR) || !(c.entry > 0) || !num(c.stop)) return null;
@@ -719,15 +724,19 @@ function netOf(c, cost = null) {
   return ((r * risk) / c.entry) * 100 - cost;
 }
 /** The groups a call is counted in: its side, its hour, how strong its score was, and whether the market leaned its way. */
-const callGroups = (c) => {
+const callGroups = (/** @type {Shape6} */ c) => {
   const m = istMin(c.at);
   const s = Math.abs(c.score || 0);
   return [`side:${c.side}`, `time:${m < 660 ? "first" : m < 810 ? "midday" : "last"}`, `score:${s >= 75 ? "75+" : s >= 60 ? "60-74" : "under 60"}`, ...(c.with ? [`market:${c.with}`] : [])];
 };
-/** A session's calls after charges: { n, net, by: { group: { n, net } } } or null. */
+/**
+ * A session's calls after charges: { n, net, by: { group: { n, net } } } or null.
+ * @param {Shape6[]} calls
+ * @param {number} [cost]
+ */
 function callsNet(calls, cost) {
   const all = { n: 0, sum: 0 };
-  const by = {};
+  /** @type {Record<string, { n: number, sum: number }>} */ const by = {};
   for (const c of calls || []) {
     const x = netOf(c, cost);
     if (!num(x)) continue;
@@ -737,12 +746,12 @@ function callsNet(calls, cost) {
     }
   }
   if (!all.n) return null;
-  const out = (b) => ({ n: b.n, net: Math.round((b.sum / b.n) * 1000) / 1000 });
+  const out = (/** @type {{ n: number, sum: number }} */ b) => ({ n: b.n, net: Math.round((b.sum / b.n) * 1000) / 1000 });
   return { ...out(all), by: Object.fromEntries(Object.entries(by).map(([k, b]) => [k, out(b)])) };
 }
 
 /** The record in short, for the page and the AI. */
-function recordSummary(rec) {
+function recordSummary(/** @type {NewRecordOut} */ rec) {
   const done = rec.calls.filter((c) => c.outcome);
   const tg = done.filter((c) => c.outcome === "target").length;
   const sp = done.filter((c) => c.outcome === "stop").length;
@@ -750,7 +759,7 @@ function recordSummary(rec) {
   const avgR = done.length ? r2(done.reduce((a, c) => a + (c.moveR || 0), 0) / done.length) : null;
   const lean = Object.fromEntries(Object.entries(rec.leanStats).map(([k, v]) => [k, { ...v, rightPct: v.right + v.wrong ? Math.round((v.right / (v.right + v.wrong)) * 100) : null }]));
   // the same calls by the set-up that was on the bar when they were made
-  const bySetup = {};
+  /** @type {Record<string, BySetup>} */ const bySetup = {};
   for (const c of done) {
     for (const id of c.setups && c.setups.length ? c.setups : ["none"]) {
       const b = bySetup[id] || (bySetup[id] = { calls: 0, targets: 0, stops: 0, timedOut: 0, sumR: 0 });
@@ -770,3 +779,37 @@ function recordSummary(rec) {
 }
 
 module.exports = { FOLLOW, newState, seed, addTick, dailyContext, features, votes, score, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, netOf, callsNet, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, OPEN_MIN, CLOSE_MIN };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../scanner").EdgesOut} EdgesOut */
+/** @typedef {import("../scanner").HistorySummary} HistorySummary */
+/** @typedef {import("../scanner").ViewRules} ViewRules */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<typeof knowledgeTrust>>} KnowledgeTrustOut */
+/** @typedef {NonNullable<ReturnType<typeof plan>>} PlanOut */
+/** @typedef {NonNullable<ReturnType<typeof newState>> & { holeAt?: number, dailyDay?: string, prevVolDay?: string, _su?: { key: string, list: object[] } }} NewStateOut */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, v0?: number | null }} Shape */
+/** @typedef {{ token: number, last: number, volume?: number, avgPrice?: number, open?: number, high: number, low: number, prevClose?: number, buyQty?: number, sellQty?: number, at: number, vwap?: number | null, bid?: number | null, ask?: number | null }} Shape2 */
+/** @typedef {{ now: number, nifty?: Nifty | null, market?: MarketService | null, edges?: EdgesOut, changed?: boolean }} Ctx */
+/** @typedef {{ ready?: boolean, symbol?: string, at?: number, last: number, prevClose?: number | null, chgPct?: number | null, gapPct?: number | null, dayOpen?: number, dayHigh?: number, dayLow?: number, rangePos?: number, vwap?: number | null, vsVwapPct?: number | null, vsVwapAtr?: number | null, ema9?: number, ema21?: number, ema9Slope?: number, rsi?: number, macdHist?: number, macdHistPrev?: number, supertrend?: number, supertrendLine: number, adx?: number, plusDI?: number, minusDI?: number, atr5?: number, dayAtr?: number | null, atrPct?: number, bbPctB?: number, bbWidth?: number, squeeze?: boolean, orh: number | null, orl: number | null, orb: string, pdh?: number | null, pdl?: number | null, pdc?: number | null, pivots?: DailyContextPivots | null, relVol?: number | null, dayVol?: number, rsNifty?: number | null, rs30?: number | null, ret30?: number, roc3?: number, bookBuyPct?: number | null, swingLow?: number, swingHigh?: number, turnoverCr?: number | null, dailyTrend?: number | null, dailyRsi?: number | null, bars?: number, todayBars?: number, minsIn?: number, tickAge?: number | null, setups?: Setup[], knowledge: Knowledge, reason?: string }} Nifty */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof dailyContext>>["pivots"]>} DailyContextPivots */
+/** @typedef {{ id: string, name: string, side: string, entry?: number, stop?: number, target?: number, risk?: number, rr?: number, quality: number, why: string, again?: boolean, hold?: number }} Setup */
+/** @typedef {{ notes: Note[], vote: number | null, long: number, short: number, cautions: number, voteWhy: string }} Knowledge */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight: number, counts: boolean }} Note */
+/** @typedef {{ dir: string, strength: string, horizon: string, rangeLow: number, rangeHigh: number, text: string, held?: { strength: string, rightPct: number, calls: number } }} Next */
+/** @typedef {{ id: string, w: number, v: number, why: string }} Shape3 */
+/** @typedef {{ n: number, days: number, winPct: number, avgR: number, proof?: string }} Shape4 */
+/** @typedef {{ score: number, agree: number, reasons: { id: string, text: string, weight: number }[], against: { id: string, text: string, weight: number }[], votes: Votes, factor?: number }} Shape5 */
+/** @typedef {{ vwap?: number, ema: number, supertrend?: number, macd?: number, rsi: number, adx?: number, orb?: number, prevday?: number, pivots?: number, bollinger?: number, rs?: number, volume?: number, book?: number, momentum?: number, daily?: number, market?: number }} Votes */
+/** @typedef {{ symbol?: string, ready: boolean, reason?: string, f: Nifty, score?: number, agree?: number, reasons: { id: string, text: string, weight: number }[], against?: { id: string, text: string, weight: number }[], votes?: Votes, next: Next, eligible?: boolean, side?: string | null, blocks?: string[], plan?: PlanOut | null }} Nifty3 */
+/** @typedef {{ s: string, at: number, v: number, px: number }} KbOpenRow */
+/** @typedef {NonNullable<ReturnType<typeof newRecord>> & { kbOpen?: KbOpenRow[], kb?: { n: number, sum: number } }} NewRecordOut */
+/** @typedef {{ date?: string, n: number, net: number, by?: Record<string, { n: number, net: number }> }} Day */
+/** @typedef {{ side: string, outcome: string | null, moveR: number | null, at: number, entry: number, stop: number, t1: number, score: number, id?: string, symbol?: string, agree?: number, settledAt?: number | null, reasons: string[], setups?: string[], seen?: number, lost?: boolean }} Shape6 */
+/** @typedef {NonNullable<ReturnType<typeof openCall>> & { seen?: number, lost?: boolean }} OpenCallOut */
+/** @typedef {{ s: string, at: number, dir: string, str: string, px: number, atr: number }} KeepRow */
+/** @typedef {{ calls: number, targets: number, stops: number, timedOut: number, avgR: number, hitPct: number }} BySetup */
+/** @typedef {NonNullable<ReturnType<typeof dailyContext>>} DailyContextOut */
+/** @typedef {{ calls: number, sessions: number, net: number | null, t: number | null, proof: string }} KnowledgeTrustResult */

@@ -54,10 +54,10 @@ const SCHEMA = {
   },
 };
 
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 
 class ScanReviewer {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
   }
 
@@ -66,10 +66,10 @@ class ScanReviewer {
   }
 
   /**
-   * @param input { timeIST, market, record, history, candidates: [...] }
-   * @returns { picks: [{ symbol, keep, thesis, risk, confidence }], summary, marketView, by, cached } or null
+   * @param input - { timeIST, market, record, history, candidates: [...] }
+   * Returns { picks: [{ symbol, keep, thesis, risk, confidence }], summary, marketView, by, cached } or null
    */
-  async review(input, { fresh = false } = {}) {
+  async review(/** @type {unknown} */ input, /** @type {{ fresh?: unknown }} */ { fresh = false } = {}) {
     const r = await askDefault(this.ai, { system: SYSTEM, user: `The live scanner's candidates and the market:\n${JSON.stringify(markOutside(input))}\n\nYour view?`, schema: SCHEMA, maxTokens: 4000, effort: "low", timeoutSec: 75, fresh, subject: { none: true } });
     if (!r.data) return null;
     if (r.spec) tellPicks(this.ai, "scanner", r.spec.id, r.data, input); // kept or dropped: followed against the desk's own list
@@ -87,3 +87,6 @@ class ScanReviewer {
 require("./brains").register("scanner", SYSTEM, "Live scanner review (Research)");
 
 module.exports = { ScanReviewer, SYSTEM, SCHEMA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

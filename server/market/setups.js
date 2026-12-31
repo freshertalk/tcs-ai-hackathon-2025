@@ -51,19 +51,16 @@ const COSTS = require("./costs");
 const FROM = 570; // 9:30
 const TO = 885; // 14:45: no new entry after this
 const { exitMinFor } = require("./session");
-const exitMemo = new Map();
-const exitOf = (date) => {
+/** @type {Map<string, number>} */ const exitMemo = new Map();
+const exitOf = (/** @type {string} */ date) => {
   if (!exitMemo.has(date)) exitMemo.set(date, exitMinFor(date));
   return exitMemo.get(date);
 };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const { num, z2: r2, z3: r3, clamp } = require("../figures");
 const { istDate, istMin } = require("./istclock");
-const rs = (x) => `₹${num(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}`;
+const rs = (/** @type {number} */ x) => `₹${num(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}`;
 
-const NAMES = {
+/** @type {Record<string, string>} */ const NAMES = {
   orb: "Opening-range breakout",
   "vwap-pullback": "VWAP pullback",
   "vwap-reclaim": "VWAP reclaim",
@@ -81,11 +78,11 @@ const NAMES = {
 };
 const SLOT = 30; // minutes in a slot of the day (9:15, 9:45, … 3:15)
 const HOLD = 6; // bars a short-lived set-up is given: one slot
-const slotOf = (m) => 555 + Math.floor((m - 555) / SLOT) * SLOT;
+const slotOf = (/** @type {number} */ m) => 555 + Math.floor((m - 555) / SLOT) * SLOT;
 const EARLY = 560; // 9:20: only the 5-minute opening range is read before 9:30
 
-/** The last `most` values kept before session `s`: how many, and their sum (or the sum of their squares). @param list [[session, value], …] */
-function before(list, s, most, squares = false) {
+/** The last `most` values kept before session `s`: how many, and their sum (or the sum of their squares). @param list - [[session, value], …] */
+function before(/** @type {number[][]} */ list, /** @type {number} */ s, /** @type {number} */ most, /** @type {boolean} */ squares = false) {
   let to = list.length;
   while (to > 0 && list[to - 1][0] >= s) to -= 1;
   const from = Math.max(0, to - most);
@@ -98,7 +95,7 @@ function before(list, s, most, squares = false) {
  * Everything the detectors read, for every bar, using only that bar and the ones before it.
  * @param bars 5-minute bars { t: ms, o, h, l, c, v }, oldest first, several sessions
  */
-function prep(bars) {
+function prep(/** @type {Bar[]} */ bars) {
   const b = (bars || []).filter((x) => x && num(x.t) && num(x.c) && x.c > 0).sort((a, z) => a.t - z.t);
   const n = b.length;
   const closes = b.map((x) => x.c);
@@ -135,13 +132,13 @@ function prep(bars) {
     slotMean: new Array(n).fill(null), // at the last bar before a slot: that slot's mean return over the last five sessions
     slotAgree: new Array(n).fill(0), // …and how many of the five went the mean's way
   };
-  const barSlot = new Map(); // minute of the day → [[session index, bar return], …]
-  const slotRet = new Map(); // slot's first minute → [[session index, the slot's return], …]
+  /** @type {Map<number, number[][]>} */ const barSlot = new Map(); // minute of the day → [[session index, bar return], …]
+  /** @type {Map<number, number[][]>} */ const slotRet = new Map(); // slot's first minute → [[session index, the slot's return], …]
   let slotOpen = null; // { s, start, open } of the slot being filled
-  const noiseSlot = new Map(); // minute of the day → [[session index, |close ÷ open − 1|], …]
+  /** @type {Map<number, number[][]>} */ const noiseSlot = new Map(); // minute of the day → [[session index, |close ÷ open − 1|], …]
   let first = 0;
-  const sessions = []; // { date, open, high, low, close }
-  const slot = new Map(); // minute of the day → [[session index, volume], …]
+  /** @type {Session[]} */ const sessions = []; // { date, open, high, low, close }
+  /** @type {Map<number, number[][]>} */ const slot = new Map(); // minute of the day → [[session index, volume], …]
   let s = -1;
   let dAtr = null;
   let pv = 0;
@@ -255,10 +252,10 @@ function prep(bars) {
 
 /**
  * The set-ups that fire at the close of bar i (using bars 0…i only).
- * @returns [{ id, name, side, entry, stop, target, risk, rr, quality, why }]
+ * Returns [{ id, name, side, entry, stop, target, risk, rr, quality, why }]
  */
-function detect(P, i) {
-  const out = [];
+function detect(/** @type {PrepOut} */ P, /** @type {number} */ i) {
+  /** @type {OutRow[]} */ const out = [];
   if (i < 1 || i >= P.n) return out;
   const x = P.b[i];
   const prev = P.b[i - 1];
@@ -271,10 +268,10 @@ function detect(P, i) {
   const e9 = P.ema9[i];
   const e21 = P.ema21[i];
   const rv = P.relVol[i];
-  const vol = (k) => num(rv) && rv >= k;
+  const vol = (/** @type {number} */ k) => num(rv) && rv >= k;
   const trendUp = num(e9) && num(e21) && e9 > e21;
   const trendDn = num(e9) && num(e21) && e9 < e21;
-  const add = (id, side, stop0, why, target0 = null, rrWanted = 1.5, hold = null) => {
+  const add = (/** @type {string} */ id, /** @type {string} */ side, /** @type {number} */ stop0, /** @type {string} */ why, /** @type {number | null} */ target0 = null, /** @type {number} */ rrWanted = 1.5, /** @type {number | null} */ hold = null) => {
     const long = side === "long";
     const entry = x.c;
     // a set-up held for minutes is given what a strong run makes in those minutes; the momentum ones aim at the further target
@@ -420,7 +417,7 @@ function detect(P, i) {
 }
 
 /** A rough stand-in for the round trip's charges (about 0.1% of the turnover) when none is handed in. */
-function roughCost(entry, exit, qty) {
+function roughCost(/** @type {number} */ entry, /** @type {number} */ exit, /** @type {number} */ qty) {
   return 0.0005 * (entry + exit) * qty;
 }
 
@@ -428,11 +425,11 @@ function roughCost(entry, exit, qty) {
  * Every set-up on these bars, traded by the rules: next bar's open, stop first, target, or 3:15 PM.
  * @returns trades [{ symbol, id, side, date, min, how, R (after costs), grossR, costR }]
  */
-function backtest(bars, { symbol = "", notional = 100000, cost = roughCost, slipPct = COSTS.slipPct() } = {}) {
+function backtest(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, notional?: number, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number }} */ { symbol = "", notional = 100000, cost = roughCost, slipPct = COSTS.slipPct() } = {}) {
   const slip = slipPct / 100; // what each market order gives away (30 Dec 2026: the lab counted charges alone)
   const P = prep(bars);
-  const trades = [];
-  const taken = new Set();
+  /** @type {Trade[]} */ const trades = [];
+  /** @type {Set<string>} */ const taken = new Set();
   for (let i = 1; i < P.n - 1; i += 1) {
     if (P.sess[i] < 1) continue; // yesterday is needed for its levels
     for (const s of detect(P, i)) {
@@ -495,18 +492,19 @@ const HOURS = [
 ];
 
 /** Trades added up by set-up and side: count, share won, average R after costs, by time of day. */
-function summarize(trades) {
-  const by = new Map();
+function summarize(/** @type {Trade[]} */ trades) {
+  /** @type {Map<string, Trade[]>} */ const by = new Map();
   for (const t of trades) {
     const k = `${t.id}:${t.side}`;
     if (!by.has(k)) by.set(k, []);
     by.get(k).push(t);
   }
-  const stat = (list) => {
+  /** @returns {StatResult} */
+  const stat = (/** @type {Trade[]} */ list) => {
     const n = list.length;
     if (!n) return { n: 0 };
     const won = list.filter((t) => t.R > 0).length;
-    const sum = (f) => list.reduce((a, t) => a + (t[f] || 0), 0);
+    const sum = (/** @type {string} */ f) => list.reduce((a, t) => a + (t[f] || 0), 0);
     return { n, winPct: Math.round((won / n) * 100), avgR: r3(sum("R") / n), avgGrossR: r3(sum("grossR") / n), avgCostR: r3(sum("costR") / n), totalR: r2(sum("R")), targets: list.filter((t) => t.how === "target").length, stops: list.filter((t) => t.how === "stop").length, timed: list.filter((t) => t.how === "time").length };
   };
   const rows = [...by.entries()].map(([k, list]) => {
@@ -521,8 +519,17 @@ function summarize(trades) {
  * What a set-up's record does to the live score (30 Dec 2026): 1, nothing, unless the lab has PROVEN on sessions that did not choose it
  * (market/labproof.js) that it loses money; then the score of its own side is lowered, by its loss a trade, to half at most.
  */
-function edgeFactor(e) {
+function edgeFactor(/** @type {Shape | null} */ e) {
   return e && e.proof === "losing" && num(e.avgR) && e.avgR < 0 ? r2(clamp(1 + e.avgR / 0.5, 0.5, 1)) : 1;
 }
 
 module.exports = { prep, detect, backtest, summarize, edgeFactor, roughCost, NAMES, HOURS, FROM, TO, EARLY, HOLD };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {NonNullable<ReturnType<typeof prep>>} PrepOut */
+/** @typedef {{ symbol?: string, id: string, side: string, date?: string, min: number, how: string, rr?: number, R: number, grossR: number, costR: number, hold?: number }} Trade */
+/** @typedef {{ n: number, days: number, winPct: number, avgR: number, proof?: string }} Shape */
+/** @typedef {{ date: string, open: number, high: number, low: number, close: number }} Session */
+/** @typedef {{ id: string, name: string, side: string, entry: number, stop: number, target: number, risk: number, rr: number, quality: number, why: string, hold?: number }} OutRow */
+/** @typedef {{ n: number, winPct?: number, avgR?: number, avgGrossR?: number, avgCostR?: number, totalR?: number, targets?: number, stops?: number, timed?: number }} StatResult */

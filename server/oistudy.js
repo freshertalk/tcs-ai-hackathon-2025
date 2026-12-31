@@ -9,11 +9,14 @@ const WEEK = 7 * 86400000;
 const YEARS_DAYS = 1900; // Kite answers at most 2,000 days of daily candles at once
 const KEEP_DAILY = 1400;
 const KEEP_INTRA = 500;
-const newestOf = (o, n) => Object.fromEntries(Object.entries(o).sort((a, z) => (a[0] < z[0] ? 1 : -1)).slice(0, n));
+const newestOf = (/** @type {Record<string, Record<string, number[]>>} */ o, /** @type {number} */ n) => Object.fromEntries(Object.entries(o).sort((a, z) => (a[0] < z[0] ? 1 : -1)).slice(0, n));
 
 class OiStudy {
-  constructor({ market, docs, now = () => Date.now(), log = console }) {
-    Object.assign(this, { market, docs, now, log });
+  constructor(/** @type {ConstructorArgs} */ { market, docs, now = () => Date.now(), log = console }) {
+    this.market = market;
+    this.docs = docs;
+    this.now = now;
+    this.log = log;
     this._run = null;
     this._judged = null;
   }
@@ -38,15 +41,15 @@ class OiStudy {
     try {
       const board = await this.market.futuresBoard();
       if (!board || !board.available) throw new Error((board && board.reason) || "The futures board could not be read.");
-      const daily = {};
-      const intra = {}; // by expiry: every stock's live contract ends on the same day, but nothing depends on it
+      /** @type {Record<string, Shape[]>} */ const daily = {};
+      /** @type {Record<string, unknown>} */ const intra = {}; // by expiry: every stock's live contract ends on the same day, but nothing depends on it
       let failed = 0;
       for (const r of board.rows) {
         try {
-          const d = (await this.market.futureDaily(r.token, { days: old.at ? 60 : YEARS_DAYS, continuous: true })).filter((b) => b.oi > 0);
-          if (d.length > 2) daily[r.symbol] = d.map(({ t, o, c, oi }) => ({ t, o, c, oi }));
+          const d = (await this.market.futureDaily(r.token, { days: old.at ? 60 : YEARS_DAYS, continuous: true })).filter((/** @type {Shape} */ b) => b.oi > 0);
+          if (d.length > 2) daily[r.symbol] = d.map((/** @type {{ t: string, o: number, c: number, oi: number }} */ { t, o, c, oi }) => ({ t, o, c, oi }));
           const m = (await this.market.futureMinutes(r.token, { days: 30 })).filter((b) => b.oi > 0);
-          if (m.length) (intra[r.expiry] || (intra[r.expiry] = {}))[r.symbol] = m.map(({ t, o, c, oi }) => ({ t: Date.parse(t), o, c, oi }));
+          if (m.length) (intra[r.expiry] || (intra[r.expiry] = {}))[r.symbol] = m.map((/** @type {{ t: unknown, o: unknown, c: unknown, oi: unknown }} */ { t, o, c, oi }) => ({ t: Date.parse(t), o, c, oi }));
         } catch (err) {
           if (/session has expired|not connected/i.test(err.message || "")) throw err;
           failed += 1;
@@ -75,11 +78,19 @@ class OiStudy {
     if (!this._judged || this._judged.at !== r.at) this._judged = { at: r.at, next: S.judge(r.daily || {}, "the next day"), today: S.judge(r.intra || {}, "in the rest of the day") };
     return { ...this._judged, error: r.error || "", stocks: r.stocks || 0 };
   }
-  /** What a label was worth. @param when "next" | "today" @returns { verdict, text } or null */
-  worth(kind, when = "next") {
+  /** What a label was worth. @param when "next" | "today" Returns { verdict, text } or null */
+  worth(/** @type {string} */ kind, /** @type {string} */ when = "next") {
     const x = this.view()[when].kinds[kind];
     return x ? { verdict: x.verdict, text: x.text } : null;
   }
 }
 
 module.exports = { OiStudy, DOC };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
+/** @typedef {{ market: MarketService, docs: FileDocs, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ t: string, o: number, c: number, oi: number }} Shape */

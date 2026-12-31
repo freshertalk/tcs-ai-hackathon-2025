@@ -26,12 +26,11 @@ const RULE = {
   recent: 40, // trading days a proven one is checked on
 };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
-const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const { num, z3: r3 } = require("../figures");
+const mean = (/** @type {number[]} */ a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 
 /** The figures of a list of day results [{ n, R, stress }]. */
-function score(days) {
+function score(/** @type {Day[]} */ days) {
   const n = days.length;
   if (!n) return { days: 0, trades: 0, R: null, stress: null, t: null, p: null, fall: 0, total: 0 };
   const m = mean(days.map((d) => d.R));
@@ -49,13 +48,13 @@ function score(days) {
 }
 
 /** The chance of a false alarm this set-up may use at one look. @param k its number among the "watch" ones ever tried (1, 2, …) */
-function allowed(e) {
+function allowed(/** @type {{ group: string, k: number, days: Day[] }} */ e) {
   if (e.group === "passed") return RULE.alphaPassed;
   return RULE.alphaWatch / (e.k * (e.k + 1)) / RULE.looksWatch.length;
 }
 
-/** Where a set-up stands now, from its day results alone. @returns { stage, why, at (days judged), next (days until the next look) } */
-function judge(e) {
+/** Where a set-up stands now, from its day results alone. Returns { stage, why, at (days judged), next (days until the next look) } */
+function judge(/** @type {Shape} */ e) {
   const looks = e.group === "passed" ? RULE.looksPassed : RULE.looksWatch;
   const days = e.days || [];
   let proven = null;
@@ -81,15 +80,15 @@ function judge(e) {
 
 /**
  * New set-ups for the free places. The ones that passed come first; then the best of the rest, one an idea.
- * @param state { entries, tried (how many "watch" ones ever) }   @param search the search's record   @param newest the last session it saw
+ * @param state - { entries, tried (how many "watch" ones ever) }   @param search the search's record   @param newest the last session it saw
  */
-function enrol(state, search, newest, at = null) {
+function enrol(/** @type {unknown} */ state, /** @type {unknown} */ search, /** @type {unknown} */ newest, /** @type {unknown} */ at = null) {
   const entries = [...(state.entries || [])];
   let tried = state.tried || 0;
   const known = new Set(entries.map((e) => e.id));
   const open = () => entries.filter((e) => e.stage === "trial").length;
   const ideas = () => new Set(entries.filter((e) => e.stage === "trial" || e.stage === "proven").map((e) => e.c.idea));
-  const add = (r, group) => {
+  const add = (/** @type {unknown} */ r, /** @type {string} */ group) => {
     if (group === "watch") tried += 1;
     entries.push({ id: r.id, name: r.name, c: { idea: r.idea, level: r.level, ti: r.ti, market: r.market, side: r.side, top: r.top, stop: r.stop, exit: r.exit }, group, k: group === "watch" ? tried : 0, since: newest, at, past: { n: r.older.n, R: r.older.avgR, t: r.older.t }, days: [], stage: "trial", why: "" });
     known.add(r.id);
@@ -105,14 +104,14 @@ function enrol(state, search, newest, at = null) {
   return { ...state, entries, tried };
 }
 
-/** An evening's new day results put on record, and every set-up judged again. @param fresh { [id]: [{ date, n, R, stress }] } */
-function settle(state, fresh) {
+/** An evening's new day results put on record, and every set-up judged again. @param fresh - { [id]: [{ date, n, R, stress }] } */
+function settle(/** @type {ReadOut | StateOut} */ state, /** @type {WorkFresh} */ fresh) {
   const entries = (state.entries || []).map((e) => {
     if (e.stage === "dropped" || e.stage === "retired") return e;
-    const have = new Set(e.days.map((d) => d.date));
+    const have = new Set(e.days.map((/** @type {string} */ d) => d.date));
     // a day once on record is never rewritten: a later correction of the bars must not change a judgement already made
     // (every day stays on it: the judgement always starts from the first one)
-    const days = [...e.days, ...(fresh[e.id] || []).filter((d) => d.date > e.since && !have.has(d.date) && num(d.R))].sort((a, z) => (a.date < z.date ? -1 : 1));
+    const days = [...e.days, ...(fresh[e.id] || []).filter((/** @type {string} */ d) => d.date > e.since && !have.has(d.date) && num(d.R))].sort((a, z) => (a.date < z.date ? -1 : 1));
     const v = judge({ ...e, days });
     return { ...e, days, stage: v.stage, why: v.why, next: v.next };
   });
@@ -120,3 +119,12 @@ function settle(state, fresh) {
 }
 
 module.exports = { RULE, score, allowed, judge, enrol, settle };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadOut */
+/** @typedef {import("../factory-job").WorkFresh} WorkFresh */
+/** @typedef {import("../setupfactory").StateOut} StateOut */
+/** @typedef {{ date: string, n: number, R: number, stress: number, gross: number, net: number, long?: string, short?: string, wide?: number, worst?: number }} Day */
+/** @typedef {{ group: string, k: number, days: Day[], id?: string, at?: string | number, since?: string, past?: Past, stage?: string, why?: string, next?: number }} Shape */
+/** @typedef {{ days: number, from: string, to: string, gross: number, net: number, t: number, won: number, worst: number, stress: number }} Past */
+/** @typedef {NonNullable<ReturnType<typeof settle>>} SettleOut */

@@ -31,27 +31,25 @@ const KEEP_DAYS = 10;
 const SWEEP_MAX = 30;
 const SECTION = "## The Desk's forecast for the next 5 and 15 minutes";
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const iso = (ms) => new Date(ms).toISOString();
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { num, r4, istDate } = require("./figures");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
 const tick = () => new Promise((r) => setImmediate(r));
-const pc = (p) => (num(p) ? `${Math.round(p * 100)}%` : "—");
+const pc = (/** @type {unknown} */ p) => (num(p) ? `${Math.round(p * 100)}%` : "—");
 
 const RULE =
   "One forecast per stock for about 5 and about 15 minutes ahead, made from every forecast the desk already has for the same moment — the 15-minute forecaster (learned from about a million NIFTY 100 examples), its update with the live price, the consensus blend with its refiner (order book, today's volatility, conformal band) and the consensus moved by the live price — together with the plain baseline \"the price stays where it is\". Each is weighted by how little it has missed lately (inverse mean squared error, older misses fading); the learned weights are pulled toward what the desk already trusts until the evidence is large, and lead only once they have proved better. The chance of a rise is the same weighted pool of their chances; the band is theirs, re-centred and scaled until it holds about 70% of outcomes. Since 15 Dec 2026 the forecast always starts from the price traded NOW: what leads is carried onto the live price (the share of its move that the time left stands for), every chance of a rise is the chance of ending above the price now, a lean is never stated against the shown price, and the size of the forecast move is calibrated on the record — moves the outcomes did not follow shrink toward \"no change\".";
 const CHECK_RULE = "Every forecast is checked against the close of its target 5-minute bar: the miss in the stock's usual moves, whether the stated lean was right against the price at the moment of the call, and whether the band held. \"Skill\" is how much less it missed than simply saying \"no change\" on the same checks. The learned weights lead only after 150 checks over 10 sessions that show them missing at least 2% less than the prior. Since 30 Dec 2026 every lean the arithmetic comes to is judged, stated or not, and a strength of lean that has been right less than half the time lately is not stated until its record shows 53% again.";
 
 class BestcastError extends Error {
-  constructor(message, code = "bestcast", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "bestcast", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -64,7 +62,7 @@ class Bestcast {
    * @param consensus  the consensus blend (view) — optional: without it the forecaster's forecasts and "no change" are combined
    * @param market     the MarketService (mode) — reads only
    */
-  constructor({ horizon, consensus = null, market, docs, playbook = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
+  constructor(/** @type {ConstructorArgs} */ { horizon, consensus = null, market, docs, playbook = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
     this.horizon = horizon;
     this.consensus = consensus;
     this.market = market;
@@ -76,8 +74,8 @@ class Bestcast {
     this._model = null;
     this._map = null;
     this._pending = [];
-    this._cache = new Map();
-    this._latest = new Map(); // symbol → the newest view made (the Desk's table)
+    /** @type {Map<string, { at: number, view: Hv }>} */ this._cache = new Map();
+    /** @type {Map<string, Hv>} */ this._latest = new Map(); // symbol → the newest view made (the Desk's table)
     this._slot = "";
     this._busy = null;
     this.timer = null;
@@ -112,8 +110,8 @@ class Bestcast {
   }
 
   /* --------------------------------------------------------------------------- one stock now */
-  async _read(symbol) {
-    const safe = async (fn) => {
+  async _read(/** @type {string} */ symbol) {
+    const safe = async (/** @type {() => Promise<unknown>} */ fn) => {
       try {
         return await fn();
       } catch (_) {
@@ -127,7 +125,7 @@ class Bestcast {
   }
 
   /** The combined forecast for one stock now. `keep`: record it for checking (once per stock per 5-minute bar). */
-  async view(symbol, { keep = true } = {}) {
+  async view(/** @type {string} */ symbol, /** @type {{ keep?: boolean }} */ { keep = true } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new BestcastError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const hit = this._cache.get(symbol);
@@ -149,10 +147,11 @@ class Bestcast {
     return out;
   }
 
-  _build(symbol, hv, cv, now, keep) {
+  /** @returns {Hv} */
+  _build(/** @type {string} */ symbol, /** @type {Hv} */ hv, /** @type {{ available: boolean, horizons: Horizon2[] }} */ cv, /** @type {number} */ now, /** @type {boolean} */ keep) {
     const model = this.model();
     const circuit = null; // the forecasts combined already stay inside the day's price band (the forecaster's live update keeps them there)
-    const horizons = [];
+    /** @type {Shown[]} */ const horizons = [];
     for (const key of B.KEYS) {
       const c = B.candidatesOf({ hv, cv, key, now });
       if (!c) continue;
@@ -208,7 +207,7 @@ class Bestcast {
     };
   }
 
-  _keep(symbol, now, c, shown, prior, learned, lead = null, raw = null) {
+  _keep(/** @type {string} */ symbol, /** @type {number} */ now, /** @type {CandidatesOfOut} */ c, /** @type {Shown} */ shown, /** @type {CombineOut} */ prior, /** @type {{ days: number, lastAt: string | null, last?: string | null } | null} */ learned, /** @type {CombineOut | null} */ lead = null, /** @type {CombineOut | null} */ raw = null) {
     const slot = Math.floor(now / BAR);
     // 15 Dec 2026: once per THIRD of the bar, not once per bar — a stock watched on the Desk is checked in the middle and at
     // the end of the bar too (the sweep still makes one forecast per bar, in the first third)
@@ -248,7 +247,7 @@ class Bestcast {
     const due = [...this._recs().values()].filter((r) => !r.settled && !r.void && num(r.targetAt) && now >= r.targetAt + 20000);
     if (!due.length) return 0;
     const today = istDate(now);
-    const barsOf = new Map();
+    /** @type {Map<string, CleanBar[]>} */ const barsOf = new Map();
     const model = this.model();
     let done = 0;
     for (const r of due) {
@@ -323,12 +322,12 @@ class Bestcast {
    * The Desk's table: the newest forecast of each followed stock (made by the sweep or on opening). Asks Zerodha nothing;
    * a stock with no forecast yet says why.
    */
-  board({ prices = null } = {}) {
+  board(/** @type {{ prices?: Record<string, number> | null }} */ { prices = null } = {}) {
     return { asOf: iso(this.now()), rows: this.rows({ prices }), record: this.record(), rule: RULE, checkRule: CHECK_RULE };
   }
 
   /** The latest forecast of every followed stock, without the record (11 Dec 2026: the Watchlist reads these every few seconds). */
-  rows({ prices = null } = {}) {
+  rows(/** @type {{ prices?: Record<string, number> | null }} */ { prices = null } = {}) {
     const now = this.now();
     return this.watching().map((s) => {
       const v0 = this._latest.get(s);
@@ -337,18 +336,21 @@ class Bestcast {
       // (the share of its move that the time left stands for), so the table never shows a forecast "from" a price that has gone
       const v = this._carried(v0, prices ? prices[s] : null, now);
       const age = now - Date.parse(v0.asOf);
-      const h5 = v.horizons.find((x) => x.key === "5") || null;
-      const h15 = v.horizons.find((x) => x.key === "15") || null;
-      const cut = (x) => (x ? { minutesAhead: Math.max(0, Math.round((Date.parse(x.at) - now) / 60000)), at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, from: x.from, passed: Date.parse(x.at) <= now } : null);
+      const h5 = v.horizons.find((/** @type {Shown} */ x) => x.key === "5") || null;
+      const h15 = v.horizons.find((/** @type {Shown} */ x) => x.key === "15") || null;
+      const cut = (/** @type {Shown} */ x) => (x ? { minutesAhead: Math.max(0, Math.round((Date.parse(x.at) - now) / 60000)), at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, from: x.from, passed: Date.parse(x.at) <= now } : null);
       return { symbol: s, available: true, asOf: v.asOf, ageMin: Math.round(age / 60000), price: v.price, h5: cut(h5), h15: cut(h15) };
     });
   }
 
-  /** A kept view with each forecast carried onto `price` (the price traded now), or the view itself when there is nothing to carry. */
-  _carried(v, price, now) {
+  /**
+   * A kept view with each forecast carried onto `price` (the price traded now), or the view itself when there is nothing to carry.
+   * @returns {Hv}
+   */
+  _carried(/** @type {Hv} */ v, /** @type {number | null} */ price, /** @type {number} */ now) {
     if (!num(price) || price <= 0 || !v || !Array.isArray(v.horizons)) return v;
     const made = Date.parse(v.asOf);
-    const horizons = v.horizons.map((x) => {
+    const horizons = v.horizons.map((/** @type {Shown} */ x) => {
       const at = Date.parse(x.at);
       if (!num(x.from) || !(x.from > 0) || !(at > now) || !(at > made) || Math.abs(price - x.from) < 0.025) return x;
       // 31 Dec 2026: stated as the round states it (server/market/bestcast.js finish, stated): a lean the record holds back came out in the
@@ -409,7 +411,7 @@ class Bestcast {
   /** The rules and the measured record into the trading-skills file (every AI feature reads it). */
   teach() {
     if (!this.playbook || typeof this.playbook.setSection !== "function") return false;
-    const line = (key) => {
+    const line = (/** @type {string} */ key) => {
       const s = B.summaryOf(this.model(), key);
       if (!s || !s.checks) return `- ${key} minutes: no forecast checked yet.`;
       return `- ${key} minutes: ${s.checks} checks over ${s.sessions} sessions — skill against "no change" ${num(s.skill) ? `${Math.round(s.skill * 100)}%` : "—"}; stated leans right ${pc(s.leanRight)} (${s.leanCalls} calls); the 70% band held ${pc(s.bandHeld)}; ${s.learnedLeads ? "the LEARNED weights lead" : "the prior leads while the learned weights prove themselves"}${s.leanHeld && s.leanHeld.length ? `; ${s.leanHeld.join(" and ")} leans are HELD BACK (right less than half the time lately), so no such lean is stated` : ""}.`;
@@ -450,3 +452,30 @@ class Bestcast {
 }
 
 module.exports = { Bestcast, MODEL, CALLS, RULE, CHECK_RULE, SECTION };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./consensus").Consensus>} Consensus */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./horizon").Horizon>} Horizon3 */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./market/bestcast").CandidatesOfOut} CandidatesOfOut */
+/** @typedef {import("./market/bestcast").CombineOut} CombineOut */
+/** @typedef {import("./market/bestcast").HeldOfOut} HeldOfOut */
+/** @typedef {import("./market/bestcast").StatedWould} StatedWould */
+/** @typedef {import("./market/bestcast").SummaryOfOut} SummaryOfOut */
+/** @typedef {import("./market/horizon").CleanBar} CleanBar */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ horizon: Horizon3, consensus?: Consensus | null, market: MarketService, docs: FileDocs, playbook?: Playbook | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
+/** @typedef {{ available: boolean, anchor?: { at: string, price: number }, sigmaPct?: number, livePrice?: { price: number, stale: boolean }, horizons?: Shown[], nowcast?: { available: boolean, leads: boolean, horizons?: Horizon2[] }, notes?: Note[], symbol?: string, asOf?: string, rule?: string, checkRule?: string, record?: RecordOut, price?: number, reason?: string, closed?: boolean }} Hv */
+/** @typedef {{ price: number, low: number, high: number, pct?: number, pUp: number, lean: string, tier: string, held?: HeldOfOut | null, would?: StatedWould, own?: { lean: string, tier: string, pUp: number }, helped?: Helped, key: string, minutes?: number, minutesAhead?: number, at: string, h?: number, from?: number, help?: string | null, weights?: { key: string, name: string, weight: number }[], learnedLeads?: boolean, basis?: string, by?: string, moveKept?: number, parts?: Parts, tierRecord?: null, record?: SummaryOfOut, carried?: boolean }} Shown */
+/** @typedef {{ by: string, calls: number, right: number, sessions: number, t: null }} Helped */
+/** @typedef {{ still: Still, forecaster: Still, update: Still, consensus?: Still, consensusUpdated?: Still }} Parts */
+/** @typedef {{ price: number, low: number | null, high: number | null, pUp: number }} Still */
+/** @typedef {{ minutes?: number, at: string, price: number, pct?: number, low: number, high: number, pUp: number, key: string, parts?: { evidence: Evidence } }} Horizon2 */
+/** @typedef {{ lean: string, tier: string, pUp: number, pDown: number }} Evidence */
+/** @typedef {NonNullable<ReturnType<Bestcast["record"]>>} RecordOut */
+/** @typedef {NonNullable<ReturnType<Bestcast["status"]>>} StatusOut */
+/** @typedef {NonNullable<ReturnType<Bestcast["rows"]>>[number]} Row2 */

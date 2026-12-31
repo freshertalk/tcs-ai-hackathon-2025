@@ -18,13 +18,13 @@ const { accountView, PRIVATE_NOTE } = require("./private");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
-const limitOf = (ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
+const limitOf = (/** @type {Ai} */ ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
-const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
-const list = (items) => ({ type: "array", items });
+const obj = (/** @type {Properties} */ properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+const list = (/** @type {ObjOut | ObjPropertiesSymbol} */ items) => ({ type: "array", items });
 
 const COMMON = `Use only the figures given: never invent prices, levels or numbers, and say when something is missing. Prices are in Indian rupees. ${PRIVATE_NOTE} Where the trader's own record is given, name the stocks where a costly habit keeps repeating, with its count, and what to do differently there: in "repeating" only, in no other field. This is a reading of the evidence for a private trading desk, not financial advice and not a promise; never tell the trader they must trade.`;
-const PROMPTS = {
+/** @type {Record<string, string>} */ const PROMPTS = {
   advisor: `You review the Advisor board of an Indian intraday and swing trader (NSE): for each watchlist stock, the desk's MEASURED odds — what followed the past days most like today (win rate, average result in R, the number of such days), and a grade from a walk-forward test (A proven, B promising, C not proven), with downside warnings. ${COMMON}
 Write: "summary" (three or four sentences: what the board says today and the single best use of it), "best" (up to five stocks worth attention, each with why from the figures — prefer A and B; a C is never a recommendation), "avoid" (stocks to leave alone today and why), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for today), "checklist" (up to five checks before any entry).`,
   screener: `You review the Screener's market board for one NSE index: every stock's change today, RSI, place against VWAP, turnover against normal, distance from the 52-week high and low, and the index's breadth (advances against declines). ${COMMON}
@@ -52,36 +52,37 @@ const SCHEMA = obj({
   rules: list(str),
   checklist: list(str),
 });
-const TITLES = { ten: "Ten at 8 AM review", advisor: "Advisor review", screener: "Screener review", setup: "Trade setup review", positions: "Positions review", calendar: "Calendar review", daypicks: "Stocks of the Day review", home: "Market briefing", expenses: "Expenses review" };
+/** @type {Record<string, string>} */ const TITLES = { ten: "Ten at 8 AM review", advisor: "Advisor review", screener: "Screener review", setup: "Trade setup review", positions: "Positions review", calendar: "Calendar review", daypicks: "Stocks of the Day review", home: "Market briefing", expenses: "Expenses review" };
 for (const [id, s] of Object.entries(PROMPTS)) tag(s, `review-${id}`, TITLES[id]);
 
 class PageDesk {
-  constructor({ ai }) {
+  constructor(/** @type {{ ai: AiService }} */ { ai }) {
     this.ai = ai;
   }
 
-  _has(pid) {
+  _has(/** @type {string} */ pid) {
     return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
   }
 
+  /** @returns {ChoicesResult} */
   choices() {
     if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
-    const companies = [];
+    /** @type {Shape[]} */ const companies = [];
     for (const pid of COMPANY_ORDER) {
       const p = providerOf(pid);
       if (!p || !this._has(pid)) continue;
       companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
     }
-    const free = companies.find((c) => c.free) || null;
+    const free = companies.find((/** @type {Shape} */ c) => c.free) || null;
     return { ready: companies.length > 0, free: free ? { id: free.id, name: free.name, model: free.model } : null, companies, setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the review then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there." };
   }
 
-  async review(page, figures, { provider = "", model = "" } = {}) {
+  async review(/** @type {string} */ page, /** @type {FiguresOut | FiguresOfOut} */ figures, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const system = PROMPTS[page];
     if (!system) throw new AiError("There is no review for that page.", "invalid", 400);
     const pid = provider || FREE;
     if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
-    const models = [];
+    /** @type {string[]} */ const models = [];
     if (model && this.ai.validModel(pid, model)) models.push(model);
     else {
       models.push(this.ai._modelOf(pid));
@@ -103,3 +104,17 @@ class PageDesk {
 }
 
 module.exports = { PageDesk, SCHEMA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../expense-review").FiguresOfOut} FiguresOfOut */
+/** @typedef {import("../page-review").FiguresOut} FiguresOut */
+/** @typedef {import("./retrodesk").ObjProperties} ObjProperties */
+/** @typedef {{ _key?: (p: string) => string, modelsFor?: (pid: string) => object[], _modelOf?: (pid: string) => string, validModel?: (pid: string, id: string) => boolean, _settings?: () => Record<string, never>, engine?: { client: (cfg: Cfg, meta: { feature: string, brains: boolean }) => { ask: Function } }, now?: () => number }} Ai */
+/** @typedef {{ providerId: string, apiKey: string, timeoutMs: number, model: string }} Cfg */
+/** @typedef {{ symbol?: { type: string }, why?: { type: string }, habit?: ObjPropertiesSymbol, times?: ObjPropertiesSymbol, fix?: ObjPropertiesSymbol, summary?: ObjPropertiesSymbol, best?: ListOut, avoid?: ListOut, repeating?: ListOut, rules?: ListOut, checklist?: ListOut }} Properties */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>["symbol"]> & { additionalProperties?: boolean, required?: string[], properties?: ObjProperties }} ObjPropertiesSymbol */
+/** @typedef {NonNullable<ReturnType<typeof list>>} ListOut */
+/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
+/** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Shape */
+/** @typedef {{ ready: boolean, free: { id: string, name: string, model: string } | null, companies: Shape[], setup: string }} ChoicesResult */

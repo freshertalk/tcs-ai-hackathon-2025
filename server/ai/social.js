@@ -84,10 +84,10 @@ const BRIEF_SCHEMA = {
 };
 
 const SECTOR_IDS = ["banks", "it", "pharma", "auto", "metals", "energy", "power", "fmcg", "realty", "telecom", "infra", "defence", "psu", "cement", "aviation", "chemicals"];
-const str = (x, n) => String(x == null ? "" : x).slice(0, n);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).slice(0, n);
 
 class SocialAI {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
   }
 
@@ -100,30 +100,30 @@ class SocialAI {
     return this.models().length > 0;
   }
 
-  async _ask(model, system, user, schema, maxTokens, fresh = false) {
+  async _ask(/** @type {string} */ model, /** @type {string} */ system, /** @type {string} */ user, /** @type {unknown} */ schema, /** @type {unknown} */ maxTokens, /** @type {unknown} */ fresh = false) {
     const r = await clientFor(this.ai, model, 90000).ask({ system, user, schema, maxTokens, effort: "low", fresh });
     return r.data;
   }
 
   /**
    * Organise items with the default model (two batches at a time; the fallbacks for a failed batch).
-   * @param items [{ id, title, text, source, at }] (the rules already found them market-related)
-   * @returns { results: Map(id → reading), used: [{ model, items, ok, error }] }
+   * @param items - [{ id, title, text, source, at }] (the rules already found them market-related)
+   * Returns { results: Map(id → reading), used: [{ model, items, ok, error }] }
    */
-  async organise(items, { batch = 8 } = {}) {
+  async organise(/** @type {unknown} */ items, /** @type {{ batch?: unknown }} */ { batch = 8 } = {}) {
     const models = this.models();
     const results = new Map();
     const used = [];
     if (!models.length || !items.length) return { results, used };
     const batches = [];
     for (let i = 0; i < items.length; i += batch) batches.push(items.slice(i, i + batch));
-    const one = async (b) => {
+    const one = async (/** @type {unknown} */ b) => {
       const user = `Items (JSON):\n${JSON.stringify(outside(b.map((x) => ({ id: x.id, source: x.source, at: x.at, title: x.title, text: str(x.text, 500) }))))}`;
       for (const m of models) {
         try {
           const d = await this._ask(m, ITEM_SYSTEM, user, ITEM_SCHEMA, 6000);
           for (const x of Array.isArray(d && d.items) ? d.items : []) {
-            if (!b.some((y) => y.id === x.id)) continue;
+            if (!b.some((/** @type {number} */ y) => y.id === x.id)) continue;
             results.set(x.id, {
               relevant: Boolean(x.relevant),
               summary: str(x.summary, 240),
@@ -148,7 +148,7 @@ class SocialAI {
   }
 
   /** The brief over the organised items: the default model (a fallback when it fails). */
-  async brief(items, tally, { fresh = false } = {}) {
+  async brief(/** @type {unknown} */ items, /** @type {unknown} */ tally, /** @type {{ fresh?: unknown }} */ { fresh = false } = {}) {
     const models = this.models();
     if (!models.length || !items.length) return null;
     const user = `The desk's tally (mentions, net sentiment):\n${JSON.stringify(tally)}\n\nOrganised items (newest first):\n${JSON.stringify(outside(items.slice(0, 60)))}`;
@@ -177,3 +177,6 @@ require("./brains").register("social", ITEM_SYSTEM, "Social & news: organise eac
 require("./brains").register("social", BRIEF_SYSTEM, "Social & news: the brief");
 
 module.exports = { SocialAI };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

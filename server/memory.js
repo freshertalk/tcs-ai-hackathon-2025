@@ -35,29 +35,29 @@ class MemoryGovernor {
    * @param restart     (why) => void: stop cleanly so pm2 starts a fresh process (default: SIGTERM to itself)
    * @param read        () => { heapUsed, rss } (tests give a fake)
    */
-  constructor({ rssLimitMB = Number(process.env.MEMORY_LIMIT_MB) || memoryLimitMB() || 1024, heapLimitMB = null, inSession = () => false, restart = null, read = () => process.memoryUsage(), now = () => Date.now(), log = console } = {}) {
+  constructor(/** @type {{ rssLimitMB?: number, heapLimitMB?: null, inSession?: () => unknown, restart?: null, read?: () => unknown, now?: () => number, log?: Log }} */ { rssLimitMB = Number(process.env.MEMORY_LIMIT_MB) || memoryLimitMB() || 1024, heapLimitMB = null, inSession = () => false, restart = null, read = () => process.memoryUsage(), now = () => Date.now(), log = console } = {}) {
     this.rssLimit = rssLimitMB * 1048576;
     this.heapLimit = (heapLimitMB ? heapLimitMB * 1048576 : v8.getHeapStatistics().heap_size_limit) || 800 * 1048576;
     this.inSession = inSession;
-    this.restart = restart || ((why) => {
+    this.restart = restart || ((/** @type {string} */ why) => {
       this.log.warn(`[memory] planned restart: ${why}`);
       process.kill(process.pid, "SIGTERM");
     });
     this.read = read;
     this.now = now;
     this.log = log;
-    this.caches = new Map(); // name → () => void
+    /** @type {Map<string, () => unknown>} */ this.caches = new Map(); // name → () => void
     this.level = "normal";
     this.share = 0;
     this.criticalRun = 0;
     this.lastShed = null; // never yet
-    this.events = [];
+    /** @type {{ at: string, kind: string, text: string }[]} */ this.events = [];
     this.timer = null;
     this.restarting = false;
   }
 
   /** A cache that can be dropped under pressure: `drop()` empties it (it must refill by itself from its source). */
-  register(name, drop) {
+  register(/** @type {string} */ name, /** @type {() => unknown} */ drop) {
     if (typeof drop === "function") this.caches.set(name, drop);
     return this;
   }
@@ -67,14 +67,14 @@ class MemoryGovernor {
     return this.level !== "normal";
   }
 
-  _event(kind, text) {
+  _event(/** @type {string} */ kind, /** @type {string} */ text) {
     this.events.unshift({ at: new Date(this.now()).toISOString(), kind, text });
     if (this.events.length > KEEP) this.events.length = KEEP;
   }
 
   /** Drop every registered cache (and ask the collector to run, when it is exposed). @returns the names dropped */
-  shed(why = "") {
-    const dropped = [];
+  shed(/** @type {string} */ why = "") {
+    /** @type {string[]} */ const dropped = [];
     for (const [name, drop] of this.caches) {
       try {
         drop();
@@ -165,3 +165,6 @@ class MemoryGovernor {
 }
 
 module.exports = { MemoryGovernor, TIGHT };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Log} Log */

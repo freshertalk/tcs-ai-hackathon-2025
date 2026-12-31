@@ -26,9 +26,9 @@ const DISK_GB = 3;
 const OVERDUE_MS = 12 * 3600000;
 const RECORDER_MS = 5 * MIN;
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOf = (ms) => Math.floor(((ms + IST) % 86400000) / MIN);
-const ago = (ms) => (ms < 90000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / MIN)} minutes`);
+const { istDate } = require("./figures");
+const minuteOf = (/** @type {number} */ ms) => Math.floor(((ms + IST) % 86400000) / MIN);
+const ago = (/** @type {number} */ ms) => (ms < 90000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / MIN)} minutes`);
 
 class OpsWatch {
   /**
@@ -36,8 +36,16 @@ class OpsWatch {
    * @param page       the private area's address, for "open … and log in"
    * @param freeBytes  () → free bytes where the data is kept
    */
-  constructor({ docs = null, market = null, recorder = null, supervisor = null, dataDir = "", freeBytes = null, isTradingDay = () => true, tell = () => {}, page = "/vdesk", now = () => Date.now(), log = console } = {}) {
-    Object.assign(this, { docs, market, recorder, supervisor, isTradingDay, tell, page, now, log });
+  constructor(/** @type {ConstructorArgs} */ { docs = null, market = null, recorder = null, supervisor = null, dataDir = "", freeBytes = null, isTradingDay = () => true, tell = () => {}, page = "/vdesk", now = () => Date.now(), log = console } = {}) {
+    this.docs = docs;
+    this.market = market;
+    this.recorder = recorder;
+    this.supervisor = supervisor;
+    this.isTradingDay = isTradingDay;
+    this.tell = tell;
+    this.page = page;
+    this.now = now;
+    this.log = log;
     this.freeBytes =
       freeBytes ||
       (() => {
@@ -48,12 +56,12 @@ class OpsWatch {
     this.seenFrom = 0; // the first look of this session with stocks asked for: a stream that never spoke is counted from here
     // each check: undefined = cannot be said now, "" = in order, else what is wrong. `hold`: it must last this long before it is told
     this.checks = [
-      { id: "closed", title: "The exchange looks closed", over: "The exchange is trading", level: "warn", read: (t, m) => this._closed(t, m) },
-      { id: "feed", title: "Live prices have stopped", over: "Live prices are back", level: "danger", read: (t, m) => this._feed(t, m) },
-      { id: "recorder", title: "The market is not being recorded", over: "The market is being recorded again", level: "warn", hold: RECORDER_MS, read: (t, m) => this._recorder(t, m) },
+      { id: "closed", title: "The exchange looks closed", over: "The exchange is trading", level: "warn", read: (/** @type {number} */ t, /** @type {number} */ m) => this._closed(t, m) },
+      { id: "feed", title: "Live prices have stopped", over: "Live prices are back", level: "danger", read: (/** @type {number} */ t, /** @type {number} */ m) => this._feed(t, m) },
+      { id: "recorder", title: "The market is not being recorded", over: "The market is being recorded again", level: "warn", hold: RECORDER_MS, read: (/** @type {number} */ t, /** @type {number} */ m) => this._recorder(t, m) },
       { id: "save", title: "A record could not be saved", over: "Everything is saved again", level: "danger", hold: MIN, read: () => this._save() },
       { id: "disk", title: "The server's disk is nearly full", over: "The server has disk space again", level: "danger", read: () => this._disk() },
-      { id: "duty", title: "Learning or a backup did not finish", over: "Learning and backups are up to date again", level: "warn", read: (t) => this._duty(t) },
+      { id: "duty", title: "Learning or a backup did not finish", over: "Learning and backups are up to date again", level: "warn", read: (/** @type {number} */ t) => this._duty(t) },
     ];
     this.s = (docs && docs.read(NAME, null)) || {};
     this.s.kinds = this.s.kinds || {};
@@ -74,7 +82,7 @@ class OpsWatch {
     return this.out;
   }
 
-  _one(c, t, m) {
+  _one(/** @type {Shape} */ c, /** @type {number} */ t, /** @type {number} */ m) {
     let wrong;
     try {
       wrong = c.read(t, m);
@@ -102,7 +110,7 @@ class OpsWatch {
     this._say({ id: c.id, level: c.level, title: c.title, body: wrong, over: false }, t);
   }
 
-  _say(msg, t) {
+  _say(/** @type {Shape} */ msg, /** @type {number} */ t) {
     const x = { ...msg, at: new Date(t).toISOString() };
     this.out.push(x);
     this.log.log(`[ops] ${x.title}: ${x.body}`);
@@ -113,7 +121,7 @@ class OpsWatch {
 
   /* ---------------------------------------------------------------- the checks */
   /** Not logged in at 8:30, 8:50 and 9:10: once each. */
-  _login(t, m) {
+  _login(/** @type {number} */ t, /** @type {number} */ m) {
     const at = [...LOGIN_AT].reverse().find((x) => m >= x && m < x + LOGIN_FOR);
     if (!at) return;
     const k = this.market && this.market.kiteState ? this.market.kiteState() : null;
@@ -127,7 +135,7 @@ class OpsWatch {
     this._say({ id: "login", level: at === LOGIN_AT[0] ? "warn" : "danger", title: "Zerodha is not logged in", body: `Open ${this.page} and log in${left > 0 ? ` before 9:15 (${left} minutes left)` : " now"}: every live price, the recorder and the guards wait for it.`, over: false }, t);
   }
 
-  _live(m) {
+  _live(/** @type {number} */ m) {
     return m >= OPEN && m < CLOSE && Boolean(this.market) && this.market.mode() === "kite";
   }
 
@@ -136,7 +144,7 @@ class OpsWatch {
    * the last session's time. Only said: nothing is switched off by it, and the first price takes it back.
    * "ask" while the quote is on its way, "closed", or "" (it trades, or it cannot be known)
    */
-  _exchange(t, m) {
+  _exchange(/** @type {number} */ t, /** @type {number} */ m) {
     const tk = this.market && this.market.ticker;
     const day = istDate(t);
     if (!tk || !this._live(m) || typeof this.market.quotes !== "function" || (tk.tickAt || 0) >= Date.parse(`${day}T09:15:00+05:30`)) return "";
@@ -146,7 +154,7 @@ class OpsWatch {
       Promise.resolve()
         .then(() => this.market.quotes(["NIFTY 50"]))
         .then((r) => {
-          const when = String((r.quotes["NIFTY 50"] || {}).time || "");
+          const when = String(r.quotes["NIFTY 50"]?.time || "");
           mine.traded = when ? when.slice(0, 10) === day && when.slice(11, 16) >= "09:15" : null;
         })
         .catch(() => (mine.traded = null));
@@ -155,7 +163,7 @@ class OpsWatch {
     return this.index.traded === false ? "closed" : "";
   }
 
-  _closed(t, m) {
+  _closed(/** @type {number} */ t, /** @type {number} */ m) {
     if (!this._live(m)) return undefined;
     const shut = m >= OPEN + 5 && this._exchange(t, m) === "closed";
     this.market.looksClosed = shut ? istDate(t) : "";
@@ -163,7 +171,7 @@ class OpsWatch {
   }
 
   /** No tick on the stream for 30 seconds while stocks are asked for. */
-  _feed(t, m) {
+  _feed(/** @type {number} */ t, /** @type {number} */ m) {
     const tk = this.market && this.market.ticker;
     if (!tk || !this._live(m) || !tk.refs || !tk.refs.size) {
       this.seenFrom = 0;
@@ -177,7 +185,7 @@ class OpsWatch {
     return `No price has come in for ${ago(quiet)}. What the screen shows is old: use Kite until prices move again. The desk reconnects by itself.`;
   }
 
-  _recorder(t, m) {
+  _recorder(/** @type {number} */ t, /** @type {number} */ m) {
     if (!this.recorder || m < OPEN + 2 || m >= CLOSE) return undefined;
     const st = this.recorder.status();
     if (st.state === "needs-zerodha") return `Zerodha is not logged in. Open ${this.page} and log in: minutes missed cannot be read afterwards.`;
@@ -207,19 +215,19 @@ class OpsWatch {
   }
 
   /** A duty of the supervisor that failed, or has been behind for half a day (what waits for the login or the close is not counted). */
-  _duty(t) {
+  _duty(/** @type {number} */ t) {
     if (!this.supervisor) return undefined;
     if (this._dutyAt && t - this._dutyAt < 5 * MIN) return this._dutyWas; // asking every duty takes a moment
     this._dutyAt = t;
     const duties = this.supervisor.status().duties;
     const was = this.s.behind;
-    this.s.behind = Object.fromEntries(duties.filter((d) => d.state === "behind").map((d) => [d.id, was[d.id] || t]));
+    this.s.behind = Object.fromEntries(duties.filter((/** @type {Shape2} */ d) => d.state === "behind").map((/** @type {Shape2} */ d) => [d.id, was[d.id] || t]));
     if (JSON.stringify(was) !== JSON.stringify(this.s.behind)) this.changed = true;
-    const bad = duties.filter((d) => d.state === "failed" || t - (this.s.behind[d.id] || t) > OVERDUE_MS);
+    const bad = duties.filter((/** @type {Shape2} */ d) => d.state === "failed" || t - (this.s.behind[d.id] || t) > OVERDUE_MS);
     this._dutyWas = bad.length
       ? `${bad
           .slice(0, 3)
-          .map((d) => `${d.name}: ${d.state === "failed" ? `failed (${String(d.lastError).slice(0, 100)})` : `waiting since ${new Date(this.s.behind[d.id] + IST).toISOString().slice(11, 16)} (${d.reason})`}`)
+          .map((/** @type {Shape2} */ d) => `${d.name}: ${d.state === "failed" ? `failed (${String(d.lastError).slice(0, 100)})` : `waiting since ${new Date(this.s.behind[d.id] + IST).toISOString().slice(11, 16)} (${d.reason})`}`)
           .join("; ")}${bad.length > 3 ? `; and ${bad.length - 3} more` : ""}. It is tried again by itself: see ${this.page} → Automation.`
       : "";
     return this._dutyWas;
@@ -234,3 +242,13 @@ class OpsWatch {
 }
 
 module.exports = { OpsWatch, NAME };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder */
+/** @typedef {InstanceType<typeof import("./supervisor").Supervisor>} Supervisor */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs?: FileDocs | null, market?: MarketService | null, recorder?: Recorder | null, supervisor?: Supervisor | null, dataDir?: string, freeBytes?: null, isTradingDay?: (d: string) => boolean, tell?: (x: unknown) => Promise<void>, page?: string, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, title: string, over: string | boolean, level: string, read?: (t: number, m: number) => string | undefined, hold?: number, body?: string }} Shape */
+/** @typedef {{ id: string, name: string, state: string, lastError?: string, reason: string }} Shape2 */

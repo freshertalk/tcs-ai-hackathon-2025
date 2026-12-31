@@ -11,8 +11,7 @@ const { contextKeys, front } = require("./market/context");
 const { summarize } = require("./market/analyze");
 
 const IST = 5.5 * 3600000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("./figures");
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
 // [symbol Zerodha uses, the index's full name as NSE writes it (never shortened), section]
@@ -61,7 +60,7 @@ const WORLD = [
 ];
 const INDEX_LIST = [...NSE.slice(0, 3), ...WORLD, ...NSE.slice(3)];
 
-function worldKeys(now) {
+function worldKeys(/** @type {number} */ now) {
   const plan = contextKeys(now);
   const d = new Date(now + IST);
   const silver = [0, 1, 2, 3].map((a) => {
@@ -72,7 +71,7 @@ function worldKeys(now) {
 }
 
 /** What a run of daily closes says, with today's price as the newest one. */
-function dailyOf(candles, quote, today, full) {
+function dailyOf(/** @type {unknown} */ candles, /** @type {unknown} */ quote, /** @type {string} */ today, /** @type {unknown} */ full) {
   let c = (candles || []).filter((x) => x && num(x.c));
   if (!c.length) return null;
   if (quote && num(quote.last)) {
@@ -83,8 +82,8 @@ function dailyOf(candles, quote, today, full) {
   }
   const closes = c.map((x) => x.c);
   const last = closes[closes.length - 1];
-  const move = (n) => (closes.length > n ? r2((last / closes[closes.length - 1 - n] - 1) * 100) : null);
-  const avg = (n) => (closes.length >= n ? r2(closes.slice(-n).reduce((a, b) => a + b, 0) / n) : null);
+  const move = (/** @type {unknown} */ n) => (closes.length > n ? r2((last / closes[closes.length - 1 - n] - 1) * 100) : null);
+  const avg = (/** @type {unknown} */ n) => (closes.length >= n ? r2(closes.slice(-n).reduce((/** @type {number} */ a, b) => a + b, 0) / n) : null);
   const year = c.slice(-252);
   const s = summarize(c, {});
   return {
@@ -105,7 +104,7 @@ function dailyOf(candles, quote, today, full) {
  * @param board the WatchBoard (for its history cache and queue)
  * @param order your dragged order of the symbols
  */
-async function indicesView(board, { order = [], wait = 2500 } = {}) {
+async function indicesView(/** @type {unknown} */ board, /** @type {{ order?: unknown, wait?: unknown }} */ { order = [], wait = 2500 } = {}) {
   const { market } = board;
   const now = board.now();
   const today = new Date(now + IST).toISOString().slice(0, 10);
@@ -120,7 +119,7 @@ async function indicesView(board, { order = [], wait = 2500 } = {}) {
   const nse = NSE.filter(([s]) => s === "SENSEX" || !known || !known.size || known.has(s));
   const world = worldKeys(now);
   const keys = [...nse.map(([s]) => (s === "SENSEX" ? "BSE:SENSEX" : `NSE:${s}`)), ...Object.values(world).flat()];
-  let raw = {};
+  /** @type {Record<string, unknown>} */ let raw = {};
   try {
     raw = await market._call((k) => k.quotes(keys));
   } catch (err) {
@@ -129,7 +128,7 @@ async function indicesView(board, { order = [], wait = 2500 } = {}) {
   // the market context tells the live stream which contracts these short names are
   if (typeof market.context === "function") await Promise.resolve(market.context()).catch(() => {});
 
-  const rank = new Map(order.map((s, i) => [s, i]));
+  const rank = new Map(order.map((s, /** @type {number} */ i) => [s, i]));
   const defs = INDEX_LIST.filter(([s]) => WORLD.some((w) => w[0] === s) || nse.some((n) => n[0] === s))
     .map((d, i) => ({ d, r: rank.has(d[0]) ? rank.get(d[0]) : 1000 + i }))
     .sort((a, b) => a.r - b.r)

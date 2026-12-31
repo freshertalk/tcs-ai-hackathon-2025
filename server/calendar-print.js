@@ -10,22 +10,22 @@
 // Pure apart from the three sources handed in, so it can be tested with made-up ones.
 
 const DAY = 86400000;
-const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-const utc = (s) => Date.parse(`${s}T00:00:00Z`);
-const CUSTOM = { results: "Results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Data release", other: "Event" };
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(0, 10);
+const utc = (/** @type {string} */ s) => Date.parse(`${s}T00:00:00Z`);
+/** @type {Record<string, string>} */ const CUSTOM = { results: "Results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Data release", other: "Event" };
 
 /**
  * @param year      e.g. 2026
- * @param cal       { isTradingDay, holidayName, prevTradingDay, lastTradingDayOfMonth, known, SPECIAL }
- * @param expiries  [{ date, kind: "weekly"|"monthly", exchange, what, status }]
+ * @param cal - { isTradingDay, holidayName, prevTradingDay, lastTradingDayOfMonth, known, SPECIAL }
+ * @param expiries - [{ date, kind: "weekly"|"monthly", exchange, what, status }]
  * @param custom    the owner's events [{ date, kind, title, symbols, time }]
  * @param today     YYYY-MM-DD (IST)
  */
-function calendarYear({ year, cal, expiries = [], custom = [], today, nseList = null }) {
+function calendarYear(/** @type {{ year: number, cal: Cal, expiries?: Expiry[], custom?: CustomRow[], today: string, nseList?: { changedAt: string } | null }} */ { year, cal, expiries = [], custom = [], today, nseList = null }) {
   const from = `${year}-01-01`;
   const until = `${year}-12-31`;
-  const days = {};
-  const day = (d) => days[d] || (days[d] = { trading: false, holiday: "", special: "", events: [] });
+  /** @type {Record<string, Day>} */ const days = {};
+  const day = (/** @type {string} */ d) => days[d] || (days[d] = { trading: false, holiday: "", special: "", events: [] });
   for (let ms = utc(from); ms <= utc(until); ms += DAY) {
     const d = iso(ms);
     const x = day(d);
@@ -60,7 +60,7 @@ function calendarYear({ year, cal, expiries = [], custom = [], today, nseList = 
     const syms = Array.isArray(c.symbols) && c.symbols.length ? ` · ${c.symbols.slice(0, 3).join(", ")}` : "";
     days[c.date].events.push({ kind: CUSTOM[c.kind] ? c.kind : "other", label: `${String(c.title || CUSTOM[c.kind] || "Event").slice(0, 40)}${syms}`, time: c.time || "" });
   }
-  const months = [];
+  /** @type {Shape[]} */ const months = [];
   for (let m = 1; m <= 12; m += 1) {
     const p = `${year}-${String(m).padStart(2, "0")}`;
     const ds = Object.entries(days).filter(([d]) => d.startsWith(p));
@@ -81,11 +81,11 @@ function calendarYear({ year, cal, expiries = [], custom = [], today, nseList = 
     days,
     months,
     totals: {
-      tradingDays: months.reduce((a, m) => a + m.tradingDays, 0),
-      holidays: months.reduce((a, m) => a + m.holidays, 0),
-      weekly: months.reduce((a, m) => a + m.weekly, 0),
-      monthly: months.reduce((a, m) => a + m.monthly, 0),
-      events: months.reduce((a, m) => a + m.events, 0),
+      tradingDays: months.reduce((/** @type {number} */ a, /** @type {Shape} */ m) => a + m.tradingDays, 0),
+      holidays: months.reduce((/** @type {number} */ a, /** @type {Shape} */ m) => a + m.holidays, 0),
+      weekly: months.reduce((/** @type {number} */ a, /** @type {Shape} */ m) => a + m.weekly, 0),
+      monthly: months.reduce((/** @type {number} */ a, /** @type {Shape} */ m) => a + m.monthly, 0),
+      events: months.reduce((/** @type {number} */ a, /** @type {Shape} */ m) => a + m.events, 0),
     },
     holidaysKnown: Boolean(cal.known ? cal.known(`${year}-06-15`) : true),
     // where this year's holidays come from (28 Nov 2026): "nse" — NSE's own published list; "table" — the list checked by hand;
@@ -107,13 +107,13 @@ module.exports = { calendarYear };
  * that year appears here and its pages can be printed, with no change to the code. `newest` is the latest year NSE has published.
  * @param nseYears  the NSE service's years: { "2027": { entries, fetchedAt, changedAt } }
  */
-function calendarYears({ thisYear, nseYears = {}, sourceOf = () => "table" }) {
+function calendarYears(/** @type {{ thisYear: number, nseYears?: Record<string, { entries: { date?: string }[], changedAt?: string }>, sourceOf?: () => string }} */ { thisYear, nseYears = {}, sourceOf = () => "table" }) {
   const official = Object.entries(nseYears || {})
     .filter(([, v]) => v && Array.isArray(v.entries) && v.entries.length)
     .map(([y, v]) => ({ year: Number(y), since: v.changedAt || v.fetchedAt || null }))
     .filter((x) => Number.isInteger(x.year) && x.year >= 2014 && x.year <= thisYear + 5);
   const max = Math.max(thisYear + 1, ...official.map((x) => x.year));
-  const years = [];
+  /** @type {({ year: number, source: string, nseListSince: string | null })[]} */ const years = [];
   for (let y = max; y >= 2014; y -= 1) {
     const o = official.find((x) => x.year === y);
     years.push({ year: y, source: sourceOf(y), nseListSince: o ? o.since : null });
@@ -123,3 +123,10 @@ function calendarYears({ thisYear, nseYears = {}, sourceOf = () => "table" }) {
 }
 
 module.exports.calendarYears = calendarYears;
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ HOURS: Record<string, { from: number, to: number }>, hoursOf: (date: string) => { from: number, to: number, squareOff?: number } | null, isOpenAt: (ms: number) => boolean, muhuratWithoutHours: (from: string, days?: number) => string, certainClosures: (year: number) => Record<string, string>, isTradingDay: (date: string) => boolean, nextTradingDay: (date: string) => string, prevTradingDay: (date: string) => string, holidayName: (date: string) => string, closuresBetween: (from: string, days: number) => object[], lastTradingDayOfMonth: (date: string) => string, known: (date: string) => boolean, isWeekend: (date: string) => boolean, SPECIAL: Record<string, string>, setOfficial: (years: Record<string, object[]>) => number[], officialLists: () => Record<string, object[]>, isOfficial: (date: string) => boolean, sourceOf: (year: number) => string, localClosed: (year: number) => Record<string, string> }} Cal */
+/** @typedef {{ date: string, kind: string, exchange: string, status: string, what?: string }} Expiry */
+/** @typedef {{ date: string, kind: string, title: string, symbols?: string[] }} CustomRow */
+/** @typedef {{ month: number, tradingDays: number, holidays: number, weekly: number, monthly: number, events: number }} Shape */
+/** @typedef {{ trading: boolean, holiday: string, special: string, events: { kind: string, label: string }[] }} Day */

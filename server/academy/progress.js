@@ -17,15 +17,15 @@ const MAX_REVIEW = 1500;
 const KEEP_ATTEMPTS = 12;
 const DAY = 86400000;
 
-const fail = (message, status = 400, code = "invalid") => Object.assign(new Error(message), { status, code });
-const hash = (s) => crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 12);
-const userId = (email) => `u_${hash(String(email || "").trim().toLowerCase())}`;
-const copy = (v) => JSON.parse(JSON.stringify(v));
+const fail = (/** @type {string} */ message, /** @type {number} */ status = 400, /** @type {string} */ code = "invalid") => Object.assign(new Error(message), { status, code });
+const hash = (/** @type {string} */ s) => crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 12);
+const userId = (/** @type {string} */ email) => `u_${hash(String(email || "").trim().toLowerCase())}`;
+const copy = (/** @type {Shape} */ v) => JSON.parse(JSON.stringify(v));
 
-const empty = (email) => ({ id: userId(email), read: {}, bookmarks: {}, notes: {}, quiz: {}, review: {}, answers: {}, last: null });
+const empty = (/** @type {string} */ email) => ({ id: userId(email), read: {}, bookmarks: {}, notes: {}, quiz: {}, review: {}, answers: {}, last: null });
 
 class Progress {
-  constructor({ docs, now = () => Date.now(), onChange = null }) {
+  constructor(/** @type {{ docs: FileDocs, now?: () => number, onChange?: ((name: string) => unknown) | null }} */ { docs, now = () => Date.now(), onChange = null }) {
     this.docs = docs;
     this.now = now;
     this.onChange = onChange;
@@ -38,12 +38,12 @@ class Progress {
   }
 
   /** A copy of one person's record. */
-  get(email) {
+  get(/** @type {string} */ email) {
     const r = this._load().get(userId(email));
     return { ...empty(email), ...(r ? copy(r) : {}) };
   }
 
-  _change(email, fn) {
+  _change(/** @type {string} */ email, /** @type {(r: Shape) => void} */ fn) {
     const rec = this.get(email);
     fn(rec);
     this.docs.putItems(COLLECTION, [rec]);
@@ -56,20 +56,20 @@ class Progress {
     return new Date(this.now()).toISOString();
   }
 
-  visit(email, chapter) {
+  visit(/** @type {string} */ email, /** @type {unknown} */ chapter) {
     return this._change(email, (r) => {
       r.last = { chapter, at: this._iso() };
     });
   }
 
-  markRead(email, chapter, on) {
+  markRead(/** @type {string} */ email, /** @type {string} */ chapter, /** @type {boolean} */ on) {
     return this._change(email, (r) => {
       if (on) r.read[chapter] = this._iso();
       else delete r.read[chapter];
     });
   }
 
-  bookmark(email, ref, title, on) {
+  bookmark(/** @type {string} */ email, /** @type {string} */ ref, /** @type {string} */ title, /** @type {boolean} */ on) {
     return this._change(email, (r) => {
       if (!on) delete r.bookmarks[ref];
       else {
@@ -79,7 +79,7 @@ class Progress {
     });
   }
 
-  note(email, ref, title, text) {
+  note(/** @type {string} */ email, /** @type {string} */ ref, /** @type {string} */ title, /** @type {string} */ text) {
     const t = String(text || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
     if (t.length > MAX_NOTE) throw fail(`A note can be ${MAX_NOTE} characters at most.`);
     return this._change(email, (r) => {
@@ -92,7 +92,7 @@ class Progress {
   }
 
   /** One answer's effect on the revision deck. `good` false puts the item in (or back to box 0). */
-  _deck(rec, key, good, meta) {
+  _deck(/** @type {Shape} */ rec, /** @type {string} */ key, /** @type {boolean} */ good, /** @type {{ kind: string, ref: string, chapter: string }} */ meta) {
     const item = rec.review[key];
     if (!item) {
       if (good) return;
@@ -118,7 +118,7 @@ class Progress {
   }
 
   /** The tally that finds weak chapters. */
-  _tally(rec, chapter, good) {
+  _tally(/** @type {Shape} */ rec, /** @type {string} */ chapter, /** @type {boolean} */ good) {
     if (!chapter) return;
     const t = rec.answers[chapter] || { right: 0, wrong: 0, recent: [] };
     t[good ? "right" : "wrong"] += 1;
@@ -126,8 +126,8 @@ class Progress {
     rec.answers[chapter] = t;
   }
 
-  /** @param marked [{ key, good, chapter, kind, ref }] one per question, already graded by the service */
-  quiz(email, quizId, marked) {
+  /** @param marked - [{ key, good, chapter, kind, ref }] one per question, already graded by the service */
+  quiz(/** @type {string} */ email, /** @type {string} */ quizId, /** @type {MarkedRow[]} */ marked) {
     const score = marked.filter((m) => m.good).length;
     return this._change(email, (r) => {
       r.quiz[quizId] = [{ at: this._iso(), score, total: marked.length }, ...(r.quiz[quizId] || [])].slice(0, KEEP_ATTEMPTS);
@@ -139,7 +139,7 @@ class Progress {
   }
 
   /** A self-marked answer (knowledge check, scenario, flashcard) or a revision answer. rating: "got" | "partly" | "missed" */
-  mark(email, { key, rating, chapter = "", kind, ref }) {
+  mark(/** @type {string} */ email, /** @type {{ key: string, rating: string, chapter?: string, kind: string, ref: string }} */ { key, rating, chapter = "", kind, ref }) {
     if (!["got", "partly", "missed"].includes(rating)) throw fail("Say whether you got it.");
     return this._change(email, (r) => {
       const good = rating === "got";
@@ -148,7 +148,7 @@ class Progress {
     });
   }
 
-  due(rec) {
+  due(/** @type {Shape} */ rec) {
     const now = this.now();
     return Object.entries(rec.review)
       .filter(([, v]) => Date.parse(v.due) <= now)
@@ -157,11 +157,11 @@ class Progress {
   }
 
   /** Chapters answered often enough to judge, and answered badly lately: under 70% of the last answers. Worst first. */
-  weak(rec) {
+  weak(/** @type {Shape} */ rec) {
     return Object.entries(rec.answers)
       .map(([chapter, t]) => {
         const recent = t.recent || [];
-        return { chapter, asked: t.right + t.wrong, recent: recent.length, score: recent.length ? Math.round((recent.reduce((a, b) => a + b, 0) / recent.length) * 100) : null };
+        return { chapter, asked: t.right + t.wrong, recent: recent.length, score: recent.length ? Math.round((recent.reduce((/** @type {number} */ a, /** @type {number} */ b) => a + b, 0) / recent.length) * 100) : null };
       })
       .filter((x) => x.recent >= 2 && x.score < 70)
       .sort((a, b) => a.score - b.score || b.asked - a.asked);
@@ -169,3 +169,22 @@ class Progress {
 }
 
 module.exports = { Progress, COLLECTION, DAYS, hash, userId, MAX_NOTE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["notes"]>} EmptyNotes */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["notes"]>} CopyNotes */
+/** @typedef {{ id: string, read: CopyRead | EmptyRead, bookmarks: CopyBookmarks | EmptyBookmarks, notes: CopyNotes | EmptyNotes, quiz: CopyQuiz | EmptyQuiz, review: CopyReview | EmptyReview, answers: CopyAnswers | EmptyAnswers, last: number | null }} Shape */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["read"]>} CopyRead */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["read"]> & { m1c1?: string }} EmptyRead */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["bookmarks"]>} CopyBookmarks */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof copy>>["bookmarks"]>["m1c2"]> & { text: string }} CopyBookmarksM1c2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["bookmarks"]> & { m1c2?: CopyBookmarksM1c2 }} EmptyBookmarks */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["quiz"]>} CopyQuiz */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["quiz"]> & { m1?: { at: string, score: number, total: number }[] }} EmptyQuiz */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["review"]>} CopyReview */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["review"]>} EmptyReview */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["answers"]>} CopyAnswers */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["answers"]> & { m1c1?: { right: number, wrong: number, recent: number[] }, m1c2?: { right: number, wrong: number, recent: number[] }, m1c3?: { right: number, wrong: number, recent: number[] }, m1c4?: { right: number, wrong: number, recent: number[] }, m1c5?: { right: number, wrong: number, recent: number[] }, m1c6?: { right: number, wrong: number, recent: number[] }, m1c7?: { right: number, wrong: number, recent: number[] }, m1c8?: { right: number, wrong: number, recent: number[] } }} EmptyAnswers */
+/** @typedef {{ key: string, good: boolean, chapter: string, kind: string, ref: string }} MarkedRow */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof copy>>["quiz"]>["m1"]>[number]} CopyQuizM1Row */

@@ -25,9 +25,8 @@ const KEEP = 250;
 const MIN_DAYS = 40;
 const MIN_N = 20000;
 const IST = 5.5 * 3600000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r1 = (x) => Math.round(x * 10) / 10;
-const minOf = (t) => Math.floor(((t + IST) % 86400000) / 60000);
+const { num, round1: r1 } = require("../figures");
+const minOf = (/** @type {number} */ t) => Math.floor(((t + IST) % 86400000) / 60000);
 
 // [target first %, stop first %] by stop (row) and target (column), both on GRID
 const TABLE = [
@@ -41,7 +40,7 @@ const TABLE = [
 ];
 
 /** How wild the whole market was each day (its stocks' ranges against their usual): added up stock by stock. */
-function addWild(map, sessions) {
+function addWild(/** @type {Map<string, number[]>} */ map, /** @type {Session[]} */ sessions) {
   for (let k = WALL.NEED; k < sessions.length; k += 1) {
     const b = WALL.baseOf(sessions, k);
     const r = Math.log(sessions[k].h / sessions[k].l);
@@ -52,13 +51,13 @@ function addWild(map, sessions) {
   }
   return map;
 }
-const wildOn = (map, date) => {
+const wildOn = (/** @type {Map<string, number[]>} */ map, /** @type {string} */ date) => {
   const c = map && map.get(date);
   return c && c[1] >= 20 ? c[0] / c[1] : 1;
 };
 
 /** One stock's part: for each session a small table of counts. @param acc Map(date → { n, w: [], l: [] }) */
-function tally(acc, sessions, wild = null) {
+function tally(/** @type {Map<string, { n: number, w: number[], l: number[] }>} */ acc, /** @type {Session[]} */ sessions, /** @type {Map<string, number[]> | null} */ wild = null) {
   const g = GRID.length;
   for (let k = WALL.NEED; k < sessions.length; k += 1) {
     const d = sessions[k];
@@ -100,13 +99,16 @@ function tally(acc, sessions, wild = null) {
   return acc;
 }
 
-const tableOf = (days) => {
+const tableOf = (/** @type {number} */ days) => {
   const g = GRID.length;
-  const n = days.reduce((s, d) => s + d.n, 0);
-  return GRID.map((_, s) => GRID.map((__, q) => ["w", "l"].map((k) => r1((days.reduce((x, d) => x + d[k][s * g + q], 0) / n) * 100))));
+  const n = days.reduce((s, /** @type {string} */ d) => s + d.n, 0);
+  return GRID.map((_, s) => GRID.map((__, q) => ["w", "l"].map((k) => r1((days.reduce((x, /** @type {string} */ d) => x + d[k][s * g + q], 0) / n) * 100))));
 };
-/** Tonight's table, and how the table in use met the newest 20 sessions. @param used the table in use until now */
-function score(acc, used = TABLE) {
+/**
+ * Tonight's table, and how the table in use met the newest 20 sessions. @param used the table in use until now
+ * @returns {ScoreResult}
+ */
+function score(/** @type {Map<string, { n: number, w: number[], l: number[] }>} */ acc, /** @type {number[][][]} */ used = TABLE) {
   const dates = [...acc.keys()].filter((d) => acc.get(d).n > 0).sort().slice(-KEEP);
   const days = dates.map((d) => acc.get(d));
   const n = days.reduce((s, d) => s + d.n, 0);
@@ -117,23 +119,23 @@ function score(acc, used = TABLE) {
 }
 
 /** Where a distance lies on the grid: [row, share of the next one]. */
-const place = (x) => {
+const place = (/** @type {number} */ x) => {
   const v = Math.min(GRID[GRID.length - 1], Math.max(GRID[0], x));
   let i = 0;
   while (i < GRID.length - 2 && v > GRID[i + 1]) i += 1;
   return [i, Math.log(v / GRID[i]) / Math.log(GRID[i + 1] / GRID[i])];
 };
 /**
- * The odds of a plan with no edge. @param p { entry, stop, target } prices @param reach wall.js reachOf at the entry's time
- * @returns { target, stop, neither } in %, or null. A target beyond the table is read at its edge: `edge` says so
+ * The odds of a plan with no edge. @param p - { entry, stop, target } prices @param reach wall.js reachOf at the entry's time
+ * Returns { target, stop, neither } in %, or null. A target beyond the table is read at its edge: `edge` says so
  */
-function odds({ entry, stop, target } = {}, reach, table = TABLE) {
+function odds(/** @type {{ entry: number, stop: number, target: number }} */ { entry, stop, target } = {}, /** @type {number} */ reach, /** @type {number[][][]} */ table = TABLE) {
   if (![entry, stop, target].every((x) => num(x) && x > 0) || !(reach > 0) || !((target - entry) * (entry - stop) > 0)) return null;
   const S = Math.abs(Math.log(stop / entry)) / reach;
   const T = Math.abs(Math.log(target / entry)) / reach;
   const [a, x] = place(S);
   const [b, y] = place(T);
-  const read = (k) => (1 - x) * ((1 - y) * table[a][b][k] + y * table[a][b + 1][k]) + x * ((1 - y) * table[a + 1][b][k] + y * table[a + 1][b + 1][k]);
+  const read = (/** @type {number} */ k) => (1 - x) * ((1 - y) * table[a][b][k] + y * table[a][b + 1][k]) + x * ((1 - y) * table[a + 1][b][k] + y * table[a + 1][b + 1][k]);
   let pw = read(0);
   let pl = read(1);
   // Nearer than the grid's first step, the share of either side goes by the two distances alone (a fair walk: stop / (stop + target)), and
@@ -157,3 +159,10 @@ function odds({ entry, stop, target } = {}, reach, table = TABLE) {
 }
 
 module.exports = { VERSION, GRID, TIMES, TABLE, addWild, wildOn, tally, score, odds };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {NonNullable<ReturnType<typeof score>>} ScoreOut */
+/** @typedef {{ date: string, wk: string, mo: string, bars: Bar[], o: number, h: number, l: number, c: number, v: number }} Session */
+/** @typedef {NonNullable<ReturnType<typeof odds>>} OddsOut */
+/** @typedef {{ version: string, available: boolean, days: number, n: number, reason: string, from?: undefined, to?: undefined, table?: undefined, offBy?: undefined, offMost?: undefined }} ScoreResult */

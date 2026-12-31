@@ -57,16 +57,16 @@ const FEATURE_IDS = FEATURES.map((f) => f.id);
 /* ---------------------------------------------------------------------------------- registry */
 // Each AI file registers the system prompt(s) it sends, so an ask can be traced to its feature.
 
-const registry = new Map(); // system prompt text → feature id
-const prompts = new Map(); // feature id → [{ label, text }]
-function register(feature, system, label = "") {
+/** @type {Map<string, string>} */ const registry = new Map(); // system prompt text → feature id
+/** @type {Map<string, { label: string, text: string }[]>} */ const prompts = new Map(); // feature id → [{ label, text }]
+function register(/** @type {string} */ feature, /** @type {string} */ system, /** @type {string} */ label = "") {
   if (!FEATURE_IDS.includes(feature) || typeof system !== "string") return;
   registry.set(system, feature);
   const list = prompts.get(feature) || [];
   if (!list.some((p) => p.text === system)) list.push({ label: label || "System instructions", text: system });
   prompts.set(feature, list);
 }
-const featureOf = (system) => registry.get(system) || null;
+const featureOf = (/** @type {string} */ system) => registry.get(system) || null;
 
 /* ---------------------------------------------------------------------------- the AI team */
 
@@ -95,15 +95,15 @@ const VERSION_SCHEMA = {
   },
 };
 
-const str = (x, n) => String(x === undefined || x === null ? "" : x).replace(/\r\n/g, "\n").trim().slice(0, n);
-const cleanScopes = (list) => {
+const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x === undefined || x === null ? "" : x).replace(/\r\n/g, "\n").trim().slice(0, n);
+const cleanScopes = /** @param {string[]} [list] */ (list) => {
   const s = [...new Set((Array.isArray(list) ? list : []).map((x) => String(x).trim().toLowerCase()))].filter((x) => x === "all" || FEATURE_IDS.includes(x));
   return s.includes("all") || !s.length ? ["all"] : s;
 };
-const istDate = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
+const { istDate } = require("../figures");
 
 class Brains {
-  constructor({ ai, docs, now = () => Date.now() }) {
+  constructor(/** @type {{ ai: AiService, docs: FileDocs, now?: () => number }} */ { ai, docs, now = () => Date.now() }) {
     this.ai = ai;
     this.docs = docs;
     this.now = now;
@@ -113,7 +113,7 @@ class Brains {
     const d = this.docs.read(NAME, null);
     return { brains: Array.isArray(d && d.brains) ? d.brains : [] };
   }
-  _save(d) {
+  _save(/** @type {LoadOut} */ d) {
     this.docs.write(NAME, d);
   }
 
@@ -121,7 +121,7 @@ class Brains {
     const d = this._load();
     return {
       brains: d.brains,
-      features: FEATURES.map((f) => ({ ...f, brains: d.brains.filter((b) => b.enabled !== false && (b.scopes.includes("all") || b.scopes.includes(f.id))).map((b) => b.id) })),
+      features: FEATURES.map((f) => ({ ...f, brains: d.brains.filter((/** @type {ReadBrain} */ b) => b.enabled !== false && (b.scopes.includes("all") || b.scopes.includes(f.id))).map((/** @type {ReadBrain} */ b) => b.id) })),
       limits: { brains: MAX_BRAINS, text: MAX_TEXT, title: MAX_TITLE, inPrompt: MAX_IN_PROMPT },
       team: this.teamStatus(),
     };
@@ -136,9 +136,9 @@ class Brains {
   /* --------------------------------------------------------------- what each request gets */
 
   /** The brains for one feature, as the text appended to its system prompt ("" when none). */
-  forFeature(feature) {
+  forFeature(/** @type {string | null} */ feature) {
     if (!feature) return "";
-    const live = this._load().brains.filter((b) => b.enabled !== false && (b.scopes.includes("all") || b.scopes.includes(feature)));
+    const live = this._load().brains.filter((/** @type {ReadBrain} */ b) => b.enabled !== false && (b.scopes.includes("all") || b.scopes.includes(feature)));
     if (!live.length) return "";
     let out = "";
     let n = 0;
@@ -152,7 +152,7 @@ class Brains {
   }
 
   /** The system prompt with the owner's brains added, for whichever feature it belongs to. */
-  compose(system) {
+  compose(/** @type {string} */ system) {
     try {
       return system + this.forFeature(featureOf(system));
     } catch (_) {
@@ -164,7 +164,7 @@ class Brains {
    * The desk's knowledge base for one request's feature (market/knowledge.js): a compact pack of the
    * topics that matter to that job, added after the owner's brains ("" for a feature with none).
    */
-  knowledgeFor(system) {
+  knowledgeFor(/** @type {string} */ system) {
     try {
       return require("../market/knowledge").packFor(featureOf(system));
     } catch (_) {
@@ -173,17 +173,17 @@ class Brains {
   }
 
   /** A client whose every ask carries the brains of its feature. */
-  wrap(client) {
+  wrap(/** @type {Client} */ client) {
     if (!client || client.__brains) return client;
     const w = Object.create(client);
     w.__brains = true;
-    w.ask = (args = {}) => client.ask({ ...args, system: this.compose(args.system || "") });
+    w.ask = (/** @type {{ system: string, user: string }} */ args = {}) => client.ask({ ...args, system: this.compose(args.system || "") });
     return w;
   }
 
   /* ------------------------------------------------------------------------- add / edit */
 
-  _clean(input) {
+  _clean(/** @type {Input} */ input) {
     const title = str(input.title, MAX_TITLE);
     const text = str(input.text, MAX_TEXT);
     if (!title) throw new AiError("Give the brain a short title.", "invalid", 400);
@@ -195,11 +195,11 @@ class Brains {
    * Save a brain (new when there is no id). With refine, the AI team rewrites it first and chooses
    * where it belongs; the owner's wording is kept as "original".
    */
-  async save(input = {}, by = "") {
+  async save(/** @type {Input} */ input = {}, /** @type {string} */ by = "") {
     const draft = this._clean(input);
     const d = this._load();
     const id = input.id ? String(input.id) : "";
-    const old = id ? d.brains.find((b) => b.id === id) : null;
+    const old = id ? d.brains.find((/** @type {ReadBrain} */ b) => b.id === id) : null;
     if (id && !old) throw new AiError("That brain is not there any more.", "not_found", 404);
     if (!old && d.brains.length >= MAX_BRAINS) throw new AiError(`There are already ${MAX_BRAINS} brains. Remove one first.`, "invalid", 400);
     let final = draft;
@@ -219,36 +219,36 @@ class Brains {
       history: old ? [{ at: old.updatedAt, by: old.updatedBy || old.createdBy, title: old.title, text: old.text, scopes: old.scopes }, ...(old.history || [])].slice(0, 10) : [],
     };
     const d2 = this._load();
-    d2.brains = old ? d2.brains.map((b) => (b.id === brain.id ? brain : b)) : [...d2.brains, brain];
+    d2.brains = old ? d2.brains.map((/** @type {ReadBrain} */ b) => (b.id === brain.id ? brain : b)) : [...d2.brains, brain];
     this._save(d2);
     return { ...this.list(), brain, refine: team };
   }
 
   /** Put the owner's own wording back (after a refine), or an earlier version from the history. */
-  revert(id, { to = "original", index = 0 } = {}, by = "") {
+  revert(/** @type {string} */ id, /** @type {{ to?: string, index?: number }} */ { to = "original", index = 0 } = {}, /** @type {string} */ by = "") {
     const d = this._load();
-    const b = d.brains.find((x) => x.id === id);
+    const b = d.brains.find((/** @type {ReadBrain} */ x) => x.id === id);
     if (!b) throw new AiError("That brain is not there any more.", "not_found", 404);
     const src = to === "history" ? (b.history || [])[Number(index)] : b.original;
     if (!src) throw new AiError("There is no earlier wording to go back to.", "invalid", 400);
     const at = new Date(this.now()).toISOString();
     const next = { ...b, title: src.title, text: src.text, scopes: cleanScopes(src.scopes), updatedAt: at, updatedBy: by, original: null, refined: null, history: [{ at: b.updatedAt, by: b.updatedBy, title: b.title, text: b.text, scopes: b.scopes }, ...(b.history || [])].slice(0, 10) };
-    d.brains = d.brains.map((x) => (x.id === id ? next : x));
+    d.brains = d.brains.map((/** @type {ReadBrain} */ x) => (x.id === id ? next : x));
     this._save(d);
     return { brain: next, ...this.list() };
   }
 
-  setEnabled(id, enabled) {
+  setEnabled(/** @type {string} */ id, /** @type {boolean} */ enabled) {
     const d = this._load();
-    if (!d.brains.some((b) => b.id === id)) throw new AiError("That brain is not there any more.", "not_found", 404);
-    d.brains = d.brains.map((b) => (b.id === id ? { ...b, enabled: Boolean(enabled) } : b));
+    if (!d.brains.some((/** @type {ReadBrain} */ b) => b.id === id)) throw new AiError("That brain is not there any more.", "not_found", 404);
+    d.brains = d.brains.map((/** @type {ReadBrain} */ b) => (b.id === id ? { ...b, enabled: Boolean(enabled) } : b));
     this._save(d);
     return this.list();
   }
 
-  move(id, dir) {
+  move(/** @type {string} */ id, /** @type {string} */ dir) {
     const d = this._load();
-    const i = d.brains.findIndex((b) => b.id === id);
+    const i = d.brains.findIndex((/** @type {ReadBrain} */ b) => b.id === id);
     const j = i + (dir === "up" ? -1 : 1);
     if (i < 0 || j < 0 || j >= d.brains.length) return this.list();
     [d.brains[i], d.brains[j]] = [d.brains[j], d.brains[i]];
@@ -256,10 +256,10 @@ class Brains {
     return this.list();
   }
 
-  remove(id) {
+  remove(/** @type {string} */ id) {
     const d = this._load();
-    if (!d.brains.some((b) => b.id === id)) throw new AiError("That brain is not there any more.", "not_found", 404);
-    d.brains = d.brains.filter((b) => b.id !== id);
+    if (!d.brains.some((/** @type {ReadBrain} */ b) => b.id === id)) throw new AiError("That brain is not there any more.", "not_found", 404);
+    d.brains = d.brains.filter((/** @type {ReadBrain} */ b) => b.id !== id);
     this._save(d);
     return this.list();
   }
@@ -270,7 +270,7 @@ class Brains {
    * The default model writes the final version; when it fails, the fallback models are tried in turn.
    * Each refine counts as one of today's AI runs (the same daily cap as AI Live / AI Research).
    */
-  async refine(draft, skipId = null) {
+  async refine(/** @type {CleanOut} */ draft, /** @type {null} */ skipId = null) {
     const ai = this.ai;
     const ens = ai.ensemble;
     if (!ens) throw new AiError("The AI is not available on this server.", "not_configured", 409);
@@ -297,7 +297,7 @@ ${skills}
 
 Write your version.`;
     const sec = roster.settings.deadlineSec;
-    const versions = [];
+    /** @type {Version[]} */ const versions = [];
     let pick = null;
     for (const a of writers) {
       const t0 = Date.now();
@@ -305,7 +305,7 @@ Write your version.`;
         const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs: Math.max(sec, 90) * 1000, repair: false };
         const client = ai.engine ? ai.engine.client(spec, { feature: "brains-team", brains: false }) : makeClient({ ...spec, fetchImpl: ai.fetch });
         const r = await client.ask({ system: REFINE_SYSTEM, user, schema: VERSION_SCHEMA, maxTokens: 6000, effort: "low" });
-        const v = r.data || {};
+        /** @type {Partial<NonNullable<typeof r.data>>} */ const v = r.data || {};
         const out = { id: a.id, name: a.name, company: a.company, lead: true, ok: true, title: str(v.title, MAX_TITLE), text: str(v.text, MAX_TEXT), scopes: cleanScopes(v.scopes), conflicts: (v.conflicts || []).map((x) => str(x, 300)).slice(0, 6), rationale: str(v.rationale, 400), ms: Date.now() - t0, usage: r.usage, cached: Boolean(r.cached) };
         versions.push(out);
         if (out.title && out.text.length >= 10) {
@@ -334,3 +334,15 @@ Write your version.`;
 }
 
 module.exports = { Brains, FEATURES, FEATURE_IDS, register, featureOf, cleanScopes, providerOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../types/records").Stored} ReadBrain */
+/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {import("./providers").UsageOut} UsageOut */
+/** @typedef {NonNullable<ReturnType<Brains["_load"]>>} LoadOut */
+/** @typedef {{ ask: (a: { system: string, user: string }) => Promise<{ data: Record<string, never> }>, other: () => string }} Client */
+/** @typedef {{ title: string, text: string, scopes?: string[], id?: string, refine?: boolean }} Input */
+/** @typedef {NonNullable<ReturnType<Brains["_clean"]>>} CleanOut */
+/** @typedef {{ id: string, name: string, company: string, lead: boolean, ok: boolean, title?: string, text?: string, scopes?: string[], conflicts?: unknown[], rationale?: string, ms: number, usage?: UsageOfOut | UsageOut, cached?: boolean, error?: string }} Version */

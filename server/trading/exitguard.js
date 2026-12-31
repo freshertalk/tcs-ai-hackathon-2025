@@ -47,7 +47,7 @@ const SCORE_AFTER_MS = 16 * 60000;
 const TICK_MS = 500;
 const REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
 // 7 Dec 2026: why an order was given up is already a sentence; it follows as one (it read "cancelled (It was not filled in time.).")
-const sayWhy = (why) => {
+const sayWhy = (/** @type {string} */ why) => {
   const t = String(why || "").trim();
   return t ? ` ${/[.!?]$/.test(t) ? t : `${t}.`}` : "";
 };
@@ -63,11 +63,11 @@ const TASK_TRIES = 240; // …about an hour of tries, then it is said plainly an
 const SCORE_WAIT_MS = 250; // the clock waits at most this long for scoring and follow-up work started in one round
 const OVN_MS = 30000; // how often the overnight quantities of delivery positions are read again
 const RG_TAG_RE = R.RG_TAG_RE;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
+const { num, r2 } = require("../figures");
+const istDay = (/** @type {number} */ ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
 /** Resolves when `promise` settles or after `ms`, whichever is first (the promise itself carries on). The short timer keeps
  *  the process awake for those few milliseconds on purpose: the round must end even when nothing else is running. */
-const atMost = (promise, ms) =>
+const atMost = (/** @type {Promise<unknown>} */ promise, /** @type {number} */ ms) =>
   new Promise((resolve) => {
     const t = setTimeout(resolve, ms);
     promise.then(
@@ -81,13 +81,12 @@ const atMost = (promise, ms) =>
       }
     );
   });
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const rs = R.rs;
 const ENDED = new Set(["filled", "part", "unfilled", "rejected", "failed", "unknown", "dismissed", "expired", "withdrawn"]);
-const WORD = { live: "waiting for your answer", placing: "being sent", working: "at Zerodha", filled: "filled", part: "partly filled", unfilled: "not filled", rejected: "rejected by Zerodha", failed: "not sent", unknown: "not confirmed", dismissed: "set aside", expired: "expired", withdrawn: "withdrawn" };
+/** @type {Record<string, string>} */ const WORD = { live: "waiting for your answer", placing: "being sent", working: "at Zerodha", filled: "filled", part: "partly filled", unfilled: "not filled", rejected: "rejected by Zerodha", failed: "not sent", unknown: "not confirmed", dismissed: "set aside", expired: "expired", withdrawn: "withdrawn" };
 
 class ExitGuardError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -103,21 +102,27 @@ class ExitGuard extends EventEmitter {
    * @param docs     the record store
    * @param publish  () => tell the open pages that something changed (the live channel's "exitguard" topic)
    */
-  constructor({ trading, flight = null, market = null, docs, publish = null, lease = null, riskGuardian = null, shield = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { trading, flight = null, market = null, docs, publish = null, lease = null, riskGuardian = null, shield = null, now = () => Date.now(), log = console }) {
     super();
-    Object.assign(this, { trading, flight, market, docs, publish, now, log });
+    this.trading = trading;
+    this.flight = flight;
+    this.market = market;
+    this.docs = docs;
+    this.publish = publish;
+    this.now = now;
+    this.log = log;
     // 27 Dec 2026: what the Loss Shield protects a position at (TradingService.shieldFor); absent = no loss-side popups
     this.shield = typeof shield === "function" ? shield : null;
     // 6 Dec 2026: the trading lease (server/trading/lease.js; absent = held) — asked only by follow-ups picked up after a
     // restart, never by an approval — and the Risk Guardian (set by app.js), told when one of its stops becomes an exit
     this.lease = lease;
     this.riskGuardian = riskGuardian;
-    this._tasks = new Map(); // follow-ups that outlive a proposal: a stop to put back, a left-over exit to withdraw, an order to find
+    /** @type {Map<string, unknown>} */ this._tasks = new Map(); // follow-ups that outlive a proposal: a stop to put back, a left-over exit to withdraw, an order to find
     this._tasking = null;
-    this._ovn = { at: 0, map: new Map(), busy: false }; // delivery positions' overnight quantities (for the charges)
-    this.watch = new Map(); // position key → { pos, mem, quote, last }
-    this.proposals = new Map(); // id → proposal (live, working, or finished a short while ago)
-    this._busy = new Set(); // position keys with an approval in flight
+    /** @type {OvnState} */ this._ovn = { at: 0, map: new Map(), busy: false }; // delivery positions' overnight quantities (for the charges)
+    /** @type {Map<string, Shape3>} */ this.watch = new Map(); // position key → { pos, mem, quote, last }
+    /** @type {Map<string, ProposeOut>} */ this.proposals = new Map(); // id → proposal (live, working, or finished a short while ago)
+    /** @type {Set<string>} */ this._busy = new Set(); // position keys with an approval in flight
     this._settings = null;
     this._timer = null;
     this._ticking = null;
@@ -139,7 +144,7 @@ class ExitGuard extends EventEmitter {
     return { ...this._settings };
   }
 
-  setSettings(patch = {}, by = "") {
+  setSettings(/** @type {Patch} */ patch = {}, /** @type {string} */ by = "") {
     const before = this.settings();
     this._settings = R.cleanSettings(patch || {}, before);
     this.docs.write(SETTINGS, { settings: this._settings, changedAt: new Date(this.now()).toISOString(), changedBy: by });
@@ -151,7 +156,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /* ------------------------------------------------------------------------------ small helpers */
-  _note(by, action, input, result) {
+  _note(/** @type {string} */ by, /** @type {string} */ action, /** @type {Input} */ input, /** @type {Result} */ result) {
     try {
       if (typeof this.trading.note === "function") this.trading.note(by || "exit guard", action, input, result);
     } catch (_) {
@@ -167,6 +172,7 @@ class ExitGuard extends EventEmitter {
     }
   }
 
+  /** @returns {StatusResult} */
   _status() {
     try {
       return this.trading.status();
@@ -176,7 +182,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** May the guard speak at all just now? @returns "" or the reason it may not */
-  _closed(now, product = "MIS", { protect = false } = {}) {
+  _closed(/** @type {number} */ now, /** @type {string} */ product = "MIS", /** @type {{ protect?: boolean }} */ { protect = false } = {}) {
     const st = this._status();
     // (the Loss Shield's popups have their own switch: switching the profit side off does not switch protection off)
     if (!protect && !this.settings().enabled) return "The Exit Guard is switched off.";
@@ -187,11 +193,11 @@ class ExitGuard extends EventEmitter {
     return "";
   }
 
-  _slot(key) {
+  _slot(/** @type {string} */ key) {
     return this.flight && this.flight.slots ? this.flight.slots.get(key) || null : null;
   }
 
-  _flow(slot) {
+  _flow(/** @type {SlotOut | null} */ slot) {
     try {
       const f = slot ? bookNow(this.market, slot.token, this.now()) : null;
       return f ? { pressure: f.pressure, deltaRatio60Pct: f.deltaRatio60Pct } : null;
@@ -200,7 +206,7 @@ class ExitGuard extends EventEmitter {
     }
   }
 
-  _depth(slot) {
+  _depth(/** @type {SlotOut | null} */ slot) {
     try {
       const t = slot && slot.token && this.market && this.market.ticker ? this.market.ticker.get(slot.token) : null;
       return t && t.depth ? t.depth : null;
@@ -209,14 +215,14 @@ class ExitGuard extends EventEmitter {
     }
   }
 
-  _liveFor(key) {
+  _liveFor(/** @type {string} */ key) {
     for (const p of this.proposals.values()) if (p.key === key && !ENDED.has(p.state)) return p;
     return null;
   }
 
   /* ------------------------------------------------------------------------------ 6 Dec 2026: helpers of the in-depth review */
   /** The streamed tick of a position's own instrument (for a BSE position: the BSE book, never NSE's). */
-  _tickOf(slot) {
+  _tickOf(/** @type {SlotOut} */ slot) {
     try {
       return slot && slot.token && this.market && this.market.ticker && typeof this.market.ticker.get === "function" ? this.market.ticker.get(slot.token) || null : null;
     } catch (_) {
@@ -228,7 +234,7 @@ class ExitGuard extends EventEmitter {
    * A BSE position's quote, from its own streamed BSE tick only. The market service's quotes are keyed "NSE:<symbol>", so a
    * BSE exit used to be priced from NSE's book. No BSE tick, or an old one: no bid or offer (nothing is proposed or priced).
    */
-  _bseQuote(slot, last = null) {
+  _bseQuote(/** @type {SlotOut} */ slot, /** @type {number | null} */ last = null) {
     const t = this._tickOf(slot);
     const at = t && num(t.at) && t.at <= this.now() ? t.at : 0;
     const fresh = at && this.now() - at <= DEAD_MS;
@@ -240,7 +246,7 @@ class ExitGuard extends EventEmitter {
    * so the positions are read now and then; until they are, a CNC position is charged as delivery — the dearer reading, so a
    * popup never shows more profit than the contract note will.
    */
-  _overnightOf(pos) {
+  _overnightOf(/** @type {Shape} */ pos) {
     if (pos.product !== "CNC") return 0;
     this._readFacts();
     const v = this._ovn.map.get(pos.key);
@@ -251,7 +257,7 @@ class ExitGuard extends EventEmitter {
    * Brokerage the entry side has already paid today, per executed order (₹20 or 0.03%, whichever is lower): what the orders of
    * this side in this position came to, when they can be read. null: not known, one entry order is assumed.
    */
-  _entryBrokerageOf(pos) {
+  _entryBrokerageOf(/** @type {Shape} */ pos) {
     this._readFacts();
     const list = this._ovn.entries ? this._ovn.entries.get(`${pos.key}:${pos.side === "short" ? "SELL" : "BUY"}`) : null;
     if (!list || list.size < 2) return null;
@@ -265,7 +271,7 @@ class ExitGuard extends EventEmitter {
       Promise.resolve()
         .then(() => (typeof this.trading.trades === "function" ? this.trading.trades().catch(() => []) : []))
         .then((trades) => {
-          const m = new Map();
+          /** @type {Map<string, unknown>} */ const m = new Map();
           for (const t of Array.isArray(trades) ? trades : []) {
             const k = `${t.exchange}:${t.symbol}:${t.product}:${t.side}`;
             if (!m.has(k)) m.set(k, new Map());
@@ -275,7 +281,7 @@ class ExitGuard extends EventEmitter {
         })
         .then(() => this.trading.positions())
         .then((r) => {
-          const map = new Map();
+          /** @type {Map<string, unknown>} */ const map = new Map();
           for (const x of (r && r.net) || []) if (x && x.product === "CNC") map.set(`${x.exchange}:${x.symbol}:${x.product}`, Math.abs(Number(x.overnight) || 0));
           this._ovn.map = map;
         })
@@ -288,10 +294,10 @@ class ExitGuard extends EventEmitter {
   }
 
   /** How much of THIS side of the position Zerodha shows now: { ok, qty, flipped }. ok false: the positions could not be read. */
-  async _held(x) {
+  async _held(/** @type {Pos} */ x) {
     try {
       const { net } = await this.trading.positions();
-      const row = (net || []).find((r) => r.exchange === x.exchange && r.symbol === x.symbol && r.product === x.product && r.quantity !== 0);
+      const row = (net || []).find((/** @type {Shape2} */ r) => r.exchange === x.exchange && r.symbol === x.symbol && r.product === x.product && r.quantity !== 0);
       if (!row) return { ok: true, qty: 0, flipped: false };
       const side = row.quantity > 0 ? "long" : "short";
       return { ok: true, qty: side === x.side ? Math.abs(row.quantity) : 0, flipped: side !== x.side };
@@ -301,7 +307,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** Tell the Risk Guardian (when it offers the hand-over): { offered, ok, why }. Never throws. */
-  async _rgSay(kind, payload) {
+  async _rgSay(/** @type {string} */ kind, /** @type {string | Payload} */ payload) {
     const rg = this.riskGuardian;
     if (!rg || typeof rg[kind] !== "function") return { offered: false, ok: false, why: "" };
     try {
@@ -312,20 +318,20 @@ class ExitGuard extends EventEmitter {
     }
   }
 
-  _rgDone(orderId) {
+  _rgDone(/** @type {string} */ orderId) {
     if (orderId) this._rgSay("exitDone", orderId).catch(() => {});
   }
 
-  _handOver(x, orderId, by) {
+  _handOver(/** @type {Pos} */ x, /** @type {string | null} */ orderId, /** @type {string} */ by) {
     return this._rgSay("exitInProgress", { exchange: x.exchange, symbol: x.symbol, product: x.product, orderId: orderId || null, by: by || "exit guard", until: this.now() + HAND_MS });
   }
 
   /** A write whose answer never came back (it may well have reached Zerodha). */
-  static uncertain(err) {
+  static uncertain(/** @type {Error} */ err) {
     return Boolean(err && (err.uncertain === true || err.code === "uncertain" || err.name === "TimeoutError" || err.name === "AbortError"));
   }
 
-  static eligible(v) {
+  static eligible(/** @type {Shape} */ v) {
     if (!v || !(v.exchange === "NSE" || v.exchange === "BSE")) return false;
     if (v.product === "MIS") return v.side === "long" || v.side === "short";
     return v.product === "CNC" && v.side === "long"; // a CNC "short" is a sale of holdings, not a position to buy back
@@ -333,7 +339,7 @@ class ExitGuard extends EventEmitter {
 
   /* ------------------------------------------------------------------------------ the readings in */
   /** One look of the flight deck at one position (at most four a second). Never throws: a reading is never worth a crash. */
-  onLook(view) {
+  onLook(/** @type {Shape} */ view) {
     try {
       this._onLook(view);
     } catch (err) {
@@ -345,7 +351,7 @@ class ExitGuard extends EventEmitter {
     }
   }
 
-  _onLook(view) {
+  _onLook(/** @type {Shape} */ view) {
     const a = view && view.advice;
     if (!a || !a.metrics || !ExitGuard.eligible(view)) return;
     this._recover(); // after a restart: what the last run left half done (once)
@@ -423,7 +429,8 @@ class ExitGuard extends EventEmitter {
   }
 
   /* ------------------------------------------------------------------------------ a proposal */
-  _priced(pos, quote, o, slot) {
+  /** @returns {PricedResult} */
+  _priced(/** @type {Pos} */ pos, /** @type {Quote} */ quote, /** @type {{ floor: number, band: number }} */ o, /** @type {SlotOut | null} */ slot) {
     const px = R.priceFor(pos, quote, { floor: o.floor, band: o.band, anchor: o.anchor, depth: o.depth === undefined ? this._depth(slot) : o.depth });
     if (!px.ok) return px;
     // the bid far under the last trade (or the offer far over it): a wide or broken book is no place for an automatic price
@@ -433,7 +440,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** @param g  27 Dec 2026: the Loss Shield's reading when this is a protective proposal (rules.protect), else null */
-  _propose(w, d, now, slot, g = null) {
+  _propose(/** @type {Shape3} */ w, /** @type {Last} */ d, /** @type {number} */ now, /** @type {SlotOut | null} */ slot, /** @type {Shape4 | null} */ g = null) {
     const pos = w.pos;
     const st = this.settings();
     const floor = g ? R.protectFloor(pos) : R.floorOf(pos);
@@ -466,7 +473,7 @@ class ExitGuard extends EventEmitter {
       endAt: null,
       mode: g ? "protect" : d.mode,
       sensitivity: st.sensitivity,
-      trigger: { best: d.best, bestAt: d.bestAt, bestClock: d.bestAt ? R.clock(d.bestAt) : "", run: d.run, pull: d.pull, need: d.need, R: d.R, spike: d.spike, givebackPct: d.givebackPct, score: d.score, wanted: d.wanted, checks: d.checks.map((c) => c.key), last: w.quote.last },
+      trigger: { best: d.best, bestAt: d.bestAt, bestClock: d.bestAt ? R.clock(d.bestAt) : "", run: d.run, pull: d.pull, need: d.need, R: d.R, spike: d.spike, givebackPct: d.givebackPct, score: d.score, wanted: d.wanted, checks: d.checks.map((/** @type {{ key: string, text: string }} */ c) => c.key), last: w.quote.last },
       reasons: g ? g.reasons : d.reasons,
       price: { limit: px.limit, touch: px.touch, worst: px.worst, floor: g ? null : floor, band, drift, last: w.quote.last, bid: w.quote.bid, ask: w.quote.ask, swept: px.swept, at: now, first: px.limit },
       money: { ...px.money, bestNet: best.net, givenBack: r2(best.net - px.money.net) },
@@ -491,7 +498,7 @@ class ExitGuard extends EventEmitter {
     return p;
   }
 
-  async _plan(p) {
+  async _plan(/** @type {Pos} */ p) {
     try {
       p.plan = R.planFor(p, await this.trading.orders(), (s) => LIVE.has(s));
     } catch (_) {
@@ -502,7 +509,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** A live proposal on a new reading: the price and the money follow the market; a turn that failed is withdrawn. */
-  _refresh(p, w, d, now, slot) {
+  _refresh(/** @type {ProposeOut} */ p, /** @type {Shape3} */ w, /** @type {Last} */ d, /** @type {number} */ now, /** @type {number | null} */ slot) {
     const s = p.side === "long" ? 1 : -1;
     if (s * (d.best - p.trigger.best) >= R.TICK - 1e-9) {
       const mem = w.mem;
@@ -525,7 +532,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** A live Loss Shield proposal on a new reading: its price and its loss follow the market; a loss back inside the limit withdraws it. */
-  _refreshProtect(p, w, g, now, slot) {
+  _refreshProtect(/** @type {ProposeOut} */ p, /** @type {Shape3} */ w, /** @type {Shape4} */ g, /** @type {number} */ now, /** @type {number | null} */ slot) {
     const why = this._closed(now, p.product, { protect: true });
     if (why) return this._end(p, "withdrawn", { why });
     if (!g.breach) {
@@ -545,7 +552,7 @@ class ExitGuard extends EventEmitter {
     return p;
   }
 
-  _end(p, state, extra = {}) {
+  _end(/** @type {ProposeOut} */ p, /** @type {string} */ state, /** @type {{ why: string, alert?: string }} */ extra = {}) {
     if (ENDED.has(p.state)) return p;
     const now = this.now();
     Object.assign(p, extra, { state, endAt: now });
@@ -574,7 +581,7 @@ class ExitGuard extends EventEmitter {
 
   /* ------------------------------------------------------------------------------ the owner's answer */
   /** "Not now": this position is left alone for the snooze time, or until it makes a new best and turns again. */
-  dismiss(id, by = "") {
+  dismiss(/** @type {string} */ id, /** @type {string} */ by = "") {
     const p = this.proposals.get(String(id || ""));
     if (!p) throw new ExitGuardError("That exit proposal is no longer there.", "gone", 404);
     if (p.state !== "live") return this._view(p);
@@ -589,10 +596,10 @@ class ExitGuard extends EventEmitter {
 
   /**
    * "Approve": the ONLY place an order is created. The position, the waiting orders and the price are all read again.
-   * @param input { clientRef, seen? }  seen: the limit price the popup was showing when the button was pressed
+   * @param input - { clientRef, seen? }  seen: the limit price the popup was showing when the button was pressed
    * @returns the proposal's view; `repriced: true` when the price had moved too far and the owner is asked again
    */
-  async approve(id, input = {}, by = "") {
+  async approve(/** @type {string} */ id, /** @type {{ clientRef?: string, seen?: number }} */ input = {}, /** @type {string} */ by = "") {
     const p = this.proposals.get(String(id || ""));
     if (!p) throw new ExitGuardError("That exit proposal is no longer there. Nothing was sent.", "gone", 404);
     const ref = String((input && input.clientRef) || "");
@@ -613,7 +620,7 @@ class ExitGuard extends EventEmitter {
     }
   }
 
-  async _fresh(p) {
+  async _fresh(/** @type {ProposeOut} */ p) {
     const now = this.now();
     const w = this.watch.get(p.key);
     let q = w && w.quote ? w.quote : null;
@@ -634,9 +641,10 @@ class ExitGuard extends EventEmitter {
     return q && this.now() - q.at <= DEAD_MS ? q : null;
   }
 
-  async _approve(p, input, ref, by) {
+  /** @returns {Promise<Pos>} */
+  async _approve(/** @type {ProposeOut} */ p, /** @type {{ clientRef: string, seen?: number }} */ input, /** @type {string} */ ref, /** @type {string} */ by) {
     const s = p.side === "long" ? 1 : -1;
-    const refuse = (message, code, status = 409, end = null) => {
+    const refuse = (/** @type {string} */ message, /** @type {string} */ code, /** @type {number} */ status = 409, /** @type {string | null} */ end = null) => {
       if (end) this._end(p, end, { why: message });
       else p.events.push({ at: this.now(), kind: "refused", text: message });
       this._note(by, "exit guard: approval refused", { id: p.id, symbol: p.symbol }, { ok: false, error: message });
@@ -651,7 +659,7 @@ class ExitGuard extends EventEmitter {
 
     /* ---- the position as Zerodha has it now */
     const { net } = await this.trading.positions();
-    const row = (net || []).find((x) => x.exchange === p.exchange && x.symbol === p.symbol && x.product === p.product && x.quantity !== 0);
+    const row = (net || []).find((/** @type {Shape2} */ x) => x.exchange === p.exchange && x.symbol === p.symbol && x.product === p.product && x.quantity !== 0);
     if (!row) throw refuse("There is no open position in this stock any more. Nothing was sent.", "no_position", 409, "withdrawn");
     if ((row.quantity > 0 ? "long" : "short") !== p.side || Math.abs(row.quantity) !== p.qty) throw refuse(`The position has changed (it is now ${row.quantity}). Nothing was sent: a fresh proposal follows if the turn still holds.`, "position_changed", 409, "withdrawn");
     // 6 Dec 2026: the same size but another average is another trade (closed and opened again): the popup was not about it
@@ -721,7 +729,7 @@ class ExitGuard extends EventEmitter {
     p.money = { ...px.money, bestNet: p.money.bestNet, givenBack: r2(p.money.bestNet - px.money.net) };
     // 6 Dec 2026: written down BEFORE Zerodha is asked — with the orders already there, so the one this sends can be told apart
     // afterwards (an answer that never came back, or a restart in this very second)
-    p.sending = { at: placedAt, side: p.action, qty: pos.qty, price: px.limit, reuse: plan.reuse ? plan.reuse.id : null, known: (book || []).filter((x) => x && x.symbol === p.symbol).map((x) => String(x.id)) };
+    p.sending = { at: placedAt, side: p.action, qty: pos.qty, price: px.limit, reuse: plan.reuse ? plan.reuse.id : null, known: (book || []).filter((/** @type {Shape5} */ x) => x && x.symbol === p.symbol).map((/** @type {Shape5} */ x) => String(x.id)) };
     this._save(p);
     let orderId = "";
     try {
@@ -768,11 +776,11 @@ class ExitGuard extends EventEmitter {
   }
 
   /* ------------------------------------------------------------------------------ the order's life */
-  _followRef(p) {
+  _followRef(/** @type {ProposeOut} */ p) {
     return `xg-${p.id.slice(2, 22)}-${p.order.steps}-${p.order.moves.length}-${Math.round(this.now() % 100000)}`;
   }
 
-  async _follow(p) {
+  async _follow(/** @type {ProposeOut} */ p) {
     const now = this.now();
     const o = p.order;
     const by = `${(p.approval && p.approval.by) || "owner"} (exit guard, approved ${R.clock(o.placedAt)})`;
@@ -781,7 +789,7 @@ class ExitGuard extends EventEmitter {
     if (o.unconfirmed && !o.id) return this._findUnconfirmed(p);
     let row = null;
     try {
-      row = (await this.trading.orders()).find((x) => x.id === o.id) || null;
+      row = (await this.trading.orders()).find((/** @type {Shape5} */ x) => x.id === o.id) || null;
     } catch (_) {
       row = null;
     }
@@ -798,7 +806,7 @@ class ExitGuard extends EventEmitter {
       return;
     }
     Object.assign(o, { filled: row.filled || 0, average: row.average > 0 ? row.average : o.average, status: row.status, message: row.message || "" });
-    const done = (state, extra = {}) => {
+    const done = (/** @type {string} */ state, /** @type {{ why: string, alert?: string }} */ extra = {}) => {
       if (o.filled > 0 && num(o.average)) p.result = { ...R.money({ ...p, qty: o.filled }, o.average), filled: o.filled, of: o.qty };
       this._end(p, state, extra);
     };
@@ -841,7 +849,7 @@ class ExitGuard extends EventEmitter {
     }
     // opts (6 Dec 2026): flat — the position is gone, so a re-used stop is NOT put back (it would open a new position): the order
     // is cancelled instead; qty — only this much is still held: a re-used stop goes back for that much, a plain exit is cancelled
-    const giveUp = async (reason, opts = {}) => {
+    const giveUp = async (/** @type {string} */ reason, /** @type {{ flat?: boolean, qty?: number }} */ opts = {}) => {
       o.asked = reason;
       if (opts.flat) o.flat = true;
       try {
@@ -917,7 +925,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** An exit Zerodha did not confirm: the new order of this approval in the order book (orders seen before it do not count). */
-  async _findUnconfirmed(p) {
+  async _findUnconfirmed(/** @type {ProposeOut} */ p) {
     const o = p.order;
     let book = null;
     try {
@@ -943,7 +951,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** The order an approval sent, told apart from the orders already there when it was sent. */
-  static matchSent(book, p, sending) {
+  static matchSent(/** @type {Shape5[]} */ book, /** @type {Pos} */ p, /** @type {ViewSending | ReadXgmxcsxc6oe7b110Sending} */ sending) {
     if (!sending) return null;
     const known = new Set((sending.known || []).map(String));
     return (
@@ -955,7 +963,7 @@ class ExitGuard extends EventEmitter {
 
   /* ------------------------------------------------------------------------------ 6 Dec 2026: follow-ups that outlive a proposal */
   /** A stop turned into an exit that could not be put back yet: it is tried again until it is back (or nothing is left). */
-  _queueRestore(src, { reason = "", qty = null, recovered = false } = {}) {
+  _queueRestore(/** @type {ReadXgold9 | ProposeOut} */ src, /** @type {{ reason?: string, qty?: number | null, recovered?: boolean }} */ { reason = "", qty = null, recovered = false } = {}) {
     const o = src.order;
     if (!o || !o.id || !o.reused || this._tasks.has(String(o.id))) return;
     const now = this.now();
@@ -963,12 +971,12 @@ class ExitGuard extends EventEmitter {
     this._ensureTimer();
   }
 
-  _taskRef(t) {
+  _taskRef(/** @type {Pos} */ t) {
     return `xg-t-${String(t.id || t.pid).slice(-24)}-${t.tries}-${Math.round(this.now() % 100000)}`;
   }
 
   /** Writes what a follow-up did beside its proposal: in memory if it is still there, else in the record. */
-  _annotate(pid, ev, patch = {}) {
+  _annotate(/** @type {string} */ pid, /** @type {{ kind: string, text: string } | null} */ ev, /** @type {{ alert?: string, restored?: boolean, order?: Order2 }} */ patch = {}) {
     try {
       const p = this.proposals.get(pid);
       if (p) {
@@ -976,7 +984,7 @@ class ExitGuard extends EventEmitter {
         Object.assign(p, patch);
         this._save(p);
       } else {
-        const rec = this.docs.items(NAME).find((x) => x.id === pid);
+        const rec = this.docs.items(NAME).find((/** @type {ReadXgmxcsxc6oe7b110 | ReadXgold9} */ x) => x.id === pid);
         if (rec) this.docs.putItems(NAME, [{ ...rec, ...patch, events: [...(rec.events || []), ...(ev ? [{ at: this.now(), ...ev }] : [])].slice(-12) }]);
       }
     } catch (err) {
@@ -985,7 +993,7 @@ class ExitGuard extends EventEmitter {
     this._changed();
   }
 
-  _taskDone(t, text, patch = {}) {
+  _taskDone(/** @type {Pos} */ t, /** @type {string} */ text, /** @type {{ restored?: boolean }} */ patch = {}) {
     this._tasks.delete(t.key);
     if (t.id) this._rgDone(t.id);
     this._note(t.by, `exit guard: ${t.kind} done`, { id: t.pid, order: t.id || null, symbol: t.symbol }, { ok: true, text });
@@ -993,7 +1001,7 @@ class ExitGuard extends EventEmitter {
     this._annotate(t.pid, { kind: t.kind === "restore" ? "restored" : t.kind === "cancel" ? "withdrawn-order" : "checked", text }, { alert: "", ...patch });
   }
 
-  _taskRetry(t, why) {
+  _taskRetry(/** @type {Pos} */ t, /** @type {string} */ why) {
     t.last = why;
     t.nextAt = this.now() + BACKOFF[Math.min(Math.max(0, t.tries - 1), BACKOFF.length - 1)];
     if (t.tries >= TASK_TRIES) {
@@ -1028,7 +1036,7 @@ class ExitGuard extends EventEmitter {
     return this._tasking;
   }
 
-  async _task(t) {
+  async _task(/** @type {Pos} */ t) {
     t.tries += 1;
     const now = this.now();
     let book;
@@ -1051,7 +1059,7 @@ class ExitGuard extends EventEmitter {
       if (LIVE.has(hit.status)) this._tasks.set(id, { ...t, key: id, kind: "cancel", id, variety: hit.variety || "regular", tries: 0, nextAt: now });
       return null;
     }
-    const row = book.find((x) => String(x.id) === t.id);
+    const row = book.find((/** @type {Shape5} */ x) => String(x.id) === t.id);
     if (!row) return this._taskRetry(t, `order ${t.id} is not in the order book`);
     if (!LIVE.has(row.status)) {
       if (row.status === "COMPLETE") return this._taskDone(t, `Order ${t.id} filled (${row.filled} at ${rs(row.average)}): there is nothing ${t.kind === "restore" ? "to put back" : "to withdraw"}.`);
@@ -1059,7 +1067,7 @@ class ExitGuard extends EventEmitter {
       t.nextAt = now + STEP_MS; // between two states
       return null;
     }
-    const near = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-6;
+    const near = (/** @type {number} */ a, /** @type {unknown} */ b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-6;
     if (t.kind === "restore" && row.type === t.reused.type && near(row.trigger, t.reused.trigger) && (!(t.reused.type === "LIMIT" || t.reused.type === "SL") || near(row.price, t.reused.price))) return this._taskDone(t, `Your ${t.reused.kind} (order ${t.id}) is back as it was.`, { restored: true });
     const held = await this._held(t);
     if (!held.ok) return this._taskRetry(t, "the positions could not be read");
@@ -1087,15 +1095,15 @@ class ExitGuard extends EventEmitter {
   }
 
   /** Was this waiting order turned into an exit by an earlier proposal and never put back? → what it was, or null */
-  _convertedFrom(reuse) {
+  _convertedFrom(/** @type {PlanForReuse} */ reuse) {
     const id = String(reuse.id || "");
     if (!id) return null;
     const t = this._tasks.get(id);
     if (t && t.kind === "restore") return t.reused;
-    const differs = (was) => was && (reuse.type !== was.type || Math.abs((Number(reuse.trigger) || 0) - (Number(was.trigger) || 0)) > 1e-6 || ((was.type === "LIMIT" || was.type === "SL") && Math.abs((Number(reuse.price) || 0) - (Number(was.price) || 0)) > 1e-6));
+    const differs = (/** @type {unknown} */ was) => was && (reuse.type !== was.type || Math.abs((Number(reuse.trigger) || 0) - (Number(was.trigger) || 0)) > 1e-6 || ((was.type === "LIMIT" || was.type === "SL") && Math.abs((Number(reuse.price) || 0) - (Number(was.price) || 0)) > 1e-6));
     for (const p of this.proposals.values()) if (p.order && String(p.order.id) === id && p.order.reused && !p.restored && p.state === "unknown" && differs(p.order.reused)) return p.order.reused;
     try {
-      const recs = this.docs.items(NAME).filter((x) => x && x.order && String(x.order.id) === id && x.order.reused).sort((a, b) => b.createdAt - a.createdAt);
+      const recs = this.docs.items(NAME).filter((/** @type {Pos} */ x) => x && x.order && String(x.order.id) === id && x.order.reused).sort((/** @type {number} */ a, b) => b.createdAt - a.createdAt);
       const last = recs[0];
       if (last && !last.restored && ["unknown", "working", "placing"].includes(last.state) && differs(last.order.reused)) {
         this._queueRestore(last, { reason: "found while a new exit was being approved" });
@@ -1164,7 +1172,7 @@ class ExitGuard extends EventEmitter {
   }
 
   /** Fifteen minutes on: what did the price do after the proposal ended? Written beside it, for approved and refused alike. */
-  async _score(p) {
+  async _score(/** @type {ProposeOut} */ p) {
     p.scoreTries = (p.scoreTries || 0) + 1;
     if (!this.market || typeof this.market.minuteBarsBetween !== "function") return;
     const ref = p.result && num(p.result.price) ? p.result.price : p.price.limit;
@@ -1177,17 +1185,17 @@ class ExitGuard extends EventEmitter {
   }
 
   /* ------------------------------------------------------------------------------ the record and the views */
-  _save(p) {
+  _save(/** @type {Pos} */ p) {
     try {
       this.docs.putItems(NAME, [{ ...this._view(p), id: p.id }]);
       const all = this.docs.items(NAME);
-      if (all.length > KEEP + 50) this.docs.removeItems(NAME, all.sort((a, b) => a.createdAt - b.createdAt).slice(0, all.length - KEEP).map((x) => x.id));
+      if (all.length > KEEP + 50) this.docs.removeItems(NAME, all.sort((/** @type {number} */ a, b) => a.createdAt - b.createdAt).slice(0, all.length - KEEP).map((x) => x.id));
     } catch (err) {
       this.log.error("[exit guard] the record could not be saved:", err && err.message ? err.message : err);
     }
   }
 
-  _view(p) {
+  _view(/** @type {Pos} */ p) {
     const now = this.now();
     const { approval, order, ...rest } = p;
     return {
@@ -1210,7 +1218,7 @@ class ExitGuard extends EventEmitter {
     try {
       const now = this.now();
       const all = this.docs.items(NAME);
-      const left = all.filter((p) => ["live", "placing", "working"].includes(p.state) && !this.proposals.has(p.id));
+      const left = all.filter((/** @type {Pos} */ p) => ["live", "placing", "working"].includes(p.state) && !this.proposals.has(p.id));
       // 6 Dec 2026: what the last run left at Zerodha is not only flagged but seen to, by follow-ups that act only while this
       // server holds the trading lease: a stop it had turned into an exit is put back (or, the position being closed, the
       // exit withdrawn); an exit it was following is cancelled, as its follow-up would have done; an order it was sending at
@@ -1228,7 +1236,7 @@ class ExitGuard extends EventEmitter {
       if (!left.length) return;
       this.docs.putItems(
         NAME,
-        left.map((p) =>
+        left.map((/** @type {Pos} */ p) =>
           p.state === "live"
             ? { ...p, state: "expired", word: WORD.expired, endAt: now, secondsLeft: 0, why: "The server restarted before this was answered. Nothing was sent." }
             : { ...p, state: "unknown", word: WORD.unknown, endAt: now, why: "The server restarted while this order was being followed.", alert: p.order && p.order.id ? `Check order ${p.order.id} in Kite: it may still be in the market.${p.order.reused ? ` It was your ${p.order.reused.kind} (${p.order.reused.type}${p.order.reused.trigger > 0 ? `, trigger ${rs(p.order.reused.trigger)}` : ""}), turned into the exit: the Exit Guard puts it back.` : " The Exit Guard cancels it (its follow-up stopped with the restart)."}` : "The server restarted while the exit was being sent: the Exit Guard is reading the order book for it. Check Kite." }
@@ -1261,33 +1269,33 @@ class ExitGuard extends EventEmitter {
   }
 
   /** The record: every proposal with its end and its score, newest first, and the counts. */
-  record({ limit = 100 } = {}) {
+  record(/** @type {{ limit?: number }} */ { limit = 100 } = {}) {
     this._recover();
-    const every = this.docs.items(NAME).sort((a, b) => b.createdAt - a.createdAt);
+    const every = this.docs.items(NAME).sort((/** @type {ReadXgold3 | ReadXgold2} */ a, /** @type {ReadXgold1 | ReadXgold2} */ b) => b.createdAt - a.createdAt);
     // 27 Dec 2026: the Loss Shield's exits are counted apart (a loss taken on purpose is not "booked profit")
-    const shielded = every.filter((p) => p.kind === "protect");
-    const all = every.filter((p) => p.kind !== "protect");
-    const took = all.filter((p) => ["filled", "part"].includes(p.state));
-    const passed = all.filter((p) => ["dismissed", "expired"].includes(p.state));
-    const scored = (list) => list.filter((p) => p.outcome && p.outcome.verdict && p.outcome.verdict !== "unknown");
-    const sum = (list, f) => r2(list.reduce((a, p) => a + (f(p) || 0), 0));
+    const shielded = every.filter((/** @type {Pos} */ p) => p.kind === "protect");
+    const all = every.filter((/** @type {Pos} */ p) => p.kind !== "protect");
+    const took = all.filter((/** @type {Pos} */ p) => ["filled", "part"].includes(p.state));
+    const passed = all.filter((/** @type {Pos} */ p) => ["dismissed", "expired"].includes(p.state));
+    const scored = (/** @type {Pos[]} */ list) => list.filter((p) => p.outcome && p.outcome.verdict && p.outcome.verdict !== "unknown");
+    const sum = (/** @type {Pos[]} */ list, /** @type {(p: ReadXgmxcsx9vc399454) => number} */ f) => r2(list.reduce((a, p) => a + (f(p) || 0), 0));
     return {
       total: every.length,
       stats: {
         protect: {
           proposed: shielded.length,
-          approved: shielded.filter((p) => ["filled", "part"].includes(p.state)).length,
-          notNow: shielded.filter((p) => p.state === "dismissed").length,
-          expired: shielded.filter((p) => p.state === "expired").length,
-          closedAt: sum(shielded.filter((p) => ["filled", "part"].includes(p.state)), (p) => (p.result ? p.result.net : 0)),
+          approved: shielded.filter((/** @type {ReadXgmxcsx9vc399454} */ p) => ["filled", "part"].includes(p.state)).length,
+          notNow: shielded.filter((/** @type {ReadXgmxcsx9vc399454} */ p) => p.state === "dismissed").length,
+          expired: shielded.filter((/** @type {ReadXgmxcsx9vc399454} */ p) => p.state === "expired").length,
+          closedAt: sum(shielded.filter((/** @type {ReadXgmxcsx9vc399454} */ p) => ["filled", "part"].includes(p.state)), (p) => (p.result ? p.result.net : 0)),
         },
         proposed: all.length,
         approved: took.length,
         booked: sum(took, (p) => (p.result ? p.result.net : 0)),
-        notNow: passed.filter((p) => p.state === "dismissed").length,
-        expired: passed.filter((p) => p.state === "expired").length,
-        withdrawn: all.filter((p) => p.state === "withdrawn").length,
-        notFilled: all.filter((p) => ["unfilled", "rejected", "failed", "unknown"].includes(p.state)).length,
+        notNow: passed.filter((/** @type {ReadXgmxcsxc6o4b2187 | ReadXgold1} */ p) => p.state === "dismissed").length,
+        expired: passed.filter((/** @type {ReadXgmxcsxc6o4b2187 | ReadXgold1} */ p) => p.state === "expired").length,
+        withdrawn: all.filter((/** @type {Pos} */ p) => p.state === "withdrawn").length,
+        notFilled: all.filter((/** @type {Pos} */ p) => ["unfilled", "rejected", "failed", "unknown"].includes(p.state)).length,
         exits: { scored: scored(took).length, right: scored(took).filter((p) => p.outcome.verdict === "exit-better").length, saved: sum(scored(took), (p) => p.outcome.saved) },
         waits: { scored: scored(passed).length, right: scored(passed).filter((p) => p.outcome.verdict === "wait-better").length, cost: sum(scored(passed), (p) => p.outcome.saved) },
       },
@@ -1303,3 +1311,77 @@ class ExitGuard extends EventEmitter {
 }
 
 module.exports = { ExitGuard, ExitGuardError, NAME, SETTINGS, ENDED, WORD };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../flight").FlightDeck>} FlightDeck */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("../riskguardian/engine").RiskGuardian>} RiskGuardian */
+/** @typedef {InstanceType<typeof import("./lease").TradingLease>} TradingLease */
+/** @typedef {InstanceType<typeof import("./service").TradingService>} TradingService */
+/** @typedef {import("../chattrade/validate").FinishCardLeg} FinishCardLeg */
+/** @typedef {import("../types/records").Stored} ReadXgmxcsx9vc399454 */
+/** @typedef {import("../types/records").Stored} ReadXgmxcsxc6o4b2187Outcome */
+/** @typedef {import("../types/records").Stored} ReadXgmxcsxc6o4b2187 */
+/** @typedef {import("../types/records").Stored} ReadXgmxcsxc6oe7b110Sending */
+/** @typedef {import("../types/records").Stored} ReadXgmxcsxc6oe7b110 */
+/** @typedef {import("../types/records").Stored} ReadXgold1 */
+/** @typedef {import("../types/records").Stored} ReadXgold2 */
+/** @typedef {import("../types/records").Stored} ReadXgold3 */
+/** @typedef {import("../types/records").Stored} ReadXgold9OrderReused */
+/** @typedef {import("../types/records").Stored} ReadXgold9 */
+/** @typedef {import("../live").PublishOut} PublishOut */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./exitguard-rules").MoneyCharges} MoneyCharges */
+/** @typedef {import("./exitguard-rules").MoneyOut} MoneyOut */
+/** @typedef {import("./exitguard-rules").PlanForReuse} PlanForReuse */
+/** @typedef {import("./lossshield").CleanOut} CleanOut */
+/** @typedef {import("./risk").CleanConfigOut} CleanConfigOut */
+/** @typedef {import("./service").AutoSwitchOut} AutoSwitchOut */
+/** @typedef {import("./service").ShieldLimitsOut} ShieldLimitsOut */
+/** @typedef {import("./service").StatusLimits} StatusLimits */
+/** @typedef {import("./service").StatusUpdate} StatusUpdate */
+/** @typedef {NonNullable<ReturnType<ExitGuard["_view"]>> & { repriced?: boolean }} ViewOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<ExitGuard["_view"]>>["trigger"]>} ViewTrigger */
+/** @typedef {NonNullable<NonNullable<ReturnType<ExitGuard["_view"]>>["price"]>} ViewPrice */
+/** @typedef {NonNullable<NonNullable<ReturnType<ExitGuard["_view"]>>["money"]>} ViewMoney */
+/** @typedef {NonNullable<NonNullable<ReturnType<ExitGuard["_view"]>>["events"]>[number] & { clock?: string, price?: number, qty?: number }} ViewEvent */
+/** @typedef {NonNullable<NonNullable<ReturnType<ExitGuard["_view"]>>["sending"]>} ViewSending */
+/** @typedef {NonNullable<NonNullable<ReturnType<ExitGuard["_view"]>>["approval"]>} ViewApproval */
+/** @typedef {NonNullable<NonNullable<ReturnType<ExitGuard["_view"]>>["order"]>} ViewOrder */
+/** @typedef {{ id: string, variety: string, type: string, price: number, trigger: number, quantity?: number, kind: string, tag?: string }} Reused */
+/** @typedef {NonNullable<ReturnType<ExitGuard["_propose"]>> & { sending: ViewSending, restored?: boolean, scoreTries?: number, variety: string, reused: Reused, pid: string, by: string, reason?: string, recovered?: boolean, since?: number, tries: number, nextAt?: number, last: string }} ProposeOut */
+/** @typedef {{ on: boolean, tradeCap: number | null, lock: Lock | null, stop: number | null, stopSide: string | null, leave: null }} Shield */
+/** @typedef {{ kind?: string, day?: string, week?: string, reason?: string, at?: string | number, net?: number, level?: number }} Lock */
+/** @typedef {{ trading: TradingService, flight?: FlightDeck | null, market?: MarketService | null, docs: FileDocs, publish?: (() => PublishOut) | null, lease?: TradingLease | null, riskGuardian?: RiskGuardian | null, shield?: ((key: string) => Shield) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ sensitivity?: string, minProfit?: number, approveSecs?: number, nonsense?: boolean, enabled?: boolean }} Patch */
+/** @typedef {{ id: string, symbol?: string, side?: string, quantity?: number, limit?: number, floor?: number | null, band?: number, seen?: number, worst?: number, reused: string | null, order?: string, minProfit?: number, sensitivity?: string, approveSecs?: number, nonsense?: boolean, now?: number, enabled?: boolean }} Input */
+/** @typedef {{ ok: boolean, net?: number, mode?: string, reasons: string[], orderId?: string, why?: string, filled?: number, average?: number | null, error?: string, text?: string, enabled?: boolean, sensitivity?: string, minProfit?: number, approveSecs?: number, snoozeMins?: number, sound?: boolean, drift?: number }} Result */
+/** @typedef {NonNullable<ReturnType<ExitGuard["_slot"]>>} SlotOut */
+/** @typedef {{ key: string, symbol: string, exchange: string, product: string, side: string, qty: number, avg: number, entryAt: number, advice?: Advice, overnight?: number }} Shape */
+/** @typedef {{ state: string, word: string, pressure: number, metrics: Metrics, reasons: { exit: unknown[], hold: unknown[] } }} Advice */
+/** @typedef {{ last: number, bid: number, ask: number, unit: number, rsi1: number, peak: null }} Metrics */
+/** @typedef {{ key: string, symbol: string, exchange?: string, product?: string, side?: string, qty?: number | null, avg?: number, entryAt?: number, id?: string, action?: string, overnight?: number, state?: string, kind?: string, protect?: Protect | null, createdAt?: number, expiresAt?: number, endAt?: number | null, mode?: string, sensitivity?: string, trigger?: Trigger, reasons: string[], price?: Price2, money: Money, plan?: Plan | null, approval?: Approval | null, order: Order | null, result?: Result2 | null, outcome?: ReadXgmxcsxc6o4b2187Outcome | null, why?: string, alert?: string, events: { at: number, kind: string, text: string }[], sending?: Sending, variety?: string, reused: Reused, pid?: string, by: string, reason?: string, recovered?: boolean, since?: number, tries: number, nextAt?: number, last: string, word?: string, secondsLeft?: number, restored?: boolean, scoreTries?: number, repriced?: boolean }} Pos */
+/** @typedef {{ rule: string, loss: number, cap: number, stop: number | null }} Protect */
+/** @typedef {{ best: number, bestAt: number, bestClock: string, run: number, pull: number, need: number, R: number, spike: boolean, givebackPct: number, score: number, wanted: number, checks: string[], last: number }} Trigger */
+/** @typedef {{ limit: number, touch: number, worst: number, floor?: number | null, band?: number, drift?: number, last: number, bid?: number, ask?: number, swept?: boolean, at?: number, first?: number, stale?: boolean, repricedFrom?: number }} Price2 */
+/** @typedef {{ price: number, qty: number, gross: number, charges: MoneyCharges, net: number, perShare: number, bestNet: number, givenBack: number }} Money */
+/** @typedef {{ reuse: PlanForReuse | null, blocked: string | null, notes: string[] }} Plan */
+/** @typedef {{ by: string, at?: number, ref?: string, answer?: string, seen?: number, touch: number }} Approval */
+/** @typedef {{ id: string, variety?: string, reused: PlanForReuse | ReadXgold9OrderReused | null, placedAt?: number, price?: number, anchor?: number, worst: number, floor?: number, qty?: number, filled?: number, average?: number | null, status?: string, message?: string, moves?: { at: number, from: number, to: number }[], steps?: number, misses?: number, nextAt?: number, asked?: string, limbo?: number, blind?: number, short?: number, unconfirmed?: boolean, checks?: number, flat?: boolean }} Order */
+/** @typedef {{ price?: number, qty?: number, gross?: number, charges?: Charges, net: number, perShare?: number, filled?: number, of?: number }} Result2 */
+/** @typedef {{ brokerage: number, stt: number, exchange: number, sebi: number, gst: number, stamp: number, dp: number, total: number }} Charges */
+/** @typedef {{ at: number, side: string, qty: number, price: number, reuse: string | null, known: string[] }} Sending */
+/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, average: number, overnight: number, token?: number, multiplier?: number, last?: number, close?: number, pnl?: number, m2m?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number }} Shape2 */
+/** @typedef {{ exchange: string, symbol: string, product: string, orderId: string | null, by: string, until: number }} Payload */
+/** @typedef {{ last: number, bid: number, ask: number, at: number }} Quote */
+/** @typedef {{ pos: Shape, mem: Mem, quote: Quote, last: Last, viewAt: number | null, prot: Prot }} Shape3 */
+/** @typedef {{ best: number, bestAt: number, rsiBest: number | null, rsiAt: number, tape: number[][], holdN: number, holdSince: number, mutedUntil: number, mutedBest: number | null, firedAt: number }} Mem */
+/** @typedef {{ at?: number, armed: boolean, best: number, bestAt: number, run: number, pull: number, need: number, R: number, spike: boolean, score: number, wanted: number, givebackPct: number, blocked: string | null, net?: number, held: boolean, memory?: Mem, fire?: boolean, mode?: string, checks: { key: string, text: string }[], hard?: boolean, reasons: string[], exit?: MoneyOut, armRun?: number, leg?: FinishCardLeg | null }} Last */
+/** @typedef {{ rule: string, holdN: number, holdSince: number, mutedUntil: number, okN: number, nos: number, unanswered: number, lossAtMute: number }} Prot */
+/** @typedef {{ fire: boolean, breach: boolean, rule: string, loss: number, reasons: string[], memory: Prot, shield?: Shield }} Shape4 */
+/** @typedef {{ id: string, status: string, variety: string, exchange: string, symbol: string, side: string, type: string, product: string, quantity: number, pending: number, filled: number, cancelled: number, price: number, trigger: number, average: number, tag: string, parentId?: null, exchangeId?: null, message?: string, token?: undefined, validity?: string, placedAt?: string | null, exchangeAt?: null, placedBy?: string }} Shape5 */
+/** @typedef {{ id: string, price?: number, qty?: number, reused: ReadXgold9OrderReused }} Order2 */
+/** @typedef {{ at: number, map: Map<string, unknown>, busy: boolean, entries?: Map<string, unknown> }} OvnState */
+/** @typedef {{ enabled: boolean, connected: boolean, changedAt?: string | null, changedBy?: string, limits?: StatusLimits, protection?: number, user?: string, updates?: StatusUpdate[], streaming?: boolean, risk?: CleanConfigOut, riskLock?: null, shield?: CleanOut, shieldLock?: null, shieldDay?: ShieldLimitsOut, auto?: AutoSwitchOut }} StatusResult */
+/** @typedef {{ ok: boolean, limit: number, touch: number, anchor?: number, worst: number, swept?: boolean, money: MoneyOut, reason?: string }} PricedResult */

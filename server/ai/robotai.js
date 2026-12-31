@@ -14,8 +14,8 @@
 const { askDefault } = require("./mixture");
 const { masked } = require("./private");
 
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {unknown} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const SYSTEM = `You are the coach of a PAPER trading robot on a private NSE (India) desk. The robot takes the desk's live scanner calls on the NIFTY 100 with play money, runs each position by a small rulebook (a score it needs, a stop, half booked at the first target, a trailing stop, a give-back exit, hours and stocks it avoids), and tries corrections to that rulebook after every close from its own mistakes. You read ONE day of it after the close.
 
@@ -48,15 +48,15 @@ const SCHEMA = {
 };
 
 class RobotCoach {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
   }
 
   /**
-   * @param input { date, rules, today, recent, mistakes, proposals, activeCorrections, comparison }
-   * @returns { review, vetoes: [{ id, why }], lessons, watch, by } — the service keeps only the vetoes whose id it proposed
+   * @param input - { date, rules, today, recent, mistakes, proposals, activeCorrections, comparison }
+   * Returns { review, vetoes: [{ id, why }], lessons, watch, by } — the service keeps only the vetoes whose id it proposed
    */
-  async review(input) {
+  async review(/** @type {unknown} */ input) {
     // 30 Dec 2026: what the trader's own day made stays here (private.js); the robot's play money is no secret
     const cmp = input.comparison;
     const sent = { ...input, comparison: cmp ? { ...cmp, you: masked(cmp.you), lessons: masked(cmp.lessons) } : null };
@@ -77,3 +77,6 @@ class RobotCoach {
 require("./brains").register("robot", SYSTEM, "Paper robot's coach (Execution Lab)");
 
 module.exports = { RobotCoach, SYSTEM, SCHEMA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

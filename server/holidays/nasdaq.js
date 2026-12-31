@@ -14,12 +14,12 @@ const MONTHS = [
   "july", "august", "september", "october", "november", "december",
 ];
 
-const ENTITIES = { "&amp;": "&", "&rsquo;": "’", "&lsquo;": "‘", "&#39;": "'", "&apos;": "'", "&quot;": '"', "&nbsp;": " " };
-const decode = (s) => s.replace(/&[a-z#0-9]+;/gi, (e) => ENTITIES[e.toLowerCase()] || e);
-const clean = (s) => decode(String(s)).replace(/\s+/g, " ").trim();
+/** @type {Record<string, string>} */ const ENTITIES = { "&amp;": "&", "&rsquo;": "’", "&lsquo;": "‘", "&#39;": "'", "&apos;": "'", "&quot;": '"', "&nbsp;": " " };
+const decode = (/** @type {string} */ s) => s.replace(/&[a-z#0-9]+;/gi, (e) => ENTITIES[e.toLowerCase()] || e);
+const clean = (/** @type {string} */ s) => decode(String(s)).replace(/\s+/g, " ").trim();
 
 /** "November 27, 2026" → "2026-11-27", or null. */
-function parseUsDate(text) {
+function parseUsDate(/** @type {string} */ text) {
   const m = clean(text).match(/^([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})$/);
   if (!m) return null;
   const month = MONTHS.indexOf(m[1].toLowerCase()) + 1;
@@ -32,10 +32,10 @@ function parseUsDate(text) {
 }
 
 /**
- * @returns {{ year: number, entries: Array<{date, name, kind, note, tag, status}> }}
+ * Returns {{ year: number, entries: Array<{date, name, kind, note, tag, status}> }}
  * @throws if the page is not recognisably the holiday schedule
  */
-function parseNasdaqTrader(html) {
+function parseNasdaqTrader(/** @type {string} */ html) {
   if (typeof html !== "string" || html.length < 200) throw new Error("empty or truncated page");
 
   const heading = html.match(/Holiday Schedule\s+(\d{4})/i);
@@ -43,7 +43,7 @@ function parseNasdaqTrader(html) {
   const year = Number(heading[1]);
 
   const rowRe = /<tr>\s*<td[^>]*>([^<]*)<\/td>\s*<td[^>]*>([^<]*)<\/td>\s*<td[^>]*>([^<]*)<\/td>\s*<\/tr>/gi;
-  const entries = [];
+  /** @type {Entry[]} */ const entries = [];
   let m;
   while ((m = rowRe.exec(html))) {
     const date = parseUsDate(m[1]);
@@ -85,3 +85,7 @@ function parseNasdaqTrader(html) {
 }
 
 module.exports = { parseNasdaqTrader, parseUsDate };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof parseNasdaqTrader>>["entries"]>[number]} ParseNasdaqTraderEntry */
+/** @typedef {{ date: string, name: string, kind: string, tag: string, note: string, status: string }} Entry */

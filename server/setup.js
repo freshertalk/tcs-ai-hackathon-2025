@@ -35,15 +35,13 @@ const BAN_URL = "https://nsearchives.nseindia.com/content/fo/fo_secban.csv";
 const FLOW_URL = "https://www.nseindia.com/api/fiidiiTradeReact";
 const MIN = 60000;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const iso = (ms) => new Date(ms).toISOString();
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOf = (ms) => {
+const { num, r2, istDate } = require("./figures");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+const minuteOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
@@ -56,7 +54,7 @@ class TradeSetup {
    * @param fetchImpl fetch for NSE's public files (tests give a fake)
    * @param surveillance the ASM and GSM lists (market/surveillance.js) — optional
    */
-  constructor({ market, delivery = null, surveillance = null, docs, playbook = null, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
+  constructor(/** @type {ConstructorArgs} */ { market, delivery = null, surveillance = null, docs, playbook = null, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
     this.market = market;
     this.delivery = delivery;
     this.surveillance = surveillance;
@@ -80,16 +78,16 @@ class TradeSetup {
     this.state.at = iso(this.now());
     if (this.docs) this.docs.write(DOC, this.state);
   }
-  _ok(part, value) {
+  _ok(/** @type {string} */ part, /** @type {Value | null} */ value) {
     this.state[part] = value;
     this.state.times = { ...(this.state.times || {}), [part]: iso(this.now()) };
     delete this.errors[part];
   }
-  _fail(part, err) {
+  _fail(/** @type {string} */ part, /** @type {Error | MarketError | KiteError} */ err) {
     this.errors[part] = (err && err.message) || String(err);
   }
   /** Is `part` due again? `every` in ms. */
-  _isDue(part, every) {
+  _isDue(/** @type {string} */ part, /** @type {number} */ every) {
     const last = this.due[part] || 0;
     if (this.now() - last < every) return false;
     this.due[part] = this.now();
@@ -101,7 +99,7 @@ class TradeSetup {
     const now = this.now();
     const today = istDate(now);
     const done = minuteOf(now) >= 15 * 60 + 30 || !this.isTradingDay(today);
-    const one = async (sym, name) => {
+    const one = async (/** @type {string} */ sym, /** @type {string} */ name) => {
       const d = await this.market.daily(sym);
       const c = (d && d.candles) || [];
       const base = [...c].reverse().find((x) => (done ? x.t <= today : x.t < today));
@@ -112,18 +110,18 @@ class TradeSetup {
   }
 
   async _chains() {
-    const [n, b] = await Promise.all([this.market.optionChain("NIFTY", { strikes: 20 }).catch((e) => ({ available: false, reason: e.message })), this.market.optionChain("BANKNIFTY", { strikes: 20 }).catch((e) => ({ available: false, reason: e.message }))]);
+    const [n, b] = await Promise.all([this.market.optionChain("NIFTY", { strikes: 20 }).catch((/** @type {KiteError} */ e) => ({ available: false, reason: e.message })), this.market.optionChain("BANKNIFTY", { strikes: 20 }).catch((/** @type {KiteError} */ e) => ({ available: false, reason: e.message }))]);
     // only what the setup shows is kept (the full chain is the option chain page's)
-    const slim = (c) => (c && c.available ? { available: true, expiry: c.expiry, daysToExpiry: c.daysToExpiry, spot: c.spot, lot: c.lot, pcr: c.pcr, pcrVol: c.pcrVol, maxPain: c.maxPain, support: c.support, resistance: c.resistance, callWalls: c.callWalls, putWalls: c.putWalls, freshWriting: c.freshWriting, future: c.future, bias: c.bias, oiChangeSince: c.oiChangeSince, rows: (c.rows || []).map((r) => ({ strike: r.strike, ce: r.ce ? { oi: r.ce.oi, oiChange: r.ce.oiChange, last: r.ce.last } : null, pe: r.pe ? { oi: r.pe.oi, oiChange: r.pe.oiChange, last: r.pe.last } : null })) } : { available: false, reason: (c && c.reason) || "No option chain." });
+    const slim = (/** @type {Nifty} */ c) => (c && c.available ? { available: true, expiry: c.expiry, daysToExpiry: c.daysToExpiry, spot: c.spot, lot: c.lot, pcr: c.pcr, pcrVol: c.pcrVol, maxPain: c.maxPain, support: c.support, resistance: c.resistance, callWalls: c.callWalls, putWalls: c.putWalls, freshWriting: c.freshWriting, future: c.future, bias: c.bias, oiChangeSince: c.oiChangeSince, rows: (c.rows || []).map((r) => ({ strike: r.strike, ce: r.ce ? { oi: r.ce.oi, oiChange: r.ce.oiChange, last: r.ce.last } : null, pe: r.pe ? { oi: r.pe.oi, oiChange: r.pe.oiChange, last: r.pe.last } : null })) } : { available: false, reason: (c && c.reason) || "No option chain." });
     this._ok("chains", { nifty: slim(n), bank: slim(b) });
   }
 
   async _vix() {
     const ctx = await this.market.context();
     const items = (ctx && ctx.items) || [];
-    const v = items.find((x) => x.id === "vix");
-    const n = items.find((x) => x.id === "nifty");
-    const bk = items.find((x) => x.id === "bank");
+    const v = items.find((/** @type {Shape} */ x) => x.id === "vix");
+    const n = items.find((/** @type {{ id: string, available: boolean, last: number }} */ x) => x.id === "nifty");
+    const bk = items.find((/** @type {{ id: string, available: boolean, last: number }} */ x) => x.id === "bank");
     this._ok("vix", v && v.available ? { last: v.last, changePct: v.changePct } : null);
     this._ok("spot", { nifty: n && n.available ? n.last : null, bank: bk && bk.available ? bk.last : null });
   }
@@ -131,7 +129,7 @@ class TradeSetup {
   async _board() {
     const b = await this.market.futuresBoard();
     if (!b || !b.available) throw new Error((b && b.reason) || "No futures board.");
-    this._ok("board", { at: b.at, expiry: b.expiry, rows: b.rows.map((r) => ({ symbol: r.symbol, future: r.future, token: r.token, last: r.last, prevClose: r.prevClose, oi: r.oi })) });
+    this._ok("board", { at: b.at, expiry: b.expiry, rows: b.rows.map((/** @type {Row3} */ r) => ({ symbol: r.symbol, future: r.future, token: r.token, last: r.last, prevClose: r.prevClose, oi: r.oi })) });
   }
 
   /** Once a day: every future's daily open interest (Kite history), for "against the last session" and the last session's own build-ups. */
@@ -142,12 +140,12 @@ class TradeSetup {
     if (!board || !Array.isArray(board.rows) || !board.rows.length) throw new Error("The futures board is not read yet.");
     if (istDate(Date.parse(board.at)) !== today) throw new Error("The futures board is not today's yet.");
     // only rows of the contract the board trades today count; the rest are asked for (again)
-    const rows = {};
-    if (have && have.date === today) for (const r of board.rows) if (((have.rows || {})[r.symbol] || {}).future === r.future) rows[r.symbol] = have.rows[r.symbol];
+    /** @type {Record<string, Row4>} */ const rows = {};
+    if (have && have.date === today) for (const r of board.rows) if ((have.rows || {})[r.symbol]?.future === r.future) rows[r.symbol] = have.rows[r.symbol];
     for (const r of board.rows) {
       if (rows[r.symbol]) continue;
       try {
-        const c = (await this.market.futureDaily(r.token, { days: 12 })).filter((x) => x.t < today && num(x.oi));
+        const c = (await this.market.futureDaily(r.token, { days: 12 })).filter((/** @type {Shape2} */ x) => x.t < today && num(x.oi));
         const a = c[c.length - 1];
         const b = c[c.length - 2];
         if (a) rows[r.symbol] = { future: r.future, date: a.t, close: a.c, oi: a.oi, prevDate: b ? b.t : null, prevClose: b ? b.c : null, prevOi: b ? b.oi : null };
@@ -156,7 +154,7 @@ class TradeSetup {
       }
       await tick();
     }
-    const missing = board.rows.filter((r) => !rows[r.symbol]).length;
+    const missing = board.rows.filter((/** @type {Row3} */ r) => !rows[r.symbol]).length;
     const rec = { date: today, rows, missing, at: iso(this.now()) };
     if (this.docs) this.docs.write(FUTPREV, rec);
     this._ok("futPrev", rec);
@@ -193,7 +191,7 @@ class TradeSetup {
 
   _deliveryTop() {
     if (!this.delivery || typeof this.delivery.highDelivery !== "function") return;
-    const fno = this.state.board && Array.isArray(this.state.board.rows) ? this.state.board.rows.map((r) => r.symbol) : null;
+    const fno = this.state.board && Array.isArray(this.state.board.rows) ? this.state.board.rows.map((/** @type {Row3} */ r) => r.symbol) : null;
     const d = this.delivery.highDelivery({ symbols: fno, limit: 15 });
     if (d) this._ok("delivery", d);
   }
@@ -209,6 +207,7 @@ class TradeSetup {
     this._built = { board, fp, out };
     return out;
   }
+  /** @param {{ at: string, expiry: string, rows: Row3[] }} [board] @param {Fp} [fp] */
   _buildsOf(board, fp) {
     let live = null;
     let prev = null;
@@ -226,9 +225,9 @@ class TradeSetup {
   /** The two indices' levels and the lean from every reading that is in. */
   _leanNow() {
     const st = this.state;
-    const ip = st.indexPrev || {};
-    const ch = st.chains || {};
-    const spot = st.spot || {};
+    /** @type {Partial<NonNullable<typeof st.indexPrev>>} */ const ip = st.indexPrev || {};
+    /** @type {Partial<NonNullable<typeof st.chains>>} */ const ch = st.chains || {};
+    /** @type {Partial<NonNullable<typeof st.spot>>} */ const spot = st.spot || {};
     const nifty = ip.nifty ? S.keyLevels({ name: "NIFTY 50", prev: ip.nifty.prev, spot: spot.nifty || (ch.nifty && ch.nifty.spot), chain: ch.nifty }) : null;
     const bank = ip.bank ? S.keyLevels({ name: "NIFTY BANK", prev: ip.bank.prev, spot: spot.bank || (ch.bank && ch.bank.spot), chain: ch.bank }) : null;
     if (nifty && ip.nifty) nifty.basedOn = ip.nifty.basedOn;
@@ -242,7 +241,7 @@ class TradeSetup {
   /** Everything the setup shows now. */
   view() {
     const st = this.state;
-    const ch = st.chains || {};
+    /** @type {Partial<NonNullable<typeof st.chains>>} */ const ch = st.chains || {};
     const { nifty, bank, build, prev, live, sessionOn, lean } = this._leanNow();
     const options = {
       niftyCalls: S.optionSide(ch.nifty, "ce"),
@@ -264,7 +263,7 @@ class TradeSetup {
       flows: st.flows || null,
       build,
       prevBuild: prev,
-      buildBasis: build ? `now, against each future's open interest at the last close (${(st.futPrev && Object.values(st.futPrev.rows || {})[0] || {}).date || "the last session"})` : prev ? "the last finished session against the one before" : null,
+      buildBasis: build ? `now, against each future's open interest at the last close (${(st.futPrev && Object.values(st.futPrev.rows || {})[0])?.date || "the last session"})` : prev ? "the last finished session against the one before" : null,
       delivery: (st.delivery && st.delivery.list) || [],
       deliveryAsOf: st.delivery ? st.delivery.asOf : null,
       ban: this._banToday(),
@@ -281,10 +280,10 @@ class TradeSetup {
   /** A compact copy for the AI (free data). */
   brief() {
     const v = this.view();
-    const lists = (b) => (b ? Object.fromEntries(Object.entries(b.lists).map(([k, l]) => [k, l.slice(0, 8).map((x) => `${x.symbol} ${x.changePct >= 0 ? "+" : ""}${x.changePct}% OI ${x.oiChangePct >= 0 ? "+" : ""}${x.oiChangePct}%`)])) : null);
+    const lists = (/** @type {BuildupsOut} */ b) => (b ? Object.fromEntries(Object.entries(b.lists).map(([k, l]) => [k, l.slice(0, 8).map((x) => `${x.symbol} ${x.changePct >= 0 ? "+" : ""}${x.changePct}% OI ${x.oiChangePct >= 0 ? "+" : ""}${x.oiChangePct}%`)])) : null);
     return {
       asOf: v.asOf,
-      lean: { label: v.lean.label, score: v.lean.score, agreement: v.lean.agreement, reasons: v.lean.votes.map((x) => x.why) },
+      lean: { label: v.lean.label, score: v.lean.score, agreement: v.lean.agreement, reasons: v.lean.votes.map((/** @type {Shape3} */ x) => x.why) },
       record: v.record,
       nifty: v.nifty && v.nifty.available ? { pivot: v.nifty.pivot, supports: v.nifty.supports, resistances: v.nifty.resistances, walls: v.nifty.walls } : null,
       bank: v.bank && v.bank.available ? { pivot: v.bank.pivot, supports: v.bank.supports, resistances: v.bank.resistances, walls: v.bank.walls } : null,
@@ -295,13 +294,13 @@ class TradeSetup {
       flows: v.flows,
       buildNow: v.build ? { counts: v.build.counts, breadth: v.build.breadth, top: lists(v.build) } : null,
       buildLastSession: v.prevBuild ? { counts: v.prevBuild.counts, breadth: v.prevBuild.breadth, top: lists(v.prevBuild) } : null,
-      highDelivery: v.delivery.slice(0, 10).map((x) => `${x.symbol} ${x.delivPct}% (${x.vsAvg}× avg, ${x.changePct >= 0 ? "+" : ""}${x.changePct}%)`),
+      highDelivery: v.delivery.slice(0, 10).map((/** @type {ViewDeliveryRow | ReadDeliveryListRow} */ x) => `${x.symbol} ${x.delivPct}% (${x.vsAvg}× avg, ${x.changePct >= 0 ? "+" : ""}${x.changePct}%)`),
       fnoBan: v.ban ? v.ban.symbols : null,
     };
   }
 
   /** One stock's tags (its build-up now and last session, the ban, high delivery, the exchange's surveillance: null or { list, stage, text, since }). */
-  forStock(symbol) {
+  forStock(/** @type {string} */ symbol) {
     const { live, prev } = this._builds();
     const tags = S.stockTags(symbol, { build: this._inSession(this.now()) ? live : null, prevBuild: prev, ban: this._banToday(), delivery: (this.state.delivery && this.state.delivery.list) || [] });
     return { ...tags, surveillance: this.surveillance ? this.surveillance.flagOf(symbol) : null, barred: typeof this.barOf === "function" ? this.barOf(symbol) : null };
@@ -331,10 +330,10 @@ class TradeSetup {
     const min = minuteOf(now);
     const L = this._ledger();
     // a weekend or a holiday has no open to be right about: such days were written until 30 Dec 2026 and looked for ever after
-    const kept = L.days.filter((d) => d.fromOpenPct !== undefined || this.isTradingDay(d.date));
+    const kept = L.days.filter((/** @type {LedgerDay | ReadDay} */ d) => d.fromOpenPct !== undefined || this.isTradingDay(d.date));
     let changed = kept.length < L.days.length;
     L.days = kept;
-    let day = L.days.find((d) => d.date === today);
+    let day = L.days.find((/** @type {LedgerDay | ReadDay} */ d) => d.date === today);
     if (!day && this.isTradingDay(today) && min >= 9 * 60 + 10 && min < 9 * 60 + 15) {
       const { lean } = this._leanNow();
       day = { date: today, score: lean.score, label: lean.label, agreement: lean.agreement, at: iso(now) };
@@ -342,7 +341,7 @@ class TradeSetup {
       if (this.docs) this.docs.write(LEDGER, L);
     }
     // every finished day without its move from the open (the days before 30 Dec 2026 are filled in the same way)
-    const open = L.days.filter((d) => d.fromOpenPct === undefined && (d.date < today || (d.date === today && min >= 15 * 60 + 35)));
+    const open = L.days.filter((/** @type {LedgerDay | ReadDay} */ d) => d.fromOpenPct === undefined && (d.date < today || (d.date === today && min >= 15 * 60 + 35)));
     if (!open.length || this.now() < (this._scoreAgain || 0)) {
       if (changed && this.docs) this.docs.write(LEDGER, L);
       return;
@@ -351,7 +350,7 @@ class TradeSetup {
     const c = (d && d.candles) || [];
     let scored = false;
     for (const x of open) {
-      const i = c.findIndex((k) => k.t === x.date);
+      const i = c.findIndex((/** @type {DayBar} */ k) => k.t === x.date);
       if (i <= 0 || !(c[i].o > 0)) continue;
       const [was, k] = [c[i - 1], c[i]];
       const called = Math.abs(x.score) >= 12;
@@ -369,14 +368,14 @@ class TradeSetup {
   }
   record() {
     const all = this._ledger().days;
-    const before = (d) => minuteOf(Date.parse(d.at)) < 9 * 60 + 15; // written before the open
-    const days = all.filter((d) => typeof d.rightFromOpen === "boolean" && before(d));
-    const right = days.filter((d) => d.rightFromOpen).length;
-    const close = all.filter((d) => typeof d.right === "boolean");
-    const got = days.map((d) => Math.sign(d.score) * d.fromOpenPct);
+    const before = (/** @type {ReadDay} */ d) => minuteOf(Date.parse(d.at)) < 9 * 60 + 15; // written before the open
+    const days = all.filter((/** @type {ReadDay | LedgerDay} */ d) => typeof d.rightFromOpen === "boolean" && before(d));
+    const right = days.filter((/** @type {ReadDay} */ d) => d.rightFromOpen).length;
+    const close = all.filter((/** @type {ReadDay | LedgerDay} */ d) => typeof d.right === "boolean");
+    const got = days.map((/** @type {ReadDay} */ d) => Math.sign(d.score) * d.fromOpenPct);
     const n = got.length;
-    const mean = n ? got.reduce((a, x) => a + x, 0) / n : null;
-    const sd = n > 1 ? Math.sqrt(got.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)) : null;
+    const mean = n ? got.reduce((/** @type {number} */ a, /** @type {number} */ x) => a + x, 0) / n : null;
+    const sd = n > 1 ? Math.sqrt(got.reduce((/** @type {number} */ a, /** @type {number} */ x) => a + (x - mean) ** 2, 0) / (n - 1)) : null;
     const t = sd ? r2(mean / (sd / Math.sqrt(n))) : null;
     return {
       called: n,
@@ -386,14 +385,14 @@ class TradeSetup {
       t,
       proven: n >= PROVE_DAYS && t !== null && t >= 2,
       need: PROVE_DAYS,
-      fromClose: { called: close.length, right: close.filter((d) => d.right).length },
+      fromClose: { called: close.length, right: close.filter((/** @type {ReadDay} */ d) => d.right).length },
       last: all.slice(-10).reverse(),
       rule: `The lean written down before the open (Neutral when between −12 and +12) is right when NIFTY closed on its side of the day's open. It is proven after ${PROVE_DAYS} called sessions whose average move is clear of luck.`,
     };
   }
 
   /* --------------------------------------------------------------------------- the schedule */
-  _inSession(ms) {
+  _inSession(/** @type {number} */ ms) {
     const m = minuteOf(ms);
     return this.isTradingDay(istDate(ms)) && m >= 9 * 60 + 15 && m < 15 * 60 + 30;
   }
@@ -406,8 +405,8 @@ class TradeSetup {
       const min = minuteOf(now);
       const on = this._inSession(now);
       const kite = this._connected();
-      const tasks = [];
-      const run = async (part, fn) => {
+      /** @type {Promise<unknown>[]} */ const tasks = [];
+      const run = async (/** @type {string} */ part, /** @type {() => Promise<unknown>} */ fn) => {
         try {
           await fn();
         } catch (err) {
@@ -468,3 +467,39 @@ class TradeSetup {
 }
 
 module.exports = { TradeSetup, DOC, LEDGER, SECTION, BAN_URL, FLOW_URL };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/delivery").DeliveryStore>} DeliveryStore */
+/** @typedef {InstanceType<typeof import("./market/kite").KiteError>} KiteError */
+/** @typedef {InstanceType<typeof import("./market/service").MarketError>} MarketError */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./market/surveillance").Surveillance>} Surveillance */
+/** @typedef {import("./types/records").Stored} ReadDay */
+/** @typedef {import("./types/records").Stored} ReadDeliveryListRow */
+/** @typedef {import("./market/setup").BuildupsOut} BuildupsOut */
+/** @typedef {import("./market/setup").FlowsOfDii} FlowsOfDii */
+/** @typedef {import("./market/setup").FlowsOfFii} FlowsOfFii */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<TradeSetup["brief"]>>} BriefOut */
+/** @typedef {NonNullable<ReturnType<TradeSetup["record"]>> & { trades?: number, winPct?: number }} RecordOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["brief"]>>["options"]>} BriefOptions */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["view"]>>["pcr"]>} ViewPcr */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["view"]>>["maxPain"]>} ViewMaxPain */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["record"]>>["fromClose"]>} RecordFromClose */
+/** @typedef {NonNullable<ReturnType<TradeSetup["view"]>>} ViewOut */
+/** @typedef {{ market: MarketService, delivery?: DeliveryStore | null, surveillance?: Surveillance | null, docs: FileDocs, playbook?: Playbook | null, fetchImpl?: (() => Promise<{ ok: boolean, status: number }>) | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
+/** @typedef {{ nifty?: number | Nifty | null, bank?: number | Nifty | null, at?: string, expiry?: string, rows?: Row3[] | Record<string, Row4>, forNext?: boolean, date?: string, missing?: number, last?: number, changePct?: number, symbols?: string[], fii?: FlowsOfFii, dii?: FlowsOfDii, asOf?: string, list?: ListRow[] }} Value */
+/** @typedef {{ available?: boolean, reason?: string, name?: string, basedOn?: string, prev?: { h: number, l: number, c: number }, expiry?: string, daysToExpiry?: number, spot?: number, lot?: number, pcr?: number, pcrVol?: number, maxPain?: number, support?: { strike: number }, resistance?: { strike: number }, callWalls?: undefined, putWalls?: undefined, freshWriting?: undefined, future?: undefined, bias?: { score: number, label: string, votes: unknown[] }, oiChangeSince?: undefined, rows?: Row2[], symbol?: string }} Nifty */
+/** @typedef {{ strike: number, ce: { oi: number, oiChange: number, last: number }, pe: { oi: number, oiChange: number, last: number } }} Row2 */
+/** @typedef {{ symbol: string, future: string, token: number, last: number, prevClose: number, oi: number, expiry?: string, lot?: number, volume?: number }} Row3 */
+/** @typedef {{ future: string, date: string, close: number, oi: number, prevDate: string, prevClose: number, prevOi: number }} Row4 */
+/** @typedef {{ symbol: string, delivPct: number, avgDelivPct: number, vsAvg: number, changePct: number }} ListRow */
+/** @typedef {{ id: string, available: boolean, last: number, changePct?: number }} Shape */
+/** @typedef {{ t: string, o?: number, h?: number, l?: number, c: number, v?: number, oi: number }} Shape2 */
+/** @typedef {{ date: string, rows: Record<string, Row4>, missing: number, at: string }} Fp */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape3 */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["view"]>>["delivery"]>[number]} ViewDeliveryRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeSetup["_ledger"]>>["days"]>[number]} LedgerDay */

@@ -27,8 +27,8 @@ const ANCHOR = Date.parse("2026-12-07T10:30:00+05:30");
 const abs = () => performance.timeOrigin + performance.now(); // a wall-clock time with sub-millisecond steps, comparable across processes
 
 /** Zerodha's REST limits per API key (kite.trade/docs/connect/v3/exceptions, read 6 Dec 2026). */
-const KITE_LIMITS = { quote: 1, historical: 3, order: 10, other: 10 };
-function bucketOf(method, pathname) {
+/** @type {Record<string, number>} */ const KITE_LIMITS = { quote: 1, historical: 3, order: 10, other: 10 };
+function bucketOf(/** @type {string} */ method, /** @type {string} */ pathname) {
   if (/^\/quote/.test(pathname)) return "quote";
   if (/^\/instruments\/historical\//.test(pathname)) return "historical";
   if (method !== "GET" && /^\/orders/.test(pathname)) return "order";
@@ -36,7 +36,7 @@ function bucketOf(method, pathname) {
 }
 
 /** The made-up market: NIFTY 500 names first (so the screener and scanner find them), then PERFnnnn names up to `size`. */
-function universe(size) {
+function universe(/** @type {number} */ size) {
   const names = [...SNAP.indices.nifty500];
   for (let i = 1; names.length < size; i += 1) names.push(`PERF${String(i).padStart(4, "0")}`);
   return names.slice(0, size);
@@ -45,27 +45,27 @@ function universe(size) {
 /** A stand-in for Zerodha's ticker socket. Every connection the server opens joins the feed; pump() sends ticks. */
 class Feed {
   constructor() {
-    this.sockets = new Set();
-    this.price = new Map(); // token → current price
-    this.base = new Map(); // token → previous close
-    this.sent = new Map(); // "token|price" → when it was sent (abs ms)
+    /** @type {Set<object>} */ this.sockets = new Set();
+    /** @type {Map<string, unknown>} */ this.price = new Map(); // token → current price
+    /** @type {Map<number, number>} */ this.base = new Map(); // token → previous close
+    /** @type {Map<string, unknown>} */ this.sent = new Map(); // "token|price" → when it was sent (abs ms)
     this.emitted = 0;
     this.slice = 0;
     this.subscribeMessages = 0;
-    this.modes = new Map(); // mode → count of mode requests
+    /** @type {Map<string, number>} */ this.modes = new Map(); // mode → count of mode requests
   }
   socketClass() {
     const feed = this;
     return class FakeKiteSocket extends EventEmitter {
-      constructor(url) {
+      constructor(/** @type {string} */ url) {
         super();
         this.url = url;
-        this.tokens = new Set();
-        this.mode = new Map();
+        /** @type {Set<number>} */ this.tokens = new Set();
+        /** @type {Map<number, string>} */ this.mode = new Map();
         feed.sockets.add(this);
         setImmediate(() => !this.closed && this.emit("open"));
       }
-      send(raw) {
+      send(/** @type {string} */ raw) {
         let m;
         try {
           m = JSON.parse(String(raw));
@@ -96,7 +96,7 @@ class Feed {
     };
   }
   /** Every socket's subscribed instruments in tenths: called ten times a second, each instrument ticks about once a second. */
-  pump(slices = 10) {
+  pump(/** @type {unknown} */ slices = 10) {
     const k = this.slice;
     this.slice = (this.slice + 1) % slices;
     for (const ws of this.sockets) {
@@ -120,7 +120,7 @@ class Feed {
 }
 
 /** A server-sent-events reader. onEvent({ event, data, id, at }) with `at` the abs() arrival time. */
-function sse(port, urlPath, cookie, onEvent, { lastEventId = null } = {}) {
+function sse(/** @type {number} */ port, /** @type {string} */ urlPath, /** @type {string} */ cookie, /** @type {(ev: Ev) => number} */ onEvent, /** @type {{ lastEventId?: string | number | null }} */ { lastEventId = null } = {}) {
   const headers = { cookie, accept: "text/event-stream" };
   if (lastEventId != null) headers["last-event-id"] = String(lastEventId);
   let closed = false;
@@ -133,7 +133,7 @@ function sse(port, urlPath, cookie, onEvent, { lastEventId = null } = {}) {
       while ((i = buf.indexOf("\n\n")) >= 0) {
         const block = buf.slice(0, i);
         buf = buf.slice(i + 2);
-        const ev = { event: "message", data: "", id: null, at: abs() };
+        /** @type {Ev} */ const ev = { event: "message", data: "", id: null, at: abs() };
         for (const line of block.split("\n")) {
           if (line.startsWith("event:")) ev.event = line.slice(6).trim();
           else if (line.startsWith("data:")) ev.data += line.slice(5).trim();
@@ -153,7 +153,7 @@ function sse(port, urlPath, cookie, onEvent, { lastEventId = null } = {}) {
   };
 }
 
-function request(port, method, url, { cookie, body, headers: extra } = {}) {
+function request(/** @type {number} */ port, /** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: Body, headers?: Record<string, string> }} */ { cookie, body, headers: extra } = {}) {
   return new Promise((resolve, reject) => {
     const h = { ...(extra || {}) };
     if (cookie) h.cookie = cookie;
@@ -193,7 +193,7 @@ function request(port, method, url, { cookie, body, headers: extra } = {}) {
  * @param positions  open intraday positions to start with (they make the live book, flight deck and Risk Guardian read)
  * @param gaps       Kite queue spacing: undefined = the production spacing (quotes 1.05 s, history 0.35 s, other 0.11 s)
  */
-async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
+async function boot(/** @type {{ size?: number, positions?: number, gaps: unknown, extra?: Record<string, never> }} */ { size = 600, positions = 3, gaps, extra = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-perf-"));
   // made-up data only; removed when the process ends (not in close(): a debounced save may still be on its way then)
   process.once("exit", () => {
@@ -215,7 +215,7 @@ async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
   if (sim.mis instanceof Map) names.forEach((s) => sim.mis.set(s, 5));
   ["NIFTY 50", "NIFTY BANK", "INDIA VIX"].forEach((s, i) => (sim.instrument("NSE", s, { last: s === "INDIA VIX" ? 13 : 24000 }).token = (900 + i) * 256 + 9));
   // about 18 months of daily candles for every instrument, so history reads (screener, RSI, daily cache) find data as in production
-  const days = [];
+  /** @type {number[]} */ const days = [];
   for (let t = Date.parse("2025-06-02T00:00:00+05:30"); t <= Date.parse("2026-12-04T00:00:00+05:30"); t += 86400000) {
     const w = new Date(t + 19800000).getUTCDay();
     if (w !== 0 && w !== 6) days.push(t);
@@ -235,9 +235,9 @@ async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
   for (const it of sim.inst.values()) feed.base.set(it.token, it.last);
 
   // every call the server makes to "Zerodha", for the rate-limit figures
-  const calls = [];
+  /** @type {Call[]} */ const calls = [];
   const fetch0 = sim.fetch;
-  sim.fetch = (url, init = {}) => {
+  sim.fetch = (/** @type {string} */ url, /** @type {Init} */ init = {}) => {
     const u = new URL(url);
     const method = String(init.method || "GET").toUpperCase();
     calls.push({ t: Date.now(), method, path: u.pathname, bucket: bucketOf(method, u.pathname) });
@@ -252,8 +252,8 @@ async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
     buildDir: path.join(dir, "no-build"),
     env: { SETUP_TOKEN: "tok" },
     google: () => ({
-      authUrl: ({ state, nonce: n2 }) => ((nonce = n2), `https://accounts.google.com/fake?state=${state}`),
-      exchange: async (code) => ({ email: code, emailVerified: true, name: "Perf", picture: "", nonce }),
+      authUrl: (/** @type {{ state: string, nonce: string }} */ { state, nonce: n2 }) => ((nonce = n2), `https://accounts.google.com/fake?state=${state}`),
+      exchange: async (/** @type {string} */ code) => ({ email: code, emailVerified: true, name: "Perf", picture: "", nonce }),
     }),
     holidayFetch: async () => {
       throw new Error("no network");
@@ -274,7 +274,7 @@ async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
   });
   const port = server.address().port;
   const listening = abs() - t0;
-  const req = (method, url, o) => request(port, method, url, o);
+  const req = /** @param {string} method @param {string} url @param {{ body?: Body, cookie?: string }} [o] */ (method, url, o) => request(port, method, url, o);
 
   await req("POST", "/api/setup", { body: { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" } });
   const start = await req("GET", "/api/auth/google/start");
@@ -285,7 +285,7 @@ async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
   const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
   await req("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   const ticker = made.market.ticker;
-  sim.onUpdate = (msg) => ticker && ticker.emit("text", msg);
+  sim.onUpdate = (/** @type {{ type: string, data: Data }} */ msg) => ticker && ticker.emit("text", msg);
   // open positions, bought in Zerodha's own app
   for (const s of names.slice(0, positions)) sim.manual({ symbol: s, side: "BUY", quantity: 10 });
 
@@ -301,20 +301,20 @@ async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
 }
 
 /** Percentiles of a list of numbers (ms). */
-function pct(list) {
+function pct(/** @type {unknown} */ list) {
   if (!list.length) return { n: 0 };
   const s = [...list].sort((a, b) => a - b);
-  const at = (p) => s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
-  const r = (x) => Math.round(x * 10) / 10;
+  const at = (/** @type {unknown} */ p) => s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
+  const r = (/** @type {unknown} */ x) => Math.round(x * 10) / 10;
   return { n: s.length, p50: r(at(50)), p95: r(at(95)), p99: r(at(99)), max: r(s[s.length - 1]), mean: r(s.reduce((a, b) => a + b, 0) / s.length) };
 }
 
 /** The most calls made to each Zerodha bucket in any one second, against Zerodha's limit. */
-function kiteUsage(calls, from = 0, to = Infinity) {
-  const out = {};
+function kiteUsage(/** @type {unknown} */ calls, /** @type {unknown} */ from = 0, /** @type {unknown} */ to = Infinity) {
+  /** @type {Record<string, unknown>} */ const out = {};
   const inRange = calls.filter((c) => c.t >= from && c.t <= to);
   for (const b of Object.keys(KITE_LIMITS)) {
-    const ts = inRange.filter((c) => c.bucket === b).map((c) => c.t).sort((a, z) => a - z);
+    const ts = inRange.filter((c) => c.bucket === b).map((c) => c.t).sort((/** @type {number} */ a, /** @type {number} */ z) => a - z);
     let peak = 0;
     for (let i = 0, j = 0; i < ts.length; i += 1) {
       while (ts[i] - ts[j] >= 1000) j += 1;
@@ -323,10 +323,17 @@ function kiteUsage(calls, from = 0, to = Infinity) {
     const secs = Math.max(1, (Math.min(to, Date.now()) - Math.max(from, inRange.length ? inRange[0].t : from)) / 1000);
     out[b] = { calls: ts.length, perSecondAvg: Math.round((ts.length / secs) * 100) / 100, peakInOneSecond: peak, limit: KITE_LIMITS[b], overLimit: peak > KITE_LIMITS[b] };
   }
-  const paths = {};
+  /** @type {Record<string, unknown>} */ const paths = {};
   for (const c of inRange) paths[`${c.method} ${c.path.replace(/\d{5,}/g, "#")}`] = (paths[`${c.method} ${c.path.replace(/\d{5,}/g, "#")}`] || 0) + 1;
   out.byPath = paths;
   return out;
 }
 
 module.exports = { boot, sse, request, pct, kiteUsage, universe, Feed, abs, bucketOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ event: string, data: string, id: string | null, at: number }} Ev */
+/** @typedef {{ token?: string, googleClientId?: string, googleClientSecret?: string, apiKey?: string, apiSecret?: string, symbols?: string[], seq?: number, on?: boolean }} Body */
+/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ order_id: string, parent_order_id: null, status: string, status_message: string, variety: string, exchange: string, tradingsymbol: string, instrument_token: number, transaction_type: string, order_type: string, product: string, validity: string, quantity: number, pending_quantity: number, filled_quantity: number, cancelled_quantity: number, price: number, trigger_price: number, average_price: number, tag: string, order_timestamp: string, placed_by: string, market_protection: string }} Data */
+/** @typedef {{ t: number, method: string, path: string, bucket: string }} Call */

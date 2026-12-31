@@ -23,9 +23,9 @@ const ATR_MULTIPLES = [0.5, 0.75, 1, 1.5, 2];
 const PLAN_NOTE = "Its stop and target did not match the prices it was given, so they are not shown.";
 const MARK = " (not in the data)";
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { num } = require("../figures");
 const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
-const toNum = (s) => Number(String(s).replace(/,/g, ""));
+const toNum = (/** @type {string} */ s) => Number(String(s).replace(/,/g, ""));
 
 // a number stored under one of these names is not a price, so it can not vouch for one
 const NOT_A_PRICE = /pct|percent|volume|qty|quantity|count|days|rsi|adx|stoch|score|ratio|turnover|trades|sample|minutes|sec$|orders|^n$|hitrate|share$|weight|^oi|^id$|^at$|time/i;
@@ -34,11 +34,11 @@ const NOT_A_PRICE = /pct|percent|volume|qty|quantity|count|days|rsi|adx|stoch|sc
 const A_RATE = /pct|percent|win|hit|acc|rate|chance|prob|right|held|odds|share|reach|agree|confiden|touch|^p$|^pUp/i;
 
 /** The numbers in the data, sorted: all of them, those that can be prices, and those that are a share of cases (in %). */
-function numbersOf(data, limit = 40000) {
-  const all = [];
-  const prices = [];
-  const rates = [];
-  const walk = (x, key, depth) => {
+function numbersOf(/** @type {(string | GatherData)[] | Record<string, string | number | boolean | (string | DataRow)[] | Record<string, string | number | boolean | (string | number | (string | number)[] | DataRow2)[] | Record<string, string | number | boolean | (string | Horizon)[] | Record<string, string | number | boolean | (number | VerdictSwingTarget)[] | Shape | null> | null | undefined> | null | undefined> | null | undefined>} */ data, /** @type {number} */ limit = 40000) {
+  /** @type {number[]} */ const all = [];
+  /** @type {number[]} */ const prices = [];
+  /** @type {number[]} */ const rates = [];
+  const walk = /** @param {string | number | boolean | (string | number | Record<string, string | number | boolean | string[] | XRow | null | undefined>)[] | Record<string, string | number | boolean | (string | number | (string | number)[] | Record<string, string | number | boolean | string[] | SlimProfileRecentNotableDayEvents | FiguresYourRecordRowHabits | null | undefined>)[] | Record<string, string | number | boolean | (string | number | (string | number)[] | XRow2)[] | Record<string, string | number | boolean | (string | number | Horizon)[] | Record<string, string | number | boolean | (number | Horizon)[] | Shape | null> | null | undefined> | null | undefined> | null | undefined> | null | undefined} x @param {string} key @param {number} depth */ (x, key, depth) => {
     if (all.length >= limit || depth > 14 || x === null || x === undefined) return;
     if (num(x)) {
       const v = Math.abs(x);
@@ -58,12 +58,12 @@ function numbersOf(data, limit = 40000) {
     else if (typeof x === "object") for (const [k, v] of Object.entries(x)) walk(v, k, depth + 1);
   };
   walk(data, "", 0);
-  const up = (a, b) => a - b;
+  const up = (/** @type {number} */ a, /** @type {number} */ b) => a - b;
   return { all: all.sort(up), prices: prices.sort(up), rates: rates.sort(up) };
 }
 
 /** The number of a sorted list closest to x, or null. */
-function closest(sorted, x) {
+function closest(/** @type {number[]} */ sorted, /** @type {number} */ x) {
   let lo = 0;
   let hi = sorted.length;
   while (lo < hi) {
@@ -80,9 +80,9 @@ function closest(sorted, x) {
 /**
  * What an answer is checked against.
  * @param data     what was sent to the model (object, or text)
- * @param about    { last, atr (daily, in rupees), circuit: { upper, lower } }
+ * @param about - { last, atr (daily, in rupees), circuit: { upper, lower } }
  */
-function contextOf(data, { last = null, atr = null, circuit = null } = {}) {
+function contextOf(/** @type {(string | GatherData)[] | Record<string, string | number | boolean | (string | DataRow)[] | Record<string, string | number | boolean | (string | number | (string | number)[] | DataRow2)[] | Record<string, string | number | boolean | (string | Horizon)[] | Record<string, string | number | boolean | (number | VerdictSwingTarget)[] | Shape | null> | null | undefined> | null | undefined> | null | undefined>} */ data, /** @type {{ last?: number | null, atr?: number | null, circuit?: Circuit | null }} */ { last = null, atr = null, circuit = null } = {}) {
   const sent = numbersOf(data);
   for (const v of [last, circuit && circuit.upper, circuit && circuit.lower]) if (num(v)) sent.prices.push(v);
   sent.prices.sort((a, b) => a - b);
@@ -96,17 +96,17 @@ function contextOf(data, { last = null, atr = null, circuit = null } = {}) {
 }
 
 /** Was this price (within 0.3%) among those that were sent? */
-function wasSent(price, ctx) {
+function wasSent(/** @type {number} */ price, /** @type {ContextOfOut} */ ctx) {
   const c = closest(ctx.sent.prices, price);
   return c !== null && Math.abs(c - price) <= price * NEAR;
 }
 
 /**
  * What is wrong with a plan's prices: [] when nothing is.
- * @param plan  { side: "long"|"short", entry, stop, targets: [] }
+ * @param plan - { side: "long"|"short", entry, stop, targets: [] }
  */
-function planProblems(plan, ctx) {
-  const out = [];
+function planProblems(/** @type {Plan} */ plan, /** @type {ContextOfOut} */ ctx) {
+  /** @type {string[]} */ const out = [];
   const long = plan.side !== "short";
   const { entry, stop } = plan;
   const targets = (plan.targets || []).filter(num);
@@ -115,7 +115,7 @@ function planProblems(plan, ctx) {
   if (!num(entry) && num(stop) && targets.length && (long ? stop >= targets[0] : stop <= targets[0])) out.push(`the stop ${stop} and the target ${targets[0]} are the wrong way round for a ${long ? "long" : "short"}`);
   const named = [["entry", entry], ["stop", stop], ...targets.map((t) => ["target", t])].filter(([, v]) => num(v));
   const risk = num(entry) && num(stop) ? Math.abs(entry - stop) : null;
-  const close = (a, b) => Math.abs(a - b) <= b * DERIVED;
+  const close = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) <= b * DERIVED;
   for (const [name, v] of named) {
     if (v <= 0) {
       out.push(`the ${name} ${v} is not a price`);
@@ -142,12 +142,12 @@ const SPAN_AFTER = /^[\s-]?(?:day|week|month|year|minute|min\b|period|dma|ema|sm
 const NAME_BEFORE = /\b(?:ema|sma|dma|rsi|adx|macd|atr|top|grade|nifty|sensex|banknifty|average of|score(?: of)?|vix)[\s(-]*(?:at|of|is|near)?\s*$/i;
 
 /** The plain numbers of a sentence: without percentages, counts, times, dates and the names of averages. */
-function plainNumbers(text) {
+function plainNumbers(/** @type {string} */ text) {
   const s = String(text || "")
     .replace(/\d{4}-\d\d-\d\d/g, (m) => " ".repeat(m.length))
     .replace(/\b\d{1,2}:\d\d\b/g, (m) => " ".repeat(m.length))
     .replace(/\b\d{1,2}\s(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s\d{4})?/gi, (m) => " ".repeat(m.length));
-  const out = [];
+  /** @type {{ v: number, i: number, end: number }[]} */ const out = [];
   for (const m of s.matchAll(NUMBER)) {
     const i = m.index;
     const raw = m[0].replace(/,+$/, "");
@@ -167,9 +167,9 @@ const ENTRY_WORD = /\b(?:entry|enter|buy|sell|short|long|above|below|over|under|
 const JOINER = /^[\s,/–-]*(?:and|to|then|or|&)?[\s,/₹–-]*(?:rs\.?\s*)?$/i;
 
 /** The plan written in a sentence ("above 1012.5, stop 1004, targets 1025 and 1032"), as numbers. */
-function planInText(text) {
+function planInText(/** @type {string} */ text) {
   const s = String(text || "");
-  const plan = { entry: null, stop: null, targets: [] };
+  /** @type {{ entry: number | null, stop: number | null, targets: number[] }} */ const plan = { entry: null, stop: null, targets: [] };
   let from = 0;
   let role = null;
   for (const n of plainNumbers(s)) {
@@ -191,7 +191,7 @@ const TICKER = /\b[A-Z][A-Z0-9&-]{2,}\b/g;
 const NOT_A_TICKER = new Set(["VWAP", "RSI", "EMA", "SMA", "DMA", "ATR", "ADX", "MACD", "ORB", "NSE", "BSE", "NIFTY", "BANKNIFTY", "VIX", "BUY", "SELL", "LONG", "SHORT", "STOP", "TARGET", "ENTRY", "NOT", "AND", "THE", "MIS", "IST", "INR", "PDH", "PDL", "LTP", "SL-M", "EXIT", "HOLD", "WAIT", "WATCH", "LIVE"]);
 
 /** The side a plan says in words ("buy at 815, stop 830" is a long with its stop on the wrong side, not a short), or null when it is not plain. */
-function saidSide(line) {
+function saidSide(/** @type {string} */ line) {
   const s = String(line).replace(/\b(?:short|long)(?:er)?[- ]?(?:term|run|covering)\b|\bshort of\b|\b(?:buy|bought)[- ]?back\b|\bbuy to cover\b/gi, " ");
   const long = /\b(?:buy|go long|long (?:entry|above|at|near|from))\b/i.test(s);
   const short = /\bshort(?:s|ing)?\b/i.test(s);
@@ -203,10 +203,10 @@ function saidSide(line) {
  * @param side     "long" | "short" when it is known; otherwise read from the order of the prices
  * @param ordered  false for a position already held, whose trailing stop may stand beyond its entry
  * @param many     the text is about several stocks: a line that names two of them is not read as one plan
- * @param lasts    { SYMBOL: last } — a line on one of them is held to its own price ("buy SBIN at 1450" passed on INFY's figure)
+ * @param lasts - { SYMBOL: last } — a line on one of them is held to its own price ("buy SBIN at 1450" passed on INFY's figure)
  */
-function textPlanProblems(text, ctx, { side = null, ordered: inOrder = true, many = false, lasts = {} } = {}) {
-  const out = [];
+function textPlanProblems(/** @type {string} */ text, /** @type {ContextOfOut} */ ctx, /** @type {{ side?: string | null, ordered?: boolean, many?: boolean, lasts?: Record<string, never> }} */ { side = null, ordered: inOrder = true, many = false, lasts = {} } = {}) {
+  /** @type {string[]} */ const out = [];
   for (const line of String(text || "").split("\n")) {
     if (!STOP_WORD.test(line) && !TARGET_WORD.test(line)) continue;
     const p = planInText(line);
@@ -226,10 +226,10 @@ function textPlanProblems(text, ctx, { side = null, ordered: inOrder = true, man
 const CLAIM = /\b(?:win(?:s|ning|rate)?|won|success\w*|accura\w*|hit[ -]?rate|probab\w*|chance|odds|likel\w*|of the time|historical\w*|strike rate|times out of)\b/i;
 
 /** Percentages said about how often something works which were not in the data. */
-function claimsIn(text, ctx) {
-  const out = [];
+function claimsIn(/** @type {string} */ text, /** @type {ContextOfOut} */ ctx) {
+  /** @type {{ i: number, end: number, text: string }[]} */ const out = [];
   const s = String(text || "");
-  const known = (v) => {
+  const known = (/** @type {number} */ v) => {
     const c = closest(ctx.sent.rates, v);
     return c !== null && Math.abs(c - v) <= 0.6;
   };
@@ -242,7 +242,7 @@ function claimsIn(text, ctx) {
   }
   for (const m of s.matchAll(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine)\s+(?:times\s+)?(?:out of|in every)\s+(\d{1,3}|ten)\b/gi)) {
     const words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-    const v = (x) => (words.indexOf(x.toLowerCase()) > 0 ? words.indexOf(x.toLowerCase()) : Number(x));
+    const v = (/** @type {string} */ x) => (words.indexOf(x.toLowerCase()) > 0 ? words.indexOf(x.toLowerCase()) : Number(x));
     const a = v(m[1]);
     const b = v(m[2]);
     // "7 of 10" may be the desk's own count: both numbers were sent, or their share was
@@ -253,18 +253,18 @@ function claimsIn(text, ctx) {
 }
 
 /** Prices in a sentence (near enough to the last price to be one) that were not in the data. */
-function strangePrices(text, ctx) {
+function strangePrices(/** @type {string} */ text, /** @type {ContextOfOut} */ ctx) {
   if (!num(ctx.last) || ctx.last <= 0) return [];
   const s = String(text || "");
   return plainNumbers(s)
-    .filter((n) => n.v >= ctx.last * 0.6 && n.v <= ctx.last * 1.6)
-    .filter((n) => !/round/i.test(s.slice(Math.max(0, n.i - 24), n.end + 24)))
-    .filter((n) => !wasSent(n.v, ctx))
-    .map((n) => ({ i: n.i, end: n.end, text: s.slice(n.i, n.end) }));
+    .filter((/** @type {{ v: number, i: number, end: number }} */ n) => n.v >= ctx.last * 0.6 && n.v <= ctx.last * 1.6)
+    .filter((/** @type {{ v: number, i: number, end: number }} */ n) => !/round/i.test(s.slice(Math.max(0, n.i - 24), n.end + 24)))
+    .filter((/** @type {{ v: number, i: number, end: number }} */ n) => !wasSent(n.v, ctx))
+    .map((/** @type {{ v: number, i: number, end: number }} */ n) => ({ i: n.i, end: n.end, text: s.slice(n.i, n.end) }));
 }
 
 /** A sentence with everything that was not in the data marked as such. */
-function markText(text, ctx, { prices = true } = {}) {
+function markText(/** @type {string} */ text, /** @type {ContextOfOut} */ ctx, /** @type {{ prices?: boolean }} */ { prices = true } = {}) {
   const s = String(text || "");
   const hits = [...claimsIn(s, ctx), ...(prices ? strangePrices(s, ctx) : [])].sort((a, b) => b.i - a.i);
   let out = s;
@@ -273,9 +273,9 @@ function markText(text, ctx, { prices = true } = {}) {
 }
 
 /** The same for every sentence inside an answer. `skip`: field names left as they are. */
-function markAll(answer, ctx, { skip = [], prices = true } = {}) {
-  const marked = [];
-  const walk = (x) => {
+function markAll(/** @type {string | string[] | Answer} */ answer, /** @type {ContextOfOut} */ ctx, /** @type {{ skip?: string[], prices?: boolean }} */ { skip = [], prices = true } = {}) {
+  /** @type {string[]} */ const marked = [];
+  const walk = (/** @type {string | number | (string | number | { kind: string, price: string, why: string })[] | Answer} */ x) => {
     if (typeof x === "string") {
       const m = markText(x, ctx, { prices });
       marked.push(...m.marked);
@@ -292,8 +292,8 @@ function markAll(answer, ctx, { skip = [], prices = true } = {}) {
  * The notes of a reviewer on a list of candidates: each note is read against its own candidate (so another stock's price can
  * not vouch for it), the sentences on the whole list against everything that was sent.
  */
-function markPicks(answer, input) {
-  const { candidates = [], ...rest } = input || {};
+function markPicks(/** @type {Answer2} */ answer, /** @type {Input} */ input) {
+  /** @type {Partial<NonNullable<typeof input>>} */ const { candidates = [], ...rest } = input || {};
   const by = new Map((Array.isArray(candidates) ? candidates : []).map((c) => [String(c.symbol).toUpperCase(), c]));
   const whole = contextOf(input);
   const picks = (Array.isArray(answer.picks) ? answer.picks : []).map((p) => {
@@ -311,7 +311,7 @@ const PROMISE = /\b(?:guarantee[ds]?|sure[- ]?shot|risk[- ]?free(?! rate)|no ris
 const DENIED = /\b(?:no|not|never|nothing|nobody|none|without|cannot|can't|isn't|aren't|don't|avoid|beware|ignore|nahi|nahin|koi)\b/i;
 
 /** A text without the sentences that promise a result ("guaranteed profit"). One that denies it ("nothing is guaranteed") stays. */
-function withoutPromises(text, note = true) {
+function withoutPromises(/** @type {string} */ text, /** @type {boolean} */ note = true) {
   const s = String(text || "");
   if (!PROMISE.test(s)) return s;
   let dropped = 0;
@@ -332,14 +332,14 @@ function withoutPromises(text, note = true) {
 }
 
 /** Remove from a written answer the sentences that hold a plan which failed (`bad` tells which, else every one), with one plain sentence in their place. */
-function withoutPlanLines(markdown, bad = null, note = PLAN_NOTE) {
-  const planned = (x) => {
+function withoutPlanLines(/** @type {string} */ markdown, /** @type {((l: string) => boolean) | null} */ bad = null, /** @type {string} */ note = PLAN_NOTE) {
+  const planned = (/** @type {string} */ x) => {
     if (!STOP_WORD.test(x) && !TARGET_WORD.test(x)) return false;
     const p = planInText(x);
     return (p.stop !== null || p.targets.length > 0) && (!bad || bad(x));
   };
   let dropped = 0;
-  const kept = [];
+  /** @type {string[]} */ const kept = [];
   for (const line of String(markdown || "").split("\n")) {
     if (!planned(line)) {
       kept.push(line);
@@ -363,16 +363,16 @@ function withoutPlanLines(markdown, bad = null, note = PLAN_NOTE) {
  * Why a plan that went through the strategist's arithmetic (service.js `checkPlan`) can not be shown: its failed checks on the
  * prices, and prices that were not sent. The day's entry window is not about the numbers, so it is left out.
  */
-function checkedPlanProblems(c, ctx) {
+function checkedPlanProblems(/** @type {Shape2 | null} */ c, /** @type {ContextOfOut} */ ctx) {
   if (!c || !c.plan || !c.plan.side) return [];
-  const failed = c.checks.filter((x) => !x.ok && x.name !== "Inside the day's entry window").map((x) => `${x.name.toLowerCase()}: ${x.detail}`);
+  const failed = c.checks.filter((/** @type {{ name: string, ok: boolean, detail: string }} */ x) => !x.ok && x.name !== "Inside the day's entry window").map((/** @type {{ name: string, ok: boolean, detail: string }} */ x) => `${x.name.toLowerCase()}: ${x.detail}`);
   return failed.length ? failed : planProblems(c.plan, ctx);
 }
 
 /* ------------------------------------------------------------------------------------ asking once more */
 
 /** What is added to the request when the plan of the first answer did not pass. */
-const askAgain = (problems) =>
+const askAgain = (/** @type {string[]} */ problems) =>
   `\n\n---\n\nYour previous answer was checked against the data above and its plan did not pass:\n${problems
     .slice(0, 6)
     .map((p) => `- ${p}`)
@@ -383,9 +383,9 @@ const askAgain = (problems) =>
  * fails.
  * @param ask       async (more) => the answer; `more` is added to the end of the request
  * @param problems  (answer) => [reasons], [] when the plan is good or there is none
- * @returns { answer, problems, asked }
+ * Returns { answer, problems, asked }
  */
-async function askTwice(ask, problems) {
+async function askTwice(/** @type {(more: string) => Promise<unknown>} */ ask, /** @type {(a: Shape3) => string[]} */ problems) {
   const first = await ask("");
   const bad = problems(first);
   if (!bad.length) return { answer: first, problems: [], asked: 1 };
@@ -406,14 +406,14 @@ async function askTwice(ask, problems) {
  * The data as JSON that fits: whole sections are left out, the least important first, and a long list loses whole rows.
  * Cutting the text at a character count (what was done before) sent half a number and no word about what was missing.
  * @param sections  an object; its sections in `order` (names, most important first), the others after them in their own order
- * @returns { text, leftOut: [names] }
+ * Returns { text, leftOut: [names] }
  */
-function fitJson(sections, max, order = []) {
-  const json = (x) => JSON.stringify(x === undefined ? null : x);
+function fitJson(/** @type {{ i: number, c: number }[] | Record<string, string | number | boolean | (string | Record<string, string | number | boolean | string[] | SectionRow | null | undefined>)[] | Record<string, string | number | boolean | (string | SectionRow2)[] | Record<string, string | number | boolean | (string | Horizon)[] | Section | null | undefined> | null | undefined> | null | undefined>} */ sections, /** @type {number} */ max, /** @type {string[]} */ order = []) {
+  const json = (/** @type {string | { i: number, c: number }[] | Record<string, string | number | boolean | (string | Record<string, string | number | boolean | string[] | SectionRow | null | undefined>)[] | Record<string, string | number | boolean | (string | SectionRow2)[] | Record<string, string | number | boolean | (string | Horizon)[] | Section | null | undefined> | null | undefined> | null | undefined>} */ x) => JSON.stringify(x === undefined ? null : x);
   const whole = json(sections);
   if (whole.length <= max || !sections || typeof sections !== "object") return { text: whole.length <= max ? whole : json(whole.slice(0, Math.floor(max * 0.8))), leftOut: whole.length <= max ? [] : ["the end of the data"] };
   if (Array.isArray(sections)) {
-    const rows = [];
+    /** @type {{ i: number, c: number }[]} */ const rows = [];
     let n = 2;
     for (const r of sections) {
       const l = json(r).length + 1;
@@ -425,8 +425,8 @@ function fitJson(sections, max, order = []) {
   }
   const names = [...order.filter((k) => k in sections), ...Object.keys(sections).filter((k) => !order.includes(k))];
   const room = max - 300; // for the line that says what was left out
-  const kept = {};
-  const leftOut = [];
+  /** @type {Record<string, string | { i: number, c: number }[] | Kept>} */ const kept = {};
+  /** @type {string[]} */ const leftOut = [];
   let used = 2;
   for (const k of names) {
     const l = json(sections[k]).length + k.length + 4;
@@ -444,9 +444,70 @@ function fitJson(sections, max, order = []) {
 }
 
 /** The same as one text: the JSON, and a line on what was left out. */
-function fitText(sections, max, order = []) {
+function fitText(/** @type {Record<string, string | number | boolean | (string | Record<string, string | number | boolean | string[] | SectionRow | null | undefined>)[] | Record<string, string | number | boolean | (string | SectionRow2)[] | Record<string, string | number | boolean | (string | Horizon)[] | Section | null | undefined> | null | undefined> | null | undefined>} */ sections, /** @type {number} */ max, /** @type {string[]} */ order = []) {
   const f = fitJson(sections, max, order);
   return f.leftOut.length ? `${f.text}\n(Left out because the data was too long: ${f.leftOut.join(", ")}. Say so where it matters; do not guess it.)` : f.text;
 }
 
 module.exports = { checkedPlanProblems, contextOf, wasSent, planProblems, planInText, textPlanProblems, plainNumbers, markText, markAll, markPicks, withoutPlanLines, withoutPromises, askTwice, fitJson, fitText, PLAN_NOTE, MARK, NEAR };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../academy/curriculum").ChScenario} ChScenario */
+/** @typedef {import("../callcard").LiveRow} LiveRow */
+/** @typedef {import("../callcard").LiveTrendRow} LiveTrendRow */
+/** @typedef {import("../evidence").BriefOut} BriefOut */
+/** @typedef {import("../market/callcard").TrendBlockWarning} TrendBlockWarning */
+/** @typedef {import("../market/edge").RecordBase} RecordBase */
+/** @typedef {import("../market/edge").RecordRecent} RecordRecent */
+/** @typedef {import("../market/situation").ForAiCheck} ForAiCheck */
+/** @typedef {import("../market/trendfc").BenchWarning} BenchWarning */
+/** @typedef {import("../market/verdict").VerdictSwingTarget} VerdictSwingTarget */
+/** @typedef {import("../page-review").FiguresYourRecordRowHabits} FiguresYourRecordRowHabits */
+/** @typedef {import("../setup").BriefOptions} BriefOptions */
+/** @typedef {import("../setup").RecordOut} RecordOut */
+/** @typedef {import("../setup").ViewMaxPain} ViewMaxPain */
+/** @typedef {import("../setup").ViewPcr} ViewPcr */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./client").AskDataPlan} AskDataPlan */
+/** @typedef {import("./client").AskData} AskData */
+/** @typedef {import("./decision").SlimProfileRecentNotableDayEvents} SlimProfileRecentNotableDayEvents */
+/** @typedef {import("./providers").ReadJsonOut} ReadJsonOut */
+/** @typedef {import("./providers").ReadJsonPlan} ReadJsonPlan */
+/** @typedef {import("./tradeai").GatherData} GatherData */
+/** @typedef {import("./tradeai").SnapshotDaily} SnapshotDaily */
+/** @typedef {import("./tradeai").SnapshotLevel} SnapshotLevel */
+/** @typedef {import("./tradeai").SnapshotLiveCall} SnapshotLiveCall */
+/** @typedef {import("./tradeai").SnapshotOutlook} SnapshotOutlook */
+/** @typedef {import("./tradeai").SnapshotQuote} SnapshotQuote */
+/** @typedef {import("./tradeai").SnapshotVerdict} SnapshotVerdict */
+/** @typedef {NonNullable<ReturnType<typeof contextOf>>} ContextOfOut */
+/** @typedef {{ symbols?: string[], tools?: string[], asOf?: string | null, lean?: Lean, record?: RecordOut, nifty?: Nifty | null, bank?: null, options?: BriefOptions, pcr?: ViewPcr, maxPain?: ViewMaxPain, vix?: null, flows?: null, buildNow?: null, buildLastSession?: null, highDelivery?: unknown[], fnoBan?: null, available?: boolean, reason?: string, symbol?: string, quote?: SnapshotQuote, liveError?: string, deskForecastNext15min?: BriefOut, liveCall?: SnapshotLiveCall, verdict?: SnapshotVerdict, levels?: SnapshotLevel[], daily?: SnapshotDaily, outlook?: SnapshotOutlook, knowledge?: Knowledge | null, card?: Card, live?: Live, grade?: string, kind?: string, side?: string, winPct?: number, n?: number, scenarios?: ChScenario[], low?: number, high?: number, stop?: number }} XRow */
+/** @typedef {{ label?: string, score?: number, agreement?: number, reasons?: string[], call?: string }} Lean */
+/** @typedef {{ prevClose?: number, last?: number, changePct?: number, daily?: DayBar[], open?: number, high?: number, low?: number, fromOpenPct?: number, dayPosPct?: number }} Nifty */
+/** @typedef {{ vote?: number | null, cautions?: number, notes?: { id: string, topic: string, title: string, stance: string, side: string, text: string }[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge */
+/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
+/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
+/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {{ symbol: string, version?: string, available: boolean, reason?: string, horizons: Horizon[], price?: number, trend?: { available: boolean }, levels?: Levels, range?: { available: boolean } }} Card */
+/** @typedef {{ id?: string, name?: string, direction?: string | null, probability?: number | null, range68?: { low: number, high: number }, entry?: { low: number, high: number } | null, stop?: number | null, targets?: object[], tradeable?: boolean, proven?: boolean, verdict?: string, h?: number, kept?: number, scored?: number, leaning?: number, hitPct?: number | null, band68Pct?: number | null, reading?: string, pts?: number, max?: number, dir?: string, label?: string, basis?: string, ema10?: number, ema30?: number, weak?: boolean, date?: string, distance?: number, longR?: number, ok?: boolean, price?: number, touches?: number, names?: string[], awayPct?: number, holdPct?: number, tests?: number, state?: string, from?: string, to?: string, days?: number, r?: number, t?: string }} Horizon */
+/** @typedef {{ available: boolean, price: number, resistances: object[], supports: object[] }} Levels */
+/** @typedef {{ rows: LiveRow[], trend?: LiveTrendRow[], from?: string | null }} Live */
+/** @typedef {{ grade: string, kind: string, side: string, winPct: number, n: number }} Best */
+/** @typedef {{ avgPct?: number, upPct?: number, low?: number, high?: number, note?: string, n?: number, winPct?: number, winLoPct?: number, expR?: number, expRLo?: number, targetPct?: number, stopPct?: number, fires?: boolean, trades?: number, avgR?: number, t?: number, profitFactor?: number, maxDrawdownR?: number, lastTwoYears?: RecordRecent, takingEveryDay?: RecordBase, entryRef?: number, stop?: number, target?: number, riskPerShare?: number, rr?: number, close?: number }} Shape */
+/** @typedef {{ symbol?: string, side?: string, rank?: number, trades?: number, wins?: number, repeats?: number, habits?: string[], price?: number, last?: number | null, plan?: { stop: number }, available?: boolean, asOf?: string | null, close?: null, atr?: null, best?: Best, warning?: BenchWarning | TrendBlockWarning | null, knowledgeCautions?: null, changePct?: number, rsi?: number, rsiPrev?: number | null, vsVwapPct?: number | null, turnoverCr?: number | null, relTurnover?: number | null, fromHigh52Pct?: number | null, fromLow52Pct?: number | null, exchange?: string, product?: string, quantity?: number, average?: number, pnl?: number, m2m?: number | null, open?: boolean, squareOff?: number | null, date?: string, kind?: string, daysLeft?: number, name?: string }} DataRow */
+/** @typedef {{ name?: string, value?: string, change?: string, asOf?: string, read?: string, date?: string, what?: string, triggered?: boolean, conditionsMet?: string, bias?: string, note?: string, price?: number, horizon?: string, side?: string, entry?: number, stop?: number, target?: number, outcome?: string, r?: number | null, stance?: string, says?: string, from?: string, day?: string, n?: number, avgPct?: number, upPct?: number, id?: string, title?: string, onThisStock?: number, ever?: number, t?: string, c?: number, retPct?: number, events?: string[], trades?: number, vote?: number, weight?: number, reading?: string, symbol?: string, wins?: number, days?: number, net?: number, perTrade?: number, winPct?: number }} DataRow2 */
+/** @typedef {{ name?: string, price?: number, awayPct?: undefined, triggered?: boolean, conditionsMet?: string, bias?: string, note?: string, touches?: number, stance?: string, side?: string, says?: string, from?: string, ok?: boolean, reading?: string, pts?: number, max?: number, dir?: string, label?: string, basis?: string, ema10?: number, ema30?: number, weak?: boolean, r?: number, day?: string, n?: number, avgPct?: number, upPct?: number, id?: string, title?: string, onThisStock?: number, ever?: number, t?: string, c?: number, retPct?: number, events?: string[], state?: string, to?: string, days?: number, outcome?: string, trades?: number, vote?: number, weight?: number, symbol?: string }} XRow2 */
+/** @typedef {{ upper: number, lower: number, toUpperPct?: number, toLowerPct?: number, positionPct?: number }} Circuit */
+/** @typedef {{ horizon?: string, action?: string, side: string, entryType?: string, entry: number | null, stop: number | null, targets: number[], target?: number, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number }} Plan */
+/** @typedef {{ stance?: string, confidence?: string, summary?: string, evidence?: string[], plans?: (AskDataPlan | ReadJsonPlan)[], risks?: string[], would_change_my_mind?: string[], skills_used?: string[], horizon?: string, heading?: string, thesis?: string, live_evidence?: string[], habit_evidence?: string[], conflicts?: unknown[], level_notes?: string, invalidation?: string, watch?: string[], decision?: string, entry?: number, stop?: number, targets?: number[], odds_evidence?: string[], conviction?: string, levels?: { kind: string, price: string, why: string }[], plan?: { long: string, short: string, standAside: string }, events?: string, yourRecord?: string, checklist?: unknown[], planNote?: string, list?: string[], n?: number, kind?: string, price?: string, why?: string, long?: string, short?: string, standAside?: string }} Answer */
+/** @typedef {{ picks: { symbol: string, thesis: string, risk: string }[], summary: string, marketView: string }} Answer2 */
+/** @typedef {{ market: MarketService, candidates: { symbol: string, last: number, plan: { stop: number } }[] }} Input */
+/** @typedef {{ plan: Plan, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: string[] }} Shape2 */
+/** @typedef {{ data: AskData | ReadJsonOut, usage: { inputTokens: number, outputTokens: number, cacheReadTokens: number }, model: string, servedBy: string, provider: string, askedOf: string, contract?: string }} Shape3 */
+/** @typedef {{ date?: string, amount?: number, principal?: number, interest?: number, interestSavedAbout?: number, monthsSooner?: number, note?: string, grade?: string, kind?: string, side?: string, winPct?: number, n?: number, peak?: string, peakAt?: string, booked?: string, bookedAt?: string }} SectionRow */
+/** @typedef {{ name?: string, price?: number, awayPct?: undefined, id?: string, title?: string, onThisStock?: number, ever?: number, outcome?: string, trades?: number, symbol?: string, side?: string, day?: string, wins?: number, days?: number, net?: string, perTrade?: string, winPct?: number, t?: number | null, key?: string, winRate?: number, avg?: string, left?: string }} SectionRow2 */
+/** @typedef {{ value?: number, label?: string, called?: number, right?: number, available?: boolean, price?: number, resistances?: Horizon[], supports?: Horizon[], atr?: number, trades?: number, wins?: number, days?: number, net?: string, perTrade?: string, winPct?: number }} Section */
+/** @typedef {{ symbol: string, habit: string, times: string, fix: string }} RepeatingRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof markAll>>["answer"]> & { best?: unknown[], repeating?: RepeatingRow[] }} MarkAllAnswer */
+/** @typedef {{ last?: number, high?: number, low?: number, vwap?: number, upperCircuit?: number, lowerCircuit?: number, entry?: number, atrPct?: number, supports?: { price: number }[], resistances?: { price: number }[] }} Kept */

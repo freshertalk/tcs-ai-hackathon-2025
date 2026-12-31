@@ -5,7 +5,7 @@ const { Worker, isMainThread, parentPort, workerData } = require("worker_threads
 if (!isMainThread && workerData && workerData.kundali) parentPort.postMessage(require("./chart").buildChart(workerData.birth, workerData.now));
 
 /** @returns a promise of the chart */
-function buildApart(birth, now) {
+function buildApart(/** @type {ReadInputOut} */ birth, /** @type {number} */ now) {
   return new Promise((resolve, reject) => {
     const w = new Worker(__filename, { workerData: { kundali: true, birth, now } });
     w.once("message", (c) => {
@@ -18,3 +18,6 @@ function buildApart(birth, now) {
 }
 
 module.exports = { buildApart };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../kundali-people").ReadInputOut} ReadInputOut */

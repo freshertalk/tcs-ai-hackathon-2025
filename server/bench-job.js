@@ -25,7 +25,7 @@ const HEAP_MB = 2048;
 const JOB_MS = 45 * 60000;
 const AT_ONCE = 200; // kept forecasts to a line
 const WIDE = 450; // as many NIFTY 500 stocks as the bench tries (bench.js _dailyLong)
-const quietly = (fn, other) => {
+const quietly = (/** @type {() => unknown} */ fn, /** @type {unknown[] | null} */ other) => {
   try {
     return fn();
   } catch (_) {
@@ -36,14 +36,14 @@ const quietly = (fn, other) => {
 /* ------------------------------------------------------------------- in the server */
 
 /** Everything the bench reads, one small piece at a time. @returns an async iterator of messages */
-async function* parts(bench, h, uni) {
-  const docs = {};
+async function* parts(/** @type {Bench2} */ bench, /** @type {Shape | null} */ h, /** @type {string[]} */ uni) {
+  /** @type {Record<string, unknown>} */ const docs = {};
   const m = bench.members;
   if (m) await m.refresh().catch((err) => bench.log.error(`[bench] the stocks of past months: ${err.message}`));
   for (const name of [DOC, SB.DOC, LAB.DOC, SLIP]) docs[name] = quietly(() => bench.docs.read(name, null), null);
   yield { k: "start", at: bench.now(), trigger: bench.job.trigger, held: bench.heldAt || "", where: bench.where, uni, who: m ? quietly(() => m.plain(), null) : null, store: Boolean(h), lab: Boolean(bench.lab), docs, holidays: NH.officialLists(), expiries: EXP.learned() };
   if (h) for (const s of uni) yield barsPart(h, s);
-  const have = new Set();
+  /** @type {Set<string>} */ const have = new Set();
   if (typeof bench.long === "function")
     for (const s of uni) {
       const days = quietly(() => bench.long(s), null);
@@ -52,7 +52,7 @@ async function* parts(bench, h, uni) {
       yield { k: "long", s, days };
     }
   if (have.size && typeof bench.wide === "function" && typeof bench.wideSymbols === "function")
-    for (const s of quietly(() => (bench.wideSymbols() || []).filter((x) => x && !have.has(x)).slice(0, WIDE), [])) {
+    for (const s of quietly(() => (bench.wideSymbols() || []).filter((/** @type {string} */ x) => x && !have.has(x)).slice(0, WIDE), [])) {
       const days = quietly(() => bench.wide(s), null);
       if (days && days.length) yield { k: "wide", s, days };
     }
@@ -69,26 +69,26 @@ async function* parts(bench, h, uni) {
  * @param bench  the server's Bench (its job is running)   @param h its history store or null   @param uni the stocks
  * @returns the bench's record
  */
-async function runApart(bench, h, uni, { heapMB = HEAP_MB, maxMs = JOB_MS, file = __filename } = {}) {
+async function runApart(/** @type {Bench2} */ bench, /** @type {Shape} */ h, /** @type {string[]} */ uni, /** @type {{ heapMB?: number, maxMs?: number, file?: string }} */ { heapMB = HEAP_MB, maxMs = JOB_MS, file = __filename } = {}) {
   let learned = false;
-  let rec = null;
+  /** @type {Shape2 | null} */ let rec = null;
   const write = {
-    [DOC]: (v) => {
+    [DOC]: (/** @type {Shape2} */ v) => {
       rec = v;
       bench.docs.write(DOC, v);
     },
-    [SB.DOC]: (v) => {
+    [SB.DOC]: (/** @type {Shape3} */ v) => {
       bench.docs.write(SB.DOC, v);
       if (typeof bench.onShots === "function") bench.onShots(v);
     },
-    [LAB.DOC]: (v) => {
+    [LAB.DOC]: (/** @type {Shape4} */ v) => {
       learned = true;
       if (bench.lab) bench.lab.adopt(v);
     },
   };
   const on = {
-    job: (m) => Object.assign(bench.job, m.job),
-    write: (m) => Object.hasOwn(write, m.name) && write[m.name](m.v),
+    job: (/** @type {{ k: string, job: Job }} */ m) => Object.assign(bench.job, m.job),
+    write: (/** @type {{ k: string, name: string, v: Shape2 }} */ m) => Object.hasOwn(write, m.name) && write[m.name](m.v),
   };
   await runBeside({ file, parts: parts(bench, h, uni), on, log: bench.log, label: "the bench", heapMB, maxMs });
   if (!rec) throw new Error("the bench's own process sent no record");
@@ -105,7 +105,7 @@ async function runApart(bench, h, uni, { heapMB = HEAP_MB, maxMs = JOB_MS, file 
 /* ------------------------------------------------------------------- in the bench's own process */
 
 /** @param messages what parts() yields   @param send (message) → void */
-async function work(messages, send, log) {
+async function work(/** @type {unknown} */ messages, /** @type {unknown} */ send, /** @type {unknown} */ log) {
   const { Bench } = require("./bench");
   const bars = new HandedStore();
   const long = new Map();
@@ -127,12 +127,12 @@ async function work(messages, send, log) {
   NH.setOfficial(start.holidays);
   EXP.learn(start.expiries);
   const docs = {
-    read: (name, other) => (start.docs[name] === undefined || start.docs[name] === null ? other : start.docs[name]),
-    write: (name, v) => {
+    read: (/** @type {string} */ name, /** @type {unknown} */ other) => (start.docs[name] === undefined || start.docs[name] === null ? other : start.docs[name]),
+    write: (/** @type {string} */ name, /** @type {unknown} */ v) => {
       start.docs[name] = v;
       send({ k: "write", name, v });
     },
-    items: (name) => items.get(name) || [],
+    items: (/** @type {string} */ name) => items.get(name) || [],
   };
   const now = () => start.at + (Date.now() - t0);
   const b = new Bench({
@@ -166,3 +166,59 @@ async function work(messages, send, log) {
 if (require.main === module) serve(work);
 
 module.exports = { runApart, work, parts, DOC, HEAP_MB };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./bench").Bench>} Bench2 */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./market/bench").HolmRowChosen} HolmRowChosen */
+/** @typedef {import("./market/bench").HolmRowDrift} HolmRowDrift */
+/** @typedef {import("./market/bench").HolmRowLin} HolmRowLin */
+/** @typedef {import("./market/bench").HolmRowRule} HolmRowRule */
+/** @typedef {import("./market/bench").HolmRowTrees} HolmRowTrees */
+/** @typedef {import("./market/bench").HolmRowV2} HolmRowV2 */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {{ id: string, n: number, from: string, to: string, z: string }} Result */
+/** @typedef {{ record: (s: string) => Result, bars: (s: string) => Bar[], status: () => { stocks: number, running: boolean, fullTo: string } }} Shape */
+/** @typedef {{ at?: string, trigger?: string, universe?: string, held?: string, membership?: string, caution?: string, stocks?: number, calls?: { rule: string, days: Record<string, number[]>, trust: Trust }, version?: string | number, rules?: Rules, sessions?: number, from?: string, to?: string, cut?: string, rows?: Row[], versus?: Versu[], daily?: Daily, daily2?: Daily, dailyYear?: Daily, daily2Year?: Daily, dailyPick?: { used: string, why: string, tried: TriedRow[] }, levels?: Levels, range?: RangeT, wall?: Wall, trend?: RangeT, trendPick?: { used: string, why: string, tried: unknown[] }, forecasts?: Levels, ideas?: Idea[], log?: { at: string, night: string, text: string }[], night?: string, trades?: number, checks?: Checks2, trial?: Trial, race?: Race, setups?: Setup[], bands?: Bands, where?: string, slipPct?: number, bar?: { minShots: number, minDays: number, alpha: number }, available?: boolean, enough?: boolean, reason?: string, shots?: number, tried?: number, passed?: number, kinds?: Kind[], walk?: Walk, exits?: Exits, table?: { fields: string[], rows: Record<string, number[]> }, a?: number }} Shape2 */
+/** @typedef {{ sessions: number, calls: number, hit1: number, chance1: number, hit2: number, chance2: number, net: number, t: number, own: boolean }} Trust */
+/** @typedef {{ version: number, fill: string, slipPct: number, notional: number, exit: string, costs: string, split: number, falseR: number, pass: Pass, seeds: number }} Rules */
+/** @typedef {{ trades: number, sessions: number, t: number, overCoin: number }} Pass */
+/** @typedef {{ id?: string, name?: string, what?: string, verdict?: string, why?: string, skipped?: number, stocks?: number, n: number, earlier?: Row, latest?: Row, coin?: Row, sessions?: number, hitPct?: number, hitRange?: number[], avgR?: number, totalR?: number, profitFactor?: number | null, maxDrawdownR?: number, falsePct?: number, stopPct?: number, targetPct?: number, timePct?: number, t?: number | null, monthsUpPct?: number, months?: Month[], strict?: Strict }} Row */
+/** @typedef {{ month: string, n: number, totalR: number, avgR: number }} Month */
+/** @typedef {{ pass: boolean, p: number | null, family: number, why: string }} Strict */
+/** @typedef {{ id: string, latestAvgR: number, latestTrades: number, latestDrawdownR: number, latestProfitFactor: number, baseline: Baseline, checks: Checks, beats: boolean, ship: string }} Versu */
+/** @typedef {{ id: string, latestAvgR: number, latestDrawdownR: number, latestProfitFactor: number }} Baseline */
+/** @typedef {{ avgR: boolean, passes: boolean, strict: boolean, drawdown: boolean, profitFactor: boolean }} Checks */
+/** @typedef {{ version: string, available: boolean, sessions: number, from: string, to: string, trainedTo: string, stocks: number, rows: Row2[], model: Model2, source?: Source }} Daily */
+/** @typedef {{ id?: string, h: number, name: string, k?: number, model?: Model, walk?: Model, verdict: string, why?: string, strict?: Strict, lambda?: number | null, weights?: Weights, v1?: Model | null, leads?: boolean, lead?: string, edge?: Edge, drift?: HolmRowDrift, lin?: HolmRowLin, v2?: HolmRowV2 | null, rule?: HolmRowRule, chosen?: HolmRowChosen, trees?: HolmRowTrees, calibrated?: boolean }} Row2 */
+/** @typedef {{ n: number, leaning: number, hitPct: number | null, t: number | null, tSample: number, maePct: number, rmsePct: number, rmseSkill: number, band68Pct: number, band90Pct: number, brier: number, brierSkill: number, calibration: object[] }} Model */
+/** @typedef {{ mom: number, rev: number, rel: number, gap: number, vol: number, mkt: number }} Weights */
+/** @typedef {{ windows?: number, dHitPct?: number, t?: number, missSkill: number, tMiss?: number }} Edge */
+/** @typedef {{ version: string, beta: Record<string, number[]>, lambda: Record<string, number | null>, z: Record<string, number[]>, market: ((string | number)[])[], trainedTo: string }} Model2 */
+/** @typedef {{ id: string, label: string, cut: string, from: string, window: string }} Source */
+/** @typedef {{ id: string, label: string, from: string, daily: string, daily2: string, skill: number, skill2: number }} TriedRow */
+/** @typedef {{ version: string | number, available?: boolean, sessions: number, from: string | null, to: string | null, cut: string | null, stocks?: number, rules: Rules2, control?: Control, rows: Row3[], zones?: Row3[] }} Levels */
+/** @typedef {{ version: number, from: string, lean: string, flatPct: number, flat: string, net: string, hit: string, probability: string, band: string, pass: { judged: number, sessions: number, t: number }, split: number }} Rules2 */
+/** @typedef {{ tests: number, holdPct: number, asSupportPct: number, asResistancePct: number, latestHoldPct: number }} Control */
+/** @typedef {{ id?: string, name?: string, family?: string, tests: number, levelTests: number, mirrorTests: number, holdPct: number, mirrorPct: number, edgePct: number, undecidedPct: number, holdRange?: number[], t?: number, sessions?: number, earlier?: Row3, latest?: Row3, verdict?: string, why?: string, strict?: Strict }} Row3 */
+/** @typedef {{ version: string, available: boolean, reason: string, rows: (string[] | Row2)[], model?: null }} RangeT */
+/** @typedef {{ version?: string, available?: boolean, from?: string, to?: string, pct: number, days: number, latelyPct: number, lately: number, worstDay: string, worstPct: number, byTime?: number[][], recent?: { date: string, held: number, n: number }[], stretch?: number, touch?: null, model?: Model3 }} Wall */
+/** @typedef {{ touch: null, wild: unknown[], stretch: number, held: Wall }} Model3 */
+/** @typedef {{ id: string, fact: string, op: string, value: number, side: string | null, expect: string, why: string, by: string, state: string, from: string, days: number }} Idea */
+/** @typedef {{ market: MarketService, daily: Market, volume: Market, room: Market, time: Market }} Checks2 */
+/** @typedef {{ slope: number | null, t: number | null, n: number, days: number, mult: number }} Market */
+/** @typedef {{ use: boolean, days: number, need: number, chosen: number, learned: number, lead: number, t: number }} Trial */
+/** @typedef {{ version: string, available: boolean, days: number, n: number, reason: string }} Race */
+/** @typedef {{ id: string, name: string, n: number, days: number, hitPct: number, usualPct: number, t: number, netPct: number, word: string }} Setup */
+/** @typedef {{ pace: PaceRow[], used: PaceRow[], min: PaceRow[], gap: PaceRow[], own: PaceRow[], vwap: PaceRow[], width: PaceRow[], range: PaceRow[] }} Bands */
+/** @typedef {{ from: number | null, to: number | null, trades: number, avgPct: number | null }} PaceRow */
+/** @typedef {{ key: string, side: string, setup: string, name: string, backdrop: string, n: number, days: number, hitPct: number, lo: number, hi: number, avgR: number, t: number | null, pass: boolean }} Kind */
+/** @typedef {{ warm: number, days: number, calibration: CalibrationRow[], picked: { n: number }, rest: { n: number, hitPct: number, avgR: number } }} Walk */
+/** @typedef {{ from: number, to: number, n: number, days: number, said: number, happened: number, lo: number, hi: number, ok: boolean }} CalibrationRow */
+/** @typedef {{ version: number, cut: string, rule: Rule, rows: Record<string, Row4>, unmeasured: { id: string, name: string, why: string }[] }} Exits */
+/** @typedef {{ trades: number, days: number, t: number, tHold: number, changed: number, changedLate: number }} Rule */
+/** @typedef {{ id: string, name: string, early: EarlyRow[], hold: EarlyRow[], keepEarly: unknown[], ship: string | null }} Row4 */
+/** @typedef {{ id: string, family: string, kind: string, name: string, text: string, n: number, days: number, t: number | null, earlier: object, latest: object, keep: boolean, why: string }} EarlyRow */
+/** @typedef {{ version: number, at: string, where: string, stocks: number, sessions: number, from: string, to: string, slipPct: number, bar: { minShots: number, minDays: number, alpha: number }, available: boolean, enough: boolean, reason: string, shots: number, tried: number, passed: number, kinds: Kind[], walk: Walk, exits: Exits, table: { fields: string[], rows: Record<string, number[]> } }} Shape3 */
+/** @typedef {{ version: string, at: string, ideas: Idea[], log: { at: string, night: string, text: string }[], night: string, sessions: number, trades: number, checks: Checks2, trial: Trial, race: Race, setups: Setup[], bands: Bands }} Shape4 */
+/** @typedef {{ pass: number, total: number, done: number, current: string }} Job */

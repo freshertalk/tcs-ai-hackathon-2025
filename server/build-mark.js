@@ -6,9 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-function commitOf(root) {
+function commitOf(/** @type {string} */ root) {
   const git = path.join(root, ".git");
-  const read = (p) => fs.readFileSync(path.join(git, p), "utf8").trim();
+  const read = (/** @type {string} */ p) => fs.readFileSync(path.join(git, p), "utf8").trim();
   const head = read("HEAD");
   if (!head.startsWith("ref: ")) return head;
   const ref = head.slice(5);
@@ -20,10 +20,10 @@ function commitOf(root) {
   }
 }
 
-const markOf = (commit) => (/^[0-9a-f]{40}$/.test(commit) ? crypto.createHash("sha256").update(`drishti:${commit}`).digest("hex").slice(0, 10) : "");
+const markOf = (/** @type {string} */ commit) => (/^[0-9a-f]{40}$/.test(commit) ? crypto.createHash("sha256").update(`drishti:${commit}`).digest("hex").slice(0, 10) : "");
 
 /** The mark, or "" when the code did not come from git. */
-function buildMark(root = path.join(__dirname, "..")) {
+function buildMark(/** @type {string} */ root = path.join(__dirname, "..")) {
   try {
     return markOf(commitOf(root));
   } catch (_) {
@@ -35,7 +35,7 @@ function buildMark(root = path.join(__dirname, "..")) {
  * The mark of the last deploy that finished (deploy/stock-deploy.sh writes its commit). A change of the site's files alone does not
  * restart the server, so the process keeps its older mark while the site is already new (30 Dec 2026). "" when nothing says.
  */
-function siteMark(root = path.join(__dirname, "..")) {
+function siteMark(/** @type {string} */ root = path.join(__dirname, "..")) {
   try {
     return markOf(fs.readFileSync(path.join(root, ".git", "stock-deploy-last"), "utf8").trim());
   } catch (_) {

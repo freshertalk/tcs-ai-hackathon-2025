@@ -9,12 +9,12 @@
 const NETWORK = /fetch failed|failed to fetch|network|terminated|socket|aborted|other side closed/i;
 
 /** True for an error made by this server's own code. */
-function isOwnFault(err) {
+function isOwnFault(/** @type {Error} */ err) {
   if (err instanceof RangeError || err instanceof ReferenceError) return true;
   return err instanceof TypeError && !err.cause && !NETWORK.test(String(err.message || ""));
 }
 
 /** Where it happened, for the log: the message and the first lines of the stack. */
-const whereOf = (err) => String((err && err.stack) || err).split("\n").slice(0, 4).map((s) => s.trim()).join(" | ");
+const whereOf = (/** @type {Error} */ err) => String((err && err.stack) || err).split("\n").slice(0, 4).map((s) => s.trim()).join(" | ");
 
 module.exports = { isOwnFault, whereOf };

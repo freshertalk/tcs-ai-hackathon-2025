@@ -37,11 +37,10 @@ const NEXT = 570; // a plan for a session that has not begun is one for 9:30
 const LAST_ENTRY = 885; // 2:45 PM
 const MORNING = 11 * 60; // until then a trade that does not pay is the stock's doing, not the hour's
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("../figures");
 
 /** One side's reach until the close, as a share of the price (wall.js: a move that far comes on about 9 days in 100), from the daily range alone. */
-function reachFor({ entry, atr, min = NEXT, left = null }) {
+function reachFor(/** @type {{ entry: number, atr: number, min?: number, left?: number | null }} */ { entry, atr, min = NEXT, left = null }) {
   if (!(entry > 0) || !(atr > 0)) return null;
   const pace = WALL.paceAt(min);
   const whole = (REACH_ATR * pace * atr) / entry;
@@ -52,12 +51,12 @@ function reachFor({ entry, atr, min = NEXT, left = null }) {
  * The nearest a stop may be, ₹.
  * @param value the order's size in ₹, for its charges
  */
-function minRisk({ entry, atr, value = COSTS.VALUE, symbol = null, min = null }) {
+function minRisk(/** @type {{ entry: number, atr: number, value?: number, symbol?: string | null, min?: number | null }} */ { entry, atr, value = COSTS.VALUE, symbol = null, min = null }) {
   return Math.max(MIN_STOP * (atr > 0 ? atr : 0), COSTS.perShare(entry, { value, symbol, min }) / COST_SHARE, 2 * bandTick(entry));
 }
 
 /** Whether a target `goes` ₹ away pays for a risk of `risk` ₹. */
-const enough = (goes, risk, cost) => goes / risk >= MIN_RR - 0.005 && (goes - cost) / (risk + cost) >= MIN_REWARD - 0.005;
+const enough = (/** @type {number} */ goes, /** @type {number} */ risk, /** @type {number} */ cost) => goes / risk >= MIN_RR - 0.005 && (goes - cost) / (risk + cost) >= MIN_REWARD - 0.005;
 
 /**
  * A trade's levels, or why there is none.
@@ -66,9 +65,9 @@ const enough = (goes, risk, cost) => goes / risk >= MIN_RR - 0.005 && (goes - co
  * @param min the minute of the day (9:30 for a session to come) @param reach wall.js reachOf when it is known, else worked out from atr
  * @param left minutes the trade is given, when it is not held to the close @param natural a target of the idea's own (VWAP, yesterday's close)
  * @param symbol the stock, where the caller knows it: the cost then counts its own spread at that hour (market/costs.js slipFor)
- * @returns { ok, why: null | "late" | "wide" | "quiet", side, entry, stop, risk, riskPct, targets: [₹, ₹], rr, rrNet (after costs), costPct, costR, widened }
+ * Returns { ok, why: null | "late" | "wide" | "quiet", side, entry, stop, risk, riskPct, targets: [₹, ₹], rr, rrNet (after costs), costPct, costR, widened }
  */
-function planOf({ side, entry, stop = null, atr, min = NEXT, reach = null, left = null, natural = null, value = COSTS.VALUE, symbol = null } = {}) {
+function planOf(/** @type {PlanOfArgs} */ { side, entry, stop = null, atr, min = NEXT, reach = null, left = null, natural = null, value = COSTS.VALUE, symbol = null } = {}) {
   const s = side === "long" ? 1 : side === "short" ? -1 : 0;
   if (!s || !(entry > 0) || !(atr > 0)) return null;
   const usual = num(reach) && reach > 0 ? reach : reachFor({ entry, atr, min, left });
@@ -90,7 +89,7 @@ function planOf({ side, entry, stop = null, atr, min = NEXT, reach = null, left 
   // a trade held for minutes ends by its clock, not at its target: the reward rule is for one held to the close
   const ok = num(left) ? targets.length > 0 : enough(rr * risk, risk, cost);
   // what is to blame: the stock, when the nearest sound stop did not pay at 9:30 either; the hour, when it no longer does; else this stop
-  const pays = (goes) => enough(goes * TARGETS[0] * entry, least, cost);
+  const pays = (/** @type {number} */ goes) => enough(goes * TARGETS[0] * entry, least, cost);
   // 1 Jan 2027: before 11:00 it is still the stock. One that paid at 9:30 and no longer at 9:40 was told "too little of the day is left"
   const why = () => (!pays(reachFor({ entry, atr })) || (!pays(usual) && min < MORNING) ? "quiet" : !pays(usual) ? "late" : "wide");
   return {
@@ -114,7 +113,7 @@ function planOf({ side, entry, stop = null, atr, min = NEXT, reach = null, left 
  * The last minute at which a plan drawn for 9:30 may still be entered: until then a strong run still pays for the risk.
  * @param plan planOf's, or { entry, risk } @returns the minute of the day (570 to 885)
  */
-function goodUntil({ entry, risk, atr, value = COSTS.VALUE }) {
+function goodUntil(/** @type {{ entry: number, risk: number, atr: number, value?: number }} */ { entry, risk, atr, value = COSTS.VALUE }) {
   const cost = COSTS.perShare(entry, { value });
   let last = NEXT;
   for (let m = NEXT; m <= LAST_ENTRY; m += 5) {
@@ -126,11 +125,15 @@ function goodUntil({ entry, risk, atr, value = COSTS.VALUE }) {
 }
 
 /** Why there is no plan, in words. */
-const WHY = {
+/** @type {Record<string, string>} */ const WHY = {
   wide: "The stop this idea needs is so far away that even a strong run from here would earn less than 1.5 times what it risks.",
   late: "Too little of the day is left: even a strong run from here would earn less than 1.5 times what the smallest sound stop risks.",
   quiet: "This stock moves too little in a day: even a strong run from here would earn less than 1.5 times what the smallest sound stop risks.",
 };
-const whyNot = (p) => (!p || p.ok ? "" : WHY[p.why] || WHY.late);
+const whyNot = (/** @type {Shape} */ p) => (!p || p.ok ? "" : WHY[p.why] || WHY.late);
 
 module.exports = { VERSION, MIN_STOP, TARGETS, MIN_REWARD, MIN_RR, REACH_ATR, NEXT, LAST_ENTRY, minRisk, planOf, goodUntil, whyNot };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ side: string, entry: number, stop?: number | null, atr: number, min?: number, reach?: number | null, left?: number | null, natural?: number | null, value?: number, symbol?: string | null }} PlanOfArgs */
+/** @typedef {{ ok?: boolean, why: string | null, side?: string, entry?: number, stop?: number, risk?: number, riskPct?: number, targets?: number[], rr?: number, rrNet?: number, costPct?: number, costR?: number, widened?: boolean }} Shape */

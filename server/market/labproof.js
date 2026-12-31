@@ -17,11 +17,10 @@ const { pOfT } = require("./bench");
 const { RULE: STAND } = require("./standing");
 
 const RULES = { split: 0.6, first: 50, again: 20, q: 0.05, minTrades: 30, minDays: STAND.minDays, minT: STAND.minT, keep: 500 };
-const r3 = (x) => Math.round(x * 1000) / 1000;
-const r2 = (x) => Math.round(x * 100) / 100;
+const { round3: r3, round2: r2 } = require("../figures");
 
 /** Trades → { date: { key: [n, won, sum R, sum gross R] } }, added into `into`. */
-function addTrades(into, trades) {
+function addTrades(/** @type {Record<string, Record<string, number[]>>} */ into, /** @type {Trade[]} */ trades) {
   for (const t of trades) {
     const day = into[t.date] || (into[t.date] = {});
     const x = day[`${t.id}:${t.side}`] || (day[`${t.id}:${t.side}`] = [0, 0, 0, 0]);
@@ -34,8 +33,8 @@ function addTrades(into, trades) {
 }
 
 /** One set-up and side over the sessions in [from, to): trades, sessions, share won, average R, and t with whole sessions counted. */
-function figures(days, key, { from = "", to = "9999" } = {}) {
-  const rows = [];
+function figures(/** @type {Record<string, { s: number, k: Record<string, number[]> }>} */ days, /** @type {string} */ key, /** @type {{ from?: string, to?: string }} */ { from = "", to = "9999" } = {}) {
+  /** @type {number[][]} */ const rows = [];
   for (const [date, d] of Object.entries(days)) if (date >= from && date < to && d.k[key]) rows.push(d.k[key]);
   const n = rows.reduce((a, x) => a + x[0], 0);
   if (!n) return { n: 0, days: 0, winPct: null, avgR: null, avgGrossR: null, t: null };
@@ -48,13 +47,13 @@ function figures(days, key, { from = "", to = "9999" } = {}) {
 }
 
 /** The earlier sessions choose: null until there are enough sessions for both parts. */
-function choose(days) {
+function choose(/** @type {Record<string, { s: number, k: Record<string, number[]> }>} */ days) {
   const dates = Object.keys(days).sort();
   if (dates.length < RULES.first) return null;
   const cut = dates[Math.floor(dates.length * RULES.split)];
-  const keys = new Set();
+  /** @type {Set<string>} */ const keys = new Set();
   for (const d of Object.values(days)) for (const k of Object.keys(d.k)) keys.add(k);
-  const claims = {};
+  /** @type {Record<string, Shape>} */ const claims = {};
   for (const k of [...keys].sort()) {
     const e = figures(days, k, { to: cut });
     if (e.n) claims[k] = { ...e, claim: e.n < RULES.minTrades || !e.avgR ? null : e.avgR > 0 ? "pays" : "loses" };
@@ -63,11 +62,11 @@ function choose(days) {
 }
 
 /** The later sessions answer. @param look which look this is (1, 2, …) */
-function answer(days, choice, look = 1) {
+function answer(/** @type {Record<string, { s: number, k: Record<string, number[]> }>} */ days, /** @type {ChooseOut} */ choice, /** @type {number} */ look = 1) {
   const later = Object.keys(days)
     .filter((d) => d >= choice.cut)
     .sort();
-  const rows = {};
+  /** @type {Record<string, Shape>} */ const rows = {};
   for (const [k, c] of Object.entries(choice.claims)) {
     const x = figures(days, k, { from: choice.cut });
     const p = c.claim && x.days > 1 && x.t !== null ? pOfT(c.claim === "pays" ? x.t : -x.t, x.days - 1) : null;
@@ -92,9 +91,10 @@ function answer(days, choice, look = 1) {
 
 /**
  * The record brought up to date: the choice made once, the later sessions looked at when it is time.
- * @param rec { days, choice, answer }   @returns the same shape, a new object when something was decided
+ * @param rec - { days, choice, answer }   @returns the same shape, a new object when something was decided
+ * @returns {DecideResult}
  */
-function decide(rec) {
+function decide(/** @type {ProofOut} */ rec) {
   const choice = rec.choice || choose(rec.days);
   if (!choice) return rec;
   const later = Object.keys(rec.days).filter((d) => d >= choice.cut).length;
@@ -103,10 +103,10 @@ function decide(rec) {
   return { ...rec, choice, answer: answer(rec.days, choice, last ? last.look + 1 : 1) };
 }
 
-const R = (x) => `${x > 0 ? "+" : ""}${x}R`;
-const few = (n, word) => `${n.toLocaleString("en-IN")} ${word}${n === 1 ? "" : "s"}`;
+const R = (/** @type {number} */ x) => `${x > 0 ? "+" : ""}${x}R`;
+const few = (/** @type {number} */ n, /** @type {string} */ word) => `${n.toLocaleString("en-IN")} ${word}${n === 1 ? "" : "s"}`;
 /** One set-up's record in plain words. @param x answer().rows[key], or nothing */
-function words(x) {
+function words(/** @type {Shape | null} */ x) {
   if (!x || !x.n) return "not yet measured on sessions that did not choose it";
   const rec = `${R(x.avgR)} a trade after costs, ${x.winPct}% won (${few(x.n, "trade")}, ${few(x.days, "later session")})`;
   if (x.proof === "losing") return `has lost money here: ${rec}`;
@@ -115,3 +115,11 @@ function words(x) {
 }
 
 module.exports = { RULES, addTrades, figures, choose, answer, decide, words };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../setuplab").ProofOut} ProofOut */
+/** @typedef {{ symbol: string, id: string, side: string, date: string, min: number, how: string, rr: number, R: number, grossR: number, costR: number, hold?: number }} Trade */
+/** @typedef {NonNullable<ReturnType<typeof choose>>} ChooseOut */
+/** @typedef {{ n: number, days: number, winPct: number, avgR: number, proof?: string, avgGrossR?: number, t?: number | null, claim?: string | null, p: number | null }} Shape */
+/** @typedef {{ days: Record<string, { s: number, k: Record<string, number[]> }>, choice?: ChooseOut | null, answer?: AnswerOut | null, rule?: string, slip?: number, at?: string, membership?: string, year?: string }} DecideResult */
+/** @typedef {NonNullable<ReturnType<typeof answer>>} AnswerOut */

@@ -14,17 +14,17 @@
 
 const OLD = "ai/tradeai.json";
 const INDEX = "tradeai/index.json";
-const recName = (id) => `tradeai/chats/${id}.json`;
+const recName = (/** @type {string} */ id) => `tradeai/chats/${id}.json`;
 const MAX_CONVS = 300; // per person: beyond this the oldest unpinned chat goes
 const ID_RE = /^[a-f0-9]{6,32}$/;
 
-const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const meta = (c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, pinned: Boolean(c.pinned), count: c.count || (c.messages || []).length, preview: c.preview || "", ...(c.temp ? { temp: true } : {}) });
-const order = (a, b) => (Boolean(b.pinned) - Boolean(a.pinned)) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+const escapeRe = (/** @type {unknown} */ s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const meta = (/** @type {Shape} */ c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, pinned: Boolean(c.pinned), count: c.count || (c.messages || []).length, preview: c.preview || "", ...(c.temp ? { temp: true } : {}) });
+const order = (/** @type {MetaOut} */ a, /** @type {MetaOut} */ b) => (Boolean(b.pinned) - Boolean(a.pinned)) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 const notFound = () => Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
 
 class ChatStore {
-  constructor(docs) {
+  constructor(/** @type {FileDocs} */ docs) {
     this.docs = docs;
     this.col = docs && docs.kind === "mongodb" && docs.db ? docs.db.collection("tradeai_chats") : null;
     this.kind = this.col ? "mongodb" : "records";
@@ -54,20 +54,20 @@ class ChatStore {
     return Array.isArray(d && d.convs) ? d.convs : [];
   }
 
-  async _put(c) {
+  async _put(/** @type {Shape} */ c) {
     const doc = { ...c, count: (c.messages || []).length };
     if (this.col) {
       await this.col.replaceOne({ _id: doc.id }, { ...doc, _id: doc.id }, { upsert: true });
       return;
     }
     this.docs.write(recName(doc.id), doc);
-    const idx = this._index().filter((x) => x.id !== doc.id);
+    const idx = this._index().filter((/** @type {ReadConv} */ x) => x.id !== doc.id);
     idx.push({ ...meta(doc), owner: doc.owner });
     this.docs.write(INDEX, { convs: idx });
   }
 
   /** Someone's chats, pinned first then newest; q searches titles and messages. */
-  async list(owner, { q = "" } = {}) {
+  async list(/** @type {string} */ owner, /** @type {{ q?: string }} */ { q = "" } = {}) {
     await this.ready();
     const query = String(q || "").trim().slice(0, 80);
     if (this.col) {
@@ -79,7 +79,7 @@ class ChatStore {
       const rows = await this.col.find(filter, { projection: { messages: 0 } }).sort({ pinned: -1, updatedAt: -1 }).limit(MAX_CONVS).toArray();
       return rows.map((r) => meta({ ...r, id: r.id || r._id }));
     }
-    let rows = this._index().filter((x) => x.owner === owner);
+    let rows = this._index().filter((/** @type {ReadConv} */ x) => x.owner === owner);
     if (query) {
       const needle = query.toLowerCase();
       rows = rows.filter((x) => {
@@ -91,8 +91,11 @@ class ChatStore {
     return rows.map(meta).sort(order);
   }
 
-  /** One chat with its messages, or null. */
-  async get(id, owner) {
+  /**
+   * One chat with its messages, or null.
+   * @returns {Promise<Shape | null>}
+   */
+  async get(/** @type {string} */ id, /** @type {string} */ owner) {
     await this.ready();
     if (!ID_RE.test(String(id))) return null;
     if (this.col) {
@@ -105,14 +108,14 @@ class ChatStore {
     return c && c.owner === owner ? c : null;
   }
 
-  async need(id, owner) {
+  async need(/** @type {string} */ id, /** @type {string} */ owner) {
     const c = await this.get(id, owner);
     if (!c) throw notFound();
     return c;
   }
 
   /** Save a chat (new or changed); beyond MAX_CONVS a person's oldest unpinned chat is deleted. */
-  async put(c) {
+  async put(/** @type {Shape} */ c) {
     await this.ready();
     await this._put(c);
     const mine = await this.list(c.owner);
@@ -123,7 +126,7 @@ class ChatStore {
   }
 
   /** Delete a chat from the database. True when it was there. */
-  async remove(id, owner) {
+  async remove(/** @type {string} */ id, /** @type {string} */ owner) {
     await this.ready();
     if (!ID_RE.test(String(id))) return false;
     if (this.col) {
@@ -139,3 +142,11 @@ class ChatStore {
 }
 
 module.exports = { ChatStore, ID_RE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("../types/records").Stored} ReadConv */
+/** @typedef {import("./tradeai").AnswerOut} AnswerOut */
+/** @typedef {{ id: string, owner: string, title: string, createdAt: string, updatedAt: string, pinned: boolean, messages?: Message[], count?: number, preview?: string, trade?: { chat: string, chats: string[] }, temp?: boolean }} Shape */
+/** @typedef {{ id: string, role: string, text: string, at: string, reply?: AnswerOut }} Message */
+/** @typedef {NonNullable<ReturnType<typeof meta>>} MetaOut */

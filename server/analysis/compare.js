@@ -19,21 +19,20 @@
 
 const { FLAGS, RULES } = require("./lab");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const sum = (xs, f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
-const avg = (xs) => (xs.length ? sum(xs, (x) => x) / xs.length : null);
-const rs = (x) => (num(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
+const { num, r2 } = require("../figures");
+const sum = (/** @type {(number | Shape)[]} */ xs, /** @type {(x: number) => number} */ f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
+const avg = (/** @type {number[]} */ xs) => (xs.length ? sum(xs, (x) => x) / xs.length : null);
+const rs = (/** @type {number} */ x) => (num(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 const IST = 5.5 * 3600 * 1000;
-const hourOf = (ms) => new Date(ms + IST).getUTCHours();
-const minuteOf = (ms) => {
+const hourOf = (/** @type {number} */ ms) => new Date(ms + IST).getUTCHours();
+const minuteOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes() - 555; // minutes after 9:15
 };
-const dayLabel = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+const dayLabel = (/** @type {string} */ d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** One concrete rule for each habit. */
-const ACTION = {
+/** @type {Record<string, string>} */ const ACTION = {
   revenge: "After a losing exit, wait 15 minutes before the next entry. The order ticket warns you when you come back sooner — stop when it does.",
   afterStop: "When the day's loss reaches the daily stop, the day is over. Switch on “lock new trades at the stop” in the Risk guard so the desk refuses the next order.",
   afterTarget: "At the day's target, stop — or go on at half size with the stop at break-even. The Goal pill tells you the moment it is reached.",
@@ -48,12 +47,12 @@ const ACTION = {
 };
 
 /** The figures of one day's lab that are compared. */
-function dayStats(lab) {
+function dayStats(/** @type {Lab} */ lab) {
   const t = lab.trades || [];
-  const wins = t.filter((x) => x.net > 0);
-  const losses = t.filter((x) => x.net < 0);
-  const replayed = t.filter((x) => x.read);
-  const against = replayed.filter((x) => x.flags.includes("againstVwap")).length;
+  const wins = t.filter((/** @type {Shape} */ x) => x.net > 0);
+  const losses = t.filter((/** @type {Shape} */ x) => x.net < 0);
+  const replayed = t.filter((/** @type {Shape} */ x) => x.read);
+  const against = replayed.filter((/** @type {Shape} */ x) => x.flags.includes("againstVwap")).length;
   return {
     date: lab.date,
     trades: t.length,
@@ -62,40 +61,40 @@ function dayStats(lab) {
     capture: lab.summary.capture,
     efficiency: lab.summary.efficiency ?? null,
     winRate: t.length ? Math.round((wins.length / t.length) * 100) : null,
-    holdWin: wins.length ? Math.round(avg(wins.map((x) => x.holdMin))) : null,
-    holdLoss: losses.length ? Math.round(avg(losses.map((x) => x.holdMin))) : null,
-    firstMin: t.length ? minuteOf(Math.min(...t.map((x) => x.entryAt))) : null,
+    holdWin: wins.length ? Math.round(avg(wins.map((/** @type {Shape} */ x) => x.holdMin))) : null,
+    holdLoss: losses.length ? Math.round(avg(losses.map((/** @type {Shape} */ x) => x.holdMin))) : null,
+    firstMin: t.length ? minuteOf(Math.min(...t.map((/** @type {Shape} */ x) => x.entryAt))) : null,
     againstShare: replayed.length ? against / replayed.length : 0,
-    major: (lab.flags || []).filter((f) => f.major).reduce((a, f) => a + f.count, 0),
-    flagIds: (lab.flags || []).map((f) => f.id),
+    major: (lab.flags || []).filter((/** @type {Flag} */ f) => f.major).reduce((/** @type {number} */ a, /** @type {Flag} */ f) => a + f.count, 0),
+    flagIds: (lab.flags || []).map((/** @type {Flag} */ f) => f.id),
   };
 }
 
 /** How one of today's trades was taken, for finding the earlier ones like it. */
-function shape(t) {
-  const r = t.read || {};
+function shape(/** @type {Shape} */ t) {
+  /** @type {Partial<NonNullable<typeof t.read>>} */ const r = t.read || {};
   return { side: t.side, hour: hourOf(t.entryAt), vwap: !num(r.vsVwapPct) ? null : (t.side === "long" ? r.vsVwapPct >= 0 : r.vsVwapPct <= 0) ? "with" : "against", orBreak: r.orBreak === true, chased: t.flags.includes("chased"), symbol: t.symbol };
 }
-const alike = (a, b) => a.side === b.side && Math.abs(a.hour - b.hour) <= 1 && a.vwap !== null && a.vwap === b.vwap && a.orBreak === b.orBreak;
-const describe = (x) => `${x.side === "long" ? "Longs" : "Shorts"} ${x.vwap === "with" ? "with" : "against"} VWAP${x.orBreak ? " on an opening-range break" : ""} around ${x.hour > 12 ? x.hour - 12 : x.hour} ${x.hour >= 12 ? "PM" : "AM"}`;
+const alike = (/** @type {ShapeOut} */ a, /** @type {ShapeOut} */ b) => a.side === b.side && Math.abs(a.hour - b.hour) <= 1 && a.vwap !== null && a.vwap === b.vwap && a.orBreak === b.orBreak;
+const describe = (/** @type {ShapeOut} */ x) => `${x.side === "long" ? "Longs" : "Shorts"} ${x.vwap === "with" ? "with" : "against"} VWAP${x.orBreak ? " on an opening-range break" : ""} around ${x.hour > 12 ? x.hour - 12 : x.hour} ${x.hour >= 12 ? "PM" : "AM"}`;
 
 /**
  * @param today    the lab of the day being read (labDay's result)
  * @param history  the labs of earlier days, any order
  */
-function compareDay(today, history = []) {
+function compareDay(/** @type {Lab} */ today, /** @type {Lab[]} */ history = []) {
   const past = history.filter((l) => l && l.date < today.date && l.trades && l.trades.length).sort((a, b) => (a.date < b.date ? 1 : -1));
   const t = dayStats(today);
   const ps = past.map(dayStats);
   const enough = ps.length >= 3;
-  const mean = (k) => {
+  const mean = (/** @type {string} */ k) => {
     const v = ps.map((x) => x[k]).filter(num);
     return v.length ? avg(v) : null;
   };
   const baseline = { days: ps.length, trades: r2(mean("trades")), net: r2(mean("net")), score: Math.round(mean("score") ?? NaN) || null, capture: Math.round(mean("capture") ?? NaN) || null, efficiency: Math.round(mean("efficiency") ?? NaN) || null, winRate: Math.round(mean("winRate") ?? NaN) || null, holdWin: Math.round(mean("holdWin") ?? NaN) || null, holdLoss: Math.round(mean("holdLoss") ?? NaN) || null };
 
   /* ---- today against the usual */
-  const row = (id, name, unit, margin, higherIsBetter = true) => {
+  const row = (/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ unit, /** @type {number} */ margin, /** @type {boolean} */ higherIsBetter = true) => {
     const a = t[id];
     const b = baseline[id];
     let better = null;
@@ -106,12 +105,12 @@ function compareDay(today, history = []) {
 
   /* ---- the habits: what to prevent */
   const histTrades = past.flatMap((l) => l.trades);
-  const prevent = [];
-  const keep = [];
+  /** @type {PreventRow[]} */ const prevent = [];
+  /** @type {{ id: string, text: string, weight: number }[]} */ const keep = [];
   for (const [id, f] of Object.entries(FLAGS)) {
-    const now = (today.flags || []).find((x) => x.id === id);
+    const now = (today.flags || []).find((/** @type {Flag} */ x) => x.id === id);
     const hx = histTrades.filter((x) => x.flags.includes(id));
-    const days = past.filter((l) => (l.flags || []).some((x) => x.id === id)).length;
+    const days = past.filter((l) => (l.flags || []).some((/** @type {Flag} */ x) => x.id === id)).length;
     const hist = { count: hx.length, net: r2(sum(hx, (x) => x.net)), days, wins: hx.filter((x) => x.net > 0).length };
     const recurring = hx.length >= 3 && hist.net < 0 && ps.length > 0 && days / ps.length >= 0.3;
     if (now || recurring) {
@@ -130,7 +129,7 @@ function compareDay(today, history = []) {
     keep.push({ id: `better-${v.id}`, text: `${v.name}: ${v.unit === "₹" ? rs(v.today) : `${v.today}${v.unit}`} today against your usual ${v.unit === "₹" ? rs(v.usual) : `${v.usual}${v.unit}`}. Whatever you did differently today, do it again.`, weight: 500 });
   }
   const all = [...histTrades, ...(today.trades || [])].filter((x) => x.read);
-  const ctx = (name, pred) => {
+  const ctx = (/** @type {string} */ name, /** @type {(x: Shape) => boolean} */ pred) => {
     const xs = all.filter(pred);
     const net = sum(xs, (x) => x.net);
     const wins = xs.filter((x) => x.net > 0).length;
@@ -139,19 +138,19 @@ function compareDay(today, history = []) {
   ctx("Entering with VWAP (longs above it, shorts below)", (x) => num(x.read.vsVwapPct) && !x.flags.includes("againstVwap"));
   ctx("Trading the opening-range break", (x) => x.read.orBreak === true);
   ctx("Trades with no habit flagged", (x) => x.flags.length === 0);
-  for (const x of (today.trades || []).filter((y) => y.read && y.read.coach && y.read.coach.exit && y.read.coach.exit.said)) {
+  for (const x of (today.trades || []).filter((/** @type {Shape} */ y) => y.read && y.read.coach && y.read.coach.exit && y.read.coach.exit.said)) {
     if (Math.abs(x.read.coach.gapMin) <= 3 && x.net > 0) keep.push({ id: `coach-${x.key}`, text: `${x.symbol}: you left within ${Math.abs(x.read.coach.gapMin)} minute${Math.abs(x.read.coach.gapMin) === 1 ? "" : "s"} of the exit coach's EXIT NOW (${x.read.coach.exit.clock}) and kept ${rs(x.net)}. That is the discipline.`, weight: x.net });
   }
   let clean = 0;
   for (const l of [today, ...past]) {
-    if ((l.flags || []).some((f) => f.major)) break;
+    if ((l.flags || []).some((/** @type {Flag} */ f) => f.major)) break;
     clean += 1;
   }
   if (clean >= 2) keep.push({ id: "streak", text: `${clean} trading days in a row without a costly habit (revenge, trading past the stop or the target, over-trading, a held loser). Protect the streak.`, weight: 1000 });
-  keep.sort((a, b) => b.weight - a.weight);
+  keep.sort((/** @type {{ id: string, text: string, weight: number }} */ a, /** @type {{ id: string, text: string, weight: number }} */ b) => b.weight - a.weight);
 
   /* ---- the earlier days most like this one */
-  const vec = (x) => [Math.min(2, x.trades / 6), (x.firstMin ?? 60) / 375, x.againstShare, Math.min(1, x.major / 3), x.net > 0 ? 1 : x.net < 0 ? -1 : 0, (x.capture ?? 40) / 100];
+  const vec = (/** @type {DayStatsOut} */ x) => [Math.min(2, x.trades / 6), (x.firstMin ?? 60) / 375, x.againstShare, Math.min(1, x.major / 3), x.net > 0 ? 1 : x.net < 0 ? -1 : 0, (x.capture ?? 40) / 100];
   const W = [1, 0.6, 0.8, 1, 0.7, 0.5];
   const tv = vec(t);
   const similarDays = ps
@@ -163,15 +162,15 @@ function compareDay(today, history = []) {
     .slice(0, 3)
     .filter((y) => y.d <= 1.1)
     .map(({ x }) => {
-      const shared = x.flagIds.filter((id) => t.flagIds.includes(id) && FLAGS[id].major).map((id) => FLAGS[id].name.toLowerCase());
+      const shared = x.flagIds.filter((/** @type {string} */ id) => t.flagIds.includes(id) && FLAGS[id].major).map((/** @type {string} */ id) => FLAGS[id].name.toLowerCase());
       return { date: x.date, label: dayLabel(x.date), trades: x.trades, net: x.net, score: x.score, capture: x.capture, shared, text: `${dayLabel(x.date)}: ${x.trades} trade${x.trades === 1 ? "" : "s"}, ${rs(x.net)} net, score ${x.score ?? "—"}${shared.length ? ` — the same ${shared.join(" and ")}` : ""}.` };
     });
 
   /* ---- the earlier trades taken the same way */
   const hist = histTrades.filter((x) => x.read).map((x) => ({ x, sh: shape(x) }));
-  const seen = new Set();
-  const similarTrades = [];
-  for (const tr of (today.trades || []).filter((x) => x.read)) {
+  /** @type {Set<string>} */ const seen = new Set();
+  /** @type {SimilarTrade[]} */ const similarTrades = [];
+  for (const tr of (today.trades || []).filter((/** @type {Shape} */ x) => x.read)) {
     const sh = shape(tr);
     if (sh.vwap === null) continue;
     const k = `${sh.side}|${sh.hour}|${sh.vwap}|${sh.orBreak}`;
@@ -203,3 +202,22 @@ function compareDay(today, history = []) {
 }
 
 module.exports = { compareDay, dayStats, ACTION };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./lab").ReadTradeOut} ReadTradeOut */
+/** @typedef {{ key: string, symbol: string, side: string, qty: number, entryAt: number, exitAt: number, entryClock: string, exitClock: string, entryAvg: number, exitAvg: number, holdMin: number, pnl: number, charges: number, net: number, n: number, intraday: boolean, read: ReadTradeOut, whatIf: WhatIf, flags: string[] }} Shape */
+/** @typedef {{ fixed: Fixed, trail: Fixed, breakeven: Fixed, close: Fixed, coach: Fixed }} WhatIf */
+/** @typedef {{ exit: number, how: string, at: number, pnl: number, net: number }} Fixed */
+/** @typedef {{ date: string, trades: Shape[], summary: Summary, rules: Rule[], best: Rule, flags: Flag[], limits: Limits | null, notes: Note[] }} Lab */
+/** @typedef {{ trades: number, replayed: number, gross: number, charges: number, net: number, capture: number, ranOn: number, avoided: number, score: number, label: string, bestPossible: number, efficiency: number, leftOnTable: number, late: number, onTime: number, early: number, avgGapMin: number, coachNet: number, coachVsYours: number }} Summary */
+/** @typedef {{ id: string, name: string, net: number, trades: number, vsActual: number }} Rule */
+/** @typedef {{ id: string, name: string, major: boolean, text: string, count: number, net: number }} Flag */
+/** @typedef {{ maxQty?: number, maxValue?: number, riskPerTradePct?: number, dailyLossPct?: number, lockActivatePct?: number, lockKeepPct?: number, lockStepPct?: number, lockKeepStepPct?: number, maxOpen?: number, weeklyLossPct?: number, monthlyLossPct?: number, capitalSource?: string, capitalFixed?: number, maxSymbolPct?: number, maxSectorPct?: number, maxLots?: number, checkMargin?: boolean, targetPct?: number, targetAction?: string, targetTighten?: number, capitalFloor?: number }} Limits */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {NonNullable<ReturnType<typeof shape>>} ShapeOut */
+/** @typedef {NonNullable<ReturnType<typeof dayStats>>} DayStatsOut */
+/** @typedef {{ id: string, habit: string, major: boolean, what: string, kind: string, today: { count: number, net: number }, history: History, evidence: string, action: string, cost: number }} PreventRow */
+/** @typedef {{ count: number, net: number, days: number, wins: number }} History */
+/** @typedef {{ key: string, symbol: string, like: Like, bestRule: BestRule, good: boolean, text: string }} SimilarTrade */
+/** @typedef {{ n: number, wins: number, net: number, avg: number, sameSymbol: number }} Like */
+/** @typedef {{ id: string, name: string, n: number, vs: number }} BestRule */

@@ -5,10 +5,10 @@
 // PAID writing has its own route, which is the only place mode "paid" can come from, and it needs { confirm: true }. The free
 // route cannot name a company at all.
 
-const fail = (message, status = 400, code = "invalid") => Object.assign(new Error(message), { status, code });
+const fail = (/** @type {string} */ message, /** @type {number} */ status = 400, /** @type {string} */ code = "invalid") => Object.assign(new Error(message), { status, code });
 
-function mountAcademy(app, { academy, requireAdmin, requireSuper, limiter, log = console }) {
-  const wrap = (fn) => async (req, res) => {
+function mountAcademy(/** @type {Application} */ app, /** @type {MountAcademyArgs} */ { academy, requireAdmin, requireSuper, limiter, log = console }) {
+  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.set("Cache-Control", "no-store");
       const out = await fn(req, res);
@@ -19,9 +19,9 @@ function mountAcademy(app, { academy, requireAdmin, requireSuper, limiter, log =
       res.status(status).json({ error: err.code || "academy_failed", message: err.status ? err.message : "The Academy could not do that just now." });
     }
   };
-  const str = (v, n) => String(v === undefined || v === null ? "" : v).slice(0, n);
-  const body = (req) => req.body || {};
-  const scopeOf = (b) => {
+  const str = /** @param {string | undefined} v @param {number} n */ (v, n) => String(v === undefined || v === null ? "" : v).slice(0, n);
+  const body = (/** @type {Req} */ req) => req.body || {};
+  const scopeOf = (/** @type {{ scope: { type: string, id?: string }, mode?: string, provider?: string }} */ b) => {
     const type = str(b.scope && b.scope.type, 10) || "all";
     if (!["all", "module", "chapter", "quiz", "unit"].includes(type)) throw fail("Unknown thing to write.");
     return { type, id: str(b.scope && b.scope.id, 40) };
@@ -41,7 +41,7 @@ function mountAcademy(app, { academy, requireAdmin, requireSuper, limiter, log =
   app.get("/api/admin/academy/revision", ...read, wrap((req) => academy.revision(req.user)));
   app.get("/api/admin/academy/saved", ...read, wrap((req) => academy.saved(req.user)));
   app.get("/api/admin/academy/studio", ...read, wrap(() => academy.studio()));
-  app.get("/api/admin/academy/export", requireAdmin, limiter(12, 10 * 60 * 1000), wrap((req, res) => {
+  app.get("/api/admin/academy/export", requireAdmin, limiter(12, 10 * 60 * 1000), wrap((/** @type {Req} */ req, /** @type {Response2} */ res) => {
     res.set("Content-Disposition", 'attachment; filename="market-academy-offline.html"');
     res.type("html").send(academy.exportHtml(req.user));
     return undefined;
@@ -67,3 +67,14 @@ function mountAcademy(app, { academy, requireAdmin, requireSuper, limiter, log =
 }
 
 module.exports = { mountAcademy };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AcademyService>} AcademyService */
+/** @typedef {import("../types/http").Guard} Guard */
+/** @typedef {import("../types/http").Handler} Handler */
+/** @typedef {import("../types/http").Limiter} Limiter */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("../types/http").Req} Req */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ academy: AcademyService, requireAdmin: Guard, requireSuper: Guard, limiter: Limiter, log?: Log }} MountAcademyArgs */

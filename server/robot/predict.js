@@ -24,11 +24,9 @@
 // Pure arithmetic: no AI, no network, no clock, no orders. A chance here is a measured frequency from past
 // sessions with its sample size, not a forecast or advice.
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
-const fmt = (n) => n.toLocaleString("en-IN");
-const dowOf = (date) => new Date(`${date}T12:00:00Z`).getUTCDay();
+const { num, r2, r3 } = require("../figures");
+const fmt = (/** @type {number} */ n) => n.toLocaleString("en-IN");
+const dowOf = (/** @type {string} */ date) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
 const FEATURES = ["prev", "loc", "range", "trend", "dow"];
 const DOW = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -42,12 +40,12 @@ const ADV = 0.3;
 const OR_BARS = 3; // the price at 9:30 is the close of the third 5-minute bar
 const MIN_BASE_N = 300;
 
-const logit = (p) => Math.log(p / (1 - p));
-const sig = (z) => 1 / (1 + Math.exp(-z));
-const clamp = (p) => Math.min(0.97, Math.max(0.03, p));
+const logit = (/** @type {number} */ p) => Math.log(p / (1 - p));
+const sig = (/** @type {number} */ z) => 1 / (1 + Math.exp(-z));
+const clamp = (/** @type {number} */ p) => Math.min(0.97, Math.max(0.03, p));
 
 /** One session's summary from its 5-minute bars. */
-function dayRow(date, bars) {
+function dayRow(/** @type {string} */ date, /** @type {Bar[]} */ bars) {
   let h = -Infinity;
   let l = Infinity;
   let hi = 0;
@@ -70,7 +68,7 @@ function dayRow(date, bars) {
 }
 
 /** Whether the session gave a clean directional move from 9:30, and which way. */
-function labelDay(bars, avgRangePct) {
+function labelDay(/** @type {Bar[]} */ bars, /** @type {number} */ avgRangePct) {
   if (bars.length < OR_BARS + 4 || !(avgRangePct > 0)) return null;
   const p0 = bars[OR_BARS - 1].c;
   const up = p0 * (1 + (THR * avgRangePct) / 100);
@@ -98,14 +96,14 @@ function labelDay(bars, avgRangePct) {
 }
 
 const bucket = {
-  prev: (x) => (x < -1.5 ? "drop" : x < -0.5 ? "down" : x < 0.5 ? "flat" : x < 1.5 ? "up" : "jump"),
-  loc: (x) => (x < 0.25 ? "low" : x > 0.75 ? "high" : "mid"),
-  range: (x) => (x < 0.7 ? "narrow" : x > 1.3 ? "wide" : "normal"),
-  trend: (x) => (x < -2 ? "below" : x > 2 ? "above" : "near"),
+  prev: (/** @type {number} */ x) => (x < -1.5 ? "drop" : x < -0.5 ? "down" : x < 0.5 ? "flat" : x < 1.5 ? "up" : "jump"),
+  loc: (/** @type {number} */ x) => (x < 0.25 ? "low" : x > 0.75 ? "high" : "mid"),
+  range: (/** @type {number} */ x) => (x < 0.7 ? "narrow" : x > 1.3 ? "wide" : "normal"),
+  trend: (/** @type {number} */ x) => (x < -2 ? "below" : x > 2 ? "above" : "near"),
 };
 
 /** The features known before a session opens, from the rows of the sessions before it (at least LOOKBACK of them). */
-function featuresFrom(rows, dow) {
+function featuresFrom(/** @type {Row[]} */ rows, /** @type {number} */ dow) {
   if (rows.length < LOOKBACK) return null;
   const last = rows[rows.length - 1];
   const win = rows.slice(-LOOKBACK);
@@ -127,11 +125,11 @@ function featuresFrom(rows, dow) {
 /**
  * Every sample of every stock, and what tomorrow's features are.
  * @param bySymbol Map symbol → Map date → bars (whole sessions)
- * @returns { samples, latest: { SYMBOL: { f, avgRange, last } }, lastDate }
+ * Returns { samples, latest: { SYMBOL: { f, avgRange, last } }, lastDate }
  */
-function buildSamples(bySymbol) {
-  const samples = [];
-  const latest = {};
+function buildSamples(/** @type {Map<string, Map<string, Bar[]>>} */ bySymbol) {
+  /** @type {Shape[]} */ const samples = [];
+  /** @type {Record<string, { f: Shape2, avgRange: number, last: Row }>} */ const latest = {};
   let lastDate = null;
   for (const [symbol, sess] of bySymbol) {
     const dates = [...sess.keys()].sort();
@@ -157,14 +155,14 @@ function buildSamples(bySymbol) {
 }
 
 /** The next trading day, by NSE's own holiday list (28 Dec 2026; it skipped weekends only). */
-const nextWeekday = (date) => require("../market/nse-holidays").nextTradingDay(date);
+const nextWeekday = (/** @type {string} */ date) => require("../market/nse-holidays").nextTradingDay(date);
 
 /* ----------------------------------------------------------------------------------- the counts */
 
 const zero = () => ({ n: 0, k: 0, up: 0, dn: 0 });
 const newCounts = () => ({ g: zero(), f: Object.fromEntries(FEATURES.map((x) => [x, {}])), s: {} });
-function add(c, s) {
-  const bump = (o) => {
+function add(/** @type {NewCountsOut} */ c, /** @type {Shape} */ s) {
+  const bump = (/** @type {ZeroOut} */ o) => {
     o.n += 1;
     o.k += s.clean;
     if (s.dir === "up") o.up += 1;
@@ -176,7 +174,7 @@ function add(c, s) {
 }
 
 /** One session's chance of being clean and of going up, with the records behind it. Null until the counts have enough sessions. */
-function predict(c, f, symbol) {
+function predict(/** @type {NewCountsOut} */ c, /** @type {Shape2} */ f, /** @type {string} */ symbol) {
   const g = c.g;
   if (g.n < MIN_BASE_N) return null;
   const p0 = clamp((g.k + 1) / (g.n + 2));
@@ -184,7 +182,7 @@ function predict(c, f, symbol) {
   const pu0 = clamp((g.up + 1) / (cl0 + 2));
   let z = logit(p0);
   let zu = logit(pu0);
-  const parts = [];
+  /** @type {Shape3[]} */ const parts = [];
   for (const feat of FEATURES) {
     const b = c.f[feat][f[feat]] || zero();
     const pb = clamp((b.k + K_BUCKET * p0) / (b.n + K_BUCKET));
@@ -205,14 +203,14 @@ function predict(c, f, symbol) {
 
 /**
  * Walk-forward over the samples in date order, then the counts of all of them.
- * @returns { counts, series: [{ date, stocks, base, top, lift, dirCalls, dirHits }], summary }
+ * Returns { counts, series: [{ date, stocks, base, top, lift, dirCalls, dirHits }], summary }
  */
-function train(samples, { minDates = MIN_TRAIN_DATES, top = TOP } = {}) {
-  const byDate = new Map();
+function train(/** @type {Shape[]} */ samples, /** @type {{ minDates?: number, top?: number }} */ { minDates = MIN_TRAIN_DATES, top = TOP } = {}) {
+  /** @type {Map<string, Shape[]>} */ const byDate = new Map();
   for (const s of samples) (byDate.get(s.date) || byDate.set(s.date, []).get(s.date)).push(s);
   const dates = [...byDate.keys()].sort();
   const counts = newCounts();
-  const series = [];
+  /** @type {Sery[]} */ const series = [];
   dates.forEach((d, i) => {
     const day = byDate.get(d);
     if (i >= minDates) {
@@ -232,7 +230,7 @@ function train(samples, { minDates = MIN_TRAIN_DATES, top = TOP } = {}) {
 }
 
 /** The out-of-sample result in one place, and whether it has earned the word "intelligent". */
-function skill(series, sessions) {
+function skill(/** @type {Sery[]} */ series, /** @type {number} */ sessions) {
   const n = series.length;
   const lifts = series.map((x) => x.lift);
   const mean = n ? lifts.reduce((a, x) => a + x, 0) / n : null;
@@ -265,21 +263,21 @@ function skill(series, sessions) {
 
 /* ---------------------------------------------------------------------------------- tomorrow */
 
-const TEXT = {
+/** @type {Record<string, TextRow>} */ const TEXT = {
   prev: { drop: "the day before fell more than 1.5%", down: "the day before fell between 0.5% and 1.5%", flat: "the day before was flat", up: "the day before rose between 0.5% and 1.5%", jump: "the day before rose more than 1.5%" },
   loc: { low: "the day before closed near its low", mid: "the day before closed mid-range", high: "the day before closed near its high" },
   range: { narrow: "the day before had a narrow range", normal: "the day before had a normal range", wide: "the day before had a wide range" },
   trend: { below: "the stock is more than 2% below its 20-day average", near: "the stock is near its 20-day average", above: "the stock is more than 2% above its 20-day average" },
 };
-const phrase = (feat, b) => (feat === "dow" ? `it is a ${DOW[Number(b)]}` : (TEXT[feat] || {})[b] || `${feat} is ${b}`);
+const phrase = (/** @type {string} */ feat, /** @type {string} */ b) => (feat === "dow" ? `it is a ${DOW[Number(b)]}` : (TEXT[feat] || {})[b] || `${feat} is ${b}`);
 
-/** The ranked stocks for the next session. @param latest from buildSamples @param opts { top, limit } */
-function rank(counts, latest, { limit = 20 } = {}) {
-  const rows = [];
+/** The ranked stocks for the next session. @param latest from buildSamples @param opts - { top, limit } */
+function rank(/** @type {NewCountsOut} */ counts, /** @type {Record<string, { f: Shape2, avgRange: number, last: Row }>} */ latest, /** @type {{ limit?: number }} */ { limit = 20 } = {}) {
+  /** @type {Row2[]} */ const rows = [];
   for (const [symbol, x] of Object.entries(latest)) {
     const pr = predict(counts, x.f, symbol);
     if (!pr) continue;
-    const why = pr.parts.slice().sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).filter((p) => Math.abs(p.delta) >= 0.05).slice(0, 2).map((p) => `${phrase(p.feat, p.bucket)} (${p.rate === null ? "—" : Math.round(p.rate * 100)}% of ${fmt(p.n)} such sessions were clean)`);
+    const why = pr.parts.slice().sort((/** @type {Shape3} */ a, /** @type {Shape3} */ b) => Math.abs(b.delta) - Math.abs(a.delta)).filter((/** @type {Shape3} */ p) => Math.abs(p.delta) >= 0.05).slice(0, 2).map((/** @type {Shape3} */ p) => `${phrase(p.feat, p.bucket)} (${p.rate === null ? "—" : Math.round(p.rate * 100)}% of ${fmt(p.n)} such sessions were clean)`);
     rows.push({ symbol, p: pr.p, base: pr.base, lift: r3(pr.p - pr.base), pUp: pr.pUp, side: pr.side, stockRate: pr.stockRate, stockN: pr.stockN, avgRangePct: r2(x.avgRange), targetPct: r2(THR * x.avgRange), why, last: x.last });
   }
   rows.sort((a, b) => b.p - a.p);
@@ -289,13 +287,13 @@ function rank(counts, latest, { limit = 20 } = {}) {
 /* ------------------------------------------------------------------------------ learning points */
 
 /** What the counts say in plain words: the buckets and the stocks that stand out, and when the day's high and low come. */
-function points(counts, samples) {
+function points(/** @type {NewCountsOut} */ counts, /** @type {Shape[]} */ samples) {
   const g = counts.g;
   if (g.n < MIN_BASE_N) return [];
   const base = g.k / g.n;
   const gu = g.up + g.dn ? g.up / (g.up + g.dn) : 0.5;
-  const out = [];
-  const pc = (x) => `${Math.round(x * 100)}%`;
+  /** @type {Shape4[]} */ const out = [];
+  const pc = (/** @type {number} */ x) => `${Math.round(x * 100)}%`;
   for (const feat of FEATURES) {
     for (const [b, c] of Object.entries(counts.f[feat])) {
       if (c.n >= 400) {
@@ -327,11 +325,11 @@ function points(counts, samples) {
     out.push({ id: "t:first", kind: "timing", text: `In ${pc(first)} of ${fmt(t.length)} sessions the day's high or low was set in the first hour (9:15–10:15).`, n: t.length, lift: r3(first - 0.5) });
     out.push({ id: "t:last", kind: "timing", text: `In ${pc(last)} of ${fmt(t.length)} sessions the day's high or low was set in the last hour (2:15–3:30).`, n: t.length, lift: r3(last - 0.5) });
   }
-  return out.sort((a, b) => Math.abs(b.lift) * Math.sqrt(b.n) - Math.abs(a.lift) * Math.sqrt(a.n));
+  return out.sort((/** @type {Shape4} */ a, /** @type {Shape4} */ b) => Math.abs(b.lift) * Math.sqrt(b.n) - Math.abs(a.lift) * Math.sqrt(a.n));
 }
 
 /** Today's points against yesterday's: which are new, which have gone, which moved. */
-function diffPoints(now, before) {
+function diffPoints(/** @type {Shape4[]} */ now, /** @type {ReadPoint[]} */ before) {
   const was = new Map((before || []).map((p) => [p.id, p]));
   const out = now.map((p) => {
     const w = was.get(p.id);
@@ -342,3 +340,25 @@ function diffPoints(now, before) {
 }
 
 module.exports = { FEATURES, DOW, TOP, dayRow, labelDay, buildSamples, nextWeekday, newCounts, add, predict, train, skill, rank, points, diffPoints, phrase };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadPoint */
+/** @typedef {import("../market/situation").ForAiCheck} ForAiCheck */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v?: number, n?: number, hiIdx?: number, loIdx?: number, rangePct: number, retPct: number }} Row */
+/** @typedef {NonNullable<ReturnType<typeof newCounts>>} NewCountsOut */
+/** @typedef {{ date: string, symbol: string, f: Shape2, avgRange: number, clean: number, dir: string | null, hiIdx: number, loIdx: number, n: number }} Shape */
+/** @typedef {{ prev: string, loc: string, range: string, trend: string, dow: string }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof zero>>} ZeroOut */
+/** @typedef {{ date: string, stocks: number, base: number, top: number, lift: number, dirCalls: number, dirHits: number }} Sery */
+/** @typedef {{ feat: string, bucket: string, delta: number, n: number, rate: number }} Shape3 */
+/** @typedef {{ id: string, kind: string, text: string, n: number, lift: number, symbol?: string }} Shape4 */
+/** @typedef {{ n: number, right: number, wrong: number, rightPct: null }} Strong */
+/** @typedef {{ vote?: number | null, cautions?: number, notes?: { id: string, topic: string, title: string, stance: string, side: string, text: string }[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge */
+/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
+/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
+/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {NonNullable<ReturnType<typeof skill>> & { date: string, rule?: string, calls?: number, settled?: number, open?: number, targets?: number, stops?: number, timedOut?: number, hitPct?: number | null, avgR?: number | null, lean?: { strong: Strong, moderate: Strong, weak: Strong }, bySetup?: Record<string, never>, net?: number | null, knowledge?: Knowledge | null }} SkillOut */
+/** @typedef {{ symbol: string, p: number, base: number, lift: number, pUp: number, side: string, stockRate: number, stockN: number, avgRangePct: number, targetPct: number, why: string[], last: Row }} Row2 */
+/** @typedef {{ drop?: string, down?: string, flat?: string, up?: string, jump?: string, low?: string, mid?: string, high?: string, narrow?: string, normal?: string, wide?: string, below?: string, near?: string, above?: string }} TextRow */

@@ -3,13 +3,12 @@
 // the NIFTY 500's breadth and leaders, today's Stocks of the Day, the news mood and the next expiries. Nothing from any account: the
 // briefing is read by every admin. A part that cannot be read is left out and named, never guessed. Reads only.
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("./figures");
 
 const NOT_READY = "The briefing comes once the market can be read: log in to Zerodha on the Desk.";
 
 /** One part, or null with its name noted. */
-async function part(missing, name, read) {
+async function part(/** @type {string[]} */ missing, /** @type {string} */ name, /** @type {() => Promise<Result | null>} */ read) {
   try {
     const v = await read();
     if (v === null || v === undefined) missing.push(name);
@@ -20,9 +19,9 @@ async function part(missing, name, read) {
   }
 }
 
-const row = (r) => `${r.symbol} ${r.changePct >= 0 ? "+" : ""}${r2(r.changePct)}%${num(r.rsi) ? ` RSI ${Math.round(r.rsi)}` : ""}${num(r.relTurnover) ? ` turnover ${r2(r.relTurnover)}x usual` : ""}${num(r.vsVwapPct) ? ` ${r.vsVwapPct >= 0 ? "above" : "below"} VWAP` : ""}`;
+const row = (/** @type {Shape} */ r) => `${r.symbol} ${r.changePct >= 0 ? "+" : ""}${r2(r.changePct)}%${num(r.rsi) ? ` RSI ${Math.round(r.rsi)}` : ""}${num(r.relTurnover) ? ` turnover ${r2(r.relTurnover)}x usual` : ""}${num(r.vsVwapPct) ? ` ${r.vsVwapPct >= 0 ? "above" : "below"} VWAP` : ""}`;
 
-function breadthOf(board) {
+function breadthOf(/** @type {{ live: boolean, breadth: { advances: number, declines: number }, rows: Shape[] } | null} */ board) {
   const rows = ((board && board.rows) || []).filter((r) => num(r.changePct));
   if (!rows.length) return null;
   const byMove = [...rows].sort((a, b) => b.changePct - a.changePct);
@@ -42,11 +41,11 @@ function breadthOf(board) {
 }
 
 /**
- * @param sources { market, setup, daypicks, social, expiries: () => view }
- * @returns { symbols, figures } for the reviewer
+ * @param sources - { market, setup, daypicks, social, expiries: () => view }
+ * Returns { symbols, figures } for the reviewer
  */
-async function homeBrief({ market, setup = null, daypicks = null, social = null, expiries = null } = {}) {
-  const missing = [];
+async function homeBrief(/** @type {HomeBriefArgs} */ { market, setup = null, daypicks = null, social = null, expiries = null } = {}) {
+  /** @type {string[]} */ const missing = [];
   const context = await part(missing, "the market's tide and sectors", async () => {
     const c = market && typeof market.context === "function" ? await market.context() : null;
     return c && c.available ? c : null;
@@ -68,7 +67,7 @@ async function homeBrief({ market, setup = null, daypicks = null, social = null,
   });
 
   const listed = picks ? [...(picks.picks || []), ...(picks.watchBeforeOpen || [])].map((x) => x.symbol) : [];
-  const { symbols: moved = [], ...breadth } = board || {};
+  /** @type {Partial<NonNullable<typeof board>>} */ const { symbols: moved = [], ...breadth } = board || {};
   return {
     symbols: [...new Set([...listed, ...moved])],
     figures: {
@@ -90,3 +89,10 @@ async function homeBrief({ market, setup = null, daypicks = null, social = null,
 }
 
 module.exports = { homeBrief };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {{ available: boolean, session: { open: boolean }, tide: { score: number, label: string }, nifty: { last: number }, vix: { last: number }, sectors: { name: string, changePct: number }[], items: { name: string, group: string, available: boolean, changePct: number }[], notes: string[] }} Result */
+/** @typedef {{ symbol: string, changePct: number, rsi: number, vsVwapPct: number }} Shape */
+/** @typedef {{ items: number, mood: { label: string }, radar: { symbol: string, mentions: number, tone: string }[], events: string[] }} Digest */
+/** @typedef {{ market: MarketService, setup?: { brief: () => void } | null, daypicks?: { brief: () => { picks: object[], watchBeforeOpen: string[] }, stage: () => string } | null, social?: { digest: () => Digest } | null, expiries?: (() => { exchanges: object[] }) | null }} HomeBriefArgs */

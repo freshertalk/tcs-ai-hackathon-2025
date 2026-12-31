@@ -15,8 +15,8 @@
 const { Worker, isMainThread, workerData, parentPort } = require("worker_threads");
 
 /** The app's own frames in words, nearest first: "rebuild (market/x.js:12) < read (y.js:4)". Without one, the nearest frames of any code. */
-function wordsOf(frames, most = 4) {
-  const file = (u) => {
+function wordsOf(/** @type {{ name: string, url: string, line: number }[]} */ frames, /** @type {number} */ most = 4) {
+  const file = (/** @type {string} */ u) => {
     const s = String(u || "").replace(/^file:\/\//, "").replace(/\\/g, "/");
     const m = /\/node_modules\/(.+)$/.exec(s) || /\/server\/(.+)$/.exec(s);
     return m ? m[1] : s.split("/").pop();
@@ -30,17 +30,17 @@ function wordsOf(frames, most = 4) {
 
 /**
  * Start the second thread.
- * @returns {{ beat: () => void, take: () => string, stop: () => Promise }} beat: call it from the main thread's own timer;
+ * Returns {{ beat: () => void, take: () => string, stop: () => Promise }} beat: call it from the main thread's own timer;
  *          take: the words found since the last take ("" when none)
  */
-function nameStalls({ afterMs = 1200, gapMs = 120000, most = 60, log = console } = {}) {
+function nameStalls(/** @type {{ afterMs?: number, gapMs?: number, most?: number, log?: Log }} */ { afterMs = 1200, gapMs = 120000, most = 60, log = console } = {}) {
   const pulse = new Int32Array(new SharedArrayBuffer(4));
   let found = "";
-  let w = null;
+  /** @type {object | null} */ let w = null;
   try {
     w = new Worker(__filename, { workerData: { stallWatch: pulse, afterMs, gapMs, most }, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 48 } });
     w.unref();
-    w.on("message", (m) => (found = wordsOf(m)));
+    w.on("message", (/** @type {{ name: string, url: string, line: number }[]} */ m) => (found = wordsOf(m)));
     w.on("error", (err) => {
       w = null;
       log.error(`[stall-watch] stopped: ${err.message}; stalls are logged without a name until the next start.`);
@@ -63,7 +63,7 @@ function nameStalls({ afterMs = 1200, gapMs = 120000, most = 60, log = console }
 }
 
 /** The second thread: sleep until a beat is late, then one look. */
-async function watch({ stallWatch: pulse, afterMs, gapMs, most }) {
+async function watch(/** @type {{ stallWatch: unknown, afterMs: unknown, gapMs: unknown, most: number }} */ { stallWatch: pulse, afterMs, gapMs, most }) {
   const { Session } = require("inspector");
   let looks = 0;
   let notBefore = 0;
@@ -103,3 +103,7 @@ if (!isMainThread && workerData && workerData.stallWatch) {
 }
 
 module.exports = { nameStalls, wordsOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<typeof nameStalls>>} NameStallsOut */

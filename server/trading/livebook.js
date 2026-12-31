@@ -42,16 +42,16 @@ const TRADES_MS = 120000; // today's trades are read again this often in market 
 const TRADES_RETRY_MS = 60000; // after a failed read of the trades, the next try waits this long
 const TRADES_TRIES = 2; // reads that may disagree with the positions before the trades list is taken as it is
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => Math.round(x * 100) / 100;
-const keyOf = (p) => `${p.exchange}:${p.symbol}:${p.product}`;
+const { num, round2: r2 } = require("../figures");
+const keyOf = (/** @type {PricedRow} */ p) => `${p.exchange}:${p.symbol}:${p.product}`;
 
 /**
  * One position at the price `last`, by Zerodha's own formulas: P&L = sell value − buy value +
  * quantity × price × multiplier; the day's M2M and the unrealised part move by the same amount.
  * A closed position (quantity 0) does not move with the price.
+ * @returns {Shape}
  */
-function reprice(p, last) {
+function reprice(/** @type {Shape} */ p, /** @type {number} */ last) {
   if (!p || p.quantity === 0 || !num(last) || last <= 0) return { ...p, live: false };
   const mult = num(p.multiplier) && p.multiplier > 0 ? p.multiplier : 1;
   const pnl = num(p.sellValue) && num(p.buyValue) ? p.sellValue - p.buyValue + p.quantity * last * mult : (num(p.pnl) ? p.pnl : 0) + (num(p.last) && p.last > 0 ? p.quantity * mult * (last - p.last) : 0);
@@ -76,7 +76,7 @@ function reprice(p, last) {
  * that was partly booked. Summed, that showed the day's booked profit as "Unrealised P&L" with nothing open (the Journal
  * read +1.63k where Zerodha's Console read 0). Kite's field is the fallback only when the average or the price is unknown.
  */
-function openUnrealised(p) {
+function openUnrealised(/** @type {PricedRow} */ p) {
   if (!p || p.quantity === 0) return 0;
   const mult = num(p.multiplier) && p.multiplier > 0 ? p.multiplier : 1;
   if (num(p.average) && p.average > 0 && num(p.last) && p.last > 0) return r2(p.quantity * (p.last - p.average) * mult);
@@ -84,8 +84,8 @@ function openUnrealised(p) {
 }
 
 /** The day's figures over a set of (re-priced) positions. `day` is the day's M2M, as the goal counts it. */
-function totals(rows) {
-  const sum = (f) => r2(rows.reduce((a, p) => a + (num(p[f]) ? p[f] : 0), 0));
+function totals(/** @type {PricedRow[]} */ rows) {
+  const sum = (/** @type {"pnl" | "realised" | "unrealised" | "m2m"} */ f) => r2(rows.reduce((a, p) => a + (num(p[f]) ? p[f] : 0), 0));
   const open = rows.filter((p) => p.quantity !== 0);
   // open positions only (see openUnrealised); the rest of the P&L is booked
   const unrealisedOpen = r2(open.reduce((a, p) => a + openUnrealised(p), 0));
@@ -107,7 +107,7 @@ function totals(rows) {
 }
 
 class LiveBook extends EventEmitter {
-  constructor({ trading, market, now = () => Date.now(), log = console, isOpen = nseOpen, every = BASE_MS, idleEvery = IDLE_MS, emitMs = EMIT_MS, loopMs = LOOP_MS, afterOrder = AFTER_ORDER, keepAliveToken = KEEPALIVE_TOKEN, tradesEvery = TRADES_MS }) {
+  constructor(/** @type {ConstructorArgs} */ { trading, market, now = () => Date.now(), log = console, isOpen = nseOpen, every = BASE_MS, idleEvery = IDLE_MS, emitMs = EMIT_MS, loopMs = LOOP_MS, afterOrder = AFTER_ORDER, keepAliveToken = KEEPALIVE_TOKEN, tradesEvery = TRADES_MS }) {
     super();
     this.setMaxListeners(200);
     this.trading = trading;
@@ -123,25 +123,25 @@ class LiveBook extends EventEmitter {
     this.keepAliveToken = keepAliveToken;
     this.tradesEvery = tradesEvery;
     // today's trades, for the day's charges (see CHARGES above): null until read
-    this.trades = null;
+    /** @type {Trade[] | null} */ this.trades = null;
     this._tradesSig = null; // the positions' fills (fillsSig) the trades list was last taken for
     this._tradesAt = 0;
     this._tradesFailAt = 0;
     this._tradesTries = 0;
-    this.base = null; // { net, day, at }
+    /** @type {(Positions & { at: number }) | null} */ this.base = null;
     this.error = "";
-    this.prices = new Map(); // token → { last, at }
-    this.subscribed = new Set(); // tokens this book holds on the ticker
+    /** @type {Map<number, { last: number, at: number }>} */ this.prices = new Map(); // token → { last, at }
+    /** @type {Set<number>} */ this.subscribed = new Set(); // tokens this book holds on the ticker
     this.keepAlive = false;
     this.watchers = 0;
     this.needed = () => false; // set by the app: true while the daily goal is on
-    this.timers = [];
-    this._after = [];
-    this._emitTimer = null;
+    /** @type {NodeJS.Timeout[]} */ this.timers = [];
+    /** @type {NodeJS.Timeout[]} */ this._after = [];
+    /** @type {NodeJS.Timeout | null} */ this._emitTimer = null;
     this._sentAt = -Infinity; // when the book was last pushed
     this._busy = null;
-    this._onTick = (t) => this._tick(t);
-    this._onState = (s) => {
+    this._onTick = (/** @type {{ token: number, last: number }} */ t) => this._tick(t);
+    this._onState = (/** @type {{ state: string, reason: string }} */ s) => {
       if (!s || s.state !== "live") {
         // a price is only used while the stream is live: until it is back the base's prices stand
         if (this.prices.size) {
@@ -165,7 +165,7 @@ class LiveBook extends EventEmitter {
     // "hello" with the account's status, which this does not need); never a reason for the app not to start
     try {
       if (this.trading && this.trading._listeners instanceof Set) {
-        const fn = (u) => this._order(u);
+        const fn = (/** @type {object} */ u) => this._order(u);
         this.trading._listeners.add(fn);
         this._offOrders = () => this.trading._listeners.delete(fn);
       } else if (this.trading && typeof this.trading.stream === "function") {
@@ -186,7 +186,7 @@ class LiveBook extends EventEmitter {
     this.timers = [];
     this._after.forEach((t) => clearTimeout(t));
     this._after = [];
-    clearTimeout(this._emitTimer);
+    if (this._emitTimer) clearTimeout(this._emitTimer);
     this._emitTimer = null;
     const tk = this.market && this.market.ticker;
     if (tk) {
@@ -227,7 +227,7 @@ class LiveBook extends EventEmitter {
   }
 
   /** In market hours one index stays subscribed, so the socket — and the order updates on it — stay up. */
-  _keep(on) {
+  _keep(/** @type {boolean} */ on) {
     const tk = this.market && this.market.ticker;
     if (!tk || on === this.keepAlive) return;
     this.keepAlive = on;
@@ -236,7 +236,7 @@ class LiveBook extends EventEmitter {
   }
 
   /** Hold exactly these tokens on the ticker (the open positions'); let the rest go. */
-  _hold(tokens) {
+  _hold(/** @type {number[]} */ tokens) {
     const tk = this.market && this.market.ticker;
     const next = new Set(tokens.filter((t) => Number.isInteger(t) && t > 0));
     const add = [...next].filter((t) => !this.subscribed.has(t));
@@ -250,7 +250,7 @@ class LiveBook extends EventEmitter {
   }
 
   /** An order changed: read the positions now, and again as Zerodha's book catches up with the fill. */
-  _order(u) {
+  _order(/** @type {object | null | undefined} */ u) {
     if (!u) return;
     this._after.forEach((t) => clearTimeout(t));
     this._after = this.afterOrder.map((ms) => {
@@ -260,7 +260,7 @@ class LiveBook extends EventEmitter {
     });
   }
 
-  _tick(t) {
+  _tick(/** @type {{ token: number, last: number }} */ t) {
     if (!t || !this.subscribed.has(t.token) || !num(t.last)) return;
     const was = this.prices.get(t.token);
     if (was && was.last === t.last) return;
@@ -287,13 +287,13 @@ class LiveBook extends EventEmitter {
       this._push(true);
       return this.view();
     }
-    const take = (p) => {
+    const take = (/** @type {Positions} */ p) => {
       this.base = { net: (p && p.net) || [], day: (p && p.day) || [], at: this.now(), ...(p && p.unsure ? { unsure: true } : {}) };
-      this._hold(this.base.net.filter((x) => x.quantity !== 0).map((x) => x.token));
+      this._hold(this.base.net.filter((x) => x.quantity !== 0).map((x) => Number(x.token)));
     };
     try {
       take(await this.trading.positions());
-      const { at } = this.base;
+      const { at } = /** @type {{ at: number }} */ (this.base);
       this.error = "";
       // a price streamed before this read is older than the base: drop it
       for (const [tok, v] of this.prices) if (v.at < at - 1500) this.prices.delete(tok);
@@ -309,14 +309,14 @@ class LiveBook extends EventEmitter {
 
   /* ----------------------------------------------------------- today's trades (the day's charges) */
   _forgetTrades() {
-    this.trades = null;
+    /** @type {Trade[] | null} */ this.trades = null;
     this._tradesSig = null;
     this._tradesAt = 0;
     this._tradesTries = 0;
   }
 
   /** A read of today's trades is due: never read, a fill changed the positions, or the safety-net interval has passed. */
-  _tradesDue(at) {
+  _tradesDue(/** @type {number} */ at) {
     if (!this.base || !this.trading || typeof this.trading.trades !== "function") return false;
     if (this._tradesFailAt && at - this._tradesFailAt < TRADES_RETRY_MS) return false;
     if (this.trades === null || fillsSig(this.base.net) !== this._tradesSig) return true;
@@ -325,7 +325,7 @@ class LiveBook extends EventEmitter {
 
   /** Read today's trades. A failed read keeps the last list (and its charges); it is tried again a minute later. */
   async _readTrades() {
-    const sig = fillsSig(this.base.net);
+    const sig = fillsSig(this.base ? this.base.net : []);
     try {
       const trades = await this.trading.trades();
       this.trades = Array.isArray(trades) ? trades : [];
@@ -345,9 +345,9 @@ class LiveBook extends EventEmitter {
     }
   }
 
-  _priced(net) {
+  _priced(/** @type {Shape[]} */ net) {
     return net.map((p) => {
-      const tick = p.quantity !== 0 ? this.prices.get(p.token) : null;
+      const tick = p.quantity !== 0 ? this.prices.get(Number(p.token)) : null;
       return tick ? reprice(p, tick.last) : { ...p, live: false };
     });
   }
@@ -362,7 +362,7 @@ class LiveBook extends EventEmitter {
    * The positions for a check that must not act on old numbers (the daily goal): the live book when its
    * base is young enough, else a fresh read. Errors (not connected…) are thrown as the read throws them.
    */
-  async fresh(maxAge = FRESH_MS) {
+  async fresh(/** @type {number} */ maxAge = FRESH_MS) {
     if (!this.base || this.now() - this.base.at > maxAge || this.error) {
       await this.refresh();
       // the read failed: fail as the read itself would, rather than judge the day on an old base
@@ -371,7 +371,10 @@ class LiveBook extends EventEmitter {
     return this.positions();
   }
 
-  /** What the pages are sent. */
+  /**
+   * What the pages are sent.
+   * @returns {ViewResult}
+   */
   view() {
     const tk = this.market && this.market.ticker;
     if (!this.base) return { at: new Date(this.now()).toISOString(), available: false, connected: this._connected(), error: this.error, streaming: Boolean(tk && tk.isLive && tk.isLive()) };
@@ -394,10 +397,10 @@ class LiveBook extends EventEmitter {
   }
 
   /* ----------------------------------------------------------------- pushing */
-  _push(now = false) {
+  _push(/** @type {boolean} */ now = false) {
     if (!this.listenerCount("book")) return;
     if (now) {
-      clearTimeout(this._emitTimer);
+      if (this._emitTimer) clearTimeout(this._emitTimer);
       this._emitTimer = null;
       this._send();
       return;
@@ -419,7 +422,7 @@ class LiveBook extends EventEmitter {
   }
 
   /** A page wants the live book: `send(view)` on every change until the returned function is called. */
-  watch(send) {
+  watch(/** @type {(v: ViewOut) => boolean} */ send) {
     this.watchers += 1;
     this.on("book", send);
     if (this.base) send(this.view());
@@ -435,3 +438,16 @@ class LiveBook extends EventEmitter {
 }
 
 module.exports = { LiveBook, reprice, totals, keyOf, openUnrealised };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./service").TradingService>} TradingService */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./daycharges").DayChargesOut} DayChargesOut */
+/** @typedef {NonNullable<ReturnType<LiveBook["_priced"]>>[number]} PricedRow */
+/** @typedef {import("../types/trading").Position & { key?: string, unrealisedOpen?: number }} Shape */
+/** @typedef {{ trading: TradingService, market: MarketService, now?: () => number, log?: Log, isOpen?: (ms: number) => boolean, every?: number, idleEvery?: number, emitMs?: number, loopMs?: number, afterOrder?: number[], keepAliveToken?: number, tradesEvery?: number }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<LiveBook["view"]>>} ViewOut */
+/** @typedef {import("../types/trading").Positions} Positions */
+/** @typedef {{ at: string, available: boolean, connected: boolean, baseAt?: string, error: string, streaming: boolean, day?: number, pnl?: number, realised?: number, unrealisedKite?: number, unrealised?: number, booked?: number, open?: number, closed?: number, live?: boolean, charges?: DayChargesOut | null, chargesAt?: string | null, positions?: Shape[] }} ViewResult */
+/** @typedef {import("../types/trading").Trade} Trade */

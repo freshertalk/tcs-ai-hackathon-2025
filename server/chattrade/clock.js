@@ -13,18 +13,18 @@ const holidays = require("../market/nse-holidays");
 const IST = 5.5 * 3600000;
 const DEFAULT_TIMES = { entryCutoffMin: 15, warnMin: 10, squareOffMin: 5 };
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMinute = (ms) => {
+const { istDate } = require("../figures");
+const istMinute = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60;
 };
 /** A minute of the IST day `date` as a moment. */
-const at = (date, min) => Date.parse(`${date}T00:00:00Z`) - IST + Math.round(min * 60000);
+const at = (/** @type {string} */ date, /** @type {number} */ min) => Date.parse(`${date}T00:00:00Z`) - IST + Math.round(min * 60000);
 
 /**
  * Where the day stands for chat trading.
- * @param times  { entryCutoffMin, warnMin, squareOffMin }: minutes before Zerodha's square-off
- * @returns {
+ * @param times - { entryCutoffMin, warnMin, squareOffMin }: minutes before Zerodha's square-off
+ * Returns {
  *   date, tradingDay, holiday, nowClock,
  *   phase: "closed" | "before" | "open" | "exits_only" | "after",
  *   entriesOpen, exitsOpen,
@@ -32,18 +32,28 @@ const at = (date, min) => Date.parse(`${date}T00:00:00Z`) - IST + Math.round(min
  *   message: one plain sentence
  * }
  */
-function clockFor(nowMs, times = {}) {
+function clockFor(/** @type {number} */ nowMs, /** @type {{ entryCutoffMin?: number, warnMin?: number, squareOffMin?: number }} */ times = {}) {
   const t = { ...DEFAULT_TIMES, ...(times || {}) };
   const date = istDate(nowMs);
   const nowMin = istMinute(nowMs);
   const tradingDay = holidays.isTradingDay(date);
   const sess = sessionFor(date, { cas: true }); // the earlier time when a stock's group is not known
   const zMin = sess.squareOffMin;
-  const point = (min) => ({ min, clock: clockOf(Math.floor(min)), at: at(date, min) });
+  const point = (/** @type {number} */ min) => ({ min, clock: clockOf(Math.floor(min)), at: at(date, min) });
   const cutoff = Math.max(OPEN_MIN, zMin - clamp(t.entryCutoffMin, 0, 120));
   const warn = Math.max(OPEN_MIN, zMin - clamp(t.warnMin, 0, 120));
   const ours = Math.max(OPEN_MIN, zMin - clamp(t.squareOffMin, 1, 60));
+  let phase;
+  if (!tradingDay) phase = "closed";
+  else if (nowMin < OPEN_MIN) phase = "before";
+  else if (nowMin < cutoff) phase = "open";
+  else if (nowMin < zMin) phase = "exits_only";
+  else phase = "after";
   const out = {
+    phase,
+    entriesOpen: phase === "open",
+    exitsOpen: phase === "open" || phase === "exits_only",
+    message: "",
     date,
     tradingDay,
     holiday: tradingDay ? "" : holidays.holidayName ? holidays.holidayName(date) || (holidays.isWeekend && holidays.isWeekend(date) ? "a weekend" : "an exchange holiday") : "a market holiday",
@@ -55,15 +65,6 @@ function clockFor(nowMs, times = {}) {
     zerodhaSquareOff: point(zMin),
     marketClose: point(sess.closeMin),
   };
-  let phase;
-  if (!tradingDay) phase = "closed";
-  else if (nowMin < OPEN_MIN) phase = "before";
-  else if (nowMin < cutoff) phase = "open";
-  else if (nowMin < zMin) phase = "exits_only";
-  else phase = "after";
-  out.phase = phase;
-  out.entriesOpen = phase === "open";
-  out.exitsOpen = phase === "open" || phase === "exits_only";
   out.message =
     phase === "closed"
       ? `The market is closed today (${out.holiday}). Intraday chat trading is closed.`
@@ -77,9 +78,18 @@ function clockFor(nowMs, times = {}) {
   return out;
 }
 
-function clamp(x, lo, hi) {
+function clamp(/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) {
   const n = Number(x);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
 }
 
 module.exports = { clockFor, istDate };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof clockFor>>} ClockForOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["open"]>} ClockForOpen */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["entryCutoff"]>} ClockForEntryCutoff */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["warn"]>} ClockForWarn */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["ourSquareOff"]>} ClockForOurSquareOff */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["zerodhaSquareOff"]>} ClockForZerodhaSquareOff */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["marketClose"]>} ClockForMarketClose */

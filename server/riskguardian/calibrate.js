@@ -20,8 +20,14 @@ class Calibrator {
    * @param history  (symbol) → stored 5-minute bars, oldest first (sync or async)
    * @param symbols  () → the symbols to calibrate (the watchlist + what is held)
    */
-  constructor({ docs, history, symbols, now = () => Date.now(), log = console, minutes = 5, options = {} } = {}) {
-    Object.assign(this, { docs, history, symbols, now, log, minutes, options });
+  constructor(/** @type {ConstructorArgs} */ { docs, history, symbols, now = () => Date.now(), log = console, minutes = 5, options = {} } = {}) {
+    this.docs = docs;
+    this.history = history;
+    this.symbols = symbols;
+    this.now = now;
+    this.log = log;
+    this.minutes = minutes;
+    this.options = options;
     this._running = null;
     this._progress = null;
   }
@@ -30,6 +36,7 @@ class Calibrator {
     return Boolean(this._running);
   }
 
+  /** @returns {{ runs: unknown[], lastAt: string | null }} */
   _index() {
     try {
       return this.docs.read(INDEX, null) || { runs: [], lastAt: null };
@@ -46,7 +53,7 @@ class Calibrator {
     }
   }
 
-  get(symbol) {
+  get(/** @type {string} */ symbol) {
     return this.items().find((r) => r.id === symbol) || null;
   }
 
@@ -80,9 +87,9 @@ class Calibrator {
 
   /**
    * Calibrates what is due, one stock at a time, until the list or the time budget ends.
-   * @param o { max (stocks), budgetMs, symbols (only these), trigger }
+   * @param o - { max (stocks), budgetMs, symbols (only these), trigger }
    */
-  run({ max = Infinity, budgetMs = 20 * 60000, symbols = null, trigger = "itself" } = {}) {
+  run(/** @type {{ max?: number, budgetMs?: unknown, symbols?: unknown, trigger?: unknown }} */ { max = Infinity, budgetMs = 20 * 60000, symbols = null, trigger = "itself" } = {}) {
     if (this._running) return this._running;
     this._running = this._run({ max, budgetMs, symbols, trigger }).finally(() => {
       this._running = null;
@@ -91,7 +98,7 @@ class Calibrator {
     return this._running;
   }
 
-  async _run({ max, budgetMs, symbols, trigger }) {
+  async _run(/** @type {{ max: number, budgetMs: unknown, symbols: unknown, trigger: unknown }} */ { max, budgetMs, symbols, trigger }) {
     const started = Date.now();
     const list = (symbols && symbols.length ? symbols : this.dueList()).slice(0, max);
     const done = [];
@@ -132,3 +139,8 @@ class Calibrator {
 }
 
 module.exports = { Calibrator, NAME, INDEX, WEEK };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {{ docs: FileDocs, history: (symbol: string) => Promise<Promise<unknown>>, symbols: () => string[], now?: () => number, log?: Log, minutes?: number, options?: Record<string, never> }} ConstructorArgs */

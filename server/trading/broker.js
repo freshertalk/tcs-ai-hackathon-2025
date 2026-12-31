@@ -26,7 +26,7 @@ const { governorFor, bucketFor } = require("../kite-governor");
 const { getCurrent: currentFlags } = require("../flags");
 const checks = require("./checks"); // each answer is looked at before it is used
 
-async function parse(res) {
+async function parse(/** @type {JsonOut | TwiceOut | Response} */ res) {
   let body = null;
   try {
     body = await res.json();
@@ -43,7 +43,7 @@ async function parse(res) {
   return body.data;
 }
 
-const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+const n = (/** @type {unknown} */ x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 
 /** A position as the desk shows it. P&L follows Zerodha's own formula. */
 /**
@@ -51,20 +51,21 @@ const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
  * would. Equity cannot be short in delivery: nothing is open and nothing is won or lost on it after the sale. "Exit all" and the Risk
  * Guardian bought such shares back at the market, and every daily limit counted a pretend profit or loss on them. So the row is
  * handed on closed: quantity 0, `soldHolding` the number sold, and only what was both bought and sold as its P&L.
+ * @returns {Row}
  */
-function ownSale(row) {
+function ownSale(/** @type {Row} */ row) {
   if (!(row.product === "CNC" && row.quantity < 0 && (row.exchange === "NSE" || row.exchange === "BSE"))) return row;
   const both = Math.min(row.buyQty, row.sellQty);
   const pnl = both > 0 ? Math.round(both * (row.sellPrice - row.buyPrice) * 100) / 100 : 0;
   return { ...row, quantity: 0, soldHolding: -row.quantity, pnl, m2m: pnl, realised: pnl, unrealised: 0 };
 }
 
-function shapePosition(p) {
+function shapePosition(/** @type {KitePosition} */ p) {
   return ownSale({
-    exchange: p.exchange,
-    symbol: p.tradingsymbol,
+    exchange: String(p.exchange),
+    symbol: String(p.tradingsymbol),
     token: p.instrument_token,
-    product: p.product,
+    product: String(p.product), // the three are there: checks.positions left out any line without them
     quantity: n(p.quantity),
     overnight: n(p.overnight_quantity),
     multiplier: n(p.multiplier) || 1,
@@ -86,7 +87,7 @@ function shapePosition(p) {
   });
 }
 
-function shapeHolding(h) {
+function shapeHolding(/** @type {KiteHolding} */ h) {
   return {
     exchange: h.exchange,
     symbol: h.tradingsymbol,
@@ -106,7 +107,7 @@ function shapeHolding(h) {
   };
 }
 
-function shapeOrder(o) {
+function shapeOrder(/** @type {KiteOrder} */ o) {
   return {
     id: String(o.order_id || ""),
     parentId: o.parent_order_id || null,
@@ -135,25 +136,26 @@ function shapeOrder(o) {
   };
 }
 
-function shapeTrade(t) {
+/** @returns {import("../types/trading").Trade} */
+function shapeTrade(/** @type {KiteTrade} */ t) {
   return {
     id: String(t.trade_id || ""),
     orderId: String(t.order_id || ""),
-    exchange: t.exchange,
-    symbol: t.tradingsymbol,
-    side: t.transaction_type,
-    product: t.product,
+    exchange: /** @type {string} */ (t.exchange),
+    symbol: /** @type {string} */ (t.tradingsymbol),
+    side: /** @type {"BUY" | "SELL"} */ (t.transaction_type),
+    product: /** @type {string} */ (t.product),
     quantity: n(t.quantity),
     price: n(t.average_price),
     at: t.fill_timestamp || t.exchange_timestamp || t.order_timestamp || null,
   };
 }
 
-function shapeSegment(sent) {
+function shapeSegment(/** @type {import("../types/kite").KiteSegment | null | undefined} */ sent) {
   const s = checks.segment(sent);
   if (!s) return null;
-  const a = s.available || {};
-  const u = s.utilised || {};
+  /** @type {Partial<NonNullable<typeof s.available>>} */ const a = s.available || {};
+  /** @type {Partial<NonNullable<typeof s.utilised>>} */ const u = s.utilised || {};
   return {
     enabled: Boolean(s.enabled),
     net: n(s.net),
@@ -173,9 +175,9 @@ function shapeSegment(sent) {
 }
 
 /** Zerodha's own figure for what an order needs and costs. */
-function shapeMargin(m) {
+function shapeMargin(/** @type {KiteMargin} */ m) {
   const c = (m && m.charges) || {};
-  const g = c.gst || {};
+  /** @type {Partial<NonNullable<typeof c.gst>>} */ const g = c.gst || {};
   return {
     exchange: m.exchange,
     symbol: m.tradingsymbol,
@@ -193,7 +195,7 @@ function shapeMargin(m) {
  * One row of the virtual contract note: Zerodha's own charges for one order, in the journal's heads. DP charges are not in it
  * (the depository bills them for a delivery sale); the journal keeps its estimate of those.
  */
-function shapeCharges(r) {
+function shapeCharges(/** @type {KiteMargin} */ r) {
   const c = (r && r.charges) || {};
   const g = c.gst || {};
   if (checks.charges(c) === null) throw new KiteError("Zerodha's charges could not be read", { type: "DataException", status: 200 });
@@ -202,9 +204,9 @@ function shapeCharges(r) {
 }
 
 /** A GTT as the desk reads it: one line per trigger, whatever its number of legs. */
-function shapeGtt(g) {
+function shapeGtt(/** @type {KiteGtt} */ g) {
   const c = (g && g.condition) || {};
-  const orders = Array.isArray(g && g.orders) ? g.orders : [];
+  const orders = (g && Array.isArray(g.orders) && g.orders) || [];
   const o = orders[0] || {};
   return {
     id: Number(g.id) || 0,
@@ -227,7 +229,7 @@ function shapeGtt(g) {
 }
 
 /** Kite's own parameters for a single-leg GTT (a stop that places one LIMIT order). */
-function gttForm({ exchange, symbol, side, quantity, product, trigger, price, last }) {
+function gttForm(/** @type {{ exchange: string, symbol: string, side: string, quantity: number, product: string, trigger: number, price: number, last: number }} */ { exchange, symbol, side, quantity, product, trigger, price, last }) {
   return {
     type: "single",
     condition: JSON.stringify({ exchange, tradingsymbol: symbol, trigger_values: [trigger], last_price: last }),
@@ -239,10 +241,11 @@ const ASK_AGAIN = new Set(["/portfolio/positions", "/orders", "/user/margins"]);
 const READ_MS = 9000; // the longest such a read may take in all
 
 class KiteBroker {
-  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110, governor }) {
+  constructor(/** @type {{ apiKey: string, accessToken: string, fetchImpl?: (url: string, init?: any) => Promise<Res>, gapMs?: number, governor?: Governor | null }} */ { apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110, governor }) {
     this.apiKey = apiKey;
     this.accessToken = accessToken;
     this.fetch = fetchImpl;
+    /** Told after every write, whatever came of it (the trading service drops what it had read). @type {(() => void) | null} */ this.onWrite = null;
     // one queue for reads and writes alike: Zerodha allows 10 requests a second
     this.throttle = new Throttle(gapMs);
     this.againMs = 3000;
@@ -257,25 +260,26 @@ class KiteBroker {
    * answer to come is used. One stuck connection kept "Exit all" waiting for 15 seconds, and then nothing could be prepared. Reads only:
    * an order, a change or a cancel is sent once, always.
    */
-  async _twice(ask) {
+  async _twice(/** @type {(signal: AbortSignal) => Promise<Res>} */ ask) {
     const first = new AbortController();
     const second = new AbortController();
-    const go = (c, ms) => ask(AbortSignal.any([c.signal, AbortSignal.timeout(ms)]));
+    const go = (/** @type {AbortController} */ c, /** @type {number} */ ms) => ask(AbortSignal.any([c.signal, AbortSignal.timeout(ms)]));
     const one = go(first, READ_MS);
     const late = new Promise((resolve) => AbortSignal.timeout(this.againMs).addEventListener("abort", () => resolve(null), { once: true }));
     const quick = await Promise.race([one, late]); // a refusal (a throw) is told at once: only silence is asked again
     if (quick) return quick;
     const two = go(second, READ_MS - this.againMs);
-    const got = await Promise.any([one.then((r) => [r, second]), two.then((r) => [r, first])]).catch((err) => {
+    const got = await Promise.any([one.then((r) => ({ r, other: second })), two.then((r) => ({ r, other: first }))]).catch((err) => {
       throw (err && err.errors && err.errors[0]) || err;
     });
-    got[1].abort();
-    return got[0];
+    got.other.abort();
+    return got.r;
   }
 
+  /** What Zerodha answers, as sent: each reader checks what it uses. @param {string} method @param {string} p @param {Record<string, any> | null} [form] @param {object[]} [json] @returns {Promise<any>} */
   _req(method, p, form, json) {
     const again = method === "GET" && ASK_AGAIN.has(p);
-    const ask = (signal) =>
+    const ask = (/** @type {AbortSignal} */ signal) =>
       this.fetch(`${API}${p}`, {
         method,
         headers: {
@@ -289,13 +293,13 @@ class KiteBroker {
     const send = () => (again ? this._twice(ask) : ask(AbortSignal.timeout(15000)));
     // a write (order, change, cancel, GTT…) tells the owner's read cache that what it holds may be out of date — whatever the
     // answer, since even a failed or lost write may have reached Zerodha (6 Dec 2026)
-    const wrote = method !== "GET" && typeof this.onWrite === "function" && !/^\/(margins|charges)\//.test(p);
-    const done = (x) => {
-      if (wrote) this.onWrite();
+    const tell = method !== "GET" && typeof this.onWrite === "function" && !/^\/(margins|charges)\//.test(p) ? this.onWrite : null;
+    const done = (/** @type {any} */ x) => {
+      if (tell) tell();
       return x;
     };
-    const fail = (err) => {
-      if (wrote) this.onWrite();
+    const fail = (/** @type {KiteError2 | Error} */ err) => {
+      if (tell) tell();
       if (again && err && (err.name === "TimeoutError" || err.name === "AbortError")) throw Object.assign(new Error("Zerodha did not answer in time"), { name: err.name });
       throw err;
     };
@@ -327,7 +331,7 @@ class KiteBroker {
     return book;
   }
 
-  async orderHistory(id) {
+  async orderHistory(/** @type {string} */ id) {
     return ((await this._req("GET", `/orders/${encodeURIComponent(id)}`)) || []).map(shapeOrder);
   }
 
@@ -339,7 +343,7 @@ class KiteBroker {
    * What these orders would need in margin and cost in charges, by Zerodha's own calculator.
    * A calculation only: nothing is placed, changed or reserved by this call.
    */
-  async orderMargins(legs) {
+  async orderMargins(/** @type {JsonRow[]} */ legs) {
     return ((await this._req("POST", "/margins/orders", null, legs)) || []).map(shapeMargin);
   }
 
@@ -348,7 +352,7 @@ class KiteBroker {
    * note. A calculation only: nothing is placed. Each order: { order_id, exchange, tradingsymbol, transaction_type, variety,
    * product, order_type, quantity, average_price }; the answer comes back in the same order.
    */
-  async orderCharges(orders) {
+  async orderCharges(/** @type {ChargeQueueRowOrder[]} */ orders) {
     const rows = (await this._req("POST", "/charges/orders", null, orders)) || [];
     return rows.map(shapeCharges);
   }
@@ -357,27 +361,27 @@ class KiteBroker {
    * The last traded price of instruments, by Zerodha's own key ("NSE:INFY" → 1512.5). A read: nothing is placed. The trading
    * service uses it to judge the value of an order that carries no price of its own (3 Dec 2026).
    */
-  async ltp(keys) {
+  async ltp(/** @type {string[]} */ keys) {
     const list = (Array.isArray(keys) ? keys : [keys]).slice(0, 50);
     const d = (await this._req("GET", `/quote/ltp?${list.map((k) => `i=${encodeURIComponent(k)}`).join("&")}`)) || {};
-    const out = {};
+    /** @type {Record<string, number>} */ const out = {};
     for (const k of list) if (d[k] && Number(d[k].last_price) > 0) out[k] = Number(d[k].last_price);
     return out;
   }
 
   /** @param form  Kite's own parameter names, already checked by the trading service */
-  async place(variety, form) {
+  async place(/** @type {string} */ variety, /** @type {FormForm} */ form) {
     const d = await this._req("POST", `/orders/${encodeURIComponent(variety)}`, form);
     if (!(d && d.order_id)) throw new KiteError("Zerodha's answer held no order number", { type: "NetworkException", status: 200 });
     return { orderId: String(d.order_id) };
   }
 
-  async modify(variety, id, form) {
+  async modify(/** @type {string} */ variety, /** @type {string} */ id, /** @type {Form} */ form) {
     const d = await this._req("PUT", `/orders/${encodeURIComponent(variety)}/${encodeURIComponent(id)}`, form);
     return { orderId: String((d && d.order_id) || id) };
   }
 
-  async cancel(variety, id) {
+  async cancel(/** @type {string} */ variety, /** @type {string} */ id) {
     const d = await this._req("DELETE", `/orders/${encodeURIComponent(variety)}/${encodeURIComponent(id)}`);
     return { orderId: String((d && d.order_id) || id) };
   }
@@ -388,21 +392,47 @@ class KiteBroker {
     return ((await this._req("GET", "/gtt/triggers")) || []).map(shapeGtt);
   }
 
-  /** @param g  { exchange, symbol, side, quantity, product, trigger, price, last } — already checked by the trading service */
-  async placeGtt(g) {
+  /** @param g - { exchange, symbol, side, quantity, product, trigger, price, last } — already checked by the trading service */
+  async placeGtt(/** @type {GttFormOut} */ g) {
     const d = await this._req("POST", "/gtt/triggers", gttForm(g));
     return { gttId: Number(d && d.trigger_id) || 0 };
   }
 
-  async modifyGtt(id, g) {
+  async modifyGtt(/** @type {number} */ id, /** @type {GttFormOut} */ g) {
     const d = await this._req("PUT", `/gtt/triggers/${encodeURIComponent(id)}`, gttForm(g));
     return { gttId: Number((d && d.trigger_id) || id) || 0 };
   }
 
-  async deleteGtt(id) {
+  async deleteGtt(/** @type {number} */ id) {
     const d = await this._req("DELETE", `/gtt/triggers/${encodeURIComponent(id)}`);
     return { gttId: Number((d && d.trigger_id) || id) || 0 };
   }
 }
 
 module.exports = { KiteBroker, shapePosition, shapeTrade };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../market/kite").KiteError>} KiteError2 */
+/** @typedef {import("../types/kite").KitePosition} KitePosition */
+/** @typedef {import("../types/kite").KiteHolding} KiteHolding */
+/** @typedef {import("../types/kite").KiteOrder} KiteOrder */
+/** @typedef {import("../types/kite").KiteTrade} KiteTrade */
+/** @typedef {import("../types/kite").KiteMargin} KiteMargin */
+/** @typedef {import("../types/kite").KiteGtt} KiteGtt */
+/** @typedef {import("../riskguardian/sim").JsonOut} JsonOut */
+/** @typedef {import("./journal").ChargeQueueRowOrder} ChargeQueueRowOrder */
+/** @typedef {import("./service").FormForm} FormForm */
+/** @typedef {import("./service").GttFormOut} GttFormOut */
+/** @typedef {NonNullable<ReturnType<typeof shapeGtt>>} GttOut */
+/** @typedef {NonNullable<Awaited<ReturnType<KiteBroker["_twice"]>>>} TwiceOut */
+/** @typedef {{ exchange: string, symbol: string, token?: number, product: string, quantity: number, overnight: number, multiplier: number, average: number, last: number, close: number, pnl: number, m2m: number, realised: number, unrealised: number, buyQty: number, buyPrice: number, buyValue: number, sellQty: number, sellPrice: number, sellValue: number, dayBuyQty: number, daySellQty: number, soldHolding?: number, qty?: number }} Row */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof parse>>>[number]["condition"]>} ParseRowCondition */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof parse>>>[number]["orders"]>[number]} ParseRowOrder */
+/** @typedef {{ exchange?: string, tradingsymbol?: string, transaction_type?: string, variety?: string, product?: string, order_type?: string, quantity?: number, price?: number, trigger_price?: number, order_id?: string, average_price?: number, parent_order_id?: null, status?: string, status_message?: string, instrument_token?: number, validity?: string, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string, type?: string, span?: number, exposure?: number, option_premium?: number, additional?: number, bo?: number, cash?: number, var?: number, pnl?: { realised: number, unrealised: number }, leverage?: number, charges?: Charges, total?: number, trade_id?: string, fill_timestamp?: string, id?: number, condition?: ParseRowCondition, orders?: ParseRowOrder[], created_at?: string, updated_at?: string }} JsonRow */
+/** @typedef {{ transaction_tax: number, transaction_tax_type: string, exchange_turnover_charge: number, sebi_turnover_charge: number, brokerage: number, stamp_duty: number, gst: Gst, total: number }} Charges */
+/** @typedef {{ igst: number, cgst: number, sgst: number, total: number }} Gst */
+/** @typedef {{ price?: string, quantity?: string, order_type?: string, trigger_price?: string }} Form */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof shapeCharges>>["parts"]>} ChargesParts */
+/** @typedef {NonNullable<Awaited<ReturnType<KiteBroker["place"]>>> & { gttId?: number }} PlaceOut */
+/** @typedef {import("../market/kite").Res} Res */
+/** @typedef {InstanceType<typeof import("../kite-governor").KiteGovernor>} Governor */

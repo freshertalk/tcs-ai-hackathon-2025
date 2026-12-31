@@ -12,7 +12,7 @@ const STATE = "auto-deploy-state";
 const QUIET_MS = 7 * 60 * 1000; // the timer writes every 2 minutes; silent this long and no deploy running: it is not on
 const LOCK_MS = 60 * 60 * 1000; // an older lock was left behind (stock-deploy clears it)
 
-const stat = (file) => {
+const stat = (/** @type {string} */ file) => {
   try {
     return fs.statSync(file);
   } catch (_) {
@@ -20,7 +20,7 @@ const stat = (file) => {
   }
 };
 
-function status(root, now = Date.now()) {
+function status(/** @type {string} */ root, /** @type {number} */ now = Date.now()) {
   const git = path.join(root, ".git");
   const lock = stat(path.join(git, "stock-deploy.lock"));
   const seen = stat(path.join(git, STATE));
@@ -40,8 +40,11 @@ function status(root, now = Date.now()) {
   return { state, text, checkedAt: seen ? new Date(seen.mtimeMs).toISOString() : null };
 }
 
-/** Leaves the note. Nothing the browser sent is written: the note is only a date. */
-function request(root, now = Date.now()) {
+/**
+ * Leaves the note. Nothing the browser sent is written: the note is only a date.
+ * @returns {RequestResult}
+ */
+function request(/** @type {string} */ root, /** @type {number} */ now = Date.now()) {
   const s = status(root, now);
   if (s.state === "deploying" || s.state === "timer-off") return { ok: false, ...s };
   fs.writeFileSync(path.join(root, ".git", REQUEST), `${new Date(now).toISOString()}\n`, { mode: 0o600 });
@@ -49,3 +52,7 @@ function request(root, now = Date.now()) {
 }
 
 module.exports = { status, request, REQUEST, STATE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof status>>} StatusOut */
+/** @typedef {{ ok: boolean, state: string, text: string, checkedAt: string | null }} RequestResult */

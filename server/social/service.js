@@ -32,7 +32,7 @@ const KEEP_ITEMS = 800;
 const KEEP_MS = 4 * 86400000;
 // minutes between two reads of one source (feeds are read with conditional requests, so an unchanged
 // feed costs almost nothing; X's API has its own rate limits)
-const MIN_EVERY = { rss: 3, google: 5, youtube: 10, reddit: 5, x: 15 };
+/** @type {Record<string, number>} */ const MIN_EVERY = { rss: 3, google: 5, youtube: 10, reddit: 5, x: 15 };
 const AI_MODES = ["smart", "all", "off"];
 const NEEDS_EVENT = ["policy", "regulatory", "macro", "results", "corporate", "order", "rating"];
 
@@ -62,11 +62,11 @@ const PRESETS = [
 const DEFAULT_SECTORS = Object.keys(SECTORS);
 const id8 = () => crypto.randomBytes(5).toString("hex");
 // a headline as compared for repeats: letters and digits only
-const normTitle = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 140);
-const hash = (s) => crypto.createHash("sha1").update(String(s)).digest("hex").slice(0, 16);
+const normTitle = (/** @type {string} */ t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 140);
+const hash = (/** @type {string} */ s) => crypto.createHash("sha1").update(String(s)).digest("hex").slice(0, 16);
 
 class SocialService extends EventEmitter {
-  constructor({ docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), market = null, ai = null, log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), market = null, ai = null, log = console }) {
     super();
     this.focusSymbols = null; // set by app.js: async () => the symbols of the open positions
     this.docs = docs;
@@ -89,7 +89,7 @@ class SocialService extends EventEmitter {
     }
     return s;
   }
-  _save(s) {
+  _save(/** @type {ReadOut | RawOut} */ s) {
     this.docs.write(SETTINGS, s);
   }
   _xToken() {
@@ -107,7 +107,7 @@ class SocialService extends EventEmitter {
     const s = this._raw();
     const xSet = Boolean(s.creds && s.creds.x);
     return {
-      sources: s.sources.map((x) => ({ id: x.id, type: x.type, value: x.value, label: x.label, enabled: x.enabled !== false, everyMin: x.everyMin, lastAt: x.state.lastAt || null, lastOk: x.state.lastOk || null, error: x.state.error || "", count: x.state.count || 0, needsKey: x.type === "x" && !xSet })),
+      sources: s.sources.map((/** @type {ReadSource | RawSource} */ x) => ({ id: x.id, type: x.type, value: x.value, label: x.label, enabled: x.enabled !== false, everyMin: x.everyMin, lastAt: x.state.lastAt || null, lastOk: x.state.lastOk || null, error: x.state.error || "", count: x.state.count || 0, needsKey: x.type === "x" && !xSet })),
       sectors: s.sectors,
       keywords: s.keywords,
       watch: s.watch,
@@ -119,18 +119,18 @@ class SocialService extends EventEmitter {
       creds: { x: xSet },
       kinds: KINDS,
       sectorList: Object.entries(SECTORS).map(([id, x]) => ({ id, name: x.name })),
-      presets: PRESETS.filter((p) => !s.sources.some((x) => x.type === p.type && x.value.toLowerCase() === p.value.toLowerCase())).map(({ on, ...p }) => p),
+      presets: PRESETS.filter((p) => !s.sources.some((/** @type {RawSource | ReadSource} */ x) => x.type === p.type && x.value.toLowerCase() === p.value.toLowerCase())).map(({ on, ...p }) => p),
       aiReady: Boolean(this.ai && this.ai.social && this.ai.social.ready()),
     };
   }
 
   /** How the AI is used here: "smart" (only when needed — the default), "all" market items, or "off". */
-  _aiMode(s) {
+  _aiMode(/** @type {ReadOut | RawOut} */ s) {
     if (AI_MODES.includes(s.aiMode)) return s.aiMode;
     return s.aiOn === false ? "off" : "smart";
   }
 
-  setSettings({ sectors, keywords, watch, aiOn, aiMode, aiPerHour, aiBriefAuto, alertMe } = {}) {
+  setSettings(/** @type {{ sectors: unknown, keywords: unknown, watch: string, aiOn: unknown, aiMode: unknown, aiPerHour: unknown, aiBriefAuto: unknown, alertMe: unknown }} */ { sectors, keywords, watch, aiOn, aiMode, aiPerHour, aiBriefAuto, alertMe } = {}) {
     const s = this._raw();
     if (sectors !== undefined) s.sectors = (Array.isArray(sectors) ? sectors : []).filter((x) => SECTORS[x]);
     if (keywords !== undefined) s.keywords = (Array.isArray(keywords) ? keywords : String(keywords).split(",")).map((x) => String(x).trim().slice(0, 40)).filter(Boolean).slice(0, 40);
@@ -152,7 +152,7 @@ class SocialService extends EventEmitter {
   }
 
   /** The owner's X API Bearer Token (or its removal). Never returned. */
-  setCreds({ xToken, remove } = {}) {
+  setCreds(/** @type {{ xToken: string, remove: unknown }} */ { xToken, remove } = {}) {
     const s = this._raw();
     s.creds = s.creds || {};
     if (remove === "x") delete s.creds.x;
@@ -166,10 +166,10 @@ class SocialService extends EventEmitter {
     return this.settings();
   }
 
-  addSource({ type, value, label, everyMin } = {}) {
+  addSource(/** @type {{ type: string, value: string, label: string, everyMin: unknown }} */ { type, value, label, everyMin } = {}) {
     const s = this._raw();
     const v = cleanValue(type, value);
-    if (s.sources.some((x) => x.type === type && x.value.toLowerCase() === v.toLowerCase())) throw Object.assign(new Error("That source is already in the list."), { status: 400 });
+    if (s.sources.some((/** @type {ReadSource | RawSource} */ x) => x.type === type && x.value.toLowerCase() === v.toLowerCase())) throw Object.assign(new Error("That source is already in the list."), { status: 400 });
     if (s.sources.length >= 80) throw Object.assign(new Error("At most 80 sources."), { status: 400 });
     const every = Math.max(MIN_EVERY[type], Math.min(240, Math.round(Number(everyMin) || MIN_EVERY[type])));
     s.sources.push({ id: id8(), type, value: v, label: String(label || "").trim().slice(0, 80) || `${KINDS[type].name} · ${v}`.slice(0, 80), enabled: true, everyMin: every, state: {} });
@@ -177,9 +177,9 @@ class SocialService extends EventEmitter {
     return this.settings();
   }
 
-  updateSource(id, { enabled, label, everyMin } = {}) {
+  updateSource(/** @type {string} */ id, /** @type {{ enabled: boolean, label: string, everyMin: unknown }} */ { enabled, label, everyMin } = {}) {
     const s = this._raw();
-    const src = s.sources.find((x) => x.id === id);
+    const src = s.sources.find((/** @type {ReadSource} */ x) => x.id === id);
     if (!src) throw Object.assign(new Error("That source is not in the list."), { status: 404 });
     if (enabled !== undefined) src.enabled = Boolean(enabled);
     if (label !== undefined) src.label = String(label).trim().slice(0, 80) || src.label;
@@ -188,10 +188,10 @@ class SocialService extends EventEmitter {
     return this.settings();
   }
 
-  removeSource(id) {
+  removeSource(/** @type {string} */ id) {
     const s = this._raw();
-    if (!s.sources.some((x) => x.id === id)) throw Object.assign(new Error("That source is not in the list."), { status: 404 });
-    s.sources = s.sources.filter((x) => x.id !== id);
+    if (!s.sources.some((/** @type {ReadSource} */ x) => x.id === id)) throw Object.assign(new Error("That source is not in the list."), { status: 404 });
+    s.sources = s.sources.filter((/** @type {ReadSource} */ x) => x.id !== id);
     this._save(s);
     return this.settings();
   }
@@ -210,7 +210,7 @@ class SocialService extends EventEmitter {
     } catch (_) {
       list = [];
     }
-    const idx = buildIndex(list.filter((x) => x.k !== "INDEX"));
+    const idx = buildIndex(list.filter((/** @type {{ s: string, n: string, k: string }} */ x) => x.k !== "INDEX"));
     this._index = { at: this.now(), idx };
     return idx;
   }
@@ -219,7 +219,7 @@ class SocialService extends EventEmitter {
    * Read every source that is due (or all, with force), keep the new items once, give each the rules'
    * reading. One read at a time; a second call meanwhile shares it.
    */
-  poll({ force = false } = {}) {
+  poll(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this._busy) return this._busy;
     this._busy = this._poll(force).finally(() => {
       this._busy = null;
@@ -227,23 +227,23 @@ class SocialService extends EventEmitter {
     return this._busy;
   }
 
-  async _poll(force) {
+  async _poll(/** @type {boolean} */ force) {
     const s = this._raw();
     const now = this.now();
-    const due = s.sources.filter((x) => x.enabled !== false && (force || !x.state.lastAt || now - Date.parse(x.state.lastAt) >= x.everyMin * 60000));
+    const due = s.sources.filter((/** @type {ReadSource | RawSource} */ x) => x.enabled !== false && (force || !x.state.lastAt || now - Date.parse(x.state.lastAt) >= x.everyMin * 60000));
     if (!due.length) return { read: 0, added: 0 };
     const xToken = this._xToken();
     const index = await this._indexNow();
     const feed = this._feed();
-    const seen = new Set(feed.items.map((x) => x.id));
+    const seen = new Set(feed.items.map((/** @type {ReadItem} */ x) => x.id));
     // a story republished under a new id by the same source within a day is kept once
-    const titles = new Set(feed.items.filter((x) => now - Date.parse(x.at || x.seenAt) < 86400000).map((x) => `${x.sourceId}|${normTitle(x.title)}`));
-    const fresh = [];
+    const titles = new Set(feed.items.filter((/** @type {ReadItem} */ x) => now - Date.parse(x.at || x.seenAt) < 86400000).map((/** @type {ReadItem} */ x) => `${x.sourceId}|${normTitle(x.title)}`));
+    /** @type {FreshRow[]} */ const fresh = [];
     // three sources at a time
     for (let i = 0; i < due.length; i += 3) {
       const part = due.slice(i, i + 3);
-      const res = await Promise.all(part.map((src) => readSource(src, { fetchImpl: this.fetch, xToken })));
-      part.forEach((src, j) => {
+      const res = await Promise.all(part.map((/** @type {ReadSource | RawSource} */ src) => readSource(src, { fetchImpl: this.fetch, xToken })));
+      part.forEach((/** @type {ReadSource | RawSource} */ src, /** @type {number} */ j) => {
         const r = res[j];
         src.state = { ...r.state, lastAt: new Date(now).toISOString(), lastOk: r.error ? src.state.lastOk || null : new Date(now).toISOString(), error: r.error, count: (src.state.count || 0) };
         for (const it of r.items) {
@@ -264,7 +264,7 @@ class SocialService extends EventEmitter {
     }
     const cur = this._raw(); // keep any change made while reading
     for (const src of due) {
-      const c = cur.sources.find((x) => x.id === src.id);
+      const c = cur.sources.find((/** @type {ReadSource} */ x) => x.id === src.id);
       if (c) c.state = src.state;
     }
     this._save(cur);
@@ -280,11 +280,11 @@ class SocialService extends EventEmitter {
    * something the rules cannot settle — an unclear tone, a market-wide policy / results / regulatory
    * event with no stock named, or a social post about a stock (is it a rumour?).
    */
-  needsAi(it, { mode = "smart", focus = new Set() } = {}) {
+  needsAi(/** @type {ReadItem} */ it, /** @type {{ mode?: string, focus?: Set<string> }} */ { mode = "smart", focus = new Set() } = {}) {
     const r = it.rules;
     if (!r || it.ai || mode === "off") return false;
     if (mode === "all") return r.relevance >= 30;
-    const yours = r.symbols.some((x) => focus.has(x));
+    const yours = r.symbols.some((/** @type {string} */ x) => focus.has(x));
     if (r.relevance < (yours ? 25 : 45)) return false; // any item naming a stock you hold or track counts
     const matters = yours || r.impact === "high";
     if (!matters) return false;
@@ -295,9 +295,10 @@ class SocialService extends EventEmitter {
   /**
    * The default AI model reads the items that need it (needsAi), within the hourly budget (batches of
    * eight items an hour; each batch is one paid request). Everything else keeps the rules' reading.
-   * @returns { read, batches, used, waiting } — 0 when AI is off, not set up, nothing needs it, or the budget is spent
+   * Returns { read, batches, used, waiting } — 0 when AI is off, not set up, nothing needs it, or the budget is spent
+   * @returns {Promise<ProcessResult>}
    */
-  async process({ max = 40 } = {}) {
+  async process(/** @type {{ max?: number }} */ { max = 40 } = {}) {
     const s = this._raw();
     const mode = this._aiMode(s);
     if (mode === "off" || !this.ai || !this.ai.social || !this.ai.social.ready()) return { read: 0, batches: 0, used: [] };
@@ -317,10 +318,10 @@ class SocialService extends EventEmitter {
       }
     }
     // newest first, and only from the last day: old items are not worth a paid read
-    const fresh = feed.items.filter((x) => this.now() - Date.parse(x.at || x.seenAt) < 86400000);
-    const todo = fresh.filter((x) => this.needsAi(x, { mode, focus })).slice(0, Math.min(max, left * 8));
+    const fresh = feed.items.filter((/** @type {ReadItem} */ x) => this.now() - Date.parse(x.at || x.seenAt) < 86400000);
+    const todo = fresh.filter((/** @type {ReadItem} */ x) => this.needsAi(x, { mode, focus })).slice(0, Math.min(max, left * 8));
     if (!todo.length) return { read: 0, batches: 0, used: [] };
-    const { results, used } = await this.ai.social.organise(todo.map((x) => ({ id: x.id, title: x.title, text: x.text, source: x.sourceLabel, at: x.at })));
+    const { results, used } = await this.ai.social.organise(todo.map((/** @type {ReadItem} */ x) => ({ id: x.id, title: x.title, text: x.text, source: x.sourceLabel, at: x.at })));
     const after = this._feed();
     const at = new Date(this.now()).toISOString();
     for (const it of after.items) if (results.has(it.id)) it.ai = { ...results.get(it.id), at };
@@ -331,12 +332,12 @@ class SocialService extends EventEmitter {
   }
 
   /** Today's AI batches (IST day), kept beside the hourly count. */
-  _aiDay(ai, add) {
+  _aiDay(/** @type {ReadAi} */ ai, /** @type {number} */ add) {
     const day = new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10);
     const d = ai && ai.day && ai.day.date === day ? ai.day : { date: day, batches: 0 };
     return { date: day, batches: d.batches + add };
   }
-  _aiToday(ai) {
+  _aiToday(/** @type {FeedAi | ReadAi} */ ai) {
     const day = new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10);
     return ai && ai.day && ai.day.date === day ? ai.day.batches : 0;
   }
@@ -347,17 +348,17 @@ class SocialService extends EventEmitter {
   }
 
   /** How many market-related items the AI has organised since `ms`. */
-  aiReadSince(ms) {
-    return this._feed().items.filter((it) => it.ai && it.ai.relevant && Date.parse(it.ai.at || 0) >= ms).length;
+  aiReadSince(/** @type {number} */ ms) {
+    return this._feed().items.filter((/** @type {ReadItem} */ it) => it.ai && it.ai.relevant && Date.parse(it.ai.at || 0) >= ms).length;
   }
 
   /* ---------------------------------------------------------------------------- reading */
   /** The live feed, newest first. */
-  feed({ since = "", limit = 80, type = "", sector = "", relevant = false, symbol = "", q = "" } = {}) {
+  feed(/** @type {{ since?: string, limit?: number, type?: string, sector?: string, relevant?: boolean, symbol?: string, q?: string }} */ { since = "", limit = 80, type = "", sector = "", relevant = false, symbol = "", q = "" } = {}) {
     const f = this._feed();
     const lim = Math.max(1, Math.min(200, Number(limit) || 80));
     const needle = String(q || "").toLowerCase().trim();
-    const out = f.items.filter((it) => {
+    const out = f.items.filter((/** @type {ReadItem} */ it) => {
       if (since && (it.seenAt || "") <= since) return false;
       if (type && it.type !== type) return false;
       const r = readingOf(it);
@@ -367,21 +368,21 @@ class SocialService extends EventEmitter {
       if (needle && !`${it.title} ${it.text}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-    return { items: out.slice(0, lim).map((it) => ({ ...it, reading: readingOf(it) })), total: out.length, polledAt: f.polledAt, aiAt: f.aiAt, at: new Date(this.now()).toISOString() };
+    return { items: out.slice(0, lim).map((/** @type {ReadItem} */ it) => ({ ...it, reading: readingOf(it) })), total: out.length, polledAt: f.polledAt, aiAt: f.aiAt, at: new Date(this.now()).toISOString() };
   }
 
   /** The organised picture for the last `hours`, with the AI brief when one is fresh. */
-  digest({ hours = 24 } = {}) {
+  digest(/** @type {{ hours?: number }} */ { hours = 24 } = {}) {
     const s = this._raw();
     const f = this._feed();
     const agg = aggregate(f.items, { now: this.now(), hours: Math.max(1, Math.min(96, Number(hours) || 24)), watch: s.watch });
     const b = this.docs.read(BRIEF, null);
     const six = aggregate(f.items, { now: this.now(), hours: 6, watch: s.watch });
-    return { ...agg, brief: b && b.at && this.now() - Date.parse(b.at) < 6 * 3600000 ? b : null, deskBrief: deskBrief(six, f.items, { now: this.now(), hours: 6 }), polledAt: f.polledAt, aiAt: f.aiAt, aiToday: this._aiToday(f.ai), sources: s.sources.filter((x) => x.enabled !== false).length, at: new Date(this.now()).toISOString() };
+    return { ...agg, brief: b && b.at && this.now() - Date.parse(b.at) < 6 * 3600000 ? b : null, deskBrief: deskBrief(six, f.items, { now: this.now(), hours: 6 }), polledAt: f.polledAt, aiAt: f.aiAt, aiToday: this._aiToday(f.ai), sources: s.sources.filter((/** @type {ReadSource} */ x) => x.enabled !== false).length, at: new Date(this.now()).toISOString() };
   }
 
   /** The AI brief over the last six hours' organised items (kept 20 minutes unless refreshed). */
-  async brief({ refresh = false } = {}) {
+  async brief(/** @type {{ refresh?: boolean }} */ { refresh = false } = {}) {
     const have = this.docs.read(BRIEF, null);
     if (have && !refresh && this.now() - Date.parse(have.at) < 20 * 60000) return have;
     if (!this.ai || !this.ai.social || !this.ai.social.ready()) throw Object.assign(new Error("The brief needs the AI model: save the Anthropic key (the default model is Claude Sonnet 5.5) on the AI page."), { status: 409 });
@@ -389,13 +390,13 @@ class SocialService extends EventEmitter {
     const f = this._feed();
     const agg = aggregate(f.items, { now: this.now(), hours: 6, watch: s.watch });
     const items = f.items
-      .filter((it) => Date.parse(it.at || it.seenAt) >= this.now() - 6 * 3600000)
-      .map((it) => ({ it, r: readingOf(it) }))
-      .filter((x) => x.r.relevant)
+      .filter((/** @type {ReadItem} */ it) => Date.parse(it.at || it.seenAt) >= this.now() - 6 * 3600000)
+      .map((/** @type {ReadItem} */ it) => ({ it, r: readingOf(it) }))
+      .filter((/** @type {{ it: ReadItem, r: ReadingOfOut }} */ x) => x.r.relevant)
       .slice(0, 60)
-      .map(({ it, r }) => ({ at: it.at, source: it.sourceLabel, kind: it.type, title: it.title, summary: r.summary, stocks: r.symbols, sectors: r.sectors, event: r.event, sentiment: r.sentiment, impact: r.impact }));
+      .map((/** @type {{ it: ReadItem, r: ReadingOfOut }} */ { it, r }) => ({ at: it.at, source: it.sourceLabel, kind: it.type, title: it.title, summary: r.summary, stocks: r.symbols, sectors: r.sectors, event: r.event, sentiment: r.sentiment, impact: r.impact }));
     if (!items.length) throw Object.assign(new Error("No market-related items in the last six hours yet."), { status: 409 });
-    const out = await this.ai.social.brief(items, { mood: agg.mood, stocks: agg.radar.slice(0, 12).map((x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment })), sectors: agg.sectors.slice(0, 8).map((x) => ({ sector: x.name, mentions: x.mentions, sentiment: x.sentiment })) }, { fresh: refresh });
+    const out = await this.ai.social.brief(items, { mood: agg.mood, stocks: agg.radar.slice(0, 12).map((/** @type {Shape} */ x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment })), sectors: agg.sectors.slice(0, 8).map((/** @type {Shape2} */ x) => ({ sector: x.name, mentions: x.mentions, sentiment: x.sentiment })) }, { fresh: refresh });
     if (!out) throw Object.assign(new Error("The AI model did not answer just now. Try again in a minute."), { status: 502 });
     const saved = { ...out, at: new Date(this.now()).toISOString(), items: items.length };
     this.docs.write(BRIEF, saved);
@@ -417,9 +418,9 @@ class SocialService extends EventEmitter {
       items: agg.items,
       aiRead: agg.aiRead,
       mood: agg.mood,
-      stocks: agg.radar.slice(0, 10).map((x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone, headline: x.top && x.top.title })),
-      sectors: agg.sectors.slice(0, 8).map((x) => ({ id: x.id, name: x.name, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone })),
-      alerts: agg.alerts.slice(0, 6).map((x) => ({ title: x.title, source: x.source, at: x.at, impact: x.impact, sentiment: x.sentiment, symbols: x.symbols, summary: x.summary })),
+      stocks: agg.radar.slice(0, 10).map((/** @type {Shape} */ x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone, headline: x.top && x.top.title })),
+      sectors: agg.sectors.slice(0, 8).map((/** @type {Shape2} */ x) => ({ id: x.id, name: x.name, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone })),
+      alerts: agg.alerts.slice(0, 6).map((/** @type {Top} */ x) => ({ title: x.title, source: x.source, at: x.at, impact: x.impact, sentiment: x.sentiment, symbols: x.symbols, summary: x.summary })),
       brief: b && b.at && this.now() - Date.parse(b.at) < 3 * 3600000 ? { headline: b.headline, mood: b.mood, at: b.at, by: "ai" } : (() => {
         const d = deskBrief(agg, f.items, { now: this.now(), hours: 6 });
         return d ? { headline: d.headline, mood: d.mood, at: d.at, by: "rules" } : null;
@@ -428,30 +429,30 @@ class SocialService extends EventEmitter {
   }
 
   /** What the news and posts of the last day say about one stock (for its Intraday plan and TradeAI). */
-  forSymbol(symbol, { hours = 24 } = {}) {
+  forSymbol(/** @type {string} */ symbol, /** @type {{ hours?: number }} */ { hours = 24 } = {}) {
     const sym = String(symbol || "").toUpperCase();
     const f = this._feed();
     const since = this.now() - hours * 3600000;
     const rows = f.items
-      .filter((it) => Date.parse(it.at || it.seenAt) >= since)
-      .map((it) => ({ it, r: readingOf(it) }))
-      .filter((x) => x.r.relevant && x.r.symbols.includes(sym));
+      .filter((/** @type {ReadItem} */ it) => Date.parse(it.at || it.seenAt) >= since)
+      .map((/** @type {ReadItem} */ it) => ({ it, r: readingOf(it) }))
+      .filter((/** @type {{ it: ReadItem, r: ReadingOfOut }} */ x) => x.r.relevant && x.r.symbols.includes(sym));
     if (!rows.length) return null;
-    const net = rows.reduce((a, x) => a + x.r.sentiment, 0) / rows.length;
+    const net = rows.reduce((/** @type {number} */ a, /** @type {{ it: ReadItem, r: ReadingOfOut }} */ x) => a + x.r.sentiment, 0) / rows.length;
     return {
       symbol: sym,
       mentions: rows.length,
       sentiment: Math.round(net * 100) / 100,
       tone: net >= 0.2 ? "bullish" : net <= -0.2 ? "bearish" : "mixed",
-      high: rows.filter((x) => x.r.impact === "high").length,
-      items: rows.slice(0, 5).map(({ it, r }) => ({ title: it.title, source: it.sourceLabel, at: it.at, link: it.link, sentiment: r.sentiment, impact: r.impact, summary: r.summary })),
+      high: rows.filter((/** @type {{ it: ReadItem, r: ReadingOfOut }} */ x) => x.r.impact === "high").length,
+      items: rows.slice(0, 5).map((/** @type {{ it: ReadItem, r: ReadingOfOut }} */ { it, r }) => ({ title: it.title, source: it.sourceLabel, at: it.at, link: it.link, sentiment: r.sentiment, impact: r.impact, summary: r.summary })),
     };
   }
 
   status() {
     const s = this._raw();
     const f = this._feed();
-    return { sources: s.sources.length, on: s.sources.filter((x) => x.enabled !== false).length, failing: s.sources.filter((x) => x.enabled !== false && x.state.error).length, items: f.items.length, polledAt: f.polledAt, aiAt: f.aiAt, aiOn: this._aiMode(s) !== "off", aiMode: this._aiMode(s), aiBriefAuto: s.aiBriefAuto === true, aiToday: this._aiToday(f.ai), aiReady: Boolean(this.ai && this.ai.social && this.ai.social.ready()), model: this._modelName() };
+    return { sources: s.sources.length, on: s.sources.filter((/** @type {ReadSource | RawSource} */ x) => x.enabled !== false).length, failing: s.sources.filter((/** @type {ReadSource | RawSource} */ x) => x.enabled !== false && x.state.error).length, items: f.items.length, polledAt: f.polledAt, aiAt: f.aiAt, aiOn: this._aiMode(s) !== "off", aiMode: this._aiMode(s), aiBriefAuto: s.aiBriefAuto === true, aiToday: this._aiToday(f.ai), aiReady: Boolean(this.ai && this.ai.social && this.ai.social.ready()), model: this._modelName() };
   }
 
   /** The AI model that organises the items (the default model, or the fallback standing in). */
@@ -466,3 +467,30 @@ class SocialService extends EventEmitter {
 }
 
 module.exports = { SocialService, PRESETS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadAi */
+/** @typedef {import("../types/records").Stored} ReadItem */
+/** @typedef {import("../types/records").Stored} ReadOut */
+/** @typedef {import("../types/records").Stored} ReadSource */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./extract").EnrichOut} EnrichOut */
+/** @typedef {import("./extract").ReadingOfOut} ReadingOfOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<SocialService["_raw"]>>["sources"]>[number]} RawSource */
+/** @typedef {{ ok: boolean, status: number, text: () => Promise<string>, json: () => Promise<{ data?: object[] | object, meta?: Record<string, never>, title?: string }> }} Fn */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, fetchImpl?: (url: string, opts?: { headers: Record<string, string>, redirect?: string, signal: AbortSignal }) => Promise<Fn>, now?: () => number, market?: MarketService | null, ai?: AiService | null, log?: Log }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<SocialService["_raw"]>>} RawOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<SocialService["_feed"]>>["ai"]>} FeedAi */
+/** @typedef {{ symbol: string, mentions: number, sentiment: number, tone: string, weight: number, watched: boolean, top: Top, last: string }} Shape */
+/** @typedef {{ title: string, link: string, source: string, at: string, summary: string, id?: string, sources?: number, impact?: string, sentiment?: number, symbols?: string[], why?: string }} Top */
+/** @typedef {{ id: string, name: string, mentions: number, sentiment: number, tone: string }} Shape2 */
+/** @typedef {{ id: string, type: string, sourceId: string, sourceLabel: string, title: string, link: string, text: string, author: string, at: string, seenAt: string, metrics: Metrics | null, rules: EnrichOut }} FreshRow */
+/** @typedef {{ last: number, bid: number | null, ask: number | null, unit: number, rsi1: number, peak: Peak | null, pnl?: number, gainPct?: number, trough?: Peak, givebackPct?: number | null, minutesIn?: number, minutesToSquareOff?: number, vwap?: number, vsVwapPct?: number, move3Pct?: number, book?: Book | null, pulse?: Pulse | null }} Metrics */
+/** @typedef {{ price: number, at: number, clock: string, gainPct: number, pnl: number }} Peak */
+/** @typedef {{ pressure: number, label: string, buyersPct: number, delta60: undefined, lean: string, wall: null, spread: number }} Book */
+/** @typedef {{ score: number, lean: string, low: number, high: number }} Pulse */
+/** @typedef {{ read: number, batches: number, used: { model: string, items: number, ok: boolean }[], held?: undefined }} ProcessResult */

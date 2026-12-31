@@ -8,7 +8,7 @@
 //     not "other" and are left out; every kind of row left out is counted and named.
 // Pure functions: no clock, no network, no orders.
 
-const KINDS = {
+/** @type {Record<string, string>} */ const KINDS = {
   dp: "DP charges",
   amc: "Annual maintenance (AMC)",
   interest: "Interest",
@@ -18,17 +18,20 @@ const KINDS = {
   other: "Other",
 };
 
-const norm = (h) => String(h || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-const money = (v) => {
+const norm = /** @param {string} [h] */ (h) => String(h || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+const money = (/** @type {string} */ v) => {
   const t = String(v === undefined || v === null ? "" : v).replace(/[,₹\s]/g, "").replace(/^\((.*)\)$/, "-$1");
   if (!t || t === "-") return 0;
   const n = Number(t);
   return Number.isFinite(n) ? n : NaN;
 };
-const r2 = (x) => Math.round(x * 100) / 100;
+const { round2: r2 } = require("../figures");
 
-/** The kind of a ledger line, or null when it is not an "other" entry (with a name for what it is, for the count of what was left out). */
-function classify(particulars, voucher) {
+/**
+ * The kind of a ledger line, or null when it is not an "other" entry (with a name for what it is, for the count of what was left out).
+ * @returns {{ kind: string | null, left?: string }}
+ */
+function classify(/** @type {string} */ particulars, /** @type {string} */ voucher) {
   const p = String(particulars || "");
   const v = String(voucher || "");
   // not "other": trades settling, money moving in or out of the account, balances carried
@@ -49,7 +52,7 @@ function classify(particulars, voucher) {
   return { kind: null, left: "other lines" };
 }
 
-const dayOf = (cell) => {
+const dayOf = (/** @type {string} */ cell) => {
   const t = String(cell === undefined || cell === null ? "" : cell).trim();
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
@@ -61,27 +64,28 @@ const dayOf = (cell) => {
 
 /**
  * Console ledger rows → "other" entries. The header (particulars, posting date, voucher type, debit, credit) is found among the
- * first 40 rows. @returns { entries: [{ date, amount, kind, note, key }], left: { "trade settlements": n, … }, rows, error }
+ * first 40 rows. Returns { entries: [{ date, amount, kind, note, key }], left: { "trade settlements": n, … }, rows, error }
+ * @returns {FromLedgerRowsResult}
  */
-function fromLedgerRows(rows) {
+function fromLedgerRows(/** @type {string[][]} */ rows) {
   const hi = rows.slice(0, 40).findIndex((r) => {
     const h = r.map(norm);
     return h.includes("particulars") && h.includes("debit") && h.includes("credit");
   });
   if (hi < 0) return { entries: [], left: {}, rows: 0, error: "This does not look like a Zerodha Console ledger: it needs particulars, posting date, debit and credit columns (Console → Funds → Statement)." };
   const head = rows[hi].map(norm);
-  const col = (...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0);
+  const col = (/** @type {string[]} */ ...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0);
   const c = { p: col("particulars"), date: col("posting_date", "date", "voucher_date"), voucher: col("voucher_type", "type"), debit: col("debit"), credit: col("credit") };
   if (c.date === undefined) return { entries: [], left: {}, rows: 0, error: "The ledger has no posting date column." };
-  const entries = [];
-  const left = {};
-  const settle = {}; // each day's net settlement for trades (credit − debit): what the day's trades came to in the account
+  /** @type {Entry[]} */ const entries = [];
+  /** @type {Record<string, number>} */ const left = {};
+  /** @type {Record<string, number>} */ const settle = {}; // each day's net settlement for trades (credit − debit): what the day's trades came to in the account
   let bad = 0;
   let n = 0;
   for (const r of rows.slice(hi + 1)) {
     if (!r || !r.some((x) => String(x || "").trim())) continue;
     n += 1;
-    const get = (i) => (i === undefined || r[i] === undefined || r[i] === null ? "" : r[i]);
+    const get = /** @param {number} [i] */ (i) => (i === undefined || r[i] === undefined || r[i] === null ? "" : r[i]);
     const date = dayOf(get(c.date));
     if (!date && /^\s*(opening|closing) balance/i.test(String(get(c.p)))) {
       left.balances = (left.balances || 0) + 1; // carried balances have no posting date: not a bad line
@@ -96,7 +100,8 @@ function fromLedgerRows(rows) {
     const cls = classify(get(c.p), get(c.voucher));
     if (/net (settlement|obligation)/i.test(String(get(c.p))) && /book voucher/i.test(String(get(c.voucher)))) settle[date] = r2((settle[date] || 0) + credit - debit);
     if (!cls.kind) {
-      left[cls.left] = (left[cls.left] || 0) + 1;
+      const why = String(cls.left);
+      left[why] = (left[why] || 0) + 1;
       continue;
     }
     const amount = r2(credit - debit);
@@ -112,7 +117,8 @@ function fromLedgerRows(rows) {
 /* ------------------------------------------------------------------ Console's P&L statement */
 
 /** A charge head of Console's statement ("Securities Transaction Tax - Z") → the journal's head. */
-function headOf(name) {
+/** @returns {keyof Heads} */
+function headOf(/** @type {string} */ name) {
   const n = String(name || "").toLowerCase();
   if (/brokerage/.test(n)) return "brokerage";
   if (/securities transaction|stt|ctt/.test(n)) return "stt";
@@ -124,7 +130,7 @@ function headOf(name) {
   return "other";
 }
 
-const cellNum = (v) => {
+const cellNum = /** @param {string} [v] */ (v) => {
   const t = String(v === undefined || v === null ? "" : v).replace(/[,₹\s]/g, "");
   if (!t || !/^[-+]?\d*\.?\d+$/.test(t)) return null;
   return Number(t);
@@ -133,10 +139,10 @@ const cellNum = (v) => {
 /**
  * Console's P&L statement (.xlsx, one sheet per segment, plus "Other Debits and Credits") → what it states for the period:
  * the summary (charges, other credits & debits, realised, unrealised), each charge head, and each symbol's realised P&L.
- * @param sheets [{ name, rows }] @returns { from, to, summary, heads, headList, symbols, others, error }
+ * @param sheets - [{ name, rows }] Returns { from, to, summary, heads, headList, symbols, others, error }
  */
-function fromPnlSheets(sheets) {
-  const out = { from: "", to: "", summary: {}, heads: {}, headList: [], symbols: [], others: { entries: [], left: {} }, error: "" };
+function fromPnlSheets(/** @type {ReadXlsxRow[]} */ sheets) {
+  /** @type {Out} */ const out = { from: "", to: "", summary: {}, heads: {}, headList: [], symbols: [], others: { entries: [], left: {} }, error: "" };
   let seen = false;
   for (const sh of sheets) {
     const rows = sh.rows || [];
@@ -173,7 +179,7 @@ function fromPnlSheets(sheets) {
         }
       }
       const head = rows[si].map(norm);
-      const col = (...n) => n.map((x) => head.indexOf(x)).find((i) => i >= 0);
+      const col = (/** @type {string[]} */ ...n) => n.map((x) => head.indexOf(x)).find((i) => i >= 0) ?? -1; // no such column: nothing is read
       const c = { s: col("symbol"), q: col("quantity"), b: col("buy_value"), v: col("sell_value"), p: col("realized_p_l", "realised_p_l") };
       for (const r of rows.slice(si + 1)) {
         const sym = String(r[c.s] === undefined ? "" : r[c.s]).trim().toUpperCase();
@@ -199,8 +205,8 @@ function fromPnlSheets(sheets) {
  * Two genuine entries can read alike (the same charge twice in a day): each gets its number among the alike, so a file read
  * again — or an overlapping one — matches entry for entry and nothing is counted twice or lost.
  */
-function numbered(entries) {
-  const seen = new Map();
+function numbered(/** @type {Entry[]} */ entries) {
+  /** @type {Map<string, number>} */ const seen = new Map();
   return entries.map((e) => {
     const n = (seen.get(e.key) || 0) + 1;
     seen.set(e.key, n);
@@ -213,7 +219,7 @@ function numbered(entries) {
  * counted again (it is the same money): it stays listed, marked `covered`.
  * @param dpByDay Map<day, estimated DP charge in that day's charges>
  */
-function counted(entries, { fromDay = "", toDay = "" } = {}, dpByDay = new Map()) {
+function counted(/** @type {ReadOtherRow[]} */ entries, /** @type {{ fromDay?: string, toDay?: string }} */ { fromDay = "", toDay = "" } = {}, /** @type {Map<string, number>} */ dpByDay = new Map()) {
   return (entries || [])
     .filter((e) => (!fromDay || e.date >= fromDay) && (!toDay || e.date <= toDay))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
@@ -223,11 +229,11 @@ function counted(entries, { fromDay = "", toDay = "" } = {}, dpByDay = new Map()
     });
 }
 
-function totals(list) {
+function totals(/** @type {CountedRow[]} */ list) {
   let credits = 0;
   let debits = 0;
   let coveredN = 0;
-  const byKind = {};
+  /** @type {Record<string, number>} */ const byKind = {};
   for (const e of list) {
     if (e.covered) {
       coveredN += 1;
@@ -241,3 +247,16 @@ function totals(list) {
 }
 
 module.exports = { KINDS, classify, fromLedgerRows, fromPnlSheets, headOf, numbered, counted, totals, dayOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadOtherRow */
+/** @typedef {import("../xlsx-reader").ReadXlsxRow} ReadXlsxRow */
+/** @typedef {{ date: string, amount: number, kind: string, note: string, key: string }} Entry */
+/** @typedef {NonNullable<ReturnType<typeof counted>>[number]} CountedRow */
+/** @typedef {{ from: string, to: string, summary: Summary, heads: Heads, headList: { name: string, amount: number }[], symbols: SymbolT[], others: { entries: Entry[], left: Record<string, number> }, error: string }} Out */
+/** @typedef {{ charges?: number, other?: number, realised?: number, unrealised?: number }} Summary */
+/** @typedef {{ brokerage?: number, exchange?: number, gst?: number, stt?: number, sebi?: number, stamp?: number, other?: number, dp?: number }} Heads */
+/** @typedef {{ symbol: string, qty: number | null, buy: number | null, sell: number | null, pnl: number }} SymbolT */
+/** @typedef {NonNullable<ReturnType<typeof numbered>>[number]} NumberedRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof totals>>["byKind"]>} TotalsByKind */
+/** @typedef {{ entries: Entry[], left: Record<string, number>, settle?: Record<string, number>, rows: number, error: string }} FromLedgerRowsResult */

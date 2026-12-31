@@ -165,23 +165,23 @@ const PROVIDERS = [
 ];
 
 const BY_ID = new Map(PROVIDERS.map((p) => [p.id, p]));
-const providerOf = (id) => BY_ID.get(id) || null;
+const providerOf = /** @param {string} [id] */ (id) => BY_ID.get(id) || null;
 /** Can this model look at a picture? Claude, GPT and Gemini can; of NVIDIA's hosted models only the vision ones (by name). */
 const VISION_NAME = /(vision|\bvl\b|-vl-|multimodal|pixtral|llava|vila|neva|paligemma|gemma-3|kosmos|fuyu|llama-3\.2-(11|90)b)/i;
-const canSee = (providerId, model) => ["anthropic", "openai", "gemini"].includes(providerId) || (providerId === "nvidia" && VISION_NAME.test(String(model || "")));
+const canSee = (/** @type {string} */ providerId, /** @type {string} */ model) => ["anthropic", "openai", "gemini"].includes(providerId) || (providerId === "nvidia" && VISION_NAME.test(String(model || "")));
 
 /** A company whose models cost nothing to use (NVIDIA's hosted ones). */
-const isFree = (id) => Boolean(providerOf(id) && providerOf(id).free);
+const isFree = (/** @type {string} */ id) => Boolean(providerOf(id) && providerOf(id).free);
 /** The hosts of the free companies: a request to one of them spends no credit. */
 const FREE_HOSTS = new Set(PROVIDERS.filter((p) => p.free).map((p) => new URL(p.base).host));
 const DEFAULT_PROVIDER = "anthropic";
 const SEARCH_ORDER = ["anthropic", "openai", "gemini"];
 
 /** Plain checks on a pasted key; the company is the real judge (Test). */
-function checkKey(providerId, key) {
+function checkKey(/** @type {string} */ providerId, /** @type {string} */ key) {
   const p = providerOf(providerId);
   if (!p) throw new AiError("Unknown AI company.", "invalid", 400);
-  const an = (name) => `${/^[AEIO]/.test(name) ? "an" : "a"} ${name}`; // "an OpenAI", "an Anthropic"
+  const an = (/** @type {string} */ name) => `${/^[AEIO]/.test(name) ? "an" : "a"} ${name}`; // "an OpenAI", "an Anthropic"
   if (!/^[A-Za-z0-9_\-.]{20,400}$/.test(key)) throw new AiError(`That does not look like ${an(p.name)} API key.`, "invalid", 400);
   const looks = key.startsWith("sk-ant-") ? "anthropic" : key.startsWith("AIza") ? "gemini" : key.startsWith("nvapi-") ? "nvidia" : null;
   if (looks && looks !== p.id) throw new AiError(`That looks like ${an(providerOf(looks).name)} key, not ${an(p.name)} one. Pick ${providerOf(looks).name} as the company, or paste the ${p.name} key.`, "invalid", 400);
@@ -195,14 +195,14 @@ function checkKey(providerId, key) {
 
 /* ------------------------------------------------------------ helpers */
 
-const sleepless = (ms) => (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
+const sleepless = (/** @type {number} */ ms) => (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
 
 /** The JSON instruction for companies without schema-held answers. */
-const schemaNote = (schema) =>
+const schemaNote = (/** @type {Schema} */ schema) =>
   `\n\nAnswer with one JSON object and nothing else — no prose before or after it, no code fence. It must match this JSON Schema exactly (every required key present, no extra keys):\n${JSON.stringify(schema)}`;
 
 /** Read a JSON object out of a model's text, forgiving thinking tags and code fences. */
-function readJson(text) {
+function readJson(/** @type {string} */ text) {
   let t = String(text || "")
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim();
@@ -220,7 +220,7 @@ function readJson(text) {
 }
 
 /** One HTTP failure, in words a person can act on. */
-function httpError(p, status, detail) {
+function httpError(/** @type {ProviderOfOut} */ p, /** @type {number} */ status, /** @type {string} */ detail) {
   const said = detail ? ` (${String(detail).slice(0, 200)})` : "";
   if (status === 401) return new AiError(`${p.name} rejected the API key. Check it in the AI settings.`, "bad_key", 401);
   if (status === 402) return new AiError(`${p.name} says the account has no credit left. Top it up in ${p.console}.`, "no_credit", 402);
@@ -231,7 +231,7 @@ function httpError(p, status, detail) {
   return new AiError(`${p.name} returned an error (${status || "unknown"}). Try again shortly.`, "upstream", 502);
 }
 
-async function call(p, fetchImpl, url, { method = "POST", headers = {}, body, timeoutMs = 240000 } = {}) {
+async function call(/** @type {ProviderOfOut} */ p, /** @type {(url: string, init: Init) => Promise<Promise<unknown>>} */ fetchImpl, /** @type {string} */ url, /** @type {{ method?: string, headers?: AuthOut, body?: Body, timeoutMs?: number }} */ { method = "POST", headers = {}, body, timeoutMs = 240000 } = {}) {
   let res;
   try {
     res = await (fetchImpl || globalThis.fetch)(url, {
@@ -262,16 +262,16 @@ async function call(p, fetchImpl, url, { method = "POST", headers = {}, body, ti
 }
 
 // models that answered "temperature is not supported" (asked once each; a restart asks again)
-const FIXED_TEMPERATURE = new Set();
-const effortOf = (e) => (e === "low" ? "low" : e === "medium" ? "medium" : "high");
+/** @type {Set<string>} */ const FIXED_TEMPERATURE = new Set();
+const effortOf = (/** @type {string} */ e) => (e === "low" ? "low" : e === "medium" ? "medium" : "high");
 
 /* ------------------------------------------------ OpenAI-style chat APIs */
 
 /** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
-const paid = (usage, ...a) => Object.assign(new AiError(...a), { usage });
+const paid = (/** @type {UsageOut} */ usage, /** @type {(string | number)[]} */ ...a) => Object.assign(new AiError(...a), { usage });
 
 class CompatClient {
-  constructor({ provider, apiKey, model, fetchImpl, timeoutMs }) {
+  constructor(/** @type {{ provider: ProviderOfOut, apiKey: string, model: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number }} */ { provider, apiKey, model, fetchImpl, timeoutMs }) {
     this.p = provider;
     this.key = apiKey;
     this.model = model;
@@ -288,7 +288,7 @@ class CompatClient {
     return this.p.id === "openai" && /^(o\d|gpt-5|gpt-6)/.test(this.model);
   }
 
-  async _chat({ system, user, maxTokens, effort, format, images, temperature }) {
+  async _chat(/** @type {ChatArgs} */ { system, user, maxTokens, effort, format, images, temperature }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const body = {
       model: this.model,
@@ -314,7 +314,7 @@ class CompatClient {
     }
   }
 
-  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images, temperature }) {
+  async ask(/** @type {{ system: string, user: string, schema: Schema, maxTokens?: number, effort?: string, images?: { mediaType: string, data: string }[], temperature?: number }} */ { system, user, schema, maxTokens = 16000, effort = "high", images, temperature }) {
     let r;
     if (this.p.json === "schema") {
       try {
@@ -334,7 +334,7 @@ class CompatClient {
       }
     }
     const choice = (r.choices || [])[0] || {};
-    const msg = choice.message || {};
+    /** @type {Partial<NonNullable<typeof choice.message>>} */ const msg = choice.message || {};
     if (msg.refusal) throw paid(this._usage(r.usage), `The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was produced.`, "refused", 422);
     if (choice.finish_reason === "length") throw paid(this._usage(r.usage), "The answer was cut off before it finished. Try again, or pick a model with a longer answer limit.", "truncated", 502);
     if (choice.finish_reason === "content_filter") throw paid(this._usage(r.usage), "The company's content filter stopped this answer. Nothing was produced.", "refused", 422);
@@ -349,7 +349,7 @@ class CompatClient {
    * promised for parallel calls). OpenAI only: the other companies on this API are not trusted with tool calls that end in a
    * card for real money.
    */
-  async turn({ system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
+  async turn(/** @type {TurnArgs} */ { system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
     if (this.p.id !== "openai") throw new AiError(`${this.p.name}'s models are not used for chat trading. Pick Anthropic or OpenAI for it.`, "no_tools", 409);
     const messages = [{ role: "system", content: system }];
     for (const e of transcript || []) {
@@ -373,11 +373,11 @@ class CompatClient {
     if (effort && this._reasoning()) body.reasoning_effort = effortOf(effort);
     const r = await call(this.p, this.fetch, `${this.p.base}/chat/completions`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
     const choice = (r.choices || [])[0] || {};
-    const msg = choice.message || {};
+    /** @type {Partial<NonNullable<typeof choice.message>>} */ const msg = choice.message || {};
     if (msg.refusal) throw paid(this._usage(r.usage), `The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was done.`, "refused", 422);
     if (choice.finish_reason === "length") throw paid(this._usage(r.usage), "The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
     if (choice.finish_reason === "content_filter") throw paid(this._usage(r.usage), "The company's content filter stopped this answer. Nothing was done.", "refused", 422);
-    const calls = [];
+    /** @type {{ id: string, name: string, input: Input }[]} */ const calls = [];
     for (const c of msg.tool_calls || []) {
       if (!c || c.type !== "function" || !c.function) continue;
       let input;
@@ -392,19 +392,19 @@ class CompatClient {
     return { stop: calls.length ? "tools" : "text", text, calls, raw: null, provider: this.p.id, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
   }
 
-  _usage(u = {}) {
+  _usage(/** @type {CallUsage} */ u = {}) {
     u = u || {};
     const cached = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || u.prompt_cache_hit_tokens || 0;
     return { inputTokens: u.prompt_tokens || u.input_tokens || 0, outputTokens: u.completion_tokens || u.output_tokens || 0, cacheReadTokens: cached };
   }
 
   /** OpenAI only: the Responses API with its web search tool. */
-  async search({ system, user, maxTokens = 8000, effort = "medium" }) {
+  async search(/** @type {{ system: string, user: string, maxTokens?: number, effort?: string }} */ { system, user, maxTokens = 8000, effort = "medium" }) {
     if (!this.p.search) throw new AiError(`${this.p.name} has no web search in its API.`, "no_search", 409);
     const body = { model: this.model, instructions: system, input: user, tools: [{ type: "web_search" }], max_output_tokens: Math.min(maxTokens + 8000, this.p.maxOut || 32000) };
     if (this._reasoning()) body.reasoning = { effort: effortOf(effort) };
     const r = await call(this.p, this.fetch, `${this.p.base}/responses`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
-    const sources = new Map();
+    /** @type {Map<string, { url: string, title: string, cited: boolean }>} */ const sources = new Map();
     let text = "";
     let searches = 0;
     for (const item of r.output || []) {
@@ -431,13 +431,13 @@ class CompatClient {
 
   async listModels() {
     const r = await call(this.p, this.fetch, `${this.p.base}/models`, { method: "GET", headers: this._auth(), timeoutMs: 30000 });
-    const ids = (Array.isArray(r.data) ? r.data : []).map((m) => m && m.id).filter((id) => typeof id === "string");
+    const ids = (Array.isArray(r.data) ? r.data : []).map((/** @type {CallDataRow} */ m) => m && m.id).filter((/** @type {string} */ id) => typeof id === "string");
     return pickChatModels(this.p.id, ids).map((id) => ({ id, name: id }));
   }
 }
 
 /** Keep the models that can hold a conversation; drop speech, images, embeddings and the like. */
-function pickChatModels(providerId, ids) {
+function pickChatModels(/** @type {string} */ providerId, /** @type {string[]} */ ids) {
   const drop =
     providerId === "openai"
       ? /(audio|realtime|tts|transcribe|whisper|dall-e|image|embedding|moderation|search-preview|davinci|babbage|instruct|sora|computer-use)/i
@@ -453,7 +453,7 @@ function pickChatModels(providerId, ids) {
 /* ------------------------------------------------------- Google Gemini */
 
 class GeminiClient {
-  constructor({ provider, apiKey, model, fetchImpl, timeoutMs }) {
+  constructor(/** @type {{ provider: ProviderOfOut, apiKey: string, model: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number }} */ { provider, apiKey, model, fetchImpl, timeoutMs }) {
     this.p = provider;
     this.key = apiKey;
     this.model = model;
@@ -461,31 +461,31 @@ class GeminiClient {
     this.timeoutMs = timeoutMs; // undefined: the default (four minutes); a shorter deadline for the ensemble's analysts
   }
 
-  _url(path) {
+  _url(/** @type {string} */ path) {
     return `${this.p.base}/${path}`;
   }
 
-  async _generate(body) {
+  async _generate(/** @type {Body2} */ body) {
     return call(this.p, this.fetch, this._url(`models/${encodeURIComponent(this.model)}:generateContent`), { headers: { "x-goog-api-key": this.key }, body, timeoutMs: this.timeoutMs });
   }
 
-  _read(r) {
+  _read(/** @type {CallOut} */ r) {
     if (r.promptFeedback && r.promptFeedback.blockReason) throw paid(this._usage(r.usageMetadata), `Gemini blocked this request (${r.promptFeedback.blockReason}). Nothing was produced.`, "refused", 422);
     const c = (r.candidates || [])[0] || {};
     if (c.finishReason === "SAFETY" || c.finishReason === "PROHIBITED_CONTENT" || c.finishReason === "BLOCKLIST") throw paid(this._usage(r.usageMetadata), "Gemini's safety filter stopped this answer. Nothing was produced.", "refused", 422);
     const text = ((c.content && c.content.parts) || [])
-      .filter((x) => !x.thought && typeof x.text === "string")
-      .map((x) => x.text)
+      .filter((/** @type {{ text: string, thought?: boolean }} */ x) => !x.thought && typeof x.text === "string")
+      .map((/** @type {{ text: string }} */ x) => x.text)
       .join("");
     return { c, text };
   }
 
-  _usage(u = {}) {
+  _usage(/** @type {{ promptTokenCount?: number, candidatesTokenCount?: number, thoughtsTokenCount?: number }} */ u = {}) {
     u = u || {};
     return { inputTokens: u.promptTokenCount || 0, outputTokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), cacheReadTokens: u.cachedContentTokenCount || 0 };
   }
 
-  async ask({ system, user, schema, maxTokens = 16000, images }) {
+  async ask(/** @type {{ system: string, user: string, schema: Schema, maxTokens?: number, images: unknown }} */ { system, user, schema, maxTokens = 16000, images }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const r = await this._generate({
       systemInstruction: { parts: [{ text: system + schemaNote(schema) }] },
@@ -500,7 +500,7 @@ class GeminiClient {
     return { data, usage: this._usage(r.usageMetadata), model: this.model, servedBy: r.modelVersion || this.model };
   }
 
-  async search({ system, user, maxTokens = 8000 }) {
+  async search(/** @type {{ system: string, user: string, maxTokens?: number }} */ { system, user, maxTokens = 8000 }) {
     const r = await this._generate({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: user }] }],
@@ -508,8 +508,8 @@ class GeminiClient {
       generationConfig: { maxOutputTokens: Math.min(this.p.maxOut, maxTokens + 8192) },
     });
     const { c, text } = this._read(r);
-    const g = c.groundingMetadata || {};
-    const sources = new Map();
+    /** @type {Partial<NonNullable<typeof c.groundingMetadata>>} */ const g = c.groundingMetadata || {};
+    /** @type {Map<string, { url: string, title: string, cited: boolean }>} */ const sources = new Map();
     for (const ch of g.groundingChunks || []) if (ch && ch.web && ch.web.uri && !sources.has(ch.web.uri)) sources.set(ch.web.uri, { url: ch.web.uri, title: ch.web.title || ch.web.uri, cited: true });
     if (!text.trim()) throw paid(this._usage(r.usageMetadata), "The model returned no answer.", "search_failed", 502);
     return { text: text.trim(), sources: [...sources.values()].slice(0, 12), searchErrors: [], usage: { ...this._usage(r.usageMetadata), searches: (g.webSearchQueries || []).length }, model: this.model };
@@ -526,13 +526,13 @@ class GeminiClient {
       .filter((m) => m && typeof m.name === "string" && (m.supportedGenerationMethods || []).includes("generateContent"))
       .map((m) => ({ id: m.name.replace(/^models\//, ""), name: m.displayName || m.name.replace(/^models\//, "") }))
       .filter((m) => /^gemini/i.test(m.id) && !/(embedding|image|tts|audio|live|robotics|computer-use)/i.test(m.id))
-      .sort((a, b) => b.id.localeCompare(a.id, "en", { numeric: true }));
+      .sort((/** @type {number} */ a, b) => b.id.localeCompare(a.id, "en", { numeric: true }));
   }
 }
 
 /* ------------------------------------------------------- Anthropic list */
 
-async function anthropicModels(client) {
+async function anthropicModels(/** @type {unknown} */ client) {
   const out = [];
   for await (const m of client.client.models.list({ limit: 100 })) {
     if (m && m.id) out.push({ id: m.id, name: m.display_name || m.id });
@@ -542,7 +542,7 @@ async function anthropicModels(client) {
 }
 
 /** A client for one company, with one key and one model. */
-function makeClient({ providerId, apiKey, model, fetchImpl, timeoutMs, repair = true }) {
+function makeClient(/** @type {{ providerId: string, apiKey: string, model: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number, repair?: boolean }} */ { providerId, apiKey, model, fetchImpl, timeoutMs, repair = true }) {
   const p = providerOf(providerId);
   if (!p) throw new AiError("Unknown AI company.", "invalid", 400);
   if (!apiKey) throw new AiError(`No ${p.name} API key is set.`, "not_configured", 409);
@@ -563,3 +563,39 @@ function makeClient({ providerId, apiKey, model, fetchImpl, timeoutMs, repair = 
 }
 
 module.exports = { PROVIDERS, COMPANY_ORDER, FREE_PREFERENCE, FREE_HOSTS, isFree, canSee, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient, readJson, pickChatModels };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../chattrade/tools").ObjOut} ObjOut */
+/** @typedef {import("./ensemble").SideOut} SideOut */
+/** @typedef {NonNullable<ReturnType<typeof readJson>>} ReadJsonOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["answers"]>[number]} ReadJsonAnswer */
+/** @typedef {NonNullable<ReturnType<CompatClient["_usage"]>> & { searches?: number, prompt_tokens?: number, completion_tokens?: number, input_tokens?: number, output_tokens?: number }} UsageOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["plans"]>[number]} ReadJsonPlan */
+/** @typedef {{ type: string, required?: string[], properties: Properties, additionalProperties?: boolean }} Schema */
+/** @typedef {{ introduction?: { type: string, description: string }, basics?: { type: string, items: { type: string }, description: string }, sections?: Sections, examples?: { type: string, items: Items, description: string }, summary?: { type: string, items?: { type: string }, description: string }, terms?: Terms, tables?: { type: string, items: Items2, description: string }, bullish?: { type: string, items: { type: string }, description: string }, bearish?: { type: string, items: { type: string }, description: string }, limitations?: { type: string, items: { type: string }, description: string }, facts?: { type: string, items: { type: string }, description: string }, interpretations?: { type: string, items: { type: string }, description: string }, assumptions?: { type: string, items: { type: string }, description: string }, misconceptions?: Misconceptions, applications?: { type: string, items: { type: string }, description: string }, questions?: Questions, mood?: { type: string, enum?: string[] }, n?: { anyOf: { type: string }[] }, list?: { type: string, items: { type: string } }, stance?: { type: string, enum: string[], description: string }, confidence?: { type: string, enum: string[], description: string }, evidence?: { type: string, items: { type: string }, description: string }, plans?: { type: string, description: string, items: Schema }, risks?: { type: string, items: { type: string }, description: string }, would_change_my_mind?: { type: string, items: { type: string }, description: string }, skills_used?: { type: string, items: { type: string }, description: string }, a?: { type: string }, title?: { type: string, description: string }, text?: { type: string, description: string }, scopes?: { type: string, items: { type: string }, description: string }, conflicts?: { type: string, items: { type: string } }, rationale?: { type: string }, bias?: { type: string, enum: string[], description: string }, expected_low?: { type: string, description: string }, expected_high?: { type: string, description: string }, long?: SideOut, short?: SideOut, key_levels?: { type: string, items: { type: string }, description: string }, reasons?: { type: string, items: { type: string }, description: string }, change_my_mind?: { type: string, items: { type: string }, description: string } }} Properties */
+/** @typedef {{ number: { type: string, description: string }, explanation: { type: string, description: string }, comparison: { type: string, description: string }, why: { type: string, description: string }, example: { type: string, description: string } }} Properties2 */
+/** @typedef {{ type: string, items: { type: string, required: string[], properties: Properties2 }, description: string }} Sections */
+/** @typedef {{ type: string, required: string[], properties: { title: object, story: object, takeaway: object } }} Items */
+/** @typedef {{ term: { type: string, description: string }, full_form: { type: string, description: string }, simple_meaning: { type: string, description: string }, how_it_works: { type: string, description: string }, example: { type: string, description: string }, how_to_interpret: { type: string, description: string }, bullish_bearish: { type: string, description: string }, common_mistakes: { type: string, description: string }, related: { type: string, items: object, description: string } }} Properties3 */
+/** @typedef {{ type: string, items: { type: string, required: string[], properties: Properties3 }, description: string }} Terms */
+/** @typedef {{ type: string, required: string[], properties: { title: object, columns: object, rows: object } }} Items2 */
+/** @typedef {{ type: string, items: { type: string, required: string[], properties: { myth: object, truth: object } }, description: string }} Misconceptions */
+/** @typedef {{ question: { type: string, description: string }, answer: { type: string, description: string }, options?: { type: string, items: object, description: string }, explanation?: { type: string, description: string }, chapter?: { type: string, description: string } }} Properties4 */
+/** @typedef {{ type: string, items: { type: string, required: string[], properties: Properties4 }, description: string }} Questions */
+/** @typedef {NonNullable<ReturnType<typeof providerOf>>} ProviderOfOut */
+/** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
+/** @typedef {NonNullable<ReturnType<CompatClient["_auth"]>>} AuthOut */
+/** @typedef {{ model?: string, messages?: Message[], max_tokens?: number, response_format?: { type: string, json_schema?: { name: string, strict: boolean, schema: Schema } }, max_completion_tokens?: number, reasoning_effort?: string, instructions?: string, input?: string, tools?: { type?: string, google_search?: Record<string, never>, function?: FunctionT }[], max_output_tokens?: number, reasoning?: { effort: string }, systemInstruction?: { parts: { text: string }[] }, contents?: { role: string, parts: object[] }[], generationConfig?: { responseMimeType?: string, maxOutputTokens: number }, temperature?: number, tool_choice?: string, parallel_tool_calls?: boolean }} Body */
+/** @typedef {{ role: string, content: string | { type: string, text?: string, image_url?: object }[] | null, tool_calls?: { id: string, type: string, function: object }[], tool_call_id?: string }} Message */
+/** @typedef {{ name: string, description: string, parameters: ObjOut, strict: boolean }} FunctionT */
+/** @typedef {{ system: string, user: string, maxTokens: number, effort: string, format?: { type: string, json_schema?: { name: string, strict: boolean, schema: Schema } }, images?: { mediaType: string, data: string }[], temperature?: number }} ChatArgs */
+/** @typedef {{ role: string, text?: string, provider?: string, calls?: { id: string, name: string, input: Record<string, never> }[], results?: { id: string, content: string }[] }} TranscriptRow */
+/** @typedef {{ system: string, transcript: TranscriptRow[], tools: { name: string, description: string, schema: ObjOut }[], maxTokens?: number, effort?: string }} TurnArgs */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof call>>>["usage"]>} CallUsage */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof call>>>["data"]>[number]} CallDataRow */
+/** @typedef {{ systemInstruction: { parts: { text: string }[] }, contents: { role: string, parts: object[] }[], generationConfig: { responseMimeType?: string, maxOutputTokens: number }, tools?: { google_search: Record<string, never> }[] }} Body2 */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof call>>>} CallOut */
+/** @typedef {NonNullable<Awaited<ReturnType<CompatClient["listModels"]>>>[number]} ListModel */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["long"]>} ReadJsonLong */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["short"]>} ReadJsonShort */
+/** @typedef {{ symbol?: string, side?: string, purpose?: string, quantity_mode?: string, quantity_value?: number, order_type?: string, price?: number | null, trigger_price?: null, iceberg_legs?: null, stop_loss_trigger?: number | null, inferred_fields?: string[], __unreadable?: string }} Input */

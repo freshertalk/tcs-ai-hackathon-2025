@@ -50,7 +50,7 @@ const BY_KEY = new Map(DETAILS.map((d) => [d.key, d]));
 const TEXT_MAX = 300;
 
 /** One value in the shape its type asks for, or null when it is not one. */
-function cleanValue(key, raw) {
+function cleanValue(/** @type {string} */ key, /** @type {string | number} */ raw) {
   const d = BY_KEY.get(key);
   if (!d || raw === undefined || raw === null) return null;
   const s = String(raw).replace(/\s+/g, " ").trim();

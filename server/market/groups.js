@@ -9,14 +9,15 @@ const SECTOR_GROUP = "Sectoral indices";
 const ONE_SECTOR = new Set(["niftybank", "niftyfinance"]);
 
 /** Is this group one sector (so a per-sector cap makes no sense inside it)? */
-function oneSector(g) {
+function oneSector(/** @type {Shape} */ g) {
   return Boolean(g && (g.group === SECTOR_GROUP || ONE_SECTOR.has(g.id)));
 }
 
 /**
  * The groups on offer: broad indices first (NSE's order of size), then the sector indices by name. Groups with fewer than
- * five known members are left out. @param indexList market.indexList (catalog(), list(id)) @returns [{ id, name, group, symbols }]
+ * five known members are left out. @param indexList market.indexList (catalog(), list(id)) Returns [{ id, name, group, symbols }]
  */
+/** @param {IndexList} [indexList] */
 function groupsOf(indexList) {
   if (!indexList || typeof indexList.catalog !== "function") return [];
   let cat = [];
@@ -25,27 +26,31 @@ function groupsOf(indexList) {
   } catch (_) {
     cat = [];
   }
-  const out = [];
+  /** @type {Shape[]} */ const out = [];
   for (const c of cat) {
     let symbols = [];
     try {
-      symbols = (indexList.list(c.id) || []).map((s) => String(s || "").toUpperCase()).filter(Boolean);
+      symbols = (indexList.list(c.id) || []).map((/** @type {string} */ s) => String(s || "").toUpperCase()).filter(Boolean);
     } catch (_) {
       symbols = [];
     }
     if (symbols.length >= 5) out.push({ id: c.id, name: c.name, group: c.group, symbols });
   }
-  const rank = (g) => {
+  const rank = (/** @type {Shape} */ g) => {
     const i = ORDER.indexOf(g.id);
     return i >= 0 ? i : g.group === SECTOR_GROUP ? 200 : 100;
   };
-  return out.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return out.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 /** A group id as the pages may send it: letters and digits only, or "". */
-function cleanGroup(x) {
+function cleanGroup(/** @type {string} */ x) {
   const s = String(x || "").toLowerCase();
   return /^[a-z0-9]{2,40}$/.test(s) ? s : "";
 }
 
 module.exports = { groupsOf, oneSector, cleanGroup };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./indexlist").IndexList>} IndexList */
+/** @typedef {{ id: string, name: string, group: string, symbols: string[] }} Shape */

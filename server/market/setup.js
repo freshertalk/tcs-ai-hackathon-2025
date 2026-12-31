@@ -22,14 +22,13 @@
 
 const { buildup } = require("./options");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
+const { num, r2 } = require("../figures");
+const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => (x < lo ? lo : x > hi ? hi : x);
 
 const FULL_WEIGHT = 6.3; // every reading in: pivot 1.2 + options 1.5 + breadth 1.3 + flows 0.9 + VIX 0.8 + BANKNIFTY 0.6
 
 /** Classic floor-trader pivots from one session's high, low and close. */
-function pivots({ h, l, c } = {}) {
+function pivots(/** @type {{ h: number, l: number, c: number }} */ { h, l, c } = {}) {
   if (![h, l, c].every(num) || h < l || h <= 0) return null;
   const p = (h + l + c) / 3;
   return { pivot: r2(p), r1: r2(2 * p - l), r2: r2(p + (h - l)), r3: r2(h + 2 * (p - l)), s1: r2(2 * p - h), s2: r2(p - (h - l)), s3: r2(l - 2 * (h - p)), prevHigh: r2(h), prevLow: r2(l), prevClose: r2(c) };
@@ -38,8 +37,9 @@ function pivots({ h, l, c } = {}) {
 /**
  * Key levels for an index: the pivots, the nearest two supports and resistances around the price, and the option walls.
  * @param prev  the last finished session { h, l, c }   @param spot the price now (or the last close)   @param chain the option chain (options.js) or null
+ * @returns {KeyLevelsResult}
  */
-function keyLevels({ name, prev, spot, chain = null }) {
+function keyLevels(/** @type {{ name: string, prev: { h: number, l: number, c: number }, spot?: number, chain?: Chain | null }} */ { name, prev, spot, chain = null }) {
   const pv = pivots(prev);
   if (!pv) return { name, available: false, reason: "No finished session to work the pivots from." };
   const px = num(spot) && spot > 0 ? spot : pv.prevClose;
@@ -54,7 +54,11 @@ function keyLevels({ name, prev, spot, chain = null }) {
   return { name, available: true, spot: r2(px), ...pv, side, supports, resistances, walls, read };
 }
 
-/** Options data for one side ("ce" calls, "pe" puts) of a chain: most OI, most OI added, most OI shed. */
+/**
+ * Options data for one side ("ce" calls, "pe" puts) of a chain: most OI, most OI added, most OI shed.
+ * @param {Chain | undefined} chain
+ * @param {string} side
+ */
 function optionSide(chain, side) {
   if (!chain || !chain.available || !Array.isArray(chain.rows)) return null;
   const legs = chain.rows.filter((r) => r[side] && num(r[side].oi)).map((r) => ({ strike: r.strike, oi: r[side].oi, oiChange: num(r[side].oiChange) ? r[side].oiChange : null, last: r[side].last }));
@@ -64,7 +68,7 @@ function optionSide(chain, side) {
   const added = [...withChg].filter((x) => x.oiChange > 0).sort((a, b) => b.oiChange - a.oiChange).slice(0, 3);
   const shed = [...withChg].filter((x) => x.oiChange < 0).sort((a, b) => a.oiChange - b.oiChange).slice(0, 3);
   const total = legs.reduce((s, x) => s + x.oi, 0);
-  const lots = (n) => (num(chain.lot) && chain.lot > 0 ? Math.round(n / chain.lot) : null);
+  const lots = (/** @type {number} */ n) => (num(chain.lot) && chain.lot > 0 ? Math.round(n / chain.lot) : null);
   const kind = side === "ce" ? "call" : "put";
   const read =
     `Most ${kind} OI at ${byOi.map((x) => x.strike).join(", ")}` +
@@ -76,9 +80,9 @@ function optionSide(chain, side) {
 
 /**
  * The build-ups across F&O stocks. rows: { symbol, last, prevClose, oi, prevOi }.
- * @returns { counts, lists: { "long build-up": [...], … }, breadth (−1…+1: the share of OI-backed buying minus selling) }
+ * Returns { counts, lists: { "long build-up": [...], … }, breadth (−1…+1: the share of OI-backed buying minus selling) }
  */
-function buildups(rows, { top = 15 } = {}) {
+function buildups(/** @type {Row2[]} */ rows, /** @type {{ top?: number }} */ { top = 15 } = {}) {
   const KINDS = ["long build-up", "long unwinding", "short build-up", "short covering"];
   const lists = Object.fromEntries(KINDS.map((k) => [k, []]));
   let known = 0;
@@ -101,12 +105,12 @@ function buildups(rows, { top = 15 } = {}) {
 }
 
 /** NSE's FII/DII report rows → { fii, dii, date } in ₹ crore. */
-function flowsOf(list) {
+function flowsOf(/** @type {ListRow[]} */ list) {
   if (!Array.isArray(list)) return null;
-  const pick = (re) => list.find((x) => x && re.test(String(x.category || "")));
+  const pick = (/** @type {RegExp} */ re) => list.find((x) => x && re.test(String(x.category || "")));
   const f = pick(/FII|FPI/i);
   const d = pick(/DII/i);
-  const n = (x, k) => (x && x[k] != null && Number.isFinite(Number(String(x[k]).replace(/,/g, ""))) ? Number(String(x[k]).replace(/,/g, "")) : null);
+  const n = (/** @type {ListRow} */ x, /** @type {string} */ k) => (x && x[k] != null && Number.isFinite(Number(String(x[k]).replace(/,/g, ""))) ? Number(String(x[k]).replace(/,/g, "")) : null);
   if (!f && !d) return null;
   return {
     date: (f && f.date) || (d && d.date) || null,
@@ -116,10 +120,10 @@ function flowsOf(list) {
 }
 
 /** NSE's ban file → { date, symbols }. "Securities in Ban For Trade Date 23-NOV-2026:" then "1,MANAPPURAM" lines. */
-function banOf(text) {
+function banOf(/** @type {string} */ text) {
   const s = String(text || "");
   const m = /Trade Date\s+(\d{1,2})-([A-Z]{3})-(\d{4})/i.exec(s);
-  const MON = { JAN: "01", FEB: "02", MAR: "03", APR: "04", MAY: "05", JUN: "06", JUL: "07", AUG: "08", SEP: "09", OCT: "10", NOV: "11", DEC: "12" };
+  /** @type {Record<string, string>} */ const MON = { JAN: "01", FEB: "02", MAR: "03", APR: "04", MAY: "05", JUN: "06", JUL: "07", AUG: "08", SEP: "09", OCT: "10", NOV: "11", DEC: "12" };
   const date = m && MON[m[2].toUpperCase()] ? `${m[3]}-${MON[m[2].toUpperCase()]}-${m[1].padStart(2, "0")}` : null;
   const symbols = s
     .split(/\r?\n/)
@@ -132,12 +136,12 @@ function banOf(text) {
 
 /**
  * The setup lean for the market: every reading votes −1…+1 with a weight; the lean is the weighted sum.
- * @param nifty keyLevels for NIFTY   @param chain NIFTY's option chain   @param vix { last, changePct }   @param flows flowsOf
+ * @param nifty keyLevels for NIFTY   @param chain NIFTY's option chain   @param vix - { last, changePct }   @param flows flowsOf
  * @param build buildups(...)   @param bank keyLevels for BANKNIFTY
  */
-function setupLean({ nifty = null, bank = null, chain = null, vix = null, flows = null, build = null }) {
-  const votes = [];
-  const add = (id, label, weight, vote, why) => votes.push({ id, label, weight, vote: r2(clamp(vote, -1, 1)), why });
+function setupLean(/** @type {SetupLeanArgs} */ { nifty = null, bank = null, chain = null, vix = null, flows = null, build = null }) {
+  /** @type {Shape[]} */ const votes = [];
+  const add = (/** @type {string} */ id, /** @type {string} */ label, /** @type {number} */ weight, /** @type {number} */ vote, /** @type {string} */ why) => votes.push({ id, label, weight, vote: r2(clamp(vote, -1, 1)), why });
   if (nifty && nifty.available) {
     const range = nifty.r1 - nifty.s1;
     if (range > 0) add("pivot", "NIFTY against its pivot", 1.2, ((nifty.spot - nifty.pivot) / (range / 2)) * 0.8, `NIFTY ₹${nifty.spot.toLocaleString("en-IN")} is ${nifty.side} its pivot ₹${nifty.pivot.toLocaleString("en-IN")}`);
@@ -164,35 +168,35 @@ function setupLean({ nifty = null, bank = null, chain = null, vix = null, flows 
     const c = build.counts;
     add("breadth", "F&O build-up breadth", 1.3, build.breadth, `${c["long build-up"]} long build-ups and ${c["short covering"]} short coverings against ${c["short build-up"]} short build-ups and ${c["long unwinding"]} long unwindings across ${build.known} F&O stocks`);
   }
-  const wsum = votes.reduce((s, v) => s + v.weight, 0);
+  const wsum = votes.reduce((/** @type {number} */ s, /** @type {Shape} */ v) => s + v.weight, 0);
   // with only a few readings in, the lean is shrunk: it divides by at least 60% of the full weight (6.3), so one reading alone
   // can never make a strong lean (the morning before the option chains and the build-ups are read, say)
-  const lean = wsum ? votes.reduce((s, v) => s + v.vote * v.weight, 0) / Math.max(wsum, FULL_WEIGHT * 0.6) : 0;
+  const lean = wsum ? votes.reduce((/** @type {number} */ s, /** @type {Shape} */ v) => s + v.vote * v.weight, 0) / Math.max(wsum, FULL_WEIGHT * 0.6) : 0;
   const score = Math.round(lean * 100);
   const few = votes.length < 3;
   const label = few ? "Too few readings yet" : score >= 30 ? "Bullish" : score >= 12 ? "Mildly bullish" : score <= -30 ? "Bearish" : score <= -12 ? "Mildly bearish" : "Neutral";
-  const agree = wsum ? votes.filter((v) => Math.sign(v.vote) === Math.sign(lean) && v.vote !== 0).reduce((s, v) => s + v.weight, 0) / wsum : 0;
+  const agree = wsum ? votes.filter((/** @type {Shape} */ v) => Math.sign(v.vote) === Math.sign(lean) && v.vote !== 0).reduce((/** @type {number} */ s, /** @type {Shape} */ v) => s + v.weight, 0) / wsum : 0;
   return { score, lean: r2(lean), label, agreement: r2(agree), votes, readings: votes.length, of: 6, coverage: r2(wsum / FULL_WEIGHT) };
 }
 
 /** One stock's tags from the setup: its build-up now, whether it is banned, whether it had high delivery. */
-function stockTags(symbol, { build = null, prevBuild = null, ban = null, delivery = null } = {}) {
+function stockTags(/** @type {string} */ symbol, /** @type {{ build?: BuildupsOut | null, prevBuild?: BuildupsOut | null, ban?: BanOfOut | null, delivery?: DeliveryRow[] | null }} */ { build = null, prevBuild = null, ban = null, delivery = null } = {}) {
   const s = String(symbol || "").toUpperCase();
   const live = build && build.all ? build.all[s] || null : null;
   const prev = prevBuild && prevBuild.all ? prevBuild.all[s] || null : null;
   const banned = Boolean(ban && Array.isArray(ban.symbols) && ban.symbols.includes(s));
   const deliv = Array.isArray(delivery) ? delivery.find((x) => x.symbol === s) || null : null;
-  const sign = (b) => (!b ? 0 : { "long build-up": 1, "short covering": 0.5, "long unwinding": -0.5, "short build-up": -1 }[b.kind] || 0);
+  const sign = (/** @type {{ kind: string, changePct: number, oiChangePct: number }} */ b) => (!b ? 0 : { "long build-up": 1, "short covering": 0.5, "long unwinding": -0.5, "short build-up": -1 }[b.kind] || 0);
   // the refiner's input: the build-up's side, scaled by how big the OI change is (5% OI = a full unit)
   const score = live ? r2(sign(live) * clamp(Math.abs(live.oiChangePct || 0) / 5, 0.2, 1)) : 0;
   return { symbol: s, live, prev, banned, highDelivery: deliv, score };
 }
 
 /** The setup in a few lines, for the trading-skills file and the AI. */
-function linesOf(v) {
-  const out = [];
+function linesOf(/** @type {ViewOut} */ v) {
+  /** @type {string[]} */ const out = [];
   if (!v) return out;
-  if (v.lean) out.push(`Setup lean: ${v.lean.label} (${v.lean.score}, ${Math.round((v.lean.agreement || 0) * 100)}% of the weight agrees) — ${v.lean.votes.map((x) => x.why).join("; ")}.`);
+  if (v.lean) out.push(`Setup lean: ${v.lean.label} (${v.lean.score}, ${Math.round((v.lean.agreement || 0) * 100)}% of the weight agrees) — ${v.lean.votes.map((/** @type {Shape} */ x) => x.why).join("; ")}.`);
   if (v.nifty && v.nifty.available) out.push(v.nifty.read);
   if (v.bank && v.bank.available) out.push(v.bank.read);
   for (const k of ["niftyCalls", "niftyPuts", "bankCalls", "bankPuts"]) if (v.options && v.options[k]) out.push(`${k.startsWith("nifty") ? "NIFTY" : "BANKNIFTY"}: ${v.options[k].read}`);
@@ -201,7 +205,7 @@ function linesOf(v) {
   if (v.flows && v.flows.fii) out.push(`Funds flow ${v.flows.date || ""}: FII ${num(v.flows.fii.net) ? `₹${Math.round(v.flows.fii.net).toLocaleString("en-IN")} cr` : "—"}, DII ${v.flows.dii && num(v.flows.dii.net) ? `₹${Math.round(v.flows.dii.net).toLocaleString("en-IN")} cr` : "—"}.`);
   const b = v.build || v.prevBuild;
   if (b && b.counts) {
-    const names = (k) => (b.lists[k] || []).slice(0, 6).map((x) => x.symbol).join(", ") || "—";
+    const names = (/** @type {string} */ k) => (b.lists[k] || []).slice(0, 6).map((x) => x.symbol).join(", ") || "—";
     out.push(`Build-ups (${v.build ? "now, against the last session" : "last session"}): long build-up ${b.counts["long build-up"]} (${names("long build-up")}); short build-up ${b.counts["short build-up"]} (${names("short build-up")}); short covering ${b.counts["short covering"]} (${names("short covering")}); long unwinding ${b.counts["long unwinding"]} (${names("long unwinding")}).`);
   }
   if (Array.isArray(v.delivery) && v.delivery.length) out.push(`High delivery last session: ${v.delivery.slice(0, 8).map((x) => `${x.symbol} ${x.delivPct}%`).join(", ")}.`);
@@ -210,3 +214,21 @@ function linesOf(v) {
 }
 
 module.exports = { pivots, keyLevels, optionSide, buildups, flowsOf, banOf, setupLean, stockTags, linesOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadFlows */
+/** @typedef {import("../setup").ViewOut} ViewOut */
+/** @typedef {NonNullable<ReturnType<typeof buildups>>} BuildupsOut */
+/** @typedef {{ available: boolean, reason?: string, expiry?: string, daysToExpiry?: number, spot?: number, lot?: number, pcr?: number, pcrVol?: number, maxPain?: number, support?: { strike: number }, resistance?: { strike: number }, callWalls?: undefined, putWalls?: undefined, freshWriting?: undefined, future?: undefined, bias?: { score: number, label: string, votes: unknown[] }, oiChangeSince?: undefined, rows?: Row[] }} Chain */
+/** @typedef {{ strike: number, ce: { oi: number, oiChange: number, last: number }, pe: { oi: number, oiChange: number, last: number } }} Row */
+/** @typedef {{ symbol: string, last: number, prevClose: number, oi: number, prevOi: number }} Row2 */
+/** @typedef {{ category: string, date: string, netValue: string, buyValue: string, sellValue: string }} ListRow */
+/** @typedef {NonNullable<ReturnType<typeof keyLevels>> & { basedOn?: string }} KeyLevelsOut */
+/** @typedef {NonNullable<ReturnType<typeof flowsOf>>} FlowsOfOut */
+/** @typedef {{ nifty?: KeyLevelsOut | null, bank?: KeyLevelsOut | null, chain?: Chain | null, vix?: { last: number, changePct: number } | null, flows?: FlowsOfOut | ReadFlows | null, build?: BuildupsOut | null }} SetupLeanArgs */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */
+/** @typedef {NonNullable<ReturnType<typeof banOf>>} BanOfOut */
+/** @typedef {{ symbol: string, delivPct: number, avgDelivPct: number, vsAvg: number, changePct: number }} DeliveryRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof flowsOf>>["fii"]>} FlowsOfFii */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof flowsOf>>["dii"]>} FlowsOfDii */
+/** @typedef {{ name: string, available: boolean, spot: number, pivot: number, r1: number, r2: number, r3: number, s1: number, s2: number, s3: number, prevHigh: number, prevLow: number, prevClose: number, side: string, supports: { name: string, price: number }[], resistances: { name: string, price: number }[], walls: { put: number, call: number, maxPain: number } | null, read: string, reason?: undefined, basedOn?: string }} KeyLevelsResult */

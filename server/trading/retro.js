@@ -5,14 +5,14 @@
 // advice about which stock to buy. Pure functions; journal.js gives them the trips.
 
 const IST = 5.5 * 3600 * 1000;
-const r2 = (x) => Math.round(x * 100) / 100;
-const istIso = (ms) => new Date(ms + IST).toISOString();
-const day = (ms) => istIso(ms).slice(0, 10);
-const rs = (x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
-const sgn = (x) => `${x >= 0 ? "+" : "−"}${rs(x)}`;
-const pct = (x) => `${Math.round(x)}%`;
-const sum = (a, f) => a.reduce((s, t) => s + f(t), 0);
-const clamp = (x, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, x));
+const { round2: r2 } = require("../figures");
+const istIso = (/** @type {number} */ ms) => new Date(ms + IST).toISOString();
+const day = (/** @type {number} */ ms) => istIso(ms).slice(0, 10);
+const rs = (/** @type {number} */ x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
+const sgn = (/** @type {number} */ x) => `${x >= 0 ? "+" : "−"}${rs(x)}`;
+const pct = (/** @type {number} */ x) => `${Math.round(x)}%`;
+const sum = (/** @type {((string | { n: number, net: number })[] | ARow)[]} */ a, /** @type {(t: Trip) => number} */ f) => a.reduce((s, t) => s + f(t), 0);
+const clamp = (/** @type {number} */ x, /** @type {number} */ lo = 0, /** @type {number} */ hi = 100) => Math.max(lo, Math.min(hi, x));
 const DERIV = new Set(["NFO", "BFO", "CDS", "BCD", "MCX", "NCO"]);
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -25,7 +25,7 @@ const HOLD = [
 ];
 
 /** A round step for the P&L-per-trade buckets: about the size of a normal trade's result. */
-function niceStep(x) {
+function niceStep(/** @type {number} */ x) {
   const steps = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000];
   return steps.find((s) => s >= x) || steps[steps.length - 1];
 }
@@ -34,10 +34,10 @@ function niceStep(x) {
  * The figures behind the Journal's charts, for closed trips (each with pnl, charges, net, parts?,
  * entryAt, exitAt, holdMin, intraday, exchange, side, symbol).
  */
-function deeper(closed, { chargeParts } = {}) {
+function deeper(/** @type {Trip[]} */ closed, /** @type {{ chargeParts: (t: ARow) => ChargeParts }} */ { chargeParts } = {}) {
   const trips = [...closed].sort((a, b) => a.exitAt - b.exitAt);
   // day by day: profit, loss, charges, net
-  const byDay = new Map();
+  /** @type {Map<string, ByDay>} */ const byDay = new Map();
   for (const t of trips) {
     const k = day(t.exitAt);
     const g = byDay.get(k) || { date: k, trades: 0, wins: 0, grossProfit: 0, grossLoss: 0, charges: 0, net: 0 };
@@ -60,7 +60,7 @@ function deeper(closed, { chargeParts } = {}) {
   });
   // costs by kind
   // the trade's own heads as the rest of the Journal shows them (Zerodha's figures and the corrections); the estimate only without them
-  const costs = { brokerage: 0, stt: 0, exchange: 0, sebi: 0, gst: 0, stamp: 0, dp: 0, other: 0 };
+  /** @type {Record<string, number>} */ const costs = { brokerage: 0, stt: 0, exchange: 0, sebi: 0, gst: 0, stamp: 0, dp: 0, other: 0 };
   if (chargeParts) for (const t of trips) {
     const p = t.parts || chargeParts(t);
     for (const k of Object.keys(costs)) costs[k] += p[k] || 0;
@@ -99,7 +99,7 @@ function deeper(closed, { chargeParts } = {}) {
   }
   spread.forEach((b) => (b.net = r2(b.net)));
   // win rate and average result over the last 20 trades, at the end of each day
-  const rolling = [];
+  /** @type {RollingRow[]} */ const rolling = [];
   let idx = 0;
   for (const d of days) {
     while (idx < trips.length && day(trips[idx].exitAt) <= d.date) idx += 1;
@@ -108,9 +108,9 @@ function deeper(closed, { chargeParts } = {}) {
   }
   // what kind of trades
   const mixDef = [
-    { key: "intraday", label: "Intraday (same day)", test: (t) => t.intraday && !DERIV.has(t.exchange) },
-    { key: "delivery", label: "Delivery (kept overnight)", test: (t) => !t.intraday && !DERIV.has(t.exchange) },
-    { key: "deriv", label: "F&O, currency, commodity", test: (t) => DERIV.has(t.exchange) },
+    { key: "intraday", label: "Intraday (same day)", test: (/** @type {Trip} */ t) => t.intraday && !DERIV.has(t.exchange) },
+    { key: "delivery", label: "Delivery (kept overnight)", test: (/** @type {Trip} */ t) => !t.intraday && !DERIV.has(t.exchange) },
+    { key: "deriv", label: "F&O, currency, commodity", test: (/** @type {Trip} */ t) => DERIV.has(t.exchange) },
   ];
   const mix = mixDef.map((m) => {
     const list = trips.filter(m.test);
@@ -127,7 +127,7 @@ function deeper(closed, { chargeParts } = {}) {
  * A plain 0–100 health score from six parts, each 0–100. It describes how the period was traded,
  * not what will happen next.
  */
-function health(summary) {
+function health(/** @type {SummarizeOut} */ summary) {
   const s = summary;
   if (!s || s.trades < 1) return null;
   const won = s.avgWin * s.wins;
@@ -139,7 +139,7 @@ function health(summary) {
     { key: "costs", label: "Costs", score: s.gross > 0 ? clamp(((0.5 - s.charges / Math.max(1, won)) / 0.4) * 100) : clamp(100 - (s.charges / Math.max(1, Math.abs(s.net) + s.charges)) * 100), value: `costs ${rs(s.charges)}` },
     { key: "days", label: "Good days", score: s.days ? clamp(((s.greenDays / s.days - 0.3) / 0.4) * 100) : 0, value: `${s.greenDays} of ${s.days} days in profit` },
   ].map((p) => ({ ...p, score: Math.round(p.score) }));
-  const weights = { wins: 1, size: 1.2, pf: 1.4, risk: 1, costs: 0.8, days: 0.8 };
+  /** @type {Record<string, number>} */ const weights = { wins: 1, size: 1.2, pf: 1.4, risk: 1, costs: 0.8, days: 0.8 };
   const total = Math.round(sum(parts, (p) => p.score * weights[p.key]) / sum(parts, (p) => weights[p.key]));
   return { score: total, label: total >= 70 ? "Strong" : total >= 50 ? "Mixed" : "Needs work", parts, enough: s.trades >= 10 };
 }
@@ -149,18 +149,19 @@ function health(summary) {
 /**
  * @param trips  the period's closed trips (with tags), in any order
  * @param summary journal.js summarize() of them; prev the previous period's (or null)
- * @param period { label, fromDay, toDay }
+ * @param period - { label, fromDay, toDay }
+ * @returns {RetrospectiveResult}
  */
-function retrospective({ trips, summary, prev = null, period, deep }) {
+function retrospective(/** @type {{ trips: Trip[], summary: SummarizeOut, prev?: PrevOfOut | null, period: Period, deep: unknown }} */ { trips, summary, prev = null, period, deep }) {
   const s = summary;
-  const good = [];
-  const bad = [];
-  const keep = [];
-  const stop = [];
-  const tryNext = [];
+  /** @type {{ text: string, figure: string, impact: number }[]} */ const good = [];
+  /** @type {ListRow[]} */ const bad = [];
+  /** @type {{ text: string, figure: string, impact: number }[]} */ const keep = [];
+  /** @type {{ text: string, figure: string, impact: number }[]} */ const stop = [];
+  /** @type {{ text: string, figure: string, impact?: undefined }[]} */ const tryNext = [];
   // a "keep doing" or "stop doing" line weighs what the finding just before it weighed
   const last = { bad: 0, good: 0 };
-  const add = (list, text, figure, extra = {}) => {
+  const add = /** @param {ListRow[]} list @param {string} text @param {string} [figure] @param {{ pin?: boolean, why?: string, impact?: number }} [extra] */ (list, text, figure, extra = {}) => {
     let impact = extra.impact;
     if (list === bad) last.bad = impact || 0;
     if (list === good) last.good = impact || 0;
@@ -222,8 +223,8 @@ function retrospective({ trips, summary, prev = null, period, deep }) {
   }
 
   // 5. best and worst hour, weekday and stock (3+ trades each)
-  const groupBy = (keyOf, min = 3) => {
-    const m = new Map();
+  const groupBy = (/** @type {(t: Trip) => number} */ keyOf, /** @type {number} */ min = 3) => {
+    /** @type {Map<string | number, Shape>} */ const m = new Map();
     for (const t of closed) {
       const k = keyOf(t);
       const g = m.get(k) || { key: k, trades: 0, wins: 0, net: 0 };
@@ -234,8 +235,8 @@ function retrospective({ trips, summary, prev = null, period, deep }) {
     }
     return [...m.values()].filter((g) => g.trades >= min).sort((a, b) => b.net - a.net);
   };
-  const hourName = (h) => {
-    const f = (x) => `${((x + 11) % 12) + 1} ${x < 12 ? "AM" : "PM"}`;
+  const hourName = (/** @type {number} */ h) => {
+    const f = (/** @type {number} */ x) => `${((x + 11) % 12) + 1} ${x < 12 ? "AM" : "PM"}`;
     return `${f(h)}–${f(h + 1)}`;
   };
   const hours = groupBy((t) => new Date(t.entryAt + IST).getUTCHours());
@@ -274,7 +275,7 @@ function retrospective({ trips, summary, prev = null, period, deep }) {
   }
 
   // 6. too many trades in a day, revenge trades, trading on after two losses
-  const perDay = new Map();
+  /** @type {Map<string, { n: number, net: number }>} */ const perDay = new Map();
   for (const t of closed) {
     const k = day(t.exitAt);
     const g = perDay.get(k) || { n: 0, net: 0 };
@@ -373,7 +374,7 @@ function retrospective({ trips, summary, prev = null, period, deep }) {
   if (!tryNext.length) tryNext.push({ text: s.net > 0 ? "Keep a short note on each trade (why you took it) to repeat what works." : "Trade smaller for a while, and write down why you take each trade.", figure: "" });
   const hp = health(s);
   const verdict = s.net > 0 && (!hp || hp.score >= 55) ? "good" : s.net <= 0 && (!hp || hp.score < 45) ? "bad" : "mixed";
-  const rank = (list) => [...list.filter((x) => x.pin), ...list.filter((x) => !x.pin).sort((a, b) => (b.impact || 0) - (a.impact || 0))].map(({ pin, impact, ...x }) => x);
+  const rank = (/** @type {ListRow[]} */ list) => [...list.filter((x) => x.pin), ...list.filter((x) => !x.pin).sort((a, b) => (b.impact || 0) - (a.impact || 0))].map(({ pin, impact, ...x }) => x);
   const goodR = rank(good);
   const badR = rank(bad);
   const main = [...new Set(badR.map((x) => x.why).filter(Boolean))].slice(0, 2);
@@ -401,3 +402,20 @@ function retrospective({ trips, summary, prev = null, period, deep }) {
 }
 
 module.exports = { deeper, health, retrospective, HOLD };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./journal").ChargePartsOut} ChargePartsOut */
+/** @typedef {import("./journal").PrevOfOut} PrevOfOut */
+/** @typedef {import("./journal").PricedParts} PricedParts */
+/** @typedef {import("./journal").SummarizeBestDay} SummarizeBestDay */
+/** @typedef {import("./journal").SummarizeOut} SummarizeOut */
+/** @typedef {import("./journal").Trip} Trip */
+/** @typedef {{ key?: string, label?: string, score?: number, value?: string, symbol?: string, exchange?: string, side?: string, qty?: number, maxQty?: number, entryAvg?: number, exitAvg?: number, entryAt?: number, exitAt?: number, turnoverBuy?: number, turnoverSell?: number, pnl?: number, open?: boolean, fills?: number, product?: string, intraday?: boolean, sources?: string[], orderBrokerage?: number | null, orderShares?: ((string | number)[])[] | null, orders?: number, holdMin?: number, charges?: number, chargesEst?: number, chargesPub?: number, partsEst?: ChargePartsOut, brokerage?: number, parts?: PricedParts | ChargePartsOut, net?: number, chargeSource?: string, tags?: null, exc?: null }} ARow */
+/** @typedef {{ brokerage: number, stt: number, exchange: number, sebi: number, gst: number, stamp: number, dp: number }} ChargeParts */
+/** @typedef {{ id?: string, label: string, fromDay?: string, toDay?: string }} Period */
+/** @typedef {{ text: string, figure: string, pin?: boolean, impact?: number, why?: string }} ListRow */
+/** @typedef {{ date: string, trades: number, wins: number, grossProfit: number, grossLoss: number, charges: number, net: number }} ByDay */
+/** @typedef {{ date: string, winRate: number, avg: number, n: number }} RollingRow */
+/** @typedef {{ key: string | number, trades: number, wins: number, net: number }} Shape */
+/** @typedef {{ period: Period, verdict: string, headline: string, score?: number, summary: Summary, prev?: { trades: number, winRate: number, net: number }, wentWell: { text: string, figure: string }[], wentWrong: { text: string, figure: string, why?: string }[], keepDoing: { text: string, figure: string }[], stopDoing: { text: string, figure: string }[], tryNext: (string | { text: string, figure: string, impact?: undefined })[], note?: string, deepDays?: undefined }} RetrospectiveResult */
+/** @typedef {{ trades: number, winRate: number, net: number, gross: number, charges: number, profitFactor: number, maxDrawdown: number, wins?: number, losses?: number, brokerage?: number, taxes?: number, invested?: number, netPct?: number | null, expectancy?: number, avgWin?: number, avgLoss?: number, days?: number, greenDays?: number, bestDay?: SummarizeBestDay | null, worstDay?: null, chargesPct?: number | null }} Summary */

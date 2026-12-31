@@ -39,13 +39,11 @@ const NEED = 20;
 const MARKET_MIN = 20;
 const LATELY = 60;
 const IST = 5.5 * 3600000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const minOf = (t) => Math.floor(((t + IST) % 86400000) / 60000);
+const { num, r2, r4 } = require("../figures");
+const minOf = (/** @type {number} */ t) => Math.floor(((t + IST) % 86400000) / 60000);
 
 /** A table [[x, y]] read at a point, straight between its rows and flat beyond them. */
-function readAt(table, at) {
+function readAt(/** @type {number[][]} */ table, /** @type {number} */ at) {
   if (at <= table[0][0]) return table[0][1];
   for (let i = 1; i < table.length; i += 1) {
     const [a, x] = table[i - 1];
@@ -54,14 +52,17 @@ function readAt(table, at) {
   }
   return table[table.length - 1][1];
 }
-const multAt = (min) => readAt(MULT, min);
+const multAt = (/** @type {number} */ min) => readAt(MULT, min);
 /** How far one side usually still goes at that minute, as a share of 9:15's. */
-const paceAt = (min) => readAt(PACE, min);
+const paceAt = (/** @type {number} */ min) => readAt(PACE, min);
 /** How much further prices still go at that time of that day: above 1 only on a monthly expiry. */
-const expiryAt = (date, min) => (EXP.isMonthlyExpiry(date) ? readAt(EXP.REACH, min) : 1);
-const rangeOf = (d) => Math.log(d.h / d.l);
-/** The scale before session k (without the market and the gap), and the 20-session average, or null. @param S [{ o, h, l, c }] */
-function baseOf(S, k) {
+const expiryAt = (/** @type {string} */ date, /** @type {number} */ min) => (EXP.isMonthlyExpiry(date) ? readAt(EXP.REACH, min) : 1);
+const rangeOf = (/** @type {Shape} */ d) => Math.log(d.h / d.l);
+/**
+ * The scale before session k (without the market and the gap), and the 20-session average, or null. @param S - [{ o, h, l, c }]
+ * @returns {{ adr: number, base: number } | null}
+ */
+function baseOf(/** @type {Shape[]} */ S, /** @type {number} */ k) {
   if (k < NEED || k > S.length) return null;
   let a = 0;
   let b = 0;
@@ -73,17 +74,18 @@ function baseOf(S, k) {
   }
   return a > 0 ? { adr: a / NEED, base: Math.max(a / NEED, b / 5) } : null;
 }
-const gapOf = (S, k, open) => (S[k - 1].c > 0 && open > 0 ? Math.abs(Math.log(open / S[k - 1].c)) : 0);
+const gapOf = (/** @type {Shape[]} */ S, /** @type {number} */ k, /** @type {number} */ open) => (S[k - 1].c > 0 && open > 0 ? Math.abs(Math.log(open / S[k - 1].c)) : 0);
 
 /**
  * The 99% range of one stock.
  * @param S      its sessions, oldest first, [{ date, o, h, l, c }]; the last one may be today's, still running
- * @param model  { wild: [[date, x]], stretch } from score(…), or null
- * @param now    { today, min, price }: the date, the minute of the day, the price
- * @returns { available, low, high, pct, from, until, … } — before the open and after the close: the next session, from the last close
+ * @param model - { wild: [[date, x]], stretch } from score(…), or null
+ * @param now - { today, min, price }: the date, the minute of the day, the price
+ * Returns { available, low, high, pct, from, until, … } — before the open and after the close: the next session, from the last close
+ * @returns {WallNowResult}
  */
-function wallNow(S, model, { today, min, price = null } = {}) {
-  const none = (reason) => ({ version: VERSION, available: false, reason });
+function wallNow(/** @type {SessionsOfRow[]} */ S, /** @type {string | null} */ model, /** @type {{ today: string, min: number, price?: number | null }} */ { today, min, price = null } = {}) {
+  const none = (/** @type {string} */ reason) => ({ version: VERSION, available: false, reason });
   if (!S || S.length <= NEED) return none("Too little price history for the 99% range yet.");
   const last = S[S.length - 1];
   const live = last.date === today && min >= 555 && min < 930;
@@ -115,14 +117,14 @@ function wallNow(S, model, { today, min, price = null } = {}) {
 }
 
 /** How lively today is against the usual by this time, as a factor on the reach (0.6 to 1.8); 1 when today's range is not known. */
-function livelyOf(scale, min, high, low) {
+function livelyOf(/** @type {number} */ scale, /** @type {number} */ min, /** @type {number | null} */ high, /** @type {number | null} */ low) {
   if (!(scale > 0) || !(high >= low) || !(low > 0) || min < 565) return 1;
   const range = Math.log(high / low);
   return Math.min(1.8, Math.max(0.6, (range / scale / readAt(SOFAR, min)) ** LIVELY));
 }
 /** One side's usual reach in logs from `min` until `left` minutes later (the close when not given): what touchPct measures against.
  *  high, low: today's so far. */
-function reachOf(S, k, open, min, { wild = 1, left = null, date = "", high = null, low = null } = {}) {
+function reachOf(/** @type {Shape[]} */ S, /** @type {number} */ k, /** @type {number} */ open, /** @type {number} */ min, /** @type {{ wild?: number, left?: number | null, date?: string, high?: number | null, low?: number | null }} */ { wild = 1, left = null, date = "", high = null, low = null } = {}) {
   const b = baseOf(S, k);
   if (!b || !(min < 930) || (num(left) && left <= 0)) return null;
   const scale = b.base * Math.max(1, wild) + 0.5 * gapOf(S, k, open);
@@ -130,12 +132,12 @@ function reachOf(S, k, open, min, { wild = 1, left = null, date = "", high = nul
   return num(left) ? w * Math.sqrt(Math.min(1, left / (930 - Math.max(555, min)))) : w;
 }
 /** The same from two figures a list already has: the stock's usual day range and today's so far, both as fractions of the price. */
-function reachFrom(usual, soFar, min, date = "") {
+function reachFrom(/** @type {number} */ usual, /** @type {number} */ soFar, /** @type {number} */ min, /** @type {string} */ date = "") {
   if (!(usual > 0) || !(min >= 565 && min < 915)) return null;
   return readAt(PACE, min) * expiryAt(date, min) * usual * (soFar > 0 ? livelyOf(usual, min, 1 + soFar, 1) : 1);
 }
 /** The chance, %, that `price` is touched from `last` before then. Measured; no direction assumed. */
-function touchPct(last, price, reach) {
+function touchPct(/** @type {number} */ last, /** @type {number} */ price, /** @type {number} */ reach) {
   if (!(last > 0) || !(price > 0) || !(reach > 0)) return null;
   return Math.round(readAt(TOUCH, Math.abs(Math.log(price / last)) / reach));
 }
@@ -145,23 +147,23 @@ function touchPct(last, price, reach) {
 const FITS = [0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25];
 const FIT_DAYS = 20;
 const FIT_AT = [0.1, 0.25, 0.4, 0.6, 0.8, 1, 1.25]; // levels this many reaches away
-/** @param days [{ sides: [how many reaches one side still went] }], oldest first @returns { scale, days, highBy, wasHighBy } points too high, or null */
-function fitTouch(days) {
+/** @param days - [{ sides: [how many reaches one side still went] }], oldest first Returns { scale, days, highBy, wasHighBy } points too high, or null */
+function fitTouch(/** @type {Day[]} */ days) {
   const late = days.slice(-FIT_DAYS);
   const seen = late.flatMap((d) => d.sides);
   if (late.length < FIT_DAYS || seen.length < 2000) return null;
   const hit = FIT_AT.map((z) => seen.filter((x) => x >= z).length / seen.length);
-  const off = (f) => FIT_AT.map((z, i) => readAt(TOUCH, z / f) / 100 - hit[i]);
-  const cost = (f) => off(f).reduce((a, x) => a + x * x, 0);
+  const off = (/** @type {number} */ f) => FIT_AT.map((z, i) => readAt(TOUCH, z / f) / 100 - hit[i]);
+  const cost = (/** @type {number} */ f) => off(f).reduce((a, x) => a + x * x, 0);
   const scale = FITS.reduce((best, f) => (cost(f) < cost(best) - 1e-9 ? f : best), 1);
-  const high = (f) => Math.round((off(f).reduce((a, x) => a + x, 0) / FIT_AT.length) * 1000) / 10;
+  const high = (/** @type {number} */ f) => Math.round((off(f).reduce((a, x) => a + x, 0) / FIT_AT.length) * 1000) / 10;
   return { scale, days: late.length, highBy: high(scale), wasHighBy: high(1) };
 }
 /** What tonight's check says the reach is worth now: 1 until there is one. */
-const touchScale = (model) => (model && model.touch && num(model.touch.scale) ? Math.min(1.25, Math.max(0.75, model.touch.scale)) : 1);
+const touchScale = (/** @type {boolean | null} */ model) => (model && model.touch && num(model.touch.scale) ? Math.min(1.25, Math.max(0.75, model.touch.scale)) : 1);
 
 /** One stock's part of the nightly check: what each moment's further move was, in scales. Kept small: numbers only. */
-function tally(acc, sessions) {
+function tally(/** @type {Map<string, { rel: number[], x: number[][], sides: number[] }>} */ acc, /** @type {Shape[]} */ sessions) {
   const S = sessions;
   for (let k = NEED; k < S.length; k += 1) {
     const d = S[k];
@@ -171,8 +173,8 @@ function tally(acc, sessions) {
     day.rel.push(rangeOf(d) / b.adr);
     const gap = gapOf(S, k, d.o);
     if (gap > 0.2) continue; // a split or a bonus
-    const up = [];
-    const dn = [];
+    /** @type {number[]} */ const up = [];
+    /** @type {number[]} */ const dn = [];
     let h = 0;
     let l = Infinity;
     for (let j = d.bars.length - 1; j >= 0; j -= 1) {
@@ -194,13 +196,16 @@ function tally(acc, sessions) {
   return acc;
 }
 
-/** Every stock counted: how often the range held, and what tomorrow needs. @param acc Map(date → …) from tally */
-function score(acc) {
+/**
+ * Every stock counted: how often the range held, and what tomorrow needs. @param acc Map(date → …) from tally
+ * @returns {ScoreResult}
+ */
+function score(/** @type {Map<string, { rel: number[], x: number[][], sides: number[] }>} */ acc) {
   const dates = [...acc.keys()].sort();
-  const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+  const mean = (/** @type {number[]} */ a) => a.reduce((s, x) => s + x, 0) / a.length;
   const wild = dates.filter((d) => acc.get(d).rel.length >= MARKET_MIN).map((d) => [d, r4(mean(acc.get(d).rel))]);
   const of = new Map(wild);
-  const days = []; // { date, n, held, need: [ratios] }
+  /** @type {Day[]} */ const days = []; // { date, n, held, need: [ratios] }
   const time = new Map(CHECKS.map((t) => [t, [0, 0]]));
   dates.forEach((date, i) => {
     const x = acc.get(date).x;
@@ -217,7 +222,7 @@ function score(acc) {
     days.push({ date, sides: acc.get(date).sides, need, held: need.filter((r) => r <= 1).length / need.length });
   });
   if (days.length < 20) return { version: VERSION, available: false, reason: `Too few sessions to check the 99% range: ${days.length} (needs 20).`, model: { wild: wild.slice(-12), stretch: 1, held: null } };
-  const share = (list) => {
+  const share = (/** @type {Day[]} */ list) => {
     const n = list.reduce((s, d) => s + d.need.length, 0);
     return r2((list.reduce((s, d) => s + d.held * d.need.length, 0) / n) * 100);
   };
@@ -231,3 +236,15 @@ function score(acc) {
 }
 
 module.exports = { NEED, fitTouch, touchScale, VERSION, CHECKS, TOUCH, paceAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./levelmap").SessionsOfRow} SessionsOfRow */
+/** @typedef {{ date?: string, wk?: string, mo?: string, bars?: Bar[], o: number, h: number, l: number, c: number, v?: number, t?: string }} Shape */
+/** @typedef {{ date: string, sides: number[], need: number[], held: number }} Day */
+/** @typedef {NonNullable<ReturnType<typeof wallNow>>} WallNowOut */
+/** @typedef {{ version: string, available: boolean, forSession?: string, from?: number, low?: number, high?: number, pct?: number, wild?: number, marketKnown?: boolean, stretch?: number, held?: ScoreModelHeld | null, reach?: number, reason?: string, expiry?: number }} WallNowResult */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof score>>["model"]>["held"]>} ScoreModelHeld */
+/** @typedef {{ version?: string, available?: boolean, from?: string, to?: string, pct?: number, days?: number, latelyPct?: number, lately?: number, worstDay?: string, worstPct?: number, byTime?: number[][], recent?: { date: string, held: number, n: number }[], stretch?: number, touch?: FitTouchOut | null, model?: Model, reason?: string }} ScoreResult */
+/** @typedef {NonNullable<ReturnType<typeof fitTouch>>} FitTouchOut */
+/** @typedef {{ touch?: FitTouchOut | null, wild: ((string | number)[])[], stretch: number, held: ScoreResult | null }} Model */

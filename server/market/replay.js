@@ -31,7 +31,7 @@ const { exitHmFor } = require("./session");
 // Brokerage, STT, exchange fees, GST and stamp duty on an intraday round trip, as a share
 // of the position's value. An assumption, not a quote: the contract note is the truth.
 const defaultCostPct = () => require("./costs").roundTripPct(); // charges on ₹1 lakh and the slippage of two market orders (0.1 before 30 Dec 2026)
-const LABEL = {
+/** @type {Record<string, string>} */ const LABEL = {
   long: "LONG in play",
   short: "SHORT in play",
   "wait-long": "WAIT · long side",
@@ -41,22 +41,20 @@ const LABEL = {
   closed: "Closed",
 };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const stamp = (ms) => new Date(ms + IST).toISOString().slice(0, 19).replace("T", " ");
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
+const { num, r2, pct } = require("../figures");
+const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const stamp = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 19).replace("T", " ");
 
 /**
  * @param analysis  the daily analysis as of the previous close
  * @param candles   daily bars up to and including the previous session (oldest first)
  * @param bars      the session's 5-minute bars (oldest first)
  * @param prior     earlier sessions' 5-minute bars (warm-up for the intraday averages)
- * @param circuit   { upper, lower } | null — the day's price band, when it is known
+ * @param circuit - { upper, lower } | null — the day's price band, when it is known
  * @param costPct   assumed cost of a round trip, in percent of the position's value
- * @returns { available, date, costPct, day, steps, changes, trades, summary }
+ * Returns { available, date, costPct, day, steps, changes, trades, summary }
  */
-function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = defaultCostPct() }) {
+function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circuit = null, costPct = defaultCostPct() }) {
   if (!analysis || !analysis.enoughData || !Array.isArray(candles) || candles.length === 0) {
     return { available: false, reason: (analysis && analysis.message) || "Not enough price history to replay the day." };
   }
@@ -65,16 +63,16 @@ function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = d
   const date = String(bars[0].t).slice(0, 10);
   const prevClose = candles[candles.length - 1].c;
   const atr = analysis.levels && analysis.levels.atr ? analysis.levels.atr.value : null;
-  const steps = [];
-  const changes = [];
-  const trades = [];
-  let open = null; // the one simulated trade in progress
+  /** @type {Step[]} */ const steps = [];
+  /** @type {Change[]} */ const changes = [];
+  /** @type {Shape[]} */ const trades = [];
+  /** @type {Shape | null} */ let open = null; // the one simulated trade in progress
   let was = null;
   let high = -Infinity;
   let low = Infinity;
   let volume = 0;
 
-  const finish = (t, when, price, why) => {
+  const finish = (/** @type {Shape} */ t, /** @type {string} */ when, /** @type {number} */ price, /** @type {string} */ why) => {
     const dir = t.side === "long" ? 1 : -1;
     t.exitAt = when;
     t.exit = r2(price);
@@ -154,8 +152,8 @@ function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = d
   if (open) finish(open, clock(barStart(lastBar.t) + STEP_MS), lastBar.c, "open");
 
   const done = trades.filter((t) => t.why !== "open");
-  const total = (k) => r2(done.reduce((s, t) => s + t[k], 0));
-  const count = (why) => trades.filter((t) => t.why === why).length;
+  const total = (/** @type {string} */ k) => r2(done.reduce((s, t) => s + t[k], 0));
+  const count = (/** @type {string} */ why) => trades.filter((t) => t.why === why).length;
   const summary = {
     calls: trades.length,
     finished: done.length,
@@ -217,9 +215,9 @@ function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = d
 
 /** The whole replay in one go. Pure arithmetic: the same bars always give the same answer. */
 /** Is this the last 5-minute bar of a session? 3:10 PM for an F&O stock since the closing auction (3 Aug 2026), 3:25 PM for the others. */
-const lastBarIn = (t) => String(t || "").slice(11, 16) >= "15:10";
+const lastBarIn = (/** @type {string} */ t) => String(t || "").slice(11, 16) >= "15:10";
 
-function replayDay(args) {
+function replayDay(/** @type {Args} */ args) {
   const it = run(args);
   let step = it.next();
   while (!step.done) step = it.next();
@@ -230,7 +228,7 @@ function replayDay(args) {
  * The same replay, stepping aside every few bars so a server that is also streaming
  * live prices is never held up by it.
  */
-async function replayDayAsync(args, { every = 6 } = {}) {
+async function replayDayAsync(/** @type {Args} */ args, /** @type {{ every?: number }} */ { every = 6 } = {}) {
   const it = run(args);
   let step = it.next();
   let n = 0;
@@ -245,9 +243,9 @@ async function replayDayAsync(args, { every = 6 } = {}) {
 /**
  * Many stocks' replays as one day: every finished call in time order with a running
  * total, so the day can be drawn as one line in R.
- * @param rows  [{ symbol, available, trades, summary }]
+ * @param rows - [{ symbol, available, trades, summary }]
  */
-function combine(rows) {
+function combine(/** @type {Row[]} */ rows) {
   const ok = rows.filter((r) => r.available);
   const all = ok.flatMap((r) => r.trades.filter((t) => t.why !== "open").map((t) => ({ symbol: r.symbol, ...t })));
   all.sort((a, b) => (a.exitAt < b.exitAt ? -1 : a.exitAt > b.exitAt ? 1 : a.symbol < b.symbol ? -1 : 1));
@@ -256,7 +254,7 @@ function combine(rows) {
     run += t.netR;
     return { t: t.exitAt, symbol: t.symbol, side: t.side, why: t.why, netR: t.netR, total: r2(run) };
   });
-  const sum = (k) => r2(ok.reduce((s, r) => s + (r.summary[k] || 0), 0));
+  const sum = (/** @type {string} */ k) => r2(ok.reduce((s, r) => s + (r.summary[k] || 0), 0));
   const totals = {
     stocks: ok.length,
     calls: sum("calls"),
@@ -284,3 +282,29 @@ function combine(rows) {
 }
 
 module.exports = { lastBarIn, replayDay, replayDayAsync, combine, defaultCostPct, LABEL };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./analyze").DrawdownOut} DrawdownOut */
+/** @typedef {import("./analyze").LevelsOut} LevelsOut */
+/** @typedef {import("./analyze").RelativeStrengthOut} RelativeStrengthOut */
+/** @typedef {import("./analyze").ReturnsTableOut} ReturnsTableOut */
+/** @typedef {import("./analyze").SetupsTodayRow} SetupsTodayRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof combine>>["totals"]>} CombineTotals */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof combine>>["curve"]>[number]} CombineCurveRow */
+/** @typedef {{ enoughData: boolean, bars?: number, fullHistory?: boolean, asOf?: string, firstBar?: string, price?: Price, score?: Score, cautions?: string[], indicators?: Indicators, levels?: LevelsOut, setups?: SetupsTodayRow[], bearish?: BearishRow[], patterns?: { name: string, bias: string, note: string }[], returns?: ReturnsTableOut, yearly?: { year: number, returnPct: number, partial: boolean }[], drawdown?: DrawdownOut, volatilityPct?: number, liquidity?: { avgTurnoverCr: number, avgVolume20: number }, relative?: RelativeStrengthOut | null, chart?: Chart, message?: string }} Analysis */
+/** @typedef {{ last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number }} Price */
+/** @typedef {{ value: number, label: string, points: number, max: number, factors: Factor[] }} Score */
+/** @typedef {{ group: string, name: string, value: string | number, reading: string, points: number, max: number }} Factor */
+/** @typedef {{ rsi14: number, rsi2: number, macd: number, macdSignal: number, macdHist: number, adx: number, plusDI: number, minusDI: number, stochK: number, stochD: number, atr14: number, atrPct: number, bbUpper: number, bbMid: number, bbLower: number, bbWidthPct: number, bbPctB: number, supertrend: number, supertrendDir: number, roc20: number, relVolume: number, avgVolume20: number, high20: number, low20: number, high55: number }} Indicators */
+/** @typedef {{ name: string, detail: string, date: string, barsAgo: number }} BearishRow */
+/** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
+/** @typedef {{ analysis: Analysis | null, candles: DayBar[], bars: DayBar[], prior?: DayBar[], circuit?: { upper: number, lower: number } | null, costPct?: number }} RunArgs */
+/** @typedef {{ side: string, at: string, entry: number, stop: number, target: number, risk: number, riskPerShare: number, riskPct: number, score: number, withDaily: string, phase: string, costR: number, exitAt: string | null, exit: number | null, why: string | null, r: number | null, netR: number | null }} Shape */
+/** @typedef {{ analysis: Analysis | null, candles: DayBar[], bars: DayBar[], prior?: DayBar[], costPct?: number, circuit?: { upper: number, lower: number } | null }} Args */
+/** @typedef {{ symbol: string, source?: string, stale?: boolean, today?: boolean, available: boolean, date?: string, costPct?: number, day?: ReplayDayAsyncDay, steps?: ReplayDayAsyncStep[], changes?: Change[], trades: unknown[], summary: ReplayDayAsyncSummary, reason?: string }} Row */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof replayDayAsync>>>["day"]>} ReplayDayAsyncDay */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof replayDayAsync>>>["steps"]>[number]} ReplayDayAsyncStep */
+/** @typedef {{ t: string, from: string, to: string, price: number }} Change */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof replayDayAsync>>>["summary"]>} ReplayDayAsyncSummary */
+/** @typedef {{ t: string, state: string, score: number | null, price: number }} Step */

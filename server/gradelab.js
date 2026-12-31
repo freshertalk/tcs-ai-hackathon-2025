@@ -20,7 +20,7 @@ const AI_EVERY = 7 * DAY;
 const KEEP_DEAD = 60;
 const KEEP_LOG = 60;
 const pause = () => new Promise((r) => setImmediate(r)); // the site answers between two pieces of the night's work
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const dateOf = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
 const SYSTEM = `You help an intraday research desk for NSE (India) cash equities. Every night the desk replays its rule-based set-ups on stored prices, long and short, and measures the average result of a trade in percent after charges and slippage. You are shown those results by bands of eight readings, the ideas already on trial and those that failed.
 
@@ -60,7 +60,7 @@ class GradeLab {
    * @param docs the record store
    * @param ai   the AiService (modelChain, guard), optional; gate: the NeedGate, optional; ask: ai/mixture.js askOne (tests give their own)
    */
-  constructor({ docs, ai = null, gate = null, ask = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, ai = null, gate = null, ask = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.ai = ai;
     this.gate = gate;
@@ -76,12 +76,12 @@ class GradeLab {
     this._kept = r && r.version === G.VERSION ? r : { version: G.VERSION, at: null, ideas: [], log: [] };
     return this._kept;
   }
-  _write(rec) {
+  _write(/** @type {Rec} */ rec) {
     this._kept = rec;
     this.docs.write(DOC, rec);
   }
   /** Take over the record of a night worked out in the bench's own process (server/bench-job.js). */
-  adopt(rec) {
+  adopt(/** @type {Rec} */ rec) {
     if (rec && rec.version === G.VERSION) this._write(rec);
   }
   /** The race's table in use: tonight's own when enough sessions were stored, else the shipped one. */
@@ -92,17 +92,20 @@ class GradeLab {
   /** What the grade may use: { weights: { id: multiple } | null, ideas: [proven] }. */
   forGrade() {
     const r = this._rec();
-    return { weights: r.trial && r.trial.use && r.checks ? Object.fromEntries(Object.entries(r.checks).map(([id, c]) => [id, c.mult])) : null, ideas: r.ideas.filter((i) => i.state === "proven") };
+    return { weights: r.trial && r.trial.use && r.checks ? Object.fromEntries(Object.entries(r.checks).map(([id, c]) => [id, c.mult])) : null, ideas: r.ideas.filter((/** @type {Idea} */ i) => i.state === "proven") };
   }
   /** A set-up's targets in the replayed year against chance, or null. */
-  setup(id) {
-    return (this._rec().setups || []).find((s) => s.id === id) || null;
+  setup(/** @type {string} */ id) {
+    return (this._rec().setups || []).find((/** @type {SetupsOfRow} */ s) => s.id === id) || null;
   }
-  /** The record in short, for a page: nothing of an account is in it. */
+  /**
+   * The record in short, for a page: nothing of an account is in it.
+   * @returns {Rec}
+   */
   view() {
     const r = this._rec();
     if (!r.at) return { available: false };
-    const names = { market: "The market on the trade's side", daily: "The daily trend on its side", volume: "Volume above the usual", room: "Room left in the day's usual range", time: "Outside the midday hours" };
+    /** @type {Record<string, string>} */ const names = { market: "The market on the trade's side", daily: "The daily trend on its side", volume: "Volume above the usual", room: "Room left in the day's usual range", time: "Outside the midday hours" };
     return {
       available: true,
       at: r.at,
@@ -112,7 +115,7 @@ class GradeLab {
       trial: r.trial,
       race: r.race ? { available: r.race.available, days: r.race.days, offBy: r.race.offBy } : null,
       setups: r.setups || [],
-      ideas: r.ideas.map((i) => ({ id: i.id, text: G.sayIdea(i), expect: i.expect, by: i.by, from: i.from, state: i.state, days: i.days || 0, need: G.RULE.ideaDays, effect: i.effect === undefined ? null : i.effect, t: i.t === undefined ? null : i.t, why: i.why, note: i.note || "" })),
+      ideas: r.ideas.map((/** @type {NightIdea | RecIdea} */ i) => ({ id: i.id, text: G.sayIdea(i), expect: i.expect, by: i.by, from: i.from, state: i.state, days: i.days || 0, need: G.RULE.ideaDays, effect: i.effect === undefined ? null : i.effect, t: i.t === undefined ? null : i.t, why: i.why, note: i.note || "" })),
       log: (r.log || []).slice(0, 12),
       askedAt: r.askedAt || null,
     };
@@ -120,18 +123,18 @@ class GradeLab {
   /** The newest night's changes in one line, for the morning message; "" when nothing changed. */
   news() {
     const r = this._rec();
-    const l = (r.log || []).filter((x) => x.night === r.night).map((x) => x.text);
+    const l = (r.log || []).filter((/** @type {NightLogRow} */ x) => x.night === r.night).map((/** @type {NightLogRow} */ x) => x.text);
     return l.length && r.at && this.now() - Date.parse(r.at) < 4 * DAY ? `Learned last night: ${l.slice(0, 3).join(" ")}` : "";
   }
 
   /** The night's work. @param rows gradelearn rowsOf over every stock  @param race race.js score(…) or null */
-  async night({ rows, race = null }) {
+  async night(/** @type {{ rows: Bands[], race?: ScoreOut | null }} */ { rows, race = null }) {
     const was = this._rec();
     const dates = [...new Set(rows.map((r) => r.date))].sort();
     const at = new Date(this.now()).toISOString();
     if (!dates.length) return was;
     const last = dates[dates.length - 1];
-    const said = [];
+    /** @type {string[]} */ const said = [];
     const checks = G.learnWeights(rows);
     await pause();
     const used = Boolean(was.trial && was.trial.use);
@@ -139,17 +142,17 @@ class GradeLab {
     await pause();
     if (trial.use && !used) said.push(`The learned weights now grade trades: on ${trial.days} sessions they had not seen they chose better than the hand-set ones.`);
     if (!trial.use && used) said.push("The hand-set weights grade trades again: the learned ones lost their lead.");
-    const ideas = was.ideas.map((i) => {
+    const ideas = was.ideas.map((/** @type {Idea} */ i) => {
       const n = G.judgeIdea(i, rows);
       if (n.state !== i.state) said.push(`${n.state === "proven" ? "Proven" : "Dropped"}: ${G.sayIdea(n)}. ${n.note}`);
       return n.state === "dropped" && i.state !== "dropped" ? { ...n, until: last } : n;
     });
-    const living = ideas.filter((i) => i.state !== "dropped");
-    for (const i of await G.findIdeas(rows, ideas, G.RULE.byDesk - living.filter((x) => x.by === "desk").length, pause)) {
+    const living = ideas.filter((/** @type {JudgeIdeaOut} */ i) => i.state !== "dropped");
+    for (const i of await G.findIdeas(rows, ideas, G.RULE.byDesk - living.filter((/** @type {JudgeIdeaOut} */ x) => x.by === "desk").length, pause)) {
       ideas.push({ ...i, by: "desk", state: "trial", from: last, days: 0 });
       said.push(`New on trial: ${G.sayIdea(i)}.`);
     }
-    const dead = ideas.filter((i) => i.state === "dropped").slice(-KEEP_DEAD);
+    const dead = ideas.filter((/** @type {Idea} */ i) => i.state === "dropped").slice(-KEEP_DEAD);
     const rec = {
       ...was,
       at,
@@ -161,7 +164,7 @@ class GradeLab {
       race: race && race.available ? race : was.race || race,
       setups: G.setupsOf(rows),
       bands: G.bandsOf(rows),
-      ideas: [...ideas.filter((i) => i.state !== "dropped"), ...dead],
+      ideas: [...ideas.filter((/** @type {Idea} */ i) => i.state !== "dropped"), ...dead],
       log: [...said.map((text) => ({ at, night: last, text })), ...(was.log || [])].slice(0, KEEP_LOG),
     };
     this._write(rec);
@@ -169,14 +172,17 @@ class GradeLab {
     return rec;
   }
 
-  /** Is the AI worth asking now? @returns { need, why } */
+  /**
+   * Is the AI worth asking now? Returns { need, why }
+   * @returns {{ need: boolean, free?: number, why: string }}
+   */
   aiNeed() {
     const r = this._rec();
-    const no = (why) => ({ need: false, why });
+    const no = (/** @type {string} */ why) => ({ need: false, why });
     if (!r.at || !r.bands || r.sessions < G.RULE.minDays) return no("Too little has been measured to ask about.");
     if (r.askedAt && this.now() - Date.parse(r.askedAt) < AI_EVERY) return no("Asked less than seven days ago.");
     if (r.askedNight === r.night) return no("Nothing new since the last question.");
-    const free = G.RULE.byAi - r.ideas.filter((i) => i.by === "AI" && i.state === "trial").length;
+    const free = G.RULE.byAi - r.ideas.filter((/** @type {Idea} */ i) => i.by === "AI" && i.state === "trial").length;
     return free > 0 ? { need: true, free, why: `${free} place${free === 1 ? "" : "s"} for an AI idea ${free === 1 ? "is" : "are"} free.` } : no("Its ideas are still on trial.");
   }
   /** One question on need. A failure costs nothing but the question. @returns the ideas written down */
@@ -190,9 +196,9 @@ class GradeLab {
       readings: Object.fromEntries(Object.entries(G.FACTS).map(([k, f]) => [k, { meaning: f.name, unit: k === "min" ? "minutes after midnight" : f.unit || "ratio", least: f.lo, most: f.hi }])),
       measured: { sessions: r.sessions, trades: r.trades, averageByBand: r.bands },
       checks: r.checks,
-      setups: (r.setups || []).map((s) => ({ name: s.name, trades: s.n, targetReachedPct: s.hitPct, byChancePct: s.usualPct, avgPct: s.netPct })),
-      onTrial: r.ideas.filter((i) => i.state !== "dropped").map((i) => G.sayIdea(i)),
-      failed: r.ideas.filter((i) => i.state === "dropped").map((i) => G.sayIdea(i)),
+      setups: (r.setups || []).map((/** @type {SetupsOfRow} */ s) => ({ name: s.name, trades: s.n, targetReachedPct: s.hitPct, byChancePct: s.usualPct, avgPct: s.netPct })),
+      onTrial: r.ideas.filter((/** @type {JudgeIdeaOut | NightIdea} */ i) => i.state !== "dropped").map((/** @type {JudgeIdeaOut | NightIdea} */ i) => G.sayIdea(i)),
+      failed: r.ideas.filter((/** @type {JudgeIdeaOut | NightIdea} */ i) => i.state === "dropped").map((/** @type {number} */ i) => G.sayIdea(i)),
     };
     const t0 = this.now();
     let a = null;
@@ -209,17 +215,42 @@ class GradeLab {
     const ok = Boolean(a && a.data && Array.isArray(a.data.ideas));
     this.gate.note({ kind: "research", symbol: "", why: need.why, auto: true, provider: spec.provider, model: spec.model, name: spec.name, usage: (a && a.usage) || {}, ms: this.now() - t0, ok, error: ok ? "" : "no usable answer" });
     const now = this._rec(); // read again: the answer took its time
-    const kept = [];
+    /** @type {Idea[]} */ const kept = [];
     for (const x of ok ? a.data.ideas : []) {
       const i = G.cleanIdea(x);
       if (!i || kept.length >= need.free || [...now.ideas, ...kept].some((o) => o.id === i.id)) continue;
       kept.push({ ...i, by: "AI", state: "trial", from: now.night > dateOf(this.now()) ? now.night : dateOf(this.now()), days: 0 });
     }
     const at = new Date(this.now()).toISOString();
-    this._write({ ...now, askedAt: at, askedNight: now.night, ideas: [...now.ideas, ...kept], log: [...kept.map((i) => ({ at, night: now.night, text: `New on trial, from the AI: ${G.sayIdea(i)}.` })), ...(now.log || [])].slice(0, KEEP_LOG) });
+    this._write({ ...now, askedAt: at, askedNight: now.night, ideas: [...now.ideas, ...kept], log: [...kept.map((/** @type {Idea} */ i) => ({ at, night: now.night, text: `New on trial, from the AI: ${G.sayIdea(i)}.` })), ...(now.log || [])].slice(0, KEEP_LOG) });
     if (ok) this.log.log(`[gradelab] the AI proposed ${a.data.ideas.length} idea(s); ${kept.length} on trial from tomorrow`);
     return kept;
   }
 }
 
 module.exports = { GradeLab, DOC, SCHEMA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/need").NeedGate>} NeedGate */
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./market/gradelearn").JudgeIdeaOut} JudgeIdeaOut */
+/** @typedef {import("./market/gradelearn").SetupsOfRow} SetupsOfRow */
+/** @typedef {import("./market/race").ScoreOut} ScoreOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs: FileDocs, ai?: AiService | null, gate?: NeedGate | null, ask?: number | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ version?: string, at?: string, ideas?: Idea[], log?: { at: string, night: string, text: string }[], night?: string, sessions?: number, trades?: number, checks?: Check[] | Checks, trial?: Trial, race?: Race | null, setups?: Setup[], bands?: Bands, askedAt?: string | null, askedNight?: string, available?: boolean }} Rec */
+/** @typedef {{ id: string, fact?: string, op?: string, value?: number, side?: string | null, expect: string, why: string, by: string, state: string, from: string, days: number, effect?: number | null, t?: number | null, met?: number, text?: string, need?: number, note?: string }} Idea */
+/** @typedef {{ id: string, name: string, effect: number | null, t: number | null, mult: number, word: string }} Check */
+/** @typedef {{ market: MarketService, daily: Market, volume: Market, room: Market, time: Market }} Checks */
+/** @typedef {{ slope: number | null, t: number | null, n: number, days: number, mult: number }} Market */
+/** @typedef {{ use: boolean, days: number, need: number, chosen: number, learned: number, lead: number, t: number }} Trial */
+/** @typedef {{ version: string, available: boolean, days: number, n: number, reason: string }} Race */
+/** @typedef {{ id: string, name: string, n: number, days: number, hitPct: number, usualPct: number, t: number, netPct: number, word: string }} Setup */
+/** @typedef {{ pace: number | PaceRow[], used: number | PaceRow[], min: number | PaceRow[], gap: number | PaceRow[], own: number | PaceRow[], vwap: number | PaceRow[], width: number | PaceRow[], range: number | PaceRow[], date?: string, id?: string, side?: string, net?: number, hit?: number, said?: number | null, mkt?: number | null, daily?: number }} Bands */
+/** @typedef {{ from: number | null, to: number | null, trades: number, avgPct: number | null }} PaceRow */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<GradeLab["night"]>>>["ideas"]>[number]} NightIdea */
+/** @typedef {NonNullable<NonNullable<ReturnType<GradeLab["_rec"]>>["ideas"]>[number]} RecIdea */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<GradeLab["night"]>>>["log"]>[number]} NightLogRow */
+/** @typedef {NonNullable<ReturnType<GradeLab["view"]>>} ViewOut */

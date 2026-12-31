@@ -44,11 +44,11 @@ const SCHEMA = {
   },
 };
 
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
-const price = (x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const price = (/** @type {unknown} */ x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null);
 
 class IndexForecaster {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
   }
 
@@ -58,9 +58,9 @@ class IndexForecaster {
 
   /**
    * @param snapshot what the index-history service gathered
-   * @returns { lean, close, low, high, probUp, reasons, risks, confidence, by, cached } or null when no model answered
+   * Returns { lean, close, low, high, probUp, reasons, risks, confidence, by, cached } or null when no model answered
    */
-  async project(snapshot, { fresh = false } = {}) {
+  async project(/** @type {unknown} */ snapshot, /** @type {{ fresh?: unknown }} */ { fresh = false } = {}) {
     const r = await askDefault(this.ai, { system: SYSTEM, user: `The snapshot:\n${JSON.stringify(snapshot)}\n\nWhere will ${snapshot.index} close at the end of ${snapshot.period}?`, schema: SCHEMA, maxTokens: 4000, effort: "medium", timeoutSec: 90, fresh });
     if (!r.data) return null;
     const d = r.data;
@@ -83,3 +83,6 @@ class IndexForecaster {
 require("./brains").register("indices", SYSTEM, "Index projections (NIFTY 50 / SENSEX)");
 
 module.exports = { IndexForecaster, SYSTEM, SCHEMA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

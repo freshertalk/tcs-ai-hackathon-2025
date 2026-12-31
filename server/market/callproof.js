@@ -27,19 +27,19 @@ const STRONG = 70;
 const SUMS = 10; // a day's sums: the six of `add`, then [strong calls, their net, the other calls, their net]
 /** Measured on 100 stocks, 59 sessions to 24 December 2026, with the plan's own stop and targets: shown until the server has its own. */
 const BUILT_IN = { sessions: 59, calls: 9915, hit1: 11, chance1: 9, hit2: 3, chance2: 3, net: -0.05, t: -1.34, own: false };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const iso = (ms) => `${new Date(ms + IST).toISOString().slice(0, 19)}+0530`;
-const minOf = (ms) => Math.floor(((ms + IST) % 86400000) / 60000);
+const { num } = require("../figures");
+const iso = (/** @type {number} */ ms) => `${new Date(ms + IST).toISOString().slice(0, 19)}+0530`;
+const minOf = (/** @type {number} */ ms) => Math.floor(((ms + IST) % 86400000) / 60000);
 
 /** The days measured under another plan are not counted with this one's. */
 const RULE = PLAN.VERSION;
 
 /** One stock's averages and usual range before each session: worked out once. @param S market/levelmap.js sessionsOf */
-function baseOf(S) {
+function baseOf(/** @type {SRow[]} */ S) {
   let a = S.length ? S[0].c : 0;
   let b = a;
   const ema = S.map((d) => ((a += ((d.c - a) * 2) / 21), (b += ((d.c - b) * 2) / 51), [a, b]));
-  return (k) => {
+  return (/** @type {number} */ k) => {
     const p = S[k - 1];
     const [e20, e50] = ema[k - 1];
     let atr = 0;
@@ -50,18 +50,18 @@ function baseOf(S) {
   };
 }
 
-/** Every call of one stock in session k. @returns [{ min, side, hit: [t1, t2], odds: [%, %], net }] — net: % of the price after charges and slippage, aiming at target 1 */
-function callsOf(S, k, { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
+/** Every call of one stock in session k. Returns [{ min, side, hit: [t1, t2], odds: [%, %], net }] — net: % of the price after charges and slippage, aiming at target 1 */
+function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number, base?: (k: number) => { atr: number, vol: number, dir: string }, table?: number[][][] }} */ { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
   const d = S[k];
   const done = S[k - 1];
   if (k < NEED || !d || d.bars.length < 55 || Math.abs(Math.log(d.o / done.c)) > 0.12) return [];
   const { atr, vol, dir } = base(k);
   if (!(atr > 0)) return [];
-  const as = (b) => ({ t: iso(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 1 });
+  const as = (/** @type {Bar} */ b) => ({ t: iso(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 1 });
   const bars = d.bars.map(as);
   const prior = done.bars.map(as);
   const pivots = I.pivots(done);
-  const out = [];
+  /** @type {Call[]} */ const out = [];
   let was = "";
   let pv = 0;
   let v = 0;
@@ -116,7 +116,11 @@ function callsOf(S, k, { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
   return out;
 }
 
-/** Add calls to a day's sums: [calls, target 1 first, its odds, target 2 first, its odds, net, strong calls, their net, other calls, their net]. */
+/**
+ * Add calls to a day's sums: [calls, target 1 first, its odds, target 2 first, its odds, net, strong calls, their net, other calls, their net].
+ * @param {number[] | undefined} day
+ * @param {Call[]} calls
+ */
 function add(day, calls) {
   const d = Array.from({ length: SUMS }, (_, i) => (day && num(day[i]) ? day[i] : 0));
   for (const c of calls) [1, c.hit[0], c.odds[0], c.hit[1], c.odds[1], c.net, c.strong ? 1 : 0, c.strong ? c.net : 0, c.strong ? 0 : 1, c.strong ? 0 : c.net].forEach((x, i) => (d[i] += x));
@@ -125,15 +129,15 @@ function add(day, calls) {
 
 /**
  * Which sessions tonight's run should replay: the newest ones not counted yet, and those counted before a day's calls were kept in two
- * parts by score (they are replayed again, a few an evening, and replace what was kept). @param days { date: sums }
+ * parts by score (they are replayed again, a few an evening, and replace what was kept). @param days - { date: sums }
  */
-const missing = (days, dates, limit) => dates.slice(-KEEP).filter((d) => !days[d] || days[d].length < SUMS).slice(-limit);
+const missing = (/** @type {Record<string, number[]>} */ days, /** @type {string[]} */ dates, /** @type {number} */ limit) => dates.slice(-KEEP).filter((d) => !days[d] || days[d].length < SUMS).slice(-limit);
 
 /** What the stronger-scored calls made against the others, a session at a time. @param list the days' sums */
-const scoreOf = (list) => sortsOf(list.filter((d) => d.length >= SUMS).map((d) => ({ hi: { n: d[6], net: d[6] ? d[7] / d[6] : null }, lo: { n: d[8], net: d[8] ? d[9] / d[8] : null } })));
+const scoreOf = (/** @type {number[][]} */ list) => sortsOf(list.filter((d) => d.length >= SUMS).map((d) => ({ hi: { n: d[6], net: d[6] ? d[7] / d[6] : null }, lo: { n: d[8], net: d[8] ? d[9] / d[8] : null } })));
 
-/** The average over its own error, the calls of one day counted as one (they share that day's market). @param rows [[calls, …, net sum]] */
-function tOf(rows) {
+/** The average over its own error, the calls of one day counted as one (they share that day's market). @param rows - [[calls, …, net sum]] */
+function tOf(/** @type {number[][]} */ rows) {
   const n = rows.reduce((a, d) => a + d[0], 0);
   const mean = rows.reduce((a, d) => a + d[5], 0) / n;
   const g = rows.length;
@@ -145,17 +149,25 @@ function tOf(rows) {
  * The figure the Desk shows, and the words its calls may use (market/standing.js). @returns the shape of BUILT_IN
  * The days are kept with the assumed slippage in them. Once the desk has measured its own (costs.js useSlip), the difference is taken
  * off here, on the same legs as above: both of a call that ended at its stop or on the clock, the entry alone of one at its target.
+ * @returns {TrustOfResult}
  */
-function trustOf(days) {
+function trustOf(/** @type {Record<string, number[]>} */ days) {
   const more = COSTS.slipPct() - COSTS.SLIP_PCT;
   const kept = Object.keys(days || {}).sort().slice(-KEEP).map((d) => days[d]).filter((d) => Array.isArray(d) && d[0] > 0);
   const rows = kept.map((d) => (more ? [d[0], d[1], d[2], d[3], d[4], d[5] - more * (2 * d[0] - d[1])] : d));
   if (rows.length < MIN_DAYS) return BUILT_IN;
   const t = rows.reduce((a, d) => a.map((x, i) => x + d[i]), [0, 0, 0, 0, 0, 0]);
-  const pct = (i, by = 100) => Math.round((t[i] / t[0]) * by);
+  const pct = (/** @type {number} */ i, /** @type {number} */ by = 100) => Math.round((t[i] / t[0]) * by);
   if (!t.every(num)) return BUILT_IN;
   // `score`: whether a higher score did better. The two parts carry the same slippage, so the difference needs no correction
   return { sessions: rows.length, calls: t[0], hit1: pct(1), chance1: pct(2, 1), hit2: pct(3), chance2: pct(4, 1), net: Math.round((t[5] / t[0]) * 100) / 100 || 0, t: tOf(rows), own: true, score: scoreOf(kept) };
 }
 
 module.exports = { RULE, STRONG, baseOf, callsOf, add, missing, scoreOf, trustOf, BUILT_IN, KEEP, MIN_DAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./standing").SortsOfOut} SortsOfOut */
+/** @typedef {{ date: string, wk: string, mo: string, bars: Bar[], o: number, h: number, l: number, c: number, v: number }} SRow */
+/** @typedef {{ min: number, side: string, strong: boolean, hit: number[], odds: number[], net: number }} Call */
+/** @typedef {{ sessions: number, calls: number, hit1: number, chance1: number, hit2: number, chance2: number, net: number, t: number | null, own: boolean, score?: SortsOfOut }} TrustOfResult */

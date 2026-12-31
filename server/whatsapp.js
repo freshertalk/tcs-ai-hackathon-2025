@@ -37,23 +37,23 @@ const WINDOW_MS = 24 * 3600 * 1000;
 const CONFIRM_MS = 2 * 60 * 1000;
 
 class WhatsAppError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
   }
 }
 
-const ist = (ms) => {
+const ist = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return { date: d.toISOString().slice(0, 10), mins: d.getUTCHours() * 60 + d.getUTCMinutes(), dow: d.getUTCDay(), hhmm: d.toISOString().slice(11, 16) };
 };
 const marketOpen = isOpenAt; // the NSE's calendar: its holidays and special sessions too (31 Dec 2026: weekdays were all it knew)
-const inr = (x) => `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(Number(x) || 0)).toLocaleString("en-IN")}`;
-const px = (x) => (Number.isFinite(Number(x)) ? `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—");
+const inr = (/** @type {number} */ x) => `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(Number(x) || 0)).toLocaleString("en-IN")}`;
+const px = (/** @type {number} */ x) => (Number.isFinite(Number(x)) ? `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—");
 
 /** TradeAI writes Markdown for its page; WhatsApp knows only *bold*, _italic_ and plain lines. */
-function toWhatsApp(md) {
+function toWhatsApp(/** @type {unknown} */ md) {
   const out = [];
   for (const raw of String(md || "").split("\n")) {
     const line = raw.trimEnd();
@@ -67,8 +67,8 @@ function toWhatsApp(md) {
   }
   return out.join("\n").replace(/\*\*([^*]+)\*\*/g, "*$1*").replace(/\n{3,}/g, "\n\n");
 }
-const big = (v) => (!Number.isFinite(v) ? "—" : v >= 1e7 ? `${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)} L` : String(v));
-const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString("hex");
+const big = (/** @type {number} */ v) => (!Number.isFinite(v) ? "—" : v >= 1e7 ? `${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)} L` : String(v));
+const hashPin = (/** @type {string} */ pin, /** @type {string} */ salt) => crypto.scryptSync(String(pin), salt, 32).toString("hex");
 
 const HELP = `🙏 Jai Shri Ram — ${BRAND.name} on WhatsApp
 *Ask*
@@ -88,8 +88,16 @@ EXIT SBIN · EXIT ALL
 NO — cancel what is waiting`;
 
 class WhatsAppService {
-  constructor({ docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, market, trading, ai, analysis }) {
-    Object.assign(this, { docs, secrets, fetch: fetchImpl, now, log, market, trading, ai, analysis });
+  constructor(/** @type {ConstructorArgs} */ { docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, market, trading, ai, analysis }) {
+    this.docs = docs;
+    this.secrets = secrets;
+    this.fetch = fetchImpl;
+    this.now = now;
+    this.log = log;
+    this.market = market;
+    this.trading = trading;
+    this.ai = ai;
+    this.analysis = analysis;
     this.timer = null;
     this.busy = false;
     this.seen = [];
@@ -99,10 +107,10 @@ class WhatsAppService {
   _load() {
     return this.docs.read(NAME, null) || {};
   }
-  _save(d) {
+  _save(/** @type {ReadOut | LoadOut} */ d) {
     this.docs.write(NAME, d);
   }
-  _secret(d, k) {
+  _secret(/** @type {ReadOut | LoadOut} */ d, /** @type {string} */ k) {
     try {
       return d[k] ? this.secrets.decrypt(d[k]) || "" : "";
     } catch (_) {
@@ -137,13 +145,13 @@ class WhatsAppService {
     };
   }
 
-  set(b = {}) {
+  set(/** @type {Shape} */ b = {}) {
     const d = this._load();
     if (b.remove) {
       this._save({});
       return this.status();
     }
-    const enc = (x) => this.secrets.encrypt(String(x).trim());
+    const enc = (/** @type {string} */ x) => this.secrets.encrypt(String(x).trim());
     if (b.phoneNumberId !== undefined) {
       const v = String(b.phoneNumberId).trim();
       if (v && !/^\d{6,25}$/.test(v)) throw new WhatsAppError("The phone-number id is a long number from the WhatsApp app's API setup page.");
@@ -186,7 +194,8 @@ class WhatsAppService {
   }
 
   /* ------------------------------------------------------------------------- sending */
-  async send(text, { kind = "update" } = {}) {
+  /** @returns {Promise<{ sent: boolean, reason?: string }>} */
+  async send(/** @type {string} */ text, /** @type {{ kind?: string }} */ { kind = "update" } = {}) {
     const d = this._load();
     const token = this._secret(d, "tokenEnc");
     if (!d.enabled || !token || !d.phoneNumberId || !d.owner) return { sent: false, reason: "not_configured" };
@@ -216,7 +225,7 @@ class WhatsAppService {
     }
   }
 
-  _note(patch) {
+  _note(/** @type {Patch} */ patch) {
     const d = this._load();
     Object.assign(d, patch);
     this._save(d);
@@ -230,7 +239,7 @@ class WhatsAppService {
 
   /* ------------------------------------------------------------------------- webhook */
   /** Meta's one-time check when the webhook is saved. */
-  verify(q) {
+  verify(/** @type {Record<string, string>} */ q) {
     const d = this._load();
     const want = this._secret(d, "verifyTokenEnc");
     const got = Buffer.from(String(q["hub.verify_token"] || ""));
@@ -240,7 +249,11 @@ class WhatsAppService {
     return null;
   }
 
-  /** A POST from Meta: true when the signature is right. */
+  /**
+   * A POST from Meta: true when the signature is right.
+   * @param {Buffer} raw
+   * @param {unknown} [header]
+   */
   signed(raw, header) {
     const d = this._load();
     const secret = this._secret(d, "appSecretEnc");
@@ -251,11 +264,11 @@ class WhatsAppService {
   }
 
   /** The messages in a webhook body, from the owner only (each handled once). */
-  async receive(body) {
+  async receive(/** @type {{ entry: { changes: object[] }[] }} */ body) {
     const d = this._load();
-    const msgs = [];
+    /** @type {Msg[]} */ const msgs = [];
     for (const e of (body && body.entry) || []) for (const c of e.changes || []) for (const m of (c.value && c.value.messages) || []) msgs.push(m);
-    const out = [];
+    /** @type {{ text: string, reply: string }[]} */ const out = [];
     for (const m of msgs) {
       if (!m || this.seen.includes(m.id)) continue;
       this.seen = [m.id, ...this.seen].slice(0, 300);
@@ -276,7 +289,7 @@ class WhatsAppService {
   }
 
   /* ------------------------------------------------------------------------ commands */
-  async handle(raw) {
+  async handle(/** @type {string} */ raw) {
     const text = String(raw || "").trim();
     const T = text.toUpperCase().replace(/\s+/g, " ");
     if (!T) return "Reply HELP for the commands.";
@@ -325,8 +338,8 @@ class WhatsAppService {
     if (st.connected) {
       try {
         const { net } = await this.trading.positions();
-        open = net.filter((p) => p.quantity !== 0).length;
-        pnl = inr(net.reduce((s, p) => s + (Number.isFinite(p.pnl) ? p.pnl : 0), 0));
+        open = net.filter((/** @type {Shape2} */ p) => p.quantity !== 0).length;
+        pnl = inr(net.reduce((/** @type {number} */ s, /** @type {Shape2} */ p) => s + (Number.isFinite(p.pnl) ? p.pnl : 0), 0));
         const f = await this.trading.funds();
         if (f && f.equity) margin = inr(f.equity.net).replace("+", "");
       } catch (_) {
@@ -343,8 +356,8 @@ WhatsApp trading: ${this._load().allowTrading ? "allowed (PIN)" : "not allowed"}
 
   async _facts() {
     const { net } = await this.trading.positions();
-    const open = net.filter((p) => p.quantity !== 0);
-    const rows = [];
+    const open = net.filter((/** @type {Shape2} */ p) => p.quantity !== 0);
+    /** @type {Shape3[]} */ const rows = [];
     for (const p of open.slice(0, 8)) {
       const r = { symbol: p.symbol, exchange: p.exchange, product: p.product, side: p.quantity > 0 ? "long" : "short", quantity: Math.abs(p.quantity), average: p.average, last: p.last, pnl: Math.round(p.pnl), pnlPct: p.average ? Math.round(((p.last - p.average) / p.average) * (p.quantity > 0 ? 1 : -1) * 10000) / 100 : null };
       if (p.exchange === "NSE" || p.exchange === "BSE") {
@@ -357,12 +370,12 @@ WhatsApp trading: ${this._load().allowTrading ? "allowed (PIN)" : "not allowed"}
         try {
           const v = await Promise.race([this.market.verdict(p.symbol), new Promise((res) => setTimeout(() => res(null), 6000))]);
           if (v && v.day && v.day.available) {
-            const mv = v.day.movement || {};
+            /** @type {Partial<NonNullable<typeof v.day.movement>>} */ const mv = v.day.movement || {};
             Object.assign(r, { rsi5: mv.rsi5, call: v.day.headline, callState: v.day.state, stop: v.day.plan && v.day.plan.stop });
           }
           if (v && Array.isArray(v.ladder)) {
-            const below = v.ladder.filter((l) => l.price < p.last).sort((a, b) => b.price - a.price)[0];
-            const above = v.ladder.filter((l) => l.price > p.last).sort((a, b) => a.price - b.price)[0];
+            const below = v.ladder.filter((/** @type {{ label: string, price: number }} */ l) => l.price < p.last).sort((/** @type {number} */ a, b) => b.price - a.price)[0];
+            const above = v.ladder.filter((/** @type {{ label: string, price: number }} */ l) => l.price > p.last).sort((/** @type {number} */ a, b) => a.price - b.price)[0];
             if (below) r.support = { name: below.label, price: below.price };
             if (above) r.resistance = { name: above.label, price: above.price };
           }
@@ -390,7 +403,7 @@ WhatsApp trading: ${this._load().allowTrading ? "allowed (PIN)" : "not allowed"}
   }
 
   /** The positions message: figures for each, and — with ai — the default model's advice. */
-  async positionsText({ ai = true } = {}) {
+  async positionsText(/** @type {{ ai?: boolean }} */ { ai = true } = {}) {
     if (!this.trading.status().connected) return "Zerodha is not connected, so the positions cannot be read. Log in to Kite on the desk.";
     const f = await this._facts();
     if (!f.positions.length) return "";
@@ -402,12 +415,12 @@ WhatsApp trading: ${this._load().allowTrading ? "allowed (PIN)" : "not allowed"}
         adv = null;
       }
     }
-    const tot = f.positions.reduce((s, p) => s + (p.pnl || 0), 0);
+    const tot = f.positions.reduce((/** @type {number} */ s, /** @type {Shape3} */ p) => s + (p.pnl || 0), 0);
     const lines = [`🙏 *${BRAND.name} update* ${f.at} IST`, `Open: ${f.positions.length} · P&L ${inr(tot)}${f.funds ? ` · margin left ${inr(f.funds.available).replace("+", "")}` : ""}`];
     for (const p of f.positions) {
       lines.push("");
       lines.push(`${p.side === "long" ? "▲" : "▼"} *${p.symbol}* ${p.side} ${p.quantity} @ ${px(p.average)} → ${px(p.last)} (${inr(p.pnl)}${p.pnlPct !== null ? `, ${p.pnlPct > 0 ? "+" : ""}${p.pnlPct}%` : ""}) ${p.product}`);
-      const bits = [];
+      /** @type {string[]} */ const bits = [];
       if (Number.isFinite(p.volume)) bits.push(`vol ${big(p.volume)}`);
       if (p.buyersShare !== null && p.buyersShare !== undefined) bits.push(`buyers ${p.buyersShare}% / sellers ${100 - p.buyersShare}%`);
       if (Number.isFinite(p.rsi5)) bits.push(`RSI(5m) ${Math.round(p.rsi5)}`);
@@ -425,14 +438,14 @@ WhatsApp trading: ${this._load().allowTrading ? "allowed (PIN)" : "not allowed"}
     return lines.join("\n");
   }
 
-  async _pnl(T) {
+  async _pnl(/** @type {string} */ T) {
     if (/YESTERDAY|WEEK|MONTH/.test(T)) {
       const days = this.analysis ? this.analysis.list({}) : [];
       const today = ist(this.now()).date;
-      const since = (n) => new Date(Date.parse(today) - n * 86400000).toISOString().slice(0, 10);
-      const pick = /YESTERDAY/.test(T) ? days.filter((d) => d.date < today).slice(0, 1) : days.filter((d) => d.date >= since(/WEEK/.test(T) ? 7 : 31) && d.date <= today);
+      const since = (/** @type {unknown} */ n) => new Date(Date.parse(today) - n * 86400000).toISOString().slice(0, 10);
+      const pick = /YESTERDAY/.test(T) ? days.filter((/** @type {string} */ d) => d.date < today).slice(0, 1) : days.filter((/** @type {string} */ d) => d.date >= since(/WEEK/.test(T) ? 7 : 31) && d.date <= today);
       if (!pick.length) return "No saved Trade Analysis reports for that period yet.";
-      const sum = (f) => pick.reduce((s, d) => s + (f(d.summary || {}) || 0), 0);
+      const sum = (/** @type {unknown} */ f) => pick.reduce((s, /** @type {string} */ d) => s + (f(d.summary || {}) || 0), 0);
       const net = sum((s) => s.net);
       return `📒 *P&L ${/YESTERDAY/.test(T) ? `· ${pick[0].date}` : /WEEK/.test(T) ? "· last 7 days" : "· last 31 days"}*
 Net ${inr(net)} · profit ${inr(sum((s) => s.grossProfit))} · loss ${inr(-sum((s) => s.grossLoss))} · charges ${inr(-sum((s) => s.charges && s.charges.total))}
@@ -441,8 +454,8 @@ ${sum((s) => s.trades)} trades on ${pick.length} day(s) · ${sum((s) => s.wins)}
     }
     if (!this.trading.status().connected) return "Zerodha is not connected, so today's P&L cannot be read.";
     const { net } = await this.trading.positions();
-    const rows = net.filter((p) => p.pnl || p.quantity !== 0);
-    const tot = rows.reduce((s, p) => s + (p.pnl || 0), 0);
+    const rows = net.filter((/** @type {Shape2} */ p) => p.pnl || p.quantity !== 0);
+    const tot = rows.reduce((/** @type {number} */ s, /** @type {Shape2} */ p) => s + (p.pnl || 0), 0);
     // 8 Dec 2026: the day's charges & taxes and the net P&L after the list (an estimate; left out when the trades cannot be read)
     let after = "";
     try {
@@ -454,10 +467,10 @@ ${sum((s) => s.trades)} trades on ${pick.length} day(s) · ${sum((s) => s.wins)}
     } catch (_) {
       after = "";
     }
-    return `💰 *Today's P&L* ${inr(tot)}\n${rows.slice(0, 12).map((p) => `${p.symbol} ${p.quantity !== 0 ? `(open ${p.quantity})` : "(closed)"}: ${inr(p.pnl)}`).join("\n") || "No trades today."}${after}`;
+    return `💰 *Today's P&L* ${inr(tot)}\n${rows.slice(0, 12).map((/** @type {Shape2} */ p) => `${p.symbol} ${p.quantity !== 0 ? `(open ${p.quantity})` : "(closed)"}: ${inr(p.pnl)}`).join("\n") || "No trades today."}${after}`;
   }
 
-  async _quote(symbol) {
+  async _quote(/** @type {string} */ symbol) {
     const q = (await this.market.quotes([symbol])).quotes[symbol];
     if (!q) return `No quote for ${symbol}. Is the symbol right, and is Zerodha connected?`;
     let call = "";
@@ -473,10 +486,10 @@ ${sum((s) => s.trades)} trades on ${pick.length} day(s) · ${sum((s) => s.wins)}
 Day ${px(q.low)}–${px(q.high)} · VWAP ${px(q.avgPrice)} · vol ${big(q.volume)}${buyers !== null ? `\nBuyers ${buyers}% / sellers ${100 - buyers}% (order book)` : ""}${q.upperCircuit ? `\nCircuits ${px(q.lowerCircuit)} – ${px(q.upperCircuit)}` : ""}${call}`;
   }
 
-  async _call(symbol) {
+  async _call(/** @type {string} */ symbol) {
     const v = await this.market.verdict(symbol);
     if (!v || v.available === false) return `No reading for ${symbol}: ${(v && v.reason) || "unavailable"}.`;
-    const d = v.day || {};
+    /** @type {Partial<NonNullable<typeof v.day>>} */ const d = v.day || {};
     const plan = d.plan ? `\nPlan: ${d.plan.side || ""} ${px(d.plan.entry)} · stop ${px(d.plan.stop)} · targets ${(d.plan.targets || []).map(px).join(", ")}` : "";
     return `🧭 *${symbol}* ${px(v.last)}
 Live call: ${d.available ? `${d.headline} (score ${d.score}, needs ±${d.threshold})` : d.reason || "off"}${plan}
@@ -484,21 +497,21 @@ Daily: ${v.summary}
 (Rules, not a forecast. Nothing is traded.)`;
   }
 
-  async _ask(q) {
+  async _ask(/** @type {unknown} */ q) {
     if (!this.ai || !this.ai.tradeai) return "TradeAI is not available on this server.";
     const r = await this.ai.tradeai.answer(q, { owner: true });
-    const acts = (r.actions || []).slice(0, 4).map((a) => `• ${a.kind}: ${a.text}`).join("\n");
+    const acts = (r.actions || []).slice(0, 4).map((/** @type {number} */ a) => `• ${a.kind}: ${a.text}`).join("\n");
     const fc = r.forecast && r.forecast.lean !== "n/a" ? `\nLean (${r.forecast.horizon || "next"}): ${r.forecast.lean}` : "";
     return `🤖 *TradeAI*\n${toWhatsApp(r.answer).slice(0, 2600)}${acts ? `\n\n${acts}` : ""}${fc}\n\n(${r.meta.engineOnly ? "desk's arithmetic" : (r.meta.by || []).join(", ") || "AI"})`;
   }
 
   _alerts() {
-    const w = this.market.alerts().alerts.filter((a) => !a.firedAt);
-    return w.length ? `🔔 *Waiting alerts* (${w.length})\n${w.slice(0, 20).map((a) => `${a.symbol} ${a.dir} ${px(a.price)}${a.note ? ` — ${a.note}` : ""}`).join("\n")}` : "No alerts waiting. Set one: ALERT SBIN 800";
+    const w = this.market.alerts().alerts.filter((/** @type {{ symbol: string, dir: string, price: number }} */ a) => !a.firedAt);
+    return w.length ? `🔔 *Waiting alerts* (${w.length})\n${w.slice(0, 20).map((/** @type {{ symbol: string, dir: string, price: number }} */ a) => `${a.symbol} ${a.dir} ${px(a.price)}${a.note ? ` — ${a.note}` : ""}`).join("\n")}` : "No alerts waiting. Set one: ALERT SBIN 800";
   }
 
   /* ------------------------------------------------- anything that moves money: confirm */
-  async _trade(T) {
+  async _trade(/** @type {string} */ T) {
     const d = this._load();
     if (T === "TRADING OFF") {
       if (!this.trading.status().enabled) return "Trading is already OFF.";
@@ -520,10 +533,10 @@ Daily: ${v.summary}
       let m = T.match(/^EXIT\s+([A-Z0-9&._-]{1,25})$/);
       if (m) {
         const { net } = await this.trading.positions();
-        const p = net.filter((x) => x.symbol === m[1] && x.quantity !== 0);
+        const p = net.filter((/** @type {Shape2} */ x) => x.symbol === m[1] && x.quantity !== 0);
         if (!p.length) return `No open position in ${m[1]}.`;
-        action = { kind: "exit", items: p.map((x) => ({ exchange: x.exchange, symbol: x.symbol, product: x.product })) };
-        summary = `Exit ${p.map((x) => `${x.symbol} ${x.product} ${x.quantity > 0 ? "long" : "short"} ${Math.abs(x.quantity)}`).join(", ")} at market (with protection).`;
+        action = { kind: "exit", items: p.map((/** @type {Shape2} */ x) => ({ exchange: x.exchange, symbol: x.symbol, product: x.product })) };
+        summary = `Exit ${p.map((/** @type {Shape2} */ x) => `${x.symbol} ${x.product} ${x.quantity > 0 ? "long" : "short"} ${Math.abs(x.quantity)}`).join(", ")} at market (with protection).`;
       }
       m = !action && T.match(/^(BUY|SELL|B|S)\s+(\d{1,7})\s+([A-Z0-9&._-]{1,25})(?:\s+(?:@|AT)\s*(\d+(?:\.\d+)?))?(?:\s+(MIS|CNC))?$/);
       if (m) {
@@ -537,7 +550,7 @@ Daily: ${v.summary}
         }
         const pre = await this.trading.preview({ ...order, refPrice: ref ? ref.last : undefined }).catch((e) => ({ error: e.message }));
         if (pre.error) return `That order is not valid: ${pre.error}`;
-        const failed = (pre.checks || []).filter((c) => !c.ok).map((c) => c.text);
+        const failed = (pre.checks || []).filter((/** @type {{ id: string, ok: boolean, text: string }} */ c) => !c.ok).map((c) => c.text);
         const warn = (pre.nudges || []).filter((n) => n.level === "warn").map((n) => n.text);
         action = { kind: "order", order: { ...order, refPrice: ref ? ref.last : undefined } };
         summary = `${side} ${order.quantity} ${order.symbol} on NSE ${order.type === "LIMIT" ? `at ${px(order.price)}` : "at market (with protection)"}, ${order.product}${ref ? ` · last ${px(ref.last)}` : ""}${pre.margin ? ` · margin ${inr(pre.margin).replace("+", "")}` : ""}${pre.charges ? ` · charges about ${inr(pre.charges.total).replace("+", "")}` : ""}${failed.length ? `\n⚠ ${failed.join("\n⚠ ")}` : ""}${warn.length ? `\n⚠ ${warn.join("\n⚠ ")}` : ""}`;
@@ -549,7 +562,7 @@ Daily: ${v.summary}
     return `⏳ *Please confirm*\n${summary}\n\nReply *YES ${code} <your PIN>* within 2 minutes to send it, or NO to cancel. This is a real order on your Zerodha account.`;
   }
 
-  async _confirm(T) {
+  async _confirm(/** @type {string} */ T) {
     const d = this._load();
     const p = d.pending;
     const m = T.match(/^YES\s+(\d{6})\s+(\d{4,8})$/);
@@ -579,7 +592,7 @@ Daily: ${v.summary}
         return `✅ Sent to Zerodha: ${a.order.side} ${a.order.quantity} ${a.order.symbol} (order ${r.orderId}). Sent is not filled — reply POS in a moment.${r.bare ? ` ⚠ No stop-loss goes with it: place one on the desk once it fills${r.bare.stop ? ` (₹${r.bare.stop.price} is ${r.bare.stop.from})` : ""}.` : ""}`;
       }
       if (a.kind === "exit") {
-        const out = [];
+        /** @type {string[]} */ const out = [];
         for (const it of a.items) {
           const r = await this.trading.exit({ ...it, confirm: true, clientRef: ref() }, by);
           out.push(`${it.symbol} ${it.product}: ${r.side} ${r.quantity} (order ${r.orderId})`);
@@ -634,8 +647,8 @@ Daily: ${v.summary}
   }
 }
 
-function mountWhatsApp(app, { whatsapp, requireSuper, limiter }) {
-  const wrap = (fn) => async (req, res) => {
+function mountWhatsApp(/** @type {Application} */ app, /** @type {{ whatsapp: WhatsAppService, requireSuper: Guard, limiter: Limiter }} */ { whatsapp, requireSuper, limiter }) {
+  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -644,9 +657,35 @@ function mountWhatsApp(app, { whatsapp, requireSuper, limiter }) {
     }
   };
   app.get("/api/admin/whatsapp", requireSuper, wrap(async () => whatsapp.status()));
-  app.put("/api/admin/whatsapp", requireSuper, limiter(30, 15 * 60 * 1000), wrap(async (req) => whatsapp.set(req.body || {})));
+  app.put("/api/admin/whatsapp", requireSuper, limiter(30, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => whatsapp.set(req.body || {})));
   app.post("/api/admin/whatsapp/test", requireSuper, limiter(10, 10 * 60 * 1000), wrap(async () => whatsapp.test()));
   app.post("/api/admin/whatsapp/preview", requireSuper, limiter(10, 10 * 60 * 1000), wrap(async () => ({ text: (await whatsapp.positionsText({ ai: true })) || "No open positions right now: no update would be sent." })));
 }
 
 module.exports = { WhatsAppService, mountWhatsApp, HELP, marketOpen, toWhatsApp };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./analysis/service").DayAnalysis>} DayAnalysis */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./types/records").Stored} ReadOut */
+/** @typedef {import("./types/records").Stored} ReadPending */
+/** @typedef {import("./types/records").Stored} ReadTemplate */
+/** @typedef {import("./types/http").Guard} Guard */
+/** @typedef {import("./types/http").Handler} Handler */
+/** @typedef {import("./types/http").Limiter} Limiter */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => unknown }, fetchImpl?: Function, now?: () => number, log?: Log, market: MarketService, trading: TradingService, ai: AiService, analysis: DayAnalysis }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<WhatsAppService["_load"]>> & { allowTrading?: boolean, pending?: ReadPending | null, pinFails?: number, lockedUntil?: string | null, template?: ReadTemplate, morning?: string, lastUpdate?: string, closing?: string }} LoadOut */
+/** @typedef {{ phoneNumberId?: string, token?: string, appSecret?: string, verifyToken?: string, owner?: string, pin?: string, enabled?: boolean, allowTrading?: boolean, template?: { name: string, lang: string } }} Shape */
+/** @typedef {{ lastInboundAt?: string, lastReceived?: string, lastSent?: string, lastError?: string, every?: number, pending?: Pending | null, pinFails?: number, lockedUntil?: string | null, lastUpdate?: string, morning?: string, closing?: string }} Patch */
+/** @typedef {{ exchange: string, symbol: string, side: string, quantity: number, type: string, price: number, product: string, refPrice: number }} Order */
+/** @typedef {{ code: string, action: { kind: string, order?: Order, items?: object[] }, expiresAt: string }} Pending */
+/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, average: number, last: number, pnl: number, m2m: number }} Shape2 */
+/** @typedef {{ symbol: string, exchange: string, product: string, side: string, quantity: number, average: number, last: number, pnl: number, pnlPct: number, volume: number, buyersShare: number, vwap: number, upperCircuit: number, lowerCircuit: number, changePct: number, rsi5: number, call: string, callState: string, stop: number, support: { name: string, price: number }, resistance: { name: string, price: number } }} Shape3 */
+/** @typedef {{ id: string, from: string, type: string, text: { body: string } }} Msg */

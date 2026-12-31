@@ -3,13 +3,13 @@
 const T = require("./tables");
 const { norm } = require("./astro");
 
-const signOf = (lon) => Math.floor(norm(lon) / 30) + 1; // 1 … 12
-const degOf = (lon) => norm(lon) % 30;
-const houseFrom = (sign, from) => ((((sign - from) % 12) + 12) % 12) + 1;
+const signOf = (/** @type {number} */ lon) => Math.floor(norm(lon) / 30) + 1; // 1 … 12
+const degOf = (/** @type {number} */ lon) => norm(lon) % 30;
+const houseFrom = (/** @type {number} */ sign, /** @type {number} */ from) => ((((sign - from) % 12) + 12) % 12) + 1;
 
 /* ------------------------------------------------------------------ shodashvarga (Parashara) */
-const wrap = (n) => ((n % 12) + 12) % 12; // 0 … 11
-function vargaSign(n, lon) {
+const wrap = (/** @type {number} */ n) => ((n % 12) + 12) % 12; // 0 … 11
+function vargaSign(/** @type {number} */ n, /** @type {number} */ lon) {
   const s = signOf(lon) - 1;
   const d = degOf(lon);
   const odd = s % 2 === 0;
@@ -39,13 +39,13 @@ const VARGAS = [[1, "राशि"], [2, "होरा"], [3, "द्रेष�
 
 /* ------------------------------------------------------------------ dignity */
 /** Five-fold friendship towards the lord of a sign: natural friendship and where the two stand. 2 … -2 */
-function compound(id, lord, signs) {
+function compound(/** @type {string} */ id, /** @type {string} */ lord, /** @type {Signs} */ signs) {
   const temporal = [2, 3, 4, 10, 11, 12].includes(houseFrom(signs[lord], signs[id])) ? 1 : -1;
   return T.NATURAL[id][lord] + temporal;
 }
-const RELATION = { 2: "अधिमित्र राशि", 1: "मित्र राशि", 0: "सम राशि", "-1": "शत्रु राशि", "-2": "अधिशत्रु राशि" };
+/** @type {Record<string, string>} */ const RELATION = { 2: "अधिमित्र राशि", 1: "मित्र राशि", 0: "सम राशि", "-1": "शत्रु राशि", "-2": "अधिशत्रु राशि" };
 /** { key, name, rank } — rank 5 (exalted) … -4 (debilitated); nodes have none */
-function dignity(id, lon, signs) {
+function dignity(/** @type {string} */ id, /** @type {number} */ lon, /** @type {Signs} */ signs) {
   if (!T.EXALT[id]) return { key: "node", name: "छाया ग्रह", rank: 0 };
   const s = signOf(lon);
   const d = degOf(lon);
@@ -57,7 +57,7 @@ function dignity(id, lon, signs) {
   const c = compound(id, T.LORD_OF[s - 1], signs);
   return { key: `rel${c}`, name: RELATION[c], rank: c };
 }
-function combust(id, lons, retro) {
+function combust(/** @type {string} */ id, /** @type {Signs} */ lons, /** @type {boolean} */ retro) {
   if (!T.COMBUST[id]) return false;
   const gap = Math.abs(((lons[id] - lons.su + 540) % 360) - 180);
   return gap < ((retro && T.COMBUST_RETRO[id]) || T.COMBUST[id]);
@@ -65,8 +65,8 @@ function combust(id, lons, retro) {
 
 /* ------------------------------------------------------------------ ashtakavarga */
 /** { by: { su: [12 signs], … }, total: [12 signs] } */
-function ashtakavarga(signs, lagna) {
-  const by = {};
+function ashtakavarga(/** @type {Signs} */ signs, /** @type {number} */ lagna) {
+  /** @type {Record<string, number[]>} */ const by = {};
   const total = Array(12).fill(0);
   for (const id of T.SEVEN) {
     by[id] = Array(12).fill(0);
@@ -82,12 +82,12 @@ function ashtakavarga(signs, lagna) {
 /* ------------------------------------------------------------------ shadbala, in rupas (60 virupas) */
 // B. V. Raman's working (Graha and Bhava Balas): the Sun and the Moon have no motional strength, and the Sun needs 5 rupas.
 // test/jyotish.test.js holds this to his printed example of 16 October 1918, part by part.
-const NEED = { su: 5, mo: 6, ma: 5, me: 7, ju: 6.5, ve: 5.5, sa: 5 };
-const NAISARGIKA = { su: 60, mo: 51.43, ve: 42.86, ju: 34.29, me: 25.71, ma: 17.14, sa: 8.57 };
+/** @type {Record<string, number>} */ const NEED = { su: 5, mo: 6, ma: 5, me: 7, ju: 6.5, ve: 5.5, sa: 5 };
+/** @type {Record<string, number>} */ const NAISARGIKA = { su: 60, mo: 51.43, ve: 42.86, ju: 34.29, me: 25.71, ma: 17.14, sa: 8.57 };
 const RAD = Math.PI / 180;
-const arc = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const arc = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(((a - b + 540) % 360) - 180);
 /** The strength of a glance at an angle (degrees from the one who looks), Parashara's curve, with the special glances. */
-function glance(id, angle) {
+function glance(/** @type {string} */ id, /** @type {number} */ angle) {
   const a = norm(angle);
   let v = 0;
   if (a >= 30 && a < 60) v = (a - 30) / 2;
@@ -102,21 +102,21 @@ function glance(id, angle) {
   return Math.min(60, v);
 }
 /** Mean longitudes (tropical, degrees) for the motional strength. T in Julian centuries. */
-const MEAN = { su: [280.46646, 36000.76983], ma: [355.45332, 19140.30268], me: [252.25084, 149472.67411], ju: [34.40438, 3034.74612], ve: [181.97973, 58517.81539], sa: [49.94432, 1222.49362] };
+/** @type {Record<string, number[]>} */ const MEAN = { su: [280.46646, 36000.76983], ma: [355.45332, 19140.30268], me: [252.25084, 149472.67411], ju: [34.40438, 3034.74612], ve: [181.97973, 58517.81539], sa: [49.94432, 1222.49362] };
 
 /**
- * @param x { lons, retro, signs, lagnaLon, mc, day: is it day, dayPart / nightPart 0 … 1 of it gone, noonGap (hours from midday,
+ * @param x - { lons, retro, signs, lagnaLon, mc, day: is it day, dayPart / nightPart 0 … 1 of it gone, noonGap (hours from midday,
  *          0 … 12), vara, hora, year, month: the lords of the time, T, ayan }
  */
-function shadbala(x) {
-  const out = {};
+function shadbala(/** @type {Shape} */ x) {
+  /** @type {Record<string, Out>} */ const out = {};
   const elong = arc(x.lons.mo, x.lons.su);
   // the waxing Moon helps, the waning one does not; Mercury takes the nature of those he sits with
   const benefic = { ju: true, ve: true, mo: norm(x.lons.mo - x.lons.su) < 180 };
-  const beside = (id) => x.signs[id] === x.signs.me;
+  const beside = (/** @type {string} */ id) => x.signs[id] === x.signs.me;
   benefic.me = !["su", "ma", "sa"].some(beside) || ["ju", "ve"].some(beside);
-  const vsign = (id, n) => vargaSign(n, x.lons[id]);
-  const ayana = {};
+  const vsign = (/** @type {string} */ id, /** @type {number} */ n) => vargaSign(n, x.lons[id]);
+  /** @type {Record<string, number>} */ const ayana = {};
   for (const id of T.SEVEN) {
     const north = ["su", "ma", "ju", "ve"].includes(id);
     // the classical declination: from the longitude alone, a graha's own latitude left out
@@ -158,7 +158,7 @@ function shadbala(x) {
     let cheshta;
     if (id === "su" || id === "mo") cheshta = 0;
     else {
-      const mean = (k) => norm(MEAN[k][0] + MEAN[k][1] * x.T - x.ayan);
+      const mean = (/** @type {string} */ k) => norm(MEAN[k][0] + MEAN[k][1] * x.T - x.ayan);
       const inner = id === "me" || id === "ve";
       const own = inner ? mean("su") : mean(id);
       const apex = inner ? mean(id) : mean("su");
@@ -175,3 +175,11 @@ function shadbala(x) {
 }
 
 module.exports = { signOf, degOf, houseFrom, vargaSign, VARGAS, compound, dignity, combust, ashtakavarga, shadbala, glance, arc, NEED };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof dignity>>} DignityOut */
+/** @typedef {NonNullable<ReturnType<typeof ashtakavarga>>} AshtakavargaOut */
+/** @typedef {NonNullable<ReturnType<typeof shadbala>>} ShadbalaOut */
+/** @typedef {{ su: number, mo: number, ma: number, me: number, ju: number, ve: number, sa: number, ra?: number, ke?: number }} Signs */
+/** @typedef {{ lons: Signs, signs: Signs, lagnaLon: number, mc: number, day: boolean, dayPart: number, nightPart: number, noonGap: number, vara: string, hora: string, year: string, month: string, T: number, ayan: number }} Shape */
+/** @typedef {{ sthana: number, dig: number, kaala: number, cheshta: number, naisargika: number, drik: number, rupa: number, need: number, ratio: number }} Out */

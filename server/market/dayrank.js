@@ -42,12 +42,11 @@ const RULE = {
 };
 const IST = 5.5 * 3600000;
 const OPEN = 555;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const minOf = (t) => Math.round(((t + IST) % 86400000) / 60000);
-const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
-const lim = (x, a, b) => Math.min(b, Math.max(a, x));
-const logOf = (x) => Math.log(lim(x, 0.05, 20));
+const { num, z3: r3 } = require("../figures");
+const minOf = (/** @type {number} */ t) => Math.round(((t + IST) % 86400000) / 60000);
+const mean = (/** @type {number[]} */ a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const lim = (/** @type {number} */ x, /** @type {number} */ a, /** @type {number} */ b) => Math.min(b, Math.max(a, x));
+const logOf = (/** @type {number} */ x) => Math.log(lim(x, 0.05, 20));
 
 /** The names of the figures, in their order. */
 const RANKED = ["gap", "day", "move", "hour", "first", "volume", "vwap", "place", "used", "r1", "r5", "r20", "r60", "high60", "low60", "volume1", "range", "size", "place1", "move×volume", "gap×day", "hour×volume", "day×r5", "gap size", "sector", "against sector"];
@@ -56,8 +55,11 @@ const NAMES = [...RANKED, ...MARKET];
 
 /* ------------------------------------------------------------------------------------------- what is known when */
 
-/** The day so far at minute T from its bars: null unless the bar that ends at T is there. */
-function soFar(bars, T) {
+/**
+ * The day so far at minute T from its bars: null unless the bar that ends at T is there.
+ * @returns {NowRow | null}
+ */
+function soFar(/** @type {Bar[]} */ bars, /** @type {number} */ T) {
   let v = 0;
   let pv = 0;
   let h = -Infinity;
@@ -81,8 +83,8 @@ function soFar(bars, T) {
   return end === null ? null : { o: bars[0].o, c: end, h, l, v, vwap: v > 0 ? pv / v : null, hour, first };
 }
 
-/** What was known the evening before session k. @param days [{ date, o, h, l, c, v, so: [volume by each time] }] */
-function pastOf(days, k) {
+/** What was known the evening before session k. @param days - [{ date, o, h, l, c, v, so: [volume by each time] }] */
+function pastOf(/** @type {Day[]} */ days, /** @type {number} */ k) {
   if (k < RULE.look) return null;
   const a = k - 1;
   const c = days[a].c;
@@ -108,7 +110,7 @@ function pastOf(days, k) {
     });
   }
   const atr = tr / 14;
-  const back = (n) => c / days[a - n].c - 1;
+  const back = (/** @type {number} */ n) => c / days[a - n].c - 1;
   if (!(atr > 0) || !(vol > 0)) return null;
   return {
     c,
@@ -127,7 +129,7 @@ function pastOf(days, k) {
 }
 
 /** A stock's own figures at time q, before it is set against the others. Null for a jump that is no gap (a split, a bad print). */
-function rawOf(past, now, q) {
+function rawOf(/** @type {Past} */ past, /** @type {NowRow} */ now, /** @type {number} */ q) {
   if (!past || !now || !(past.usual[q] > 0)) return null;
   const { atr } = past;
   const jump = now.o / past.c - 1;
@@ -153,12 +155,12 @@ function rawOf(past, now, q) {
   return Object.values(x).every(num) ? x : null;
 }
 
-/** All stocks of one minute set against each other. @param list [{ symbol, x: rawOf(…) }] @returns Float32Array, a row of NAMES.length a stock */
-function relate(list) {
+/** All stocks of one minute set against each other. @param list - [{ symbol, x: rawOf(…) }] @returns Float32Array, a row of NAMES.length a stock */
+function relate(/** @type {ListRow[]} */ list) {
   const n = list.length;
   const f = NAMES.length;
   const F = new Float32Array(n * f);
-  const by = new Map();
+  /** @type {Map<string, unknown>} */ const by = new Map();
   for (const r of list) {
     const s = sectorOf(r.symbol);
     if (s === "Other") continue;
@@ -187,7 +189,7 @@ function relate(list) {
 /* ------------------------------------------------------------------------------------------- what came of it */
 
 /** One side taken at the open of the bar that starts at T, out at the stop or the square-off time, % after charges. Null without that bar. */
-function leg(date, bars, T, s, stopPct, cost, out = exitMinFor(date)) {
+function leg(/** @type {string} */ date, /** @type {Bar[]} */ bars, /** @type {number} */ T, /** @type {number} */ s, /** @type {number} */ stopPct, /** @type {(entry: number, exit: number, qty: number, long: boolean) => number} */ cost, /** @type {number} */ out = exitMinFor(date)) {
   const j0 = bars.findIndex((b) => minOf(b.t) === T);
   if (j0 < 0) return null;
   const entry = bars[j0].o;
@@ -203,20 +205,20 @@ function leg(date, bars, T, s, stopPct, cost, out = exitMinFor(date)) {
   const paid = (cost(entry, px, RULE.notional / entry, s > 0) / RULE.notional) * 100;
   return { gross, net: gross - paid - 2 * RULE.slipPct, stress: gross - paid - 2 * RULE.stressPct };
 }
-const stopOf = (atr) => lim(RULE.stop * atr * 100, RULE.stopMin, RULE.stopMax);
+const stopOf = (/** @type {number} */ atr) => lim(RULE.stop * atr * 100, RULE.stopMin, RULE.stopMax);
 
 /**
- * One stock's sessions as the learner needs them. @param days [{ date, b }] oldest first (market/wideshots.js daysOf)
- * @returns { rows: [{ date, q, x, y, atr, up, down }], tail } — y: the move to the way out, % ; tail: what the next session needs
+ * One stock's sessions as the learner needs them. @param days - [{ date, b }] oldest first (market/wideshots.js daysOf)
+ * Returns { rows: [{ date, q, x, y, atr, up, down }], tail } — y: the move to the way out, % ; tail: what the next session needs
  */
-function rowsOf(symbol, days, cost, { from = "" } = {}) {
+function rowsOf(/** @type {string} */ symbol, /** @type {Day[]} */ days, /** @type {(entry: number, exit: number, qty: number, long: boolean) => number} */ cost, /** @type {{ from?: string }} */ { from = "" } = {}) {
   const d = days
     .filter((z) => z.b.length > 1 && minOf(z.b[0].t) === OPEN)
     .map((z) => {
       const so = RULE.times.map((T) => soFar(z.b, T));
       return { date: z.date, b: z.b, o: z.b[0].o, h: z.h, l: z.l, c: z.c, v: z.v, now: so, so: so.map((s) => (s ? s.v : null)) };
     });
-  const rows = [];
+  /** @type {ListRow[]} */ const rows = [];
   for (let k = RULE.look; k < d.length; k += 1) {
     if (d[k].date <= from) continue;
     const past = pastOf(d, k);
@@ -233,11 +235,11 @@ function rowsOf(symbol, days, cost, { from = "" } = {}) {
   return { rows, tail: next ? { date: d[d.length - 1].date, ...Object.fromEntries(Object.entries(next).map(([k, v]) => [k, Array.isArray(v) ? v.map((z) => (z === null ? null : Math.round(z))) : Number(v.toPrecision(7))])) } : null };
 }
 
-/** The rows of one time, grouped by session with the stocks set against each other. @returns [{ date, F, y (against the average), rows }] oldest first */
-function sessionsOf(rows, q) {
-  const by = new Map();
+/** The rows of one time, grouped by session with the stocks set against each other. Returns [{ date, F, y (against the average), rows }] oldest first */
+function sessionsOf(/** @type {ListRow[]} */ rows, /** @type {number} */ q) {
+  /** @type {Map<string, ListRow[]>} */ const by = new Map();
   for (const r of rows) if (r.q === q) (by.get(r.date) || by.set(r.date, []).get(r.date)).push(r);
-  const out = [];
+  /** @type {OutRow[]} */ const out = [];
   for (const date of [...by.keys()].sort()) {
     const list = by.get(date);
     if (list.length < RULE.minStocks) continue;
@@ -250,10 +252,10 @@ function sessionsOf(rows, q) {
 
 /* ------------------------------------------------------------------------------------------- learning */
 
-/** Trees taught on these sessions. @returns [[tree, …], …], one list a seed */
-async function teach(sessions, { seeds = RULE.seeds, trees = RULE.trees, tree = RULE.tree, pause = async () => {} } = {}) {
+/** Trees taught on these sessions. Returns [[tree, …], …], one list a seed */
+async function teach(/** @type {number} */ sessions, /** @type {{ seeds?: unknown, trees?: unknown, tree?: unknown, pause?: unknown }} */ { seeds = RULE.seeds, trees = RULE.trees, tree = RULE.tree, pause = async () => {} } = {}) {
   const f = NAMES.length;
-  const n = sessions.reduce((a, s) => a + s.y.length, 0);
+  const n = sessions.reduce((/** @type {number} */ a, s) => a + s.y.length, 0);
   const F = new Float32Array(n * f);
   const y = new Float32Array(n);
   let o = 0;
@@ -285,9 +287,9 @@ async function teach(sessions, { seeds = RULE.seeds, trees = RULE.trees, tree = 
   return out;
 }
 /** What the trees expect of each row beyond the average stock, in % (the stock's own range put back). */
-function expect(model, F, atrs) {
+function expect(/** @type {string} */ model, /** @type {unknown} */ F, /** @type {unknown} */ atrs) {
   const f = NAMES.length;
-  return atrs.map((atr, i) => {
+  return atrs.map((/** @type {number} */ atr, /** @type {number} */ i) => {
     const x = F.subarray(i * f, (i + 1) * f);
     let s = 0;
     for (const list of model) for (const t of list) s += treeAt(t, x);
@@ -295,14 +297,14 @@ function expect(model, F, atrs) {
   });
 }
 
-const placesOf = (v) => {
-  const order = v.map((_, i) => i).sort((a, b) => v[a] - v[b]);
+const placesOf = (/** @type {unknown} */ v) => {
+  const order = v.map((_, /** @type {number} */ i) => i).sort((/** @type {number} */ a, b) => v[a] - v[b]);
   const p = new Array(v.length);
-  order.forEach((i, k) => (p[i] = k));
+  order.forEach((/** @type {number} */ i, k) => (p[i] = k));
   return p;
 };
 /** How far one order agrees with another: 1 the same, 0 not at all, −1 reversed. */
-function agree(a, b) {
+function agree(/** @type {number} */ a, /** @type {unknown} */ b) {
   const x = placesOf(a);
   const y = placesOf(b);
   const m = (a.length - 1) / 2;
@@ -315,8 +317,8 @@ function agree(a, b) {
   return sq ? up / sq : 0;
 }
 
-/** One session ranked and traded: its first bought, its last sold short. @returns { date, n, R, stress, gross, net, long, short, ic } or null */
-function dayOf(model, s) {
+/** One session ranked and traded: its first bought, its last sold short. Returns { date, n, R, stress, gross, net, long, short, ic } or null */
+function dayOf(/** @type {string} */ model, /** @type {unknown} */ s) {
   const e = expect(
     model,
     s.F,
@@ -324,7 +326,7 @@ function dayOf(model, s) {
   );
   let hi = 0;
   let lo = 0;
-  e.forEach((v, i) => {
+  e.forEach((v, /** @type {number} */ i) => {
     if (v > e[hi]) hi = i;
     if (v < e[lo]) lo = i;
   });
@@ -333,7 +335,7 @@ function dayOf(model, s) {
     [s.rows[lo].down, s.rows[lo].stop],
   ];
   if (hi === lo || legs.some(([l]) => !l)) return null;
-  const of = (k) => mean(legs.map(([l]) => l[k]));
+  const of = (/** @type {unknown} */ k) => mean(legs.map(([l]) => l[k]));
   return {
     date: s.date,
     n: 2,
@@ -352,8 +354,8 @@ function dayOf(model, s) {
   };
 }
 
-/** Every session ranked by trees that saw only the ones before its block. @returns [dayOf(…)] oldest first */
-async function walk(sessions, { first = RULE.first, block = RULE.block, step = null, ...opts } = {}) {
+/** Every session ranked by trees that saw only the ones before its block. Returns [dayOf(…)] oldest first */
+async function walk(/** @type {number} */ sessions, /** @type {{ first?: unknown, block?: string, step?: number | null }} */ { first = RULE.first, block = RULE.block, step = null, ...opts } = {}) {
   const out = [];
   for (let at = first; at < sessions.length; at += block) {
     const model = await teach(sessions.slice(0, at), opts);
@@ -367,36 +369,36 @@ async function walk(sessions, { first = RULE.first, block = RULE.block, step = n
 }
 
 /** The figures of a list of ranked sessions, and whether the ranking says anything at all (`ic`), costs aside. */
-function sum(days) {
+function sum(/** @type {number} */ days) {
   const n = days.length;
   if (!n) return { days: 0, gross: null, net: null, stress: null, t: null, won: null, worst: null, ic: null, icT: null };
-  const tOf = (a) => {
+  const tOf = (/** @type {number} */ a) => {
     const m = mean(a);
     const sd = a.length > 1 ? Math.sqrt(a.reduce((q, x) => q + (x - m) ** 2, 0) / (a.length - 1)) : 0;
     return sd > 1e-9 ? r3((m / sd) * Math.sqrt(a.length)) : null;
   };
-  const net = days.map((d) => d.net);
+  const net = days.map((/** @type {string} */ d) => d.net);
   const third = Math.floor(n / 3);
   return {
     days: n,
     from: days[0].date,
     to: days[n - 1].date,
-    gross: r3(mean(days.map((d) => d.gross))),
+    gross: r3(mean(days.map((/** @type {string} */ d) => d.gross))),
     net: r3(mean(net)),
-    stress: r3(mean(days.map((d) => d.stress))),
+    stress: r3(mean(days.map((/** @type {string} */ d) => d.stress))),
     t: tOf(net),
     late: third ? r3(mean(net.slice(-third))) : null, // the newest third by itself
     won: Math.round((net.filter((x) => x > 0).length / n) * 100),
-    worst: r3(net.reduce((a, x) => Math.min(a, x), Infinity)),
-    ic: r3(mean(days.map((d) => d.ic))),
-    icT: tOf(days.map((d) => d.ic)),
+    worst: r3(net.reduce((/** @type {number} */ a, x) => Math.min(a, x), Infinity)),
+    ic: r3(mean(days.map((/** @type {string} */ d) => d.ic))),
+    icT: tOf(days.map((/** @type {string} */ d) => d.ic)),
   };
 }
 /** Did the replay pay by more than luck allows two forms? Then it needs the shorter proof on new sessions, else the longer one. */
-const passed = (p) => p.days >= 250 && p.net > 0 && p.stress > 0 && p.late > 0 && p.t >= 2.3;
+const passed = (/** @type {unknown} */ p) => p.days >= 250 && p.net > 0 && p.stress > 0 && p.late > 0 && p.t >= 2.3;
 
-/** Live: today's stocks ranked at time q. @param list [{ symbol, past, now: soFar(…) }] @returns [{ symbol, expected, stop }] best first, or null */
-function rankNow(model, list, q) {
+/** Live: today's stocks ranked at time q. @param list - [{ symbol, past, now: soFar(…) }] Returns [{ symbol, expected, stop }] best first, or null */
+function rankNow(/** @type {string} */ model, /** @type {unknown} */ list, /** @type {unknown} */ q) {
   const seen = [];
   for (const z of list) {
     const x = rawOf(z.past, z.now, q);
@@ -412,7 +414,7 @@ function rankNow(model, list, q) {
 }
 
 /** Which figures the trees lean on: the share of their splits, largest first. */
-function leansOn(model, most = 6) {
+function leansOn(/** @type {string} */ model, /** @type {number} */ most = 6) {
   const n = new Array(NAMES.length).fill(0);
   let all = 0;
   for (const list of model)
@@ -428,3 +430,13 @@ function leansOn(model, most = 6) {
 }
 
 module.exports = { RULE, NAMES, soFar, rawOf, relate, leg, rowsOf, sessionsOf, teach, expect, dayOf, walk, sum, passed, rankNow, leansOn };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {{ date: string, b: Bar[], o: number, h: number, l: number, c: number, v: number, now?: NowRow[], so: (number | SoRow)[], at?: Map<number, number> }} Day */
+/** @typedef {{ o: number, c: number, h: number, l: number, v: number, vwap: number, hour: number, first: number }} NowRow */
+/** @typedef {{ c: number, v: number, vwap: number, hi: number, lo: number, far: number }} SoRow */
+/** @typedef {{ c: number, atr: number, r1: number, r5: number, r20: number, r60: number, high60: number, low60: number, volume1: number, size: number, place1: number, usual: number[] }} Past */
+/** @typedef {{ symbol: string, date: string, q: number, x: Shape, y: number, atr: number, stop: number, up: { gross: number, net: number, stress: number }, down: { gross: number, net: number, stress: number } }} ListRow */
+/** @typedef {{ gap: number, day: number, move: number, hour: number, first: number, volume: number, vwap: number, place: number, used: number, range: number, r1: number, r5: number, r20: number, r60: number, high60: number, low60: number, volume1: number, size: number, place1: number, "move×volume": number, "gap×day": number, "hour×volume": number, "day×r5": number, "gap size": number, sector?: number, "against sector"?: number }} Shape */
+/** @typedef {{ date: string, rows: ListRow[], F: Float32Array, y: Float32Array }} OutRow */

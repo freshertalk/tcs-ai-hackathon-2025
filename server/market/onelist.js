@@ -14,19 +14,18 @@
 const { standOf } = require("./standing");
 
 const SIZE = 10;
-const WEIGHT = { proven: 3, "not proven": 1, losing: 0.5 };
-const r2 = (x) => Math.round(x * 100) / 100;
-const r3 = (x) => Math.round(x * 1000) / 1000;
+/** @type {Record<string, number>} */ const WEIGHT = { proven: 3, "not proven": 1, losing: 0.5 };
+const { round2: r2, round3: r3 } = require("../figures");
 
 /**
- * What one side's picks of a list have made. @param rows [{ date, net }] net: after costs, in `unit`
- * @returns { n, days, winPct, avg, t, unit, proof }
+ * What one side's picks of a list have made. @param rows - [{ date, net }] net: after costs, in `unit`
+ * Returns { n, days, winPct, avg, t, unit, proof }
  */
-function recordOf(rows, unit) {
+function recordOf(/** @type {{ date: string, side: string, net: number }[]} */ rows, /** @type {string} */ unit) {
   const n = rows.length;
   if (!n) return { n: 0, days: 0, winPct: null, avg: null, t: null, unit, proof: "not proven" };
   const avg = rows.reduce((a, x) => a + x.net, 0) / n;
-  const by = new Map();
+  /** @type {Map<string, number>} */ const by = new Map();
   for (const x of rows) by.set(x.date, (by.get(x.date) || 0) + x.net - avg);
   const days = by.size;
   const error = days > 1 ? Math.sqrt((days / (days - 1)) * [...by.values()].reduce((a, d) => a + d * d, 0)) / n : 0;
@@ -34,33 +33,33 @@ function recordOf(rows, unit) {
   return { n, days, winPct: Math.round((rows.filter((x) => x.net > 0).length / n) * 100), avg: r3(avg), t, unit, proof: standOf({ net: avg, sessions: days, t }) };
 }
 
-const SAID = { proven: "proven to pay so far", "not proven": "not proven", losing: "has lost money" };
+/** @type {Record<string, string>} */ const SAID = { proven: "proven to pay so far", "not proven": "not proven", losing: "has lost money" };
 /** "43% of 320 picks made money, −0.049R each after costs, 22 days: has lost money" */
-function recordWords(r) {
+function recordWords(/** @type {Shape} */ r) {
   if (!r || !r.n) return "no record yet";
   const money = `${r.avg > 0 ? "+" : r.avg < 0 ? "−" : ""}${Math.abs(r.avg)}${r.unit}`;
   return `${r.winPct}% of ${r.n.toLocaleString("en-IN")} picks made money, ${money} each after costs, ${r.days} day${r.days === 1 ? "" : "s"}: ${SAID[r.proof]}`;
 }
 
-const UP = { long: "LONG", short: "SHORT" };
-const names = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]);
+/** @type {Record<string, string>} */ const UP = { long: "LONG", short: "SHORT" };
+const names = (/** @type {string[]} */ l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]);
 
 /**
- * One stock's status. @param on [{ list, side, rank }] the lists that hold it; list = { id, name, record: { long, short } }
+ * One stock's status. @param on - [{ list, side, rank }] the lists that hold it; list = { id, name, record: { long, short } }
  * @param of how many lists there are for this session
- * @returns { status, side, act, proof, text, lists: [{ id, name, side, rank }] }
+ * Returns { status, side, act, proof, text, lists: [{ id, name, side, rank }] }
  */
-function statusOf(on, of) {
+function statusOf(/** @type {({ list: List, side: string | null, rank: number })[]} */ on, /** @type {number} */ of) {
   const lists = on.map((x) => ({ id: x.list.id, name: x.list.name, side: x.side || null, rank: x.rank || null }));
   const sided = on.filter((x) => x.side);
   const sides = new Set(sided.map((x) => x.side));
   if (sides.size > 1) {
-    const say = (s) => names(sided.filter((x) => x.side === s).map((x) => x.list.name));
+    const say = (/** @type {string} */ s) => names(sided.filter((x) => x.side === s).map((x) => x.list.name));
     return { status: "disagree", side: null, act: false, proof: "not proven", text: `Lists disagree: leave it (${say("long")} long, ${say("short")} short).`, lists };
   }
   if (!sided.length) return { status: "flat", side: null, act: false, proof: "not proven", text: "In play, no side: no list says which way.", lists };
   const side = sided[0].side;
-  const proofs = sided.map((x) => ((x.list.record || {})[side] || {}).proof || "not proven");
+  const proofs = sided.map((x) => (x.list.record || {})[side]?.proof || "not proven");
   const proof = proofs.includes("proven") ? "proven" : proofs.every((p) => p === "losing") ? "losing" : "not proven";
   const where = sided.length > 1 ? `${UP[side]} on ${sided.length} of ${of} lists` : `${UP[side]} on ${sided[0].list.name} only`;
   const end =
@@ -74,22 +73,22 @@ function statusOf(on, of) {
 
 /**
  * The lists of one session made one.
- * @param lists [{ id, name, rows: [{ symbol, side: "long" | "short" | null, rank, more }], record: { long, short, all } }] more: ranked for one of
+ * @param lists - [{ id, name, rows: [{ symbol, side: "long" | "short" | null, rank, more }], record: { long, short, all } }] more: ranked for one of
  *              the page's stock groups only, so it has a side but no place on the list
- * @returns { of, lists: [{ id, name, n, proof, record, text }], stocks: { SYMBOL: status }, shortlist: [{ rank, symbol, … }], split, text }
+ * Returns { of, lists: [{ id, name, n, proof, record, text }], stocks: { SYMBOL: status }, shortlist: [{ rank, symbol, … }], split, text }
  */
-function merge(lists) {
-  const by = new Map();
-  const main = new Set(); // on a list itself, not only among the stocks it ranked for a group
+function merge(/** @type {List[]} */ lists) {
+  /** @type {Map<string, ({ list: List, side: string | null, rank: number })[]>} */ const by = new Map();
+  /** @type {Set<string>} */ const main = new Set(); // on a list itself, not only among the stocks it ranked for a group
   for (const list of lists) for (const r of list.rows) if (!r.more) main.add(r.symbol);
   for (const list of lists) for (const r of list.rows) (by.get(r.symbol) || by.set(r.symbol, []).get(r.symbol)).push({ list, side: r.side || null, rank: r.rank || null });
-  const stocks = {};
-  const rows = [];
+  /** @type {Record<string, StatusOfOut>} */ const stocks = {};
+  /** @type {Row2[]} */ const rows = [];
   for (const [symbol, on] of by) {
     const s = statusOf(on, lists.length);
     stocks[symbol] = s;
     if (!s.side || !main.has(symbol)) continue;
-    const weight = on.filter((x) => x.side).reduce((a, x) => a + WEIGHT[((x.list.record || {})[s.side] || {}).proof || "not proven"], 0);
+    const weight = on.filter((x) => x.side).reduce((a, x) => a + WEIGHT[(x.list.record || {})[s.side]?.proof || "not proven"], 0);
     rows.push({ symbol, weight, best: Math.min(...on.map((x) => x.rank || 99)), ...s });
   }
   rows.sort((a, b) => b.weight - a.weight || a.best - b.best || (a.symbol < b.symbol ? -1 : 1));
@@ -97,7 +96,7 @@ function merge(lists) {
   const split = Object.keys(stocks)
     .filter((s) => stocks[s].status === "disagree")
     .sort();
-  const about = lists.map((l) => ({ id: l.id, name: l.name, n: l.rows.filter((r) => !r.more).length, proof: ((l.record || {}).all || {}).proof || "not proven", record: l.record || null, text: recordWords((l.record || {}).all) }));
+  const about = lists.map((l) => ({ id: l.id, name: l.name, n: l.rows.filter((r) => !r.more).length, proof: l.record?.all?.proof || "not proven", record: l.record || null, text: recordWords(l.record?.all) }));
   const both = rows.filter((x) => x.status === "agree").length;
   const proven = about.filter((l) => l.proof === "proven").map((l) => l.name);
   const text = [
@@ -113,11 +112,28 @@ function merge(lists) {
  * A list's own rows with each stock's one status; where the lists disagree a row goes to the end and has no rank.
  * @param one merge()   @param rows the list's rows, best first, each with `symbol`
  */
-function mark(one, rows) {
+function mark(/** @type {{ stocks: MergeStocks }} */ one, /** @type {Row[]} */ rows) {
   const all = rows.map((x) => ({ ...x, agree: one.stocks[x.symbol] || null }));
-  const out = (x) => Boolean(x.agree && x.agree.status === "disagree");
+  const out = (/** @type {Row} */ x) => Boolean(x.agree && x.agree.status === "disagree");
   let k = 0;
   return [...all.filter((x) => !out(x)), ...all.filter(out)].map((x) => ({ ...x, rank: out(x) ? null : (k += 1) }));
 }
 
 module.exports = { SIZE, recordOf, recordWords, merge, mark };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadListRowData */
+/** @typedef {import("../types/records").Stored} ReadListRowPlan */
+/** @typedef {import("../setup").RecordFromClose} RecordFromClose */
+/** @typedef {import("./evidence").RecordOfOut} RecordOfOut2 */
+/** @typedef {import("./tradecore").ReviewRecordLevel} ReviewRecordLevel */
+/** @typedef {NonNullable<ReturnType<typeof statusOf>>} StatusOfOut */
+/** @typedef {NonNullable<ReturnType<typeof recordOf>>} RecordOfOut */
+/** @typedef {{ n?: number, days?: number, winPct?: number | null, avg: number | null, unit?: string, proof: string, t?: null }} Shape */
+/** @typedef {{ id: string, name: string, rows: ({ symbol: string, side: string | null, rank: number })[], record: { all: Shape, long: Shape, short: Shape } }} List */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof merge>>["stocks"]>} MergeStocks */
+/** @typedef {{ symbol: string, side?: string, rank?: number, score?: number, data?: ReadListRowData, plan?: ReadListRowPlan, reasons?: string[], against?: string[], tags?: unknown[], watch?: boolean, lean?: string | null, agree?: StatusOfOut | null }} Row */
+/** @typedef {{ "5"?: RecordOfOut2, "15"?: RecordOfOut2, total?: number, resolved?: number, target?: number, stop?: number, expired?: number, notTriggered?: number, pending?: number, rejected?: number, sumR?: number, avgR?: number | null, winRatePct?: number | null, called?: number, right?: number, hitRate?: number | null, avgPct?: number | null, t?: null, proven?: boolean, need?: number, fromClose?: RecordFromClose, last?: unknown[], rule?: string, level?: ReviewRecordLevel }} RecordT */
+/** @typedef {NonNullable<ReturnType<typeof mark>>[number] & { record?: RecordT | null, call?: string | null }} MarkRow */
+/** @typedef {{ symbol: string, weight: number, best: number, status: string, side: string, act: boolean, proof: string, text: string, lists: StatusOfList[] }} Row2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof statusOf>>["lists"]>[number]} StatusOfList */

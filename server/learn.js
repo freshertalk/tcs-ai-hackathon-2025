@@ -27,18 +27,18 @@ const IST = 5.5 * 3600 * 1000;
 const INDEX = "learn/index.json";
 const SUMMARY = "learn/levels-summary.json";
 const RUNS = "learn/runs.json";
-const dayDoc = (date) => `learn/levels/${date}.json`;
+const dayDoc = (/** @type {string} */ date) => `learn/levels/${date}.json`;
 const WINDOW_DAYS = 60; // trading days the sum covers
 const KEEP_DAYS = 120;
 const MAX_SYMBOLS = 30;
 const BACKFILL = 3; // earlier days studied per run
 const SECTION = "## What the desk has measured (written by itself after every close)";
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { istDate } = require("./figures");
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
@@ -50,7 +50,7 @@ class LearnWatch {
    * @param trading  the TradingService (the journal's trades of the day), optional
    * @param playbook the trading-skills file, optional
    */
-  constructor({ market, docs, flight = null, trading = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, flight = null, trading = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
     this.isTradingDay = isTradingDay;
     this.market = market;
     this.docs = docs;
@@ -71,7 +71,7 @@ class LearnWatch {
     return this._sum;
   }
   /** How often levels of these kinds have held — for the level map. */
-  holdOf(symbol, sources, ctx = {}) {
+  holdOf(/** @type {string} */ symbol, /** @type {string[]} */ sources, /** @type {{ at: number }} */ ctx = {}) {
     return holdOf(this.summary(), symbol, sources, ctx);
   }
   _aiLevels() {
@@ -82,8 +82,11 @@ class LearnWatch {
       return null;
     }
   }
-  /** What has been measured, for a page and for TradeAI. */
-  view(symbol = null) {
+  /**
+   * What has been measured, for a page and for TradeAI.
+   * @returns {ViewResult}
+   */
+  view(/** @type {string | null} */ symbol = null) {
     const s = this.summary();
     const ai = this._aiLevels();
     if (!s.days) return { available: false, reason: "Nothing has been studied yet: the first study runs after the close of the next trading day (or press Study now).", aiLevels: ai };
@@ -109,8 +112,8 @@ class LearnWatch {
   }
 
   /* -------------------------------------------------------------------------- studying */
-  _symbolsOf(date) {
-    const set = new Set();
+  _symbolsOf(/** @type {string} */ date) {
+    /** @type {Set<string>} */ const set = new Set();
     try {
       const d = this.flight ? this.flight.day(date) : null;
       if (d && d.available) d.flights.forEach((f) => set.add(f.symbol));
@@ -124,25 +127,28 @@ class LearnWatch {
       /* no journal */
     }
     try {
-      (this.market.watchlist ? this.market.watchlist() : []).forEach((s) => set.add(s));
+      (this.market.watchlist ? this.market.watchlist() : []).forEach((/** @type {string} */ s) => set.add(s));
     } catch (_) {
       /* no watchlist */
     }
     return [...set].filter((s) => /^[A-Z][A-Z0-9&-]{1,19}$/.test(s)).slice(0, MAX_SYMBOLS);
   }
 
-  /** One day studied and kept. @returns { date, symbols, tests } — symbols 0 when the market was shut. */
-  async studyDate(date) {
+  /**
+   * One day studied and kept. Returns { date, symbols, tests } — symbols 0 when the market was shut.
+   * @returns {Promise<StudyDateResult>}
+   */
+  async studyDate(/** @type {string} */ date) {
     const open = Date.parse(`${date}T03:45:00Z`);
     const close = Date.parse(`${date}T10:00:00Z`);
-    const frames = new Map();
+    /** @type {Map<string, unknown>} */ const frames = new Map();
     try {
       const d = this.flight ? this.flight.day(date) : null;
       if (d && d.available) for (const f of d.flights) frames.set(f.symbol, [...(frames.get(f.symbol) || []), ...(f.snaps || [])]);
     } catch (_) {
       /* no frames */
     }
-    const out = { date, symbols: {} };
+    /** @type {{ date: string, symbols: Record<string, SymbolT> }} */ const out = { date, symbols: {} };
     let tests = 0;
     let failed = 0;
     for (const sym of this._symbolsOf(date)) {
@@ -153,7 +159,7 @@ class LearnWatch {
         const s = studyDay(bars, daily, { date, frames: frames.get(sym) });
         if (!s) continue;
         out.symbols[sym] = { counts: s.counts, touches: s.touches.length, unit: s.unit, money: s.money };
-        tests += s.touches.filter((t) => t.outcome !== "none").length;
+        tests += s.touches.filter((/** @type {Shape} */ t) => t.outcome !== "none").length;
       } catch (_) {
         failed += 1; // that stock is left out today
       }
@@ -200,9 +206,9 @@ class LearnWatch {
   }
 
   /** The trading days of the last three weeks that have not been studied, newest first; `again`: and those studied before the money was counted. */
-  _missing(today, { includeToday, again = false }) {
+  _missing(/** @type {string} */ today, /** @type {{ includeToday: boolean, again?: boolean }} */ { includeToday, again = false }) {
     const ix = this.docs.read(INDEX, null) || { days: {} };
-    const out = [];
+    /** @type {string[]} */ const out = [];
     const base = Date.parse(`${today}T00:00:00Z`);
     for (let i = includeToday ? 0 : 1; i <= 21; i += 1) {
       const d = new Date(base - i * 86400000).toISOString().slice(0, 10);
@@ -213,7 +219,7 @@ class LearnWatch {
 
   /**
    * Study what is due: today (once the session is over) and up to three earlier days not yet seen.
-   * One at a time. @returns { studied: [{ date, symbols, tests }], days, tests, lessons }
+   * One at a time. Returns { studied: [{ date, symbols, tests }], days, tests, lessons }
    */
   /** Earlier trading days not studied yet (the evening's study was missed), while Zerodha can give their bars. For the supervisor. */
   behind() {
@@ -222,7 +228,7 @@ class LearnWatch {
     return this._missing(istDate(this.now()), { includeToday: false }).length;
   }
 
-  run({ force = false } = {}) {
+  run(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this.running) return this.running;
     this.running = this._run({ force }).finally(() => {
       this.running = null;
@@ -230,14 +236,14 @@ class LearnWatch {
     return this.running;
   }
 
-  async _run({ force }) {
+  async _run(/** @type {{ force: boolean }} */ { force }) {
     const now = this.now();
     const today = istDate(now);
     const over = minuteOfDay(now) >= 15 * 60 + 40 || !this.isTradingDay(today);
     const missing = this._missing(today, { includeToday: over && this.isTradingDay(today), again: true });
     // today (once the session is over, or again when asked), then at most three earlier days not yet seen
     const due = [...(over && this.isTradingDay(today) && (force || missing.includes(today)) ? [today] : []), ...missing.filter((d) => d !== today).slice(0, BACKFILL)];
-    const studied = [];
+    /** @type {StudyDateOut[]} */ const studied = [];
     for (const d of due) studied.push(await this.studyDate(d));
     const { summary, lessons: written } = this.rebuild();
     const rec = { at: new Date(now).toISOString(), studied, days: summary.days, tests: summary.tests, lessons: written, by: force ? "asked" : "itself" };
@@ -278,3 +284,21 @@ class LearnWatch {
 }
 
 module.exports = { LearnWatch, SECTION };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./flight").FlightDeck>} FlightDeck */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./trading/levellearn").TableRow} TableRow */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
+/** @typedef {{ market: MarketService, docs: FileDocs, flight?: FlightDeck | null, trading?: TradingService | null, playbook?: Playbook | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ source: string, price: number, clock: string, from: string, outcome: string, trade: null, bucket: string, vol: string, stretch: string, band: string, book: null }} Shape */
+/** @typedef {NonNullable<NonNullable<ReturnType<LearnWatch["rebuild"]>>["summary"]>} RebuildSummary */
+/** @typedef {{ counts: Record<string, number>, touches: number, unit: number, money: Record<string, never> }} SymbolT */
+/** @typedef {NonNullable<Awaited<ReturnType<LearnWatch["studyDate"]>>>} StudyDateOut */
+/** @typedef {{ available: boolean, reason?: string, aiLevels: AiLevelsOut, days?: number, from?: string, to?: string, stocks?: number, tests?: number, symbol?: string, note?: string, levels?: TableRow[], findings?: string[] }} ViewResult */
+/** @typedef {NonNullable<ReturnType<LearnWatch["_aiLevels"]>>} AiLevelsOut */
+/** @typedef {{ date: string, symbols: number, tests: number, failed?: boolean }} StudyDateResult */

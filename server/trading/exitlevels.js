@@ -37,21 +37,18 @@ const COSTS = require("../market/costs");
 const IST = 5.5 * 3600 * 1000;
 const TICK = 0.05; // the finest distance worth telling two levels apart by
 const { stepOf, onStep: onTick } = require("../market/ticks"); // a price that is shown or sent goes on the step of its band
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const finest = (price, pos) => Math.max(TICK, stepOf(price, pos)); // room beside a level: never under a real step, nor under 5 paise
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const { num, r2, r1, istDate } = require("../figures");
+const finest = (/** @type {number} */ price, /** @type {Pos} */ pos) => Math.max(TICK, stepOf(price, pos)); // room beside a level: never under a real step, nor under 5 paise
+const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const str = (/** @type {string | null} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 
 // how much one source counts when levels are merged, and how it is named
-const WEIGHT = { "day-high": 3, "day-low": 3, "prev-high": 3, "prev-low": 3, "prev-close": 2, vwap: 3, "n-day": 3, swing: 2, "opening-range": 2, pivot: 2, volume: 2, wall: 2, ladder: 2, open: 1, round: 1, pulse: 1, entry: 1, peak: 1, bollinger: 1 };
+/** @type {Record<string, number>} */ const WEIGHT = { "day-high": 3, "day-low": 3, "prev-high": 3, "prev-low": 3, "prev-close": 2, vwap: 3, "n-day": 3, swing: 2, "opening-range": 2, pivot: 2, volume: 2, wall: 2, ladder: 2, open: 1, round: 1, pulse: 1, entry: 1, peak: 1, bollinger: 1 };
 const MAX_AWAY = 0.03; // levels further than 3% from the price are no use to an intraday exit
 const PER_SIDE = 10;
 
 /** Two names for one thing ("Today's high" and the ladder's "Day high") are one name. */
-const sameName = (label) =>
+const sameName = (/** @type {string} */ label) =>
   String(label)
     .toLowerCase()
     .replace(/today's/g, "day")
@@ -61,7 +58,7 @@ const sameName = (label) =>
     .replace(/[^a-z0-9]/g, "");
 
 /** The normal distribution's cumulative function (Abramowitz–Stegun 26.2.17). */
-function phi(z) {
+function phi(/** @type {number} */ z) {
   const t = 1 / (1 + 0.2316419 * Math.abs(z));
   const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
   const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
@@ -75,27 +72,27 @@ function phi(z) {
  * back more than a coin toss does, and the morning's pace does not last. `oddsOf` uses the measured table (market/wall.js); this
  * formula stands only where a stock has fewer than 20 earlier sessions.
  */
-function touchOdds(dist, sigma1, minutes) {
+function touchOdds(/** @type {number} */ dist, /** @type {number} */ sigma1, /** @type {number} */ minutes) {
   if (!num(dist) || !num(sigma1) || !num(minutes) || sigma1 <= 0 || minutes <= 0) return null;
   if (dist <= 0) return 100;
   return Math.round(Math.max(0, Math.min(1, 2 * (1 - phi(dist / (sigma1 * Math.sqrt(minutes)))))) * 100);
 }
 
-/** The chance of a touch before the square-off, %. @param m { last, reach, sigma1, minutesLeft } */
-function oddsOf(m, price) {
+/** The chance of a touch before the square-off, %. @param m - { last, reach, sigma1, minutesLeft } */
+function oddsOf(/** @type {Shape} */ m, /** @type {number} */ price) {
   if (!(m.minutesLeft > 0)) return null;
   return num(m.reach) ? WALL.touchPct(m.last, price, m.reach) : touchOdds(Math.abs(price - m.last), m.sigma1, m.minutesLeft);
 }
 
 /** A round-number step for a price: the "nice" number nearest to half a percent of it. */
-function roundStep(price) {
+function roundStep(/** @type {number} */ price) {
   const want = price * 0.005;
   return [0.5, 1, 2.5, 5, 10, 25, 50, 100, 250, 500].reduce((best, s) => (Math.abs(Math.log(s / want)) < Math.abs(Math.log(best / want)) ? s : best), 0.5);
 }
 
 /** 1-minute bars folded into 5-minute bars (on the IST clock). */
-function fiveMinute(bars) {
-  const out = [];
+function fiveMinute(/** @type {Bar[]} */ bars) {
+  /** @type {Bar[]} */ const out = [];
   for (const b of bars) {
     const k = Math.floor(b.t / 300000) * 300000;
     const cur = out[out.length - 1];
@@ -110,7 +107,7 @@ function fiveMinute(bars) {
 }
 
 /** How a 1-minute price moves: the standard deviation of the last hour's minute-to-minute changes, in rupees. */
-function sigmaOf(bars, last) {
+function sigmaOf(/** @type {Bar[]} */ bars, /** @type {number} */ last) {
   const floor = num(last) ? last * 0.0003 : 0; // a stock is never quieter than this for the purpose of the yardstick
   const cl = bars.slice(-61).map((b) => b.c);
   if (cl.length < 12) {
@@ -118,7 +115,7 @@ function sigmaOf(bars, last) {
     const avg = rg.length ? rg.reduce((a, b) => a + (b.h - b.l), 0) / rg.length : null;
     return num(avg) && avg > 0 ? Math.max(avg / 1.6, floor) : num(last) ? last * 0.0006 : null;
   }
-  const d = [];
+  /** @type {number[]} */ const d = [];
   for (let i = 1; i < cl.length; i += 1) d.push(cl[i] - cl[i - 1]);
   const mean = d.reduce((a, x) => a + x, 0) / d.length;
   const sd = Math.sqrt(d.reduce((a, x) => a + (x - mean) ** 2, 0) / d.length);
@@ -127,19 +124,19 @@ function sigmaOf(bars, last) {
 
 /**
  * Every level the desk's data holds around the price, merged and numbered.
- * @param pos   { side, avg, entryAt }
+ * @param pos - { side, avg, entryAt }
  * @param bars  today's 1-minute bars [{ t, o, h, l, c, v }], oldest first, up to now
- * @param opts  { now, last, daily: [{ t, o, h, l, c }] (earlier days, oldest first), ladder: [{ label, price }],
+ * @param opts - { now, last, daily: [{ t, o, h, l, c }] (earlier days, oldest first), ladder: [{ label, price }],
  *                vwap, wall: { side, price, qty }, pulse: { window: { low, high } }, peak, squareOffAt,
  *                learned(sources) → { pct, n, scope, name, hour } — the level learner's record, when there is one }
- * @returns { at, last, sigma1, minutesLeft, anchors: [{ id, price, label, sources, strength, side, awayPct, touches, touchPct, held }] }
+ * Returns { at, last, sigma1, minutesLeft, anchors: [{ id, price, label, sources, strength, side, awayPct, touches, touchPct, held }] }
  */
-function levelMap(pos, bars, opts = {}) {
+function levelMap(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Opts} */ opts = {}) {
   const now = opts.now || Date.now();
   const today = bars.filter((b) => b.t <= now);
   const last = num(opts.last) ? opts.last : today.length ? today[today.length - 1].c : pos.avg;
-  const raw = [];
-  const put = (price, source, label) => {
+  /** @type {{ price: number, source: string, label: string }[]} */ const raw = [];
+  const put = /** @param {number | null | undefined} price @param {string} source @param {string} label */ (price, source, label) => {
     if (num(price) && price > 0 && Math.abs(price - last) / last <= MAX_AWAY) raw.push({ price, source, label });
   };
 
@@ -155,8 +152,8 @@ function levelMap(pos, bars, opts = {}) {
       put(first.reduce((m, b) => Math.min(m, b.l), Infinity), "opening-range", "Opening-range low");
     }
     // swing highs and lows on completed 5-minute bars: a bar that stands above (below) two on each side
-    const five = fiveMinute(today).filter((b) => b.t + 300000 <= now);
-    const sw = [];
+    const five = fiveMinute(today).filter((/** @type {Bar} */ b) => b.t + 300000 <= now);
+    /** @type {{ price: number, label: string }[]} */ const sw = [];
     for (let i = 2; i < five.length - 2; i += 1) {
       const b = five[i];
       const around = [five[i - 2], five[i - 1], five[i + 1], five[i + 2]];
@@ -165,14 +162,14 @@ function levelMap(pos, bars, opts = {}) {
     }
     sw.slice(-8).forEach((x) => put(x.price, "swing", x.label));
     // the 5-minute Bollinger bands (20 bars, 2 deviations) as they stand now
-    const bb = bollinger(five.map((b) => b.c));
+    const bb = bollinger(five.map((/** @type {Bar} */ b) => b.c));
     if (bb) {
       put(bb.upper, "bollinger", "Upper Bollinger band (5-min)");
       put(bb.lower, "bollinger", "Lower Bollinger band (5-min)");
     }
     // the busiest price of the day: the price band that has traded the most volume
     const bin = Math.max(TICK, last * 0.001);
-    const vol = new Map();
+    /** @type {Map<number, number>} */ const vol = new Map();
     for (const b of today) {
       const k = Math.round((b.h + b.l + b.c) / 3 / bin);
       vol.set(k, (vol.get(k) || 0) + (num(b.v) && b.v > 0 ? b.v : 0));
@@ -219,13 +216,13 @@ function levelMap(pos, bars, opts = {}) {
   // levels that sit together are one level: the heaviest source gives the price, the names are joined
   raw.sort((a, b) => a.price - b.price);
   const tol = Math.max(TICK * 2, last * 0.0008);
-  const groups = [];
+  /** @type {{ items: { price: number, source: string, label: string }[] }[]} */ const groups = [];
   for (const x of raw) {
     const g = groups[groups.length - 1];
     if (g && x.price - g.items[g.items.length - 1].price <= tol && x.price - g.items[0].price <= tol * 2) g.items.push(x);
     else groups.push({ items: [x] });
   }
-  const touchesOf = (price) => {
+  const touchesOf = (/** @type {number} */ price) => {
     // how many separate times today's bars turned within reach of the level
     let n = 0;
     let inside = false;
@@ -246,8 +243,8 @@ function levelMap(pos, bars, opts = {}) {
   let merged = groups.map((g) => {
     const best = g.items.slice().sort((a, b) => (WEIGHT[b.source] || 1) - (WEIGHT[a.source] || 1))[0];
     const sources = [...new Set(g.items.map((i) => i.source))];
-    const labels = [];
-    const named = new Set();
+    /** @type {string[]} */ const labels = [];
+    /** @type {Set<string>} */ const named = new Set();
     for (const i of g.items.slice().sort((a, b) => (WEIGHT[b.source] || 1) - (WEIGHT[a.source] || 1))) {
       const k = sameName(i.label) || i.label;
       if (named.has(k)) continue;
@@ -278,22 +275,22 @@ function levelMap(pos, bars, opts = {}) {
 
 /**
  * The check on the AI's answer. Nothing it says about a price is taken on trust.
- * @param answer { targets: [{ anchor, price, why }], stop: { anchor, price, why }, reversal: { anchor, sign } }
+ * @param answer - { targets: [{ anchor, price, why }], stop: { anchor, price, why }, reversal: { anchor, sign } }
  * @param map    what `levelMap` returned — the same map the model was shown
- * @param pos    { side, avg }
- * @param opts   { last (now), coachStop, unit (the stock's own step, ₹), costPct = a round trip on ₹1 lakh (market/costs.js) }
- * @returns { targets, stop, reversal, rejected: [{ what, price, why }], checks: { asked, passed, corrected } }
+ * @param pos - { side, avg }
+ * @param opts - { last (now), coachStop, unit (the stock's own step, ₹), costPct = a round trip on ₹1 lakh (market/costs.js) }
+ * Returns { targets, stop, reversal, rejected: [{ what, price, why }], checks: { asked, passed, corrected } }
  */
-function verify(answer, map, pos, opts = {}) {
+function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /** @type {Pos} */ pos, /** @type {Opts2} */ opts = {}) {
   const s = pos.side === "short" ? -1 : 1;
   const last = num(opts.last) ? opts.last : map.last;
   const unit = num(opts.unit) && opts.unit > 0 ? opts.unit : last * 0.004;
   const costPct = num(opts.costPct) ? opts.costPct : COSTS.roundTripPct();
   const byId = new Map(map.anchors.map((a) => [a.id, a]));
-  const rejected = [];
+  /** @type {({ what: string, price: number | null, why: string })[]} */ const rejected = [];
   let asked = 0;
   let corrected = 0;
-  const find = (x, what) => {
+  const find = (/** @type {{ anchor: string, price: number, why: string } | null} */ x, /** @type {string} */ what) => {
     asked += 1;
     const id = str(x && x.anchor, 8).toUpperCase();
     const a = byId.get(id);
@@ -339,8 +336,8 @@ function verify(answer, map, pos, opts = {}) {
   }
 
   /* ---- the targets */
-  const targets = [];
-  const seen = new Set();
+  /** @type {Shape2[]} */ const targets = [];
+  /** @type {Set<string>} */ const seen = new Set();
   for (const x of Array.isArray(answer && answer.targets) ? answer.targets.slice(0, 4) : []) {
     const a = find(x, "target");
     if (!a) continue;
@@ -380,9 +377,9 @@ function verify(answer, map, pos, opts = {}) {
       reachedAt: null,
     });
   }
-  targets.sort((a, b) => s * (a.level - b.level));
+  targets.sort((/** @type {number} */ a, b) => s * (a.level - b.level));
   targets.splice(2);
-  targets.forEach((t, i) => (t.n = i + 1));
+  targets.forEach((/** @type {Shape2} */ t, /** @type {number} */ i) => (t.n = i + 1));
 
   /* ---- where a turn is most likely before the target */
   let reversal = null;
@@ -397,14 +394,14 @@ function verify(answer, map, pos, opts = {}) {
 /**
  * Has the price reached a level? Called on every look with the last price (or with a bar's high
  * and low in a replay). Marks the set in place and returns what changed just now.
- * @returns [{ kind: "target" | "stop", n, price }]
+ * Returns [{ kind: "target" | "stop", n, price }]
  */
-function track(set, pos, { last, high, low, now }) {
+function track(/** @type {{ targets: Shape2[], stop: Stop }} */ set, /** @type {Pos} */ pos, /** @type {{ last: number, high: number, low: number, now: number }} */ { last, high, low, now }) {
   if (!set) return [];
   const s = pos.side === "short" ? -1 : 1;
   const best = s > 0 ? (num(high) ? high : last) : num(low) ? low : last;
   const worst = s > 0 ? (num(low) ? low : last) : num(high) ? high : last;
-  const out = [];
+  /** @type {OutRow[]} */ const out = [];
   const stopLive = set.stop && set.stop.status === "open";
   if (stopLive && num(worst) && s * (worst - set.stop.price) <= 0) {
     Object.assign(set.stop, { status: "hit", hitAt: now });
@@ -424,12 +421,12 @@ function track(set, pos, { last, high, low, now }) {
 /**
  * After the close: the rest of the day's 1-minute bars, read against a set of levels that was still
  * open — which came first, each target or the stop?
- * @returns { t1, t2, stop, judged } where t1 / t2 are "reached" | "stopped" | "neither" | null
+ * Returns { t1, t2, stop, judged } where t1 / t2 are "reached" | "stopped" | "neither" | null
  */
-function settle(set, pos, bars) {
-  const copy = { targets: (set.targets || []).map((t) => ({ ...t })), stop: set.stop ? { ...set.stop } : null };
+function settle(/** @type {SetT} */ set, /** @type {{ side: string, avg: number }} */ pos, /** @type {Bar[]} */ bars) {
+  const copy = { targets: (set.targets || []).map((/** @type {Shape2} */ t) => ({ ...t })), stop: set.stop ? { ...set.stop } : null };
   for (const b of barsSince(bars, set.at)) track(copy, pos, { last: b.c, high: b.h, low: b.l, now: b.t + 60000 });
-  const word = (t) => (!t ? null : t.status === "reached" ? "reached" : t.status === "after-stop" || (copy.stop && copy.stop.status === "hit") ? "stopped" : "neither");
+  const word = (/** @type {Shape2 | null} */ t) => (!t ? null : t.status === "reached" ? "reached" : t.status === "after-stop" || (copy.stop && copy.stop.status === "hit") ? "stopped" : "neither");
   const t1 = copy.targets[0] || null;
   const t2 = copy.targets[1] || null;
   return {
@@ -444,9 +441,9 @@ function settle(set, pos, bars) {
 }
 
 /** The AI's record on this desk from the settled sets: how often its targets came before its stop. */
-function record(rows) {
+function record(/** @type {ReadRow2[]} */ rows) {
   const xs = (rows || []).filter((r) => r && r.t1);
-  const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+  const pct = (/** @type {number} */ a, /** @type {number} */ b) => (b ? Math.round((a / b) * 100) : null);
   const t1 = xs.filter((r) => r.t1 === "reached").length;
   const with2 = xs.filter((r) => r.t2);
   const t2 = with2.filter((r) => r.t2 === "reached").length;
@@ -468,3 +465,24 @@ function record(rows) {
 }
 
 module.exports = { levelMap, verify, track, settle, record, touchOdds, fiveMinute, roundStep, sigmaOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadRow2 */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levelMap>>["anchors"]>[number]} LevelMapAnchor */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof levelMap>>["anchors"]>[number]["held"]>} LevelMapAnchorHeld */
+/** @typedef {NonNullable<ReturnType<typeof levelMap>>} LevelMapOut */
+/** @typedef {{ symbol?: string, side: string, qty?: number, avg: number, entryAt?: number, product?: string }} Pos */
+/** @typedef {{ last: number, reach: number | null, sigma1: number, minutesLeft: number }} Shape */
+/** @typedef {{ now: number, cas?: boolean, last?: number, daily: DayBar[], ladder: { label: string, price: number }[], vwap: number | null, wall?: null, pulse: Pulse | null, peak?: number, learned?: (sources: string[]) => Result | null }} Opts */
+/** @typedef {{ score: number, lean: string, call: string, headline: string, window: { low: number, high: number } }} Pulse */
+/** @typedef {{ pct: number, n: number, scope: string, name: string, hour: null }} Result */
+/** @typedef {{ targets: { anchor: string, price: number, why: string }[], stop: { anchor: string, price: number, why: string }, reversal: { anchor: string, sign: string } | null, outlook: string, confidence: string, summary: string, by: string, cached: boolean }} Answer */
+/** @typedef {{ last: number, coachStop: number, unit: number, costPct: number }} Opts2 */
+/** @typedef {{ anchor?: string, label?: string, level: number, price?: number, strength?: number, touches?: number, held?: LevelMapAnchorHeld | null, awayPct?: number, gainPct?: number, touchPct?: number, reach?: string, r?: number, firstPct?: number, why?: string, status: string, reachedAt?: number | null, n?: number }} Shape2 */
+/** @typedef {{ price: number, status: string, hitAt?: number | null, anchor?: string, label?: string, level?: number, clamped?: boolean, note?: string, why?: string, awayPct?: number, touchPct?: number, tight?: boolean }} Stop */
+/** @typedef {{ id: string, at: number, clock: string, by: string, auto: boolean, why: string, last: number, confidence: string, outlook: string, summary: string, targets: Shape2[], stop: Stop, reversal: Reversal, rejected: { what: string, price: number, why: string }[], checks: { asked: number, passed: number, corrected: number }, failed: boolean, outcome: null }} SetT */
+/** @typedef {{ anchor: string, label: string, price: number, sign: string }} Reversal */
+/** @typedef {{ kind: string, n: number, price: number, after?: boolean }} OutRow */
+/** @typedef {NonNullable<ReturnType<typeof record>>} RecordOut */

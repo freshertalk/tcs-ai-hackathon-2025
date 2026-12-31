@@ -19,18 +19,18 @@ const { periodRange, detectKind } = require("./journal");
 const { JournalFiles, UploadError } = require("./uploads");
 const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the trading stream's catch-up switch
 
-function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null, requireTrader = null }) {
+function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArgs} */ { trading, ai, requireSuper, limiter, capture = null, requireTrader = null }) {
   // without accounts (a test, a tool): only the owner, on the site's own connection
   if (!requireTrader) {
-    requireTrader = (req, res, next) =>
+    requireTrader = (/** @type {Req2} */ req, /** @type {Response2} */ res, /** @type {NextFunction} */ next) =>
       requireSuper(req, res, () => {
         req.trading = trading;
         next();
       });
   }
   /** The trading service of whoever is signed in (set by requireTrader). */
-  const T = (req) => req.trading;
-  const wrap = (fn) => async (req, res) => {
+  const T = (/** @type {Req2} */ req) => req.trading;
+  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req2} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req, res));
     } catch (err) {
@@ -48,7 +48,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
       res.status(502).json({ error: "upstream", message: timeout ? "Zerodha did not answer in time. Check the order book before trying again." : "Could not reach Zerodha." });
     }
   };
-  const by = (req) => req.user.email;
+  const by = (/** @type {Req2} */ req) => req.user.email;
 
   app.get("/api/admin/trading/status", requireTrader, wrap(async (req) => T(req).status()));
   app.get("/api/admin/trading/summary", requireTrader, wrap(async (req) => T(req).summary()));
@@ -57,7 +57,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   app.get("/api/admin/trading/orders/:id/history", requireTrader, wrap(async (req) => ({ history: await T(req).orderHistory(req.params.id) })));
   app.get("/api/admin/trading/audit", requireTrader, wrap(async (req) => ({ audit: T(req).audit(150) })));
 
-  app.put("/api/admin/trading/switch", requireTrader, wrap(async (req) => T(req).setSwitch(Boolean((req.body || {}).on), by(req))));
+  app.put("/api/admin/trading/switch", requireTrader, wrap(async (req) => T(req).setSwitch(Boolean(req.body?.on), by(req))));
   // 9 Dec 2026: the switch's schedule (ON at 9:15 AM, OFF at 3:15 PM on NSE trading days; OFF on weekends and holidays)
   app.put("/api/admin/trading/auto-switch", requireTrader, wrap(async (req) => T(req).setAutoSwitch(req.body || {}, by(req))));
   app.put("/api/admin/trading/limits", requireTrader, wrap(async (req) => T(req).setLimits(req.body || {}, by(req))));
@@ -81,7 +81,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     if (!ai || !ai.coach) throw new TradingError("The AI is not available on this server.", "not_configured", 409);
     const account = await trading.summary();
     if (!account.positions && !account.holdings) throw new TradingError("Could not read the positions from Zerodha.", "no_data", 502);
-    return { reading: await ai.coach.read(account, { holdings: (req.body || {}).holdings !== false }), ...ai.coach.list() };
+    return { reading: await ai.coach.read(account, { holdings: req.body?.holdings !== false }), ...ai.coach.list() };
   }));
 
   /* ---- risk guard */
@@ -116,9 +116,9 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
 
   /* ---- journal: every fill from Zerodha (Kite each day, Console tradebooks for the history) */
   const DAY = 86400000;
-  const OLD = { "1w": 7, "1m": 31, "3m": 92, "6m": 183, "1y": 366 }; // the earlier page's ranges, still understood
+  /** @type {Record<string, number>} */ const OLD = { "1w": 7, "1m": 31, "3m": 92, "6m": 183, "1y": 366 }; // the earlier page's ranges, still understood
   const nowMs = () => (typeof trading.now === "function" ? trading.now() : Date.now()); // the server's clock, like the capture
-  const filtersOf = (q) => {
+  const filtersOf = (/** @type {Shape} */ q) => {
     const now = nowMs();
     let from = null;
     let to = null;
@@ -151,16 +151,16 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   // Trading 2.0 (6 Dec 2026): every trade before the day it began (1 Nov 2026 unless another day is asked for) against every
   // trade since, measured the same way; all trades, or intraday / delivery only
   app.get("/api/admin/trading/journal/eras", requireSuper, wrap(async (req) => {
-    const q = req.query || {};
+    /** @type {Partial<NonNullable<typeof req.query>>} */ const q = req.query || {};
     const okDay = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(q.split || "")) && !Number.isNaN(Date.parse(`${q.split}T00:00:00Z`));
     const kind = ["intraday", "delivery"].includes(q.kind) ? q.kind : "";
     return trading.journal.eras({ split: okDay ? String(q.split) : "", kind }, nowMs());
   }));
   // day by day for the P&L grid (Zerodha Console's green/red days): the last 12 months by default, each day with its trades
   app.get("/api/admin/trading/journal/days", requireSuper, wrap(async (req) => {
-    const q = req.query || {};
+    /** @type {Partial<NonNullable<typeof req.query>>} */ const q = req.query || {};
     const today = new Date(nowMs() + 5.5 * 3600000).toISOString().slice(0, 10);
-    const okDay = (x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || "")) && !Number.isNaN(Date.parse(`${x}T00:00:00Z`));
+    const okDay = /** @param {string} [x] */ (x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || "")) && !Number.isNaN(Date.parse(`${x}T00:00:00Z`));
     const [ty, tm] = today.split("-").map(Number);
     const yearAgo = new Date(Date.UTC(ty, tm - 12, 1)).toISOString().slice(0, 10); // the 1st of the month, 11 months back
     const fromDay = okDay(q.from) ? String(q.from) : yearAgo;
@@ -176,7 +176,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   // the capital ledger: the money put in (and taken out), which every percentage return is measured on
   app.get("/api/admin/trading/journal/capital", requireSuper, wrap(async () => ({ capital: trading.journal.capital() })));
   // days entered by hand (23 Nov 2026): only days with no Zerodha trades; Zerodha's own days are never changed here
-  const dayOf = (req) => String(req.params.date || "").slice(0, 10);
+  const dayOf = (/** @type {Req2} */ req) => String(req.params.date || "").slice(0, 10);
   app.put("/api/admin/trading/journal/manual/:date", requireSuper, limiter(120, 10 * 60 * 1000), wrap(async (req) => ({ day: trading.journal.setManualDay(dayOf(req), req.body || {}, req.user && req.user.email, nowMs()) })));
   app.delete("/api/admin/trading/journal/manual/:date", requireSuper, limiter(120, 10 * 60 * 1000), wrap(async (req) => {
     if (trading.journal.zerodhaDay(dayOf(req))) throw Object.assign(new Error("This day comes from Zerodha and cannot be removed here."), { status: 409, code: "zerodha_day" });
@@ -194,8 +194,8 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   }));
   // other credits & debits (24 Nov 2026): DP charges billed separately, AMC, interest, dividends… — by hand or from the Console ledger file
   app.get("/api/admin/trading/journal/other", requireSuper, wrap(async (req) => {
-    const q = req.query || {};
-    const ok = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? String(d) : "");
+    /** @type {Partial<NonNullable<typeof req.query>>} */ const q = req.query || {};
+    const ok = (/** @type {string} */ d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? String(d) : "");
     return trading.journal.others({ fromDay: ok(q.fromDay), toDay: ok(q.toDay) });
   }));
   app.post("/api/admin/trading/journal/other", requireSuper, limiter(120, 10 * 60 * 1000), wrap(async (req) => {
@@ -233,7 +233,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   }));
   app.delete("/api/admin/trading/journal/retros/:id", requireSuper, wrap(async (req) => ({ retros: trading.journal.removeRetro(String(req.params.id)) })));
   app.put("/api/admin/trading/journal/account-since", requireSuper, wrap(async (req) => {
-    const r = trading.journal.setAccountSince((req.body || {}).date);
+    const r = trading.journal.setAccountSince(req.body?.date);
     if (r.error) throw new TradingError(r.error);
     trading.journal.snapshot(nowMs());
     return r;
@@ -246,16 +246,16 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   app.delete("/api/admin/trading/journal/views/:id", requireSuper, wrap(async (req) => trading.journal.removeView(String(req.params.id || "").slice(0, 20))));
   /* ---- tradebook files (.csv or .xlsx from Zerodha Console): uploaded in parts, read, and kept as they came */
   const files = new JournalFiles(trading.journal.docs, { now: nowMs });
-  const fileName = (n) => String(n || "tradebook").replace(/[^A-Za-z0-9 ._()-]/g, "_").slice(0, 100);
+  const fileName = (/** @type {unknown} */ n) => String(n || "tradebook").replace(/[^A-Za-z0-9 ._()-]/g, "_").slice(0, 100);
   app.post("/api/admin/trading/journal/upload", requireSuper, limiter(60, 10 * 60 * 1000), wrap(async (req) => files.start(req.body || {})));
   app.put("/api/admin/trading/journal/upload/:id/:index", requireSuper, limiter(400, 10 * 60 * 1000), express.raw({ type: () => true, limit: "3mb" }), wrap(async (req) => files.part(String(req.params.id), Number(req.params.index), req.body)));
   // the Day book re-reads the days whose figures a change touched (a correction, other credits & debits)
-  const recapture = (days) => {
+  const recapture = (/** @type {number} */ days) => {
     const list = [...new Set(days)].filter(Boolean);
     if (list.length && typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch(list)).catch(() => {});
   };
   // one tradebook, read and kept (shared by the plain upload and the smart one)
-  const finishTradebook = async (req, name, buf) => {
+  const finishTradebook = async (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {Buffer} */ buf) => {
     const id = require("node:crypto").createHash("sha256").update(buf).digest("hex").slice(0, 16);
     const r = trading.journal.importFile(buf, { name, file: id });
     if (r.error) throw new TradingError(`${name}: ${r.error}`);
@@ -267,7 +267,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     return { ...r, name, file: kept.meta, duplicate: kept.duplicate };
   };
   // a ledger, read, and every day that differs a little made to match it; the Day book re-reads the days that changed
-  const finishLedger = (req, name, buf) => {
+  const finishLedger = (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {unknown} */ buf) => {
     const r = trading.journal.importLedger(buf, { name }, nowMs());
     if (r.error) throw new TradingError(`${name}: ${r.error}`);
     const m = trading.journal.applyMatch({}, nowMs());
@@ -277,7 +277,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     return { ...r, name, matched: m.corrected, counts: m.reconcile.counts };
   };
   // Console's P&L statement: kept as the reference for its period, and compared with the journal's period
-  const finishPnl = (req, name, buf) => {
+  const finishPnl = (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {unknown} */ buf) => {
     const r = trading.journal.importPnl(buf, { name }, nowMs());
     if (r.error) throw new TradingError(`${name}: ${r.error}`);
     // Console's statement is the truth for its period: the charges are set to its figures at once (undo is one press)
@@ -331,7 +331,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   // the ledger against the journal, day by day, and the corrections
   app.get("/api/admin/trading/journal/reconcile", requireSuper, wrap(async () => trading.journal.reconcile()));
   app.post("/api/admin/trading/journal/reconcile/apply", requireSuper, limiter(60, 10 * 60 * 1000), wrap(async (req) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const m = trading.journal.applyMatch({ days: Array.isArray(b.days) ? b.days.slice(0, 400).map((x) => String(x).slice(0, 10)) : null }, nowMs());
     trading.journal.snapshot(nowMs());
     if (m.corrected.length && typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch(m.corrected)).catch(() => {});
@@ -369,11 +369,11 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   }));
   app.delete("/api/admin/trading/journal/files/:id", requireSuper, wrap(async (req) => ({ removed: await files.remove(String(req.params.id)), files: await files.list() })));
   app.put("/api/admin/trading/journal/tags", requireSuper, wrap(async (req) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     if (!/^[A-Z]{2,4}:[A-Z0-9&._-]{1,40}:\d{10,14}$/.test(String(b.key || ""))) throw new TradingError("That is not a journal trade.");
     return { tags: trading.journal.setTags(String(b.key), b) };
   }));
-  app.post("/api/admin/trading/journal/excursions", requireSuper, limiter(20, 60 * 60 * 1000), wrap(async (req) => trading.excursions({ limit: Number((req.body || {}).limit) || 25 })));
+  app.post("/api/admin/trading/journal/excursions", requireSuper, limiter(20, 60 * 60 * 1000), wrap(async (req) => trading.excursions({ limit: Number(req.body?.limit) || 25 })));
 
   /* ---- AI review of the journal (plain figures in; the AI never reaches the broker) */
   app.get("/api/admin/trading/journal/reviews", requireSuper, wrap(async () => (ai && ai.journalReview ? ai.journalReview.list() : { configured: false, reviews: [] })));
@@ -383,11 +383,11 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     const view = trading.journal.view(f);
     if (view.stats.trades < 5) throw new TradingError("The journal needs at least 5 closed trades in this range for a review.", "no_data", 409);
     const trips = trading.journal.trips(f).filter((t) => !t.open);
-    return { review: await ai.journalReview.build({ stats: view.stats, trips, range: f.period ? f.period.label : String((req.body || {}).range || "all") }), ...ai.journalReview.list() };
+    return { review: await ai.journalReview.build({ stats: view.stats, trips, range: f.period ? f.period.label : String(req.body?.range || "all") }), ...ai.journalReview.list() };
   }));
   app.post("/api/admin/trading/journal/review/:id/rule", requireSuper, wrap(async (req) => {
     if (!ai || !ai.journalReview) throw new TradingError("The AI is not available on this server.", "not_configured", 409);
-    return ai.journalReview.addRule(String(req.params.id || ""), Number((req.body || {}).index));
+    return ai.journalReview.addRule(String(req.params.id || ""), Number(req.body?.index));
   }));
 
   // order updates from Zerodha's stream, as they arrive
@@ -400,7 +400,7 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     // 6 Dec 2026 (switch "streamCatchup"): order updates and notices carry an id; a page that reconnects (EventSource sends the last
     // id itself) is first sent exactly what it missed, or told to read everything again when that cannot be known
     const catchup = currentFlags().on("streamCatchup") && typeof trading.catchUp === "function";
-    const idOf = (ev) => {
+    const idOf = (/** @type {Ev} */ ev) => {
       const seq = ev && ((ev.update && ev.update.seq) || (ev.notice && ev.notice.seq));
       return catchup && seq ? `id: ${trading.eventId(seq)}\n` : "";
     };
@@ -412,13 +412,13 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
         line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
       }
     }
-    const off = trading.stream((ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
+    const off = trading.stream((/** @type {{ type: string, status?: StatusOut, update?: Update }} */ ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
     // the same connection carries the live book (positions at streamed prices) and the daily goal's
     // standing as they change: one stream per page for everything about the account
-    const offBook = trading.liveBook ? trading.liveBook.watch((v) => line.send(`event: book\ndata: ${JSON.stringify(v)}\n\n`)) : () => {};
+    const offBook = trading.liveBook ? trading.liveBook.watch((/** @type {ViewOut} */ v) => line.send(`event: book\ndata: ${JSON.stringify(v)}\n\n`)) : () => {};
     const offGoal = typeof trading.watchGoal === "function" ? trading.watchGoal((g) => line.send(`event: goal\ndata: ${JSON.stringify(g)}\n\n`)) : () => {};
     // status changes (the switch, the Zerodha session, the guard) and notices (the exit coach's warnings)
-    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
+    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((/** @type {{ type: string, notice: Notice }} */ ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
     stop = () => {
       off();
       offBook();
@@ -430,3 +430,23 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
 }
 
 module.exports = { mountTrading };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("../journal-capture").JournalCapture>} JournalCapture */
+/** @typedef {InstanceType<typeof import("./service").TradingService>} TradingService */
+/** @typedef {import("../types/http").Guard} Guard */
+/** @typedef {import("../types/http").Handler} Handler */
+/** @typedef {import("../types/http").Limiter} Limiter */
+/** @typedef {import("../types/http").Req} Req2 */
+/** @typedef {import("./livebook").ViewOut} ViewOut */
+/** @typedef {import("./service").StatusOut} StatusOut */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").NextFunction} NextFunction */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ trading: TradingService, ai: AiService, requireSuper: Guard, limiter: Limiter, capture?: JournalCapture | null, requireTrader?: Guard | null }} MountTradingArgs */
+/** @typedef {{ method: string, trading: TradingService, user: { email: string }, body: Record<string, never>, query: Record<string, never>, params: Record<string, never> }} Req */
+/** @typedef {{ period?: string, side?: undefined, kind?: undefined, setup?: undefined, symbol?: undefined }} Shape */
+/** @typedef {{ type: string, status?: StatusOut, update?: Update, notice?: Notice, replay?: boolean }} Ev */
+/** @typedef {{ at: string, id: string, status: string, symbol: string, side: string, filled: number, quantity: number, average: number, message: string, exchange: string, product: string, seq: number }} Update */
+/** @typedef {{ level: string, title: string, text: string, symbol: string, at: string, seq: number }} Notice */

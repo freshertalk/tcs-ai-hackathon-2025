@@ -33,7 +33,7 @@ const MAX_DRAFTS = 5;
 const AT_ONCE = 2; // parts asked side by side: quick, and gentle on a company's rate limit
 // A failure that passes by itself: the same part is asked again of the same model, after these waits (ms). Anything else is
 // said as it is; a cut-off answer is not asked again unasked (it was paid for in full once already).
-const AGAIN = { rate_limited: [30000, 60000], upstream: [5000, 20000], unreachable: [5000, 20000], timeout: [3000], bad_output: [2000] };
+/** @type {Record<string, number[]>} */ const AGAIN = { rate_limited: [30000, 60000], upstream: [5000, 20000], unreachable: [5000, 20000], timeout: [3000], bad_output: [2000] };
 // Refusals every other part would meet too (the key, the account, the model, the credit guard): the parts left are not sent.
 const STOPS = ["bad_key", "no_credit", "forbidden", "bad_model", "not_asked"];
 const GENDERS = ["पुरुष", "स्त्री", "अन्य"];
@@ -42,16 +42,16 @@ const CONCERNS = ["धन और बचत", "ऋण मुक्ति", "न�
 const TOKENS = { input: 62000, output: 42000 }; // what a whole reading takes, for the estimate beside each model
 
 class PeopleError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
   }
 }
-const words = (s, max) => String(s === undefined || s === null ? "" : s).normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+const words = /** @param {string | undefined} s @param {number} max */ (s, max) => String(s === undefined || s === null ? "" : s).normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 /** What the form sent, checked: the birth and what was told about the person. Throws with a sentence for the page. */
-function readInput(x, now) {
+function readInput(/** @type {Shape} */ x, /** @type {number} */ now) {
   const b = x && typeof x === "object" ? x : {};
   const name = words(b.name, 80);
   if (!name) throw new PeopleError("नाम लिखें।");
@@ -74,15 +74,15 @@ function readInput(x, now) {
     name, gender: b.gender, ymd, time: sure === "unknown" ? "" : time, timeKnown: sure !== "unknown", timeSure: sure === "exact",
     place: { name: words(p.name, 120) || "जन्म स्थान", lat: Math.round(lat * 10000) / 10000, lon: Math.round(lon * 10000) / 10000, zone },
     marital: MARITAL.includes(b.marital) ? b.marital : "", work: words(b.work, 80),
-    concerns: (Array.isArray(b.concerns) ? b.concerns : []).filter((c) => CONCERNS.includes(c)).slice(0, 8),
-    questions: (Array.isArray(b.questions) ? b.questions : []).map((q) => words(q, 300)).filter(Boolean).slice(0, 3),
+    concerns: (Array.isArray(b.concerns) ? b.concerns : []).filter((/** @type {string} */ c) => CONCERNS.includes(c)).slice(0, 8),
+    questions: (Array.isArray(b.questions) ? b.questions : []).map((/** @type {string} */ q) => words(q, 300)).filter(Boolean).slice(0, 3),
   };
   if (real.getTime() > now + 24 * 3600 * 1000) throw new PeopleError("जन्म तिथि भविष्य की है।");
   return input;
 }
 
 /** An AI company's refusal, in Hindi, with what to do about it. {c} is the company that was asked. */
-const SAYS = {
+/** @type {Record<string, string>} */ const SAYS = {
   bad_key: "{c} ने सहेजी हुई कुंजी (API key) अस्वीकार कर दी, इसलिए एआई कुछ नहीं लिख सका। “एआई की कुंजियाँ” में {c} की नई कुंजी सहेजें और फिर से लिखवाएँ। किसी दूसरे मॉडल से अपने-आप कुछ नहीं लिखवाया जाता।",
   no_credit: "{c} के खाते में राशि समाप्त है। खाते में राशि जोड़ें और फिर से लिखवाएँ।",
   forbidden: "{c} के इस खाते को यह मॉडल चलाने की अनुमति नहीं है। दूसरा मॉडल चुनें।",
@@ -99,24 +99,24 @@ const SAYS = {
   not_asked: "एआई सुरक्षा ने यह अनुरोध रोका। बटन फिर से दबाएँ।",
   stopped: "सर्वर के दोबारा चालू होने से यह भाग रुक गया। फिर से लिखवाएँ।",
 };
-const say = (code, company = "") => (SAYS[code] || "यह भाग अभी नहीं लिखा जा सका। फिर से प्रयास करें।").replace(/\{c\}/g, company || "इस कंपनी");
+const say = (/** @type {string} */ code, /** @type {string} */ company = "") => (SAYS[code] || "यह भाग अभी नहीं लिखा जा सका। फिर से प्रयास करें।").replace(/\{c\}/g, company || "इस कंपनी");
 
 /* ------------------------------------------------------------------ the chart and its reading, as one page */
-const byKey = (list) => new Map((list || []).map((x) => [x.key, x]));
+const byKey = (/** @type {ListRow[]} */ list) => new Map((list || []).map((x) => [x.key, x]));
 /**
  * The chart as the page shows it: its figures, then the reading by rule (jyotish/phal.js: always there, no AI), then whatever
  * an AI wrote, part by part, in the place of the same part. The chart's own figures are never touched.
  */
 /** Years completed on a day. */
-const ageOn = (ymd, today) => Math.max(0, today[0] - ymd[0] - (today[1] * 100 + today[2] < ymd[1] * 100 + ymd[2] ? 1 : 0));
-function withReading(chart, rec, today = istDate(Date.now())) {
+const ageOn = (/** @type {number[]} */ ymd, /** @type {number[]} */ today) => Math.max(0, today[0] - ymd[0] - (today[1] * 100 + today[2] < ymd[1] * 100 + ymd[2] ? 1 : 0));
+function withReading(/** @type {Chart} */ chart, /** @type {Rec} */ rec, /** @type {number[]} */ today = istDate(Date.now())) {
   const c = JSON.parse(JSON.stringify(chart));
   const parts = (rec.reading && rec.reading.parts) || {};
-  const got = (id) => (parts[id] && parts[id].data) || null;
-  const input = rec.input || {};
+  const got = (/** @type {string} */ id) => (parts[id] && parts[id].data) || null;
+  /** @type {Partial<NonNullable<typeof rec.input>>} */ const input = rec.input || {};
   const age = ageOn(chart.birth.ymd, today);
   const wanted = PARTS.flatMap((p) => topicsOf(p, { age, timeKnown: chart.birth.timeKnown !== false }).map((t) => [p.id, t]));
-  let own = null;
+  /** @type {Own | null} */ let own = null;
   try {
     own = builtIn(chart, input, today);
   } catch (err) {
@@ -125,14 +125,14 @@ function withReading(chart, rec, today = istDate(Date.now())) {
   if (own) {
     c.keyPoints = own.keyPoints;
     c.message = own.message;
-    c.houses.forEach((h) => (h.text = own.houses[h.n] || ""));
+    c.houses.forEach((/** @type {House} */ h) => (h.text = own.houses[h.n] || ""));
     c.dasha.detail = own.dasha;
-    c.gochar.rows.forEach((r, k) => (r.effect = own.gochar[k] || ""));
+    c.gochar.rows.forEach((/** @type {Row2} */ r, /** @type {number} */ k) => (r.effect = own.gochar[k] || ""));
     c.year = own.year;
     c.sadesati.text = own.sadesati;
-    c.yogas.forEach((y, k) => Object.assign(y, own.yogas[k] || {}));
-    c.doshas.forEach((d, k) => (d.detail = [d.detail, own.doshas[k]].filter(Boolean)));
-    c.remedies.forEach((r) => (r.aacharan = own.aacharan[r.id] || []));
+    c.yogas.forEach((/** @type {Yoga} */ y, /** @type {number} */ k) => Object.assign(y, own.yogas[k] || {}));
+    c.doshas.forEach((/** @type {Dosha} */ d, /** @type {number} */ k) => (d.detail = [d.detail, own.doshas[k]].filter(Boolean)));
+    c.remedies.forEach((/** @type {Remedy} */ r) => (r.aacharan = own.aacharan[r.id] || []));
     c.steps = own.steps;
     c.answers = (input.questions || []).map((q, i) => ({ q, a: own.answers[i] || "" })).filter((a) => a.q && a.a);
     c.rin = own.rin;
@@ -149,9 +149,9 @@ function withReading(chart, rec, today = istDate(Date.now())) {
   if (saar) {
     c.keyPoints = saar.saar;
     c.message = saar.sandesh;
-    if (saar.bhav) c.houses.forEach((h) => (h.text = saar.bhav[`b${h.n}`] || h.text || ""));
+    if (saar.bhav) c.houses.forEach((/** @type {House} */ h) => (h.text = saar.bhav[`b${h.n}`] || h.text || ""));
   }
-  const written = (p, t) => got(p) && got(p)[t] && got(p)[t].paras && got(p)[t].paras.length;
+  const written = (/** @type {string} */ p, /** @type {string} */ t) => got(p) && got(p)[t] && got(p)[t].paras && got(p)[t].paras.length;
   c.analysis = wanted
     .map(([p, t]) => (written(p, t) ? { id: t, title: TOPICS[t][0], ...got(p)[t], src: "एआई" } : own && own.topics[t] ? { id: t, title: TOPICS[t][0], ...own.topics[t] } : null))
     .filter(Boolean);
@@ -160,8 +160,8 @@ function withReading(chart, rec, today = istDate(Date.now())) {
   if (time && from) {
     const run = D.runningOn(c.dasha, from);
     const antar = byKey(time.antar);
-    const detail = c.dasha.detail || {};
-    if (run.maha && time.maha) detail[run.maha.lord] = { md: [time.maha], ad: { ...((detail[run.maha.lord] || {}).ad || {}) } };
+    /** @type {Partial<NonNullable<typeof c.dasha.detail>>} */ const detail = c.dasha.detail || {};
+    if (run.maha && time.maha) detail[run.maha.lord] = { md: [time.maha], ad: { ...(detail[run.maha.lord]?.ad || {}) } };
     let i = 0;
     for (const m of run.list) for (const a of D.antardashas(m)) {
       if (D.stamp(a.to) <= D.stamp(from) || D.stamp(a.to) <= D.stamp(chart.birth.ymd)) continue;
@@ -174,32 +174,32 @@ function withReading(chart, rec, today = istDate(Date.now())) {
     c.dasha.detail = detail;
     c.dasha.reading = time.aage ? [time.aage] : [];
     const g = byKey(time.gochar);
-    c.gochar.rows.forEach((r, k) => (r.effect = (g.get(`g${k + 1}`) || {}).text || r.effect || ""));
+    c.gochar.rows.forEach((/** @type {Row2} */ r, /** @type {number} */ k) => (r.effect = g.get(`g${k + 1}`)?.text || r.effect || ""));
     const q = byKey(time.varsh);
-    const year = (parts.samay.quarters || []).map((x) => ({ title: x.samay, when: x.antar_pratyantar, text: (q.get(x.key) || {}).text || "" })).filter((x) => x.text);
+    const year = (parts.samay.quarters || []).map((x) => ({ title: x.samay, when: x.antar_pratyantar, text: q.get(x.key)?.text || "" })).filter((x) => x.text);
     if (year.length) c.year = year;
     if (time.sadesati) c.sadesati.text = time.sadesati;
   }
   const upay = got("upay");
   if (upay) {
     const y = byKey(upay.yog);
-    c.yogas.forEach((v, k) => {
+    c.yogas.forEach((/** @type {Yoga} */ v, /** @type {number} */ k) => {
       const s = y.get(`y${k + 1}`);
       if (s) Object.assign(v, { detail: s.text, when: s.when });
     });
     const d = byKey(upay.dosh);
-    c.doshas.forEach((v, k) => {
+    c.doshas.forEach((/** @type {Dosha} */ v, /** @type {number} */ k) => {
       const s = d.get(`d${k + 1}`);
       if (s && s.text) v.detail = [].concat(v.detail || [], s.text);
     });
     const gr = byKey(upay.grah);
-    c.remedies.forEach((r) => {
+    c.remedies.forEach((/** @type {Remedy} */ r) => {
       const s = gr.get(r.id);
       if (s && s.aacharan.length) r.aacharan = s.aacharan;
     });
-    const kept = c.steps || {};
+    /** @type {Partial<NonNullable<typeof c.steps>>} */ const kept = c.steps || {};
     c.steps = { rin: (upay.rinmukti || []).length ? upay.rinmukti : kept.rin || [], unnati: (upay.unnati || []).length ? upay.unnati : kept.unnati || [] };
-    const said = (upay.uttar || []).map((a) => ({ q: rec.input.questions[Number(String(a.key).slice(1)) - 1] || "", a: a.text })).filter((a) => a.q && a.a);
+    const said = (upay.uttar || []).map((/** @type {{ key: string, text: string }} */ a) => ({ q: rec.input.questions[Number(String(a.key).slice(1)) - 1] || "", a: a.text })).filter((/** @type {{ q: string, a: string }} */ a) => a.q && a.a);
     if (said.length) c.answers = said;
   }
   c.sadhana = {
@@ -221,25 +221,25 @@ function withReading(chart, rec, today = istDate(Date.now())) {
 }
 
 class People {
-  constructor({ docs, ai = null, now = () => Date.now(), build = buildApart, log = console, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, ai = null, now = () => Date.now(), build = buildApart, log = console, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
     this.docs = docs;
     this.ai = ai;
     this.now = now;
     this.build = build;
     this.log = log;
     this.wait = wait; // between two tries of one part
-    this.jobs = new Map(); // id → { stop } while a reading is being written
+    /** @type {Map<string, unknown>} */ this.jobs = new Map(); // id → { stop } while a reading is being written
   }
 
   _all() {
     return this.docs.items(NAME) || [];
   }
-  _get(id) {
+  _get(/** @type {string} */ id) {
     const r = this._all().find((x) => x.id === String(id || ""));
     if (!r) throw new PeopleError("यह कुंडली अब यहाँ नहीं है।", "not_found", 404);
     return r;
   }
-  _put(r) {
+  _put(/** @type {Rec} */ r) {
     this.docs.putItems(NAME, [{ ...r, updatedAt: new Date(this.now()).toISOString() }]);
   }
 
@@ -250,14 +250,14 @@ class People {
     const ok = d && typeof d === "object" && !Array.isArray(d);
     return { provider: ok ? String(d.provider || "") : "", models: ok && d.models && typeof d.models === "object" ? d.models : {} };
   }
-  _pick(provider, model) {
+  _pick(/** @type {string} */ provider, /** @type {string} */ model) {
     if (typeof this.docs.write !== "function") return;
     const was = this._picked();
     const models = Object.fromEntries(Object.entries({ ...was.models, [provider]: model }).filter(([pid, m]) => providerOf(pid) && !isFree(pid) && typeof m === "string"));
     this.docs.write(AI_NAME, { provider, models });
   }
   /** The model the Kundali uses with a company: the one last picked here, else the first that company offers. */
-  _modelFor(pid, picked = this._picked()) {
+  _modelFor(/** @type {string} */ pid, /** @type {PickedOut} */ picked = this._picked()) {
     const list = this.ai.modelsFor(pid);
     const own = picked.models[pid];
     return own && list.some((m) => m.id === own) ? own : list.length ? list[0].id : "";
@@ -281,13 +281,13 @@ class People {
   list() {
     const today = istDate(this.now());
     return this._all()
-      .map((r) => ({ id: r.id, name: r.input.name, gender: r.input.gender || "", adult: ageOn(r.input.ymd, today) >= 18, saved: Boolean(r.saved), at: r.createdAt, born: dateWords(r.input.ymd), place: r.input.place.name, lagna: r.input.timeKnown ? T.SIGNS[r.chart.lagna.sign - 1] : "", rashi: T.SIGNS[r.chart.planets.find((p) => p.id === "mo").sign - 1], read: Object.values((r.reading && r.reading.parts) || {}).filter((p) => p.data).length, of: PARTS.length, running: this.jobs.has(r.id) }))
+      .map((r) => ({ id: r.id, name: r.input.name, gender: r.input.gender || "", adult: ageOn(r.input.ymd, today) >= 18, saved: Boolean(r.saved), at: r.createdAt, born: dateWords(r.input.ymd), place: r.input.place.name, lagna: r.input.timeKnown ? T.SIGNS[r.chart.lagna.sign - 1] : "", rashi: T.SIGNS[r.chart.planets.find((/** @type {Planet} */ p) => p.id === "mo").sign - 1], read: Object.values((r.reading && r.reading.parts) || {}).filter((p) => p.data).length, of: PARTS.length, running: this.jobs.has(r.id) }))
       .sort((a, b) => (a.at < b.at ? 1 : -1));
   }
   /** The state of a reading: each part, and what it cost. */
-  _state(r) {
+  _state(/** @type {Rec} */ r) {
     const live = this.jobs.has(r.id);
-    const g = r.reading || {};
+    /** @type {Partial<NonNullable<typeof r.reading>>} */ const g = r.reading || {};
     // A reading from before 29 Dec 2026 may name a free company (it took over when the picked one refused). What it wrote
     // stays, with its name; what it only tried and failed is not shown as an attempt of the Kundali's any more.
     const old = Boolean(g.provider && isFree(g.provider));
@@ -304,12 +304,12 @@ class People {
       }),
     };
   }
-  view(id) {
+  view(/** @type {string} */ id) {
     const r = this._get(id);
     return { id: r.id, saved: Boolean(r.saved), input: r.input, chart: withReading(r.chart, r, istDate(this.now())), reading: this._state(r) };
   }
   /** Two Kundalis held to each other for a marriage (jyotish/milan.js): the 36 gunas, koota by koota. */
-  match(id, other) {
+  match(/** @type {string} */ id, /** @type {string} */ other) {
     const [a, b] = [this._get(id), this._get(other)];
     if (a.id === b.id) throw new PeopleError("मिलान के लिए दूसरी कुंडली चुनें।");
     const today = istDate(this.now());
@@ -321,20 +321,20 @@ class People {
   options() {
     return { genders: GENDERS, marital: MARITAL, concerns: CONCERNS, places: "GeoNames (CC BY 4.0)" };
   }
-  exportFile(id) {
+  exportFile(/** @type {string} */ id) {
     const v = this.view(id);
     return { name: "kundali-chart.json", body: Buffer.from(`${JSON.stringify(v.chart, null, 2)}\n`, "utf8") };
   }
 
   /* ------------------------------------------------------------------ making one */
   /** A new Kundali (or, with `id`, the same one from corrected details: its old reading no longer fits and goes). */
-  async create(body, by = "") {
+  async create(/** @type {Shape} */ body, /** @type {string} */ by = "") {
     const input = readInput(body, this.now());
     const old = body && body.id ? this._get(body.id) : null;
     if (old && this.jobs.has(old.id)) throw new PeopleError("फलादेश लिखा जा रहा है। पूरा होने के बाद विवरण बदलें।", "busy", 409);
     const chart = await this.build(input, this.now());
     const at = new Date(this.now()).toISOString();
-    const r = { id: old ? old.id : crypto.randomBytes(8).toString("hex"), saved: old ? old.saved : false, createdAt: old ? old.createdAt : at, by, input, chart, reading: null };
+    /** @type {Rec} */ const r = { id: old ? old.id : crypto.randomBytes(8).toString("hex"), saved: old ? old.saved : false, createdAt: old ? old.createdAt : at, by, input, chart, reading: null };
     this._put(r);
     // the oldest drafts make room; a saved one is only ever removed by hand
     const drafts = this._all().filter((x) => !x.saved && x.id !== r.id && !this.jobs.has(x.id)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
@@ -342,14 +342,14 @@ class People {
     if (extra.length) this.docs.removeItems(NAME, extra);
     return r.id;
   }
-  save(id, { saved, name } = {}) {
+  save(/** @type {string} */ id, /** @type {{ saved: boolean, name: string }} */ { saved, name } = {}) {
     const r = this._get(id);
     const next = { ...r };
     if (name !== undefined) {
       const n = words(name, 80);
       if (!n) throw new PeopleError("नाम लिखें।");
       next.input = { ...r.input, name: n };
-      next.chart = { ...r.chart, person: { ...r.chart.person, name: n }, birth: { ...r.chart.birth, rows: r.chart.birth.rows.map(([k, v]) => [k, k === "नाम" ? n : v]) } };
+      next.chart = { ...r.chart, person: { ...r.chart.person, name: n }, birth: { ...r.chart.birth, rows: r.chart.birth.rows.map((/** @type {string[]} */ [k, v]) => [k, k === "नाम" ? n : v]) } };
     }
     if (saved !== undefined) {
       if (saved && !r.saved && this._all().filter((x) => x.saved).length >= MAX_SAVED) throw new PeopleError(`अधिकतम ${MAX_SAVED} कुंडलियाँ सहेजी जा सकती हैं। पहले कोई एक हटाएँ।`);
@@ -357,7 +357,7 @@ class People {
     }
     this._put(next);
   }
-  remove(id) {
+  remove(/** @type {string} */ id) {
     const r = this._get(id);
     const job = this.jobs.get(r.id);
     if (job) job.stop = true;
@@ -370,7 +370,7 @@ class People {
    * Start writing. Answers at once; the parts arrive one by one (each publishes the "kundali" topic as it is stored).
    * @param only the parts to write again; by default all of them
    */
-  read(id, { provider = "", model = "", only = null } = {}) {
+  read(/** @type {string} */ id, /** @type {{ provider?: string, model?: string, only?: null }} */ { provider = "", model = "", only = null } = {}) {
     const r = this._get(id);
     if (this.jobs.has(r.id)) throw new PeopleError("फलादेश पहले से लिखा जा रहा है।", "busy", 409);
     if (this.jobs.size >= 2) throw new PeopleError("एक साथ दो कुंडलियों का फलादेश ही लिखा जा सकता है। थोड़ा रुकें।", "busy", 409);
@@ -405,11 +405,11 @@ class People {
     return job.done;
   }
 
-  async _write(id, job, ids, { who, facts }) {
+  async _write(/** @type {string} */ id, /** @type {{ stop: boolean }} */ job, /** @type {string[]} */ ids, /** @type {{ who: { provider: string, model: string }, facts: FactsOfOut }} */ { who, facts }) {
     const queue = ids.slice();
     let dead = ""; // the company refused in a way every part would meet: the parts left are not sent
     const rec = () => this._all().find((x) => x.id === id);
-    const keep = (part, value, usage) => {
+    const keep = (/** @type {string} */ part, /** @type {Saar} */ value, /** @type {AskInTurnRUsage[] | null} */ usage) => {
       const r = rec();
       if (!r || !r.reading || job.stop) return;
       const cost = (usage || []).map((u) => costOf({ provider: who.provider, model: who.model, usage: u })).reduce((a, c) => (a === null || c.usd === null ? null : a + c.usd), 0);
@@ -419,15 +419,15 @@ class People {
       while (queue.length && !job.stop) {
         const pid = queue.shift();
         const part = PARTS.find((p) => p.id === pid);
-        const had = ((rec() || {}).reading || { parts: {} }).parts[pid] || {};
-        const failed = (code) => keep(pid, { ...had, state: "failed", code }, null);
+        const had = (rec()?.reading || { parts: {} }).parts[pid] || {};
+        const failed = (/** @type {string} */ code) => keep(pid, { ...had, state: "failed", code }, null);
         for (let tries = 0; ; tries += 1) {
           if (dead) {
             failed(dead);
             break;
           }
           try {
-            const chart = (rec() || {}).chart;
+            const chart = rec()?.chart;
             if (!chart) return;
             const a = await readPart({ ai: this.ai, provider: who.provider, model: who.model, chart, facts, part });
             keep(pid, { state: "done", at: new Date(this.now()).toISOString(), data: a.data, checked: a.checked, by: a.model, ...(pid === "samay" ? { asOf: istDate(this.now()), quarters: facts.agle_barah_mahine } : {}) }, a.usage);
@@ -456,9 +456,60 @@ class People {
     }
   }
 
-  places(q) {
+  places(/** @type {string} */ q) {
     return searchPlaces(q);
   }
 }
 
 module.exports = { People, PeopleError, withReading, readInput, NAME, topicsOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./ai/engine").AskInTurnRUsage} AskInTurnRUsage */
+/** @typedef {import("./jyotish/phal").TopicsOfOut} TopicsOfOut */
+/** @typedef {import("./jyotish/reader").FactsOfOut} FactsOfOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<typeof withReading>>} WithReadingOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof withReading>>["remedies"]>[number]} WithReadingRemedy */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof withReading>>["charts"]>[number]} WithReadingChart */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof withReading>>["areas"]>[number]} WithReadingArea */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof withReading>>["analysis"]>[number]} WithReadingAnalysi */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof withReading>>["gochar"]>["rows"]>[number]} WithReadingGocharRow */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof withReading>>["ashtakavarga"]>["rows"]>[number]} WithReadingAshtakavargaRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof withReading>>["answers"]>[number]} WithReadingAnswer */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof withReading>>["sadhana"]>} WithReadingSadhana */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof withReading>>["wrote"]>} WithReadingWrote */
+/** @typedef {NonNullable<ReturnType<typeof readInput>>} ReadInputOut */
+/** @typedef {{ name: string, gender: string, date: string, time: string, timeKind: string, place: Place, marital?: string, work?: string, concerns?: string[], questions?: string[], id?: string, read?: { provider: string, model: string } }} Shape */
+/** @typedef {{ name: string, lat: number, lon: number, zone: string, title?: string, detail?: string }} Place */
+/** @typedef {{ key: string, text?: string, when?: string, aacharan: string[] }} ListRow */
+/** @typedef {{ version: number, made: { by: string, at: string, asOf: string }, person: { name: string, gender: string }, source: Source, birth: Birth, panchang: string[][], avakhada: string[][], lagna: Lagna, planets: Planet[], charts: Chart2[], vargas?: { cols: string[], rows: ((string | number)[])[], note: string }, summary: { k: string, v: string, d: string }[], keyPoints: unknown[], areas?: Area[], karakas?: { role: string, id: string }[], arudha?: { lagna: number, upapada: number }, houses: House[], housesNote: string, shadbala?: { rows: Row[], note: string }, ashtakavarga: { rows: { id: string, by: number[], sum: number }[], total: number[] }, yogas: Yoga[], doshas: Dosha[], doshasNote: string, dasha: Dasha, sadesati: { rows: string[][], note: string }, gochar: { intro: string, rows: Row2[], notes: Note[] }, analysis: unknown[], remedies: Remedy[], remediesNote: string, favourable: string[][], numerology: { rows: string[][], note: string }, cautions: { title: string, text: string }[] }} Chart */
+/** @typedef {{ name: string, pages: string, printed: string, ayanamsa: string, note: string }} Source */
+/** @typedef {{ ymd: number[], time: string, place: Place, utc: string, timeKnown: boolean, rows: string[][] }} Birth */
+/** @typedef {{ sign: number, deg: string, nak: string, pada: number, lord: string, lon: number }} Lagna */
+/** @typedef {{ id: string, sign: number, deg: string, lon: number, nak: string, pada: number, house: number, state: string, dignity: string, retro: boolean, combust: boolean, lords: string, navamsa: number, aspects: number[], chalit?: number, note: string }} Planet */
+/** @typedef {{ id: string, title: string, sub: string, lagna: number, at: At, note: string }} Chart2 */
+/** @typedef {{ su?: string | number | string[] | { md: string[], ad: At }, mo?: string | number | string[] | { md: string[], ad: At }, ma?: string | number | string[] | { md: string[], ad: At }, me?: string | number | string[] | { md: string[], ad: At }, ju?: string | number | string[] | { md: string[], ad: At }, ve?: string | number | string[] | { md: string[], ad: At }, sa?: string | number | string[] | { md: string[], ad: At }, ra?: string | number | string[] | { md: string[], ad: At }, ke?: string | number | string[] | { md: string[], ad: At } }} At */
+/** @typedef {{ id: string, title: string, houses: number[], value: number }} Area */
+/** @typedef {{ n: number, sign: number, lord: string, lordId: string, lordIn: string, has: string, sees: string, sav: number, bala: number | null, rank: number, text: string }} House */
+/** @typedef {{ id: string, rupa: number, need: number, ratio: number }} Row */
+/** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string, detail?: string[], when?: string, do?: string }} Yoga */
+/** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string | string[], remedy?: string }} Dosha */
+/** @typedef {{ system: string, first: string, balance: number[], birth: number[] }} Dasha */
+/** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number, effect?: string }} Row2 */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string, aacharan: string[] }} Remedy */
+/** @typedef {{ id: string, saved: boolean, createdAt: string, by: string, input: Input, chart: Chart, reading: Reading | null, updatedAt?: string }} Rec */
+/** @typedef {{ name: string, gender: string, ymd: number[], time: string, timeKnown: boolean, timeSure: boolean, place: Place, marital: string, work: string, concerns: string[], questions: string[] }} Input */
+/** @typedef {{ provider: string, company: string, model: string, modelName: string, at: string, usd: number | null, parts: Parts, note: string, free?: boolean }} Reading */
+/** @typedef {{ saar?: Saar, dhan?: Saar, ghar?: Saar, jeevan?: Saar, samay: Saar, upay?: Saar }} Parts */
+/** @typedef {{ state: string, at?: string, data?: Data, checked?: { claims: number, removed: number }, by?: string, code?: string, asOf?: number[], quarters?: { key: string, samay: string, antar_pratyantar: string[] }[] }} Saar */
+/** @typedef {{ yog?: { key: string, text: string, when: string }[], dosh?: { key: string, text: string }[], grah?: { key: string, aacharan: string[] }[], rinmukti?: string[], unnati?: string[], dincharya?: string[], uttar?: { key: string, text: string }[], saar?: string[], sandesh?: string, bhav?: Bhav, swabhav?: Swabhav, mann?: Swabhav, dhan?: Swabhav, rin?: Swabhav, karma?: Swabhav, vyapar?: Swabhav, sampatti?: Swabhav, shiksha?: Swabhav, vivah?: Swabhav, santan?: Swabhav, parivar?: Swabhav, swasthya?: Swabhav, samaj?: Swabhav, videsh?: Swabhav, vivad?: Swabhav, adhyatma?: Swabhav, maha?: string, antar?: { key: string, text: string }[], varsh?: { key: string, text: string }[], gochar?: { key: string, text: string }[], sadesati?: string, aage?: string }} Data */
+/** @typedef {{ b1: string, b2: string, b3: string, b4: string, b5: string, b6: string, b7: string, b8: string, b9: string, b10: string, b11: string, b12: string }} Bhav */
+/** @typedef {{ paras: string[], points: string[], when: string, basis: string }} Swabhav */
+/** @typedef {{ docs: FileDocs, ai?: AiService | null, now?: () => number, build?: (birth: ReadInputOut, now: number) => Promise<unknown>, log?: Log, wait?: (ms: number) => unknown }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<People["_picked"]>>} PickedOut */
+/** @typedef {{ topics: TopicsOfOut, keyPoints: string[], message: string, houses: Record<string, string>, dasha: At, gochar: string[], year: { title: string, when: string[], text: string }[], sadesati: string, yogas: { detail: string[], when: string, do: string }[], doshas: string[], aacharan: At, steps: { rin: string[], unnati: string[] }, daily: string[], answers: string[], rin: Rin, grahas: At }} Own */
+/** @typedef {{ level: number, head: string, say: string, now: string, relief: string, signs: { tone: string, t: string, d: string }[], basis: string, rows: Row3[], plan: string[], upay: string[][], first: { text: string, months: number } | null, best: { text: string, months: number } | null, covered: string, note: string }} Rin */
+/** @typedef {{ from: string, to: string, text: string, kind: string, months: number, v: number, dasha: string, why: string[], far?: boolean }} Row3 */

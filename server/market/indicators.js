@@ -10,9 +10,9 @@
 //     population standard deviation for Bollinger Bands — the same as the common
 //     charting platforms), so the numbers match what a chart shows.
 
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+const { num: isNum } = require("../figures");
 
-function sma(values, n) {
+function sma(/** @type {number[]} */ values, /** @type {number} */ n) {
   const out = new Array(values.length).fill(null);
   let sum = 0;
   for (let i = 0; i < values.length; i += 1) {
@@ -24,7 +24,7 @@ function sma(values, n) {
 }
 
 /** Exponential moving average, seeded with the SMA of the first n values. */
-function ema(values, n) {
+function ema(/** @type {number[]} */ values, /** @type {number} */ n) {
   const out = new Array(values.length).fill(null);
   if (values.length < n) return out;
   const k = 2 / (n + 1);
@@ -40,7 +40,7 @@ function ema(values, n) {
 }
 
 /** Wilder's smoothing of a series that starts at `start` (first value = simple average). */
-function wilder(values, n, start = 0) {
+function wilder(/** @type {number[]} */ values, /** @type {number} */ n, /** @type {number} */ start = 0) {
   const out = new Array(values.length).fill(null);
   if (values.length < start + n) return out;
   let prev = 0;
@@ -55,7 +55,7 @@ function wilder(values, n, start = 0) {
 }
 
 /** Relative Strength Index (Wilder). */
-function rsi(closes, n = 14) {
+function rsi(/** @type {number[]} */ closes, /** @type {number} */ n = 14) {
   const out = new Array(closes.length).fill(null);
   if (closes.length <= n) return out;
   const gains = [0];
@@ -74,7 +74,7 @@ function rsi(closes, n = 14) {
   return out;
 }
 
-function macd(closes, fast = 12, slow = 26, signalN = 9) {
+function macd(/** @type {number[]} */ closes, /** @type {number} */ fast = 12, /** @type {number} */ slow = 26, /** @type {number} */ signalN = 9) {
   const ef = ema(closes, fast);
   const es = ema(closes, slow);
   const line = closes.map((_, i) => (isNum(ef[i]) && isNum(es[i]) ? ef[i] - es[i] : null));
@@ -90,7 +90,7 @@ function macd(closes, fast = 12, slow = 26, signalN = 9) {
   return { macd: line, signal, hist };
 }
 
-function bollinger(closes, n = 20, mult = 2) {
+function bollinger(/** @type {number[]} */ closes, /** @type {number} */ n = 20, /** @type {number} */ mult = 2) {
   const mid = sma(closes, n);
   const upper = new Array(closes.length).fill(null);
   const lower = new Array(closes.length).fill(null);
@@ -108,7 +108,7 @@ function bollinger(closes, n = 20, mult = 2) {
   return { mid, upper, lower, width, pctB };
 }
 
-function trueRange(candles) {
+function trueRange(/** @type {Candle[]} */ candles) {
   return candles.map((c, i) => {
     if (i === 0) return c.h - c.l;
     const pc = candles[i - 1].c;
@@ -117,12 +117,12 @@ function trueRange(candles) {
 }
 
 /** Average True Range (Wilder). */
-function atr(candles, n = 14) {
+function atr(/** @type {Candle[]} */ candles, /** @type {number} */ n = 14) {
   return wilder(trueRange(candles), n, 1);
 }
 
 /** ADX with +DI / −DI (Wilder). */
-function adx(candles, n = 14) {
+function adx(/** @type {Candle[]} */ candles, /** @type {number} */ n = 14) {
   const len = candles.length;
   const plusDM = [0];
   const minusDM = [0];
@@ -151,7 +151,7 @@ function adx(candles, n = 14) {
   return { adx: out, plusDI, minusDI };
 }
 
-function highest(values, n) {
+function highest(/** @type {number[]} */ values, /** @type {number} */ n) {
   const out = new Array(values.length).fill(null);
   for (let i = n - 1; i < values.length; i += 1) {
     let m = -Infinity;
@@ -161,7 +161,7 @@ function highest(values, n) {
   return out;
 }
 
-function lowest(values, n) {
+function lowest(/** @type {number[]} */ values, /** @type {number} */ n) {
   const out = new Array(values.length).fill(null);
   for (let i = n - 1; i < values.length; i += 1) {
     let m = Infinity;
@@ -172,14 +172,14 @@ function lowest(values, n) {
 }
 
 /** Slow stochastic: %K smoothed by `smooth`, %D = SMA(%K, 3). */
-function stochastic(candles, n = 14, smooth = 3) {
+function stochastic(/** @type {DayBar[]} */ candles, /** @type {number} */ n = 14, /** @type {number} */ smooth = 3) {
   const hh = highest(candles.map((c) => c.h), n);
   const ll = lowest(candles.map((c) => c.l), n);
   const raw = candles.map((c, i) => {
     if (!isNum(hh[i])) return null;
     return hh[i] === ll[i] ? 50 : (100 * (c.c - ll[i])) / (hh[i] - ll[i]);
   });
-  const smoothNullable = (arr, m) => {
+  const smoothNullable = (/** @type {(number | null)[]} */ arr, /** @type {number} */ m) => {
     const first = arr.findIndex(isNum);
     const out = new Array(arr.length).fill(null);
     if (first < 0) return out;
@@ -194,7 +194,7 @@ function stochastic(candles, n = 14, smooth = 3) {
 }
 
 /** Supertrend. dir: 1 = price above the line (bullish), −1 = below (bearish). */
-function supertrend(candles, n = 10, mult = 3) {
+function supertrend(/** @type {Candle[]} */ candles, /** @type {number} */ n = 10, /** @type {number} */ mult = 3) {
   const a = atr(candles, n);
   const line = new Array(candles.length).fill(null);
   const dir = new Array(candles.length).fill(null);
@@ -219,8 +219,8 @@ function supertrend(candles, n = 10, mult = 3) {
 }
 
 /** On-Balance Volume. */
-function obv(candles) {
-  const out = [];
+function obv(/** @type {DayBar[]} */ candles) {
+  /** @type {number[]} */ const out = [];
   let v = 0;
   candles.forEach((c, i) => {
     if (i > 0) {
@@ -233,12 +233,12 @@ function obv(candles) {
 }
 
 /** Rate of change over n bars, in percent. */
-function roc(values, n) {
+function roc(/** @type {number[]} */ values, /** @type {number} */ n) {
   return values.map((v, i) => (i >= n && values[i - n] ? ((v - values[i - n]) / values[i - n]) * 100 : null));
 }
 
 /** Session VWAP for intraday candles of ONE day (typical price × volume). */
-function vwap(candles) {
+function vwap(/** @type {Candle[]} */ candles) {
   let pv = 0;
   let vol = 0;
   return candles.map((c) => {
@@ -249,7 +249,7 @@ function vwap(candles) {
 }
 
 /** Classic floor pivots plus the Central Pivot Range, from one completed session. */
-function pivots(prev) {
+function pivots(/** @type {Candle} */ prev) {
   const p = (prev.h + prev.l + prev.c) / 3;
   const bc = (prev.h + prev.l) / 2;
   const tc = 2 * p - bc;
@@ -270,9 +270,9 @@ function pivots(prev) {
  * Swing highs/lows: a bar whose high (low) is the extreme of `span` bars on each side.
  * Only confirmed swings are returned (the last `span` bars cannot be swings yet).
  */
-function swings(candles, span = 5) {
-  const highs = [];
-  const lows = [];
+function swings(/** @type {DayBar[]} */ candles, /** @type {number} */ span = 5) {
+  /** @type {{ i: number, price: number, t: string }[]} */ const highs = [];
+  /** @type {{ i: number, price: number, t: string }[]} */ const lows = [];
   for (let i = span; i < candles.length - span; i += 1) {
     let isH = true;
     let isL = true;
@@ -291,13 +291,13 @@ function swings(candles, span = 5) {
  * Support and resistance: swing prices clustered within `tolPct` of each other,
  * split by where they sit relative to the last close. More touches = stronger.
  */
-function supportResistance(candles, { span = 5, lookback = 250, tolPct = 1.2, max = 4 } = {}) {
+function supportResistance(/** @type {DayBar[]} */ candles, /** @type {{ span?: number, lookback?: number, tolPct?: number, max?: number }} */ { span = 5, lookback = 250, tolPct = 1.2, max = 4 } = {}) {
   const from = Math.max(0, candles.length - lookback);
   const slice = candles.slice(from);
   if (slice.length < span * 2 + 1) return { supports: [], resistances: [] };
   const { highs, lows } = swings(slice, span);
   const points = [...highs, ...lows].map((p) => p.price).sort((a, b) => a - b);
-  const clusters = [];
+  /** @type {{ price: number, touches: number }[]} */ const clusters = [];
   for (const price of points) {
     const last = clusters[clusters.length - 1];
     if (last && Math.abs(price - last.price) / last.price <= tolPct / 100) {
@@ -318,8 +318,8 @@ function supportResistance(candles, { span = 5, lookback = 250, tolPct = 1.2, ma
 }
 
 /** Candlestick patterns completed on bar i. Deliberately a short, well-defined list. */
-function candlePatterns(candles, i) {
-  const out = [];
+function candlePatterns(/** @type {Candle[]} */ candles, /** @type {number} */ i) {
+  /** @type {{ name: string, bias: string, note: string }[]} */ const out = [];
   if (i < 1) return out;
   const c = candles[i];
   const p = candles[i - 1];
@@ -372,3 +372,9 @@ module.exports = {
   supportResistance,
   candlePatterns,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<typeof pivots>>} PivotsOut */
+/** @typedef {{ t?: string | number, o: number, h: number, l: number, c: number, v?: number, s?: number, date?: string, wk?: string, mo?: string, bars?: Bar[], w?: number }} Candle */

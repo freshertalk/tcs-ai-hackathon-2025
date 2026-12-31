@@ -17,22 +17,22 @@ const P = 1;
 const KEYLEN = 64;
 const MAX_N = 1 << 17; // a record asking for more than this is not one we wrote
 
-const b64u = (buf) => Buffer.from(buf).toString("base64url");
+const b64u = (/** @type {unknown} */ buf) => Buffer.from(buf).toString("base64url");
 
-function scrypt(password, salt, n, r, p) {
+function scrypt(/** @type {unknown} */ password, /** @type {unknown} */ salt, /** @type {unknown} */ n, /** @type {unknown} */ r, /** @type {unknown} */ p) {
   return new Promise((resolve, reject) => {
     crypto.scrypt(String(password).normalize("NFKC"), salt, KEYLEN, { N: n, r, p, maxmem: 256 * n * r }, (err, key) => (err ? reject(err) : resolve(key)));
   });
 }
 
 /** "scrypt$N$r$p$salt$hash" */
-async function hashPassword(password) {
+async function hashPassword(/** @type {unknown} */ password) {
   const salt = crypto.randomBytes(16);
   const key = await scrypt(password, salt, N, R, P);
   return ["scrypt", N, R, P, b64u(salt), b64u(key)].join("$");
 }
 
-function parse(stored) {
+function parse(/** @type {unknown} */ stored) {
   const [alg, n, r, p, salt, hash] = String(stored || "").split("$");
   if (alg !== "scrypt" || !salt || !hash) return null;
   const parts = { n: Number(n), r: Number(r), p: Number(p), salt: Buffer.from(salt, "base64url"), hash: Buffer.from(hash, "base64url") };
@@ -41,7 +41,7 @@ function parse(stored) {
   return parts;
 }
 
-async function verifyPassword(password, stored) {
+async function verifyPassword(/** @type {unknown} */ password, /** @type {unknown} */ stored) {
   const x = parse(stored);
   if (!x) return false;
   try {
@@ -53,7 +53,7 @@ async function verifyPassword(password, stored) {
 }
 
 /** True when the record was made with weaker settings than today's. */
-function needsRehash(stored) {
+function needsRehash(/** @type {unknown} */ stored) {
   const x = parse(stored);
   return !x || x.n < N || x.r < R || x.p < P;
 }
@@ -75,7 +75,7 @@ const COMMON = new Set(
   ).split(" ")
 );
 
-function isRun(s) {
+function isRun(/** @type {unknown} */ s) {
   // a straight run of characters, up or down (abcdefgh, 87654321)
   if (s.length < 8) return false;
   let up = true;
@@ -89,7 +89,7 @@ function isRun(s) {
 }
 
 /** null when acceptable, else a sentence telling the person what to change. */
-function checkPassword(password, { email = "", name = "" } = {}) {
+function checkPassword(/** @type {unknown} */ password, /** @type {{ email?: string, name?: string }} */ { email = "", name = "" } = {}) {
   const pw = String(password == null ? "" : password);
   const n = [...pw].length;
   if (n < 10) return "Use at least 10 characters.";

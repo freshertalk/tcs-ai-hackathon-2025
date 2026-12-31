@@ -14,8 +14,8 @@
  * @param to    when the trade ended (ms), or null
  * @param exit  the price it ended at (with `to`)
  */
-function barsSince(bars, from, { len = 60000, to = null, exit = null } = {}) {
-  const out = [];
+function barsSince(/** @type {Bar[]} */ bars, /** @type {number} */ from, /** @type {{ len?: number, to?: number | null, exit?: number | null }} */ { len = 60000, to = null, exit = null } = {}) {
+  /** @type {Bar[]} */ const out = [];
   for (const b of bars || []) {
     if (!b || b.t + len <= from || (to !== null && b.t > to)) continue;
     const enters = b.t < from;
@@ -31,6 +31,10 @@ function barsSince(bars, from, { len = 60000, to = null, exit = null } = {}) {
 }
 
 /** Where a stop is filled in this bar: at the stop, or at the open when the price jumped past it. `long`: the trade is a long. */
-const stopFill = (b, stop, long) => (Number.isFinite(b.o) ? (long ? Math.min(b.o, stop) : Math.max(b.o, stop)) : stop);
+const stopFill = (/** @type {Bar} */ b, /** @type {number} */ stop, /** @type {boolean} */ long) => (Number.isFinite(b.o) ? (long ? Math.min(b.o, stop) : Math.max(b.o, stop)) : stop);
 
 module.exports = { barsSince, stopFill };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {NonNullable<ReturnType<typeof barsSince>>[number]} BarsSinceRow */

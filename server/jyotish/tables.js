@@ -4,20 +4,20 @@
 
 const SIGNS = ["मेष", "वृष", "मिथुन", "कर्क", "सिंह", "कन्या", "तुला", "वृश्चिक", "धनु", "मकर", "कुंभ", "मीन"];
 const LORD_OF = ["ma", "ve", "me", "mo", "su", "me", "ve", "ma", "ju", "sa", "sa", "ju"]; // of each sign, Mesha first
-const PLANETS = { su: "सूर्य", mo: "चंद्र", ma: "मंगल", me: "बुध", ju: "गुरु", ve: "शुक्र", sa: "शनि", ra: "राहु", ke: "केतु" };
+/** @type {Record<string, string>} */ const PLANETS = { su: "सूर्य", mo: "चंद्र", ma: "मंगल", me: "बुध", ju: "गुरु", ve: "शुक्र", sa: "शनि", ra: "राहु", ke: "केतु" };
 const SEVEN = ["su", "mo", "ma", "me", "ju", "ve", "sa"];
 const NINE = [...SEVEN, "ra", "ke"];
 const ORDINALS = ["प्रथम", "द्वितीय", "तृतीय", "चतुर्थ", "पंचम", "षष्ठ", "सप्तम", "अष्टम", "नवम", "दशम", "एकादश", "द्वादश"];
 
 const NAKSHATRAS = ["अश्विनी", "भरणी", "कृत्तिका", "रोहिणी", "मृगशिरा", "आर्द्रा", "पुनर्वसु", "पुष्य", "आश्लेषा", "मघा", "पूर्वा फाल्गुनी", "उत्तरा फाल्गुनी", "हस्त", "चित्रा", "स्वाति", "विशाखा", "अनुराधा", "ज्येष्ठा", "मूल", "पूर्वाषाढ़ा", "उत्तराषाढ़ा", "श्रवण", "धनिष्ठा", "शतभिषा", "पूर्वा भाद्रपद", "उत्तरा भाद्रपद", "रेवती"];
 const DASHA_ORDER = ["ke", "ve", "su", "mo", "ma", "ra", "ju", "sa", "me"]; // a nakshatra's lord too, Ashwini first
-const DASHA_YEARS = { ke: 7, ve: 20, su: 6, mo: 10, ma: 7, ra: 18, ju: 16, sa: 19, me: 17 };
+/** @type {Record<string, number>} */ const DASHA_YEARS = { ke: 7, ve: 20, su: 6, mo: 10, ma: 7, ra: 18, ju: 16, sa: 19, me: 17 };
 
-const EXALT = { su: [1, 10], mo: [2, 3], ma: [10, 28], me: [6, 15], ju: [4, 5], ve: [12, 27], sa: [7, 20] }; // sign, deepest degree
-const OWN = { su: [5], mo: [4], ma: [1, 8], me: [3, 6], ju: [9, 12], ve: [2, 7], sa: [10, 11] };
-const MOOLA = { su: [5, 0, 20], mo: [2, 3, 30], ma: [1, 0, 12], me: [6, 15, 20], ju: [9, 0, 10], ve: [7, 0, 15], sa: [11, 0, 20] };
+/** @type {Record<string, number[]>} */ const EXALT = { su: [1, 10], mo: [2, 3], ma: [10, 28], me: [6, 15], ju: [4, 5], ve: [12, 27], sa: [7, 20] }; // sign, deepest degree
+/** @type {Record<string, number[]>} */ const OWN = { su: [5], mo: [4], ma: [1, 8], me: [3, 6], ju: [9, 12], ve: [2, 7], sa: [10, 11] };
+/** @type {Record<string, number[]>} */ const MOOLA = { su: [5, 0, 20], mo: [2, 3, 30], ma: [1, 0, 12], me: [6, 15, 20], ju: [9, 0, 10], ve: [7, 0, 15], sa: [11, 0, 20] };
 // natural friendship: 1 friend, 0 neutral, -1 enemy
-const NATURAL = {
+/** @type {Record<string, { mo?: number, ma?: number, me?: number, ju?: number, ve?: number, sa?: number, su?: number }>} */ const NATURAL = {
   su: { mo: 1, ma: 1, me: 0, ju: 1, ve: -1, sa: -1 },
   mo: { su: 1, ma: 0, me: 1, ju: 0, ve: 0, sa: 0 },
   ma: { su: 1, mo: 1, me: -1, ju: 1, ve: 0, sa: 0 },
@@ -26,12 +26,12 @@ const NATURAL = {
   ve: { su: -1, mo: -1, ma: 0, me: 1, ju: 0, sa: 1 },
   sa: { su: -1, mo: -1, ma: -1, me: 1, ju: 0, ve: 1 },
 };
-const COMBUST = { mo: 12, ma: 17, me: 14, ju: 11, ve: 10, sa: 15 }; // degrees from the Sun; Mercury 12 and Venus 8 when retrograde
-const COMBUST_RETRO = { me: 12, ve: 8 };
-const ASPECTS = { su: [7], mo: [7], ma: [4, 7, 8], me: [7], ju: [5, 7, 9], ve: [7], sa: [3, 7, 10], ra: [5, 7, 9], ke: [5, 7, 9] };
+/** @type {Record<string, number>} */ const COMBUST = { mo: 12, ma: 17, me: 14, ju: 11, ve: 10, sa: 15 }; // degrees from the Sun; Mercury 12 and Venus 8 when retrograde
+/** @type {Record<string, number>} */ const COMBUST_RETRO = { me: 12, ve: 8 };
+/** @type {Record<string, number[]>} */ const ASPECTS = { su: [7], mo: [7], ma: [4, 7, 8], me: [7], ju: [5, 7, 9], ve: [7], sa: [3, 7, 10], ra: [5, 7, 9], ke: [5, 7, 9] };
 
 /** Ashtakavarga: for each graha, the houses counted from each reference that give it a bindu. Totals 48 49 39 54 56 52 39 = 337. */
-const BINDU = {
+/** @type {Record<string, { su: number[], mo: number[], ma: number[], me: number[], ju: number[], ve: number[], sa: number[], as: number[] }>} */ const BINDU = {
   su: { su: [1, 2, 4, 7, 8, 9, 10, 11], mo: [3, 6, 10, 11], ma: [1, 2, 4, 7, 8, 9, 10, 11], me: [3, 5, 6, 9, 10, 11, 12], ju: [5, 6, 9, 11], ve: [6, 7, 12], sa: [1, 2, 4, 7, 8, 9, 10, 11], as: [3, 4, 6, 10, 11, 12] },
   mo: { su: [3, 6, 7, 8, 10, 11], mo: [1, 3, 6, 7, 10, 11], ma: [2, 3, 5, 6, 9, 10, 11], me: [1, 3, 4, 5, 7, 8, 10, 11], ju: [1, 4, 7, 8, 10, 11, 12], ve: [3, 4, 5, 7, 9, 10, 11], sa: [3, 5, 6, 11], as: [3, 6, 10, 11] },
   ma: { su: [3, 5, 6, 10, 11], mo: [3, 6, 11], ma: [1, 2, 4, 7, 8, 10, 11], me: [3, 5, 6, 11], ju: [6, 10, 11, 12], ve: [6, 8, 11, 12], sa: [1, 4, 7, 8, 9, 10, 11], as: [1, 3, 6, 10, 11] },
@@ -60,7 +60,7 @@ const TATTVA = ["अग्नि", "पृथ्वी", "वायु", "जल
 const GANDMOOL = [0, 8, 9, 17, 18, 26];
 
 /* ------------------------------------------------------------------ remedies: the texts themselves, so that no model writes a mantra */
-const REMEDY = {
+/** @type {Record<string, RemedyRow>} */ const REMEDY = {
   su: { mantra: "ॐ ह्रां ह्रीं ह्रौं सः सूर्याय नमः", simple: "ॐ घृणि सूर्याय नमः", japa: "7,000", vedic: "ॐ आ कृष्णेन रजसा वर्तमानो निवेशयन्नमृतं मर्त्यं च। हिरण्ययेन सविता रथेना देवो याति भुवनानि पश्यन्॥", gayatri: "ॐ आदित्याय विद्महे दिवाकराय धीमहि तन्नः सूर्यः प्रचोदयात्", stotra: "आदित्य हृदय स्तोत्र", day: "रविवार, सूर्योदय के समय", daan: "गेहूँ, गुड़, ताँबा, लाल वस्त्र", vrat: "रविवार", ratna: "माणिक्य", uparatna: "सूर्यकांत (लाल तामड़ा)", rudraksha: "एकमुखी या बारहमुखी", colour: "केसरिया, ताम्र", hex: ["#c8641e", "#a8481a"], deity: "सूर्यदेव", metal: "ताँबा या सोना", finger: "अनामिका" },
   mo: { mantra: "ॐ श्रां श्रीं श्रौं सः चन्द्राय नमः", simple: "ॐ सों सोमाय नमः", japa: "11,000", vedic: "ॐ इमं देवा असपत्नं सुवध्वं महते क्षत्राय महते ज्यैष्ठ्याय महते जानराज्यायेन्द्रस्येन्द्रियाय। इमममुष्य पुत्रममुष्यै पुत्रमस्यै विश एष वोऽमी राजा सोमोऽस्माकं ब्राह्मणानां राजा॥", gayatri: "ॐ क्षीरपुत्राय विद्महे अमृततत्त्वाय धीमहि तन्नश्चन्द्रः प्रचोदयात्", stotra: "शिव पंचाक्षर स्तोत्र", day: "सोमवार, संध्या", daan: "चावल, दूध, चीनी, सफ़ेद वस्त्र", vrat: "सोमवार", ratna: "मोती", uparatna: "चंद्रकांत मणि", rudraksha: "दोमुखी", colour: "श्वेत, मोतिया", hex: ["#f2efe6", "#d9dde2"], deity: "भगवान शिव", metal: "चाँदी", finger: "कनिष्ठा" },
   ma: { mantra: "ॐ क्रां क्रीं क्रौं सः भौमाय नमः", simple: "ॐ अं अंगारकाय नमः", japa: "10,000", vedic: "ॐ अग्निर्मूर्धा दिवः ककुत्पतिः पृथिव्या अयम्। अपां रेतांसि जिन्वति॥", gayatri: "ॐ अंगारकाय विद्महे शक्तिहस्ताय धीमहि तन्नो भौमः प्रचोदयात्", stotra: "हनुमान चालीसा, ऋणमोचक मंगल स्तोत्र", day: "मंगलवार", daan: "मसूर दाल, गुड़, लाल वस्त्र", vrat: "मंगलवार", ratna: "मूँगा", uparatna: "लाल हकीक", rudraksha: "तीनमुखी", colour: "लाल, मैरून", hex: ["#8f1d2c", "#b8322f"], deity: "हनुमान जी", metal: "ताँबा या सोना", finger: "अनामिका" },
@@ -73,3 +73,6 @@ const REMEDY = {
 };
 
 module.exports = { SIGNS, LORD_OF, PLANETS, SEVEN, NINE, ORDINALS, NAKSHATRAS, DASHA_ORDER, DASHA_YEARS, EXALT, OWN, MOOLA, NATURAL, COMBUST, COMBUST_RETRO, ASPECTS, BINDU, VARAS, VARA_LORD, TITHIS, YOGAS, KARANAS, MONTHS, GREGORIAN, YONI, GANA, NADI, LETTERS, VARNA, TATTVA, GANDMOOL, REMEDY };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ mantra: string, simple: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, ratna: string, uparatna: string, rudraksha: string, colour: string, hex: string[], deity: string, metal: string, finger: string }} RemedyRow */

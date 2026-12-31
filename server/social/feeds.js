@@ -12,8 +12,8 @@ const UA = "DrishtiAI-feeds/1.0 (private market dashboard; reads public RSS)";
 const X_API = "https://api.x.com/2";
 const MAX_TEXT = 600;
 
-const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", ndash: "–", mdash: "—", hellip: "…", rupee: "₹" };
-function decode(s) {
+/** @type {Record<string, string>} */ const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", ndash: "–", mdash: "—", hellip: "…", rupee: "₹" };
+function decode(/** @type {string} */ s) {
   return String(s || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
@@ -21,7 +21,7 @@ function decode(s) {
     .replace(/&([a-z]+);/gi, (m, n) => (ENT[n.toLowerCase()] !== undefined ? ENT[n.toLowerCase()] : m));
 }
 /** Text without tags or extra space (the decode runs twice: feeds often escape their HTML). */
-function plain(s, max = MAX_TEXT) {
+function plain(/** @type {string} */ s, /** @type {number} */ max = MAX_TEXT) {
   const t = decode(decode(s))
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<[^>]+>/g, " ")
@@ -29,23 +29,23 @@ function plain(s, max = MAX_TEXT) {
     .trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
-const tag = (block, name) => {
+const tag = (/** @type {string} */ block, /** @type {string} */ name) => {
   const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, "i").exec(block);
   return m ? m[1] : "";
 };
-const attr = (block, name, a) => {
+const attr = (/** @type {string} */ block, /** @type {string} */ name, /** @type {string} */ a) => {
   const m = new RegExp(`<${name}\\b[^>]*\\b${a}=["']([^"']+)["'][^>]*\\/?>`, "i").exec(block);
   return m ? m[1] : "";
 };
-const isoOf = (s) => {
+const isoOf = (/** @type {string} */ s) => {
   const t = Date.parse(String(s || "").trim());
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 };
 
 /** RSS 2.0 items and Atom entries (YouTube, Reddit, many news sites), newest first. */
-function parseFeed(xml) {
+function parseFeed(/** @type {string} */ xml) {
   const s = String(xml || "");
-  const out = [];
+  /** @type {Shape[]} */ const out = [];
   const blocks = s.match(/<item\b[\s\S]*?<\/item>/gi) || s.match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
   for (const b of blocks.slice(0, 60)) {
     const title = plain(tag(b, "title"), 300);
@@ -58,11 +58,11 @@ function parseFeed(xml) {
     if (!title && !text) continue;
     out.push({ key: guid || link || title, title: title || text.slice(0, 140), link: /^https?:\/\//i.test(link) ? link : "", at, text: text && text !== title ? text : "", author });
   }
-  return out.sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  return out.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => (b.at || "").localeCompare(a.at || ""));
 }
 
 /* ------------------------------------------------------------------------------- source kinds */
-const KINDS = {
+/** @type {Record<string, { name: string, hint: string }>} */ const KINDS = {
   rss: { name: "News site (RSS)", hint: "The site's RSS feed address (https://…)" },
   google: { name: "Google News search", hint: "Words to search, e.g. Nifty Sensex stock market" },
   youtube: { name: "YouTube channel", hint: "The channel's address or id (UC…)" },
@@ -71,7 +71,7 @@ const KINDS = {
 };
 
 /** The source's own value, checked and tidied: throws a plain-English error when it cannot be used. */
-function cleanValue(type, raw) {
+function cleanValue(/** @type {string} */ type, /** @type {string} */ raw) {
   const v = String(raw || "").trim();
   if (!KINDS[type]) throw Object.assign(new Error("Unknown kind of source."), { status: 400 });
   if (type === "rss") {
@@ -104,7 +104,7 @@ function cleanValue(type, raw) {
 }
 
 /** The address a feed is read from. */
-function feedUrl(type, value) {
+function feedUrl(/** @type {string} */ type, /** @type {string} */ value) {
   if (type === "rss") return value;
   if (type === "google") return `https://news.google.com/rss/search?q=${encodeURIComponent(`${value} when:1d`)}&hl=en-IN&gl=IN&ceid=IN:en`;
   if (type === "youtube") return `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(value)}`;
@@ -116,7 +116,7 @@ function feedUrl(type, value) {
  * Is this address one of the server's own or a private network's (loopback, private ranges, link-local and cloud metadata,
  * IPv6 unique-local)? A feed address typed in the settings must never make the server read itself or its network (SSRF).
  */
-function privateAddress(ip) {
+function privateAddress(/** @type {string} */ ip) {
   let a = String(ip || "").toLowerCase().replace(/^\[|\]$/g, "");
   if (a === "::1" || a === "::" || a.startsWith("fe80:") || a.startsWith("fc") || a.startsWith("fd")) return true;
   // 28 Dec 2026: an IPv4 address written inside an IPv6 one arrives in hex (::ffff:7f00:1 is 127.0.0.1) and slipped past
@@ -132,7 +132,7 @@ function privateAddress(ip) {
   const [x, y] = [Number(m[1]), Number(m[2])];
   return x === 0 || x === 10 || x === 127 || (x === 169 && y === 254) || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 100 && y >= 64 && y <= 127);
 }
-async function assertPublic(url) {
+async function assertPublic(/** @type {string} */ url) {
   const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("That address is on the server's own network.");
   const { lookup } = require("node:dns").promises;
@@ -142,7 +142,7 @@ async function assertPublic(url) {
 
 /** A feed's text, at most 4 MB (28 Dec 2026): a source that sends an endless answer is cut off, not held in memory. */
 const MAX_FEED_BYTES = 4 * 1024 * 1024;
-async function bodyText(res) {
+async function bodyText(/** @type {Res} */ res) {
   const declared = Number(res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : 0);
   if (declared > MAX_FEED_BYTES) throw new Error("The feed is too large.");
   if (!res.body || typeof res.body.getReader !== "function") return res.text();
@@ -162,11 +162,11 @@ async function bodyText(res) {
   return Buffer.concat(parts).toString("utf8");
 }
 
-async function getText(fetchImpl, url, headers = {}) {
+async function getText(/** @type {(url: string, opts?: { headers: Record<string, string>, redirect?: string, signal: AbortSignal }) => Promise<Res>} */ fetchImpl, /** @type {string} */ url, /** @type {Record<string, string>} */ headers = {}) {
   // real network reads check every hop: the address and each redirect must be public (tests hand a fake fetch and skip this)
   const real = fetchImpl === globalThis.fetch;
   let target = url;
-  let res;
+  /** @type {Res | undefined} */ let res;
   for (let hop = 0; ; hop += 1) {
     if (real) await assertPublic(target);
     res = await fetchImpl(target, { headers: { "User-Agent": UA, Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*", ...headers }, redirect: real ? "manual" : "follow", signal: AbortSignal.timeout(15000) });
@@ -176,14 +176,17 @@ async function getText(fetchImpl, url, headers = {}) {
     target = new URL(loc, target).toString();
     if (!/^https?:$/.test(new URL(target).protocol)) throw new Error("The feed redirected to something that is not a web address.");
   }
-  const head = (k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
+  const head = (/** @type {string} */ k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
   if (res.status === 304) return { ok: true, status: 304, text: "", etag: head("etag"), lastModified: head("last-modified") };
   const text = await bodyText(res);
   return { ok: res.ok, status: res.status, text, etag: head("etag"), lastModified: head("last-modified") };
 }
 
-/** Google News titles end with " - Publisher": the publisher becomes the author, the title stays clean. */
-function tidyGoogle(it) {
+/**
+ * Google News titles end with " - Publisher": the publisher becomes the author, the title stays clean.
+ * @returns {Shape}
+ */
+function tidyGoogle(/** @type {Shape} */ it) {
   const m = /\s[-–—]\s([^-–—]{2,60})$/.exec(it.title || "");
   if (!m) return it;
   const title = it.title.slice(0, m.index).trim();
@@ -194,8 +197,9 @@ function tidyGoogle(it) {
 /**
  * Read one source. Returns { items: [{ key, title, link, at, text, author, metrics? }], state, error }.
  * `state` is what the source remembers between reads (an X account's id and the newest post seen).
+ * @returns {Promise<ReadSourceResult>}
  */
-async function readSource(source, { fetchImpl = globalThis.fetch, xToken = "" } = {}) {
+async function readSource(/** @type {ReadSource | RawSource} */ source, /** @type {{ fetchImpl?: (url: string, opts?: { headers: Record<string, string>, redirect?: string, signal: AbortSignal }) => Promise<Res>, xToken?: string }} */ { fetchImpl = globalThis.fetch, xToken = "" } = {}) {
   const state = { ...(source.state || {}) };
   try {
     if (source.type === "x") {
@@ -217,7 +221,7 @@ async function readSource(source, { fetchImpl = globalThis.fetch, xToken = "" } 
       return {
         state,
         error: "",
-        items: posts.map((p) => ({ key: `x:${p.id}`, title: plain(p.text, 300), link: `https://x.com/${source.value}/status/${p.id}`, at: isoOf(p.created_at), text: "", author: `@${source.value}`, metrics: p.public_metrics ? { likes: p.public_metrics.like_count, reposts: p.public_metrics.retweet_count, replies: p.public_metrics.reply_count } : null })),
+        items: posts.map((/** @type {Shape2} */ p) => ({ key: `x:${p.id}`, title: plain(p.text, 300), link: `https://x.com/${source.value}/status/${p.id}`, at: isoOf(p.created_at), text: "", author: `@${source.value}`, metrics: p.public_metrics ? { likes: p.public_metrics.like_count, reposts: p.public_metrics.retweet_count, replies: p.public_metrics.reply_count } : null })),
       };
     }
     const url = feedUrl(source.type, source.value);
@@ -243,3 +247,13 @@ async function readSource(source, { fetchImpl = globalThis.fetch, xToken = "" } 
 }
 
 module.exports = { privateAddress, parseFeed, readSource, cleanValue, feedUrl, plain, decode, tidyGoogle, KINDS, UA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadSource */
+/** @typedef {import("./service").RawSource} RawSource */
+/** @typedef {NonNullable<ReturnType<typeof tidyGoogle>>} TidyGoogleOut */
+/** @typedef {{ key: string, title: string, link: string, at: string, text: string, author: string, metrics?: { likes: number, reposts: number, replies: number } | null }} Shape */
+/** @typedef {{ ok: boolean, status: number, text: () => Promise<string>, json?: () => Promise<Record<string, never>>, headers?: { get: () => unknown } | Map<string, string> }} Res */
+/** @typedef {{ id: string, text: string, created_at: string, public_metrics?: { like_count: number, retweet_count: number, reply_count: number } }} Shape2 */
+/** @typedef {{ items: Shape[], state: State, error: string, notModified?: undefined }} ReadSourceResult */
+/** @typedef {{ error?: string, userId?: string, sinceId?: string, lastAt?: string, lastOk?: string | null, count?: number }} State */

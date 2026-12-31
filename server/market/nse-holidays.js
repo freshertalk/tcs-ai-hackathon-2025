@@ -16,7 +16,7 @@
 // below is the fallback for a year NSE's list does not carry (and the comparison that says whether the two agree). The
 // special sessions stay here: NSE announces them by circular, not in the holiday list.
 
-const CLOSED = {
+/** @type {Record<string, ClosedRow>} */ const CLOSED = {
   2026: {
     "2026-01-15": "Municipal Corporation elections (Maharashtra)",
     "2026-01-26": "Republic Day",
@@ -62,35 +62,35 @@ const CLOSED = {
     "2027-12-25": "Christmas",
   },
 };
-const SPECIAL = { "2026-02-01": "Union Budget — special trading session" };
+/** @type {Record<string, string>} */ const SPECIAL = { "2026-02-01": "Union Budget — special trading session" };
 // The hours of a session out of the ordinary, in minutes after midnight IST (30 Dec 2026). A Muhurat session has no usual hours:
 // the exchange announces them by circular some weeks before, and they are entered here, with the broker's square-off:
 //   "2027-10-29": { from: 18 * 60 + 15, to: 19 * 60 + 15, squareOff: 19 * 60 + 5 }   (an example, not the circular's)
 // Until then the day counts as shut, and Site health says so a week ahead.
-const HOURS = {
+/** @type {Record<string, { from: number, to: number, squareOff?: number }>} */ const HOURS = {
   "2026-02-01": { from: 9 * 60 + 15, to: 15 * 60 + 30 },
 };
 
 const DAY = 86400000;
-const utc = (date) => Date.parse(`${date}T00:00:00Z`);
-const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-const dow = (date) => new Date(utc(date)).getUTCDay();
-const isWeekend = (date) => [0, 6].includes(dow(date));
-const yearOf = (date) => Number(String(date).slice(0, 4));
+const utc = (/** @type {string} */ date) => Date.parse(`${date}T00:00:00Z`);
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(0, 10);
+const dow = (/** @type {string} */ date) => new Date(utc(date)).getUTCDay();
+const isWeekend = (/** @type {string} */ date) => [0, 6].includes(dow(date));
+const yearOf = (/** @type {string} */ date) => Number(String(date).slice(0, 4));
 
 // NSE's official list, by year: { 2026: { "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev", … } }. Empty until the service
 // has read it (or loaded its last good copy from disk).
-let OFFICIAL = {};
+/** @type {Record<string, Record<string, string>>} */ let OFFICIAL = {};
 
 /**
  * Take NSE's official list. `years` is { "2026": [{ date, name, kind }…] } (the holiday service's stored copy); a year
  * given here replaces the table's year. `setOfficial(null)` forgets it (tests). Returns the years now official.
  */
-function setOfficial(years) {
-  const next = {};
+function setOfficial(/** @type {Record<string, YearRow[]>} */ years) {
+  /** @type {Record<string, Record<string, string>>} */ const next = {};
   for (const [y, list] of Object.entries(years || {})) {
     if (!Array.isArray(list) || !list.length) continue;
-    const map = {};
+    /** @type {Record<string, string>} */ const map = {};
     for (const e of list) {
       if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) || String(e.date).slice(0, 4) !== String(y)) continue;
       map[e.date] = e.kind === "muhurat" ? `${e.name} (Muhurat trading only)` : String(e.name || "Market holiday");
@@ -103,9 +103,9 @@ function setOfficial(years) {
 /** NSE's lists now in use, as setOfficial() takes them: for a process that works beside the server (bench-job.js). */
 const officialLists = () => Object.fromEntries(Object.entries(OFFICIAL).map(([y, map]) => [y, Object.entries(map).map(([date, name]) => ({ date, name }))]));
 /** Is this year read from NSE's own list (true) or from the table (false)? */
-const isOfficial = (date) => Boolean(OFFICIAL[yearOf(date)]);
+const isOfficial = (/** @type {string} */ date) => Boolean(OFFICIAL[yearOf(date)]);
 // Good Friday: two days before Easter Sunday (the Gregorian computus)
-function goodFriday(year) {
+function goodFriday(/** @type {number} */ year) {
   const a = year % 19;
   const b = Math.floor(year / 100);
   const c = year % 100;
@@ -115,9 +115,9 @@ function goodFriday(year) {
   const n = h + l - 7 * m + 114;
   return iso(Date.UTC(year, Math.floor(n / 31) - 1, (n % 31) + 1) - 2 * DAY);
 }
-const certain = {}; // by year, worked out once
+/** @type {Record<string, Record<string, string>>} */ const certain = {}; // by year, worked out once
 /** The closures that need no list: the same every year. */
-function certainClosures(year) {
+function certainClosures(/** @type {number} */ year) {
   if (!certain[year]) {
     certain[year] = {
       [`${year}-01-26`]: "Republic Day",
@@ -131,52 +131,52 @@ function certainClosures(year) {
   return certain[year];
 }
 /** The closures in force for a year, and where they come from. */
-const closedFor = (year) => OFFICIAL[year] || CLOSED[year] || (year >= 1990 && year <= 2100 ? certainClosures(year) : null);
-const sourceOf = (year) => (OFFICIAL[year] ? "nse" : CLOSED[year] ? "table" : "none");
+const closedFor = (/** @type {number} */ year) => OFFICIAL[year] || CLOSED[year] || (year >= 1990 && year <= 2100 ? certainClosures(year) : null);
+const sourceOf = (/** @type {number} */ year) => (OFFICIAL[year] ? "nse" : CLOSED[year] ? "table" : "none");
 /** The table's own closures for a year (for the comparison with NSE's list). */
-const localClosed = (year) => ({ ...(CLOSED[year] || {}) });
+const localClosed = (/** @type {number} */ year) => ({ ...(CLOSED[year] || {}) });
 
 /** True when this year's list is in the table (or NSE's official list carries it). */
-const known = (date) => Boolean(OFFICIAL[yearOf(date)] || CLOSED[yearOf(date)]);
+const known = (/** @type {string} */ date) => Boolean(OFFICIAL[yearOf(date)] || CLOSED[yearOf(date)]);
 /** The name of the holiday, or "" when the market is not closed for one. */
-const holidayName = (date) => ((closedFor(yearOf(date)) || {})[date]) || "";
+const holidayName = (/** @type {string} */ date) => ((closedFor(yearOf(date)) || {})[date]) || "";
 /** Is the equity market open for a normal session on this date? */
-function isTradingDay(date) {
+function isTradingDay(/** @type {string} */ date) {
   if (SPECIAL[date]) return true;
   return !isWeekend(date) && !holidayName(date);
 }
 /** When stocks trade on this date: { from, to } in minutes after midnight IST, or null when they do not (or the hours are not known). */
-function hoursOf(date) {
+function hoursOf(/** @type {string} */ date) {
   return HOURS[date] || (isTradingDay(date) ? { from: 9 * 60 + 15, to: 15 * 60 + 30 } : null);
 }
 /** Do stocks trade at this moment? */
-function isOpenAt(ms) {
+function isOpenAt(/** @type {number} */ ms) {
   const t = ms + 5.5 * 3600000;
   const h = hoursOf(iso(t));
   const m = Math.floor((t % DAY) / 60000);
   return Boolean(h) && m >= h.from && m < h.to;
 }
 /** The next Muhurat day within `days` whose hours are not entered yet, or "". */
-function muhuratWithoutHours(from, days = 7) {
+function muhuratWithoutHours(/** @type {string} */ from, /** @type {number} */ days = 7) {
   for (let i = 0; i <= days; i += 1) {
     const d = iso(utc(from) + i * DAY);
     if (/muhurat/i.test(holidayName(d)) && !HOURS[d]) return d;
   }
   return "";
 }
-function nextTradingDay(date) {
+function nextTradingDay(/** @type {string} */ date) {
   let t = utc(date) + DAY;
   for (let i = 0; i < 20 && !isTradingDay(iso(t)); i += 1) t += DAY;
   return iso(t);
 }
-function prevTradingDay(date) {
+function prevTradingDay(/** @type {string} */ date) {
   let t = utc(date) - DAY;
   for (let i = 0; i < 20 && !isTradingDay(iso(t)); i += 1) t -= DAY;
   return iso(t);
 }
 /** Closures (weekday holidays and the special sessions) from `from` for `days` days, oldest first. */
-function closuresBetween(from, days) {
-  const out = [];
+function closuresBetween(/** @type {string} */ from, /** @type {number} */ days) {
+  /** @type {{ date: string, name: string, kind: string }[]} */ const out = [];
   for (let i = 0; i <= days; i += 1) {
     const d = iso(utc(from) + i * DAY);
     const name = holidayName(d);
@@ -186,7 +186,7 @@ function closuresBetween(from, days) {
   return out;
 }
 /** The last trading day of the month this date is in. */
-function lastTradingDayOfMonth(date) {
+function lastTradingDayOfMonth(/** @type {string} */ date) {
   const [y, m] = date.split("-").map(Number);
   let t = Date.UTC(y, m, 0); // day 0 of next month = last day of this one
   for (let i = 0; i < 10 && !isTradingDay(iso(t)); i += 1) t -= DAY;
@@ -194,3 +194,7 @@ function lastTradingDayOfMonth(date) {
 }
 
 module.exports = { HOURS, hoursOf, isOpenAt, muhuratWithoutHours, certainClosures, isTradingDay, nextTradingDay, prevTradingDay, holidayName, closuresBetween, lastTradingDayOfMonth, known, isWeekend, SPECIAL, setOfficial, officialLists, isOfficial, sourceOf, localClosed };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ date: string, weekday: string, name: string, kind: string, note: string }} YearRow */
+/** @typedef {{ "2026-01-15"?: string, "2026-01-26"?: string, "2026-02-15"?: string, "2026-03-03"?: string, "2026-03-21"?: string, "2026-03-26"?: string, "2026-03-31"?: string, "2026-04-03"?: string, "2026-04-14"?: string, "2026-05-01"?: string, "2026-05-28"?: string, "2026-06-26"?: string, "2026-08-15"?: string, "2026-09-14"?: string, "2026-10-02"?: string, "2026-10-20"?: string, "2026-11-08"?: string, "2026-11-10"?: string, "2026-11-24"?: string, "2026-12-25"?: string, "2027-01-26"?: string, "2027-03-06"?: string, "2027-03-10"?: string, "2027-03-22"?: string, "2027-03-26"?: string, "2027-04-14"?: string, "2027-04-15"?: string, "2027-04-19"?: string, "2027-05-01"?: string, "2027-05-17"?: string, "2027-06-16"?: string, "2027-08-15"?: string, "2027-09-04"?: string, "2027-10-02"?: string, "2027-10-09"?: string, "2027-10-29"?: string, "2027-10-30"?: string, "2027-11-14"?: string, "2027-12-25"?: string }} ClosedRow */

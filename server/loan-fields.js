@@ -7,8 +7,8 @@ const { findDate } = require("./loan-schedule");
 
 const LENDERS = ["State Bank of India", "SBI Card", "SBI", "HDFC Bank", "HDFC", "ICICI Bank", "ICICI", "Axis Bank", "Kotak Mahindra", "Kotak", "Bajaj Housing Finance", "Bajaj Finserv", "Bajaj Finance", "Punjab National Bank", "PNB Housing", "Bank of Baroda", "Canara Bank", "Union Bank of India", "IDFC First", "IndusInd Bank", "Yes Bank", "LIC Housing Finance", "Tata Capital", "L&T Finance", "Muthoot Finance", "Manappuram", "Federal Bank", "IDBI Bank", "Indian Bank", "Bank of India", "Central Bank of India", "AU Small Finance Bank", "RBL Bank", "Standard Chartered", "HSBC", "Citibank", "DBS Bank", "Aditya Birla", "Cholamandalam", "Shriram Finance", "Mahindra Finance", "Piramal", "Godrej Housing", "Hero FinCorp", "TVS Credit", "Fullerton", "SMFG India Credit", "Home Credit", "Poonawalla Fincorp", "UCO Bank", "Indian Overseas Bank", "Bank of Maharashtra", "Karnataka Bank", "South Indian Bank", "Bandhan Bank"];
 
-const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
-const toNumber = (s, unit = "") => {
+const clean = (/** @type {string} */ s) => String(s || "").replace(/\s+/g, " ").trim();
+const toNumber = (/** @type {string} */ s, /** @type {string} */ unit = "") => {
   const v = Number(String(s).replace(/,/g, ""));
   if (!Number.isFinite(v)) return null;
   const u = String(unit || "").toLowerCase();
@@ -16,7 +16,7 @@ const toNumber = (s, unit = "") => {
 };
 const MONEY = "(?:rs\\.?|inr|₹)?\\s*([\\d,]+(?:\\.\\d+)?)\\s*(?:\\/-)?\\s*(lakhs?|lacs?|crores?|cr\\b)?";
 const SEP = "\\s*(?:\\([^)]{0,30}\\)\\s*)?[:\\-–=|]?\\s*";
-const money = (labels) => new RegExp(`(?:${labels})${SEP}${MONEY}`, "i");
+const money = (/** @type {string} */ labels) => new RegExp(`(?:${labels})${SEP}${MONEY}`, "i");
 
 const PATTERNS = {
   loanAmount: money("loan amount(?: sanctioned| disbursed)?|amount of (?:the )?loan|sanctioned (?:loan )?amount|amount sanctioned|amount financed|finance amount|disbursed amount|disbursement amount|loan sanctioned"),
@@ -52,7 +52,7 @@ const MORE_COUNTS = {
   emisLeft: /(?:(?:balance|remaining|pending|future|residual) (?:tenure|emis?|instal?l?ments?)|(?:no\.?|number) of (?:emis?|instal?l?ments?) (?:balance|remaining|pending|left))\s*(?:\(months\))?\s*[:\-–=|]?\s*(\d{1,3})\b(?![\/.,\-]\d)/i,
 };
 /** "Label : what the paper says" — the words after the label, on a line that has a clear gap or a mark between them. */
-const says = (labels) => new RegExp(`(?:^|[\\s|(])(?:${labels})(?:\\s*\\([^)]{0,40}\\))?(?:\\s+(?:charges?|fees?))?(?:\\s*\\([^)]{0,40}\\))?(?:\\s*[:|]|\\s+[\\-–]\\s|\\s{2,})\\s*(\\S.{1,200})`, "i");
+const says = (/** @type {string} */ labels) => new RegExp(`(?:^|[\\s|(])(?:${labels})(?:\\s*\\([^)]{0,40}\\))?(?:\\s+(?:charges?|fees?))?(?:\\s*\\([^)]{0,40}\\))?(?:\\s*[:|]|\\s+[\\-–]\\s|\\s{2,})\\s*(\\S.{1,200})`, "i");
 const MORE_WORDS = {
   benchmark: says("benchmark(?: rate)?(?: and spread)?|reference (?:benchmark )?rate|rate linked to"),
   moratorium: says("moratorium(?: period)?"),
@@ -106,7 +106,7 @@ const KINDS = [
 ];
 
 /** The document's type, from its words. A table of instalments wins when one was found. */
-function docTypeOf(text, hasSchedule = false) {
+function docTypeOf(/** @type {string} */ text, /** @type {boolean} */ hasSchedule = false) {
   const head = String(text || "").slice(0, 4000);
   const hit = DOC_TYPES.find(([, , re]) => re.test(head));
   if (hit) return { id: hit[0], label: hit[1] };
@@ -115,12 +115,12 @@ function docTypeOf(text, hasSchedule = false) {
 }
 
 /**
- * @returns { fields: { name: { value, line } }, terms: [{ title, quote }], accountLast4 }
+ * Returns { fields: { name: { value, line } }, terms: [{ title, quote }], accountLast4 }
  */
-function fieldsOf(text) {
+function fieldsOf(/** @type {string} */ text) {
   const lines = String(text || "").split(/\r?\n/).map(clean).filter(Boolean).slice(0, 8000);
-  const fields = {};
-  const put = (k, value, line) => {
+  /** @type {Record<string, { value: string | number, line: string }>} */ const fields = {};
+  const put = (/** @type {string} */ k, /** @type {string | number} */ value, /** @type {string} */ line) => {
     if (value !== null && value !== undefined && value !== "" && !fields[k]) fields[k] = { value, line: redact(line).text.slice(0, 220) };
   };
   const top = lines.slice(0, 60).join(" \n ");
@@ -193,12 +193,12 @@ function fieldsOf(text) {
   const accountLast4 = acct ? acct[1].replace(/[^A-Z0-9]/gi, "").slice(-4) : "";
   const kind = KINDS.find(([, re]) => re.test(top)) || KINDS.find(([, re]) => re.test(String(text).slice(0, 8000)));
   if (kind) put("kind", kind[0], lines.find((l) => kind[1].test(l)) || "");
-  const terms = [];
-  const seen = new Set();
+  /** @type {{ title: string, quote: string }[]} */ const terms = [];
+  /** @type {Set<string>} */ const seen = new Set();
   for (const line of lines) {
     if (line.length < 14 || findDate(line)) continue;
     const hit = TERMS.find(([, re]) => re.test(line));
-    if (!hit || terms.filter((t) => t.title === hit[0]).length >= 3) continue;
+    if (!hit || terms.filter((/** @type {{ title: string, quote: string }} */ t) => t.title === hit[0]).length >= 3) continue;
     const quote = redact(line).text.slice(0, 260);
     if (seen.has(quote)) continue;
     seen.add(quote);
@@ -217,8 +217,8 @@ const NOT_AN_EMI = /\bdue\b|charge|penal|\bfee|disburs|part[\s-]?(?:pre[\s-]?)?p
  * Lines of a loan statement that record money received (or a receipt undone): their date and the amounts on them. Which of
  * them is an EMI is decided against the EMI amount, when the documents are joined.
  */
-function receiptsOf(text) {
-  const out = [];
+function receiptsOf(/** @type {string} */ text) {
+  /** @type {{ date: string, amounts: number[], undone: boolean }[]} */ const out = [];
   for (const line of String(text || "").split(/\r?\n/).slice(0, 8000)) {
     if (line.length > 300) continue;
     const undone = UNDONE_WORDS.test(line);
@@ -249,9 +249,9 @@ const LABELLED = /\b(customer name|borrower(?:'s)? name|name of (?:the )?(?:borr
 /**
  * Identity numbers, contacts and the values after name and address labels, blanked. Names written elsewhere in running text
  * can remain: the page says so.
- * @returns { text, count }
+ * Returns { text, count }
  */
-function redact(text) {
+function redact(/** @type {string} */ text) {
   let count = 0;
   let out = String(text || "")
     .split(/\r?\n/)
@@ -283,3 +283,6 @@ function redact(text) {
 }
 
 module.exports = { fieldsOf, docTypeOf, redact, receiptsOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof docTypeOf>>} DocTypeOfOut */

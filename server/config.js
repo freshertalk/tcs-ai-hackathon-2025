@@ -10,7 +10,7 @@ const ADMIN_BASE = "/vdesk";
 // "/vdeskx", "/vdesk-old" or "/vdesk.png" are not. A bare startsWith("/vdesk") would catch them.
 // Moved from /me on 28 Nov 2026 and from /avp on 29 Nov 2026 (the owner: a private address nobody guesses; noindex, not in the
 // sitemap). The old addresses are ordinary public ones now and never redirect: a redirect would reveal the new address.
-const isAdminPath = (p) => p === ADMIN_BASE || String(p).startsWith(`${ADMIN_BASE}/`);
+const isAdminPath = (/** @type {string} */ p) => p === ADMIN_BASE || String(p).startsWith(`${ADMIN_BASE}/`);
 
 // The one account that can always sign in and is the only one allowed to add or
 // remove other admins. It cannot be removed from the admin list because it is
@@ -32,7 +32,7 @@ const CLIENT_SECRET_RE = /^[^\s]{8,200}$/;
 // and anything after a + as the same inbox, and googlemail.com as gmail.com) those are folded too.
 // Used to MATCH and to refuse duplicates; the address is kept as it was entered.
 const GMAIL_HOSTS = new Set(["gmail.com", "googlemail.com"]);
-function canonicalEmail(email) {
+function canonicalEmail(/** @type {string} */ email) {
   const s = String(email || "").trim().toLowerCase();
   const at = s.lastIndexOf("@");
   if (at < 1) return s;

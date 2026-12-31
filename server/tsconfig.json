@@ -1,0 +1,19 @@
+{
+  "//": "The type check (1 January 2027). The files stay plain JavaScript: nothing here is built and nothing here runs. `npm run types` in this folder; docs/architecture/65.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "useUnknownInCatchVariables": false,
+    "target": "es2023",
+    "lib": ["es2023"],
+    "module": "node20",
+    "types": ["node"],
+    "resolveJsonModule": true,
+    "maxNodeModuleJsDepth": 0,
+    "skipLibCheck": true
+  },
+  "include": ["**/*.js"],
+  "exclude": ["node_modules", "data"]
+}

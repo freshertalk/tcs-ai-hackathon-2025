@@ -44,27 +44,24 @@ const MAX_LIVE = 25;
 const KEEP_DAYS = 45;
 const RETRAIN_DAYS = 35;
 const STRIDE = 2;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { num, r2, r4, istDate } = require("./figures");
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
 const tick = () => new Promise((r) => setImmediate(r));
-const iso = (ms) => new Date(ms).toISOString();
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 
 const SESSION = require("./market/session");
 const { sameBar, settled } = SESSION;
 // a stock's own correction is used only when its mean miss is at least this many standard errors from zero (15 Dec 2026)
 const BIAS_MIN_T = 2;
 /** The mean of `n` misses (sum, sum of squares) against its standard error; `overlap` checks count as one. */
-function BIAS_T(sum, sq, n, overlap = 1) {
+function BIAS_T(/** @type {number} */ sum, /** @type {number} */ sq, /** @type {number} */ n, /** @type {number} */ overlap = 1) {
   const eff = n / overlap;
   if (!(eff >= 8)) return 0;
   const mean = sum / n;
@@ -84,7 +81,7 @@ const BIAS_MIN_DAYS = 8;
 const BIAS_DAY_T = 3.5;
 const BIAS_DAY_CHECKS = 10; // a session counts once it has this many checks
 /** The mean of the session means against its standard error (null with too few sessions). */
-function BIAS_DAY_TEST(days) {
+function BIAS_DAY_TEST(/** @type {Map<string, { s: number, n: number }>} */ days) {
   const xs = [...days.values()].filter((d) => d.n >= BIAS_DAY_CHECKS).map((d) => d.s / d.n);
   const k = xs.length;
   if (k < 2) return { days: k, t: 0 };
@@ -96,12 +93,12 @@ const { guardedTick, barTimer } = require("./heal");
 const { liveCloseSlot } = SESSION;
 
 /** 8 Dec 2026: the newest stored session the learners may take — nine stocks in ten hold it (`fullTo`); `to` when not known. */
-function learnTo(st) {
+function learnTo(/** @type {St} */ st) {
   if (!st) return null;
   return (Object.prototype.hasOwnProperty.call(st, "fullTo") && st.fullTo) || st.to || null;
 }
 /** The cap on the dates learned: only a store that reports `fullTo` caps (null: no cap, as before). */
-function capOf(st) {
+function capOf(/** @type {Status} */ st) {
   return st && Object.prototype.hasOwnProperty.call(st, "fullTo") ? learnTo(st) : null;
 }
 
@@ -110,21 +107,21 @@ function capOf(st) {
  * with decision trees settled) and only when the new one is clearly worse at 15 minutes on BOTH honest out-of-sample figures:
  * explained variance lower by more than 0.02 and direction lower by more than one point. Returns the reason, or "".
  */
-function keepOldModel(old, neu) {
+function keepOldModel(/** @type {boolean | null} */ old, /** @type {Neu} */ neu) {
   if (!old || !old.W || !neu || old.version !== neu.version || (old.recipe || 1) !== (neu.recipe || 1) || (old.market || "average") !== (neu.market || "average") || old.boost === undefined) return "";
-  const at15 = (m) => ((m.validation && m.validation.horizons) || []).find((x) => x.h === 3) || null;
+  const at15 = (/** @type {Shape} */ m) => ((m.validation && m.validation.horizons) || []).find((x) => x.h === 3) || null;
   const a = at15(old);
   const b = at15(neu);
   if (!a || !b || ![a.skill, b.skill, a.dirAcc, b.dirAcc].every((v) => typeof v === "number" && Number.isFinite(v))) return "";
   if (b.skill < a.skill - 0.02 && b.dirAcc < a.dirAcc - 0.01) {
-    const pc = (v) => `${Math.round(v * 1000) / 10}%`;
+    const pc = (/** @type {number} */ v) => `${Math.round(v * 1000) / 10}%`;
     return `out of sample at 15 minutes it explained ${pc(b.skill)} and called ${pc(b.dirAcc)} of directions, against ${pc(a.skill)} and ${pc(a.dirAcc)} for the model in use`;
   }
   return "";
 }
 
 class HorizonError extends Error {
-  constructor(message, code = "horizon", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "horizon", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -132,7 +129,7 @@ class HorizonError extends Error {
 }
 
 /** What each input means, in a few words, for the "why" list. */
-const WHY = {
+/** @type {Record<string, string[]>} */ const WHY = {
   r1: ["the last 5 minutes pushed the price up", "the last 5 minutes pushed the price down"],
   r3: ["the last 15 minutes were rising", "the last 15 minutes were falling"],
   r6: ["the last half hour was rising", "the last half hour was falling"],
@@ -176,7 +173,7 @@ const WHY = {
   sqz: ["a rise out of a quiet stretch", "a fall out of a quiet stretch"],
 };
 const CHECK_RULE = "Two questions, asked of every forecast kept, 5 and 15 minutes after it was made. The side: a call that leans (55% or more one way) is RIGHT when the price ended that way; a call without a lean named no side and counts for nothing here. The band: did the price end inside it (it is made to hold about 70 in 100).";
-const KINDS = {
+/** @type {Record<string, string>} */ const KINDS = {
   results: "This company's results are due today: one announcement can move the price further than any chart shows.",
   expiry: "Monthly expiry today: the last hour is often pulled about by positions being closed.",
 };
@@ -184,13 +181,13 @@ const GRADE_CALLS = 300; // live calls of one strength, from…
 const GRADE_DAYS = 5; // …this many sessions, before their record speaks instead of the test on past sessions
 
 /** 30 Dec 2026: what the forecast move is worth after a round trip's charges and slippage (market/costs.js), as every plan counts them. */
-function costOf(pct) {
+function costOf(/** @type {number} */ pct) {
   const need = COSTS.roundTripPct();
   return { pct: need, covered: num(pct) && Math.abs(pct) > need };
 }
 
 /** The slot after a session's last bar, when the session ran into the afternoon; otherwise the usual 75 (3:30 PM). */
-function closeSlotOf(rawBars) {
+function closeSlotOf(/** @type {Bar[]} */ rawBars) {
   const bars = H.cleanBars(rawBars || []);
   const last = bars.length ? bars[bars.length - 1].s + 1 : 0;
   return last >= 66 ? last : H.SESSION_BARS;
@@ -208,7 +205,7 @@ class Horizon {
    * @param flow      the market recorder (or () => it), optional: tiltFor(symbol, barEndMs) → the order book and open
    *                  interest recorded at that minute and the correction they have earned (server/recorder.js)
    */
-  constructor({ market, docs, history, universe, ai = null, playbook = null, flow = null, guard = null, index = null, isTradingDay = weekday, kindOf = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, history, universe, ai = null, playbook = null, flow = null, guard = null, index = null, isTradingDay = weekday, kindOf = null, now = () => Date.now(), log = console }) {
     this.flow = flow;
     this.index = index; // { bars: async () => NIFTY 50's stored 5-minute bars, sessions: () => how many sessions they cover }, optional
     this.isTradingDay = isTradingDay;
@@ -227,18 +224,18 @@ class Horizon {
     this.timer = null;
     this._model = null;
     this._map = null;
-    this._opened = new Map(); // symbol → last asked (ms)
-    this._anchor = new Map(); // symbol → anchor end of the last record kept
-    this._cache = new Map(); // symbol → { at, anchor, view }
+    /** @type {Map<string, number>} */ this._opened = new Map(); // symbol → last asked (ms)
+    /** @type {Map<string, number>} */ this._anchor = new Map(); // symbol → anchor end of the last record kept
+    /** @type {Map<string, { at: number, part: View, fc: Fc | null }>} */ this._cache = new Map(); // symbol → { at, anchor, view }
     this._job = null;
     this._sweepSlot = "";
     this._scoreAt = 0;
     this._dailyAt = "";
     this._tryAt = 0;
     this._stats = new WeakMap(); // a list of sessions → what each one leaves behind (worked out once)
-    this._prior = new Map(); // symbol → { date, ctx }: what the sessions before today say (for the live forecast)
+    /** @type {Map<string, { date: string, ctx: Ctx2 }>} */ this._prior = new Map(); // symbol → { date, ctx }: what the sessions before today say (for the live forecast)
     this._tally = null; // the check's totals over every stock, kept until the record changes
-    this._last = new Map(); // symbol → { at, r }: the last reading of a stock, lent to the early calls for fifteen seconds
+    /** @type {Map<string, { at: number, r: ComputeOut }>} */ this._last = new Map(); // symbol → { at, r }: the last reading of a stock, lent to the early calls for fifteen seconds
     this.lastError = "";
   }
 
@@ -261,7 +258,7 @@ class Horizon {
     const j = this._job;
     return `${this._rev || 0}|${j ? `${j.kind}|${j.phase}|${Math.floor((j.done || 0) / 10)}|${j.finishedAt || ""}` : ""}`;
   }
-  _saveModel(m) {
+  _saveModel(/** @type {Neu} */ m) {
     this._rev = (this._rev || 0) + 1;
     this._model = m;
     this.docs.write(MODEL, m);
@@ -284,7 +281,7 @@ class Horizon {
 
   /* --------------------------------------------------------------------------- one stock's sessions */
   /** [[date, bars]] oldest first, whole sessions, from the stored history. */
-  _days(symbol) {
+  _days(/** @type {string} */ symbol) {
     const h = this._historyStore();
     const bars = h ? levelled(h.bars(symbol)) : []; // 30 Dec 2026: no average, no "yesterday's close" across a jump nothing explains
     return [...sessions(bars).entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
@@ -292,20 +289,20 @@ class Horizon {
 
   /** The inputs one session needs besides its own bars, from the sessions before it. */
   /** What one stored session leaves behind (close, high, low, bar returns, distance from the open), once per list of sessions. */
-  _dayStat(days, i) {
+  _dayStat(/** @type {((string | Bar[])[])[]} */ days, /** @type {number} */ i) {
     let c = this._stats.get(days);
     if (!c) this._stats.set(days, (c = new Array(days.length)));
     if (c[i] === undefined) c[i] = H.dayStat(days[i][1]);
     return c[i];
   }
 
-  _ctxFor(profile, days, idx, mkt) {
-    const closeOf = (i) => {
+  _ctxFor(/** @type {ProfileOut} */ profile, /** @type {((string | Bar[])[])[]} */ days, /** @type {number} */ idx, /** @type {Map<string, Float64Array>} */ mkt) {
+    const closeOf = (/** @type {number} */ i) => {
       const st = this._dayStat(days, i);
       return st ? st.close : null;
     };
     // yesterday's levels, the usual distance from the open and the same-time-of-day returns: from the 14 sessions BEFORE this one
-    const before = [];
+    /** @type {DayStatOut[]} */ const before = [];
     for (let i = Math.max(0, idx - 14); i < idx; i += 1) before.push(this._dayStat(days, i));
     const pc = H.priorContext(before);
     const prevClose = closeOf(idx - 1);
@@ -332,7 +329,7 @@ class Horizon {
   }
 
   /** The same context for the live forecast: from the stored sessions before today (a stock with no stored history has none). */
-  _priorFor(symbol, today) {
+  _priorFor(/** @type {string} */ symbol, /** @type {string} */ today) {
     const hit = this._prior.get(symbol);
     if (hit && hit.date === today) return hit.ctx;
     let ctx = null;
@@ -361,8 +358,8 @@ class Horizon {
     }
   }
   /** NIFTY 50's stored sessions as 5-minute returns: Map date → Float64Array(75); empty without a store. @param want only these dates */
-  async _indexMoves(want = null) {
-    const out = new Map();
+  async _indexMoves(/** @type {Set<string> | null} */ want = null) {
+    /** @type {Map<string, Float64Array>} */ const out = new Map();
     let bars = [];
     try {
       bars = this.index && typeof this.index.bars === "function" ? (await this.index.bars()) || [] : [];
@@ -378,13 +375,13 @@ class Horizon {
    * reads. The weights used to be fitted on the average of the stocks and then multiplied by the index's moves: two series that agree
    * only 0.91 after 9:30 and 0.82 in the first quarter of an hour. A session the index's store does not hold (its year is downloaded
    * the first evening) still takes the stocks' average.
-   * @returns { mkt: Map date → Float64Array(75), share: the part of the sessions that came from the index }
+   * Returns { mkt: Map date → Float64Array(75), share: the part of the sessions that came from the index }
    */
-  async _marketMoves(stocks, want = null, each = () => {}) {
+  async _marketMoves(/** @type {string[]} */ stocks, /** @type {Set<string> | null} */ want = null, /** @type {() => number} */ each = () => {}) {
     const mkt = await this._indexMoves(want);
     if (want && [...want].every((d) => mkt.has(d))) return { mkt, share: 1 }; // the stocks need not be opened for it
-    const acc = new Map();
-    const seen = new Set();
+    /** @type {Map<string, { s: Float64Array, c: Float64Array }>} */ const acc = new Map();
+    /** @type {Set<string>} */ const seen = new Set();
     for (const s of stocks) {
       for (const [date, raw] of this._days(s)) {
         if (want && !want.has(date)) continue;
@@ -421,7 +418,7 @@ class Horizon {
    * Learn from every stored session of every NIFTY 100 stock. The newest quarter of the sessions is held back and
    * scored out of sample; then the model is fitted on all of it. One run at a time. Resolves with the summary.
    */
-  train({ trigger = "manual", recipe = H.RECIPE } = {}) {
+  train(/** @type {{ trigger?: string, recipe?: number }} */ { trigger = "manual", recipe = H.RECIPE } = {}) {
     if (this._job && !this._job.finishedAt) return Promise.resolve({ busy: true });
     const stocks = this._stocks();
     if (!stocks.length) return Promise.reject(new HorizonError("There is no stored history to learn from yet: the NIFTY 100's 5-minute history is downloaded under Paper trading. It needs Zerodha connected.", "no_history", 409));
@@ -441,7 +438,8 @@ class Horizon {
     return this.guard ? this.guard.track("horizon-train", trigger, run) : run;
   }
 
-  async _train(stocks, recipe = H.RECIPE, trigger = "manual") {
+  /** @returns {Promise<TrainResult>} */
+  async _train(/** @type {string[]} */ stocks, /** @type {number} */ recipe = H.RECIPE, /** @type {string} */ trigger = "manual") {
     const job = this._job;
     const honest = recipe >= 2; // recipe 2 (8 Dec 2026): point-in-time scales, a split by session, a fair sample, per-horizon calibration
     // pass A: the market's own 5-minute moves, date by date
@@ -466,15 +464,15 @@ class Horizon {
     // the time-of-day experts (the challenger): the same sums, kept per part of the day
     const trainSeg = H.SEGMENTS.map(() => new H.Stats());
     const valSeg = H.SEGMENTS.map(() => new H.Stats());
-    const valRows = [];
+    /** @type {Row2[]} */ const valRows = [];
     const treeRows = new B.Reservoir(B.SAMPLE); // a fair sample of the training rows, for the decision trees
-    const profiles = {};
+    /** @type {Record<string, Profile>} */ const profiles = {};
     for (const s of stocks) {
       const days = this._days(s);
       const prof = H.buildProfile(days, mkt);
       if (prof) {
         profiles[s] = prof; // the live forecast's profile: from the newest sessions (refreshed every evening)
-        const pit = new Map();
+        /** @type {Map<number, ProfileOut>} */ const pit = new Map();
         for (let d = 1; d < days.length; d += 1) {
           const date = days[d][0];
           if (date > newest) continue;
@@ -534,7 +532,7 @@ class Horizon {
     const raw = H.scoreRows(H.emptyEval(), Wtrain, pick, { keepZ: false, segs: segsTrain });
     const slope = raw.pp.map((pp, k) => (pp > 0 ? H.slopeOf(raw.pa[k] / pp) : 1));
     // 4. each stock's own scale, and whether using the scales makes the forecasts miss less
-    const recs = {};
+    /** @type {Record<string, { pp: number, pa: number }>} */ const recs = {};
     for (const row of pick) {
       const p = H.predictRow(Wtrain, row.x, slope, H.segFor(segsTrain, row.s));
       const r = recs[row.sym] || (recs[row.sym] = { pp: 0, pa: 0 });
@@ -543,8 +541,8 @@ class Horizon {
         r.pa += p[k] * row.y[k];
       }
     }
-    const scalesOf = (rs) => Object.fromEntries(Object.entries(rs).map(([sym, r]) => [sym, H.stockScaleOf(r)]));
-    const sumSe = (e) => Array.from(e.se).reduce((a, b) => a + b, 0);
+    const scalesOf = (/** @type {Record<string, { pp: number, pa: number }>} */ rs) => Object.fromEntries(Object.entries(rs).map(([sym, r]) => [sym, H.stockScaleOf(r)]));
+    const sumSe = (/** @type {EmptyEvalOut} */ e) => Array.from(e.se).reduce((a, b) => a + b, 0);
     const seNo = sumSe(H.scoreRows(H.emptyEval(), Wtrain, judge, { keepZ: false, segs: segsTrain, slope }));
     const seYes = sumSe(H.scoreRows(H.emptyEval(), Wtrain, judge, { keepZ: false, segs: segsTrain, slope, scales: scalesOf(recs) }));
     const stockCal = { on: seNo > 0 && (seNo - seYes) / seNo >= H.MIN_GAIN / 2, recs: Object.fromEntries(Object.entries(recs).map(([k2, r]) => [k2, { pp: r4(r.pp), pa: r4(r.pa) }])), se: [r2(seNo), r2(seYes)], n: judge.length };
@@ -568,8 +566,8 @@ class Horizon {
     job.phase = "growing decision trees on what it still misses";
     let boost = null;
     try {
-      const usedP = (row) => H.predictRow(Wtrain, row.x, slope, H.segFor(segsTrain, row.s), scales && row.sym ? scales[row.sym] || 1 : 1);
-      const thin = (rows, cap) => (rows.length <= cap ? rows : rows.filter((_, i) => i % Math.ceil(rows.length / cap) === 0));
+      const usedP = (/** @type {Row2} */ row) => H.predictRow(Wtrain, row.x, slope, H.segFor(segsTrain, row.s), scales && row.sym ? scales[row.sym] || 1 : 1);
+      const thin = (/** @type {Row2[]} */ rows, /** @type {number} */ cap) => (rows.length <= cap ? rows : rows.filter((_, i) => i % Math.ceil(rows.length / cap) === 0));
       boost = await B.trainBooster({ trainRows: treeRows.items, pickRows: thin(pick, 20000), judgeRows: thin(judge, 20000), predict: usedP, targets: H.TARGETS.length, pause: tick });
       boost.trainedAt = iso(this.now());
       this.log.log(`[horizon] decision trees: in use for ${boost.on.filter(Boolean).length} of ${H.TARGETS.length} targets`);
@@ -581,14 +579,14 @@ class Horizon {
     const Wall = H.fitCandidates(train);
     const W = Wall[ci] || Wtrain;
     trainSeg.forEach((st, i) => st.merge(valSeg[i]));
-    const seg = { stats: trainSeg.map((st) => st.toJSON()), W: trainSeg.map((st) => H.fit(st, champ.lambda, H.SEG_MIN_ROWS, champ.dims)), alpha, evidence: { n: evidence.n, se: evidence.se.map((r) => r.map((v) => Math.round(v * 100) / 100)) } };
+    const seg = { stats: trainSeg.map((st) => st.toJSON()), W: trainSeg.map((st) => H.fit(st, champ.lambda, H.SEG_MIN_ROWS, champ.dims)), alpha, evidence: { n: evidence.n, se: evidence.se.map((/** @type {number[]} */ r) => r.map((/** @type {number} */ v) => Math.round(v * 100) / 100)) } };
     job.phase = "saving";
     const old = this.model();
     const model = {
       version: H.MODEL_VERSION,
       champion: champ.id,
       Wall,
-      arena: { n: arena.n, se: arena.se.map((r) => r.map((v) => r2(v))) },
+      arena: { n: arena.n, se: arena.se.map((/** @type {number[]} */ r) => r.map((/** @type {number} */ v) => r2(v))) },
       stockCal,
       trainedAt: iso(this.now()),
       lastDate: newest,
@@ -601,7 +599,7 @@ class Horizon {
       recipe,
       market: share >= 0.9 ? INDEX : "average", // which series the market's inputs were learned from
       ...(bandT ? { bandT } : {}),
-      ...(honest ? { bandK, temp, tempEv: { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) } } : {}),
+      ...(honest ? { bandK, temp, tempEv: { n: tempEv.n, ll: tempEv.ll.map((/** @type {number[]} */ r) => r.map((/** @type {number} */ v) => r2(v))) } } : {}),
       profiles,
       seg,
       live: old && old.live ? old.live : { bias: {}, tilt: {}, n: 0 },
@@ -627,8 +625,8 @@ class Horizon {
     this._cache.clear();
     this.lastError = "";
     this._teach(model, "training");
-    this.log.log(`[horizon] model in use: ${champ.name}; experts ${alpha.some((a) => a > 0) ? "used" : "not used"}; per-stock scales ${stockCal.on ? "used" : "not used"}`);
-    this.log.log(`[horizon] trained on ${train.n.toLocaleString("en-IN")} examples from ${dates.length} sessions of ${model.validation.stocks} stocks; out of sample at 15 min: ${Math.round(((model.validation.horizons.find((h) => h.h === 3) || {}).dirAcc || 0) * 1000) / 10}% direction`);
+    this.log.log(`[horizon] model in use: ${champ.name}; experts ${alpha.some((/** @type {number} */ a) => a > 0) ? "used" : "not used"}; per-stock scales ${stockCal.on ? "used" : "not used"}`);
+    this.log.log(`[horizon] trained on ${train.n.toLocaleString("en-IN")} examples from ${dates.length} sessions of ${model.validation.stocks} stocks; out of sample at 15 min: ${Math.round((model.validation.horizons.find((h) => h.h === 3)?.dirAcc || 0) * 1000) / 10}% direction`);
     return { rows: train.n, sessions: dates.length, stocks: model.validation.stocks, validation: model.validation };
   }
 
@@ -637,7 +635,7 @@ class Horizon {
    * Every session in the stored history newer than what the model has learned: forecast it with the model as it stood,
    * score that, then add it to the model. All NIFTY 100 stocks. One run at a time.
    */
-  learnDays({ trigger = "itself" } = {}) {
+  learnDays(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this._job && !this._job.finishedAt) return Promise.resolve({ busy: true });
     const m = this._usable();
     if (!m) return Promise.resolve({ skipped: "untrained" });
@@ -658,9 +656,10 @@ class Horizon {
     return this.guard ? this.guard.track("horizon-learn", trigger, run) : run;
   }
 
-  async _learnDays(m, stocks) {
+  /** @returns {Promise<{ days: number, to?: string }>} */
+  async _learnDays(/** @type {ModelOut | ReadOut} */ m, /** @type {string[]} */ stocks) {
     const job = this._job;
-    const newDates = new Set();
+    /** @type {Set<string>} */ const newDates = new Set();
     // 8 Dec 2026: never past the session most stocks already hold — a date learned half-downloaded is marked done for good
     let cap = "";
     try {
@@ -699,16 +698,16 @@ class Horizon {
     const calRecs = Object.fromEntries(Object.entries(cal.recs || {}).map(([sym, r]) => [sym, { pp: r.pp * 0.98, pa: r.pa * 0.98 }]));
     const scalesAll = Object.fromEntries(Object.entries(cal.recs || {}).map(([sym, r]) => [sym, H.stockScaleOf(r)]));
     const scales = cal.on ? scalesAll : null;
-    const sumSe = (e) => Array.from(e.se).reduce((a, b) => a + b, 0);
+    const sumSe = (/** @type {EmptyEvalOut} */ e) => Array.from(e.se).reduce((a, b) => a + b, 0);
     const evs = new Map(dates.map((d) => [d, H.emptyEval()]));
     const counts = new Map(dates.map((d) => [d, 0]));
-    const stockStat = m.stockStat || {};
+    /** @type {Partial<NonNullable<typeof m.stockStat>>} */ const stockStat = m.stockStat || {};
     // recipe 2 (8 Dec 2026): each horizon's band and stated chance are checked as the live forecast states them, and the
     // decision trees are scored on the new sessions with and without their correction (market/boost.js, the nightly guard)
     const perK = Array.isArray(m.bandK);
     const evsK = perK ? new Map(dates.map((d) => [d, H.emptyEval()])) : null;
-    let tempEv = perK && m.tempEv ? { n: Math.round(m.tempEv.n * 0.97), ll: m.tempEv.ll.map((r) => r.map((v) => v * 0.97)) } : null;
-    const hasTrees = Boolean(m.boost && Array.isArray(m.boost.trees) && m.boost.trees.some((t) => Array.isArray(t) && t.length));
+    let tempEv = perK && m.tempEv ? { n: Math.round(m.tempEv.n * 0.97), ll: m.tempEv.ll.map((/** @type {number[]} */ r) => r.map((/** @type {number} */ v) => v * 0.97)) } : null;
+    const hasTrees = Boolean(m.boost && Array.isArray(m.boost.trees) && m.boost.trees.some((/** @type {GrowTreeOut[]} */ t) => Array.isArray(t) && t.length));
     let guard = hasTrees ? B.guardFade(m.boost.guard || null) : null;
     job.phase = "forecasting and learning from the new sessions";
     job.done = 0;
@@ -780,7 +779,7 @@ class Horizon {
     let bandScale = m.bandScale || 1;
     let bandK = perK ? m.bandK.slice() : null;
     let bandT = perK && Array.isArray(m.bandT) ? m.bandT : null;
-    const dayRecords = [];
+    /** @type {DayRecord[]} */ const dayRecords = [];
     for (const date of dates) {
       const ev = evs.get(date);
       if (!counts.get(date)) continue;
@@ -791,16 +790,16 @@ class Horizon {
       // recipe 2: the same gentle step for every horizon, from that horizon's own coverage (the 5-minute band no longer
       // follows the 15-minute one's)
       const evk = perK ? evsK.get(date) : null;
-      if (perK) bandK = bandK.map((bk, kk) => (evk.n[kk] ? Math.max(0.6, Math.min(2, bk * Math.exp(1.2 * (0.7 - evk.cover[kk] / evk.n[kk])))) : bk));
+      if (perK) bandK = bandK.map((/** @type {number} */ bk, /** @type {number} */ kk) => (evk.n[kk] ? Math.max(0.6, Math.min(2, bk * Math.exp(1.2 * (0.7 - evk.cover[kk] / evk.n[kk])))) : bk));
       if (bandT) bandT = H.bandTStep(bandT, evk);
-      resSd = resSd.map((row, k) =>
-        row.map((sd, b) => {
+      resSd = resSd.map((/** @type {number[]} */ row, /** @type {number} */ k) =>
+        row.map((/** @type {number} */ sd, /** @type {number} */ b) => {
           const [n, ss] = ev.res[k][b];
           return n >= 300 ? Math.sqrt(0.9 * sd * sd + 0.1 * (ss / n)) : sd;
         })
       );
       // ev was measured WITH the present factor: a ratio of 1 means "as bold as it should be", so the factor moves by the ratio
-      slope = slope.map((sl, k) => (ev.pp[k] > 0 ? H.slopeOf(sl * (0.9 + 0.1 * Math.max(0, Math.min(2, ev.pa[k] / ev.pp[k])))) : sl));
+      slope = slope.map((/** @type {number} */ sl, /** @type {number} */ k) => (ev.pp[k] > 0 ? H.slopeOf(sl * (0.9 + 0.1 * Math.max(0, Math.min(2, ev.pa[k] / ev.pp[k])))) : sl));
       dayRecords.push({ id: date, date, at: iso(this.now()), stocks: stocks.length, rows: counts.get(date), bandScale: r4(bandScale), horizons: H.summariseEval(ev), ...(perK ? { bandK: bandK.map(r4), asShown: H.summariseEval(evk).map((x) => ({ h: x.h, coverage: x.coverage, bins: x.bins })) } : {}) });
     }
     this.docs.putItems(DAYS, dayRecords);
@@ -820,14 +819,14 @@ class Horizon {
     if (perK) for (const date of dates) if (counts.get(date)) m.touch = H.touchMerge(m.touch, evsK.get(date).touch);
     if (bandT) m.bandT = bandT;
     if (tempEv) {
-      m.tempEv = { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) };
+      m.tempEv = { n: tempEv.n, ll: tempEv.ll.map((/** @type {number[]} */ r) => r.map((/** @type {number} */ v) => r2(v))) };
       m.temp = H.chooseTemp(tempEv);
     }
     if (hasTrees && guard) {
       const was = m.boost.on.slice();
-      m.boost.guard = { n: guard.n, se0: guard.se0.map((v) => r2(v)), se1: guard.se1.map((v) => r2(v)) };
+      m.boost.guard = { n: guard.n, se0: guard.se0.map((/** @type {number} */ v) => r2(v)), se1: guard.se1.map((/** @type {number} */ v) => r2(v)) };
       m.boost.on = B.guardDecide(m.boost, guard);
-      const flipped = m.boost.on.map((v, kk) => (v !== was[kk] ? `${H.TARGETS[kk]} ${v ? "back on" : "off"}` : null)).filter(Boolean);
+      const flipped = m.boost.on.map((/** @type {boolean} */ v, /** @type {number} */ kk) => (v !== was[kk] ? `${H.TARGETS[kk]} ${v ? "back on" : "off"}` : null)).filter(Boolean);
       if (flipped.length) {
         m.boost.guardAt = iso(this.now());
         this.log.log(`[horizon] decision trees checked on the new sessions: ${flipped.join(", ")}`);
@@ -881,7 +880,7 @@ class Horizon {
    * `needAll: false` also gives the session's last bars, whose own targets the session does not hold (the early calls,
    * server/ahead.js, work out their own outcomes from the rows' prices).
    */
-  async replay(dates, each, { needAll = true } = {}) {
+  async replay(/** @type {string[]} */ dates, /** @type {(sym: string, date: string, rows: object[], raw: Bar[], ctx: Ctx) => void} */ each, /** @type {{ needAll?: boolean }} */ { needAll = true } = {}) {
     const m = this._usable();
     if (!m) return 0;
     const want = new Set(dates);
@@ -920,7 +919,7 @@ class Horizon {
   /** What replay() works from, for a learner that replays in a process of its own (server/learn-job.js); null without a model. */
   replayNeeds() {
     const model = this._usable();
-    return model ? { model, store: this._historyStore(), stocks: this._stocks(), index: async (dates) => (this.index ? (await this.index.bars()).filter((b) => dates.has(istDate(b.t))) : []) } : null;
+    return model ? { model, store: this._historyStore(), stocks: this._stocks(), index: async (/** @type {Set<string>} */ dates) => (this.index ? (await this.index.bars()).filter((b) => dates.has(istDate(b.t))) : []) } : null;
   }
 
   /** How many stocks the stored history holds. */
@@ -929,8 +928,8 @@ class Horizon {
   }
 
   /** Every session the stored history holds, oldest first (the early calls learn from the same sessions). */
-  async storedDates(after = "") {
-    const set = new Set();
+  async storedDates(/** @type {string} */ after = "") {
+    /** @type {Set<string>} */ const set = new Set();
     const h = this._historyStore();
     for (const s of this._stocks()) {
       // 30 Dec 2026: a stock whose stored bars end before what is asked for is not unpacked, and the server takes a breath after each
@@ -948,7 +947,7 @@ class Horizon {
    * the forecast made from them — or { reason }. Shared with view() for fifteen seconds, so the Desk asking for both
    * reads the market once.
    */
-  async inputs(symbol, { background = false } = {}) {
+  async inputs(/** @type {string} */ symbol, /** @type {{ background?: boolean }} */ { background = false } = {}) {
     const now = this.now();
     // only a person's look counts as opening a stock: the services' own rounds do not keep it followed (29 Dec 2026: they did,
     // so a stock looked at once in the morning was never let go after its three hours)
@@ -960,7 +959,7 @@ class Horizon {
     return r;
   }
 
-  _remember(symbol, r, now) {
+  _remember(/** @type {string} */ symbol, /** @type {ComputeOut} */ r, /** @type {number} */ now) {
     if (this._last.size > 120) this._last.clear();
     this._last.set(symbol, { at: now, r });
   }
@@ -972,11 +971,11 @@ class Horizon {
   }
 
   /** One stock's stored sessions, [[date, bars]] oldest first (for the multi-day volatility model). */
-  storedSessions(symbol) {
+  storedSessions(/** @type {string} */ symbol) {
     return this._days(symbol);
   }
 
-  async barsFor(symbol, date) {
+  async barsFor(/** @type {string} */ symbol, /** @type {string} */ date) {
     if (date === istDate(this.now()) && this._connected()) return (await this._todayBars(symbol)).today;
     return this._storedDay(symbol, date);
   }
@@ -986,7 +985,7 @@ class Horizon {
    * for the same days again and again (28 Dec 2026: about 9 seconds in one piece, every five minutes, which froze the site): the
    * day is remembered until the stock's record changes, and the processor is given back after each stock opened.
    */
-  async _storedDay(symbol, date) {
+  async _storedDay(/** @type {string} */ symbol, /** @type {string} */ date) {
     const h = this._historyStore();
     if (!h) return null;
     const rec = typeof h.record === "function" ? h.record(symbol) : null;
@@ -996,7 +995,7 @@ class Horizon {
     const hit = days.get(key);
     if (tag && hit && hit.tag === tag) return hit.day && hit.day.slice();
     const from = Date.parse(`${date}T00:00:00+05:30`);
-    const day = sessions(h.bars(symbol).filter((b) => b.t >= from && b.t < from + 86400000)).get(date) || null;
+    const day = sessions(h.bars(symbol).filter((/** @type {Bar} */ b) => b.t >= from && b.t < from + 86400000)).get(date) || null;
     days.delete(key);
     if (tag) days.set(key, { tag, day });
     if (days.size > 600) days.delete(days.keys().next().value); // a day is 75 bars: about 5 MB in all
@@ -1011,7 +1010,7 @@ class Horizon {
   }
 
   /** What kind of day this is for the stock, as far as the calendars know. */
-  _kind(symbol) {
+  _kind(/** @type {string} */ symbol) {
     try {
       return (this.kindOf && this.kindOf(symbol)) || "";
     } catch (_) {
@@ -1019,7 +1018,7 @@ class Horizon {
     }
   }
   /** That day in words, with how the band has held on such days (it is made to hold 7 outcomes in 10). */
-  _kindNote(kind) {
+  _kindNote(/** @type {string} */ kind) {
     if (!KINDS[kind]) return [];
     const k = this._tallyAll()[3].kinds[kind];
     const held = k && k.n >= 100 && k.days >= 3 ? ` On such days the 15-minute band has held ${Math.round((k.inBand / k.n) * 100)} times in 100 (${k.n} checks over ${k.days} days); it is made to hold 70.` : " Its band has not been measured on enough such days yet.";
@@ -1032,8 +1031,8 @@ class Horizon {
   }
 
   /* --------------------------------------------------------------------------- the forecast for now */
-  _levels(fc, prevClose) {
-    const out = [];
+  _levels(/** @type {Fc} */ fc, /** @type {number} */ prevClose) {
+    /** @type {{ name: string, price: number }[]} */ const out = [];
     const px = fc.anchor.price;
     if (fc.day) {
       if (num(fc.day.high) && fc.day.high > px * 1.0004) out.push({ name: "Day high", price: fc.day.high });
@@ -1049,7 +1048,7 @@ class Horizon {
     return out;
   }
 
-  _evidence(symbol, now) {
+  _evidence(/** @type {string} */ symbol, /** @type {number} */ now) {
     const ev = {};
     try {
       const n = this.market.social && typeof this.market.social.forSymbol === "function" ? this.market.social.forSymbol(symbol) : null;
@@ -1066,15 +1065,15 @@ class Horizon {
     return ev;
   }
 
-  async _todayBars(symbol) {
+  async _todayBars(/** @type {string} */ symbol) {
     const rec = await this.market._recentBars(symbol);
-    const conv = (b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+    const conv = (/** @type {Bar} */ b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
     return { today: (rec.today || []).map(conv), prior: (rec.prior || []).map(conv) };
   }
 
   /** The profile of a stock the model has not studied (not in the NIFTY 100): from what is at hand. */
-  _fallbackProfile(prior, daily) {
-    const rets = [];
+  _fallbackProfile(/** @type {Bar[]} */ prior, /** @type {unknown[]} */ daily) {
+    /** @type {number[]} */ const rets = [];
     // 30 Dec 2026: a session's first bar is measured from its own open, as the trained profiles are. The bars of two sessions
     // were joined, so the overnight gap counted as one 5-minute move: after a 1.5% gap the usual move came out 1.6 times too
     // large (3.6 times after a 4% result-day gap), and every input, the forecast move and the band with it.
@@ -1090,8 +1089,11 @@ class Horizon {
     return { sigma: rms, day: ranges.length ? ranges.reduce((a, b) => a + b, 0) / ranges.length : rms * 15, beta: 1, vol: null };
   }
 
-  /** @returns the raw forecast pieces for a stock, or { reason } */
-  async _compute(symbol) {
+  /**
+   * @returns the raw forecast pieces for a stock, or { reason }
+   * @returns {Promise<ComputeResult>}
+   */
+  async _compute(/** @type {string} */ symbol) {
     const m = this._usable();
     if (!m) {
       const old = this.model();
@@ -1102,7 +1104,7 @@ class Horizon {
     const today = istDate(now);
     if (!this.isTradingDay(today)) return { reason: "The market is shut today; forecasts resume on the next trading day at 9:20.", closed: true };
     const { today: bars0, prior } = await this._todayBars(symbol);
-    const done = bars0.filter((b) => b.t + H.BAR <= now + 1000);
+    const done = bars0.filter((/** @type {TodayBarsTodayRow} */ b) => b.t + H.BAR <= now + 1000);
     const min = minuteOfDay(now);
     if (!done.length) return { reason: min < 9 * 60 + 15 ? "The market opens at 9:15; the first forecast comes at 9:20, after the first 5-minute bar." : "No finished 5-minute bar yet today; the first forecast comes at 9:20.", closed: min >= OPEN_TO };
     // continuous trading ends at 3:15 PM in a stock with a closing auction, at 3:30 PM in the rest (market/session.js)
@@ -1113,16 +1115,16 @@ class Horizon {
     const lastEnd = done[done.length - 1].t + H.BAR;
     if (now - lastEnd > 2 * H.BAR + 60000 && min < closeMin) return { reason: `Zerodha's 5-minute bars for this stock are late: the newest finished one ended at ${SESSION.clockOf(minuteOfDay(lastEnd))}. The forecast waits for fresh bars rather than forecasting from old ones.`, stale: true };
     const tail = done.slice(-3);
-    if (tail.length === 3 && tail.every((b) => b.h === b.l && !(b.v > 0))) return { reason: "No trades in this stock for the last 15 minutes (a halt, or locked at its price band): there is no movement to forecast.", stale: true };
+    if (tail.length === 3 && tail.every((/** @type {TodayBarsTodayRow} */ b) => b.h === b.l && !(b.v > 0))) return { reason: "No trades in this stock for the last 15 minutes (a halt, or locked at its price band): there is no movement to forecast.", stale: true };
     let daily = [];
     try {
-      daily = ((await this.market.daily(symbol)).candles || []).filter((c) => String(c.t).slice(0, 10) < today);
+      daily = ((await this.market.daily(symbol)).candles || []).filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < today);
     } catch (_) {
       /* the stored profile still stands */
     }
     const prof = (m.profiles || {})[symbol] || this._fallbackProfile(prior.length ? prior : done, daily);
     if (!prof) return { reason: "Too little price history on this stock for a forecast." };
-    const closes = daily.map((c) => c.c);
+    const closes = daily.map((/** @type {DayBar} */ c) => c.c);
     // 30 Dec 2026: yesterday's close is the price the model was TRAINED on: the close of the last 5-minute bar of the last
     // session (market/horizon dayStat). The daily candle's close is the exchange's official one (an average of the last half
     // hour), often 0.1–0.2% away, and the gap, the pivot and the CPR inputs were measured from it: a different scale from the
@@ -1140,7 +1142,7 @@ class Horizon {
     let mk = null;
     try {
       const ix = await this._todayBars(INDEX);
-      if (ix.today.length) mk = H.marketFromBars(ix.today.filter((b) => b.t + H.BAR <= now + 1000));
+      if (ix.today.length) mk = H.marketFromBars(ix.today.filter((/** @type {TodayBarsTodayRow} */ b) => b.t + H.BAR <= now + 1000));
     } catch (_) {
       mk = null; // without the index the market inputs stay at zero
     }
@@ -1190,7 +1192,7 @@ class Horizon {
     return { fc, rows, bars: done, ctx, evidence, tilt, bias, bias1, prevClose, now, flow, flowTilt: tilts ? tilts[H.HORIZONS.indexOf(3)] || 0 : 0, flowTilt1: tilts ? tilts[H.HORIZONS.indexOf(1)] || 0 : 0, marketMissing, late };
   }
 
-  _flowFor(symbol, endMs) {
+  _flowFor(/** @type {string} */ symbol, /** @type {number} */ endMs) {
     try {
       const f = typeof this.flow === "function" ? this.flow() : this.flow;
       return f && typeof f.tiltFor === "function" ? f.tiltFor(symbol, endMs) : null;
@@ -1200,10 +1202,10 @@ class Horizon {
   }
 
   /** The "why" list: which inputs pushed the 15-minute move, in words, biggest first. */
-  _why(fc, m, h) {
+  _why(/** @type {Fc} */ fc, /** @type {ModelOut} */ m, /** @type {number} */ h) {
     const k = H.tIndex(`r${h}`);
     if (k < 0 || !fc || !fc.x) return [];
-    const out = [];
+    /** @type {OutRow[]} */ const out = [];
     H.FEATURES.slice(1).forEach((f, i) => {
       const v = fc.x[f];
       const c = m.W[k][i + 1] * v * (m.slope ? m.slope[k] : 1);
@@ -1221,7 +1223,7 @@ class Horizon {
    * The forecast for one stock, with its record: what the Desk and Research show. Keeps the forecast in the record when
    * the bar is new, and asks nothing of Zerodha beyond the stock's own bars (shared for twenty seconds).
    */
-  async view(symbol) {
+  async view(/** @type {string} */ symbol) {
     if (!SYMBOL_RE.test(symbol)) throw new HorizonError("That is not a valid symbol.", "invalid");
     const now = this.now();
     this._opened.set(symbol, now);
@@ -1288,7 +1290,7 @@ class Horizon {
 
   /* --------------------------------------------------------------------------- the live-price update (8 Dec 2026) */
   /** The last traded price of a stock now, from the live stream or a quote (shared for a few seconds), or null. */
-  async _livePrice(symbol, now) {
+  async _livePrice(/** @type {string} */ symbol, /** @type {number} */ now) {
     if (!this.market || typeof this.market.quotes !== "function") return null;
     try {
       const r = await this.market.quotes([symbol]);
@@ -1328,7 +1330,7 @@ class Horizon {
    * headline only once the evening replay of the recorded sessions has proved it misses less than the bar's own forecast at
    * 5 and at 15 minutes; until then the bar's forecast leads and the update's record is shown beside it.
    */
-  async _withLive(view, entry, symbol, now) {
+  async _withLive(/** @type {View} */ view, /** @type {{ at: number, part: View, fc: Fc | null }} */ entry, /** @type {string} */ symbol, /** @type {number} */ now) {
     if (!view || !view.available || !entry || !entry.fc) return view;
     const out = { ...view, notes: [...(view.notes || [])] };
     let live = null;
@@ -1338,7 +1340,7 @@ class Horizon {
       live = null;
     }
     const svc = this._nowcastModel();
-    let record = null;
+    /** @type {SummaryOut | null} */ let record = null;
     let model = null;
     try {
       model = svc ? svc.model() : null;
@@ -1354,7 +1356,7 @@ class Horizon {
     }
     if (live && live.upper && live.price >= live.upper - 0.001) out.notes.push(`At its upper price band (₹${live.upper}): it cannot trade higher today, so no forecast goes above it.`);
     if (live && live.lower && live.price <= live.lower + 0.001) out.notes.push(`At its lower price band (₹${live.lower}): it cannot trade lower today, so no forecast goes below it.`);
-    let upd = null;
+    /** @type {UpdateOut | null} */ let upd = null;
     let why = "";
     if (!live) why = "No live price for this stock just now.";
     else if (live.stale) why = `No trade for ${Math.round(live.age / 60000)} minutes: the last price is not the price now.`;
@@ -1381,7 +1383,7 @@ class Horizon {
     if (!leads) return out;
     const head = H.headline(upd, now);
     const head5 = H.headline(upd, now, 2.5);
-    const shape = (hd, group) => {
+    const shape = (/** @type {HeadlineOut} */ hd, /** @type {string} */ group) => {
       if (!hd) return null;
       const call = H.callOf(hd);
       return {
@@ -1411,7 +1413,7 @@ class Horizon {
   }
 
   /** The grade line of an updated call: how often such a call was right on the replayed recorded sessions. */
-  _gradeLineNow(g, call) {
+  _gradeLineNow(/** @type {SummaryLong | SummaryShort} */ g, /** @type {CallOfOut} */ call) {
     if (!g || !call || !call.p) return null;
     const bin = (g.bins || []).find((b) => call.p >= b.lo && call.p < (b.hi >= 1 ? 1.0001 : b.hi));
     if (!bin || !bin.calls) return { statedP: call.p, calls: 0, acc: null, text: "Updated with the live price: the replayed record has almost no call this strong yet, so how reliable one is cannot be said — treat it as unproven." };
@@ -1419,7 +1421,7 @@ class Horizon {
   }
 
   /** The part of a view that does not need the market: the record and what has been learned. */
-  _baseView(symbol, m) {
+  _baseView(/** @type {string} */ symbol, /** @type {ModelOut | null} */ m) {
     const mine = [...this._recs().values()].filter((r) => r.symbol === symbol && r.settled).sort((a, b) => b.anchorEnd - a.anchorEnd);
     const st = m && m.stockStat ? m.stockStat[symbol] : null;
     return {
@@ -1436,7 +1438,8 @@ class Horizon {
     };
   }
 
-  _gradeLine(sum, call, h = null) {
+  /** @returns {GradeLineResult | null} */
+  _gradeLine(/** @type {SummariseEvalRow} */ sum, /** @type {CallOfOut} */ call, /** @type {number | null} */ h = null) {
     if (!sum || !call || !call.p) return null;
     // 30 Dec 2026: the live record first. The test on past sessions is of the model alone; what the screen shows also carries the
     // stock's own correction, the news, the order book and the trees, and only the live calls were made with all of it.
@@ -1447,9 +1450,10 @@ class Horizon {
     return { statedP: call.p, calls: bin.calls, acc: bin.acc, text: `When the model leaned this strongly (${Math.round(bin.lo * 100)}–${Math.round(bin.hi * 100)}%) on sessions it had not seen, it was right ${Math.round(bin.acc * 100)}% of the time (${bin.calls.toLocaleString("en-IN")} calls).` };
   }
 
-  _learning(m) {
+  /** @returns {Learning} */
+  _learning(/** @type {ModelOut | null} */ m) {
     if (!m || !m.W) return { trained: false };
-    const v = m.validation || {};
+    /** @type {Partial<NonNullable<typeof m.validation>>} */ const v = m.validation || {};
     return {
       trained: true,
       trainedAt: m.trainedAt,
@@ -1497,7 +1501,7 @@ class Horizon {
   }
 
   /** The contest between the candidate models: which is in use and how the others did on the same unseen rows. */
-  _contest(m) {
+  _contest(/** @type {Neu} */ m) {
     if (!m || !m.arena) return null;
     const tot = m.arena.se.map((r) => r.reduce((a, b) => a + b, 0));
     const ci = H.CANDIDATES.findIndex((c) => c.id === m.champion);
@@ -1505,41 +1509,41 @@ class Horizon {
     return {
       examples: m.arena.n,
       inUse: m.champion,
-      name: (H.CANDIDATES[ci] || {}).name || m.champion,
+      name: H.CANDIDATES[ci]?.name || m.champion,
       changed: m.changed || null,
       candidates: H.CANDIDATES.map((c, i) => ({ id: c.id, name: c.name, inUse: i === ci, moreErrorPct: best > 0 && tot[i] > 0 ? r2(((tot[i] - best) / best) * 100) : null })),
     };
   }
 
   /** How strongly each input moves the 15-minute call: its weight times how much the input usually varies (from the sums). */
-  _drivers(m, h = 3) {
+  _drivers(/** @type {Neu} */ m, /** @type {number} */ h = 3) {
     const k = H.tIndex(`r${h}`);
     const st = m.stats;
     if (k < 0 || !st || !st.w) return [];
     const D = H.D;
-    const out = [];
+    /** @type {{ key: string, effect: number }[]} */ const out = [];
     for (let i = 1; i < D; i += 1) {
       const mean = st.xtx[i] / st.w; // the first row of the sums is Σ x, because the first input is always 1
       const sd = Math.sqrt(Math.max(0, st.xtx[i * D + i] / st.w - mean * mean));
       const eff = m.W[k][i] * sd * (m.slope ? m.slope[k] : 1);
       if (num(eff) && Math.abs(eff) > 0.002) out.push({ key: H.FEATURES[i], effect: r4(eff) });
     }
-    return out.sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect));
+    return out.sort((/** @type {{ key: string, effect: number }} */ a, /** @type {{ key: string, effect: number }} */ b) => Math.abs(b.effect) - Math.abs(a.effect));
   }
 
   /**
    * What the forecaster has measured, in plain sentences: the same lines go on the board, into the learning record in the
    * database and into the trading-skills file every AI feature reads. Nothing here is a promise: each line is a count.
    */
-  _lessons(m) {
+  _lessons(/** @type {Neu} */ m) {
     if (!m || !m.W || !m.validation) return [];
-    const pct = (x, d = 1) => (num(x) ? `${(x * 100).toFixed(d)}%` : "—");
+    const pct = (/** @type {number} */ x, /** @type {number} */ d = 1) => (num(x) ? `${(x * 100).toFixed(d)}%` : "—");
     const v = m.validation;
     const h15 = (v.horizons || []).find((x) => x.h === 3) || {};
-    const strong = (h15.bins || []).filter((b) => b.lo >= 0.7);
-    const sCalls = strong.reduce((a, b) => a + b.calls, 0);
-    const sRight = strong.reduce((a, b) => a + b.right, 0);
-    const lines = [];
+    const strong = (h15.bins || []).filter((/** @type {SummariseEvalRowBin} */ b) => b.lo >= 0.7);
+    const sCalls = strong.reduce((/** @type {number} */ a, /** @type {SummariseEvalRowBin} */ b) => a + b.calls, 0);
+    const sRight = strong.reduce((/** @type {number} */ a, /** @type {SummariseEvalRowBin} */ b) => a + b.right, 0);
+    /** @type {string[]} */ const lines = [];
     lines.push(`Tested on ${(h15.n || 0).toLocaleString("en-IN")} examples from sessions it had not seen (${v.from} to ${v.to}, ${v.stocks} stocks): 15 minutes ahead the direction was right ${pct(h15.dirAcc)} of the time (a coin is 50%)${sCalls ? `; when it leaned 70% or more it was right ${pct(sRight / sCalls)} of ${sCalls.toLocaleString("en-IN")} calls` : ""}; its average miss was ${num(h15.missPct) ? h15.missPct.toFixed(3) : "—"}% against ${num(h15.naivePct) ? h15.naivePct.toFixed(3) : "—"}% for "no move"; its 70% band held ${pct(h15.coverage, 0)}.`);
     const c = this._contest(m);
     if (c) lines.push(`Model in use: ${c.name}. It missed least on ${c.examples.toLocaleString("en-IN")} unseen examples${c.candidates.filter((x) => !x.inUse && x.moreErrorPct != null).length ? ` (${c.candidates.filter((x) => !x.inUse && x.moreErrorPct != null).map((x) => `${x.name}: ${x.moreErrorPct >= 0 ? "+" : ""}${x.moreErrorPct}% error`).join("; ")})` : ""}. The contest is counted again every evening.`);
@@ -1549,16 +1553,16 @@ class Horizon {
       lines.push(on.length ? `Time-of-day experts are blended in: ${on.map((x) => `${x.minutes} min at ${Math.round(x.weight * 100)}% (error cut ${x.gainPct}%)`).join(", ")}.` : "Time-of-day experts (opening hour, midday, from 2:00 PM) did not beat the single model on unseen sessions, so they are not used.");
     }
     const tr = B.summaryOf(m.boost, H.TARGETS);
-    if (tr) lines.push(tr.inUse ? `Decision trees (gradient boosting on what the straight-line model still misses: thresholds, interactions, the time of day) are in use for ${tr.inUse} of ${tr.targets.length} forecasts: ${tr.targets.filter((t) => t.on).map((t) => `${t.target} error cut ${t.cutPct}%`).join(", ")} — measured on sessions they had not seen.` : "Decision trees were grown on what the model still misses, but on unseen sessions they did not cut the miss, so they are not used.");
+    if (tr) lines.push(tr.inUse ? `Decision trees (gradient boosting on what the straight-line model still misses: thresholds, interactions, the time of day) are in use for ${tr.inUse} of ${tr.targets.length} forecasts: ${tr.targets.filter((/** @type {SummaryOfTarget} */ t) => t.on).map((/** @type {SummaryOfTarget} */ t) => `${t.target} error cut ${t.cutPct}%`).join(", ")} — measured on sessions they had not seen.` : "Decision trees were grown on what the model still misses, but on unseen sessions they did not cut the miss, so they are not used.");
     if (m.stockCal) lines.push(m.stockCal.on ? `Each stock's own scale is in use (${Object.keys(m.stockCal.recs || {}).length} stocks): forecasts made with them missed less on unseen sessions.` : "Per-stock scales did not make the forecasts miss less on unseen sessions, so every stock is read with the pooled model alone.");
-    const words = {
+    /** @type {Record<string, string>} */ const words = {
       r1: "the last 5 minutes rose", r3: "the last 15 minutes rose", r6: "the last half hour rose", r12: "the last hour rose", fromOpen: "the price is above the open", gap: "it opened above yesterday's close", vwap: "the price is above VWAP", pos: "the price is high in the day's range", rsi: "RSI is high", vol: "volume is heavier than usual for the time", volDir: "heavy volume is behind a rise", vnow: "recent bars are wider than usual", tOpen: "it is the opening hour", tClose: "it is the closing hour", m3: "the market rose in the last 15 minutes", m6: "the market rose in the last half hour", prevDay: "yesterday was an up day", trend: "the last ten days drifted up",
       clv: "the last bar closed near its high", clv3: "the last three bars closed near their highs", wick: "the last bar was rejected from above (a long upper wick)", z20: "the price is stretched above its 20-bar mean", orb: "the price is above the opening range", r1sq: "the last bar was an unusually big rise", rsiX: "RSI is past 70", dHigh: "there is room left to the day's high", dLow: "the price is far above the day's low",
     };
-    const top = this._drivers(m).filter((d) => words[d.key]).slice(0, 6);
-    if (top.length) lines.push(`What moved the next 15 minutes most, measured (and the opposite holds for the opposite condition): ${top.map((d) => `when ${words[d.key]}, the price tends to be ${d.effect > 0 ? "higher" : "lower"} (strength ${Math.abs(d.effect).toFixed(3)})`).join("; ")}. Strength is in units of the stock's usual 5-minute move.`);
+    const top = this._drivers(m).filter((/** @type {{ key: string, effect: number }} */ d) => words[d.key]).slice(0, 6);
+    if (top.length) lines.push(`What moved the next 15 minutes most, measured (and the opposite holds for the opposite condition): ${top.map((/** @type {{ key: string, effect: number }} */ d) => `when ${words[d.key]}, the price tends to be ${d.effect > 0 ? "higher" : "lower"} (strength ${Math.abs(d.effect).toFixed(3)})`).join("; ")}. Strength is in units of the stock's usual 5-minute move.`);
     const days = this.docs.items(DAYS).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 10);
-    const accs = days.map((d) => (d.horizons.find((x) => x.h === 3) || {}).dirAcc).filter(num);
+    const accs = days.map((d) => d.horizons.find((/** @type {Shape3} */ x) => x.h === 3)?.dirAcc).filter(num);
     if (accs.length) lines.push(`The last ${accs.length} evening${accs.length === 1 ? "" : "s"} (every NIFTY 100 stock, each day forecast before it was learned): direction right ${pct(accs.reduce((a, b) => a + b, 0) / accs.length)} on average, best day ${pct(Math.max(...accs))}, worst ${pct(Math.min(...accs))}.`);
     const ss = Object.entries(m.stockStat || {}).filter(([, s]) => s.n >= 300).map(([sym, s]) => ({ sym, acc: s.hit / (s.moved ?? s.n) }));
     if (ss.length >= 8) {
@@ -1570,11 +1574,11 @@ class Horizon {
   }
 
   /** Keep what was learned: a record in the database, and the findings in the trading-skills file the AI features read. */
-  _teach(m, kind, extra = {}) {
+  _teach(/** @type {Neu} */ m, /** @type {string} */ kind, /** @type {{ days?: string[] }} */ extra = {}) {
     const lessons = this._lessons(m);
     const at = iso(this.now());
     try {
-      const h15 = ((m.validation || {}).horizons || []).find((x) => x.h === 3) || {};
+      const h15 = (m.validation?.horizons || []).find((x) => x.h === 3) || {};
       this.docs.putItems(LEARNING, [{ id: `${at}|${kind}`, at, kind, lastDate: m.lastDate, examples: m.rows, champion: m.champion, contest: this._contest(m), experts: this._experts(m), stockScales: m.stockCal ? { on: Boolean(m.stockCal.on), se: m.stockCal.se } : null, bandScale: m.bandScale, slope: m.slope, tested15: { dirAcc: h15.dirAcc, missPct: h15.missPct, naivePct: h15.naivePct, coverage: h15.coverage }, drivers: this._drivers(m).slice(0, 12), lessons, ...extra }]);
       const all = this.docs.items(LEARNING).sort((a, b) => (a.at < b.at ? 1 : -1));
       if (all.length > 200) this.docs.removeItems(LEARNING, all.slice(200).map((r) => r.id));
@@ -1592,7 +1596,7 @@ class Horizon {
   }
 
   /** The time-of-day experts: how far each horizon's forecast leans on them, and what that was measured to gain. */
-  _experts(m) {
+  _experts(/** @type {Neu} */ m) {
     const seg = m && m.seg;
     if (!seg || !seg.alpha) return null;
     const ev = seg.evidence;
@@ -1608,8 +1612,11 @@ class Horizon {
   }
 
   /* --------------------------------------------------------------------------- keeping and scoring */
-  /** The price on the stream at this moment, kept beside the bar's close (no request is made for it): the bench judges a lean from it. */
-  _seen(symbol) {
+  /**
+   * The price on the stream at this moment, kept beside the bar's close (no request is made for it): the bench judges a lean from it.
+   * @returns {{ lp?: undefined }}
+   */
+  _seen(/** @type {string} */ symbol) {
     try {
       const t = this.market && typeof this.market._liveQuote === "function" ? this.market._liveQuote(symbol) : null;
       return t && num(t.last) && t.last > 0 ? { lp: t.last } : {};
@@ -1618,15 +1625,15 @@ class Horizon {
     }
   }
 
-  _keep(symbol, r, now) {
+  _keep(/** @type {string} */ symbol, /** @type {ComputeOut} */ r, /** @type {number} */ now) {
     const fc = r.fc;
     if (this._anchor.get(symbol) === fc.anchor.end || !settled(fc.anchor.end, now)) return;
     this._anchor.set(symbol, fc.anchor.end);
     const id = `${istDate(now)}|${symbol}|${fc.anchor.end}`;
     if (this._recs().has(id)) return;
-    const horizons = {};
+    /** @type {Record<string, HorizonT2>} */ const horizons = {};
     for (const [h, x] of Object.entries(fc.horizons)) horizons[h] = { price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, at: x.at };
-    const reach = {};
+    /** @type {Record<string, { up: number, down: number }>} */ const reach = {};
     for (const [h, x] of Object.entries(fc.reach)) reach[h] = { up: x.up.price, down: x.down.price };
     const rec = { id, date: istDate(now), symbol, anchorEnd: fc.anchor.end, madeAt: iso(now), price: fc.anchor.price, ...this._seen(symbol), sigma: fc.sigma, bucket: fc.bucket, horizons, reach, evidence: r.evidence, tilt: r4(r.tilt), bias: r4(r.bias), bias1: r4(r.bias1 || 0), flowTilt: r4(r.flowTilt || 0), flowTilt1: r4(r.flowTilt1 || 0), flow: r.flow && r.flow.read ? { imb: r.flow.read.imb, oi15: r.flow.read.oi15Pct } : null, settled: false, actual: null, ...(r.kind ? { kind: r.kind } : {}) };
     this._rev = (this._rev || 0) + 1;
@@ -1642,7 +1649,7 @@ class Horizon {
     }
   }
 
-  _row(r) {
+  _row(/** @type {Shape4} */ r) {
     const a = (r.actual || {})[3] || (r.actual || {})[4] || null;
     const f = r.horizons[3] || r.horizons[4] || null;
     return { at: iso(r.anchorEnd), price: r.price, forecast: f ? f.price : null, actual: a ? a.price : null, missPct: a ? a.miss : null, inBand: a ? a.inBand : null, right: a ? a.right : null, pUp: f ? f.pUp : null, v5: this._check(r, 1), v15: this._check(r, 3) };
@@ -1650,7 +1657,7 @@ class Horizon {
 
   /* --------------------------------------------------------------------------- the check: was each forecast right? */
   /** One kept forecast at one horizon, with what happened and the verdict (null until its time has come). */
-  _check(r, h) {
+  _check(/** @type {Shape4} */ r, /** @type {number} */ h) {
     const f = (r.horizons || {})[h];
     const a = (r.actual || {})[h];
     const v = H.verdictOf(f, a);
@@ -1660,7 +1667,7 @@ class Horizon {
   /** The check's totals over every stock followed (kept until the record changes). */
   _tallyAll() {
     if (this._tally && this._tally.rev === (this._checkedRev || 0)) return this._tally.v; // only a check changes it, not each forecast kept
-    const v = {};
+    /** @type {Record<string, Shape6>} */ const v = {};
     for (const h of H.HORIZONS) v[h] = { n: 0, ok: 0, checked: 0, inBand: 0, kinds: {}, bins: H.BINS.slice(0, -1).map((lo, b) => ({ lo, hi: Math.min(1, H.BINS[b + 1]), calls: 0, right: 0, days: new Set() })) };
     for (const r of this._recs().values()) {
       if (!r.settled || !r.actual) continue;
@@ -1698,9 +1705,9 @@ class Horizon {
    * the count of the last twenty, the count over every stock, and what the last check taught.
    * @param mine the stock's settled records, newest first
    */
-  _checks(symbol, mine) {
+  _checks(/** @type {string} */ symbol, /** @type {Shape4[]} */ mine) {
     const all = this._tallyAll();
-    const side = (h) => {
+    const side = (/** @type {number} */ h) => {
       const list = mine.map((r) => this._check(r, h)).filter(Boolean);
       const l20 = list.slice(0, 20);
       const leaned = l20.filter((x) => x.side);
@@ -1723,8 +1730,8 @@ class Horizon {
     let learned = null;
     if (taught) {
       const L = taught.learned;
-      const sg = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(3)}σ`;
-      const moved = (p) => (Math.abs(p[1] - p[0]) < 0.0005 ? `stays ${sg(p[1])}` : `moved ${sg(p[0])} → ${sg(p[1])}`);
+      const sg = (/** @type {number} */ x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(3)}σ`;
+      const moved = (/** @type {number[]} */ p) => (Math.abs(p[1] - p[0]) < 0.0005 ? `stays ${sg(p[1])}` : `moved ${sg(p[0])} → ${sg(p[1])}`);
       learned = {
         at: iso(taught.anchorEnd),
         n: L.n,
@@ -1741,11 +1748,11 @@ class Horizon {
     const now = this.now();
     const due = [...this._recs().values()].filter((r) => !r.settled && !r.void && now >= r.anchorEnd - H.BAR + (H.MAXH + 1) * H.BAR + 20000);
     if (!due.length) return 0;
-    const bySym = new Map();
+    /** @type {Map<string, Shape4[]>} */ const bySym = new Map();
     for (const r of due) (bySym.get(r.symbol) || bySym.set(r.symbol, []).get(r.symbol)).push(r);
     let scored = 0;
     const today = istDate(now);
-    const just = []; // the records checked in this pass
+    /** @type {Shape4[]} */ const just = []; // the records checked in this pass
     const m0 = this._usable();
     const was = JSON.parse(JSON.stringify((m0 && m0.live && m0.live.bias) || {})); // each stock's correction before this pass
     for (const [sym, list] of bySym) {
@@ -1820,16 +1827,16 @@ class Horizon {
     const m = this._usable();
     if (!m) return;
     const recs = [...this._recs().values()].filter((r) => r.settled && r.actual && r.actual[3] && r.horizons[3]);
-    const bias = {};
-    const by = new Map();
+    /** @type {Record<string, Bia>} */ const bias = {};
+    /** @type {Map<string, Shape4[]>} */ const by = new Map();
     for (const r of recs) (by.get(r.symbol) || by.set(r.symbol, []).get(r.symbol)).push(r);
     for (const [s, list] of by) {
       let sum = 0;
       let sq = 0;
       // σ units: + the price went higher than the model alone said (the forecast shown also carried the bias and the tilt)
-      const days = new Map(); // session → { s: the sum of its misses, n }
-      const days1 = new Map();
-      const into = (m_, date, e) => {
+      /** @type {Map<string, { s: number, n: number }>} */ const days = new Map(); // session → { s: the sum of its misses, n }
+      /** @type {Map<string, { s: number, n: number }>} */ const days1 = new Map();
+      const into = (/** @type {Map<string, { s: number, n: number }>} */ m_, /** @type {string} */ date, /** @type {number} */ e) => {
         const d = m_.get(date) || { s: 0, n: 0 };
         d.s += e;
         d.n += 1;
@@ -1874,14 +1881,14 @@ class Horizon {
     // where news says nothing. Now each stock-day is one observation (its mean reading, its mean miss); thirty of them over five
     // sessions are the least, and the slope must stand three standard errors from zero. And the second reading is fitted on
     // what the first leaves over: fitted apart on the same miss, two readings that agree were each given the whole effect.
-    const tilt = {};
-    const tiltTest = {};
-    const explained = new Map(); // forecast id → what the readings fitted so far already account for
+    /** @type {Record<string, number>} */ const tilt = {};
+    /** @type {Record<string, News>} */ const tiltTest = {};
+    /** @type {Map<string, number>} */ const explained = new Map(); // forecast id → what the readings fitted so far already account for
     for (const key of ["news", "aiLive"]) {
       let se = 0;
       let see = 0;
       let n = 0;
-      const cells = new Map(); // "stock|session" → { e, res, n }
+      /** @type {Map<string, unknown>} */ const cells = new Map(); // "stock|session" → { e, res, n }
       for (const r of recs) {
         const e = r.evidence && r.evidence[key];
         if (!num(e)) continue;
@@ -1927,8 +1934,11 @@ class Horizon {
     this._saveModel(m);
   }
 
-  /** Counts from the forecasts that were really made (all stocks, or one). */
-  _liveStats(symbol = null) {
+  /**
+   * Counts from the forecasts that were really made (all stocks, or one).
+   * @returns {LiveStatsResult}
+   */
+  _liveStats(/** @type {string | null} */ symbol = null) {
     const recs = [...this._recs().values()].filter((r) => r.settled && r.actual && r.actual[3] && (!symbol || r.symbol === symbol));
     if (!recs.length) return { n: 0 };
     let hit = 0;
@@ -1966,7 +1976,7 @@ class Horizon {
       trained: Boolean(m),
       learning: this._learning(m),
       validation: m && m.validation ? m.validation : null,
-      days: days.map((d) => ({ date: d.date, rows: d.rows, bandScale: d.bandScale, h15: d.horizons.find((x) => x.h === 3) || null, h30: d.horizons.find((x) => x.h === 6) || null })),
+      days: days.map((d) => ({ date: d.date, rows: d.rows, bandScale: d.bandScale, h15: d.horizons.find((/** @type {Shape3} */ x) => x.h === 3) || null, h30: d.horizons.find((/** @type {Shape3} */ x) => x.h === 6) || null })),
       live: this._liveStats(),
       job: this.jobView(),
       history: h ? { stocks: h.status().stocks, expected: h.status().expected, sessions: h.status().sessions, to: h.status().to } : null,
@@ -1974,7 +1984,10 @@ class Horizon {
     };
   }
 
-  /** What is waiting: a (re)training, or sessions in the stored history that the model has not learned yet. For the supervisor. */
+  /**
+   * What is waiting: a (re)training, or sessions in the stored history that the model has not learned yet. For the supervisor.
+   * @returns {PendingResult}
+   */
   pending() {
     const busy = Boolean(this._job && !this._job.finishedAt);
     const h = this._historyStore();
@@ -1998,7 +2011,7 @@ class Horizon {
     const opened = [...this._opened].filter(([, at]) => at >= since).sort((a, b) => b[1] - a[1]);
     const set = new Set(opened.slice(0, 5).map(([s]) => s));
     try {
-      (this.market.watchlist ? this.market.watchlist() : []).forEach((s) => set.add(s));
+      (this.market.watchlist ? this.market.watchlist() : []).forEach((/** @type {string} */ s) => set.add(s));
     } catch (_) {
       /* no watchlist */
     }
@@ -2072,7 +2085,7 @@ class Horizon {
   }
 
   /** The index's year has arrived since a model was trained without it: it is trained once more, on the series it reads live. */
-  _indexCame(m, h) {
+  _indexCame(/** @type {ReadOut} */ m, /** @type {Shape5} */ h) {
     if (!m || !m.W || m.market === INDEX || !this.index || typeof this.index.sessions !== "function") return false;
     const st = h.status();
     return st.sessions >= 60 && this.index.sessions() >= st.sessions * 0.95;
@@ -2095,3 +2108,98 @@ class Horizon {
 }
 
 module.exports = { Horizon, COLLECTION, DAYS, MODEL, LEARNING, SECTION, keepOldModel };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./robot/history").HistoryStore>} HistoryStore */
+/** @typedef {import("./types/records").Stored} ReadOut */
+/** @typedef {import("./market/boost").GrowTreeOut} GrowTreeOut */
+/** @typedef {import("./market/boost").SummaryOfOut} SummaryOfOut */
+/** @typedef {import("./market/boost").SummaryOfTarget} SummaryOfTarget */
+/** @typedef {import("./market/flow").BookNowLean} BookNowLean */
+/** @typedef {import("./market/horizon").CallOfOut} CallOfOut */
+/** @typedef {import("./market/horizon").DayStatOut} DayStatOut */
+/** @typedef {import("./market/horizon").EmptyEvalOut} EmptyEvalOut */
+/** @typedef {import("./market/horizon").HeadlineOut} HeadlineOut */
+/** @typedef {import("./market/horizon").ProfileOut} ProfileOut */
+/** @typedef {import("./market/horizon").SummariseEvalRowBin} SummariseEvalRowBin */
+/** @typedef {import("./market/horizon").SummariseEvalRow} SummariseEvalRow */
+/** @typedef {import("./market/horizon").ToJSONOut} ToJSONOut */
+/** @typedef {import("./market/horizon").TouchTableRow} TouchTableRow */
+/** @typedef {import("./market/nowcast").SummaryLong} SummaryLong */
+/** @typedef {import("./market/nowcast").SummaryOut} SummaryOut */
+/** @typedef {import("./market/nowcast").SummaryShort} SummaryShort */
+/** @typedef {import("./market/nowcast").UpdateOut} UpdateOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {NonNullable<NonNullable<ReturnType<Horizon["_flowFor"]>>["read"]>} FlowForRead */
+/** @typedef {NonNullable<ReturnType<Horizon["_historyStore"]>>} HistoryStoreOut */
+/** @typedef {NonNullable<Awaited<ReturnType<Horizon["_compute"]>>> & { kind: string }} ComputeOut */
+/** @typedef {{ stocks: number, expected?: number, sessions: number, to: string | null, current?: number, deep?: number, bars?: number, kb?: number, from?: string | null, fullTo?: string | null, asOf?: string, complete?: boolean, upToDate?: boolean, membership?: string, again?: number, jumps?: number, running?: boolean, job?: null, error?: string }} St */
+/** @typedef {{ stocks: number, sessions: number, to: string, running?: boolean, expected?: number }} Status */
+/** @typedef {{ version: number, champion: string, Wall: number[][][], arena: { n: number, se: number[][] }, stockCal: StockCal, trainedAt: string, lastDate: string, stats: ToJSONOut, W: number[][], resSd: number[][], z70: number[], slope: number[], bandScale: number, recipe: number, market: string, bandT?: number[][], bandK?: number[], temp?: number[], tempEv?: { n: number, ll: number[][] }, profiles: Record<string, Profile>, seg: Seg, live: Live, validation: Validation, learned: { days: number, lastAt: string | null, last?: string }, touch: number[][][][], rows: number, boost: Boost, changed?: null, stockStat?: Record<string, StockStat> }} Neu */
+/** @typedef {{ on: boolean, recs: Record<string, { pp: number, pa: number }>, se: number[], n: number }} StockCal */
+/** @typedef {{ sigma: number, day: number, beta: number, vol: number[], closes: ((string | number)[])[], n: number, lastDate: string }} Profile */
+/** @typedef {{ stats: ToJSONOut[], W: (number[][] | null)[], alpha: number[], evidence: { n: number, se: number[][] } }} Seg */
+/** @typedef {{ bias: Record<string, Bia>, tilt: { news?: number, aiLive?: number }, n: number, tiltTest?: { news: News, aiLive: News }, at: string }} Live */
+/** @typedef {{ n: number, bias: number, n1: number, b1: number, raw: number, raw1: number, t: number, t1: number, days: number, tDays: number, tDays1: number }} Bia */
+/** @typedef {{ checks: number, stockDays: number, sessions: number, t: number, on: boolean }} News */
+/** @typedef {{ from: string, to: string, trainTo: string, sessions: number, stocks: number, examples: number, horizons: SummariseEvalRow[], pooled: { h: number, skill: number, dirAcc: number }[], recipe: number, split?: string, scales?: string, choose?: number, measure?: number, chooseSessions?: number, measureSessions?: number }} Validation */
+/** @typedef {{ on: boolean[], trees: GrowTreeOut[][], record: RecordRow[], trainedRows: number, features: number, trainedAt: string, guard?: { n: number, se0: number[], se1: number[] } }} Boost */
+/** @typedef {{ trees: number, gainPick: number, gainJudge: number, judged: number, on: boolean }} RecordRow */
+/** @typedef {{ n: number, hit: number, miss: number, naive: number, moved: number }} StockStat */
+/** @typedef {{ version: number, recipe: number, boost: Boost | null, W: number[][], validation: { horizons: { h: number, skill: number, dirAcc: number }[] } }} Shape */
+/** @typedef {{ read?: FlowForRead, on?: boolean, tilts?: number[] | null, gain?: number | null, evidence: number, at: string, buyShare?: number, imb?: number, oi15Pct?: number, position?: string, inUse?: boolean, tilt?: number, gain15?: number | null, scored?: number, available?: boolean, pressure?: number, label?: string, buyTotal?: number, sellTotal?: number, deltaRatio60Pct?: number, volume60?: number, lean?: BookNowLean, wall?: null, spread?: number, bid?: number, ask?: number, spreadTicks?: number, snapshot?: () => unknown }} Flow */
+/** @typedef {{ market: MarketService, docs: FileDocs, history: () => HistoryStore, universe: () => string[], ai?: AiService | null, playbook?: Playbook | null, flow?: Flow | null, guard?: boolean | null, index?: ({ bars: () => unknown, sync: () => Promise<void>, sessions: () => unknown }) | null, isTradingDay?: (d: string) => boolean, kindOf?: ((symbol: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ x: Float64Array, y: Float64Array | null, s: number, bucket: number, sym: string, t?: number, price?: number, sigma: number, hi?: number, lo?: number, vwap?: number, date: string }} Row2 */
+/** @typedef {NonNullable<ReturnType<Horizon["model"]>>} ModelOut */
+/** @typedef {{ sigma: number, day: number, beta: number, vol: number[], prevClose: number, prevDayRet: number | null, trend: number, mkt: Float64Array | null, prevHigh: number, prevLow: number, noise: Float64Array, tod: Float64Array, closeSlot: number }} Ctx */
+/** @typedef {{ anchor: Anchor, sigma: number, bucket: number, x: Shape2, horizons: Record<string, HorizonT2>, reach: Record<string, Reach>, levels: Level[], day: { high: number, low: number, vwap: number } }} Fc */
+/** @typedef {{ t: number, end: number, price: number, slot: number }} Anchor */
+/** @typedef {{ r1: number, r3: number, r6: number, r12: number, fromOpen: number, gap: number, vwap: number, pos: number, rsi: number, vol: number, volDir: number, vnow: number, tOpen: number, tClose: number, m3: number, m6: number, prevDay: number, trend: number, clv: number, clv3: number, wick: number, z20: number, orb: number, r1sq: number, rsiX: number, dHigh: number, dLow: number, orb5: number, noise: number, mom30: number, tod1: number, tod3: number, rs: number, ema: number, er: number, pivot: number, pdx: number, cpr: number, gapGo: number, vwSide: number, sqz: number }} Shape2 */
+/** @typedef {{ h: number, minutes?: number, at: string | number, pct: number, price: number, low: number, high: number, pUp?: number, sd?: number, z?: number }} HorizonT2 */
+/** @typedef {{ h: number, minutes: number, up: { pct: number, price: number, sd: number }, down: { pct: number, price: number, sd: number } }} Reach */
+/** @typedef {{ name: string, price: number, side: string, distPct: number, p15: number, p30: number }} Level */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Horizon["_todayBars"]>>>["today"]>[number]} TodayBarsTodayRow */
+/** @typedef {{ symbol: string, trained?: boolean, live?: LiveStatsOut, own?: LiveStatsOut, stock?: BaseViewStock | null, history?: RowOut[], checks?: ChecksOut, learning?: Learning, rule?: string, available: boolean, reason: string, closed: boolean, studied?: boolean, asOf?: string, anchor: { at: string, price: number }, sigmaPct?: number, headline?: Headline, headline5?: Headline, horizons?: HorizonT2[], reach: Reach2[], levels?: Level[], day?: { high: number, low: number, vwap: number }, why?: WhyRow[], why5?: WhyRow[], evidence: Evidence, flow?: Flow | null, notes?: string[] }} View */
+/** @typedef {NonNullable<ReturnType<Horizon["_liveStats"]>>} LiveStatsOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<Horizon["_baseView"]>>["stock"]>} BaseViewStock */
+/** @typedef {NonNullable<ReturnType<Horizon["_row"]>>} RowOut */
+/** @typedef {NonNullable<ReturnType<Horizon["_checks"]>>} ChecksOut */
+/** @typedef {{ trained: boolean, trainedAt?: string, lastDate?: string, examples?: number, daysLearned?: number, lastLearnedAt?: string | null, stocks?: number, sessions?: number, testedFrom?: string, testedTo?: string, bandScale?: number, recipe?: number, bandK?: number[], temp?: number[], nowcast?: SummaryOut | null, experts?: ExpertsOut, contest?: ContestOut, trees?: SummaryOfOut, stockScales?: { on: boolean, stocks: number, gainPct: number }, market?: string, touch?: TouchTableRow[], lessons?: string[], live?: Live2 }} Learning */
+/** @typedef {NonNullable<ReturnType<Horizon["_experts"]>>} ExpertsOut */
+/** @typedef {NonNullable<ReturnType<Horizon["_contest"]>>} ContestOut */
+/** @typedef {{ n: number, tilt: { news?: number, aiLive?: number }, tiltTest: { news: News, aiLive: News } | null, corrected: Corrected }} Live2 */
+/** @typedef {{ stocks: number, at15: number, at5: number, sessionsMost: number }} Corrected */
+/** @typedef {{ minutesAhead: number, at: string, h: number, price: number, pct: number, low: number, high: number, pUp: number, sdPct: number, call: CallOfOut, reach: Reach2, grade: GradeLineOut, cost: CostOfOut }} Headline */
+/** @typedef {{ minutes: number, up: { pct: number, price: number, sd: number }, down: { pct: number, price: number, sd: number } }} Reach2 */
+/** @typedef {NonNullable<ReturnType<Horizon["_gradeLine"]>>} GradeLineOut */
+/** @typedef {NonNullable<ReturnType<typeof costOf>>} CostOfOut */
+/** @typedef {NonNullable<ReturnType<Horizon["_why"]>>[number]} WhyRow */
+/** @typedef {{ news: null, aiLive: null, tilt: number, bias: number }} Evidence */
+/** @typedef {{ h: number, minutes: number, n: number, dirAcc: number, skill: number, missPct: number, naivePct: number, coverage: number, bins: Bin[] }} Shape3 */
+/** @typedef {{ lo: number, hi: number, calls: number, right: number, acc: number | null }} Bin */
+/** @typedef {{ id: string, date: string, symbol: string, anchorEnd: number, madeAt?: string, price?: number, sigma: number, bucket: number, horizons: ({ pct: number } | null)[] | Record<string, HorizonT2>, reach: Record<string, { up: number, down: number }>, evidence: { news?: number, aiLive?: number }, tilt?: number, bias?: number, bias1?: number, flowTilt?: number, flowTilt1?: number, flow?: Flow | null, settled?: boolean, actual: ({ pct: number } | null)[] | Record<string, Actual>, kind: string, learned?: { n: number, b5: number[], b15: number[] }, void?: boolean }} Shape4 */
+/** @typedef {{ price: number, pct: number, high: number, low: number, miss: number, inBand: boolean, right: boolean }} Actual */
+/** @typedef {{ record: (s: string) => { id: string }, bars: (s: string) => Bar[], status: () => Status, needs: () => unknown[], sync: () => Promise<unknown> }} Shape5 */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Horizon["_compute"]>>>["ctx"]>} ComputeCtx */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Horizon["model"]>>["seg"]>["evidence"]>} ModelSegEvidence */
+/** @typedef {NonNullable<ReturnType<Horizon["_evidence"]>>} EvidenceOut */
+/** @typedef {NonNullable<Awaited<ReturnType<Horizon["_livePrice"]>>>} LivePriceOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<Horizon["_experts"]>>["ready"]>[number]} ExpertsReadyRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<Horizon["_experts"]>>["horizons"]>[number]} ExpertsHorizon */
+/** @typedef {NonNullable<ReturnType<Horizon["board"]>>} BoardOut */
+/** @typedef {{ prevClose: number, prevHigh: number, prevLow: number, noise: Float64Array, tod: Float64Array }} Ctx2 */
+/** @typedef {{ id: string, date: string, at: string, stocks: number, rows: number, bandScale: number, horizons: SummariseEvalRow[], bandK: number[], asShown: { h: number, coverage: number, bins: SummariseEvalRowBin[] }[] }} DayRecord */
+/** @typedef {{ key: string, pushSigma: number, side: string, text: string }} OutRow */
+/** @typedef {{ n: number, ok: number, checked: number, inBand: number, kinds: { results?: { n: number, inBand: number, days: number } }, bins: Bin[] }} Shape6 */
+/** @typedef {{ rows: number, sessions: number, stocks: number, validation: Validation, kept?: undefined, why?: undefined }} TrainResult */
+/** @typedef {{ fc?: Fc, rows?: Row2[], bars?: TodayBarsTodayRow[], ctx?: Ctx, evidence?: EvidenceOut, tilt?: number, bias?: number, bias1?: number, prevClose?: number, now?: number, flow?: FlowForOut | null, flowTilt?: number, flowTilt1?: number, marketMissing?: boolean, late?: boolean, reason?: string, stale?: boolean, closed?: undefined, kind?: string }} ComputeResult */
+/** @typedef {NonNullable<ReturnType<Horizon["_flowFor"]>>} FlowForOut */
+/** @typedef {{ statedP: number, calls: number, acc: number, text: string, from?: undefined }} GradeLineResult */
+/** @typedef {{ n: number, dirAcc?: number, coverage?: number, missPct?: number, naivePct?: number, strongN?: number, strongAcc?: null }} LiveStatsResult */
+/** @typedef {{ busy: boolean, train: boolean, learn: boolean, to: string | null, lastDate: string | null }} PendingResult */

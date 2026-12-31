@@ -17,18 +17,18 @@
 
 const V = require("./validate");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const rs = (x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fail = (message, code = "invalid", status = 409) => Object.assign(new Error(message), { code, status });
+const { num } = require("../figures");
+const rs = (/** @type {unknown} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fail = (/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 409) => Object.assign(new Error(message), { code, status });
 const DONE = new Set(["COMPLETE", "REJECTED", "CANCELLED"]);
 const WAITING = new Set(["OPEN", "TRIGGER PENDING", "PLACED", "MODIFIED", "OPEN PENDING", "MODIFY PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED"]);
 const PARTIAL_MS = 10000; // a part-filled entry gets this long for the rest: until then the filled part has no stop
 
-const legOf = (card) => (card && Array.isArray(card.legs) ? card.legs[0] : null);
-const isLong = (leg) => leg.role === "long" || leg.role === "add_long";
+const legOf = (/** @type {FinishCard} */ card) => (card && Array.isArray(card.legs) ? card.legs[0] : null);
+const isLong = (/** @type {FinishCardLeg} */ leg) => leg.role === "long" || leg.role === "add_long";
 
 /** The signed quantity really held now, or null when it cannot be read. */
-async function heldOf(book, symbol) {
+async function heldOf(/** @type {Book} */ book, /** @type {string} */ symbol) {
   try {
     const p = V.misPositions(await book.positions()).find((x) => x.symbol === symbol);
     return p ? Number(p.quantity) || 0 : 0;
@@ -37,8 +37,8 @@ async function heldOf(book, symbol) {
   }
 }
 
-/** @param order { shotId, symbol, side: "BUY"|"SELL", quantity, price, stop, mode: "live"|"paper" } exactly as the popup showed it */
-async function take(e, order, by = "") {
+/** @param order - { shotId, symbol, side: "BUY"|"SELL", quantity, price, stop, mode: "live"|"paper" } exactly as the popup showed it */
+async function take(/** @type {ChatTrade} */ e, /** @type {Order} */ order, /** @type {string} */ by = "") {
   const mode = e.mode();
   if (order.mode !== mode) throw fail(`The Trading switch changed since this was shown (it was ${order.mode === "live" ? "LIVE" : "SIMULATED"}). Nothing was sent.`, "mode_changed");
   return e._withAccount(async () => {
@@ -63,30 +63,30 @@ async function take(e, order, by = "") {
   });
 }
 
-function cardOf(e, cardId, by = null) {
+function cardOf(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @type {string | null} */ by = null) {
   const card = e._cards.get(String(cardId || ""));
   if (!card || !card.shot || (by !== null && card.by && card.by !== by)) throw fail("There is no such shot.", "not_found", 404);
   return card;
 }
 
 /** Reads the book once and carries what it says through the same door as the live stream. */
-async function readBook(e, card) {
+async function readBook(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card) {
   const leg = legOf(card);
   await e.refresh(card.id).catch(() => {});
   const extra = [leg.half, leg.close].filter((x) => x && x.orderId && !DONE.has(x.status));
   if (!extra.length) return;
   const orders = await e._book(card.simulated ? "paper" : "live").orders();
   for (const x of extra) {
-    const o = orders.find((y) => y.id === x.orderId);
+    const o = orders.find((/** @type {ShapeOut | CopyRow} */ y) => y.id === x.orderId);
     if (o) Object.assign(x, { status: o.status, filled: Number(o.filled) || 0, average: Number(o.average) || 0, message: o.message || "" });
   }
 }
 
-const asModify = (leg, stop, after) => ({ variety: "regular", orderId: stop.orderId, symbol: leg.symbol, last: null, before: { type: "SL-M", quantity: stop.quantity, price: null, trigger: stop.trigger }, after: { type: "SL-M", price: null, quantity: stop.quantity, trigger: stop.trigger, ...after } });
-const stopRests = (leg) => Boolean(leg.stop && leg.stop.orderId && WAITING.has(leg.stop.status));
+const asModify = (/** @type {FinishCardLeg} */ leg, /** @type {Stop} */ stop, /** @type {{ quantity?: number, trigger?: number }} */ after) => ({ variety: "regular", orderId: stop.orderId, symbol: leg.symbol, last: null, before: { type: "SL-M", quantity: stop.quantity, price: null, trigger: stop.trigger }, after: { type: "SL-M", price: null, quantity: stop.quantity, trigger: stop.trigger, ...after } });
+const stopRests = (/** @type {FinishCardLeg} */ leg) => Boolean(leg.stop && leg.stop.orderId && WAITING.has(leg.stop.status));
 
 /** Changes the resting stop. A failure is told, never swallowed: the old stop still rests. */
-async function moveStop(e, card, after, why) {
+async function moveStop(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card, /** @type {{ quantity?: number, trigger?: number }} */ after, /** @type {string} */ why) {
   const leg = legOf(card);
   const book = e._book(card.simulated ? "paper" : "live");
   leg.stop.moves = (leg.stop.moves || 0) + 1;
@@ -101,7 +101,7 @@ async function moveStop(e, card, after, why) {
  * One look at a shot under way. @returns its plain state (view)
  * @param read  also read the order book (the live stream says most things by itself)
  */
-async function look(e, cardId, { fillMs = 45000, read = false } = {}) {
+async function look(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @type {{ fillMs?: number, read?: boolean }} */ { fillMs = 45000, read = false } = {}) {
   const card = cardOf(e, cardId);
   const leg = legOf(card);
   const pending = [leg.half, leg.close].some((x) => x && x.orderId && !DONE.has(x.status));
@@ -169,7 +169,7 @@ async function look(e, cardId, { fillMs = 45000, read = false } = {}) {
 }
 
 /** On paper a stop is withdrawn before a close; when the close does not fill it goes back. */
-async function stopBack(e, card) {
+async function stopBack(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card) {
   const leg = legOf(card);
   const held = await heldOf(e._book("paper"), leg.symbol);
   if (!held) return;
@@ -178,7 +178,7 @@ async function stopBack(e, card) {
 }
 
 /** Guards every follow-up press: one at a time, and only while the position it is about is open. */
-async function followUp(e, cardId, by, fn) {
+async function followUp(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @type {string} */ by, /** @type {(o: Shape) => Promise<void>} */ fn) {
   const card = cardOf(e, cardId, by);
   return e._withAccount(async () => {
     if ((e.mode() !== "live") !== Boolean(card.simulated)) throw fail(card.simulated ? "This shot is on the paper book, and Trading is ON now. Switch it OFF to manage the simulated position, or leave it to its stop." : "Trading is OFF, so nothing can be sent for this real position. Switch Trading ON, or act in Kite.", "mode_changed");
@@ -195,7 +195,7 @@ async function followUp(e, cardId, by, fn) {
   });
 }
 
-function half(e, cardId, { price, stopTo }, by = "") {
+function half(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @type {{ price: number, stopTo: number }} */ { price, stopTo }, /** @type {string} */ by = "") {
   return followUp(e, cardId, by, async ({ card, leg, book, held }) => {
     if (leg.half && leg.half.done === "booked") throw fail("Half of this shot is booked already.", "repeated");
     const quantity = Math.floor(held / 2);
@@ -215,7 +215,7 @@ function half(e, cardId, { price, stopTo }, by = "") {
   });
 }
 
-function trail(e, cardId, { trigger }, by = "") {
+function trail(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @type {{ trigger: number }} */ { trigger }, /** @type {string} */ by = "") {
   return followUp(e, cardId, by, async ({ card, leg }) => {
     if (!stopRests(leg)) throw fail("No stop of this shot is resting, so there is none to move.", "no_stop");
     if (!(trigger > 0) || (isLong(leg) ? trigger <= leg.stop.trigger : trigger >= leg.stop.trigger)) throw fail("The stop only ever moves closer to the price, never away from it.", "looser");
@@ -223,7 +223,7 @@ function trail(e, cardId, { trigger }, by = "") {
   });
 }
 
-function close(e, cardId, { price = null, why = "" } = {}, by = "") {
+function close(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @type {{ price?: number | null, why?: string }} */ { price = null, why = "" } = {}, /** @type {string} */ by = "") {
   return followUp(e, cardId, by, async ({ card, leg, book, held }) => {
     const n = ((leg.close && leg.close.n) || 0) + 1;
     if (card.simulated && stopRests(leg)) {
@@ -244,12 +244,12 @@ function close(e, cardId, { price = null, why = "" } = {}, by = "") {
 }
 
 /** What a page and the sniper's record need to know about a shot, in plain fields. */
-function view(e, card) {
+function view(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card) {
   const leg = legOf(card);
-  const s = leg.stop || {};
+  /** @type {Partial<NonNullable<typeof leg.stop>>} */ const s = leg.stop || {};
   const filled = Number(leg.filled) || (leg.status === "COMPLETE" ? leg.quantity : 0);
   const stopState = s.by === "guardian" ? "guardian" : s.status === "COMPLETE" ? "hit" : s.error || s.status === "REJECTED" || s.uncertain || (s.skipped && !["closed", "guardian"].includes(s.skipped)) ? "missing" : s.skipped === "guardian" ? "guardian" : stopRests(leg) ? "resting" : filled ? "sending" : "waiting";
-  const out = (x) => (x ? { orderId: x.orderId || "", quantity: x.quantity, price: x.price, status: x.status, filled: x.filled || 0, average: x.average || 0, done: x.done || "", error: x.error || x.message || "", ...(x.stopTo ? { stopTo: x.stopTo } : {}) } : null);
+  const out = /** @param {Shape2} [x] */ (x) => (x ? { orderId: x.orderId || "", quantity: x.quantity, price: x.price, status: x.status, filled: x.filled || 0, average: x.average || 0, done: x.done || "", error: x.error || x.message || "", ...(x.stopTo ? { stopTo: x.stopTo } : {}) } : null);
   const gone = (Number(s.filled) || 0) + ((leg.half && leg.half.filled) || 0) + ((leg.close && leg.close.filled) || 0);
   return {
     cardId: card.id,
@@ -266,3 +266,21 @@ function view(e, card) {
 }
 
 module.exports = { take, look, half, trail, close, view, legOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./engine").ChatTrade>} ChatTrade */
+/** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
+/** @typedef {import("../trading/readcache").CopyRow} CopyRow */
+/** @typedef {import("./engine").BookOut} BookOut */
+/** @typedef {import("./engine").PaperBookOut} PaperBookOut */
+/** @typedef {import("./paper").ShapeOut} ShapeOut */
+/** @typedef {import("./validate").FinishCardLeg} FinishCardLeg */
+/** @typedef {import("./validate").FinishCard} FinishCard */
+/** @typedef {NonNullable<ReturnType<typeof asModify>>} AsModifyOut */
+/** @typedef {{ kind: string, positions: () => Promise<CopyNetRow[]>, orders: () => Promise<unknown>, funds: () => Promise<unknown>, place: (leg: Leg, card: FinishCard, ref: string, by: string, o4?: { reduceOnly: boolean }) => Promise<unknown>, exit: (leg: FinishCardLeg, card: FinishCard, ref: string, by: string) => Promise<unknown>, modify: (leg: FinishCardLeg | AsModifyOut, card: FinishCard, ref: string, by: string) => Promise<unknown>, cancel: (leg: FinishCardLeg, card: FinishCard, ref: string, by: string) => Promise<unknown> }} Book */
+/** @typedef {{ n: number, action: string, exchange?: string, product?: string, symbol: string, name?: string, side: string, role: string, roleText?: string, quantity: number, how?: string, type: string, price: number | null, trigger: number | null, variety: string, iceberg?: { legs: number, legQty: number } | null, last: number, value?: number, position?: number, stop: { trigger: number, by: string, text: string } | null, trying?: boolean }} Leg */
+/** @typedef {{ shotId: string, symbol: string, side: string, quantity: number, price: number, stop: number, touch: number, mode: string }} Order */
+/** @typedef {{ trigger: number, by: string, text: string, quantity: number, for: number, orderId: string, status: string, filled: number, average: number, moves: number }} Stop */
+/** @typedef {{ card: FinishCard, leg: FinishCardLeg, book: PaperBookOut | BookOut, held: number }} Shape */
+/** @typedef {{ n?: number, orderId: string, quantity: number, price: number, at: number, status: string, filled: number, why?: string, average?: number, message?: string, done?: string, rest?: number, held?: number, stopTo?: number, moved?: boolean }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof view>>} ViewOut */

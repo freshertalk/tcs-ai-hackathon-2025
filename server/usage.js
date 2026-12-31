@@ -11,10 +11,10 @@ const DOC = "usage/opens.json";
 const KEEP_DAYS = 90;
 const MAX_KEYS_DAY = 400; // a guard: no more than this many different pages and tabs in one day
 const IST = 5.5 * 3600 * 1000;
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { istDate } = require("./figures");
 
 /** "/vdesk/research/x?y" + "Stocks of the Day" → "/vdesk/research#stocks-of-the-day" (or null when it is not a private page). */
-function keyOf(page, tab) {
+function keyOf(/** @type {string} */ page, /** @type {string} */ tab) {
   const p = String(page || "").split(/[?#]/)[0].toLowerCase();
   if (!/^\/vdesk(\/|$)/.test(p)) return null;
   // the first two levels only: an id or a symbol further down is never counted
@@ -27,17 +27,17 @@ function keyOf(page, tab) {
 }
 
 class Usage {
-  constructor({ docs, now = () => Date.now(), log = console, flushMs = 60000 }) {
+  constructor(/** @type {{ docs: FileDocs, now?: () => number, log?: Log, flushMs?: number }} */ { docs, now = () => Date.now(), log = console, flushMs = 60000 }) {
     this.docs = docs;
     this.now = now;
     this.log = log;
     this.flushMs = flushMs;
-    this.pending = new Map(); // "date|key" → n
+    /** @type {Map<string, unknown>} */ this.pending = new Map(); // "date|key" → n
     this.timer = null;
   }
 
   /** Count one open. @returns the key counted, or null */
-  open(page, tab = "") {
+  open(/** @type {string} */ page, /** @type {string} */ tab = "") {
     const k = keyOf(page, tab);
     if (!k) return null;
     const id = `${istDate(this.now())}|${k}`;
@@ -76,13 +76,13 @@ class Usage {
    * Opens over the last `days` days, most used first, and the parts never opened among `known`.
    * @param known  pages and tabs that exist (so "never opened" can be said)
    */
-  summary({ days = 14, known = [] } = {}) {
+  summary(/** @type {{ days?: number, known?: unknown[] }} */ { days = 14, known = [] } = {}) {
     this.flush();
     const rec = this.docs.read(DOC, null) || { days: {} };
     const edge = istDate(this.now() - (days - 1) * 86400000);
     const dates = Object.keys(rec.days).filter((d) => d >= edge).sort();
-    const tot = new Map();
-    const seen = new Map();
+    /** @type {Map<string, number>} */ const tot = new Map();
+    /** @type {Map<string, number>} */ const seen = new Map();
     for (const d of dates) {
       for (const [k, n] of Object.entries(rec.days[d])) {
         tot.set(k, (tot.get(k) || 0) + n);
@@ -104,3 +104,7 @@ class Usage {
 }
 
 module.exports = { Usage, keyOf, DOC, KEEP_DAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */

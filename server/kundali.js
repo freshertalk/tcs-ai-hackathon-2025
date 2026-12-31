@@ -34,7 +34,7 @@ const MAX_PART = 2.5 * 1024 * 1024; // each upload part stays under the proxy's 
 const PART_RE = /^kundali-upload-[a-f0-9]{16}\.part$/;
 
 class KundaliError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -42,7 +42,7 @@ class KundaliError extends Error {
 }
 
 /** What a file is, from its first bytes. "" when it is not a paper this page shows. */
-function sniff(buf) {
+function sniff(/** @type {Buffer} */ buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return "";
   if (buf.slice(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
@@ -50,8 +50,8 @@ function sniff(buf) {
   if (buf.slice(0, 4).toString("latin1") === "RIFF" && buf.slice(8, 12).toString("latin1") === "WEBP") return "image/webp";
   return "";
 }
-const EXT = { "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
-const cleanLabel = (name, fallback) =>
+/** @type {Record<string, string>} */ const EXT = { "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
+const cleanLabel = (/** @type {string} */ name, /** @type {string} */ fallback) =>
   String(name || "")
     .replace(/\.[a-z0-9]{2,5}$/i, "")
     .replace(/[^\p{L}\p{M}\p{N} ._()-]/gu, " ")
@@ -60,7 +60,7 @@ const cleanLabel = (name, fallback) =>
     .slice(0, 90) || fallback;
 
 /** Is this a chart the page can draw? Returns the reason it is not, or "". */
-function chartProblem(c) {
+function chartProblem(/** @type {Shape} */ c) {
   if (!c || typeof c !== "object" || Array.isArray(c)) return "The file is not a Kundali chart.";
   if (!c.birth || typeof c.birth !== "object") return "The chart has no birth details.";
   if (!c.lagna || !Number.isInteger(c.lagna.sign) || c.lagna.sign < 1 || c.lagna.sign > 12) return "The chart has no ascendant (lagna).";
@@ -72,7 +72,7 @@ function chartProblem(c) {
 }
 
 class Kundali {
-  constructor({ docs, dir, ai = null, now = () => Date.now(), people = null }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, dir, ai = null, now = () => Date.now(), people = null }) {
     this.docs = docs;
     this.dir = path.resolve(dir, "media");
     this.now = now;
@@ -83,12 +83,13 @@ class Kundali {
     const d = this.docs.read(NAME, null) || {};
     return { chart: d.chart && typeof d.chart === "object" ? d.chart : null, chartAt: d.chartAt || null, chartBy: d.chartBy || "", documents: Array.isArray(d.documents) ? d.documents : [] };
   }
+  /** @param {ReadDocument} [item] */
   _path(item) {
     if (!item || !item.fileName || !/^kundali-[a-f0-9]{12}\.[a-z0-9]{3,4}$/.test(item.fileName)) return null;
     const p = path.join(this.dir, item.fileName);
     return fs.existsSync(p) ? p : null;
   }
-  _shape(item) {
+  _shape(/** @type {Item} */ item) {
     return { id: item.id, label: item.label, mime: item.mime, kind: item.mime === "application/pdf" ? "pdf" : "image", size: item.size, uploadedAt: item.uploadedAt, by: item.by || "" };
   }
 
@@ -99,13 +100,13 @@ class Kundali {
       chart: d.chart,
       chartAt: d.chartAt,
       chartBy: d.chartBy,
-      documents: d.documents.filter((x) => this._path(x)).map((x) => this._shape(x)),
+      documents: d.documents.filter((/** @type {ReadDocument} */ x) => this._path(x)).map((/** @type {ReadDocument} */ x) => this._shape(x)),
       limits: { maxFile: MAX_FILE, maxItems: MAX_ITEMS, maxPart: MAX_PART, maxChart: MAX_CHART },
     };
   }
 
   /** The whole page: this record, the Kundalis made here, the AI choices; and with `id` that person's chart in place of the owner's. */
-  page(id = "") {
+  page(/** @type {string} */ id = "") {
     const v = this.view();
     const p = this.people;
     // where the nine are at this moment, for the wheel's outer ring (sidereal degrees)
@@ -118,7 +119,7 @@ class Kundali {
    * What one thing on the page means, in full (jyotish/explain.js): a graha, a house, a box of a chart, a dasha, a yoga, a figure.
    * For a made Kundali (`id`) or the owner's own. Written by rule from the chart, so it costs nothing and is there at once.
    */
-  explain(id, about) {
+  explain(/** @type {string} */ id, /** @type {string} */ about) {
     const chart = id ? this.people.view(id).chart : this.view().chart;
     let out = null;
     try {
@@ -132,7 +133,7 @@ class Kundali {
 
   /* ------------------------------------------------------------------ the chart */
   /** Put the chart in place (a parsed object, or the bytes of its JSON file). The one before it is replaced. */
-  setChart(input, by = "") {
+  setChart(/** @type {Buffer} */ input, /** @type {string} */ by = "") {
     let chart = input;
     if (Buffer.isBuffer(input)) {
       if (!input.length) throw new KundaliError("The file is empty.");
@@ -170,8 +171,8 @@ class Kundali {
 
   /* ------------------------------------------------------------------ the papers */
   /** One paper, to show or to download: { file, mime, name } or null. */
-  file(id) {
-    const item = this._load().documents.find((x) => x.id === String(id || ""));
+  file(/** @type {string} */ id) {
+    const item = this._load().documents.find((/** @type {ReadDocument} */ x) => x.id === String(id || ""));
     const file = this._path(item);
     return file ? { file, mime: item.mime, name: `${item.label}${EXT[item.mime] || ""}` } : null;
   }
@@ -179,8 +180,9 @@ class Kundali {
   /**
    * One part of an upload. Parts arrive in order (0 … of-1) under one upload id; the last one checks the whole file
    * and adds it to the list.
+   * @returns {PartResult}
    */
-  part({ id, part, of, name, buf }, by = "") {
+  part(/** @type {{ id: string, part: string, of: string, name: string, buf: Buffer }} */ { id, part, of, name, buf }, /** @type {string} */ by = "") {
     if (!/^[a-f0-9]{16}$/.test(String(id || ""))) throw new KundaliError("Missing upload id.");
     const i = Number(part);
     const n = Number(of);
@@ -206,7 +208,7 @@ class Kundali {
   }
 
   /** A whole file already on this machine (the first paper is put in place this way): copied in, checked, listed. */
-  addFile(source, name, by = "") {
+  addFile(/** @type {string} */ source, /** @type {string} */ name, /** @type {string} */ by = "") {
     fs.mkdirSync(this.dir, { recursive: true });
     const tmp = path.join(this.dir, `kundali-upload-${crypto.randomBytes(8).toString("hex")}.part`);
     fs.copyFileSync(source, tmp);
@@ -214,23 +216,23 @@ class Kundali {
     return this._adopt(tmp, name || path.basename(source), by);
   }
 
-  _adopt(tmp, name, by) {
+  _adopt(/** @type {string} */ tmp, /** @type {string} */ name, /** @type {string} */ by) {
     const head = Buffer.alloc(64);
     const fd = fs.openSync(tmp, "r");
     fs.readSync(fd, head, 0, 64, 0);
     fs.closeSync(fd);
     const mime = sniff(head);
     const size = fs.statSync(tmp).size;
-    const fail = (message) => {
+    const fail = (/** @type {string} */ message) => {
       fs.unlinkSync(tmp);
       throw new KundaliError(message);
     };
     if (!mime) fail("That file is not a PDF or a picture (JPEG, PNG or WEBP).");
     if (size > MAX_FILE) fail("The file is larger than 60 MB.");
     const d = this._load();
-    d.documents = d.documents.filter((x) => this._path(x)); // a file that is gone from the disk leaves the list too
+    d.documents = d.documents.filter((/** @type {ReadDocument} */ x) => this._path(x)); // a file that is gone from the disk leaves the list too
     if (d.documents.length >= MAX_ITEMS) fail(`At most ${MAX_ITEMS} papers are kept. Remove one first.`);
-    if (d.documents.reduce((a, x) => a + (x.size || 0), 0) + size > MAX_TOTAL) fail("The papers would pass 400 MB. Remove one first.");
+    if (d.documents.reduce((/** @type {number} */ a, /** @type {ReadDocument} */ x) => a + (x.size || 0), 0) + size > MAX_TOTAL) fail("The papers would pass 400 MB. Remove one first.");
     const itemId = crypto.randomBytes(6).toString("hex");
     const fileName = `kundali-${itemId}${EXT[mime]}`;
     fs.renameSync(tmp, path.join(this.dir, fileName));
@@ -240,9 +242,9 @@ class Kundali {
     return { item: this._shape(item), view: this.view() };
   }
 
-  rename(id, label) {
+  rename(/** @type {string} */ id, /** @type {string} */ label) {
     const d = this._load();
-    const item = d.documents.find((x) => x.id === String(id || ""));
+    const item = d.documents.find((/** @type {ReadDocument} */ x) => x.id === String(id || ""));
     if (!item) throw new KundaliError("That paper is not here.", "not_found", 404);
     const name = cleanLabel(label, "");
     if (!name) throw new KundaliError("Give it a name.");
@@ -251,13 +253,13 @@ class Kundali {
     return this.view();
   }
 
-  remove(id) {
+  remove(/** @type {string} */ id) {
     const d = this._load();
-    const item = d.documents.find((x) => x.id === String(id || ""));
+    const item = d.documents.find((/** @type {ReadDocument} */ x) => x.id === String(id || ""));
     if (!item) throw new KundaliError("That paper is not here.", "not_found", 404);
     const file = this._path(item);
     if (file) fs.unlinkSync(file);
-    d.documents = d.documents.filter((x) => x.id !== item.id);
+    d.documents = d.documents.filter((/** @type {ReadDocument} */ x) => x.id !== item.id);
     this.docs.write(NAME, d);
     return this.view();
   }
@@ -277,9 +279,9 @@ class Kundali {
 }
 
 /** The routes. Every one needs a superadmin: the Kundali is not an admin's page. */
-function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} }) {
+function mountKundali(/** @type {Application} */ app, /** @type {MountKundaliArgs} */ { kundali, requireSuper, limiter, audit = () => {} }) {
   const express = require("express");
-  const wrap = (fn) => async (req, res) => {
+  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req, res));
     } catch (err) {
@@ -288,8 +290,8 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
       res.status(500).json({ error: "kundali_failed", message: "The Kundali could not be saved." });
     }
   };
-  const by = (req) => (req.user && req.user.email) || "";
-  const mark = (req, type) => audit(req, type, by(req));
+  const by = (/** @type {Req} */ req) => (req.user && req.user.email) || "";
+  const mark = (/** @type {Req} */ req, /** @type {string} */ type) => audit(req, type, by(req));
 
   app.get("/api/admin/kundali", requireSuper, wrap(async (req) => kundali.page(String(req.query.id || ""))));
 
@@ -306,7 +308,7 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
     requireSuper,
     limiter(40, 15 * 60 * 1000),
     wrap(async (req) => {
-      const b = req.body || {};
+      /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
       const id = await people.create(b, by(req));
       mark(req, "kundali_made");
       let note = "";
@@ -327,7 +329,7 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
     requireSuper,
     limiter(120, 15 * 60 * 1000),
     wrap(async (req) => {
-      const b = req.body || {};
+      /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
       const id = String(req.params.id);
       if (b.read) people.read(id, { provider: String(b.read.provider || ""), model: String(b.read.model || ""), only: Array.isArray(b.read.only) ? b.read.only.map(String) : null });
       else people.save(id, { saved: b.saved, name: b.name });
@@ -392,7 +394,7 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
       return r;
     })
   );
-  app.put("/api/admin/kundali/documents/:id", requireSuper, limiter(120, 15 * 60 * 1000), wrap(async (req) => kundali.rename(String(req.params.id), (req.body || {}).label)));
+  app.put("/api/admin/kundali/documents/:id", requireSuper, limiter(120, 15 * 60 * 1000), wrap(async (req) => kundali.rename(String(req.params.id), req.body?.label)));
   app.delete(
     "/api/admin/kundali/documents/:id",
     requireSuper,
@@ -425,3 +427,22 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
 }
 
 module.exports = { Kundali, KundaliError, mountKundali, sniff, chartProblem, NAME, MAX_FILE, MAX_ITEMS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/records").Stored} ReadDocument */
+/** @typedef {import("./types/http").Guard} Guard */
+/** @typedef {import("./types/http").Handler} Handler */
+/** @typedef {import("./types/http").Limiter} Limiter */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ version?: number, person?: { name: string }, birth?: { date: string, time: string, place: string }, lagna?: { sign: number, deg: string }, planets?: { id: string, sign: number, deg: string }[], analysis?: { id: string, title: string, paras: string[] }[], hello?: string }} Shape */
+/** @typedef {{ docs: FileDocs, dir: string, ai?: AiService | null, now?: () => number, people?: null }} ConstructorArgs */
+/** @typedef {{ id: string, fileName: string, mime: string, size: number, label: string, uploadedAt: string, by: string }} Item */
+/** @typedef {{ method?: string, by?: string, known?: boolean, what?: string }} Extra */
+/** @typedef {{ kundali: Kundali, requireSuper: Guard, limiter: Limiter, audit?: (req: Req, type: string, email: string, extra?: Extra) => void }} MountKundaliArgs */
+/** @typedef {{ received?: number, of?: number, done?: boolean, item?: ShapeOut, view?: ViewOut }} PartResult */
+/** @typedef {NonNullable<ReturnType<Kundali["_shape"]>>} ShapeOut */
+/** @typedef {NonNullable<ReturnType<Kundali["view"]>>} ViewOut */

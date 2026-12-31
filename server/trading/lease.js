@@ -22,7 +22,7 @@ class TradingLease {
    * @param file   the lease file (null: no lease at all — every caller holds it, as in a test that builds one engine alone)
    * @param ttlMs  a holder silent for longer than this has gone
    */
-  constructor({ file = null, now = () => Date.now(), ttlMs = 20000, log = console, id = null } = {}) {
+  constructor(/** @type {{ file?: string | null, now?: () => number, ttlMs?: number, log?: Log, id?: string | null }} */ { file = null, now = () => Date.now(), ttlMs = 20000, log = console, id = null } = {}) {
     this.file = file;
     this.now = now;
     this.ttlMs = ttlMs;
@@ -34,6 +34,7 @@ class TradingLease {
   }
 
   _read() {
+    if (!this.file) return null;
     try {
       const rec = JSON.parse(fs.readFileSync(this.file, "utf8"));
       return rec && typeof rec === "object" ? rec : null;
@@ -42,7 +43,7 @@ class TradingLease {
     }
   }
 
-  _fresh(rec, now) {
+  _fresh(/** @type {ReadOut} */ rec, /** @type {number} */ now) {
     const age = now - Number(rec.beat || 0);
     return age < this.ttlMs && age > -this.ttlMs; // a beat far in the future is a broken clock, not a live holder
   }
@@ -105,3 +106,7 @@ class TradingLease {
 }
 
 module.exports = { TradingLease };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<TradingLease["_read"]>>} ReadOut */

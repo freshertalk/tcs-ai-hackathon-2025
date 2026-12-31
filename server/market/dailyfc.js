@@ -24,14 +24,11 @@ const H = [
 ];
 const LAMBDA = 0.94;
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
+const { num, r2, r3, r1 } = require("../figures");
 
 /** 5-minute bars → one bar per session { date, o, h, l, c, v }. */
-function dailyOf(bars) {
-  const by = new Map();
+function dailyOf(/** @type {Bar[]} */ bars) {
+  /** @type {Map<string, Day>} */ const by = new Map();
   for (const x of bars || []) {
     if (!x || !num(x.t) || !num(x.c) || x.c <= 0) continue;
     const d = new Date(x.t + IST).toISOString().slice(0, 10);
@@ -56,21 +53,21 @@ function dailyOf(bars) {
 
 /** Per session: σ (EWMA, known at that close), the 20-session momentum, the regime. Worked out once per list of days. */
 const memo = new WeakMap();
-function states(days) {
+function states(/** @type {Day[]} */ days) {
   if (memo.has(days)) return memo.get(days);
   const out = statesOf(days);
   memo.set(days, out);
   return out;
 }
-function statesOf(days) {
+function statesOf(/** @type {Day[]} */ days) {
   const n = days.length;
   const lr = new Array(n).fill(0);
   for (let i = 1; i < n; i += 1) lr[i] = Math.log(days[i].c / days[i - 1].c);
   const out = new Array(n).fill(null);
   let v = null;
-  const sigs = []; // the last 250 σ in arrival order
-  const sorted = []; // the same values kept sorted (binary insert and remove instead of a sort each session: 4 Dec 2026)
-  const at = (x) => {
+  /** @type {number[]} */ const sigs = []; // the last 250 σ in arrival order
+  /** @type {number[]} */ const sorted = []; // the same values kept sorted (binary insert and remove instead of a sort each session: 4 Dec 2026)
+  const at = (/** @type {number} */ x) => {
     let lo = 0;
     let hi = sorted.length;
     while (lo < hi) {
@@ -98,7 +95,7 @@ function statesOf(days) {
 }
 
 /** Empirical quantile of a sorted list. */
-const quant = (sorted, q) => {
+const quant = (/** @type {number[] | Float64Array} */ sorted, /** @type {number} */ q) => {
   if (!sorted.length) return null;
   const x = (sorted.length - 1) * q;
   const a = Math.floor(x);
@@ -106,7 +103,7 @@ const quant = (sorted, q) => {
   return sorted[a] + (sorted[z] - sorted[a]) * (x - a);
 };
 /** The share of a sorted list below x. */
-const cdf = (sorted, x) => {
+const cdf = (/** @type {number[] | Float64Array} */ sorted, /** @type {number} */ x) => {
   let lo = 0;
   let hi = sorted.length;
   while (lo < hi) {
@@ -119,15 +116,15 @@ const cdf = (sorted, x) => {
 
 /**
  * Fit the model on sessions before `cutDate`, pooled over every stock.
- * @param stocks  [{ symbol, days }]
- * @returns { k: {h: number}, z: {h: sorted standardized residuals}, trainedTo }
+ * @param stocks - [{ symbol, days }]
+ * Returns { k: {h: number}, z: {h: sorted standardized residuals}, trainedTo }
  */
-function fit(stocks, cutDate) {
-  const model = { version: VERSION, k: {}, z: {}, trainedTo: cutDate };
+function fit(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type {string} */ cutDate) {
+  /** @type {Model} */ const model = { version: VERSION, k: {}, z: {}, trainedTo: cutDate };
   for (const [h] of H) {
     let sxy = 0;
     let sxx = 0;
-    const pairs = [];
+    /** @type {number[][]} */ const pairs = [];
     for (const { days } of stocks) {
       const S = states(days);
       for (let i = 0; i + h < days.length; i += 1) {
@@ -147,7 +144,7 @@ function fit(stocks, cutDate) {
 }
 
 /** One forecast from the state of session i. */
-function forecastAt(days, S, i, model, h) {
+function forecastAt(/** @type {Day[]} */ days, /** @type {(SRow | null)[]} */ S, /** @type {number} */ i, /** @type {Model} */ model, /** @type {number} */ h) {
   const s = S[i];
   if (!s) return null;
   const k = model.k[h] || 0;
@@ -155,19 +152,19 @@ function forecastAt(days, S, i, model, h) {
   const sd = s.sigma * Math.sqrt(h);
   const Z = model.z[h] || [];
   const c = days[i].c;
-  const at = (q) => c * Math.exp(mu + (Z.length > 30 ? quant(Z, q) : normQ(q)) * sd);
+  const at = (/** @type {number} */ q) => c * Math.exp(mu + (Z.length > 30 ? quant(Z, q) : normQ(q)) * sd);
   const pUp = Z.length > 30 ? 1 - cdf(Z, -mu / sd) : 0.5 + 0.5 * Math.sign(mu) * Math.min(1, Math.abs(mu / sd));
   return { h, from: c, mid: c * Math.exp(mu), low68: at(0.16), high68: at(0.84), low90: at(0.05), high90: at(0.95), pUp, predPct: (Math.exp(mu) - 1) * 100, regime: `${s.trend}·${s.vol}` };
 }
 /** Normal quantiles for the few levels used (the random walk, and a model with too little history). */
-function normQ(q) {
+function normQ(/** @type {unknown} */ q) {
   return { 0.05: -1.645, 0.16: -0.994, 0.5: 0, 0.84: 0.994, 0.95: 1.645 }[q] ?? 0;
 }
 
 /** The random walk's forecast: no drift, the last 20 sessions' standard deviation, normal bands. */
-function walkAt(days, i, h) {
+function walkAt(/** @type {Day[]} */ days, /** @type {number} */ i, /** @type {number} */ h) {
   if (i < 21) return null;
-  const r = [];
+  /** @type {number[]} */ const r = [];
   for (let k = i - 19; k <= i; k += 1) r.push(Math.log(days[k].c / days[k - 1].c));
   const m = r.reduce((a, x) => a + x, 0) / r.length;
   const sd = Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1)) * Math.sqrt(h);
@@ -177,7 +174,7 @@ function walkAt(days, i, h) {
 
 const BINS = [0.5, 0.55, 0.6, 0.65, 0.7, 0.8, 1.01];
 const emptyBox = () => ({ n: 0, lean: 0, flat: 0, hits: 0, eAbs: 0, eSq: 0, in68: 0, in90: 0, brier: 0, ups: 0, byDate: new Map(), bins: BINS.slice(0, -1).map(() => [0, 0]) });
-function add(box, f, actualC, date) {
+function add(/** @type {EmptyBoxOut} */ box, /** @type {Shape} */ f, /** @type {number} */ actualC, /** @type {string} */ date) {
   const move = (actualC / f.from - 1) * 100;
   box.n += 1;
   const e = move - f.predPct;
@@ -211,10 +208,11 @@ function add(box, f, actualC, date) {
  * @param steps the dates one window apart (every h-th session of the latest part): the t-statistic counts each such DATE once,
  *   with that date's hit rate over every stock — stocks on one day move together, so 100 stocks on a day are not 100 tests
  *   (fixed 4 Dec 2026; the first version counted every stock separately and was too optimistic).
+ * @returns {FiguresResult}
  */
-function figures(box, rw, steps = null) {
+function figures(/** @type {EmptyBoxOut} */ box, /** @type {EmptyBoxOut} */ rw, /** @type {Set<string> | null} */ steps = null) {
   if (!box.n) return { n: 0 };
-  const x = [];
+  /** @type {number[]} */ const x = [];
   for (const [date, [hit, n]] of box.byDate) if (n && (!steps || steps.has(date))) x.push(hit / n);
   const mean = x.length ? x.reduce((a, v) => a + v, 0) / x.length : 0;
   const sd = x.length > 1 ? Math.sqrt(x.reduce((a, v) => a + (v - mean) ** 2, 0) / (x.length - 1)) : 0;
@@ -238,7 +236,7 @@ function figures(box, rw, steps = null) {
 }
 
 /** The verdict in words, on the latest part: the model must beat the walk on the size of the miss and on direction. */
-function verdictOf(m, w) {
+function verdictOf(/** @type {FiguresOut} */ m, /** @type {FiguresOut} */ w) {
   if (!m.n || m.tSample < 30) return { verdict: "not proven", why: `Too few: ${m.tSample || 0} separate ${m.tSample === 1 ? "date" : "dates"} one window apart in the latest part (needs 30; a longer stored history gives more).` };
   const better = m.rmseSkill !== null && m.rmseSkill > 0;
   const dir = m.hitPct !== null && m.hitPct > 50 && m.t !== null && m.t >= 2;
@@ -249,9 +247,10 @@ function verdictOf(m, w) {
 }
 
 /**
- * Score the layer over every stock: fit on the earlier part, measure on the latest. @param stocks [{ symbol, days }]
+ * Score the layer over every stock: fit on the earlier part, measure on the latest. @param stocks - [{ symbol, days }]
+ * @returns {BenchResult}
  */
-function bench(stocks, { split = 0.7, cut: fixedCut = null, fitOn = null } = {}) {
+function bench(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type {{ split?: number, cut?: string | null, fitOn?: { symbol: string, days: Day[] }[] | null }} */ { split = 0.7, cut: fixedCut = null, fitOn = null } = {}) {
   const dates = [...new Set(stocks.flatMap((s) => s.days.map((d) => d.date)))].sort();
   if (dates.length < 80) return { version: VERSION, available: false, reason: `Too little daily history: ${dates.length} sessions (needs 80).`, rows: [] };
   // 8 Dec 2026 (additive): `cut` scores on the same latest sessions as another run; `fitOn` fits on more stocks than are scored
@@ -259,7 +258,7 @@ function bench(stocks, { split = 0.7, cut: fixedCut = null, fitOn = null } = {})
   const fitStocks = Array.isArray(fitOn) && fitOn.length ? fitOn : stocks;
   const model = fit(fitStocks, cut);
   const late = dates.filter((d) => d >= cut);
-  const rows = [];
+  /** @type {HolmRow[]} */ const rows = [];
   for (const [h, id, name] of H) {
     const box = emptyBox();
     const rw = emptyBox();
@@ -280,14 +279,14 @@ function bench(stocks, { split = 0.7, cut: fixedCut = null, fitOn = null } = {})
     rows.push({ id: `daily:${id}`, h, name, k: model.k[h], model: m, walk: w, ...verdictOf(m, w) });
   }
   // three horizons tried at once: the stricter reading counts that (bench.js holm), the plain verdict stays as it is
-  holm(rows, { passWord: "beats the random walk", tOf: (r) => r.model.t, dfOf: (r) => (r.model.tSample || 0) - 1 });
+  holm(rows, { passWord: "beats the random walk", tOf: (/** @type {Shape2} */ r) => r.model.t, dfOf: (/** @type {Shape2} */ r) => (r.model.tSample || 0) - 1 });
   // the model used for today's forecasts is fitted on every session (the figures above are from the held-out part only)
   return { version: VERSION, available: true, sessions: dates.length, from: dates[0], to: dates[dates.length - 1], trainedTo: cut, stocks: stocks.length, ...(fitStocks !== stocks ? { fittedOn: fitStocks.length } : {}), rows, model: compact(fit(fitStocks, "9999-12-31")) };
 }
 
 /** A model small enough to keep in the bench record: k, and each residual list cut to 201 quantiles. */
-function compact(model) {
-  const z = {};
+function compact(/** @type {Model} */ model) {
+  /** @type {Record<string, number[]>} */ const z = {};
   for (const [h] of H) {
     const all = (model.z && model.z[h]) || [];
     z[h] = all.length > 201 ? Array.from({ length: 201 }, (_, j) => r3(quant(all, j / 200))) : all.map(r3);
@@ -296,7 +295,7 @@ function compact(model) {
 }
 
 /** The forecasts for a stock now (from its daily bars and a fitted model). */
-function forecastNow(days, model) {
+function forecastNow(/** @type {Day[]} */ days, /** @type {CompactOut} */ model) {
   if (!days || days.length < 25 || !model) return null;
   const S = states(days);
   const i = days.length - 1;
@@ -309,3 +308,25 @@ function forecastNow(days, model) {
 
 // quant, cdf, normQ, emptyBox, add, figures and verdictOf are shared with daily-v2 (market/dailyfc2.js)
 module.exports = { VERSION, H, dailyOf, states, fit, compact, forecastAt, walkAt, bench, forecastNow, quant, cdf, normQ, emptyBox, add, figures, verdictOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./bench").HolmRow} HolmRow */
+/** @typedef {import("./dailyfc2").CompactBeta} CompactBeta */
+/** @typedef {import("./dailyfc2").CompactLambda} CompactLambda */
+/** @typedef {NonNullable<ReturnType<typeof bench>>} BenchOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof figures>>["calibration"]>[number]} FiguresCalibrationRow */
+/** @typedef {NonNullable<ReturnType<typeof figures>>} FiguresOut */
+/** @typedef {NonNullable<ReturnType<typeof compact>> & { beta?: CompactBeta, lambda?: CompactLambda, market?: ((string | number)[])[] }} CompactOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof compact>>["k"]>} CompactK */
+/** @typedef {{ id: string, name: string, push: number, value?: number }} Pushe */
+/** @typedef {NonNullable<ReturnType<typeof forecastNow>>[number] & { pushes?: Pushe[], kind?: string, trees?: number }} ForecastNowRow */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number, t: number, last: number }} Day */
+/** @typedef {{ sigma: number, mom: number, trend: string, vol: string }} SRow */
+/** @typedef {{ version: string, k: Record<string, number>, z: Record<string, number[]>, trainedTo: string }} Model */
+/** @typedef {NonNullable<ReturnType<typeof emptyBox>>} EmptyBoxOut */
+/** @typedef {{ from: number, mid: number, low68: number, high68: number, low90: number, high90: number, pUp: number, predPct: number, h?: number, regime?: string, pushes?: Pushe[] }} Shape */
+/** @typedef {{ id: string, h: number, name: string, k: number, model: FiguresOut, walk: FiguresOut, verdict: string, why: string }} Shape2 */
+/** @typedef {{ n: number, leaning?: number, hitPct?: number | null, t: number | null, tSample?: number, maePct?: number, rmsePct?: number, rmseSkill: number, band68Pct: number, band90Pct?: number, brier?: number, brierSkill?: number, calibration?: CalibrationRow[] }} FiguresResult */
+/** @typedef {{ from: number, to: number, n: number, hitPct: number }} CalibrationRow */
+/** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, trainedTo?: string, stocks?: number, rows: HolmRow[], model?: CompactOut, fittedOn?: number, reason?: string }} BenchResult */

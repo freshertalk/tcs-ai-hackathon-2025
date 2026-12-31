@@ -24,16 +24,14 @@
 // Pure arithmetic: no AI, no network, no clock, no orders. A level's record is evidence with a sample
 // size, never a promise about the next test.
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
+const { num, r2, r3 } = require("../figures");
 const IST = 5.5 * 3600 * 1000;
-const minOf = (ms) => {
+const minOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 
-const KINDS = {
+/** @type {Record<string, string>} */ const KINDS = {
   pdh: "Yesterday's high",
   pdl: "Yesterday's low",
   pdc: "Yesterday's close",
@@ -62,8 +60,8 @@ const { exitMinFor } = require("../market/session");
 const { standOf } = require("../market/standing");
 // a test still open is closed at the last 5-minute bar before the broker's square-off on that day: 3:15 PM under the old
 // rules, 3:10 PM since 3 August 2026
-const exitMemo = new Map();
-const exitMinOf = (ms) => {
+/** @type {Map<string, number>} */ const exitMemo = new Map();
+const exitMinOf = (/** @type {number} */ ms) => {
   const date = new Date(ms + IST).toISOString().slice(0, 10);
   if (!exitMemo.has(date)) exitMemo.set(date, exitMinFor(date));
   return exitMemo.get(date);
@@ -73,31 +71,31 @@ const WINDOW = 120; // sessions in the book (the stored year gives more than tha
 const MIN_POOLED = 40;
 const MIN_SESSIONS = 8; // fewer sessions than this are not worth a suggestion: the book shows none and the robot does not consult it
 
-const keyOf = (kind, play, side) => `${kind}|${play}|${side}`;
+const keyOf = (/** @type {string} */ kind, /** @type {string} */ play, /** @type {string} */ side) => `${kind}|${play}|${side}`;
 
 /** The levels one session starts with, from the session before it. */
-function levelsFrom(prev) {
+function levelsFrom(/** @type {Prev | null} */ prev) {
   if (!prev || ![prev.h, prev.l, prev.c].every(num)) return null;
   const p = (prev.h + prev.l + prev.c) / 3;
   return { pdh: prev.h, pdl: prev.l, pdc: prev.c, p, r1: 2 * p - prev.l, s1: 2 * p - prev.h, r2: p + (prev.h - prev.l), s2: p - (prev.h - prev.l) };
 }
 
 /** The 5-minute range a stock usually has: the mean high-low of the bars given. */
-function meanRange(bars) {
+function meanRange(/** @type {Bar[]} */ bars) {
   const xs = bars.filter((b) => num(b.h) && num(b.l)).map((b) => b.h - b.l);
   return xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null;
 }
 
 /** Charges as a share of the entry price for a round trip (the caller passes its own estimate). */
-function costR(costPct, entry, risk) {
+function costR(/** @type {number} */ costPct, /** @type {number} */ entry, /** @type {number} */ risk) {
   return risk > 0 ? ((costPct / 100) * entry) / risk : 0;
 }
 
 /**
  * Walk the bars after an entry: out at the stop (first when both fall in one bar), the target, or the time.
- * @returns { r, why } the result in R before costs
+ * Returns { r, why } the result in R before costs
  */
-function walk(bars, from, entry, stop, target, dir) {
+function walk(/** @type {Bar[]} */ bars, /** @type {number} */ from, /** @type {number} */ entry, /** @type {number} */ stop, /** @type {number} */ target, /** @type {number} */ dir) {
   const last = Math.min(bars.length - 1, from + MAX_BARS);
   for (let i = from; i <= last; i += 1) {
     const b = bars[i];
@@ -117,10 +115,10 @@ function walk(bars, from, entry, stop, target, dir) {
  * Every level's first test of one session, traded both ways.
  * @param bars   that session's 5-minute bars, in order
  * @param prev   the session before it: { h, l, c }
- * @param opts   { costPct, atr5 (the stock's usual 5-minute range, for the first bars) }
- * @returns { levels, atr5, trials: [{ k, p, s, m, r, why }] }
+ * @param opts - { costPct, atr5 (the stock's usual 5-minute range, for the first bars) }
+ * Returns { levels, atr5, trials: [{ k, p, s, m, r, why }] }
  */
-function studySession(bars, prev, { costPct = 0.1, atr5 = null } = {}) {
+function studySession(/** @type {Bar[]} */ bars, /** @type {{ h: number, l: number, c: number }} */ prev, /** @type {{ costPct?: number, atr5?: number | null }} */ { costPct = 0.1, atr5 = null } = {}) {
   const lv = levelsFrom(prev);
   if (!lv || bars.length < 20) return { levels: lv, atr5, trials: [] };
   const first = bars.findIndex((b) => minOf(b.t) >= FIRST);
@@ -130,11 +128,11 @@ function studySession(bars, prev, { costPct = 0.1, atr5 = null } = {}) {
   const orl = Math.min(...open.map((b) => b.l));
   const base = { ...lv, orh, orl };
   const usual = num(atr5) && atr5 > 0 ? atr5 : meanRange(bars.slice(0, 12)) || 0;
-  const trials = [];
-  const seen = new Set();
+  /** @type {TrialsBySymbolRow[]} */ const trials = [];
+  /** @type {Set<string>} */ const seen = new Set();
   let pv = 0;
   let vol = 0;
-  const vw = [];
+  /** @type {number[]} */ const vw = [];
   for (const b of bars) {
     const v = num(b.v) && b.v > 0 ? b.v : 1;
     pv += ((b.h + b.l + b.c) / 3) * v;
@@ -186,10 +184,10 @@ function studySession(bars, prev, { costPct = 0.1, atr5 = null } = {}) {
 }
 
 /** One session's trials added up, for the book: pooled and per stock, as [tests, wins, sum of R]. */
-function aggregate(trialsBySymbol) {
+function aggregate(/** @type {Record<string, TrialsBySymbolRow[]>} */ trialsBySymbol) {
   const pooled = {};
-  const stock = {};
-  const add = (o, key, r) => {
+  /** @type {Record<string, Record<string, number[]>>} */ const stock = {};
+  const add = (/** @type {Record<string, number[]>} */ o, /** @type {string} */ key, /** @type {number} */ r) => {
     const a = o[key] || (o[key] = [0, 0, 0]);
     a[0] += 1;
     if (r > 0) a[1] += 1;
@@ -205,15 +203,15 @@ function aggregate(trialsBySymbol) {
   return { pooled, stock };
 }
 
-/** The book: the last WINDOW sessions' aggregates added up. @param sessions [{ date, pooled, stock }] */
-function buildBook(sessions, { upTo = null } = {}) {
+/** The book: the last WINDOW sessions' aggregates added up. @param sessions - [{ date, pooled, stock }] */
+function buildBook(/** @type {Session[]} */ sessions, /** @type {{ upTo?: number | null }} */ { upTo = null } = {}) {
   const list = sessions
     .filter((s) => s && (!upTo || s.date < upTo))
     .sort((a, b) => (a.date < b.date ? -1 : 1))
     .slice(-WINDOW);
   const pooled = {};
-  const stock = {};
-  const sum = (o, key, v) => {
+  /** @type {Record<string, Record<string, number[]>>} */ const stock = {};
+  const sum = (/** @type {Record<string, number[]>} */ o, /** @type {string} */ key, /** @type {number[]} */ v) => {
     const a = o[key] || (o[key] = [0, 0, 0]);
     a[0] += v[0];
     a[1] += v[1];
@@ -227,7 +225,7 @@ function buildBook(sessions, { upTo = null } = {}) {
 }
 
 /** The expected result of one play at one kind of level for one stock, own record shrunk towards the pooled one. */
-function edge(book, symbol, kind, play, side) {
+function edge(/** @type {RollingBookOut | BookOut} */ book, /** @type {string} */ symbol, /** @type {string} */ kind, /** @type {string} */ play, /** @type {string} */ side) {
   const key = keyOf(kind, play, side);
   const p = book.pooled[key];
   if (!p || p[0] < MIN_POOLED) return null;
@@ -249,14 +247,14 @@ function edge(book, symbol, kind, play, side) {
 
 /**
  * The best levels for one stock for the next session.
- * @param last  { h, l, c, atr5 } the session just finished
+ * @param last - { h, l, c, atr5 } the session just finished
  */
-function suggestFor(book, symbol, last, { top = 2 } = {}) {
+function suggestFor(/** @type {RollingBookOut | BookOut} */ book, /** @type {string} */ symbol, /** @type {Prev} */ last, /** @type {{ top?: number }} */ { top = 2 } = {}) {
   const lv = levelsFrom(last);
   if (!lv) return [];
   const atr = num(last.atr5) && last.atr5 > 0 ? last.atr5 : null;
   if (!atr) return [];
-  const rows = [];
+  /** @type {Row[]} */ const rows = [];
   for (const kind of PRE_OPEN) {
     const L = lv[kind];
     if (!num(L)) continue;
@@ -286,20 +284,20 @@ function suggestFor(book, symbol, last, { top = 2 } = {}) {
   return rows.filter((r) => r.ev > 0.02).sort((a, b) => b.ev - a.ev).slice(0, top);
 }
 
-/** The book's best levels for every stock, ranked across the NIFTY 100. @param lasts { SYMBOL: { h, l, c, atr5 } } */
-function suggestAll(book, lasts, { top = 2, limit = 40 } = {}) {
-  const rows = [];
+/** The book's best levels for every stock, ranked across the NIFTY 100. @param lasts - { SYMBOL: { h, l, c, atr5 } } */
+function suggestAll(/** @type {RollingBookOut} */ book, /** @type {Record<string, Prev>} */ lasts, /** @type {{ top?: number, limit?: number }} */ { top = 2, limit = 40 } = {}) {
+  /** @type {Row[]} */ const rows = [];
   for (const [sym, last] of Object.entries(lasts)) rows.push(...suggestFor(book, sym, last, { top }));
-  return rows.sort((a, b) => b.ev - a.ev).slice(0, limit);
+  return rows.sort((/** @type {SuggestForRow} */ a, /** @type {SuggestForRow} */ b) => b.ev - a.ev).slice(0, limit);
 }
 
 /**
- * Out-of-sample skill, session by session. @param sessions [{ date, pooled, stock, lasts }], `lasts` being the
+ * Out-of-sample skill, session by session. @param sessions - [{ date, pooled, stock, lasts }], `lasts` being the
  * levels' source for that session ({ SYMBOL: { h, l, c, atr5 } }, the session before it).
  */
-function skillSeries(sessions, { minBook = 5, top = 2 } = {}) {
+function skillSeries(/** @type {Session[]} */ sessions, /** @type {{ minBook?: number, top?: number }} */ { minBook = 5, top = 2 } = {}) {
   const list = sessions.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
-  const out = [];
+  /** @type {Sery[]} */ const out = [];
   const book = rollingBook(); // the WINDOW sessions before the one being marked
   list.forEach((s, i) => {
     if (i < minBook || !s.lasts) out.push({ date: s.date, evaluated: false, sessionsBefore: i });
@@ -318,26 +316,26 @@ function skillSeries(sessions, { minBook = 5, top = 2 } = {}) {
  */
 function rollingBook() {
   const pooled = {};
-  const stock = {};
-  const move = (o, key, v, sign) => {
+  /** @type {Record<string, Record<string, number[]>>} */ const stock = {};
+  const move = (/** @type {Record<string, number[]>} */ o, /** @type {string} */ key, /** @type {number[]} */ v, /** @type {number} */ sign) => {
     const a = o[key] || (o[key] = [0, 0, 0]);
     a[0] += sign * v[0];
     a[1] += sign * v[1];
     a[2] += sign * v[2];
     if (sign < 0 && !(a[0] > 0)) delete o[key]; // none of it is left in the window: no remainder of rounding stays behind
   };
-  const put = (s, sign) => {
+  const put = (/** @type {Session} */ s, /** @type {number} */ sign) => {
     for (const [k, v] of Object.entries(s.pooled || {})) move(pooled, k, v, sign);
     for (const [sym, m] of Object.entries(s.stock || {})) {
       const own = stock[sym] || (stock[sym] = {});
       for (const [k, v] of Object.entries(m)) move(own, k, v, sign);
     }
   };
-  return { pooled, stock, add: (s) => put(s, 1), drop: (s) => put(s, -1) };
+  return { pooled, stock, add: (/** @type {Session} */ s) => put(s, 1), drop: (/** @type {Shape} */ s) => put(s, -1) };
 }
 
 /** One session marked against the book of the sessions before it. */
-function marked(book, s, before, top) {
+function marked(/** @type {RollingBookOut} */ book, /** @type {Session} */ s, /** @type {number} */ before, /** @type {number} */ top) {
   const picked = suggestAll(book, s.lasts, { top, limit: 60 });
   let n = 0;
   let w = 0;
@@ -386,7 +384,7 @@ function marked(book, s, before, top) {
  * 31 Dec 2026: and making money themselves, by the rule every other engine answers to (market/standing.js: twenty sessions, a profit
  * after costs, t of 3). "Better than the average level" alone was reached on 4 evenings in 10 by levels that lose 0.25R each.
  */
-function graduation(series, studied, { sessions = 15 } = {}) {
+function graduation(/** @type {Sery[]} */ series, /** @type {number} */ studied, /** @type {{ sessions?: number }} */ { sessions = 15 } = {}) {
   const ev = series.filter((x) => x.evaluated && num(x.gap));
   const recent = ev.slice(-10);
   const tests = recent.reduce((a, x) => a + x.triggered, 0);
@@ -427,7 +425,7 @@ function graduation(series, studied, { sessions = 15 } = {}) {
 }
 
 /** The nearest level to a price within a fraction of an ATR, among those a session has (for tagging a live entry). */
-function nearestLevel(f, price, atr, within = 0.35) {
+function nearestLevel(/** @type {{ atr5: number, pivots: Record<string, never>, vwap: number }} */ f, /** @type {number} */ price, /** @type {number} */ atr, /** @type {number} */ within = 0.35) {
   if (!f || !num(price) || !num(atr) || atr <= 0) return null;
   const lv = { pdh: f.pdh, pdl: f.pdl, pdc: f.pdc, orh: f.orh, orl: f.orl, vwap: f.vwap, ...(f.pivots ? { p: f.pivots.p, r1: f.pivots.r1, s1: f.pivots.s1, r2: f.pivots.r2, s2: f.pivots.s2 } : {}) };
   let best = null;
@@ -440,3 +438,16 @@ function nearestLevel(f, price, atr, within = 0.35) {
 }
 
 module.exports = { RULE, walk, KINDS, PRE_OPEN, PLAYS, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {{ h: number, l: number, c: number, atr5?: number }} Prev */
+/** @typedef {{ k: string, p: string, s: string, m: number, r: number, why: string }} TrialsBySymbolRow */
+/** @typedef {{ id?: string, date: string, rule?: number, source?: string, at?: string, stocks?: number, tests?: number, pooled: Record<string, number[]>, stock: Record<string, Record<string, number[]>>, lasts: Record<string, Prev>, own?: Record<string, Prev> }} Session */
+/** @typedef {NonNullable<ReturnType<typeof rollingBook>> & { sessions?: number, from?: string, to?: string }} RollingBookOut */
+/** @typedef {NonNullable<ReturnType<typeof buildBook>>} BookOut */
+/** @typedef {NonNullable<ReturnType<typeof suggestFor>>[number]} SuggestForRow */
+/** @typedef {{ date: string, pooled: Record<string, number[]>, stock: Record<string, Record<string, number[]>>, lasts: Record<string, Prev> }} Shape */
+/** @typedef {{ date: string, evaluated: boolean, sessionsBefore: number, suggested?: number, triggered?: number, hitPct?: number | null, avgR?: number | null, allTests?: number, allHitPct?: number, allAvgR?: number, gap?: number | null, sumR?: number, allSumR?: number }} Sery */
+/** @typedef {{ symbol: string, kind: string, kindName: string, level: number, play: string, side: string, entry: number, stop: number, target: number, riskPct: number, trigger: string, key: string, ev: number, hit: number, n: number, pooledN: number, pooledEv: number, pooledHit: number, own: boolean }} Row */
+/** @typedef {NonNullable<ReturnType<typeof graduation>>} GraduationOut */

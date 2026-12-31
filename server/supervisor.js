@@ -31,22 +31,22 @@ const MIN_GAP = 30 * 60000;
 const PUT_OFF_GAP = 5 * 60000; // a job that said "not now" is asked again soon: what it waits for is usually minutes away
 const MAX_GAP = 24 * 3600000;
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { istDate } = require("./figures");
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekdayOf = (date) => {
+const weekdayOf = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
 
 class Supervisor {
   /**
-   * @param duties        [{ id, name, what, due: () => string, run: async () => any, quietOnly?: boolean, every?: ms }]
+   * @param duties - [{ id, name, what, due: () => string, run: async () => any, quietOnly?: boolean, every?: ms }]
    * @param isTradingDay  (YYYY-MM-DD) => boolean (the exchange calendar); weekdays when not given
    */
-  constructor({ docs = null, duties = [], isTradingDay = weekdayOf, now = () => Date.now(), log = console, graceMs = 0, startedAt = null, quietFrom = 8 * 60 + 30, quietTo = 15 * 60 + 35, stoppedPlainly = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs = null, duties = [], isTradingDay = weekdayOf, now = () => Date.now(), log = console, graceMs = 0, startedAt = null, quietFrom = 8 * 60 + 30, quietTo = 15 * 60 + 35, stoppedPlainly = null } = {}) {
     this.stoppedPlainly = stoppedPlainly; // (since ms) => true when the last process was asked to stop after that (a deploy), not lost
     // 8 Dec 2026 (additive): the hours heavy duties wait for (the app passes the owner's 7:45 AM; 8:30 AM stays the default)
     this.quietFrom = quietFrom;
@@ -65,14 +65,14 @@ class Supervisor {
 
   /* --------------------------------------------------------------------------- the calendar */
   /** Outside the session (and the half hour before it) on a trading day, and all day otherwise. */
-  quiet(now = this.now()) {
+  quiet(/** @type {number} */ now = this.now()) {
     if (!this.isTradingDay(istDate(now))) return true;
     const m = minuteOfDay(now);
     return m < this.quietFrom || m >= this.quietTo;
   }
 
   /** The date of the last session that is over: today after 3:35 PM on a trading day, else the trading day before. */
-  lastSession(now = this.now()) {
+  lastSession(/** @type {number} */ now = this.now()) {
     let t = now;
     if (!(this.isTradingDay(istDate(t)) && minuteOfDay(t) >= 15 * 60 + 35)) t -= 86400000;
     for (let i = 0; i < 20 && !this.isTradingDay(istDate(t)); i += 1) t -= 86400000;
@@ -130,14 +130,14 @@ class Supervisor {
   _save() {
     if (this.docs) this.docs.write(NAME, this._s);
   }
-  _event(e) {
+  _event(/** @type {Shape} */ e) {
     const s = this._state();
     s.events.unshift({ at: new Date(this.now()).toISOString(), ...e });
     s.events = s.events.slice(0, KEEP_EVENTS);
   }
 
   /* --------------------------------------------------------------------------- one look */
-  _reason(d) {
+  _reason(/** @type {Duty} */ d) {
     try {
       return String(d.due() || "");
     } catch (err) {
@@ -146,7 +146,7 @@ class Supervisor {
   }
 
   /** 8 Dec 2026 (optional duty hooks): what this duty waits for before it may run ("" = nothing). */
-  _waitFor(d) {
+  _waitFor(/** @type {Duty} */ d) {
     if (typeof d.waitFor !== "function") return "";
     try {
       return String(d.waitFor() || "");
@@ -156,7 +156,7 @@ class Supervisor {
   }
 
   /** 8 Dec 2026: work this duty would do but cannot start (most often: Zerodha is not logged in) — "" when nothing waits. */
-  _blocked(d) {
+  _blocked(/** @type {Duty} */ d) {
     if (typeof d.blocked !== "function") return "";
     try {
       return String(d.blocked() || "");
@@ -194,7 +194,7 @@ class Supervisor {
     return null;
   }
 
-  async _run(d, reason, rec) {
+  async _run(/** @type {Duty} */ d, /** @type {string} */ reason, /** @type {Rec} */ rec) {
     const started = this.now();
     if (!d.light) this.running = { id: d.id, since: new Date(started).toISOString(), reason };
     rec.runs += 1;
@@ -243,7 +243,7 @@ class Supervisor {
     if (put) {
       // one line for the whole wait: neither its start nor an earlier "not now" of the same job stays above it
       for (const kind of ["started", "waits"]) {
-        const i = s.events.findIndex((e) => e.id === d.id);
+        const i = s.events.findIndex((/** @type {Shape} */ e) => e.id === d.id);
         if (i >= 0 && s.events[i].kind === kind) s.events.splice(i, 1);
       }
     }
@@ -303,3 +303,13 @@ class Supervisor {
 }
 
 module.exports = { Supervisor, NAME };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<NonNullable<ReturnType<Supervisor["status"]>>["duties"]>[number]} StatusDuty */
+/** @typedef {NonNullable<ReturnType<Supervisor["status"]>>} StatusOut */
+/** @typedef {{ id: string, name: string, what: string, quietOnly?: boolean, due: () => string, run: () => Promise<unknown>, every?: number, maxMs?: number, light?: boolean, blocked?: () => string, waitFor?: () => string, hoursHeld?: boolean, patched?: boolean, guarded?: string }} Duty */
+/** @typedef {{ docs?: FileDocs | null, duties?: Duty[], isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log, graceMs?: number, startedAt?: null, quietFrom?: number, quietTo?: number, stoppedPlainly?: ((since: unknown) => unknown) | null }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, kind: string, reason: string, error?: string, ms?: number, at?: string }} Shape */
+/** @typedef {{ runs: number, ok: number, failed: number, gap: number, lastRunAt?: string, lastReason?: string, inFlight?: number | null, lastOkAt?: string, lastError?: string, lastMs?: number, died?: number, cut?: number }} Rec */

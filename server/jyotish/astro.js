@@ -13,31 +13,31 @@
 const A = require("astronomy-engine");
 
 const RAD = Math.PI / 180;
-const norm = (x) => ((x % 360) + 360) % 360;
+const norm = (/** @type {number} */ x) => ((x % 360) + 360) % 360;
 const DAY = 86400000;
 
 /** Julian centuries (TT) since J2000. */
-const centuries = (time) => time.tt / 36525;
+const centuries = (/** @type {object} */ time) => time.tt / 36525;
 
 /** General precession in longitude since J2000, in degrees (IAU 2006). */
-const precession = (T) => (5028.796195 * T + 1.1054348 * T * T + 0.00007964 * T * T * T) / 3600;
+const precession = (/** @type {number} */ T) => (5028.796195 * T + 1.1054348 * T * T + 0.00007964 * T * T * T) / 3600;
 const LAHIRI_T0 = (2435553.5 - 2451545) / 36525; // 21 March 1956, the day the Calendar Reform Committee fixed it on
 const LAHIRI_AT_T0 = 23.250182778 - 0.004658035; // its value that day without nutation
 /** The mean Lahiri ayanamsa (degrees). */
-const ayanamsa = (time) => LAHIRI_AT_T0 + precession(centuries(time)) - precession(LAHIRI_T0);
+const ayanamsa = (/** @type {object} */ time) => LAHIRI_AT_T0 + precession(centuries(time)) - precession(LAHIRI_T0);
 
-const BODIES = { su: "Sun", mo: "Moon", ma: "Mars", me: "Mercury", ju: "Jupiter", ve: "Venus", sa: "Saturn" };
+/** @type {Record<string, string>} */ const BODIES = { su: "Sun", mo: "Moon", ma: "Mars", me: "Mercury", ju: "Jupiter", ve: "Venus", sa: "Saturn" };
 const IDS = ["su", "mo", "ma", "me", "ju", "ve", "sa", "ra", "ke"];
 
-const timeOf = (ms) => A.MakeTime(new Date(ms));
+const timeOf = (/** @type {number} */ ms) => A.MakeTime(new Date(ms));
 
 /** The Moon's mean ascending node, mean equinox of date (degrees). */
-function meanNode(T) {
+function meanNode(/** @type {number} */ T) {
   return norm(125.0445479 - 1934.1362891 * T + 0.0020754 * T * T + (T * T * T) / 467441 - (T * T * T * T) / 60616000);
 }
 
 /** One body's sidereal longitude at a moment (degrees, 0 = the start of Mesha). */
-function longitude(id, time) {
+function longitude(/** @type {string} */ id, /** @type {object} */ time) {
   if (id === "ra") return norm(meanNode(centuries(time)) - ayanamsa(time));
   if (id === "ke") return norm(meanNode(centuries(time)) + 180 - ayanamsa(time));
   const v = A.GeoVector(BODIES[id], time, true);
@@ -46,11 +46,11 @@ function longitude(id, time) {
 }
 
 /** Every graha at a moment: { id: { lon, speed (degrees a day), retro } }. */
-function positions(ms) {
+function positions(/** @type {number} */ ms) {
   const t = timeOf(ms);
   const before = timeOf(ms - DAY / 8);
   const after = timeOf(ms + DAY / 8);
-  const out = {};
+  /** @type {Record<string, { lon: number, speed: number, retro: boolean }>} */ const out = {};
   for (const id of IDS) {
     const lon = longitude(id, t);
     const speed = ((longitude(id, after) - longitude(id, before) + 540) % 360 - 180) * 4;
@@ -60,14 +60,14 @@ function positions(ms) {
 }
 
 /** Declination (degrees) and the equation of the ascendant's pieces, for the strengths that need them. */
-function declination(id, ms) {
+function declination(/** @type {string} */ id, /** @type {number} */ ms) {
   const t = timeOf(ms);
   const eq = A.RotateVector(A.Rotation_EQJ_EQD(t), A.GeoVector(BODIES[id], t, true));
   return A.EquatorFromVector(eq).dec;
 }
 
 /** The sidereal longitude rising in the east, and the one on the meridian. */
-function angles(ms, lat, lon) {
+function angles(/** @type {number} */ ms, /** @type {number} */ lat, /** @type {number} */ lon) {
   const t = timeOf(ms);
   const tilt = A.e_tilt(t);
   const ramc = norm(A.SiderealTime(t) * 15 + lon) * RAD;
@@ -80,13 +80,13 @@ function angles(ms, lat, lon) {
 }
 
 /** Sunrise or sunset after a moment, at a place (ms), or null where the Sun does not rise that day. */
-function sunEvent(ms, lat, lon, up = true) {
+function sunEvent(/** @type {number} */ ms, /** @type {number} */ lat, /** @type {number} */ lon, /** @type {boolean} */ up = true) {
   const r = A.SearchRiseSet("Sun", new A.Observer(lat, lon, 0), up ? 1 : -1, timeOf(ms), 1.2);
   return r ? r.date.getTime() : null;
 }
 
 /** The last new moon at or before a moment, and the one after it (ms). */
-function newMoons(ms) {
+function newMoons(/** @type {number} */ ms) {
   const last = A.SearchMoonPhase(0, timeOf(ms), -31);
   const next = A.SearchMoonPhase(0, timeOf(ms + 60000), 31);
   return { last: last ? last.date.getTime() : null, next: next ? next.date.getTime() : null };
@@ -94,11 +94,11 @@ function newMoons(ms) {
 
 /**
  * When a slow graha (Saturn, Jupiter, Rahu) changes sign between two moments.
- * @returns [{ sign: 1 … 12, from, to }] — from and to in ms; the first begins at `from`, the last ends at `to`
+ * Returns [{ sign: 1 … 12, from, to }] — from and to in ms; the first begins at `from`, the last ends at `to`
  */
-function signSpans(id, from, to, step = 8 * DAY) {
-  const signAt = (ms) => Math.floor(longitude(id, timeOf(ms)) / 30) + 1;
-  const out = [];
+function signSpans(/** @type {string} */ id, /** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ step = 8 * DAY) {
+  const signAt = (/** @type {number} */ ms) => Math.floor(longitude(id, timeOf(ms)) / 30) + 1;
+  /** @type {{ sign: number, from: number, to: number }[]} */ const out = [];
   let start = from;
   let sign = signAt(from);
   for (let t = from + step; ; t += step) {
@@ -123,17 +123,17 @@ function signSpans(id, from, to, step = 8 * DAY) {
 }
 
 /* ------------------------------------------------------------------ the clock */
-const formats = new Map();
+/** @type {Map<string, object>} */ const formats = new Map();
 /** The zone's offset from UTC at a moment, in minutes. */
-function offsetAt(zone, ms) {
+function offsetAt(/** @type {string} */ zone, /** @type {number} */ ms) {
   if (!formats.has(zone)) {
     formats.set(zone, new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", era: "short" }));
   }
-  const p = Object.fromEntries(formats.get(zone).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(formats.get(zone).formatToParts(new Date(ms)).map((/** @type {{ type: string, value: string }} */ x) => [x.type, x.value]));
   const wall = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
   return Math.round((wall - Math.floor(ms / 1000) * 1000) / 1000) / 60;
 }
-function validZone(zone) {
+function validZone(/** @type {string} */ zone) {
   try {
     return Boolean(zone) && Boolean(new Intl.DateTimeFormat("en-US", { timeZone: zone }));
   } catch (_) {
@@ -141,7 +141,7 @@ function validZone(zone) {
   }
 }
 /** A wall clock's reading in a zone → { ms, offset (minutes) }. */
-function utcOf({ year, month, day, hour, minute, second = 0 }, zone) {
+function utcOf(/** @type {{ year: number, month: number, day: number, hour: number, minute: number, second?: number }} */ { year, month, day, hour, minute, second = 0 }, /** @type {string} */ zone) {
   const wall = Date.UTC(year, month - 1, day, hour, minute, second);
   let ms = wall - offsetAt(zone, wall) * 60000;
   ms = wall - offsetAt(zone, ms) * 60000; // once more, for a birth beside a change of the clocks
@@ -149,3 +149,6 @@ function utcOf({ year, month, day, hour, minute, second = 0 }, zone) {
 }
 
 module.exports = { IDS, positions, longitude, declination, angles, sunEvent, newMoons, signSpans, ayanamsa, timeOf, offsetAt, validZone, utcOf, norm, DAY };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof positions>>} PositionsOut */

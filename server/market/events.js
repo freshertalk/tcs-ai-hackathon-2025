@@ -20,20 +20,20 @@ const nse = require("./nse-holidays");
 const { policyDays } = require("./policydays");
 
 const DAY = 86400000;
-const utc = (date) => Date.parse(`${date}T00:00:00Z`);
-const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / DAY);
-const clean = (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+const utc = (/** @type {string} */ date) => Date.parse(`${date}T00:00:00Z`);
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(0, 10);
+const daysBetween = (/** @type {string} */ a, /** @type {string} */ b) => Math.round((utc(b) - utc(a)) / DAY);
+const clean = /** @param {string | undefined} x @param {number} n */ (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 const INDEXES = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"];
-const IMPACT = { high: 3, medium: 2, low: 1 };
+/** @type {Record<string, number>} */ const IMPACT = { high: 3, medium: 2, low: 1 };
 
 /**
  * The expiry dates of the index and stock derivatives, from the NFO contract list ({ n: name, y: "FUT"|"CE"|"PE", e: "YYYY-MM-DD" }).
- * @returns [{ name, date, kind: "weekly"|"monthly", index: boolean }]
+ * Returns [{ name, date, kind: "weekly"|"monthly", index: boolean }]
  */
-function expiriesFrom(list, { today, days = 45, symbols = [] } = {}) {
+function expiriesFrom(/** @type {ListRow[]} */ list, /** @type {{ today: string, days?: number, symbols?: string[] }} */ { today, days = 45, symbols = [] } = {}) {
   const last = iso(utc(today) + days * DAY);
-  const byName = new Map();
+  /** @type {Map<string, Set<string>>} */ const byName = new Map();
   for (const x of Array.isArray(list) ? list : []) {
     if (!x || !x.n || !x.e || x.e < today || x.e > last) continue;
     const index = INDEXES.includes(x.n);
@@ -41,7 +41,7 @@ function expiriesFrom(list, { today, days = 45, symbols = [] } = {}) {
     if (!byName.has(x.n)) byName.set(x.n, new Set());
     byName.get(x.n).add(x.e);
   }
-  const out = [];
+  /** @type {Shape[]} */ const out = [];
   for (const [name, set] of byName) {
     const dates = [...set].sort();
     const index = INDEXES.includes(name);
@@ -52,14 +52,14 @@ function expiriesFrom(list, { today, days = 45, symbols = [] } = {}) {
       out.push({ name, date: d, kind: d === lastOfMonth ? "monthly" : "weekly", index });
     }
   }
-  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name < b.name ? -1 : 1));
+  return out.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name < b.name ? -1 : 1));
 }
 
-const ev = (date, kind, title, over) => ({ id: `${kind}|${date}|${title}`, date, kind, title, impact: "low", scope: { market: true }, sizeFactor: 1, noOvernight: false, avoidNew: false, advice: "", source: "auto", ...over });
+const ev = (/** @type {string} */ date, /** @type {string} */ kind, /** @type {string} */ title, /** @type {Over} */ over) => ({ id: `${kind}|${date}|${title}`, date, kind, title, impact: "low", scope: { market: true }, sizeFactor: 1, noOvernight: false, avoidNew: false, advice: "", source: "auto", ...over });
 
 /** The automatic events from today for `days` days. @param typed the owner's own events: a policy day typed there is not said twice */
-function autoEvents({ today, days = 30, expiries = [], typed = [] } = {}) {
-  const out = [];
+function autoEvents(/** @type {{ today: string, days?: number, expiries?: Shape[], typed?: ReadItem[] }} */ { today, days = 30, expiries = [], typed = [] } = {}) {
+  /** @type {EvOut[]} */ const out = [];
   const end = iso(utc(today) + days * DAY);
   // exchange closures, and the session before each
   for (const c of nse.closuresBetween(today, days)) {
@@ -91,10 +91,13 @@ function autoEvents({ today, days = 30, expiries = [], typed = [] } = {}) {
   return out;
 }
 
-const CUSTOM_KINDS = { results: "Results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Policy / data release", other: "Other" };
+/** @type {Record<string, string>} */ const CUSTOM_KINDS = { results: "Results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Policy / data release", other: "Other" };
 
-/** Clean a custom event from the owner. @returns the event, or { error } */
-function cleanCustom(input = {}) {
+/**
+ * Clean a custom event from the owner. @returns the event, or { error }
+ * @returns {Input}
+ */
+function cleanCustom(/** @type {Input} */ input = {}) {
   const date = String(input.date || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(utc(date))) return { error: "Enter the date as YYYY-MM-DD." };
   const kind = Object.keys(CUSTOM_KINDS).includes(input.kind) ? input.kind : "other";
@@ -110,8 +113,8 @@ function cleanCustom(input = {}) {
  * The companies' own dates, in the shape of the owner's events. @param meetings filings.meetings(): [{ symbol, date, title, results, outAt }]
  * @param typed the owner's events. @returns records for fromCustom: kind "results" or "board"
  */
-function filedEvents(meetings, { typed = [] } = {}) {
-  const mine = new Set(typed.filter((c) => c.kind === "results").flatMap((c) => c.symbols.map((s) => `${s}|${c.date}`)));
+function filedEvents(/** @type {Meeting[]} */ meetings, /** @type {{ typed?: ReadItem[] }} */ { typed = [] } = {}) {
+  const mine = new Set(typed.filter((c) => c.kind === "results").flatMap((c) => c.symbols.map((/** @type {string} */ s) => `${s}|${c.date}`)));
   return (meetings || [])
     .filter((m) => !(m.results && mine.has(`${m.symbol}|${m.date}`)))
     .map((m) => {
@@ -124,7 +127,7 @@ function filedEvents(meetings, { typed = [] } = {}) {
  * A custom event turned into a calendar event with its advice.
  * @param measured what a results session has been like on this desk (market/resultsbook.js measure), said beside the advice once measured
  */
-function fromCustom(c, today, measured = null) {
+function fromCustom(/** @type {FiledEvent | ReadItem} */ c, /** @type {string} */ today, /** @type {null} */ measured = null) {
   const stock = c.symbols.length > 0;
   const away = daysBetween(today, c.date);
   const at = c.time ? ` at ${c.time} IST` : "";
@@ -154,10 +157,10 @@ function fromCustom(c, today, measured = null) {
   return ev(c.date, "custom", c.title, { id: c.id || `custom|${c.date}|${c.title}`, impact: c.impact, scope, sizeFactor, noOvernight, avoidNew, advice: `${advice}${note}`.trim(), source: c.filed ? "filing" : "yours", sub: c.kind, time: c.time, note: c.note });
 }
 
-const applies = (e, symbol) => Boolean(e.scope.market) || (symbol && e.scope.symbols && e.scope.symbols.includes(symbol));
+const applies = (/** @type {EvOut} */ e, /** @type {string | null} */ symbol) => Boolean(e.scope.market) || (symbol && e.scope.symbols && e.scope.symbols.includes(symbol));
 
 /** Everything that applies to one stock on one date: the events, their combined size factor and flags. */
-function eventsOn(events, date, symbol = null) {
+function eventsOn(/** @type {EvOut[]} */ events, /** @type {string} */ date, /** @type {string | null} */ symbol = null) {
   const list = events.filter((e) => e.date === date && applies(e, symbol));
   const tomorrow = iso(utc(date) + DAY);
   // an event on a later day that bans carrying a position over tonight (results tomorrow)
@@ -175,7 +178,7 @@ function eventsOn(events, date, symbol = null) {
 }
 
 /** The coming events for a stock (or the whole market), soonest first, with how many days away. */
-function upcoming(events, today, { symbol = null, days = 14 } = {}) {
+function upcoming(/** @type {EvOut[]} */ events, /** @type {string} */ today, /** @type {{ symbol?: string | null, days?: number }} */ { symbol = null, days = 14 } = {}) {
   const end = iso(utc(today) + days * DAY);
   return events
     .filter((e) => e.date >= today && e.date <= end && (symbol === null ? true : applies(e, symbol)))
@@ -184,3 +187,15 @@ function upcoming(events, today, { symbol = null, days = 14 } = {}) {
 }
 
 module.exports = { expiriesFrom, autoEvents, cleanCustom, filedEvents, fromCustom, eventsOn, upcoming, INDEXES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadItem */
+/** @typedef {NonNullable<ReturnType<typeof eventsOn>>} EventsOnOut */
+/** @typedef {NonNullable<ReturnType<typeof upcoming>>[number]} UpcomingRow */
+/** @typedef {{ n: string, y: string, e: string, s?: string, t?: number, k?: number, l?: number }} ListRow */
+/** @typedef {{ name: string, date: string, kind: string, index: boolean }} Shape */
+/** @typedef {{ impact: string, advice: string, sizeFactor?: number, noOvernight?: boolean, avoidNew?: boolean, sub?: string, time?: string, id?: string, scope?: { symbols?: string[], market?: boolean }, source?: string, note?: string }} Over */
+/** @typedef {{ date?: string, kind?: string, symbols?: string[], time?: string, error?: string, title?: string, impact?: string, note?: string }} Input */
+/** @typedef {{ symbol: string, date: string, title: string, results: boolean, outAt: number | null }} Meeting */
+/** @typedef {NonNullable<ReturnType<typeof filedEvents>>[number] & { by?: string, addedAt?: string }} FiledEvent */
+/** @typedef {NonNullable<ReturnType<typeof ev>>} EvOut */

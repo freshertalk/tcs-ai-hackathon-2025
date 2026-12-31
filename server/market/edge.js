@@ -42,7 +42,7 @@ const TICK = 0.05;
 // two standard errors: by luck alone a t of 2.5 turns up about once in 160 tries.
 const PROOF = { A: { trades: 40, t: 2.5, expR: 0.05 }, B: { trades: 25, t: 1.5 } };
 
-const KINDS = {
+/** @type {{ swing: Kind, day: Kind }} */ const KINDS = {
   swing: { id: "swing", horizon: 10, stopAtr: 1.5, targetAtr: 2.25, costPct: 0.25, spread: 5, usesGap: false },
   day: {
     id: "day",
@@ -58,20 +58,20 @@ const KINDS = {
 };
 const SIDES = ["long", "short"];
 
-const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
-const clip = (x, m = 3) => (x > m ? m : x < -m ? -m : x);
-const tick = (x) => Math.round(x / TICK) * TICK;
+const r2 = (/** @type {number} */ x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+const r1 = (/** @type {number} */ x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
+const clip = (/** @type {number} */ x, /** @type {number} */ m = 3) => (x > m ? m : x < -m ? -m : x);
+const tick = (/** @type {number} */ x) => Math.round(x / TICK) * TICK;
 
 /* ------------------------------------------------------------------ outcome */
 
 /**
  * What a trade taken on the session after day i did, in R (multiples of the risk), after
  * costs. Works on any array-likes of open/high/low/close with `n` completed bars.
- * @returns { r, exit, how }  r is NaN while the outcome is not known yet;
+ * Returns { r, exit, how }  r is NaN while the outcome is not known yet;
  *                            how: 1 target · 2 stop · 3 time (or the close, for a day trade)
  */
-function outcome(kind, side, o, h, l, c, n, i, atrI) {
+function outcome(/** @type {Kind} */ kind, /** @type {string} */ side, /** @type {Float64Array} */ o, /** @type {Float64Array} */ h, /** @type {Float64Array} */ l, /** @type {Float64Array} */ c, /** @type {number} */ n, /** @type {number} */ i, /** @type {number} */ atrI) {
   const e = i + 1;
   const none = { r: NaN, exit: -1, how: 0 };
   if (e > n - 1 || !(atrI > 0)) return none;
@@ -81,7 +81,7 @@ function outcome(kind, side, o, h, l, c, n, i, atrI) {
   if (!(entry > 0) || !(risk > 0)) return none;
   const cost = ((kind.costPct / 100) * entry) / risk;
   const stopPx = long ? entry - risk : entry + risk;
-  const rOf = (px) => (long ? px - entry : entry - px) / risk;
+  const rOf = (/** @type {number} */ px) => (long ? px - entry : entry - px) / risk;
 
   if (kind.targetAtr === null) {
     // a day trade: stopped if the day went far enough against it, otherwise out at the close
@@ -103,7 +103,7 @@ function outcome(kind, side, o, h, l, c, n, i, atrI) {
 
 /* ----------------------------------------------------------------- features */
 
-function prepare(bars, indexBars) {
+function prepare(/** @type {DayBar[]} */ bars, /** @type {DayBar[] | null} */ indexBars) {
   const n = bars.length;
   const o = new Float64Array(n);
   const h = new Float64Array(n);
@@ -192,7 +192,7 @@ function prepare(bars, indexBars) {
 /* ---------------------------------------------------------------- neighbours */
 
 /** A fixed-size max-heap on distance: keeps the POOL nearest candidates seen. */
-function makeHeap(cap) {
+function makeHeap(/** @type {number} */ cap) {
   const d = new Float64Array(cap);
   const j = new Int32Array(cap);
   let size = 0;
@@ -200,7 +200,7 @@ function makeHeap(cap) {
     reset() {
       size = 0;
     },
-    push(dist, idx) {
+    push(/** @type {number} */ dist, /** @type {number} */ idx) {
       if (size < cap) {
         let k = size;
         size += 1;
@@ -240,7 +240,7 @@ function makeHeap(cap) {
  * The K past days most like the query, among rows 0…maxJ, kept `spread` sessions apart
  * (neighbouring days are near-copies of each other and would be counted as many).
  */
-function nearest(P, q, useGap, maxJ, spread, heap) {
+function nearest(/** @type {PrepareOut} */ P, /** @type {Float64Array} */ q, /** @type {boolean} */ useGap, /** @type {number} */ maxJ, /** @type {number} */ spread, /** @type {HeapOut} */ heap) {
   const { F, valid } = P;
   heap.reset();
   const nf = useGap ? NF : NF - 1;
@@ -254,7 +254,7 @@ function nearest(P, q, useGap, maxJ, spread, heap) {
     }
     heap.push(s, j);
   }
-  const picked = [];
+  /** @type {number[][]} */ const picked = [];
   for (const [dist, j] of heap.sorted()) {
     let ok = true;
     for (let k = 0; k < picked.length; k += 1) {
@@ -272,7 +272,7 @@ function nearest(P, q, useGap, maxJ, spread, heap) {
 }
 
 /** The odds over a set of analog days, for one side: count, win share, average R and cautious bounds. */
-function odds(picked, R) {
+function odds(/** @type {number[][]} */ picked, /** @type {Float64Array} */ R) {
   let n = 0;
   let wins = 0;
   let sum = 0;
@@ -297,8 +297,8 @@ function odds(picked, R) {
 
 /* ---------------------------------------------------------------- the model */
 
-function labels(P, kind) {
-  const out = {};
+function labels(/** @type {PrepareOut} */ P, /** @type {Kind} */ kind) {
+  /** @type {Record<string, { R: Float64Array, exit: Int32Array, how: Uint8Array }>} */ const out = {};
   for (const side of SIDES) {
     const R = new Float64Array(P.n).fill(NaN);
     const exit = new Int32Array(P.n).fill(-1);
@@ -316,9 +316,9 @@ function labels(P, kind) {
 }
 
 /** The walk-forward record of one side: every favourable call, traded on paper one at a time. */
-function record(P, kind, lab, wf) {
+function record(/** @type {PrepareOut} */ P, /** @type {Kind} */ kind, /** @type {{ R: Float64Array, exit: Int32Array, how: Uint8Array }} */ lab, /** @type {{ p: Float32Array, e: Float32Array, fire: Uint8Array }} */ wf) {
   const { R, exit } = lab;
-  const trades = [];
+  /** @type {{ t: number, r: number }[]} */ const trades = [];
   let free = 0;
   let days = 0;
   let signals = 0;
@@ -349,7 +349,7 @@ function record(P, kind, lab, wf) {
     trades.push({ t, r });
     free = kind.horizon > 1 ? exit[t] : t + 1;
   }
-  const stat = (list) => {
+  const stat = (/** @type {{ t: number, r: number }[]} */ list) => {
     const n = list.length;
     if (!n) return { trades: 0, winPct: null, expR: null, t: null, pf: null, maxDdR: null, wins: 0, sum: 0, sq: 0 };
     let sum = 0;
@@ -393,14 +393,14 @@ function record(P, kind, lab, wf) {
  * Builds the model as a generator, so a caller can let other work run between steps
  * (`yield` every ~120 test days). The final value is the model.
  */
-function* modelSteps(bars, indexBars) {
+function* modelSteps(/** @type {DayBar[]} */ bars, /** @type {DayBar[] | null} */ indexBars) {
   const P = prepare(bars, indexBars);
   const heap = makeHeap(POOL);
   const q = new Float64Array(NF);
-  const kinds = {};
+  /** @type {Record<string, Kind2>} */ const kinds = {};
   for (const kind of Object.values(KINDS)) {
     const lab = labels(P, kind);
-    const wf = {};
+    /** @type {Record<string, { p: Float32Array, e: Float32Array, fire: Uint8Array }>} */ const wf = {};
     for (const side of SIDES) wf[side] = { p: new Float32Array(P.n).fill(NaN), e: new Float32Array(P.n).fill(NaN), fire: new Uint8Array(P.n) };
     const first = WARMUP + MIN_TRAIN + kind.horizon;
     for (let t = first; t <= P.n - 2; t += 1) {
@@ -417,21 +417,21 @@ function* modelSteps(bars, indexBars) {
       }
       if ((t - first) % 120 === 119) yield null;
     }
-    const oos = {};
+    /** @type {Record<string, RecordOut>} */ const oos = {};
     for (const side of SIDES) oos[side] = record(P, kind, lab[side], wf[side]);
     kinds[kind.id] = { lab, wf, oos };
   }
   return { P, kinds, heap };
 }
 
-function buildModel(bars, indexBars) {
+function buildModel(/** @type {DayBar[]} */ bars, /** @type {null} */ indexBars) {
   const it = modelSteps(bars, indexBars);
   let step = it.next();
   while (!step.done) step = it.next();
   return step.value;
 }
 
-async function buildModelAsync(bars, indexBars) {
+async function buildModelAsync(/** @type {DayBar[]} */ bars, /** @type {DayBar[] | null} */ indexBars) {
   const it = modelSteps(bars, indexBars);
   let step = it.next();
   while (!step.done) {
@@ -444,13 +444,13 @@ async function buildModelAsync(bars, indexBars) {
 /* --------------------------------------------------------------- today's read */
 
 /** When choosing the days did no better than taking every day, the edge is the stock's own drift — say so. */
-function driftNote(oos) {
+function driftNote(/** @type {RecordOut} */ oos) {
   const b = oos.base;
   if (!b || b.expR === null || oos.expR === null || !(b.expR > 0) || oos.expR - b.expR >= 0.05) return "";
   return ` Choosing the days added little here: taking every day did about as well (${b.expR > 0 ? "+" : ""}${b.expR}R). The edge is this stock's own trend, and it lasts only as long as that does.`;
 }
 
-function gradeOf(live, oos) {
+function gradeOf(/** @type {Live | null} */ live, /** @type {RecordOut} */ oos) {
   if (!live || !live.fires) return { grade: null, why: live ? "Today's analog days do not show a positive result after costs with enough certainty." : "Not enough similar days to say." };
   const recentOk = oos.recent.trades < 8 || oos.recent.expR > 0;
   if (oos.trades >= PROOF.A.trades && oos.t !== null && oos.t >= PROOF.A.t && oos.expR > PROOF.A.expR && recentOk) {
@@ -467,8 +467,9 @@ function gradeOf(live, oos) {
  * Today's reading from a built model.
  * @param open  today's opening price when the session has opened (the gap is then known)
  * @param last  the latest price, for the plan's reference
+ * @returns {Rec}
  */
-function read(model, { open = null, last = null } = {}) {
+function read(/** @type {ModelAsyncOut} */ model, /** @type {{ open?: number | null, last?: number | null }} */ { open = null, last = null } = {}) {
   const { P, kinds, heap } = model;
   const L = P.n - 1;
   if (!P.valid[L]) return { available: false, reason: "The latest bar cannot be described yet (not enough history before it)." };
@@ -477,7 +478,7 @@ function read(model, { open = null, last = null } = {}) {
   for (let f = 0; f < NF; f += 1) q[f] = P.F[L * NF + f];
   const gapKnown = Number.isFinite(open) && open > 0;
   if (gapKnown) q[GAP] = clip((open - P.c[L]) / A / 0.5);
-  const out = { available: true, asOf: P.dates[L], bars: P.n, atr: r2(A), close: r2(P.c[L]), open: gapKnown ? r2(open) : null, gapAtr: gapKnown ? r2((open - P.c[L]) / A) : null, kinds: {} };
+  /** @type {Rec} */ const out = { available: true, asOf: P.dates[L], bars: P.n, atr: r2(A), close: r2(P.c[L]), open: gapKnown ? r2(open) : null, gapAtr: gapKnown ? r2((open - P.c[L]) / A) : null, kinds: {} };
 
   for (const kind of Object.values(KINDS)) {
     const km = kinds[kind.id];
@@ -514,7 +515,7 @@ function read(model, { open = null, last = null } = {}) {
     // the days it most resembles, and what the stock did after them
     kout.analogs = picked.slice(0, 6).map(([dist, j]) => ({ date: P.dates[j], distance: r2(Math.sqrt(dist)), longR: r2(km.lab.long.R[j]) }));
     if (kind.id === "swing" && picked.length >= MIN_ANALOGS) {
-      const fwd = {};
+      /** @type {Record<string, { avgPct: number, upPct: number }>} */ const fwd = {};
       for (const d of [1, 3, 5, 10]) {
         let s = 0;
         let up = 0;
@@ -536,7 +537,7 @@ function read(model, { open = null, last = null } = {}) {
   // the headline: the best graded, tradeable reading (a swing short cannot be held in the cash market).
   // The desk is an INTRADAY desk: a graded day trade always leads; a swing reading only when no day
   // trade is graded.
-  const rank = { A: 3, B: 2, C: 1 };
+  /** @type {Record<string, number>} */ const rank = { A: 3, B: 2, C: 1 };
   const cands = [
     ["day", "long"],
     ["day", "short"],
@@ -555,8 +556,9 @@ function read(model, { open = null, last = null } = {}) {
  * A kept reading at the price of this moment (29 Dec 2026). The odds are good for a whole part of the day, but a plan that starts
  * "from the latest price" is not: without this it stayed at the price the stock had when its odds were first read that session.
  * A plan from the day's open does not move. Returns a copy; the kept record, which the forward check scores, is untouched.
+ * @returns {Rec}
  */
-function atPrice(rec, last) {
+function atPrice(/** @type {Rec} */ rec, /** @type {number | null} */ last) {
   if (!rec || !rec.available || !rec.kinds || !(Number.isFinite(last) && last > 0)) return rec;
   const kinds = { ...rec.kinds };
   for (const kind of Object.values(KINDS)) {
@@ -569,7 +571,7 @@ function atPrice(rec, last) {
 }
 
 /** A plan's three prices, from a reference price and the stock's usual daily range. */
-function levelsFrom(kind, side, ref, A) {
+function levelsFrom(/** @type {Kind} */ kind, /** @type {string} */ side, /** @type {number} */ ref, /** @type {number} */ A) {
   const d = side === "long" ? 1 : -1;
   return {
     entryRef: r2(tick(ref)),
@@ -579,3 +581,27 @@ function levelsFrom(kind, side, ref, A) {
 }
 
 module.exports = { atPrice, KINDS, SIDES, PROOF, outcome, prepare, buildModel, buildModelAsync, read, nearest, odds, WARMUP, MIN_TRAIN, K };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./callcard").TrendBlockWarning} TrendBlockWarning */
+/** @typedef {import("./trendfc").BenchWarning} BenchWarning */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof record>>["recent"]>} RecordRecent */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof record>>["base"]>} RecordBase */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof record>>["calibration"]>[number]} RecordCalibrationRow */
+/** @typedef {{ id: string, horizon: number, stopAtr: number, targetAtr: number | null, costPct: number, spread: number, usesGap: boolean }} Kind */
+/** @typedef {NonNullable<ReturnType<typeof prepare>>} PrepareOut */
+/** @typedef {NonNullable<ReturnType<typeof makeHeap>>} HeapOut */
+/** @typedef {NonNullable<ReturnType<typeof record>>} RecordOut */
+/** @typedef {{ n: number, winPct: number, winLoPct: number, expR: number, expRLo: number, targetPct: number, stopPct: number, fires: boolean }} Live */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof buildModelAsync>>>} ModelAsyncOut */
+/** @typedef {{ symbol?: string, source?: string, stale?: boolean, phase?: string, builtAt?: string, available: boolean, asOf?: string, bars?: number, atr?: number, close?: number, open?: number | null, gapAtr?: number | null, kinds: { swing: Swing, day?: Swing }, best?: Best | null, warning?: BenchWarning | TrendBlockWarning | null, last?: number | null, knowledge?: { vote: number | null, cautions: number, notes: Note[] }, reason?: string }} Rec */
+/** @typedef {{ horizon: number, stopAtr: number, targetAtr: number | null, costPct: number, preOpen: boolean, long: Long, short: Long, analogs: { date: string, distance: number, longR: number }[], forward?: Forward }} Swing */
+/** @typedef {{ live: Live | null, grade: string | null, why: string, plan: Plan | null, oos: Oos, pool: Pool }} Long */
+/** @typedef {{ entryRef: number, stop: number, target: number | null, riskPerShare: number, rr: number | null }} Plan */
+/** @typedef {{ days: number, signals: number, trades: number, winPct: number | null, expR: number | null, t: number | null, pf: number | null, maxDdR: number | null, recent: { trades: number, winPct: number | null, expR: number | null }, base: { n: number, winPct: number | null, expR: number | null }, calibration: object[], from: string | null }} Oos */
+/** @typedef {{ n: number, wins: number, sum: number, sq: number }} Pool */
+/** @typedef {{ d1: { avgPct: number, upPct: number }, d3: { avgPct: number, upPct: number }, d5: { avgPct: number, upPct: number }, d10: { avgPct: number, upPct: number } }} Forward */
+/** @typedef {{ kind: string, side: string, grade: string, winPct: number, expR: number, n: number }} Best */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string }} Note */
+/** @typedef {{ lab: { long: object, short: object }, wf: { long: object, short: object }, oos: { long: RecordOut, short: RecordOut } }} Kind2 */

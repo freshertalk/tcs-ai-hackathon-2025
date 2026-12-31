@@ -15,8 +15,8 @@ const { unitOf, masked, withRupees, unitNote, PRIVATE_NOTE } = require("./privat
 const NAME = "ai/reviews.json";
 const KEEP = 20;
 const IST = 5.5 * 3600 * 1000;
-const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {unknown} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const REVIEW_SYSTEM = `You review one trader's own results from their trading journal (Indian markets, mostly NSE equities). The trader reads it to improve their process.
 
@@ -47,7 +47,7 @@ const REVIEW_SCHEMA = {
 };
 
 class Review {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
     this._busy = null;
   }
@@ -62,12 +62,12 @@ class Review {
   }
 
   /** @param stats  journal stats; trips  closed round trips (plain data) */
-  async build({ stats, trips, range }) {
+  async build(/** @type {{ stats: unknown, trips: unknown, range: unknown }} */ { stats, trips, range }) {
     if (this._busy) return this._busy;
     const client = this.ai._client(undefined, { job: true });
     this._busy = (async () => {
-      const slim = (g) => (g || []).map((x) => ({ key: x.key, trades: x.trades, winRatePct: x.winRate, net: x.net, avg: x.avg }));
-      const day = (ms) => new Date(ms + IST).toISOString().slice(0, 16).replace("T", " ");
+      const slim = (/** @type {unknown} */ g) => (g || []).map((x) => ({ key: x.key, trades: x.trades, winRatePct: x.winRate, net: x.net, avg: x.avg }));
+      const day = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 16).replace("T", " ");
       const sample = trips.slice(-150).map((t) => ({
         symbol: t.symbol,
         side: t.side,
@@ -124,7 +124,7 @@ class Review {
   }
 
   /** The trader accepts one suggested rule: it goes into the trading-skills file, once, and waits there to be tried (lessons.js). */
-  addRule(id, index) {
+  addRule(/** @type {string} */ id, /** @type {unknown} */ index) {
     const all = this._all();
     const r = all.find((x) => x.id === id);
     if (!r) throw new AiError("That review is no longer stored.", "not_found", 404);
@@ -143,3 +143,6 @@ class Review {
 require("./brains").register("review", REVIEW_SYSTEM, "Journal review");
 
 module.exports = { Review };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

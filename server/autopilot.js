@@ -43,24 +43,22 @@ const SECTION = "## What the autopilot has measured (written by itself after eve
 const MAX_UNIVERSE = 20;
 const PAUSE_AFTER = 12; // settled proposals before a setup can be paused
 /** Why a setup is paused, in the figures that paused it: its latest proposals, or its whole record over twenty sessions and more. */
-const pausedFor = (x) =>
+const pausedFor = (/** @type {Shape} */ x) =>
   x.proof === "losing" && !(x.recent && x.recent.n >= PAUSE_AFTER && x.recent.avgR < -0.15)
     ? `this setup has lost money over ${x.sessions} sessions: ${x.n} proposals averaged ${x.avgR}R after costs.`
     : `this setup's last ${x.recent ? x.recent.n : x.n} proposals averaged ${x.recent ? x.recent.avgR : x.avgR}R after costs.`;
 const KEEP_DAYS = 200;
 const REFUSED_A_PASS = 12; // stock-days of refused triggers graded in one pass: one request each
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOf = (ms) => {
+const { num, r2, istDate } = require("./figures");
+const minuteOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const dayStart = (date) => Date.parse(`${date}T00:00:00Z`) - IST;
+const dayStart = (/** @type {string} */ date) => Date.parse(`${date}T00:00:00Z`) - IST;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
 
 class AutopilotError extends Error {
-  constructor(message, code = "autopilot", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "autopilot", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -75,7 +73,7 @@ class Autopilot {
    * @param notifier the Telegram notifier, optional
    * @param playbook the trading-skills file, optional
    */
-  constructor({ market, docs, trading = null, notifier = null, playbook = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, trading = null, notifier = null, playbook = null, now = () => Date.now(), log = console }) {
     this.market = market;
     this.docs = docs;
     this.trading = trading;
@@ -85,14 +83,14 @@ class Autopilot {
     this.log = log;
     this.timer = null;
     this._map = null;
-    this._prep = new Map(); // symbol -> { date, at, plan, regime, scenarios, events }
-    this._live = new Map(); // symbol -> { at, price, states: { id: {state, note} } }
-    this._bars = new Map(); // symbol -> { at, bars }
+    /** @type {Map<string, Prep>} */ this._prep = new Map(); // symbol -> { date, at, plan, regime, scenarios, events }
+    /** @type {Map<string, Live>} */ this._live = new Map(); // symbol -> { at, price, states: { id: {state, note} } }
+    /** @type {Map<string, { at: number, bars: Bar[] }>} */ this._bars = new Map(); // symbol -> { at, bars }
     this._busy = null;
     this._prepAt = 0;
     this._calibAt = 0;
     this._lastTick = null;
-    this._gradeTries = new Map(); // symbol|date, or a proposal's id -> reads that failed
+    /** @type {Map<string, unknown>} */ this._gradeTries = new Map(); // symbol|date, or a proposal's id -> reads that failed
     this._lastError = "";
     this._cal = null;
     this._learn = null;
@@ -107,7 +105,7 @@ class Autopilot {
     const s = this.docs.read(SETTINGS, null) || {};
     return { ...DEFAULTS, on: true, notify: true, exclude: [], ...s };
   }
-  setSettings(patch = {}, by = "") {
+  setSettings(/** @type {Patch} */ patch = {}, /** @type {string} */ by = "") {
     const cur = this.settings();
     const risk = cleanSettings(patch, cur);
     const next = {
@@ -125,7 +123,7 @@ class Autopilot {
 
   /* ------------------------------------------------------------------------------------------ events */
   customEvents() {
-    return ((this.docs.read(EVENTS, null) || {}).items || []).filter((e) => e && e.date);
+    return (this.docs.read(EVENTS, null)?.items || []).filter((/** @type {ReadItem} */ e) => e && e.date);
   }
   /** The results days and board meetings the companies announced, in the same shape (market/events.js filedEvents). */
   filedEvents() {
@@ -135,7 +133,7 @@ class Autopilot {
       return [];
     }
   }
-  addEvent(input, by = "") {
+  addEvent(/** @type {Input} */ input, /** @type {string} */ by = "") {
     const c = cleanCustom(input);
     if (c.error) throw new AutopilotError(c.error, "invalid");
     const items = this.customEvents();
@@ -145,14 +143,14 @@ class Autopilot {
     this._prep.clear();
     return rec;
   }
-  removeEvent(id) {
+  removeEvent(/** @type {string} */ id) {
     const items = this.customEvents();
-    if (!items.some((e) => e.id === id)) throw new AutopilotError("No such event.", "not_found", 404);
-    this.docs.write(EVENTS, { items: items.filter((e) => e.id !== id) });
+    if (!items.some((/** @type {ReadItem} */ e) => e.id === id)) throw new AutopilotError("No such event.", "not_found", 404);
+    this.docs.write(EVENTS, { items: items.filter((/** @type {ReadItem} */ e) => e.id !== id) });
     this._prep.clear();
   }
 
-  async _expiries(today, symbols) {
+  async _expiries(/** @type {string} */ today, /** @type {string[]} */ symbols) {
     try {
       const list = typeof this.market.derivatives === "function" ? await this.market.derivatives() : [];
       return expiriesFrom(list, { today, days: 45, symbols });
@@ -162,11 +160,11 @@ class Autopilot {
   }
 
   /** Every event from today for `days` days: the automatic ones, the owner's, and the companies' own (of `symbols` when some are named). */
-  async events({ days = 30, symbols = [] } = {}) {
+  async events(/** @type {{ days?: number, symbols?: string[] }} */ { days = 30, symbols = [] } = {}) {
     const today = istDate(this.now());
     const auto = autoEvents({ today, days, expiries: await this._expiries(today, symbols), typed: this.customEvents() });
     const said = typeof this.resultsSaid === "function" ? this.resultsSaid() : null; // what a results session has been like here, once measured
-    const mine = this.customEvents().filter((c) => c.date >= today).map((c) => fromCustom(c, today, said));
+    const mine = this.customEvents().filter((/** @type {ReadItem} */ c) => c.date >= today).map((/** @type {ReadItem} */ c) => fromCustom(c, today, said));
     const filed = this.filedEvents().filter((c) => c.date >= today && (!symbols.length || symbols.includes(c.symbols[0]))).map((c) => fromCustom(c, today, said));
     return [...auto, ...mine, ...filed];
   }
@@ -188,7 +186,7 @@ class Autopilot {
     if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, r]));
     return this._map;
   }
-  _save(r) {
+  _save(/** @type {Shape2} */ r) {
     this._rev = (this._rev || 0) + 1;
     this._recs().set(r.id, r);
     this.docs.putItems(COLLECTION, [r]);
@@ -202,18 +200,18 @@ class Autopilot {
     const today = istDate(this.now());
     return s.date === today ? s : { date: today, fired: {}, orb: {} };
   }
-  _saveState(s) {
+  _saveState(/** @type {ReadOut | StateOut} */ s) {
     this._rev = (this._rev || 0) + 1;
     this.docs.write(STATE, s);
   }
 
-  proposals({ days = 7 } = {}) {
+  proposals(/** @type {{ days?: number }} */ { days = 7 } = {}) {
     const since = istDate(this.now() - days * 86400000);
     return [...this._recs().values()].filter((r) => r.date >= since).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   }
 
   /** The user's answer to a proposal: "opened" (pressed Review), "ignored". The autopilot never sends anything. */
-  decide(id, action, by = "") {
+  decide(/** @type {string} */ id, /** @type {string} */ action, /** @type {string} */ by = "") {
     const r = this._recs().get(id);
     if (!r) throw new AutopilotError("That proposal is no longer there.", "not_found", 404);
     if (!["opened", "ignored"].includes(action)) throw new AutopilotError("Unknown action.", "invalid");
@@ -223,7 +221,10 @@ class Autopilot {
   }
 
   /* ----------------------------------------------------------------------------------------- the account */
-  /** What the gate works with: the owner's capital and account, or play money and the practice trades still open. */
+  /**
+   * What the gate works with: the owner's capital and account, or play money and the practice trades still open.
+   * @returns {Promise<MoneyResult>}
+   */
   async _money() {
     const s = this.settings();
     if (s.capital > 0 || !(s.practice > 0)) return { practice: false, settings: s, ...(await this._account()) };
@@ -231,7 +232,7 @@ class Autopilot {
     return { practice: true, settings: { ...s, capital: s.practice }, positions: open.map((p) => ({ symbol: p.symbol, side: p.side, qty: p.side === "long" ? p.qty : -p.qty, avg: p.entry, last: p.price })), standing: null };
   }
   async _account() {
-    const out = { positions: [], standing: null };
+    /** @type {Out} */ const out = { positions: [], standing: null };
     if (!this.trading) return out;
     try {
       const p = await this.trading.positions();
@@ -248,22 +249,22 @@ class Autopilot {
     return out;
   }
 
-  async _closes(symbol) {
+  async _closes(/** @type {string} */ symbol) {
     try {
       const d = await this.market.daily(symbol);
-      return new Map((d.candles || []).map((c) => [String(c.t).slice(0, 10), c.c]));
+      return new Map((d.candles || []).map((/** @type {DayBar} */ c) => [String(c.t).slice(0, 10), c.c]));
     } catch (_) {
       return new Map();
     }
   }
 
   /** A correlation function over the symbols the gate asks about, from daily closes read ahead of time. */
-  async _corrFor(symbol, others) {
-    const cache = new Map();
+  async _corrFor(/** @type {string} */ symbol, /** @type {string[]} */ others) {
+    /** @type {Map<string, Map<string, number>>} */ const cache = new Map();
     cache.set(symbol, await this._closes(symbol));
     for (const o of others) if (!cache.has(o)) cache.set(o, await this._closes(o));
     // day against the same day (31 Dec 2026): counted from the end, one copy a session behind made two stocks that move as one look unrelated
-    return (a, b) => {
+    return (/** @type {string} */ a, /** @type {string} */ b) => {
       if (!cache.has(a) || !cache.has(b)) return null;
       const [x, y] = [cache.get(a), cache.get(b)];
       const days = [...x.keys()].filter((t) => y.has(t)).sort();
@@ -272,19 +273,19 @@ class Autopilot {
   }
 
   /* ----------------------------------------------------------------------------------------- the playbook */
-  async _prepare(symbol, force = false) {
+  async _prepare(/** @type {string} */ symbol, /** @type {boolean} */ force = false) {
     const now = this.now();
     const today = istDate(now);
     const hit = this._prep.get(symbol);
     if (hit && hit.date === today && !force && now - hit.at < 10 * 60000) return hit;
     const plan = await this.market.intradayPlan(symbol);
     if (!plan || !plan.available) {
-      const rec = { date: today, at: now, plan: plan || null, regime: null, scenarios: [], events: null, script: [] };
+      /** @type {Prep} */ const rec = { date: today, at: now, plan: plan || null, regime: null, scenarios: [], events: null, script: [] };
       this._prep.set(symbol, rec);
       return rec;
     }
     const d = await this.market.daily(symbol);
-    const done = (d.candles || []).filter((c) => String(c.t).slice(0, 10) < plan.nextSession);
+    const done = (d.candles || []).filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < plan.nextSession);
     const regime = regimeOf(done);
     const date = plan.nextSession || today;
     const evs = await this.events({ days: 20, symbols: [symbol] });
@@ -297,8 +298,11 @@ class Autopilot {
     return rec;
   }
 
-  /** The playbook of one stock for the page: regime, script, scenarios with where each stands now, events, and the size. */
-  async playbook(symbol, { withAccount = false } = {}) {
+  /**
+   * The playbook of one stock for the page: regime, script, scenarios with where each stands now, events, and the size.
+   * @returns {Promise<PlaybookResult>}
+   */
+  async playbook(/** @type {string} */ symbol, /** @type {{ withAccount?: boolean }} */ { withAccount = false } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new AutopilotError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const prep = await this._prepare(symbol);
@@ -309,15 +313,15 @@ class Autopilot {
     const open = istDate(now) === prep.date && minute >= 9 * 60 + 15 && minute < 15 * 60 + 30;
     const learn = this.learned();
     const cal = this.calibration();
-    const lean = prep.plan.lean || {};
-    const scenarios = prep.scenarios.map((sc) => {
+    /** @type {Partial<NonNullable<typeof prep.plan.lean>>} */ const lean = prep.plan.lean || {};
+    const scenarios = prep.scenarios.map((/** @type {Sc} */ sc) => {
       const st = sc.kind === "entry" ? (live && live.states[sc.id]) || (state.fired[`${symbol}|${sc.id}`] ? { state: "triggered", note: "It fired today." } : { state: open ? "armed" : "waiting", note: open ? "Watching." : "Not before 9:30." }) : null;
       const rec = learn.byScenario[sc.id];
       return { ...sc, status: st, learned: rec ? { n: rec.n, avgR: rec.avgR, winRate: rec.winRate, paused: Boolean(rec.paused) } : null };
     });
     let sizing = null;
     if (withAccount) {
-      const entry = scenarios.find((s) => s.kind === "entry" && s.id.startsWith("break-") && (lean.call === "short-bias" ? s.side === "short" : s.side === "long"));
+      const entry = scenarios.find((/** @type {Sc} */ s) => s.kind === "entry" && s.id.startsWith("break-") && (lean.call === "short-bias" ? s.side === "short" : s.side === "long"));
       if (entry && entry.plan) {
         const acct = await this._money();
         const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
@@ -344,7 +348,7 @@ class Autopilot {
   }
 
   /* ------------------------------------------------------------------------------------------ the watch */
-  async _bars1(symbol, now) {
+  async _bars1(/** @type {string} */ symbol, /** @type {number} */ now) {
     const hit = this._bars.get(symbol);
     if (hit && now - hit.at < 45000) return hit.bars;
     const today = istDate(now);
@@ -355,13 +359,16 @@ class Autopilot {
       bars = hit ? hit.bars : [];
     }
     // the minute still forming is left out: a hold is judged on closed minutes
-    bars = bars.filter((b) => b.t + 60000 <= now);
+    bars = bars.filter((/** @type {Bar} */ b) => b.t + 60000 <= now);
     if (this._bars.size > 60) this._bars.clear();
     this._bars.set(symbol, { at: now, bars });
     return bars;
   }
 
-  /** One pass: prices against every armed scenario; fired ones become proposals. */
+  /**
+   * One pass: prices against every armed scenario; fired ones become proposals.
+   * @returns {Promise<{ watched: number, created?: number }>}
+   */
   async watch() {
     const now = this.now();
     const today = istDate(now);
@@ -379,9 +386,9 @@ class Autopilot {
       const prep = this._prep.get(symbol);
       const price = q[symbol] && num(q[symbol].last) ? q[symbol].last : null;
       if (!prep || prep.date !== today || !prep.scenarios.length || !num(price)) continue;
-      const entries = prep.scenarios.filter((sc) => sc.kind === "entry");
+      const entries = prep.scenarios.filter((/** @type {Sc} */ sc) => sc.kind === "entry");
       // the 1-minute bars are fetched only when something is close enough to matter
-      const near = entries.some((sc) => {
+      const near = entries.some((/** @type {Sc} */ sc) => {
         const lvl = sc.trigger.type === "break" ? sc.trigger.level : null;
         return lvl === null || Math.abs(price / lvl - 1) < 0.012;
       });
@@ -391,7 +398,7 @@ class Autopilot {
         orb = openingRange(bars1, dayStart(today));
         if (orb) state.orb[symbol] = orb;
       }
-      const states = {};
+      /** @type {Record<string, { state: string, note: string, distancePct?: number }>} */ const states = {};
       for (const sc of entries) {
         const key = `${symbol}|${sc.id}`;
         const fired = state.fired[key] || null;
@@ -410,7 +417,7 @@ class Autopilot {
   }
 
   /** While on play money: one proposal for each fresh idea that is nearest to an edge, once a stock and side a day. */
-  async _practiseNear(minute) {
+  async _practiseNear(/** @type {number} */ minute) {
     const s = this.settings();
     if (!this.near || s.capital > 0 || !(s.practice > 0) || minute >= 14 * 60 + 45) return 0;
     let list = [];
@@ -424,14 +431,14 @@ class Autopilot {
     for (const x of list) {
       if (this._recs().has(`${today}|${x.symbol}|${x.id}`)) continue;
       const events = eventsOn(await this.events({ days: 2, symbols: [x.symbol] }), today, x.symbol);
-      const sc = { id: x.id, label: x.label, side: x.side, sizeFactor: events && num(events.sizeFactor) ? events.sizeFactor : 1, sizeNotes: [], why: x.why, measured: x.why, edge: null, near: true };
+      /** @type {Sc} */ const sc = { id: x.id, label: x.label, side: x.side, sizeFactor: events && num(events.sizeFactor) ? events.sizeFactor : 1, sizeNotes: [], why: x.why, measured: x.why, edge: null, near: true };
       const plan = { entry: x.entry, stop: x.stop, targets: [x.target], riskPerShare: r2(Math.abs(x.entry - x.stop)) };
       if (await this._propose(x.symbol, sc, plan, x.price, { events, regime: null })) created += 1;
     }
     return created;
   }
 
-  async _propose(symbol, sc, plan0, price, prep) {
+  async _propose(/** @type {string} */ symbol, /** @type {Sc} */ sc, /** @type {Plan2} */ plan0, /** @type {number} */ price, /** @type {Prep} */ prep) {
     const now = this.now();
     // 30 Dec 2026: the trade is made at the price NOW, not at the trigger. A break is proposed once it has held, so the price is
     // already past the level (by up to half the risk); the ticket was at the live price while the size, the reward-to-risk and
@@ -465,7 +472,7 @@ class Autopilot {
       else g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "paused", text: `Paused: ${text}` }, ...g.reasons] };
     }
     if (g.allowed && sc.sizeFactor <= 0) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "zero", text: (sc.sizeNotes || []).join("; ") || "Its size is zero today." }, ...g.reasons] };
-    const rec = {
+    /** @type {Shape2} */ const rec = {
       id: `${istDate(now)}|${symbol}|${sc.id}`,
       date: istDate(now),
       createdAt: new Date(now).toISOString(),
@@ -538,11 +545,11 @@ class Autopilot {
    * What the refused triggers would have made (31 Dec 2026). Once their session is over, the newest first, a few stock-days a pass and one
    * request for each. A day whose bars cannot be read twice is left alone until the next start; one without any bars is written off.
    */
-  async gradeRefused(limit = REFUSED_A_PASS) {
+  async gradeRefused(/** @type {number} */ limit = REFUSED_A_PASS) {
     const now = this.now();
     const today = istDate(now);
-    const over = (d) => d < today || (d === today && minuteOf(now) >= sessionFor(today).squareOffMin + 5);
-    const groups = new Map();
+    const over = (/** @type {string} */ d) => d < today || (d === today && minuteOf(now) >= sessionFor(today).squareOffMin + 5);
+    /** @type {Map<string, unknown>} */ const groups = new Map();
     for (const r of this._recs().values()) {
       if (r.status !== "blocked" || r.would || !over(r.date) || !r.targets || !num(r.stop)) continue;
       const key = `${r.date}|${r.symbol}`;
@@ -571,9 +578,9 @@ class Autopilot {
   relearn() {
     const all = [...this._recs().values()].filter((r) => REC.resultOf(r));
     const done = all.filter(REC.counts).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-    const by = {};
+    /** @type {Record<string, Shape2[]>} */ const by = {};
     for (const r of done) (by[r.scenario] = by[r.scenario] || []).push(r);
-    const out = { byScenario: {}, overall: REC.stats(REC.apart(done)), refused: REC.stats(all.filter((r) => !REC.counts(r))), practice: null, updatedAt: new Date(this.now()).toISOString() };
+    /** @type {Shape3} */ const out = { byScenario: {}, overall: REC.stats(REC.apart(done)), refused: REC.stats(all.filter((r) => !REC.counts(r))), practice: null, updatedAt: new Date(this.now()).toISOString() };
     for (const [id, list] of Object.entries(by)) {
       const s = REC.stats(list);
       // a setup that has lost money over its last proposals, or over twenty sessions, is paused until its record recovers
@@ -602,14 +609,14 @@ class Autopilot {
   record() {
     const L = this.learned();
     const all = [...this._recs().values()];
-    const why = {};
+    /** @type {Record<string, number>} */ const why = {};
     for (const r of all) for (const c of REC.refusals(r)) why[c] = (why[c] || 0) + 1;
     const p = L.practice;
     return { fired: all.length, graded: all.filter((r) => REC.resultOf(r)).length, toGrade: all.filter((r) => r.status === "blocked" && !r.would).length, from: all.reduce((a, r) => (!a || r.date < a ? r.date : a), null), refusedFor: why, overall: L.overall, byScenario: L.byScenario, rejected: L.refused || null, practice: p && p.trades ? { trades: p.trades, sessions: p.sessions, winRate: p.winRate, pct: p.pct, worstDayPct: p.worstDayPct, fallPct: p.fallPct, left: p.left } : null, near: L.near ? { n: L.near.all.n, sessions: L.near.sessions, avgR: L.near.all.avgR, proof: L.near.all.proof, trades: L.near.trades, pct: L.near.pct } : null };
   }
 
-  _lessons(L) {
-    const lines = [];
+  _lessons(/** @type {Shape3} */ L) {
+    /** @type {string[]} */ const lines = [];
     if (!L.overall || L.overall.n < 8) return lines;
     const o = L.overall;
     lines.push(`Autopilot proposals graded so far: ${o.n}; ${o.winRate}% reached target 1 or finished in profit, average ${o.avgR}R after costs${o.profitFactor ? `, profit factor ${o.profitFactor}` : ""} (counted whether or not they were proposed or taken). ${{ proven: "Proven", losing: "Over 20 sessions or more they LOST money: a trigger is no reason to enter" }[o.proof] || "Not proven yet: a trigger alone is no reason to enter"}.`);
@@ -633,7 +640,7 @@ class Autopilot {
   /** Grade the outlook on a year of the followed stocks' history (arithmetic only; a second or two). */
   async recalibrate() {
     const symbols = [...new Set([...this.universe(), "NIFTY 50"])].slice(0, 30);
-    const rows = [];
+    /** @type {Row2[]} */ const rows = [];
     for (const symbol of symbols) {
       try {
         const d = await this.market.daily(symbol);
@@ -651,7 +658,7 @@ class Autopilot {
   }
 
   /* ------------------------------------------------------------------------------------------ the board */
-  async board({ withAccount = false } = {}) {
+  async board(/** @type {{ withAccount?: boolean }} */ { withAccount = false } = {}) {
     const now = this.now();
     const all = this.proposals({ days: 7 });
     const today = istDate(now);
@@ -747,3 +754,60 @@ class Autopilot {
 }
 
 module.exports = { Autopilot, SECTION, COLLECTION, sectorOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./notify").Notifier>} Notifier */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./chattrade/validate").MisPosition} MisPosition */
+/** @typedef {import("./types/records").Stored} ReadItem */
+/** @typedef {import("./types/records").Stored} ReadOut */
+/** @typedef {import("./market/events").EventsOnOut} EventsOnOut */
+/** @typedef {import("./market/events").UpcomingRow} UpcomingRow */
+/** @typedef {import("./market/scenarios").EdgeOfOut} EdgeOfOut */
+/** @typedef {import("./market/scenarios").RegimeOfOut} RegimeOfOut */
+/** @typedef {import("./market/scenarios").ScriptForRow} ScriptForRow */
+/** @typedef {import("./pilotrecord").PractiseLeft} PractiseLeft */
+/** @typedef {import("./pilotrecord").StatsHow} StatsHow */
+/** @typedef {import("./pilotrecord").StatsOut} StatsOut */
+/** @typedef {import("./trading/livebook").PricedRow} PricedRow */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {{ n: number, wins?: number, winRate?: number, avgR: number, totalR?: number, profitFactor?: number | null, how?: StatsHow, sessions?: number, net?: number | null, t?: number | null, proof?: string, recent?: { n: number, avgR: number }, paused: boolean }} Shape */
+/** @typedef {{ market: MarketService, docs: FileDocs, trading?: TradingService | null, notifier?: ({ send: (text: string, kind: string) => Promise<number> } | Notifier) | null, playbook?: Playbook | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ capital?: number, riskPct?: number, practice?: number, exclude?: string[], on?: boolean, notify?: boolean, maxPositionPct?: number, maxSectorPct?: number, maxGrossPct?: number, minRR?: number, maxProposals?: number, by?: string, at?: string }} Patch */
+/** @typedef {{ date: string, kind: string, symbols?: string[], time?: string }} Input */
+/** @typedef {{ id: string, date: string, createdAt: string, expiresAt?: string, symbol: string, scenario: string, label: string, side: string, status: string, practice: boolean, price?: number, entry: number, trigger: number, stop: number, targets: number[], riskPerShare: number, qty: number, riskRs?: number, valueRs?: number, rr?: number, sizeFactor?: number, reasons?: { level: string, text: string, code?: string }[], why?: string, measured?: string, edge?: EdgeOfOut | null, sizeNotes?: string[], regime?: string | null, ticket?: Ticket | null, outcome: Outcome | null, response?: { action: string, by: string, at: string }, would?: Outcome }} Shape2 */
+/** @typedef {{ symbol: string, exchange: string, side: string, product: string, quantity: number, price: number, plan: Plan }} Ticket */
+/** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan */
+/** @typedef {{ how: string, price?: number, gross?: number, net?: number, r?: number, end?: number, at: string }} Outcome */
+/** @typedef {NonNullable<ReturnType<Autopilot["_state"]>>} StateOut */
+/** @typedef {{ id: string, label: string, kind?: string, side?: string, trigger: Trigger, plan?: Plan2 | null, sizeFactor: number, sizeNotes?: string[], with?: boolean, measured: string, edge?: EdgeOfOut | null, why: string, cancels?: string[], tags?: string[], then?: string[], event?: boolean, status?: { state: string, note: string, distancePct?: number } | null, learned?: { days: number, lastAt: string | null, last?: string | null } | null, near?: boolean }} Sc */
+/** @typedef {{ type: string, side: string, level?: number, after: string, before: string, hold: number, dayRs?: number }} Trigger */
+/** @typedef {{ entry: number, stop: number, targets: number[], riskPerShare: number, riskPct?: number, rewardToRisk?: number, side?: string }} Plan2 */
+/** @typedef {{ date?: string, at?: number, plan?: Plan3, regime: RegimeOfOut | null, scenarios: Sc[], events: EventsOnOut | null, script?: ScriptForRow[], upcoming?: UpcomingRow[] }} Prep */
+/** @typedef {{ available: boolean, nextSession?: string, last?: number, lean?: Lean2, plans?: { long: Plan2, short: Plan2 }, open?: Open, habits?: Habits, record?: { lean: Lean3, orb: Lean3, both: Record<string, never> }, options?: Options, dayRangePct?: number, reason?: string }} Plan3 */
+/** @typedef {{ call: string, score: number, agreement: number, chartBucket: string }} Lean2 */
+/** @typedef {{ expected: number, low: number, high: number, gapPct: number }} Open */
+/** @typedef {{ gapFillPct: number, gaps: number, openingRange: { note: string }, firstHourExtremePct: number, trendDayPct: number, vwapHoldPct: number }} Habits */
+/** @typedef {{ trades: number, avgR: number, winRate: number, verdict: string, long?: Lean3, short?: Lean3 }} Lean3 */
+/** @typedef {{ resistance: number, support: number, maxPain: number, pcr: number, label: string }} Options */
+/** @typedef {{ byScenario: Record<string, Shape>, overall: StatsOut | null, refused: number | null, practice: Practice | null, updatedAt: string, near?: Practice }} Shape3 */
+/** @typedef {{ amount: number, trades?: number, sessions?: number, winRate?: number, rs?: number, pct?: number | null, worstDayPct?: number | null, fallPct?: number | null, left?: PractiseLeft, all?: StatsOut }} Practice */
+/** @typedef {NonNullable<ReturnType<Autopilot["settings"]>>} SettingsOut */
+/** @typedef {{ at: number, price: number, states: Record<string, { state: string, note: string, distancePct: undefined }> }} Live */
+/** @typedef {{ locked: boolean, dayPnl?: number, room?: { loss: number, open: number }, lock?: { reason: string } }} Standing */
+/** @typedef {{ positions: (PricedRow | MisPosition)[], standing: Standing | null }} Out */
+/** @typedef {{ symbol: string, date: string, score: number, comps: { id: string, vote: number }[], cc: number }} Row2 */
+/** @typedef {{ practice: boolean, settings: Patch, positions: Position[], standing: Standing | null }} MoneyResult */
+/** @typedef {{ symbol: string, side: string, qty: number, avg: number, last: number }} Position */
+/** @typedef {{ available: boolean, symbol: string, date?: string, open?: boolean, at?: string, last?: number, lean?: Lean4, regime?: Regime, script?: ScriptForRow[], scenarios: Sc[], events?: Events, sizing?: Sizing | null, proposals?: Proposal[], watching?: boolean, rule?: string, reason?: string }} PlaybookResult */
+/** @typedef {{ call: string, score: number, agreement: number, reliability: string }} Lean4 */
+/** @typedef {{ kind: string, word: string, er: number, atrPct: number, atrRank: number, bbRank: number, doThis: string[], said: string }} Regime */
+/** @typedef {{ today: EventsOnOut, upcoming: UpcomingRow[] }} Events */
+/** @typedef {{ scenario: string, label: string, practice: boolean, allowed: boolean, qty: number, riskRs: number, riskOfCapitalPct: number, valueRs: number, capitalPct: number, rr: number, sizeFactor: number, reasons: { level: string, text: string, code?: string }[], exposure: Exposure }} Sizing */
+/** @typedef {{ grossRs: number, sector: string, sectorRs: number, open: number }} Exposure */
+/** @typedef {NonNullable<ReturnType<Autopilot["proposals"]>>[number]} Proposal */

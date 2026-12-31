@@ -13,13 +13,13 @@
 const { makeClient, canSee } = require("./providers");
 
 /** The models to ask, in order: the default model first, then the fallbacks (ai.modelChain()). */
-function team(ai) {
+function team(/** @type {AiService} */ ai) {
   const models = typeof ai.modelChain === "function" ? ai.modelChain() : [];
   const settings = ai.ensemble && typeof ai.ensemble.settings === "function" ? ai.ensemble.settings() : {};
   return { models, lead: models[0] || null, settings };
 }
 
-function clientFor(ai, a, timeoutMs) {
+function clientFor(/** @type {AiService} */ ai, /** @type {Shape} */ a, /** @type {number} */ timeoutMs) {
   const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs, repair: false };
   if (ai.engine) return ai.engine.client(spec); // the AI Engine: brains, the shared lane, the live board
   const raw = makeClient({ ...spec, fetchImpl: ai.fetch });
@@ -29,16 +29,17 @@ function clientFor(ai, a, timeoutMs) {
 /**
  * ONE model at a time: the candidates are asked in order and the first answer is used; the next is
  * asked only when one fails.
- * @param candidates [{ id, name, provider, model }] in the order to try
- * @param opts { system, user, schema, maxTokens, effort = "low", timeoutSec = 60, onStep(label),
+ * @param candidates - [{ id, name, provider, model }] in the order to try
+ * @param opts - { system, user, schema, maxTokens, effort = "low", timeoutSec = 60, onStep(label),
  *               read(data) — the answer put in shape, or an error when it is none,
  *               subject: { symbol, last } — what the request is about, for the shared research }
- * @returns { data, by, mergedBy: null, answers, tried, fallback, usage }
+ * Returns { data, by, mergedBy: null, answers, tried, fallback, usage }
+ * @returns {Promise<AskOneResult>}
  */
-async function askOne(ai, candidates, opts) {
+async function askOne(/** @type {AiService} */ ai, /** @type {Shape[]} */ candidates, /** @type {Opts} */ opts) {
   const { system, user, schema, maxTokens = 2500, effort = "low", onStep = () => {}, images = null } = opts;
   const sec = opts.timeoutSec || 60;
-  const tried = [];
+  /** @type {TriedRow[]} */ const tried = [];
   const usage = { input: 0, output: 0, cacheRead: 0 };
   for (let i = 0; i < candidates.length; i += 1) {
     const a = candidates[i];
@@ -46,7 +47,7 @@ async function askOne(ai, candidates, opts) {
     const t0 = Date.now();
     try {
       const r = await clientFor(ai, a, sec * 1000).ask({ system, user, schema, maxTokens, effort, fresh: Boolean(opts.fresh), ...(opts.cache ? { cache: true } : {}), ...(images && images.length && canSee(a.provider, a.model) ? { images } : {}), ...(opts.subject ? { subject: { ...opts.subject, by: a.name } } : {}) });
-      const u = r.usage || {};
+      /** @type {Partial<NonNullable<typeof r.usage>>} */ const u = r.usage || {};
       usage.input += u.input_tokens || u.inputTokens || u.prompt_tokens || 0;
       usage.output += u.output_tokens || u.outputTokens || u.completion_tokens || 0;
       usage.cacheRead += u.cacheReadTokens || u.cache_read_input_tokens || 0;
@@ -65,10 +66,10 @@ async function askOne(ai, candidates, opts) {
 
 /**
  * The default model, then the fallbacks: the one way every AI feature without its own client asks.
- * @param opts { system, user, schema, maxTokens = 3000, effort, timeoutSec, onStep }
+ * @param opts - { system, user, schema, maxTokens = 3000, effort, timeoutSec, onStep }
  * @returns as askOne, plus `all: [{ name, data }]` (the one answer, when there is one)
  */
-async function askDefault(ai, opts) {
+async function askDefault(/** @type {Ai} */ ai, /** @type {Opts} */ opts) {
   const t = team(ai);
   const sec = opts.timeoutSec || t.settings.deadlineSec || 60;
   const r = await askOne(ai, t.models, { maxTokens: 3000, ...opts, timeoutSec: sec });
@@ -76,3 +77,14 @@ async function askDefault(ai, opts) {
 }
 
 module.exports = { askDefault, askOne, team, clientFor };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {{ modelChain: () => object[], _key: () => string, engine: { client: () => { ask: Function } } }} Ai */
+/** @typedef {{ id: string, provider: string, model: string, name: string, company?: string, lead?: boolean, search?: boolean, free?: boolean }} Shape */
+/** @typedef {{ maxTokens: number, system: string, user: string, schema: Schema, timeoutSec: number, images?: { mediaType: string, data: string }[], fresh?: boolean, effort?: string, cache?: boolean, subject?: { symbol: string, last: number } }} Opts */
+/** @typedef {{ type: string, additionalProperties: boolean, required: string[], properties: Properties }} Schema */
+/** @typedef {{ mood?: string | { type: string }, summary?: string | { type: string }, nothing_found?: boolean | { type: string }, event_risk?: string | { type: string, enum: string[] }, event_risk_why?: string | { type: string }, items?: Properties2[] | { type: string, items: Schema }, upcoming?: string[] | { type: string, items: { type: string }, description: string }, caveats?: string[] | { type: string, items: { type: string }, description: string }, action?: string | { type: string, enum: string[] }, exit_price?: number | { type: string }, stop?: number | { type: string }, confidence?: string | { type: string, enum: string[] }, reason?: string | { type: string }, watch?: string | { type: string }, why?: string | { type: string }, risks?: string[] | { type: string, items: { type: string } }, unless?: string | { type: string }, escalate?: boolean | { type: string } }} Properties */
+/** @typedef {{ headline: string | object, source: number | object, when: string | object, why: string | object, direction: string | object, strength: string | object, novelty: string | object, confidence: string | object }} Properties2 */
+/** @typedef {{ id: string, name: string, ok: boolean, ms: number, error?: string }} TriedRow */
+/** @typedef {{ data: Properties | null, by: string[], spec?: Shape, note?: string, mergedBy: string | null, answers: TriedRow[], tried: TriedRow[], fallback: boolean, usage: { input: number, output: number, cacheRead: number } }} AskOneResult */

@@ -15,15 +15,14 @@ const zlib = require("zlib");
 const { buildOptionChain } = require("./options");
 
 const VERSION = 1;
-const INDEX_SPOT = { NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK" };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+/** @type {Record<string, string>} */ const INDEX_SPOT = { NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK" };
+const { num, r2 } = require("../figures");
 
 /**
  * The contracts to read for one underlying. @param list the NFO contract list ({ n, y, e, k, s, l })
- * @returns { name, spot, exp, fut, lot, strikes, ce:{k:s}, pe:{k:s} } or null
+ * Returns { name, spot, exp, fut, lot, strikes, ce:{k:s}, pe:{k:s} } or null
  */
-function planOne(list, name, spot, today, { strikes = 5, closedToday = false } = {}) {
+function planOne(/** @type {ListRow[]} */ list, /** @type {string} */ name, /** @type {number} */ spot, /** @type {string} */ today, /** @type {{ strikes?: number, closedToday?: boolean }} */ { strikes = 5, closedToday = false } = {}) {
   if (!num(spot) || spot <= 0) return null;
   const mine = list.filter((x) => x.n === name);
   const opts = mine.filter((x) => (x.y === "CE" || x.y === "PE") && (x.e > today || (x.e === today && !closedToday)));
@@ -33,8 +32,8 @@ function planOne(list, name, spot, today, { strikes = 5, closedToday = false } =
   const ks = [...new Set(ofExp.map((x) => x.k))].sort((a, z) => a - z);
   const ai = ks.reduce((b, k, i) => (Math.abs(k - spot) < Math.abs(ks[b] - spot) ? i : b), 0);
   const pick = ks.slice(Math.max(0, ai - strikes), ai + strikes + 1);
-  const ce = {};
-  const pe = {};
+  /** @type {Record<string, string>} */ const ce = {};
+  /** @type {Record<string, string>} */ const pe = {};
   for (const x of ofExp) {
     if (!pick.includes(x.k)) continue;
     if (x.y === "CE") ce[x.k] = x.s;
@@ -46,15 +45,15 @@ function planOne(list, name, spot, today, { strikes = 5, closedToday = false } =
 }
 
 /** Has the price moved 3 or more strikes away from where the plan was centred? */
-function offCentre(plan, spot) {
+function offCentre(/** @type {Plan} */ plan, /** @type {number} */ spot) {
   if (!plan || !num(spot) || plan.strikes.length < 2) return true;
   const step = (plan.strikes[plan.strikes.length - 1] - plan.strikes[0]) / (plan.strikes.length - 1);
   return Math.abs(spot - plan.centre) >= 3 * step;
 }
 
 /** The quote keys a plan needs (without the spot). */
-function keysOf(plan) {
-  const out = [];
+function keysOf(/** @type {Plan} */ plan) {
+  /** @type {string[]} */ const out = [];
   for (const k of plan.strikes) {
     if (plan.ce[k]) out.push(`NFO:${plan.ce[k]}`);
     if (plan.pe[k]) out.push(`NFO:${plan.pe[k]}`);
@@ -64,8 +63,8 @@ function keysOf(plan) {
 }
 
 /** One reading of one chain from raw quotes: the compact row and the summary. */
-function reading(plan, spotLast, raw, now) {
-  const leg = (s) => {
+function reading(/** @type {Plan} */ plan, /** @type {number} */ spotLast, /** @type {QuotesOut} */ raw, /** @type {number} */ now) {
+  const leg = (/** @type {string} */ s) => {
     const q = s ? raw[`NFO:${s}`] : null;
     return q ? [num(q.last) ? q.last : null, num(q.oi) ? q.oi : null, num(q.volume) ? q.volume : null] : null;
   };
@@ -102,15 +101,15 @@ function reading(plan, spotLast, raw, now) {
 }
 
 /** A new session record. */
-const emptyDay = (date) => ({ version: VERSION, date, taken: 0, first: null, last: null, chains: {} });
+const emptyDay = (/** @type {string} */ date) => ({ version: VERSION, date, taken: 0, first: null, last: null, chains: {} });
 
 /** Put one reading into the session: chains[name] holds its plan once per expiry and strike set, and rows by minute slot. */
-function put(day, plan, slot, r, atIso) {
+function put(/** @type {EmptyDayOut | UnpackOut} */ day, /** @type {Plan} */ plan, /** @type {number} */ slot, /** @type {ReadingOut} */ r, /** @type {string} */ atIso) {
   if (!r || !r.answered) return false;
   const key = `${plan.name}|${plan.exp}|${plan.strikes.join(",")}`;
   let c = day.chains[plan.name];
   if (!c) c = day.chains[plan.name] = { sets: [], rows: [] };
-  let set = c.sets.findIndex((x) => x.key === key);
+  let set = c.sets.findIndex((/** @type {Shape} */ x) => x.key === key);
   if (set < 0) {
     c.sets.push({ key, exp: plan.exp, fut: plan.fut, lot: plan.lot, strikes: plan.strikes });
     set = c.sets.length - 1;
@@ -122,33 +121,33 @@ function put(day, plan, slot, r, atIso) {
   return true;
 }
 
-function pack(day) {
+function pack(/** @type {string} */ day) {
   return { version: VERSION, date: day.date, taken: day.taken, first: day.first, last: day.last, chains: Object.keys(day.chains).length, z: zlib.gzipSync(Buffer.from(JSON.stringify(day))).toString("base64") };
 }
 /** The same record, compressed off the main thread (the five-minute save must not pause the server). */
-function packAsync(day) {
+function packAsync(/** @type {EmptyDayOut | UnpackOut} */ day) {
   const body = Buffer.from(JSON.stringify(day));
   return new Promise((resolve, reject) =>
     zlib.gzip(body, (err, out) => (err ? reject(err) : resolve({ version: VERSION, date: day.date, taken: day.taken, first: day.first, last: day.last, chains: Object.keys(day.chains).length, z: out.toString("base64") })))
   );
 }
-function unpack(rec) {
+function unpack(/** @type {Rec | null} */ rec) {
   if (!rec || !rec.z) return null;
   return JSON.parse(zlib.gunzipSync(Buffer.from(rec.z, "base64")).toString("utf8"));
 }
 
-const CLOCK = (slot) => {
+const CLOCK = (/** @type {number} */ slot) => {
   const m = 9 * 60 + 15 + slot;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 const CSV_HEAD = "date,time,underlying,expiry,days_to_expiry,spot,future,future_oi,pcr,pcr_volume,max_pain,atm_iv,skew,straddle,put_wall,call_wall,options_score";
 /** The session's summaries as a spreadsheet (the per-strike prices and OI stay in the database). */
-function csv(day) {
+function csv(/** @type {EmptyDayOut} */ day) {
   const lines = [CSV_HEAD];
   for (const name of Object.keys(day.chains).sort()) {
     const c = day.chains[name];
     for (const r of c.rows) {
-      const s = r.sum || {};
+      /** @type {Partial<NonNullable<typeof r.sum>>} */ const s = r.sum || {};
       const set = c.sets[r.set] || {};
       lines.push([day.date, CLOCK(r.slot), name, set.exp, s.dte, r.sp, r.fu, r.foi, s.pcr, s.pcrVol, s.maxPain, s.atmIv, s.skew, s.straddle, s.support, s.resistance, s.score].map((v) => (v === null || v === undefined ? "" : v)).join(","));
     }
@@ -157,8 +156,8 @@ function csv(day) {
 }
 
 /** The session's closing summary per underlying: the last reading that has a summary. */
-function closeOf(day) {
-  const out = {};
+function closeOf(/** @type {EmptyDayOut | UnpackOut} */ day) {
+  /** @type {Record<string, Close>} */ const out = {};
   for (const [name, c] of Object.entries(day.chains)) {
     for (let j = c.rows.length - 1; j >= 0; j -= 1) {
       const r = c.rows[j];
@@ -172,10 +171,24 @@ function closeOf(day) {
 }
 
 /** Where `iv` ranks among the earlier closes (0–100), or null with fewer than 20 of them. */
-function ivPercentile(closes, iv, beforeDate = "9999-12-31") {
+function ivPercentile(/** @type {Close[]} */ closes, /** @type {number | null} */ iv, /** @type {string} */ beforeDate = "9999-12-31") {
   const past = (closes || []).filter((c) => c.date < beforeDate && num(c.atmIv)).slice(-252);
   if (past.length < 20 || !num(iv)) return null;
   return Math.round((past.filter((c) => c.atmIv < iv).length / past.length) * 1000) / 10;
 }
 
 module.exports = { VERSION, INDEX_SPOT, planOne, offCentre, keysOf, reading, emptyDay, put, pack, packAsync, unpack, csv, closeOf, ivPercentile, CSV_HEAD };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../optrecorder").QuotesOut} QuotesOut */
+/** @typedef {{ n: string, y: string, e: string, k: number, s: string, l: number }} ListRow */
+/** @typedef {{ name: string, spot: string, exp: string, fut: string, lot: number, strikes: number[], ce: PlanOneCe, pe: PlanOnePe, centre: number, date: string }} Plan */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof planOne>>["ce"]>} PlanOneCe */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof planOne>>["pe"]>} PlanOnePe */
+/** @typedef {NonNullable<ReturnType<typeof emptyDay>> & { slots?: number[], missed?: number, failed?: number }} EmptyDayOut */
+/** @typedef {NonNullable<ReturnType<typeof unpack>>} UnpackOut */
+/** @typedef {NonNullable<ReturnType<typeof reading>>} ReadingOut */
+/** @typedef {{ key: string, exp: string, fut: string, lot: number, strikes: number[] }} Shape */
+/** @typedef {{ version: number, date: string, taken: number, first: string, last: string, chains: number, z: string }} Rec */
+/** @typedef {{ date: string, spot: number, atmIv: number, pcr: number, maxPain: number, straddle: number, skew: number, foi: number }} Close */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof reading>>["sum"]>} ReadingSum */

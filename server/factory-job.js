@@ -16,7 +16,8 @@ const A = require("./market/asof");
 const DR = require("./market/dayrank");
 const { levelled, oddDates } = require("./robot/rescale");
 
-async function work({ entries = [], search = false, flips, ex, who = null, rank = null, to = "" }, { open, now = Date.now(), step = null }) {
+/** @returns {Promise<WorkResult>} */
+async function work(/** @type {WorkArgs} */ { entries = [], search = false, flips, ex, who = null, rank = null, to = "" }, /** @type {{ open: () => Promise<{ rows: Map<string, string>, unpack: Function, slip: number | null }>, now?: number, step?: number | null }} */ { open, now = Date.now(), step = null }) {
   const { costOf } = require("./setuplab");
   const h = await open({ deep: true });
   if (!h.rows.size) return { empty: true };
@@ -25,12 +26,12 @@ async function work({ entries = [], search = false, flips, ex, who = null, rank 
   const view = who ? A.asOf(who) : null; // which stocks count on which day
   // 31 Dec 2026: not past the session nine stocks in ten hold: a session half downloaded was scored on the stocks that had it, and kept
   const end = to ? Date.parse(`${to}T23:59:59+05:30`) : Infinity;
-  const barsOf = (s) => h.unpack(h.rows.get(s)).filter((b) => b.t <= end);
+  const barsOf = (/** @type {string} */ s) => h.unpack(h.rows.get(s)).filter((/** @type {Bar} */ b) => b.t <= end);
   const world = await W.worldOf({ symbols: [...h.rows.keys()].sort(), bars: barsOf, cost: costOf, slipPct, pause, step, tail: true, member: view && view.member });
-  const fresh = {};
+  /** @type {Record<string, unknown>} */ const fresh = {};
   for (const e of entries) fresh[e.id] = await W.forwardOf(world, e.c, e.since);
   // the overnight pair (market/nightpair.js): every session replayed, and what tomorrow's 9:20 needs
-  const rows = {};
+  /** @type {Record<string, RowRow[]>} */ const rows = {};
   const ranked = rank ? { rows: [], tail: {} } : null;
   const odd = []; // sessions left out because their stored bars are broken (robot/rescale.js)
   for (const s of h.rows.keys()) {
@@ -56,8 +57,8 @@ async function work({ entries = [], search = false, flips, ex, who = null, rank 
 }
 
 /** The learned ranking's evening: the new sessions ranked by the trees that were in use on them; and, when asked, everything learned again. */
-async function rankWork({ learn, models, scored, walk = {} }, rows, newest, { pause, step }) {
-  const out = { fresh: [], past: null, models: null, leans: null };
+async function rankWork(/** @type {{ learn: boolean, models: { id: string, name: string, note: string }[] | null, scored: string, walk?: Record<string, never> }} */ { learn, models, scored, walk = {} }, /** @type {Row[]} */ rows, /** @type {string} */ newest, /** @type {{ pause: () => Promise<unknown>, step: null }} */ { pause, step }) {
+  /** @type {Out} */ const out = { fresh: [], past: null, models: null, leans: null };
   for (let q = 0; q < DR.RULE.times.length; q += 1) {
     const all = DR.sessionsOf(rows, q);
     out.fresh.push(models && models[q] ? all.filter((s) => s.date > scored).map((s) => DR.dayOf(models[q], s)).filter(Boolean) : []);
@@ -75,7 +76,7 @@ async function rankWork({ learn, models, scored, walk = {} }, rows, newest, { pa
 }
 
 if (require.main === module) {
-  const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || "").slice(k.length + 3);
+  const arg = (/** @type {unknown} */ k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || "").slice(k.length + 3);
   try {
     os.setPriority(10); // the desk comes first
   } catch (_) {
@@ -95,3 +96,22 @@ if (require.main === module) {
 }
 
 module.exports = { work };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./market/nightpair").TailOfOut} TailOfOut */
+/** @typedef {import("./market/wideshots").WorldOfTails} WorldOfTails */
+/** @typedef {import("./setupfactory").ExDatesOut} ExDatesOut */
+/** @typedef {import("./setupfactory").RankAskOut} RankAskOut */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {{ entries?: unknown[], search?: boolean, flips?: number, ex: ExDatesOut, who?: string | null, rank?: RankAskOut | null, to?: string }} WorkArgs */
+/** @typedef {{ symbol: string, date: string, q: number, x: Shape, y: number, atr: number, stop: number, up: { gross: number, net: number, stress: number }, down: { gross: number, net: number, stress: number } }} Row */
+/** @typedef {{ gap: number, day: number, move: number, hour: number, first: number, volume: number, vwap: number, place: number, used: number, range: number, r1: number, r5: number, r20: number, r60: number, high60: number, low60: number, volume1: number, size: number, place1: number, "move×volume": number, "gap×day": number, "hour×volume": number, "day×r5": number, "gap size": number }} Shape */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof work>>>["fresh"]>} WorkFresh */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof work>>>["pair"]>} WorkPair */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof work>>>["rank"]>} WorkRank */
+/** @typedef {{ date: string, o: number, c: number, up: { gross: number, net: number, stress: number, how: string }, down: { gross: number, net: number, stress: number, how: string } }} RowRow */
+/** @typedef {{ fresh: unknown[][], past: null, models: { id: string, name: string, note: string }[] | null, leans: Lean[] | null, newest?: string, tail?: Record<string, Tail> }} Out */
+/** @typedef {{ s: string, at: number, dir: string, str: string, px: number, atr: number }} Lean */
+/** @typedef {{ date: string, c: number, atr: number, r1: number, r5: number, r20: number, r60: number, high60: number, low60: number, volume1: number, size: number, place1: number, usual: number[] }} Tail */
+/** @typedef {{ at: string, newest: string, from: string, sessions: number, stocks: number, fresh: Record<string, never>, search: boolean | null, tails: WorldOfTails, pair: { days: Day[], tail: TailOfOut, spreads: number[] }, odd: unknown[], rank: Out, empty?: undefined }} WorkResult */
+/** @typedef {{ date: string, n: number, R: number, stress: number, gross: number, net: number, long: string, short: string, wide: number }} Day */

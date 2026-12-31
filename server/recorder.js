@@ -33,7 +33,7 @@ const MODEL = "market/flow-model.json";
 const LEARNING = "tape_learning";
 const SECTION = "## What the recorded order book and open interest have measured (written by itself after every evening's learning)";
 const INDEXES = ["NIFTY 50", "NIFTY BANK", "INDIA VIX"];
-const FUT_NAME = { "NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY" };
+/** @type {Record<string, string>} */ const FUT_NAME = { "NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY" };
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
 const MAX_STOCKS = 240; // with their futures: under the 500 instruments one quote request may ask for
 const CHUNK = 480;
@@ -50,21 +50,19 @@ const FADE = 0.97;
 const HORIZONS = [1, 2, 3, 4, 6]; // 5-minute bars ahead: the forecaster's own horizons
 const K3 = HORIZONS.indexOf(3);
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const iso = (ms) => new Date(ms).toISOString();
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { num, r4, istDate } = require("./figures");
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
 const tick = () => new Promise((r) => setImmediate(r));
 
-const WORDS = {
+/** @type {Record<string, string[]>} */ const WORDS = {
   imb: ["more quantity waiting to buy than to sell", "more quantity waiting to sell than to buy"],
   dImb: ["buyers' share of the book growing over five minutes", "sellers' share of the book growing over five minutes"],
   imbAvg: ["a book that has leaned to buyers for fifteen minutes", "a book that has leaned to sellers for fifteen minutes"],
@@ -90,7 +88,7 @@ class Recorder {
    * @param isTradingDay (YYYY-MM-DD) => boolean; weekdays when not given
    * @param costs        market/costs.js in the server itself: it is given each stock's usual spread as the study measures it
    */
-  constructor({ market, docs, universe, horizon = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console, costs = null }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, universe, horizon = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console, costs = null }) {
     this.costs = costs;
     this.market = market;
     this.docs = docs;
@@ -114,7 +112,7 @@ class Recorder {
     this._rev = 0;
     this._futFor = null; // { date, map }
     this.lastError = "";
-    this.stats = {
+    /** @type {StatsState} */ this.stats = {
       snapshots: 0,
       failed: 0,
       lastAt: null,
@@ -162,7 +160,7 @@ class Recorder {
     return this._model;
   }
 
-  _saveModel(m) {
+  _saveModel(/** @type {WorkM | RunBesideM} */ m) {
     this._rev += 1;
     this._model = m;
     this.docs.write(MODEL, m);
@@ -222,7 +220,7 @@ class Recorder {
 
   /* --------------------------------------------------------------------------- what is read */
   _symbols() {
-    const set = new Set();
+    /** @type {Set<string>} */ const set = new Set();
     try {
       for (const s of this.universe() || []) set.add(s);
     } catch (_) {
@@ -238,12 +236,12 @@ class Recorder {
   }
 
   /** The near-month future of each symbol that has one (the contract list is read once a day by the market service). */
-  async _futures(date, symbols) {
+  async _futures(/** @type {string} */ date, /** @type {string[]} */ symbols) {
     if (this._futFor && this._futFor.date === date && this._futFor.n >= symbols.length) return this._futFor.map;
-    const map = {};
+    /** @type {Record<string, string>} */ const map = {};
     try {
       const list = typeof this.market.derivatives === "function" ? await this.market.derivatives() : [];
-      const best = new Map();
+      /** @type {Map<string, Best>} */ const best = new Map();
       for (const c of list) {
         if (c.y !== "FUT" || !c.e || c.e < date) continue;
         const cur = best.get(c.n);
@@ -261,7 +259,7 @@ class Recorder {
     return map;
   }
 
-  async _open(date) {
+  async _open(/** @type {string} */ date) {
     const symbols = this._symbols();
     let day = null;
     // a database that does not answer ends this tick, and the next one asks again (30 Dec 2026: the morning was taken for missing, and
@@ -288,9 +286,9 @@ class Recorder {
   async auction() {
     const day = this.day;
     try {
-      const raw = await this.market._call((k) => k.quotes(day.symbols.map((s) => `NSE:${s}`)));
+      const raw = await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(day.symbols.map((/** @type {string} */ s) => `NSE:${s}`)));
       const min = minuteOfDay(this.now());
-      const n = T.putAuction(day, min, Object.fromEntries(day.symbols.map((s) => [s, (raw || {})[`NSE:${s}`]])));
+      const n = T.putAuction(day, min, Object.fromEntries(day.symbols.map((/** @type {string} */ s) => [s, (raw || {})[`NSE:${s}`]])));
       if (n) {
         this._auction = min;
         this._dirty = true;
@@ -309,9 +307,9 @@ class Recorder {
     if (!day) return 0;
     const started = this.now();
     if (!this._futFor || this._futFor.date !== day.date) Object.assign(day.fut, await this._futures(day.date, day.symbols));
-    const keys = [];
-    const eqKey = new Map();
-    const fuKey = new Map();
+    /** @type {string[]} */ const keys = [];
+    /** @type {Map<string, string>} */ const eqKey = new Map();
+    /** @type {Map<string, string>} */ const fuKey = new Map();
     for (const s of day.symbols) {
       keys.push(`NSE:${s}`);
       eqKey.set(`NSE:${s}`, s);
@@ -320,11 +318,11 @@ class Recorder {
         fuKey.set(`NFO:${day.fut[s]}`, s);
       }
     }
-    const eq = {};
-    const fu = {};
+    /** @type {Record<string, Eq>} */ const eq = {};
+    /** @type {Record<string, { last: number, volume: number, oi: number }>} */ const fu = {};
     try {
       for (let i = 0; i < keys.length; i += CHUNK) {
-        const raw = await this.market._call((k) => k.quotes(keys.slice(i, i + CHUNK)));
+        const raw = await this.market._call((/** @type {{ quotes: (keys: string[]) => Promise<Record<string, object>> }} */ k) => k.quotes(keys.slice(i, i + CHUNK)));
         for (const [key, q] of Object.entries(raw || {})) {
           if (eqKey.has(key)) eq[eqKey.get(key)] = q;
           else if (fuKey.has(key)) fu[fuKey.get(key)] = q;
@@ -402,19 +400,19 @@ class Recorder {
   }
 
   /** A stored session (today's from memory), or null. */
-  async dayOf(date) {
+  async dayOf(/** @type {string} */ date) {
     if (this.day && this.day.date === date) return this.day;
     const rec = await this.packedDay(date);
     return rec ? T.unpackDay(rec) : null;
   }
 
   /** A stored session as it is kept (packed), or null. */
-  async packedDay(date) {
+  async packedDay(/** @type {string} */ date) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || typeof this.docs.coldGet !== "function") return null;
     return (await this.docs.coldGet(COLD, date)) || null;
   }
 
-  async csv(date) {
+  async csv(/** @type {string} */ date) {
     const day = await this.dayOf(date);
     return day ? T.dayCsv(day) : null;
   }
@@ -449,7 +447,7 @@ class Recorder {
   }
 
   /** A minute is asked for up to three times: at once, and ten and twenty seconds later while it has not come. */
-  _mayTry(min) {
+  _mayTry(/** @type {number} */ min) {
     if (!this._try || this._try.min !== min) this._try = { min, n: 0 };
     this._try.n += 1;
     return this._try.n <= TRIES;
@@ -475,7 +473,7 @@ class Recorder {
   }
 
   /* --------------------------------------------------------------------------- the readings for now */
-  _marketNow(slot) {
+  _marketNow(/** @type {number} */ slot) {
     if (!this.day) return null;
     if (!this._mkt || this._mkt.date !== this.day.date) this._mkt = { date: this.day.date, v: T.marketImb(this.day) };
     return this._mkt.v;
@@ -483,9 +481,9 @@ class Recorder {
 
   /**
    * The order book and open interest of a stock as of a 5-minute bar's close, and the correction they have earned.
-   * @returns { read, on, tilts, gain } or null when the stock was not read around that minute
+   * Returns { read, on, tilts, gain } or null when the stock was not read around that minute
    */
-  tiltFor(symbol, endMs) {
+  tiltFor(/** @type {string} */ symbol, /** @type {number} */ endMs) {
     const day = this.day;
     if (!day || day.date !== istDate(endMs)) return null;
     const slot = T.readBefore(day, endMs); // never a reading taken after the bar's end
@@ -505,7 +503,7 @@ class Recorder {
   }
 
   /* --------------------------------------------------------------------------- the evening's learning */
-  _gain(m) {
+  _gain(/** @type {ModelOut | WorkM} */ m) {
     return HORIZONS.map((_, k) => (m.evidence.se0[k] > 0 ? r4((m.evidence.se0[k] - m.evidence.se1[k]) / m.evidence.se0[k]) : null));
   }
 
@@ -548,7 +546,7 @@ class Recorder {
     return this._job ? { ...this._job } : null;
   }
 
-  learn({ trigger = "itself" } = {}) {
+  learn(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this._job && !this._job.finishedAt) return Promise.resolve({ busy: true });
     const dates = this.pendingDates();
     if (!dates.length) return Promise.resolve({ days: 0 });
@@ -576,7 +574,8 @@ class Recorder {
       });
   }
 
-  async _learn(dates) {
+  /** @returns {Promise<LearnResult>} */
+  async _learn(/** @type {string[]} */ dates) {
     const job = this._job;
     const r = typeof this.apart === "function" ? await this.apart(this, dates) : await this._work(dates);
     if (!r) {
@@ -595,8 +594,8 @@ class Recorder {
     return { days: learned, to: m.lastDate, on: m.on };
   }
 
-  /** The arithmetic of a run: nothing is saved here. @returns { m: the new record, learned: sessions } */
-  async _work(dates) {
+  /** The arithmetic of a run: nothing is saved here. Returns { m: the new record, learned: sessions } */
+  async _work(/** @type {string[]} */ dates) {
     const job = this._job;
     const m = JSON.parse(JSON.stringify(this.model()));
     const K = HORIZONS.length;
@@ -613,7 +612,7 @@ class Recorder {
       const se0 = HORIZONS.map(() => 0);
       const se1 = HORIZONS.map(() => 0);
       let scored = 0;
-      const fresh = [];
+      /** @type {Float64Array[][]} */ const fresh = [];
       if (day) {
         const mkt = T.marketImb(day);
         await this.horizon.replay([date], (sym, d, rows) => {
@@ -650,8 +649,8 @@ class Recorder {
         for (const [z, res] of fresh) sums.add(z, res);
         rowsDay = fresh.length;
         m.evidence.n = Math.round(m.evidence.n * FADE) + scored;
-        m.evidence.se0 = m.evidence.se0.map((v, k) => v * FADE + se0[k]);
-        m.evidence.se1 = m.evidence.se1.map((v, k) => v * FADE + se1[k]);
+        m.evidence.se0 = m.evidence.se0.map((/** @type {number} */ v, /** @type {number} */ k) => v * FADE + se0[k]);
+        m.evidence.se1 = m.evidence.se1.map((/** @type {number} */ v, /** @type {number} */ k) => v * FADE + se1[k]);
         W = T.fitSums(sums) || W;
         m.days = (m.days || 0) + 1;
         m.rows = (m.rows || 0) + rowsDay;
@@ -673,13 +672,13 @@ class Recorder {
     m.on = Boolean(W) && m.evidence.n >= MIN_EVIDENCE && num(gain[K3]) && (was ? gain[K3] >= 0 : gain[K3] >= MIN_GAIN);
     m.changed = m.on !== was ? { at: iso(this.now()), to: m.on ? "in use" : "out of use" } : m.changed || null;
     m.at = iso(this.now());
-    m.evidence.se0 = m.evidence.se0.map((v) => Math.round(v * 100) / 100);
-    m.evidence.se1 = m.evidence.se1.map((v) => Math.round(v * 100) / 100);
+    m.evidence.se0 = m.evidence.se0.map((/** @type {number} */ v) => Math.round(v * 100) / 100);
+    m.evidence.se1 = m.evidence.se1.map((/** @type {number} */ v) => Math.round(v * 100) / 100);
     return { m, learned };
   }
 
   /** The readings that carry the most weight at 15 minutes, in words. */
-  _drivers(m) {
+  _drivers(/** @type {ModelOut | WorkM} */ m) {
     if (!m.W || !m.W[K3]) return [];
     return T.FLOW.map((f, i) => ({ key: f, w: m.W[K3][i] }))
       .filter((x) => Math.abs(x.w) >= 0.002)
@@ -692,9 +691,9 @@ class Recorder {
       }));
   }
 
-  _lessons(m) {
+  _lessons(/** @type {ModelOut | WorkM} */ m) {
     const g = this._gain(m)[K3];
-    const out = [];
+    /** @type {string[]} */ const out = [];
     out.push(`${m.days} recorded session${m.days === 1 ? "" : "s"} learned (${(m.rows || 0).toLocaleString("en-IN")} forecasts set against the order book and open interest of their minute), the last on ${m.lastDate || "—"}.`);
     if (!m.W) out.push("Too few recorded forecasts yet to fit any weight: nothing from the order book or open interest is used.");
     else if (m.evidence.n < MIN_EVIDENCE)
@@ -711,7 +710,7 @@ class Recorder {
     return out;
   }
 
-  _teach(m, dates) {
+  _teach(/** @type {WorkM | RunBesideM} */ m, /** @type {string[]} */ dates) {
     const lessons = this._lessons(m);
     try {
       this.docs.putItems(LEARNING, [
@@ -783,7 +782,7 @@ class Recorder {
             expected: slot >= 0 ? slot + 1 : min < T.OPEN_MIN ? 0 : T.SLOTS,
             missed: T.gapsOf(d, slot >= 0 ? slot - 1 : min < T.OPEN_MIN ? -1 : T.SLOTS - 1).spans, // this minute may still come
             failed: d.failed,
-            auctions: d.extra ? d.extra.at.map((x) => T.clockOf(x - T.OPEN_MIN)) : [],
+            auctions: d.extra ? d.extra.at.map((/** @type {number} */ x) => T.clockOf(x - T.OPEN_MIN)) : [],
             stocks: d.symbols.length - INDEXES.length,
             futures: Object.keys(d.fut).length,
             first: d.first,
@@ -849,3 +848,24 @@ module.exports = {
   MIN_GAIN,
   KEEP_SESSIONS,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./horizon").Horizon>} Horizon2 */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./apart").RunBesideM} RunBesideM */
+/** @typedef {import("./market/tapestudy").SpreadBookOut} SpreadBookOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<Recorder["study"]>>} StudyOut */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Recorder["_work"]>>>["m"]>["history"]>[number] & { short?: number, long?: number, at?: string, phase?: string, withAi?: boolean }} WorkMHistoryRow */
+/** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
+/** @typedef {{ VALUE: number, SLIP_PCT: number, chargesRs: (buy: number, sell: number) => number, roundTripPct: (o?: Shape) => number, perShare: (price: number, opts?: { value: number, symbol?: string | null, min?: number }) => number, useSlip: (pct: number | null, text?: string) => number, slipPct: () => number, slipSource: () => { pct: number, measured: boolean, text: string }, useSpreads: (book: SpreadBookOut) => number, spreadBook: () => Record<string, never>, partOf: (min: number) => number, spreadPct: (symbol: string | null, min?: number | null) => number | null, slipFor: (symbol: string | null, min?: number | null) => number }} Costs */
+/** @typedef {{ value: number, slip: number | null, symbol: string | null, min: number | null }} Shape */
+/** @typedef {{ market: MarketService, docs: FileDocs, universe: () => unknown, horizon?: Horizon2 | null, playbook?: Playbook | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log, costs?: Costs | null }} ConstructorArgs */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Recorder["_work"]>>>["m"]>} WorkM */
+/** @typedef {NonNullable<ReturnType<Recorder["model"]>>} ModelOut */
+/** @typedef {{ snapshots: number, failed: number, lastAt: string | null, lastStocks: number, lastMs: number }} StatsState */
+/** @typedef {{ s: string, n: string, e: string, y: string }} Best */
+/** @typedef {{ last: number, volume: number, avgPrice: number, buyQty: number, sellQty: number }} Eq */
+/** @typedef {{ days: number, to: string, on: boolean, reason?: undefined }} LearnResult */

@@ -39,6 +39,6 @@ const STOCKS = {
 };
 
 /** NSE's tick by price band, as the mock lists it. */
-const tickOf = (p) => (p < 250 ? 0.01 : p < 1000 ? 0.05 : p < 5000 ? 0.1 : p < 10000 ? 0.5 : p < 20000 ? 1 : 5);
+const tickOf = (/** @type {number} */ p) => (p < 250 ? 0.01 : p < 1000 ? 0.05 : p < 5000 ? 0.1 : p < 10000 ? 0.5 : p < 20000 ? 1 : 5);
 
 module.exports = { STOCKS, tickOf };

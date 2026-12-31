@@ -16,14 +16,14 @@ const BRIEF_EVERY_MS = 30 * 60000;
 const BRIEF_MIN_NEW = 5;
 
 class SocialWatch {
-  constructor({ social, now = () => Date.now(), log = console, every = EVERY_MS }) {
+  constructor(/** @type {{ social: SocialService, now?: () => number, log?: Log, every?: number }} */ { social, now = () => Date.now(), log = console, every = EVERY_MS }) {
     this.social = social;
     this.now = now;
     this.log = log;
     this.every = every;
     this.timer = null;
     this.busy = false;
-    this.last = { at: null, read: 0, added: 0, aiRead: 0, brief: null, error: "" };
+    /** @type {LastState} */ this.last = { at: null, read: 0, added: 0, aiRead: 0, brief: null, error: "" };
   }
 
   start() {
@@ -50,7 +50,7 @@ class SocialWatch {
   async tick() {
     if (this.busy) return null;
     this.busy = true;
-    const out = { at: new Date(this.now()).toISOString(), read: 0, added: 0, aiRead: 0, brief: null, error: "" };
+    /** @type {LastState} */ const out = { at: new Date(this.now()).toISOString(), read: 0, added: 0, aiRead: 0, brief: null, error: "" };
     try {
       const p = await this.social.poll();
       out.read = p.read;
@@ -86,3 +86,8 @@ class SocialWatch {
 }
 
 module.exports = { SocialWatch, EVERY_MS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./social/service").SocialService>} SocialService */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ at: string | null, read: number, added: number, aiRead: number, brief: string | null, error: string }} LastState */

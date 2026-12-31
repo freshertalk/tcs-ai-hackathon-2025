@@ -35,19 +35,15 @@ const MIN_CALL = 45; // the rule score a stock needs to become a call
 const MIN_MARGIN = 12; // and how far one side must be ahead of the other
 const DECIDE = [6, 9, 12, 18, 24, 30, 36, 42, 48, 54, 60]; // the replay's decision bars: 9:45 AM … 2:15 PM
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
+const { num, r2, r3, clamp, pct } = require("../figures");
 const { onBand: r05 } = require("./ticks"); // the step of the stock's price band (30 Dec 2026; it was 5 paise for every stock)
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 const { istDate: dateOf, istMin: minuteOfDay } = require("./istclock");
-const slotOf = (ms) => Math.floor((minuteOfDay(ms) - OPEN_MIN) / 5); // 0 = 9:15–9:20
-const sgn = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}` : "—");
+const slotOf = (/** @type {number} */ ms) => Math.floor((minuteOfDay(ms) - OPEN_MIN) / 5); // 0 = 9:15–9:20
+const sgn = (/** @type {number} */ x, /** @type {number} */ d = 2) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}` : "—");
 
 /** The share of a day's volume usually traded by the end of 5-minute slot `s` (the intraday U-shape), for want of history. */
 const CUM_SHARE = (() => {
-  const w = [];
+  /** @type {number[]} */ const w = [];
   for (let s = 0; s < 75; s += 1) w.push(s < 3 ? 3.2 - s * 0.5 : s < 12 ? 1.6 : s < 60 ? 0.85 : s < 70 ? 1.2 : 2.2);
   const total = w.reduce((a, x) => a + x, 0);
   let c = 0;
@@ -56,12 +52,12 @@ const CUM_SHARE = (() => {
 
 /* ================================================================ daily statistics */
 /** From completed daily candles, oldest first: what the day before says. */
-function dayStats(candles) {
+function dayStats(/** @type {DayBar[]} */ candles) {
   const d = (candles || []).filter((c) => c && num(c.c) && c.c > 0);
   if (d.length < 15) return null;
   const last = d[d.length - 1];
   const closes = d.map((c) => c.c);
-  const trs = [];
+  /** @type {number[]} */ const trs = [];
   for (let i = Math.max(1, d.length - 15); i < d.length; i += 1) trs.push(Math.max(d[i].h - d[i].l, Math.abs(d[i].h - d[i - 1].c), Math.abs(d[i].l - d[i - 1].c)));
   const atr = trs.reduce((a, x) => a + x, 0) / Math.max(1, trs.length);
   const w20 = d.slice(-20);
@@ -93,9 +89,9 @@ function dayStats(candles) {
 /* ================================================================ intraday arrays */
 /**
  * Every indicator of a stock's 5-minute bars, once, for all bars (oldest first, several sessions so they are warmed up).
- * @returns { bars, rsi, hist, atr, adx, pdi, mdi, vwap, cum, dayHigh, dayLow, dayOpen, orHigh, orLow, slot, date, sessionStart }
+ * Returns { bars, rsi, hist, atr, adx, pdi, mdi, vwap, cum, dayHigh, dayLow, dayOpen, orHigh, orLow, slot, date, sessionStart }
  */
-function analyse(bars) {
+function analyse(/** @type {Bar[]} */ bars) {
   const n = bars.length;
   const closes = bars.map((b) => b.c);
   const rsi = I.rsi(closes, 14);
@@ -150,8 +146,8 @@ function analyse(bars) {
 }
 
 /** The usual cumulative volume at a slot: the mean of earlier sessions' (or null with none). */
-function usualCumOf(earlier, slot) {
-  const xs = [];
+function usualCumOf(/** @type {CumBySlotOut[]} */ earlier, /** @type {number} */ slot) {
+  /** @type {number[]} */ const xs = [];
   for (const cumBySlot of earlier.slice(-10)) {
     let v = null;
     for (let s = slot; s >= 0 && v === null; s -= 1) v = num(cumBySlot[s]) ? cumBySlot[s] : null;
@@ -160,8 +156,8 @@ function usualCumOf(earlier, slot) {
   return xs.length >= 2 ? xs.reduce((a, x) => a + x, 0) / xs.length : null;
 }
 /** { slot: cumulative volume } of one session's bars in an analysed set. */
-function cumBySlot(A, from, to) {
-  const o = {};
+function cumBySlot(/** @type {AnalyseOut} */ A, /** @type {number} */ from, /** @type {number} */ to) {
+  /** @type {Record<string, number>} */ const o = {};
   for (let i = from; i <= to; i += 1) o[A.slot[i]] = A.cum[i];
   return o;
 }
@@ -169,18 +165,18 @@ function cumBySlot(A, from, to) {
 /**
  * The readings at bar i (a completed bar).
  * @param st    dayStats of the sessions before this one
- * @param mkt   { r15, fromOpen } — the market's move in %, the same way for live and replay
+ * @param mkt - { r15, fromOpen } — the market's move in %, the same way for live and replay
  * @param usual the usual cumulative volume at this slot (or null: the U-shaped share of the average day)
  * @param price the price to decide at (live: the latest tick; replay: the bar's close)
  * @param cumNow the day's volume so far (live: from the quote; replay: from the bars)
  */
-function readAt(A, i, st, { mkt = null, usual = null, price = null, cumNow = null, earlier = null } = {}) {
+function readAt(/** @type {AnalyseOut} */ A, /** @type {number} */ i, /** @type {DayStatsOut} */ st, /** @type {{ mkt?: { r15: number, fromOpen: number } | null, usual?: number | null, price?: number | null, cumNow?: null, earlier?: CumBySlotOut[] | null }} */ { mkt = null, usual = null, price = null, cumNow = null, earlier = null } = {}) {
   const b = A.bars[i];
   if (!b || !st) return null;
   const slot = A.slot[i];
   const s0 = A.start[i];
   const px = num(price) && price > 0 ? price : b.c;
-  const back = (k) => (i - k >= s0 ? A.bars[i - k].c : A.bars[s0].o);
+  const back = (/** @type {number} */ k) => (i - k >= s0 ? A.bars[i - k].c : A.bars[s0].o);
   const atr = num(A.atr[i]) && A.atr[i] > 0 ? A.atr[i] : (st.atr || px * 0.02) / 8;
   const atrPct5 = (atr / px) * 100;
   const cum = num(cumNow) && cumNow > 0 ? cumNow : A.cum[i];
@@ -244,7 +240,7 @@ function readAt(A, i, st, { mkt = null, usual = null, price = null, cumNow = nul
 
 /* ================================================================ eligibility and the features */
 /** High price action, volatility and participation — or why not. */
-function eligible(r, { circuit = false } = {}) {
+function eligible(/** @type {Shape} */ r, /** @type {{ circuit?: boolean }} */ { circuit = false } = {}) {
   const st = r.stats;
   if (!(r.price >= ELIGIBLE.price)) return { ok: false, why: `price under ₹${ELIGIBLE.price}` };
   if (!(st.turnoverCr >= ELIGIBLE.turnoverCr)) return { ok: false, why: "too thin to trade" };
@@ -259,12 +255,12 @@ function eligible(r, { circuit = false } = {}) {
 
 const FEATURES = ["mom5", "mom15", "mom60", "fromOpen", "gap", "vwap", "rsi", "rsiChase", "macd", "macdSlope", "adx", "di", "rvol", "surge", "range", "pos", "orb", "prevHL", "trend", "brk20", "mkt15", "mktDay", "rs", "atrPct", "tod", "nr7"];
 /** The model's inputs for one side (+1 long, −1 short): directional readings are turned to the side's point of view. */
-function vector(r, side) {
+function vector(/** @type {Shape} */ r, /** @type {number} */ side) {
   const s = side;
   const st = r.stats;
   const u5 = r.atrPct5 || 0.2;
   const day = st.atrPct || 2;
-  const z = (x, scale, cap = 4) => (num(x) ? clamp((x / scale), -cap, cap) : 0);
+  const z = (/** @type {number} */ x, /** @type {number} */ scale, /** @type {number} */ cap = 4) => (num(x) ? clamp((x / scale), -cap, cap) : 0);
   const orb = num(r.orHigh) && num(r.orLow) ? (r.price > r.orHigh ? s : r.price < r.orLow ? -s : 0) : 0;
   const prevHL = r.price > st.prevHigh ? s : r.price < st.prevLow ? -s : 0;
   const brk20 = r.price > st.hi20 ? s : r.price < st.lo20 ? -s : 0;
@@ -303,15 +299,15 @@ function vector(r, side) {
  * @param live optional, live-only readings: { build (futures build-up now: { kind, oiChangePct, changePct }), prevBuild,
  *             buyShare (0..1 of the waiting quantity), news ({ sentiment, high, title }), banned, highDelivery, factors }
  */
-function rules(r, side, live = null) {
+function rules(/** @type {Shape} */ r, /** @type {number} */ side, /** @type {Live | null} */ live = null) {
   const s = side;
   const L = s > 0;
   const st = r.stats;
   const f = (live && live.factors) || {};
-  const reasons = [];
-  const against = [];
+  /** @type {{ id: string, pts: number, text: string }[]} */ const reasons = [];
+  /** @type {{ id: string, pts: number, text: string }[]} */ const against = [];
   let score = 0;
-  const add = (id, pts, text) => {
+  const add = (/** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => {
     const k = pts > 0 && num(f[id]) ? f[id] : 1;
     const p = Math.round(pts * k);
     score += p;
@@ -385,13 +381,13 @@ function rules(r, side, live = null) {
     if (live.highDelivery && (r.changePct || 0) * s > 0) add("delivery", 3, `High delivery last session (${live.highDelivery.delivPct}%).`);
     if (live.banned) against.push({ id: "ban", pts: 0, text: "In the F&O ban: no new F&O positions; the shares (MIS) are unaffected." });
   }
-  reasons.sort((a, b) => b.pts - a.pts);
-  against.sort((a, b) => a.pts - b.pts);
+  reasons.sort((/** @type {{ id: string, pts: number, text: string }} */ a, /** @type {{ id: string, pts: number, text: string }} */ b) => b.pts - a.pts);
+  against.sort((/** @type {{ id: string, pts: number, text: string }} */ a, /** @type {{ id: string, pts: number, text: string }} */ b) => a.pts - b.pts);
   return { score: clamp(score, 0, 100), raw: score, reasons, against };
 }
 
 /** Both sides; the stronger one, if it is clearly ahead. */
-function bestSide(r, live = null) {
+function bestSide(/** @type {Shape} */ r, /** @type {LiveContextOut | null} */ live = null) {
   const long = rules(r, 1, live);
   const short = rules(r, -1, live);
   const side = long.raw >= short.raw ? 1 : -1;
@@ -402,7 +398,7 @@ function bestSide(r, live = null) {
 
 /* ================================================================ the plan and the levels */
 /** The levels around the price, each with every reason for it; nearest first on each side. */
-function levelsFor(r) {
+function levelsFor(/** @type {ReadAtOut | ReadOut} */ r) {
   const st = r.stats;
   const p = I.pivots({ h: st.prevHigh, l: st.prevLow, c: st.prevClose });
   const list = [
@@ -428,7 +424,7 @@ function levelsFor(r) {
   const step = r.price >= 5000 ? 100 : r.price >= 1000 ? 50 : r.price >= 300 ? 10 : r.price >= 100 ? 5 : 2;
   list.push(["Round number", Math.ceil((r.price * 1.001) / step) * step], ["Round number", Math.floor((r.price * 0.999) / step) * step]);
   const xs = list.filter(([, v]) => num(v) && v > 0 && Math.abs(v - r.price) / r.price < 0.08).sort((a, b) => a[1] - b[1]);
-  const clusters = [];
+  /** @type {{ names: string[], price: number, sum: number }[]} */ const clusters = [];
   for (const [name, price] of xs) {
     const c = clusters[clusters.length - 1];
     if (c && Math.abs(price - c.price) / c.price <= 0.0015) {
@@ -445,15 +441,15 @@ function levelsFor(r) {
 }
 
 /** The minute every open call is out by on that day: the last 5-minute mark before the broker's square-off (market/session.js). */
-const exitMemo = new Map();
-function exitOf(ms) {
+/** @type {Map<string, number>} */ const exitMemo = new Map();
+function exitOf(/** @type {number} */ ms) {
   const d = dateOf(ms);
   if (!exitMemo.has(d)) exitMemo.set(d, exitMinFor(d));
   return exitMemo.get(d);
 }
 
 /** Entry, stop, two targets, and what stands in the way. @param symbol the stock, where it is known: its own spread is then in the cost */
-function planFor(r, side, levels = levelsFor(r), symbol = null) {
+function planFor(/** @type {Shape} */ r, /** @type {number} */ side, /** @type {{ above: LevelsForAboveRow[], below: LevelsForBelowRow[] }} */ levels = levelsFor(r), /** @type {string | null} */ symbol = null) {
   const s = side;
   const px = r.price;
   const min = OPEN_MIN + (num(r.slot) ? r.slot + 1 : 3) * 5;
@@ -485,13 +481,13 @@ function planFor(r, side, levels = levelsFor(r), symbol = null) {
 /**
  * What happened after a call, from the bars that came after it (their start time `t`, length `len` ms).
  * The stop and the target are checked bar by bar; a bar holding both counts as the stop. Before the broker's square-off the call is closed.
- * @returns { result: "target"|"stop"|"time"|"open", exit, grossR, netR, win, ret5, ret15, ret30, mfeR, maeR, minutes }
+ * Returns { result: "target"|"stop"|"time"|"open", exit, grossR, netR, win, ret5, ret15, ret30, mfeR, maeR, minutes }
  */
-function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct = costPctNow(), done = true } = {}) {
+function outcome(/** @type {Bar[]} */ bars, /** @type {{ side: number, entry: number, stop: number, target: number, at: number }} */ { side, entry, stop, target, at }, /** @type {{ len?: number, costPct?: number, done?: boolean }} */ { len = BAR, costPct = costPctNow(), done = true } = {}) {
   const s = side;
   const risk = Math.abs(entry - stop) || entry * 0.005;
   const after = barsSince(bars, at, { len });
-  const priceAfter = (mins) => {
+  const priceAfter = (/** @type {number} */ mins) => {
     const want = at + mins * 60000;
     const b = after.find((x) => x.t + len >= want);
     return b ? b.c : null;
@@ -528,7 +524,7 @@ function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct =
   if (result === "open" && done && after.length) result = "time";
   const gross = ((exit - entry) * s) / risk;
   const net = gross - ((costPct / 100) * entry) / risk;
-  const rAt = (m) => {
+  const rAt = (/** @type {number} */ m) => {
     const p = priceAfter(m);
     return num(p) ? r3(((p - entry) / entry) * 100 * s) : null;
   };
@@ -537,7 +533,7 @@ function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct =
 
 /* ================================================================ replaying history */
 /** Add one stock's 5-minute closes to the market proxy: Map "date|slot" → { r15, fromOpen, n }. */
-function addToMarket(proxy, A) {
+function addToMarket(/** @type {Map<string, Proxy>} */ proxy, /** @type {AnalyseOut} */ A) {
   for (let i = 0; i < A.bars.length; i += 1) {
     const s = A.slot[i];
     if (s < 0 || s > 74) continue;
@@ -556,7 +552,7 @@ function addToMarket(proxy, A) {
     }
   }
 }
-const marketAt = (proxy, date, slot) => {
+const marketAt = (/** @type {Map<string, Proxy>} */ proxy, /** @type {string} */ date, /** @type {number} */ slot) => {
   const x = proxy.get(`${date}|${slot}`);
   return x && x.n ? { r15: x.n15 ? x.r15 / x.n15 : 0, fromOpen: x.fromOpen / x.n } : null;
 };
@@ -565,15 +561,15 @@ const marketAt = (proxy, date, slot) => {
  * Every decision this stock would have offered in its stored history, with what came of it.
  * @returns samples [{ date, slot, side, x, score, netR, win, ret5, ret15, result }]
  */
-function replayStock(symbol, bars, proxy, { from = null, minScore = 30 } = {}) {
+function replayStock(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {Map<string, Proxy>} */ proxy, /** @type {{ from?: string | null, minScore?: number }} */ { from = null, minScore = 30 } = {}) {
   const A = analyse(bars);
-  const out = [];
+  /** @type {Sample[]} */ const out = [];
   // sessions: [start, end]
-  const sessions = [];
+  /** @type {number[][]} */ const sessions = [];
   for (let i = 0; i < bars.length; i += 1) if (A.start[i] === i) sessions.push([i, i]);
   for (let k = 0; k < sessions.length; k += 1) sessions[k][1] = (k + 1 < sessions.length ? sessions[k + 1][0] : bars.length) - 1;
-  const daily = [];
-  const earlier = [];
+  /** @type {DayBar[]} */ const daily = [];
+  /** @type {Record<string, number>[]} */ const earlier = [];
   for (const [a, z] of sessions) {
     const date = A.date[a];
     const st = daily.length >= 15 ? dayStats(daily.slice(-260)) : null;
@@ -615,7 +611,7 @@ function replayStock(symbol, bars, proxy, { from = null, minScore = 30 } = {}) {
 
 /* ================================================================ the learner */
 /** A logistic model over standardised inputs, trained one pass at a time (the caller yields between passes). */
-function fitStart(samples, { weights = null } = {}) {
+function fitStart(/** @type {Sample[]} */ samples, /** @type {{ weights?: Weights | null }} */ { weights = null } = {}) {
   const d = FEATURES.length;
   const n = samples.length;
   const mean = new Array(d).fill(0);
@@ -640,7 +636,7 @@ function fitStart(samples, { weights = null } = {}) {
   return { d, n, X, y, w, wsum, mean, sd, coef: new Float64Array(d), b0: Math.log(base / (1 - base)), m: new Float64Array(d + 1), v: new Float64Array(d + 1), t: 0 };
 }
 /** One full-batch pass (Adam), L2-shrunk so noise is not memorised. */
-function fitEpoch(st, { lr = 0.05, l2 = 0.02 } = {}) {
+function fitEpoch(/** @type {FitStartOut} */ st, /** @type {{ lr?: number, l2?: number }} */ { lr = 0.05, l2 = 0.02 } = {}) {
   const { d, n, X, y, w, wsum, coef } = st;
   const g = new Float64Array(d + 1);
   for (let i = 0; i < n; i += 1) {
@@ -663,10 +659,10 @@ function fitEpoch(st, { lr = 0.05, l2 = 0.02 } = {}) {
     else st.b0 -= step;
   }
 }
-const fitModel = (st) => ({ features: FEATURES, mean: st.mean.map(r4m), sd: st.sd.map(r4m), coef: [...st.coef].map(r4m), b0: r4m(st.b0), n: st.n });
-const r4m = (x) => Math.round(x * 100000) / 100000;
+const fitModel = (/** @type {FitStartOut} */ st) => ({ features: FEATURES, mean: st.mean.map(r4m), sd: st.sd.map(r4m), coef: [...st.coef].map(r4m), b0: r4m(st.b0), n: st.n });
+const r4m = (/** @type {number} */ x) => Math.round(x * 100000) / 100000;
 /** The chance the call makes money after costs, or null for a model of another shape. */
-function predict(model, x) {
+function predict(/** @type {Model} */ model, /** @type {number[]} */ x) {
   if (!model || !Array.isArray(model.coef) || model.coef.length !== FEATURES.length || !x) return null;
   let z = model.b0;
   for (let j = 0; j < FEATURES.length; j += 1) z += model.coef[j] * ((x[j] - model.mean[j]) / (model.sd[j] || 1));
@@ -674,11 +670,11 @@ function predict(model, x) {
 }
 
 /** n, win rate, average net R, and how often the price was its way 5 and 15 minutes later. */
-function stats(list) {
+function stats(/** @type {Sample[]} */ list) {
   const n = list.length;
   if (!n) return { n: 0, winPct: null, avgR: null, totalR: null, up5Pct: null, up15Pct: null, targetPct: null, stopPct: null };
-  const known = (k) => list.filter((s) => num(s[k]));
-  const share = (k) => {
+  const known = (/** @type {string} */ k) => list.filter((s) => num(s[k]));
+  const share = (/** @type {string} */ k) => {
     const xs = known(k);
     return xs.length ? Math.round((xs.filter((s) => s[k] > 0).length / xs.length) * 100) : null;
   };
@@ -697,13 +693,13 @@ function stats(list) {
 /**
  * What one side's calls have really been worth (30 Dec 2026), judged by whole sessions: the calls of one day share that day's
  * market, so 20 calls of one morning are one piece of evidence (the ratio's error with each session as a cluster).
- * @param list [{ date, netR, … }]
+ * @param list - [{ date, netR, … }]
  * @returns stats(list) + { days, t, word }: "loses" (beyond chance, at least 60 calls over 12 sessions), "earns" (three times its own
  *          error over 20 sessions: the bar for advice that costs money is higher), "unproven", or "early" (too few to say)
  */
-function sideRecord(list) {
+function sideRecord(/** @type {Sample[]} */ list) {
   const s = stats(list);
-  const by = new Map();
+  /** @type {Map<string, { sum: number, n: number }>} */ const by = new Map();
   for (const x of list) {
     const d = by.get(x.date) || by.set(x.date, { sum: 0, n: 0 }).get(x.date);
     d.sum += x.netR || 0;
@@ -720,7 +716,7 @@ function sideRecord(list) {
  * What NIFTY 50 itself did while a call was open, % (30 Dec 2026): longs that lose and shorts that win over the same falling weeks are
  * the market's direction, not the picking. @param bars NIFTY's 5-minute bars in time order @returns null when they do not cover it
  */
-function marketOver(bars, at, minutes) {
+function marketOver(/** @type {Bar[]} */ bars, /** @type {number} */ at, /** @type {number} */ minutes) {
   const until = at + Math.max(1, minutes) * 60000;
   if (!bars.length || !num(minutes) || until > bars[bars.length - 1].t + BAR) return null;
   let lo = 0;
@@ -739,13 +735,13 @@ function marketOver(bars, at, minutes) {
   const start = from.o + (from.c - from.o) * part;
   return start > 0 ? r3((bars[z].c / start - 1) * 100) : null;
 }
-/** What the calls made beyond the market's own move, before costs, judged by whole sessions. @param list [{ date, side, movePct, market }] */
-function beyondMarket(list) {
+/** What the calls made beyond the market's own move, before costs, judged by whole sessions. @param list - [{ date, side, movePct, market }] */
+function beyondMarket(/** @type {ListRow[]} */ list) {
   const xs = list.filter((x) => num(x.movePct) && num(x.market)).map((x) => ({ date: x.date, x: x.side * (x.movePct - x.market) }));
   const n = xs.length;
   if (!n) return { n: 0, days: 0, avgPct: null, beatPct: null, t: null };
   const avg = xs.reduce((a, x) => a + x.x, 0) / n;
-  const by = new Map();
+  /** @type {Map<string, number>} */ const by = new Map();
   for (const x of xs) by.set(x.date, (by.get(x.date) || 0) + x.x - avg);
   const days = by.size;
   const error = days > 1 ? Math.sqrt((days / (days - 1)) * [...by.values()].reduce((a, d) => a + d * d, 0)) / n : 0;
@@ -757,19 +753,19 @@ const BANDS = [
   { id: "c", label: "Fair (45–54)", min: 45, max: 55 },
   { id: "d", label: "Weak (under 45)", min: -1, max: 45 },
 ];
-const bandOf = (score) => BANDS.find((b) => score >= b.min && score < b.max) || BANDS[3];
-const byBand = (list) => BANDS.map((b) => ({ id: b.id, label: b.label, ...stats(list.filter((s) => s.score >= b.min && s.score < b.max)) }));
+const bandOf = (/** @type {number} */ score) => BANDS.find((b) => score >= b.min && score < b.max) || BANDS[3];
+const byBand = (/** @type {Sample[]} */ list) => BANDS.map((b) => ({ id: b.id, label: b.label, ...stats(list.filter((s) => s.score >= b.min && s.score < b.max)) }));
 
 /** On sessions the model never saw: at each decision time, the top 3 by the model against the top 3 by the rules. */
-function evaluate(model, test, { top = 3 } = {}) {
-  const groups = new Map();
+function evaluate(/** @type {FitModelOut} */ model, /** @type {Sample[]} */ test, /** @type {{ top?: number }} */ { top = 3 } = {}) {
+  /** @type {Map<string, Sample[]>} */ const groups = new Map();
   for (const s of test) {
     const k = `${s.date}|${s.slot}`;
     (groups.get(k) || groups.set(k, []).get(k)).push(s);
   }
-  const byModel = [];
-  const byRules = [];
-  const byDay = new Map(); // date → the sums of the two lists that day
+  /** @type {Sample[]} */ const byModel = [];
+  /** @type {Sample[]} */ const byRules = [];
+  /** @type {Map<string, { m: number, r: number, n: number }>} */ const byDay = new Map(); // date → the sums of the two lists that day
   for (const [k, g] of groups) {
     const callable = g.filter((s) => s.score >= MIN_CALL - 10);
     const mine = [...callable].sort((a, b) => predict(model, b.x) - predict(model, a.x)).slice(0, top);
@@ -800,9 +796,9 @@ function evaluate(model, test, { top = 3 } = {}) {
 /**
  * The model's lead over the rules, by whole sessions (28 Dec 2026). The picks of one day share that day's market, so they are one
  * piece of evidence, not thirty: judged pick by pick, a model of random numbers passed as proven about one time in ten.
- * @returns { days, perPick, error, sure } — sure: 30 sessions or more, and a lead beyond twice its own error
+ * Returns { days, perPick, error, sure } — sure: 30 sessions or more, and a lead beyond twice its own error
  */
-function leadOf(byDay) {
+function leadOf(/** @type {Map<string, { m: number, r: number, n: number }>} */ byDay) {
   const xs = [...byDay.values()].filter((d) => d.n > 0).map((d) => (d.m - d.r) / d.n);
   const days = xs.length;
   if (days < 2) return { days, perPick: null, error: null, sure: false };
@@ -856,3 +852,27 @@ module.exports = {
   minuteOfDay,
   slotOf,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../daypicks").LearningFactors} LearningFactors */
+/** @typedef {import("../daypicks").LiveContextOut} LiveContextOut */
+/** @typedef {import("../daypicks").ReadOut} ReadOut */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./setup").BuildupsOut} BuildupsOut */
+/** @typedef {NonNullable<ReturnType<typeof levelsFor>>} LevelsForOut */
+/** @typedef {NonNullable<ReturnType<typeof readAt>>} ReadAtOut */
+/** @typedef {NonNullable<ReturnType<typeof fitModel>>} FitModelOut */
+/** @typedef {NonNullable<ReturnType<typeof cumBySlot>>} CumBySlotOut */
+/** @typedef {NonNullable<ReturnType<typeof analyse>>} AnalyseOut */
+/** @typedef {NonNullable<ReturnType<typeof dayStats>>} DayStatsOut */
+/** @typedef {{ price: number, at: number, slot: number, mom5Pct: number, mom15Pct: number, mom60Pct: number, fromOpenPct: number, gapPct: number, changePct: number, vwap: number, vsVwapPct: number, rsi: number, macdHist: number, macdSlope: number, adx: number, pdi: number, mdi: number, atr: number, atrPct5: number, rvol: number, surge: number, dayHigh: number, dayLow: number, rangePct: number, rangeAtr: number, pos: number, open: number, orHigh: number, orLow: number, swingLow: number, swingHigh: number, mkt15Pct: number, mktOpenPct: number, trendDailyPct: number, stats: DayStatsOut }} Shape */
+/** @typedef {{ build: { kind: string, oiChangePct: number, measured?: { verdict: string, text: string } } | null, buyShare: number, prevBuild?: BuildupsOut | null, banned?: boolean, highDelivery?: unknown[] | null, news?: null, factors?: LearningFactors }} Live */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levelsFor>>["above"]>[number]} LevelsForAboveRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levelsFor>>["below"]>[number]} LevelsForBelowRow */
+/** @typedef {{ r15: number, n15: number, fromOpen: number, n: number }} Proxy */
+/** @typedef {{ date: string, slot?: number, side: number, symbol?: string, x: number[], score: number, netR: number, win: number | boolean, ret5?: number, ret15?: number, result: string, exit?: number, grossR?: number, ret30?: number, mfeR?: number, maeR?: number, minutes?: number, fc5?: boolean, fc15?: boolean, checkedAt?: string, market?: number }} Sample */
+/** @typedef {{ flat?: number, index?: number, pattern?: number, signals?: number, mom?: number, rev?: number, rel?: number, gap?: number, vol?: number, mkt?: number }} Weights */
+/** @typedef {NonNullable<ReturnType<typeof fitStart>>} FitStartOut */
+/** @typedef {{ features?: string[], mean: number[], sd: number[], coef: number[], b0: number, n: number }} Model */
+/** @typedef {{ date: string, side: number, movePct: number | null, market: number }} ListRow */

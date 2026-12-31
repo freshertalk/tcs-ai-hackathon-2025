@@ -18,16 +18,16 @@ const T = require("./trail");
 const R = require("./replay");
 
 const VERSION = "rg-opt-2";
-const GRID = [];
+/** @type {Shape[]} */ const GRID = [];
 for (const mult of [0.8, 1, 1.3, 1.6]) for (const pct of [0.8, 0.9]) for (const tightenTo of [0.5, 0.7]) for (const beAt of [1, 1.5]) GRID.push({ mult, pct, tightenTo, beAt });
 const FIXED = [0.3, 0.5, 0.75, 1];
-const RULES = { minTrades: 100, minT: 2, regimeMin: 25, train: 120, test: 20 };
+/** @type {Record<string, number>} */ const RULES = { minTrades: 100, minT: 2, regimeMin: 25, train: 120, test: 20 };
 
 /** Rank by expectancy, profit factor and capture ratio together (the sum of the three ranks; expectancy breaks a tie). */
-function best(rows) {
+function best(/** @type {({ g: number | Shape, s: SummarizeOut })[]} */ rows) {
   const ok = rows.filter((r) => r.s.n > 0);
   if (!ok.length) return null;
-  const rank = (get) => {
+  const rank = (/** @type {(r: { g: string | number | object, s: SummarizeOut }) => number} */ get) => {
     const order = [...ok].sort((a, b) => get(b) - get(a));
     return new Map(order.map((r, i) => [r, i]));
   };
@@ -38,11 +38,11 @@ function best(rows) {
 }
 
 /** What kind of session it was, from its own bars and (when given) India VIX: the regimes a result must hold up in. */
-function regimesOf(frame, { vixByDay = null } = {}) {
-  const out = new Map();
-  const ranges = [];
-  const vixes = [];
-  frame.days.forEach((d) => {
+function regimesOf(/** @type {Frame} */ frame, /** @type {{ vixByDay?: null }} */ { vixByDay = null } = {}) {
+  /** @type {Map<string, string[]>} */ const out = new Map();
+  /** @type {number[]} */ const ranges = [];
+  /** @type {number[]} */ const vixes = [];
+  frame.days.forEach((/** @type {Day} */ d) => {
     const o = frame.bars[d.lo].o;
     const range = d.h - d.l;
     const tags = [range > 0 && Math.abs(d.c - o) >= 0.5 * range ? "trending" : "range-bound"];
@@ -60,9 +60,9 @@ function regimesOf(frame, { vixByDay = null } = {}) {
 }
 
 /** The paired comparison of two result lists on the SAME entries: mean difference, its standard error and t. */
-function paired(a, b) {
+function paired(/** @type {ARow[]} */ a, /** @type {ARow[]} */ b) {
   const byKey = new Map(b.filter(Boolean).map((x) => [x.key, x]));
-  const d = [];
+  /** @type {{ key: string, day: string, diff: number }[]} */ const d = [];
   for (const x of a.filter(Boolean)) {
     const y = byKey.get(x.key);
     if (y) d.push({ key: x.key, day: x.day, diff: x.net - y.net });
@@ -76,13 +76,13 @@ function paired(a, b) {
 }
 
 /** ₹ with a proper minus sign, for the reasons a person reads. */
-const money = (x) => `${x < 0 ? "−" : ""}₹${Math.abs(M.round2(x))}`;
+const money = (/** @type {number} */ x) => `${x < 0 ? "−" : ""}₹${Math.abs(M.round2(x))}`;
 
 /**
  * The verdict on out-of-sample results.
- * @returns { accepted, reasons: [why not], versus (the baseline it was held against), pair, regimes: [{ name, n, mean, ok }] }
+ * Returns { accepted, reasons: [why not], versus (the baseline it was held against), pair, regimes: [{ name, n, mean, ok }] }
  */
-function judge(oos, regimes, rules = RULES) {
+function judge(/** @type {Oos} */ oos, /** @type {Map<string, string[]>} */ regimes, /** @type {Rules} */ rules = RULES) {
   const A = R.summarize(oos.adaptive);
   const candidates = [
     { name: "fixed % (tuned walk-forward)", trades: oos.fixedTuned },
@@ -90,13 +90,13 @@ function judge(oos, regimes, rules = RULES) {
   ].map((c) => ({ ...c, s: R.summarize(c.trades) }));
   const B = candidates.sort((x, y) => y.s.avg - x.s.avg)[0]; // the stronger of the two simple trails
   const pair = paired(oos.adaptive, B.trades);
-  const reasons = [];
+  /** @type {string[]} */ const reasons = [];
   if (pair.n < rules.minTrades) reasons.push(`only ${pair.n} out-of-sample trades (at least ${rules.minTrades} are needed)`);
   if (!(pair.mean > 0)) reasons.push(`no gain over ${B.name} per trade (${money(pair.mean)})`);
   else if (!(pair.t >= rules.minT)) reasons.push(`the gain over ${B.name} is within noise (t = ${pair.t === null ? "n/a" : pair.t}, ${rules.minT} is needed)`);
   if (A.profitFactor !== null && B.s.profitFactor !== null && A.profitFactor < B.s.profitFactor) reasons.push(`profit factor ${A.profitFactor} is below the baseline's ${B.s.profitFactor}`);
   if (A.capture !== null && B.s.capture !== null && A.capture < B.s.capture) reasons.push(`capture ratio ${A.capture} is below the baseline's ${B.s.capture}`);
-  const groups = new Map();
+  /** @type {Map<string, number[]>} */ const groups = new Map();
   for (const r of pair.rows) for (const tag of regimes.get(r.day) || []) groups.set(tag, [...(groups.get(tag) || []), r.diff]);
   const reg = [...groups.entries()].map(([name, v]) => {
     const mean = M.sum(v) / v.length;
@@ -113,12 +113,12 @@ function judge(oos, regimes, rules = RULES) {
 /**
  * Walk-forward calibration of ONE stock.
  * @param bars  intraday bars (1-minute or 5-minute), many sessions, oldest first
- * @param o     { symbol, minutes = 5, train, test, grid, fixedPcts, entries (frame → [{ i, side }]), sim (replay options),
+ * @param o - { symbol, minutes = 5, train, test, grid, fixedPcts, entries (frame → [{ i, side }]), sim (replay options),
  *                vixByDay, pause: async () => {} (called between windows so a server can breathe), rules }
- * @returns { symbol, v, sessions, windows, params (the dials to use from now: tuned on the latest window), profile (the
+ * Returns { symbol, v, sessions, windows, params (the dials to use from now: tuned on the latest window), profile (the
  *            latest), oos: { adaptive, adaptiveDefault, fixedTuned, fixedHalf } (summaries), verdict, picks }
  */
-async function walkForward(bars, o = {}) {
+async function walkForward(/** @type {Bar2[]} */ bars, /** @type {Shape2} */ o = {}) {
   const minutes = o.minutes || 5;
   const rules = { ...RULES, ...(o.rules || {}) };
   const train = o.train || rules.train;
@@ -127,27 +127,27 @@ async function walkForward(bars, o = {}) {
   const fixedPcts = o.fixedPcts || FIXED;
   const tf = M.aggregate(bars, minutes).filter((b) => M.istMinute(b.t) >= M.OPEN_MIN);
   const frame = C.build(tf, { minutes });
-  const out = { v: VERSION, symbol: o.symbol || "", minutes, sessions: frame.days.length, windows: 0, at: null, params: null, tuned: false, profile: null, oos: null, verdict: { accepted: false, reasons: ["not enough history to test anything"], versus: "", pair: { n: 0, mean: 0, se: null, t: null }, regimes: [] }, picks: [] };
+  /** @type {Out} */ const out = { v: VERSION, symbol: o.symbol || "", minutes, sessions: frame.days.length, windows: 0, at: null, params: null, tuned: false, profile: null, oos: null, verdict: { accepted: false, reasons: ["not enough history to test anything"], versus: "", pair: { n: 0, mean: 0, se: null, t: null }, regimes: [] }, picks: [] };
   if (frame.days.length < train + test) {
     out.verdict.reasons = [`${frame.days.length} sessions of history (at least ${train + test} are needed for one walk-forward window)`];
     out.profile = P.build(tf, { symbol: out.symbol, minutes });
     return out;
   }
   const all = (o.entries || R.breakouts)(frame);
-  const byDay = new Map();
+  /** @type {Map<string, { i: number, side: string }[]>} */ const byDay = new Map();
   for (const e of all) {
     const day = frame.days[frame.day[e.i]].day;
     byDay.set(day, [...(byDay.get(day) || []), e]);
   }
-  const entriesIn = (a, b) => frame.days.slice(a, b).flatMap((d) => byDay.get(d.day) || []);
-  const run = (entries, model) => entries.map((e) => R.simulate(frame, e, model, o.sim)).filter(Boolean);
+  const entriesIn = (/** @type {number} */ a, /** @type {number} */ b) => frame.days.slice(a, b).flatMap((/** @type {Day} */ d) => byDay.get(d.day) || []);
+  const run = (/** @type {{ i: number, side: string }[]} */ entries, /** @type {AdaptiveOut | FixedOut} */ model) => entries.map((e) => R.simulate(frame, e, model, o.sim)).filter(Boolean);
   // every set of dials on the same entries, with a breath after each (28 Dec 2026): a whole window without one stopped the server
   // for up to 60 seconds, the watchdog took it for dead and restarted it, and the calibration never finished
-  const ranked = async (entries) => {
-    const rows = [];
+  const ranked = async (/** @type {{ i: number, side: string }[]} */ entries) => {
+    /** @type {{ g: Shape, s: SummarizeOut }[]} */ const rows = [];
     for (const g of grid) {
       const model = R.adaptive({ ...T.DEFAULT_PARAMS, ...(o.base || {}), ...g });
-      const done = [];
+      /** @type {SimulateOut[]} */ const done = [];
       for (let i = 0; i < entries.length; i += 40) {
         done.push(...run(entries.slice(i, i + 40), model));
         if (o.pause) await o.pause();
@@ -156,7 +156,7 @@ async function walkForward(bars, o = {}) {
     }
     return rows;
   };
-  const oos = { adaptive: [], adaptiveDefault: [], fixedTuned: [], fixedHalf: [] };
+  /** @type {Oos} */ const oos = { adaptive: [], adaptiveDefault: [], fixedTuned: [], fixedHalf: [] };
   let pick = null;
   for (let a = train; a < frame.days.length; a += test) {
     const cut = tf[frame.days[a].lo].t;
@@ -193,9 +193,9 @@ async function walkForward(bars, o = {}) {
 }
 
 /** Many stocks' calibrations as one table: per stock and overall, the adaptive trail beside the simple one. */
-function report(results) {
+function report(/** @type {unknown[]} */ results) {
   const rows = (results || []).filter((r) => r && r.oos).map((r) => ({ symbol: r.symbol, sessions: r.sessions, windows: r.windows, accepted: r.verdict.accepted, reasons: r.verdict.reasons, versus: r.verdict.versus, pair: r.verdict.pair, regimes: r.verdict.regimes, adaptive: r.oos.adaptive, adaptiveDefault: r.oos.adaptiveDefault, fixedTuned: r.oos.fixedTuned, fixedHalf: r.oos.fixedHalf, profile: r.profile ? { quality: r.profile.quality, q80: r.profile.noise.all.q[4], n: r.profile.noise.all.n } : null, params: r.params }));
-  const total = (k) => {
+  const total = (/** @type {string} */ k) => {
     const s = rows.map((r) => r[k]).filter((x) => x && x.n);
     const n = M.sum(s.map((x) => x.n));
     if (!n) return null;
@@ -206,3 +206,31 @@ function report(results) {
 }
 
 module.exports = { VERSION, GRID, FIXED, RULES, best, regimesOf, paired, judge, walkForward, report };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar2 */
+/** @typedef {import("./profile").TableOut} TableOut */
+/** @typedef {import("./replay").AdaptiveOut} AdaptiveOut */
+/** @typedef {import("./replay").FixedOut} FixedOut */
+/** @typedef {import("./replay").SimulateOut} SimulateOut */
+/** @typedef {import("./replay").SummarizeOut} SummarizeOut */
+/** @typedef {import("./trail").CleanParamsOut} CleanParamsOut */
+/** @typedef {{ mult: number, pct: number, tightenTo: number, beAt: number }} Shape */
+/** @typedef {{ bars: Bar[], n: number, minutes: number, daily: boolean, profile: Profile, atr: number[], atrH: (number | null)[], vwap: number[], adx: (number | null)[], rsi: (number | null)[], hist: number[], st: ({ line: number, up: boolean } | null)[], day: number[], days: Day[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Frame */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n: number }} Bar */
+/** @typedef {{ v: string, symbol: string, tf: number, asOf: number, bars: number, sessions: number, noise: Noise, ripple: TableOut, tod: TodRow[], weekday: number[], trPct: number, trPct20: number, dayRange: { p50: number, p80: number }, legs: number, quality: string }} Profile */
+/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
+/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
+/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: { h: number, l: number, c: number } | null, swings: Swing[] }} Day */
+/** @typedef {{ i: number, seen: number, price: number, kind: string }} Swing */
+/** @typedef {{ key: string, day: string, side?: string, model?: string, entryI?: number, exitI?: number, entry?: number, exit?: number, qty?: number, how: string, gap?: boolean, stage?: string, firstStop?: number, R?: number, gross: number, charges: number, net: number, peak?: number, mfe?: number, capturable: number, gaveBack: number, noise: boolean, bars?: number }} ARow */
+/** @typedef {{ adaptive: ARow[] | Adaptive, adaptiveDefault: ARow[] | Adaptive, fixedTuned: ARow[] | Adaptive, fixedHalf: ARow[] | Adaptive }} Oos */
+/** @typedef {{ n: number, net: number, gross: number, charges: number, avg: number, winRate: number, profitFactor: number, capture: number, gaveBack: number, maxDrawdown: number, stopOuts: number, noiseStops: number, noiseRate: number, se: number }} Adaptive */
+/** @typedef {{ minTrades: number, minT: number, regimeMin: number, train: number, test: number }} Rules */
+/** @typedef {{ symbol: string, train: number, test: number, pause?: () => Promise<void>, grid?: Shape[], fixedPcts?: number[] }} Shape2 */
+/** @typedef {{ v: string, symbol: string, minutes: number, sessions: number, windows: number, at: number | null, params: CleanParamsOut | null, tuned: boolean, profile: Profile | null, oos: Oos | null, verdict: Verdict, picks: PickT[], defaultVsBaseline?: Pair }} Out */
+/** @typedef {{ accepted: boolean, reasons: string[], versus: string, pair: Pair, regimes: JudgeRegime[] }} Verdict */
+/** @typedef {{ n: number, mean: number, se: number | null, t: number | null }} Pair */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof judge>>["regimes"]>[number]} JudgeRegime */
+/** @typedef {{ from: string, dials: BestG, fixedPct: number, trainTrades: number, testTrades: number }} PickT */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof best>>["g"]>} BestG */

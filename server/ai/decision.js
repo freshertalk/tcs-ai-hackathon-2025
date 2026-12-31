@@ -22,8 +22,8 @@ const { onArrival, gone, goneNote } = require("./arrival");
 
 const NAME = "ai/decisions.json";
 const KEEP = 200;
-const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const list = /** @param {string[] | undefined} x @param {number} max @param {number} n */ (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const DECISION_SYSTEM = `You are the decision desk of a private trading terminal for NSE (India) cash equities. One trader reads your decision and decides for themselves; you never place orders.
 
@@ -63,8 +63,11 @@ const DECISION_SCHEMA = {
   },
 };
 
-/** The profile cut to what the model needs (the full log is long). */
-function slimProfile(p) {
+/**
+ * The profile cut to what the model needs (the full log is long).
+ * @returns {SlimProfileResult}
+ */
+function slimProfile(/** @type {ProfileOut} */ p) {
   if (!p || !p.available) return { available: false, reason: p ? p.reason : "no profile" };
   return {
     available: true,
@@ -89,25 +92,28 @@ function slimProfile(p) {
   };
 }
 
-/** The measured odds cut to what the model needs. */
-function slimEdge(e) {
+/**
+ * The measured odds cut to what the model needs.
+ * @returns {SlimEdgeResult}
+ */
+function slimEdge(/** @type {Shape | null} */ e) {
   if (!e || !e.available) return { available: false, reason: e && e.reason ? e.reason : "not measured for this stock" };
-  const side = (x) => ({
+  const side = (/** @type {Long} */ x) => ({
     grade: x.grade,
     reading: x.why,
     similarDays: x.live,
     forwardTest: { trades: x.oos.trades, winPct: x.oos.winPct, avgR: x.oos.expR, t: x.oos.t, profitFactor: x.oos.pf, maxDrawdownR: x.oos.maxDdR, lastTwoYears: x.oos.recent, takingEveryDay: x.oos.base },
     plan: x.plan,
   });
-  const kind = (k) => ({ rules: { sessions: k.horizon, stopAtr: k.stopAtr, targetAtr: k.targetAtr, costPct: k.costPct }, openNotYetKnown: Boolean(k.preOpen), long: side(k.long), short: side(k.short), mostSimilarDays: k.analogs, afterSimilarDays: k.forward });
+  const kind = (/** @type {Swing} */ k) => ({ rules: { sessions: k.horizon, stopAtr: k.stopAtr, targetAtr: k.targetAtr, costPct: k.costPct }, openNotYetKnown: Boolean(k.preOpen), long: side(k.long), short: side(k.short), mostSimilarDays: k.analogs, afterSimilarDays: k.forward });
   return { available: true, asOf: e.asOf, atr: e.atr, gapAtr: e.gapAtr, best: e.best, warning: e.warning, swing: kind(e.kinds.swing), day: kind(e.kinds.day) };
 }
 
 class Decision {
-  constructor(ai, checkPlan) {
+  constructor(/** @type {AiService} */ ai, /** @type {(raw: Raw, ctx: Ctx) => CheckPlan} */ checkPlan) {
     this.ai = ai;
     this.checkPlan = checkPlan;
-    this._busy = new Map();
+    /** @type {Map<string, unknown>} */ this._busy = new Map();
   }
 
   _all() {
@@ -115,12 +121,12 @@ class Decision {
     return Array.isArray(a) ? a : [];
   }
 
-  list(symbol = null) {
+  list(/** @type {string | null} */ symbol = null) {
     const all = (symbol ? this._all().filter((d) => d.symbol === symbol) : this._all()).slice(0, 20);
     return { configured: this.ai.configured(), decisions: all, track: trackOf(this.ai, "decision", all[0] && all[0].by) };
   }
 
-  async decide(symbol) {
+  async decide(/** @type {string} */ symbol) {
     if (this._busy.has(symbol)) return this._busy.get(symbol);
     const client = this.ai._client();
     const job = (async () => {
@@ -129,11 +135,11 @@ class Decision {
       const [{ brief, verdict }, profile, edge] = await Promise.all([this.ai.brief(symbol), this.ai.market.behaviour(symbol), odds]);
       const askedAt = this.ai.now();
       const user = `Trading-skills file:\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
-      const day = verdict.day || {};
+      /** @type {Partial<NonNullable<typeof verdict.day>>} */ const day = verdict.day || {};
       const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
       // the model names no kind of entry: beyond the price it is a break, back from it a pullback (a break used to fail as "not at market")
-      const kindOf = (x) => (Math.abs(x.entry - ctx.last) <= 0.15 * ctx.atr ? "at_market" : x.entry > ctx.last === (x.decision === "buy") ? "breakout" : "pullback");
-      const checked = (x) =>
+      const kindOf = (/** @type {Shape2} */ x) => (Math.abs(x.entry - ctx.last) <= 0.15 * ctx.atr ? "at_market" : x.entry > ctx.last === (x.decision === "buy") ? "breakout" : "pullback");
+      const checked = (/** @type {Shape2} */ x) =>
         x.decision === "buy" || x.decision === "sell"
           ? this.checkPlan({ horizon: x.decision === "sell" || x.horizon !== "swing" ? "intraday" : "swing", action: x.decision === "buy" ? "long" : "short", entry_type: kindOf(x), entry: x.entry, stop: x.stop, targets: x.targets, rationale: x.thesis, invalidation: x.invalidation }, ctx)
           : null;
@@ -199,3 +205,49 @@ class Decision {
 require("./brains").register("decision", DECISION_SYSTEM, "AI decision");
 
 module.exports = { Decision, DECISION_SYSTEM, slimProfile, slimEdge };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../market/callcard").TrendBlockWarning} TrendBlockWarning */
+/** @typedef {import("../market/edge").RecordBase} RecordBase */
+/** @typedef {import("../market/edge").RecordCalibrationRow} RecordCalibrationRow */
+/** @typedef {import("../market/edge").RecordRecent} RecordRecent */
+/** @typedef {import("../market/profile").ProfileBreakdowns} ProfileBreakdowns */
+/** @typedef {import("../market/profile").ProfileBreakouts} ProfileBreakouts */
+/** @typedef {import("../market/profile").ProfileDrawdown} ProfileDrawdown */
+/** @typedef {import("../market/profile").ProfileEma50Tests} ProfileEma50Tests */
+/** @typedef {import("../market/profile").ProfileGaps} ProfileGaps */
+/** @typedef {import("../market/profile").ProfileLevels} ProfileLevels */
+/** @typedef {import("../market/profile").ProfileOut} ProfileOut */
+/** @typedef {import("../market/profile").ProfilePrice} ProfilePrice */
+/** @typedef {import("../market/profile").ProfileReturns} ProfileReturns */
+/** @typedef {import("../market/profile").ProfileStructure} ProfileStructure */
+/** @typedef {import("../market/profile").ProfileTrendPhase} ProfileTrendPhase */
+/** @typedef {import("../market/profile").ProfileVolatility} ProfileVolatility */
+/** @typedef {import("../market/profile").ProfileVolume} ProfileVolume */
+/** @typedef {import("../market/profile").ProfileWeekdayRow} ProfileWeekdayRow */
+/** @typedef {import("../market/trendfc").BenchWarning} BenchWarning */
+/** @typedef {{ available: boolean, asOf: string, bars: number, atr: number, close: number, open: null, gapAtr: number | null, kinds: { swing: Swing, day: Swing }, best: Best, warning: BenchWarning | TrendBlockWarning | null }} Shape */
+/** @typedef {{ horizon: number, stopAtr: number, targetAtr: number | null, costPct: number, preOpen: boolean, long: Long, short: Long, analogs: { date: string, distance: number, longR: number }[], forward?: Forward }} Swing */
+/** @typedef {{ live: Live, grade: string | null, why: string, plan: Plan | null, oos: Oos, pool: Pool }} Long */
+/** @typedef {{ n: number, winPct: number, winLoPct: number, expR: number, expRLo: number, targetPct: number, stopPct: number, fires: boolean }} Live */
+/** @typedef {{ entryRef: number, stop: number, target: number, riskPerShare: number, rr: number }} Plan */
+/** @typedef {{ days: number, signals: number, trades: number, winPct: number, expR: number, t: number, pf: number, maxDdR: number, recent: RecordRecent, base: RecordBase, calibration: RecordCalibrationRow[], from: string }} Oos */
+/** @typedef {{ n: number, wins: number, sum: number, sq: number }} Pool */
+/** @typedef {{ d1: { avgPct: number, upPct: number }, d3: { avgPct: number, upPct: number }, d5: { avgPct: number, upPct: number }, d10: { avgPct: number, upPct: number } }} Forward */
+/** @typedef {{ kind: string, side: string, grade: string, winPct: number, expR: number, n: number }} Best */
+/** @typedef {{ horizon: string, action: string, entry_type: string, entry: number | null, stop: number | null, targets: number[], rationale: string, invalidation: string }} Raw */
+/** @typedef {{ last: number, atr: number, circuit: Circuit | null, session: Session | null }} Ctx */
+/** @typedef {{ upper: number, lower: number, toUpperPct?: number, toLowerPct?: number, positionPct?: number }} Circuit */
+/** @typedef {{ ist: string, phase: string, label: string, note?: string, open: boolean, entries: boolean, elapsedPct?: number, minutesToCutoff: number, minutesToSquareOff: number, squareOffClock?: string, minutesToClose?: number }} Session */
+/** @typedef {{ plan: Raw, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: string[] }} CheckPlan */
+/** @typedef {{ horizon: string, heading: string, confidence: string, thesis: string, live_evidence: string[], habit_evidence: string[], conflicts: unknown[], level_notes: string, invalidation: string, watch: string[], decision: string, entry: number, stop: number, targets: number[], odds_evidence?: string[] }} Shape2 */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof slimProfile>>["recentNotableDays"]>[number]["events"]>} SlimProfileRecentNotableDayEvents */
+/** @typedef {{ available: boolean, asOf?: string, days?: number, price?: ProfilePrice, trend?: Trend, structure?: ProfileStructure, volatility?: ProfileVolatility, gaps?: ProfileGaps, returns?: ProfileReturns, breakouts?: ProfileBreakouts, breakdowns?: ProfileBreakdowns, ema50Tests?: ProfileEma50Tests, levels?: ProfileLevels, weekday?: ProfileWeekdayRow[], volume?: ProfileVolume, drawdown?: ProfileDrawdown, habits?: string[], recentNotableDays?: RecentNotableDay[], snapshots?: unknown[], reason?: string }} SlimProfileResult */
+/** @typedef {{ now: string, sessions: number, ema20: number, ema50: number, ema200: number, slope50Pct: number, shareUp: number, shareDown: number, shareSideways: number, phases: ProfileTrendPhase[] }} Trend */
+/** @typedef {{ t: string, c: number, retPct: number, events: string[] }} RecentNotableDay */
+/** @typedef {{ available: boolean, reason?: string, asOf?: string, atr?: number, gapAtr?: number | null, best?: Best, warning?: BenchWarning | TrendBlockWarning | null, swing?: Swing2, day?: Swing2 }} SlimEdgeResult */
+/** @typedef {{ rules: Rules, openNotYetKnown: boolean, long: Long2, short: Long2, mostSimilarDays: { date: string, distance: number, longR: number }[], afterSimilarDays?: Forward }} Swing2 */
+/** @typedef {{ sessions: number, stopAtr: number, targetAtr: number | null, costPct: number }} Rules */
+/** @typedef {{ grade: string | null, reading: string, similarDays: Live, forwardTest: ForwardTest, plan: Plan | null }} Long2 */
+/** @typedef {{ trades: number, winPct: number, avgR: number, t: number, profitFactor: number, maxDrawdownR: number, lastTwoYears: RecordRecent, takingEveryDay: RecordBase }} ForwardTest */

@@ -15,7 +15,7 @@ const KINDS = ["alerts", "risk", "dayReport", "ops", "stops", "calls"];
 const BOTH = new Set(["ops", "stops", "calls"]);
 
 class NotifyError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -23,7 +23,7 @@ class NotifyError extends Error {
 }
 
 class Notifier {
-  constructor({ docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.secrets = secrets;
     this.fetch = fetchImpl;
@@ -47,7 +47,7 @@ class Notifier {
   }
 
   /** Is this kind of message wanted? On until it is switched off; the live calls only once proven, or when switched on. */
-  on(kind) {
+  on(/** @type {string} */ kind) {
     const k = (this._load().kinds || {})[kind];
     if (typeof k === "boolean") return k;
     return kind !== "calls" || Boolean(this.callsProven());
@@ -69,7 +69,7 @@ class Notifier {
   }
 
   /** Save the bot token (blank keeps the saved one), the chat id and which messages to send. */
-  set({ token, chatId, kinds, remove } = {}) {
+  set(/** @type {{ token?: string, chatId?: string, kinds?: Kinds, remove?: boolean }} */ { token, chatId, kinds, remove } = {}) {
     const d = this._load();
     if (remove) {
       this.docs.write(NAME, {});
@@ -93,8 +93,11 @@ class Notifier {
   }
 
   /** Send one message. Quietly does nothing when it is not set up, or that kind is switched off. */
-  /** @param again a repeat of a message Telegram did not take: WhatsApp had its copy the first time */
-  async send(text, kind = "alerts", { again = false } = {}) {
+  /**
+   * @param again a repeat of a message Telegram did not take: WhatsApp had its copy the first time
+   * @returns {Promise<{ sent: boolean, reason?: string }>}
+   */
+  async send(/** @type {string} */ text, /** @type {string} */ kind = "alerts", /** @type {{ again?: boolean }} */ { again = false } = {}) {
     if (BOTH.has(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
     // the same message to WhatsApp too, when WhatsApp Trading is on (server/whatsapp.js)
     if (typeof this.also === "function" && kind !== "test" && !again) Promise.resolve().then(() => this.also(text, kind)).catch(() => {});
@@ -132,8 +135,8 @@ class Notifier {
   }
 }
 
-function mountNotify(app, { notifier, requireSuper, limiter }) {
-  const wrap = (fn) => async (req, res) => {
+function mountNotify(/** @type {Application} */ app, /** @type {{ notifier: { send: (text: string, kind: string) => Promise<number> } | Notifier, requireSuper: Guard, limiter: Limiter }} */ { notifier, requireSuper, limiter }) {
+  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -142,8 +145,20 @@ function mountNotify(app, { notifier, requireSuper, limiter }) {
     }
   };
   app.get("/api/admin/notify", requireSuper, wrap(async () => notifier.status()));
-  app.put("/api/admin/notify", requireSuper, limiter(30, 15 * 60 * 1000), wrap(async (req) => notifier.set(req.body || {})));
+  app.put("/api/admin/notify", requireSuper, limiter(30, 15 * 60 * 1000), wrap(async (/** @type {Req} */ req) => notifier.set(req.body || {})));
   app.post("/api/admin/notify/test", requireSuper, limiter(10, 10 * 60 * 1000), wrap(async () => notifier.test()));
 }
 
 module.exports = { Notifier, mountNotify };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Guard} Guard */
+/** @typedef {import("./types/http").Handler} Handler */
+/** @typedef {import("./types/http").Limiter} Limiter */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => unknown }, fetchImpl?: Function, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ alerts?: boolean, risk?: boolean, dayReport?: boolean, calls?: boolean, ops?: boolean }} Kinds */

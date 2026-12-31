@@ -28,9 +28,9 @@ const FLAT_PCT = 0.05; // a move smaller than this, either way, is "flat"
 const MANUAL_GAP_SEC = 20; // "Ask now" may be pressed this often
 const KEEP_PER_SYMBOL = 20;
 const KEEP_SYMBOLS = 30;
-const DEFAULTS = { minGapSec: 120, dailyCap: 80, refreshMin: 10, model: "" };
-const LIMITS = { minGapSec: [30, 900], dailyCap: [1, 500], refreshMin: [0, 60] };
-const REASONS = {
+/** @type {Record<string, number | string>} */ const DEFAULTS = { minGapSec: 120, dailyCap: 80, refreshMin: 10, model: "" };
+/** @type {Record<string, number[]>} */ const LIMITS = { minGapSec: [30, 900], dailyCap: [1, 500], refreshMin: [0, 60] };
+/** @type {Record<string, string>} */ const REASONS = {
   manual: "the trader asked for a reading",
   "switched-on": "the co-pilot was just switched on for this stock",
   "call-change": "the rule engine's call changed",
@@ -40,12 +40,10 @@ const REASONS = {
   refresh: "time has passed since the last reading",
 };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const hhmm = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const bounded = (x, [lo, hi], fallback) => {
+const { num, r2, istDate } = require("../figures");
+const hhmm = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const bounded = /** @param {number | undefined} x @param {number[]} o1 @param {number} fallback */ (x, [lo, hi], fallback) => {
   const v = Math.round(Number(x));
   return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
 };
@@ -82,16 +80,16 @@ const LIVE_SCHEMA = {
 
 class Copilot {
   /** @param ai  the AiService: the key, the model, the market service and the clock all come from it */
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
     this.name = "ai/live.json";
-    this._busy = new Map(); // symbol → the request in flight, so two tabs do not pay twice
+    /** @type {Map<string, unknown>} */ this._busy = new Map(); // symbol → the request in flight, so two tabs do not pay twice
   }
 
   /* ------------------------------------------------------------- settings */
 
   settings() {
-    const s = this.ai.store.data.settings.aiLive || {};
+    /** @type {Partial<NonNullable<typeof this.ai.store.data.settings.aiLive>>} */ const s = this.ai.store.data.settings.aiLive || {};
     return {
       minGapSec: bounded(s.minGapSec, LIMITS.minGapSec, DEFAULTS.minGapSec),
       dailyCap: bounded(s.dailyCap, LIMITS.dailyCap, DEFAULTS.dailyCap),
@@ -102,7 +100,7 @@ class Copilot {
     };
   }
 
-  setSettings(patch = {}) {
+  setSettings(/** @type {Patch} */ patch = {}) {
     if (patch.model !== undefined && patch.model !== "" && !this.ai.validModel(this.ai._provider(), patch.model)) throw new AiError("Unknown model for the AI company in use.", "invalid", 400);
     for (const k of Object.keys(LIMITS)) {
       if (patch[k] === undefined) continue;
@@ -141,7 +139,7 @@ class Copilot {
    * One session's readings, flattened and in time order — for the end-of-day debrief.
    * @returns null when the co-pilot was not used in that session
    */
-  dayRecord(date) {
+  dayRecord(/** @type {string} */ date) {
     const state = this._load();
     const day = state.day === date ? state : state.prev && state.prev.day === date ? state.prev : null;
     if (!day) return null;
@@ -149,7 +147,7 @@ class Copilot {
     if (all.length === 0) return null;
     all.sort((a, b) => (a.at < b.at ? -1 : 1));
     const scored = all.filter((r) => r.outcome && ["right", "wrong", "flat"].includes(r.outcome.status));
-    const n = (status) => scored.filter((r) => r.outcome.status === status).length;
+    const n = (/** @type {string} */ status) => scored.filter((r) => r.outcome.status === status).length;
     return {
       readings: all.length,
       scored: scored.length,
@@ -173,7 +171,7 @@ class Copilot {
     };
   }
 
-  _save(state) {
+  _save(/** @type {LoadOut} */ state) {
     this.ai.docs.write(this.name, state);
   }
 
@@ -183,13 +181,13 @@ class Copilot {
     return { settings: this.settings(), usage: this._usage(state), record: this._record(state) };
   }
 
-  _usage(state) {
+  _usage(/** @type {LoadOut} */ state) {
     const cap = this.settings().dailyCap;
     return { day: state.day, used: state.count, cap, left: Math.max(0, cap - state.count), inputTokens: state.inputTokens, outputTokens: state.outputTokens };
   }
 
-  _record(state) {
-    const today = { scored: 0, right: 0, wrong: 0, flat: 0, unclear: 0, pending: 0 };
+  _record(/** @type {LoadOut} */ state) {
+    /** @type {Record<string, number>} */ const today = { scored: 0, right: 0, wrong: 0, flat: 0, unclear: 0, pending: 0 };
     for (const list of Object.values(state.reads)) {
       for (const r of list) {
         if (r.bias === "unclear") today.unclear += 1;
@@ -203,7 +201,7 @@ class Copilot {
     return { today, allTime: { ...state.tally, scored: state.tally.right + state.tally.wrong + state.tally.flat }, rule: `A bias is right when the price ${SCORE_AFTER_MIN} minutes later has moved its way by at least ${FLAT_PCT}%, wrong when it has moved the other way by as much, flat otherwise.` };
   }
 
-  _view(state, symbol) {
+  _view(/** @type {LoadOut} */ state, /** @type {string} */ symbol) {
     const s = this.settings();
     return {
       configured: this.ai.configured(),
@@ -218,17 +216,17 @@ class Copilot {
   }
 
   /** Is there a reading whose ten minutes are up? */
-  _due(state, symbol) {
+  _due(/** @type {LoadOut} */ state, /** @type {string} */ symbol) {
     const now = this.ai.now();
-    return (state.reads[symbol] || []).some((r) => !r.outcome && r.bias !== "unclear" && now - Date.parse(r.at) >= SCORE_AFTER_MIN * 60000);
+    return (state.reads[symbol] || []).some((/** @type {ReadReadsSBINRow} */ r) => !r.outcome && r.bias !== "unclear" && now - Date.parse(r.at) >= SCORE_AFTER_MIN * 60000);
   }
 
   /**
    * Score this stock's readings whose ten minutes are up, from today's 1-minute bars.
-   * @param tape  { today, bars: [{ t: "HH:MM", o, … }] }
+   * @param tape - { today, bars: [{ t: "HH:MM", o, … }] }
    * @returns true when something was scored
    */
-  _score(state, symbol, tape) {
+  _score(/** @type {LoadOut} */ state, /** @type {string} */ symbol, /** @type {TapeOut} */ tape) {
     if (!tape || !tape.today || !Array.isArray(tape.bars) || tape.bars.length === 0) return false;
     const now = this.ai.now();
     let changed = false;
@@ -257,7 +255,7 @@ class Copilot {
   }
 
   /** The readings for one stock, with anything that has come due scored. Costs nothing. */
-  async view(symbol) {
+  async view(/** @type {string} */ symbol) {
     const state = this._load();
     if (this._due(state, symbol) && typeof this.ai.market.tape === "function") {
       try {
@@ -276,7 +274,7 @@ class Copilot {
    * One reading, if it is allowed now.
    * @returns the view, plus { read } for a new reading or { skipped: "too-soon", waitSec } when it is too early
    */
-  async read(symbol, { reason = "manual", event = "" } = {}) {
+  async read(/** @type {string} */ symbol, /** @type {{ reason?: string, event?: string }} */ { reason = "manual", event = "" } = {}) {
     const why = Object.prototype.hasOwnProperty.call(REASONS, reason) ? reason : "manual";
     const s = this.settings();
     const client = this.ai._client(s.model || undefined); // fails here, before any data is fetched, when no key is set
@@ -289,7 +287,8 @@ class Copilot {
     return job;
   }
 
-  async _read(symbol, why, detail, s, client) {
+  /** @returns {Promise<ReadResult>} */
+  async _read(/** @type {string} */ symbol, /** @type {string} */ why, /** @type {string} */ detail, /** @type {SettingsOut} */ s, /** @type {AiClient} */ client) {
     const market = this.ai.market;
     let state = this._load();
     const now = this.ai.now();
@@ -370,7 +369,7 @@ class Copilot {
         needs: day.threshold,
         tapeScore: day.tapeScore,
         marketAdjustment: day.marketAdj,
-        factors: (day.factors || []).map((f) => ({ name: f.name, points: f.pts, of: f.max, reading: f.reading })),
+        factors: (day.factors || []).map((/** @type {Shape} */ f) => ({ name: f.name, points: f.pts, of: f.max, reading: f.reading })),
         plan: day.plan ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((t) => t.price) } : null,
         triggers: day.triggers.shut ? null : { longAbove: day.triggers.long, shortBelow: day.triggers.short },
         earlyWarnings: (day.early || []).map((e) => ({ against: e.against, text: e.text })),
@@ -411,7 +410,7 @@ class Copilot {
 
     const answer = await client.ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" });
     const d = answer.data;
-    const read = {
+    /** @type {Read} */ const read = {
       id: crypto.randomBytes(6).toString("hex"),
       at: new Date(now).toISOString(),
       time: hhmm(now),
@@ -426,7 +425,7 @@ class Copilot {
       headline: str(d.headline, 160),
       reading: str(d.reading, 900),
       whatChanged: str(d.what_changed, 400),
-      watch: (Array.isArray(d.watch) ? d.watch : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 3),
+      watch: (Array.isArray(d.watch) ? d.watch : []).map((/** @type {string} */ x) => str(x, 200)).filter(Boolean).slice(0, 3),
       caution: str(d.caution, 400),
       sawOrderBook: Boolean(flow),
       sawOneMinute: Boolean(fast),
@@ -443,7 +442,7 @@ class Copilot {
     state.reads[symbol] = [...(state.reads[symbol] || []), read].slice(-KEEP_PER_SYMBOL);
     const symbols = Object.keys(state.reads);
     if (symbols.length > KEEP_SYMBOLS) {
-      const lastAt = (k) => Date.parse(state.reads[k][state.reads[k].length - 1].at);
+      const lastAt = (/** @type {unknown} */ k) => Date.parse(state.reads[k][state.reads[k].length - 1].at);
       symbols.sort((a, b) => lastAt(a) - lastAt(b)).slice(0, symbols.length - KEEP_SYMBOLS).forEach((k) => delete state.reads[k]);
     }
     this._save(state);
@@ -456,3 +455,20 @@ class Copilot {
 require("./brains").register("copilot", LIVE_SYSTEM, "Live co-pilot");
 
 module.exports = { Copilot, LIVE_SYSTEM, LIVE_SCHEMA, REASONS, FLAT_PCT, DEFAULTS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./client").AiClient>} AiClient */
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../types/records").Stored} ReadReadsSBINRow */
+/** @typedef {import("../market/intraday").TapeOut} TapeOut */
+/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {{ minGapSec?: number, dailyCap?: number, model?: string, refreshMin?: number }} Patch */
+/** @typedef {NonNullable<ReturnType<Copilot["_load"]>>} LoadOut */
+/** @typedef {NonNullable<ReturnType<Copilot["settings"]>>} SettingsOut */
+/** @typedef {{ name: string, reading: string, pts: number, max: number }} Shape */
+/** @typedef {{ id: string, at: string, time: string, symbol: string, reason: string, event: string, price: number, engine: ViewReadEngine, bias: string, confidence: string, agrees: string, headline: string, reading: string, whatChanged: string, watch: string[], caution: string, sawOrderBook: boolean, sawOneMinute: boolean, model: string, usage: UsageOfOut, outcome: null }} Read */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Copilot["_view"]>>["reads"]>[number]["engine"]>} ViewReadEngine */
+/** @typedef {{ configured: boolean, now: string, settings: SettingsOut, model: string, usage: UsageOut, record: RecordOut, reads: (ViewRead | ReadReadsSBINRow)[], read?: ViewRead, skipped?: string, waitSec?: number }} ReadResult */
+/** @typedef {NonNullable<ReturnType<Copilot["_usage"]>>} UsageOut */
+/** @typedef {NonNullable<ReturnType<Copilot["_record"]>>} RecordOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<Copilot["_view"]>>["reads"]>[number]} ViewRead */

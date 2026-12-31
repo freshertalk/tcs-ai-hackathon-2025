@@ -15,15 +15,20 @@ const A = require("./market/asof");
 const DOC = "market/most-traded.json";
 const YEARS = 5.5; // as far back as the longest store of 5-minute bars reaches
 const pause = () => new Promise((r) => setImmediate(r));
-const monthOf = (ms) => new Date(ms + 19800000).toISOString().slice(0, 7);
+const monthOf = (/** @type {number} */ ms) => new Date(ms + 19800000).toISOString().slice(0, 7);
 
 class Members {
   /**
    * @param indexList  () → market/indexlist.js IndexList, or null    @param daily  (symbol) → its daily bars, or null
    * @param universe   () → the stocks that are ranked (the NIFTY 500)
    */
-  constructor({ docs, indexList = () => null, daily = null, universe = () => [], now = () => Date.now(), log = console }) {
-    Object.assign(this, { docs, indexList, daily, universe, now, log });
+  constructor(/** @type {ConstructorArgs} */ { docs, indexList = () => null, daily = null, universe = () => [], now = () => Date.now(), log = console }) {
+    this.docs = docs;
+    this.indexList = indexList;
+    this.daily = daily;
+    this.universe = universe;
+    this.now = now;
+    this.log = log;
     this.running = null;
   }
 
@@ -49,7 +54,7 @@ class Members {
   async _refresh() {
     const now = monthOf(this.now());
     const d = this._rec();
-    const by = {};
+    /** @type {Record<string, TurnoverBeforeOut>} */ const by = {};
     for (const s of this.universe()) {
       try {
         const t = A.turnoverBefore(this.daily(s), monthOf(this.now() - YEARS * 365.25 * 86400000));
@@ -60,7 +65,7 @@ class Members {
       }
       await pause();
     }
-    const ranked = {};
+    /** @type {Record<string, number>} */ const ranked = {};
     for (const t of Object.values(by)) for (const m of Object.keys(t)) ranked[m] = (ranked[m] || 0) + 1;
     const months = { ...d.months };
     const had = { ...d.ranked };
@@ -97,3 +102,10 @@ class Members {
 }
 
 module.exports = { Members, DOC };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./market/asof").TurnoverBeforeOut} TurnoverBeforeOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<NonNullable<ReturnType<Members["_rec"]>>["months"]>} RecMonths */
+/** @typedef {{ docs: FileDocs, indexList?: () => unknown, daily?: ((symbol: string) => unknown) | null, universe?: () => string[], now?: () => number, log?: Log }} ConstructorArgs */

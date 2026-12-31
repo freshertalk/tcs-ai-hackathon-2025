@@ -22,7 +22,7 @@
     "test": "react-scripts test",
     "eject": "react-scripts eject",
     "server": "node server/index.js",
-    "server:install": "npm install --prefix server",
+    "server:install": "npm install --prefix server --omit=dev",
     "server:test": "npm test --prefix server",
     "db:check": "node server/db-check.js",
     "dev": "node scripts/dev.js"

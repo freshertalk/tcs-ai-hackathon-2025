@@ -17,7 +17,7 @@ const MAX_WRITES = 4; // write calls acted on in one message (several stocks at 
 const NEUTRAL_TOOLS = TOOLS.map((t) => ({ name: t.name, description: t.description, schema: t.schema }));
 
 class TurnError extends Error {
-  constructor(message, code = "model_failed", cause = null) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "model_failed", /** @type {Error | null} */ cause = null) {
     super(message);
     this.code = code;
     this.cause = cause;
@@ -25,8 +25,8 @@ class TurnError extends Error {
 }
 
 /** A promise that gives up after `ms` (the model is slow: nothing is guessed meanwhile). */
-function within(promise, ms, what) {
-  let timer = null;
+function within(/** @type {Promise<unknown>} */ promise, /** @type {number} */ ms, /** @type {string} */ what) {
+  /** @type {NodeJS.Timeout | null} */ let timer = null;
   const gate = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new TurnError(`${what} did not answer within ${Math.round(ms / 1000)} seconds.`, "timeout")), ms);
     if (timer.unref) timer.unref();
@@ -34,23 +34,23 @@ function within(promise, ms, what) {
   return Promise.race([promise, gate]).finally(() => clearTimeout(timer));
 }
 
-const text = (x) => (typeof x === "string" ? x : JSON.stringify(x));
+const text = (/** @type {string | Shape} */ x) => (typeof x === "string" ? x : JSON.stringify(x));
 
 /**
  * @param client     an engine client with turn() (ai.toolClient())
- * @param chat       { system, transcript } — the transcript is extended in place on success
+ * @param chat - { system, transcript } — the transcript is extended in place on success
  * @param message    the owner's own typed words
  * @param facts      for the server block: { clock, mode, aliases, sizes, defaults, locked }
- * @param handlers   { read(name, input) → object, write(name, input) → { type, card | text | … } }
- * @param opts       { effort, roundMs, totalMs, log(entry) }
- * @returns { text, cards: [card], question, decline, offer, rounds, calls, usage, model, ms }
+ * @param handlers - { read(name, input) → object, write(name, input) → { type, card | text | … } }
+ * @param opts - { effort, roundMs, totalMs, log(entry) }
+ * Returns { text, cards: [card], question, decline, offer, rounds, calls, usage, model, ms }
  */
-async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
+async function runTurn(/** @type {RunTurnArgs} */ { client, chat, message, facts, handlers, opts = {} }) {
   const started = Date.now();
   const roundMs = opts.roundMs || 30000;
   const totalMs = opts.totalMs || 90000;
   const mark = chat.transcript.length;
-  const out = { text: "", cards: [], question: null, decline: null, offer: null, links: [], handoff: null, rounds: 0, calls: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, model: client.spec ? client.spec.model : "", ms: 0, refusals: [] };
+  /** @type {Out} */ const out = { text: "", cards: [], question: null, decline: null, offer: null, links: [], handoff: null, rounds: 0, calls: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, model: client.spec ? client.spec.model : "", ms: 0, refusals: [] };
   chat.transcript.push({ role: "user", text: userBlock(message, facts) });
   let writes = 0;
   try {
@@ -68,16 +68,16 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
       for (const k of Object.keys(out.usage)) out.usage[k] += (r.usage && r.usage[k]) || 0;
       if (r.servedBy) out.model = r.servedBy;
       chat.transcript.push({ role: "assistant", provider: r.provider, text: r.text || "", calls: r.calls || [], raw: r.raw || null });
-      if (opts.log) opts.log({ kind: "model", round: out.rounds, text: r.text || "", calls: (r.calls || []).map((c) => ({ name: c.name, input: c.input })) });
+      if (opts.log) opts.log({ kind: "model", round: out.rounds, text: r.text || "", calls: (r.calls || []).map((/** @type {{ id: string, name: string, input: Input }} */ c) => ({ name: c.name, input: c.input })) });
       if (r.stop !== "tools" || !(r.calls || []).length) {
         out.text = r.text || "";
         break;
       }
-      const results = [];
+      /** @type {{ id: string, content: string, isError: boolean }[]} */ const results = [];
       let ends = false;
       for (const call of r.calls) {
         out.calls.push({ name: call.name, input: call.input });
-        const answer = (content, isError = false) => results.push({ id: call.id, content: text(content), isError });
+        const answer = (/** @type {string | Shape} */ content, /** @type {boolean} */ isError = false) => results.push({ id: call.id, content: text(content), isError });
         const shape = checkCall(call.name, call.input);
         if (!shape.ok) {
           answer(`This call does not fit the tool's schema, so nothing was done: ${shape.errors.slice(0, 4).join("; ")}.`, true);
@@ -93,7 +93,7 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
         }
         try {
           if (name === "ask_user") {
-            out.question = { about: call.input.about, text: call.input.question, options: [...new Set((call.input.options || []).map((o) => String(o).trim()).filter(Boolean))].slice(0, 4), from: "model" };
+            out.question = { about: call.input.about, text: call.input.question, options: [...new Set((call.input.options || []).map((/** @type {string} */ o) => String(o).trim()).filter(Boolean))].slice(0, 4), from: "model" };
             answer("The question is shown to the trader with the answers as buttons. Wait for their reply.");
             ends = true;
           } else if (name === "decline") {
@@ -167,11 +167,11 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
 // for the press, or believe in an order that was refused. These read the MODEL's words, never the trader's.
 const DONE = /\b(?:order|trade|position|stop(?:[- ]?loss)?|exit|shares?|it|i(?:'ve| have)?|has been|have been|been|successfully)\b[^.!?\n]{0,50}\b(?:placed|sent|executed|filled|cancell?ed|closed|exited|bought|sold|squared off|modified)\b|\b(?:ho ga(?:ya|yi|ye)|kar di(?:ya|ye)|laga di(?:ya|ye)|lag ga(?:ya|ye)|bech di(?:ya|ye)|kharid li(?:ya|ye)|bhej di(?:ya|ye))\b|(?:हो गया|हो गए|कर दिया|लगा दिया|लग गया|बेच दिया|खरीद लिया|भेज दिया)/i;
 const NOT_DONE = /\b(?:no|not|nothing|never|cannot|can't|couldn't|won't|wasn't|isn't|until|once|when|after|before|if|will|would|nahi|nahin|mat|jab|agar)\b|नहीं|जब|अगर/i;
-const saysDone = (t) => String(t || "").split(/(?<=[.!?।\n])\s*/).some((x) => DONE.test(x) && !NOT_DONE.test(x));
+const saysDone = (/** @type {string} */ t) => String(t || "").split(/(?<=[.!?।\n])\s*/).some((x) => DONE.test(x) && !NOT_DONE.test(x));
 const READS = new Set(["get_orders", "get_positions", "get_protection"]); // what can tell of an order that was really placed
 
 /** The model's words, with the server's own line under them when they say that something was done and nothing was. */
-function truth(out) {
+function truth(/** @type {Out} */ out) {
   if (!saysDone(out.text)) return out.text;
   if (out.cards.length) return `${out.text}\n\nNot done yet: nothing happens before you press Confirm on the card.`;
   // an account that was read may well hold orders that were placed: only a turn that did not read it, or was refused, is corrected
@@ -181,3 +181,23 @@ function truth(out) {
 }
 
 module.exports = { runTurn, TurnError, MAX_WRITES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./clock").ClockForOut} ClockForOut */
+/** @typedef {import("./controls").CardCard} CardCard */
+/** @typedef {import("./controls").ScreenLinkOut} ScreenLinkOut */
+/** @typedef {import("./engine").CloneOut} CloneOut */
+/** @typedef {import("./engine").NewChatOut} NewChatOut */
+/** @typedef {import("./engine").ReadOpenRow} ReadOpenRow */
+/** @typedef {import("./tools").NullableOut} NullableOut */
+/** @typedef {import("./validate").FinishCard} FinishCard */
+/** @typedef {{ open?: ReadOpenRow[], closedToday?: unknown[], dayPnl?: number, note?: string, ok?: boolean }} Shape */
+/** @typedef {{ clock: ClockForOut, mode: string, locked: boolean, defaults: { entryType: string, exitType: string }, aliases: unknown[], sizes: unknown[], context: unknown[] }} Facts */
+/** @typedef {{ on?: boolean, symbol?: string | null, price?: number | null, direction?: string | null, action?: string, target_percent?: number, stop_percent?: null, tightness?: string, side?: string, purpose?: string, quantity_mode?: string, quantity_value?: number, order_type?: string | null, trigger_price?: number | null, iceberg_legs?: number | null, stop_loss_trigger?: number | null, inferred_fields?: string[], order_id?: string | null, new_price?: number | null, new_trigger_price?: number | null, new_quantity?: number | null, new_order_type?: NullableOut | null, scope?: string, percent?: number | null, screen?: string, question?: string, about?: string, options: string[], product?: string, exchange?: string, validity?: string, reason?: string, message?: string }} Input */
+/** @typedef {{ type: string, card: FinishCard | CardCard, code?: string, text?: string, about?: string, options: string[], candidates?: { symbol: string, name: string, leverage: number, marginPct: number, how: string }[] }} Write */
+/** @typedef {{ read: (name: string, input: { symbol?: string, which?: string }) => Promise<unknown>, link: (input: { screen: string, symbol: string }) => ScreenLinkOut, write: (name: string, input: Input) => Promise<Write> }} Handlers */
+/** @typedef {{ effort: string, roundMs: number, totalMs: number, log: (e: Shape2) => unknown }} Opts */
+/** @typedef {{ kind: string, round?: number, text?: string, calls?: { name: string, input: Input }[], name?: string, input?: Input, result?: string, code?: string, cardId?: string, errors?: string[] }} Shape2 */
+/** @typedef {{ client: { spec: { providerId: string, model: string, name: string }, turn: Function }, chat: NewChatOut | CloneOut, message: string, facts: Facts, handlers: Handlers, opts?: Opts }} RunTurnArgs */
+/** @typedef {{ text: string, cards: (FinishCard | CardCard)[], question: Question | null, decline: { reason: string, text: string } | null, offer: null, links: ScreenLinkOut[], handoff: { to: string, question: string } | null, rounds: number, calls: { name: string, input: Input }[], usage: { inputTokens: number, outputTokens: number, cacheReadTokens: number }, model: string, ms: number, refusals: { code: string, text: string }[] }} Out */
+/** @typedef {{ about: string, text: string, options: string[], from: string }} Question */

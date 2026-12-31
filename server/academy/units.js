@@ -15,13 +15,13 @@ const { MODULES, SCENARIOS_PER_UNIT } = require("./curriculum");
 
 const TERMS_PER_UNIT = 5;
 
-const chunk = (list, n) => {
-  const out = [];
+const chunk = (/** @type {string[]} */ list, /** @type {number} */ n) => {
+  /** @type {string[][]} */ const out = [];
   for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
   return out;
 };
 
-function unitsOfChapter(c) {
+function unitsOfChapter(/** @type {Shape} */ c) {
   const label = `${c.number} ${c.title}`;
   const out = [{ id: `lesson:${c.id}`, kind: "lesson", module: c.module, chapter: c.id, label: `${label}: lesson` }];
   chunk(c.scenarios || [], SCENARIOS_PER_UNIT).forEach((items, i) => out.push({ id: `scen:${c.id}:${i + 1}`, kind: "scen", module: c.module, chapter: c.id, items, label: `${label}: scenarios ${items[0].n}–${items[items.length - 1].n}` }));
@@ -37,13 +37,13 @@ const UNITS = MODULES.flatMap((m) => [
 ]);
 
 const BY_ID = new Map(UNITS.map((u) => [u.id, u]));
-const unitOf = (id) => BY_ID.get(String(id)) || null;
+const unitOf = (/** @type {string} */ id) => BY_ID.get(String(id)) || null;
 
 /**
  * The units of a scope, in course order.
- * @param scope { type: "all" | "module" | "chapter" | "quiz" | "unit", id }
+ * @param scope - { type: "all" | "module" | "chapter" | "quiz" | "unit", id }
  */
-function unitsIn(scope = { type: "all" }) {
+function unitsIn(/** @type {{ type: string, id: string | number }} */ scope = { type: "all" }) {
   const { type, id } = scope;
   if (type === "all") return UNITS;
   if (type === "module") return UNITS.filter((u) => u.module === Number(id));
@@ -54,3 +54,10 @@ function unitsIn(scope = { type: "all" }) {
 }
 
 module.exports = { UNITS, unitOf, unitsIn };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./curriculum").ChFixedRow} ChFixedRow */
+/** @typedef {import("./curriculum").ChScenario} ChScenario */
+/** @typedef {NonNullable<ReturnType<typeof unitsOfChapter>>[number] & { items: ChScenario[] }} UnitsOfChapterRow */
+/** @typedef {NonNullable<ReturnType<typeof unitsIn>>[number]} UnitsInRow */
+/** @typedef {{ title: string, subs: { number: string, title: string }[], terms: string[], rules: string[], figures: string[], note: string, kind: string, fixed: ChFixedRow[], module: number, id: string, number: string }} Shape */

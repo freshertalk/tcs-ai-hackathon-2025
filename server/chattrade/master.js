@@ -20,16 +20,16 @@ const STALE_DAYS = 3; // an older intraday list is not trusted for new entries
 const REFRESH_AFTER_MIN = 8 * 60 + 30; // Zerodha publishes the day's list before the open: a list read earlier is read again after 8:30 AM
 const OTHER_SERIES = /-[A-Z0-9]{2}$/; // "-BE", "-SM", "-GS"… on a SYMBOL from Kite's list (data, not the trader's words)
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
+const { istDate } = require("../figures");
+const istMin = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+const daysBetween = (/** @type {string} */ a, /** @type {string} */ b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 /** NSE's tick by price band (in force since June 2025), used only when Kite's list gave no tick for a stock. */
 
-const REASONS = {
+/** @type {Record<string, string>} */ const REASONS = {
   not_mis: "Zerodha does not allow intraday (MIS) trading in it today",
   other_series: "it trades in a trade-for-trade, SME or debt series, which cannot be traded intraday",
   etf_off: "it is an ETF, and ETFs are switched off for chat trading",
@@ -37,11 +37,11 @@ const REASONS = {
 };
 
 /** Upper case, letters and digits only: "Tata Motors Ltd." → "TATAMOTORSLTD". */
-const norm = (s) => String(s || "").toUpperCase().replace(/&/g, "AND").replace(/[^A-Z0-9]/g, "");
-const words = (s) => String(s || "").toUpperCase().replace(/&/g, " AND ").split(/[^A-Z0-9]+/).filter(Boolean);
+const norm = (/** @type {string} */ s) => String(s || "").toUpperCase().replace(/&/g, "AND").replace(/[^A-Z0-9]/g, "");
+const words = (/** @type {string} */ s) => String(s || "").toUpperCase().replace(/&/g, " AND ").split(/[^A-Z0-9]+/).filter(Boolean);
 
 /** Edit distance with transpositions (Damerau, restricted), stopped early past `cap`. */
-function distance(a, b, cap = 4) {
+function distance(/** @type {string} */ a, /** @type {string} */ b, /** @type {number} */ cap = 4) {
   if (a === b) return 0;
   if (Math.abs(a.length - b.length) > cap) return cap + 1;
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
@@ -71,7 +71,7 @@ class InstrumentMaster {
    * @param fetchImpl for Zerodha's public intraday list (tests hand in the simulator)
    * @param settings  () => { etfs: boolean }
    */
-  constructor({ market, docs, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, settings = () => ({}) }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, settings = () => ({}) }) {
     this.market = market;
     this.docs = docs;
     this.fetch = fetchImpl;
@@ -80,7 +80,7 @@ class InstrumentMaster {
     this.settings = settings;
     this._mis = docs ? docs.read(MIS_DOC, null) : null;
     this._misBusy = null;
-    this._built = null; // { key, map }
+    /** @type {{ key: string, out: { map: Map<string, Tradable>, mis: any } } | null} */ this._built = null;
   }
 
   /* ------------------------------------------------------------------ Zerodha's intraday list */
@@ -118,9 +118,9 @@ class InstrumentMaster {
    * Why a stock cannot be traded intraday at Zerodha, from the list already kept: nothing is fetched (31 Dec 2026). The desk's own
    * lists, its scanner and its order ticket ask this for every stock, so a stock that no intraday order would be accepted for is
    * not suggested. No list, an old one, or one that misses a fifth of the NIFTY 100 (cut short, or another kind of answer) bars nothing.
-   * @returns { text } or null
+   * Returns { text } or null
    */
-  barred(symbol) {
+  barred(/** @type {string} */ symbol) {
     const m = this._mis;
     if (!m || !m.rows || !m.day || daysBetween(m.day, istDate(this.now())) > STALE_DAYS) return null;
     if (this._whole !== m) {
@@ -135,10 +135,10 @@ class InstrumentMaster {
   async _readMis() {
     const res = await this.fetch(MIS_URL, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json();
+    const body = /** @type {any} */ (await res.json());
     const list = Array.isArray(body) ? body : body && Array.isArray(body.data) ? body.data : null;
     if (!list) throw new Error("the answer was not a list");
-    const rows = {};
+    /** @type {Record<string, number[]>} */ const rows = {};
     for (const r of list) {
       const s = r && String(r.tradingsymbol || "").trim().toUpperCase();
       const lev = Number(r && r.mis_multiplier);
@@ -163,10 +163,10 @@ class InstrumentMaster {
    */
   async entries() {
     const [instruments, mis] = await Promise.all([this.market.instruments(), this.misList()]);
-    const etfs = Boolean((this.settings() || {}).etfs);
+    const etfs = Boolean(this.settings()?.etfs);
     const key = `${(instruments || []).length}:${mis ? `${mis.day}:${mis.count}` : "none"}:${etfs}`;
     if (this._built && this._built.key === key) return this._built.out;
-    const map = new Map();
+    /** @type {Map<string, Tradable>} */ const map = new Map();
     const main = new Set(membersOf(instruments || []).map((m) => m.s));
     const funds = new Map(membersOf(instruments || []).map((m) => [m.s, m.fund]));
     for (const it of instruments || []) {
@@ -188,8 +188,9 @@ class InstrumentMaster {
   /**
    * One exact symbol. → { ok: true, entry } | { ok: false, code, message, entry?, candidates }
    * Exact means exactly as Kite lists it (case aside). A near miss is never taken: the nearest stocks come back instead.
+   * @returns {Promise<ResolveResult>}
    */
-  async resolve(symbol) {
+  async resolve(/** @type {string} */ symbol) {
     const s = String(symbol || "").trim().toUpperCase();
     const { map, mis } = await this.entries();
     const entry = map.get(s);
@@ -203,14 +204,14 @@ class InstrumentMaster {
    * The lookup behind the search_instrument tool.
    * @param query     what the model chose to look up (a name, a symbol, a misspelling)
    * @param aliases   the owner's saved names: [{ phrase, symbol }]
-   * @returns { matches: [{ symbol, name, leverage, marginPct, how }], notTradable: [{ symbol, name, reason }] , mis }
+   * Returns { matches: [{ symbol, name, leverage, marginPct, how }], notTradable: [{ symbol, name, reason }] , mis }
    */
-  async search(query, { limit = 8, aliases = [] } = {}) {
+  async search(/** @type {string} */ query, /** @type {{ limit?: number, aliases?: { phrase: string, symbol: string }[] }} */ { limit = 8, aliases = [] } = {}) {
     const { map, mis } = await this.entries();
     const q = norm(query);
     const qWords = words(query).filter((w) => !FILLER.has(w));
-    const scored = new Map(); // symbol → { score, how }
-    const put = (s, score, how) => {
+    /** @type {Map<string, { score: number, how: string }>} */ const scored = new Map(); // symbol → { score, how }
+    const put = (/** @type {string} */ s, /** @type {number} */ score, /** @type {string} */ how) => {
       const cur = scored.get(s);
       if (!cur || score > cur.score) scored.set(s, { score, how });
     };
@@ -236,10 +237,11 @@ class InstrumentMaster {
       }
     }
     const ranked = [...scored.entries()].sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]));
-    const matches = [];
-    const notTradable = [];
+    /** @type {Matche[]} */ const matches = [];
+    /** @type {{ symbol: string, name: string, reason: string }[]} */ const notTradable = [];
     for (const [s, { how }] of ranked) {
       const e = map.get(s);
+      if (!e) continue;
       if (e.tradable) {
         if (matches.length < limit) matches.push({ symbol: e.s, name: e.n, leverage: e.lev, marginPct: e.marginPct, how });
       } else if (notTradable.length < 4) notTradable.push({ symbol: e.s, name: e.n, reason: e.why });
@@ -249,10 +251,22 @@ class InstrumentMaster {
   }
 
   /** The tick a price must sit on for this stock. → { tick, assumed } */
-  static tickOf(entry, price) {
+  static tickOf(/** @type {{ z?: number | null } | null | undefined} */ entry, /** @type {number} */ price) {
     if (entry && Number(entry.z) > 0) return { tick: Number(entry.z), assumed: false };
     return { tick: bandTick(price), assumed: true };
   }
 }
 
 module.exports = { InstrumentMaster, bandTick, distance, norm, REASONS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./engine").SettingsOut} SettingsOut */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<InstrumentMaster["entries"]>>>["mis"]>} EntriesMis */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
+/** @typedef {{ market: MarketService, docs: FileDocs, fetchImpl?: typeof globalThis.fetch, now?: () => number, log?: Log, settings?: () => SettingsOut }} ConstructorArgs */
+/** @typedef {{ s: string, n: string, t: number, z: number | null, lev: number | null, marginPct: number | null, fund: boolean, tradable: boolean, reason: string, why: string }} Tradable */
+/** @typedef {{ symbol: string, name: string, leverage: number | null, marginPct: number | null, how: string }} Matche */
+/** @typedef {{ ok: boolean, entry?: Tradable, mis: EntriesMis | null, code?: string, message?: string, candidates?: Matche[] }} ResolveResult */

@@ -20,7 +20,7 @@
 /* ─────────────────────────────────────────────────────────────── Devanagari → Latin ─────────────────────────────────── */
 // The trading words a Hindi speaker types, each as it is usually written in Latin letters (so the Hinglish table below reads
 // it). A word not listed is spelled out letter by letter (rough, but enough for a name or an English word written in Hindi).
-const HINDI = {
+/** @type {Record<string, string>} */ const HINDI = {
   // people and things
   मेरा: "mera", मेरी: "meri", मेरे: "mere", मुझे: "mujhe", मैं: "main", हम: "hum", हमारा: "hamara", हमारी: "hamari", अपना: "apna", अपनी: "apni", अपने: "apne", आप: "aap", तुम: "tum",
   का: "ka", की: "ki", के: "ke", को: "ko", में: "mein", मे: "me", पर: "par", पे: "pe", से: "se", तक: "tak", और: "aur", या: "ya", भी: "bhi", तो: "to", ही: "hi", ने: "ne", लिए: "liye", वाला: "wala", वाली: "wali", वाले: "wale",
@@ -53,7 +53,7 @@ const HINDI = {
 };
 
 // Companies as they are written in Hindi → the NSE symbol (checked against the day's instrument list before it is used).
-const HINDI_NAMES = {
+/** @type {Record<string, string>} */ const HINDI_NAMES = {
   रिलायंस: "RELIANCE", एसबीआई: "SBIN", "स्टेट बैंक": "SBIN", टीसीएस: "TCS", इन्फोसिस: "INFY", इंफोसिस: "INFY", इन्फी: "INFY", विप्रो: "WIPRO", आईटीसी: "ITC",
   "एचडीएफसी बैंक": "HDFCBANK", एचडीएफसी: "HDFCBANK", "आईसीआईसीआई बैंक": "ICICIBANK", आईसीआईसीआई: "ICICIBANK", "एक्सिस बैंक": "AXISBANK", एक्सिस: "AXISBANK", कोटक: "KOTAKBANK", "कोटक बैंक": "KOTAKBANK",
   "टाटा स्टील": "TATASTEEL", "टाटा मोटर्स": "TATAMOTORS", "टाटा पावर": "TATAPOWER", एयरटेल: "BHARTIARTL", मारुति: "MARUTI", "बजाज फाइनेंस": "BAJFINANCE", "सन फार्मा": "SUNPHARMA",
@@ -63,7 +63,7 @@ const HINDI_NAMES = {
 };
 
 // How people name the large stocks in Latin letters → the NSE symbol (checked against the instrument list before it is used).
-const NICKNAMES = {
+/** @type {Record<string, string>} */ const NICKNAMES = {
   sbi: "SBIN", "state bank": "SBIN", "state bank of india": "SBIN", ril: "RELIANCE", reliance: "RELIANCE", infosys: "INFY", infy: "INFY", tcs: "TCS", wipro: "WIPRO",
   "hdfc bank": "HDFCBANK", hdfcbank: "HDFCBANK", hdfc: "HDFCBANK", "icici bank": "ICICIBANK", icici: "ICICIBANK", "axis bank": "AXISBANK", axis: "AXISBANK", "kotak bank": "KOTAKBANK", kotak: "KOTAKBANK", "kotak mahindra": "KOTAKBANK",
   airtel: "BHARTIARTL", "bharti airtel": "BHARTIARTL", bharti: "BHARTIARTL", maruti: "MARUTI", "maruti suzuki": "MARUTI", "l&t": "LT", larsen: "LT", "larsen and toubro": "LT", "m&m": "M&M", mahindra: "M&M",
@@ -82,14 +82,14 @@ const DEV_RUN = /[ऀ-ॿ]+(?:[ \t]+[ऀ-ॿ]+)*/g;
 const DEV_DIGITS = "०१२३४५६७८९";
 
 // a rough letter-by-letter spelling for a word the table above does not hold
-const CONS = { क: "k", ख: "kh", ग: "g", घ: "gh", ङ: "n", च: "ch", छ: "chh", ज: "j", झ: "jh", ञ: "n", ट: "t", ठ: "th", ड: "d", ढ: "dh", ण: "n", त: "t", थ: "th", द: "d", ध: "dh", न: "n", प: "p", फ: "ph", ब: "b", भ: "bh", म: "m", य: "y", र: "r", ल: "l", व: "v", श: "sh", ष: "sh", स: "s", ह: "h" };
-const NUKTA_CONS = { क: "q", ख: "kh", ग: "g", ज: "z", ड: "d", ढ: "dh", फ: "f" };
-const VOWELS = { अ: "a", आ: "aa", इ: "i", ई: "ee", उ: "u", ऊ: "oo", ए: "e", ऐ: "ai", ओ: "o", औ: "au", ऋ: "ri", ऑ: "o" };
-const MATRAS = { "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri", "ॉ": "o", "ॅ": "e" };
+/** @type {Record<string, string>} */ const CONS = { क: "k", ख: "kh", ग: "g", घ: "gh", ङ: "n", च: "ch", छ: "chh", ज: "j", झ: "jh", ञ: "n", ट: "t", ठ: "th", ड: "d", ढ: "dh", ण: "n", त: "t", थ: "th", द: "d", ध: "dh", न: "n", प: "p", फ: "ph", ब: "b", भ: "bh", म: "m", य: "y", र: "r", ल: "l", व: "v", श: "sh", ष: "sh", स: "s", ह: "h" };
+/** @type {Record<string, string>} */ const NUKTA_CONS = { क: "q", ख: "kh", ग: "g", ज: "z", ड: "d", ढ: "dh", फ: "f" };
+/** @type {Record<string, string>} */ const VOWELS = { अ: "a", आ: "aa", इ: "i", ई: "ee", उ: "u", ऊ: "oo", ए: "e", ऐ: "ai", ओ: "o", औ: "au", ऋ: "ri", ऑ: "o" };
+/** @type {Record<string, string>} */ const MATRAS = { "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri", "ॉ": "o", "ॅ": "e" };
 const VIRAMA = "्";
 const NUKTA = "़";
 const NASAL = new Set(["ं", "ँ"]);
-function spell(word) {
+function spell(/** @type {string} */ word) {
   let out = "";
   const chars = [...String(word).normalize("NFD")];
   for (let i = 0; i < chars.length; i += 1) {
@@ -115,7 +115,7 @@ function spell(word) {
 }
 
 /** Hindi written in Devanagari → the same words in Latin letters (company names → their NSE symbol). Other text is left alone. */
-function latin(text) {
+function latin(/** @type {string} */ text) {
   let t = String(text || "");
   if (!DEVANAGARI.test(t)) return t;
   t = t.normalize("NFC").replace(/[०-९]/g, (d) => String(DEV_DIGITS.indexOf(d))).replace(/[।॥]/g, ". ");
@@ -213,7 +213,7 @@ const PHRASES = [
 ];
 
 // one word → the router's word
-const WORDS = {
+/** @type {Record<string, string>} */ const WORDS = {
   aaj: "today", aj: "today", abhi: "now", ab: "now", kal: "tomorrow", subah: "morning", hafta: "week", hafte: "week", mahina: "month", mahine: "month",
   mera: "my", meri: "my", mere: "my", apna: "my", apni: "my", apne: "my", hamara: "my", hamari: "my",
   dikhao: "show", dikha: "show", dikhaiye: "show", batao: "tell me", bata: "tell me", bataiye: "tell me", samjhao: "explain", samjha: "explain",
@@ -234,7 +234,7 @@ const DROP = new Set("ka ki ke ko me mein main mai pe par se tak aur bhi to toh 
 const HINGLISH = /\b(le lena|le lo|aaye|aaya|uthao|utha lo|buying karo|bhai|wala|wali|hai|hain|kya|ka|ki|ke|ko|mein|karo|kardo|kar do|kar de|karu|karun|karna|dikhao|dikha do|batao|bata do|mera|meri|mere|apna|apni|aaj|aj|kal|kab|abhi|kitna|kitni|kitne|kahan|kaisa|kaisi|kaise|kaun|kyon|kyun|kyu|chahiye|bhav|bhaav|daam|kharid\w*|khareed\w*|bech|bech[oduae]\w*|nikal\w*|lelo|le lo|le lu|lu kya|lagao|laga do|hatao|hata do|badlo|badal do|band karo|band kar|chalu|bazaar|bajar|munafa|nuksan|fayda|paisa|paise|aadha|aadhi|pura|poora|sab|upar|niche|neeche|jayega|badhega|girega|rakhu|rakhun|nahi|haan|yaar|daal do|daalo|rupay|rupaye)\b/;
 
 /** A message in Hindi or Hinglish → the rough English line the router reads. English is returned as it is. */
-function gloss(text) {
+function gloss(/** @type {string} */ text) {
   const raw = String(text || "");
   // 1 Jan 2027: the point and the commas inside a number are part of it: "stop 807.85" reached the desk as "807 85", "20,000" as "20 000"
   const whole = latin(raw).replace(/(?<![\d.,])\d{1,2}(?:,\d{2,3})+(?![\d])|(?<![\d.,])\d{3}(?:,000)+(?![\d])/g, (x) => x.replace(/,/g, ""));
@@ -242,10 +242,10 @@ function gloss(text) {
   let t = before.toLowerCase();
   // nothing Hindi about it: an English question is left exactly as it was typed
   if (!DEVANAGARI.test(raw) && !HINGLISH.test(t)) return raw;
-  const kept = [];
-  const keep = (to) => ` \u0001${kept.push(to.trim()) - 1}\u0001 `;
+  /** @type {string[]} */ const kept = [];
+  const keep = (/** @type {string} */ to) => ` \u0001${kept.push(to.trim()) - 1}\u0001 `;
   for (const [re, to] of PHRASES) t = t.replace(re, () => keep(to));
-  const out = [];
+  /** @type {string[]} */ const out = [];
   for (const w of t.split(/\s+/).filter(Boolean)) {
     const k = /^\u0001(\d+)\u0001$/.exec(w);
     if (k) out.push(kept[Number(k[1])]);
@@ -258,7 +258,7 @@ function gloss(text) {
 }
 
 /** "hi" Hindi in Devanagari · "hinglish" Hindi in Latin letters · "en". */
-function language(text) {
+function language(/** @type {string} */ text) {
   const t = String(text || "");
   if (DEVANAGARI.test(t)) return "hi";
   return HINGLISH.test(` ${t.toLowerCase()} `) ? "hinglish" : "en";
@@ -269,10 +269,10 @@ function language(text) {
  * The NSE symbols a message names by company name or nickname ("sbi", "hdfc bank", "टाटा स्टील", "tata motors").
  * @param has  (symbol) => boolean: is it in today's instrument list? A name whose symbol is not listed is ignored.
  */
-function namedSymbols(text, has, { limit = 3 } = {}) {
+function namedSymbols(/** @type {string} */ text, /** @type {(x: string) => boolean} */ has, /** @type {{ limit?: number }} */ { limit = 3 } = {}) {
   const t = ` ${latin(text).toLowerCase().replace(/[^a-z0-9&\-\s]/g, " ").replace(/\s+/g, " ").trim()} `;
-  const found = [];
-  const put = (at, sym) => {
+  /** @type {{ at: number, sym: string }[]} */ const found = [];
+  const put = (/** @type {number} */ at, /** @type {string} */ sym) => {
     if (sym && has(sym) && !found.some((f) => f.sym === sym)) found.push({ at, sym });
   };
   // the Hindi name table writes the symbol itself into the text
@@ -280,7 +280,7 @@ function namedSymbols(text, has, { limit = 3 } = {}) {
     const i = t.indexOf(` ${sym.toLowerCase()} `);
     if (i >= 0) put(i, sym);
   }
-  const taken = [];
+  /** @type {number[][]} */ const taken = [];
   for (const name of Object.keys(NICKNAMES).sort((a, b) => b.length - a.length)) {
     const i = t.indexOf(` ${name} `);
     if (i < 0 || taken.some(([a, b]) => i < b && i + name.length + 1 > a)) continue; // "hdfc" inside "hdfc bank" is not a second name
@@ -364,7 +364,7 @@ const FOLLOW = /^\s*(yes|yeah|yep|ya|haan|han|ha|ji|ji haan|ok|okay|theek hai|th
  * Where a typed message belongs.
  * @param text      the trader's own words
  * @param pending   the order desk's last turn in this chat, if it is still open: { question: bool, card: bool }
- * @returns { to: "trade" | "ask", why, kind: "order" | "control" | "follow" | "" }
+ * Returns { to: "trade" | "ask", why, kind: "order" | "control" | "follow" | "" }
  */
 // 11 Dec 2026: "open the SBIN chart", "watchlist kholo", "journal pe le chalo": the order desk answers with a link to the
 // screen (open_screen). "Show my positions" is NOT here: that is an instant answer of the analyst's, with the figures.
@@ -378,7 +378,7 @@ const SCREEN = new RegExp(
   "i"
 );
 
-function desk(text, { pending = null } = {}) {
+function desk(/** @type {string} */ text, /** @type {{ pending?: { question: boolean, card: boolean } | null }} */ { pending = null } = {}) {
   const raw = String(text || "").trim();
   if (!raw) return { to: "ask", why: "", kind: "" };
   const lat = ` ${latin(raw).toLowerCase().replace(/[.,;:()"“”‘’]+/g, " ").replace(/\s+/g, " ")} `;
@@ -405,7 +405,7 @@ function desk(text, { pending = null } = {}) {
 }
 
 /** Does a question read like something the order desk could act on? (the analyst's answer then offers "Prepare this as an order") */
-function actionable(text) {
+function actionable(/** @type {string} */ text) {
   const raw = String(text || "");
   const lat = ` ${latin(raw).toLowerCase()} `;
   const g = ` ${gloss(raw).toLowerCase()} `;

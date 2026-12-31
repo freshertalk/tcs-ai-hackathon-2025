@@ -35,36 +35,36 @@ const { sleep } = require("./heal");
 
 /** The records that live here, by name (a path under server/data/ for the file store). */
 const RECORDS = ["db.json", "market/shots.json", "market/sniper.json", "market/setup-factory.json", "market/setup-tail.json", "market/day-rank.json", "market/gift-anchor.json", "market/deep-history.json", "trading/slippage.json", "trading/real-feedback.json", "ai/world.json", "ai/news.json", "ai/live.json", "ai/journal.json", "ai/debriefs.json", "ai/coach.json", "ai/research.json", "ai/trading-skills.md", "trading/journal.json", "ai/reviews.json", "market/behaviour.json", "ai/decisions.json", "market/edge.json", "market/signals.json", "market/alerts.json", "research/auto.json", "kundali/record.json", "loans/insight.json"];
-const LOGS = { "trading/audit": "trading/audit.jsonl", "riskguardian/audit": "riskguardian/audit.jsonl", "chattrade/audit": "chattrade/audit.jsonl" };
+/** @type {Record<string, string>} */ const LOGS = { "trading/audit": "trading/audit.jsonl", "riskguardian/audit": "riskguardian/audit.jsonl", "chattrade/audit": "chattrade/audit.jsonl" };
 /** Lists kept one record per item (a collection of its own in MongoDB, one file otherwise). */
 const COLLECTIONS = ["journal_fills", "analysis_snapshots", "analysis_outcomes", "analysis_learnings", "robot_trades", "robot_days", "robot_study", "robot_history", "open_forecasts", "autopilot_proposals", "horizon_forecasts", "horizon_days", "horizon_learning", "tape_learning", "ahead_calls", "ahead_days", "evidence_calls", "evidence_days", "expenses", "loans", "consensus_calls", "morning_calls", "daypick_calls", "academy_content", "academy_progress", "callcard_calls", "morning_ten", "exit_guard", "rg_trades", "rg_days", "rg_calibration", "ct_chats", "ct_cards", "ct_learning", "bestcast_calls", "core_calls", "sniper_shots", "own_orders", "kundali_people"];
 /** Big records read one at a time, never held in memory (a collection "cold_<name>" in MongoDB, a folder of files otherwise). */
 const COLD = ["market_tape", "loan_docs", "option_tape", "day_inputs"]; // loan_docs: the loan book's uploaded files (loan-intake.js); option_tape: the option recorder (optrecorder.js); day_inputs: each session's open interest and overnight cues (morningten.js). The NIFTY 500's 5-minute bars (wide_history, widehistory.js) are on this shelf too but NOT in this list: they can be downloaded again, so they stay out of the backups.
 /** Collections their own service reads and writes directly on MongoDB: the uploaded tradebook files (trading/uploads.js) and TradeAI's conversations (ai/chats.js). Here so the backup holds them too (30 Dec 2026: it did not). */
 const OWN = ["journal_files", "tradeai_chats"];
-const bytesOf = (x) => (Buffer.isBuffer(x) ? x : x && x._bsontype === "Binary" && x.buffer ? Buffer.from(x.buffer).subarray(0, x.position || x.buffer.length) : null);
-const ownOut = ({ _id, ...r }) => Object.fromEntries(Object.entries(r).map(([k, x]) => [k, bytesOf(x) ? { $b64: bytesOf(x).toString("base64") } : x]));
-const ownIn = (v) => Object.fromEntries(Object.entries(v || {}).map(([k, x]) => [k, x && typeof x === "object" && typeof x.$b64 === "string" ? Buffer.from(x.$b64, "base64") : x]));
+const bytesOf = (/** @type {any} */ x) => (Buffer.isBuffer(x) ? x : x && x._bsontype === "Binary" && x.buffer ? Buffer.from(x.buffer).subarray(0, x.position || x.buffer.length) : null);
+const ownOut = (/** @type {{ _id?: unknown, [field: string]: any }} */ { _id, ...r }) => Object.fromEntries(Object.entries(r).map(([k, x]) => [k, bytesOf(x) ? { $b64: /** @type {Buffer} */ (bytesOf(x)).toString("base64") } : x]));
+const ownIn = (/** @type {Stored} */ v) => Object.fromEntries(Object.entries(v || {}).map(([k, x]) => [k, x && typeof x === "object" && typeof x.$b64 === "string" ? Buffer.from(x.$b64, "base64") : x]));
 const LOG_KEEP = 2000; // entries of a log kept in memory (the database keeps them all)
 const COLD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
 /** In the file store: what is a cache (downloaded again when missing), a key or a working file — never part of a backup. */
 const NOT_RECORDS = [/^backups\//, /^media\//, /^cold\//, /^collections\//, /^market\/candles\//, /^market\/indices\//, /^market\/screener/, /^market\/delivery\//, /^market\/filings/, /^health\//, /\.key$/, /\.tmp$/, /\.corrupt-\d+$/, /^market\/instruments\.json$/, /^chattrade\/mis\.json$/, /^market\/universe\.json$/, /^nfo\.json$/, /^holidays\.json$/, /^last-crash\.json$/, /^last-stop\.json$/];
 
-const isText = (name) => name.endsWith(".md");
+const isText = (/** @type {string} */ name) => name.endsWith(".md");
 /** The database did not answer (a restart, a lost connection, a time limit): the same save works a little later. */
 const PASSING = new Set([6, 7, 50, 89, 91, 189, 262, 9001, 10107, 11600, 11602, 13435, 13436]);
-const passing = (err) => Boolean(err) && (PASSING.has(err.code) || /^Mongo(Network|ServerSelection|PoolCleared|NotConnected|WaitQueueTimeout)/.test(err.name || "") || /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|connection .*(closed|reset|timed out)|connection reset|timed out/i.test(err.message || ""));
-const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+const passing = (/** @type {Error & { code?: any }} */ err) => Boolean(err) && (PASSING.has(err.code) || /^Mongo(Network|ServerSelection|PoolCleared|NotConnected|WaitQueueTimeout)/.test(err.name || "") || /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|connection .*(closed|reset|timed out)|connection reset|timed out/i.test(err.message || ""));
+const clone = (/** @type {Stored} */ v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 /** Frozen through and through: a caller of peek() that changes what it was given fails in the tests, not in the database. */
-const freeze = (v) => {
+const freeze = (/** @type {Stored} */ v) => {
   if (v && typeof v === "object" && !Object.isFrozen(v)) Object.values(Object.freeze(v)).forEach(freeze);
   return v;
 };
 /** peek() of a store that has it, read() of one that has not (a test's stand-in). */
-const peek = (docs, name, fallback = null) => (typeof docs.peek === "function" ? docs.peek(name, fallback) : docs.read(name, fallback));
+const peek = (/** @type {{ read: (name: string, fallback?: any) => Stored, peek?: (name: string, fallback?: any) => Stored }} */ docs, /** @type {string} */ name, /** @type {any} */ fallback = null) => (typeof docs.peek === "function" ? docs.peek(name, fallback) : docs.read(name, fallback));
 
 /** Roughly how many characters a value would take written out, from a spread sample of its parts: cheap on the biggest record. */
-function roughSize(v, depth = 0) {
+function roughSize(/** @type {Stored} */ v, /** @type {number} */ depth = 0) {
   if (typeof v === "string") return v.length + 2;
   if (v === null || typeof v !== "object") return 6;
   if (depth > 8) return 20;
@@ -79,17 +79,18 @@ function roughSize(v, depth = 0) {
 }
 
 class FileDocs {
-  constructor(dir) {
+  constructor(/** @type {string} */ dir) {
     this.dir = dir;
     this.kind = "files";
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  _path(name) {
+  _path(/** @type {string} */ name) {
     return path.join(this.dir, ...name.split("/"));
   }
 
-  read(name, fallback = null) {
+  /** @returns {Stored} */
+  read(/** @type {string} */ name, /** @type {any} */ fallback = null) {
     const file = this._path(name);
     let text;
     try {
@@ -111,11 +112,12 @@ class FileDocs {
     }
   }
 
-  peek(name, fallback = null) {
+  /** @returns {Stored} */
+  peek(/** @type {string} */ name, /** @type {any} */ fallback = null) {
     return freeze(this.read(name, fallback));
   }
 
-  write(name, value) {
+  write(/** @type {string} */ name, /** @type {Stored} */ value) {
     const file = this._path(name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
@@ -134,7 +136,7 @@ class FileDocs {
     }
   }
 
-  remove(name) {
+  remove(/** @type {string} */ name) {
     try {
       fs.unlinkSync(this._path(name));
     } catch (_) {
@@ -142,13 +144,13 @@ class FileDocs {
     }
   }
 
-  append(name, entry) {
+  append(/** @type {string} */ name, /** @type {Stored} */ entry) {
     const file = this._path(LOGS[name] || `${name}.jsonl`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
   }
 
-  tail(name, n = 100) {
+  tail(/** @type {string} */ name, /** @type {number} */ n = 100) {
     try {
       const lines = fs.readFileSync(this._path(LOGS[name] || `${name}.jsonl`), "utf8").trim().split("\n").filter(Boolean);
       return lines
@@ -166,23 +168,23 @@ class FileDocs {
     }
   }
 
-  _itemsPath(name) {
+  _itemsPath(/** @type {string} */ name) {
     return `collections/${name}.json`;
   }
 
-  items(name) {
+  items(/** @type {string} */ name) {
     const v = this.read(this._itemsPath(name), null);
     return v && typeof v === "object" ? Object.values(v) : [];
   }
 
-  putItems(name, list) {
+  putItems(/** @type {string} */ name, /** @type {Item[]} */ list) {
     if (!list || !list.length) return;
     const v = this.read(this._itemsPath(name), null) || {};
     for (const it of list) if (it && it.id) v[it.id] = it;
     this.write(this._itemsPath(name), v);
   }
 
-  removeItems(name, ids) {
+  removeItems(/** @type {string} */ name, /** @type {string[]} */ ids) {
     const v = this.read(this._itemsPath(name), null);
     if (!v) return;
     for (const id of ids || []) delete v[id];
@@ -190,11 +192,11 @@ class FileDocs {
   }
 
   /* ---- big records, one file each (cold/<name>/<id>.json): never read unless asked for ---- */
-  _coldDir(name) {
+  _coldDir(/** @type {string} */ name) {
     return path.join(this.dir, "cold", name);
   }
 
-  async coldPut(name, id, value) {
+  async coldPut(/** @type {string} */ name, /** @type {string} */ id, /** @type {Stored} */ value) {
     if (!COLD_ID.test(String(id))) throw new Error("That is not a valid record id.");
     const dir = this._coldDir(name);
     fs.mkdirSync(dir, { recursive: true });
@@ -204,7 +206,7 @@ class FileDocs {
     fs.renameSync(tmp, file);
   }
 
-  async coldGet(name, id) {
+  async coldGet(/** @type {string} */ name, /** @type {string} */ id) {
     if (!COLD_ID.test(String(id))) return null;
     try {
       return JSON.parse(fs.readFileSync(path.join(this._coldDir(name), `${id}.json`), "utf8")).v;
@@ -213,7 +215,7 @@ class FileDocs {
     }
   }
 
-  async coldList(name) {
+  async coldList(/** @type {string} */ name) {
     let files = [];
     try {
       files = fs.readdirSync(this._coldDir(name)).filter((f) => f.endsWith(".json"));
@@ -228,7 +230,7 @@ class FileDocs {
       .sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
-  async coldRemove(name, ids) {
+  async coldRemove(/** @type {string} */ name, /** @type {string[]} */ ids) {
     for (const id of ids || []) {
       if (!COLD_ID.test(String(id))) continue;
       try {
@@ -240,15 +242,15 @@ class FileDocs {
   }
 
   /** Every record kept here, one entry at a time (caches, keys, media and backups are not records). `light`: documents and logs only. */
-  async dump(emit, { light = false } = {}) {
-    const walk = (rel) => {
+  async dump(/** @type {(e: { kind: string, name: string, id?: string, v: Stored }) => Promise<void>} */ emit, /** @type {{ light?: boolean }} */ { light = false } = {}) {
+    const walk = (/** @type {string} */ rel) => {
       let names = [];
       try {
         names = fs.readdirSync(path.join(this.dir, rel), { withFileTypes: true });
       } catch (_) {
         return [];
       }
-      const out = [];
+      /** @type {string[]} */ const out = [];
       for (const d of names) {
         const p = rel ? `${rel}/${d.name}` : d.name;
         if (NOT_RECORDS.some((re) => re.test(d.isDirectory() ? `${p}/` : p))) continue;
@@ -267,14 +269,14 @@ class FileDocs {
       }
     }
     if (light) return;
-    let cols = [];
+    /** @type {string[]} */ let cols = [];
     try {
       cols = fs.readdirSync(path.join(this.dir, "collections")).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
     } catch (_) {
       cols = [];
     }
     for (const name of cols.sort()) for (const v of this.items(name)) await emit({ kind: "item", name, v });
-    let cold = [];
+    /** @type {string[]} */ let cold = [];
     try {
       cold = fs.readdirSync(path.join(this.dir, "cold"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
     } catch (_) {
@@ -297,7 +299,7 @@ class MongoDocs {
    * @param db   a connected MongoDB database (or anything with the same collection API)
    * @param dir  server/data/: files found there are imported the first time
    */
-  constructor({ db, client = null, dir, log = console, retryMs = 500 }) {
+  constructor(/** @type {{ db: Db, client?: { close: () => unknown } | null, dir?: string, log?: Log, retryMs?: number }} */ { db, client = null, dir, log = console, retryMs = 500 }) {
     this.retryMs = retryMs; // the first pause before a failed save is tried again (it doubles, up to a minute)
     this.db = db;
     this.client = client;
@@ -306,22 +308,22 @@ class MongoDocs {
     this.kind = "mongodb";
     this.docs = db.collection("docs"); // { _id: name, v: value, at }
     this.logs = db.collection("logs"); // { log: name, at, v }
-    this._cache = new Map();
-    this._tails = new Map();
-    this._items = new Map(); // collection name → Map(id → item), read at start
-    this._chain = new Map(); // name → the last write in flight: writes to one record stay in order
-    this._pending = new Set();
-    this._latestDoc = new Map(); // name → the newest value waiting to be saved (a burst of saves of one record becomes one)
-    this._waitingDoc = new Set(); // names with a save queued that has not started yet
-    this._refused = new Map(); // list → the ids the database would not take
-    this._failing = new Map(); // what the database has not taken yet: record (or list) → { since, error }
-    this._hurry = new Set(); // pauses between two tries, cut short by flush()
-    this._removals = new Map(); // name → how often it was removed: a save queued before a removal never writes what came after it
+    /** @type {Map<string, Stored>} */ this._cache = new Map();
+    /** @type {Map<string, Stored[]>} */ this._tails = new Map();
+    /** @type {Map<string, Map<string, Item>>} */ this._items = new Map(); // collection name → Map(id → item), read at start
+    /** @type {Map<string, Promise<void>>} */ this._chain = new Map(); // name → the last write in flight: writes to one record stay in order
+    /** @type {Set<Promise<void>>} */ this._pending = new Set();
+    /** @type {Map<string, Stored>} */ this._latestDoc = new Map(); // name → the newest value waiting to be saved (a burst of saves of one record becomes one)
+    /** @type {Set<string>} */ this._waitingDoc = new Set(); // names with a save queued that has not started yet
+    /** @type {Map<string, Set<string>>} */ this._refused = new Map(); // list → the ids the database would not take
+    /** @type {Map<string, { since: number, error: string }>} */ this._failing = new Map(); // what the database has not taken yet: record (or list) → { since, error }
+    /** @type {Set<() => void>} */ this._hurry = new Set(); // pauses between two tries, cut short by flush()
+    /** @type {Map<string, number>} */ this._removals = new Map(); // name → how often it was removed: a save queued before a removal never writes what came after it
     this.lastError = "";
   }
 
   /** Connect, read everything into memory, and import any records still only on disk. */
-  static async open({ uri, dbName = "stock-trading", dir, log = console, MongoClient }) {
+  static async open(/** @type {{ uri: string, dbName?: string, dir?: string, log?: Log, MongoClient?: any }} */ { uri, dbName = "stock-trading", dir, log = console, MongoClient }) {
     const Client = MongoClient || require("mongodb").MongoClient;
     // socketTimeoutMS: a half-open connection fails in 30 s instead of waiting for TCP to give up (10 minutes or more), so a
     // stalled database cannot freeze every save behind it (robustness review, 23 Nov 2026)
@@ -336,14 +338,14 @@ class MongoDocs {
     for (const d of await this.docs.find({}).toArray()) this._cache.set(d._id, d.v);
     for (const name of COLLECTIONS) {
       const rows = await this.db.collection(name).find({}).toArray();
-      this._items.set(name, new Map(rows.map((r) => {
+      this._items.set(name, new Map(rows.map((/** @type {Item} */ r) => {
         const { _id, ...rest } = r;
         return [String(_id), { ...rest, id: rest.id || String(_id) }];
       })));
     }
     for (const name of Object.keys(LOGS)) {
       const rows = await this.logs.find({ log: name }).sort({ at: -1, _id: -1 }).limit(LOG_KEEP).toArray();
-      this._tails.set(name, rows.reverse().map((r) => r.v));
+      this._tails.set(name, rows.reverse().map((/** @type {{ v: Stored }} */ r) => r.v));
     }
     await this._import();
     await this.logs.createIndex({ log: 1, at: -1 }).catch(() => {});
@@ -353,7 +355,7 @@ class MongoDocs {
   async _import() {
     if (!this.dir) return;
     const files = new FileDocs(this.dir);
-    const moved = [];
+    /** @type {string[]} */ const moved = [];
     for (const name of RECORDS) {
       if (this._cache.has(name)) continue;
       const v = files.read(name, undefined);
@@ -373,11 +375,13 @@ class MongoDocs {
     if (moved.length) this.log.log(`[db] imported from ${this.dir}: ${moved.join(", ")}`);
   }
 
-  read(name, fallback = null) {
+  /** @returns {Stored} */
+  read(/** @type {string} */ name, /** @type {any} */ fallback = null) {
     return this._cache.has(name) ? clone(this._cache.get(name)) : fallback;
   }
 
-  peek(name, fallback = null) {
+  /** @returns {Stored} */
+  peek(/** @type {string} */ name, /** @type {any} */ fallback = null) {
     return this._cache.has(name) ? this._cache.get(name) : fallback;
   }
 
@@ -386,7 +390,7 @@ class MongoDocs {
    * without the database lost it for good). While the database does not answer it is tried again after 0.5 s, 1 s, 2 s … a minute;
    * a save the database refuses is tried twice more. @param most  attempts at most, for a caller that waits for the answer
    */
-  async _try(name, job, most = Infinity) {
+  async _try(/** @type {string} */ name, /** @type {() => Promise<void>} */ job, /** @type {number} */ most = Infinity) {
     for (let n = 1; ; n += 1) {
       try {
         const out = await job();
@@ -401,23 +405,23 @@ class MongoDocs {
   }
 
   /** The pause before try n + 1: 0.5 s, 1 s, 2 s … a minute. While somebody waits in flush() (a stop, a backup) it is short. */
-  async _pause(n) {
+  async _pause(/** @type {number} */ n) {
     if (this._flushing) return sleep(Math.min(250, this.retryMs));
-    let go;
-    const cut = new Promise((r) => (go = r));
+    /** @type {() => void} */ let go = () => {};
+    const cut = new Promise((r) => (go = () => r(undefined)));
     this._hurry.add(go);
     await Promise.race([sleep(Math.min(60000, this.retryMs * 2 ** Math.min(n - 1, 10))), cut]);
     return this._hurry.delete(go);
   }
 
-  _note(name, err, then = "") {
-    this._failing.set(name, { since: (this._failing.get(name) || {}).since || Date.now(), error: err.message });
+  _note(/** @type {string} */ name, /** @type {Error} */ err, /** @type {string} */ then = "") {
+    this._failing.set(name, { since: this._failing.get(name)?.since || Date.now(), error: err.message });
     this.lastError = `${new Date().toISOString()} ${name}: ${err.message}`;
     this.log.error(`[db] could not save ${name}: ${err.message}${then ? `; ${then}` : ""}`);
   }
 
   /** A save went through: the trouble with this record is over, and with the last one of them the store has no error to show. */
-  _saved(name) {
+  _saved(/** @type {string} */ name) {
     if (this._failing.delete(name)) this.log.log(`[db] ${name} is saved now`);
     if (!this._failing.size) this.lastError = "";
   }
@@ -430,16 +434,16 @@ class MongoDocs {
   }
 
   /** Does the database itself take and give back a record? (read() answers from memory: it would pass with the database gone.) */
-  async probe(at = new Date().toISOString()) {
+  async probe(/** @type {string} */ at = new Date().toISOString()) {
     const id = "health/probe.json";
     await this.docs.updateOne({ _id: id }, { $set: { v: { at }, at: new Date() } }, { upsert: true, maxTimeMS: 5000 });
     const [row] = await this.docs.find({ _id: id }).limit(1).toArray();
     return Boolean(row && row.v && row.v.at === at);
   }
 
-  _queue(name, job) {
+  _queue(/** @type {string} */ name, /** @type {() => Promise<void>} */ job) {
     const before = this._chain.get(name) || Promise.resolve();
-    const p = before.then(job).catch((err) => {
+    const p = before.then(job).catch((/** @type {Error} */ err) => {
       this._note(name, err);
     });
     this._chain.set(name, p);
@@ -451,7 +455,7 @@ class MongoDocs {
     return p;
   }
 
-  write(name, value) {
+  write(/** @type {string} */ name, /** @type {Stored} */ value) {
     const v = clone(value);
     this._cache.set(name, v);
     // writes to one record are merged while they wait: only the newest value is saved, so a slow database never holds a growing
@@ -464,7 +468,7 @@ class MongoDocs {
    * Queue the save of a record's newest value (once while one waits). It is tried until the database takes it (30 Dec 2026: after
    * three tries the value was dropped, and a restart brought the old one back). One value per record waits: a newer one takes its place.
    */
-  _saveLatest(name) {
+  _saveLatest(/** @type {string} */ name) {
     if (this._waitingDoc.has(name)) return;
     this._waitingDoc.add(name);
     const born = this._removals.get(name);
@@ -485,7 +489,7 @@ class MongoDocs {
     });
   }
 
-  remove(name) {
+  remove(/** @type {string} */ name) {
     this._latestDoc.delete(name);
     this._waitingDoc.delete(name);
     this._cache.delete(name);
@@ -493,7 +497,7 @@ class MongoDocs {
     this._queue(name, () => this._try(name, () => this.docs.deleteOne({ _id: name })));
   }
 
-  append(name, entry) {
+  append(/** @type {string} */ name, /** @type {Stored} */ entry) {
     const v = clone(entry);
     const t = this._tails.get(name) || [];
     t.push(v);
@@ -511,25 +515,25 @@ class MongoDocs {
     );
   }
 
-  tail(name, n = 100) {
+  tail(/** @type {string} */ name, /** @type {number} */ n = 100) {
     return clone((this._tails.get(name) || []).slice(-n));
   }
 
   /** The largest records held in memory, by name: [{ name, n, mb }] (their written size, estimated; in memory they take two to four times as much). */
-  sizes({ over = 1, most = 25 } = {}) {
-    const all = [];
+  sizes(/** @type {{ over?: number, most?: number }} */ { over = 1, most = 25 } = {}) {
+    /** @type {{ name: string, n: number, mb: number }[]} */ const all = [];
     for (const [name, m] of this._items) all.push({ name, n: m.size, mb: roughSize([...m.values()]) / 1048576 });
     for (const [name, v] of this._cache) all.push({ name, n: 1, mb: roughSize(v) / 1048576 });
     return all.filter((x) => x.mb >= over).sort((a, z) => z.mb - a.mb).slice(0, most).map((x) => ({ ...x, mb: Math.round(x.mb * 10) / 10 }));
   }
 
   /** Every item of a collection, from memory (the objects themselves: read them, do not change them). */
-  items(name) {
+  items(/** @type {string} */ name) {
     return [...(this._items.get(name) || new Map()).values()];
   }
 
   /** Add or replace items (by id): in memory at once, and in the database in batches of 1,000, in order. */
-  putItems(name, list) {
+  putItems(/** @type {string} */ name, /** @type {Item[]} */ list) {
     if (!list || !list.length) return;
     let m = this._items.get(name);
     if (!m) {
@@ -548,7 +552,7 @@ class MongoDocs {
       this._queue(`col:${name}`, () =>
         this._try(`col:${name}`, save).then(
           () => this._refusedNow(name, chunk, []),
-          (err) => this._refusedNow(name, chunk, (err.writeErrors || []).length ? err.writeErrors.map((w) => chunk[w.index]).filter(Boolean) : chunk, err)
+          (err) => this._refusedNow(name, chunk, (err.writeErrors || []).length ? err.writeErrors.map((/** @type {{ index: number }} */ w) => chunk[w.index]).filter(Boolean) : chunk, err)
         )
       );
     }
@@ -558,7 +562,7 @@ class MongoDocs {
    * 31 Dec 2026: records of a list the database would not take are remembered by themselves, until they are taken or removed. They stood under
    * the list's own name, which the next record saved to that list cleared: "everything is saved", and they were gone at the next restart.
    */
-  _refusedNow(name, chunk, refused, err = null) {
+  _refusedNow(/** @type {string} */ name, /** @type {Item[]} */ chunk, /** @type {Item[]} */ refused, /** @type {Error | null} */ err = null) {
     const key = `col:${name} (refused)`;
     const set = this._refused.get(name) || new Set();
     for (const it of chunk) set.delete(String(it.id));
@@ -571,7 +575,7 @@ class MongoDocs {
     } else if (!set.size && this._failing.has(key)) this._saved(key);
   }
 
-  removeItems(name, ids) {
+  removeItems(/** @type {string} */ name, /** @type {string[]} */ ids) {
     const m = this._items.get(name);
     const list = (ids || []).map(String);
     if (m) for (const id of list) m.delete(id);
@@ -580,17 +584,17 @@ class MongoDocs {
   }
 
   /* ---- big records, one database record each (collection cold_<name>): read only when asked for ---- */
-  _cold(name) {
+  _cold(/** @type {string} */ name) {
     return this.db.collection(`cold_${name}`);
   }
 
   /** Resolves when the record is in the database; rejects when it could not be saved (it used to say "saved" either way). */
-  async coldPut(name, id, value, { most = 6 } = {}) {
+  async coldPut(/** @type {string} */ name, /** @type {string} */ id, /** @type {Stored} */ value, /** @type {{ most?: number }} */ { most = 6 } = {}) {
     if (!COLD_ID.test(String(id))) throw new Error("That is not a valid record id.");
     const v = clone(value);
     const bytes = Buffer.byteLength(JSON.stringify(v));
     const key = `cold:${name}:${id}`;
-    let failed = null;
+    /** @type {Error | null} */ let failed = null;
     await this._queue(key, () =>
       this._try(key, () => this._cold(name).updateOne({ _id: String(id) }, { $set: { v, at: new Date(), bytes } }, { upsert: true }), most).catch((err) => {
         failed = err;
@@ -604,21 +608,21 @@ class MongoDocs {
     }
   }
 
-  async coldGet(name, id) {
+  async coldGet(/** @type {string} */ name, /** @type {string} */ id) {
     if (!COLD_ID.test(String(id))) return null;
     await (this._chain.get(`cold:${name}:${id}`) || Promise.resolve()); // a write still on its way lands first
     const rows = await this._cold(name).find({ _id: String(id) }).limit(1).toArray();
     return rows.length ? rows[0].v : null;
   }
 
-  async coldList(name) {
+  async coldList(/** @type {string} */ name) {
     const rows = await this._cold(name).find({}, { projection: { v: 0 } }).toArray();
     return rows
-      .map((r) => ({ id: String(r._id), bytes: r.bytes || (r.v ? Buffer.byteLength(JSON.stringify(r.v)) : 0), at: r.at ? new Date(r.at).toISOString() : null }))
-      .sort((a, b) => (a.id < b.id ? -1 : 1));
+      .map((/** @type {any} */ r) => ({ id: String(r._id), bytes: r.bytes || (r.v ? Buffer.byteLength(JSON.stringify(r.v)) : 0), at: r.at ? new Date(r.at).toISOString() : null }))
+      .sort((/** @type {{ id: string }} */ a, /** @type {{ id: string }} */ b) => (a.id < b.id ? -1 : 1));
   }
 
-  async coldRemove(name, ids) {
+  async coldRemove(/** @type {string} */ name, /** @type {string[] | null | undefined} */ ids) {
     const col = this._cold(name);
     for (const id of (ids || []).map(String)) {
       let left = false;
@@ -633,7 +637,7 @@ class MongoDocs {
   }
 
   /** Every record kept here, one entry at a time: the documents, the whole of each log, every list and every big record. `light`: documents and logs only. */
-  async dump(emit, { light = false } = {}) {
+  async dump(/** @type {(e: { kind: string, name: string, id?: string, v: Stored }) => Promise<void>} */ emit, /** @type {{ light?: boolean }} */ { light = false } = {}) {
     await this.flush();
     for (const name of [...this._cache.keys()].sort()) await emit({ kind: "doc", name, v: this._cache.get(name) });
     for (const name of Object.keys(LOGS)) {
@@ -641,7 +645,7 @@ class MongoDocs {
       for (const r of rows) await emit({ kind: "log", name, v: r.v });
     }
     if (light) return;
-    for (const name of [...this._items.keys()].sort()) for (const v of this._items.get(name).values()) await emit({ kind: "item", name, v });
+    for (const name of [...this._items.keys()].sort()) for (const v of (this._items.get(name) || new Map()).values()) await emit({ kind: "item", name, v });
     for (const name of COLD) for (const r of await this.coldList(name)) await emit({ kind: "cold", name, id: r.id, v: await this.coldGet(name, r.id) });
     for (const name of OWN) {
       const col = this.db.collection(name);
@@ -653,13 +657,13 @@ class MongoDocs {
   }
 
   /** A record of a collection its own service reads and writes (see OWN), put back from a backup. */
-  async ownPut(name, id, v) {
+  async ownPut(/** @type {string} */ name, /** @type {string} */ id, /** @type {Stored} */ v) {
     if (!OWN.includes(name)) throw new Error(`"${name}" is not a collection of this store.`);
     await this.db.collection(name).replaceOne({ _id: String(id) }, { ...ownIn(v), _id: String(id) }, { upsert: true });
   }
 
   /** Every write reaches the database — or, after `timeoutMs`, it gives up waiting (a stalled database cannot hang a backup or a stop). */
-  async flush({ timeoutMs = 20000 } = {}) {
+  async flush(/** @type {{ timeoutMs?: number }} */ { timeoutMs = 20000 } = {}) {
     const until = Date.now() + timeoutMs;
     this._flushing = (this._flushing || 0) + 1;
     for (const go of this._hurry) go(); // a save waiting out a pause is tried now
@@ -671,7 +675,7 @@ class MongoDocs {
           this.log.error(`[db] ${this._pending.size} save(s) still waiting after ${Math.round(timeoutMs / 1000)} s; carrying on`);
           return false;
         }
-        let timer;
+        /** @type {NodeJS.Timeout | undefined} */ let timer;
         await Promise.race([Promise.all([...this._pending]), new Promise((r) => (timer = setTimeout(r, left)))]);
         clearTimeout(timer);
       }
@@ -688,7 +692,7 @@ class MongoDocs {
 }
 
 /** The store to use: MongoDB when MONGO_URI is set, files otherwise. */
-async function openDocs({ env = process.env, dir, log = console } = {}) {
+async function openDocs(/** @type {{ env?: Record<string, string | undefined>, dir: string, log?: Log }} */ { env = process.env, dir, log = console }) {
   if (!env.MONGO_URI) return new FileDocs(dir);
   const docs = await MongoDocs.open({ uri: env.MONGO_URI, dbName: env.MONGO_DB || "stock-trading", dir, log });
   log.log(`[db] using MongoDB database "${env.MONGO_DB || "stock-trading"}"`);
@@ -696,3 +700,9 @@ async function openDocs({ env = process.env, dir, log = console } = {}) {
 }
 
 module.exports = { roughSize, peek, FileDocs, MongoDocs, openDocs, LOGS, COLLECTIONS, COLD, OWN };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/records").Stored} Stored */
+/** @typedef {import("./types/records").Item} Item */
+/** @typedef {import("./types/records").Db} Db */

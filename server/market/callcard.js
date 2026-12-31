@@ -32,17 +32,19 @@ const RF = require("./rangefc");
 const WALL = require("./wall");
 const TF = require("./trendfc");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("../figures");
 const VERSION = "callcard-v1";
 const IST = 5.5 * 3600 * 1000;
 const { istDate, istMin } = require("./istclock");
 
-/** What the bench said about one row id: { proven, verdict, why, hitPct }. */
-function benchSays(bench, id, { daily = false, set = "daily" } = {}) {
+/**
+ * What the bench said about one row id: { proven, verdict, why, hitPct }.
+ * @returns {BenchSaysResult}
+ */
+function benchSays(/** @type {Bench | null} */ bench, /** @type {string} */ id, /** @type {{ daily?: boolean, set?: string }} */ { daily = false, set = "daily" } = {}) {
   if (!bench) return { proven: false, verdict: "not measured yet", why: "The bench has not run yet; it runs once a day outside market hours." };
   const rows = daily ? (bench[set] && bench[set].rows) || [] : bench.rows || [];
-  const r = rows.find((x) => x.id === id);
+  const r = rows.find((/** @type {HolmRow} */ x) => x.id === id);
   if (!r) return { proven: false, verdict: "not measured yet", why: "Not in the latest bench run." };
   // proven = the plain verdict AND the stricter reading that counts how many engines were tried at once (4 Dec 2026);
   // a record from before the stricter reading existed has no `strict` and is read by its plain verdict
@@ -53,7 +55,7 @@ function benchSays(bench, id, { daily = false, set = "daily" } = {}) {
 }
 
 /** In words, the history a published daily layer learned from: "" when the bench record does not say. */
-function learnedFrom(bench, set) {
+function learnedFrom(/** @type {Bench} */ bench, /** @type {string} */ set) {
   const rec = bench && bench[set];
   if (!rec || !rec.available) return "";
   if (set === "trend") return rec.window ? `the last ${rec.window.label} of daily bars at each refit` : "all of the saved long daily history";
@@ -63,24 +65,27 @@ function learnedFrom(bench, set) {
 
 /** The least reward-to-risk worth a trade: below it the card says "watch only" (the direction may still be right). */
 const MIN_RR = 1.5;
-function worth(targets) {
+function worth(/** @type {{ price?: number, rr: number }[]} */ targets) {
   const best = Math.max(0, ...(targets || []).map((t) => (num(t.rr) ? t.rr : 0)));
   return best >= MIN_RR
     ? { tradeable: true, tradeNote: `A target pays ${best} times the risk.` }
     : { tradeable: false, tradeNote: `Watch only: the best target pays ${best} times the risk (needs ${MIN_RR}).` };
 }
 
-const side = (pUp) => (pUp >= 0.55 ? "up" : pUp <= 0.45 ? "down" : null);
-const word = (t) => (t > 0 ? "up" : t < 0 ? "down" : "mixed");
+const side = (/** @type {number} */ pUp) => (pUp >= 0.55 ? "up" : pUp <= 0.45 ? "down" : null);
+const word = (/** @type {number} */ t) => (t > 0 ? "up" : t < 0 ? "down" : "mixed");
 
-/** Today (intraday): the latest edge set-up of this session, or the state of the market with no set-up. */
-function intraday(raw, bench, now = 0) {
+/**
+ * Today (intraday): the latest edge set-up of this session, or the state of the market with no set-up.
+ * @returns {IntradayResult | null}
+ */
+function intraday(/** @type {Bar[]} */ raw, /** @type {Bench | null} */ bench, /** @type {number} */ now = 0) {
   const X = TE.readings(raw); // once: a year of 5-minute bars was read twice for one card
   const snap = TE.snapshot(null, { X });
   if (!snap) return null;
   const bars = X.b; // the signals' indices are into the cleaned, sorted bars
   const today = istDate(bars[bars.length - 1].t);
-  const sigs = TE.signals(null, { X }).filter((s) => istDate(bars[s.i].t) === today);
+  const sigs = TE.signals(null, { X }).filter((/** @type {Shape} */ s) => istDate(bars[s.i].t) === today);
   // 31 Dec 2026: a set-up on a bar still forming can come and go within its five minutes: it counts once the bar has closed
   const end = bars.length - 1;
   if (now && bars[end].t + 300000 > now) while (sigs.length && sigs[sigs.length - 1].i === end) sigs.pop();
@@ -92,13 +97,13 @@ function intraday(raw, bench, now = 0) {
   const minsLeft = Math.max(0, exitMinFor(today) - istMin(bars[bars.length - 1].t));
   const spread = atr * Math.sqrt(Math.max(1, minsLeft / 5)) * 0.8; // 5-minute ATR ≈ 1.25 σ, so σ ≈ 0.8 ATR per bar
   const p = snap.price;
-  const reasons = [];
+  /** @type {string[]} */ const reasons = [];
   reasons.push(`Market state: ${snap.regime === "trend" ? "trending" : snap.regime === "range" ? "ranging" : "mixed"}, ${snap.volatility} volatility.`);
   reasons.push(`Daily trend ${word(snap.trends.daily)}, intraday ${word(snap.trends.intraday)}, swing structure ${word(snap.trends.structure)}${snap.confluence ? " — all three agree" : ""}.`);
   if (num(snap.vwap)) reasons.push(`Price is ${p >= snap.vwap ? "above" : "below"} the session VWAP (${r2(snap.vwap)}).`);
   if (snap.profile) reasons.push(`Yesterday's value area ${snap.profile.val}–${snap.profile.vah}, point of control ${snap.profile.poc}.`);
-  const near = (snap.zones || []).filter((z) => Math.abs((z.lo + z.hi) / 2 - p) <= 3 * atr);
-  if (near.length) reasons.push(`Nearby ${near.map((z) => `${z.kind} zone ${z.lo}–${z.hi}`).join(", ")}.`);
+  const near = (snap.zones || []).filter((/** @type {SnapshotZone} */ z) => Math.abs((z.lo + z.hi) / 2 - p) <= 3 * atr);
+  if (near.length) reasons.push(`Nearby ${near.map((/** @type {SnapshotZone} */ z) => `${z.kind} zone ${z.lo}–${z.hi}`).join(", ")}.`);
   const base = { id: "intraday", h: 0, name: "Rest of today", layer: TE.VERSION, from: p, range68: minsLeft ? { low: r2(p - spread), high: r2(p + spread) } : null, range90: minsLeft ? { low: r2(p - 1.645 * spread), high: r2(p + 1.645 * spread) } : null };
   if (!last || bars.length - 1 - last.i > 12) {
     return { ...base, direction: snap.confluence ? (snap.confluence > 0 ? "up" : "down") : null, probability: null, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No set-up.", setup: null, reasons: [last ? "No set-up in the last hour." : "No set-up today yet: the layer waits for one rather than guessing.", ...reasons], ...benchSays(bench, "edge:all"), probabilityNote: "No probability: nothing measured supports one without a set-up." };
@@ -128,7 +133,7 @@ function intraday(raw, bench, now = 0) {
 }
 
 /** The next session's ranges made wider about their middle while they hold less than they promise (market/promises.js, 30 Dec 2026). */
-function widen(f, by) {
+function widen(/** @type {ForecastNowRow} */ f, /** @type {number} */ by) {
   if (!f || f.h !== 1 || !(by > 1)) return f;
   const out = { ...f };
   for (const k of ["low68", "high68", "low90", "high90"]) if (num(f[k]) && num(f.mid)) out[k] = r2(f.mid + (f[k] - f.mid) * by);
@@ -136,7 +141,7 @@ function widen(f, by) {
 }
 
 /** Next session, week, month: dailyfc's ranges, with entry, stop and targets read off them. @param tf trend-v1's forecasts now, or null */
-function daily(bars, bench, tf = null, wider = 1) {
+function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /** @type {ForecastNowOut | null} */ tf = null, /** @type {number} */ wider = 1) {
   const model = bench && bench.daily && bench.daily.model;
   if (!model) return [];
   const days = DF.dailyOf(bars);
@@ -144,10 +149,10 @@ function daily(bars, bench, tf = null, wider = 1) {
   // daily-v2 (4 Dec 2026) takes a horizon only where the bench says it leads v1 there; otherwise v1 keeps it
   const m2 = bench.daily2 && bench.daily2.model;
   const fc2 = m2 ? DF2.forecastNow(days, m2) || [] : [];
-  const leads = (id) => Boolean(((bench.daily2 && bench.daily2.rows) || []).find((r) => r.id === `daily2:${id}` && r.leads));
+  const leads = (/** @type {string} */ id) => Boolean(((bench.daily2 && bench.daily2.rows) || []).find((r) => r.id === `daily2:${id}` && r.leads));
   // trend-v1 (4 Dec 2026) takes a horizon only where the bench says it leads there (it beat the usual drift, daily-v1 and
   // daily-v2 on the same unseen forecasts of the long daily history); otherwise the choice below is exactly as before
-  const tLeads = (id) => Boolean(((bench.trend && bench.trend.rows) || []).find((r) => r.id === `trend:${id}` && r.leads));
+  const tLeads = (/** @type {string} */ id) => Boolean(((bench.trend && bench.trend.rows) || []).find((r) => r.id === `trend:${id}` && r.leads));
   return fc1.map((f1) => {
     const v3 = tf && tLeads(f1.id) ? (tf.horizons || []).find((x) => x.id === f1.id) || null : null;
     const v2 = !v3 && leads(f1.id) ? fc2.find((x) => x.id === f1.id) : null;
@@ -170,11 +175,11 @@ function daily(bars, bench, tf = null, wider = 1) {
     // the entry zone — a level the market itself made, and a tighter risk; otherwise the 90% edge
     const edge90 = up ? f.low90 : f.high90;
     const look = days.slice(-Math.max(3, Math.min(10, f.h + 2)));
-    const swing = up ? Math.min(...look.map((d) => d.l)) * 0.998 : Math.max(...look.map((d) => d.h)) * 1.002;
+    const swing = up ? Math.min(...look.map((/** @type {Shape2} */ d) => d.l)) * 0.998 : Math.max(...look.map((/** @type {string} */ d) => d.h)) * 1.002;
     const structural = up ? swing > edge90 && swing < entry.low : swing < edge90 && swing > entry.high;
     const stop = r2(structural ? swing : edge90);
     const ref = (entry.low + entry.high) / 2;
-    const rr = (t) => r2(Math.abs(t - ref) / Math.max(1e-9, Math.abs(ref - stop)));
+    const rr = (/** @type {number} */ t) => r2(Math.abs(t - ref) / Math.max(1e-9, Math.abs(ref - stop)));
     const t1 = up ? f.high68 : f.low68;
     const t2 = up ? f.high90 : f.low90;
     const targets = [{ price: t1, rr: rr(t1) }, { price: t2, rr: rr(t2) }];
@@ -184,8 +189,11 @@ function daily(bars, bench, tf = null, wider = 1) {
   });
 }
 
-/** The trend block: the plain rule's state now, the layer's outlook a month and two months ahead, the warning, the market. */
-function trendBlock(tf, bench, hasLong) {
+/**
+ * The trend block: the plain rule's state now, the layer's outlook a month and two months ahead, the warning, the market.
+ * @returns {TrendBlockResult}
+ */
+function trendBlock(/** @type {ForecastNowOut | null} */ tf, /** @type {Bench | null} */ bench, /** @type {boolean} */ hasLong) {
   const rep = bench && bench.trend;
   if (!tf) {
     const reason = !rep ? "Not measured yet: the bench runs once a day outside market hours." : !rep.available ? rep.reason || "The trend layer has not been measured yet." : hasLong ? "Too little daily history for this stock yet (the trend readings need about a year)." : "This stock's long daily history could not be read just now.";
@@ -216,8 +224,9 @@ function trendBlock(tf, bench, hasLong) {
  * The card for one stock. @param bars 5-minute bars, oldest first (whole sessions plus today's so far)
  * @param days  the stock's long daily bars, oldest first (the last one may be today's so far), or null
  * @param bench the saved bench record (or null)
+ * @returns {ComposeResult}
  */
-function compose({ symbol, bars, days = null, bench = null, now = Date.now(), wider = 1 }) {
+function compose(/** @type {{ symbol: string, bars: Bar[], days?: Shape2[] | null, bench?: Bench | null, now?: number, wider?: number }} */ { symbol, bars, days = null, bench = null, now = Date.now(), wider = 1 }) {
   const ok = (bars || []).filter((b) => b && num(b.t) && num(b.c));
   if (ok.length < 80) return { symbol, version: VERSION, available: false, reason: "Too little price history for this stock yet.", horizons: [] };
   // trend-v1 reads the long daily bars; a fault there never costs the card
@@ -272,3 +281,50 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now(), wi
 }
 
 module.exports = { VERSION, MIN_RR, compose, benchSays, worth, learnedFrom };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./bench").HolmRowChosen} HolmRowChosen */
+/** @typedef {import("./bench").HolmRowDrift} HolmRowDrift */
+/** @typedef {import("./bench").HolmRowLin} HolmRowLin */
+/** @typedef {import("./bench").HolmRowRule} HolmRowRule */
+/** @typedef {import("./bench").HolmRowStrict} HolmRowStrict */
+/** @typedef {import("./bench").HolmRowTrees} HolmRowTrees */
+/** @typedef {import("./bench").HolmRowV1} HolmRowV1 */
+/** @typedef {import("./bench").HolmRowV2} HolmRowV2 */
+/** @typedef {import("./bench").HolmRow} HolmRow */
+/** @typedef {import("./dailyfc").BenchOut} BenchOut */
+/** @typedef {import("./dailyfc").FiguresOut} FiguresOut */
+/** @typedef {import("./dailyfc").ForecastNowRow} ForecastNowRow */
+/** @typedef {import("./dailyfc2").BenchOut} BenchOut2 */
+/** @typedef {import("./levelmap").MapNowOut} MapNowOut */
+/** @typedef {import("./levelmap").ReportOut} ReportOut */
+/** @typedef {import("./rangefc").ForecastNowOut} ForecastNowOut2 */
+/** @typedef {import("./traderedge").SnapshotZone} SnapshotZone */
+/** @typedef {import("./trendfc").BenchRules} BenchRules */
+/** @typedef {import("./trendfc").BenchWarning} BenchWarning */
+/** @typedef {import("./trendfc").ForecastNowOut} ForecastNowOut */
+/** @typedef {import("./trendfc").TrendAtChange} TrendAtChange */
+/** @typedef {import("./trendfc").TrendAtVote} TrendAtVote */
+/** @typedef {import("./wall").WallNowOut} WallNowOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof trendBlock>>["warning"]>} TrendBlockWarning */
+/** @typedef {NonNullable<ReturnType<typeof compose>>} ComposeOut */
+/** @typedef {{ at?: string, rows?: Row[], daily?: BenchOut, daily2?: BenchOut2, levels?: ReportOut, range?: { model: { leader: string, lines: { adr: object }, har: { har: null, hargap: null } } }, trend?: Trend, available?: boolean }} Bench */
+/** @typedef {{ id: string, verdict: string, why: string, latest: { hitPct: number } }} Row */
+/** @typedef {{ version?: string, available: boolean, sessions?: number, from: string, to?: string, firstScored?: string, scored?: number, folds?: number, stocks?: number, rules?: BenchRules, rows: Row2[], warning?: BenchWarning, model?: Model, reason?: string }} Trend */
+/** @typedef {{ id?: string, h: number, name: string, model?: FiguresOut, edge: Edge, walk?: FiguresOut, drift?: HolmRowDrift, lin?: HolmRowLin, v1?: HolmRowV1 | null, v2?: HolmRowV2 | null, rule?: HolmRowRule, chosen?: HolmRowChosen, trees?: HolmRowTrees, verdict: string, why?: string, strict?: HolmRowStrict, calibrated?: boolean, leads: boolean, lead?: string }} Row2 */
+/** @typedef {{ windows?: number, dHitPct?: number, t?: number, missSkill: number, tMiss?: number }} Edge */
+/** @typedef {{ version: string, features: string[], beta: Record<string, number[]>, kind: Record<string, string>, lambda: Record<string, number | null>, base: Record<string, number>, mean: Record<string, number[]>, z: Record<string, number[]>, trees: Record<string, unknown[]>, trainedTo: string, market: MarketService, xs: Xs }} Model */
+/** @typedef {{ date: string, stocks: number, m12: number[], m1: number[], vol: number[], hi: number[] }} Xs */
+/** @typedef {{ i: number, side: string, stop: number, rr: number, key: string, id: string, tag: string, why: string[] }} Shape */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number, t?: number, last?: number }} Shape2 */
+/** @typedef {{ proven: boolean, verdict: string, why: string, hitPct?: number | null }} BenchSaysResult */
+/** @typedef {{ id: string, h: number, name: string, layer?: string, from: number, range68: { low: number, high: number } | null, range90: { low: number, high: number } | null, direction: string | null, probability: number | null, entry?: { low: number, high: number } | null, stop?: number | null, invalidation?: number | null, targets?: { price: number, rr: number }[], tradeable?: boolean, tradeNote?: string, setup?: string | null, reasons?: string[], proven: boolean, verdict: string, why: string, probabilityNote?: string, hitPct?: number | null, mid?: number, pUp?: number, learnedFrom?: string, stopFrom?: string, pushes?: { id: string, name: string, push: number }[] }} IntradayResult */
+/** @typedef {{ available: boolean, layer: string, reason?: string, state?: string, agree?: number, of?: number, votes?: TrendAtVote[], age?: number, change?: TrendAtChange, market?: MarketService, ahead?: IntradayResult[], warning?: Warning, measured?: Measured, asOf?: string, note?: string }} TrendBlockResult */
+/** @typedef {{ matters: boolean, onHitPct: number, offHitPct: number, onCalls: number }} Warning */
+/** @typedef {{ from: string, to: string, sessions: number, stocks: number }} Measured */
+/** @typedef {{ symbol: string, version: string, available: boolean, reason?: string, horizons: (IntradayOut | DailyRow)[], at?: string, price?: number, benchAt?: string | null, trend?: TrendBlockOut, levels?: MapNowOut, range?: ForecastNowOut2, wall?: WallNowOut, note?: string }} ComposeResult */
+/** @typedef {NonNullable<ReturnType<typeof intraday>> & { mid?: number, pUp?: number, learnedFrom?: string, stopFrom?: string }} IntradayOut */
+/** @typedef {NonNullable<ReturnType<typeof daily>>[number] & { setup?: string | null }} DailyRow */
+/** @typedef {NonNullable<ReturnType<typeof trendBlock>>} TrendBlockOut */

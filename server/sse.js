@@ -10,11 +10,11 @@ const CAP = 1048576;
 
 /**
  * @param beat  the text sent every `beatMs` (0: no heartbeat of its own)
- * @returns { send(text) → boolean, end(), get open }
+ * Returns { send(text) → boolean, end(), get open }
  */
-function openSse(req, res, { cap = CAP, beatMs = 15000, beat = ": keep-alive\n\n", onClose = null } = {}) {
+function openSse(/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {{ cap?: number, beatMs?: number, beat?: string, onClose?: (() => boolean) | null }} */ { cap = CAP, beatMs = 15000, beat = ": keep-alive\n\n", onClose = null } = {}) {
   let open = true;
-  let timer = null;
+  /** @type {NodeJS.Timeout | null} */ let timer = null;
   const done = () => {
     if (!open) return;
     open = false;
@@ -30,7 +30,7 @@ function openSse(req, res, { cap = CAP, beatMs = 15000, beat = ": keep-alive\n\n
       /* already gone */
     }
   };
-  const send = (text) => {
+  const send = (/** @type {string} */ text) => {
     if (!open || res.writableEnded || res.destroyed) return false;
     if ((res.writableLength || 0) > cap) {
       end();
@@ -55,3 +55,7 @@ function openSse(req, res, { cap = CAP, beatMs = 15000, beat = ": keep-alive\n\n
 }
 
 module.exports = { openSse, CAP };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Response} Response2 */

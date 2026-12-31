@@ -84,23 +84,21 @@ const BUCKETS = 3; // calm / usual / wide recent bars
 const MIN_ROWS = 20000; // fewer examples than this and the model is not used
 const NO_EDGE = 0.55;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { num, r2, r4 } = require("../figures");
 /** The slot after a session's last bar of continuous trading: 75 (3:30 PM) unless the context says it ends earlier. */
-const closeOf = (ctx) => (ctx && num(ctx.closeSlot) && ctx.closeSlot >= 60 && ctx.closeSlot <= SESSION_BARS ? ctx.closeSlot : SESSION_BARS);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
-const tIndex = (name) => TARGETS.indexOf(name);
-const minOf = (ms) => {
+const closeOf = (/** @type {Ctx} */ ctx) => (ctx && num(ctx.closeSlot) && ctx.closeSlot >= 60 && ctx.closeSlot <= SESSION_BARS ? ctx.closeSlot : SESSION_BARS);
+const clip = (/** @type {number} */ x, /** @type {number} */ a) => (x > a ? a : x < -a ? -a : x);
+const tIndex = (/** @type {string} */ name) => TARGETS.indexOf(name);
+const minOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 /** The 5-minute slot of a bar's start time: 0 at 9:15 … 74 at 15:25. */
-const slotOf = (ms) => Math.round((minOf(ms) - OPEN_MIN) / 5);
-const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+const slotOf = (/** @type {number} */ ms) => Math.round((minOf(ms) - OPEN_MIN) / 5);
+const daysBetween = (/** @type {string} */ a, /** @type {string} */ b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 /** Standard normal cumulative distribution (Abramowitz–Stegun 7.1.26 on erf). */
-function phi(z) {
+function phi(/** @type {number} */ z) {
   const x = Math.abs(z) / Math.SQRT2;
   const t = 1 / (1 + 0.3275911 * x);
   const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
@@ -108,8 +106,8 @@ function phi(z) {
 }
 
 /** Bars with a usable time and prices, in time order, one per slot. */
-function cleanBars(bars) {
-  const out = [];
+function cleanBars(/** @type {Bar[]} */ bars) {
+  /** @type {OutRow[]} */ const out = [];
   let last = -1;
   for (const b of bars || []) {
     if (!b || !num(b.t) || ![b.o, b.h, b.l, b.c].every(num) || b.c <= 0) continue;
@@ -126,13 +124,13 @@ function cleanBars(bars) {
 /**
  * What is usual for a stock, from its recent sessions: the size of a 5-minute move (sigma), of a day (day), its
  * beta to the market, the volume usual at each time of day, and its last daily closes.
- * @param days  [[date, bars]] oldest first, whole sessions
+ * @param days - [[date, bars]] oldest first, whole sessions
  * @param mkt   Map date → Float64Array(75) of the market's 5-minute returns (NaN where unknown), or null
  */
-function buildProfile(days, mkt = null) {
+function buildProfile(/** @type {((string | Bar[])[])[]} */ days, /** @type {Map<string, Float64Array> | null} */ mkt = null) {
   const recent = days.slice(-40);
-  const rets = [];
-  const pairs = [];
+  /** @type {number[]} */ const rets = [];
+  /** @type {number[][]} */ const pairs = [];
   for (const [date, raw] of recent) {
     const bars = cleanBars(raw);
     const m = mkt ? mkt.get(date) : null;
@@ -144,7 +142,7 @@ function buildProfile(days, mkt = null) {
     }
   }
   if (rets.length < 200) return null;
-  const rms = (xs, cap = Infinity) => Math.sqrt(xs.reduce((a, x) => a + Math.min(x * x, cap), 0) / xs.length);
+  const rms = (/** @type {number[]} */ xs, /** @type {number} */ cap = Infinity) => Math.sqrt(xs.reduce((a, x) => a + Math.min(x * x, cap), 0) / xs.length);
   const s0 = rms(rets);
   const sigma = rms(rets, (5 * s0) ** 2);
   let beta = 1;
@@ -160,7 +158,7 @@ function buildProfile(days, mkt = null) {
     if (mm > 0) beta = Math.max(0.2, Math.min(2.5, 0.5 + 0.5 * (sm / mm)));
   }
   const last20 = days.slice(-20);
-  const ranges = [];
+  /** @type {number[]} */ const ranges = [];
   const vol = new Array(SESSION_BARS).fill(0);
   const vn = new Array(SESSION_BARS).fill(0);
   for (const [, raw] of last20) {
@@ -195,7 +193,7 @@ function buildProfile(days, mkt = null) {
  * PIT_EVERY sessions; null while too little history comes before (those sessions are not learned from).
  * @param cache a Map kept by the caller for one stock
  */
-function profileAt(days, d, mkt = null, cache = null) {
+function profileAt(/** @type {((string | Bar[])[])[]} */ days, /** @type {number} */ d, /** @type {Map<string, Float64Array> | null} */ mkt = null, /** @type {Map<number, ProfileOut> | null} */ cache = null) {
   const end = d - (d % PIT_EVERY);
   if (end <= 0) return null;
   if (cache && cache.has(end)) return cache.get(end);
@@ -205,8 +203,8 @@ function profileAt(days, d, mkt = null, cache = null) {
 }
 
 /** The market's 5-minute returns by date, as the average of many stocks' (a proxy for the index). Map date → Float64Array(75). */
-function marketFromStocks(perStock) {
-  const sum = new Map();
+function marketFromStocks(/** @type {(((string | Bar[])[])[])[]} */ perStock) {
+  /** @type {Map<string, { s: Float64Array, c: Float64Array }>} */ const sum = new Map();
   for (const days of perStock) {
     for (const [date, raw] of days) {
       const bars = cleanBars(raw);
@@ -219,7 +217,7 @@ function marketFromStocks(perStock) {
       }
     }
   }
-  const out = new Map();
+  /** @type {Map<string, Float64Array>} */ const out = new Map();
   for (const [date, m] of sum) {
     const a = new Float64Array(SESSION_BARS);
     for (let i = 0; i < SESSION_BARS; i += 1) a[i] = m.c[i] >= 10 ? m.s[i] / m.c[i] : NaN;
@@ -229,7 +227,7 @@ function marketFromStocks(perStock) {
 }
 
 /** The market's 5-minute returns of one day from an index's bars. */
-function marketFromBars(raw) {
+function marketFromBars(/** @type {Bar[]} */ raw) {
   const bars = cleanBars(raw);
   const a = new Float64Array(SESSION_BARS).fill(NaN);
   for (let i = 0; i < bars.length; i += 1) {
@@ -242,7 +240,7 @@ function marketFromBars(raw) {
 /* ============================================================================ what earlier sessions say about a day */
 
 /** What one whole session leaves behind: its close, high and low, each bar's return, and how far each bar's close stood from the open. */
-function dayStat(rawBars) {
+function dayStat(/** @type {Bar[]} */ rawBars) {
   const bars = cleanBars(rawBars);
   if (!bars.length) return null;
   const ret = new Float64Array(SESSION_BARS).fill(NaN);
@@ -265,9 +263,9 @@ function dayStat(rawBars) {
  * From the sessions BEFORE a day (oldest first; the day itself is never read, so nothing of it can leak into its own
  * inputs): yesterday's close, high and low; `noise` — the usual distance of the close from the open at each time of day
  * (up to 14 sessions, at least 4); `tod` — the average return of each 5-minute bar over the last 5 sessions (at least 3).
- * @param prev [dayStat, …]
+ * @param prev - [dayStat, …]
  */
-function priorContext(prev) {
+function priorContext(/** @type {PrevRow[]} */ prev) {
   const list = (prev || []).filter(Boolean);
   if (!list.length) return null;
   const last = list[list.length - 1];
@@ -304,14 +302,14 @@ function priorContext(prev) {
  * One row per finished bar of a session: the inputs `x` (as of that bar's close) and, when asked, the targets `y`
  * (NaN where the session ends first). Rows are taken every `stride` bars; the last bar is always kept when `last`.
  * @param bars  the session's bars so far (cleaned here)
- * @param ctx   { sigma, day, beta, vol[75], prevClose, prevDayRet, trend, mkt: Float64Array|null,
+ * @param ctx - { sigma, day, beta, vol[75], prevClose, prevDayRet, trend, mkt: Float64Array|null,
  *                prevHigh, prevLow, noise: Float64Array|null, tod: Float64Array|null }   (the last four from priorContext;
  *                an input whose context is missing stays at zero, which says nothing)
  */
-function dayRows(rawBars, ctx, { targets = true, stride = 1, last = false, needAll = true } = {}) {
+function dayRows(/** @type {Bar[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type {{ targets?: boolean, stride?: number, last?: boolean, needAll?: boolean }} */ { targets = true, stride = 1, last = false, needAll = true } = {}) {
   const bars = cleanBars(rawBars);
   const n = bars.length;
-  const rows = [];
+  /** @type {Row[]} */ const rows = [];
   if (!n) return rows;
   const sigma = ctx.sigma;
   const sigH = sigma * Math.sqrt(12);
@@ -330,10 +328,10 @@ function dayRows(rawBars, ctx, { targets = true, stride = 1, last = false, needA
   let lo = Infinity;
   let aG = 0;
   let aL = 0;
-  const closes = [];
-  const rets = [];
-  const absRets = [];
-  const clvs = [];
+  /** @type {number[]} */ const closes = [];
+  /** @type {number[]} */ const rets = [];
+  /** @type {number[]} */ const absRets = [];
+  /** @type {number[]} */ const clvs = [];
   let orH = -Infinity; // the opening range: the first 15 minutes
   let orL = Infinity;
   // for the researched inputs
@@ -346,7 +344,7 @@ function dayRows(rawBars, ctx, { targets = true, stride = 1, last = false, needA
   let mktCum = 0;
   let e9 = bars[0].c;
   let e21 = bars[0].c;
-  const side = []; // each close against VWAP: +1 above, −1 below
+  /** @type {number[]} */ const side = []; // each close against VWAP: +1 above, −1 below
   for (let i = 0; i < n; i += 1) {
     const b = bars[i];
     const prevC = i ? bars[i - 1].c : b.o;
@@ -409,7 +407,7 @@ function dayRows(rawBars, ctx, { targets = true, stride = 1, last = false, needA
       if (!ok && needAll) continue;
     }
     const x = new Float64Array(D);
-    const back = (nb) => {
+    const back = (/** @type {number} */ nb) => {
       const j = i - nb;
       const base = j >= 0 ? closes[j] : o0;
       return clip((b.c - base) / base / sigma, 6);
@@ -518,7 +516,7 @@ class Stats {
     this.yy = new Float64Array(T);
   }
 
-  add(x, y, w = 1) {
+  add(/** @type {Float64Array} */ x, /** @type {Float64Array} */ y, /** @type {number} */ w = 1) {
     this.n += 1;
     this.w += w;
     const xtx = this.xtx;
@@ -537,14 +535,14 @@ class Stats {
     }
   }
 
-  scale(f) {
+  scale(/** @type {number} */ f) {
     this.w *= f;
     for (let i = 0; i < this.xtx.length; i += 1) this.xtx[i] *= f;
     for (let i = 0; i < this.xty.length; i += 1) this.xty[i] *= f;
     for (let i = 0; i < this.yy.length; i += 1) this.yy[i] *= f;
   }
 
-  merge(o) {
+  merge(/** @type {Stats} */ o) {
     this.w += o.w;
     this.n += o.n;
     for (let i = 0; i < this.xtx.length; i += 1) this.xtx[i] += o.xtx[i];
@@ -554,11 +552,11 @@ class Stats {
   }
 
   toJSON() {
-    const rnd = (a) => Array.from(a, (v) => Math.round(v * 1e6) / 1e6);
+    const rnd = (/** @type {Float64Array} */ a) => Array.from(a, (v) => Math.round(v * 1e6) / 1e6);
     return { w: this.w, n: this.n, xtx: rnd(this.xtx), xty: rnd(this.xty), yy: rnd(this.yy) };
   }
 
-  static from(o) {
+  static from(/** @type {ToJSONOut} */ o) {
     const s = new Stats();
     if (!o || !Array.isArray(o.xtx) || o.xtx.length !== D * D || !Array.isArray(o.xty) || o.xty.length !== T * D) return s;
     s.w = o.w;
@@ -571,7 +569,7 @@ class Stats {
 }
 
 /** Solve A·w = b for a small dense A (Gauss–Jordan with partial pivoting). */
-function solve(A, b, n) {
+function solve(/** @type {Float64Array} */ A, /** @type {Float64Array} */ b, /** @type {number} */ n) {
   const M = new Float64Array(n * (n + 1));
   for (let i = 0; i < n; i += 1) {
     for (let j = 0; j < n; j += 1) M[i * (n + 1) + j] = A[i * n + j];
@@ -597,13 +595,13 @@ function solve(A, b, n) {
 }
 
 /** The weights of every target from the statistics: T arrays of D numbers, or null when there are too few rows. */
-function fit(stats, lambda = LAMBDA, minRows = MIN_ROWS, dims = D) {
+function fit(/** @type {Stats} */ stats, /** @type {number} */ lambda = LAMBDA, /** @type {number} */ minRows = MIN_ROWS, /** @type {number} */ dims = D) {
   if (!stats || stats.n < minRows) return null;
   // `dims` leading inputs only: the sums of a smaller model are a corner of the larger one's, so both come from one pass
   const A = new Float64Array(dims * dims);
   for (let a = 0; a < dims; a += 1) for (let b = a; b < dims; b += 1) A[a * dims + b] = A[b * dims + a] = stats.xtx[a * D + b];
   for (let a = 1; a < dims; a += 1) A[a * dims + a] += lambda * stats.w; // the intercept is not shrunk
-  const W = [];
+  /** @type {number[][]} */ const W = [];
   for (let k = 0; k < T; k += 1) {
     const w = solve(A, stats.xty.subarray(k * D, k * D + dims), dims);
     if (!w) return null;
@@ -625,10 +623,10 @@ const CANDIDATES = [
   { id: "setups", dims: D, lambda: LAMBDA, name: `all ${D - 1} inputs (with the researched set-ups)` },
   { id: "setups-shrunk", dims: D, lambda: LAMBDA * 10, name: `all ${D - 1} inputs (with the researched set-ups), shrunk harder` },
 ];
-const fitCandidates = (stats, minRows = MIN_ROWS) => CANDIDATES.map((c) => fit(stats, c.lambda, minRows, c.dims));
+const fitCandidates = (/** @type {Stats} */ stats, /** @type {number} */ minRows = MIN_ROWS) => CANDIDATES.map((c) => fit(stats, c.lambda, minRows, c.dims));
 
 /** Add to the evidence: each candidate's summed squared error on `rows`, per return horizon. */
-function arenaEvidence(acc, Ws, rows) {
+function arenaEvidence(/** @type {{ n: number, se: number[][] } | null} */ acc, /** @type {number[][][]} */ Ws, /** @type {Row[]} */ rows) {
   const a = acc || { n: 0, se: CANDIDATES.map(() => new Array(HORIZONS.length).fill(0)) };
   for (const row of rows) {
     a.n += 1;
@@ -645,8 +643,8 @@ function arenaEvidence(acc, Ws, rows) {
 }
 
 /** The champion's index: the least total squared error; the current one stays unless another is clearly ahead. */
-function chooseChampion(acc, Ws, current = -1) {
-  const total = (c) => (Ws[c] ? acc.se[c].reduce((x, y) => x + y, 0) : Infinity);
+function chooseChampion(/** @type {{ n: number, se: number[][] }} */ acc, /** @type {number[][][]} */ Ws, /** @type {number} */ current = -1) {
+  const total = (/** @type {number} */ c) => (Ws[c] ? acc.se[c].reduce((/** @type {number} */ x, /** @type {number} */ y) => x + y, 0) : Infinity);
   let best = 0;
   for (let c = 1; c < CANDIDATES.length; c += 1) if (total(c) < total(best)) best = c;
   if (current >= 0 && Ws[current] && current !== best && acc.n >= 500) {
@@ -656,7 +654,7 @@ function chooseChampion(acc, Ws, current = -1) {
   return best;
 }
 
-const dot = (w, x) => {
+const dot = (/** @type {number[] | Float64Array} */ w, /** @type {Float64Array} */ x) => {
   let s = 0;
   for (let i = 0; i < D; i += 1) s += w[i] * x[i];
   return s;
@@ -675,11 +673,11 @@ const TOUCH_MIN = 400; // rows behind a step before it is believed
 /** Per horizon of REACH, per side (0 above, 1 below), per tenth of stated chance: [rows, sum of the chances stated, touched]. */
 const emptyTouch = () => REACH.map(() => [0, 1].map(() => Array.from({ length: TOUCH_BINS }, () => [0, 0, 0])));
 /** The chance that the high (side 0) reaches z usual moves above, or the low (side 1) z below. @param z signed, in σ */
-function touchP(p, k, side, z, sd) {
+function touchP(/** @type {Float64Array} */ p, /** @type {number} */ k, /** @type {number} */ side, /** @type {number} */ z, /** @type {number} */ sd) {
   const i = HORIZONS.length + (side ? REACH.length : 0) + k;
   return side ? phi((z - Math.min(p[i], 0)) / sd) : 1 - phi((z - Math.max(p[i], 0)) / sd);
 }
-function touchAdd(touch, p, row, resSd, scale) {
+function touchAdd(/** @type {number[][][][]} */ touch, /** @type {Float64Array} */ p, /** @type {Row} */ row, /** @type {number[][]} */ resSd, /** @type {number} */ scale) {
   for (let k = 0; k < REACH.length; k += 1) {
     for (let side = 0; side < 2; side += 1) {
       const i = HORIZONS.length + (side ? REACH.length : 0) + k;
@@ -697,11 +695,11 @@ function touchAdd(touch, p, row, resSd, scale) {
   }
 }
 /** Older evidence fades, the new is added. */
-function touchMerge(old, add, keep = 0.97) {
+function touchMerge(/** @type {number[][][][] | null} */ old, /** @type {number[][][][]} */ add, /** @type {number} */ keep = 0.97) {
   return add.map((sides, k) => sides.map((bins, s) => bins.map((c, b) => c.map((v, j) => r2((old && old[k] ? old[k][s][b][j] : 0) * keep + v)))));
 }
 /** Steps from stated to real, never falling as the stated chance grows (pooled where neighbours disagree). null without evidence. */
-function touchSteps(bins) {
+function touchSteps(/** @type {number[][]} */ bins) {
   const st = bins.filter((c) => c[0] >= TOUCH_MIN).map((c) => ({ n: c[0], said: c[1] / c[0], real: c[2] / c[0] }));
   if (!st.length) return null;
   for (let i = 1; i < st.length; i += 1) {
@@ -715,18 +713,18 @@ function touchSteps(bins) {
 }
 const stepsOf = new WeakMap();
 /** What a stated chance has been worth. */
-function touchReal(touch, k, side, said) {
+function touchReal(/** @type {number[][][][]} */ touch, /** @type {number} */ k, /** @type {number} */ side, /** @type {number} */ said) {
   if (!touch || !touch[k]) return said;
   const bins = touch[k][side];
   if (!stepsOf.has(bins)) stepsOf.set(bins, touchSteps(bins));
   const st = stepsOf.get(bins);
   if (!st) return said;
-  const j = Math.max(1, st.findIndex((x) => x.said >= said));
+  const j = Math.max(1, st.findIndex((/** @type {TouchStep} */ x) => x.said >= said));
   const [a, b] = [st[j - 1], st[j]];
   return b.said > a.said ? a.real + ((said - a.said) / (b.said - a.said)) * (b.real - a.real) : b.real;
 }
 /** The table for a report: for 15 and 30 minutes, what was said and what came. */
-function touchTable(touch) {
+function touchTable(/** @type {number[][][][]} */ touch) {
   return [3, 6].map((h) => {
     const k = REACH.indexOf(h);
     const bins = Array.from({ length: TOUCH_BINS }, (_, b) => [0, 1].reduce((a, s) => a.map((v, j) => v + touch[k][s][b][j]), [0, 0, 0])).filter((c) => c[0] >= TOUCH_MIN);
@@ -769,11 +767,11 @@ const SEGMENTS = ["open", "mid", "close"];
    part's unseen rows, over the width that held 70% of them all. The stated chance uses the same spread. A part's rows come
    from few sessions, so the factor is drawn a quarter of the way back to 1; and every evening moves it a little. */
 const PARTS = [1, 3, 6, 12, 36, 63, SESSION_BARS]; // the bar after which each part ends: 9:20, 9:30, 9:45, 10:15, 12:15, 2:30, the close
-const partOf = (slot) => Math.max(0, PARTS.findIndex((end) => slot < end));
+const partOf = (/** @type {number} */ slot) => Math.max(0, PARTS.findIndex((end) => slot < end));
 /** The factor on the spread of horizon k at this bar: 1 without a table, or for a model of an older recipe. */
-const partScale = (bandT, k, slot) => (Array.isArray(bandT) && bandT[k] && num(bandT[k][partOf(slot)]) ? bandT[k][partOf(slot)] : 1);
+const partScale = /** @param {number[][] | null | undefined} bandT @param {number} k @param {number} [slot] */ (bandT, k, slot) => (Array.isArray(bandT) && bandT[k] && num(bandT[k][partOf(slot)]) ? bandT[k][partOf(slot)] : 1);
 /** The factors, [horizon][part], from an evaluation's |miss| ÷ spread by part (ev.zp). */
-function bandTOf(ev, z70) {
+function bandTOf(/** @type {EmptyEvalOut} */ ev, /** @type {number[]} */ z70) {
   return HORIZONS.map((_, k) =>
     PARTS.map((__, g) => {
       const z = ev.zp[k][g];
@@ -784,7 +782,7 @@ function bandTOf(ev, z70) {
   );
 }
 /** The evening's gentle step: a part that held fewer than the day as a whole is widened, one that held more is narrowed. */
-function bandTStep(bandT, ev) {
+function bandTStep(/** @type {number[][]} */ bandT, /** @type {EmptyEvalOut} */ ev) {
   return bandT.map((row, k) =>
     row.map((f, g) => {
       const [n, held] = ev.held[k][g];
@@ -799,16 +797,16 @@ const SEG_MIN_ROWS = 6000;
    four periods ending October to December 2026: worse at 10 to 30 minutes in all four). Not zero: the evening's learning
    multiplies it, and could never bring it back. */
 const MIN_SLOPE = 0.02;
-const slopeOf = (x) => Math.max(MIN_SLOPE, Math.min(1.5, x));
+const slopeOf = (/** @type {number} */ x) => Math.max(MIN_SLOPE, Math.min(1.5, x));
 const MIN_GAIN = 0.002; // an expert must cut the squared error by at least 0.2% to be used at all
 /** Which part of the day a 5-minute slot belongs to: 0 the first hour, 2 from 2:00 PM, 1 between. */
-const segOf = (slot) => (slot < 12 ? 0 : slot >= 57 ? 2 : 1);
+const segOf = (/** @type {number} */ slot) => (slot < 12 ? 0 : slot >= 57 ? 2 : 1);
 
 /**
  * The model's call for one row: for each target, the standardised prediction. `seg` = { W, alpha } blends in an expert;
  * `mult` is the stock's own scale for the return horizons (how much this stock really follows such a call; 1 = as called).
  */
-function predictRow(W, x, slope = null, seg = null, mult = 1) {
+function predictRow(/** @type {(number[] | Float64Array)[]} */ W, /** @type {Float64Array} */ x, /** @type {number[] | Float64Array | null} */ slope = null, /** @type {{ W: number[][], alpha: number[] } | null} */ seg = null, /** @type {number} */ mult = 1) {
   const out = new Float64Array(T);
   for (let k = 0; k < T; k += 1) {
     let p = dot(W[k], x);
@@ -824,9 +822,14 @@ function predictRow(W, x, slope = null, seg = null, mult = 1) {
    slowly), and its scale is their ratio pulled towards 1 until the record is long: scale = (Σ call·outcome + K) / (Σ call² + K).
    It is used only while forecasts made WITH the scales miss less than forecasts without them — counted every evening. */
 const SCALE_K = 5;
-const stockScaleOf = (rec) => (rec && rec.pp > 0 ? Math.max(0.4, Math.min(1.6, (rec.pa + SCALE_K) / (rec.pp + SCALE_K))) : 1);
+const stockScaleOf = (/** @type {{ pp: number, pa: number }} */ rec) => (rec && rec.pp > 0 ? Math.max(0.4, Math.min(1.6, (rec.pa + SCALE_K) / (rec.pp + SCALE_K))) : 1);
 
-/** The expert for a row's part of the day, from a model's (or a training run's) experts. */
+/**
+ * The expert for a row's part of the day, from a model's (or a training run's) experts.
+ * @param {Segs | null | undefined} segs
+ * @param {number} slot
+ * @returns {{ W: number[][], alpha: number[] } | null}
+ */
 function segFor(segs, slot) {
   if (!segs || !segs.W || !segs.alpha) return null;
   const w = segs.W[segOf(slot)];
@@ -834,7 +837,7 @@ function segFor(segs, slot) {
 }
 
 /** Evidence for each alpha: the summed squared error per target of  pooled + alpha × (expert − pooled)  on `rows`. */
-function alphaEvidence(acc, W, Wseg, rows) {
+function alphaEvidence(/** @type {{ n: number, se: number[][] } | null} */ acc, /** @type {number[][]} */ W, /** @type {(number[][] | null)[]} */ Wseg, /** @type {Row[]} */ rows) {
   const a = acc || { n: 0, se: Array.from({ length: T }, () => new Array(ALPHAS.length).fill(0)) };
   for (const row of rows) {
     const ws = Wseg ? Wseg[segOf(row.s)] : null;
@@ -852,9 +855,9 @@ function alphaEvidence(acc, W, Wseg, rows) {
 }
 
 /** The alpha each target has earned: the best one, or 0 when the best is not clearly better than the pooled model alone. */
-function chooseAlpha(acc) {
+function chooseAlpha(/** @type {{ n: number, se: number[][] }} */ acc) {
   if (!acc || acc.n < 2000) return new Array(T).fill(0);
-  return acc.se.map((row) => {
+  return acc.se.map((/** @type {number[]} */ row) => {
     let best = 0;
     for (let i = 1; i < row.length; i += 1) if (row[i] < row[best]) best = i;
     return row[0] > 0 && (row[0] - row[best]) / row[0] >= MIN_GAIN ? ALPHAS[best] : 0;
@@ -865,7 +868,7 @@ function chooseAlpha(acc) {
  * Score a model on rows: direction, miss against "no move", the band, the stated-probability table and the residuals
  * by regime. `resSd` (T×BUCKETS) is needed for probabilities and bands; without it only residuals are gathered.
  */
-function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandScale = 1, keepZ = true, every = 1, segs = null, scales = null, bandK = null, bandT = null, temp = null, liveP = false } = {}) {
+function scoreRows(/** @type {EmptyEvalOut} */ ev, /** @type {number[][]} */ W, /** @type {Row[]} */ rows, /** @type {ScoreRowsArgs} */ { resSd = null, z70 = null, slope = null, bandScale = 1, keepZ = true, every = 1, segs = null, scales = null, bandK = null, bandT = null, temp = null, liveP = false } = {}) {
   // `bandT` (recipe 4): the factor by time of day. `bandK` (recipe 2): one band width per horizon in place of the one `bandScale`. `liveP`: the stated chance exactly as the
   // live forecast states it — Φ(temperature × move ÷ (spread × band width)) — so the table of stated chances is the screen's own.
   let c = 0;
@@ -924,7 +927,7 @@ function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandSc
 }
 
 /** Residual spread by regime, from an evaluation: T × BUCKETS of standard deviations (σ units). */
-function resSdOf(ev, prior = null) {
+function resSdOf(/** @type {EmptyEvalOut} */ ev, /** @type {null} */ prior = null) {
   return ev.res.map((row, k) =>
     row.map(([n, ss], b) => {
       if (n >= 200) return Math.sqrt(ss / n);
@@ -934,7 +937,7 @@ function resSdOf(ev, prior = null) {
 }
 
 /** The width of the band: the 70th percentile of |residual|/sd, per target. */
-function z70Of(ev) {
+function z70Of(/** @type {EmptyEvalOut} */ ev) {
   return ev.zs.map((z) => {
     if (z.length < 200) return 1.04;
     const s = [...z].sort((a, b) => a - b);
@@ -949,7 +952,7 @@ function z70Of(ev) {
    (a temperature below 1 makes the calls humbler; above 1, bolder). 1 stays unless another is clearly better, and the
    evidence is added to every evening, fading slowly. */
 /** Add to the evidence: each temperature's log loss per return horizon on `rows`, with the spread the live forecast uses. */
-function tempEvidence(acc, W, rows, { resSd, bandK = null, bandT = null, bandScale = 1, slope = null, segs = null, scales = null } = {}) {
+function tempEvidence(/** @type {{ n: number, ll: number[][] } | null} */ acc, /** @type {number[][]} */ W, /** @type {Row[]} */ rows, /** @type {TempEvidenceArgs} */ { resSd, bandK = null, bandT = null, bandScale = 1, slope = null, segs = null, scales = null } = {}) {
   const a = acc || { n: 0, ll: HORIZONS.map(() => TEMPS.map(() => 0)) };
   if (!resSd) return a;
   for (const row of rows) {
@@ -974,10 +977,10 @@ function tempEvidence(acc, W, rows, { resSd, bandK = null, bandT = null, bandSca
 }
 
 /** The temperature each horizon has earned: the best on the evidence, or 1 when the best is not clearly better than 1. */
-function chooseTemp(acc) {
+function chooseTemp(/** @type {{ n: number, ll: number[][] }} */ acc) {
   const one = TEMPS.indexOf(1);
   if (!acc || acc.n < 2000) return HORIZONS.map(() => 1);
-  return acc.ll.map((row) => {
+  return acc.ll.map((/** @type {number[]} */ row) => {
     let best = one;
     for (let i = 0; i < row.length; i += 1) if (row[i] < row[best]) best = i;
     return row[one] > 0 && (row[one] - row[best]) / row[one] >= MIN_GAIN ? TEMPS[best] : 1;
@@ -985,7 +988,7 @@ function chooseTemp(acc) {
 }
 
 /** Plain numbers for a screen from an evaluation. */
-function summariseEval(ev) {
+function summariseEval(/** @type {EmptyEvalOut} */ ev) {
   return HORIZONS.map((h, k) => ({
     h,
     minutes: h * 5,
@@ -1003,15 +1006,15 @@ function summariseEval(ev) {
 /* ============================================================================ the forecast for now */
 
 /**
- * The forecast from the last finished bar. @param model { W, resSd, z70, slope, bandScale, grades }
- * @param opts { bias (σ units, per stock), tilt (σ units added to the moves), tilts (σ units, one per horizon), levels: [{ name, price }] }
- * @returns { anchor: { t, end, price }, sigma, horizons: { [h]: {...} }, reach, levels } or null
+ * The forecast from the last finished bar. @param model - { W, resSd, z70, slope, bandScale, grades }
+ * @param opts - { bias (σ units, per stock), tilt (σ units added to the moves), tilts (σ units, one per horizon), levels: [{ name, price }] }
+ * Returns { anchor: { t, end, price }, sigma, horizons: { [h]: {...} }, reach, levels } or null
  */
-function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, levels = [], stockScale = 1 } = {}) {
+function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type {ModelOut} */ model, /** @type {{ bias?: number[], tilt?: number, tilts?: number[] | null, levels?: { name: string, price: number }[], stockScale?: number }} */ { bias = 0, tilt = 0, tilts = null, levels = [], stockScale = 1 } = {}) {
   // `bias` may be one number for every horizon, or one per horizon (the stock's own correction is learned for 5 and 15 minutes apart)
-  const biasAt = (k) => (Array.isArray(bias) ? (num(bias[k]) ? bias[k] : 0) : bias);
+  const biasAt = (/** @type {number} */ k) => (Array.isArray(bias) ? (num(bias[k]) ? bias[k] : 0) : bias);
   if (!model || !model.W) return null;
-  const rows = dayRows(rawBars, ctx, { targets: false, last: true, stride: 1000 }).filter((r, i, a) => i === a.length - 1);
+  const rows = dayRows(rawBars, ctx, { targets: false, last: true, stride: 1000 }).filter((/** @type {Row} */ r, /** @type {number} */ i, /** @type {Row[]} */ a) => i === a.length - 1);
   if (!rows.length) return null;
   const row = rows[0];
   const slope = model.slope || null;
@@ -1022,7 +1025,7 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
   const sg = row.sigma;
   const price = row.price;
   const left = closeOf(ctx) - 1 - row.s; // bars of continuous trading after this one that the session still has
-  const horizons = {};
+  /** @type {Record<string, Horizon>} */ const horizons = {};
   for (let k = 0; k < HORIZONS.length; k += 1) {
     const h = HORIZONS[k];
     if (h > left) continue;
@@ -1051,7 +1054,7 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
       z: r4(zk), // the band's half-width in spreads (the live-price update, market/nowcast.js, keeps the band's coverage)
     };
   }
-  const reach = {};
+  /** @type {Record<string, Reach>} */ const reach = {};
   for (let k = 0; k < REACH.length; k += 1) {
     const h = REACH[k];
     if (h > left) continue;
@@ -1069,7 +1072,7 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
     };
   }
   // the chance of touching a level within 15 and 30 minutes: the high reaches it, or the low does
-  const touch = [];
+  /** @type {Level[]} */ const touch = [];
   for (const lv of levels) {
     if (!lv || !num(lv.price) || lv.price <= 0) continue;
     const z = (lv.price / price - 1) / sg;
@@ -1104,10 +1107,10 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
  * `leadMinutes` 2.5 gives the 5-minute headline: the first bar end at least 2½ minutes away, so it is always
  * between 2½ and 7½ minutes ahead (the bar now forming, or the next when this one is nearly over).
  */
-function headline(fc, nowMs, leadMinutes = 15) {
+function headline(/** @type {Fc} */ fc, /** @type {number} */ nowMs, /** @type {number} */ leadMinutes = 15) {
   if (!fc) return null;
   const need = nowMs + leadMinutes * 60000;
-  let pick = null;
+  /** @type {Horizon | null} */ let pick = null;
   for (const h of HORIZONS) {
     const x = fc.horizons[h];
     if (!x) continue;
@@ -1119,7 +1122,7 @@ function headline(fc, nowMs, leadMinutes = 15) {
 }
 
 /** How sure the call is, as a word and a probability of the side it favours. */
-function callOf(h) {
+function callOf(/** @type {HeadlineOut} */ h) {
   if (!h) return { word: "NO READING", side: null, p: null, grade: "none" };
   const side = h.pUp >= 0.5 ? "up" : "down";
   const p = Math.max(h.pUp, 1 - h.pUp);
@@ -1130,10 +1133,10 @@ function callOf(h) {
 
 /* ============================================================================ the record: scoring a forecast made earlier */
 
-/** Fill a stored forecast with what happened. @param rec { anchorEnd, price, horizons, sigma } @param bars the session's bars */
-function settle(rec, rawBars) {
+/** Fill a stored forecast with what happened. @param rec - { anchorEnd, price, horizons, sigma } @param bars the session's bars */
+function settle(/** @type {Rec} */ rec, /** @type {Bar[]} */ rawBars) {
   const bars = cleanBars(rawBars);
-  const out = {};
+  /** @type {Record<string, Shape2>} */ const out = {};
   const anchor = rec.price;
   for (const [hs, f] of Object.entries(rec.horizons || {})) {
     const h = Number(hs);
@@ -1170,7 +1173,7 @@ function settle(rec, rawBars) {
  * calls have no lean, so the screen said "14 of 20 correct" of a forecaster that is right about the side one time in two.
  * @param f the forecast for a horizon { price, low, high, pct, pUp }   @param a what happened (from settle)
  */
-function verdictOf(f, a) {
+function verdictOf(/** @type {Horizon} */ f, /** @type {Shape2} */ a) {
   if (!f || !a) return null;
   const p = Math.max(f.pUp, 1 - f.pUp);
   const lean = p >= NO_EDGE;
@@ -1190,3 +1193,40 @@ module.exports = {
   PARTS, partOf, partScale, bandTOf, bandTStep, SEGMENTS, ALPHAS, SEG_MIN_ROWS, segOf, segFor, alphaEvidence, chooseAlpha,
   BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, stockScaleOf, MIN_GAIN, MIN_SLOPE, slopeOf,
   forecastFrom, headline, callOf, settle, verdictOf, };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../horizon").EvidenceOut} EvidenceOut */
+/** @typedef {import("../horizon").FlowForRead} FlowForRead */
+/** @typedef {import("../horizon").ModelOut} ModelOut */
+/** @typedef {import("../horizon").ModelSegEvidence} ModelSegEvidence */
+/** @typedef {import("../horizon").TodayBarsTodayRow} TodayBarsTodayRow */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./flow").BookNowLean} BookNowLean */
+/** @typedef {NonNullable<ReturnType<typeof headline>>} HeadlineOut */
+/** @typedef {NonNullable<ReturnType<typeof cleanBars>>[number]} CleanBar */
+/** @typedef {NonNullable<ReturnType<Stats["toJSON"]>> & { days?: number, maePct?: number, flatMaePct?: number, betterPct?: number, insidePct?: number, directionPct?: number, directionN?: number, trend?: { earlierMaePct: number, laterMaePct: number } | null, universe?: number, scored?: number, excluded?: number, ms?: number }} ToJSONOut */
+/** @typedef {NonNullable<ReturnType<typeof summariseEval>>[number]} SummariseEvalRow */
+/** @typedef {NonNullable<ReturnType<typeof buildProfile>>} ProfileOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyEval>>} EmptyEvalOut */
+/** @typedef {NonNullable<ReturnType<typeof touchTable>>[number]} TouchTableRow */
+/** @typedef {NonNullable<ReturnType<typeof callOf>>} CallOfOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof summariseEval>>[number]["bins"]>[number]} SummariseEvalRowBin */
+/** @typedef {{ sigma: number, day: number, beta: number, vol: number[], prevClose: number, prevDayRet: number | null, trend: number, mkt: Float64Array | null, prevHigh?: number, prevLow?: number, noise?: Float64Array, tod?: Float64Array, closeSlot?: number }} Ctx */
+/** @typedef {{ close: number, high: number, low: number, ret: Float64Array, abs: Float64Array }} PrevRow */
+/** @typedef {{ s: number, t: number, price: number, sigma: number, x: Float64Array, y: Float64Array | null, bucket: number, hi: number, lo: number, vwap: number, sym?: string, date?: string, p?: Float64Array }} Row */
+/** @typedef {NonNullable<ReturnType<typeof touchSteps>>[number]} TouchStep */
+/** @typedef {{ W: (number[][] | null)[], alpha: number[], stats?: ToJSONOut[], evidence?: ModelSegEvidence }} Segs */
+/** @typedef {{ resSd?: number[][] | null, z70?: number[] | null, slope?: number[] | Float64Array | null, bandScale?: number, keepZ?: boolean, every?: number, segs?: { W: (number[][] | null)[], alpha: number[] } | null, scales?: Record<string, number> | null, bandK?: number[] | null, bandT?: number[][] | null, temp?: number[] | null, liveP?: boolean }} ScoreRowsArgs */
+/** @typedef {{ resSd: number[][], bandK?: number[] | null, bandT?: number[][] | null, bandScale?: number, slope?: number[] | Float64Array | null, segs?: { W: (number[][] | null)[], alpha: number[] } | null, scales?: string | null }} TempEvidenceArgs */
+/** @typedef {{ anchor?: Anchor, sigma?: number, bucket?: number, x?: Shape, horizons: Record<string, Horizon>, reach: Record<string, Reach>, levels?: Level[], day?: { high: number, low: number, vwap: number }, at: number, price?: number, anchorAt?: number, anchorPrice?: number, elapsedMin?: number, moveSincePct?: number }} Fc */
+/** @typedef {{ t: number, end: number, price: number, slot: number }} Anchor */
+/** @typedef {{ r1: number, r3: number, r6: number, r12: number, fromOpen: number, gap: number, vwap: number, pos: number, rsi: number, vol: number, volDir: number, vnow: number, tOpen: number, tClose: number, m3: number, m6: number, prevDay: number, trend: number, clv: number, clv3: number, wick: number, z20: number, orb: number, r1sq: number, rsiX: number, dHigh: number, dLow: number, orb5: number, noise: number, mom30: number, tod1: number, tod3: number, rs: number, ema: number, er: number, pivot: number, pdx: number, cpr: number, gapGo: number, vwSide: number, sqz: number }} Shape */
+/** @typedef {{ h?: number, minutes?: number, at?: number, pct: number, price: number, low: number, high: number, pUp: number, sd?: number, z?: number, fromClosePct?: number, share?: number, coef?: { a: number, b: number, v: number }, notes?: Note[] }} Horizon */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ h: number, minutes: number, up: { pct: number, price: number, sd: number }, down: { pct: number, price: number, sd: number } }} Reach */
+/** @typedef {{ name: string, price: number, side: string, distPct: number, p15: number, p30: number }} Level */
+/** @typedef {{ id: string, date: string, symbol: string, anchorEnd: number, madeAt?: string, price: number, sigma?: number, bucket?: number, horizons: Record<string, Horizon>, reach?: Record<string, { up: number, down: number }>, evidence?: EvidenceOut, tilt?: number, bias?: number, bias1?: number, flowTilt?: number, flowTilt1?: number, flow?: Flow | null, settled?: boolean, actual?: null, kind?: string }} Rec */
+/** @typedef {{ read?: FlowForRead, on?: boolean, tilts?: number[] | null, gain?: number | null, evidence?: number, at: string, buyShare?: number, imb?: number, oi15Pct?: number, position?: string, inUse?: boolean, tilt?: number, gain15?: number | null, scored?: number, available?: boolean, pressure?: number, label?: string, buyTotal?: number, sellTotal?: number, deltaRatio60Pct?: number, volume60?: number, lean?: BookNowLean, wall?: null, spread?: number, bid?: number, ask?: number, spreadTicks?: number, snapshot?: () => unknown }} Flow */
+/** @typedef {{ price: number, pct: number, high: number, low: number, miss: number, inBand: boolean, right: boolean }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof dayStat>>} DayStatOut */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, s: number }} OutRow */

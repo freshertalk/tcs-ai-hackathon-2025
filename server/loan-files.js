@@ -14,7 +14,7 @@ const PDF_PAGES = 120; // a loan agreement can be long
 const SCAN_PAGES = 40; // scanned pages of one file that are offered for reading
 
 class LoanFileError extends Error {
-  constructor(message, code = "unreadable", status = 422) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "unreadable", /** @type {number} */ status = 422) {
     super(message);
     this.code = code;
     this.status = status;
@@ -22,10 +22,10 @@ class LoanFileError extends Error {
 }
 
 /** CSV (or tab-separated) as rows, quotes honoured. */
-function csvRows(text) {
+function csvRows(/** @type {string} */ text) {
   const sep = (text.split("\n", 5).join("\n").match(/\t/g) || []).length > 4 ? "\t" : ",";
-  const rows = [];
-  let row = [];
+  /** @type {string[][]} */ const rows = [];
+  /** @type {string[]} */ let row = [];
   let cell = "";
   let quoted = false;
   for (let i = 0; i < text.length && rows.length < 5000; i += 1) {
@@ -56,7 +56,7 @@ function csvRows(text) {
 }
 
 /** What a file that cannot be read may still be kept as: a paper or a picture, never a program or a web page. */
-function keepable(name, buf) {
+function keepable(/** @type {string} */ name, /** @type {Buffer} */ buf) {
   const what = sniff(buf);
   const ext = (String(name).match(/\.([A-Za-z0-9]+)$/) || [])[1] || "";
   if (what.startsWith("image/")) return { kind: "image", mime: what };
@@ -66,14 +66,15 @@ function keepable(name, buf) {
 }
 
 const MIME = { pdf: "application/pdf", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", csv: "text/csv", text: "text/plain" };
-const cleanName = (n) => String(n || "document").replace(/[\\/\r\n\t"<>|:*?\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "document";
+const cleanName = (/** @type {string} */ n) => String(n || "document").replace(/[\\/\r\n\t"<>|:*?\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "document";
 
 /**
- * @returns { kind: "pdf" | "xlsx" | "csv" | "text" | "docx" | "image", name, mime, size, rows, text, pages, note, locked,
+ * Returns { kind: "pdf" | "xlsx" | "csv" | "text" | "docx" | "image", name, mime, size, rows, text, pages, note, locked,
  *            image?: { mediaType, data } }
  * @throws LoanFileError — code "password" when the PDF needs (another) password
+ * @returns {ReadLoanFileResult}
  */
-function readLoanFile(nameIn, buf, { password = "" } = {}) {
+function readLoanFile(/** @type {string} */ nameIn, /** @type {Buffer} */ buf, /** @type {{ password?: string }} */ { password = "" } = {}) {
   const name = cleanName(nameIn);
   if (!Buffer.isBuffer(buf) || !buf.length) throw new LoanFileError(`${name} is empty.`, "empty", 400);
   if (buf.length > MAX_BYTES) throw new LoanFileError(`${name} is larger than ${Math.round(MAX_BYTES / 1048576)} MB. Upload a smaller file, or only the pages that matter.`, "too_large", 413);
@@ -137,8 +138,9 @@ function readLoanFile(nameIn, buf, { password = "" } = {}) {
  * The same, for keeping: a scanned, old-format or unreadable paper comes back as it is, marked `unread` with the reason,
  * so it can be saved with its loan and viewed later. A password-protected one does so only when `keep` says to leave it
  * closed (otherwise its password is asked for).
+ * @returns {ReadLoanFileResult}
  */
-function readOrKeep(nameIn, buf, { password = "", keep = false } = {}) {
+function readOrKeep(/** @type {string} */ nameIn, /** @type {Buffer} */ buf, /** @type {{ password?: string, keep?: boolean }} */ { password = "", keep = false } = {}) {
   try {
     return readLoanFile(nameIn, buf, { password });
   } catch (err) {
@@ -153,3 +155,9 @@ function readOrKeep(nameIn, buf, { password = "", keep = false } = {}) {
 }
 
 module.exports = { readLoanFile, readOrKeep, csvRows, cleanName, LoanFileError, MAX_BYTES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./pdf-pictures").DescribeOut} DescribeOut */
+/** @typedef {NonNullable<ReturnType<typeof readLoanFile>> & { unread?: string }} ReadLoanFileOut */
+/** @typedef {NonNullable<ReturnType<typeof readOrKeep>>} ReadOrKeepOut */
+/** @typedef {{ name: string, size: number, pages: number, note: string, locked: boolean, kind: string, mime: string, rows: string[][], text: string, scans?: { page: number, picture: DescribeOut }[], image?: undefined, unread?: string }} ReadLoanFileResult */

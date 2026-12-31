@@ -58,29 +58,26 @@ const RULES = {
   seeds: 8,
 };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
+const { num, z2: r2, z3: r3, z1: r1 } = require("../figures");
 const { istDate: dateOf, istMin: minOf } = require("./istclock");
-const exitMemo = new Map();
-const exitOf = (date) => {
+/** @type {Map<string, number>} */ const exitMemo = new Map();
+const exitOf = (/** @type {string} */ date) => {
   if (!exitMemo.has(date)) exitMemo.set(date, exitMinFor(date));
   return exitMemo.get(date);
 };
 
 /** A rough stand-in for the charges when the caller hands none in (about 0.1% of the turnover). */
-const roughCost = (entry, exit, qty) => 0.0005 * (entry + exit) * qty;
+const roughCost = (/** @type {number} */ entry, /** @type {number} */ exit, /** @type {number} */ qty) => 0.0005 * (entry + exit) * qty;
 
 /** Park–Miller: the coin repeats run after run. */
-function rng(seed) {
+function rng(/** @type {number} */ seed) {
   let s = seed % 2147483647;
   if (s <= 0) s += 2147483646;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
 /** Clean, sorted bars with their IST date and minute. */
-function frame(bars) {
+function frame(/** @type {Bar[]} */ bars) {
   const b = (bars || []).filter((x) => x && num(x.t) && num(x.o) && num(x.h) && num(x.l) && num(x.c) && x.c > 0).sort((a, z) => a.t - z.t);
   return { b, n: b.length, day: b.map((x) => dateOf(x.t)), min: b.map((x) => minOf(x.t)) };
 }
@@ -88,12 +85,12 @@ function frame(bars) {
 /**
  * Trade a stock's calls under the bench's rules.
  * @param F        frame(bars)
- * @param signals  [{ i, side: "long"|"short", stop, target?, rr?, key? }] — i is the bar whose close made the call
- * @returns { trades: [{ symbol, engine, date, min, at, outMin (the bar of the exit), side, how, R, grossR, costR, mfeR }], skipped }
+ * @param signals - [{ i, side: "long"|"short", stop, target?, rr?, key? }] — i is the bar whose close made the call
+ * Returns { trades: [{ symbol, engine, date, min, at, outMin (the bar of the exit), side, how, R, grossR, costR, mfeR }], skipped }
  */
-function simulate(F, signals, { symbol = "", engine = "", cost = roughCost, slipPct = RULES.slipPct, notional = RULES.notional } = {}) {
-  const trades = [];
-  const taken = new Set();
+function simulate(/** @type {FrameOut} */ F, /** @type {Signal[]} */ signals, /** @type {{ symbol?: string, engine?: string, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, notional?: number }} */ { symbol = "", engine = "", cost = roughCost, slipPct = RULES.slipPct, notional = RULES.notional } = {}) {
+  /** @type {Trade[]} */ const trades = [];
+  /** @type {Set<string>} */ const taken = new Set();
   let skipped = 0;
   const slip = slipPct / 100;
   const list = [...(signals || [])].sort((a, z) => a.i - z.i);
@@ -164,7 +161,7 @@ function simulate(F, signals, { symbol = "", engine = "", cost = roughCost, slip
 }
 
 /** The same moments and stop distances, sides drawn by a coin. */
-function coinSignals(F, signals, seed) {
+function coinSignals(/** @type {FrameOut} */ F, /** @type {Signal[]} */ signals, /** @type {number} */ seed) {
   const next = rng(seed);
   return (signals || []).map((s) => {
     const ref = F.b[s.i].c;
@@ -178,7 +175,7 @@ function coinSignals(F, signals, seed) {
 /* ============================================================ the figures */
 
 /** Wilson's 95% range for a share. */
-function wilson(k, n) {
+function wilson(/** @type {number} */ k, /** @type {number} */ n) {
   if (!n) return [null, null];
   const z = 1.96;
   const p = k / n;
@@ -195,7 +192,7 @@ function wilson(k, n) {
 function newAcc() {
   return { days: new Map(), stocks: new Set(), skipped: 0 };
 }
-function addTrades(acc, trades) {
+function addTrades(/** @type {NewAccOut} */ acc, /** @type {Trade[]} */ trades) {
   for (const t of trades || []) {
     let d = acc.days.get(t.date);
     if (!d) acc.days.set(t.date, (d = { n: 0, won: 0, sum: 0, gw: 0, gl: 0, falseN: 0, stop: 0, target: 0, time: 0 }));
@@ -211,17 +208,20 @@ function addTrades(acc, trades) {
   }
   return acc;
 }
-const accOf = (trades) => addTrades(newAcc(), trades);
+const accOf = (/** @type {{ symbol: string, date: string, R: number, how: string, mfeR: number }[]} */ trades) => addTrades(newAcc(), trades);
 
-/** The core figures, from the day sums of the sessions in [from, to) (both optional). */
-function core(acc, { from = null, to = null } = {}) {
+/**
+ * The core figures, from the day sums of the sessions in [from, to) (both optional).
+ * @returns {CoreResult}
+ */
+function core(/** @type {NewAccOut} */ acc, /** @type {{ from?: string | null, to?: string | null }} */ { from = null, to = null } = {}) {
   const dates = [...acc.days.keys()].filter((d) => (!from || d >= from) && (!to || d < to)).sort();
-  const T = { n: 0, won: 0, sum: 0, gw: 0, gl: 0, falseN: 0, stop: 0, target: 0, time: 0 };
+  /** @type {Record<string, number>} */ const T = { n: 0, won: 0, sum: 0, gw: 0, gl: 0, falseN: 0, stop: 0, target: 0, time: 0 };
   let peak = 0;
   let run = 0;
   let dd = 0;
-  const totals = [];
-  const byMonth = new Map();
+  /** @type {number[]} */ const totals = [];
+  /** @type {Map<string, { month: string, n: number, totalR: number }>} */ const byMonth = new Map();
   for (const date of dates) {
     const d = acc.days.get(date);
     for (const k of Object.keys(T)) T[k] += d[k];
@@ -264,19 +264,20 @@ function core(acc, { from = null, to = null } = {}) {
 }
 
 /** The date at which the latest 30% of the sessions begins. */
-function cutOf(dates, split = RULES.split) {
+function cutOf(/** @type {string[]} */ dates, /** @type {number} */ split = RULES.split) {
   const all = [...new Set(dates)].sort();
   if (all.length < 2) return null;
   return all[Math.min(all.length - 1, Math.floor(all.length * split))];
 }
 
 /** Everything for one engine: its figures, its two parts, its coin, and the verdict in words. */
-function judge(acc, coinAcc, { cut = null } = {}) {
+function judge(/** @type {NewAccOut} */ acc, /** @type {NewAccOut} */ coinAcc, /** @type {{ cut?: string | null }} */ { cut = null } = {}) {
   const all = core(acc);
   const earlier = cut ? core(acc, { to: cut }) : { n: 0 };
   const latest = cut ? core(acc, { from: cut }) : { n: 0 };
   const coin = coinAcc ? core(coinAcc) : { n: 0 };
-  const strip = (x) => {
+  /** @returns {CoreResult} */
+  const strip = (/** @type {CoreOut} */ x) => {
     if (!x || !x.n) return { n: 0 };
     const { months, ...rest } = x;
     void months;
@@ -303,7 +304,7 @@ function judge(acc, coinAcc, { cut = null } = {}) {
 /* ============================================================ many engines tested at once (4 Dec 2026) */
 
 /** One-sided p-value of a Student t with df degrees of freedom (a close approximation; exact enough for a verdict). */
-function pOfT(t, df) {
+function pOfT(/** @type {number | null} */ t, /** @type {number} */ df) {
   if (!num(t) || !(df > 0)) return null;
   const z = (t * (1 - 1 / (4 * df))) / Math.sqrt(1 + (t * t) / (2 * df));
   // the normal tail (Abramowitz & Stegun 26.2.17)
@@ -317,13 +318,13 @@ function pOfT(t, df) {
  * Holm's step-down rule over a family of tests: with 20 engines judged at t ≥ 2, about one could pass by luck alone. Each
  * row gets `strict`: its p-value, the family size and whether it still passes once the number of engines tried is counted.
  * The plain verdict is kept exactly as it was; `strict` is an extra, stricter reading used by the ship gate.
- * @param rows  [{ id, verdict, t, sessions }]   @param passWord the verdict that counts as a pass
+ * @param rows - [{ id, verdict, t, sessions }]   @param passWord the verdict that counts as a pass
  */
-function holm(rows, { alpha = 0.025, passWord = "passes the bench", tOf = (r) => r.t, dfOf = (r) => (r.sessions || 0) - 1 } = {}) {
+function holm(/** @type {Record<string, string | number | boolean | (number | CoreMonth)[] | Record<string, number | (number | FiguresCalibrationRow)[] | null> | null>[]} */ rows, /** @type {{ alpha?: number, passWord?: string, tOf?: (r: Shape) => number | null, dfOf?: (r: Shape) => number }} */ { alpha = 0.025, passWord = "passes the bench", tOf = (r) => r.t, dfOf = (r) => (r.sessions || 0) - 1 } = {}) {
   const tested = rows.map((r) => ({ r, p: pOfT(tOf(r), dfOf(r)) })).filter((x) => num(x.p));
   const m = tested.length;
   const order = [...tested].sort((a, z) => a.p - z.p);
-  const kept = new Set();
+  /** @type {Set<HolmRow>} */ const kept = new Set();
   for (let k = 0; k < order.length; k += 1) {
     if (order[k].p <= alpha / (m - k)) kept.add(order[k].r);
     else break;
@@ -344,9 +345,9 @@ function holm(rows, { alpha = 0.025, passWord = "passes the bench", tOf = (r) =>
 /* ============================================================ the engines' calls, bar by bar */
 
 /** The set-up detector's signals (market/setups.js), exactly as the live scanner reads them. */
-function setupSignals(bars) {
+function setupSignals(/** @type {Bar[]} */ bars) {
   const P = SU.prep(bars);
-  const out = [];
+  /** @type {Signal[]} */ const out = [];
   for (let i = 1; i < P.n - 1; i += 1) {
     if (P.sess[i] < 1) continue; // yesterday's levels are needed
     for (const s of SU.detect(P, i)) out.push({ i, side: s.side, stop: s.stop, rr: s.rr, hold: s.hold || null, key: `${s.id}:${s.side}`, id: s.id, quality: s.quality });
@@ -360,13 +361,13 @@ function setupSignals(bars) {
  * also ranks the stocks against each other and keeps the top few; the bench takes every call that qualifies.
  * @param proxy  the market's move (daypicks.addToMarket over the whole universe)
  */
-function daypickSignals(bars, proxy) {
+function daypickSignals(/** @type {Bar[]} */ bars, /** @type {Map<string, Proxy>} */ proxy) {
   const A = DP.analyse(bars);
-  const out = [];
-  const starts = [];
+  /** @type {OutRow[]} */ const out = [];
+  /** @type {number[]} */ const starts = [];
   for (let i = 0; i < bars.length; i += 1) if (A.start[i] === i) starts.push(i);
-  const daily = [];
-  const earlier = [];
+  /** @type {DayBar[]} */ const daily = [];
+  /** @type {CumBySlotOut[]} */ const earlier = [];
   for (let k = 0; k < starts.length; k += 1) {
     const a = starts[k];
     const z = (k + 1 < starts.length ? starts[k + 1] : bars.length) - 1;
@@ -407,8 +408,8 @@ function daypickSignals(bars, proxy) {
  * A naive yardstick, so the engines have something plain to beat: at 9:45 AM, go the way the first half hour went
  * (needs a move of at least 0.3%), stop beyond the half hour's far end, 1.5R.
  */
-function naiveSignals(F) {
-  const out = [];
+function naiveSignals(/** @type {FrameOut} */ F) {
+  /** @type {OutRow[]} */ const out = [];
   let a = 0;
   for (let i = 0; i < F.n; i += 1) {
     if (i > 0 && F.day[i] !== F.day[i - 1]) a = i;
@@ -443,26 +444,29 @@ const STACK_RULES = { minTrades: 40, minAvgR: 0.05 };
 
 /**
  * One stock through every engine, added into the running sums.
- * @param accs  { [engineId]: { acc, coin } } (made here on first use)
+ * @param accs - { [engineId]: { acc, coin } } (made here on first use)
  */
 /**
  * Work out a stock's frame, readings and every engine's signals ONCE, for all three passes (4 Dec 2026: the set-up
  * detector alone took about 270 ms a stock-year and ran three times). `comp` is the ensemble's tagged list, slimmed to the
  * fields the simulator reads, so it can be kept for every stock between pass 2 and pass 3 without much memory.
  */
-const slim = (s) => ({ i: s.i, side: s.side, stop: s.stop, target: s.target, rr: s.rr, hold: s.hold || null, key: s.key, engine: s.engine, tag: s.tag });
-/** @param member  (date) → does the stock count that day (market/asof.js); without it every day counts */
-function prepare(bars, proxy = null, { member = null } = {}) {
+const slim = (/** @type {Signal} */ s) => ({ i: s.i, side: s.side, stop: s.stop, target: s.target, rr: s.rr, hold: s.hold || null, key: s.key, engine: s.engine, tag: s.tag });
+/**
+ * @param member  (date) → does the stock count that day (market/asof.js); without it every day counts
+ * @returns {PrepareResult}
+ */
+function prepare(/** @type {Bar[]} */ bars, /** @type {Map<string, Proxy> | null} */ proxy = null, /** @type {{ member?: (symbol: string, date: string) => boolean | null }} */ { member = null } = {}) {
   const F = frame(bars);
   if (F.n < 200) return { F, n: F.n };
   const X = TE.readings(F.b);
   const { P, signals } = setupSignals(F.b);
-  const keep = (list) => (member ? list.filter((s) => member(F.day[s.i])) : list);
+  const keep = (/** @type {Signal[]} */ list) => (member ? list.filter((s) => member(F.day[s.i])) : list);
   const su = keep(signals);
   const dp = proxy ? keep(daypickSignals(F.b, proxy)) : null;
   const ed = keep(TE.signals(F.b, { X }));
-  const comp = [];
-  const tag = (id, list) => {
+  /** @type {Signal[]} */ const comp = [];
+  const tag = (/** @type {string} */ id, /** @type {Signal[]} */ list) => {
     for (const s of list) comp.push(slim({ ...s, engine: id, tag: TE.regimeOf(X, s.i), key: `${id}|${s.side}` }));
   };
   for (const id of Object.keys(SU.NAMES)) tag(`setup:${id}`, su.filter((s) => s.id === id));
@@ -471,11 +475,11 @@ function prepare(bars, proxy = null, { member = null } = {}) {
   return { F, X, P, n: F.n, su, dp, ed, comp, keep };
 }
 
-function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, prep = null } = {}) {
+function benchStock(/** @type {Record<string, { acc: NewAccOut, coin: NewAccOut }>} */ accs, /** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {{ proxy?: Map<string, Proxy> | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, seeds?: number, prep?: PrepareOut | null }} */ { proxy = null, cost = roughCost, seeds = RULES.seeds, prep = null } = {}) {
   const P = prep || prepare(bars, proxy);
   const F = P.F;
   if (P.n < 200) return accs;
-  const run = (id, signals) => {
+  const run = (/** @type {string} */ id, /** @type {Signal[]} */ signals) => {
     const box = accs[id] || (accs[id] = { acc: newAcc(), coin: newAcc() });
     const sim = simulate(F, signals, { symbol, engine: id, cost });
     addTrades(box.acc, sim.trades);
@@ -493,16 +497,16 @@ function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds 
 }
 
 /** Every single engine's signals on one stock, each tagged with the market regime of its bar (for the ensemble). */
-function componentSignals(F, X, proxy) {
-  const out = [];
-  const tag = (id, list) => {
+function componentSignals(/** @type {FrameOut} */ F, /** @type {ReadingsOut} */ X, /** @type {Map<string, Proxy>} */ proxy) {
+  /** @type {Signal[]} */ const out = [];
+  const tag = (/** @type {string} */ id, /** @type {Signal[]} */ list) => {
     for (const s of list) out.push({ ...s, engine: id, tag: TE.regimeOf(X, s.i), key: `${id}|${s.side}` });
   };
   const { signals: su } = setupSignals(F.b);
   for (const id of Object.keys(SU.NAMES)) tag(`setup:${id}`, su.filter((s) => s.id === id));
   if (proxy) tag("daypicks", daypickSignals(F.b, proxy));
   const ed = TE.signals(F.b, { X });
-  for (const id of Object.keys(TE.SETUPS)) tag(`edge:${id}`, ed.filter((s) => s.id === id));
+  for (const id of Object.keys(TE.SETUPS)) tag(`edge:${id}`, ed.filter((/** @type {Signal} */ s) => s.id === id));
   return out;
 }
 
@@ -510,11 +514,11 @@ function componentSignals(F, X, proxy) {
  * The ensemble's evidence: every single engine's trades on one stock, summed by engine × regime × month. Pass 2 of the
  * runner fills this for every stock first, so the ensemble's weights are pooled over the whole universe.
  */
-function tallyStock(tally, symbol, bars, { proxy = null, cost = roughCost, prep = null } = {}) {
+function tallyStock(/** @type {Map<string, { n: number, sum: number }>} */ tally, /** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {{ proxy?: Map<string, Proxy> | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, prep?: PrepareOut | null }} */ { proxy = null, cost = roughCost, prep = null } = {}) {
   const P = prep || prepare(bars, proxy);
   if (P.n < 200) return tally;
   const F = P.F;
-  const byEngine = new Map();
+  /** @type {Map<string, Signal[]>} */ const byEngine = new Map();
   for (const s of P.comp) {
     if (!byEngine.has(s.engine)) byEngine.set(s.engine, []);
     byEngine.get(s.engine).push(s);
@@ -532,8 +536,8 @@ function tallyStock(tally, symbol, bars, { proxy = null, cost = roughCost, prep 
 }
 
 /** From the tally: may `engine` be followed in `regime` during `month`? Only months strictly before it count. */
-function stackWeights(tally, { minTrades = STACK_RULES.minTrades, minAvgR = STACK_RULES.minAvgR } = {}) {
-  const by = new Map(); // engine|regime → [[month, n, sum]] sorted
+function stackWeights(/** @type {Map<string, { n: number, sum: number }>} */ tally, /** @type {{ minTrades?: number, minAvgR?: number }} */ { minTrades = STACK_RULES.minTrades, minAvgR = STACK_RULES.minAvgR } = {}) {
+  /** @type {Map<string, ((string | number)[])[]>} */ const by = new Map(); // engine|regime → [[month, n, sum]] sorted
   for (const [k, x] of tally) {
     const cut = k.lastIndexOf("|");
     const er = k.slice(0, cut);
@@ -541,8 +545,8 @@ function stackWeights(tally, { minTrades = STACK_RULES.minTrades, minAvgR = STAC
     by.get(er).push([k.slice(cut + 1), x.n, x.sum]);
   }
   for (const list of by.values()) list.sort((a, z) => (a[0] < z[0] ? -1 : 1));
-  const memo = new Map();
-  return (engine, regime, month) => {
+  /** @type {Map<string, boolean>} */ const memo = new Map();
+  return (/** @type {string} */ engine, /** @type {string} */ regime, /** @type {string} */ month) => {
     const key = `${engine}|${regime}|${month}`;
     if (memo.has(key)) return memo.get(key);
     let n = 0;
@@ -563,8 +567,8 @@ function stackWeights(tally, { minTrades = STACK_RULES.minTrades, minAvgR = STAC
  * zero by STACK2.shrink trades (so 40 trades at +0.2R count +0.1R, and a handful count almost nothing).
  */
 const STACK2 = { shrink: 40, window: 6, bar: 0.08 };
-function stackScores(tally, { shrink = STACK2.shrink } = {}) {
-  const by = new Map();
+function stackScores(/** @type {Map<string, { n: number, sum: number }>} */ tally, /** @type {{ shrink?: number }} */ { shrink = STACK2.shrink } = {}) {
+  /** @type {Map<string, ((string | number)[])[]>} */ const by = new Map();
   for (const [k, x] of tally) {
     const cut = k.lastIndexOf("|");
     const er = k.slice(0, cut);
@@ -572,8 +576,8 @@ function stackScores(tally, { shrink = STACK2.shrink } = {}) {
     by.get(er).push([k.slice(cut + 1), x.n, x.sum]);
   }
   for (const list of by.values()) list.sort((a, z) => (a[0] < z[0] ? -1 : 1));
-  const memo = new Map();
-  return (engine, regime, month) => {
+  /** @type {Map<string, number>} */ const memo = new Map();
+  return (/** @type {string} */ engine, /** @type {string} */ regime, /** @type {string} */ month) => {
     const key = `${engine}|${regime}|${month}`;
     if (memo.has(key)) return memo.get(key);
     let n = 0;
@@ -590,12 +594,12 @@ function stackScores(tally, { shrink = STACK2.shrink } = {}) {
 }
 
 /** Ensemble v2 on one stock: each call's own score plus the positive scores of other engines on the same side in the last 30 minutes. */
-function benchStack2(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, score, comp = null } = {}) {
+function benchStack2(/** @type {BenchStockOut} */ accs, /** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {BenchStack2Args} */ { proxy = null, cost = roughCost, seeds = RULES.seeds, score, comp = null } = {}) {
   const F = frame(bars);
   if (F.n < 200 || typeof score !== "function") return accs;
   const list = [...(comp || prepare(bars, proxy).comp)].sort((a, z) => a.i - z.i);
   const scored = list.map((s) => ({ s, w: score(s.engine, s.tag, F.day[s.i].slice(0, 7)) }));
-  const picked = [];
+  /** @type {Signal[]} */ const picked = [];
   for (let k = 0; k < scored.length; k += 1) {
     const { s, w } = scored[k];
     if (!(w > 0)) continue;
@@ -620,7 +624,7 @@ function benchStack2(accs, symbol, bars, { proxy = null, cost = roughCost, seeds
 
 /** The ensemble on one stock (pass 3): only the calls its walk-forward weights allow, traded under the same rules. */
 /** @param comp optional: the stock's `prepare(...).comp` kept from pass 2 (then only the frame is rebuilt) */
-function benchStack(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, follow, comp = null } = {}) {
+function benchStack(/** @type {BenchStockOut} */ accs, /** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {BenchStackArgs} */ { proxy = null, cost = roughCost, seeds = RULES.seeds, follow, comp = null } = {}) {
   const F = frame(bars);
   if (F.n < 200 || typeof follow !== "function") return accs;
   const picked = (comp || prepare(bars, proxy).comp)
@@ -635,8 +639,8 @@ function benchStack(accs, symbol, bars, { proxy = null, cost = roughCost, seeds 
 }
 
 /** The whole bench, from the running sums of every engine. */
-function report(accs, { cut = null } = {}) {
-  const dates = new Set();
+function report(/** @type {Record<string, { acc: NewAccOut, coin: NewAccOut }>} */ accs, /** @type {{ cut?: string | null }} */ { cut = null } = {}) {
+  /** @type {Set<string>} */ const dates = new Set();
   for (const x of Object.values(accs)) for (const d of x.acc.days.keys()) dates.add(d);
   const at = cut || cutOf([...dates]);
   const rows = ENGINES.filter((e) => accs[e.id]).map((e) => ({ id: e.id, name: e.name, what: e.what, ...judge(accs[e.id].acc, accs[e.id].coin, { cut: at }) }));
@@ -644,7 +648,7 @@ function report(accs, { cut = null } = {}) {
   const all = [...dates].sort();
   // ship only what beats the baseline (4 Dec 2026): each new layer against the best of the old engines and the yardstick, on the
   // latest part (the sessions no rule was tuned on)
-  const lat = (id) => (rows.find((r) => r.id === id) || {}).latest || {};
+  const lat = (/** @type {string} */ id) => rows.find((r) => r.id === id)?.latest || {};
   const old = rows.filter((r) => r.id === "daypicks" || r.id === "setups" || r.id.startsWith("setup:") || r.id === "naive").filter((r) => r.latest && r.latest.n);
   const best = old.sort((a, z) => (z.latest.avgR ?? -9) - (a.latest.avgR ?? -9))[0] || null;
   const versus = ["edge:all", "stack", "stack2"].filter((id) => rows.some((r) => r.id === id)).map((id) => {
@@ -667,3 +671,41 @@ function report(accs, { cut = null } = {}) {
 }
 
 module.exports = { VERSION, RULES, ENGINES, pOfT, holm, prepare, STACK2, stackScores, benchStack2, componentSignals, tallyStock, stackWeights, benchStack, roughCost, rng, frame, simulate, wilson, newAcc, addTrades, accOf, core, cutOf, judge, setupSignals, benchStock, report };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./dailyfc").FiguresCalibrationRow} FiguresCalibrationRow */
+/** @typedef {import("./dailyfc").FiguresOut} FiguresOut */
+/** @typedef {import("./daypicks").CumBySlotOut} CumBySlotOut */
+/** @typedef {import("./setups").PrepOut} PrepOut */
+/** @typedef {import("./traderedge").ReadingsOut} ReadingsOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["drift"]>} HolmRowDrift */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["lin"]>} HolmRowLin */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["v2"]>} HolmRowV2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["rule"]>} HolmRowRule */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["chosen"]>} HolmRowChosen */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["trees"]>} HolmRowTrees */
+/** @typedef {NonNullable<ReturnType<typeof newAcc>>} NewAccOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["strict"]>} HolmRowStrict */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["weights"]>} HolmRowWeights */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof holm>>[number]["v1"]>} HolmRowV1 */
+/** @typedef {NonNullable<ReturnType<typeof holm>>[number]} HolmRow */
+/** @typedef {NonNullable<ReturnType<typeof frame>>} FrameOut */
+/** @typedef {{ i: number, side: string, stop: number, rr: number, hold?: number | null, key?: string, id?: string, quality?: number, target?: undefined, engine?: string, tag?: string | Tag, why?: string[] }} Signal */
+/** @typedef {{ setup: string, backdrop: string, bucket: string, band: string, rr: number, i: number, stop: number, hold: number | null }} Tag */
+/** @typedef {{ symbol: string, engine: string, date: string, min?: number, at?: number, outMin?: number, side?: string, how: string, R: number, grossR?: number, costR?: number, mfeR: number, tag?: Tag }} Trade */
+/** @typedef {NonNullable<ReturnType<typeof core>>} CoreOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof core>>["months"]>[number]} CoreMonth */
+/** @typedef {{ id: string, h: number, name: string, model: FiguresOut, edge: Edge, walk: FiguresOut, drift: Drift, lin: Drift, v1: Drift | null, v2: Drift | null, rule: { calls: number, dHitPct: number, t: number }, chosen: { folds: number, none: number, drift: number, ridge: number, trees: number }, trees: { folds: number, cutPct: number }, verdict: string, why: string }} Shape */
+/** @typedef {{ windows: number, dHitPct: number, t: number | null, missSkill: number, tMiss: number | null }} Edge */
+/** @typedef {{ n: number, rmsePct: number, hitPct: number | null, t: number | null, rmseSkill: number, band68Pct: number }} Drift */
+/** @typedef {{ r15: number, n15: number, fromOpen: number, n: number }} Proxy */
+/** @typedef {NonNullable<ReturnType<typeof prepare>>} PrepareOut */
+/** @typedef {NonNullable<ReturnType<typeof benchStock>> & { stack?: { acc: NewAccOut, coin: NewAccOut }, stack2?: { acc: NewAccOut, coin: NewAccOut } }} BenchStockOut */
+/** @typedef {{ proxy?: Map<string, Proxy> | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, seeds?: number, score: (engine: string, regime: string, month: string) => number, comp?: Signal[] | null }} BenchStack2Args */
+/** @typedef {{ proxy?: Map<string, Proxy> | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, seeds?: number, follow: (engine: string, regime: string, month: string) => boolean, comp?: Signal[] | null }} BenchStackArgs */
+/** @typedef {{ i: number, side: string, stop: number, rr: number, key?: string }} OutRow */
+/** @typedef {{ n: number, sessions?: number, hitPct?: number, hitRange?: number[], avgR: number, totalR?: number, profitFactor?: number | null, maxDrawdownR?: number, falsePct?: number, stopPct?: number, targetPct?: number, timePct?: number, t?: number | null, monthsUpPct?: number, months?: Month[] }} CoreResult */
+/** @typedef {{ month: string, n: number, totalR: number, avgR: number }} Month */
+/** @typedef {{ F: FrameOut, X: ReadingsOut, P: PrepOut, n: number, su: Signal[], dp: OutRow[] | null, ed: Signal[], comp: Signal[], keep: (list: object[]) => object[] }} PrepareResult */

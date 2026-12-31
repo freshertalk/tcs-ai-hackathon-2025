@@ -9,11 +9,11 @@
 
 const { OAuth2Client } = require("google-auth-library");
 
-module.exports = function makeGoogle(clientId, clientSecret, redirectUri) {
+module.exports = function makeGoogle(/** @type {unknown} */ clientId, /** @type {unknown} */ clientSecret, /** @type {unknown} */ redirectUri) {
   const client = new OAuth2Client(clientId, clientSecret, redirectUri);
 
   return {
-    authUrl({ state, nonce }) {
+    authUrl(/** @type {{ state: unknown, nonce: unknown }} */ { state, nonce }) {
       const q = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -26,7 +26,7 @@ module.exports = function makeGoogle(clientId, clientSecret, redirectUri) {
       return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
     },
 
-    async exchange(code) {
+    async exchange(/** @type {string} */ code) {
       const { tokens } = await client.getToken(code);
       if (!tokens.id_token) throw new Error("no id_token returned");
       // verifyIdToken checks the signature, issuer, expiry and audience

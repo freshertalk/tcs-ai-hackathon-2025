@@ -68,7 +68,7 @@ const READING = [
 const READ_BY_ID = new Map(READING.map((r) => [r.id, r]));
 
 /** Which official reading goes with each area of the knowledge base. */
-const AREA_READING = {
+/** @type {Record<string, string[]>} */ const AREA_READING = {
   "The desk's essentials": ["varsity-intro", "varsity-risk", "zerodha-charges"],
   "India: market and rules": ["varsity-intro", "nse-circulars", "sebi-investor"],
   "Order types and execution": ["varsity-intro", "zerodha-support"],
@@ -122,7 +122,7 @@ const ROUTINE = /\b(sovereign gold bond|sgb|treasury bills?|dated securities|sta
 const NSE_ROUTINE = /\b(listing of (further issues|privately placed|commercial papers?|debt|non-convertible|units)|listing of equity shares of|debt market|commercial papers?|non-convertible debentures?|ncds?|mutual fund units?|buyback offer|tender offer)\b/i;
 
 /** The areas an update touches, and whether it is about intraday trading at all. `kind` is the source's ("macro" for RBI). */
-function classify(title, text = "", kind = "") {
+function classify(/** @type {string} */ title, /** @type {string} */ text = "", /** @type {string} */ kind = "") {
   const hay = `${title || ""} ${text || ""}`;
   const areas = AREA_RULES.filter(([, re]) => re.test(hay)).map(([a]) => a);
   let intraday = areas.some((a) => !NOT_INTRADAY.has(a));
@@ -132,15 +132,15 @@ function classify(title, text = "", kind = "") {
   return { areas, intraday };
 }
 
-const clean = (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
-const cleanBody = (x, n) =>
+const clean = (/** @type {string | null} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+const cleanBody = (/** @type {string} */ x, /** @type {number} */ n) =>
   String(x == null ? "" : x)
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, n);
-const httpUrl = (x) => {
+const httpUrl = (/** @type {string | null} */ x) => {
   const s = clean(x, 300);
   if (!s) return "";
   try {
@@ -150,7 +150,7 @@ const httpUrl = (x) => {
     return "";
   }
 };
-const fail = (message, status = 400, code = "bad_request") => Object.assign(new Error(message), { status, code });
+const fail = (/** @type {string} */ message, /** @type {number} */ status = 400, /** @type {string} */ code = "bad_request") => Object.assign(new Error(message), { status, code });
 
 class LearningService {
   /**
@@ -158,7 +158,7 @@ class LearningService {
    * @param fetchImpl  how the feeds are read (null = never: tests and previews without network)
    * @param ai         the AI service (lessons and the digest), optional
    */
-  constructor({ docs, fetchImpl = null, ai = null, knowledge = knowledgeModule, now = () => Date.now(), log = console, onChange = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs, fetchImpl = null, ai = null, knowledge = knowledgeModule, now = () => Date.now(), log = console, onChange = null } = {}) {
     this.docs = docs;
     this.fetch = fetchImpl;
     this.ai = ai;
@@ -169,15 +169,15 @@ class LearningService {
     this._inflight = null;
     this._timer = null;
     this._writer = null;
-    this._busy = new Set();
+    /** @type {Set<string>} */ this._busy = new Set();
   }
 
   /* ------------------------------------------------------------------------------------------- records */
-  _read(name, fallback) {
+  _read(/** @type {string} */ name, /** @type {() => { items: unknown[], sources: Record<string, never> }} */ fallback) {
     const d = this.docs ? this.docs.read(name, null) : null;
     return d && typeof d === "object" ? d : fallback();
   }
-  _write(name, value) {
+  _write(/** @type {string} */ name, /** @type {{ items: Item[], sources?: ReadSources, digestAskDay?: string }} */ value) {
     if (this.docs) this.docs.write(name, value);
     if (typeof this.onChange === "function") {
       try {
@@ -209,7 +209,7 @@ class LearningService {
   }
 
   /* --------------------------------------------------------------------------------------- my learnings */
-  _clean(input = {}, old = null) {
+  _clean(/** @type {Input} */ input = {}, /** @type {ReadItem | null} */ old = null) {
     const title = clean(input.title !== undefined ? input.title : old && old.title, 120);
     if (!title) throw fail("Give the learning a title.");
     const body = cleanBody(input.body !== undefined ? input.body : old && old.body, 4000);
@@ -227,7 +227,7 @@ class LearningService {
     const pinned = input.pinned !== undefined ? Boolean(input.pinned) : Boolean(old && old.pinned);
     return { title, body, area, kind: kindIn, tags, link, pinned };
   }
-  addNote(input, user = {}) {
+  addNote(/** @type {Input} */ input, /** @type {User} */ user = {}) {
     const items = this._notes();
     if (items.length >= MAX_NOTES) throw fail(`There are already ${MAX_NOTES} learnings; remove some first.`, 409, "full");
     const at = new Date(this.now()).toISOString();
@@ -235,12 +235,12 @@ class LearningService {
     this._write(NOTES, { items: [rec, ...items] });
     return rec;
   }
-  _mine(note, user) {
+  _mine(/** @type {ReadItem} */ note, /** @type {User} */ user) {
     return Boolean(note && user && (user.role === "superadmin" || (note.by && note.by === user.email)));
   }
-  updateNote(id, input, user = {}) {
+  updateNote(/** @type {string} */ id, /** @type {{ pinned?: boolean, title?: string }} */ input, /** @type {User} */ user = {}) {
     const items = this._notes();
-    const i = items.findIndex((n) => n.id === String(id));
+    const i = items.findIndex((/** @type {ReadItem} */ n) => n.id === String(id));
     if (i < 0) throw fail("That learning is not here any more.", 404, "not_found");
     if (!this._mine(items[i], user)) throw fail("Only the person who wrote this learning (or a superadmin) can change it.", 403, "forbidden");
     const rec = { ...items[i], ...this._clean(input, items[i]), updatedAt: new Date(this.now()).toISOString() };
@@ -249,18 +249,18 @@ class LearningService {
     this._write(NOTES, { items: next });
     return rec;
   }
-  removeNote(id, user = {}) {
+  removeNote(/** @type {string} */ id, /** @type {User} */ user = {}) {
     const items = this._notes();
-    const note = items.find((n) => n.id === String(id));
+    const note = items.find((/** @type {ReadItem} */ n) => n.id === String(id));
     if (!note) throw fail("That learning is not here any more.", 404, "not_found");
     if (!this._mine(note, user)) throw fail("Only the person who wrote this learning (or a superadmin) can remove it.", 403, "forbidden");
-    this._write(NOTES, { items: items.filter((n) => n.id !== note.id) });
+    this._write(NOTES, { items: items.filter((/** @type {ReadItem} */ n) => n.id !== note.id) });
     return true;
   }
 
   /* ---------------------------------------------------------------------------------- official updates */
   /** Read every source now. Calls closer than a minute apart share the stored copy; simultaneous ones share one read. */
-  refresh({ force = false } = {}) {
+  refresh(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this._inflight) return this._inflight;
     const u = this._updates();
     const last = Math.max(0, ...Object.values(u.sources).map((s) => (s && s.lastAttemptAt ? Date.parse(s.lastAttemptAt) : 0)));
@@ -341,7 +341,7 @@ class LearningService {
   }
 
   /** Read now, then every six hours. The timer never keeps the process alive. */
-  start(everyMs = EVERY_MS) {
+  start(/** @type {number} */ everyMs = EVERY_MS) {
     this.refresh({ force: true }).catch(() => {});
     this._timer = setInterval(() => this.refresh({ force: true }).catch(() => {}), everyMs);
     if (this._timer.unref) this._timer.unref();
@@ -370,11 +370,11 @@ class LearningService {
     }
     return this._writer;
   }
-  readingFor(area) {
-    return (AREA_READING[area] || ["varsity-intro"]).map((id) => READ_BY_ID.get(id)).filter(Boolean);
+  readingFor(/** @type {string} */ area) {
+    return (AREA_READING[area] || ["varsity-intro"]).map((/** @type {string} */ id) => READ_BY_ID.get(id)).filter(Boolean);
   }
   /** The AI writes (or rewrites) the lesson of one area. */
-  async writeLesson(area, { by = "" } = {}) {
+  async writeLesson(/** @type {string} */ area, /** @type {{ by?: string }} */ { by = "" } = {}) {
     if (!this.knowledge.AREAS.includes(area)) throw fail("Pick an area of the knowledge base.", 400, "bad_area");
     if (this._busy.has(area)) throw fail("The AI is already writing this lesson.", 409, "busy");
     const writer = this._ai();
@@ -396,7 +396,7 @@ class LearningService {
     }
   }
   /** The AI's digest of the newest official updates that touch intraday trading. */
-  async writeDigest({ by = "" } = {}) {
+  async writeDigest(/** @type {{ by?: string }} */ { by = "" } = {}) {
     const writer = this._ai();
     const updates = this._updates().items.filter((x) => x.intraday).slice(0, 30);
     if (!updates.length) throw fail("There are no official updates to read yet: check the sources first.", 409, "nothing");
@@ -425,7 +425,7 @@ class LearningService {
     return [u.items.length, u.items[0] ? u.items[0].key : "", notes.length, notes[0] ? notes[0].updatedAt || notes[0].createdAt : "", Object.values(lessons).map((l) => l.at).join(","), digest ? digest.at : ""];
   }
   /** Everything the page shows. `user` decides which learnings show an edit button. */
-  view(user = {}) {
+  view(/** @type {User} */ user = {}) {
     const notes = this._notes();
     const u = this._updates();
     const lessons = this._lessons();
@@ -433,16 +433,16 @@ class LearningService {
     const areas = this.areas().map((name) => ({
       name,
       pages: library.filter((t) => t.area === name).length,
-      notes: notes.filter((n) => n.area === name).length,
+      notes: notes.filter((/** @type {ReadItem} */ n) => n.area === name).length,
       updates: u.items.filter((x) => x.areas.includes(name)).length,
       lesson: Boolean(lessons[name]),
-      reading: this.readingFor(name).map((r) => r.id),
+      reading: this.readingFor(name).map((/** @type {ReadingForRow} */ r) => r.id),
     }));
     return {
       at: new Date(this.now()).toISOString(),
       areas,
       library,
-      notes: notes.map((n) => ({ ...n, mine: this._mine(n, user) })),
+      notes: notes.map((/** @type {ReadItem} */ n) => ({ ...n, mine: this._mine(n, user) })),
       kinds: KINDS,
       updates: u.items,
       lessons,
@@ -455,3 +455,23 @@ class LearningService {
 }
 
 module.exports = { LearningService, SOURCES, READING, AREA_READING, classify, KINDS, MY_OWN };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadItem */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {NonNullable<NonNullable<ReturnType<LearningService["status"]>>["sources"]>[number]} StatusSource */
+/** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ TOPICS: TOPICSRow[], SETUP_NOTES: Record<string, { name: string, rules: string, avoid: string }>, ALL: TOPICSRow[], AREAS: string[], PACKS: PACKS, relevant: (ctx?: Ctx, maxChars?: number) => string, all: () => All, search: (query: string, o1?: { limit: number }) => object[], searchText: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor: (feature: string | null) => string }} Knowledge */
+/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area?: string, keys?: string }} TOPICSRow */
+/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
+/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {{ topics: { id: string, title: string, rules: string[] }[], setups: { id: string, name: string, rules: string, avoid: string }[], areas: { area: string, topics: object[] }[], count: number }} All */
+/** @typedef {{ docs: FileDocs, fetchImpl?: (url: string, init: Init) => Promise<Promise<unknown>> | null, ai?: AiService | null, knowledge?: Knowledge, now?: () => number, log?: Log, onChange?: ((name: string) => unknown) | null }} ConstructorArgs */
+/** @typedef {{ id: string, title: string, body: string, area: string, kind: string, tags: unknown[], link: string, pinned: boolean, by: string, name: string, createdAt: string, updatedAt: string | null }} Item */
+/** @typedef {NonNullable<NonNullable<ReturnType<LearningService["_read"]>>["sources"]>} ReadSources */
+/** @typedef {{ title?: string, area?: string, kind?: string, body?: string, pinned?: boolean }} Input */
+/** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} User */
+/** @typedef {NonNullable<ReturnType<LearningService["readingFor"]>>[number]} ReadingForRow */

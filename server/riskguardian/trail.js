@@ -32,11 +32,11 @@ const DEFAULT_PARAMS = {
   bookAt: 0, // optional partial booking: at this R (0 = off) …
   bookFraction: 0.5, // … this share of the position is booked and the rest trailed
 };
-const LIMITS = { pct: [0.5, 0.95], mult: [0.5, 2.5], buffer: [0.05, 1], snap: [0, 1], beAt: [0.5, 3], tightenFrom: [1, 6], tightenFull: [1.5, 10], tightenTo: [0.35, 1], fade: [0.5, 1], lastMin: [0, 90], lastMult: [0.4, 1], minTicks: [2, 40], spreadMult: [1, 10], slipTicks: [0, 20], minK: [0.25, 1], bookAt: [0, 10], bookFraction: [0.1, 0.9] };
+/** @type {Record<string, number[]>} */ const LIMITS = { pct: [0.5, 0.95], mult: [0.5, 2.5], buffer: [0.05, 1], snap: [0, 1], beAt: [0.5, 3], tightenFrom: [1, 6], tightenFull: [1.5, 10], tightenTo: [0.35, 1], fade: [0.5, 1], lastMin: [0, 90], lastMult: [0.4, 1], minTicks: [2, 40], spreadMult: [1, 10], slipTicks: [0, 20], minK: [0.25, 1], bookAt: [0, 10], bookFraction: [0.1, 0.9] };
 const FALLBACK_PCT = 2; // a stand-in distance (% of price) for an instrument with no bars at all; always flagged
 
-function cleanParams(input, base = DEFAULT_PARAMS) {
-  const out = {};
+function cleanParams(/** @type {Input} */ input, /** @type {Input} */ base = DEFAULT_PARAMS) {
+  /** @type {Record<string, number>} */ const out = {};
   for (const k of Object.keys(DEFAULT_PARAMS)) {
     const v = input && input[k] !== undefined && input[k] !== "" && input[k] !== null ? Number(input[k]) : NaN;
     out[k] = Number.isFinite(v) ? M.clamp(v, LIMITS[k][0], LIMITS[k][1]) : base[k];
@@ -45,17 +45,17 @@ function cleanParams(input, base = DEFAULT_PARAMS) {
   return out;
 }
 
-const sgn = (side) => (side === "short" ? -1 : 1);
-const money = (x) => (Math.round(x * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sgn = (/** @type {string} */ side) => (side === "short" ? -1 : 1);
+const money = (/** @type {number} */ x) => (Math.round(x * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
  * The expected move of one bar, in rupees: a blend of what the stock is doing now (ATR on this timeframe and the next one
  * up), what it usually does at this hour on this weekday, and what its options imply, widened or narrowed by how loud it
  * is against its own last 20 sessions. An input that is missing simply drops out of the blend.
  */
-function unitOf(ctx) {
-  const parts = [];
-  const add = (name, value, w) => {
+function unitOf(/** @type {Ctx} */ ctx) {
+  /** @type {{ name: string, value: number, w: number }[]} */ const parts = [];
+  const add = /** @param {string} name @param {number | null | undefined} value @param {number} w */ (name, value, w) => {
     if (M.num(value) && value > 0) parts.push({ name, value, w });
   };
   add("ATR(14)", ctx.atr, 0.45);
@@ -63,8 +63,8 @@ function unitOf(ctx) {
   add("usual at this hour", M.num(ctx.usualPct) && M.num(ctx.last) ? (ctx.last * ctx.usualPct) / 100 : null, 0.2);
   add("options-implied", ctx.implied, 0.15);
   if (!parts.length) return null;
-  const w = M.sum(parts.map((p) => p.w));
-  const raw = M.sum(parts.map((p) => p.value * p.w)) / w;
+  const w = M.sum(parts.map((/** @type {{ name: string, value: number, w: number }} */ p) => p.w));
+  const raw = M.sum(parts.map((/** @type {{ name: string, value: number, w: number }} */ p) => p.value * p.w)) / w;
   const regime = M.num(ctx.regime) && ctx.regime > 0 ? M.clamp(Math.sqrt(ctx.regime), 0.85, 1.35) : 1;
   return { unit: raw * regime, raw, regime, parts };
 }
@@ -74,7 +74,7 @@ function unitOf(ctx) {
  * volatility (annual %) brought down to the bar, × 1.6 (the expected range of a bar is about 1.6 standard deviations),
  * scaled by where India VIX stands against its own usual level.
  */
-function impliedMove({ iv, last, minutes, vix = null, vixUsual = null }) {
+function impliedMove(/** @type {{ iv: number | null, last: number, minutes: number, vix?: null, vixUsual?: null }} */ { iv, last, minutes, vix = null, vixUsual = null }) {
   if (!(M.num(iv) && iv > 0 && M.num(last) && last > 0 && M.num(minutes) && minutes > 0)) return null;
   const perBar = (iv / 100) * last * Math.sqrt(minutes / (252 * 375));
   const scale = M.num(vix) && M.num(vixUsual) && vix > 0 && vixUsual > 0 ? M.clamp(vix / vixUsual, 0.8, 1.3) : 1;
@@ -82,7 +82,7 @@ function impliedMove({ iv, last, minutes, vix = null, vixUsual = null }) {
 }
 
 /** The closest a stop may ever sit, whatever the band says: ticks, and the live spread plus slippage. */
-function floorOf(ctx, p) {
+function floorOf(/** @type {Ctx} */ ctx, /** @type {CleanParamsOut} */ p) {
   const tick = ctx.tick > 0 ? ctx.tick : 0.05;
   const spread = M.num(ctx.bid) && M.num(ctx.ask) && ctx.ask > ctx.bid && ctx.bid > 0 ? ctx.ask - ctx.bid : null;
   const byTicks = p.minTicks * tick;
@@ -91,12 +91,12 @@ function floorOf(ctx, p) {
 }
 
 /** Turns the price the arithmetic asks for into one worth resting an order at: beyond a real level, off round numbers, on the tick. */
-function settle(raw, side, ctx, p, unit, dist) {
+function settle(/** @type {number} */ raw, /** @type {string} */ side, /** @type {Ctx} */ ctx, /** @type {CleanParamsOut} */ p, /** @type {number} */ unit, /** @type {number} */ dist) {
   const s = sgn(side);
   const tick = ctx.tick > 0 ? ctx.tick : 0.05;
   const buf = Math.max(p.buffer * unit, 2 * tick);
   let stop = raw;
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   let best = null;
   for (const l of Array.isArray(ctx.levels) ? ctx.levels : []) {
     const target = l.price - s * buf; // just beyond the level
@@ -118,13 +118,13 @@ function settle(raw, side, ctx, p, unit, dist) {
 }
 
 /** A stop outside the day's circuit band is accepted by the exchange and protects nothing: it is brought just inside. */
-function inBand(stop, side, ctx, tick) {
+function inBand(/** @type {number} */ stop, /** @type {string} */ side, /** @type {Ctx} */ ctx, /** @type {number} */ tick) {
   if (side !== "short" && M.num(ctx.lowerCircuit) && ctx.lowerCircuit > 0 && stop <= ctx.lowerCircuit) return { stop: M.toTick(ctx.lowerCircuit + 2 * tick, tick, 1), clamped: true };
   if (side === "short" && M.num(ctx.upperCircuit) && ctx.upperCircuit > 0 && stop >= ctx.upperCircuit) return { stop: M.toTick(ctx.upperCircuit - 2 * tick, tick, -1), clamped: true };
   return { stop, clamped: false };
 }
 
-function describe({ noise, p, unit, band, k, why, floor, dist, notes, clamped, be }) {
+function describe(/** @type {DescribeArgs} */ { noise, p, unit, band, k, why, floor, dist, notes, clamped, be }) {
   const src = noise.source === "own" ? "this stock's own pullbacks" : noise.source === "both sides" ? "this stock's pullbacks, both directions" : noise.source === "market" ? "the market's pullbacks (this stock has too little history)" : "the default profile (no history yet)";
   const bits = [`noise band ${noise.q.toFixed(2)} × expected move ₹${money(unit)} = ₹${money(band)} (${Math.round(p.pct * 100)}th percentile of ${src})`];
   if (p.mult !== 1) bits[0] = bits[0].replace(" = ₹", ` × ${p.mult} = ₹`);
@@ -138,10 +138,11 @@ function describe({ noise, p, unit, band, k, why, floor, dist, notes, clamped, b
 
 /**
  * The first stop of a position, the moment it is seen.
- * @param pos  { side: "long" | "short", entry, qty, entryAt }
+ * @param pos - { side: "long" | "short", entry, qty, entryAt }
  * @param ctx  the view (context.at) + { profile, tick, bid, ask, costPerShare, upperCircuit, lowerCircuit, fallbackPct }
+ * @returns {State}
  */
-function start(pos, ctx, params = DEFAULT_PARAMS) {
+function start(/** @type {Pos} */ pos, /** @type {Ctx} */ ctx, /** @type {CleanParamsOut} */ params = DEFAULT_PARAMS) {
   const p = params;
   const side = pos.side === "short" ? "short" : "long";
   const s = sgn(side);
@@ -167,8 +168,9 @@ function start(pos, ctx, params = DEFAULT_PARAMS) {
 /**
  * One step: the state after this moment's reading. The stop in the answer is at least as protective as the one given.
  * @returns the next state; `book` = { qty } once, when partial booking is on and its level is reached
+ * @returns {State}
  */
-function step(state, ctx, params = DEFAULT_PARAMS) {
+function step(/** @type {State} */ state, /** @type {Ctx} */ ctx, /** @type {CleanParamsOut} */ params = DEFAULT_PARAMS) {
   const p = params;
   const side = state.side;
   const s = sgn(side);
@@ -181,7 +183,7 @@ function step(state, ctx, params = DEFAULT_PARAMS) {
   const u = unitOf(ctx);
   if (!u) return { ...next, stale: true, held: true };
 
-  const why = [];
+  /** @type {string[]} */ const why = [];
   let k = 1;
   if (gainR >= p.tightenFrom) {
     k = 1 - (1 - p.tightenTo) * M.clamp((gainR - p.tightenFrom) / Math.max(0.01, p.tightenFull - p.tightenFrom), 0, 1);
@@ -242,10 +244,10 @@ function step(state, ctx, params = DEFAULT_PARAMS) {
 }
 
 /** Has the price reached the stop? */
-const hit = (state, price) => M.num(price) && (state.side === "short" ? price >= state.stop : price <= state.stop);
+const hit = (/** @type {State} */ state, /** @type {number} */ price) => M.num(price) && (state.side === "short" ? price >= state.stop : price <= state.stop);
 
 /** Rupees at risk at the stop and rupees locked in by it, after the round trip's charges. */
-function money2(state, costPerShare = 0) {
+function money2(/** @type {State} */ state, /** @type {number} */ costPerShare = 0) {
   const s = sgn(state.side);
   const perShare = (state.stop - state.entry) * s - (M.num(costPerShare) ? costPerShare : 0);
   const total = perShare * state.qty;
@@ -256,7 +258,7 @@ function money2(state, costPerShare = 0) {
  * The largest quantity whose loss at the stop, charges included, stays inside the rupee risk limit — in whole lots.
  * The stop is never pulled in to fit the limit: the size gives way instead.
  */
-function sizeFor({ entry, stop, maxRisk, costPerShare = 0, lot = 1 }) {
+function sizeFor(/** @type {{ entry: number, stop: number, maxRisk: number, costPerShare?: number, lot?: number }} */ { entry, stop, maxRisk, costPerShare = 0, lot = 1 }) {
   const per = Math.abs(entry - stop) + (M.num(costPerShare) ? costPerShare : 0);
   if (!(per > 0) || !(maxRisk > 0)) return 0;
   const l = lot > 1 ? Math.round(lot) : 1;
@@ -264,3 +266,16 @@ function sizeFor({ entry, stop, maxRisk, costPerShare = 0, lot = 1 }) {
 }
 
 module.exports = { VERSION, DEFAULT_PARAMS, LIMITS, cleanParams, unitOf, impliedMove, floorOf, settle, inBand, start, step, hit, money: money2, sizeFor };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./profile").TableOut} TableOut */
+/** @typedef {NonNullable<ReturnType<typeof cleanParams>>} CleanParamsOut */
+/** @typedef {NonNullable<ReturnType<typeof floorOf>>} FloorOfOut */
+/** @typedef {{ pct?: number, mult?: number, buffer?: number, snap?: number, beAt?: number, tightenFrom?: number, tightenFull?: number, tightenTo?: number, fade?: number, lastMin?: number, lastMult?: number, minTicks?: number, spreadMult?: number, slipTicks?: number, minK?: number, bookAt?: number, bookFraction?: number }} Input */
+/** @typedef {{ t: number, last: number, high: number, low: number, levels: { price: number, name: string, major?: boolean }[], fading: { on: boolean, why: string[] }, tick: number, bid: number | null, ask: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, implied?: null, minutesLeft?: number | null, profile: Profile | null, costPerShare: number, fallbackPct?: number, atr?: number | null, atrHigher?: number | null, higherRatio?: number, usualPct?: number | null, regime?: number | null, tightenAll?: number | null }} Ctx */
+/** @typedef {{ v: string, symbol: string, tf: number, asOf: number, bars: number, sessions: number, noise: Noise, ripple: TableOut, tod: TodRow[], weekday: number[], trPct: number, trPct20: number, dayRange: { p50: number, p80: number }, legs: number, quality: string }} Profile */
+/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
+/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
+/** @typedef {{ noise: { q: number, source: string, n: number }, p: CleanParamsOut, unit: number, band: number, k: number, why: string[], floor: { value: number, why: string, spread: number }, dist: number, notes: string[], clamped: boolean, be: boolean }} DescribeArgs */
+/** @typedef {{ side: string, entry: number, qty: number, entryAt: number }} Pos */
+/** @typedef {{ v?: string, side: string, entry: number, qty: number, entryAt?: number, peak: number, k?: number, gainR?: number, stage?: string, booked?: boolean, at?: number, noise?: { q: number, source: string, n: number }, held?: boolean, stale?: boolean, initialStop?: number, stop: number, R: number, unit?: number | null, band?: number | null, dist?: number, floor?: { value: number, why: string, spread: number | null }, fallback?: boolean, illiquid?: boolean, clamped?: boolean, parts?: { name: string, value: number, w: number }[], regime?: number, reason?: string, book?: { qty: number } }} State */

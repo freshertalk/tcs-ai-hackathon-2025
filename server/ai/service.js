@@ -60,10 +60,8 @@ const IST = 5.5 * 3600 * 1000;
 const HORIZONS = ["intraday", "swing", "both"];
 const FINAL = new Set(["target", "stop", "expired", "not-triggered", "invalid"]);
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2, istDate } = require("../figures");
 const { onBand: tick } = require("../market/ticks"); // the step of the stock's price band
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
 /* ------------------------------------------------------------- prompts */
 
@@ -239,10 +237,10 @@ const NEWS_KEEP = 40;
 
 /**
  * Check one AI plan against the data it was built from. Pure arithmetic.
- * @param ctx { last, atr, circuit: {upper, lower}|null, session: {open, entries, label}|null }
- * @returns { plan (normalised), checks: [{ name, ok, detail }], status: "passed"|"rejected"|"no-trade", notes: [] }
+ * @param ctx - { last, atr, circuit: {upper, lower}|null, session: {open, entries, label}|null }
+ * Returns { plan (normalised), checks: [{ name, ok, detail }], status: "passed"|"rejected"|"no-trade", notes: [] }
  */
-function checkPlan(raw, ctx) {
+function checkPlan(/** @type {Raw} */ raw, /** @type {Ctx} */ ctx) {
   const horizon = raw.horizon === "swing" ? "swing" : "intraday";
   if (raw.action === "no_trade") {
     return { plan: { horizon, action: "no_trade", side: null, entryType: "none", entry: null, stop: null, targets: [], target: null, rationale: String(raw.rationale || ""), invalidation: String(raw.invalidation || "") }, checks: [], status: "no-trade", notes: [] };
@@ -254,9 +252,9 @@ function checkPlan(raw, ctx) {
   const stop = tick(raw.stop);
   const targets = (Array.isArray(raw.targets) ? raw.targets : []).map(tick).filter((t) => num(t)).slice(0, 3);
   const plan = { horizon, action: raw.action, side, entryType, entry, stop, targets, target: targets[0] ?? null, rationale: String(raw.rationale || ""), invalidation: String(raw.invalidation || "") };
-  const checks = [];
-  const notes = [];
-  const add = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail });
+  /** @type {{ name: string, ok: boolean, detail: string }[]} */ const checks = [];
+  /** @type {string[]} */ const notes = [];
+  const add = (/** @type {string} */ name, /** @type {boolean} */ ok, /** @type {string} */ detail) => checks.push({ name, ok: Boolean(ok), detail });
   const { last, atr, circuit, session } = ctx;
 
   const haveNumbers = num(entry) && num(stop) && entry > 0 && stop > 0 && targets.length > 0 && targets.every((t) => t > 0);
@@ -295,7 +293,7 @@ function checkPlan(raw, ctx) {
   if (horizon === "intraday" && session && session.open && !session.entries) add("Inside the day's entry window", false, `${session.label}: no fresh intraday entries now.`);
   if (horizon === "intraday" && (!session || !session.open)) notes.push("The market is closed: treat this as a plan for the next session and re-check it against the open.");
 
-  return { plan, checks, status: checks.every((c) => c.ok) ? "passed" : "rejected", notes };
+  return { plan, checks, status: checks.every((/** @type {{ name: string, ok: boolean, detail: string }} */ c) => c.ok) ? "passed" : "rejected", notes };
 }
 
 /* --------------------------------------------------------------- service */
@@ -311,11 +309,11 @@ const FREE_TIMEOUT_MS = 90000; // a free model that has not answered in 90 s han
 class AiService {
   /**
    * @param store    the app's Store (the encrypted key and the model choice live in settings)
-   * @param secrets  { encrypt(text), decrypt(blob) }
+   * @param secrets - { encrypt(text), decrypt(blob) }
    * @param market   the MarketService — the only source of prices
    */
   /** @param docs  the record store (server/docs.js); a file store under dir when not given */
-  constructor({ dir, store, secrets, market, fetchImpl, now = () => Date.now(), log = console, docs, charges = null }) {
+  constructor(/** @type {ConstructorArgs} */ { dir, store, secrets, market, fetchImpl, now = () => Date.now(), log = console, docs, charges = null }) {
     this.dir = path.join(dir, "ai");
     this.docs = docs || new FileDocs(dir);
     this.store = store;
@@ -330,12 +328,12 @@ class AiService {
     // FREE MODELS: they cost no credit, so the guard lets the default model run on its own while it is a free one (and the owner's switch is on)
     this.guard.freeOk = () => this.freeAutoOn();
     this.guard.leadFree = () => isFree(this._provider()) && Boolean(this._key(this._provider()));
-    this._cool = new Map(); // "company|model" → until (ms): a model that was rate-limited or timed out steps back for a few minutes
+    /** @type {Map<string, number>} */ this._cool = new Map(); // "company|model" → until (ms): a model that was rate-limited or timed out steps back for a few minutes
     this.playbook = new Playbook({ docs: this.docs });
     this.journal = new Journal({ docs: this.docs });
     this.lessons = new Lessons({ docs: this.docs, playbook: this.playbook, journal: this.journal, now: this.now }); // which lessons are tried, and whether they helped
     this.playbook.trials = this.lessons;
-    this._recent = new Map(); // symbol|horizon → { at, result }: a double click does not pay twice
+    /** @type {Map<string, { at: number, result: AddOut }>} */ this._recent = new Map(); // symbol|horizon → { at, result }: a double click does not pay twice
     this.copilot = new Copilot(this);
     this.debrief = new Debrief(this);
     this.coach = new Coach(this);
@@ -404,14 +402,14 @@ class AiService {
     return providerOf(id) ? id : DEFAULT_PROVIDER;
   }
 
-  _keyBlob(pid) {
+  _keyBlob(/** @type {string} */ pid) {
     const s = this._settings();
     const keys = s.aiKeys && typeof s.aiKeys === "object" ? s.aiKeys : {};
     if (keys[pid]) return keys[pid];
     return pid === "anthropic" ? s.anthropicApiKeyEnc || "" : "";
   }
 
-  _key(pid = this._provider()) {
+  _key(/** @type {string} */ pid = this._provider()) {
     const blob = this._keyBlob(pid);
     if (!blob) return "";
     try {
@@ -422,7 +420,7 @@ class AiService {
   }
 
   /** The models offered for a company: the live list read from it when there is one, else the catalogue. */
-  modelsFor(pid) {
+  modelsFor(/** @type {string} */ pid) {
     const p = providerOf(pid);
     if (!p) return [];
     const lists = this._settings().aiModelLists || {};
@@ -430,20 +428,21 @@ class AiService {
     if (!live.length) return p.models.map((m) => ({ ...m }));
     // the catalogue's notes stay on the models it knows; the rest come as the company names them
     const known = new Map(p.models.map((m) => [m.id, m]));
-    const liveIds = new Set(live.map((m) => m.id));
-    return [...p.models.filter((m) => liveIds.has(m.id)).map((m) => ({ ...m })), ...live.filter((m) => !known.has(m.id)).map((m) => ({ id: m.id, name: m.name || m.id }))];
+    const liveIds = new Set(live.map((/** @type {ListModel} */ m) => m.id));
+    return [...p.models.filter((m) => liveIds.has(m.id)).map((m) => ({ ...m })), ...live.filter((/** @type {ListModel} */ m) => !known.has(m.id)).map((/** @type {ListModel} */ m) => ({ id: m.id, name: m.name || m.id }))];
   }
 
+  /** @param {string} pid @param {string} [id] */
   validModel(pid, id) {
     if (!id || typeof id !== "string") return false;
     const p = providerOf(pid);
     if (!p) return false;
     const lists = this._settings().aiModelLists || {};
     const live = lists[pid] && Array.isArray(lists[pid].models) ? lists[pid].models : [];
-    return p.models.some((m) => m.id === id) || live.some((m) => m.id === id);
+    return p.models.some((m) => m.id === id) || live.some((/** @type {ListModel} */ m) => m.id === id);
   }
 
-  _modelOf(pid) {
+  _modelOf(/** @type {string} */ pid) {
     const s = this._settings();
     const chosen = (s.aiModels && s.aiModels[pid]) || (pid === "anthropic" ? s.aiModel : "");
     if (this.validModel(pid, chosen)) return chosen;
@@ -459,12 +458,12 @@ class AiService {
    * A client for a tool-using conversation (Chat Trade, 5 Dec 2026, docs/architecture/28-chat-trade.md). Only Anthropic and
    * OpenAI: the company asked for when it has a key, else the company in use when it is one of the two, else whichever of the
    * two has a key. No fallback to another company or model: a round that fails is reported, never answered by a substitute.
-   * @param want  { provider: "auto" | "anthropic" | "openai", model, timeoutMs }
+   * @param want - { provider: "auto" | "anthropic" | "openai", model, timeoutMs }
    * @returns the engine client (with turn()), plus { providerId, model } on it as `spec`
    */
-  toolClient({ provider = "auto", model = "", timeoutMs } = {}) {
+  toolClient(/** @type {{ provider?: string, model?: string, timeoutMs: unknown }} */ { provider = "auto", model = "", timeoutMs } = {}) {
     const TOOL_COMPANIES = ["anthropic", "openai"];
-    const keyed = (pid) => Boolean(this._key(pid));
+    const keyed = (/** @type {string} */ pid) => Boolean(this._key(pid));
     let pid = TOOL_COMPANIES.includes(provider) ? provider : null;
     if (pid && !keyed(pid)) throw new AiError(`Chat trading is set to use ${providerOf(pid).name}, but no ${providerOf(pid).name} API key is saved. Add it in the AI settings.`, "not_configured", 409);
     if (!pid) {
@@ -478,7 +477,7 @@ class AiService {
     return client;
   }
 
-  _testOf(pid) {
+  _testOf(/** @type {string} */ pid) {
     const s = this._settings();
     if (s.aiTests && s.aiTests[pid] !== undefined) return s.aiTests[pid] || null;
     return pid === "anthropic" ? s.aiLastTest || null : null;
@@ -489,7 +488,7 @@ class AiService {
   }
 
   /** Did this company refuse the saved key the last time it was used or tested? Then it is not chosen by itself (30 Dec 2026). */
-  keyRefused(pid) {
+  keyRefused(/** @type {string} */ pid) {
     const t = this._testOf(pid);
     return Boolean(t && t.ok === false && KEY_REFUSED.includes(t.code));
   }
@@ -498,7 +497,7 @@ class AiService {
    * The engine's report of what a company said to the saved key: a refusal is written down as a failed test, so the AI page
    * shows it and automatic choice passes the company over until the key is changed, tested again or answers.
    */
-  noteKey({ provider: pid, model, apiKey }, err = null) {
+  noteKey(/** @type {{ provider: string, model: string, apiKey: string }} */ { provider: pid, model, apiKey }, /** @type {AiError2 | null} */ err = null) {
     const refused = this.keyRefused(pid);
     if (err ? refused || !KEY_REFUSED.includes(err.code) : !refused) return;
     if (apiKey !== this._key(pid)) return; // an answer to a key that has been replaced since
@@ -513,7 +512,7 @@ class AiService {
   }
 
   /** "Answered by X: Y …" when the company in use was not the one that answered, else "". */
-  whoAnswered(pid) {
+  whoAnswered(/** @type {string} */ pid) {
     const first = this._provider();
     if (!pid || pid === first || !providerOf(pid)) return "";
     const name = providerOf(first).name;
@@ -534,7 +533,11 @@ class AiService {
     return isTradingDay(date) && min >= OPEN_MIN && min < sessionFor(date).closeMin ? SCREEN_MS.open : SCREEN_MS.closed;
   }
 
-  /** One company's chosen model, as the AI features use it. */
+  /**
+   * One company's chosen model, as the AI features use it.
+   * @param {string} pid
+   * @param {string} [only]
+   */
   _modelSpec(pid, only) {
     const p = providerOf(pid);
     const model = only || this._modelOf(pid);
@@ -578,14 +581,14 @@ class AiService {
   }
 
   /** A model that failed for a reason that passes (rate limit, timeout, outage) steps back for a few minutes; one that answered is back at once. */
-  noteFailure(spec, err) {
+  noteFailure(/** @type {FreeModel | ModelSpecOut} */ spec, /** @type {AiError2} */ err) {
     if (!spec || !err || !["rate_limited", "timeout", "upstream", "unreachable"].includes(err.code)) return;
     this._cool.set(`${spec.provider}|${spec.model}`, this.now() + 3 * 60000);
   }
-  noteOk(spec) {
+  noteOk(/** @type {Spec} */ spec) {
     if (spec) this._cool.delete(`${spec.provider}|${spec.model}`);
   }
-  _cooling(spec) {
+  _cooling(/** @type {ModelSpecOut} */ spec) {
     const until = this._cool.get(`${spec.provider}|${spec.model}`);
     return Boolean(until && until > this.now());
   }
@@ -598,9 +601,9 @@ class AiService {
    */
   modelChain() {
     const pid = this._provider();
-    const out = [];
-    const seen = new Set();
-    const add = (spec) => {
+    /** @type {ModelSpecOut[]} */ const out = [];
+    /** @type {Set<string>} */ const seen = new Set();
+    const add = (/** @type {ModelSpecOut | null} */ spec) => {
       if (spec && !seen.has(spec.id)) {
         seen.add(spec.id);
         out.push(spec);
@@ -628,7 +631,7 @@ class AiService {
   /** The company that answers web searches: the one in use if it can, else another with a saved key. */
   _searchProvider() {
     const pid = this._provider();
-    const can = (id) => Boolean(this._key(id)) && !this.keyRefused(id);
+    const can = (/** @type {string} */ id) => Boolean(this._key(id)) && !this.keyRefused(id);
     if (providerOf(pid).search && can(pid)) return pid;
     return SEARCH_ORDER.find(can) || SEARCH_ORDER.find((id) => this._key(id)) || null;
   }
@@ -638,7 +641,7 @@ class AiService {
     const p = providerOf(pid);
     const key = this._key(pid);
     const lists = this._settings().aiModelLists || {};
-    const hint = (k) => (k ? `${k.slice(0, Math.min(10, Math.max(4, k.length - 8)))}…${k.slice(-4)}` : "");
+    const hint = (/** @type {string} */ k) => (k ? `${k.slice(0, Math.min(10, Math.max(4, k.length - 8)))}…${k.slice(-4)}` : "");
     const providers = PROVIDERS.map((x) => {
       const k = this._key(x.id);
       return {
@@ -660,7 +663,7 @@ class AiService {
       };
     });
     const model = this._modelOf(pid);
-    const names = {};
+    /** @type {Record<string, string>} */ const names = {};
     for (const x of providers) for (const m of x.models) names[m.id] = m.name;
     const searchBy = this._searchProvider();
     return {
@@ -678,7 +681,7 @@ class AiService {
       searchByName: searchBy ? providerOf(searchBy).name : null,
       // the default model every AI feature uses, the recommended one, and the fallback switch
       defaultModel: this.defaultModel(),
-      recommended: { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, name: (ANTHROPIC_MODELS.find((m) => m.id === DEFAULT_MODEL) || {}).name || DEFAULT_MODEL },
+      recommended: { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, name: ANTHROPIC_MODELS.find((m) => m.id === DEFAULT_MODEL)?.name || DEFAULT_MODEL },
       fallback: this.fallbackOn(),
       chain: this.modelChain().map((m) => ({ provider: m.provider, model: m.model, name: m.name, company: m.company, free: Boolean(m.free), cooling: this._cooling(m) })),
       setup: this.setupState(),
@@ -698,7 +701,7 @@ class AiService {
    * @param model     a model of that company
    * @param clear     remove that company's key
    */
-  setSettings({ provider, apiKey, model, clear, live, use, fallback, freeBackup, fallbackProvider, freeAuto } = {}) {
+  setSettings(/** @type {SetSettingsArgs} */ { provider, apiKey, model, clear, live, use, fallback, freeBackup, fallbackProvider, freeAuto } = {}) {
     const pid = provider ? String(provider) : this._provider();
     if (!providerOf(pid)) throw new AiError("Unknown AI company.", "invalid", 400);
     const key = String(apiKey || "").trim();
@@ -742,7 +745,7 @@ class AiService {
   }
 
   /** Read the models a company offers this key, and keep the list. */
-  async refreshModels(provider) {
+  async refreshModels(/** @type {string} */ provider) {
     const pid = provider ? String(provider) : this._provider();
     const p = providerOf(pid);
     if (!p) throw new AiError("Unknown AI company.", "invalid", 400);
@@ -764,6 +767,7 @@ class AiService {
    * @param model  a model other than the strategist's (the co-pilot can be given a faster one)
    * @param job    true for work in the background: it keeps the long time limit (screenLimitMs)
    */
+  /** @param {string} [model] @param {{ job?: boolean }} [o1] */
   _client(model, { job = false } = {}) {
     const pid = this._provider();
     const key = this._key(pid);
@@ -776,17 +780,17 @@ class AiService {
     return this._withFallback(lead, { provider: pid, model: leadModel, name: leadModel }, rest, job);
   }
 
-  _limitFor(pid, job) {
+  _limitFor(/** @type {string} */ pid, /** @type {boolean} */ job) {
     const ms = job ? JOB_MS : this.screenLimitMs();
     return isFree(pid) ? Math.min(FREE_TIMEOUT_MS, ms) : ms;
   }
 
   /** `lead`, then each of `rest` in turn, for one request (see _client). Answers carry `fallbackFrom` and a plain `note` when a later model gave them. */
-  _withFallback(lead, leadSpec, rest, job = false) {
+  _withFallback(/** @type {object | AiClient} */ lead, /** @type {{ provider: string, model: string, name: string }} */ leadSpec, /** @type {ModelSpecOut[]} */ rest, /** @type {boolean} */ job = false) {
     const self = this;
     const w = Object.create(lead);
-    const tryAll = async (args) => {
-      const errors = [];
+    const tryAll = async (/** @type {Args} */ args) => {
+      /** @type {AiError2[]} */ const errors = [];
       // a company that refused its key is not asked again while another can be (the chain has already left the others out)
       const order = self.keyRefused(leadSpec.provider) && rest.some((m) => !self.keyRefused(m.provider)) ? rest : self._cooling(leadSpec) && rest.some((m) => !self._cooling(m)) ? [...rest.filter((m) => !self._cooling(m)), leadSpec, ...rest.filter((m) => self._cooling(m))] : [leadSpec, ...rest];
       for (const spec of order) {
@@ -804,9 +808,9 @@ class AiService {
       }
       throw errors.find((e) => e && e.code !== "not_asked") || errors[0];
     };
-    w.ask = (args = {}) => tryAll(args);
+    w.ask = (/** @type {Args} */ args = {}) => tryAll(args);
     // a search the default model cannot do (NVIDIA's free models have none) goes to the paid company that can
-    w.search = (args = {}) => self._search(args);
+    w.search = (/** @type {{ system: string, user: string, maxTokens?: number }} */ args = {}) => self._search(args);
     return w;
   }
 
@@ -817,12 +821,12 @@ class AiService {
     if (!this._key(pid)) return this._client(); // the usual "not set up" message
     if (!by) throw new AiError(`${providerOf(pid).name} has no web search in its API. The world brief and the news check need Anthropic, OpenAI or Gemini — save a key for one of them in the AI settings (the strategist can stay on ${providerOf(pid).name}).`, "no_search", 409);
     const w = Object.create(this._searchEngineClient());
-    w.search = (args = {}) => this._search(args);
+    w.search = (/** @type {Args2} */ args = {}) => this._search(args);
     return w;
   }
 
   /** One search; when the company refuses its key, the next one that can search is asked. */
-  async _search(args) {
+  async _search(/** @type {Args2} */ args) {
     const by = this._searchProvider();
     try {
       return await this._searchEngineClient().search(args);
@@ -846,7 +850,7 @@ class AiService {
   setupState() {
     const s = this._settings();
     const free = this._key("nvidia") ? true : false;
-    const names = (pid, id) => {
+    const names = (/** @type {string} */ pid, /** @type {string} */ id) => {
       const m = this.modelsFor(pid).find((x) => x.id === id);
       return m ? m.name : id;
     };
@@ -877,7 +881,7 @@ class AiService {
    * @param apiKey  the NVIDIA key (omit to redo the choice with the key already saved)
    * @param fallbackProvider  the paid company for the fallback (default: the first with a saved key, else Anthropic)
    */
-  async setupFree({ apiKey, fallbackProvider } = {}) {
+  async setupFree(/** @type {{ apiKey?: string, fallbackProvider?: string }} */ { apiKey, fallbackProvider } = {}) {
     const p = providerOf("nvidia");
     const key = String(apiKey || "").trim();
     if (key) checkKey("nvidia", key);
@@ -900,10 +904,10 @@ class AiService {
         d.settings.aiModelLists = { ...(d.settings.aiModelLists || {}), nvidia: { at: new Date(this.now()).toISOString(), models: live.slice(0, 300) } };
       });
     }
-    const have = new Set(live.map((m) => m.id));
+    const have = new Set(live.map((/** @type {ListModel} */ m) => m.id));
     const order = FREE_PREFERENCE.filter((id) => !live.length || have.has(id));
-    const publisher = (id) => String(id).split("/")[0];
-    const works = [];
+    const publisher = (/** @type {string} */ id) => String(id).split("/")[0];
+    /** @type {string[]} */ const works = [];
     let spare = null;
     let lastErr = null;
     for (const id of order) {
@@ -943,9 +947,10 @@ class AiService {
     return this.status();
   }
 
+  /** @param {string} [provider] */
   async test(provider) {
     const pid = provider && providerOf(String(provider)) ? String(provider) : this._provider();
-    let result;
+    /** @type {Result | undefined} */ let result;
     try {
       const key = this._key(pid);
       if (!key) throw new AiError(`No ${providerOf(pid).name} API key is saved.`, "not_configured", 409);
@@ -981,8 +986,9 @@ class AiService {
   /**
    * Overseas markets, gathered by web search and then put into a fixed shape.
    * Two requests: one that searches and writes, one that structures what was written.
+   * @returns {Promise<WorldBriefResult>}
    */
-  async worldBrief({ refresh = false, via = null } = {}) {
+  async worldBrief(/** @type {{ refresh?: boolean, via?: Via | null }} */ { refresh = false, via = null } = {}) {
     const have = this.world();
     if (have && !refresh && this.now() - Date.parse(have.at) < 30 * 60000) return { ...have, repeated: true };
     const searcher = via ? via.searcher : this._searchClient();
@@ -993,17 +999,17 @@ class AiService {
     const found = await searcher.search({ system: WORLD_SYSTEM, user: `It is ${weekday} ${stamp} India time. Prepare the brief.` });
     const shaped = await client.ask({ system: WORLD_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: WORLD_SCHEMA, maxTokens: 6000, effort: "low", fresh: refresh });
     const d = shaped.data;
-    const str = (x, n) => String(x == null ? "" : x).slice(0, n);
+    const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).slice(0, n);
     const out = {
       at: new Date(this.now()).toISOString(),
       model: found.model,
       mood: ["risk_on", "risk_off", "mixed"].includes(d.mood) ? d.mood : "mixed",
       headline: str(d.headline, 240),
       indiaRead: str(d.india_read, 900),
-      cues: (Array.isArray(d.cues) ? d.cues : []).slice(0, 16).map((c) => ({ name: str(c.name, 60), value: str(c.value, 60), change: str(c.change, 40), asOf: str(c.as_of, 60), read: ["positive", "negative", "neutral"].includes(c.read) ? c.read : "neutral" })),
-      sectors: (Array.isArray(d.sectors) ? d.sectors : []).slice(0, 8).map((x) => ({ sector: str(x.sector, 60), bias: ["tailwind", "headwind", "watch"].includes(x.bias) ? x.bias : "watch", why: str(x.why, 240) })),
-      events: (Array.isArray(d.events) ? d.events : []).slice(0, 8).map((x) => str(x, 240)),
-      caveats: (Array.isArray(d.caveats) ? d.caveats : []).slice(0, 6).map((x) => str(x, 240)),
+      cues: (Array.isArray(d.cues) ? d.cues : []).slice(0, 16).map((/** @type {AskDataCue} */ c) => ({ name: str(c.name, 60), value: str(c.value, 60), change: str(c.change, 40), asOf: str(c.as_of, 60), read: ["positive", "negative", "neutral"].includes(c.read) ? c.read : "neutral" })),
+      sectors: (Array.isArray(d.sectors) ? d.sectors : []).slice(0, 8).map((/** @type {AskDataSector} */ x) => ({ sector: str(x.sector, 60), bias: ["tailwind", "headwind", "watch"].includes(x.bias) ? x.bias : "watch", why: str(x.why, 240) })),
+      events: (Array.isArray(d.events) ? d.events : []).slice(0, 8).map((/** @type {string} */ x) => str(x, 240)),
+      caveats: (Array.isArray(d.caveats) ? d.caveats : []).slice(0, 6).map((/** @type {string} */ x) => str(x, 240)),
       text: found.text.slice(0, 6000),
       sources: found.sources,
       usage: {
@@ -1025,13 +1031,13 @@ class AiService {
   }
 
   /** The stored news check for a symbol, whatever its age, or null. */
-  newsFor(symbol) {
+  newsFor(/** @type {string} */ symbol) {
     const n = this._newsAll()[symbol];
     return n && n.at ? n : null;
   }
 
   /** The check in one line — only while it is still today's and a few hours old at most. */
-  newsSummary(symbol) {
+  newsSummary(/** @type {string} */ symbol) {
     const n = this.newsFor(symbol);
     if (!n) return null;
     const made = Date.parse(n.at);
@@ -1043,8 +1049,9 @@ class AiService {
    * "Why is it moving?" — a web search on one company, then a fixed shape.
    * Two requests, like the world brief. Only the symbol, the company's name and
    * today's move are sent.
+   * @returns {Promise<WorldBriefResult>}
    */
-  async news(symbol, { refresh = false, via = null } = {}) {
+  async news(/** @type {string} */ symbol, /** @type {{ refresh?: boolean, via?: Via | null }} */ { refresh = false, via = null } = {}) {
     const have = this.newsFor(symbol);
     if (have && !refresh && this.now() - Date.parse(have.at) < NEWS_REUSE_MS) return { ...have, repeated: true };
     const searcher = via ? via.searcher : this._searchClient();
@@ -1070,7 +1077,7 @@ class AiService {
     const found = await searcher.search({ system: NEWS_SYSTEM, user: `Company: ${who}. It is ${weekday} ${stamp} India time.${moving} Check the news.`, maxUses: 5, maxTokens: 6000 });
     const shaped = await client.ask({ system: NEWS_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: NEWS_SCHEMA, maxTokens: 4000, effort: "low", fresh: refresh });
     const d = shaped.data;
-    const str = (x, n) => String(x == null ? "" : x).slice(0, n);
+    const str = (/** @type {string | number | null} */ x, /** @type {number} */ n) => String(x == null ? "" : x).slice(0, n);
     const out = {
       symbol,
       name,
@@ -1080,9 +1087,9 @@ class AiService {
       tone: ["positive", "negative", "mixed", "neutral", "none"].includes(d.tone) ? d.tone : "neutral",
       headline: str(d.headline, 260),
       explainsMove: ["yes", "partly", "no", "unknown"].includes(d.explains_move) ? d.explains_move : "unknown",
-      items: (Array.isArray(d.items) ? d.items : []).slice(0, 8).map((x) => ({ date: str(x && x.date, 40), what: str(x && x.what, 300), read: ["positive", "negative", "neutral"].includes(x && x.read) ? x.read : "neutral" })),
-      upcoming: (Array.isArray(d.upcoming) ? d.upcoming : []).slice(0, 6).map((x) => str(x, 240)),
-      caveats: (Array.isArray(d.caveats) ? d.caveats : []).slice(0, 6).map((x) => str(x, 240)),
+      items: (Array.isArray(d.items) ? d.items : []).slice(0, 8).map((/** @type {AskDataItem | null} */ x) => ({ date: str(x && x.date, 40), what: str(x && x.what, 300), read: ["positive", "negative", "neutral"].includes(x && x.read) ? x.read : "neutral" })),
+      upcoming: (Array.isArray(d.upcoming) ? d.upcoming : []).slice(0, 6).map((/** @type {string} */ x) => str(x, 240)),
+      caveats: (Array.isArray(d.caveats) ? d.caveats : []).slice(0, 6).map((/** @type {string} */ x) => str(x, 240)),
       text: found.text.slice(0, 5000),
       sources: found.sources,
       usage: {
@@ -1105,7 +1112,7 @@ class AiService {
    * every feature that reads "the news check" (the strategist, AI Research, TradeAI) then finds the newest read and does not
    * pay for a second search of the same stock within the half hour.
    */
-  adoptNews(n) {
+  adoptNews(/** @type {unknown} */ n) {
     if (!n || !n.symbol || !n.at) return false;
     const all = this._newsAll();
     all[n.symbol] = n;
@@ -1118,7 +1125,7 @@ class AiService {
   /* --------------------------------------------------------------- brief */
 
   /** Everything the strategist is shown about one stock. Market data only — nothing personal. */
-  async brief(symbol) {
+  async brief(/** @type {string} */ symbol) {
     const v = await this.market.verdict(symbol);
     if (!v.available) throw new AiError(v.reason || "There is not enough data for this symbol.", "no_data", 409);
     const a = await this.market.analysis(symbol, { chartBars: 60 });
@@ -1139,7 +1146,7 @@ class AiService {
     } catch (_) {
       /* a brief without backtests is still a brief */
     }
-    const daily = (await this.market.daily(symbol)).candles.slice(-30).map((c) => [c.t, r2(c.o), r2(c.h), r2(c.l), r2(c.c), c.v]);
+    const daily = (await this.market.daily(symbol)).candles.slice(-30).map((/** @type {DayBar} */ c) => [c.t, r2(c.o), r2(c.h), r2(c.l), r2(c.c), c.v]);
     const mine = this.journal.all().filter((e) => e.symbol === symbol && e.source === "kite");
     const day = v.day || { available: false, reason: "not available" };
     const lt = v.longTerm || { available: false };
@@ -1188,7 +1195,7 @@ class AiService {
         reading: { score: a.score.value, label: a.score.label },
         indicators: a.indicators,
         levels: { pivots: a.levels.pivots, supports: a.levels.supports, resistances: a.levels.resistances, movingAverages: a.levels.movingAverages, week52: a.levels.week52 },
-        setups: a.setups.map((s) => ({ name: s.name, triggered: s.triggered, conditionsMet: `${s.met}/${s.total}` })),
+        setups: a.setups.map((/** @type {SetupsTodayRow} */ s) => ({ name: s.name, triggered: s.triggered, conditionsMet: `${s.met}/${s.total}` })),
         warnings: (a.bearish || []).map((b) => b.name),
         patterns: a.patterns,
         returns: a.returns,
@@ -1198,10 +1205,10 @@ class AiService {
       },
       backtestsOnThisStock: backtests,
       last30DailyBars: { columns: ["date", "open", "high", "low", "close", "volume"], rows: daily },
-      todayTape5min: v.tape && v.tape.today ? { columns: ["time", "open", "high", "low", "close", "volume", "vwap"], rows: v.tape.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v, b.w]), openingRange: [v.tape.orLow, v.tape.orHigh] } : null,
+      todayTape5min: v.tape && v.tape.today ? { columns: ["time", "open", "high", "low", "close", "volume", "vwap"], rows: v.tape.bars.map((/** @type {TapeBar} */ b) => [b.t, b.o, b.h, b.l, b.c, b.v, b.w]), openingRange: [v.tape.orLow, v.tape.orHigh] } : null,
       yourEarlierPlansHere: {
         record: summarize(mine),
-        latest: mine.slice(-5).flatMap((e) => e.plans.filter((p) => p.action !== "no_trade").map((p) => ({ date: e.at.slice(0, 10), horizon: p.horizon, side: p.side, entry: p.entry, stop: p.stop, target: p.target, outcome: p.outcome ? p.outcome.status : "pending", r: p.outcome ? p.outcome.r : null }))),
+        latest: mine.slice(-5).flatMap((e) => e.plans.filter((/** @type {AddPlan} */ p) => p.action !== "no_trade").map((/** @type {AddPlan} */ p) => ({ date: e.at.slice(0, 10), horizon: p.horizon, side: p.side, entry: p.entry, stop: p.stop, target: p.target, outcome: p.outcome ? p.outcome.status : "pending", r: p.outcome ? p.outcome.r : null }))),
       },
     };
     // the evidence desk's board for the next 5 and 15 minutes (server/evidence.js): its call with measured chances, the
@@ -1224,7 +1231,7 @@ class AiService {
   }
 
   /** The knowledge base's checks on a stock as a screen shows them (null when there is nothing to say). */
-  knowledgeOf(brief) {
+  knowledgeOf(/** @type {BriefBrief} */ brief) {
     try {
       const KC = require("../market/situation");
       return KC.brief(KC.check(KC.fromBrief(brief, { horizon: "intraday" })), { limit: 8 });
@@ -1235,7 +1242,8 @@ class AiService {
 
   /* ------------------------------------------------------------ strategy */
 
-  async strategy(symbol, horizon = "intraday") {
+  /** @returns {Promise<Shape2>} */
+  async strategy(/** @type {string} */ symbol, /** @type {string} */ horizon = "intraday") {
     const h = HORIZONS.includes(horizon) ? horizon : "both";
     const cacheKey = `${symbol}|${h}`;
     const hit = this._recent.get(cacheKey);
@@ -1248,20 +1256,21 @@ class AiService {
     const lessonKey = `${symbol}|${istDate(this.now())}`; // which half of the lessons on trial this request is given (lessons.js)
     const user = `Trading-skills file:\n\n${this.playbook.forPrompt(lessonKey)}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
 
-    const day = verdict.day || {};
+    /** @type {Partial<NonNullable<typeof verdict.day>>} */ const day = verdict.day || {};
     const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
     const wanted = h === "both" ? ["intraday", "swing"] : [h];
     // 30 Dec 2026 (server/ai/grounded.js): the prices must also be ones that were in the brief. A plan that fails is asked for
     // once more with the reasons; one that fails again stays in the journal as rejected, as every rejected plan does.
     const sent = G.contextOf(brief, ctx);
-    const checked = (p) => {
+    /** @returns {Shape} */
+    const checked = (/** @type {AskDataPlan | ReadJsonPlan} */ p) => {
       const c = checkPlan(p, ctx);
       if (c.status !== "passed") return c;
       const bad = G.planProblems(c.plan, p.horizon === "swing" ? { ...sent, band: null } : sent);
       return bad.length ? { ...c, status: "rejected", checks: [...c.checks, { name: "Its prices are in the data it was given", ok: false, detail: bad.join("; ") }] } : c;
     };
-    const plansOf = (x) => (Array.isArray(x.plans) ? x.plans : []).filter((p) => p && wanted.includes(p.horizon)).slice(0, 2);
-    const failedOn = (c) => c.checks.filter((x) => !x.ok && x.name !== "Inside the day's entry window").map((x) => `${c.plan.horizon}: ${x.name.toLowerCase()}: ${x.detail}`);
+    const plansOf = (/** @type {Properties} */ x) => (Array.isArray(x.plans) ? x.plans : []).filter((p) => p && wanted.includes(p.horizon)).slice(0, 2);
+    const failedOn = (/** @type {Shape} */ c) => c.checks.filter((/** @type {{ name: string, ok: boolean, detail: string }} */ x) => !x.ok && x.name !== "Inside the day's entry window").map((/** @type {{ name: string, ok: boolean, detail: string }} */ x) => `${c.plan.horizon}: ${x.name.toLowerCase()}: ${x.detail}`);
     const { answer } = await G.askTwice((more) => client.ask({ system: SYSTEM, user: user + more, schema: STRATEGY_SCHEMA }), (a) => plansOf(a.data).flatMap((p) => failedOn(checked(p))));
     const d = G.markAll(answer.data, sent, { skip: ["stance", "confidence", "skills_used", "plans"] }).answer;
     const late = await onArrival(this, { symbol, askedAt, last: verdict.last });
@@ -1319,8 +1328,8 @@ class AiService {
     const today = istDate(now);
     let scored = 0;
     const errors = [];
-    const dailyCache = new Map();
-    const tapeCache = new Map();
+    /** @type {Map<string, unknown>} */ const dailyCache = new Map();
+    /** @type {Map<string, DayBar[]>} */ const tapeCache = new Map();
 
     for (const e of this.journal.all()) {
       if (e.source !== "kite") continue; // demo plans are not evidence of anything
@@ -1360,7 +1369,7 @@ class AiService {
   }
 
   /** New lessons, written into the skills file; they are tried when there is enough to compare them with. @returns the new ones */
-  addLessons(texts, date = istDate(this.now()), by = "you") {
+  addLessons(/** @type {string[]} */ texts, /** @type {string} */ date = istDate(this.now()), /** @type {string} */ by = "you") {
     const added = this.lessons.add(texts, { date, by });
     this.lessons.judge();
     return added;
@@ -1383,14 +1392,17 @@ class AiService {
     return { ...r, ...this.lessons.judge() };
   }
 
-  /** Score, then — if enough new results exist and a key is set — ask for lessons and append them. */
+  /**
+   * Score, then — if enough new results exist and a key is set — ask for lessons and append them.
+   * @returns {Promise<Base>}
+   */
   async review() {
     const { scored, errors } = await this.score();
-    const fresh = [];
+    /** @type {{ e: Shape2, done: Raw[] }[]} */ const fresh = [];
     for (const e of this.journal.all()) {
       if (e.source !== "kite" || e.learnedAt) continue;
-      const done = e.plans.filter((p) => p.checkStatus === "passed" && p.outcome && FINAL.has(p.outcome.status) && p.outcome.status !== "invalid");
-      const waiting = e.plans.some((p) => p.checkStatus === "passed" && p.action !== "no_trade" && !(p.outcome && FINAL.has(p.outcome.status)));
+      const done = e.plans.filter((/** @type {Raw} */ p) => p.checkStatus === "passed" && p.outcome && FINAL.has(p.outcome.status) && p.outcome.status !== "invalid");
+      const waiting = e.plans.some((/** @type {Raw} */ p) => p.checkStatus === "passed" && p.action !== "no_trade" && !(p.outcome && FINAL.has(p.outcome.status)));
       if (done.length && !waiting) fresh.push({ e, done });
     }
     const outcomes = fresh.flatMap(({ e, done }) =>
@@ -1413,7 +1425,7 @@ class AiService {
       }))
     );
     const stats = summarize(this.journal.all().filter((x) => x.source === "kite"));
-    const base = { scored, errors, newOutcomes: outcomes.length, stats, lessonsAdded: [], observation: "" };
+    /** @type {Base} */ const base = { scored, errors, newOutcomes: outcomes.length, stats, lessonsAdded: [], observation: "" };
 
     // 30 Dec 2026: three plans were enough before; a lesson now needs 20 over 10 different days, and is then only tried (lessons.js)
     const days = new Set(outcomes.map((o) => o.date)).size;
@@ -1434,7 +1446,7 @@ class AiService {
     return { ...base, learned: true, lessonsAdded: added, observation: String(answer.data.observation || ""), usage: answer.usage };
   }
 
-  entries({ symbol = null, limit = 30 } = {}) {
+  entries(/** @type {{ symbol?: string | null, limit?: number }} */ { symbol = null, limit = 30 } = {}) {
     return { entries: this.journal.list({ symbol, limit }), stats: summarize(this.journal.all().filter((e) => e.source === "kite" && (!symbol || e.symbol === symbol))) };
   }
 }
@@ -1449,3 +1461,52 @@ tag(NEWS_SHAPE_SYSTEM, "news", "News check (web search)");
 require("./brains").register("learn", LEARN_SYSTEM, "Score & learn");
 
 module.exports = { AiService, AiError, checkPlan, SYSTEM, HORIZONS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs2 */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("../store").Store>} Store */
+/** @typedef {InstanceType<typeof import("./client").AiClient>} AiClient */
+/** @typedef {InstanceType<typeof import("./client").AiError>} AiError2 */
+/** @typedef {import("../academy/writer").FreeModel} FreeModel */
+/** @typedef {import("../market/analyze").SetupsTodayRow} SetupsTodayRow */
+/** @typedef {import("../market/intraday").TapeBar} TapeBar */
+/** @typedef {import("../trading/journal").FinishOut} FinishOut */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./client").AskDataCue} AskDataCue */
+/** @typedef {import("./client").AskDataItem} AskDataItem */
+/** @typedef {import("./client").AskDataPlan} AskDataPlan */
+/** @typedef {import("./client").AskDataSector} AskDataSector */
+/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {import("./journal").AddOut} AddOut */
+/** @typedef {import("./journal").AddPlan} AddPlan */
+/** @typedef {import("./journal").SummarizeOut} SummarizeOut */
+/** @typedef {import("./providers").ListModel} ListModel */
+/** @typedef {import("./providers").ReadJsonPlan} ReadJsonPlan */
+/** @typedef {{ horizon: string | object, action: string | object, entry_type?: string | object, entry: number | object | null, stop: number | object | null, targets: number[] | object, rationale: string | object, invalidation: string | object, side?: string | null, entryType?: string, target?: number | null, riskPerShare?: number, riskPct?: number, rewardToRisk?: number, checks?: { name: string, ok: boolean, detail: string }[], checkStatus?: string, notes?: Note[], outcome?: Outcome | null }} Raw */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ status: string, r: number, entryAt: string, exitAt: string, exitPrice: number, note: string, scoredAt: string }} Outcome */
+/** @typedef {{ last: number, atr: number, circuit: Circuit | null, session: Session | null }} Ctx */
+/** @typedef {{ upper: number, lower: number, toUpperPct?: number, toLowerPct?: number, positionPct?: number }} Circuit */
+/** @typedef {{ ist: string, phase: string, label: string, note?: string, open: boolean, entries: boolean, elapsedPct?: number, minutesToCutoff: number, minutesToSquareOff: number, squareOffClock?: string, minutesToClose?: number }} Session */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
+/** @typedef {{ dir: string, store: Store, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, market: MarketService, fetchImpl?: () => Promise<void>, now?: () => number, log?: Log, docs: FileDocs2, charges?: ((t: FinishOut) => number) | null }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<AiService["_modelSpec"]>>} ModelSpecOut */
+/** @typedef {{ provider: string, model: string, name: string, id?: string, company?: string, lead?: boolean, search?: boolean, free?: boolean }} Spec */
+/** @typedef {{ minGapSec?: number, dailyCap?: number, model?: string, refreshMin?: number }} Live */
+/** @typedef {{ provider?: string, apiKey?: string, model?: string, clear?: boolean, live?: Live, use?: boolean, fallback: unknown, freeBackup: unknown, fallbackProvider: unknown, freeAuto: unknown }} SetSettingsArgs */
+/** @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, fresh?: boolean, effort?: string }} Args */
+/** @typedef {{ type: string, additionalProperties: boolean, required: string[], properties: Properties }} Schema */
+/** @typedef {{ mood?: { type: string }, headline?: { type: string, description: string }, bias?: { type: string, enum: string[], description: string }, confidence?: string | { type: string, enum: string[], description: string }, agrees_with_engine?: { type: string, enum: string[] }, reading?: { type: string, description: string }, what_changed?: { type: string, description: string }, watch?: { type: string, items: { type: string }, description: string }, caution?: { type: string, description: string }, stance?: string | { type: string, enum: string[], description: string }, summary?: string | { type: string, description: string }, evidence?: string[] | { type: string, items: { type: string }, description: string }, plans?: (AskDataPlan | ReadJsonPlan)[] | { type: string, description: string, items: Schema }, risks?: string[] | { type: string, items: { type: string }, description: string }, would_change_my_mind?: string[] | { type: string, items: { type: string }, description: string }, skills_used?: string[] | { type: string, items: { type: string }, description: string }, a?: { type: string } }} Properties */
+/** @typedef {{ system: string, user: string, maxUses?: number, maxTokens?: number }} Args2 */
+/** @typedef {{ searcher: AiClient, shaper: AiClient }} Via */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<AiService["brief"]>>>["brief"]>} BriefBrief */
+/** @typedef {{ plan: Raw, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: Note[] }} Shape */
+/** @typedef {{ ok: boolean, at: string, model: string, message: string, code?: string }} Result */
+/** @typedef {{ id: string, at: string, symbol: string, source: string, horizon: string, provider: string, model: string, servedBy: string, stance: string, confidence: string, summary: string, evidence: string[], risks: string[], changeMind: string[], skillsUsed: string[], plans: Raw[], lessons: string[], context: Context2, knowledge: { vote: number | null, cautions: number, notes: Note[] }, usage: { inputTokens: number, outputTokens: number, cacheReadTokens: number }, learnedAt: string | null, repeated?: boolean }} Shape2 */
+/** @typedef {{ last: number, atr: number, live: boolean, stale: boolean, phase: string, engineIntraday: string, engineSwing: string }} Context2 */
+/** @typedef {{ scored: number, errors: unknown[], newOutcomes: number, stats: SummarizeOut, lessonsAdded: string[], observation: string, learned?: boolean, why?: string, usage?: UsageOfOut }} Base */
+/** @typedef {{ at: string, model: string, mood?: string, headline: string, indiaRead?: string, cues?: Cue[], sectors?: { sector: string, bias: string, why: string }[], events?: string[], caveats: string[], text: string, sources: Source[], usage: { inputTokens: number, outputTokens: number, searches: number }, repeated?: boolean, symbol?: string, name?: string, move?: { last: number, changePct: number } | null, tone?: string, explainsMove?: string, items?: { date: string, what: string, read: string }[], upcoming?: string[] }} WorldBriefResult */
+/** @typedef {{ name: string, value: string, change: string, asOf: string, read: string }} Cue */
+/** @typedef {{ url: string, title: string, age: string | null, cited: boolean }} Source */

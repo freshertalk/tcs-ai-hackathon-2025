@@ -17,10 +17,10 @@ const pause = () => new Promise((r) => setImmediate(r));
 /**
  * In the server: run `file` beside it.
  * @param file    a script that calls serve()        @param parts  an (async) iterator of the messages to hand over
- * @param on      { kind: (message) → void } for the job's own messages      @param label  "the bench": names it in errors
+ * @param on - { kind: (message) → void } for the job's own messages      @param label  "the bench": names it in errors
  * @returns what the work returned
  */
-async function runBeside({ file, parts, on = {}, log = console, label = "the job", heapMB = 1536, maxMs = 15 * 60000 }) {
+async function runBeside(/** @type {{ file: string, parts: object, on?: On, log?: Log, label?: string, heapMB?: number, maxMs?: number }} */ { file, parts, on = {}, log = console, label = "the job", heapMB = 1536, maxMs = 15 * 60000 }) {
   const slip = COSTS.slipSource(); // the costs there are the costs here (30 Dec 2026)
   const p = spawn(process.execPath, [`--max-old-space-size=${heapMB}`, file], { stdio: ["pipe", "ignore", "pipe", "ipc"], windowsHide: true, env: { ...process.env, DESK_SLIP_PCT: slip.measured ? String(slip.pct) : "", DESK_SPREADS: JSON.stringify(COSTS.spreadBook()) } });
   let said = "";
@@ -62,7 +62,7 @@ async function runBeside({ file, parts, on = {}, log = console, label = "the job
 }
 
 /** In the process: `work(messages, send, log)` gets what the server hands over; what it returns goes back. */
-function serve(work) {
+function serve(/** @type {unknown} */ work) {
   if (process.env.DESK_SLIP_PCT) COSTS.useSlip(Number(process.env.DESK_SLIP_PCT));
   try {
     if (process.env.DESK_SPREADS) COSTS.useSpreads(JSON.parse(process.env.DESK_SPREADS)); // each stock's own spread, as in the server
@@ -76,12 +76,12 @@ function serve(work) {
   }
   let ending = false;
   process.on("disconnect", () => process.exit(ending ? 0 : 1)); // the server is gone: nobody waits for this any more
-  const send = (m) => process.connected && process.send(m);
-  const finish = (m) => {
+  const send = (/** @type {unknown} */ m) => process.connected && process.send(m);
+  const finish = (/** @type {unknown} */ m) => {
     ending = true;
     if (process.connected) process.send(m, () => process.disconnect());
   };
-  const log = { log: (text) => send({ k: "log", level: "log", text }), error: (text) => send({ k: "log", level: "error", text }) };
+  const log = { log: (/** @type {string} */ text) => send({ k: "log", level: "log", text }), error: (/** @type {string} */ text) => send({ k: "log", level: "error", text }) };
   async function* messages() {
     for await (const line of require("readline").createInterface({ input: process.stdin, crlfDelay: Infinity })) if (line) yield JSON.parse(line);
   }
@@ -91,8 +91,11 @@ function serve(work) {
   );
 }
 
-/** One stock's stored bars as a message: the store's own packed record when it has one (a string already: nothing to work out). */
-function barsPart(store, s) {
+/**
+ * One stock's stored bars as a message: the store's own packed record when it has one (a string already: nothing to work out).
+ * @returns {BarsPartResult}
+ */
+function barsPart(/** @type {Store} */ store, /** @type {string} */ s) {
   const rec = typeof store.record === "function" ? store.record(s) : null;
   return rec && rec.z ? { k: "bars", s, z: rec.z } : { k: "bars", s, bars: store.bars(s) || [] };
 }
@@ -102,16 +105,26 @@ class HandedStore {
   constructor() {
     this.got = new Map();
   }
-  take(m) {
+  take(/** @type {unknown} */ m) {
     this.got.set(m.s, m);
   }
-  record(s) {
+  record(/** @type {unknown} */ s) {
     return this.got.get(s) || null;
   }
-  bars(s) {
+  bars(/** @type {unknown} */ s) {
     const m = this.got.get(s);
     return !m ? [] : m.z ? require("./robot/history").unpack(m) : m.bars;
   }
 }
 
 module.exports = { runBeside, serve, barsPart, HandedStore };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {{ at: string, trigger: string, pass: number, total: number, done: number, current: string, error: string, finishedAt: string | null }} Job */
+/** @typedef {{ job?: (m: { k: string, job: object }) => Job, write?: (m: { k: string, name: string, v: object }) => boolean | undefined }} On */
+/** @typedef {{ id: string, n: number, from: string, to: string, z: string }} Result */
+/** @typedef {{ record: (s: string) => Result, bars: (s: string) => Bar[], status: () => { stocks: number, running: boolean, fullTo: string } }} Store */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof runBeside>>>["m"]>} RunBesideM */
+/** @typedef {{ k: string, s: string, z: string, bars?: undefined }} BarsPartResult */

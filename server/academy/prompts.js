@@ -24,10 +24,10 @@ HONESTY (these rules override everything else)
 - Do not write any web address; the page adds checked official links itself.
 - Write finished text only: no placeholders, no "to be added", no remarks about yourself.`;
 
-const obj = (properties, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
-const text = (description) => ({ type: "string", description });
-const arr = (items, description) => ({ type: "array", items, description });
-const strings = (description) => arr({ type: "string" }, description);
+const obj = (/** @type {Record<string, TextOut | ArrOut>} */ properties, /** @type {string[]} */ required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
+const text = (/** @type {string} */ description) => ({ type: "string", description });
+const arr = (/** @type {Items} */ items, /** @type {string} */ description) => ({ type: "array", items, description });
+const strings = (/** @type {string} */ description) => arr({ type: "string" }, description);
 
 const SCHEMAS = {
   lesson: obj({
@@ -121,7 +121,7 @@ const SCHEMAS = {
   solve: obj({ answers: arr(obj({ index: { type: "integer" }, choice: { type: "integer", description: "0, 1, 2 or 3." } }), "Your answer to every question.") }),
 };
 
-const TASK = {
+/** @type {Record<string, string>} */ const TASK = {
   lesson: "Your part: a chapter's LESSON. Cover every subchapter given, one section each, thoroughly but without padding. Each explanation is at least 120 words.",
   extras: "Your part: a chapter's COMPARISON TABLES, BULLISH AND BEARISH READINGS, LIMITATIONS, FACTS / INTERPRETATIONS / ASSUMPTIONS, MISCONCEPTIONS, REAL-WORLD APPLICATIONS and KNOWLEDGE CHECK.",
   terms: "Your part: TERM CARDS. Every card has every field, written for a first-time learner.",
@@ -135,9 +135,9 @@ const SOLVE_SYSTEM = `You answer multiple-choice questions about Indian stock ma
 
 /**
  * The request for one unit.
- * @param ctx { taughtTerms: [names taught earlier], previous: { number, title, summary: [..] } | null, lessons: { chapterId: summary[] } }
+ * @param ctx - { taughtTerms: [names taught earlier], previous: { number, title, summary: [..] } | null, lessons: { chapterId: summary[] } }
  */
-function userFor(unit, ctx = {}) {
+function userFor(/** @type {UnitsOfChapterRow} */ unit, /** @type {ContextForOut} */ ctx = {}) {
   const m = moduleOf(unit.module);
   const c = unit.chapter ? chapterOf(unit.chapter) : null;
   const head = [`Course: "From zero to professional: the Indian stock market" (${MODULES.length} modules).`, `Module ${m.id}: ${m.title}. Goal: ${m.goal}`];
@@ -152,15 +152,15 @@ function userFor(unit, ctx = {}) {
     if (ctx.previous) lines.push(`The chapter before this one was ${ctx.previous.number} "${ctx.previous.title}"${ctx.previous.summary && ctx.previous.summary.length ? `, which concluded: ${ctx.previous.summary.slice(0, 4).join(" ")}` : ""} Continue from there; do not teach it again.`);
     lines.push(`Subchapters to cover, one section each, in this order:\n${c.subs.map((s) => `${s.number} ${s.title}`).join("\n")}`);
     if (c.terms.length) lines.push(`Terms this chapter teaches (use them and explain them simply): ${c.terms.join(", ")}.`);
-    if (c.kind === "scenarios") lines.push(`The chapter's worked scenarios are written separately. Teach the method of working through them and what they test. The setups:\n${c.scenarios.map((s) => `${s.n}. ${s.setup}`).join("\n")}`);
+    if (c.kind === "scenarios") lines.push(`The chapter's worked scenarios are written separately. Teach the method of working through them and what they test. The setups:\n${c.scenarios.map((/** @type {ChScenario} */ s) => `${s.n}. ${s.setup}`).join("\n")}`);
   }
   if (unit.kind === "extras") {
     lines.push(`Subchapters: ${c.subs.map((s) => s.title).join("; ")}.`);
     if (c.terms.length) lines.push(`Terms: ${c.terms.join(", ")}.`);
     if (c.scenarios) lines.push(`The chapter's scenarios:\n${c.scenarios.map((s) => `${s.n}. ${s.setup}`).join("\n")}`);
   }
-  if (unit.kind === "terms") lines.push(`Write one card for each of these terms, in this order:\n${unit.terms.map((t, i) => `${i + 1}. ${t}`).join("\n")}`);
-  if (unit.kind === "scen") lines.push(`Interpret each of these HYPOTHETICAL scenarios, keeping its number:\n${unit.items.map((s) => `Scenario ${s.n}: ${s.setup}`).join("\n")}`);
+  if (unit.kind === "terms") lines.push(`Write one card for each of these terms, in this order:\n${unit.terms.map((/** @type {string} */ t, /** @type {number} */ i) => `${i + 1}. ${t}`).join("\n")}`);
+  if (unit.kind === "scen") lines.push(`Interpret each of these HYPOTHETICAL scenarios, keeping its number:\n${unit.items.map((/** @type {ChScenario} */ s) => `Scenario ${s.n}: ${s.setup}`).join("\n")}`);
   if (unit.kind === "mcq" || unit.kind === "cases") {
     lines.push(`The module's chapters and what each taught:\n${m.chapters.map((x) => `${x.number} ${x.title}: ${(x.subs || []).map((s) => s.title).join("; ")}${ctx.lessons && ctx.lessons[x.id] ? ` | Summary: ${ctx.lessons[x.id].slice(0, 3).join(" ")}` : ""}`).join("\n")}`);
     const terms = m.chapters.flatMap((x) => x.terms);
@@ -177,3 +177,14 @@ for (const [k, s] of Object.entries(SYSTEMS)) require("../ai/brains").register("
 require("../ai/brains").register("academy", SOLVE_SYSTEM, "Market Academy: answer-key check");
 
 module.exports = { SYSTEMS, SOLVE_SYSTEM, SCHEMAS, MAX_TOKENS, userFor };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./curriculum").ChScenario} ChScenario */
+/** @typedef {import("./service").ContextForOut} ContextForOut */
+/** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof arr>>["items"]>} ArrItems */
+/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
+/** @typedef {NonNullable<ReturnType<typeof text>> & { items: ArrItems | ObjOut }} TextOut */
+/** @typedef {NonNullable<ReturnType<typeof arr>>} ArrOut */
+/** @typedef {{ type: string, additionalProperties?: boolean, required?: string[], properties?: ObjProperties, items?: { type: string } }} Items */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>} ObjProperties */

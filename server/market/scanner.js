@@ -5,24 +5,24 @@
 
 const MAX_CONDITIONS = 6;
 const TYPES = ["rsi", "ma", "cross", "change", "high52", "low52", "streak", "today"];
-const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-const num = (x) => (x === "" || x === null || x === undefined ? NaN : Number(x));
+const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, x));
+const num = /** @param {number} [x] */ (x) => (x === "" || x === null || x === undefined ? NaN : Number(x));
 
-function sma(c, n, end = c.length) {
+function sma(/** @type {number[]} */ c, /** @type {number} */ n, /** @type {number} */ end = c.length) {
   if (end < n) return null;
   let s = 0;
   for (let i = end - n; i < end; i += 1) s += c[i];
   return s / n;
 }
-function ema(c, n, end = c.length) {
+function ema(/** @type {number[]} */ c, /** @type {number} */ n, /** @type {number} */ end = c.length) {
   if (end < n) return null;
   let e = sma(c, n, n);
   const k = 2 / (n + 1);
   for (let i = n; i < end; i += 1) e = c[i] * k + e * (1 - k);
   return e;
 }
-const ma = (kind, c, n, end) => (kind === "ema" ? ema(c, n, end) : sma(c, n, end));
-function rsi(c, n) {
+const ma = /** @param {string} kind @param {number[]} c @param {number} n @param {number} [end] */ (kind, c, n, end) => (kind === "ema" ? ema(c, n, end) : sma(c, n, end));
+function rsi(/** @type {number[]} */ c, /** @type {number} */ n) {
   if (c.length < n + 1) return null;
   let g = 0;
   let l = 0;
@@ -43,7 +43,7 @@ function rsi(c, n) {
 }
 
 /** Cleans a list of conditions from the page; throws a plain message when one makes no sense. */
-function validate(list) {
+function validate(/** @type {ListRow[]} */ list) {
   if (!Array.isArray(list) || !list.length) throw new Error("Add at least one condition.");
   if (list.length > MAX_CONDITIONS) throw new Error(`At most ${MAX_CONDITIONS} conditions.`);
   return list.map((c) => {
@@ -86,7 +86,7 @@ function validate(list) {
  * @param c closes, oldest first, the newest being today's live price when the market is open
  * @param todayPct today's change from the previous close, in percent
  */
-function passes(c, todayPct, conds) {
+function passes(/** @type {number[]} */ c, /** @type {number} */ todayPct, /** @type {ValidateRow[]} */ conds) {
   const last = c[c.length - 1];
   for (const k of conds) {
     if (k.type === "rsi") {
@@ -144,7 +144,7 @@ function passes(c, todayPct, conds) {
 }
 
 /** A plain-English line for one condition (for the results header and saved scans). */
-function describe(k) {
+function describe(/** @type {ValidateRow} */ k) {
   if (k.type === "rsi") return `RSI(${k.period}) ${k.op === "between" ? `between ${k.a} and ${k.b}` : `${k.op === "above" ? "at least" : "at most"} ${k.a}`}`;
   if (k.type === "ma") return `price ${k.op} its ${k.period}-day ${k.kind.toUpperCase()}`;
   if (k.type === "cross") return `${k.fast}-day ${k.kind.toUpperCase()} crossed ${k.dir} the ${k.slow}-day in the last ${k.within} session${k.within === 1 ? "" : "s"}`;
@@ -156,3 +156,7 @@ function describe(k) {
 }
 
 module.exports = { validate, passes, describe, rsi, sma, ema, TYPES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ type: string, a: number, fast?: number, slow?: number, kind: string, period: number, op?: string, within: number, dir?: string, days: number, value: number }} ListRow */
+/** @typedef {NonNullable<ReturnType<typeof validate>>[number]} ValidateRow */

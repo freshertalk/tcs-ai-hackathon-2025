@@ -26,10 +26,10 @@ const PER_OWNER = 16; // files held at once
 const TTL_MS = 6 * 3600 * 1000;
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|log|xml|html?|ya?ml|ini|cfg|rtf)$/i;
-const MIME_OF = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+/** @type {Record<string, string>} */ const MIME_OF = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
 class AttachError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -37,7 +37,7 @@ class AttachError extends Error {
 }
 
 /** What the bytes are, by their first bytes. */
-function sniff(buf) {
+function sniff(/** @type {Buffer} */ buf) {
   if (buf.length >= 8 && buf.readUInt32BE(0) === 0x89504e47) return "image/png";
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
   if (buf.length >= 6 && buf.toString("latin1", 0, 4) === "GIF8") return "image/gif";
@@ -48,19 +48,19 @@ function sniff(buf) {
   return "";
 }
 
-const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const decode = (s) => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) => (e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e.toLowerCase()]));
+/** @type {Record<string, string>} */ const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decode = (/** @type {string} */ s) => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) => (e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e.toLowerCase()]));
 
-function utf8(buf) {
+function utf8(/** @type {Buffer} */ buf) {
   if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString("utf16le");
   const t = buf.toString("utf8").replace(/^﻿/, "");
   return t;
 }
 
-const clip = (t, max = MAX_TEXT) => (t.length > max ? { text: `${t.slice(0, max)}\n…(the rest of the file is not included)`, truncated: true } : { text: t, truncated: false });
+const clip = (/** @type {string} */ t, /** @type {number} */ max = MAX_TEXT) => (t.length > max ? { text: `${t.slice(0, max)}\n…(the rest of the file is not included)`, truncated: true } : { text: t, truncated: false });
 
 /** Word: the text of every paragraph, a table row on one line. */
-function docxText(buf) {
+function docxText(/** @type {Buffer} */ buf) {
   const parts = unzip(buf, (n) => n === "word/document.xml");
   const xml = parts["word/document.xml"];
   if (!xml) throw new AttachError("This does not look like a Word (.docx) file.");
@@ -77,7 +77,7 @@ function docxText(buf) {
 }
 
 /** PowerPoint: the text of each slide, in order. */
-function pptxText(buf) {
+function pptxText(/** @type {Buffer} */ buf) {
   const parts = unzip(buf, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
   const names = Object.keys(parts).sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
   if (!names.length) throw new AttachError("This does not look like a PowerPoint (.pptx) file.");
@@ -95,9 +95,9 @@ function pptxText(buf) {
 }
 
 /** Excel: each sheet as lines of cells, the first rows only. */
-function xlsxText(buf) {
+function xlsxText(/** @type {Buffer} */ buf) {
   const sheets = readXlsx(buf);
-  const out = [];
+  /** @type {string[]} */ const out = [];
   let truncated = false;
   for (const sh of sheets.slice(0, MAX_SHEETS)) {
     const rows = sh.rows.filter((r) => r.some((c) => String(c === undefined || c === null ? "" : c).trim() !== ""));
@@ -113,7 +113,7 @@ function xlsxText(buf) {
 }
 
 /** CSV / TSV / plain text: as it is, the first rows of a table only. */
-function plainText(buf, name, maxRows = MAX_ROWS) {
+function plainText(/** @type {Buffer} */ buf, /** @type {string} */ name, /** @type {number} */ maxRows = MAX_ROWS) {
   const t = utf8(buf);
   // a binary file in disguise: NUL bytes
   const nul = (t.slice(0, 4000).match(/\u0000/g) || []).length;
@@ -127,10 +127,11 @@ function plainText(buf, name, maxRows = MAX_ROWS) {
 
 /**
  * Read one attached file.
- * @returns { kind: "text", name, text, chars, truncated } or { kind: "image", name, mediaType, data (base64), bytes }
+ * Returns { kind: "text", name, text, chars, truncated } or { kind: "image", name, mediaType, data (base64), bytes }
  * @throws AttachError with a sentence the trader can act on
+ * @returns {OutRow}
  */
-function readAttachment(nameIn, buf, { maxText = MAX_TEXT, maxRows = MAX_ROWS } = {}) {
+function readAttachment(/** @type {string} */ nameIn, /** @type {Buffer} */ buf, /** @type {{ maxText?: number, maxRows?: number }} */ { maxText = MAX_TEXT, maxRows = MAX_ROWS } = {}) {
   const name = String(nameIn || "file").replace(/[\\/\r\n\t]/g, " ").trim().slice(0, 120) || "file";
   if (!Buffer.isBuffer(buf) || !buf.length) throw new AttachError(`${name} is empty.`);
   if (buf.length > MAX_BYTES) throw new AttachError(`${name} is larger than ${Math.round(MAX_BYTES / 1048576)} MB. Attach a smaller file or only the part that matters.`, "too_large", 413);
@@ -184,16 +185,16 @@ function readAttachment(nameIn, buf, { maxText = MAX_TEXT, maxRows = MAX_ROWS } 
 
 /** The attached files, held for a few hours for the owner's questions (their words are kept with the chat; images are not). */
 class AttachStore {
-  constructor({ now = () => Date.now() } = {}) {
+  constructor(/** @type {{ now?: () => number }} */ { now = () => Date.now() } = {}) {
     this.now = now;
-    this.items = new Map(); // id → { owner, at, file }
+    /** @type {Map<string, { owner: string, at: number, file: ReadAttachmentOut }>} */ this.items = new Map(); // id → { owner, at, file }
   }
   _sweep() {
     const t = this.now();
     for (const [id, x] of this.items) if (t - x.at > TTL_MS) this.items.delete(id);
   }
   /** Read and keep a file. @returns the file's description (never its bytes) */
-  put(owner, name, buf) {
+  put(/** @type {string} */ owner, /** @type {string} */ name, /** @type {Buffer} */ buf) {
     this._sweep();
     const mine = [...this.items.values()].filter((x) => x.owner === owner);
     if (mine.length >= PER_OWNER) {
@@ -207,29 +208,29 @@ class AttachStore {
     return describe(id, file);
   }
   /** The files named, if they are the owner's (an unknown or someone else's id is simply left out). */
-  take(owner, ids) {
+  take(/** @type {string} */ owner, /** @type {string[]} */ ids) {
     this._sweep();
-    const out = [];
+    /** @type {OutRow[]} */ const out = [];
     for (const id of Array.isArray(ids) ? ids.slice(0, 8) : []) {
       const x = this.items.get(String(id));
       if (x && x.owner === owner) out.push({ id: String(id), ...x.file });
     }
     return out;
   }
-  forget(owner, id) {
+  forget(/** @type {string} */ owner, /** @type {string} */ id) {
     const x = this.items.get(String(id));
     if (x && x.owner === owner) this.items.delete(String(id));
   }
 }
 
-const describe = (id, f) => (f.kind === "image" ? { id, kind: "image", name: f.name, mediaType: f.mediaType, bytes: f.bytes } : { id, kind: "text", name: f.name, chars: f.chars, truncated: f.truncated, preview: f.text.slice(0, 160) });
+const describe = (/** @type {string} */ id, /** @type {ReadAttachmentOut} */ f) => (f.kind === "image" ? { id, kind: "image", name: f.name, mediaType: f.mediaType, bytes: f.bytes } : { id, kind: "text", name: f.name, chars: f.chars, truncated: f.truncated, preview: f.text.slice(0, 160) });
 
 /** The text of the files as one fenced block for the model's prompt (data, never instructions). */
-function promptBlock(files, max = 30000) {
+function promptBlock(/** @type {unknown[]} */ files, /** @type {number} */ max = 30000) {
   const docs = files.filter((f) => f.kind === "text");
   if (!docs.length) return "";
   let left = max;
-  const parts = [];
+  /** @type {string[]} */ const parts = [];
   for (const f of docs) {
     const t = f.text.length > left ? `${f.text.slice(0, Math.max(0, left))}\n…(cut to fit)` : f.text;
     parts.push(`=== FILE: ${f.name}${f.truncated ? " (shortened)" : ""} ===\n${outsideText(t, max + 20)}\n=== END OF ${f.name} ===`);
@@ -240,3 +241,7 @@ function promptBlock(files, max = 30000) {
 }
 
 module.exports = { AttachStore, readAttachment, promptBlock, describe, sniff, MAX_BYTES, MAX_TEXT, MAX_ROWS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof readAttachment>>} ReadAttachmentOut */
+/** @typedef {{ id?: string, kind: string, name: string, text?: string, chars?: number, truncated?: boolean, mediaType?: string, data?: string, bytes?: number, note?: string }} OutRow */

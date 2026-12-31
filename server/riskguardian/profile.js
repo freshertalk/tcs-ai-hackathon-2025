@@ -23,7 +23,7 @@ const BUCKET_MIN = 30; // time-of-day buckets of 30 minutes from 9:15
 const BUCKETS = 13;
 
 /** ATR over many sessions of intraday bars without the overnight gap: the first bar of a day counts only its own range. */
-function sessionAtr(bars, n = 14) {
+function sessionAtr(/** @type {Bar[]} */ bars, /** @type {number} */ n = 14) {
   const out = new Array(bars.length).fill(null);
   let a = null;
   let seen = 0;
@@ -51,8 +51,8 @@ function sessionAtr(bars, n = 14) {
  * @param bars  bars of one stretch that swings may cross (one session intraday, or the whole daily series)
  * @param atr   ATR per bar of that stretch (same length)
  */
-function pullbacks(bars, atr, { legAtr = 3, minDepth = 0.1 } = {}) {
-  const out = { up: [], down: [], deepUp: [], deepDown: [], legs: 0 };
+function pullbacks(/** @type {Bar[]} */ bars, /** @type {(number | null)[]} */ atr, /** @type {{ legAtr?: number, minDepth?: number }} */ { legAtr = 3, minDepth = 0.1 } = {}) {
+  /** @type {Out} */ const out = { up: [], down: [], deepUp: [], deepDown: [], legs: 0 };
   const pts = M.swings(bars, (i) => (atr[i] ? atr[i] * legAtr : null));
   for (let k = 1; k < pts.length; k++) {
     const from = pts[k - 1];
@@ -94,10 +94,10 @@ function pullbacks(bars, atr, { legAtr = 3, minDepth = 0.1 } = {}) {
  * a low to a LATER high of the session; its pullback is the deepest fall from a running high on the way (the maximum adverse
  * excursion of somebody who rode the whole move), in ATRs at the high it fell from. The mirror for the down-move.
  * A move of less than `minAtr` ATRs is not a trend that paid, and teaches nothing.
- * @returns { up: depth | null, down: depth | null }
+ * Returns { up: depth | null, down: depth | null }
  */
-function sessionMoves(bars, atr, { minAtr = 4, minDepth = 0.1 } = {}) {
-  const one = (up) => {
+function sessionMoves(/** @type {Bar[]} */ bars, /** @type {(number | null)[]} */ atr, /** @type {{ minAtr?: number, minDepth?: number }} */ { minAtr = 4, minDepth = 0.1 } = {}) {
+  const one = (/** @type {boolean} */ up) => {
     let start = 0;
     let from = -1;
     let to = -1;
@@ -132,24 +132,24 @@ function sessionMoves(bars, atr, { minAtr = 4, minDepth = 0.1 } = {}) {
   return { up: one(true), down: one(false) };
 }
 
-const table = (values) => ({ n: values.length, q: QS.map((p) => (values.length ? Math.round(M.quantile(values, p) * 1000) / 1000 : null)) });
+const table = (/** @type {number[]} */ values) => ({ n: values.length, q: QS.map((p) => (values.length ? Math.round(M.quantile(values, p) * 1000) / 1000 : null)) });
 
 /**
  * The profile of one stock on one timeframe.
  * @param bars     intraday bars (any whole-minute size that divides `minutes`), many sessions, oldest first; or daily bars with tf "day"
- * @param opts     { symbol, minutes = 5 | "day", legAtr, upTo (ms: use only bars before this moment — walk-forward) }
+ * @param opts - { symbol, minutes = 5 | "day", legAtr, upTo (ms: use only bars before this moment — walk-forward) }
  */
-function build(bars, { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo = null, minSessions = 20, minPullbacks = 30 } = {}) {
+function build(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, minutes?: number, legAtr?: number, moveAtr?: number, upTo?: number | null, minSessions?: number, minPullbacks?: number }} */ { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo = null, minSessions = 20, minPullbacks = 30 } = {}) {
   const src = (bars || []).filter((b) => b && M.num(b.h) && M.num(b.l) && M.num(b.c) && b.h >= b.l && b.l > 0 && (upTo === null || b.t < upTo));
   const daily = minutes === "day";
   const tf = daily ? src : M.aggregate(src, minutes).filter((b) => M.istMinute(b.t) >= M.OPEN_MIN);
-  const out = { v: VERSION, symbol, tf: daily ? "day" : minutes, asOf: tf.length ? tf[tf.length - 1].t : null, bars: tf.length, sessions: 0, noise: { up: table([]), down: table([]), all: table([]) }, ripple: table([]), tod: [], weekday: [1, 1, 1, 1, 1], trPct: null, trPct20: null, dayRange: { p50: null, p80: null }, legs: 0, quality: "none" };
+  /** @type {Profile} */ const out = { v: VERSION, symbol, tf: daily ? "day" : minutes, asOf: tf.length ? tf[tf.length - 1].t : null, bars: tf.length, sessions: 0, noise: { up: table([]), down: table([]), all: table([]) }, ripple: table([]), tod: [], weekday: [1, 1, 1, 1, 1], trPct: null, trPct20: null, dayRange: { p50: null, p80: null }, legs: 0, quality: "none" };
   if (tf.length < 30) return out;
 
   // up/down: the deepest pullback of each move that paid (the band). ripple: every small dip (kept to be looked at; unused).
-  const up = [];
-  const down = [];
-  const ripple = [];
+  /** @type {number[]} */ const up = [];
+  /** @type {number[]} */ const down = [];
+  /** @type {number[]} */ const ripple = [];
   if (daily) {
     const a = M.atrSeries(tf, 14);
     // daily bars: a move is a swing of at least `legAtr` daily ATRs, and its band is the swing's own deepest pullback
@@ -164,7 +164,7 @@ function build(bars, { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo =
     out.trPct20 = trp.length ? Math.round(M.quantile(trp.slice(-20), 0.5) * 10000) / 10000 : null;
   } else {
     const a = sessionAtr(tf, 14);
-    const days = [];
+    /** @type {number[][]} */ const days = [];
     let start = 0;
     for (let i = 1; i <= tf.length; i++) {
       if (i === tf.length || M.istDay(tf[i].t) !== M.istDay(tf[start].t)) {
@@ -173,8 +173,8 @@ function build(bars, { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo =
       }
     }
     const byBucket = Array.from({ length: BUCKETS }, () => []);
-    const dayRanges = [];
-    const dayTr = []; // per session: the median true range of a bar, as % of price
+    /** @type {number[]} */ const dayRanges = [];
+    /** @type {number[]} */ const dayTr = []; // per session: the median true range of a bar, as % of price
     const wd = [[], [], [], [], []];
     for (const [lo, hi] of days) {
       if (hi - lo < 12) continue; // a broken or half-recorded session teaches nothing
@@ -187,7 +187,7 @@ function build(bars, { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo =
       const p = pullbacks(seg, segAtr, { legAtr });
       ripple.push(...p.up, ...p.down);
       out.legs += p.legs;
-      const trs = [];
+      /** @type {number[]} */ const trs = [];
       for (let i = 0; i < seg.length; i++) {
         const tr = i === 0 ? seg[i].h - seg[i].l : Math.max(seg[i].h - seg[i].l, Math.abs(seg[i].h - seg[i - 1].c), Math.abs(seg[i].l - seg[i - 1].c));
         const pct = (tr / seg[i].c) * 100;
@@ -221,11 +221,11 @@ function build(bars, { symbol = "", minutes = 5, legAtr = 3, moveAtr = 4, upTo =
 /**
  * The noise band of a profile at a percentile, in ATR units, for the side of the trade ("long" guards against pullbacks in an
  * up-move). A side with few samples of its own leans on both sides together; a stock with none uses the default, and says so.
- * @returns { q, source: "own" | "both sides" | "market" (borrowed from many stocks) | "default", n }
+ * Returns { q, source: "own" | "both sides" | "market" (borrowed from many stocks) | "default", n }
  */
-function noiseAt(profile, side, pct = 0.8) {
+function noiseAt(/** @type {Profile | null} */ profile, /** @type {string} */ side, /** @type {number} */ pct = 0.8) {
   const p = M.clamp(pct, QS[0], QS[QS.length - 1]);
-  const pick = (t) => {
+  const pick = (/** @type {{ n: number, q: number[] }} */ t) => {
     if (!t || !t.n || !t.q || t.q.some((x) => !M.num(x))) return null;
     let k = 0;
     while (k < QS.length - 2 && QS[k + 1] < p) k++;
@@ -241,7 +241,7 @@ function noiseAt(profile, side, pct = 0.8) {
 }
 
 /** The usual one-bar move (% of price) at a moment of the day, with the weekday's factor: null when the profile cannot say. */
-function usualMovePct(profile, t) {
+function usualMovePct(/** @type {Profile | null} */ profile, /** @type {number} */ t) {
   if (!profile || profile.tf === "day") return profile && M.num(profile.trPct) ? profile.trPct : null;
   const b = Math.floor((M.istMinute(t) - M.OPEN_MIN) / BUCKET_MIN);
   const row = profile.tod && profile.tod[b];
@@ -253,11 +253,20 @@ function usualMovePct(profile, t) {
 }
 
 /** A market-wide stand-in from many stocks' profiles (the median of each percentile): what a stock with no history borrows. */
-function blend(profiles) {
+function blend(/** @type {{ noise: Noise }[]} */ profiles) {
   const good = (profiles || []).filter((p) => p && p.quality === "calibrated");
   if (good.length < 5) return null;
-  const side = (k) => ({ n: good.reduce((a, p) => a + p.noise[k].n, 0), q: QS.map((_, i) => Math.round(M.quantile(good.map((p) => p.noise[k].q[i]), 0.5) * 1000) / 1000) });
+  const side = (/** @type {unknown} */ k) => ({ n: good.reduce((a, p) => a + p.noise[k].n, 0), q: QS.map((_, i) => Math.round(M.quantile(good.map((p) => p.noise[k].q[i]), 0.5) * 1000) / 1000) });
   return { v: VERSION, symbol: "*", tf: good[0].tf, asOf: Math.max(...good.map((p) => p.asOf || 0)), bars: 0, sessions: 0, noise: { up: side("up"), down: side("down"), all: side("all") }, tod: [], weekday: [1, 1, 1, 1, 1], trPct: null, trPct20: null, dayRange: { p50: null, p80: null }, legs: 0, quality: "borrowed", from: good.length };
 }
 
 module.exports = { VERSION, QS, DEFAULT_NOISE, BUCKETS, sessionAtr, pullbacks, sessionMoves, build, noiseAt, usualMovePct, blend };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof noiseAt>>} NoiseAtOut */
+/** @typedef {NonNullable<ReturnType<typeof table>>} TableOut */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n?: number }} Bar */
+/** @typedef {{ v: string, symbol: string, tf: number, asOf: number, bars: number, sessions: number, noise: { up: TableOut, down: TableOut, all: TableOut }, ripple: TableOut, tod: TodRow[], weekday: number[], trPct: number | null, trPct20: number | null, dayRange: { p50: number, p80: number }, legs: number, quality: string }} Profile */
+/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
+/** @typedef {{ up: { n: number, q: number[] }, down: { n: number, q: number[] }, all: { n: number, q: number[] } }} Noise */
+/** @typedef {{ up: number[], down: number[], deepUp: number[], deepDown: number[], legs: number }} Out */

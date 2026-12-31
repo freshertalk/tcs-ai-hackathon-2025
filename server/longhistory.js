@@ -16,18 +16,17 @@
 
 const IST = 5.5 * 3600 * 1000;
 const CLOSE_MIN = 15 * 60 + 35; // a daily bar fetched before this (IST) on its own date may still be forming
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
+const { istDate, num } = require("./figures");
+const istMin = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const pause = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Saved candles → whole sessions, oldest first: [{ date, o, h, l, c, v }]. A bar that may still be forming is left out. */
-function wholeDays(rec, now) {
+function wholeDays(/** @type {ReadOut | null} */ rec, /** @type {number} */ now) {
   if (!rec || !Array.isArray(rec.candles)) return [];
-  const out = [];
+  /** @type {OutRow[]} */ const out = [];
   let prev = "";
   for (const b of rec.candles) {
     const date = typeof b.t === "string" ? b.t.slice(0, 10) : "";
@@ -36,7 +35,7 @@ function wholeDays(rec, now) {
     prev = date;
   }
   const fetched = Date.parse(rec.fetchedAt || "");
-  const forming = (ms) => num(ms) && out.length && out[out.length - 1].date === istDate(ms) && istMin(ms) < CLOSE_MIN;
+  const forming = (/** @type {number} */ ms) => num(ms) && out.length && out[out.length - 1].date === istDate(ms) && istMin(ms) < CLOSE_MIN;
   if (forming(fetched) || forming(now)) out.pop();
   return out;
 }
@@ -46,7 +45,7 @@ class LongHistory {
    * @param market    the MarketService (daily(symbol) downloads and saves; dailyKept(symbol) reads the saved copy only)
    * @param universe  () → the symbols to keep (the NIFTY 100)
    */
-  constructor({ market, universe, now = () => Date.now(), log = console, gapMs = 120, max = 120, docs = null, index = "", name = "long-history" }) {
+  constructor(/** @type {ConstructorArgs} */ { market, universe, now = () => Date.now(), log = console, gapMs = 120, max = 120, docs = null, index = "", name = "long-history" }) {
     this.market = market;
     this.universe = universe;
     this.now = now;
@@ -56,7 +55,7 @@ class LongHistory {
     this.docs = docs;
     this.index = index; // with docs: the record that remembers what each saved copy reaches
     this.name = name;
-    this.last = new Map(); // symbol → { to, sessions } of the saved copy, as last read
+    /** @type {Map<string, { to: string, sessions: number }>} */ this.last = new Map(); // symbol → { to, sessions } of the saved copy, as last read
     if (this.docs && this.index) {
       const saved = this.docs.read(this.index, null);
       for (const [s, k] of Object.entries((saved && saved.stocks) || {})) if (k && typeof k.to === "string") this.last.set(s, { to: k.to, sessions: k.sessions || 0 });
@@ -73,7 +72,7 @@ class LongHistory {
     }
   }
 
-  _read(symbol) {
+  _read(/** @type {string} */ symbol) {
     if (!this.market || typeof this.market.dailyKept !== "function") return null;
     try {
       return this.market.dailyKept(symbol);
@@ -83,13 +82,13 @@ class LongHistory {
   }
 
   /** A stock's whole daily sessions from the saved copy (no request to Zerodha), or null. */
-  days(symbol) {
+  days(/** @type {string} */ symbol) {
     const d = wholeDays(this._read(symbol), this.now());
     this.last.set(symbol, { to: d.length ? d[d.length - 1].date : "", sessions: d.length });
     return d.length ? d : null;
   }
 
-  _known(symbol) {
+  _known(/** @type {string} */ symbol) {
     if (!this.last.has(symbol)) {
       if (this.docs && this.index) return null; // remembered in the index or not filled yet: no file is opened to ask
       this.days(symbol);
@@ -106,7 +105,7 @@ class LongHistory {
   }
 
   /** The universe's stocks whose saved bars do not reach `lastSession` (or that have none). */
-  stale(lastSession) {
+  stale(/** @type {string} */ lastSession) {
     if (this.running()) return [];
     return this._symbols().filter((s) => {
       const k = this._known(s);
@@ -130,7 +129,7 @@ class LongHistory {
   }
 
   /** Fill, or top up, the saved daily bars of every stock that is behind. One stock at a time. */
-  async fill({ trigger = "itself", lastSession = "" } = {}) {
+  async fill(/** @type {{ trigger?: string, lastSession?: string }} */ { trigger = "itself", lastSession = "" } = {}) {
     if (this.running()) return this.status();
     const todo = this.stale(lastSession);
     this.job = { at: new Date(this.now()).toISOString(), trigger, total: todo.length, done: 0, failed: 0, finishedAt: null, error: "" };
@@ -167,3 +166,12 @@ class LongHistory {
 }
 
 module.exports = { LongHistory, wholeDays };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<LongHistory["_read"]>>} ReadOut */
+/** @typedef {{ market: MarketService, universe: () => string[], now?: () => number, log?: Log, gapMs?: number, max?: number, docs?: FileDocs | null, index?: string, name?: string }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<LongHistory["status"]>>} StatusOut */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number }} OutRow */

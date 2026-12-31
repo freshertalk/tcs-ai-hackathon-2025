@@ -23,15 +23,13 @@
 // Pure arithmetic on the readings passed in: no network, no clock, no order. The call is a
 // summary of evidence, not a forecast and not advice; nothing can promise a winning trade.
 
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (isNum(x) ? Math.round(x * 100) / 100 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const { num: isNum, r2, clamp } = require("../figures");
 const { onBand: onTick } = require("./ticks"); // the step of the stock's price band
 
-function lens(id, name, weight) {
+function lens(/** @type {string} */ id, /** @type {string} */ name, /** @type {number} */ weight) {
   return { id, name, weight, score: 0, view: "neutral", evidence: [], available: true };
 }
-function settle(l) {
+function settle(/** @type {LensOut} */ l) {
   l.score = clamp(Math.round(l.score), -100, 100);
   l.view = l.score >= 20 ? "bullish" : l.score <= -20 ? "bearish" : "neutral";
   return l;
@@ -41,16 +39,17 @@ function settle(l) {
  * @param sheet     the research data sheet (price, atr, indicators, levels, swing, longTerm, …)
  * @param edge      the measured-odds report for the stock, or null
  * @param profile   the behaviour profile, or null
- * @param market    { tide: { score, label } } or null
+ * @param market - { tide: { score, label } } or null
+ * @returns {BuildDirectionResult}
  */
-function buildDirection({ sheet, edge = null, profile = null, market = null }) {
+function buildDirection(/** @type {BuildDirectionArgs} */ { sheet, edge = null, profile = null, market = null }) {
   if (!sheet || !sheet.price || !isNum(sheet.price.last)) return { available: false, reason: "No price for this stock." };
   const last = sheet.price.last;
-  const ind = sheet.indicators || {};
-  const ma = sheet.movingAverages || {};
-  const w52 = sheet.week52 || {};
+  /** @type {Partial<NonNullable<typeof sheet.indicators>>} */ const ind = sheet.indicators || {};
+  /** @type {Partial<NonNullable<typeof sheet.movingAverages>>} */ const ma = sheet.movingAverages || {};
+  /** @type {Partial<NonNullable<typeof sheet.week52>>} */ const w52 = sheet.week52 || {};
   const atr = isNum(sheet.atr) ? sheet.atr : isNum(ind.atr14) ? ind.atr14 : null;
-  const L = [];
+  /** @type {LensOut[]} */ const L = [];
 
   // ---- long-term owner
   const own = lens("owner", "Long-term owner", 1.2);
@@ -181,7 +180,7 @@ function buildDirection({ sheet, edge = null, profile = null, market = null }) {
       kb.weight = 0.6;
       kb.score = res.vote * 60;
     }
-    const order = res.notes.filter((n) => n.counts).concat(res.notes.filter((n) => !n.counts));
+    const order = res.notes.filter((/** @type {Shape} */ n) => n.counts).concat(res.notes.filter((/** @type {Shape} */ n) => !n.counts));
     for (const n of order.slice(0, 5)) kb.evidence.push(`${n.text} (${n.title})`);
     if (!kb.evidence.length) kb.evidence.push("No rule of the knowledge base speaks to these readings.");
   } catch (_) {
@@ -261,7 +260,7 @@ function buildDirection({ sheet, edge = null, profile = null, market = null }) {
     }
   }
 
-  const WORD = { buy: "Buy", watch: "Watch for entry", "no-trade": "No trade", caution: "Caution", avoid: "Avoid" };
+  /** @type {Record<string, string>} */ const WORD = { buy: "Buy", watch: "Watch for entry", "no-trade": "No trade", caution: "Caution", avoid: "Avoid" };
   const why =
     call === "buy"
       ? "Most lenses agree it is rising, and the measured odds — the one test done forward — back a long."
@@ -278,3 +277,18 @@ function buildDirection({ sheet, edge = null, profile = null, market = null }) {
 }
 
 module.exports = { buildDirection };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../riskguardian/profile").TableOut} TableOut */
+/** @typedef {NonNullable<ReturnType<typeof lens>>} LensOut */
+/** @typedef {{ price: { last: number }, atr?: number, indicators: Indicators, movingAverages?: { sma200: number, ema20: number, ema50: number }, week52?: Week52, supports?: { price: number }[], resistances?: { price: number }[], swing?: { stance: string, score: number, conviction?: string }, longTerm?: { stance: string, checks?: string }, liquidity?: { turnoverCr: number } }} Sheet */
+/** @typedef {{ rsi14?: number, macdHist?: number, roc20?: number, adx?: number, atrPct?: number, relVolume?: number, high20?: number }} Indicators */
+/** @typedef {{ positionPct?: number, low?: number, high?: number, fromHighPct?: number, fromLowPct?: number }} Week52 */
+/** @typedef {{ grade: string, kind: string, side: string, winPct: number, n: number, expR: number }} Best */
+/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: { b: number, n: number, tr50: number, tr80: number }[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number }} Profile */
+/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
+/** @typedef {{ sheet: Sheet | null, edge?: { available: boolean, best: Best | null } | null, profile?: Profile | null, market?: MarketService | null }} BuildDirectionArgs */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight: number, counts: boolean }} Shape */
+/** @typedef {{ available: boolean, call?: string, label?: string, score?: number, confidence?: number, agreement?: number, why?: string, lenses?: LensOut[], conflicts?: string[], plan?: Plan | null, last?: number, reason?: string }} BuildDirectionResult */
+/** @typedef {{ how: string, entry: number, stop: number, targets: number[], riskPerShare: number, rewardToRisk: number, invalidation: string }} Plan */

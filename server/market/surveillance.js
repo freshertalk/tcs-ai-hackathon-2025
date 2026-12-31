@@ -13,7 +13,7 @@
 //                with no such row is a failed read and changes nothing.
 
 const DOC = "market/surveillance.json";
-const URLS = { asm: "https://www.nseindia.com/api/reportASM", gsm: "https://www.nseindia.com/api/reportGSM" };
+/** @type {Record<string, string>} */ const URLS = { asm: "https://www.nseindia.com/api/reportASM", gsm: "https://www.nseindia.com/api/reportGSM" };
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const IST = 5.5 * 3600000;
 const DAY = 86400000;
@@ -22,11 +22,11 @@ const MORNING = 7 * 60 + 30;
 const EVENING = 19 * 60 + 30;
 const TRIES = 6; // for one reading
 const ROMAN = ["0", "I", "II", "III", "IV", "V", "VI"];
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const weekday = (date) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+const { istDate } = require("../figures");
+const weekday = (/** @type {string} */ date) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 
 /** "Stage - II", "LTASM-2", "GSM 0" → "II", "II", "0"; "" when the text names no stage. */
-function stageOf(text) {
+function stageOf(/** @type {string} */ text) {
   const all = String(text || "")
     .toUpperCase()
     .match(/\b(?:VI|IV|V|III|II|I|[0-6])\b/g);
@@ -35,15 +35,15 @@ function stageOf(text) {
 }
 
 /** Every row of the answer that names a symbol → { SYMBOL: { stage, term: "long"|"short"|"", series } }. */
-function parse(json) {
-  const out = {};
-  const walk = (x, path, depth) => {
+function parse(/** @type {JsonRow[] | Json} */ json) {
+  /** @type {Record<string, { stage: string, term: string, series: string }>} */ const out = {};
+  const walk = (/** @type {string | JsonRow[] | DataRow | null} */ x, /** @type {string} */ path, /** @type {number} */ depth) => {
     if (!x || typeof x !== "object" || depth > 5) return;
     if (Array.isArray(x)) {
       for (const y of x.slice(0, 6000)) walk(y, path, depth + 1);
       return;
     }
-    const get = (re) =>
+    const get = (/** @type {RegExp} */ re) =>
       Object.keys(x)
         .filter((k) => re.test(k) && (typeof x[k] === "string" || typeof x[k] === "number"))
         .map((k) => String(x[k]).trim());
@@ -65,15 +65,19 @@ function parse(json) {
 
 class Surveillance {
   /** @param fetchImpl fetch, or null where the network must not be touched */
-  constructor({ docs, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
-    Object.assign(this, { docs, fetch: fetchImpl, now, log, isTradingDay });
+  constructor(/** @type {ConstructorArgs} */ { docs, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
+    this.docs = docs;
+    this.fetch = fetchImpl;
+    this.now = now;
+    this.log = log;
+    this.isTradingDay = isTradingDay;
     this.state = (docs && docs.read(DOC, null)) || {}; // { asm: { at, stocks }, gsm: { at, stocks } }
     this.errors = {};
     this._tried = { slot: "", n: 0 };
   }
 
   /** Is a reading due? Each of the two a day until it has succeeded; at once when there is no copy at all. */
-  due(now = this.now()) {
+  due(/** @type {number} */ now = this.now()) {
     if (!this.fetch) return false;
     const have = Object.keys(URLS).map((id) => (this.state[id] ? Date.parse(this.state[id].at) : 0));
     const date = istDate(now);
@@ -115,13 +119,13 @@ class Surveillance {
     return this.status();
   }
 
-  _fresh(id) {
+  _fresh(/** @type {string} */ id) {
     const l = this.state[id];
     return l && this.now() - Date.parse(l.at) <= OLD_MS ? l : null;
   }
 
   /** @returns null, or { list: "ASM"|"GSM", stage, text, since (YYYY-MM-DD, or null: longer than this desk has looked) } */
-  flagOf(symbol) {
+  flagOf(/** @type {string} */ symbol) {
     const s = String(symbol || "").toUpperCase();
     for (const id of ["gsm", "asm"]) {
       const l = this._fresh(id);
@@ -137,7 +141,7 @@ class Surveillance {
 
   /** For a page: { read, text, asm, gsm: { at, stocks }, error }. */
   status() {
-    const one = (id) => (this.state[id] ? { at: this.state[id].at, stocks: Object.keys(this.state[id].stocks).length } : null);
+    const one = (/** @type {string} */ id) => (this.state[id] ? { at: this.state[id].at, stocks: Object.keys(this.state[id].stocks).length } : null);
     const missing = Object.keys(URLS)
       .filter((id) => !this._fresh(id))
       .map((id) => id.toUpperCase());
@@ -146,3 +150,11 @@ class Surveillance {
 }
 
 module.exports = { Surveillance, parse, stageOf, URLS, DOC };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {{ symbol?: string, companyName?: string, series?: string, gsmStage?: string, note?: string }} JsonRow */
+/** @typedef {{ srno?: number, symbol?: string, companyName?: string, series?: string, asmSurvIndicator?: string, survCode?: string, gsmStage?: string, note?: string, name?: string, longterm?: { data: DataRow[] }, shortterm?: { data: { symbol: string, series: string, asmSurvIndicator: string }[] }, data?: DataRow[], a?: { b: { c: { d: object } } }, b?: { c: { d: { e: object } } }, c?: { d: { e: { f: object[] } } }, d?: { e: { f: object[] } }, e?: { f: { symbol: string }[] }, f?: { symbol: string }[] }} DataRow */
+/** @typedef {{ longterm?: { data: DataRow[] }, shortterm?: { data: { symbol: string, series: string, asmSurvIndicator: string }[] }, data?: unknown[] }} Json */
+/** @typedef {{ docs: FileDocs, fetchImpl?: ((...rest: unknown[]) => unknown) | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */

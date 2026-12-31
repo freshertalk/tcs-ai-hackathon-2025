@@ -13,10 +13,10 @@
 
 const I = require("./indicators");
 
-const num = I.isNum;
+const { num } = require("../figures");
 
 /** Everything the rules need, computed once per symbol. */
-function buildContext(candles) {
+function buildContext(/** @type {DayBar[]} */ candles) {
   const closes = candles.map((c) => c.c);
   const highs = candles.map((c) => c.h);
   const lows = candles.map((c) => c.l);
@@ -61,8 +61,8 @@ function buildContext(candles) {
   };
 }
 
-const f2 = (x) => (num(x) ? x.toFixed(2) : "—");
-const cond = (label, ok, detail = "") => ({ label, ok: Boolean(ok), detail });
+const f2 = (/** @type {number} */ x) => (num(x) ? x.toFixed(2) : "—");
+const cond = (/** @type {string} */ label, /** @type {boolean} */ ok, /** @type {string} */ detail = "") => ({ label, ok: Boolean(ok), detail });
 
 /**
  * A strategy:
@@ -78,7 +78,7 @@ const STRATEGIES = [
     name: "Trend pullback to the 20 EMA",
     style: "Swing · trend following",
     idea: "Buy a healthy uptrend when it dips to its 20-day average and turns back up, instead of chasing it when extended.",
-    conditions(ctx, i) {
+    conditions(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const c = ctx.candles[i];
       const p = ctx.candles[i - 1];
       const e20 = ctx.ema20[i];
@@ -92,11 +92,11 @@ const STRATEGIES = [
         cond("RSI not overbought (below 70)", num(ctx.rsi14[i]) && ctx.rsi14[i] < 70, `RSI ${f2(ctx.rsi14[i])}`),
       ];
     },
-    stop(ctx, i) {
+    stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const low3 = Math.min(ctx.candles[i].l, ctx.candles[i - 1].l, ctx.candles[i - 2].l);
       return low3 - 0.5 * ctx.atr14[i];
     },
-    exit(ctx, i) {
+    exit(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return num(ctx.ema50[i]) && ctx.candles[i].c < ctx.ema50[i] ? "Closed below the 50 EMA" : null;
     },
   },
@@ -106,7 +106,7 @@ const STRATEGIES = [
     name: "55-day breakout with volume",
     style: "Swing · breakout (Turtle / Donchian)",
     idea: "Buy when price closes at its highest level in 55 trading days on clearly above-average volume; leave when it makes a 20-day low.",
-    conditions(ctx, i) {
+    conditions(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const c = ctx.candles[i];
       const prevHigh = ctx.hh55[i - 1];
       const va = ctx.volAvg20[i - 1];
@@ -117,10 +117,10 @@ const STRATEGIES = [
         cond("Closed in the top half of the day's range", c.h > c.l && (c.c - c.l) / (c.h - c.l) >= 0.5, ""),
       ];
     },
-    stop(ctx, i) {
+    stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return ctx.candles[i].c - 2 * ctx.atr14[i];
     },
-    exit(ctx, i) {
+    exit(/** @type {unknown} */ ctx, /** @type {number} */ i) {
       const prevLow = ctx.ll20[i - 1];
       return num(prevLow) && ctx.candles[i].c < prevLow ? "Closed below the 20-day low" : null;
     },
@@ -131,7 +131,7 @@ const STRATEGIES = [
     name: "MACD turn-up in an uptrend",
     style: "Swing · momentum",
     idea: "Buy when momentum turns up (MACD crosses above its signal) while the trend and RSI already favour buyers.",
-    conditions(ctx, i) {
+    conditions(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const c = ctx.candles[i];
       const h = ctx.macdHist[i];
       const hp = ctx.macdHist[i - 1];
@@ -142,10 +142,10 @@ const STRATEGIES = [
         cond("50 EMA above the 200 EMA", num(ctx.ema200[i]) && ctx.ema50[i] > ctx.ema200[i], ""),
       ];
     },
-    stop(ctx, i) {
+    stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return ctx.candles[i].c - 2 * ctx.atr14[i];
     },
-    exit(ctx, i) {
+    exit(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const h = ctx.macdHist[i];
       return num(h) && h < 0 && ctx.candles[i].c < ctx.ema20[i] ? "MACD turned down and price is below the 20 EMA" : null;
     },
@@ -156,16 +156,16 @@ const STRATEGIES = [
     name: "Supertrend turns bullish",
     style: "Swing · trend following",
     idea: "Follow the Supertrend (10, 3): buy when it flips from red to green, exit when it flips back.",
-    conditions(ctx, i) {
+    conditions(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return [
         cond("Supertrend flipped from bearish to bullish today", ctx.stDir[i] === 1 && ctx.stDir[i - 1] === -1, `line ${f2(ctx.stLine[i])}`),
         cond("Price above the 200 EMA", num(ctx.ema200[i]) && ctx.candles[i].c > ctx.ema200[i], `200 EMA ${f2(ctx.ema200[i])}`),
       ];
     },
-    stop(ctx, i) {
+    stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return Math.min(ctx.stLine[i], ctx.candles[i].c - 1.5 * ctx.atr14[i]);
     },
-    exit(ctx, i) {
+    exit(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return ctx.stDir[i] === -1 ? "Supertrend flipped bearish" : null;
     },
   },
@@ -175,7 +175,7 @@ const STRATEGIES = [
     name: "Golden cross (50 over 200 DMA)",
     style: "Positional · long-term trend",
     idea: "A slow, long-term signal: hold while the 50-day average is above the 200-day average.",
-    conditions(ctx, i) {
+    conditions(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const a = ctx.sma50[i];
       const b = ctx.sma200[i];
       const ap = ctx.sma50[i - 1];
@@ -185,10 +185,10 @@ const STRATEGIES = [
         cond("Price above the 200 DMA", num(b) && ctx.candles[i].c > b, ""),
       ];
     },
-    stop(ctx, i) {
+    stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return ctx.candles[i].c - 3 * ctx.atr14[i];
     },
-    exit(ctx, i) {
+    exit(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return num(ctx.sma200[i]) && ctx.sma50[i] < ctx.sma200[i] ? "Death cross (50 DMA below 200 DMA)" : null;
     },
   },
@@ -199,7 +199,7 @@ const STRATEGIES = [
     style: "Swing · mean reversion",
     idea: "In a long-term uptrend, buy a sharp 2–3 day sell-off (2-period RSI below 10) and sell the bounce above the 5-day average.",
     maxHold: 10,
-    conditions(ctx, i) {
+    conditions(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const c = ctx.candles[i];
       return [
         cond("Price above the 200 DMA (only buy dips in an uptrend)", num(ctx.sma200[i]) && c.c > ctx.sma200[i], `200 DMA ${f2(ctx.sma200[i])}`),
@@ -207,10 +207,10 @@ const STRATEGIES = [
         cond("Price below the 5 DMA", num(ctx.sma5[i]) && c.c < ctx.sma5[i], `5 DMA ${f2(ctx.sma5[i])}`),
       ];
     },
-    stop(ctx, i) {
+    stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return ctx.candles[i].c - 3 * ctx.atr14[i];
     },
-    exit(ctx, i) {
+    exit(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return num(ctx.sma5[i]) && ctx.candles[i].c > ctx.sma5[i] ? "Closed back above the 5 DMA" : null;
     },
   },
@@ -220,7 +220,7 @@ const STRATEGIES = [
     name: "Volatility squeeze breakout",
     style: "Swing · breakout (Bollinger)",
     idea: "After an unusually quiet period (Bollinger Bands at their narrowest in ~6 months), buy the first strong close above the upper band.",
-    conditions(ctx, i) {
+    conditions(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const c = ctx.candles[i];
       const squeezed = [1, 2, 3, 4, 5].some(
         (k) => i - k >= 0 && num(ctx.bb.width[i - k]) && Number.isFinite(ctx.bbWidthLow120[i - k]) && num(ctx.bbWidthLow120[i - k]) && ctx.bb.width[i - k] <= ctx.bbWidthLow120[i - k] * 1.1
@@ -233,22 +233,22 @@ const STRATEGIES = [
         cond("Price above the 50 EMA", num(ctx.ema50[i]) && c.c > ctx.ema50[i], ""),
       ];
     },
-    stop(ctx, i) {
+    stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return Math.min(ctx.bb.mid[i], ctx.candles[i].c - 1.5 * ctx.atr14[i]);
     },
-    exit(ctx, i) {
+    exit(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return num(ctx.bb.mid[i]) && ctx.candles[i].c < ctx.bb.mid[i] ? "Closed below the 20-day average (middle band)" : null;
     },
   },
 ];
 
-const byId = (id) => STRATEGIES.find((s) => s.id === id) || null;
+const byId = (/** @type {string} */ id) => STRATEGIES.find((s) => s.id === id) || null;
 
 /** First bar on which every indicator a strategy might read is available. */
 const WARMUP = 200;
 
 /** Is the setup triggered on bar i? (false during warm-up) */
-function triggered(strategy, ctx, i) {
+function triggered(/** @type {Strategy} */ strategy, /** @type {ContextOut} */ ctx, /** @type {number} */ i) {
   if (i < WARMUP || i >= ctx.candles.length) return false;
   if (!num(ctx.atr14[i])) return false;
   return strategy.conditions(ctx, i).every((c) => c.ok);
@@ -258,12 +258,12 @@ function triggered(strategy, ctx, i) {
  * Bearish events on bar i — reasons to exit, tighten stops or stay out.
  * These are shown as warnings; they are not short-sale signals.
  */
-function bearishEvents(ctx, i) {
-  const out = [];
+function bearishEvents(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
+  /** @type {{ name: string, detail: string }[]} */ const out = [];
   if (i < 1) return out;
   const c = ctx.candles[i];
   const p = ctx.candles[i - 1];
-  const add = (name, detail) => out.push({ name, detail });
+  const add = (/** @type {string} */ name, /** @type {string} */ detail) => out.push({ name, detail });
 
   if (num(ctx.ema200[i]) && num(ctx.ema200[i - 1]) && p.c >= ctx.ema200[i - 1] && c.c < ctx.ema200[i]) {
     add("Closed below the 200 EMA", `close ${f2(c.c)} vs ${f2(ctx.ema200[i])} — the long-term trend line gave way today`);
@@ -290,3 +290,8 @@ function bearishEvents(ctx, i) {
 }
 
 module.exports = { STRATEGIES, WARMUP, buildContext, triggered, bearishEvents, byId };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<typeof buildContext>>} ContextOut */
+/** @typedef {{ id: string, exitText?: string, name?: string, style?: string, idea?: string, conditions: (ctx: ContextOut, i: number) => object[], stop: () => number, exit: (ctx: ContextOut, i: number) => string | null, maxHold?: number }} Strategy */

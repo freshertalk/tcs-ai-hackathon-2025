@@ -28,10 +28,7 @@
 const I = require("./indicators");
 const { buildOutlook } = require("./outlook");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const { num, r2, r1, clamp, pct } = require("../figures");
 // 30 Dec 2026: every price of a plan is on the step the stock trades in at that price (market/ticks.js: 1 paisa under ₹250, 5 to
 // ₹1,000, 10 to ₹5,000, 50 paise, ₹1, ₹5). It was 5 paise for every stock: a trigger of 7,415.85 is no price anyone can trade at,
 // and on a ₹2 stock the entry, the stop and both targets all came out at 2.05.
@@ -39,22 +36,21 @@ const { onBand, bandTick } = require("./ticks");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 const COSTS = require("./costs");
 const onTick = onBand;
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
-const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
-const median = (a) => {
+const mean = (/** @type {number[]} */ a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const median = (/** @type {number[]} */ a) => {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y);
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-const quant = (a, q) => {
+const quant = (/** @type {number[]} */ a, /** @type {number} */ q) => {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y);
   return s[clamp(Math.round((s.length - 1) * q), 0, s.length - 1)];
 };
-const hmOf = (t) => String(t).slice(11, 16);
-const minOf = (t) => Number(hmOf(t).slice(0, 2)) * 60 + Number(hmOf(t).slice(3, 5));
-const dayOf = (t) => String(t).slice(0, 10);
+const hmOf = (/** @type {string} */ t) => String(t).slice(11, 16);
+const minOf = (/** @type {string} */ t) => Number(hmOf(t).slice(0, 2)) * 60 + Number(hmOf(t).slice(3, 5));
+const dayOf = (/** @type {string} */ t) => String(t).slice(0, 10);
 
 const LEAN_AT = 22; // the outlook's own threshold for a lean
 const OR_END = "09:30"; // the opening range is 9:15–9:30: the first fifteen minutes
@@ -62,13 +58,13 @@ const LAST_ENTRY = "15:00";
 const { exitHmFor, exitMinFor, clockOf } = require("./session");
 // everything still open is closed at the open of the last bar before the broker's square-off for that day (market/session.js):
 // 3:15 PM under the old rules, 3:10 PM since 3 August 2026 (closing-auction stocks are squared off at 3:12 PM)
-const exitHmOf = (bars) => (bars.length ? exitHmFor(dayOf(bars[0].t)) : "15:15");
+const exitHmOf = (/** @type {DayBar[]} */ bars) => (bars.length ? exitHmFor(dayOf(bars[0].t)) : "15:15");
 const DAILY_WINDOW = 260; // daily bars handed to each past outlook: enough for the 200-day average
 const MIN_SESSION_BARS = 60; // of 75: shorter sessions (special or broken days) are left out
 
 /** Normal intraday range of the 20 completed sessions up to index k, in ₹ and as % of the close. */
-function dayRange(daily, k) {
-  const rows = [];
+function dayRange(/** @type {DayBar[]} */ daily, /** @type {number} */ k) {
+  /** @type {number[]} */ const rows = [];
   for (let i = Math.max(1, k - 19); i <= k; i += 1) {
     const pc = daily[i - 1].c;
     if (pc > 0 && daily[i].h >= daily[i].l) rows.push(((daily[i].h - daily[i].l) / pc) * 100);
@@ -87,7 +83,7 @@ function dayRange(daily, k) {
  *   short  the mirror image below the previous low — intraday only
  *   exit   at the stop, at target 1, or before the broker's square-off (market/session.js); no new entry after `until`
  */
-function plansFor(prev, dayR) {
+function plansFor(/** @type {DayBar} */ prev, /** @type {number} */ dayR) {
   const pv = I.pivots({ h: prev.h, l: prev.l, c: prev.c });
   const buf = Math.max(bandTick(prev.c), 0.03 * dayR);
   const lo = PLAN.MIN_STOP * dayR;
@@ -102,7 +98,7 @@ function plansFor(prev, dayR) {
 }
 
 /** One side's plan for a session from 9:30, by the one rule, and the last minute it may be entered at. */
-function drawn(side, entry, stop, dayR) {
+function drawn(/** @type {string} */ side, /** @type {number} */ entry, /** @type {number} */ stop, /** @type {number} */ dayR) {
   const p = PLAN.planOf({ side, entry, stop, atr: dayR });
   const until = PLAN.goodUntil({ entry, risk: p.risk, atr: dayR });
   return { side, entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.risk, riskPct: p.riskPct, rewardToRisk: p.rr, ok: p.ok, why: p.why, until: clockOf(until), untilMin: until };
@@ -112,9 +108,9 @@ function drawn(side, entry, stop, dayR) {
  * One side of a plan played on one session's 5-minute bars. Conservative where a bar cannot say
  * which came first: a bar that triggers the entry and touches the stop is a loss, and a target is
  * only counted from the bar after the entry.
- * @returns { idx, fill, exit, how: "target"|"stop"|"time", r } or null when it never triggered
+ * Returns { idx, fill, exit, how: "target"|"stop"|"time", r } or null when it never triggered
  */
-function play(bars, plan, side, costPct, from = startOf(bars)) {
+function play(/** @type {DayBar[]} */ bars, /** @type {Plan} */ plan, /** @type {string} */ side, /** @type {number} */ costPct, /** @type {number} */ from = startOf(bars)) {
   const risk = Math.abs(plan.entry - plan.stop);
   if (!(risk > 0)) return null;
   // 30 Dec 2026: the plan's own rule (its checklist: "skip it if the stock opens beyond the trigger by half the risk: it has run
@@ -124,7 +120,7 @@ function play(bars, plan, side, costPct, from = startOf(bars)) {
   if (num(open) && (side === "long" ? open > plan.entry + 0.5 * risk : open < plan.entry - 0.5 * risk)) return null;
   const t1 = plan.targets[0];
   let i = from;
-  let fill = null;
+  /** @type {number | null} */ let fill = null;
   let idx = -1;
   for (; i < bars.length; i += 1) {
     const b = bars[i];
@@ -136,7 +132,7 @@ function play(bars, plan, side, costPct, from = startOf(bars)) {
     }
   }
   if (idx < 0) return null;
-  const done = (exit, how) => {
+  const done = (/** @type {number} */ exit, /** @type {string} */ how) => {
     const move = side === "long" ? exit - fill : fill - exit;
     const cost = (costPct / 100) * fill;
     return { idx, fill: r2(fill), exit: r2(exit), how, r: r2((move - cost) / risk), at: hmOf(bars[idx].t) };
@@ -159,12 +155,12 @@ function play(bars, plan, side, costPct, from = startOf(bars)) {
 }
 
 /** Index of the first bar at or after 9:30 (the bars before it are the opening range), or -1. */
-function startOf(bars) {
+function startOf(/** @type {DayBar[]} */ bars) {
   return bars.findIndex((b) => hmOf(b.t) >= OR_END);
 }
 
 /** The opening-range plan, known only at 9:30: break of the first fifteen minutes' high or low. */
-function orbPlan(bars, dayR, start = startOf(bars)) {
+function orbPlan(/** @type {DayBar[]} */ bars, /** @type {number} */ dayR, /** @type {number} */ start = startOf(bars)) {
   const or = bars.slice(0, start);
   const h = Math.max(...or.map((b) => b.h));
   const l = Math.min(...or.map((b) => b.l));
@@ -182,13 +178,13 @@ function orbPlan(bars, dayR, start = startOf(bars)) {
 }
 
 /** A record in one clause: the days, the days a random level gives, and the money. */
-function recordWords(s) {
+function recordWords(/** @type {StatsOut} */ s) {
   const money = `averaging ${s.avgR >= 0 ? "+" : ""}${s.avgR}R a trade after costs${num(s.randomR) ? ` (the random level ${s.randomR >= 0 ? "+" : ""}${s.randomR}R)` : ""}`;
   return `${s.chance ? s.chance.text : `made money on ${s.wins} of ${s.trades} days`}, ${money}: ${s.verdict}`;
 }
 
 /** Whichever side triggers first; a bar that triggers both is a whipsaw and is left alone. */
-function firstOf(a, b) {
+function firstOf(/** @type {Shape | null} */ a, /** @type {Shape | null} */ b) {
   if (a && b) {
     if (a.idx === b.idx) return null;
     return a.idx < b.idx ? a : b;
@@ -197,7 +193,7 @@ function firstOf(a, b) {
 }
 
 /** The chance of `x` or more out of `n` when each comes with probability `p`. */
-function luck(x, n, p) {
+function luck(/** @type {number} */ x, /** @type {number} */ n, /** @type {number} */ p) {
   if (!(p > 0)) return x > 0 ? 0 : 1;
   if (p >= 1) return 1;
   let term = Math.exp(n * Math.log(1 - p)); // nobody
@@ -209,8 +205,8 @@ function luck(x, n, p) {
   return clamp(1 - below, 0, 1);
 }
 
-/** `x` of `n` beside what chance gives. @param share how often a random level did (0…1) @returns { random, p, better, text } */
-function besides(x, n, share, what) {
+/** `x` of `n` beside what chance gives. @param share how often a random level did (0…1) Returns { random, p, better, text } */
+function besides(/** @type {number} */ x, /** @type {number} */ n, /** @type {number} */ share, /** @type {string} */ what) {
   if (!n || !num(share)) return null;
   const p = luck(x, n, share);
   const better = n >= RELIABLE.days && p <= RELIABLE.luck;
@@ -218,8 +214,11 @@ function besides(x, n, share, what) {
   return { random: Math.round(share * n), p: Math.round(p * 1000) / 1000, better, text: `${what} ${x} of ${n} days, a random level at this distance ${Math.round(share * n)} of ${n}: ${word}` };
 }
 
-/** @param list one trade a session   @param rand the same rules at random levels as far away, on the same sessions: [r, …] */
-function stats(list, rand = null) {
+/**
+ * @param list one trade a session   @param rand the same rules at random levels as far away, on the same sessions: [r, …]
+ * @returns {Shape2}
+ */
+function stats(/** @type {Shape[]} */ list, /** @type {number[] | null} */ rand = null) {
   const n = list.length;
   if (!n) return { trades: 0, verdict: "no trades" };
   const rs = list.map((t) => t.r);
@@ -229,7 +228,7 @@ function stats(list, rand = null) {
   const t = n > 1 && sd > 0 ? avg / (sd / Math.sqrt(n)) : null;
   const gain = rs.filter((r) => r > 0).reduce((s, r) => s + r, 0);
   const loss = -rs.filter((r) => r < 0).reduce((s, r) => s + r, 0);
-  const how = (h) => Math.round((list.filter((x) => x.how === h).length / n) * 100);
+  const how = (/** @type {string} */ h) => Math.round((list.filter((x) => x.how === h).length / n) * 100);
   const out = { trades: n, wins, losses: n - wins, winRate: Math.round((wins / n) * 100), avgR: r2(avg), totalR: r2(rs.reduce((s, r) => s + r, 0)), profitFactor: loss > 0 ? r2(gain / loss) : null, t: r2(t), targetPct: how("target"), stopPct: how("stop"), timePct: how("time") };
   if (rand && rand.length) {
     out.chance = besides(wins, n, rand.filter((r) => r > 0).length / rand.length, "made money on");
@@ -250,24 +249,24 @@ function stats(list, rand = null) {
  */
 const RELIABLE = { days: 30, avgR: 0.05, t: 3, luck: 0.05 };
 const POOR_DAYS = 8;
-const reliable = (s) => Boolean(s && s.trades >= RELIABLE.days && s.avgR >= RELIABLE.avgR && num(s.t) && s.t >= RELIABLE.t && s.chance && s.chance.better && s.avgR > s.randomR);
-const poor = (s) => s && s.trades >= POOR_DAYS && s.avgR < 0;
+const reliable = (/** @type {Shape2 | null} */ s) => Boolean(s && s.trades >= RELIABLE.days && s.avgR >= RELIABLE.avgR && num(s.t) && s.t >= RELIABLE.t && s.chance && s.chance.better && s.avgR > s.randomR);
+const poor = (/** @type {StatsOut} */ s) => s && s.trades >= POOR_DAYS && s.avgR < 0;
 
 /**
  * A plan's levels as distances from the price at 9:30, in days' ranges, and put back on another session: yesterday's levels of ANOTHER
  * day. They lie as far away as the real ones usually do, and mean nothing on the day they are drawn on.
  */
 const DRAWS = [7, 19, 31, 43, 61]; // sessions on, for each random level: fixed, so that the same history gives the same record
-const away = (pl, at, dayR) => ({ entry: (pl.entry - at) / dayR, stop: (pl.stop - at) / dayR, t1: (pl.targets[0] - at) / dayR, untilMin: pl.untilMin });
-const drawnAt = (x, at, dayR) => ({ entry: at + x.entry * dayR, stop: at + x.stop * dayR, targets: [at + x.t1 * dayR], untilMin: x.untilMin });
-function randomRecord(kept, costPct) {
-  const out = { long: [], short: [], first: [], orb: [], broke: 0, held: 0 };
+const away = (/** @type {Plan} */ pl, /** @type {number} */ at, /** @type {number} */ dayR) => ({ entry: (pl.entry - at) / dayR, stop: (pl.stop - at) / dayR, t1: (pl.targets[0] - at) / dayR, untilMin: pl.untilMin });
+const drawnAt = (/** @type {AwayOut} */ x, /** @type {number} */ at, /** @type {number} */ dayR) => ({ entry: at + x.entry * dayR, stop: at + x.stop * dayR, targets: [at + x.t1 * dayR], untilMin: x.untilMin });
+function randomRecord(/** @type {KeptRow[]} */ kept, /** @type {number} */ costPct) {
+  /** @type {Out} */ const out = { long: [], short: [], first: [], orb: [], broke: 0, held: 0 };
   const n = kept.length;
   kept.forEach((k, i) => {
     for (const step of DRAWS) {
       const o = kept[(i + step) % n];
       if (o === k) continue;
-      const one = (x, side) => play(k.bars, drawnAt(x, k.at, k.dayR), side, costPct, k.start);
+      const one = (/** @type {AwayOut} */ x, /** @type {string} */ side) => play(k.bars, drawnAt(x, k.at, k.dayR), side, costPct, k.start);
       const L = one(o.long, "long");
       const S = one(o.short, "short");
       const F = firstOf(L, S);
@@ -288,7 +287,7 @@ function randomRecord(kept, costPct) {
 }
 
 /** The first clean break of a range after 9:30, and whether the close was still beyond it. A bar that takes both sides is no break. */
-function firstBreak(bars, start, hi, lo) {
+function firstBreak(/** @type {DayBar[]} */ bars, /** @type {number} */ start, /** @type {number} */ hi, /** @type {number} */ lo) {
   const c = bars[bars.length - 1].c;
   for (let j = start; j < bars.length; j += 1) {
     const up = bars[j].h > hi;
@@ -301,15 +300,15 @@ function firstBreak(bars, start, hi, lo) {
 }
 
 /** The next trading day after a date, by NSE's own holiday list (28 Dec 2026, finding N7; it skipped weekends only). */
-const nextWeekday = (date) => require("./nse-holidays").nextTradingDay(date);
+const nextWeekday = (/** @type {string} */ date) => require("./nse-holidays").nextTradingDay(date);
 
 /** The chart-only lean of the session after daily[k]: the outlook with no research direction or odds. */
-function chartLean(daily, k) {
+function chartLean(/** @type {DayBar[]} */ daily, /** @type {number} */ k) {
   if (k < 40) return null;
   const o = buildOutlook({ candles: daily.slice(Math.max(0, k + 1 - DAILY_WINDOW), k + 1) });
   return o.available ? o.score : null;
 }
-const bucketOf = (s) => (!num(s) ? null : s >= LEAN_AT ? "up" : s <= -LEAN_AT ? "down" : "flat");
+const bucketOf = (/** @type {number} */ s) => (!num(s) ? null : s >= LEAN_AT ? "up" : s <= -LEAN_AT ? "down" : "flat");
 
 /**
  * @param daily     daily bars, oldest first: { t: "YYYY-MM-DD", o, h, l, c, v }
@@ -324,8 +323,9 @@ const bucketOf = (s) => (!num(s) ? null : s >= LEAN_AT ? "up" : s <= -LEAN_AT ? 
  * @param marketCue the NSE forecast from the world ({ gapPct, label, basis, score, word, firm, headline }), or null
  * @param news      what the Social Media page's news and posts said about this stock in the last day
  *                  ({ mentions, sentiment −1…+1, tone, high, items: [{ title, source, at }] }), or null
+ * @returns {BuildIntradayPlanResult}
  */
-function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null, nifty = null, gift = null, marketOpen = false, costPct = COSTS.roundTripPct(), options = null, marketCue = null, news = null, openHint = null }) {
+function buildIntradayPlan(/** @type {BuildIntradayPlanArgs} */ { daily, forming = false, bars5 = [], outlook = null, nifty = null, gift = null, marketOpen = false, costPct = COSTS.roundTripPct(), options = null, marketCue = null, news = null, openHint = null }) {
   if (!Array.isArray(daily) || daily.length < 60) return { available: false, reason: "Fewer than 60 daily bars: not enough history for an intraday plan." };
   const done = forming ? daily.slice(0, -1) : daily;
   const k = done.length - 1;
@@ -341,8 +341,8 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   const idxOf = new Map(done.map((c, i) => [c.t, i]));
 
   /* ------------------------------------------------- the odds: what followed days that read the same */
-  const leans = new Map(); // date of the session -> the chart lean drawn the evening before
-  const cal = { up: [], down: [], flat: [] };
+  /** @type {Map<string, number>} */ const leans = new Map(); // date of the session -> the chart lean drawn the evening before
+  /** @type {Cal} */ const cal = { up: [], down: [], flat: [] };
   for (let i = Math.max(41, k - 249); i <= k; i += 1) {
     const s = chartLean(done, i - 1);
     const b = bucketOf(s);
@@ -350,7 +350,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     leans.set(done[i].t, s);
     cal[b].push({ ch: pct(done[i].c, done[i - 1].c), fromOpen: pct(done[i].c, done[i].o) });
   }
-  const odds = {};
+  /** @type {Record<string, Odd>} */ const odds = {};
   for (const [b, rows] of Object.entries(cal)) {
     odds[b] = rows.length ? { sessions: rows.length, closedUpPct: Math.round((rows.filter((x) => x.ch > 0).length / rows.length) * 100), aboveOpenPct: Math.round((rows.filter((x) => x.fromOpen > 0).length / rows.length) * 100), avgPct: r2(mean(rows.map((x) => x.ch))) } : { sessions: 0 };
   }
@@ -362,7 +362,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   const nowBucket = bucketOf(nowLean) || "flat";
 
   /* --------------------------------------------------------- sessions from the 5-minute history */
-  const byDay = new Map();
+  /** @type {Map<string, DayBar[]>} */ const byDay = new Map();
   for (const b of Array.isArray(bars5) ? bars5 : []) {
     if (!b || !num(b.o) || !num(b.h) || !num(b.l) || !num(b.c)) continue;
     const hm = hmOf(b.t);
@@ -380,11 +380,11 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   let habits = null;
   let record = null;
   if (sessions.length >= 15) {
-    const H = { ranges: [], orPct: [], up: 0, down: 0, none: 0, held: 0, broke: 0, runs: [], firstHour: 0, trend: 0, vwapSame: 0, vwapN: 0, gaps: 0, filled: 0, drive: 0, highT: { open: 0, mid: 0, late: 0 }, lowT: { open: 0, mid: 0, late: 0 } };
-    const lean = { long: [], short: [], all: [] };
-    const both = [];
-    const orb = [];
-    const kept = []; // each session with its levels as distances, for the random ones
+    /** @type {Shape3} */ const H = { ranges: [], orPct: [], up: 0, down: 0, none: 0, held: 0, broke: 0, runs: [], firstHour: 0, trend: 0, vwapSame: 0, vwapN: 0, gaps: 0, filled: 0, drive: 0, highT: { open: 0, mid: 0, late: 0 }, lowT: { open: 0, mid: 0, late: 0 } };
+    /** @type {{ long: Shape[], short: Shape[], all: Shape[] }} */ const lean = { long: [], short: [], all: [] };
+    /** @type {Shape[]} */ const both = [];
+    /** @type {Shape[]} */ const orb = [];
+    /** @type {KeptRow[]} */ const kept = []; // each session with its levels as distances, for the random ones
     for (const s of sessions) {
       const p = done[s.i - 1];
       const bars = s.bars;
@@ -408,7 +408,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
       });
       const span = h - l;
       H.ranges.push((span / p.c) * 100);
-      const zone = (j) => (hmOf(bars[j].t) < "10:15" ? "open" : hmOf(bars[j].t) < "14:00" ? "mid" : "late");
+      const zone = (/** @type {number} */ j) => (hmOf(bars[j].t) < "10:15" ? "open" : hmOf(bars[j].t) < "14:00" ? "mid" : "late");
       H.highT[zone(hi)] += 1;
       H.lowT[zone(li)] += 1;
       if (zone(hi) === "open" || zone(li) === "open") H.firstHour += 1;
@@ -480,7 +480,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     const rand = randomRecord(kept, costPct);
     const n = sessions.length;
     const orChance = rand.broke ? besides(H.held, H.broke, rand.held / rand.broke, "held on") : null;
-    const share = (x, of = n) => (of ? Math.round((x / of) * 100) : null);
+    const share = (/** @type {number} */ x, /** @type {number} */ of = n) => (of ? Math.round((x / of) * 100) : null);
     habits = {
       sessions: n,
       from: sessions[0].d,
@@ -507,7 +507,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
       gaps: H.gaps,
       openDrivePct: share(H.drive),
     };
-    const tail = (list) => list.slice(-12).reverse().map((t) => ({ date: t.d, side: t.side, at: t.at, entry: t.fill, exit: t.exit, r: t.r, how: t.how }));
+    const tail = (/** @type {Shape[]} */ list) => list.slice(-12).reverse().map((t) => ({ date: t.d, side: t.side, at: t.at, entry: t.fill, exit: t.exit, r: t.r, how: t.how }));
     record = {
       sessions: n,
       costPct,
@@ -521,13 +521,13 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   }
 
   /* ------------------------------------------------------------------- where it may open */
-  let beta = null;
+  /** @type {number | null} */ let beta = null;
   let gapSd = null;
   {
     const nIdx = new Map((Array.isArray(nifty) ? nifty : []).map((c, i) => [c.t, i]));
-    const xs = [];
-    const ys = [];
-    const own = [];
+    /** @type {number[]} */ const xs = [];
+    /** @type {number[]} */ const ys = [];
+    /** @type {number[]} */ const own = [];
     for (let i = Math.max(1, k - 249); i <= k; i += 1) {
       const g = pct(done[i].o, done[i - 1].c);
       if (!num(g)) continue;
@@ -640,9 +640,9 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   // a stock too quiet for a day trade: with the nearest sound stop, even a strong run from 9:30 earns less than 1.5 times what it risks (30 Dec 2026)
   const least = PLAN.planOf({ side: "long", entry: prev.c, atr: dr.rs });
   const thin = !least || !least.ok;
-  const reasonsFor = [];
-  const reasonsAgainst = [];
-  const comps = (out.components || []).filter((c) => Math.abs(c.vote) >= 0.1).sort((a, b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight));
+  /** @type {string[]} */ const reasonsFor = [];
+  /** @type {string[]} */ const reasonsAgainst = [];
+  const comps = (out.components || []).filter((/** @type {Vote} */ c) => Math.abs(c.vote) >= 0.1).sort((/** @type {Vote} */ a, /** @type {Vote} */ b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight));
   const sideSign = side === "long" ? 1 : side === "short" ? -1 : Math.sign(score);
   for (const c of comps) {
     const line = `${c.label}: ${c.why}`;
@@ -671,7 +671,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   let optTilt = 0;
   if (opt) {
     const os = opt.bias.score;
-    const top2 = opt.bias.votes.filter((v) => Math.abs(v.vote) >= 0.2).sort((a, b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight)).slice(0, 2).map((v) => v.why).join("; ");
+    const top2 = opt.bias.votes.filter((/** @type {Vote} */ v) => Math.abs(v.vote) >= 0.2).sort((/** @type {Vote} */ a, /** @type {Vote} */ b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight)).slice(0, 2).map((/** @type {Vote} */ v) => v.why).join("; ");
     const line = `Options: ${opt.bias.label.toLowerCase()} (${os > 0 ? "+" : ""}${os})${top2 ? ` — ${top2}` : ""}.`;
     if (sideSign && Math.abs(os) >= 10) {
       (Math.sign(os) === sideSign ? reasonsFor : reasonsAgainst).push(line);
@@ -695,8 +695,8 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   // every stock, and it argues for no side. The share stays in the habits
 
   const orbOk = reliable(orbRec) && habits && habits.openingRange.heldPct >= 55;
-  const sym = (x) => (num(x) ? `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
-  let kind;
+  const sym = (/** @type {number} */ x) => (num(x) ? `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+  /** @type {string | undefined} */ let kind;
   let why;
   let gapRisk = false;
   if (thin) {
@@ -718,7 +718,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   // the expected open may already be beyond the trigger: then the trigger is stale before 9:15
   if (kind === "long" || kind === "short") {
     const pl = plans[kind];
-    const past = (x) => (kind === "long" ? x > pl.entry + 0.5 * pl.riskPerShare : x < pl.entry - 0.5 * pl.riskPerShare);
+    const past = (/** @type {number} */ x) => (kind === "long" ? x > pl.entry + 0.5 * pl.riskPerShare : x < pl.entry - 0.5 * pl.riskPerShare);
     if (past(open.expected)) {
       reasonsAgainst.push(
         open.known
@@ -734,7 +734,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   }
   if (kind === "orb" && orbRec) reasonsFor.push(`The 9:15–9:30 break, traded with a stop at the other side, ${recordWords(orbRec)}.`);
 
-  const recEff = (s) => {
+  const recEff = (/** @type {StatsOut} */ s) => {
     if (!s || !s.trades) return 40;
     if (s.avgR > 0 && !reliable(s)) return 50; // a gain that luck explains adds nothing
     const w = Math.min(1, s.trades / 20);
@@ -760,7 +760,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
             ? "Avoid intraday in this stock next session"
             : "No intraday trade planned — let the first 30 minutes decide";
 
-  const checklist = [];
+  /** @type {string[]} */ const checklist = [];
   if (kind === "long" || kind === "short") {
     const p = plans[kind];
     const word = kind === "long" ? "above" : "below";
@@ -817,3 +817,41 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
 }
 
 module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday, stats, reliable, luck, besides, firstBreak };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {{ side?: string, entry: number, stop: number, targets: number[], riskPerShare?: number, riskPct?: number, rewardToRisk?: number, ok?: boolean, why?: string | null, until?: string, untilMin: number }} Plan */
+/** @typedef {NonNullable<ReturnType<typeof stats>>} StatsOut */
+/** @typedef {{ idx: number, fill: number, exit: number, how: string, r: number, at: string, side?: string, d?: string }} Shape */
+/** @typedef {{ trades: number, wins?: number, losses?: number, winRate?: number, avgR: number, totalR?: number, profitFactor?: number | null, t?: number, targetPct?: number, stopPct?: number, timePct?: number, chance?: BesidesOut, randomR?: number, verdict?: string, long?: StatsOut, short?: StatsOut }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof besides>>} BesidesOut */
+/** @typedef {NonNullable<ReturnType<typeof away>>} AwayOut */
+/** @typedef {{ bars: DayBar[], start: number, at: number, dayR: number, bucket: string, long: Long, short: Long, orbLong: Long, orbShort: Long, orH: number, orL: number }} KeptRow */
+/** @typedef {{ entry: number, stop: number, t1: number, untilMin: number }} Long */
+/** @typedef {{ available: boolean, expiry: string, daysToExpiry: number, spot: number, future: Future, basis: number, lot: number, atm: number, pcr: number, pcrVol: number, maxPain: number, callWalls: { strike: number, oi: number, oiChange: number }[], putWalls: { strike: number, oi: number, oiChange: number }[], resistance: { strike: number, oi: number, oiChange: number }, support: { strike: number, oi: number, oiChange: number }, nearResistance: boolean, nearSupport: boolean, straddle: number | null, expectedMove: ExpectedMove, atmIv: number | null, skew: number | null, freshWriting: { ce: number, pe: number }, oiChangeSince: null, bias: Bias, rows: Row[], rule: string }} Options */
+/** @typedef {{ last: number, changePct: number, oi: number, oiChange: number, buildup: string }} Future */
+/** @typedef {{ toExpiry: null, low: number | null, high: number | null, day: null }} ExpectedMove */
+/** @typedef {{ score: number, label: string, votes: Vote[], cautions: unknown[] }} Bias */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Vote */
+/** @typedef {{ strike: number, ce: Ce, pe: Ce, atm: boolean }} Row */
+/** @typedef {{ last: number | null, change: number | null, oi: number, oiChange: number, volume: number, iv: number | null, delta: number | null, buildup: string | null }} Ce */
+/** @typedef {{ gapPct: number, label?: string, basis?: string, score: number, word: string, firm: boolean, headline: string }} MarketCue */
+/** @typedef {{ daily: DayBar[], forming?: boolean, bars5?: DayBar[], outlook?: null, nifty?: DayBar[] | null, gift?: { available: boolean, last: number, changePct: number } | null, marketOpen?: boolean, costPct?: number, options?: Options | null, marketCue?: MarketCue | null, news?: null, openHint?: { gapPct: number, halfPct: number } | null }} BuildIntradayPlanArgs */
+/** @typedef {{ long: number[], short: number[], first: number[], orb: number[], broke: number, held: number }} Out */
+/** @typedef {{ up: { ch: number, fromOpen: number }[], down: { ch: number, fromOpen: number }[], flat: { ch: number, fromOpen: number }[] }} Cal */
+/** @typedef {{ sessions: number, closedUpPct?: number, aboveOpenPct?: number, avgPct?: number }} Odd */
+/** @typedef {{ ranges: number[], orPct: number[], up: number, down: number, none: number, held: number, broke: number, runs: number[], firstHour: number, trend: number, vwapSame: number, vwapN: number, gaps: number, filled: number, drive: number, highT: { open: number, mid: number, late: number }, lowT: { open: number, mid: number, late: number } }} Shape3 */
+/** @typedef {{ available: boolean, asOf?: string, nextSession?: string, last?: number, decision?: Decision, lean?: Lean, odds?: Odds, open?: Open, range?: RangeT, plans?: { long: Plan, short: Plan, orb: { rule: string, typicalRangePct: number | null } }, pivots?: Pivots, ladder?: LadderRow[], habits?: Habits | null, record?: RecordT | null, news?: null, market?: MarketService | null, options?: Options2 | null, dayRangePct?: number, costPct?: number, reason: string | null, rule?: string }} BuildIntradayPlanResult */
+/** @typedef {{ kind: string, why: string, headline: string, proven: boolean, strength: number | null, for: string[], against: string[], checklist: string[] }} Decision */
+/** @typedef {{ call: string, score: number, agreement: number, headline: string, chartScore: number, chartBucket: string, split: boolean }} Lean */
+/** @typedef {{ now: string, up: Odd, down: Odd, flat: Odd, any: { sessions: number, closedUpPct: number } }} Odds */
+/** @typedef {{ expected: number, low: number, high: number, gapPct: number, beta: number | null, cue: number | null, known: boolean, basis: string }} Open */
+/** @typedef {{ low: number, high: number, wideLow: number, wideHigh: number, typicalPct: number, basis: string }} RangeT */
+/** @typedef {{ p: number, r1: number, r2: number, s1: number, s2: number }} Pivots */
+/** @typedef {{ label: string, price: number, kind: string, away: number }} LadderRow */
+/** @typedef {{ sessions: number, from: string, to: string, rangePct: { median: number, low: number, high: number }, openingRange: OpeningRange, firstHourExtremePct: number, highTime: { openPct: number, midPct: number, latePct: number }, lowTime: { openPct: number, midPct: number, latePct: number }, trendDayPct: number, vwapHoldPct: number, gapFillPct: number | null, gaps: number, openDrivePct: number }} Habits */
+/** @typedef {{ medianPct: number, upPct: number, downPct: number, nonePct: number, heldPct: number, held: number, broke: number, chance: BesidesOut, avgRun: number, note: string }} OpeningRange */
+/** @typedef {{ sessions: number, costPct: number, lean: Shape2, both: Shape2, orb: StatsOut, recent: RecentRow[], recentPolicy: string, rule: string }} RecordT */
+/** @typedef {{ date: string, side: string, at: string, entry: number, exit: number, r: number, how: string }} RecentRow */
+/** @typedef {{ expiry: string, daysToExpiry: number, label: string, score: number, pcr: number, maxPain: number, resistance: number, support: number, atmIv: number | null, dayMove: null, toExpiry: null }} Options2 */

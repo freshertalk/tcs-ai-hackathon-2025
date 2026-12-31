@@ -30,11 +30,10 @@ const SECTION = "## Paper-test findings (written automatically)";
 const MAX_LEDGER = 3000;
 const COSTS = require("../market/costs");
 const DEFAULTS = { capital: 1000000, riskPct: 1, costPct: COSTS.roundTripPct(), sessions: 20 };
-const LIMITS = { capital: [10000, 1e9], riskPct: [0.1, 5], costPct: [0, 1], sessions: [5, 60] };
+/** @type {Record<string, number[]>} */ const LIMITS = { capital: [10000, 1e9], riskPct: [0.1, 5], costPct: [0, 1], sessions: [5, 60] };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istParts = (ms) => {
+const { num, r2 } = require("../figures");
+const istParts = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), mins: d.getUTCHours() * 60 + d.getUTCMinutes() };
 };
@@ -52,16 +51,16 @@ const RULES_1 = "a2847fbd";
  * The current setup's fingerprint: the engine's rules, and the cost assumed. A change to either starts a new count, so the
  * numbers shown are always for the setup that is running now.
  */
-function setupId(costPct) {
+function setupId(/** @type {string | number} */ costPct) {
   if (ENGINE_RULES === 1 && costPct === "measured") return RULES_1;
   return crypto.createHash("sha1").update(`rules ${ENGINE_RULES}|${costPct}`).digest("hex").slice(0, 8);
 }
 
 /** The measured cost moves a little from day to day: that is the same set-up, not a new count each time. */
-const costKey = (settings) => (settings.costOwn ? settings.costPct : "measured");
+const costKey = (/** @type {StateSettings} */ settings) => (settings.costOwn ? settings.costPct : "measured");
 
 /** Shares and rupees for one engine trade, from the paper capital and the risk per trade. @param cash what of the capital is free */
-function sizeTrade(t, { capital, riskPct, costPct, cash = capital }) {
+function sizeTrade(/** @type {Shape} */ t, /** @type {{ capital: number, riskPct: number, costPct: number, cash?: number }} */ { capital, riskPct, costPct, cash = capital }) {
   const riskRs = (capital * riskPct) / 100;
   const per = num(t.riskPerShare) && t.riskPerShare > 0 ? t.riskPerShare : null;
   if (!per || !num(t.entry) || t.entry <= 0) return { qty: 0, pnl: null };
@@ -77,9 +76,9 @@ function sizeTrade(t, { capital, riskPct, costPct, cash = capital }) {
  * One day's trades sized in the order they were taken (31 Dec 2026): what earlier trades still hold is not there to be spent again. Six
  * calls at 10:15 on ₹10 lakh bought ₹60 lakh of stock. A trade the capital could not pay for keeps its R and has no shares.
  */
-function sizeDay(rows, settings) {
-  const held = [];
-  const by = new Map();
+function sizeDay(/** @type {Shape[]} */ rows, /** @type {StateSettings} */ settings) {
+  /** @type {{ exitAt: string, value: number }[]} */ const held = [];
+  /** @type {Map<Shape, SizeTradeOut>} */ const by = new Map();
   for (const t of [...rows].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
     const used = held.filter((x) => !x.exitAt || x.exitAt > t.at).reduce((a, x) => a + x.value, 0);
     const size = sizeTrade(t, { ...settings, cash: Math.max(0, settings.capital - used) });
@@ -90,8 +89,8 @@ function sizeDay(rows, settings) {
 }
 
 /** One line of totals for a list of paper trades, in the order they were taken (stock by stock, the deepest fall read half of what it was). */
-function summarize(trades) {
-  const when = (t) => `${t.date || ""} ${t.at || ""}`;
+function summarize(/** @type {Shape[]} */ trades) {
+  const when = (/** @type {Shape} */ t) => `${t.date || ""} ${t.at || ""}`;
   const done = trades.filter((t) => t.why !== "open" && num(t.netR)).sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
   const s = stats(done.map((t) => t.netR), done.map((t) => t.date || ""));
   let run = 0;
@@ -125,7 +124,7 @@ function summarize(trades) {
 }
 
 class PaperError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -133,8 +132,8 @@ class PaperError extends Error {
 }
 
 /** The history run's trades that the live record does not hold already: a session followed live is in both, and counted once (30 Dec 2026). */
-const tradeKey = (t) => `${t.symbol}|${t.date}|${t.at}|${t.side}`;
-const apartFrom = (live, hist) => {
+const tradeKey = (/** @type {Shape} */ t) => `${t.symbol}|${t.date}|${t.at}|${t.side}`;
+const apartFrom = (/** @type {Shape[]} */ live, /** @type {Shape[]} */ hist) => {
   const have = new Set(live.map(tradeKey));
   return have.size ? hist.filter((t) => !have.has(tradeKey(t))) : hist;
 };
@@ -144,7 +143,7 @@ class PaperService {
    * @param market    the MarketService (prices, the replay engine) — read only
    * @param playbook  the trading-skills file (server/ai/playbook.js)
    */
-  constructor({ market, playbook = null, docs, now = () => Date.now(), log = console, isHoliday = () => false }) {
+  constructor(/** @type {ConstructorArgs} */ { market, playbook = null, docs, now = () => Date.now(), log = console, isHoliday = () => false }) {
     this.market = market;
     this.playbook = playbook;
     this.docs = docs;
@@ -177,15 +176,15 @@ class PaperService {
     };
   }
 
-  _save(s) {
+  _save(/** @type {StateOut} */ s) {
     this.docs.write(NAME, s);
   }
 
-  _note(s, text) {
+  _note(/** @type {StateOut} */ s, /** @type {string} */ text) {
     s.log = [{ at: new Date(this.now()).toISOString(), text }, ...s.log].slice(0, 40);
   }
 
-  _symbols(s) {
+  _symbols(/** @type {StateOut} */ s) {
     const list = s.symbols && s.symbols.length ? s.symbols : this.market.watchlist();
     return list.slice(0, 15);
   }
@@ -193,7 +192,7 @@ class PaperService {
   status() {
     const s = this._state();
     const id = setupId(costKey(s.settings));
-    const mine = (t) => t.setup === id;
+    const mine = (/** @type {Shape} */ t) => t.setup === id;
     const live = [...s.ledger.filter(mine), ...s.day.trades.filter(mine)];
     const hist = apartFrom(live, s.history && s.history.setup === id ? s.history.trades : []);
     return {
@@ -221,6 +220,7 @@ class PaperService {
 
   /* ------------------------------------------------------------ settings */
 
+  /** @param {{ capital?: number, costPct?: number, sessions?: number }} [patch] @param {unknown} [symbols] */
   setSettings(patch = {}, symbols) {
     const s = this._state();
     for (const k of Object.keys(LIMITS)) {
@@ -245,7 +245,7 @@ class PaperService {
    * Auto mode on or off. On: today's paper trades start at once if the market is open. It has no
    * effect of any kind on real trading.
    */
-  setAuto(on) {
+  setAuto(/** @type {boolean} */ on) {
     const s = this._state();
     if (on) {
       s.auto = true;
@@ -265,8 +265,9 @@ class PaperService {
   /**
    * Today's paper trades: the live call replayed on today's 5-minute bars so far, for every
    * stock, turned into sized paper trades. Called every few minutes in market hours.
+   * @returns {Promise<{ ran: boolean, trades: number, reason?: undefined }>}
    */
-  async liveStep({ force = false } = {}) {
+  async liveStep(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this.market.mode() !== "kite") return { ran: false, reason: "Zerodha is not connected." };
     const now = this.now();
     if (!force && now - this._liveAt < 4 * 60000) return { ran: false, reason: "Ran a moment ago." };
@@ -274,8 +275,8 @@ class PaperService {
     let s = this._state();
     const today = istParts(now).date;
     const id = setupId(costKey(s.settings));
-    const fresh = [];
-    const read = new Set();
+    /** @type {Shape[]} */ const fresh = [];
+    /** @type {Set<string>} */ const read = new Set();
     for (const symbol of this._symbols(s)) {
       try {
         const r = await this.market.replay(symbol, { costPct: s.settings.costPct });
@@ -290,19 +291,19 @@ class PaperService {
     // a new session: the last one's finished paper trades go to the ledger first
     if (s.day.date && s.day.date !== today) this._closeDay(s);
     // a stock that could not be read just now keeps what it had (30 Dec 2026: one failed read wiped its paper trades of the day)
-    const kept = s.day.date === today ? s.day.trades.filter((t) => !read.has(t.symbol)) : [];
+    const kept = s.day.date === today ? s.day.trades.filter((/** @type {ReadDayTrade | StateDayTrade} */ t) => !read.has(t.symbol)) : [];
     s.day = { date: today, trades: sizeDay([...kept, ...fresh], s.settings), at: new Date(now).toISOString() };
     this._save(s);
     return { ran: true, trades: fresh.length };
   }
 
   /** At the close: today's paper trades are final; they join the ledger. */
-  _closeDay(s) {
+  _closeDay(/** @type {StateOut} */ s) {
     if (!s.day.date) return;
-    const done = s.day.trades.filter((t) => t.why !== "open");
-    const key = (t) => `${t.symbol}|${t.date}|${t.at}|${t.side}`;
+    const done = s.day.trades.filter((/** @type {ReadDayTrade | StateDayTrade} */ t) => t.why !== "open");
+    const key = (/** @type {ReadDayTrade | StateDayTrade} */ t) => `${t.symbol}|${t.date}|${t.at}|${t.side}`;
     const have = new Set(s.ledger.map(key));
-    s.ledger = [...s.ledger, ...done.filter((t) => !have.has(key(t)))].slice(-MAX_LEDGER);
+    s.ledger = [...s.ledger, ...done.filter((/** @type {ReadDayTrade | StateDayTrade} */ t) => !have.has(key(t)))].slice(-MAX_LEDGER);
     this._note(s, `${s.day.date}: ${done.length} paper trade${done.length === 1 ? "" : "s"} in the live market, ${summarize(done).pnl ?? 0} rupees on paper.`);
     s.day = { date: null, trades: [] };
   }
@@ -310,7 +311,7 @@ class PaperService {
   /* ------------------------------------------------------------ history */
 
   /** Start a run over history (one at a time). The page follows status().job. */
-  startHistory({ by = "manual" } = {}) {
+  startHistory(/** @type {{ by?: string }} */ { by = "manual" } = {}) {
     if (this.market.mode() !== "kite") throw new PaperError("Paper trading on history needs the Zerodha connection: the 5-minute bars come from it.", "not_connected", 409);
     if (this.job && !this.job.finishedAt) throw new PaperError("A paper test is already running. Wait for it to finish.", "busy", 409);
     const s = this._state();
@@ -324,13 +325,13 @@ class PaperService {
     return this.status();
   }
 
-  async _runHistory(symbols, settings) {
+  async _runHistory(/** @type {string[]} */ symbols, /** @type {StateSettings} */ settings) {
     const job = this.job;
     const id = setupId(costKey(settings));
-    const trades = [];
+    /** @type {SizeDayRow[]} */ const trades = [];
     const failures = [];
-    const read = [];
-    const days = new Map();
+    /** @type {{ symbol: string, sessions: number }[]} */ const read = [];
+    /** @type {Map<string, SizeDayRow[]>} */ const days = new Map();
     for (const symbol of symbols) {
       job.symbol = symbol;
       try {
@@ -378,8 +379,8 @@ class PaperService {
    * so it always says what the latest evidence says, and an old finding the data no longer
    * supports disappears.
    */
-  _learn(s, id) {
-    const live = s.ledger.filter((t) => t.setup === id);
+  _learn(/** @type {StateOut} */ s, /** @type {string} */ id) {
+    const live = s.ledger.filter((/** @type {ReadLedgerRow} */ t) => t.setup === id);
     const all = [...apartFrom(live, s.history && s.history.setup === id ? s.history.trades : []), ...live];
     const f = findingsOf(all);
     const date = istParts(this.now()).date;
@@ -464,3 +465,20 @@ class PaperService {
 }
 
 module.exports = { PaperService, PaperError, sizeTrade, sizeDay, summarize, setupId, SECTION, DEFAULTS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadDayTrade */
+/** @typedef {import("../types/records").Stored} ReadLedgerRow */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<typeof sizeDay>>[number]} SizeDayRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["settings"]>} StateSettings */
+/** @typedef {{ side?: string, at: string, entry?: number, stop?: number, target?: number, riskPerShare?: number, exit?: number | null, exitAt?: string | null, why: string, r?: number, netR: number, withDaily?: boolean, date?: string, symbol?: string, setup?: string, source?: string, qty: number, pnl: number, riskPct?: number, score?: number, phase?: string, costR?: number }} Shape */
+/** @typedef {{ market: MarketService, playbook?: Playbook | null, docs: FileDocs, now?: () => number, log?: Log, isHoliday?: () => boolean }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<PaperService["_state"]>>} StateOut */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["day"]>["trades"]>[number]} StateDayTrade */
+/** @typedef {NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["ledger"]>[number]} StateLedgerRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["lastRuns"]>} StateLastRuns */
+/** @typedef {NonNullable<ReturnType<typeof sizeTrade>>} SizeTradeOut */

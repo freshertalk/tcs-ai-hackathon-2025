@@ -44,31 +44,27 @@ const LEARN_FROM = 16 * 60;
 const KEEP_DAYS = 400;
 const MAX_AUTO = 30;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const { num, r2, r3, clamp, istDate } = require("./figures");
 const { onBand: tick2 } = require("./market/ticks"); // the step of the stock's price band
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
-const clockOf = (min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "PM" : "AM"}`;
+const clockOf = (/** @type {number} */ min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "PM" : "AM"}`;
 /** "09:15" → 0, "09:20" → 1 … */
-const slotOfClock = (hhmm) => {
+const slotOfClock = (/** @type {string} */ hhmm) => {
   const [h, m] = String(hhmm || "").split(":").map(Number);
   return num(h) && num(m) ? Math.round((h * 60 + m - OPEN) / 5) : -1;
 };
-const imbalance = (b, s) => (num(b) && num(s) && b + s > 0 ? r3((b - s) / (b + s)) : null);
-const BUILD_SIGN = { "long build-up": 1, "short covering": 0.5, "long unwinding": -0.5, "short build-up": -1 };
+const imbalance = (/** @type {number} */ b, /** @type {number} */ s) => (num(b) && num(s) && b + s > 0 ? r3((b - s) / (b + s)) : null);
+/** @type {Record<string, number>} */ const BUILD_SIGN = { "long build-up": 1, "short covering": 0.5, "long unwinding": -0.5, "short build-up": -1 };
 
 class MorningError extends Error {
-  constructor(message, code = "morning", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "morning", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -76,7 +72,7 @@ class MorningError extends Error {
 }
 
 /** The fit itself: every stored morning of `symbols` → { model (null = too little history), sessions, rows }. */
-function fitFrom(store, symbols, now) {
+function fitFrom(/** @type {Store} */ store, /** @type {string[]} */ symbols, /** @type {number} */ now) {
   const rows = M.rowsFrom(symbols, (s) => levelled(store.bars(s)), (bars) => historySessions(bars));
   return { model: M.train(rows, { now }), sessions: rows.dates.length, rows: rows.n };
 }
@@ -92,7 +88,7 @@ class Morning {
    * @param guard         the training guard (server/train-guard.js), optional
    * @param playbook      the trading-skills file, optional
    */
-  constructor({ market, docs, history = null, universe = () => [], openForecast = null, setup = null, guard = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, history = null, universe = () => [], openForecast = null, setup = null, guard = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
     this.market = market;
     this.docs = docs;
     this.history = history;
@@ -110,8 +106,8 @@ class Morning {
     this._model = undefined;
     this._rev = 0;
     this._cue = null;
-    this._enrich = new Map();
-    this._habits = new Map();
+    /** @type {Map<string, Map<string, DaySummaryOut>>} */ this._enrich = new Map();
+    /** @type {Map<string, unknown>} */ this._habits = new Map();
     this._training = null;
     this._lastError = "";
     this._sweepAt = 0;
@@ -125,7 +121,7 @@ class Morning {
     if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, r]));
     return this._map;
   }
-  _save(rec) {
+  _save(/** @type {Rec} */ rec) {
     this._rev += 1;
     this._recs().set(rec.id, rec);
     this.docs.putItems(COLLECTION, [rec]);
@@ -148,7 +144,7 @@ class Morning {
   _connected() {
     return typeof this.market.mode === "function" && this.market.mode() === "kite";
   }
-  _nextTradingDay(date) {
+  _nextTradingDay(/** @type {string} */ date) {
     let t = Date.parse(`${date}T00:00:00Z`);
     for (let i = 0; i < 15; i += 1) {
       t += 86400000;
@@ -207,14 +203,14 @@ class Morning {
    * Fit the model on the whole stored history and test it on its newest fifth. `trigger` "you asked" is never refused by the
    * training guard; "itself" waits when the guard says so.
    */
-  async train({ trigger = "itself" } = {}) {
+  async train(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this._training) return this._training;
     const wait = this.guard ? this.guard.wait("morning-train", trigger) : "";
     if (wait) return { ok: false, reason: `Not now: ${wait}.` };
     const run = (async () => {
       const store = this._store();
       if (!store || typeof store.bars !== "function") throw new MorningError("There is no stored history to learn from yet. It is the NIFTY 100's year of 5-minute bars that Paper trading downloads.", "no_history", 409);
-      const symbols = (this.universe() || []).filter((s) => {
+      const symbols = (this.universe() || []).filter((/** @type {string} */ s) => {
         try {
           return Boolean(store.record(s));
         } catch (_) {
@@ -235,7 +231,7 @@ class Morning {
     })();
     const tracked = this.guard ? this.guard.track("morning-train", trigger, run) : run;
     this._training = tracked
-      .catch((err) => {
+      .catch((/** @type {Error | MorningError} */ err) => {
         this._lastError = err.message || String(err);
         throw err;
       })
@@ -246,7 +242,7 @@ class Morning {
   }
 
   /** The correction for the readings with no stored history, from the scored calls. */
-  _softFit(model) {
+  _softFit(/** @type {Model} */ model) {
     const recs = [...this._recs().values()].filter((r) => r.y && r.y.cD !== undefined && r.soft && r.pred && r.engine === "model");
     const s = M.softFrom(recs.map((r) => ({ date: r.date, soft: r.soft, pred: r.pred, y: r.y })));
     return { ...s, at: new Date(this.now()).toISOString(), from: model ? model.trainedAt : null };
@@ -254,12 +250,12 @@ class Morning {
 
   /* --------------------------------------------------------------------------- the inputs */
   /** The market's expected gap and the overnight lean (the desk's market forecast), shared for three minutes. */
-  async _marketCue(now) {
+  async _marketCue(/** @type {number} */ now) {
     if (this._cue && now - this._cue.at < 180000) return this._cue.v;
-    let v = { gapPct: null, lean: null, source: "none" };
+    /** @type {{ gapPct: number | null, lean: null, source: string }} */ let v = { gapPct: null, lean: null, source: "none" };
     try {
       const f = typeof this.market.marketForecast === "function" ? await this.market.marketForecast({}) : null;
-      const fix = (x) => (this.openForecast && typeof this.openForecast.fixCue === "function" ? this.openForecast.fixCue(x) : x); // 28 Dec 2026: read as its own record says
+      const fix = (/** @type {number} */ x) => (this.openForecast && typeof this.openForecast.fixCue === "function" ? this.openForecast.fixCue(x) : x); // 28 Dec 2026: read as its own record says
       if (f && f.available) v = { gapPct: f.open && num(f.open.gapPct) ? r2(fix(f.open.gapPct)) : null, lean: f.lean && num(f.lean.score) ? clamp(f.lean.score / 100, -1, 1) : null, source: "GIFT Nifty and overseas markets", label: f.open ? f.open.label || "" : "" };
     } catch (_) {
       /* no cue: the stock's own days still speak */
@@ -269,12 +265,12 @@ class Morning {
   }
 
   /** Whether a stock has a closing auction (it is in the F&O list) — that sets its square-off time. Unknown = yes (earlier). */
-  async _hasAuction(symbol) {
+  async _hasAuction(/** @type {string} */ symbol) {
     const today = istDate(this.now());
     if (!this._fno || this._fno.day !== today) {
       try {
         const list = typeof this.market.derivatives === "function" ? await this.market.derivatives() : [];
-        this._fno = { day: today, set: list && list.length ? new Set(list.filter((x) => x.y === "FUT").map((x) => x.n)) : null };
+        this._fno = { day: today, set: list && list.length ? new Set(list.filter((/** @type {{ y: string, n: string }} */ x) => x.y === "FUT").map((/** @type {{ y: string, n: string }} */ x) => x.n)) : null };
       } catch (_) {
         this._fno = { day: today, set: null };
       }
@@ -283,7 +279,7 @@ class Morning {
   }
 
   /** When intraday (MIS) positions are squared off today, for this stock. */
-  async squareOff(symbol) {
+  async squareOff(/** @type {string} */ symbol) {
     const today = istDate(this.now());
     const cas = symbol === INDEX ? true : await this._hasAuction(symbol);
     const s = sessionFor(today, { cas });
@@ -296,9 +292,9 @@ class Morning {
   }
 
   /** The previous sessions as day summaries — from the daily bars, with the last hour and the first minutes' volume where the stored history has them. */
-  async _prior(symbol, target) {
+  async _prior(/** @type {string} */ symbol, /** @type {string} */ target) {
     const d = await this.market.daily(symbol);
-    const candles = ((d && d.candles) || []).filter((c) => String(c.t).slice(0, 10) < target).slice(-70);
+    const candles = ((d && d.candles) || []).filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target).slice(-70);
     const prior = candles.map(M.fromCandle);
     const key = `${symbol}|${target}`;
     let extra = this._enrich.get(key);
@@ -333,7 +329,7 @@ class Morning {
   }
 
   /** This stock's own first half-hour and day, measured on its recent sessions — for when the model has not learned. */
-  async _ownHabits(symbol, atr, target) {
+  async _ownHabits(/** @type {string} */ symbol, /** @type {number} */ atr, /** @type {string} */ target) {
     const key = `${symbol}|${target}`;
     if (this._habits.has(key)) return this._habits.get(key);
     let out = null;
@@ -356,7 +352,7 @@ class Morning {
   }
 
   /** Readings with no stored history, each −1…+1 or absent. */
-  _soft(symbol, { cue, q, stage }) {
+  _soft(/** @type {string} */ symbol, /** @type {{ cue: MarketCueOut, q: Shape | null, stage: string }} */ { cue, q, stage }) {
     const soft = {};
     try {
       if (this.setup && typeof this.setup.forStock === "function") {
@@ -385,7 +381,7 @@ class Morning {
 
   /* --------------------------------------------------------------------------- the call */
   /** The stage of the morning now, and the session it is for. */
-  _stage(now) {
+  _stage(/** @type {number} */ now) {
     const today = istDate(now);
     const min = minuteOfDay(now);
     const trading = weekday(today) && this.isTradingDay(today);
@@ -403,8 +399,9 @@ class Morning {
   /**
    * The call for one stock now.
    * @returns the call (see view) or { reason }
+   * @returns {Promise<MakeResult>}
    */
-  async _make(symbol, at) {
+  async _make(/** @type {string} */ symbol, /** @type {StageOut} */ at) {
     const { today, target, min, stage } = at;
     let { k } = at;
     const prior = await this._prior(symbol, target);
@@ -412,7 +409,7 @@ class Morning {
     if (!ctx) return { reason: "Too little daily history for this stock (21 sessions are needed)." };
     const now = this.now();
     const cue = await this._marketCue(now);
-    let qs = {};
+    /** @type {Record<string, unknown>} */ let qs = {};
     try {
       qs = (await this.market.quotes([symbol, INDEX])).quotes || {};
     } catch (_) {
@@ -486,7 +483,7 @@ class Morning {
     const L = k > 0 ? last : open;
     const a = ctx.atr;
     const model = this.model();
-    let y;
+    /** @type {Y45 | undefined} */ let y;
     let engine;
     let chances = null;
     let band45 = null;
@@ -527,7 +524,7 @@ class Morning {
     }
 
     /* the levels, in rupees */
-    const lv = (v) => tick2(L + v * a);
+    const lv = (/** @type {number} */ v) => tick2(L + v * a);
     let hiSoFar = null;
     let loSoFar = null;
     if (done.length || stage === "opening") {
@@ -554,7 +551,7 @@ class Morning {
     if (held) side = "none";
     const strength = side !== "none" && engine === "model" && num(p45) ? (Math.abs(p45 - 0.5) >= 0.12 ? "strong" : Math.abs(p45 - 0.5) >= 0.05 ? "slight" : "none") : side === "none" ? "none" : "rules";
 
-    const pct = (v) => (num(v) && L > 0 ? r2(((v - L) / L) * 100) : null);
+    const pct = (/** @type {number} */ v) => (num(v) && L > 0 ? r2(((v - L) / L) * 100) : null);
     const call = {
       engine,
       stage,
@@ -595,7 +592,7 @@ class Morning {
   }
 
   /** Keep the call in the record (only this morning's, only the stages that are scored). */
-  _keep(symbol, at, made) {
+  _keep(/** @type {string} */ symbol, /** @type {StageOut} */ at, /** @type {MakeOut} */ made) {
     const { today, target, stage, min } = at;
     if (target !== today || !["pre", "preopen", "auction", "opening"].includes(stage)) return;
     const c = made.call;
@@ -633,8 +630,9 @@ class Morning {
   /**
    * Everything the Desk shows for one stock: the call for this moment, what has been kept today and how it did, the record by
    * stage and the model's own test, and when MIS positions are squared off.
+   * @returns {Promise<ViewResult>}
    */
-  async view(symbol) {
+  async view(/** @type {string} */ symbol) {
     if (!SYMBOL_RE.test(symbol)) throw new MorningError("That is not a valid symbol.", "invalid");
     const at = this._stage(this.now());
     const squareOff = await this.squareOff(symbol).catch(() => null);
@@ -658,7 +656,7 @@ class Morning {
   }
 
   /** A short form for other parts of the desk (the AI's brief, the pulse before 9:35): the call, or null. */
-  async peek(symbol) {
+  async peek(/** @type {string} */ symbol) {
     try {
       const v = await this.view(symbol);
       return v && v.available && v.call ? v.call : null;
@@ -671,7 +669,7 @@ class Morning {
    * The Live Pulse's shape from the morning call, for the first twenty minutes after the open, when the pulse has fewer than
    * four 5-minute bars to read. The AI live read stands on it from 9:15. Calls "wait" while the desk takes no entries.
    */
-  async pulseLike(symbol, day) {
+  async pulseLike(/** @type {string} */ symbol, /** @type {{ session?: { entries: boolean } }} */ day) {
     const min = minuteOfDay(this.now());
     if (min < OPEN || min >= OPEN + 20) return null;
     const c = await this.peek(symbol);
@@ -683,7 +681,7 @@ class Morning {
     const score = c.held ? 0 : num(p) ? Math.round((p - 0.5) * 200) : c.lean ? Math.round(c.lean.score * 100) : 0;
     const confidence = c.held ? 0 : num(p) ? Math.round(Math.abs(p - 0.5) * 200) : 0;
     const entriesOff = !(day && day.session && day.session.entries);
-    const plan = (side) => {
+    const plan = (/** @type {string} */ side) => {
       const long = side === "long";
       const stop = long ? Math.min(c.levels.first30.low, last - 0.15 * a) : Math.max(c.levels.first30.high, last + 0.15 * a);
       const dist = clamp(Math.abs(last - stop), 0.12 * a, 0.8 * a);
@@ -712,14 +710,14 @@ class Morning {
   }
 
   /** This stock's calls today, newest first, with how each did. */
-  _todays(symbol, today) {
+  _todays(/** @type {string} */ symbol, /** @type {string} */ today) {
     return [...this._recs().values()]
       .filter((r) => r.symbol === symbol && r.date === today)
       .sort((a, b) => (a.madeAt < b.madeAt ? 1 : -1))
       .map((r) => {
         // what had already traded when the call was made counts toward the half-hour's and the day's high and low
-        const hi = (v) => tick2(Math.max(r.L + v * r.atr, r.soFar && num(r.soFar.high) ? r.soFar.high : -Infinity));
-        const lo = (v) => tick2(Math.min(r.L + v * r.atr, r.soFar && num(r.soFar.low) ? r.soFar.low : Infinity));
+        const hi = (/** @type {number} */ v) => tick2(Math.max(r.L + v * r.atr, r.soFar && num(r.soFar.high) ? r.soFar.high : -Infinity));
+        const lo = (/** @type {number} */ v) => tick2(Math.min(r.L + v * r.atr, r.soFar && num(r.soFar.low) ? r.soFar.low : Infinity));
         return {
         stage: r.stage,
         madeAt: r.madeAt,
@@ -736,7 +734,7 @@ class Morning {
 
   /* --------------------------------------------------------------------------- scoring */
   /** The day's bars for a scored call: today's tape, or the stored history for an earlier day. */
-  async _barsOn(symbol, date) {
+  async _barsOn(/** @type {string} */ symbol, /** @type {string} */ date) {
     const today = istDate(this.now());
     if (date === today) {
       const t = await this.market.tape(symbol, 5);
@@ -756,7 +754,7 @@ class Morning {
     const min = minuteOfDay(now);
     const edge = istDate(now - 4 * 86400000);
     const due = [...this._recs().values()].filter((r) => r.date >= edge && !r.void && (!r.y45 || !r.y) && (r.date < today || min >= SCORE_45));
-    const bySym = new Map();
+    /** @type {Map<string, Rec[]>} */ const bySym = new Map();
     for (const r of due) (bySym.get(`${r.date}|${r.symbol}`) || bySym.set(`${r.date}|${r.symbol}`, []).get(`${r.date}|${r.symbol}`)).push(r);
     let n = 0;
     for (const [key, recs] of bySym) {
@@ -778,7 +776,7 @@ class Morning {
           continue;
         }
         const y = M.targetsOf(bars, r.k, r.L, r.atr);
-        const get = (t) => r3(y[M.TARGETS.indexOf(t)]);
+        const get = (/** @type {string} */ t) => r3(y[M.TARGETS.indexOf(t)]);
         let changed = false;
         if (!r.y45) {
           r.y45 = { c15: get("c15"), c45: get("c45"), u45: get("u45"), d45: get("d45") };
@@ -816,11 +814,11 @@ class Morning {
 
   /* --------------------------------------------------------------------------- the record shown */
   /** Is a stage's lean held back now? null, or its record: 100 calls over 10 sessions or more, right less than half the time. */
-  _heldOf(stage) {
+  _heldOf(/** @type {string} */ stage) {
     const g = stage === "opening" ? "opening" : stage === "auction" ? "auction" : "pre";
     const now = this.now();
     if (!this._holds || Math.abs(now - this._holds.at) > 10 * 60000) this._holds = { at: now, list: this._liveRecord() }; // read once in ten minutes: a round makes many calls
-    const r = this._holds.list.find((x) => x.group === g);
+    const r = this._holds.list.find((/** @type {Shape2} */ x) => x.group === g);
     return r && r.called >= HOLD.calls && r.sessions >= HOLD.sessions && r.right / r.called < HOLD.below ? { calls: r.called, right: r.rate, sessions: r.sessions } : null;
   }
 
@@ -828,7 +826,7 @@ class Morning {
   _liveRecord() {
     const edge = istDate(this.now() - 90 * 86400000);
     const groups = { pre: "Before the auction", auction: "After the auction (9:08)", opening: "9:15 – 9:40" };
-    const out = [];
+    /** @type {Shape2[]} */ const out = [];
     for (const [g, label] of Object.entries(groups)) {
       const rows = [...this._recs().values()].filter((r) => r.date >= edge && r.y45 && (g === "opening" ? r.stage.startsWith("o") : r.stage === g));
       const called = rows.filter((r) => r.right45 !== null && r.right45 !== undefined);
@@ -852,7 +850,10 @@ class Morning {
     return out;
   }
 
-  /** The model's own test, in short, for the page. */
+  /**
+   * The model's own test, in short, for the page.
+   * @returns {ModelCardResult}
+   */
   _modelCard() {
     const m = this.model();
     if (!m) {
@@ -864,7 +865,7 @@ class Morning {
         why: st.history && st.history.sessions ? `Learning from the stored history (${st.history.stocks} stocks) happens by itself in the evening; it can also be started now.` : "It learns from the NIFTY 100's stored year of 5-minute bars (Paper trading downloads it). Until then the call uses fixed rules and this stock's own recent sessions, and claims no record.",
       };
     }
-    const at = (k) => {
+    const at = (/** @type {number} */ k) => {
       const s = m.perK[k].stats;
       return {
         k,
@@ -906,11 +907,11 @@ class Morning {
   /** The findings in plain words (the trading-skills file, the page). */
   lessons() {
     const m = this.model();
-    const out = [];
+    /** @type {string[]} */ const out = [];
     if (m) {
       const k0 = m.perK[0].stats;
       const k3 = m.perK[3].stats;
-      const pc = (x) => (num(x) ? `${Math.round(x * 100)}%` : "—");
+      const pc = (/** @type {number} */ x) => (num(x) ? `${Math.round(x * 100)}%` : "—");
       out.push(`The opening half-hour model learned from ${m.sessions} sessions of ${m.stocks} NIFTY 100 stocks and was tested on the newest ${m.testSessions} it never saw.`);
       if (k0.c45.dir) out.push(`At the open (from the gap, the market's gap and the previous days) the direction to 9:45 was right on ${pc(k0.c45.dir.rate)} of the ${k0.c45.dir.called} test calls that leaned; at 9:30 on ${pc(k3.c45.dir && k3.c45.dir.rate)}.`);
       out.push(`Against simply expecting the usual range, the predicted half-hour high was ${pc(k0.u45.skill)} closer at the open and ${pc(k3.u45.skill)} closer at 9:30; the day's high ${pc(k0.uD.skill)} and low ${pc(k0.dD.skill)} closer at the open.`);
@@ -1046,11 +1047,11 @@ class Morning {
 }
 
 const HOLD = { calls: 100, sessions: 10, below: 0.5 };
-const pickSoft = (s) => (s ? { on: Boolean(s.on), sessions: s.sessions, n: s.n, why: s.why } : null);
+const pickSoft = (/** @type {C45} */ s) => (s ? { on: Boolean(s.on), sessions: s.sessions, n: s.n, why: s.why } : null);
 
 /** One plain sentence on what to watch, from the levels. */
-function planOf({ side, open, first30, dayLv, at945, stage, k }) {
-  const rs = (x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function planOf(/** @type {PlanOfArgs} */ { side, open, first30, dayLv, at945, stage, k }) {
+  const rs = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const before = stage !== "opening";
   const lead = before ? `Expected to open near ${rs(open)}.` : `Open ${rs(open)}.`;
   if (side === "up") return `${lead} Leans up: watch for buyers to hold ${rs(open)}, with the half-hour high near ${rs(first30.high)} and about ${rs(at945.price)} at 9:45; a 5-minute close above the 9:15 – 9:30 high after 9:30 is the desk's long trigger. Day high expected near ${rs(dayLv.high)}${k >= 3 ? "" : " — the first minutes decide more than any forecast"}.`;
@@ -1062,3 +1063,56 @@ const RULE =
   "A ridge regression per 5-minute mark (the open, 9:20 … 9:40), fitted on the NIFTY 100's stored year of 5-minute bars: the previous sessions (range, last day's move and close, last hour, 5- and 20-day trend, 20-day average, high and low, volume), the gap and the market's gap, and from 9:15 the session so far (move, range, place in it, volume against its usual first minutes, VWAP, the market's move). It predicts the price 15 minutes on and at 9:45, the half-hour's high and low, and the day's high, low and close, in units of the stock's daily range. Tested on the newest fifth of the sessions, never seen by the fit; refitted every evening. Futures build-up, the auction's order imbalance, the setup and world leans and the order book enter through a correction learned from the desk's own scored calls, switched on only once both halves of the sessions say it helps. Before 9:08 the open is itself a forecast. Not a promise; not advice.";
 
 module.exports = { Morning, fitFrom, COLLECTION, MODEL, SECTION, slotOfClock };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./open-forecast").OpenForecast>} OpenForecast */
+/** @typedef {InstanceType<typeof import("./robot/history").HistoryStore>} HistoryStore */
+/** @typedef {InstanceType<typeof import("./setup").TradeSetup>} TradeSetup */
+/** @typedef {import("./market/morning").DaySummaryOut} DaySummaryOut */
+/** @typedef {import("./market/morning").DriversOfRow} DriversOfRow */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {NonNullable<ReturnType<Morning["_softFit"]>>} SoftFitOut */
+/** @typedef {NonNullable<ReturnType<Morning["_soft"]>>} SoftOut */
+/** @typedef {{ id: string, n: number, from: string, to: string, z: string }} RecordT */
+/** @typedef {{ stocks: number, running: boolean, to: string, fullTo: string, sessions: number }} Status */
+/** @typedef {{ record: (s: string) => RecordT | null, bars: (s: string) => Bar[], status: () => Status }} Store */
+/** @typedef {{ market: MarketService, docs: FileDocs, history?: (() => HistoryStore) | null, universe?: () => unknown, openForecast?: OpenForecast | null, setup?: TradeSetup | null, guard?: boolean | null, playbook?: Playbook | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, date: string, symbol: string, stage: string, k: number, engine: string, madeAt: string, madeMin: number, L: number, open: number, atr: number, prevClose: number, openKnown: boolean, pred: MakeCallPred, p45: number | null, side: string, band45: number[] | null, levels: Levels3, soFar: MakeCallLevelsSoFar | null, soft: SoftOut, y45: Y45, right45?: boolean | null, inBand45?: boolean | null, scored45At?: string, y?: Y45, scoredAt?: string, would?: string }} Rec */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Morning["_make"]>>>["call"]>["pred"]>} MakeCallPred */
+/** @typedef {{ at945: number, high30: number, low30: number, dayHigh: number, dayLow: number }} Levels3 */
+/** @typedef {NonNullable<NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Morning["_make"]>>>["call"]>["levels"]>["soFar"]>} MakeCallLevelsSoFar */
+/** @typedef {{ c15: number | C15, c45: number | C15, u45: number | C15, d45: number | C15, cD: number | C15, uD: number | C15, dD: number | C15 }} Y45 */
+/** @typedef {{ n: number, mae: number, base: number, skill: number, q15: number, q85: number, dir?: Dir, cal?: unknown[][] }} C15 */
+/** @typedef {{ called: number, hit: number, rate: number | null, share: number }} Dir */
+/** @typedef {{ version: number, features: string[], targets: string[], trainedAt: string, trainedTo: string, from: string, sessions: number, testFrom: string, testSessions: number, rows: number, stocks: number, perK: PerKRow[], soft: Soft | null }} Model */
+/** @typedef {{ k: number, fit: Fit, test: { sessions: number }, stats: Y45 }} PerKRow */
+/** @typedef {{ mean: number[], sd: number[], w: number[][], b: number[] }} Fit */
+/** @typedef {{ c45: C45, cD: C45, at?: string, from?: string, oi?: number }} Soft */
+/** @typedef {{ on: boolean, n: number, sessions: number, w: number[], gain: number | null, why: string }} C45 */
+/** @typedef {NonNullable<Awaited<ReturnType<Morning["_marketCue"]>>>} MarketCueOut */
+/** @typedef {{ last: number, prevClose: number, buyQty: number, sellQty: number, open?: number }} Shape */
+/** @typedef {NonNullable<ReturnType<Morning["_stage"]>>} StageOut */
+/** @typedef {NonNullable<Awaited<ReturnType<Morning["_make"]>>>} MakeOut */
+/** @typedef {{ group: string, label: string, calls: number, sessions: number, called: number, right: number, rate: number | null, inBand: boolean | null, highMissAtr: number | null, lowMissAtr: number | null }} Shape2 */
+/** @typedef {{ side: string, open: number, first30: { high: number, low: number }, dayLv: { high: number, low: number, close: number }, at945: { price: number, band: number[] | null }, stage: string, k: number }} PlanOfArgs */
+/** @typedef {{ call: Call, L: number, open: number, atr: number, prevClose: number, x: Float64Array, reason?: undefined }} MakeResult */
+/** @typedef {{ engine: string, stage: string, k: number, madeAt: string, at: string, from: { price: number, what: string }, prevClose: number, atr: number, open: Open, market: MarketService, side: string, strength: string, held: HeldOfOut | null, would: string | null, chances: Chances | null, levels: Levels4, pred: Y45, soft: SoftOut, drivers: DriversOfRow[], lean: Lean2 | null, habits: (string | Habit)[] | null, plan: string }} Call */
+/** @typedef {{ price: number, band: number[] | null, source: string, gapPct: number, indicative: number | null, known: boolean }} Open */
+/** @typedef {NonNullable<ReturnType<Morning["_heldOf"]>>} HeldOfOut */
+/** @typedef {{ up45: { p: number, n: number }, up15: { p: number, n: number }, upDay: { p: number, n: number } }} Chances */
+/** @typedef {{ next15: { at: string, price: number, changePct: number }, at945: { price: number, band: number[] | null, changePct: number }, first30: { high: number, low: number }, day: { high: number, low: number, close: number }, soFar: { high: number, low: number } | null }} Levels4 */
+/** @typedef {{ score: number, side: string, votes: { name: string, weight: number, vote: number, why: string }[] }} Lean2 */
+/** @typedef {{ id: string, title: string, onThisStock?: number, ever?: number, count?: number, upTo?: number, repeat?: boolean }} Habit */
+/** @typedef {{ symbol: string, stage: string, target: string, squareOff: SquareOffOut, record: Shape2[], model: ModelCardOut, at: string, available: boolean, show: boolean, call?: MakeCall, today: Today[], rule?: string, handover?: boolean, reason?: string }} ViewResult */
+/** @typedef {NonNullable<Awaited<ReturnType<Morning["squareOff"]>>>} SquareOffOut */
+/** @typedef {NonNullable<ReturnType<Morning["_modelCard"]>>} ModelCardOut */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Morning["_make"]>>>["call"]>} MakeCall */
+/** @typedef {NonNullable<ReturnType<Morning["_todays"]>>[number]} Today */
+/** @typedef {{ trained: boolean, busy: boolean, error?: string, why?: string, trainedAt?: string, trainedTo?: string, sessions?: number, testSessions?: number, testFrom?: string, stocks?: number, rows?: number, checks?: Check[], soft?: { c45: PickSoftOut, cD: PickSoftOut } }} ModelCardResult */
+/** @typedef {{ k: number, clock: string, dir45: Dir, dirDay: Dir, skill: Levels3, band: number[] }} Check */
+/** @typedef {NonNullable<ReturnType<typeof pickSoft>>} PickSoftOut */

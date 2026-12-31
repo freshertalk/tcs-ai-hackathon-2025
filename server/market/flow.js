@@ -27,31 +27,27 @@ const FEATURES = 8;
 const FRESH_MS = 60000; // a book older than this is not "now"
 const GAP_MS = 90000; // a silence longer than this is a hole in the tape (the stream was away)
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
-const sigmoid = (z) => 1 / (1 + Math.exp(-clamp(z, -30, 30)));
-const dot = (w, x) => {
+const { num, clamp, r2, r3, istDate } = require("../figures");
+const sigmoid = (/** @type {number} */ z) => 1 / (1 + Math.exp(-clamp(z, -30, 30)));
+const dot = (/** @type {number[]} */ w, /** @type {number[]} */ x) => {
   let s = 0;
   for (let i = 0; i < x.length; i += 1) s += w[i] * x[i];
   return s;
 };
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
 /**
  * The order book in numbers.
  * @param tick  a streamed tick with depth: { b: [[price, quantity, count], …], a: […] } (best first)
  * @returns null when there is no depth at all
  */
-function bookStats(tick) {
+function bookStats(/** @type {Tick} */ tick) {
   const depth = tick && tick.depth;
   const bids = depth && Array.isArray(depth.b) ? depth.b.filter((l) => l[0] > 0) : [];
   const asks = depth && Array.isArray(depth.a) ? depth.a.filter((l) => l[0] > 0) : [];
   if (bids.length === 0 && asks.length === 0) return null;
 
-  const sum = (rows, k) => rows.reduce((s, l) => s + (l[k] || 0), 0);
-  const weighted = (rows) => rows.reduce((s, l, i) => s + (l[1] || 0) * (WEIGHTS[i] || 0.2), 0);
+  const sum = (/** @type {number[][]} */ rows, /** @type {number} */ k) => rows.reduce((s, l) => s + (l[k] || 0), 0);
+  const weighted = (/** @type {number[][]} */ rows) => rows.reduce((s, l, i) => s + (l[1] || 0) * (WEIGHTS[i] || 0.2), 0);
   const bidQty = sum(bids, 1);
   const askQty = sum(asks, 1);
   const wb = weighted(bids);
@@ -73,7 +69,7 @@ function bookStats(tick) {
     }
   } else microEdge = num(bid) ? 1 : -1; // one side is empty: nothing stands in the way on that side
 
-  const total = (a, b) => (a + b > 0 ? (a - b) / (a + b) : 0);
+  const total = (/** @type {number} */ a, /** @type {number} */ b) => (a + b > 0 ? (a - b) / (a + b) : 0);
   const buyTotal = num(tick.buyQty) ? tick.buyQty : null;
   const sellTotal = num(tick.sellQty) ? tick.sellQty : null;
   const bidCount = sum(bids, 2);
@@ -85,7 +81,7 @@ function bookStats(tick) {
   let wall = null;
   for (const [side, rows] of [["bid", bids], ["ask", asks]]) {
     if (rows.length < 3) continue;
-    const big = rows.reduce((m, l) => (l[1] > m[1] ? l : m), rows[0]);
+    const big = rows.reduce((/** @type {number[]} */ m, /** @type {number[]} */ l) => (l[1] > m[1] ? l : m), rows[0]);
     const rest = (sum(rows, 1) - big[1]) / (rows.length - 1);
     if (rest > 0 && big[1] >= 3 * rest && (!wall || big[1] > wall.qty)) wall = { side, price: big[0], qty: big[1], times: Math.round((big[1] / rest) * 10) / 10 };
   }
@@ -120,30 +116,30 @@ class FlowEngine {
    * @param sampleMs   at most one training example per this interval
    * @param minTrain   scored examples needed before a lean is offered
    */
-  constructor({ horizonMs = 30000, sampleMs = 1000, minTrain = 60, rate = 0.05 } = {}) {
+  constructor(/** @type {{ horizonMs?: number, sampleMs?: number, minTrain?: number, rate?: number }} */ { horizonMs = 30000, sampleMs = 1000, minTrain = 60, rate = 0.05 } = {}) {
     this.horizonMs = horizonMs;
     this.sampleMs = sampleMs;
     this.minTrain = minTrain;
     this.rate = rate;
-    this.state = new Map();
+    /** @type {Map<number, State>} */ this.state = new Map();
   }
 
-  reset(token) {
+  reset(/** @type {number} */ token) {
     this.state.delete(token);
   }
 
-  snapshot(token) {
+  snapshot(/** @type {number} */ token) {
     const st = this.state.get(token);
     return st ? st.snap : null;
   }
 
   /** The reading only while it is one of this minute; an older book is no reading of the present. */
-  fresh(token, now) {
+  fresh(/** @type {number} */ token, /** @type {number} */ now) {
     const snap = this.snapshot(token);
     return snap && snap.available && !(now - snap.at > FRESH_MS) ? snap : null;
   }
 
-  _state(token, now) {
+  _state(/** @type {number} */ token, /** @type {number} */ now) {
     const day = istDate(now);
     let st = this.state.get(token);
     // a new day is a new tape: yesterday's order flow says nothing about today's
@@ -155,7 +151,7 @@ class FlowEngine {
   }
 
   /** Feed one tick; returns the new snapshot. */
-  update(token, tick, now) {
+  update(/** @type {number} */ token, /** @type {Tick} */ tick, /** @type {number} */ now) {
     const st = this._state(token, now);
 
     /* ---- trades: sign each burst of volume by where it traded */
@@ -176,7 +172,7 @@ class FlowEngine {
     }
     st.prev = { last: tick.last, volume: tick.volume, bid: tick.bid, ask: tick.ask };
     while (st.trades.length && now - st.trades[0][0] > 300000) st.trades.shift();
-    const windowOf = (ms) => {
+    const windowOf = (/** @type {number} */ ms) => {
       let delta = 0;
       let volume = 0;
       for (const [t, s, q] of st.trades) {
@@ -221,7 +217,7 @@ class FlowEngine {
     }
     if (lv) st.book = lv;
     while (st.ofi.length && now - st.ofi[0][0] > 300000) st.ofi.shift();
-    const ofiOf = (ms) => {
+    const ofiOf = (/** @type {number} */ ms) => {
       let flow = 0;
       let depth = 0;
       let n = 0;
@@ -280,7 +276,7 @@ class FlowEngine {
     }
 
     const trained = st.samples >= this.minTrain;
-    const recentRate = st.recent.length >= 20 ? st.recent.reduce((a, b) => a + b, 0) / st.recent.length : null;
+    const recentRate = st.recent.length >= 20 ? st.recent.reduce((/** @type {number} */ a, /** @type {number} */ b) => a + b, 0) / st.recent.length : null;
     const reliable = trained && recentRate !== null && recentRate >= 0.55;
     const dir = !trained ? "learning" : p >= 0.55 ? "up" : p <= 0.45 ? "down" : "none";
 
@@ -333,7 +329,7 @@ class FlowEngine {
 }
 
 /** The order book of this minute for a token, or null: the stream must be up and its last book fresh. */
-function bookNow(market, token, now) {
+function bookNow(/** @type {MarketService} */ market, /** @type {number} */ token, /** @type {number} */ now) {
   if (!token || !market || !market.flow) return null;
   if (market.ticker && typeof market.ticker.isLive === "function" && !market.ticker.isLive()) return null;
   if (typeof market.flow.fresh === "function") return market.flow.fresh(token, now);
@@ -342,3 +338,16 @@ function bookNow(market, token, now) {
 }
 
 module.exports = { FlowEngine, bookStats, bookNow };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof bookNow>>["lean"]>} BookNowLean */
+/** @typedef {NonNullable<ReturnType<typeof bookStats>>} BookStatsOut */
+/** @typedef {{ last?: number, volume?: number, bid?: number, ask?: number, buyQty?: number, sellQty?: number, depth?: { b: number[][], a: number[][] }, token?: number, lastQty?: number, avgPrice?: number, open?: number, high?: number, low?: number, prevClose?: number, lastTradeTime?: number, exchangeTime?: number, bidQty?: number, askQty?: number, at?: number, polled?: boolean }} Tick */
+/** @typedef {NonNullable<ReturnType<typeof bookNow>>} BookNowOut */
+/** @typedef {{ day: string, prev: Prev, sign: number, book: { b: number[][], a: number[][] }, ofi: number[][], trades: number[][], mids: number[][], pending: PendingRow[], w: number[], samples: number, flat: number, calls: number, hits: number, recent: number[], lastSampleAt: number, snap: Snap, prevAt: number }} State */
+/** @typedef {{ last: number, volume: number, bid?: number, ask?: number }} Prev */
+/** @typedef {{ t: number, mid: number, spread: number, x: number[], p: number, trained: boolean }} PendingRow */
+/** @typedef {{ available: boolean, at?: number, bid?: number, ask?: number, spread?: number, spreadTicks?: number, spreadPct?: number, mid: number, micro?: number, bidQty?: number, askQty?: number, buyTotal?: number | null, sellTotal?: number | null, imbalancePct?: number, imbalanceTotalPct?: number, avgBid?: number, avgAsk?: number, wall?: Wall | null, oneSided?: null, pressure?: number, label?: string, delta30?: number, delta60?: number, delta300?: number, volume60?: number, deltaRatio60Pct?: number, ofi60?: number | null, ofi300?: number | null, lean?: Lean, reason?: string }} Snap */
+/** @typedef {{ side: string, price: number, qty: number, times: number }} Wall */
+/** @typedef {{ dir: string, upPct: number, horizonSec: number, trained: boolean, samples: number, needed: number, calls: number, hits: number, hitRatePct: number | null, recentRatePct: number | null, reliable: boolean }} Lean */

@@ -59,10 +59,10 @@ const SCHEMA = {
 };
 tag(SYSTEM, "tradedecision", "Trade decision (need basis)");
 const KEEP = 80;
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 
 /** The brief a model is shown: the plan and the readings, and nothing of the account. */
-function briefOf(card, { name = "", news = null, why = [] } = {}) {
+function briefOf(/** @type {Card} */ card, /** @type {{ name?: string, news?: string | null, why?: string[] }} */ { name = "", news = null, why = [] } = {}) {
   const p = card.plan;
   return {
     stock: card.symbol,
@@ -84,7 +84,7 @@ function briefOf(card, { name = "", news = null, why = [] } = {}) {
 }
 
 /** Keep only what the schema allows, trimmed. @returns null when the answer is not usable */
-function clean(d) {
+function clean(/** @type {Shape} */ d) {
   if (!d || !["take", "wait", "avoid"].includes(d.action)) return null;
   const why = str(d.why, 320);
   if (!why) return null;
@@ -92,7 +92,7 @@ function clean(d) {
     action: d.action,
     confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
     why,
-    risks: (Array.isArray(d.risks) ? d.risks : []).map((x) => str(x, 140)).filter(Boolean).slice(0, 3),
+    risks: (Array.isArray(d.risks) ? d.risks : []).map((/** @type {string} */ x) => str(x, 140)).filter(Boolean).slice(0, 3),
     unless: str(d.unless, 200),
     escalate: Boolean(d.escalate),
   };
@@ -106,7 +106,7 @@ class TradeDecider {
    * @param news    (symbol) => a short news summary for the brief, or null
    * @param nameOf  async (symbol) => the company's name
    */
-  constructor({ ai, gate, attach = null, news = null, nameOf = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { ai, gate, attach = null, news = null, nameOf = null, now = () => Date.now(), log = console }) {
     this.ai = ai;
     this.gate = gate;
     this.attach = attach;
@@ -114,8 +114,8 @@ class TradeDecider {
     this.nameOf = nameOf;
     this.now = now;
     this.log = log;
-    this._latest = new Map(); // symbol -> decision
-    this._busy = new Set();
+    /** @type {Map<string, RunOut>} */ this._latest = new Map(); // symbol -> decision
+    /** @type {Set<string>} */ this._busy = new Set();
     this._rev = 0;
   }
   fingerprint() {
@@ -123,10 +123,10 @@ class TradeDecider {
   }
 
   /** The newest answer for a stock (the trading core reads it into the grade for 15 minutes). */
-  latest(symbol) {
+  latest(/** @type {string} */ symbol) {
     return this._latest.get(symbol) || null;
   }
-  busy(symbol) {
+  busy(/** @type {string} */ symbol) {
     return this._busy.has(symbol);
   }
 
@@ -142,9 +142,9 @@ class TradeDecider {
   /**
    * The automatic path: the trading core calls this with every graded card of a stock a person has open (or holds).
    * It returns at once; when the need test and the gate both say yes, the answer arrives later.
-   * @returns { asked, why }
+   * Returns { asked, why }
    */
-  consider(symbol, card, { holds = null, source = "desk" } = {}) {
+  consider(/** @type {string} */ symbol, /** @type {Card} */ card, /** @type {{ holds?: null, source?: string }} */ { holds = null, source = "desk" } = {}) {
     if (source !== "desk" && !holds) return { asked: false, why: "Nobody has this stock open." };
     if (this._busy.has(symbol)) return { asked: false, why: "The AI is already reading this stock." };
     const need = tradeNeed(card, { holds });
@@ -166,7 +166,7 @@ class TradeDecider {
   }
 
   /** A press: the person asked for the AI's decision on this card. Needs a graded plan; the cool-down does not apply. */
-  async ask(symbol, card) {
+  async ask(/** @type {string} */ symbol, /** @type {Card} */ card) {
     if (!card || !card.available || !card.plan || card.grade === "none") {
       const e = new Error("There is no graded trade plan for this stock now.");
       e.status = 409;
@@ -190,7 +190,7 @@ class TradeDecider {
     }
   }
 
-  async _run(symbol, card, why, auto) {
+  async _run(/** @type {string} */ symbol, /** @type {Card} */ card, /** @type {string[]} */ why, /** @type {boolean} */ auto) {
     const { free, paid } = this._chain();
     let name = "";
     try {
@@ -207,7 +207,7 @@ class TradeDecider {
     const brief = briefOf(card, { name, news, why });
     const user = `The trade plan and its readings, as JSON:\n${JSON.stringify(markOutside(brief))}\n\nTake, wait or avoid?`;
     const request = { system: SYSTEM, user, schema: SCHEMA, maxTokens: 900, effort: "low", timeoutSec: 30, fresh: true, cache: true, subject: { symbol, last: card.last } };
-    const noteOf = (kind, r, t0, error = "") => {
+    const noteOf = (/** @type {string} */ kind, /** @type {Shape2} */ r, /** @type {number} */ t0, /** @type {string} */ error = "") => {
       const spec = r && r.spec ? r.spec : null;
       this.gate.note({ kind, symbol, why: why[0] || "", auto, provider: spec ? spec.provider : "", model: spec ? spec.model : "", name: spec ? spec.name : "", usage: (r && r.usage) || {}, ms: this.now() - t0, ok: Boolean(r && r.data), error });
     };
@@ -259,3 +259,26 @@ class TradeDecider {
 }
 
 module.exports = { TradeDecider, SYSTEM, SCHEMA, briefOf, clean };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./need").NeedGate>} NeedGate */
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../market/standing").StandingOut} StandingOut */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {{ symbol: string, available: boolean, grade: string, score: number, last: number, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[], setup: Setup | null, plan: Plan, size: Size, facts: Facts, clock: Clock, event: string | null, callId: string, at?: string, reason?: string, core?: Setup[], rule?: string, action?: string, max?: number, headline?: string, state?: string, stand?: StandingOut, side?: string, losing?: null, alone?: boolean, setupsNote?: string, odds?: Odds, gate?: { allowed: boolean, reasons: { level: string, text: string }[] }, ai?: null, record?: RecordT, management?: { tradingOn: boolean, guardian: string, exitGuard: boolean }, ticket?: Ticket, margin?: null }} Card */
+/** @typedef {{ id: string, name: string, what: string, proof: string, why?: string }} Setup */
+/** @typedef {{ side: string, entry: number, stop: number, target: number, riskPct: number, rr: number, source: string }} Plan */
+/** @typedef {{ qty: number, value: number, riskRs: number, capital: number, rrAfterCosts: number, charges?: number, atTarget?: number, atStop?: number, capitalFrom?: string, riskPct?: number }} Size */
+/** @typedef {{ volumePace: number, rangeUsedPct: number, vsVwapPct: number, changePct: number, gapPct: number, usualPct: number, rsi5: number | null, marketLean: number, dailyTrend: string, rr: number, spreadR: number | null, chaseR: number }} Facts */
+/** @typedef {{ minsToSquareOff: number, squareOffClock: string, minsToCutoff: number, bucket: string }} Clock */
+/** @typedef {{ target: number, stop: number, neither: number, need: number, costRs: number, setup: string | null }} Odds */
+/** @typedef {{ setup: string | null, grade: string | null, gradesNote: string, settled: number, own: string }} RecordT */
+/** @typedef {{ symbol: string, exchange: string, side: string, product: string, type: string, quantity: number, price: number, tick: number, plan: Plan2, proven: boolean, note: string }} Ticket */
+/** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan2 */
+/** @typedef {{ action: string, confidence: string, why: string, risks: string[], unless: string, escalate: boolean }} Shape */
+/** @typedef {{ ai: AiService, gate: NeedGate, attach?: ((id: string, d: string) => unknown) | null, news?: ((symbol: string) => unknown) | null, nameOf?: ((symbol: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ data: Shape | null, by: string[], spec?: ChainPaidRow | ChainFreeRow, note?: string, mergedBy: string | null, answers: Answer[], tried: Answer[], fallback: boolean, usage: { input: number, output: number, cacheRead: number } }} Shape2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeDecider["_chain"]>>["paid"]>[number]} ChainPaidRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<TradeDecider["_chain"]>>["free"]>[number]} ChainFreeRow */
+/** @typedef {{ id: string, name: string, ok: boolean, ms: number, error?: string }} Answer */
+/** @typedef {NonNullable<Awaited<ReturnType<TradeDecider["_run"]>>>} RunOut */

@@ -9,14 +9,11 @@
 const I = require("./indicators");
 const { STRATEGIES, WARMUP, buildContext, triggered, bearishEvents } = require("./strategies");
 
-const num = I.isNum;
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
+const { num, r2, r1, pct } = require("../figures");
 
 const MIN_BARS = 30; // below this nothing meaningful can be said
 
-function label(score) {
+function label(/** @type {number} */ score) {
   if (score >= 50) return "Strongly bullish";
   if (score >= 20) return "Bullish";
   if (score > -20) return "Neutral";
@@ -25,20 +22,20 @@ function label(score) {
 }
 
 /** Slope sign of a series over the last n bars: 1 rising, −1 falling, 0 flat/unknown. */
-function slope(values, i, n) {
+function slope(/** @type {number[]} */ values, /** @type {number} */ i, /** @type {number} */ n) {
   if (i - n < 0 || !num(values[i]) || !num(values[i - n])) return 0;
   const d = values[i] - values[i - n];
   return d > 0 ? 1 : d < 0 ? -1 : 0;
 }
 
-function scoreCard(ctx, i, rel) {
+function scoreCard(/** @type {ContextOut} */ ctx, /** @type {number} */ i, /** @type {RelativeStrengthOut | null} */ rel) {
   const c = ctx.candles[i];
-  const f = [];
+  /** @type {Shape[]} */ const f = [];
   // each factor: points in [-max, +max]; skipped (not counted) when its inputs are missing
-  const add = (group, name, value, reading, points, max, available = true) => {
+  const add = (/** @type {string} */ group, /** @type {string} */ name, /** @type {string | number | null} */ value, /** @type {string} */ reading, /** @type {number} */ points, /** @type {number} */ max, /** @type {boolean} */ available = true) => {
     if (available) f.push({ group, name, value, reading, points, max });
   };
-  const sign = (cond, pts) => (cond ? pts : -pts);
+  const sign = (/** @type {boolean} */ cond, /** @type {number} */ pts) => (cond ? pts : -pts);
 
   // ---- trend (40)
   add("Trend", "Price vs 200 EMA", r2(ctx.ema200[i]), c.c > ctx.ema200[i] ? "Above — long-term uptrend" : "Below — long-term downtrend", sign(c.c > ctx.ema200[i], 10), 10, num(ctx.ema200[i]));
@@ -91,16 +88,16 @@ function scoreCard(ctx, i, rel) {
     add("Relative strength", `vs ${rel.name}, 3 months`, `${d > 0 ? "+" : ""}${r1(d)} pts`, d > 2 ? "Outperforming the market" : d < -2 ? "Lagging the market" : "In line with the market", pts, 15);
   }
 
-  const got = f.reduce((s, x) => s + x.points, 0);
-  const max = f.reduce((s, x) => s + x.max, 0);
+  const got = f.reduce((/** @type {number} */ s, /** @type {Shape} */ x) => s + x.points, 0);
+  const max = f.reduce((/** @type {number} */ s, /** @type {Shape} */ x) => s + x.max, 0);
   const value = max ? Math.round((got / max) * 100) : 0;
   return { value, label: label(value), points: got, max, factors: f };
 }
 
-function returnsTable(candles) {
+function returnsTable(/** @type {DayBar[]} */ candles) {
   const n = candles.length;
   const last = candles[n - 1].c;
-  const back = (k) => (n - 1 - k >= 0 ? r2(pct(last, candles[n - 1 - k].c)) : null);
+  const back = (/** @type {number} */ k) => (n - 1 - k >= 0 ? r2(pct(last, candles[n - 1 - k].c)) : null);
   const year = candles[n - 1].t.slice(0, 4);
   const lastOfPrevYear = [...candles].reverse().find((c) => c.t.slice(0, 4) < year);
   return {
@@ -114,12 +111,12 @@ function returnsTable(candles) {
   };
 }
 
-function yearlyReturns(candles) {
-  const lastByYear = new Map();
+function yearlyReturns(/** @type {DayBar[]} */ candles) {
+  /** @type {Map<string, number>} */ const lastByYear = new Map();
   for (const c of candles) lastByYear.set(c.t.slice(0, 4), c.c);
   const years = [...lastByYear.keys()].sort();
   const firstYear = years[0];
-  const out = [];
+  /** @type {{ year: number, returnPct: number, partial: boolean }[]} */ const out = [];
   for (let k = 0; k < years.length; k += 1) {
     const y = years[k];
     const base = k === 0 ? candles[0].c : lastByYear.get(years[k - 1]);
@@ -133,10 +130,10 @@ function yearlyReturns(candles) {
   return out;
 }
 
-function drawdown(candles) {
+function drawdown(/** @type {DayBar[]} */ candles) {
   let peak = -Infinity;
   let peakT = null;
-  let worst = { pct: 0, from: null, to: null };
+  /** @type {{ pct: number, from: string | null, to: null }} */ let worst = { pct: 0, from: null, to: null };
   for (const c of candles) {
     if (c.c > peak) {
       peak = c.c;
@@ -156,24 +153,28 @@ function drawdown(candles) {
   };
 }
 
-function annualVolatility(candles, n = 252) {
+function annualVolatility(/** @type {DayBar[]} */ candles, /** @type {number} */ n = 252) {
   const slice = candles.slice(-Math.min(n + 1, candles.length));
   if (slice.length < 21) return null;
-  const rets = [];
+  /** @type {number[]} */ const rets = [];
   for (let i = 1; i < slice.length; i += 1) rets.push(Math.log(slice[i].c / slice[i - 1].c));
   const mean = rets.reduce((s, x) => s + x, 0) / rets.length;
   const variance = rets.reduce((s, x) => s + (x - mean) ** 2, 0) / (rets.length - 1);
   return r1(Math.sqrt(variance) * Math.sqrt(252) * 100);
 }
 
-/** Stock return minus index return over the same dates. */
+/**
+ * Stock return minus index return over the same dates.
+ * @param {DayBar[]} candles
+ * @param {IndexScoredOut | DemoIndexOut | null} [index]
+ */
 function relativeStrength(candles, index) {
   if (!index || !Array.isArray(index.candles) || index.candles.length < 30) return null;
   const idx = new Map(index.candles.map((c) => [c.t, c.c]));
   const n = candles.length;
   const lastT = candles[n - 1].t;
   if (!idx.has(lastT)) return null;
-  const over = (k) => {
+  const over = (/** @type {number} */ k) => {
     if (n - 1 - k < 0) return null;
     const then = candles[n - 1 - k];
     if (!idx.has(then.t)) return null;
@@ -182,7 +183,7 @@ function relativeStrength(candles, index) {
   return { name: index.name || "the index", m1: over(21), m3: over(63), m6: over(126), y1: over(252) };
 }
 
-function levels(ctx, i, inProgress = false) {
+function levels(/** @type {ContextOut} */ ctx, /** @type {number} */ i, /** @type {boolean} */ inProgress = false) {
   const c = ctx.candles[i];
   const n = ctx.candles.length;
   const yearSlice = ctx.candles.slice(Math.max(0, n - 252));
@@ -195,7 +196,7 @@ function levels(ctx, i, inProgress = false) {
   // the morning, and every stop and target sized from it with it. The expected range stands around the last full close
   const a = inProgress && i >= 1 && num(ctx.atr14[i - 1]) ? ctx.atr14[i - 1] : ctx.atr14[i];
   const pv = I.pivots(pivotBar);
-  const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)]));
+  const round = (/** @type {PivotsOut} */ o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)]));
   return {
     // pivots are calculated FROM the last completed bar and apply to the session after it
     pivots: { ...round(pv), basedOn: pivotBar.t, from: { high: r2(pivotBar.h), low: r2(pivotBar.l), close: r2(pivotBar.c) }, forming: pivotBar !== c },
@@ -225,7 +226,7 @@ function levels(ctx, i, inProgress = false) {
   };
 }
 
-function setupsToday(ctx, i) {
+function setupsToday(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
   const c = ctx.candles[i];
   const ready = i >= WARMUP && num(ctx.atr14[i]);
   return STRATEGIES.map((s) => {
@@ -275,9 +276,9 @@ function setupsToday(ctx, i) {
   });
 }
 
-function cautions(ctx, i, lv, liquidityCr) {
+function cautions(/** @type {ContextOut} */ ctx, /** @type {number} */ i, /** @type {LevelsOut} */ lv, /** @type {number} */ liquidityCr) {
   const c = ctx.candles[i];
-  const out = [];
+  /** @type {string[]} */ const out = [];
   const a = ctx.atr14[i];
   if (num(ctx.rsi14[i]) && ctx.rsi14[i] >= 75) out.push(`RSI is ${r1(ctx.rsi14[i])} — overbought. Strong stocks can stay overbought, but new entries here carry more pullback risk.`);
   if (num(ctx.rsi14[i]) && ctx.rsi14[i] <= 25) out.push(`RSI is ${r1(ctx.rsi14[i])} — deeply oversold. That is not a buy signal by itself; falling stocks can stay oversold.`);
@@ -292,9 +293,10 @@ function cautions(ctx, i, lv, liquidityCr) {
 
 /**
  * @param candles  daily bars, oldest first: { t, o, h, l, c, v }
- * @param opts     { index: { name, candles }, chartBars }
+ * @param opts - { index: { name, candles }, chartBars }
+ * @returns {AnalyzeResult}
  */
-function analyze(candles, opts = {}) {
+function analyze(/** @type {DayBar[]} */ candles, /** @type {Opts} */ opts = {}) {
   const n = candles.length;
   if (n < MIN_BARS) {
     return { enoughData: false, bars: n, message: `Only ${n} daily bars available — at least ${MIN_BARS} are needed for any reading.` };
@@ -311,14 +313,14 @@ function analyze(candles, opts = {}) {
 
   const chartBars = Math.min(opts.chartBars || 260, n);
   const from = n - chartBars;
-  const cut = (arr, d = 2) => arr.slice(from).map((v) => (num(v) ? Math.round(v * 10 ** d) / 10 ** d : null));
+  const cut = (/** @type {(number | null)[]} */ arr, /** @type {number} */ d = 2) => arr.slice(from).map((v) => (num(v) ? Math.round(v * 10 ** d) / 10 ** d : null));
 
   // setups that fired inside the chart window, to mark on the chart
-  const markers = [];
+  /** @type {{ t: string, id: string, name: string }[]} */ const markers = [];
   for (let k = Math.max(from, WARMUP); k <= i; k += 1) {
     for (const s of STRATEGIES) if (triggered(s, ctx, k)) markers.push({ t: candles[k].t, id: s.id, name: s.name });
   }
-  const recentBearish = [];
+  /** @type {Shape2[]} */ const recentBearish = [];
   for (let k = Math.max(1, i - 4); k <= i; k += 1) {
     for (const e of bearishEvents(ctx, k)) recentBearish.push({ ...e, date: candles[k].t, barsAgo: i - k });
   }
@@ -405,12 +407,12 @@ function analyze(candles, opts = {}) {
  * daily chart now scores the SAME bars: the saved daily history (about ten years) with today's bar moved to the live price.
  * Today's bar is replaced when the history already has it, and added when the session has begun today (the quote's last
  * trade is dated today) but the history was read before the open. Without a usable quote the bars are returned unchanged.
- * @param candles daily bars {t:"YYYY-MM-DD",o,h,l,c,v}  @param quote {last, open, high, low, volume, time}  @param today "YYYY-MM-DD" (IST)
+ * @param candles daily bars {t:"YYYY-MM-DD",o,h,l,c,v}  @param quote - {last, open, high, low, volume, time}  @param today "YYYY-MM-DD" (IST)
  */
 const PREV_CLOSE_GAP = 0.02; // the exchange's previous close and the saved history's agree within this (the last trade and the official close differ a little)
 const REBASE_GAP = 0.3; // further than this from the saved last close is a re-based history, not a day's move (NSE's widest band is 20%)
-function withToday(candles, quote, today) {
-  const ok = (x) => typeof x === "number" && Number.isFinite(x) && x > 0;
+function withToday(/** @type {DayBar[]} */ candles, /** @type {Quote | null} */ quote, /** @type {string} */ today) {
+  const ok = /** @param {number} [x] */ (x) => typeof x === "number" && Number.isFinite(x) && x > 0;
   if (!Array.isArray(candles) || !candles.length || !quote || !ok(quote.last) || !today) return candles;
   const bar = candles[candles.length - 1];
   // 11 Dec 2026: a live price far from the saved history means the history is wrong for today (a split, bonus or demerger
@@ -423,7 +425,7 @@ function withToday(candles, quote, today) {
   // history and the exchange are out of step (re-based prices, or a session missing), and a bar at the live price beside
   // them would read as a crash or a surge that never happened. A quote without a previous close is taken as before.
   if (ok(quote.prevClose)) {
-    const near = (x) => ok(x) && Math.abs(quote.prevClose / x - 1) < PREV_CLOSE_GAP;
+    const near = (/** @type {number} */ x) => ok(x) && Math.abs(quote.prevClose / x - 1) < PREV_CLOSE_GAP;
     if (!near(bar.c) && !near(candles.length >= 2 ? candles[candles.length - 2].c : null)) return candles;
   }
   if (String(bar.t).slice(0, 10) === today) {
@@ -436,7 +438,8 @@ function withToday(candles, quote, today) {
   return candles;
 }
 
-function summarize(candles, opts = {}) {
+/** @returns {SummarizeResult} */
+function summarize(/** @type {DayBar[]} */ candles, /** @type {{ index: IndexScoredOut | null }} */ opts = {}) {
   const a = analyze(candles, { ...opts, chartBars: 1 });
   if (!a.enoughData) return { enoughData: false };
   return {
@@ -447,10 +450,37 @@ function summarize(candles, opts = {}) {
     score: a.score.value,
     label: a.score.label,
     rsi14: a.indicators.rsi14,
-    triggered: a.setups.filter((s) => s.triggered).map((s) => ({ id: s.id, name: s.name })),
-    bearishToday: a.bearish.filter((b) => b.barsAgo === 0).map((b) => b.name),
+    triggered: a.setups.filter((/** @type {SetupsTodayRow} */ s) => s.triggered).map((/** @type {SetupsTodayRow} */ s) => ({ id: s.id, name: s.name })),
+    bearishToday: a.bearish.filter((/** @type {Shape2} */ b) => b.barsAgo === 0).map((/** @type {Shape2} */ b) => b.name),
     fromHighPct: a.levels.week52.fromHighPct,
   };
 }
 
 module.exports = { analyze, summarize, withToday, MIN_BARS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./demo").DemoIndexOut} DemoIndexOut */
+/** @typedef {import("./indicators").PivotsOut} PivotsOut */
+/** @typedef {import("./service").IndexScoredOut} IndexScoredOut */
+/** @typedef {import("./strategies").ContextOut} ContextOut */
+/** @typedef {NonNullable<ReturnType<typeof levels>>} LevelsOut */
+/** @typedef {NonNullable<ReturnType<typeof setupsToday>>[number]} SetupsTodayRow */
+/** @typedef {NonNullable<ReturnType<typeof returnsTable>>} ReturnsTableOut */
+/** @typedef {NonNullable<ReturnType<typeof drawdown>>} DrawdownOut */
+/** @typedef {NonNullable<ReturnType<typeof relativeStrength>>} RelativeStrengthOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levels>>["supports"]>[number]} LevelsSupport */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levels>>["resistances"]>[number]} LevelsResistance */
+/** @typedef {{ group: string, name: string, value: string | number, reading: string, points: number, max: number }} Shape */
+/** @typedef {{ index?: IndexScoredOut | DemoIndexOut | null, inProgress?: boolean, chartBars: number }} Opts */
+/** @typedef {{ token?: number | null, last: number, prevClose: number, change?: number, changePct?: number, open?: number, high?: number, low?: number, volume: number | null, avgPrice?: number | null, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, time?: string | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] } | null, asOf?: string }} Quote */
+/** @typedef {{ name: string, detail: string, date: string, barsAgo: number }} Shape2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levels>>["movingAverages"]>} LevelsMovingAverages */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levels>>["week52"]>} LevelsWeek52 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof levels>>["pivots"]>} LevelsPivots */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof summarize>>["triggered"]>[number]} SummarizeTriggeredRow */
+/** @typedef {{ enoughData: boolean, bars: number, fullHistory?: boolean, asOf?: string, firstBar?: string, price: Quote, score: Score, cautions?: string[], indicators?: Indicators, levels?: LevelsOut, setups: SetupsTodayRow[], bearish: Shape2[], patterns?: { name: string, bias: string, note: string }[], returns?: ReturnsTableOut, yearly?: { year: number, returnPct: number, partial: boolean }[], drawdown?: DrawdownOut, volatilityPct?: number, liquidity?: { avgTurnoverCr: number, avgVolume20: number }, relative?: RelativeStrengthOut | null, chart?: Chart, message?: string }} AnalyzeResult */
+/** @typedef {{ value: number, label: string, points: number, max: number, factors: Shape[] }} Score */
+/** @typedef {{ rsi14: number, rsi2: number, macd: number, macdSignal: number, macdHist: number, adx: number, plusDI: number, minusDI: number, stochK: number, stochD: number, atr14: number, atrPct: number, bbUpper: number, bbMid: number, bbLower: number, bbWidthPct: number, bbPctB: number, supertrend: number, supertrendDir: number, roc20: number, relVolume: number, avgVolume20: number, high20: number, low20: number, high55: number }} Indicators */
+/** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: (number | null)[], ema50: (number | null)[], ema200: (number | null)[], bbUpper: (number | null)[], bbLower: (number | null)[], supertrend: (number | null)[], supertrendDir: (number | null)[], rsi: (number | null)[], macdHist: (number | null)[], markers: { t: string, id: string, name: string }[] }} Chart */
+/** @typedef {{ enoughData: boolean, asOf: string, last: number, changePct: number, score: number, label: string, rsi14: number, triggered: { id: string, name: string }[], bearishToday: string[], fromHighPct: number }} SummarizeResult */

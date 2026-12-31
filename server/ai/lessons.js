@@ -30,30 +30,29 @@ const DAY = 86400000;
 const IST = 5.5 * 3600000;
 const TRADED = new Set(["target", "stop", "expired"]);
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { num, istDate } = require("../figures");
 // a lesson goes into AI requests: the rupees a review shows beside its R figures (private.js) are taken out of it
-const oneLine = (x) =>
+const oneLine = (/** @type {string} */ x) =>
   String(x || "")
     .replace(/\s*\([+\-−]?₹[\d,]+\)/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 400);
-const rText = (r) => `${r > 0 ? "+" : ""}${r.toFixed(2)}R`;
+const rText = (/** @type {number} */ r) => `${r > 0 ? "+" : ""}${r.toFixed(2)}R`;
 
 /** Is a lesson part of this request? About half of the stock-days, and always the same half. */
-const inThisHalf = (id, key) => (crypto.createHash("sha1").update(`${id}|${key}`).digest()[0] & 1) === 1;
+const inThisHalf = (/** @type {string} */ id, /** @type {string} */ key) => (crypto.createHash("sha1").update(`${id}|${key}`).digest()[0] & 1) === 1;
 
 /** How many plans, over how many days, and what they averaged in R. */
-function groupOf(plans) {
+function groupOf(/** @type {Plan[]} */ plans) {
   const sum = plans.reduce((s, p) => s + p.r, 0);
   return { n: plans.length, days: new Set(plans.map((p) => p.day)).size, avgR: plans.length ? Math.round((sum / plans.length) * 100) / 100 : null };
 }
-const enough = (g) => g.n >= PLANS && g.days >= DAYS;
+const enough = (/** @type {GroupOfOut} */ g) => g.n >= PLANS && g.days >= DAYS;
 
 class Lessons {
   /** @param playbook the trading-skills file (the written record); journal the strategist's plans */
-  constructor({ docs, playbook, journal, now = () => Date.now() }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, playbook, journal, now = () => Date.now() }) {
     this.docs = docs;
     this.playbook = playbook;
     this.journal = journal;
@@ -64,17 +63,17 @@ class Lessons {
     const all = this.docs.read(DOC, []);
     return Array.isArray(all) ? all : [];
   }
-  _save(list) {
+  _save(/** @type {ListRow[]} */ list) {
     this.docs.write(DOC, list.slice(-KEEP));
   }
-  _inFile(list) {
+  _inFile(/** @type {ListRow[]} */ list) {
     const lines = new Set(this.playbook.lessons());
     return list.filter((l) => lines.has(l.line));
   }
 
   /** The strategist's plans that were really traded out on Zerodha's prices, with the lessons each was given. */
   _plans() {
-    const out = [];
+    /** @type {Plan[]} */ const out = [];
     for (const e of this.journal.all()) {
       if (e.source !== "kite") continue;
       const at = Date.parse(e.at);
@@ -82,28 +81,28 @@ class Lessons {
     }
     return out;
   }
-  _compare(l, plans) {
+  _compare(/** @type {ListRow} */ l, /** @type {Plan[]} */ plans) {
     const from = (l.startedAt || this.now()) - LOOK_BACK_DAYS * DAY;
     return { with: groupOf(plans.filter((p) => p.lessons.includes(l.id))), without: groupOf(plans.filter((p) => p.at >= from && !p.lessons.includes(l.id))) };
   }
 
   /** The lessons on trial now; with a key (stock and day), the ones this request is given. */
-  live(key = null) {
+  live(/** @type {string | null} */ key = null) {
     return this._inFile(this._list().filter((l) => l.state === "trying")).filter((l) => key === null || inThisHalf(l.id, key));
   }
 
   /** The lessons as they are written into a prompt, or "". */
-  block(key = null) {
+  block(/** @type {string | null} */ key = null) {
     const list = this.live(key);
     if (!list.length) return "";
     return `\n\n## Lessons being tried (not proven)\nEach is on trial: plans made with it are being compared with plans made without it. Weigh it as a hint; the rules above come first.\n${list.map((l) => `- ${l.text}`).join("\n")}`;
   }
 
   /** Write new lessons down. They wait here until judge() starts them. @returns the ones that were new */
-  add(texts, { date = istDate(this.now()), by = "ai" } = {}) {
+  add(/** @type {string[]} */ texts, /** @type {{ date?: string, by?: string }} */ { date = istDate(this.now()), by = "ai" } = {}) {
     const list = this._list();
     const known = new Set(list.map((l) => l.text.toLowerCase()));
-    const fresh = [];
+    /** @type {string[]} */ const fresh = [];
     for (const text of (texts || []).map(oneLine)) {
       if (!text || known.has(text.toLowerCase())) continue;
       known.add(text.toLowerCase());
@@ -125,7 +124,7 @@ class Lessons {
     const written = new Set(this._inFile(list).map((l) => l.id));
     let started = 0;
     let dropped = 0;
-    const drop = (l, why) => {
+    const drop = (/** @type {ListRow} */ l, /** @type {string} */ why) => {
       Object.assign(l, { state: "dropped", endedAt: now, why });
       dropped += 1;
     };
@@ -143,7 +142,7 @@ class Lessons {
     }
     const waiting = list.filter((l) => l.state === "waiting");
     let room = LIVE - list.filter((l) => l.state === "trying").length;
-    if (waiting.length && room > 0 && enough(groupOf(plans.filter((p) => p.at >= now - LOOK_BACK_DAYS * DAY)))) {
+    if (waiting.length && room > 0 && enough(groupOf(plans.filter((/** @type {Plan} */ p) => p.at >= now - LOOK_BACK_DAYS * DAY)))) {
       for (const l of waiting) {
         if (room <= 0) break;
         Object.assign(l, { state: "trying", startedAt: now });
@@ -160,7 +159,7 @@ class Lessons {
     const list = this._list();
     const plans = this._plans();
     const written = this._inFile(list);
-    const row = (l) => ({ text: l.text, by: l.by, at: l.at, since: l.startedAt });
+    const row = (/** @type {ListRow} */ l) => ({ text: l.text, by: l.by, at: l.at, since: l.startedAt });
     return {
       rule: `A lesson is tried only when there are ${PLANS} scored plans over ${DAYS} days to compare with, at most ${LIVE} at a time. It goes into about half of the strategist's requests, and is dropped when ${PLANS} plans with it were not better than the plans without it.`,
       trying: written.filter((l) => l.state === "trying").map((l) => ({ ...row(l), ...this._compare(l, plans) })),
@@ -176,3 +175,12 @@ class Lessons {
 }
 
 module.exports = { Lessons, groupOf, inThisHalf, PLANS, DAYS, LIVE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./journal").Journal>} Journal */
+/** @typedef {InstanceType<typeof import("./playbook").Playbook>} Playbook */
+/** @typedef {{ at: number, day: string, r: number, lessons: string[] }} Plan */
+/** @typedef {NonNullable<ReturnType<typeof groupOf>>} GroupOfOut */
+/** @typedef {{ docs: FileDocs, playbook: Playbook, journal: Journal, now?: () => number }} ConstructorArgs */
+/** @typedef {{ id: string, text: string, line: string, by: string, at: number, state: string, startedAt: number | null, endedAt: number | null, why: string }} ListRow */

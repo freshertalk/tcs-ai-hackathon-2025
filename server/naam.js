@@ -10,12 +10,12 @@ const { ankOf, sudharOf, AnkError } = require("./jyotish/ank");
 const { istDate } = require("./jyotish/chart");
 
 const KINDS = {
-  naamkaran: (b, now) => naamkaranOf(b, now),
-  ank: (b, now) => ankOf(b, istDate(now), now),
-  sudhar: (b, now) => sudharOf(b, istDate(now), now),
+  naamkaran: (/** @type {Shape} */ b, /** @type {number} */ now) => naamkaranOf(b, now),
+  ank: (/** @type {{ name: string, date: string }} */ b, /** @type {number} */ now) => ankOf(b, istDate(now), now),
+  sudhar: (/** @type {{ name: string, date: string }} */ b, /** @type {number} */ now) => sudharOf(b, istDate(now), now),
 };
 
-function mountNaam(app, { requireSuper, limiter, now = () => Date.now() }) {
+function mountNaam(/** @type {Application} */ app, /** @type {{ requireSuper: Guard, limiter: Limiter, now?: () => number }} */ { requireSuper, limiter, now = () => Date.now() }) {
   // by rule and stateless, so the limit is only against a runaway script
   app.post("/api/admin/naam/:kind", requireSuper, limiter(120, 5 * 60 * 1000), (req, res) => {
     const kind = String(req.params.kind || "");
@@ -32,3 +32,10 @@ function mountNaam(app, { requireSuper, limiter, now = () => Date.now() }) {
 }
 
 module.exports = { mountNaam, KINDS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Guard} Guard */
+/** @typedef {import("./types/http").Limiter} Limiter */
+/** @typedef {import("express").Application} Application */
+/** @typedef {{ gender: string, date: string, time: string, timeKind: string, place: Place | null }} Shape */
+/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */

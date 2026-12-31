@@ -30,7 +30,7 @@ const empty = () => ({
 });
 
 class HolidayService {
-  constructor({ dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console } = {}) {
+  constructor(/** @type {{ dir: string, fetchImpl?: () => Promise<void>, now?: () => number, log?: Log }} */ { dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console } = {}) {
     this.file = path.join(dir, "holidays.json");
     this.fetch = fetchImpl;
     this.now = now;
@@ -40,11 +40,12 @@ class HolidayService {
     this._timer = null;
   }
 
+  /** @returns {{ nasdaq: EmptyNasdaq }} */
   _load() {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, "utf8"));
       const base = empty();
-      return { nasdaq: { ...base.nasdaq, ...(raw.nasdaq || {}), years: { ...((raw.nasdaq || {}).years || {}) } } };
+      return { nasdaq: { ...base.nasdaq, ...(raw.nasdaq || {}), years: { ...(raw.nasdaq?.years || {}) } } };
     } catch (_) {
       return empty();
     }
@@ -72,7 +73,7 @@ class HolidayService {
     };
   }
 
-  async _download(url) {
+  async _download(/** @type {string} */ url) {
     const res = await this.fetch(url, {
       headers: { "User-Agent": USER_AGENT, Accept: "text/html" },
       redirect: "follow",
@@ -88,7 +89,7 @@ class HolidayService {
    * Check the official source now. Concurrent calls share one fetch; calls closer
    * than a minute to the last attempt are answered from the stored copy.
    */
-  refresh({ force = false } = {}) {
+  refresh(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this._inflight) return this._inflight;
     const last = this.state.nasdaq.lastAttemptAt ? Date.parse(this.state.nasdaq.lastAttemptAt) : 0;
     if (!force && this.now() - last < MIN_GAP_MS) {
@@ -131,7 +132,7 @@ class HolidayService {
    * 30 Dec 2026: a restart asks only when the last question is older than `everyMs`: each deploy asked again at once, and a source that
    * does not answer this server wrote 19 identical lines in a day.
    */
-  start(everyMs = 12 * 60 * 60 * 1000) {
+  start(/** @type {number} */ everyMs = 12 * 60 * 60 * 1000) {
     const last = Date.parse(this.state.nasdaq.lastAttemptAt || "") || 0;
     if (this.now() - last >= everyMs) this.refresh({ force: true }).catch(() => {});
     this._timer = setInterval(() => this.refresh({ force: true }).catch(() => {}), everyMs);
@@ -145,8 +146,8 @@ class HolidayService {
 }
 
 /** "added 2026-12-31; removed 2026-07-03" — for the log line. */
-function describe(before, after) {
-  const key = (e) => `${e.date} ${e.name} ${e.kind}`;
+function describe(/** @type {ParseNasdaqTraderEntry[]} */ before, /** @type {ParseNasdaqTraderEntry[]} */ after) {
+  const key = (/** @type {ParseNasdaqTraderEntry} */ e) => `${e.date} ${e.name} ${e.kind}`;
   const a = new Set(before.map(key));
   const b = new Set(after.map(key));
   const added = after.filter((e) => !a.has(key(e))).map((e) => `${e.date} ${e.name}`);
@@ -155,3 +156,8 @@ function describe(before, after) {
 }
 
 module.exports = { HolidayService };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./nasdaq").ParseNasdaqTraderEntry} ParseNasdaqTraderEntry */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["nasdaq"]>} EmptyNasdaq */

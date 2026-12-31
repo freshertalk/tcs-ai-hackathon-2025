@@ -21,11 +21,8 @@
 
 const I = require("./indicators");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const { num, r2, clamp, pct } = require("../figures");
 const { onStep } = require("./ticks"); // the step of the stock's price band; an index keeps its 5 paise
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 
 const W = { direction: 2, trend: 1.5, odds: 1.5, momentum: 1, session: 1, drift: 0.75, candles: 0.5, stretch: 1 };
 
@@ -34,9 +31,10 @@ const W = { direction: 2, trend: 1.5, odds: 1.5, momentum: 1, session: 1, drift:
  * @param forming    true when the newest bar is today's and still being written
  * @param direction  buildDirection(...) output, or null
  * @param edge       market.edge(symbol) output, or null
+ * @returns {BuildOutlookResult}
  */
-function buildOutlook({ candles, forming = false, direction = null, edge = null, index = false }) {
-  const onTick = (x) => onStep(x, { index });
+function buildOutlook(/** @type {{ candles: DayBar[], forming?: boolean, direction?: string | null, edge?: Edge | null, index?: boolean }} */ { candles, forming = false, direction = null, edge = null, index = false }) {
+  const onTick = (/** @type {number} */ x) => onStep(x, { index });
   if (!Array.isArray(candles) || candles.length < 40) return { available: false, reason: "Fewer than 40 daily bars: not enough history for an outlook." };
   const done = forming ? candles.slice(0, -1) : candles; // the last COMPLETED session
   const L = done[done.length - 1];
@@ -47,8 +45,8 @@ function buildOutlook({ candles, forming = false, direction = null, edge = null,
   const atr = atrArr[k];
   if (!num(atr) || atr <= 0) return { available: false, reason: "The daily bars have no range to measure." };
 
-  const comps = [];
-  const add = (id, label, w, v, why) => comps.push({ id, label, weight: w, vote: r2(clamp(v, -1, 1)), why });
+  /** @type {Shape[]} */ const comps = [];
+  const add = (/** @type {string} */ id, /** @type {string} */ label, /** @type {number} */ w, /** @type {number} */ v, /** @type {string} */ why) => comps.push({ id, label, weight: w, vote: r2(clamp(v, -1, 1)), why });
 
   /* the research direction and the measured odds: both already exist and enter whole */
   if (direction && direction.available && num(direction.score)) add("direction", "Research direction", W.direction, clamp(direction.score / 100, -1, 1), `${direction.label}: ${direction.why}`);
@@ -60,7 +58,7 @@ function buildOutlook({ candles, forming = false, direction = null, edge = null,
   const e50 = I.ema(closes, 50)[k];
   const e200 = closes.length >= 200 ? I.ema(closes, 200)[k] : null;
   let tv = 0;
-  const tw = [];
+  /** @type {string[]} */ const tw = [];
   if (num(e20)) {
     tv += L.c > e20 ? 0.35 : -0.35;
     tw.push(L.c > e20 ? "above the 20-day average" : "below the 20-day average");
@@ -103,8 +101,8 @@ function buildOutlook({ candles, forming = false, direction = null, edge = null,
   }
 
   /* candles that completed on the last session */
-  const pats = I.candlePatterns(done, k).filter((p) => p.bias !== "neutral");
-  if (pats.length) add("candles", "Candle pattern", W.candles, clamp(pats.reduce((s, p) => s + (p.bias === "bullish" ? 1 : -1), 0), -1, 1), pats.map((p) => p.name).join(", "));
+  const pats = I.candlePatterns(done, k).filter((/** @type {{ name: string, bias: string, note: string }} */ p) => p.bias !== "neutral");
+  if (pats.length) add("candles", "Candle pattern", W.candles, clamp(pats.reduce((/** @type {number} */ s, /** @type {{ name: string, bias: string, note: string }} */ p) => s + (p.bias === "bullish" ? 1 : -1), 0), -1, 1), pats.map((/** @type {{ name: string, bias: string, note: string }} */ p) => p.name).join(", "));
 
   /* stretch: far from the 20-day average, or at an extreme RSI, is more likely to pause than to run */
   if (num(e20)) {
@@ -118,15 +116,15 @@ function buildOutlook({ candles, forming = false, direction = null, edge = null,
   }
 
   /* ------------------------------------------------------------------- the lean and its agreement */
-  const wsum = comps.reduce((s, c) => s + c.weight, 0);
-  const lean = wsum ? comps.reduce((s, c) => s + c.vote * c.weight, 0) / wsum : 0;
+  const wsum = comps.reduce((/** @type {number} */ s, /** @type {Shape} */ c) => s + c.weight, 0);
+  const lean = wsum ? comps.reduce((/** @type {number} */ s, /** @type {Shape} */ c) => s + c.vote * c.weight, 0) / wsum : 0;
   const score = Math.round(lean * 100);
   const side = Math.sign(score);
-  const agreeW = side === 0 ? 0 : comps.filter((c) => Math.sign(c.vote) === side && Math.abs(c.vote) >= 0.1).reduce((s, c) => s + c.weight, 0);
-  const againstW = side === 0 ? 0 : comps.filter((c) => Math.sign(c.vote) === -side && Math.abs(c.vote) >= 0.1).reduce((s, c) => s + c.weight, 0);
+  const agreeW = side === 0 ? 0 : comps.filter((/** @type {Shape} */ c) => Math.sign(c.vote) === side && Math.abs(c.vote) >= 0.1).reduce((/** @type {number} */ s, /** @type {Shape} */ c) => s + c.weight, 0);
+  const againstW = side === 0 ? 0 : comps.filter((/** @type {Shape} */ c) => Math.sign(c.vote) === -side && Math.abs(c.vote) >= 0.1).reduce((/** @type {number} */ s, /** @type {Shape} */ c) => s + c.weight, 0);
   const agreement = wsum ? Math.round((agreeW / wsum) * 100) : 0;
   const confidence = clamp(Math.round(agreement * (Math.min(Math.abs(score), 50) / 50) * 0.5 + agreement * 0.5), 0, 100);
-  const gates = [];
+  /** @type {string[]} */ const gates = [];
   if (againstW > 0 && againstW >= agreeW * 0.8 && agreeW > 0) gates.push("The evidence is split: nearly as much weight points the other way.");
   const leanWord = score >= 22 ? "up" : score <= -22 ? "down" : "sideways";
   const strong = Math.abs(score) >= 22 && agreement >= 60 && gates.length === 0;
@@ -223,3 +221,14 @@ function buildOutlook({ candles, forming = false, direction = null, edge = null,
 }
 
 module.exports = { buildOutlook, W };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {{ windows?: number, dHitPct?: number, t?: number | null, missSkill: number, tMiss?: number | null }} Edge */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */
+/** @typedef {{ available: boolean, asOf?: string, last?: number, forming?: boolean, call?: string, lean?: string, score?: number, confidence?: number, agreement?: number, headline?: string, gates?: string[], components?: Shape[], range?: RangeT, gap?: Gap, pivots?: Pivots, lastSession?: LastSession, plans?: { long: Long, short: Long }, scenarios?: { if: string, then: string }[], rule?: string, reason?: string }} BuildOutlookResult */
+/** @typedef {{ low: number, high: number, atr: number, basis: string }} RangeT */
+/** @typedef {{ sessions: number, avgAbsPct: number, upPct: number, bigGapPct: number, filledPct: number | null, note: string }} Gap */
+/** @typedef {{ p: number, r1: number, r2: number, r3: number, s1: number, s2: number, s3: number }} Pivots */
+/** @typedef {{ date: string, open: number, high: number, low: number, close: number, prevClose: number, changePct: number }} LastSession */
+/** @typedef {{ side: string, trigger: string, entry: number, stop: number, targets: number[], riskPerShare: number, riskPct: number, rewardToRisk: number, invalidation: string }} Long */

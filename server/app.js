@@ -190,8 +190,9 @@ const AUDIT_KEEP = 300;
 
 /* ------------------------------------------------------------- helpers */
 
+/** @param {string} [header] */
 function parseCookies(header) {
-  const out = {};
+  /** @type {Record<string, string>} */ const out = {};
   String(header || "")
     .split(";")
     .forEach((part) => {
@@ -206,7 +207,7 @@ function parseCookies(header) {
   return out;
 }
 
-function cookie(name, value, { maxAge, path: p = "/", secure }) {
+function cookie(/** @type {string} */ name, /** @type {string} */ value, /** @type {{ maxAge: number, path?: string, secure: boolean }} */ { maxAge, path: p = "/", secure }) {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     `Path=${p}`,
@@ -222,7 +223,7 @@ function cookie(name, value, { maxAge, path: p = "/", secure }) {
  * Is this request coming from a machine the developer is sitting at?
  * Used so Google Analytics is never switched on while running locally.
  */
-function isLocalHost(hostHeader) {
+function isLocalHost(/** @type {string} */ hostHeader) {
   let h = String(hostHeader || "").toLowerCase();
   // a real host name only (letters, digits, dots, hyphens, an optional port, or a bracketed IPv6): "evil.com?.local" is not local
   if (!/^(\[[0-9a-f:.]+\]|[a-z0-9.-]*)(:\d{1,5})?$/.test(h)) return false;
@@ -236,9 +237,9 @@ function isLocalHost(hostHeader) {
 }
 
 /** Tiny in-memory rate limiter: `max` hits per `windowMs`, per client address. */
-function limiter(max, windowMs) {
-  const hits = new Map();
-  return (req, res, next) => {
+function limiter(/** @type {number} */ max, /** @type {number} */ windowMs) {
+  /** @type {Map<string, number[]>} */ const hits = new Map();
+  return (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) => {
     const now = Date.now();
     const key = addressKey(req.ip);
     const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
@@ -264,9 +265,9 @@ function limiter(max, windowMs) {
  * Memory stays bounded (oldest windows are dropped), and the answer to an excess is 429
  * with Retry-After — never a slow reply that would tie the server up.
  */
-function budget(max, windowMs) {
-  const seen = new Map(); // key → { start, n }
-  return (key, now = Date.now()) => {
+function budget(/** @type {number} */ max, /** @type {number} */ windowMs) {
+  /** @type {Map<string, { start: number, n: number }>} */ const seen = new Map(); // key → { start, n }
+  return (/** @type {string} */ key, /** @type {number} */ now = Date.now()) => {
     let w = seen.get(key);
     if (!w || now - w.start >= windowMs) {
       w = { start: now, n: 0 };
@@ -280,13 +281,13 @@ function budget(max, windowMs) {
 }
 
 /** Text from a request, made safe for a log line: no CR/LF (log forging), no control characters. */
-const logSafe = (x) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200);
+const logSafe = /** @param {string} [x] */ (x) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200);
 
-const normaliseEmail = (e) => String(e || "").trim().toLowerCase();
+const normaliseEmail = (/** @type {string} */ e) => String(e || "").trim().toLowerCase();
 
 /* ----------------------------------------------------------------- app */
 
-function createApp(opts = {}) {
+function createApp(/** @type {Opts} */ opts = {}) {
   const env = opts.env || process.env;
   const dataDir = opts.dataDir || path.join(__dirname, "data");
   const buildDir = opts.buildDir || path.join(__dirname, "..", "build");
@@ -297,7 +298,7 @@ function createApp(opts = {}) {
   const store = new Store(dataDir, docs);
   // 6 Dec 2026 (real-time rebuild): the switches for every new piece (server/flags.js). The owner's live switch wins over the
   // environment (FLAG_…=0/1), which wins over the default. A change is published on the live channel ("system").
-  const flags = opts.flags || new Flags({ docs: store.docs, env, onChange: (name) => live && live.publish("system", `flag:${name}`) });
+  const flags = opts.flags || new Flags({ docs: store.docs, env, onChange: (/** @type {string} */ name) => live && live.publish("system", `flag:${name}`) });
   setCurrentFlags(flags);
   if (opts.metricsLoop !== false) metrics.watchLoop();
   // exchange holiday data, kept in step with the exchange's own publication
@@ -316,7 +317,7 @@ function createApp(opts = {}) {
     new MarketService({
       dir: dataDir,
       store,
-      secrets: { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) },
+      secrets: { encrypt: (/** @type {string} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {string} */ b) => decrypt(b, settingsKey) },
       fetchImpl: opts.marketFetch,
       now: opts.now,
       gaps: opts.marketGaps,
@@ -333,7 +334,7 @@ function createApp(opts = {}) {
 
   // overseas indices (US, Europe, Japan, Singapore, Hong Kong, Korea, China) from the owner's own
   // Financial Modeling Prep key, kept encrypted like the other secrets (server/market/global.js)
-  if (!market.global) market.global = opts.globalFeed || new GlobalFeed({ docs: store.docs, secrets: { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) }, fetchImpl: opts.globalFetch || globalThis.fetch, now: opts.now });
+  if (!market.global) market.global = opts.globalFeed || new GlobalFeed({ docs: store.docs, secrets: { encrypt: (/** @type {unknown} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(b, settingsKey) }, fetchImpl: opts.globalFetch || globalThis.fetch, now: opts.now });
 
   // the AI (one default model for every feature: Claude Sonnet 5.5 unless the owner picks another of Anthropic,
   // OpenAI, Gemini, DeepSeek or Moonshot). Optional: without a key every other feature works as before.
@@ -342,7 +343,7 @@ function createApp(opts = {}) {
     new AiService({
       dir: dataDir,
       store,
-      secrets: { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) },
+      secrets: { encrypt: (/** @type {string} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {string} */ b) => decrypt(b, settingsKey) },
       market,
       docs,
       fetchImpl: opts.aiFetch,
@@ -368,7 +369,7 @@ function createApp(opts = {}) {
       gapMs: opts.marketGaps ? 0 : undefined,
     });
   // 9 Dec 2026: the daily goal counts only NSE trading days (from 9:00 AM IST); tests keep weekdays unless they pass a calendar
-  if (trading && !trading.isTradingDay && !opts.trading) trading.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  if (trading && !trading.isTradingDay && !opts.trading) trading.isTradingDay = (/** @type {string} */ d) => nseCalendar.isTradingDay(d);
   // 9 Dec 2026, the owner: Trading ON at 9:15 AM and OFF at 3:15 PM on each NSE trading day, OFF on weekends and holidays, by
   // itself (trading/service.js autoSwitchTick); a change by hand is never undone the same day. Every account: the site's and each
   // person's own (accounts.js). Not under tests unless asked (opts.autoSwitch).
@@ -381,7 +382,7 @@ function createApp(opts = {}) {
     }
     for (const t of list) {
       if (!t || typeof t.autoSwitchTick !== "function") continue;
-      if (!t.isTradingDay) t.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+      if (!t.isTradingDay) t.isTradingDay = (/** @type {string} */ d) => nseCalendar.isTradingDay(d);
       try {
         t.autoSwitchTick();
       } catch (err) {
@@ -405,10 +406,10 @@ function createApp(opts = {}) {
     opts.accounts ||
     new Accounts({
       docs: store.docs,
-      secrets: { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) },
+      secrets: { encrypt: (/** @type {string} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {string} */ b) => decrypt(b, settingsKey) },
       market,
       dataDir,
-      isAdmin: (email) => roleOf(email) === "admin",
+      isAdmin: (/** @type {string} */ email) => roleOf(email) === "admin",
       fetchImpl: opts.tradingFetch || opts.marketFetch,
       now: opts.now,
       log: opts.log || console,
@@ -419,7 +420,7 @@ function createApp(opts = {}) {
   // What AI Live and AI Research may know about the trader, READ-ONLY: this stock's position and the
   // available margin. Nothing here places, changes or cancels anything; a failure is simply "not known".
   let accountRead = null; // shared for 15 seconds: the page's pulse asks every 20, for every stock it opens
-  ai.ensemble.account = async (symbol) => {
+  ai.ensemble.account = async (/** @type {string} */ symbol) => {
     try {
       const nowMs = Date.now();
       if (!accountRead || nowMs - accountRead.at > 15000) accountRead = { at: nowMs, ask: Promise.all([trading.funds(), trading.positions()]) };
@@ -435,7 +436,7 @@ function createApp(opts = {}) {
 
   // Trade Analysis: one report per trading day, saved by itself at 3:45 PM IST and editable by hand.
   // It reads the owner's own closed trades, margin and positions through this narrow door — read-only.
-  const istDay = (ms) => new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const istDay = (/** @type {number} */ ms) => new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   const analysis =
     opts.analysis ||
     new DayAnalysis({
@@ -444,7 +445,7 @@ function createApp(opts = {}) {
       now: opts.now,
       log: opts.log || console,
       source: {
-        async closedTrips(date, { stored = false } = {}) {
+        async closedTrips(/** @type {string} */ date, /** @type {{ stored?: boolean }} */ { stored = false } = {}) {
           // Zerodha only ever returns today's trades: bring them into the journal first, when connected (not for an old day
           // being replayed: `stored` reads the journal only, 6 Dec 2026)
           if (!stored && market.kiteAuth()) {
@@ -456,19 +457,19 @@ function createApp(opts = {}) {
           }
           return trading.journal
             .trips({})
-            .filter((t) => !t.open && t.exitAt && istDay(t.exitAt) === date)
-            .map((t) => ({ ...t, parts: t.parts || chargeParts(t) })); // the journal's own heads: corrected to Console's when a ledger or P&L statement was read
+            .filter((/** @type {Trip} */ t) => !t.open && t.exitAt && istDay(t.exitAt) === date)
+            .map((/** @type {Trip} */ t) => ({ ...t, parts: t.parts || chargeParts(t) })); // the journal's own heads: corrected to Console's when a ledger or P&L statement was read
         },
         // that day's 1-minute bars, for the Execution Lab's replay
-        minuteBars: (symbol, fromMs, toMs) => market.minuteBarsBetween(symbol, fromMs, toMs),
+        minuteBars: (/** @type {string} */ symbol, /** @type {number} */ fromMs, /** @type {unknown} */ toMs) => market.minuteBarsBetween(symbol, fromMs, toMs),
         // is Zerodha connected (the replay of old days needs it; 6 Dec 2026)
         connected: () => Boolean(market.kiteAuth()),
         // the live board's recorded flights of that day (signals, levels, alerts), for the day snapshot's timeline.
         // `flight` is created further down; this is only called later, by the sweep or a request.
-        flightDay: (date) => flight.day(date),
+        flightDay: (/** @type {string} */ date) => flight.day(date),
         // the Journal's own days (what was booked, replayed or not) and the day's events, for the Retrospective
-        journalDays(fromDay, toDay) {
-          return trading.journal.days({ fromDay, toDay }).days.map((d) => ({ date: d.date, net: d.net, gross: d.gross, charges: d.charges, trades: d.trades }));
+        journalDays(/** @type {string} */ fromDay, /** @type {string} */ toDay) {
+          return trading.journal.days({ fromDay, toDay }).days.map((/** @type {DaysDay} */ d) => ({ date: d.date, net: d.net, gross: d.gross, charges: d.charges, trades: d.trades }));
         },
         events() {
           const ex = expiryCal.view();
@@ -478,8 +479,8 @@ function createApp(opts = {}) {
         // the daily goal's percentages (target and stop), for the lab's "after the stop / target" flags
         discipline: () => trading._discipline(),
         // the days that have closed trades in the journal (for saving the days that were missed)
-        daysWithTrips(fromDate, toDate) {
-          const set = new Set();
+        daysWithTrips(/** @type {string} */ fromDate, /** @type {string} */ toDate) {
+          /** @type {Set<string>} */ const set = new Set();
           for (const t of trading.journal.trips({})) {
             if (t.open || !t.exitAt) continue;
             const d = istDay(t.exitAt);
@@ -511,7 +512,7 @@ function createApp(opts = {}) {
     await analysis.snapshotBackfill({ max: 10 });
   };
   // a ledger matched to the journal: the Day book re-reads the days whose charges changed
-  trading.onJournalMatch = async (days) => {
+  trading.onJournalMatch = async (/** @type {number} */ days) => {
     for (const day of days) await analysis.capture(day, { by: "manual" }).catch(() => {});
   };
   // figures are no longer entered by hand: days edited by hand in an earlier version are rebuilt from the journal once
@@ -552,22 +553,22 @@ function createApp(opts = {}) {
   // password or an emailed code, and spellings of one mailbox (capitals; for Gmail dots, +tags, googlemail.com)
   // are one mailbox. Returns the address as it is LISTED (the superadmin's, or the admin list's), which is the
   // key of every record about that person, or null when they are not allowed in.
-  function identify(email) {
+  function identify(/** @type {string} */ email) {
     const c = canonicalEmail(email);
     if (!c) return null;
     if (c === canonicalEmail(SUPERADMIN_EMAIL)) return { email: SUPERADMIN_EMAIL, role: "superadmin", owner: true };
-    const a = store.data.admins.find((x) => canonicalEmail(x.email) === c);
+    const a = store.data.admins.find((/** @type {Shape} */ x) => canonicalEmail(x.email) === c);
     // a person the owner has made a superadmin: the same role, but never the owner
     return a ? { email: a.email, role: a.role === "superadmin" ? "superadmin" : "admin", owner: false } : null;
   }
-  const roleOf = (email) => (identify(email) || {}).role || null;
+  const roleOf = (/** @type {string} */ email) => identify(email)?.role || null;
 
   // Signing out ends that session for good (28 Dec 2026): until now it only cleared the cookie in that browser, and a copy
   // of the cookie taken earlier went on working for up to a week. Each signed-out cookie's fingerprint is kept until the
   // cookie would have expired anyway (in the store, so a restart does not bring it back).
-  const fingerprint = (raw) => require("crypto").createHash("sha256").update(String(raw)).digest("hex").slice(0, 32);
+  const fingerprint = (/** @type {unknown} */ raw) => require("crypto").createHash("sha256").update(String(raw)).digest("hex").slice(0, 32);
   const signedOut = new Map((Array.isArray(store.data.signedOut) ? store.data.signedOut : []).map((x) => [x.h, x.until]));
-  function endSession(raw) {
+  function endSession(/** @type {unknown} */ raw) {
     if (!raw) return;
     const t = Date.now();
     signedOut.set(fingerprint(raw), t + SESSION_TTL * 1000);
@@ -577,7 +578,7 @@ function createApp(opts = {}) {
     });
   }
 
-  function currentUser(req) {
+  function currentUser(/** @type {Req} */ req) {
     const raw = parseCookies(req.headers.cookie)[SESSION_COOKIE];
     const p = verify(raw, sessionKey);
     // (a cookie signed for another purpose — the Zerodha hand-over carries "state" — is never a session)
@@ -586,7 +587,7 @@ function createApp(opts = {}) {
     const id = identify(p.email); // looked up every time: removing an admin takes effect at once
     if (!id) return null;
     // "sign out everywhere" and a changed password raise this number; older cookies stop working
-    if ((p.v || 0) !== ((store.data.users[id.email] || {}).sessionVer || 0)) return null;
+    if ((p.v || 0) !== (store.data.users[id.email]?.sessionVer || 0)) return null;
     return {
       email: id.email,
       name: String(p.name || ""),
@@ -597,7 +598,7 @@ function createApp(opts = {}) {
   }
 
   /* --- the audit trail, and signing someone in */
-  function audit(req, type, email, extra = {}) {
+  function audit(/** @type {Req} */ req, /** @type {string} */ type, /** @type {string} */ email, /** @type {Extra} */ extra = {}) {
     store.update((d) => {
       if (!Array.isArray(d.audit)) d.audit = [];
       d.audit.push({
@@ -613,7 +614,7 @@ function createApp(opts = {}) {
   }
 
   /** The one place a session starts: Google, a password and an emailed code all end here. */
-  function startSession(req, res, id, { method, remember = true, quiet = false, name, picture } = {}) {
+  function startSession(/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {{ email: string, role: string, owner: boolean }} */ id, /** @type {{ method: string, remember?: boolean, quiet?: boolean, name: string, picture: string }} */ { method, remember = true, quiet = false, name, picture } = {}) {
     const rec = store.data.users[id.email] || {};
     if (!quiet) {
       store.update((d) => {
@@ -636,7 +637,7 @@ function createApp(opts = {}) {
 
   // the sign-in address to put in emailed links: what the owner set, else PUBLIC_ORIGIN, else — only on a
   // development machine, or for the signed-in owner — this request's own address. Never an outsider's Host header.
-  function trustedOrigin(req, { owner = false } = {}) {
+  function trustedOrigin(/** @type {Req} */ req, /** @type {{ owner?: boolean }} */ { owner = false } = {}) {
     const set = store.data.settings.publicUrl;
     if (set) return set;
     if (env.PUBLIC_ORIGIN) return String(env.PUBLIC_ORIGIN).replace(/\/$/, "");
@@ -645,13 +646,13 @@ function createApp(opts = {}) {
   }
 
   // outgoing email (sign-in links and codes, invitations, notices); the owner sets the server in the admin panel
-  const secretBox = { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) };
+  const secretBox = { encrypt: (/** @type {unknown} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(b, settingsKey) };
   const mailer = opts.mailer || new Mailer({ store, secrets: secretBox, env, createTransport: opts.mailTransport, log: opts.log || console });
 
-  const origin = (req) =>
+  const origin = (/** @type {Req} */ req) =>
     (env.PUBLIC_ORIGIN || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
-  const redirectUri = (req) => `${origin(req)}/api/auth/google/callback`;
-  const isSecure = (req) => req.protocol === "https";
+  const redirectUri = (/** @type {Req} */ req) => `${origin(req)}/api/auth/google/callback`;
+  const isSecure = (/** @type {Req} */ req) => req.protocol === "https";
 
   /* --------------------------------------------------------- express */
   const app = safeRoutes(express()); // 28 Dec 2026: an async handler that throws is answered, never the end of the process
@@ -677,7 +678,7 @@ function createApp(opts = {}) {
   const shield =
     opts.shield === false || String(env.SHIELD || "").toLowerCase() === "off"
       ? null
-      : createShield({ env, who: (req) => (parseCookies(req.headers.cookie)[SESSION_COOKIE] ? currentUser(req) : null), lag: opts.shieldLag });
+      : createShield({ env, who: (/** @type {Req} */ req) => (parseCookies(req.headers.cookie)[SESSION_COOKIE] ? currentUser(req) : null), lag: opts.shieldLag });
   if (shield) app.use(shield.middleware);
   // 6 Dec 2026 (real-time rebuild): a request from a page is served in the "interactive" lane of the Zerodha budget
   // (kite-governor.js): after orders and protection, before scheduled jobs
@@ -744,7 +745,7 @@ function createApp(opts = {}) {
   // It needs the raw body for the signature check, so it sits before the JSON parser and the CSRF
   // rule (Meta cannot send our header). A wrong signature is refused; only the owner's number is
   // ever answered.
-  let whatsappRef = null;
+  /** @type {WhatsAppService2 | null} */ let whatsappRef = null;
   const waLimit = limiter(120, 60 * 1000);
   app.get("/api/whatsapp/webhook", waLimit, (req, res) => {
     const c = whatsappRef ? whatsappRef.verify(req.query || {}) : null;
@@ -818,25 +819,25 @@ function createApp(opts = {}) {
   app.use("/api/admin", live.middleware());
   // 6 Dec 2026 (real-time rebuild): once-only trading actions (switch "idempotency"): a request with an Idempotency-Key header is
   // carried out once; the same key again (another tab, a double press, a retry) gets the first answer
-  const idempotency = opts.idempotency || new Idempotency({ docs: store.docs, now: opts.now, flags, metrics, userOf: (req) => currentUser(req) });
+  const idempotency = opts.idempotency || new Idempotency({ docs: store.docs, now: opts.now, flags, metrics, userOf: (/** @type {Req} */ req) => currentUser(req) });
   app.use(["/api/admin/trading", "/api/admin/chattrade"], idempotency.middleware());
   // the warm start (switch "warmup"): while the first warm-up after a start runs, private API requests wait for it (up to 10 s)
   // instead of being served from a cold cache. Never held: the live channel, the build check, the switches, health and metrics,
   // the Kite login and its return (they must work for the warm-up to finish), and anything outside /api/admin.
   const warmup = opts.warmup || new Warmup({ now: opts.now, log: opts.log || console, metrics, publish: () => live.publish("health", "warmup") });
   const NEVER_HELD = /^\/(live|build|flags|metrics|warmup|health|market\/kite|accounts\/kite|alerts\/critical)(\/|$)/;
-  app.use("/api/admin", warmup.gate((req) => NEVER_HELD.test(req.path || "")));
+  app.use("/api/admin", warmup.gate((/** @type {Req} */ req) => NEVER_HELD.test(req.path || "")));
   // every saved record publishes its topic (server/live.js watchDocs): a change made by a timer, the clock or a learner reaches
   // the open pages at once, exactly as one made by a button does
   if (opts.liveDocs !== false) watchDocs(store.docs, live);
 
-  const requireAdmin = (req, res, next) => {
+  const requireAdmin = (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {() => Response2} */ next) => {
     const u = currentUser(req);
     if (!u) return res.status(401).json({ error: "unauthenticated", message: "Please sign in." });
     req.user = u;
     next();
   };
-  const requireSuper = (req, res, next) =>
+  const requireSuper = (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {() => Response2} */ next) =>
     requireAdmin(req, res, () => {
       if (req.user.role !== "superadmin") {
         return res.status(403).json({ error: "forbidden", message: "Only the superadmin can do this." });
@@ -844,7 +845,7 @@ function createApp(opts = {}) {
       next();
     });
   // the owner alone: who is a superadmin is decided by one person, and a superadmin cannot make another
-  const requireOwner = (req, res, next) =>
+  const requireOwner = (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) =>
     requireSuper(req, res, () => {
       if (!req.user.owner) return res.status(403).json({ error: "forbidden", message: "Only the owner can do this." });
       next();
@@ -852,7 +853,7 @@ function createApp(opts = {}) {
 
   // Whose account? The owner's is the site's own Zerodha connection; a person the owner has switched it on for gets
   // THEIR OWN (server/accounts.js). The account comes from the session and from nothing else; anyone else is refused.
-  const requireTrader = (req, res, next) =>
+  const requireTrader = (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) =>
     requireAdmin(req, res, () => {
       if (req.user.role === "superadmin") {
         req.trading = trading;
@@ -897,7 +898,7 @@ function createApp(opts = {}) {
       configured,
       needsSetup: !configured,
       // trader: this person may use their OWN Zerodha account here (the owner uses the site's own connection)
-      user: u ? { ...u, hasPassword: Boolean((store.data.users[u.email] || {}).passwordHash), trader: u.role !== "superadmin" && accounts.allowed(u.email) } : null,
+      user: u ? { ...u, hasPassword: Boolean(store.data.users[u.email]?.passwordHash), trader: u.role !== "superadmin" && accounts.allowed(u.email) } : null,
       methods: emailAuth.methods(),
       captcha: emailAuth.captchaOn(), // the email sign-in asks for a security check (a picture and a proof of work)
       emailReady: mailer.configured(), // links by email can be sent (to choose or reset a password)
@@ -923,7 +924,7 @@ function createApp(opts = {}) {
 
   app.get("/api/auth/google/callback", limiter(30, 15 * 60 * 1000), async (req, res) => {
     const clear = cookie(OAUTH_COOKIE, "", { maxAge: 0, path: "/api/auth/google", secure: isSecure(req) });
-    const fail = (code) => {
+    const fail = (/** @type {string} */ code) => {
       res.append("Set-Cookie", clear);
       res.redirect(`${ADMIN_BASE}?error=${code}`);
     };
@@ -938,7 +939,7 @@ function createApp(opts = {}) {
     }
     if (typeof req.query.code !== "string") return fail("google");
 
-    let profile;
+    /** @type {Profile | undefined} */ let profile;
     try {
       profile = await makeGoogle(c.id, c.secret, redirectUri(req)).exchange(req.query.code);
     } catch (err) {
@@ -959,10 +960,10 @@ function createApp(opts = {}) {
     store.update((d) => {
       d.users[id.email] = {
         ...(d.users[id.email] || {}),
-        name: profile.name || (d.users[id.email] || {}).name || "",
+        name: profile.name || d.users[id.email]?.name || "",
         picture: profile.picture,
         googleAt: new Date().toISOString(),
-        emailVerifiedAt: (d.users[id.email] || {}).emailVerifiedAt || new Date().toISOString(),
+        emailVerifiedAt: d.users[id.email]?.emailVerifiedAt || new Date().toISOString(),
       };
     });
     startSession(req, res, id, { method: "google", name: profile.name, picture: profile.picture });
@@ -993,7 +994,7 @@ function createApp(opts = {}) {
     trustedOrigin,
     audit,
     googleReady: isConfigured,
-    encrypt: (t) => encrypt(t, settingsKey),
+    encrypt: (/** @type {unknown} */ t) => encrypt(t, settingsKey),
     envMailReady: () => Boolean(env.SMTP_HOST && EMAIL_RE.test(String(env.SMTP_FROM || env.SMTP_USER || ""))),
     envOrigin: Boolean(env.PUBLIC_ORIGIN),
     now: authNow,
@@ -1005,7 +1006,7 @@ function createApp(opts = {}) {
     if (!setupToken) {
       return res.status(409).json({ error: "already_configured", message: "Google sign-in is already set up." });
     }
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     if (!safeEqual(String(b.token || ""), setupToken)) {
       return res.status(403).json({ error: "bad_token", message: "That setup token is not right." });
     }
@@ -1025,7 +1026,7 @@ function createApp(opts = {}) {
   });
 
   /* ----------------------------------------------------- admin: settings */
-  function validateGoogle(clientId, clientSecret, secretRequired) {
+  function validateGoogle(/** @type {string} */ clientId, /** @type {string} */ clientSecret, /** @type {boolean} */ secretRequired) {
     if (!CLIENT_ID_RE.test(String(clientId || "").trim())) {
       return "The Client ID should end in .apps.googleusercontent.com.";
     }
@@ -1047,7 +1048,7 @@ function createApp(opts = {}) {
   });
 
   app.put("/api/admin/settings/google", requireSuper, (req, res) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const hadSecret = Boolean(credentials().secret);
     const newSecret = String(b.googleClientSecret || "").trim();
     const problem = validateGoogle(b.googleClientId, newSecret, !hadSecret);
@@ -1061,7 +1062,7 @@ function createApp(opts = {}) {
   });
 
   app.put("/api/admin/settings/analytics", requireSuper, (req, res) => {
-    const id = String((req.body || {}).gaMeasurementId || "").trim().toUpperCase();
+    const id = String(req.body?.gaMeasurementId || "").trim().toUpperCase();
     if (id && !GA_RE.test(id)) {
       return res.status(400).json({ error: "invalid", message: "That does not look like a GA4 measurement ID (G-XXXXXXXXXX)." });
     }
@@ -1104,7 +1105,7 @@ function createApp(opts = {}) {
   });
 
   /* ------------------------------------------- superadmin: admin users */
-  const adminRow = (email, role, extra = {}) => {
+  const adminRow = (/** @type {string} */ email, /** @type {string} */ role, /** @type {Shape} */ extra = {}) => {
     const u = store.data.users[email] || {};
     const owner = email === SUPERADMIN_EMAIL;
     return {
@@ -1120,25 +1121,25 @@ function createApp(opts = {}) {
       ...extra,
     };
   };
-  const isSuperRec = (a) => a.role === "superadmin";
+  const isSuperRec = (/** @type {Shape} */ a) => a.role === "superadmin";
   const adminRows = () => [
     adminRow(SUPERADMIN_EMAIL, "superadmin"),
     // the superadmins first, then the admins, each in the order they were added
-    ...[...store.data.admins.filter(isSuperRec), ...store.data.admins.filter((a) => !isSuperRec(a))].map((a) =>
+    ...[...store.data.admins.filter(isSuperRec), ...store.data.admins.filter((/** @type {Shape} */ a) => !isSuperRec(a))].map((a) =>
       adminRow(a.email, isSuperRec(a) ? "superadmin" : "admin", { addedBy: a.addedBy, addedAt: a.addedAt, ...(isSuperRec(a) ? { madeSuperBy: a.madeSuperBy || a.addedBy, madeSuperAt: a.madeSuperAt || a.addedAt } : {}) })
     ),
   ];
   // what the page needs to know about the one asking: only the owner is offered the superadmin choices
-  const peopleView = (req, extra = {}) => ({ admins: adminRows(), canManageSupers: Boolean(req.user.owner), ...extra });
+  const peopleView = (/** @type {Req} */ req, /** @type {{ invited?: boolean, inviteProblem?: string, emailReady?: boolean }} */ extra = {}) => ({ admins: adminRows(), canManageSupers: Boolean(req.user.owner), ...extra });
 
   app.get("/api/admin/admins", requireSuper, (req, res) => res.json(peopleView(req, { emailReady: mailer.configured() })));
 
   app.post("/api/admin/admins", requireSuper, async (req, res) => {
-    const email = normaliseEmail((req.body || {}).email);
+    const email = normaliseEmail(req.body?.email);
     if (!EMAIL_RE.test(email) || email.length > 254) {
       return res.status(400).json({ error: "invalid", message: "Enter a valid email address." });
     }
-    const asked = (req.body || {}).role;
+    const asked = req.body?.role;
     if (asked !== undefined && asked !== "admin" && asked !== "superadmin") {
       return res.status(400).json({ error: "invalid", message: "A person is added as an admin or as a superadmin." });
     }
@@ -1163,7 +1164,7 @@ function createApp(opts = {}) {
     // an invitation by email, when email is set up and the superadmin did not decline it
     let invited = false;
     let inviteProblem = "";
-    if ((req.body || {}).invite !== false && mailer.configured()) {
+    if (req.body?.invite !== false && mailer.configured()) {
       try {
         await emailAuth.sendInvite(req, identify(email), req.user.name || req.user.email);
         invited = true;
@@ -1178,7 +1179,7 @@ function createApp(opts = {}) {
   // An admin becomes a superadmin, or a superadmin an admin again. The owner alone decides this: a superadmin can do
   // everything the owner can, the site's own trading account included, so nobody but the owner hands that out.
   app.put("/api/admin/admins/:email", requireOwner, limiter(30, 10 * 60 * 1000), (req, res) => {
-    const role = (req.body || {}).role;
+    const role = req.body?.role;
     if (role !== "admin" && role !== "superadmin") {
       return res.status(400).json({ error: "invalid", message: "Choose admin or superadmin." });
     }
@@ -1233,7 +1234,7 @@ function createApp(opts = {}) {
   /* ------------------------------------------- each person's own Zerodha account (server/accounts.js) */
   const ACC_COOKIE = "vpt_kite_acc";
   const ACC_PATH = "/api/admin/accounts/kite";
-  const accWrap = (fn) => async (req, res) => {
+  const accWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1242,15 +1243,15 @@ function createApp(opts = {}) {
       res.status(502).json({ error: "kite_error", message: err && err.message ? `Zerodha said: ${err.message}` : "Could not reach Zerodha." });
     }
   };
-  const accRedirect = (req) => `${origin(req)}${ACC_PATH}/callback`;
+  const accRedirect = (/** @type {Req} */ req) => `${origin(req)}${ACC_PATH}/callback`;
   // who can be given a Zerodha account of their own: the admins (a superadmin works on the site's own account)
-  const ownAccountPeople = () => store.data.admins.filter((a) => a.role !== "superadmin").map((a) => a.email);
+  const ownAccountPeople = () => store.data.admins.filter((/** @type {{ email: string, addedBy: string, addedAt: string }} */ a) => a.role !== "superadmin").map((/** @type {{ email: string, addedBy: string, addedAt: string }} */ a) => a.email);
   // the owner: who has an account of their own, and the switch for each (never a key, a position or an order)
   app.get("/api/admin/accounts", requireSuper, accWrap(async (req) => ({ people: accounts.list(), admins: ownAccountPeople(), redirectUrl: accRedirect(req) })));
   app.put("/api/admin/accounts/people/:email", requireSuper, limiter(60, 10 * 60 * 1000), accWrap(async (req) => {
     const id = identify(normaliseEmail(req.params.email));
     if (!id || id.role !== "admin") throw new AccountError("Add this person under People first: only someone who can sign in can be given an account.", "not_admin", 404);
-    const on = Boolean((req.body || {}).allowed);
+    const on = Boolean(req.body?.allowed);
     const people = on ? accounts.grant(id.email, req.user.email) : accounts.revoke(id.email, req.user.email);
     audit(req, on ? "account_granted" : "account_revoked", id.email, { by: req.user.email });
     return { people, admins: ownAccountPeople(), redirectUrl: accRedirect(req) };
@@ -1258,7 +1259,7 @@ function createApp(opts = {}) {
   // the person: their own connection
   app.get("/api/admin/accounts/me", requireAdmin, accWrap(async (req) => ({ ...accounts.state(req.user.email), owner: req.user.role === "superadmin", redirectUrl: accRedirect(req) })));
   app.put("/api/admin/accounts/me/kite", requireAdmin, limiter(20, 15 * 60 * 1000), accWrap(async (req) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     return { ...accounts.setCredentials(req.user.email, b.apiKey, b.apiSecret), owner: false, redirectUrl: accRedirect(req) };
   }));
   app.post("/api/admin/accounts/me/disconnect", requireAdmin, accWrap(async (req) => ({ ...accounts.disconnect(req.user.email), owner: false, redirectUrl: accRedirect(req) })));
@@ -1277,7 +1278,7 @@ function createApp(opts = {}) {
   });
   app.get(`${ACC_PATH}/callback`, async (req, res) => {
     const clear = cookie(ACC_COOKIE, "", { maxAge: 0, path: ACC_PATH, secure: isSecure(req) });
-    const fail = (reason) => {
+    const fail = (/** @type {string} */ reason) => {
       res.append("Set-Cookie", clear);
       res.redirect(`${ADMIN_BASE}?account=error&reason=${encodeURIComponent(reason)}`);
     };
@@ -1326,13 +1327,13 @@ function createApp(opts = {}) {
   if (opts.loanWatch !== false && opts.alertWatch !== false) loans.start();
 
   /* ------------------------------------------------ messages to the owner's phone (Telegram) */
-  const notifier = opts.notifier || new Notifier({ docs, secrets: { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) }, fetchImpl: opts.notifyFetch || globalThis.fetch, now: opts.now, log: opts.log || console });
+  const notifier = opts.notifier || new Notifier({ docs, secrets: { encrypt: (/** @type {unknown} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(b, settingsKey) }, fetchImpl: opts.notifyFetch || globalThis.fetch, now: opts.now, log: opts.log || console });
   mountNotify(app, { notifier, requireSuper, limiter });
-  const inr = (x) => `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
-  trading.onLock = (lock) => notifier.send(`🛑 Risk guard locked the day: ${lock.reason}
+  const inr = (/** @type {unknown} */ x) => `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
+  trading.onLock = (/** @type {{ kind: string, reason: string, at: string }} */ lock) => notifier.send(`🛑 Risk guard locked the day: ${lock.reason}
 New trades are refused until tomorrow; exits and cancels still work. (${BRAND.name})`, "risk");
-  analysis.onReport = (d) => {
-    const s = d.summary || {};
+  analysis.onReport = (/** @type {string} */ d) => {
+    /** @type {Partial<NonNullable<typeof d.summary>>} */ const s = d.summary || {};
     return notifier.send(`📒 Trade Analysis · ${d.date}
 Net ${inr(s.net || 0)} · profit ${inr(s.grossProfit || 0)} · loss ${inr(-(s.grossLoss || 0))} · charges ${inr(-((s.charges && s.charges.total) || 0))}
 ${s.trades || 0} trades, ${s.wins || 0} won · process score ${d.score === null || d.score === undefined ? "—" : d.score}
@@ -1344,7 +1345,7 @@ ${s.trades || 0} trades, ${s.wins || 0} won · process score ${d.score === null 
   app.get("/api/admin/market/alerts/watch", requireAdmin, (req, res) => res.json(alertWatch.status()));
   // the daily goal (target, stop, profit protection): reminders every 15 s in market hours, even with
   // no page open, to Telegram / WhatsApp when set up — reminders only, it never trades
-  trading.onDiscipline = (e) => notifier.send(`${e.level === "danger" ? "🛑" : e.level === "success" ? "🎯" : "⚠️"} ${e.title}
+  trading.onDiscipline = (/** @type {unknown} */ e) => notifier.send(`${e.level === "danger" ? "🛑" : e.level === "success" ? "🎯" : "⚠️"} ${e.title}
 ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline().note}”` : ""}
 (${BRAND.name} · a reminder — nothing was traded)`, "risk");
   // the live book (trading/livebook.js): Zerodha's positions re-priced on every streamed tick — the one
@@ -1378,7 +1379,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (opts.disciplineWatch !== false && opts.alertWatch !== false) disciplineWatch.start();
 
   // overseas markets: the feed's state and its numbers; the key is written by the superadmin only and never read back
-  const gWrap = (fn) => async (req, res) => {
+  const gWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1387,7 +1388,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   app.get("/api/admin/market/global", requireAdmin, limiter(120, 60 * 1000), gWrap(async () => ({ feed: market.global.status(), quotes: await market.global.quotes() })));
   app.post("/api/admin/market/global/refresh", requireAdmin, limiter(20, 60 * 60 * 1000), gWrap(async () => ({ feed: market.global.status(), quotes: await market.global.quotes({ refresh: true }) })));
-  app.put("/api/admin/market/global/key", requireSuper, limiter(20, 60 * 60 * 1000), gWrap(async (req) => ({ feed: market.global.setKey(req.body || {}) })));
+  app.put("/api/admin/market/global/key", requireSuper, limiter(20, 60 * 60 * 1000), gWrap(async (/** @type {Req} */ req) => ({ feed: market.global.setKey(req.body || {}) })));
 
   /* ------------------------------------------------ Social Media (server/social/) */
   // the aggregator: news sites, Google News, X, YouTube, Reddit and NSE announcements, organised for
@@ -1395,10 +1396,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // Official access only (RSS, X's API with the owner's token); it never logs in or posts.
   const social =
     opts.socialService ||
-    new SocialService({ docs: store.docs, secrets: { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) }, fetchImpl: opts.socialFetch || globalThis.fetch, now: opts.now, market, ai, log: opts.log || console });
+    new SocialService({ docs: store.docs, secrets: { encrypt: (/** @type {string} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {string} */ b) => decrypt(b, settingsKey) }, fetchImpl: opts.socialFetch || globalThis.fetch, now: opts.now, market, ai, log: opts.log || console });
   market.social = social;
   // the open positions' symbols (for which items need the AI, and for the news alerts), read at most once a minute
-  let posCache = { at: 0, list: [] };
+  /** @type {{ at: number, list: unknown[] }} */ let posCache = { at: 0, list: [] };
   const openSymbols = async () => {
     const t = opts.now ? opts.now() : Date.now();
     if (t - posCache.at < 60000) return posCache.list;
@@ -1416,9 +1417,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // LISTENER: a high-impact item about an open position or a tracked stock (or any market-moving item
   // about an open position) goes to Telegram / WhatsApp at once — at most one per stock every 30
   // minutes and 12 a day, only items from the last two hours, and only while "Alert me" is on.
-  const newsSent = new Map(); // symbol → time sent
+  /** @type {Map<string, unknown>} */ const newsSent = new Map(); // symbol → time sent
   let newsDay = { date: "", n: 0 };
-  social.on("items", async (items) => {
+  social.on("items", async (/** @type {Item[]} */ items) => {
     try {
       const st = social.settings();
       if (!st.alertMe) return;
@@ -1431,13 +1432,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         if (newsDay.n >= 12) break;
         const r = socialReading(it);
         if (!r.relevant || t - Date.parse(it.at || it.seenAt) > 2 * 3600000) continue;
-        const hits = r.symbols.filter((x) => focus.has(x) && t - (newsSent.get(x) || 0) > 30 * 60000);
+        const hits = r.symbols.filter((/** @type {string} */ x) => focus.has(x) && t - (newsSent.get(x) || 0) > 30 * 60000);
         if (!hits.length) continue;
         if (!(r.impact === "high" || (r.impact === "medium" && hits.some((x) => pos.has(x))))) continue;
-        hits.forEach((x) => newsSent.set(x, t));
+        hits.forEach((/** @type {string} */ x) => newsSent.set(x, t));
         newsDay.n += 1;
         const tone = r.sentiment >= 0.2 ? "🟢" : r.sentiment <= -0.2 ? "🔴" : "⚪";
-        notifier.send(`📰 ${tone} ${hits.join(", ")}${hits.some((x) => pos.has(x)) ? " (you hold it)" : ""} — ${r.impact}-impact news\n${it.title}\n${it.sourceLabel}${it.link ? ` · ${it.link}` : ""}\n(${BRAND.name} · a news alert — nothing was traded)`, "alerts");
+        notifier.send(`📰 ${tone} ${hits.join(", ")}${hits.some((/** @type {string} */ x) => pos.has(x)) ? " (you hold it)" : ""} — ${r.impact}-impact news\n${it.title}\n${it.sourceLabel}${it.link ? ` · ${it.link}` : ""}\n(${BRAND.name} · a news alert — nothing was traded)`, "alerts");
       }
     } catch (_) {
       /* an alert is a convenience: it never stops the feed */
@@ -1446,11 +1447,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   // LISTENER: the Social Media page's live stream — a pushed note the moment new items are kept or
   // organised, so the page reads them at once (Server-Sent Events; the page falls back to polling)
-  const streams = new Set();
-  const push = (event, data) => {
+  /** @type {Set<string>} */ const streams = new Set();
+  const push = (/** @type {string} */ event, /** @type {{ count?: number, at: string }} */ data) => {
     for (const line of [...streams]) line.send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
-  social.on("items", (items) => push("items", { count: items.length, at: new Date().toISOString() }));
+  social.on("items", (/** @type {Item[]} */ items) => push("items", { count: items.length, at: new Date().toISOString() }));
   social.on("organised", (x) => push("organised", x));
   const beat = setInterval(() => push("ping", { at: new Date().toISOString() }), 25000);
   if (beat.unref) beat.unref();
@@ -1472,31 +1473,31 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     if (opts.tradingSweep !== false && opts.alertWatch !== false && !underTest) trading.startSweeper();
   }
   if (opts.socialWatch !== false && opts.alertWatch !== false && !underTest) socialWatch.start();
-  const sWrap = (fn) => async (req, res) => {
+  const sWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
       res.status(err.status || 400).json({ error: err.code || "social_failed", message: err.message || "Social Media failed." });
     }
   };
-  const sq = (req) => req.query || {};
+  const sq = (/** @type {Req} */ req) => req.query || {};
   app.get("/api/admin/social", requireAdmin, limiter(240, 60 * 1000), sWrap(async () => ({ settings: social.settings(), status: social.status(), watch: socialWatch.status() })));
-  app.get("/api/admin/social/feed", requireAdmin, limiter(240, 60 * 1000), sWrap(async (req) => social.feed({ since: String(sq(req).since || ""), limit: Number(sq(req).limit) || 80, type: String(sq(req).type || ""), sector: String(sq(req).sector || ""), relevant: sq(req).relevant === "1", symbol: String(sq(req).symbol || ""), q: String(sq(req).q || "").slice(0, 80) })));
-  app.get("/api/admin/social/digest", requireAdmin, limiter(120, 60 * 1000), sWrap(async (req) => social.digest({ hours: Number(sq(req).hours) || 24 })));
+  app.get("/api/admin/social/feed", requireAdmin, limiter(240, 60 * 1000), sWrap(async (/** @type {Req} */ req) => social.feed({ since: String(sq(req).since || ""), limit: Number(sq(req).limit) || 80, type: String(sq(req).type || ""), sector: String(sq(req).sector || ""), relevant: sq(req).relevant === "1", symbol: String(sq(req).symbol || ""), q: String(sq(req).q || "").slice(0, 80) })));
+  app.get("/api/admin/social/digest", requireAdmin, limiter(120, 60 * 1000), sWrap(async (/** @type {Req} */ req) => social.digest({ hours: Number(sq(req).hours) || 24 })));
   app.post("/api/admin/social/refresh", requireAdmin, limiter(20, 10 * 60 * 1000), sWrap(async () => {
     const polled = await social.poll({ force: true });
     const read = await social.process();
     return { polled, ai: { read: read.read, batches: read.batches }, status: social.status(), settings: social.settings() };
   }));
   app.post("/api/admin/social/brief", requireAdmin, limiter(10, 10 * 60 * 1000), sWrap(async () => ({ brief: await social.brief({ refresh: true }) })));
-  app.put("/api/admin/social/settings", requireSuper, limiter(60, 10 * 60 * 1000), sWrap(async (req) => ({ settings: social.setSettings(req.body || {}) })));
-  app.post("/api/admin/social/sources", requireSuper, limiter(60, 10 * 60 * 1000), sWrap(async (req) => ({ settings: social.addSource(req.body || {}) })));
-  app.put("/api/admin/social/sources/:id", requireSuper, limiter(120, 10 * 60 * 1000), sWrap(async (req) => ({ settings: social.updateSource(String(req.params.id), req.body || {}) })));
-  app.delete("/api/admin/social/sources/:id", requireSuper, limiter(60, 10 * 60 * 1000), sWrap(async (req) => ({ settings: social.removeSource(String(req.params.id)) })));
+  app.put("/api/admin/social/settings", requireSuper, limiter(60, 10 * 60 * 1000), sWrap(async (/** @type {Req} */ req) => ({ settings: social.setSettings(req.body || {}) })));
+  app.post("/api/admin/social/sources", requireSuper, limiter(60, 10 * 60 * 1000), sWrap(async (/** @type {Req} */ req) => ({ settings: social.addSource(req.body || {}) })));
+  app.put("/api/admin/social/sources/:id", requireSuper, limiter(120, 10 * 60 * 1000), sWrap(async (/** @type {Req} */ req) => ({ settings: social.updateSource(String(req.params.id), req.body || {}) })));
+  app.delete("/api/admin/social/sources/:id", requireSuper, limiter(60, 10 * 60 * 1000), sWrap(async (/** @type {Req} */ req) => ({ settings: social.removeSource(String(req.params.id)) })));
   // the X API Bearer Token: written by the superadmin only, never read back (only "set" or not)
-  app.put("/api/admin/social/creds", requireSuper, limiter(20, 60 * 60 * 1000), sWrap(async (req) => {
+  app.put("/api/admin/social/creds", requireSuper, limiter(20, 60 * 60 * 1000), sWrap(async (/** @type {Req} */ req) => {
     const out = social.setCreds(req.body || {});
-    console.log(`[social] X token ${(req.body || {}).remove === "x" ? "removed" : "saved"}`);
+    console.log(`[social] X token ${req.body?.remove === "x" ? "removed" : "saved"}`);
     return { settings: out };
   }));
 
@@ -1509,19 +1510,19 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (opts.flightWatch !== false && opts.alertWatch !== false) flight.start();
   // the level learner: after every close the day's tests of each level are counted (server/learn.js);
   // the flight deck's level map and TradeAI read its record. Arithmetic only — it asks no model.
-  const learn = opts.learn || new LearnWatch({ market, docs: store.docs, flight, trading, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+  const learn = opts.learn || new LearnWatch({ market, docs: store.docs, flight, trading, playbook: ai.playbook, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   flight.learn = learn;
   if (opts.learnWatch !== false && opts.alertWatch !== false) learn.start();
   // the opening-price forecast (server/open-forecast.js): made before every open, scored at 9:16, learned from.
   // The Desk shows it for the stock that is open; the intraday plan's expected open reads it too.
   const openForecast = opts.openForecast || new OpenForecast({ market, docs: store.docs, ai, playbook: ai.playbook, world: () => (typeof ai.worldSummary === "function" && ai.worldSummary() && typeof ai.world === "function" ? ai.world() : null), now: opts.now, log: opts.log || console });
-  market.openHint = (symbol) => openForecast.peek(symbol);
+  market.openHint = (/** @type {string} */ symbol) => openForecast.peek(symbol);
   if (opts.openForecastWatch !== false && opts.alertWatch !== false) openForecast.start();
   // the autopilot (server/autopilot.js): playbooks, the event calendar, the risk gate, order PROPOSALS (never orders),
   // and the grading of the research. It reads the market and the account; it cannot place an order.
   const autopilot = opts.autopilot || new Autopilot({ market, docs: store.docs, trading, notifier, playbook: ai.playbook, now: opts.now, log: opts.log || console });
   if (opts.autopilotWatch !== false && opts.alertWatch !== false) autopilot.start();
-  const aWrap = (fn) => async (req, res) => {
+  const aWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1531,7 +1532,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   // AI credit protection on the AI page: the rule, what it has held back today, what the AI has used
   app.get("/api/admin/ai/spend", requireAdmin, aWrap(() => ({ ...ai.guard.status(), today: ai.engine.status().today, saved: ai.engine.status().saved, open: evidence.aiStatus() })));
-  app.put("/api/admin/ai/spend", requireSuper, limiter(20, 15 * 60 * 1000), aWrap((req) => ai.guard.setAuto(Boolean((req.body || {}).auto), req.user.email)));
+  app.put("/api/admin/ai/spend", requireSuper, limiter(20, 15 * 60 * 1000), aWrap((/** @type {Req} */ req) => ai.guard.setAuto(Boolean(req.body?.auto), req.user.email)));
   // The AI asks (23 Nov 2026): what an automatic feature would like the AI for — shown as a popup on every private page for the
   // superadmin. "Allow once" runs it inside this request's click (credit is spent only now, by the owner's press); "Not now" snoozes it.
   ai.guard.onAsk = () => live.publish("ai-ask", "ask");
@@ -1550,23 +1551,23 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     else ai.guard.dismissAsk(key);
     res.json({ ok: true, asks: ai.guard.asks() });
   });
-  const symOf = (req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
-  app.get("/api/admin/autopilot", requireAdmin, aWrap((req) => autopilot.board({ withAccount: req.user.role === "superadmin" })));
-  app.get("/api/admin/autopilot/playbook/:symbol", requireAdmin, limiter(120, 60 * 1000), aWrap((req) => autopilot.playbook(symOf(req), { withAccount: req.user.role === "superadmin" })));
-  app.put("/api/admin/autopilot/settings", requireSuper, limiter(40, 15 * 60 * 1000), aWrap((req) => ({ settings: autopilot.setSettings(req.body || {}, req.user.email) })));
-  app.post("/api/admin/autopilot/events", requireSuper, limiter(60, 15 * 60 * 1000), aWrap((req) => ({ event: autopilot.addEvent(req.body || {}, req.user.email) })));
-  app.delete("/api/admin/autopilot/events/:id", requireSuper, aWrap((req) => {
+  const symOf = (/** @type {Req} */ req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
+  app.get("/api/admin/autopilot", requireAdmin, aWrap((/** @type {Req} */ req) => autopilot.board({ withAccount: req.user.role === "superadmin" })));
+  app.get("/api/admin/autopilot/playbook/:symbol", requireAdmin, limiter(120, 60 * 1000), aWrap((/** @type {Req} */ req) => autopilot.playbook(symOf(req), { withAccount: req.user.role === "superadmin" })));
+  app.put("/api/admin/autopilot/settings", requireSuper, limiter(40, 15 * 60 * 1000), aWrap((/** @type {Req} */ req) => ({ settings: autopilot.setSettings(req.body || {}, req.user.email) })));
+  app.post("/api/admin/autopilot/events", requireSuper, limiter(60, 15 * 60 * 1000), aWrap((/** @type {Req} */ req) => ({ event: autopilot.addEvent(req.body || {}, req.user.email) })));
+  app.delete("/api/admin/autopilot/events/:id", requireSuper, aWrap((/** @type {Req} */ req) => {
     autopilot.removeEvent(String(req.params.id || "").slice(0, 40));
     return { ok: true };
   }));
-  app.post("/api/admin/autopilot/proposals/:id/:action", requireSuper, limiter(120, 15 * 60 * 1000), aWrap((req) => ({ proposal: autopilot.decide(String(req.params.id).slice(0, 120), String(req.params.action), req.user.email) })));
+  app.post("/api/admin/autopilot/proposals/:id/:action", requireSuper, limiter(120, 15 * 60 * 1000), aWrap((/** @type {Req} */ req) => ({ proposal: autopilot.decide(String(req.params.id).slice(0, 120), String(req.params.action), req.user.email) })));
   // "Study now": grade the outlook on a year of history again and read the proposals' results
   app.post("/api/admin/autopilot/recalibrate", requireSuper, limiter(8, 10 * 60 * 1000), aWrap(async () => {
     await autopilot.recalibrate();
     await autopilot.grade();
     return autopilot.board({ withAccount: true });
   }));
-  const oWrap = (fn) => async (req, res) => {
+  const oWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1581,7 +1582,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     openForecast.relearn();
     return { scored, ...openForecast.board() };
   }));
-  const fWrap = (fn) => async (req, res) => {
+  const fWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1591,21 +1592,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   app.get("/api/admin/flight", requireSuper, limiter(240, 60 * 1000), fWrap(async () => flight.board()));
   app.post("/api/admin/flight/sync", requireSuper, limiter(60, 60 * 1000), fWrap(async () => flight.sync()));
-  app.post("/api/admin/flight/ai", requireSuper, limiter(40, 10 * 60 * 1000), fWrap(async (req) => ({ opinion: await flight.askAi(String((req.body || {}).key || "")), settings: flight.settings() })));
+  app.post("/api/admin/flight/ai", requireSuper, limiter(40, 10 * 60 * 1000), fWrap(async (/** @type {Req} */ req) => ({ opinion: await flight.askAi(String(req.body?.key || "")), settings: flight.settings() })));
   app.get("/api/admin/flight/settings", requireSuper, fWrap(async () => flight.settings()));
-  app.put("/api/admin/flight/settings", requireSuper, limiter(40, 10 * 60 * 1000), fWrap(async (req) => flight.setSettings(req.body || {})));
+  app.put("/api/admin/flight/settings", requireSuper, limiter(40, 10 * 60 * 1000), fWrap(async (/** @type {Req} */ req) => flight.setSettings(req.body || {})));
   // the AI Engine researches one position's exit levels (chosen from the desk's level map, checked before they are shown)
-  app.post("/api/admin/flight/levels", requireSuper, limiter(30, 10 * 60 * 1000), fWrap(async (req) => ({ levels: await flight.researchLevels(String((req.body || {}).key || "")), settings: flight.settings(), record: flight.levelsRecord() })));
-  app.get("/api/admin/flight/day/:date", requireSuper, limiter(60, 60 * 1000), fWrap(async (req) => {
+  app.post("/api/admin/flight/levels", requireSuper, limiter(30, 10 * 60 * 1000), fWrap(async (/** @type {Req} */ req) => ({ levels: await flight.researchLevels(String(req.body?.key || "")), settings: flight.settings(), record: flight.levelsRecord() })));
+  app.get("/api/admin/flight/day/:date", requireSuper, limiter(60, 60 * 1000), fWrap(async (/** @type {Req} */ req) => {
     await flight.settleLevels(req.params.date).catch(() => {}); // a finished day's AI levels are scored on its bars the first time it is opened
     return flight.day(req.params.date);
   }));
   // what the desk has learned about levels, and Study now
-  app.get("/api/admin/learn", requireAdmin, limiter(120, 60 * 1000), fWrap(async (req) => ({ ...learn.view(/^[A-Z][A-Z0-9&-]{1,19}$/.test(String(req.query.symbol || "")) ? String(req.query.symbol) : null), status: learn.status() })));
+  app.get("/api/admin/learn", requireAdmin, limiter(120, 60 * 1000), fWrap(async (/** @type {Req} */ req) => ({ ...learn.view(/^[A-Z][A-Z0-9&-]{1,19}$/.test(String(req.query.symbol || "")) ? String(req.query.symbol) : null), status: learn.status() })));
   app.post("/api/admin/learn/run", requireSuper, limiter(6, 10 * 60 * 1000), fWrap(async () => learn.run({ force: true })));
   // the shared research: what the AI has already found, for every workspace to read (findings about
   // the owner's own positions go to the owner only)
-  app.get("/api/admin/ai/shared", requireAdmin, limiter(240, 60 * 1000), fWrap(async (req) => {
+  app.get("/api/admin/ai/shared", requireAdmin, limiter(240, 60 * 1000), fWrap(async (/** @type {Req} */ req) => {
     const owner = req.user.role === "superadmin";
     const sym = String(req.query.symbol || "").toUpperCase();
     const one = /^[A-Z][A-Z0-9&-]{1,19}$/.test(sym);
@@ -1613,16 +1614,16 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   }));
   // the Live board's stream: the whole board on connecting, then every look at every open position
   // as it happens (Server-Sent Events; at most four a second per position)
-  const boards = new Set();
-  const fPush = (event, data) => {
+  /** @type {Set<string>} */ const boards = new Set();
+  const fPush = (/** @type {unknown} */ event, /** @type {unknown} */ data) => {
     for (const line of [...boards]) line.send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   flight.on("pos", (v) => boards.size && fPush("pos", v));
   // the exit coach's step ups (TIGHTEN, BOOK PART, EXIT NOW) reach every open page as a popup, not only the Live board
-  const STATE_WORD = { tighten: "TIGHTEN", "book-part": "BOOK PART", "exit-now": "EXIT NOW", hold: "HOLD" };
+  /** @type {Record<string, string>} */ const STATE_WORD = { tighten: "TIGHTEN", "book-part": "BOOK PART", "exit-now": "EXIT NOW", hold: "HOLD" };
   flight.on("escalated", (e) => {
     if (typeof trading.notice !== "function") return;
-    const money = (x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+    const money = (/** @type {unknown} */ x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
     trading.notice({
       level: e.state === "exit-now" ? "danger" : "warn",
       symbol: e.symbol,
@@ -1636,12 +1637,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // Every look the flight deck takes at an open position is also judged here: has a position in profit turned back? Then a
   // PROPOSAL reaches every open private page as a popup. An order is sent only when the owner presses Approve there, and only
   // through the trading service (the switch must be ON). It reads the readings above; it asks no AI model.
-  let factory = null; // made further down, beside the sniper (28 Dec 2026)
-  let sniper = null; // made further down, once the trade core and Chat Trade exist (28 Dec 2026)
-  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, shield: (key) => ({ ...trading.shieldFor(key), leave: sniper ? sniper.leaveFor(key) : null }), now: opts.now, log: opts.log || console });
+  /** @type {SetupFactory2 | null} */ let factory = null; // made further down, beside the sniper (28 Dec 2026)
+  /** @type {Sniper2 | null} */ let sniper = null; // made further down, once the trade core and Chat Trade exist (28 Dec 2026)
+  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, shield: (/** @type {string} */ key) => ({ ...trading.shieldFor(key), leave: sniper ? sniper.leaveFor(key) : null }), now: opts.now, log: opts.log || console });
   flight.on("pos", (v) => exitGuard.onLook(v));
   flight.on("board", () => exitGuard.onBoard());
-  const xWrap = (fn) => async (req, res) => {
+  const xWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1650,11 +1651,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   app.get("/api/admin/trading/exit-guard", requireSuper, limiter(600, 60 * 1000), xWrap(async () => exitGuard.state()));
-  app.get("/api/admin/trading/exit-guard/record", requireSuper, limiter(60, 60 * 1000), xWrap(async (req) => exitGuard.record({ limit: Number(req.query.limit) || 100 })));
-  app.put("/api/admin/trading/exit-guard/settings", requireSuper, limiter(40, 10 * 60 * 1000), xWrap(async (req) => ({ settings: exitGuard.setSettings(req.body || {}, req.user.email) })));
+  app.get("/api/admin/trading/exit-guard/record", requireSuper, limiter(60, 60 * 1000), xWrap(async (/** @type {Req} */ req) => exitGuard.record({ limit: Number(req.query.limit) || 100 })));
+  app.put("/api/admin/trading/exit-guard/settings", requireSuper, limiter(40, 10 * 60 * 1000), xWrap(async (/** @type {Req} */ req) => ({ settings: exitGuard.setSettings(req.body || {}, req.user.email) })));
   // the owner's answers. Approve is the only request that can lead to an order; it is refused while the switch is OFF
-  app.post("/api/admin/trading/exit-guard/:id/approve", requireSuper, limiter(60, 60 * 1000), xWrap(async (req) => exitGuard.approve(req.params.id, req.body || {}, req.user.email)));
-  app.post("/api/admin/trading/exit-guard/:id/not-now", requireSuper, limiter(120, 60 * 1000), xWrap(async (req) => exitGuard.dismiss(req.params.id, req.user.email)));
+  app.post("/api/admin/trading/exit-guard/:id/approve", requireSuper, limiter(60, 60 * 1000), xWrap(async (/** @type {Req} */ req) => exitGuard.approve(req.params.id, req.body || {}, req.user.email)));
+  app.post("/api/admin/trading/exit-guard/:id/not-now", requireSuper, limiter(120, 60 * 1000), xWrap(async (/** @type {Req} */ req) => exitGuard.dismiss(req.params.id, req.user.email)));
   const fBeat = setInterval(() => boards.size && fPush("board", flight.board()), 15000); // the paths, frames and events, and a heartbeat
   if (fBeat.unref) fBeat.unref();
   app.get("/api/admin/flight/stream", requireSuper, (req, res) => {
@@ -1669,13 +1670,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
 
   // research that runs by itself before the open and after the close (server/research-auto.js)
-  const researchAuto = new ResearchAuto({ ai, market, docs: store.docs, now: opts.now, log: opts.log || console, isHoliday: (date) => !nseCalendar.isTradingDay(date) });
+  const researchAuto = new ResearchAuto({ ai, market, docs: store.docs, now: opts.now, log: opts.log || console, isHoliday: (/** @type {string} */ date) => !nseCalendar.isTradingDay(date) });
   if (opts.researchAuto !== false) researchAuto.start();
   // paper trading: the live call followed with play money. A separate system: it reads prices only,
   // and is not connected to the trading service or its switch in any way.
   const paper = opts.paper || new PaperService({ market, playbook: ai.playbook, docs: store.docs, now: opts.now, log: opts.log || console });
   if (opts.paperAuto !== false) paper.start();
-  const paperWrap = (fn) => async (req, res) => {
+  const paperWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1684,11 +1685,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   app.get("/api/admin/paper", requireAdmin, paperWrap(async () => paper.status()));
-  app.put("/api/admin/paper/settings", requireAdmin, paperWrap(async (req) => {
-    const b = req.body || {};
+  app.put("/api/admin/paper/settings", requireAdmin, paperWrap(async (/** @type {Req} */ req) => {
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     return paper.setSettings({ capital: b.capital, riskPct: b.riskPct, costPct: b.costPct, sessions: b.sessions }, b.symbols);
   }));
-  app.put("/api/admin/paper/auto", requireAdmin, paperWrap(async (req) => paper.setAuto(Boolean((req.body || {}).on))));
+  app.put("/api/admin/paper/auto", requireAdmin, paperWrap(async (/** @type {Req} */ req) => paper.setAuto(Boolean(req.body?.on))));
   app.post("/api/admin/paper/history", requireAdmin, limiter(20, 60 * 60 * 1000), paperWrap(async () => paper.startHistory({ by: "manual" })));
   app.post("/api/admin/paper/live", requireAdmin, limiter(60, 60 * 60 * 1000), paperWrap(async () => {
     await paper.liveStep({ force: true });
@@ -1698,7 +1699,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   app.get("/api/admin/research/auto", requireAdmin, (req, res) => res.json(researchAuto.status()));
   app.put("/api/admin/research/auto", requireSuper, (req, res) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     // AI notes written by a timer would spend credit nobody asked for: refused while AI credit protection is on
     if (b.withAi === true && ai.guard.enforce && !ai.guard.autoAllowed()) {
       return res.status(409).json({ error: "not_asked", message: "AI credit protection is on: the AI is asked only when you press an AI button, so the automatic run cannot write AI notes. Press Research on the stocks to get them, or lift the protection on the AI page." });
@@ -1711,17 +1712,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const journalCapture = opts.journalCaptureService || new JournalCapture({ trading, market, now: opts.now, log: opts.log || console });
   // 30 Dec 2026: what the owner's own orders gave away and what their trades made (server/realfeedback.js). Real fills only; the
   // slippage kept from the last run is in use from here on, and it is measured again after each read of the trades. No timer.
-  const realFeedback = opts.realFeedback || (trading.journal && new RealFeedback({ docs: store.docs, journal: trading.journal, planOf: (s, ms) => tradeCore.lastCard(s, ms), now: opts.now, log: opts.log || console }));
+  const realFeedback = opts.realFeedback || (trading.journal && new RealFeedback({ docs: store.docs, journal: trading.journal, planOf: (/** @type {string} */ s, /** @type {number} */ ms) => tradeCore.lastCard(s, ms), now: opts.now, log: opts.log || console }));
   if (realFeedback) {
-    trading.onSent = (o) => realFeedback.sent(o);
-    trading.ownLine = (s) => {
+    trading.onSent = (/** @type {Shape2} */ o) => realFeedback.sent(o);
+    trading.ownLine = (/** @type {string} */ s) => {
       const c = tradeCore.lastCard(s, 10 * 60000);
       return realFeedback.line({ grade: c && c.grade, setup: c && (c.setup ? c.setup.id : "level") });
     };
     journalCapture.after = () => realFeedback.refresh();
   }
   // the stop-loss a ticket offers with an entry: the desk's own plan, when its newest card is on that side
-  trading.planStop = (s, side) => {
+  trading.planStop = (/** @type {string} */ s, /** @type {string} */ side) => {
     const c = tradeCore.lastCard(s, 10 * 60000);
     return c && c.plan && c.plan.side === (side === "BUY" ? "long" : "short") ? c.plan.stop : null;
   };
@@ -1741,19 +1742,19 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
 
   /* ------------------------------------------------ WhatsApp Trading (server/whatsapp.js) */
-  const whatsapp = opts.whatsapp || new WhatsAppService({ docs, secrets: { encrypt: (t) => encrypt(t, settingsKey), decrypt: (b) => decrypt(b, settingsKey) }, fetchImpl: opts.whatsappFetch || globalThis.fetch, now: opts.now, log: opts.log || console, market, trading, ai, analysis });
+  const whatsapp = opts.whatsapp || new WhatsAppService({ docs, secrets: { encrypt: (/** @type {unknown} */ t) => encrypt(t, settingsKey), decrypt: (/** @type {unknown} */ b) => decrypt(b, settingsKey) }, fetchImpl: opts.whatsappFetch || globalThis.fetch, now: opts.now, log: opts.log || console, market, trading, ai, analysis });
   whatsappRef = whatsapp;
   mountWhatsApp(app, { whatsapp, requireSuper, limiter });
   if (opts.whatsappAuto !== false) whatsapp.start();
   // price alerts, the risk-guard lock and the 3:45 PM report go to WhatsApp as well as Telegram
-  notifier.also = (text, kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" ? whatsapp.send(text, { kind }) : null);
+  notifier.also = (/** @type {string} */ text, /** @type {string} */ kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" ? whatsapp.send(text, { kind }) : null);
 
   /* --------------------------------------- the Indices page (server/index-history.js) */
   // NIFTY 50 and SENSEX year by year and month by month, the desk's and the AI's projections, and the
   // ledger that scores them. Reads the market only.
   const indices = opts.indexHistory || new IndexHistory({ market, ai, docs: store.docs, now: opts.now, log: opts.log || console });
   if (opts.indexWatch !== false && opts.alertWatch !== false) indices.start();
-  const ixWrap = (fn) => async (req, res) => {
+  const ixWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1761,21 +1762,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status(err.status || 500).json({ error: err.code || "indices_failed", message: err.message || "The index history failed." });
     }
   };
-  const ixId = (x) => (String(x || "").toUpperCase() === "SENSEX" ? "SENSEX" : "NIFTY");
+  const ixId = (/** @type {unknown} */ x) => (String(x || "").toUpperCase() === "SENSEX" ? "SENSEX" : "NIFTY");
   app.get("/api/admin/indices", requireAdmin, limiter(120, 60 * 1000), ixWrap(async (req) => indices.view(ixId(req.query.index))));
   // The days NSE actually held a session (28 Nov 2026, /vdesk's trading days): the dates of the NIFTY 50's daily candles
   // saved by the Indices page (as far back as Zerodha keeps them). Read from the database only: no Zerodha call.
   app.get("/api/admin/market/sessions", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
-    const okDay = (x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || ""));
+    const okDay = (/** @type {string} */ x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || ""));
     const rec = store.docs.read("indices/candles-NIFTY.json", null);
-    const all = rec && Array.isArray(rec.candles) ? rec.candles.map((c) => (Array.isArray(c) ? c[0] : null)).filter(okDay) : [];
+    const all = rec && Array.isArray(rec.candles) ? rec.candles.map((/** @type {(string | number)[]} */ c) => (Array.isArray(c) ? c[0] : null)).filter(okDay) : [];
     const from = okDay(req.query.from) ? String(req.query.from) : "0000-00-00";
     const to = okDay(req.query.to) ? String(req.query.to) : "9999-99-99";
-    res.json({ source: all.length ? "nifty" : "none", first: all[0] || null, last: all[all.length - 1] || null, dates: all.filter((d) => d >= from && d <= to) });
+    res.json({ source: all.length ? "nifty" : "none", first: all[0] || null, last: all[all.length - 1] || null, dates: all.filter((/** @type {string} */ d) => d >= from && d <= to) });
   });
   app.get("/api/admin/indices/compare", requireAdmin, limiter(60, 60 * 1000), ixWrap(async () => indices.compare()));
-  app.post("/api/admin/indices/refresh", requireAdmin, limiter(20, 10 * 60 * 1000), ixWrap(async (req) => indices.view(ixId((req.body || {}).index), { refresh: true })));
-  app.post("/api/admin/indices/ai", requireSuper, limiter(12, 10 * 60 * 1000), ixWrap(async (req) => ({ entry: await indices.askAi(ixId((req.body || {}).index), (req.body || {}).horizon === "year" ? "year" : "month"), settings: indices.settings() })));
+  app.post("/api/admin/indices/refresh", requireAdmin, limiter(20, 10 * 60 * 1000), ixWrap(async (req) => indices.view(ixId(req.body?.index), { refresh: true })));
+  app.post("/api/admin/indices/ai", requireSuper, limiter(12, 10 * 60 * 1000), ixWrap(async (req) => ({ entry: await indices.askAi(ixId(req.body?.index), req.body?.horizon === "year" ? "year" : "month"), settings: indices.settings() })));
   app.put("/api/admin/indices/settings", requireSuper, limiter(30, 10 * 60 * 1000), ixWrap(async (req) => indices.setSettings(req.body || {})));
 
   /* -------------------------------------------- the Research tab's Top 10 (server/picks.js) */
@@ -1783,7 +1784,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // reviews it on need; each list is scored on its session. Also the live RSI extremes of the NIFTY 500.
   const picks = opts.topPicks || new TopPicks({ market, ai, docs: store.docs, now: opts.now, log: opts.log || console });
   if (opts.picksWatch !== false && opts.alertWatch !== false) picks.start();
-  const pkWrap = (fn) => async (req, res) => {
+  const pkWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1796,7 +1797,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     picks.build({ trigger: "asked" }).catch(() => {});
     return picks.view();
   }));
-  app.put("/api/admin/picks/settings", requireSuper, limiter(30, 10 * 60 * 1000), pkWrap(async (req) => picks.setSettings(req.body || {})));
+  app.put("/api/admin/picks/settings", requireSuper, limiter(30, 10 * 60 * 1000), pkWrap(async (/** @type {Req} */ req) => picks.setSettings(req.body || {})));
   app.get("/api/admin/picks/rsi", requireAdmin, limiter(240, 60 * 1000), pkWrap(async () => picks.rsiExtremes()));
 
   // The live scanner (server/scanner.js): the NIFTY 100 kept in a buffer from Zerodha's live stream and
@@ -1806,7 +1807,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   market.scanner = scanner;
   // it needs the live stream: never started without one (the test suite has none)
   if (market.ticker && opts.scanner !== false && opts.alertWatch !== false) scanner.start();
-  const scWrap = (fn) => async (req, res) => {
+  const scWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1815,9 +1816,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   app.get("/api/admin/scanner", requireAdmin, limiter(300, 60 * 1000), scWrap(async () => scanner.view()));
-  app.get("/api/admin/scanner/stock/:symbol", requireAdmin, limiter(240, 60 * 1000), scWrap(async (req) => scanner.detail(String(req.params.symbol || "").slice(0, 25))));
+  app.get("/api/admin/scanner/stock/:symbol", requireAdmin, limiter(240, 60 * 1000), scWrap(async (/** @type {Req} */ req) => scanner.detail(String(req.params.symbol || "").slice(0, 25))));
   app.post("/api/admin/scanner/ai", requireSuper, limiter(10, 10 * 60 * 1000), scWrap(async () => ({ ai: await scanner.review("you asked"), view: scanner.view() })));
-  app.put("/api/admin/scanner/settings", requireSuper, limiter(30, 10 * 60 * 1000), scWrap(async (req) => scanner.setSettings(req.body || {})));
+  app.put("/api/admin/scanner/settings", requireSuper, limiter(30, 10 * 60 * 1000), scWrap(async (/** @type {Req} */ req) => scanner.setSettings(req.body || {})));
 
   // The paper robot (server/robot): takes the live scanner's calls with play money, records everything like a
   // flight recorder, is compared with the trader's real day after the close, corrects its own mistakes and
@@ -1835,13 +1836,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       feed: {
         live: () => scanner.state === "live" && scanner._live(),
         picks: () => scanner.view().picks,
-        rowOf: (s) => scanner.rowOf(s),
-        priceOf: (s) => scanner.priceOf(s),
-        detail: (s) => scanner.detail(s),
+        rowOf: (/** @type {unknown} */ s) => scanner.rowOf(s),
+        priceOf: (/** @type {unknown} */ s) => scanner.priceOf(s),
+        detail: (/** @type {unknown} */ s) => scanner.detail(s),
         lean: () => (scanner.lean && typeof scanner.lean.score === "number" ? scanner.lean.score : null),
       },
       // the trader's real trades of a day, from Trade Analysis's snapshot (the comparison after the close)
-      actual: async (date) => {
+      actual: async (/** @type {string} */ date) => {
         const s = await analysis.snapshot(date);
         return s && s.available ? s.trades : [];
       },
@@ -1858,15 +1859,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // 8 Dec 2026: the owner's hours — under the test runner only when a test asks (opts.hours), so the tests' clocks are as before
   const ownerHours = opts.hours !== undefined ? Boolean(opts.hours) : !process.env.NODE_TEST_CONTEXT;
   if (ownerHours) hours.setCalendar((d) => nseCalendar.isTradingDay(d));
-  const heavyHold = (t) => (ownerHours ? hours.heavyHold(t) : "");
-  const downloadHold = (t) => (ownerHours ? hours.downloadHold(t) : "");
+  const heavyHold = (/** @type {unknown} */ t) => (ownerHours ? hours.heavyHold(t) : "");
+  const downloadHold = (/** @type {number} */ t) => (ownerHours ? hours.downloadHold(t) : "");
   // a deploy or a restart by hand is no fault of the job it cuts short (the supervisor and the training guard both ask this)
-  const stoppedPlainly = (since) => plainStop(lastStop(path.join(dataDir, "last-stop.json")), since);
+  const stoppedPlainly = (/** @type {unknown} */ since) => plainStop(lastStop(path.join(dataDir, "last-stop.json")), since);
   const trainGuard = opts.trainGuard !== undefined ? opts.trainGuard : process.env.NODE_TEST_CONTEXT ? null : new TrainGuard({ docs: store.docs, now: opts.now, log: opts.log || console, hold: heavyHold, downloadHold, stoppedPlainly });
   if (ownerHours && robot && !robot.heavyHold) robot.heavyHold = heavyHold;
   // what kind of day it is for a stock: its results are due, or the monthly expiry (the filings are read further down)
-  let filings = null;
-  const dayKind = (symbol) => {
+  /** @type {Filings2 | null} */ let filings = null;
+  const dayKind = (/** @type {string} */ symbol) => {
     const today = new Date((opts.now || Date.now)() + 5.5 * 3600000).toISOString().slice(0, 10);
     if (filings && filings.meetings().some((m) => m.symbol === symbol && m.date === today && m.results)) return "results";
     return isMonthlyExpiry(today) ? "expiry" : "";
@@ -1879,9 +1880,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   const horizon =
     opts.horizon ||
-    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, index: { bars: () => indices.bars5("NIFTY"), sync: indexUpToDate, sessions: () => ((indices.five && indices.five.entry("NIFTY 50")) || {}).sessions || 0 }, isTradingDay: (d) => nseCalendar.isTradingDay(d), kindOf: (symbol) => dayKind(symbol), now: opts.now, log: opts.log || console });
+    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, index: { bars: () => indices.bars5("NIFTY"), sync: indexUpToDate, sessions: () => (indices.five && indices.five.entry("NIFTY 50"))?.sessions || 0 }, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), kindOf: (/** @type {string} */ symbol) => dayKind(symbol), now: opts.now, log: opts.log || console });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) horizon.start();
-  const hWrap = (fn) => async (req, res) => {
+  const hWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1890,10 +1891,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   app.get("/api/admin/market/horizon", requireAdmin, hWrap(async () => horizon.board()));
-  app.get("/api/admin/market/horizon/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => horizon.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25))));
+  app.get("/api/admin/market/horizon/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (/** @type {Req} */ req) => horizon.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25))));
   // learn from the stored history now (a full training), or learn the sessions since the last one (it also happens by itself)
   // (the work runs in the background; a refusal that comes at once, such as "no history yet", is returned at once)
-  const startJob = async (run) => {
+  const startJob = async (/** @type {() => Promise<unknown>} */ run) => {
     const p = run();
     const early = await Promise.race([p.then(() => null, (e) => e), new Promise((r) => setTimeout(() => r(null), 120))]);
     if (early) throw early;
@@ -1909,7 +1910,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // trades, never asks an AI model.
   const ahead = opts.ahead || new Ahead({ horizon, docs: store.docs, guard: trainGuard, now: opts.now, log: opts.log || console });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) ahead.start();
-  const startAhead = async (run) => {
+  const startAhead = async (/** @type {unknown} */ run) => {
     const p = run();
     const early = await Promise.race([p.then(() => null, (e) => e), new Promise((r) => setTimeout(() => r(null), 120))]);
     if (early) throw early;
@@ -1917,7 +1918,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return ahead.board();
   };
   app.get("/api/admin/market/ahead", requireAdmin, hWrap(async () => ahead.board()));
-  app.get("/api/admin/market/ahead/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => ahead.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25))));
+  app.get("/api/admin/market/ahead/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (/** @type {Req} */ req) => ahead.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25))));
   app.post("/api/admin/market/ahead/train", requireSuper, limiter(6, 60 * 60 * 1000), hWrap(async () => startAhead(() => ahead.train({ trigger: "you asked" }))));
   app.post("/api/admin/market/ahead/learn", requireSuper, limiter(12, 60 * 60 * 1000), hWrap(async () => startAhead(() => ahead.learnDays({ trigger: "you asked" }))));
 
@@ -1945,7 +1946,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     });
   ai.guard.openAllowed = () => evidence.aiSettings().mode !== "off";
   // the board in brief for the AI's briefs, never holding an answer up for more than six seconds (the AI folder holds no timer of its own)
-  ai.deskEvidence = (symbol) => Promise.race([evidence.brief(symbol, { full: true }), new Promise((r) => setTimeout(() => r(null), 6000))]).catch(() => null);
+  ai.deskEvidence = (/** @type {string} */ symbol) => Promise.race([evidence.brief(symbol, { full: true }), new Promise((r) => setTimeout(() => r(null), 6000))]).catch(() => null);
   flight.evidence = evidence;
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) evidence.start();
 
@@ -1953,26 +1954,26 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // chance of a rise, the level likely touched first — from the 15-minute forecaster, the evidence desk, the early calls and the
   // live order book, by a blend that learns from its own checked forecasts how much each deserves, and leads only once its record
   // beats the forecaster alone. It sweeps the stocks followed live every 5-minute bar. Arithmetic only: no AI, no order.
-  const consensus = opts.consensus || new Consensus({ horizon, evidence, ahead, market, docs: store.docs, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  const consensus = opts.consensus || new Consensus({ horizon, evidence, ahead, market, docs: store.docs, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d) });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) consensus.start();
   // The Desk's forecast for the next 5 and 15 minutes (server/bestcast.js, 11 Dec 2026, the owner: "most accurate predictions for
   // next 5 minutes and 15 minutes for each stock in Desk screen"): every forecast the desk has for the same moment and "no
   // change", combined by their measured misses, with a band calibrated to hold 70%; checked on every bar; no AI.
-  const bestcast = opts.bestcast || new Bestcast({ horizon, consensus, market, docs: store.docs, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  const bestcast = opts.bestcast || new Bestcast({ horizon, consensus, market, docs: store.docs, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d) });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) bestcast.start();
   // Delivery (server/market/delivery.js): NSE's public daily file of traded and delivered quantity for every stock — the one
   // daily reading the broker does not give. No login, no AI; under test it touches no network unless a fetch is handed to it.
   const delivery =
     opts.delivery ||
-    new DeliveryStore({ dir: dataDir, fetchImpl: opts.deliveryFetch !== undefined ? opts.deliveryFetch : underTest || opts.marketFetch ? null : globalThis.fetch, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+    new DeliveryStore({ dir: dataDir, fetchImpl: opts.deliveryFetch !== undefined ? opts.deliveryFetch : underTest || opts.marketFetch ? null : globalThis.fetch, now: opts.now, log: opts.log || console, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d) });
   if (!underTest && opts.deliveryWatch !== false) delivery.start();
   // NSE's surveillance lists, ASM and GSM (server/market/surveillance.js, 30 Dec 2026), read on the trade setup's clock: the three
   // selectors leave those stocks out, and `setup.forStock(symbol).surveillance` carries the flag to whoever asks about one stock.
   const setupFetch = opts.setupFetch !== undefined ? opts.setupFetch : underTest || opts.marketFetch ? async () => ({ ok: false, status: 0 }) : null;
-  const surveillance = opts.surveillance || new Surveillance({ docs: store.docs, fetchImpl: setupFetch || ((...a) => globalThis.fetch(...a)), now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  const surveillance = opts.surveillance || new Surveillance({ docs: store.docs, fetchImpl: setupFetch || ((...a) => globalThis.fetch(...a)), now: opts.now, log: opts.log || console, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d) });
   // 31 Dec 2026: and those Zerodha takes no intraday order for (its own list, which Chat Trade already reads each day)
-  let notIntraday = null; // set below, once Chat Trade and its list stand
-  const barOf = (symbol) => surveillance.flagOf(symbol) || (notIntraday ? notIntraday(symbol) : null);
+  /** @type {(symbol: string) => unknown | null} */ let notIntraday = null; // set below, once Chat Trade and its list stand
+  const barOf = (/** @type {string} */ symbol) => surveillance.flagOf(symbol) || (notIntraday ? notIntraday(symbol) : null);
   picks.flagOf = barOf;
   // The trade setup (server/setup.js, 23 Nov 2026): the fifteen morning readings — NIFTY and BANKNIFTY levels, their option
   // writing, PCR, VIX, FII/DII flows, every F&O stock's build-up, high delivery and the F&O ban — kept fresh BY ITSELF from Zerodha
@@ -1980,13 +1981,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // TradeAI and the dossier.
   const setup =
     opts.setup ||
-    new TradeSetup({ market, delivery, surveillance, docs: store.docs, playbook: ai.playbook, fetchImpl: setupFetch, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+    new TradeSetup({ market, delivery, surveillance, docs: store.docs, playbook: ai.playbook, fetchImpl: setupFetch, now: opts.now, log: opts.log || console, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d) });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
   // the Watchlist page (29 Nov 2026): every figure for the open watchlist in one read (server/watchboard.js)
-  const watchboard = new WatchBoard({ market, delivery, docs: store.docs, now: opts.now, casts: (prices = null) => ({ rows: bestcast.rows({ prices }) }) });
+  const watchboard = new WatchBoard({ market, delivery, docs: store.docs, now: opts.now, casts: (/** @type {LastOfOut | null} */ prices = null) => ({ rows: bestcast.rows({ prices }) }) });
   // the Watchlist's groups: your own lists and NSE's indices, with the order you dragged them into
-  const groupWrap = (fn) => async (req, res) => {
+  const groupWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -1994,8 +1995,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   app.get("/api/admin/market/watchgroups", requireAdmin, groupWrap(async () => watchboard.groups()));
-  app.put("/api/admin/market/watchgroups", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (req) => watchboard.arrange(req.body || {})));
-  app.put("/api/admin/market/watchgroups/list", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (req) => market.setListSymbols(String((req.body || {}).id || ""), (req.body || {}).symbols)));
+  app.put("/api/admin/market/watchgroups", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (/** @type {Req} */ req) => watchboard.arrange(req.body || {})));
+  app.put("/api/admin/market/watchgroups/list", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (/** @type {Req} */ req) => market.setListSymbols(String(req.body?.id || ""), req.body?.symbols)));
   // /vdesk's "Trading now" (11 Dec 2026): the followed stocks with a trade in play, from the same live calls and scores
   app.get("/api/admin/market/watchboard/inplay", requireAdmin, limiter(300, 60 * 1000), async (req, res) => {
     try {
@@ -2017,11 +2018,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // from (with a year of the NIFTY 100's stored history). Reads only; no AI model, never an order.
   const daypicks =
     opts.daypicks ||
-    new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), groups: () => groupsOf(market.indexList), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
+    new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), groups: () => groupsOf(market.indexList), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
   daypicks.flagOf = barOf;
   daypicks.indexBars = () => indices.bars5("NIFTY 50");
   if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
-  const dpWrap = (fn) => async (req, res) => {
+  const dpWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -2030,7 +2031,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   // a scan or a training runs in the background; a refusal that comes at once is returned at once
-  const dpStart = async (run) => {
+  const dpStart = async (/** @type {unknown} */ run) => {
     const p = run();
     const early = await Promise.race([p.then(() => null, (e) => e), new Promise((r) => setTimeout(() => r(null), 150))]);
     if (early) throw early;
@@ -2040,18 +2041,18 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/daypicks", requireAdmin, limiter(240, 60 * 1000), dpWrap(async (req) => daypicks.view({ group: req.query.group })));
   app.post("/api/admin/daypicks/refresh", requireSuper, limiter(12, 10 * 60 * 1000), dpWrap(async () => dpStart(() => (daypicks.phase().id === "open" ? daypicks.scan({ trigger: "you asked" }) : daypicks.prepare()))));
   app.post("/api/admin/daypicks/learn", requireSuper, limiter(6, 60 * 60 * 1000), dpWrap(async () => dpStart(() => daypicks.settle().then(() => daypicks.train({ trigger: "you asked" })))));
-  ai.deskSetupFor = (symbol) => setup.forStock(symbol);
+  ai.deskSetupFor = (/** @type {string} */ symbol) => setup.forStock(symbol);
   live.watch("setup", () => setup.fingerprint());
   // the morning call (server/morning.js): for the stock on the Desk, the open, 9:45 and the day's high and low — before the
   // open, at the auction's price (9:08) and at every 5-minute mark to 9:40; scored, and learned again every evening from the
   // stored NIFTY 100 history. Before 9:35 the Live Pulse (and so the AI live read) stands on it. No AI, no orders.
   const morning =
     opts.morning ||
-    new Morning({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), openForecast, setup, guard: trainGuard, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
-  market.openingPulse = (symbol, day) => morning.pulseLike(symbol, day);
+    new Morning({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), openForecast, setup, guard: trainGuard, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d) });
+  market.openingPulse = (/** @type {string} */ symbol, /** @type {string} */ day) => morning.pulseLike(symbol, day);
   if (opts.morningWatch !== false && opts.alertWatch !== false) morning.start();
   live.watch("morning", () => morning.fingerprint());
-  const mWrap = (fn) => async (req, res) => {
+  const mWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -2079,7 +2080,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         return nseCalendar.isTradingDay(t.toISOString().slice(0, 10)) && m >= 8 * 60 + 30 && m < 15 * 60 + 45;
       },
     });
-  const dropMap = (o, k) => () => o && o[k] && typeof o[k].clear === "function" && o[k].clear();
+  const dropMap = (/** @type {Horizon2 | Evidence2 | Ahead2 | Consensus2 | Bestcast2 | MarketService2 | DeliveryStore2 | IndexHistory2 | DayPicks2} */ o, /** @type {string} */ k) => () => o && o[k] && typeof o[k].clear === "function" && o[k].clear();
   memory.register("forecaster views", dropMap(horizon, "_cache")).register("evidence views", dropMap(evidence, "_cache")).register("early-call views", dropMap(ahead, "_cache")).register("consensus views", dropMap(consensus, "_cache")).register("desk forecast views", dropMap(bestcast, "_cache")).register("option chains", dropMap(market, "_chainAt")).register("delivery days", dropMap(delivery, "_days")).register("index analyses", dropMap(indices, "cache")).register("stocks of the day tape", dropMap(daypicks, "tape"));
   if (trainGuard) trainGuard.memory = memory;
   if (!underTest && opts.memoryWatch !== false) memory.start();
@@ -2095,12 +2096,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
   app.get("/api/admin/market/setup", requireAdmin, limiter(240, 60 * 1000), hWrap(async () => setup.view()));
   // The research dossier (server/dossier.js): everything the desk knows about one stock in one read — for TradeAI's deep research
-  const researchOf = (symbol) => dossier(symbol, { market, horizon, evidence, ahead, consensus, delivery, setup, ensemble: ai.ensemble, now: opts.now });
-  ai.deskConsensus = (symbol) => consensus.view(symbol);
-  ai.deskDelivery = (symbol) => delivery.forSymbol(symbol);
+  const researchOf = (/** @type {string} */ symbol) => dossier(symbol, { market, horizon, evidence, ahead, consensus, delivery, setup, ensemble: ai.ensemble, now: opts.now });
+  ai.deskConsensus = (/** @type {string} */ symbol) => consensus.view(symbol);
+  ai.deskDelivery = (/** @type {string} */ symbol) => delivery.forSymbol(symbol);
   ai.deskDossier = researchOf;
-  const csSym = (req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
-  app.get("/api/admin/market/consensus/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => consensus.view(csSym(req))));
+  const csSym = (/** @type {Req} */ req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
+  app.get("/api/admin/market/consensus/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (/** @type {Req} */ req) => consensus.view(csSym(req))));
   // 11 Dec 2026: the Desk's combined forecast — one stock (the Desk's panel) and the followed stocks (the Desk's table)
   // 15 Dec 2026: the followed stocks' prices now (one shared reading of the quotes, never a failure of the table), so each kept
   // forecast in the Desk's table is carried onto the price traded now
@@ -2113,7 +2114,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         timer = setTimeout(() => done(null), 2500);
       });
       const r = await Promise.race([market.quotes(list), late]);
-      const out = {};
+      /** @type {Record<string, unknown>} */ const out = {};
       for (const [s, q] of Object.entries((r && r.quotes) || {})) if (q && typeof q.last === "number" && q.last > 0 && !q.stale) out[s] = q.last;
       return out;
     } catch (_) {
@@ -2123,25 +2124,25 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   app.get("/api/admin/market/bestcast", requireAdmin, limiter(240, 60 * 1000), hWrap(async () => bestcast.board({ prices: await castPrices() })));
-  app.get("/api/admin/market/bestcast/:symbol", requireAdmin, limiter(360, 60 * 1000), hWrap(async (req) => bestcast.view(csSym(req))));
+  app.get("/api/admin/market/bestcast/:symbol", requireAdmin, limiter(360, 60 * 1000), hWrap(async (/** @type {Req} */ req) => bestcast.view(csSym(req))));
   // "Read now": the delivery files that are missing (a few hundred KB of public data each; no AI, no login)
   app.post("/api/admin/market/delivery/refresh", requireAdmin, limiter(6, 60 * 60 * 1000), hWrap(async () => ({ read: await delivery.refresh({ trigger: "you asked" }), ...delivery.status() })));
-  app.get("/api/admin/market/dossier/:symbol", requireAdmin, limiter(60, 60 * 1000), hWrap(async (req) => researchOf(csSym(req))));
-  const startEvidence = async (run) => {
+  app.get("/api/admin/market/dossier/:symbol", requireAdmin, limiter(60, 60 * 1000), hWrap(async (/** @type {Req} */ req) => researchOf(csSym(req))));
+  const startEvidence = async (/** @type {unknown} */ run) => {
     const p = run();
     const early = await Promise.race([p.then(() => null, (e) => e), new Promise((r) => setTimeout(() => r(null), 120))]);
     if (early) throw early;
     p.catch(() => {});
     return evidence.board();
   };
-  const evSym = (req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
+  const evSym = (/** @type {Req} */ req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
   app.get("/api/admin/market/evidence", requireAdmin, hWrap(async () => evidence.board()));
   // the next 15 minutes for each open position: ?list=RELIANCE:long,TCS:short (the page sends what it shows; nothing of an account is read here)
   app.get(
     "/api/admin/market/evidence/positions",
     requireAdmin,
     limiter(120, 60 * 1000),
-    hWrap(async (req) => ({
+    hWrap(async (/** @type {Req} */ req) => ({
       rows: await evidence.forPositions(
         String(req.query.list || "")
           .split(",")
@@ -2152,9 +2153,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       ),
     }))
   );
-  app.get("/api/admin/market/evidence/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => evidence.forReader(await evidence.view(evSym(req)), req.user.role === "superadmin")));
+  app.get("/api/admin/market/evidence/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (/** @type {Req} */ req) => evidence.forReader(await evidence.view(evSym(req)), req.user.role === "superadmin")));
   // a stock was opened on the Desk: the AI is asked once about it when (and only when) the evidence desk's own test says it is needed
-  app.post("/api/admin/market/evidence/:symbol/open", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => {
+  app.post("/api/admin/market/evidence/:symbol/open", requireAdmin, limiter(120, 60 * 1000), hWrap(async (/** @type {Req} */ req) => {
     // 27 Dec 2026: one automatic AI request per opened stock, not two. While need-based AI is on, the trade plan's decision
     // (ai/tradedecision.js) is that request; the evidence desk's own read stays on its button. Switch need-based AI off and
     // this read runs by itself again, exactly as before.
@@ -2162,8 +2163,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return evidence.opened(evSym(req), { isOwner: req.user.role === "superadmin" });
   }));
   // "Ask the AI" on the board: a click
-  app.post("/api/admin/market/evidence/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), hWrap(async (req) => evidence.askNow(evSym(req), { isOwner: req.user.role === "superadmin" })));
-  app.put("/api/admin/market/evidence/ai", requireSuper, limiter(30, 15 * 60 * 1000), hWrap(async (req) => evidence.setAi(req.body || {}, req.user.email)));
+  app.post("/api/admin/market/evidence/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), hWrap(async (/** @type {Req} */ req) => evidence.askNow(evSym(req), { isOwner: req.user.role === "superadmin" })));
+  app.put("/api/admin/market/evidence/ai", requireSuper, limiter(30, 15 * 60 * 1000), hWrap(async (/** @type {Req} */ req) => evidence.setAi(req.body || {}, req.user.email)));
   app.post("/api/admin/market/evidence/train", requireSuper, limiter(6, 60 * 60 * 1000), hWrap(async () => startEvidence(() => evidence.train({ trigger: "you asked" }))));
   app.post("/api/admin/market/evidence/learn", requireSuper, limiter(12, 60 * 60 * 1000), hWrap(async () => startEvidence(() => evidence.learnDays({ trigger: "you asked" }))));
 
@@ -2188,26 +2189,26 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const stockResearch = new StockResearch({
     docs: store.docs,
     ai,
-    dossier: (symbol) => researchOf(symbol),
+    dossier: (/** @type {string} */ symbol) => researchOf(symbol),
     events: () => {
       const ex = expiryCal.view();
       return { expiries: (ex.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id }))), custom: [...autopilot.customEvents(), ...(autopilot.filedEvents ? autopilot.filedEvents() : [])] };
     },
-    history: (symbol) => stockHistory({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbol }),
+    history: (/** @type {string} */ symbol) => stockHistory({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbol }),
     now: opts.now,
     log: opts.log || console,
   });
   // The Advisor's and the Screener's AI review and your record on their stocks (28 Nov 2026): NVIDIA's free models by themselves (once per
   // page, index and session phase), a paid model only on a press; the record for the owner only.
   const pageReview = new PageReview({
-    ten: (group) => morningTen.brief({ group }), // 8 Dec 2026: the Ten at 8 AM's AI review (free by itself, paid on a press)
+    ten: (/** @type {string} */ group) => morningTen.brief({ group }), // 8 Dec 2026: the Ten at 8 AM's AI review (free by itself, paid on a press)
     docs: store.docs,
     ai,
     market,
     daypicks, // Stocks of the Day (29 Nov 2026): the list and its record in brief
     // /vdesk's market briefing (29 Nov 2026): the market only, never an account
     home: () => homeBrief({ market, setup, daypicks, social, expiries: () => expiryCal.view() }),
-    records: (symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
+    records: (/** @type {unknown} */ symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
     setup,
     // the Calendar (28 Nov 2026): the expiries of the next 30 days, the holidays ahead and your results by kind of day
     calendar: () => {
@@ -2219,13 +2220,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       // the days the whole market waits for (1 Jan 2027): the Budget, the RBI, the US Fed, and what the owner typed of that kind
       const typed = (typeof autopilot.customEvents === "function" ? autopilot.customEvents() : []).filter((e) => ["budget", "rbi", "fed"].includes(e.kind) && e.date >= today);
       const far = new Date(Date.parse(`${today}T00:00:00Z`) + 120 * 86400000).toISOString().slice(0, 10);
-      const clock12 = (hm) => (/^\d{1,2}:\d{2}$/.test(hm || "") ? `${Number(hm.split(":")[0]) % 12 || 12}:${hm.split(":")[1]} ${Number(hm.split(":")[0]) < 12 ? "AM" : "PM"}` : "");
+      const clock12 = (/** @type {string} */ hm) => (/^\d{1,2}:\d{2}$/.test(hm || "") ? `${Number(hm.split(":")[0]) % 12 || 12}:${hm.split(":")[1]} ${Number(hm.split(":")[0]) < 12 ? "AM" : "PM"}` : "");
       const policy = [...typed, ...policyDays({ from: today, to: far, typed })].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 5);
       return {
         today,
         policy: policy.map((p) => ({ date: p.date, kind: p.kind, title: p.title, time: clock12(p.time), what: p.kind === "budget" ? "smaller, no new trades" : p.kind === "rbi" ? "an ordinary day" : "after our close", advice: p.advice || "", daysAway: Math.round((Date.parse(`${p.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) })),
         // the next 30 days, and each exchange's next monthly expiry even when it falls a little later
-        expiries: all.filter((r) => !r.past && (r.date <= until || (ev.exchanges || []).some((e) => e.id === r.exchange && e.nextMonthly && e.nextMonthly.date === r.date && r.kind === "monthly"))).map(({ past, ...r }) => r),
+        expiries: all.filter((r) => !r.past && (r.date <= until || (ev.exchanges || []).some((e) => e.id === r.exchange && e.nextMonthly && e.nextMonthly.date === r.date && r.kind === "monthly"))).map((/** @type {{ past: unknown }} */ { past, ...r }) => r),
         holidays: (ns.upcoming || []).map((h) => ({ date: h.date, weekday: h.weekday, name: h.name, daysAway: h.daysAway })),
         stats: dayTypeStats({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], expiries: all }),
       };
@@ -2234,11 +2235,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     log: opts.log || console,
   });
   // The printable trading calendar (28 Nov 2026): one year day by day — NSE's closures, expiries, month-ends and the owner's events
-  app.get("/api/admin/calendar/year", requireAdmin, limiter(60, 60 * 1000), hWrap(async (req) => {
+  app.get("/api/admin/calendar/year", requireAdmin, limiter(60, 60 * 1000), hWrap(async (/** @type {Req} */ req) => {
     const now = opts.now ? opts.now() : Date.now();
     const thisYear = Number(new Date(now + 5.5 * 3600000).toISOString().slice(0, 4));
     // any year up to the latest one NSE has published (or next year): a newly published year opens by itself
-    const nseYears = (nseHolidays.snapshot() || {}).years || {};
+    const nseYears = nseHolidays.snapshot()?.years || {};
     const { max } = calendarYears({ thisYear, nseYears });
     const year = Math.min(max, Math.max(2014, Number(req.query.year) || thisYear));
     return calendarYear({
@@ -2254,20 +2255,20 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/calendar/years", requireAdmin, limiter(60, 60 * 1000), hWrap(async () => {
     const now = opts.now ? opts.now() : Date.now();
     const thisYear = Number(new Date(now + 5.5 * 3600000).toISOString().slice(0, 4));
-    return calendarYears({ thisYear, nseYears: (nseHolidays.snapshot() || {}).years || {}, sourceOf: nseCalendar.sourceOf });
+    return calendarYears({ thisYear, nseYears: nseHolidays.snapshot()?.years || {}, sourceOf: nseCalendar.sourceOf });
   }));
-  const reviewSyms = (q) => String(q || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9&._-]{1,25}$/.test(s)).slice(0, 600);
+  const reviewSyms = (/** @type {unknown} */ q) => String(q || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9&._-]{1,25}$/.test(s)).slice(0, 600);
   // Positions (28 Nov 2026): each trader's own account, so the trader's own Zerodha service is read and the review is kept per person
   // (a short fingerprint of the sign-in, never the address itself).
-  const whoOf = (req) => require("crypto").createHash("sha256").update(String(req.user.email || req.user.id || "")).digest("hex").slice(0, 12);
-  app.get("/api/admin/review/positions", requireTrader, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view("positions", { symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin", trading: req.trading, who: whoOf(req) })));
-  app.post("/api/admin/review/positions/ai", requireTrader, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse("positions", { provider: (req.body || {}).provider, model: (req.body || {}).model, trading: req.trading, who: whoOf(req), isOwner: req.user.role === "superadmin" })));
+  const whoOf = (/** @type {Req} */ req) => require("crypto").createHash("sha256").update(String(req.user.email || req.user.id || "")).digest("hex").slice(0, 12);
+  app.get("/api/admin/review/positions", requireTrader, limiter(120, 60 * 1000), hWrap(async (/** @type {Req} */ req) => pageReview.view("positions", { symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin", trading: req.trading, who: whoOf(req) })));
+  app.post("/api/admin/review/positions/ai", requireTrader, limiter(20, 60 * 60 * 1000), hWrap(async (/** @type {Req} */ req) => pageReview.analyse("positions", { provider: req.body?.provider, model: req.body?.model, trading: req.trading, who: whoOf(req), isOwner: req.user.role === "superadmin" })));
   // 8 Dec 2026 (the owner): the 7:30 AM analysis — NVIDIA's free models, then one paid request each trading morning (switchable)
   const morningAi =
     opts.morningAi ||
-    new MorningAI({ docs: store.docs, review: pageReview, ai, ten: () => morningTen.brief(), kiteOn: () => kiteOn(), isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+    new MorningAI({ docs: store.docs, review: pageReview, ai, ten: () => morningTen.brief(), kiteOn: () => kiteOn(), isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   if (opts.morningAiWatch !== false && opts.alertWatch !== false && !underTest) morningAi.start();
-  app.get("/api/admin/morning-ai", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => {
+  app.get("/api/admin/morning-ai", requireAdmin, limiter(120, 60 * 1000), hWrap(async (/** @type {Req} */ req) => {
     const v = morningAi.view();
     return req.user.role === "superadmin" ? v : { ...v, settings: { mode: v.settings.mode } };
   }));
@@ -2275,11 +2276,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     morningAi.run({ trigger: "you asked", press: true }).catch(() => {});
     return morningAi.view();
   }));
-  app.put("/api/admin/morning-ai/settings", requireOwner, limiter(30, 10 * 60 * 1000), hWrap(async (req) => morningAi.setSettings(req.body || {})));
-  app.get("/api/admin/review/:page", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view(String(req.params.page), { index: req.query.index, symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin" })));
-  app.post("/api/admin/review/:page/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse(String(req.params.page), { index: (req.body || {}).index, provider: (req.body || {}).provider, model: (req.body || {}).model, isOwner: req.user.role === "superadmin" })));
-  app.get("/api/admin/research/stock/:symbol", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => stockResearch.view(csSym(req), { isOwner: req.user.role === "superadmin" })));
-  app.post("/api/admin/research/stock/:symbol/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => stockResearch.analyse(csSym(req), { provider: (req.body || {}).provider, model: (req.body || {}).model, isOwner: req.user.role === "superadmin" })));
+  app.put("/api/admin/morning-ai/settings", requireOwner, limiter(30, 10 * 60 * 1000), hWrap(async (/** @type {Req} */ req) => morningAi.setSettings(req.body || {})));
+  app.get("/api/admin/review/:page", requireAdmin, limiter(120, 60 * 1000), hWrap(async (/** @type {Req} */ req) => pageReview.view(String(req.params.page), { index: req.query.index, symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin" })));
+  app.post("/api/admin/review/:page/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (/** @type {Req} */ req) => pageReview.analyse(String(req.params.page), { index: req.body?.index, provider: req.body?.provider, model: req.body?.model, isOwner: req.user.role === "superadmin" })));
+  app.get("/api/admin/research/stock/:symbol", requireAdmin, limiter(120, 60 * 1000), hWrap(async (/** @type {Req} */ req) => stockResearch.view(csSym(req), { isOwner: req.user.role === "superadmin" })));
+  app.post("/api/admin/research/stock/:symbol/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (/** @type {Req} */ req) => stockResearch.analyse(csSym(req), { provider: req.body?.provider, model: req.body?.model, isOwner: req.user.role === "superadmin" })));
   // "Check now": read the exchanges' lists this minute (a few megabytes of public data; no AI, no login)
   app.post("/api/admin/market/expiries/refresh", requireAdmin, limiter(12, 60 * 60 * 1000), hWrap(async () => {
     const r = await expiryCal.refresh({ trigger: "you asked" });
@@ -2291,7 +2292,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // the session in the database, and each evening learns what those readings add to the forecaster. It reads only; it asks no AI model.
   const recorder =
     opts.recorder ||
-    new Recorder({ market, docs: store.docs, universe: () => robot.universe(), horizon, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, costs: require("./market/costs") });
+    new Recorder({ market, docs: store.docs, universe: () => robot.universe(), horizon, playbook: ai.playbook, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, costs: require("./market/costs") });
   if (typeof recorder.model === "function") recorder.model(); // each stock's usual spread, as recorded so far, is in every cost from the start (market/costs.js useSpreads)
   horizon.flow = recorder; // the forecast shows the order book and open interest of the bar's close, and uses them once they are proven
   // The live-price update (server/nowcast.js, 8 Dec 2026): between bar closes the 5- and 15-minute forecast is updated with the price
@@ -2314,7 +2315,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // The option recorder (server/optrecorder.js, 4 Dec 2026): NIFTY and BANK NIFTY chains every minute, F&O stocks every five,
   // kept on the cold shelf so OI, PCR, implied volatility and max pain can be measured on the bench later. Reads quotes only.
   const optionRecorder =
-    opts.optionRecorder || new OptionRecorder({ market, docs: store.docs, universe: () => robot.universe(), isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+    opts.optionRecorder || new OptionRecorder({ market, docs: store.docs, universe: () => robot.universe(), isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   if (market.ticker && opts.recorderWatch !== false && opts.alertWatch !== false && !underTest) optionRecorder.start();
   app.get("/api/admin/option-recorder", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
     if (!req.query.symbol) return res.json(optionRecorder.status());
@@ -2332,7 +2333,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // the vault's status and the market-data downloads (bars and order-book tapes).
   const vault = opts.vault || new Vault({ docs: store.docs, dataDir, recorder, now: opts.now, log: opts.log || console });
   if (!vault.options) vault.options = optionRecorder; // the option tape's downloads (4 Dec 2026)
-  const vWrap = (fn) => async (req, res) => {
+  const vWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       await fn(req, res);
     } catch (err) {
@@ -2341,13 +2342,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       else res.end();
     }
   };
-  const sendFile = (res, name, type, body) => {
+  const sendFile = (/** @type {Response2} */ res, /** @type {string} */ name, /** @type {string} */ type, /** @type {string} */ body) => {
     res.set({ "Content-Type": type, "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" });
     res.send(body);
   };
-  const missing = (res, message = "There is nothing stored under that name.") => res.status(404).json({ error: "not_found", message });
+  const missing = (/** @type {Response2} */ res, /** @type {string} */ message = "There is nothing stored under that name.") => res.status(404).json({ error: "not_found", message });
   // a big download is written through gzip a piece at a time, so it never sits whole in memory
-  const gzStream = async (res, name, pieces) => {
+  const gzStream = async (/** @type {Response2} */ res, /** @type {string} */ name, /** @type {unknown} */ pieces) => {
     res.set({ "Content-Type": "application/gzip", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" });
     const gz = zlibLib.createGzip();
     gz.pipe(res);
@@ -2357,7 +2358,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/vault", requireSuper, limiter(60, 60 * 1000), vWrap(async (req, res) => res.json({ ...vault.status(), datasets: await vault.datasets(), recorder: recorder.status() })));
   app.get("/api/admin/vault/status", requireSuper, limiter(120, 60 * 1000), vWrap(async (req, res) => res.json(vault.status())));
   app.put("/api/admin/vault/settings", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     vault.setSettings({ auto: typeof b.auto === "boolean" ? b.auto : undefined, keep: Number.isInteger(b.keep) ? b.keep : undefined });
     res.json(vault.status());
   }));
@@ -2400,7 +2401,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   }));
   // the recorded tape: one session as a spreadsheet, or every session in one compressed file
   app.get("/api/admin/vault/tape.csv.gz", requireSuper, limiter(6, 10 * 60 * 1000), vWrap(async (req, res) => {
-    const dates = recorder.status().days.map((d) => d.date).concat(Object.keys(recorder._index().days)).filter((d, i, a) => a.indexOf(d) === i).sort();
+    const dates = recorder.status().days.map((/** @type {string} */ d) => d.date).concat(Object.keys(recorder._index().days)).filter((/** @type {string} */ d, /** @type {number} */ i, /** @type {number} */ a) => a.indexOf(d) === i).sort();
     await gzStream(res, "recorded-tape.csv.gz", (async function* pieces() {
       let first = true;
       for (const date of dates) {
@@ -2413,7 +2414,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   }));
   // the option tape: one session's chain summaries as a spreadsheet, or every session in one compressed file
   app.get("/api/admin/vault/options.csv.gz", requireSuper, limiter(6, 10 * 60 * 1000), vWrap(async (req, res) => {
-    const dates = optionRecorder.status().days.map((d) => d.date).sort();
+    const dates = optionRecorder.status().days.map((/** @type {string} */ d) => d.date).sort();
     await gzStream(res, "recorded-option-chains.csv.gz", (async function* pieces() {
       let first = true;
       for (const date of dates) {
@@ -2459,7 +2460,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const setupLab = opts.setupLabService || new SetupLab({ market, ai, docs: store.docs, now: opts.now, log: opts.log || console });
   scanner.edges = () => setupLab.edges();
   if (market.ticker && opts.setupLab !== false && opts.alertWatch !== false) setupLab.start();
-  const labWrap = (fn) => async (req, res) => {
+  const labWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -2469,7 +2470,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   app.get("/api/admin/setups", requireAdmin, limiter(120, 60 * 1000), labWrap(async () => ({ lab: setupLab.view(), knowledge: knowledge.all() })));
   // the whole knowledge base by area, or (?q=) the pages that answer a question best — the same search the AI uses
-  app.get("/api/admin/knowledge", requireAdmin, limiter(240, 60 * 1000), labWrap(async (req) => {
+  app.get("/api/admin/knowledge", requireAdmin, limiter(240, 60 * 1000), labWrap(async (/** @type {Req} */ req) => {
     const q = String(req.query.q || "").slice(0, 200);
     if (q.trim()) return { q, results: knowledge.search(q, { limit: 8 }) };
     const all = knowledge.all();
@@ -2485,8 +2486,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // The long daily history (server/longhistory.js, 4 Dec 2026): up to ten years of saved daily bars per NIFTY 100 stock, kept
   // filled once a day; the bench's trend layer (market/trendfc.js) is fitted and scored on it. Reads the market's own cache.
   const longHistory = opts.longHistoryService || new LongHistory({ market, universe: () => robot.universe(), now: opts.now, log: opts.log || console });
-  const bench = opts.benchService || new Bench({ docs: store.docs, history: () => robot.history, universe: () => robot.universe(), long: (symbol) => longHistory.days(symbol), longAt: () => longHistory.filledAt, wide: (symbol) => daily500.days(symbol), wideSymbols: () => (opts.benchWide === false ? [] : nifty500()), now: opts.now, log: opts.log || console });
-  const benchWrap = (fn) => async (req, res) => {
+  const bench = opts.benchService || new Bench({ docs: store.docs, history: () => robot.history, universe: () => robot.universe(), long: (/** @type {string} */ symbol) => longHistory.days(symbol), longAt: () => longHistory.filledAt, wide: (/** @type {string} */ symbol) => daily500.days(symbol), wideSymbols: () => (opts.benchWide === false ? [] : nifty500()), now: opts.now, log: opts.log || console });
+  const benchWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -2498,7 +2499,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // so what to keep, merge or hide rests on what is actually used.
   const usage = opts.usageService || new Usage({ docs: store.docs, now: opts.now, log: opts.log || console });
   app.post("/api/admin/usage/open", requireAdmin, limiter(600, 60 * 1000), (req, res) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     res.json({ counted: usage.open(typeof b.page === "string" ? b.page : "", typeof b.tab === "string" ? b.tab : "") });
   });
   app.get("/api/admin/usage", requireSuper, limiter(60, 60 * 1000), (req, res) => {
@@ -2540,13 +2541,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       if (v && v.available && v.charges) return { day: v.day, ...v.charges };
       const [p, trades] = await Promise.all([trading.positions(), trading.trades()]);
       const net = (p && p.net) || [];
-      const day = Math.round(net.reduce((a, x) => a + (Number.isFinite(x.m2m) ? x.m2m : Number.isFinite(x.pnl) ? x.pnl : 0), 0) * 100) / 100;
+      const day = Math.round(net.reduce((/** @type {number} */ a, x) => a + (Number.isFinite(x.m2m) ? x.m2m : Number.isFinite(x.pnl) ? x.pnl : 0), 0) * 100) / 100;
       const c = dayCharges({ trades, positions: net, day });
       return c ? { day, ...c } : null;
     },
     history: async () => {
       const days = analysis.list({}).slice(0, 31);
-      const sum = (f) => days.reduce((s, d) => s + (f(d.summary || {}) || 0), 0);
+      const sum = (/** @type {unknown} */ f) => days.reduce((s, /** @type {string} */ d) => s + (f(d.summary || {}) || 0), 0);
       let journal = null;
       try {
         const st = trading.journal.view({ from: (opts.now ? opts.now() : Date.now()) - 92 * 86400000 }).stats;
@@ -2554,7 +2555,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       } catch (_) {
         journal = null;
       }
-      return { last30: { days: days.length, net: sum((s) => s.net), profit: sum((s) => s.grossProfit), loss: sum((s) => s.grossLoss), charges: sum((s) => s.charges && s.charges.total), trades: sum((s) => s.trades) }, recentDays: days.slice(0, 7).map((d) => ({ date: d.date, net: d.summary && d.summary.net, trades: d.summary && d.summary.trades, score: d.score })), journal3m: journal };
+      return { last30: { days: days.length, net: sum((s) => s.net), profit: sum((s) => s.grossProfit), loss: sum((s) => s.grossLoss), charges: sum((s) => s.charges && s.charges.total), trades: sum((s) => s.trades) }, recentDays: days.slice(0, 7).map((/** @type {string} */ d) => ({ date: d.date, net: d.summary && d.summary.net, trades: d.summary && d.summary.trades, score: d.score })), journal3m: journal };
     },
     // the daily goal: today's P&L against the target and stop, and the giveback guard (read-only)
     goal: () => trading.disciplineStatus(),
@@ -2575,14 +2576,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // …and the engines the rest of DrishtiAI shows (5 Dec 2026), so TradeAI says what the Desk says: the call card (the prediction
   // layer, the measured level map, the range lines), the morning call with the opening forecast, the autopilot playbook, Stocks of
   // the Day and the calendar. All read Kite's prices with the desk's arithmetic; none asks a model or places an order.
-  ai.tradeai.desk.callcard = async (symbol) => ({ card: await callcards.card(symbol), live: callcards.live() });
-  ai.tradeai.desk.morning = async (symbol) => {
+  ai.tradeai.desk.callcard = async (/** @type {string} */ symbol) => ({ card: await callcards.card(symbol), live: callcards.live() });
+  ai.tradeai.desk.morning = async (/** @type {string} */ symbol) => {
     const [m, o] = await Promise.all([morning.view(symbol).catch(() => null), openForecast.view(symbol).catch(() => null)]);
     // the opening forecast without its history, walk-forward test and learning tables (the page has those)
     const open = o ? { available: o.available, target: o.target, phase: o.phase, final: o.final, reason: o.reason, current: o.current, preopen: o.preopen, todayOpen: o.todayOpen, last: o.last, scored: o.learning ? o.learning.scored : 0 } : null;
     return { morning: m ? { available: m.available, stage: m.stage, reason: m.reason, call: m.call || null, record: m.record || null } : null, open };
   };
-  ai.tradeai.desk.autopilot = async (symbol) => {
+  ai.tradeai.desk.autopilot = async (/** @type {string} */ symbol) => {
     const p = await autopilot.playbook(symbol);
     if (!p || !p.available) return p;
     return { available: true, symbol: p.symbol, date: p.date, open: p.open, last: p.last, lean: p.lean, regime: p.regime, script: p.script, scenarios: (p.scenarios || []).slice(0, 8).map((s) => ({ id: s.id, label: s.label, kind: s.kind, side: s.side, plan: s.plan, status: s.status, learned: s.learned })), events: p.events };
@@ -2595,7 +2596,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const learningFetch = opts.learningFetch !== undefined ? opts.learningFetch : process.env.NODE_TEST_CONTEXT ? null : globalThis.fetch;
   const learning = opts.learning || new LearningService({ docs: store.docs, fetchImpl: learningFetch, ai, now: opts.now, log: opts.log || console });
   if (opts.learningWatch !== false && opts.alertWatch !== false && learningFetch) learning.start();
-  const lWrap = (fn) => async (req, res) => {
+  const lWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -2604,13 +2605,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status(status).json({ error: err.code || "learning_failed", message: err.status ? err.message : "Vinaypedia could not do that just now." });
     }
   };
-  const noteId = (req) => String(req.params.id || "").replace(/[^a-f0-9]/gi, "").slice(0, 20);
+  const noteId = (/** @type {Req} */ req) => String(req.params.id || "").replace(/[^a-f0-9]/gi, "").slice(0, 20);
   app.get("/api/admin/learning", requireAdmin, limiter(240, 60 * 1000), lWrap(async (req) => learning.view(req.user)));
   app.post("/api/admin/learning/notes", requireAdmin, limiter(120, 10 * 60 * 1000), lWrap(async (req) => ({ note: learning.addNote(req.body || {}, req.user) })));
   app.put("/api/admin/learning/notes/:id", requireAdmin, limiter(240, 10 * 60 * 1000), lWrap(async (req) => ({ note: learning.updateNote(noteId(req), req.body || {}, req.user) })));
   app.delete("/api/admin/learning/notes/:id", requireAdmin, limiter(240, 10 * 60 * 1000), lWrap(async (req) => ({ removed: learning.removeNote(noteId(req), req.user) })));
   app.post("/api/admin/learning/refresh", requireAdmin, limiter(6, 10 * 60 * 1000), lWrap(async () => learning.refresh()));
-  app.post("/api/admin/learning/lessons", requireAdmin, limiter(20, 60 * 60 * 1000), lWrap(async (req) => ({ lesson: await learning.writeLesson(String((req.body || {}).area || "").slice(0, 80), { by: req.user.email }) })));
+  app.post("/api/admin/learning/lessons", requireAdmin, limiter(20, 60 * 60 * 1000), lWrap(async (req) => ({ lesson: await learning.writeLesson(String(req.body?.area || "").slice(0, 80), { by: req.user.email }) })));
   app.post("/api/admin/learning/digest", requireAdmin, limiter(10, 60 * 60 * 1000), lWrap(async (req) => ({ digest: await learning.writeDigest({ by: req.user.email }) })));
 
   /* ---------------------------------------------------------------- Market Academy (server/academy/) */
@@ -2626,26 +2627,26 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   // TradeAI's "playbook" reader: the knowledge base searched for the question, the desk's essentials, and
   // what each set-up has measured on this desk
-  ai.tradeai.desk.playbook = (query) => ({ found: knowledge.searchText(String(query || ""), { limit: 5, maxChars: 5000 }), essentials: knowledge.relevant({ question: String(query || "") }, 1500), measuredSetups: setupLab.brief() });
+  ai.tradeai.desk.playbook = (/** @type {string} */ query) => ({ found: knowledge.searchText(String(query || ""), { limit: 5, maxChars: 5000 }), essentials: knowledge.relevant({ question: String(query || "") }, 1500), measuredSetups: setupLab.brief() });
   ai.tradeai.desk.picks = async () => ({ ...picks.brief(), rsiExtremes: await picks.rsiExtremes().then((r) => (r.available ? { rule: r.rule, oversold: r.oversold.slice(0, 10), overbought: r.overbought.slice(0, 10) } : { available: false, reason: r.reason })).catch(() => null) });
-  ai.tradeai.desk.indices = (name) => indices.brief(/SENSEX|BSE/i.test(String(name || "")) ? "SENSEX" : "NIFTY");
-  const taWrap = (fn) => async (req, res) => {
+  ai.tradeai.desk.indices = (/** @type {string} */ name) => indices.brief(/SENSEX|BSE/i.test(String(name || "")) ? "SENSEX" : "NIFTY");
+  const taWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
       res.status(err.status || 400).json({ error: err.code || "tradeai_failed", message: err.message || "TradeAI failed." });
     }
   };
-  const who = (req) => (req.user && req.user.email) || "";
+  const who = (/** @type {Req} */ req) => (req.user && req.user.email) || "";
   // Who is asking (6 Dec 2026): their first name, for the answer's words; and — for a person the owner has given their OWN Zerodha
   // account — that account, read-only (positions, funds, pending orders). A superadmin reads the site's account as before; anyone
   // else reads no account at all. The account comes from the session and from nothing else.
-  const taPerson = (req) => {
+  const taPerson = (/** @type {Req} */ req) => {
     const name = String((req.user && req.user.name) || "").trim();
     const first = name.includes("@") ? "" : (name.split(/\s+/)[0] || "").replace(/[^\p{L}\p{M}'-]/gu, "").slice(0, 24);
     return { name: name.slice(0, 60), first };
   };
-  const taAccount = (req) => {
+  const taAccount = (/** @type {Req} */ req) => {
     if (req.user.role === "superadmin") return { account: null, own: false };
     try {
       const email = req.user.email;
@@ -2668,16 +2669,16 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       return { account: null, own: false };
     }
   };
-  const taScope = (req, fn) => {
+  const taScope = (/** @type {Req} */ req, /** @type {unknown} */ fn) => {
     const acc = taAccount(req);
     return ai.tradeai.as({ who: who(req), account: acc.account, person: taPerson(req) }, () => fn(acc));
   };
   /** 11 Dec 2026: is the order desk's half of this chat waiting for the owner (a question it asked, a card not yet pressed)? */
-  const soonOr = async (p, other, ms = 1500) => {
+  const soonOr = async (/** @type {Promise<unknown>} */ p, /** @type {number | null} */ other, /** @type {number} */ ms = 1500) => {
     const r = await ai.tradeai._within(p, ms);
     return r && r.__timeout ? other : r;
   };
-  const tradePending = async (req, convId) => {
+  const tradePending = async (/** @type {Req} */ req, /** @type {string} */ convId) => {
     try {
       if (!convId) return null;
       const side = await soonOr(ai.tradeai.tradeSide(convId, who(req)), null);
@@ -2694,7 +2695,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // 1 Jan 2027: an order typed here is not counted with the questions. The 31st message of ten busy minutes was refused ("Too many
   // attempts"), and it could be "exit now". The words go on to the order desk's own door; only what the analyst answers is counted below.
   const askLimit = limiter(60, 10 * 60 * 1000);
-  const toDesk = async (req, res, next) => {
+  const toDesk = async (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) => {
     try {
       const to = await deskFirst(req);
       if (to) res.json(to);
@@ -2703,8 +2704,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       next(); // the analyst's own path answers, as for any question
     }
   };
-  const deskFirst = async (req) => {
-    const b = req.body || {};
+  /** @returns {Promise<{ handoff: string, kind: string, why: string } | null>} */
+  const deskFirst = async (/** @type {Req} */ req) => {
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const text = String(b.text || "").trim();
     // 11 Dec 2026: one chat for everything. A COMMAND typed here (an order, a stop, the Trading switch, an alert…) is not
     // answered by the analyst: the page is told to take the same words to the order desk's own door (POST …/chattrade/message,
@@ -2715,7 +2717,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return d.to === "trade" ? { handoff: "trade", kind: d.kind, why: d.why } : null;
   };
   app.post("/api/admin/tradeai/ask", requireAdmin, limiter(600, 10 * 60 * 1000), toDesk, askLimit, taWrap(async (req) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const text = String(b.text || "").trim();
     const attachments = Array.isArray(b.attachments) ? b.attachments.map((x) => String(x).slice(0, 40)).slice(0, 8) : []; // files read by /tradeai/attach
     if (!text && !attachments.length) throw Object.assign(new Error("Ask a question."), { status: 400 });
@@ -2750,8 +2752,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // the sidebar's Desk cards: the latest card of each stock across your chats
   app.get("/api/admin/tradeai/cards", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.cards(who(req))));
   app.get("/api/admin/tradeai/convs/:id", requireAdmin, limiter(240, 60 * 1000), taWrap(async (req) => ai.tradeai.get(String(req.params.id), who(req))));
-  app.put("/api/admin/tradeai/convs/:id", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.rename(String(req.params.id), who(req), (req.body || {}).title)));
-  app.put("/api/admin/tradeai/convs/:id/pin", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.pin(String(req.params.id), who(req), (req.body || {}).pinned)));
+  app.put("/api/admin/tradeai/convs/:id", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.rename(String(req.params.id), who(req), req.body?.title)));
+  app.put("/api/admin/tradeai/convs/:id/pin", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.pin(String(req.params.id), who(req), req.body?.pinned)));
   app.delete("/api/admin/tradeai/convs/:id", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.remove(String(req.params.id), who(req))));
 
   /* ------------------------------------------------ liveness (deploy/watchdog.sh) */
@@ -2817,23 +2819,23 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       },
       delivery,
       events: () => autopilot.events({ days: 7 }),
-      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
       kiteOn,
       now: opts.now,
       log: opts.log || console,
     });
   // which stocks a study may look at on which day (server/members.js, 30 Dec 2026): the dated index lists, and for the months before
   // them the most traded stocks of that month, ranked on the daily bars above
-  const members = opts.membersService || new Members({ docs: store.docs, indexList: () => market.indexList, daily: (symbol) => daily500.days(symbol), universe: nifty500, now: opts.now, log: opts.log || console });
-  Object.assign(setupLab, { members, stored: (symbol) => wideHistory.bars(symbol) });
+  const members = opts.membersService || new Members({ docs: store.docs, indexList: () => market.indexList, daily: (/** @type {string} */ symbol) => daily500.days(symbol), universe: nifty500, now: opts.now, log: opts.log || console });
+  Object.assign(setupLab, { members, stored: (/** @type {string} */ symbol) => wideHistory.bars(symbol) });
   bench.members = members;
   daypicks.members = members;
   morningTen.members = members;
   // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
   const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
-  daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");
+  daypicks.oiWorth = (/** @type {string} */ kind) => oiStudy.worth(kind, "today");
   morningTen.flagOf = barOf;
-  morningTen.oiWorth = (kind) => oiStudy.worth(kind, "next");
+  morningTen.oiWorth = (/** @type {string} */ kind) => oiStudy.worth(kind, "next");
   // the three lists that pick stocks for a day, read as one: a stock has one status on every page, and where they disagree it has no rank
   const oneList = new OneList({ sources: [daypicks, morningTen, picks], session: () => morningTen.target(), now: opts.now, log: opts.log || console });
   for (const s of [daypicks, morningTen, picks]) s.oneList = oneList;
@@ -2841,7 +2843,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (opts.tenWatch !== false && opts.alertWatch !== false && !underTest) morningTen.start();
   live.watch("ten", () => morningTen.fingerprint());
   ai.tradeai.desk.ten = () => morningTen.brief(); // TradeAI reads the Ten at 8 AM as the Research tab shows it
-  const tenWrap = (fn) => async (req, res) => {
+  const tenWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -2876,7 +2878,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // (docs/architecture/26-risk-guardian.md). It ships in PAPER: everything is worked out and recorded, and nothing is sent.
   // Live is the owner's own switch with a typed confirmation; every order it then sends goes through the trading service
   // (the switch must be ON), and can only protect, tighten, cancel or close. It reads prices and stored bars; it asks no AI.
-  const rgHistory = async (symbol) => {
+  const rgHistory = async (/** @type {string} */ symbol) => {
     const own = robot.history && typeof robot.history.bars === "function" ? robot.history.bars(symbol) : [];
     return own && own.length ? own : wideHistory.bars(symbol);
   };
@@ -2893,14 +2895,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const rgFeeds = new GuardianFeeds({
     market,
     history: rgHistory,
-    optionIv: (symbol) => {
+    optionIv: (/** @type {string} */ symbol) => {
       try {
         return optionRecorder.history(symbol).atmIv;
       } catch (_) {
         return null;
       }
     },
-    calibration: (symbol) => riskGuardian.calibrationOf(symbol),
+    calibration: (/** @type {string} */ symbol) => riskGuardian.calibrationOf(symbol),
     marketProfile: () => rgCalibrator.marketProfile(),
     docs: store.docs,
     now: opts.now,
@@ -2913,21 +2915,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       feeds: rgFeeds,
       docs: store.docs,
       publish: () => live.publish("riskguardian", "guardian"),
-      notify: (text) => notifier.send(text, "risk"),
-      mail: ({ subject, text }) => (mailer.configured() ? mailer.send({ to: SUPERADMIN_EMAIL, subject, text }) : null),
-      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      notify: (/** @type {string} */ text) => notifier.send(text, "risk"),
+      mail: (/** @type {{ subject: unknown, text: string }} */ { subject, text }) => (mailer.configured() ? mailer.send({ to: SUPERADMIN_EMAIL, subject, text }) : null),
+      isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
       // the week's and the month's limits are the day trader's: a holding of months sold in between is neither their loss nor their gain
-      journalDays: ({ fromDay, toDay }) =>
-        trading.journal.days({ fromDay, toDay }).days.map((d) => {
+      journalDays: (/** @type {{ fromDay: string, toDay: string }} */ { fromDay, toDay }) =>
+        trading.journal.days({ fromDay, toDay }).days.map((/** @type {string} */ d) => {
           const held = (d.trips || []).filter((t) => !t.intraday && (t.exchange === "NSE" || t.exchange === "BSE"));
-          return { day: d.date, net: held.length ? Math.round((d.net - held.reduce((a, t) => a + t.net, 0)) * 100) / 100 : d.net };
+          return { day: d.date, net: held.length ? Math.round((d.net - held.reduce((/** @type {number} */ a, t) => a + t.net, 0)) * 100) / 100 : d.net };
         }),
       lease: tradingLease,
       now: opts.now,
       log: opts.log || console,
     });
   // every order placed through the desk passes the engine's pre-trade limits (it refuses only in Live; in Paper it warns)
-  trading.preTrade = (order, by) => riskGuardian.preTrade(order, by);
+  trading.preTrade = (/** @type {Order} */ order, /** @type {string} */ by) => riskGuardian.preTrade(order, by);
   // an entry's own stop is left to the Guardian while it is Live: it places its own, and two could both fire (trading/service.js _autoStop)
   trading.guardianLive = () => riskGuardian.settings().mode === "live";
   // the Exit Guard tells the Risk Guardian when it turns a resting stop into a closing order (and reads which stops are its)
@@ -2947,7 +2949,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       bestcast,
       setup,
       settings: () => autopilot.settings(),
-      events: async (symbol) => {
+      events: async (/** @type {string} */ symbol) => {
         const today = new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10);
         const ev = coreEventsOn(await autopilot.events({ days: 2, symbols: [symbol] }), today, symbol);
         if (ev.avoidNew) return { avoidNew: true, text: `${ev.top || "An announcement"} today: no new trade around it.` };
@@ -2958,11 +2960,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       docs: store.docs,
       now: opts.now,
       log: opts.log || console,
-      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
     });
   tradeCore.own = realFeedback; // the owner's own trades, in a line of their own beside the desk's record
   if (market.ticker && opts.tradeCoreWatch !== false && opts.alertWatch !== false && !underTest) tradeCore.start();
-  const coreWrap = (fn) => async (req, res) => {
+  const coreWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -2972,7 +2974,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   // whose account sizes the card: the owner's is the site's; a person with their own Zerodha account here gets theirs; anyone
   // else gets the card without a size (the account comes from the session and from nothing else)
-  const tradingOf = (req) => {
+  const tradingOf = (/** @type {Req} */ req) => {
     if (req.user.role === "superadmin") return trading;
     try {
       return accounts.tradingFor(req.user.email);
@@ -2990,13 +2992,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       paidOk: () => ai.modelChain().some((m) => !m.free),
       // has the AI helped? Its "take" calls against its "wait" and "avoid" calls, from the day the owner last pressed Resume
       verdict: () => {
-        const from = (store.docs.read("ai/need.json", null) || {}).judgedFrom || "";
+        const from = store.docs.read("ai/need.json", null)?.judgedFrom || "";
         const calls = tradeCore.calls({ days: 200 }).filter((c) => c.ai && c.date >= from);
         return aiVerdict(tradeCoreMath.review(calls).byAi);
       },
       // every paid request for trading counts, a press too (server/ai/engine.js)
       spent: ai.engine && typeof ai.engine.paidToday === "function" ? () => ai.engine.paidToday() : null,
-      onTrip: (why) => critical.add({ id: `ai-breaker:${Date.now()}`, kind: "notice", level: "warn", title: "Need-based AI stopped itself", body: `${why} Nothing automatic will be asked until you press Resume on the AI page.` }),
+      onTrip: (/** @type {string} */ why) => critical.add({ id: `ai-breaker:${Date.now()}`, kind: "notice", level: "warn", title: "Need-based AI stopped itself", body: `${why} Nothing automatic will be asked until you press Resume on the AI page.` }),
       now: opts.now,
       log: opts.log || console,
     });
@@ -3010,28 +3012,28 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     new TradeDecider({
       ai,
       gate: needGate,
-      attach: (id, d) => tradeCore.attachAi(id, d),
-      news: (symbol) => deskNews.briefFor(symbol),
-      nameOf: (symbol) => market.nameOf(symbol),
+      attach: (/** @type {string} */ id, /** @type {string} */ d) => tradeCore.attachAi(id, d),
+      news: (/** @type {string} */ symbol) => deskNews.briefFor(symbol),
+      nameOf: (/** @type {string} */ symbol) => market.nameOf(symbol),
       now: opts.now,
       log: opts.log || console,
     });
   // News & events for the stock open on the Desk (server/desknews.js): the exchange's own filings and today's headlines at
   // once and free (server/filings.js reads NSE's public feeds), the paid AI web search on need or on a press. Its event-risk
   // flag feeds the trade plan's grade; its lean is checked against the price 30 minutes later.
-  const outsideFetch = (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
+  const outsideFetch = /** @param {unknown} [given] */ (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
   filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
   autopilot.filed = () => filings.meetings(); // 30 Dec 2026: a stock's results day is known without typing it (market/events.js)
   // 31 Dec 2026: every results day seen is kept, and each evening the session that traded on it is set against the stock's usual day
-  filings.daysOf = (symbol) => (robot.universe().includes(symbol) ? longHistory.days(symbol) : null);
+  filings.daysOf = (/** @type {string} */ symbol) => (robot.universe().includes(symbol) ? longHistory.days(symbol) : null);
   autopilot.resultsSaid = () => filings.resultsRecord();
   // 31 Dec 2026: the order ticket itself says what makes today different for the stock (trading/service.js _nudges)
-  trading.dayFlags = (symbol) => {
+  trading.dayFlags = (/** @type {string} */ symbol) => {
     const sv = barOf(symbol);
     const fl = filings.forSymbol(symbol).flag;
     return [sv ? { level: "warn", text: sv.text } : null, fl && fl.level === "caution" ? { level: "warn", text: fl.text } : null].filter(Boolean);
   };
-  openForecast.dividendOn = (symbol, date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
+  openForecast.dividendOn = (/** @type {string} */ symbol, /** @type {string} */ date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
   if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();
   const deskNews =
     opts.deskNews ||
@@ -3042,15 +3044,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       social,
       market,
       // what the news need test reads: the trading core's newest card for the stock (two minutes old at most)
-      factsOf: (symbol) => {
+      factsOf: (/** @type {string} */ symbol) => {
         const card = tradeCore.lastCard(symbol);
         if (!card || !card.available) return null;
-        const f = card.facts || {};
+        /** @type {Partial<NonNullable<typeof card.facts>>} */ const f = card.facts || {};
         return { decisionNeeded: tradeNeed(card).need, changePct: f.changePct, usualPct: f.usualPct, volumePace: f.volumePace, event: card.event };
       },
       marketOpen: () => Boolean(market.status().marketHours),
-      onRead: (legacy) => ai.adoptNews(legacy),
-      background: (fn) => withPriority("background", fn),
+      onRead: (/** @type {unknown} */ legacy) => ai.adoptNews(legacy),
+      background: (/** @type {unknown} */ fn) => withPriority("background", fn),
       fetchImpl: outsideFetch(opts.newsFetch),
       docs: store.docs,
       now: opts.now,
@@ -3073,7 +3075,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   daypicks.raceTable = () => gradeLab.table();
   market.raceTable = () => gradeLab.table();
   // how the chance of reaching a level is corrected, from last night's check of the server's own bars (market/wall.js fitTouch)
-  let touch = { at: -Infinity, scale: 1, trust: undefined };
+  /** @type {{ at: number, scale: number, trust: undefined }} */ let touch = { at: -Infinity, scale: 1, trust: undefined };
   const lastNight = () => {
     const now = (opts.now || Date.now)();
     if (now - touch.at > 10 * 60000 || now < touch.at) {
@@ -3084,29 +3086,29 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   market.touchScale = () => lastNight().scale;
   market.callTrust = () => lastNight().trust; // the live call's own record
-  tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
+  tradeCore.newsOf = (/** @type {string} */ symbol) => deskNews.flagFor(symbol);
   tradeCore.onTick = async () => {
     if (typeof market.anchorGift === "function") await market.anchorGift().catch(() => {}); // 28 Dec 2026: GIFT and Nifty side by side before the close
     if (factory) factory.minute(); // 28 Dec 2026: at a deciding time, which stocks the set-ups on trial would trade
     if (sniper) await sniper.minute(); // 28 Dec 2026: open shots are looked after and ready ones graded, on this same minute
     return deskNews.scoreDue();
   };
-  tradeCore.decisionOf = (symbol) => tradeDecider.latest(symbol);
-  tradeCore.onNeed = (symbol, card, o) => tradeDecider.consider(symbol, card, o);
+  tradeCore.decisionOf = (/** @type {string} */ symbol) => tradeDecider.latest(symbol);
+  tradeCore.onNeed = (/** @type {string} */ symbol, /** @type {Card2} */ card, /** @type {{ holds: null, source: string }} */ o) => tradeDecider.consider(symbol, card, o);
   // a stock's or an index's symbol as the exchange writes it: letters, digits, "&", "-", "_" and single spaces, nothing else
   // (what is typed into the address never reaches a search or an AI brief as free text)
-  const coreSym = (req) => {
+  const coreSym = (/** @type {Req} */ req) => {
     const s = String(req.params.symbol || "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 30);
     if (!/^[A-Z0-9][A-Z0-9&_ -]*$/.test(s)) throw Object.assign(new Error("That is not a stock symbol."), { status: 400, code: "bad_symbol" });
     return s;
   };
   // before a press spends AI credit: with Zerodha connected, the symbol must be on its instrument list
-  const paidSym = async (req) => {
+  const paidSym = async (/** @type {Req} */ req) => {
     const s = coreSym(req);
     if (market.mode() === "kite" && !(await market.nameOf(s))) throw Object.assign(new Error(`${s} is not on the exchange's list.`), { status: 404, code: "unknown_symbol" });
     return s;
   };
-  const withAi = (card, symbol) => ({ ...card, aiState: { busy: tradeDecider.busy(symbol), ready: tradeDecider.ready(), on: needGate.settings().on } });
+  const withAi = (/** @type {CardOut} */ card, /** @type {string} */ symbol) => ({ ...card, aiState: { busy: tradeDecider.busy(symbol), ready: tradeDecider.ready(), on: needGate.settings().on } });
   app.get("/api/admin/market/core", requireAdmin, coreWrap((req) => tradeCore.board({ days: Math.min(200, Math.max(1, Number(req.query.days) || 30)), owner: req.user.role === "superadmin" })));
   app.get("/api/admin/market/core/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap(async (req) => withAi(await tradeCore.card(coreSym(req), { trading: tradingOf(req), ai: req.user.role === "superadmin", owner: req.user.role === "superadmin" }), coreSym(req))));
   // a press: the AI's decision on the plan as it stands now (a click, so the spend guard lets it through; it is on the meter)
@@ -3121,8 +3123,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/ai/need", requireAdmin, coreWrap(() => needGate.status()));
   app.put("/api/admin/ai/need", requireSuper, limiter(40, 15 * 60 * 1000), coreWrap((req) => needGate.setSettings(req.body || {}, req.user.email)));
   app.post("/api/admin/ai/need/resume", requireSuper, limiter(20, 15 * 60 * 1000), coreWrap((req) => needGate.resume(req.user.email)));
-  app.post("/api/admin/market/core/calls/:id/opened", requireSuper, limiter(120, 15 * 60 * 1000), coreWrap((req) => ({ call: tradeCore.opened(String(req.params.id).slice(0, 120), req.user.email, { paper: Boolean((req.body || {}).paper), qty: (req.body || {}).qty }) })));
-  const rgWrap = (fn) => async (req, res) => {
+  app.post("/api/admin/market/core/calls/:id/opened", requireSuper, limiter(120, 15 * 60 * 1000), coreWrap((req) => ({ call: tradeCore.opened(String(req.params.id).slice(0, 120), req.user.email, { paper: Boolean(req.body?.paper), qty: req.body?.qty }) })));
+  const rgWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -3132,35 +3134,35 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   const RG = "/api/admin/trading/risk-guardian";
   app.get(RG, requireSuper, limiter(600, 60 * 1000), rgWrap(async () => riskGuardian.state()));
-  app.get(`${RG}/record`, requireSuper, limiter(60, 60 * 1000), rgWrap(async (req) => riskGuardian.record({ limit: Number(req.query.limit) || 100 })));
-  app.get(`${RG}/audit`, requireSuper, limiter(60, 60 * 1000), rgWrap(async (req) => riskGuardian.audit({ limit: Number(req.query.limit) || 200 })));
+  app.get(`${RG}/record`, requireSuper, limiter(60, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => riskGuardian.record({ limit: Number(req.query.limit) || 100 })));
+  app.get(`${RG}/audit`, requireSuper, limiter(60, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => riskGuardian.audit({ limit: Number(req.query.limit) || 200 })));
   app.get(`${RG}/calibration`, requireSuper, limiter(60, 60 * 1000), rgWrap(async () => ({ status: rgCalibrator.status(), report: rgCalibrator.report() })));
   app.post(
     `${RG}/calibration/run`,
     requireSuper,
     limiter(6, 10 * 60 * 1000),
-    rgWrap(async (req) => {
-      const symbols = Array.isArray((req.body || {}).symbols) ? req.body.symbols.map((s) => String(s).toUpperCase()).filter((s) => /^[A-Z0-9][A-Z0-9&_.-]{0,39}$/.test(s)).slice(0, 50) : null;
+    rgWrap(async (/** @type {Req} */ req) => {
+      const symbols = Array.isArray(req.body?.symbols) ? req.body.symbols.map((s) => String(s).toUpperCase()).filter((s) => /^[A-Z0-9][A-Z0-9&_.-]{0,39}$/.test(s)).slice(0, 50) : null;
       // stored bars only: no network, no order, no AI. It runs behind this answer; the page reads the status.
       if (!rgCalibrator.running()) rgCalibrator.run({ trigger: req.user.email, symbols, budgetMs: 15 * 60000 }).catch((err) => console.error("[risk guardian] calibration:", err && err.message ? err.message : err));
       return { started: true, status: rgCalibrator.status() };
     })
   );
-  app.put(`${RG}/settings`, requireSuper, limiter(40, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: riskGuardian.setSettings(req.body || {}, req.user.email) })));
+  app.put(`${RG}/settings`, requireSuper, limiter(40, 10 * 60 * 1000), rgWrap(async (/** @type {Req} */ req) => ({ settings: riskGuardian.setSettings(req.body || {}, req.user.email) })));
   // Off / Paper / Live. Live is the owner's alone, with the typed words, and only while the Trading switch is ON
-  app.put(`${RG}/mode`, requireSuper, limiter(20, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: await riskGuardian.setMode(String((req.body || {}).mode || ""), { confirm: (req.body || {}).confirm, owner: Boolean(req.user.owner) }, req.user.email) })));
+  app.put(`${RG}/mode`, requireSuper, limiter(20, 10 * 60 * 1000), rgWrap(async (/** @type {Req} */ req) => ({ settings: await riskGuardian.setMode(String(req.body?.mode || ""), { confirm: req.body?.confirm, owner: Boolean(req.user.owner) }, req.user.email) })));
   // the Kill Switch: the owner's own press. Cancels every pending order, closes every position, switches the engine Off
   app.post(
     `${RG}/kill`,
     requireSuper,
     limiter(10, 60 * 1000),
-    rgWrap(async (req) => {
-      if ((req.body || {}).confirm !== "KILL") throw new GuardianError("The Kill Switch was not confirmed.", "unconfirmed");
+    rgWrap(async (/** @type {Req} */ req) => {
+      if (req.body?.confirm !== "KILL") throw new GuardianError("The Kill Switch was not confirmed.", "unconfirmed");
       return riskGuardian.kill(req.user.email);
     })
   );
-  app.post(`${RG}/halt/reset`, requireOwner, limiter(10, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: riskGuardian.resetHalt(req.user.email) })));
-  app.post(`${RG}/left/cancel`, requireSuper, limiter(10, 60 * 1000), rgWrap(async (req) => riskGuardian.cancelLeft(req.user.email)));
+  app.post(`${RG}/halt/reset`, requireOwner, limiter(10, 10 * 60 * 1000), rgWrap(async (/** @type {Req} */ req) => ({ settings: riskGuardian.resetHalt(req.user.email) })));
+  app.post(`${RG}/left/cancel`, requireSuper, limiter(10, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => riskGuardian.cancelLeft(req.user.email)));
 
   // ── Chat Trade (5 Dec 2026, docs/architecture/28-chat-trade.md): NSE intraday orders from the owner's typed words. The model
   // understands; validate.js decides; nothing is sent before the owner's press on a card. Trading OFF = the same flow, SIMULATED.
@@ -3187,14 +3189,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return nearIdeas({ bench: bench.view().rows || [], sides: { long: rec.longs, short: rec.shorts }, calls: today, rows: [...scanner.rows.values()], now: opts.now ? opts.now() : Date.now(), bar: barOf });
   };
   if (chatTrade.master && typeof chatTrade.master.barred === "function") {
-    notIntraday = (symbol) => chatTrade.master.barred(symbol);
+    notIntraday = (/** @type {string} */ symbol) => chatTrade.master.barred(symbol);
     setup.barOf = barOf;
     scanner.barOf = barOf;
     if (!underTest) setup.intraday = () => chatTrade.master.misList(); // read on the trade setup's clock, also on a day nobody opens Chat Trade
   }
   if (opts.chatTradeWatch !== false && opts.alertWatch !== false && !underTest) chatTrade.start();
   else chatTrade.manual();
-  const ctWrap = (fn) => async (req, res) => {
+  const ctWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -3214,26 +3216,26 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       trading,
       market,
       docs: store.docs,
-      group: (id) => watchboard._group(id),
+      group: (/** @type {string} */ id) => watchboard._group(id),
       suggest: () => {
         const rec = morningTen.list(new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10));
         return ((rec && rec.picks) || []).map((p) => p.symbol);
       },
       // a ready shot or an unprotected position: kept as a critical alert for every open page, and sent to the phone
-      tell: (a) => {
+      tell: (/** @type {number} */ a) => {
         critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });
         if (a.phone) Promise.resolve(notifier.send(`🎯 ${a.title}\n${a.text}\n(${BRAND.name})`, "alerts")).catch(() => {});
       },
       publish: () => live.publish("sniper", "state"),
       now: opts.now,
       log: opts.log || console,
-      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
     });
   if (market.ticker && opts.sniperWatch !== false && opts.alertWatch !== false && !underTest) sniper.start();
   // ── The set-up factory (28 Dec 2026, the owner: "automatic become best day by day"; report 39, 4d): every evening the set-ups on
   // trial get the new session on paper; every combination is searched again now and then; only what proves itself is announced.
   // It has no route of its own (the sniper's board carries its view), and sends no order.
-  const deepHistory = opts.deepHistoryService || new DeepHistory({ docs: store.docs, market, base: () => robot.history, universe: () => robot.universe(), hold: (t) => (ownerHours ? hours.downloadHold(t) : ""), now: opts.now, log: opts.log || console });
+  const deepHistory = opts.deepHistoryService || new DeepHistory({ docs: store.docs, market, base: () => robot.history, universe: () => robot.universe(), hold: (/** @type {unknown} */ t) => (ownerHours ? hours.downloadHold(t) : ""), now: opts.now, log: opts.log || console });
   factory =
     opts.setupFactory ||
     new SetupFactory({
@@ -3242,15 +3244,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       newest: () => (robot.history ? robot.history.status().fullTo : null),
       deep: () => deepHistory.status(),
       before: () => supervisor.lastSession(),
-      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
       wide: wideHistory, // 29 Dec 2026: the opening jump (market/openjump.js) reads the stocks outside the NIFTY 100
-      quotes: async (list) => {
-        const out = {};
-        for (let i = 0; i < list.length; i += 400) for (const [k, v] of Object.entries((await market._call((z) => z.quotes(list.slice(i, i + 400).map((x) => `NSE:${x}`)))) || {})) out[k.replace(/^NSE:/, "")] = v;
+      quotes: async (/** @type {unknown} */ list) => {
+        /** @type {Record<string, unknown>} */ const out = {};
+        for (let i = 0; i < list.length; i += 400) for (const [k, v] of Object.entries((await market._call((/** @type {number} */ z) => z.quotes(list.slice(i, i + 400).map((x) => `NSE:${x}`)))) || {})) out[k.replace(/^NSE:/, "")] = v;
         return out;
       },
-      exOn: (d) => filings.exOn(d), // 28 Dec 2026: an ex-dividend opening is no overnight fall
-      tell: (a) => {
+      exOn: (/** @type {string} */ d) => filings.exOn(d), // 28 Dec 2026: an ex-dividend opening is no overnight fall
+      tell: (/** @type {number} */ a) => {
         critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });
         if (a.phone) Promise.resolve(notifier.send(`🏭 ${a.title}\n${a.text}\n(${BRAND.name})`, "alerts")).catch(() => {});
       },
@@ -3260,17 +3262,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     });
   if (!opts.setupFactory) factory.members = members; // each past day on the stocks that counted that day
   // a filled entry whose stop is not at Zerodha: said on every page and on the phone, whoever sent the entry (chat or sniper)
-  chatTrade.onTrouble = (x) => {
+  chatTrade.onTrouble = (/** @type {unknown} */ x) => {
     critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });
     if (!x.simulated) Promise.resolve(notifier.send(`🛑 ${x.symbol} has no stop-loss\n${x.text}\n(${BRAND.name})`, "risk")).catch(() => {});
   };
 
   const SN = "/api/admin/market/sniper";
   app.get(SN, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => ({ ...(await sniper.view()), factory: factory.view() })));
-  app.put(`${SN}/settings`, requireSuper, limiter(60, 10 * 60 * 1000), ctWrap(async (req) => ({ settings: sniper.setSettings(req.body || {}) })));
-  app.post(`${SN}/:id/:action`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => {
+  app.put(`${SN}/settings`, requireSuper, limiter(60, 10 * 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ settings: sniper.setSettings(req.body || {}) })));
+  app.post(`${SN}/:id/:action`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => {
     const id = String(req.params.id).slice(0, 120);
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     if (req.params.action === "take") return sniper.take(id, b, req.user.email);
     if (req.params.action === "pass") return sniper.pass(id, String(b.kind || "ready").slice(0, 20));
     return sniper.act(id, req.params.action, req.user.email);
@@ -3278,21 +3280,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   const CT = "/api/admin/chattrade";
   app.get(`${CT}/status`, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => chatTrade.status()));
-  app.get(`${CT}/chats`, requireSuper, limiter(300, 60 * 1000), ctWrap(async (req) => ({ chats: chatTrade.chats(req.user.email) })));
-  app.get(`${CT}/chats/:id`, requireSuper, limiter(600, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.chat(req.params.id, req.user.email) })));
-  app.post(`${CT}/chats`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.newChat(req.user.email) })));
+  app.get(`${CT}/chats`, requireSuper, limiter(300, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ chats: chatTrade.chats(req.user.email) })));
+  app.get(`${CT}/chats/:id`, requireSuper, limiter(600, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ chat: chatTrade.chat(req.params.id, req.user.email) })));
+  app.post(`${CT}/chats`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ chat: chatTrade.newChat(req.user.email) })));
   // the ONLY door through which a chat turn starts: the signed-in owner's own typed words
   // 11 Dec 2026: the same door serves the one TradeAI chat. Sent with `conv` (a TradeAI conversation, "" for a new one), the
   // turn runs in the Chat Trade chat that conversation is linked to, and is told which stocks the conversation was about.
-  app.post(`${CT}/message`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => {
-    const b = req.body || {};
+  app.post(`${CT}/message`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => {
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const action = typeof b.action === "string" ? b.action.slice(0, 20) : ""; // a button (chattrade/engine.js QUICK_ACTIONS): no words to read
     const text = action ? (Object.prototype.hasOwnProperty.call(QUICK_ACTIONS, action) ? QUICK_ACTIONS[action].words : "") : String(b.text || "");
     let side = null;
     if (typeof b.conv === "string" && text.trim()) {
       // 1 Jan 2027: the conversation's record is only where the card is shown. An order (an exit) never waits for it: a chat deleted in
       // another window, or a database that is slow or away, starts a chat of its own instead of refusing the words
-      const open = (id) => soonOr(ai.tradeai.tradeSide(id, who(req), { text, temp: b.temp === true }), null);
+      const open = (/** @type {string} */ id) => soonOr(ai.tradeai.tradeSide(id, who(req), { text, temp: b.temp === true }), null);
       side = (await open(b.conv.slice(0, 40)).catch((err) => (err && err.code === "not_found" ? open("").catch(() => null) : null))) || { conv: null, title: "", chat: "", context: [] };
       try {
         if (side.chat) chatTrade.chat(side.chat, req.user.email);
@@ -3307,28 +3309,28 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return { ...out, conv: side.conv, title: side.title, trade };
   }));
   // the ONLY door through which a card is sent: the owner's press
-  app.post(`${CT}/cards/:id/confirm`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.confirm(req.params.id, { ack: (req.body || {}).ack === true }, req.user.email)));
-  app.post(`${CT}/cards/:id/cancel`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.cancelCard(req.params.id, req.user.email)));
-  app.post(`${CT}/cards/:id/edit`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.edit(req.params.id, req.body || {}, req.user.email)));
-  app.post(`${CT}/cards/:id/refresh`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => ({ card: await chatTrade.refresh(req.params.id) })));
-  app.post(`${CT}/kill`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (req) => chatTrade.kill(req.user.email, { confirm: (req.body || {}).confirm })));
-  app.post(`${CT}/unlock`, requireSuper, limiter(10, 10 * 60 * 1000), ctWrap(async (req) => {
-    if ((req.body || {}).confirm !== "UNLOCK") throw new ChatTradeError("Type UNLOCK to confirm.", "unconfirmed");
+  app.post(`${CT}/cards/:id/confirm`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.confirm(req.params.id, { ack: req.body?.ack === true }, req.user.email)));
+  app.post(`${CT}/cards/:id/cancel`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.cancelCard(req.params.id, req.user.email)));
+  app.post(`${CT}/cards/:id/edit`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.edit(req.params.id, req.body || {}, req.user.email)));
+  app.post(`${CT}/cards/:id/refresh`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ card: await chatTrade.refresh(req.params.id) })));
+  app.post(`${CT}/kill`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.kill(req.user.email, { confirm: req.body?.confirm })));
+  app.post(`${CT}/unlock`, requireSuper, limiter(10, 10 * 60 * 1000), ctWrap(async (/** @type {Req} */ req) => {
+    if (req.body?.confirm !== "UNLOCK") throw new ChatTradeError("Type UNLOCK to confirm.", "unconfirmed");
     return chatTrade.unlock(req.user.email);
   }));
-  app.post(`${CT}/eod/skip`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (req) => chatTrade.skipSquareOff(req.user.email)));
-  app.put(`${CT}/settings`, requireSuper, limiter(40, 10 * 60 * 1000), ctWrap(async (req) => ({ settings: chatTrade.setSettings(req.body || {}, req.user.email) })));
-  app.post(`${CT}/remember`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.remember(req.body || {}, req.user.email)));
-  app.delete(`${CT}/remember/:id`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.forgetAlias(req.params.id, req.user.email)));
+  app.post(`${CT}/eod/skip`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.skipSquareOff(req.user.email)));
+  app.put(`${CT}/settings`, requireSuper, limiter(40, 10 * 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ settings: chatTrade.setSettings(req.body || {}, req.user.email) })));
+  app.post(`${CT}/remember`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.remember(req.body || {}, req.user.email)));
+  app.delete(`${CT}/remember/:id`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.forgetAlias(req.params.id, req.user.email)));
   app.get(`${CT}/learning`, requireSuper, limiter(60, 60 * 1000), ctWrap(async () => ({ items: chatTrade.learning() })));
-  app.post(`${CT}/learning/:id/promote`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => ({ item: chatTrade.promote(req.params.id, (req.body || {}).on !== false, req.user.email) })));
-  app.delete(`${CT}/learning/:id`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.forget(req.params.id, req.user.email)));
-  app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.audit(Number(req.query.limit) || 200)));
+  app.post(`${CT}/learning/:id/promote`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => ({ item: chatTrade.promote(req.params.id, req.body?.on !== false, req.user.email) })));
+  app.delete(`${CT}/learning/:id`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.forget(req.params.id, req.user.email)));
+  app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (/** @type {Req} */ req) => chatTrade.audit(Number(req.query.limit) || 200)));
 
   // 8 Dec 2026: the NIFTY 100 history knows NSE's holidays (a weekday holiday is no session to download)
-  for (const h of [robot.history, wideHistory, indices.five]) if (h && !h.isTradingDay) h.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  for (const h of [robot.history, wideHistory, indices.five]) if (h && !h.isTradingDay) h.isTradingDay = (/** @type {string} */ d) => nseCalendar.isTradingDay(d);
   /** 8 Dec 2026: a duty's reason as it would be with Zerodha connected — shown as "blocked: waits for the Zerodha login". */
-  const kiteBlocked = (due) => () => {
+  const kiteBlocked = (/** @type {() => string} */ due) => () => {
     if (kiteOn()) return "";
     assumeKite = true;
     let r = "";
@@ -3342,14 +3344,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return r ? `waits for the Zerodha login: ${r}` : "";
   };
   /** 8 Dec 2026: the downloads still running that a learner should not learn half of. */
-  const downloadsBusy = (which) => () => {
+  const downloadsBusy = (/** @type {string[]} */ which) => () => {
     const b = [];
     try {
       // 31 Dec 2026: between 3:35 PM, when a session counts as over, and the download of its bars, the bench and Stocks of the Day learned
       // up to the day BEFORE, counted as that day's, and were not run again: every evening, a session behind
       const last = supervisor.lastSession();
       const evening = kiteOn() && istDay(supervisor.now()) === last && (supervisor.now() + 5.5 * 3600000) % 86400000 < 21 * 3600000;
-      const missing = (h) => (h && typeof h.stale === "function" ? h.stale(last).length : 0);
+      const missing = (/** @type {unknown} */ h) => (h && typeof h.stale === "function" ? h.stale(last).length : 0);
       if (evening && which.includes("nifty100") && robot.history && (robot.history.status().fullTo || last) < last) b.push(`the download of the 5-minute bars of ${last}`);
       if (evening && which.includes("daily") && missing(longHistory) > 10) b.push(`the download of the daily bars of ${last}`);
       if (which.includes("nifty100") && robot.history && robot.history.status().running) b.push("the NIFTY 100 5-minute top-up");
@@ -3369,7 +3371,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       log: opts.log || console,
       // nothing in the first 5 minutes after a start (none under the test runner unless a test asks)
       graceMs: opts.supervisorGraceMs !== undefined ? opts.supervisorGraceMs : process.env.NODE_TEST_CONTEXT ? 0 : 5 * 60000,
-      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
       stoppedPlainly,
       ...(ownerHours ? { quietFrom: hours.HEAVY_FROM, quietTo: hours.HEAVY_TO } : {}), // 8 Dec 2026: the owner's 7:45 AM
       duties: [
@@ -3758,8 +3760,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // the exchange's own monthly expiry dates, read at the start and every morning, in place of the rule (market/expiryday.js)
   const readExpiries = () => {
     try {
-      const nse = expiryCal.view().exchanges.find((x) => x.id === "NSE");
-      learnExpiries(((nse && nse.rows) || []).filter((r) => r.kind === "monthly" && r.status === "listed" && r.stocks > 0).map((r) => r.date));
+      const nse = expiryCal.view().exchanges.find((/** @type {Shape4} */ x) => x.id === "NSE");
+      learnExpiries(((nse && nse.rows) || []).filter((/** @type {Next} */ r) => r.kind === "monthly" && r.status === "listed" && r.stocks > 0).map((r) => r.date));
     } catch (_) {
       /* the rule stands */
     }
@@ -3770,8 +3772,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     now: opts.now,
     log: opts.log || console,
     lastSession: () => supervisor.lastSession(),
-    isTradingDay: (d) => nseCalendar.isTradingDay(d),
-    tell: (text) => notifier.send(`${text}\n(${BRAND.name})`, "dayReport"),
+    isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
+    tell: (/** @type {string} */ text) => notifier.send(`${text}\n(${BRAND.name})`, "dayReport"),
     checks: () => {
       const last = supervisor.lastSession();
       return [
@@ -3806,7 +3808,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           id: "promises",
           name: "Forecasts",
           read: () => {
-            const bad = ((dailyCheck.view().evening || {}).rows || []).filter((r) => r.verdict === "broken");
+            const bad = (dailyCheck.view().evening?.rows || []).filter((r) => r.verdict === "broken");
             return { ok: !bad.length, text: bad.length ? `${bad.map((r) => r.name).join(", ")} held less than promised lately` : "none broke its promise", fix: "Do not lean on it today" };
           },
         },
@@ -3816,11 +3818,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       readExpiries();
       const today = new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10);
       const mine = new Set(robot.universe());
-      const some = (list) => `${list.slice(0, 8).join(", ")}${list.length > 8 ? ` and ${list.length - 8} more` : ""}`;
-      const of = (kind) => filings.onDay(kind, today).filter((x) => mine.has(x));
+      const some = (/** @type {unknown} */ list) => `${list.slice(0, 8).join(", ")}${list.length > 8 ? ` and ${list.length - 8} more` : ""}`;
+      const of = (/** @type {string} */ kind) => filings.onDay(kind, today).filter((x) => mine.has(x));
       return [
         () => {
-          const e = (expiryCal.view().exchanges || []).filter((x) => x.next && x.next.date === today);
+          const e = (expiryCal.view().exchanges || []).filter((/** @type {Shape4} */ x) => x.next && x.next.date === today);
           return isMonthlyExpiry(today) ? EXPIRY_NOTE : e.length ? `Expiry today (${e.map((x) => `${x.id} ${x.next.kind}`).join(", ")})` : "";
         },
         () => gradeLab.news(),
@@ -3834,7 +3836,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     },
     promises: () => {
       const hdays = store.docs.items("horizon_days");
-      const cover = (h) => hdays.map((d) => ({ date: d.date, n: d.rows || 1, held: (((d.asShown || d.horizons || []).find((x) => x.h === h) || {}).coverage ?? NaN) * 100 }));
+      const cover = (/** @type {number} */ h) => hdays.map((d) => ({ date: d.date, n: d.rows || 1, held: ((d.asShown || d.horizons || []).find((/** @type {{ h: number, coverage: number }} */ x) => x.h === h)?.coverage ?? NaN) * 100 }));
       const w = bench.view();
       return [
         { id: "f15", name: "15-minute range", promise: 70, days: cover(3) },
@@ -3845,7 +3847,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       ];
     },
   });
-  horizon.promise = (id) => dailyCheck.promise(id);
+  horizon.promise = (/** @type {string} */ id) => dailyCheck.promise(id);
   callcards.wider = () => stretchOf(dailyCheck.promise("day"));
   // 8 Dec 2026: the owner's hours on the modules that download on their own clocks (minute bars after the close, the set-up
   // lab's 5-minute history, NSE's delivery files): from 3:45 PM on a trading day, never in market hours
@@ -3853,10 +3855,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // 8 Dec 2026 (additive): downloads say when they only wait for the Zerodha login; learners wait for the downloads they learn from
   if (Array.isArray(supervisor.duties)) {
     const KITE = new Set(["history", "long-history", "daily-500", "wide-history", "deep-history", "screener-history", "daypicks", "behaviour"]);
-    const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], "ten-groups": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"], "setup-factory": ["nifty100"] };
+    /** @type {Record<string, string[]>} */ const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], "ten-groups": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"], "setup-factory": ["nifty100"] };
     // Stocks of the Day: also behind when its model is older than the last finished session (its own clock retrains only in the
     // evening of a trading day the server was up for); a failed training is now recorded instead of swallowed
-    const dp = supervisor.duties.find((d) => d.id === "daypicks");
+    const dp = supervisor.duties.find((/** @type {Shape5} */ d) => d.id === "daypicks");
     if (dp && !dp.patched && typeof daypicks.model === "function") {
       const baseDue = dp.due;
       dp.due = () => {
@@ -3877,8 +3879,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       dp.patched = true;
     }
     // 8 Dec 2026: a Ten at 8 AM list prepared before the stock-group lists existed gets them, outside market hours
-    if (!supervisor.duties.some((d) => d.id === "ten-groups") && typeof morningTen.groupsBehind === "function") {
-      const i = supervisor.duties.findIndex((d) => d.id === "ten-night");
+    if (!supervisor.duties.some((/** @type {Shape5} */ d) => d.id === "ten-groups") && typeof morningTen.groupsBehind === "function") {
+      const i = supervisor.duties.findIndex((/** @type {Shape5} */ d) => d.id === "ten-night");
       supervisor.duties.splice(i >= 0 ? i + 1 : supervisor.duties.length, 0, {
         id: "ten-groups",
         name: "Ten at 8 AM: a ten for each stock group",
@@ -3889,8 +3891,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       });
     }
     // the morning call's evening learning had no catch-up: a missed evening (or a "not now" from the guard) waited a day
-    if (!supervisor.duties.some((d) => d.id === "morning-learn") && morning && typeof morning.behind === "function") {
-      const i = supervisor.duties.findIndex((d) => d.id === "daypicks");
+    if (!supervisor.duties.some((/** @type {Shape5} */ d) => d.id === "morning-learn") && morning && typeof morning.behind === "function") {
+      const i = supervisor.duties.findIndex((/** @type {Shape5} */ d) => d.id === "daypicks");
       supervisor.duties.splice(i >= 0 ? i : supervisor.duties.length, 0, {
         id: "morning-learn",
         name: "Morning call: evening learning",
@@ -3928,7 +3930,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (opts.supervisorWatch !== false && opts.alertWatch !== false && !underTest) supervisor.start();
   // every system that runs by itself, in one list: its schedule in words and whether it is on (for /vdesk → Automation)
   const automationSystems = () => {
-    const sys = (id, name, schedule, fn) => {
+    /** @returns {SysResult} */
+    const sys = (/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ schedule, /** @type {() => { state: string, detail: string }} */ fn) => {
       try {
         return { id, name, schedule, ...fn() };
       } catch (err) {
@@ -3936,12 +3939,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       }
     };
     const on = kiteOn();
-    const needs = (state, detail = "") => ({ state: on ? state : "needs-zerodha", detail });
+    const needs = (/** @type {string} */ state, /** @type {string} */ detail = "") => ({ state: on ? state : "needs-zerodha", detail });
     return [
       sys("zerodha", "Zerodha session", "You log in once each trading morning — Zerodha does not allow software to renew a session, so this is the one step that cannot be automatic", () => ({ state: on ? "on" : "needs-you", detail: on ? (typeof market.kiteState === "function" && market.kiteState().answering === false ? "Logged in, but Zerodha is not answering just now: prices may be old" : "Connected") : "Not connected: everything that needs live prices waits for your login" })),
       sys("horizon", "15-minute forecaster", "A forecast on every finished 5-minute bar; every evening at 3:40 PM it forecasts the whole NIFTY 100 day, is scored, then learns it; retrains every five weeks", () => {
         const b = horizon.board();
-        return needs(b.trained ? "on" : "learning", b.trained ? `learned to ${b.learning.lastDate}; model in use: ${(b.learning.contest || {}).name || "—"}` : "no usable model yet");
+        return needs(b.trained ? "on" : "learning", b.trained ? `learned to ${b.learning.lastDate}; model in use: ${b.learning.contest?.name || "—"}` : "no usable model yet");
       }),
       sys("ahead", "Early calls (reversal, momentum)", "On every finished 5-minute bar: will the move turn or carry on, is a large move or a quiet stretch coming, 5 and 15 minutes ahead; every call is kept and checked, and every evening at 3:45 PM the whole NIFTY 100 day is called, checked, then learned", () => {
         const b = ahead.board();
@@ -3950,7 +3953,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       }),
       sys("evidence", "Evidence desk (techniques, order book, world)", "On every finished 5-minute bar: 40 day-trading techniques (each weighed apart in a trend and in a range), the order book, open interest, the sector, GIFT NIFTY and the world weighed into one call for 5 and 15 minutes; every call and every reading is kept and checked, and every evening at 3:50 PM the whole NIFTY 100 day is called, checked, then learned. The AI is asked only about a stock you open, when needed", () => {
         const b = evidence.board();
-        const working = b.techniques.filter((t) => t.record[15].verdict === "works").length;
+        const working = b.techniques.filter((/** @type {BoardTechnique} */ t) => t.record[15].verdict === "works").length;
         return needs(b.trained ? "on" : "learning", b.trained ? `learned to ${b.learning.lastDate}; ${working} of ${b.techniques.length} techniques have a proven record here; AI reads today ${b.ai.usedToday} of ${b.ai.perDay}` : "no usable model yet (it trains after the forecaster)");
       }),
       sys("consensus", "Consensus forecast (5 and 15 minutes)", "On every finished 5-minute bar, for the stocks followed live: the forecaster, the evidence desk, the early calls and the order book blended into one level forecast; every forecast is checked 5 and 15 minutes later and the blend learns from it, leading only once its record beats the forecaster alone (no AI)", () => {
@@ -4007,7 +4010,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       }),
       sys("oistudy", "Open interest study", "Once a week it measures what the four open interest labels were followed by, the next day and in the rest of the day, against the other stocks. Labels that meant nothing are not counted", () => {
         const v = oiStudy.view();
-        const say = (x) => Object.entries(x.kinds).map(([k, z]) => `${k}: ${{ works: "a real lean", luck: "no more than chance", opposite: "the opposite", unknown: "not enough days" }[z.verdict]}`).join(", ");
+        const say = (/** @type {unknown} */ x) => Object.entries(x.kinds).map(([k, z]) => `${k}: ${{ works: "a real lean", luck: "no more than chance", opposite: "the opposite", unknown: "not enough days" }[z.verdict]}`).join(", ");
         if (v.error) return { state: "attention", detail: v.error };
         return v.at ? needs("on", `Next day (${v.next.days} days): ${say(v.next)}. Same day (${v.today.days} sessions): ${say(v.today)}`) : needs("learning", "the first reading comes after market hours");
       }),
@@ -4075,11 +4078,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       sys("analysis", "Trade Analysis day snapshot", "3:45 PM every trading day", () => needs("on")),
       sys("alerts", "Price alerts", "Checked every 15 seconds in market hours, with no page open", () => needs(alertWatch.status().running ? "on" : "off")),
       sys("ops", "The desk's own troubles", "On trading days, 7 AM to 11 PM: the login (8:30, 8:50, 9:10), silent prices, saves, disk space, learning, backups and the recorder. Told once in the app, on the phone and by e-mail when those are set up", () => ({ state: opsWatching ? "on" : "off", detail: opsWatch.status().map((x) => x.title).join("; ") })),
-      sys("calls-phone", "Calls and stops on the phone", "Every 15 s in the session, when Telegram or WhatsApp is set up: a watchlist call that turned long or short, a trigger touched (off until switched on), a position within a quarter of its risk from its stop. At most one a stock in 20 minutes, 12 a day of each kind", () => ({ state: callWatch.wanted("stops") || callWatch.wanted("calls") ? "on" : "off", detail: `${(callWatch.d.n || {}).stops || 0} stop and ${(callWatch.d.n || {}).calls || 0} call messages on the last day used` })),
+      sys("calls-phone", "Calls and stops on the phone", "Every 15 s in the session, when Telegram or WhatsApp is set up: a watchlist call that turned long or short, a trigger touched (off until switched on), a position within a quarter of its risk from its stop. At most one a stock in 20 minutes, 12 a day of each kind", () => ({ state: callWatch.wanted("stops") || callWatch.wanted("calls") ? "on" : "off", detail: `${callWatch.d.n?.stops || 0} stop and ${callWatch.d.n?.calls || 0} call messages on the last day used` })),
       sys("paper", "Paper trading (auto mode)", "Follows the desk's live call with play money by itself", () => ((typeof paper._state === "function" ? paper._state().auto : paper.status().auto) ? needs("on") : { state: "off", detail: "your switch, on the Paper page (play money only)" })),
       sys("vinaypedia", "Vinaypedia's official updates", "Every six hours: NSE circulars, SEBI, Zerodha Z-Connect and Varsity, RBI press releases — filed under the learning areas with no AI", () => {
         const st = learning.status();
-        const ok = st.sources.filter((x) => x.lastSuccessAt);
+        const ok = st.sources.filter((/** @type {StatusSource} */ x) => x.lastSuccessAt);
         if (!learningFetch) return { state: "off", detail: "not read on this server (no network)" };
         return { state: ok.length ? "on" : "standing-by", detail: ok.length ? `${st.updatesKept} updates kept · ${ok.length} of ${st.sources.length} sources read` : "the first read runs shortly after a start" };
       }),
@@ -4145,12 +4148,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // a missing Zerodha login. The hub only says "critical changed"; the page reads the list through its sign-in check.
   const critical = opts.critical || new CriticalAlerts({ docs: store.docs, now: opts.now, log: opts.log || console, flags, metrics, publish: () => live.publish("critical", "alert") });
   // the guardians' and the exit coach's popups (trading.notice): the ones that warn or alarm are kept
-  trading.onNotice = (n) => {
+  trading.onNotice = (/** @type {Shape6} */ n) => {
     if (n && (n.level === "danger" || n.level === "warn")) critical.add({ ...(n.kind === "no-stop" ? { id: `no-stop:${n.entry.orderId}`, kind: "no-stop" } : { kind: "notice" }), level: n.level, title: n.title, body: n.text, symbol: n.symbol });
   };
   // Zerodha's order updates on the market socket: rejections and stop-loss fills (and, quieter, other fills)
   if (market.ticker && typeof market.ticker.on === "function") {
-    market.ticker.on("text", (m) => {
+    market.ticker.on("text", (/** @type {{ type: string, data: Data }} */ m) => {
       if (!m || m.type !== "order" || !m.data) return;
       const open = flight && flight.slots ? [...flight.slots.values()].find((x) => x.symbol === m.data.tradingsymbol && (!m.data.product || x.product === m.data.product)) : null;
       const a = alertForOrder(m.data, open ? open.side : "");
@@ -4161,24 +4164,24 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   }
   {
     const lockWas = trading.onLock;
-    trading.onLock = (lock) => {
+    trading.onLock = (/** @type {{ kind: string, reason: string, at: string }} */ lock) => {
       critical.add({ id: `lock:${(lock && lock.at) || new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: "The risk guard locked the day", body: `${(lock && lock.reason) || ""} New trades are refused until tomorrow; exits and cancels still work.` });
       return typeof lockWas === "function" ? lockWas(lock) : null;
     };
     // 27 Dec 2026: the Loss Shield's lock, in its own words (a critical alert on every open page, and the owner's phone)
-    trading.onShield = (lock) => {
+    trading.onShield = (/** @type {ShieldLockNowOut} */ lock) => {
       const until = lock && lock.kind === "week" ? "until Monday" : "until tomorrow";
       critical.add({ id: `shield:${(lock && lock.kind) || "day"}:${new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: `The Loss Shield stopped new positions ${until}`, body: `${(lock && lock.reason) || ""} Closing what you hold still works, and each losing position is offered for closing in a popup.` });
       return notifier.send(`🛡️ Loss Shield: ${(lock && lock.reason) || ""}\nNo new position ${until}; exits and cancels still work. (${BRAND.name})`, "risk");
     };
     const discWas = trading.onDiscipline;
-    trading.onDiscipline = (e) => {
+    trading.onDiscipline = (/** @type {unknown} */ e) => {
       if (e) critical.add({ kind: e.level === "danger" ? "loss-limit" : "goal", level: e.level === "danger" ? "danger" : e.level === "success" ? "ok" : "warn", title: e.title, body: e.text });
       return typeof discWas === "function" ? discWas(e) : null;
     };
   }
   if (exitGuard && typeof exitGuard.on === "function") {
-    exitGuard.on("proposal", (v) => {
+    exitGuard.on("proposal", (/** @type {ViewOut} */ v) => {
       if (!v) return;
       critical.add({ id: `xg:${v.id}`, kind: "exit-proposal", level: "warn", symbol: v.symbol, paper: v.mode === "paper", title: `${v.symbol}: the Exit Guard proposes closing`, body: `${(v.events && v.events[0] && v.events[0].text) || "A closing order is proposed."} Open Positions to approve or decline it.` });
       // 28 Dec 2026: a losing position offered for closing also reaches the phone, for when no page is being looked at
@@ -4187,7 +4190,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   }
   if (typeof market.fireAlert === "function") {
     const fireWas = market.fireAlert.bind(market);
-    market.fireAlert = (id, last) => {
+    market.fireAlert = (/** @type {string} */ id, /** @type {number} */ last) => {
       const r = fireWas(id, last);
       if (r && r.first && r.alert) {
         const a = r.alert;
@@ -4197,12 +4200,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     };
   }
   app.get("/api/admin/alerts/critical", requireSuper, (req, res) => res.json({ ...critical.since(Number(req.query.after) || 0, Number(req.query.limit) || 100), seen: critical.seen(req.user.email), on: flags.on("criticalAlerts") }));
-  app.post("/api/admin/alerts/critical/seen", requireSuper, limiter(240, 60 * 1000), (req, res) => res.json({ seen: critical.markSeen(req.user.email, Number((req.body || {}).seq) || 0) }));
+  app.post("/api/admin/alerts/critical/seen", requireSuper, limiter(240, 60 * 1000), (req, res) => res.json({ seen: critical.markSeen(req.user.email, Number(req.body?.seq) || 0) }));
 
   // The warm start (server/warmup.js, switch "warmup"): what every page needs first, before the server says it is ready; the steps
   // that need Zerodha wait for its login (the owner is told) and run the moment it completes; again before 9:15 every trading day.
   warmup.flags = flags;
-  warmup.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  warmup.isTradingDay = (/** @type {string} */ d) => nseCalendar.isTradingDay(d);
   warmup.kite = () => market.kiteState();
   warmup.events = market.events || null;
   // the desk's own troubles (server/ops-watch.js), on the price alerts' timer: the bell, the phone, and e-mail when it is set up
@@ -4213,10 +4216,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     supervisor,
     dataDir,
     page: ADMIN_BASE,
-    isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d),
     now: opts.now,
     log: opts.log || console,
-    tell: async (x) => {
+    tell: async (/** @type {unknown} */ x) => {
       critical.add({ id: `ops:${x.id}:${x.at}`, kind: "ops", level: x.level, title: x.title, body: x.body, notify: !x.over });
       if (!notifier.on("ops")) return;
       await notifier.send(`${x.over ? "✅" : "⚠️"} ${x.title}\n${x.body}\n(${BRAND.name})`, "ops");
@@ -4226,7 +4229,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const opsWatching = Array.isArray(alertWatch.beside) && opts.opsWatch !== false && !underTest;
   if (opsWatching) alertWatch.beside.push(() => opsWatch.look());
   // the pre-market lean, kept before each open and checked after each close (server/worldlean.js): it weighs nothing until it is proven
-  const worldLean = opts.worldLean || new WorldLean({ forecast: () => market.marketForecast(), daily: (id, o) => market.indexDaily(id, o), docs: store.docs, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+  const worldLean = opts.worldLean || new WorldLean({ forecast: () => market.marketForecast(), daily: (/** @type {string} */ id, /** @type {unknown} */ o) => market.indexDaily(id, o), docs: store.docs, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   market.leanRecord = () => worldLean.record();
   if (Array.isArray(alertWatch.beside) && opts.worldLean !== false && !underTest) alertWatch.beside.push(() => worldLean.look());
   // for the trader away from the screen (server/call-watch.js): a call that turned, a trigger touched, a position near its stop
@@ -4235,8 +4238,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     isOpen: nseOpen,
     now: opts.now,
     log: opts.log || console,
-    wanted: (kind) => notifier.on(kind) && market.mode() === "kite" && (notifier.status().configured || (whatsapp.status().configured && whatsapp.status().enabled)),
-    send: (text, kind) => notifier.send(text, kind),
+    wanted: (/** @type {string} */ kind) => notifier.on(kind) && market.mode() === "kite" && (notifier.status().configured || (whatsapp.status().configured && whatsapp.status().enabled)),
+    send: (/** @type {string} */ text, /** @type {string} */ kind) => notifier.send(text, kind),
     // the Watchlist's own calls, kept and refreshed at its own pace (one stock at a time) also while no page is open
     calls: () => withPriority("background", async () => {
       const list = market.watchlist().slice(0, 60);
@@ -4246,8 +4249,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         return [s, watchboard._liveShown(s)];
       }));
     }),
-    prices: (s, since) => {
-      const pts = market.ticker ? market.ticker.recent(market._token(s)).filter(([at]) => at >= since).map(([, p]) => p) : [];
+    prices: (/** @type {string} */ s, /** @type {number} */ since) => {
+      const pts = market.ticker ? market.ticker.recent(market._token(s)).filter((/** @type {unknown[]} */ [at]) => at >= since).map((/** @type {unknown[]} */ [, p]) => p) : [];
       return pts.length ? { last: pts[pts.length - 1], high: Math.max(...pts), low: Math.min(...pts) } : null;
     },
     // the stop resting at Zerodha when there is one, else the Risk Guardian's own; the exit coach's while the Risk Guardian is off
@@ -4262,14 +4265,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   callWatch.callWord = () => liveStanding().text.replace(/^such calls (have )?/, "");
   notifier.callsProven = () => liveStanding().act;
   if (Array.isArray(alertWatch.beside) && opts.callWatch !== false && !underTest) alertWatch.beside.push(() => callWatch.look().catch(() => {}));
-  warmup.alert = (a) => {
+  warmup.alert = (/** @type {number} */ a) => {
     if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
     critical.add(a);
     Promise.resolve()
       .then(() => notifier.send(`🔑 ${a.title}\n${a.body}\n(${BRAND.name})`, "risk"))
       .catch(() => {});
   };
-  const positionSymbols = (p) => [...new Set(((p && p.net) || []).filter((x) => Number(x.quantity) !== 0 && x.exchange !== "NFO").map((x) => x.tradingsymbol))];
+  const positionSymbols = (/** @type {CopyOut} */ p) => [...new Set(((p && p.net) || []).filter((/** @type {CopyNetRow} */ x) => Number(x.quantity) !== 0 && x.exchange !== "NFO").map((/** @type {CopyNetRow} */ x) => x.tradingsymbol))];
   warmup.steps = [
     {
       id: "kite-session",
@@ -4329,12 +4332,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   ];
   // The warm tier (server/warmtier.js, switch "warmTier", OFF by default): the screener universe streamed and kept up to date tick by
   // tick, one numbered delta a second. Started when the switch is on and Zerodha is connected; stopped when the switch goes off.
-  const warmTier = opts.warmTier || new WarmTier({ market, flags, metrics, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  const warmTier = opts.warmTier || new WarmTier({ market, flags, metrics, now: opts.now, log: opts.log || console, isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d) });
   const warmTierFollow = () => {
     if (flags.on("warmTier") && market.mode() === "kite") warmTier.start().catch((err) => (opts.log || console).warn(`[warm tier] ${err && err.message ? err.message : err}`));
     else if (!flags.on("warmTier") && warmTier.state === "on") warmTier.stop();
   };
-  flags.watch((name) => name === "warmTier" && warmTierFollow());
+  flags.watch((/** @type {string} */ name) => name === "warmTier" && warmTierFollow());
   if (market.events && typeof market.events.on === "function") market.events.on("kite", () => setTimeout(warmTierFollow, 100));
   app.get("/api/admin/market/warm", requireAdmin, limiter(240, 60 * 1000), (req, res) => res.json(warmTier.snapshot()));
   app.get("/api/admin/market/warm/stream", requireAdmin, (req, res) => {
@@ -4344,7 +4347,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     line.send("retry: 3000\n\n");
     const last = Number.parseInt(req.headers["last-event-id"] || req.query.last || "0", 10) || 0;
     const missed = last ? warmTier.since(last) : null;
-    const send = (d) => line.send(`id: ${d.seq}\nevent: delta\ndata: ${JSON.stringify(d)}\n\n`);
+    const send = (/** @type {string} */ d) => line.send(`id: ${d.seq}\nevent: delta\ndata: ${JSON.stringify(d)}\n\n`);
     if (missed) missed.forEach(send);
     else line.send(`event: snapshot\ndata: ${JSON.stringify(warmTier.snapshot())}\n\n`);
     off = warmTier.watch(send);
@@ -4435,8 +4438,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
   live.watch("alerts", () => market.alerts());
   live.watch("robot", () => {
-    const st = robot.s || {};
-    const rec = robot.rec || {};
+    /** @type {Partial<NonNullable<typeof robot.s>>} */ const st = robot.s || {};
+    /** @type {Partial<NonNullable<typeof robot.rec>>} */ const rec = robot.rec || {};
     return [robot.settings && robot.settings().on, (st.open || []).map((p) => `${p.symbol}:${p.qty}`), (st.log || [])[0] || null, Object.keys(rec.trades || {}).length, (rec.decisions || []).slice(-1)[0] || null, st.learned];
   });
   live.watch("horizon", () => horizon.fingerprint());
@@ -4444,7 +4447,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("evidence", () => evidence.fingerprint());
   live.watch("automation", () => {
     const st = supervisor.status();
-    return [st.running && st.running.id, st.behind, st.events[0] && st.events[0].at, st.duties.map((d) => d.state)];
+    return [st.running && st.running.id, st.behind, st.events[0] && st.events[0].at, st.duties.map((/** @type {StatusDuty} */ d) => d.state)];
   });
   live.watch("data", () => [recorder.fingerprint(), vault.fingerprint()]);
   live.watch("accounts", () => accounts.fingerprint());
@@ -4530,7 +4533,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     app.use(
       express.static(buildDir, {
         index: false,
-        setHeaders(res, file) {
+        setHeaders(/** @type {Response2} */ res, /** @type {string} */ file) {
           const hashed = file.includes(`${path.sep}static${path.sep}`);
           res.set("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "public, max-age=3600");
           // 7 Dec 2026: a page, the live connection's worker and the app manifest have fixed names, so a browser must ask
@@ -4558,7 +4561,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     };
     // the address the preview points at: the configured public origin, else this request's host
     // (https unless it is a development machine, since nginx may hand us plain http)
-    const previewOrigin = (req) => {
+    const previewOrigin = (/** @type {Req} */ req) => {
       if (env.PUBLIC_ORIGIN) return String(env.PUBLIC_ORIGIN).replace(/\/$/, "");
       const host = String(req.get("host") || "").replace(/[^A-Za-z0-9.:[\]-]/g, "").slice(0, 255);
       if (!host) return "https://vinaytiwari.org";
@@ -4589,7 +4592,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   // JSON errors from the body parser etc.
   // eslint-disable-next-line no-unused-vars
-  app.use((err, req, res, next) => {
+  app.use((err, /** @type {Req} */ req, /** @type {Response2} */ res, /** @type {NextFunction} */ next) => {
     const status = err.status || 500;
     if (status >= 500) console.error("[server]", err);
     res.status(status).json({ error: status === 400 ? "bad_request" : "server_error", message: status === 400 ? "Bad request." : "Something went wrong." });
@@ -4659,3 +4662,67 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 module.exports = {
   budget,
   logSafe, createApp, isLocalHost };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ahead").Ahead>} Ahead2 */
+/** @typedef {InstanceType<typeof import("./bestcast").Bestcast>} Bestcast2 */
+/** @typedef {InstanceType<typeof import("./consensus").Consensus>} Consensus2 */
+/** @typedef {InstanceType<typeof import("./daypicks").DayPicks>} DayPicks2 */
+/** @typedef {InstanceType<typeof import("./evidence").Evidence>} Evidence2 */
+/** @typedef {InstanceType<typeof import("./filings").Filings>} Filings2 */
+/** @typedef {InstanceType<typeof import("./horizon").Horizon>} Horizon2 */
+/** @typedef {InstanceType<typeof import("./index-history").IndexHistory>} IndexHistory2 */
+/** @typedef {InstanceType<typeof import("./market/delivery").DeliveryStore>} DeliveryStore2 */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService2 */
+/** @typedef {InstanceType<typeof import("./setupfactory").SetupFactory>} SetupFactory2 */
+/** @typedef {InstanceType<typeof import("./sniper").Sniper>} Sniper2 */
+/** @typedef {InstanceType<typeof import("./whatsapp").WhatsAppService>} WhatsAppService2 */
+/** @typedef {import("./evidence").BoardTechnique} BoardTechnique */
+/** @typedef {import("./learning/service").StatusSource} StatusSource */
+/** @typedef {import("./market/standing").StandingOut} StandingOut */
+/** @typedef {import("./market/tradecore").PlanOfOut} PlanOfOut */
+/** @typedef {import("./social/extract").EnrichOut} EnrichOut */
+/** @typedef {import("./supervisor").StatusDuty} StatusDuty */
+/** @typedef {import("./tradecore").CardOut} CardOut */
+/** @typedef {import("./trading/exitguard").ViewOut} ViewOut */
+/** @typedef {import("./trading/journal").DaysDay} DaysDay */
+/** @typedef {import("./trading/journal").Trip} Trip */
+/** @typedef {import("./trading/readcache").CopyNetRow} CopyNetRow */
+/** @typedef {import("./trading/readcache").CopyOut} CopyOut */
+/** @typedef {import("./trading/service").ShieldLockNowOut} ShieldLockNowOut */
+/** @typedef {import("./types/http").Handler} Handler */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("./watchboard").LastOfOut} LastOfOut */
+/** @typedef {import("express").NextFunction} NextFunction */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ dataDir: string, buildDir: string, env: Record<string, string>, google: () => { authUrl: Function, exchange: Function }, holidayFetch: () => Promise<void>, marketFetch: (url: string, init?: Init) => Promise<FetchImpl>, marketWs: Function, marketGaps?: { quote: number, historical: number, other: number }, now: () => number, log: Log, aiFetch: () => Promise<void>, alertWatch?: boolean, tradeCoreWatch?: boolean, warmup?: boolean }} Opts */
+/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
+/** @typedef {{ email: string, addedBy?: string, addedAt?: string, role?: string, madeSuperBy?: string, madeSuperAt?: string }} Shape */
+/** @typedef {{ method?: string, by?: string, known?: boolean, what?: string }} Extra */
+/** @typedef {{ id: string, type: string, sourceId: string, sourceLabel: string, title: string, link: string, text: string, author: string, at: string, seenAt: string, metrics: Metrics | null, rules: EnrichOut }} Item */
+/** @typedef {{ last: number, bid: number | null, ask: number | null, unit: number, rsi1: number, peak: Peak | null, pnl?: number, gainPct?: number, trough?: Peak, givebackPct?: number | null, minutesIn?: number, minutesToSquareOff?: number, vwap?: number, vsVwapPct?: number, move3Pct?: number, book?: Book | null, pulse?: Pulse | null }} Metrics */
+/** @typedef {{ price: number, at: number, clock: string, gainPct: number, pnl: number }} Peak */
+/** @typedef {{ pressure: number, label: string, buyersPct: number, delta60: undefined, lean: string, wall: null, spread: number }} Book */
+/** @typedef {{ score: number, lean: string, low: number, high: number }} Pulse */
+/** @typedef {{ id: string, at: number, exchange: string, symbol: string, side: string, product: string, type: string, qty: number, limit: number | null, trigger: number | null, shown: number | null, last: number | null, opens: boolean }} Shape2 */
+/** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, type: string, price: number | null, trigger: number | null, refPrice: number | null }} Order */
+/** @typedef {{ symbol: string, at: string, available: boolean, reason: string, core: CoreRow[], rule: string, grade: string, action: string, score: number, max: number, headline: string, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[], state: string, stand: StandingOut, side: string, last: number, facts: Facts, setup: string | null, losing: null, alone: boolean, setupsNote: string, plan: PlanOfOut, odds: Odds, size: Size, gate: { allowed: boolean, reasons: { level: string, text: string }[] }, clock: Clock, event: string | null, ai: null, callId: string, record: RecordT, management: { tradingOn: boolean, guardian: string, exitGuard: boolean }, ticket: Ticket, margin: null }} Card2 */
+/** @typedef {{ id: string, name: string, what: string, proof: string, why: string }} CoreRow */
+/** @typedef {{ volumePace: number, rangeUsedPct: number, vsVwapPct: number, changePct: number, gapPct: number, usualPct: number, rsi5: number | null, marketLean: number, dailyTrend: string, rr: number, spreadR: number | null, chaseR: number }} Facts */
+/** @typedef {{ target: number, stop: number, neither: number, need: number, costRs: number, setup: string | null }} Odds */
+/** @typedef {{ qty: number, value: number, riskRs: number, charges: number, atTarget: number, atStop: number, rrAfterCosts: number, capital: number, capitalFrom: string, riskPct: number }} Size */
+/** @typedef {{ minsToSquareOff: number, squareOffClock: string, minsToCutoff: number, bucket: string }} Clock */
+/** @typedef {{ setup: string | null, grade: string | null, gradesNote: string, settled: number, own: string }} RecordT */
+/** @typedef {{ symbol: string, exchange: string, side: string, product: string, type: string, quantity: number, price: number, tick: number, plan: Plan, proven: boolean, note: string }} Ticket */
+/** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan */
+/** @typedef {{ id: string, main: string, weekday: string, fromList: boolean, listedTo: null, next: Next, nextMonthly: Next, rows: Next[] }} Shape4 */
+/** @typedef {{ exchange: string, date: string, day: string, kind: string, what: string, indices: string[], stocks: number, status: string, nominal: string, moved: boolean, why: string, uncertain: boolean, past: boolean, daysLeft: number }} Next */
+/** @typedef {{ id: string, name: string, what: string, quietOnly?: boolean, due: () => string, run: () => Promise<unknown>, every?: number, patched?: boolean, maxMs?: number, light?: boolean }} Shape5 */
+/** @typedef {{ level: string, title: string, text: string, symbol: string, at: string, kind?: string, entry: Entry, seq: number, placed?: { orderId: string, entryId: string, quantity: number } }} Shape6 */
+/** @typedef {{ orderId: string, exchange: string, symbol: string, side: string, product: string, quantity: number, of: number, stop: number | null, from: string, named: boolean, auto?: boolean }} Entry */
+/** @typedef {{ order_id: string, parent_order_id?: null, status: string, status_message?: string, variety?: string, exchange?: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product?: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price?: number, trigger_price?: number, average_price?: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string }} Data */
+/** @typedef {NonNullable<ReturnType<typeof createApp>>} CreateAppOut */
+/** @typedef {{ email: string, emailVerified: boolean, name: string, picture: string, nonce: string }} Profile */
+/** @typedef {{ id: string, name: string, schedule: string, state: string, detail: string }} SysResult */

@@ -20,8 +20,8 @@
 const DOC = "ai/shared-research.json";
 const MAX = 400;
 // how long a finding of each feature counts as fresh, in minutes
-const TTL_MIN = { picks: 30, scanner: 15, exit: 12, "exit-levels": 45, tradeai: 30, "ensemble-live": 20, "ensemble-research": 720, decision: 30, coach: 15, copilot: 10, research: 720, strategist: 240 };
-const LABEL = {
+/** @type {Record<string, number>} */ const TTL_MIN = { picks: 30, scanner: 15, exit: 12, "exit-levels": 45, tradeai: 30, "ensemble-live": 20, "ensemble-research": 720, decision: 30, coach: 15, copilot: 10, research: 720, strategist: 240 };
+/** @type {Record<string, string>} */ const LABEL = {
   picks: "Top 10 (Research)",
   scanner: "Live scanner (Research)",
   exit: "Exit advisor (Live board)",
@@ -38,15 +38,15 @@ const LABEL = {
 // findings that speak of the owner's own positions: shown to the owner only
 const PRIVATE = new Set(["exit", "exit-levels", "coach", "tradeai"]);
 // AI Live and AI Research read the owner's cash and position when the owner starts them (`own`); one kept before that was marked counts as such
-const ownersOnly = (x) => PRIVATE.has(x.feature) || (/^ensemble-/.test(x.feature) && x.own !== false);
+const ownersOnly = (/** @type {PublishOut} */ x) => PRIVATE.has(x.feature) || (/^ensemble-/.test(x.feature) && x.own !== false);
 // features that publish their own findings (after their own checks): the Engine does not capture these
 const OWN = new Set(["exit-levels", "picks", "scanner"]);
 const TEXT_KEYS = ["headline", "summary", "answer", "reason", "verdict", "thesis", "rationale", "note", "brief", "view", "text"];
 const TAG_KEYS = ["action", "bias", "stance", "lean", "direction", "decision", "call", "side", "confidence", "conviction", "outlook"];
 const FACT_KEYS = ["entry", "stop", "stopLoss", "stop_loss", "target", "target1", "target2", "exit_price", "exitPrice", "support", "resistance", "invalidation"];
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const plain = (x, n) =>
+const { num } = require("../figures");
+const plain = (/** @type {string} */ x, /** @type {number} */ n) =>
   String(x == null ? "" : x)
     .replace(/[#*_`>|]/g, " ")
     .replace(/\s+/g, " ")
@@ -54,13 +54,16 @@ const plain = (x, n) =>
     .slice(0, n);
 const SYMBOL = /^[A-Z][A-Z0-9&-]{1,19}$/;
 
-/** The short summary, the calls and the prices of a model's structured answer, whatever its shape. */
-function digest(data) {
-  const out = { summary: "", tags: {}, facts: {} };
+/**
+ * The short summary, the calls and the prices of a model's structured answer, whatever its shape.
+ * @returns {{ summary: string, tags: Tags, facts: { entry?: number, stop?: number, target?: number } }}
+ */
+function digest(/** @type {Data} */ data) {
+  /** @type {{ summary: string, tags: Tags, facts: { entry?: number, stop?: number, target?: number } }} */ const out = { summary: "", tags: {}, facts: {} };
   if (typeof data === "string") return { ...out, summary: plain(data, 320) };
   if (!data || typeof data !== "object") return out;
-  const texts = [];
-  const walk = (o, depth) => {
+  /** @type {{ at: number, text: string }[]} */ const texts = [];
+  const walk = (/** @type {Data} */ o, /** @type {number} */ depth) => {
     if (!o || typeof o !== "object" || depth > 2) return;
     for (const [k, v] of Object.entries(o)) {
       if (typeof v === "string" && v.trim()) {
@@ -79,7 +82,7 @@ function digest(data) {
 }
 
 class SharedResearch {
-  constructor({ docs, now = () => Date.now() }) {
+  constructor(/** @type {{ docs: FileDocs, now?: () => number }} */ { docs, now = () => Date.now() }) {
     this.docs = docs;
     this.now = now;
     this.items = null;
@@ -103,10 +106,10 @@ class SharedResearch {
 
   /**
    * Keep one finding.
-   * @param f { feature, symbol ("*" for the market as a whole), by (the model's name), summary, tags, facts,
+   * @param f - { feature, symbol ("*" for the market as a whole), by (the model's name), summary, tags, facts,
    *            last (the price it was made at), ttlMin, detail (a small object the feature wants shared as it is) }
    */
-  publish(f = {}) {
+  publish(/** @type {Shape3} */ f = {}) {
     const feature = String(f.feature || "");
     const symbol = f.symbol === "*" ? "*" : String(f.symbol || "").toUpperCase();
     const summary = plain(f.summary, 320);
@@ -130,7 +133,7 @@ class SharedResearch {
     };
     const items = this._load();
     // the newest finding of a feature on a stock replaces the one before it
-    this.items = [item, ...items.filter((x) => !(x.feature === feature && x.symbol === symbol))].slice(0, MAX);
+    this.items = [item, ...items.filter((/** @type {PublishOut} */ x) => !(x.feature === feature && x.symbol === symbol))].slice(0, MAX);
     this._save();
     return item;
   }
@@ -138,11 +141,11 @@ class SharedResearch {
   /**
    * From the Engine: a model has just answered a request of this feature.
    * @param feature the brains' id of the feature
-   * @param sent    { system, user } as asked
-   * @param r       { data, model, servedBy } as answered
-   * @param subject { symbol, last } when the caller knows them; else they are read from the request
+   * @param sent - { system, user } as asked
+   * @param r - { data, model, servedBy } as answered
+   * @param subject - { symbol, last } when the caller knows them; else they are read from the request
    */
-  capture(feature, sent, r, subject = null) {
+  capture(/** @type {string} */ feature, /** @type {Sent} */ sent, /** @type {Shape4} */ r, /** @type {{ symbol: string, last: number, own: boolean } | null} */ subject = null) {
     if (!LABEL[feature] || OWN.has(feature) || !r || r.data == null) return null;
     if (subject && subject.none) return null; // the caller says this answer is about no single stock
     const user = String((sent && sent.user) || "");
@@ -161,7 +164,7 @@ class SharedResearch {
     return this.publish({ feature, symbol, by: (subject && subject.by) || r.servedBy || r.model || "AI", summary: d.summary, tags: d.tags, facts: d.facts, last, own: subject ? subject.own : undefined });
   }
 
-  _view(x, last) {
+  _view(/** @type {PublishOut | ReadItem} */ x, /** @type {number | null} */ last) {
     const now = this.now();
     const moved = num(last) && num(x.last) && x.last > 0 ? Math.abs(last - x.last) / x.last >= 0.006 : false;
     return { ...x, clock: new Date(x.at + 5.5 * 3600000).toISOString().slice(11, 16), ageMin: Math.max(0, Math.round((now - x.at) / 60000)), fresh: now <= x.until, moved };
@@ -169,33 +172,33 @@ class SharedResearch {
 
   /**
    * What is known about one stock, newest first.
-   * @param opts { last: the price now (a finding made more than 0.6% away is marked moved), all: also the ones
+   * @param opts - { last: the price now (a finding made more than 0.6% away is marked moved), all: also the ones
    *               that are no longer fresh (up to 12 hours old), limit, reader: who is reading (counted) }
    */
-  forSymbol(symbol, { last = null, all = false, limit = 8, reader = "", owner = true } = {}) {
+  forSymbol(/** @type {string} */ symbol, /** @type {{ last?: number | null, all?: boolean, limit?: number, reader?: string, owner?: boolean }} */ { last = null, all = false, limit = 8, reader = "", owner = true } = {}) {
     const sym = String(symbol || "").toUpperCase();
     const now = this.now();
     const out = this._load()
-      .filter((x) => x.symbol === sym && (owner || !ownersOnly(x)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
+      .filter((/** @type {PublishOut | ReadItem} */ x) => x.symbol === sym && (owner || !ownersOnly(x)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
       .slice(0, limit)
-      .map((x) => this._view(x, last));
-    if (reader && out.some((x) => x.fresh)) this._read();
+      .map((/** @type {PublishOut | ReadItem} */ x) => this._view(x, last));
+    if (reader && out.some((/** @type {ViewOut} */ x) => x.fresh)) this._read();
     return out;
   }
 
   /** The freshest finding of one feature on one stock, or null (not when the price has moved away). */
-  latest(symbol, feature, { last = null } = {}) {
-    const x = this.forSymbol(symbol, { last }).find((f) => f.feature === feature && f.fresh && !f.moved);
+  latest(/** @type {string} */ symbol, /** @type {string} */ feature, /** @type {{ last?: number | null }} */ { last = null } = {}) {
+    const x = this.forSymbol(symbol, { last }).find((/** @type {ViewOut} */ f) => f.feature === feature && f.fresh && !f.moved);
     return x || null;
   }
 
   /** Everything fresh, newest first — for the terminal's research drawer. */
-  recent({ limit = 40, all = false, owner = true } = {}) {
+  recent(/** @type {{ limit?: number, all?: boolean, owner?: boolean }} */ { limit = 40, all = false, owner = true } = {}) {
     const now = this.now();
     return this._load()
-      .filter((x) => (owner || !ownersOnly(x)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
+      .filter((/** @type {PublishOut} */ x) => (owner || !ownersOnly(x)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
       .slice(0, limit)
-      .map((x) => this._view(x, null));
+      .map((/** @type {PublishOut} */ x) => this._view(x, null));
   }
 
   _read() {
@@ -207,8 +210,32 @@ class SharedResearch {
     const now = this.now();
     const items = this._load();
     const day = new Date(now + 5.5 * 3600000).toISOString().slice(0, 10);
-    return { kept: items.length, fresh: items.filter((x) => now <= x.until).length, stocks: new Set(items.filter((x) => now <= x.until).map((x) => x.symbol)).size, readsToday: this.reads.day === day ? this.reads.n : 0 };
+    return { kept: items.length, fresh: items.filter((/** @type {PublishOut} */ x) => now <= x.until).length, stocks: new Set(items.filter((/** @type {PublishOut} */ x) => now <= x.until).map((/** @type {PublishOut} */ x) => x.symbol)).size, readsToday: this.reads.day === day ? this.reads.n : 0 };
   }
 }
 
 module.exports = { SharedResearch, digest, LABEL, PRIVATE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("../types/records").Stored} ReadItem */
+/** @typedef {import("./client").AskDataLong} AskDataLong */
+/** @typedef {import("./client").AskDataPlan} AskDataPlan */
+/** @typedef {import("./client").AskDataShort} AskDataShort */
+/** @typedef {import("./client").AskData} AskData */
+/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {import("./providers").ReadJsonLong} ReadJsonLong */
+/** @typedef {import("./providers").ReadJsonOut} ReadJsonOut */
+/** @typedef {import("./providers").ReadJsonPlan} ReadJsonPlan */
+/** @typedef {import("./providers").ReadJsonShort} ReadJsonShort */
+/** @typedef {import("./providers").UsageOut} UsageOut */
+/** @typedef {NonNullable<ReturnType<SharedResearch["publish"]>>} PublishOut */
+/** @typedef {{ take?: boolean, entry?: number, stop: number, target: number, action?: string, confidence?: string }} Shape */
+/** @typedef {{ stance?: string, confidence?: string, summary?: string, evidence?: string[], plans?: (AskDataPlan | ReadJsonPlan)[], risks?: string[], would_change_my_mind?: string[], skills_used?: string[], headline?: string, bias?: string, agrees_with_engine?: string, reading?: string, what_changed?: string, watch?: string | string[], caution?: string, expected_low?: number, expected_high?: number, long?: AskDataLong | ReadJsonLong, short?: AskDataShort | ReadJsonShort, key_levels?: number[], reasons?: string[], change_my_mind?: string[], lean?: string, reason?: string, take?: boolean, entry?: number, stop?: number, target?: number, decision?: Shape, action?: string, thought?: string, calls?: unknown[] }} Data */
+/** @typedef {{ feature: string, symbol: string, by: string, summary: string, tags: Tags, facts: Facts, last: number, own?: boolean, detail?: { checked: string, turn: null } }} Shape3 */
+/** @typedef {{ stance?: string, confidence?: string, bias?: string, lean?: string, outlook?: string, action?: string }} Tags */
+/** @typedef {{ entry?: number, stop?: number, target?: number, target1?: number }} Facts */
+/** @typedef {{ system: string, user: string, schema?: Schema, maxTokens?: number, effort?: string, images?: { mediaType: string, data: string }[] }} Sent */
+/** @typedef {{ type?: string, required?: string[], properties?: Record<string, Schema>, additionalProperties?: boolean, description?: string, items?: Schema, enum?: string[], anyOf?: { type: string }[] }} Schema */
+/** @typedef {{ data: ReadJsonOut | AskData, usage?: UsageOut | UsageOfOut, model?: string, servedBy?: string, contract?: string, provider: string, askedOf: string }} Shape4 */
+/** @typedef {NonNullable<ReturnType<SharedResearch["_view"]>>} ViewOut */

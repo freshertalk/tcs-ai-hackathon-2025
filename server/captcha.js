@@ -34,11 +34,11 @@ const H = 84;
 const INK = ["#1d3557", "#7a1f2b", "#14532d", "#5b3a00", "#3b2a6b", "#0b4f6c", "#8a2d0b"];
 const PAPER = [["#f7f4ee", "#eef3f8"], ["#f3f6f0", "#f8f1f1"], ["#f1f4fa", "#f7f5ec"]];
 
-const pick = (list) => list[crypto.randomInt(0, list.length)];
-const between = (a, b) => a + (crypto.randomInt(0, 10001) / 10000) * (b - a);
-const r1 = (x) => Math.round(x * 10) / 10;
+const pick = (/** @type {(string | string[])[]} */ list) => list[crypto.randomInt(0, list.length)];
+const between = (/** @type {number} */ a, /** @type {number} */ b) => a + (crypto.randomInt(0, 10001) / 10000) * (b - a);
+const { round1: r1 } = require("./figures");
 /** A copy of a list in random order (Fisher–Yates, crypto randomness). */
-const shuffle = (list) => {
+const shuffle = (/** @type {string[]} */ list) => {
   const a = [...list];
   for (let i = a.length - 1; i > 0; i -= 1) {
     const j = crypto.randomInt(0, i + 1);
@@ -48,7 +48,7 @@ const shuffle = (list) => {
 };
 
 /** Leading zero bits of a SHA-256 digest. */
-function zeroBits(buf) {
+function zeroBits(/** @type {Buffer} */ buf) {
   let n = 0;
   for (const byte of buf) {
     if (byte === 0) n += 8;
@@ -59,7 +59,7 @@ function zeroBits(buf) {
   }
   return n;
 }
-const powOk = (salt, nonce, bits) => /^\d{1,12}$/.test(String(nonce)) && zeroBits(crypto.createHash("sha256").update(`${salt}:${nonce}`).digest()) >= bits;
+const powOk = (/** @type {string} */ salt, /** @type {string} */ nonce, /** @type {number} */ bits) => /^\d{1,12}$/.test(String(nonce)) && zeroBits(crypto.createHash("sha256").update(`${salt}:${nonce}`).digest()) >= bits;
 
 /** The text to draw, and the answer: five characters, or a sum of two small numbers. */
 function makeText() {
@@ -79,7 +79,7 @@ function makeText() {
 // A small stroke font (23 Nov 2026, after the security review): each character is drawn as lines on an 8 × 12 grid, so the
 // picture holds no <text> a script could read back. Every point is nudged at random each time, and the characters are written into
 // the picture in a shuffled order (their places come from their transforms), so neither the shapes nor their order repeat.
-const FONT = {
+/** @type {Record<string, number[][][]>} */ const FONT = {
   A: [[[0, 12], [4, 0], [8, 12]], [[1.5, 7.5], [6.5, 7.5]]],
   B: [[[0, 12], [0, 0], [5, 0], [7, 1.5], [7, 4.5], [5, 6], [0, 6]], [[5, 6], [7.5, 7.5], [7.5, 10.5], [5, 12], [0, 12]]],
   C: [[[8, 1.5], [6, 0], [2, 0], [0, 2], [0, 10], [2, 12], [6, 12], [8, 10.5]]],
@@ -115,13 +115,13 @@ const FONT = {
   "−": [[[0, 7], [8, 7]]],
 };
 /** One character as a path: its strokes on the grid, every point nudged a little. */
-function glyphPath(ch) {
+function glyphPath(/** @type {string} */ ch) {
   const strokes = FONT[ch] || FONT.X;
-  return strokes.map((line) => line.map(([x, y], i) => `${i ? "L" : "M"}${r1(x + between(-0.35, 0.35))} ${r1(y + between(-0.35, 0.35))}`).join(" ")).join(" ");
+  return strokes.map((/** @type {number[][]} */ line) => line.map((/** @type {number[]} */ [x, y], /** @type {number} */ i) => `${i ? "L" : "M"}${r1(x + between(-0.35, 0.35))} ${r1(y + between(-0.35, 0.35))}`).join(" ")).join(" ");
 }
 
 /** The picture: an SVG, different every time. */
-function drawSvg(show) {
+function drawSvg(/** @type {string} */ show) {
   const [c1, c2] = pick(PAPER);
   const fx = between(0.012, 0.024);
   const fy = between(0.02, 0.05);
@@ -129,7 +129,7 @@ function drawSvg(show) {
   const glyphs = [...show].filter((c) => c !== " ");
   const step = (W - 40) / Math.max(glyphs.length, 1);
   let x = 20 + (show.includes(" ") ? 4 : 0);
-  const parts = [];
+  /** @type {string[]} */ const parts = [];
   for (const ch of [...show]) {
     if (ch === " ") {
       x += step * 0.35;
@@ -145,13 +145,13 @@ function drawSvg(show) {
     parts.push(`<path d="${glyphPath(ch)}" fill="none" stroke="${pick(INK)}" stroke-width="${r1(between(1.9, 2.6))}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" transform="translate(${gx} ${top}) rotate(${rot} ${r1(4 * k)} ${r1(6 * k)}) skewX(${skew}) scale(${k})"/>`);
     x += step;
   }
-  const curve = (w, op) => {
+  const curve = (/** @type {number} */ w, /** @type {number} */ op) => {
     const y0 = r1(between(8, H - 8));
     return `<path d="M${r1(between(-5, 20))} ${y0} C ${r1(between(40, 90))} ${r1(between(0, H))}, ${r1(between(120, 180))} ${r1(between(0, H))}, ${W + 5} ${r1(between(8, H - 8))}" stroke="${pick(INK)}" stroke-opacity="${op}" stroke-width="${w}" fill="none"/>`;
   };
-  const noise = [];
+  /** @type {string[]} */ const noise = [];
   for (let i = 0; i < 7; i += 1) noise.push(curve(r1(between(0.8, 2)), r1(between(0.35, 0.7))));
-  const dots = [];
+  /** @type {string[]} */ const dots = [];
   for (let i = 0; i < 46; i += 1) dots.push(`<circle cx="${r1(between(0, W))}" cy="${r1(between(0, H))}" r="${r1(between(0.7, 2.2))}" fill="${pick(INK)}" fill-opacity="${r1(between(0.25, 0.6))}"/>`);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
@@ -168,20 +168,20 @@ function drawSvg(show) {
 
 class Captcha {
   /** @param key the server's secret (32 bytes); @param now a clock in ms (for tests) */
-  constructor({ key, now = () => Date.now(), text = makeText }) {
+  constructor(/** @type {{ key: Buffer, now?: () => number, text?: () => { kind: string, show: string, answer: string } }} */ { key, now = () => Date.now(), text = makeText }) {
     this.text = text; // what to draw (a test sets a known text)
     this.key = crypto.createHmac("sha256", key).update("captcha/v1").digest();
     this.now = now;
-    this.used = new Map(); // challenge id → expiry (ms): a picture is answered once
-    this.passes = new Map(); // pass id → uses so far
-    this.issued = []; // timestamps of recent challenges (the traffic the difficulty follows)
+    /** @type {Map<string, number>} */ this.used = new Map(); // challenge id → expiry (ms): a picture is answered once
+    /** @type {Map<string, number>} */ this.passes = new Map(); // pass id → uses so far
+    /** @type {number[]} */ this.issued = []; // timestamps of recent challenges (the traffic the difficulty follows)
     this.flood = { start: 0, n: 0 };
   }
 
-  ipTag(ip) {
+  ipTag(/** @type {string} */ ip) {
     return crypto.createHmac("sha256", this.key).update(`ip:${ip}`).digest("hex").slice(0, 16);
   }
-  _mac(id, answer) {
+  _mac(/** @type {string} */ id, /** @type {string} */ answer) {
     return crypto.createHmac("sha256", this.key).update(`ans:${id}:${answer}`).digest("hex");
   }
   _prune() {
@@ -192,7 +192,7 @@ class Captcha {
   }
 
   /** The traffic's difficulty: how many zero bits the proof of work asks for now. */
-  bits(extra = 0) {
+  bits(/** @type {number} */ extra = 0) {
     const t = this.now();
     this.issued = this.issued.filter((x) => t - x < 60000);
     const n = this.issued.length;
@@ -201,7 +201,7 @@ class Captcha {
   }
 
   /** A new challenge for a visitor. @param extra extra bits for a visitor who has been refused */
-  issue(ip, { extra = 0 } = {}) {
+  issue(/** @type {string} */ ip, /** @type {{ extra?: number }} */ { extra = 0 } = {}) {
     this._prune();
     this.issued.push(this.now());
     if (this.issued.length > 5000) this.issued.splice(0, this.issued.length - 5000);
@@ -214,10 +214,11 @@ class Captcha {
   }
 
   /**
-   * The answer to a picture and the work for it. @returns { ok, gate, expiresIn } or { ok:false, reason }
+   * The answer to a picture and the work for it. Returns { ok, gate, expiresIn } or { ok:false, reason }
    * reason: invalid | expired | used | wrong | work
+   * @returns {SolveResult}
    */
-  solve({ token, answer, nonce }, ip) {
+  solve(/** @type {{ token: string, answer: string, nonce: string }} */ { token, answer, nonce }, /** @type {string} */ ip) {
     const p = verify(typeof token === "string" ? token : "", this.key);
     if (!p || p.typ !== "cap" || !p.j) return { ok: false, reason: "expired" };
     if (p.p !== this.ipTag(ip)) return { ok: false, reason: "invalid" };
@@ -233,7 +234,7 @@ class Captcha {
   }
 
   /** Is this pass good for this visitor? Counts a use. */
-  checkGate(gate, ip) {
+  checkGate(/** @type {string} */ gate, /** @type {string} */ ip) {
     const p = verify(typeof gate === "string" ? gate : "", this.key);
     if (!p || p.typ !== "gate" || !p.j || p.p !== this.ipTag(ip)) return false;
     const n = (this.passes.get(p.j) || 0) + 1;
@@ -252,3 +253,6 @@ class Captcha {
 }
 
 module.exports = { Captcha, powOk, zeroBits, makeText, drawSvg, GATE_USES, BASE_BITS, FLOOD_MAX, ALPHABET };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ ok: boolean, reason?: string, gate?: string, expiresIn?: number }} SolveResult */

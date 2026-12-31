@@ -19,26 +19,26 @@ const { Generator } = require("./generator");
 const { freeModels, paidChoices } = require("./writer");
 const { exportHtml } = require("./export");
 
-const fail = (message, status = 400, code = "invalid") => Object.assign(new Error(message), { status, code });
+const fail = (/** @type {string} */ message, /** @type {number} */ status = 400, /** @type {string} */ code = "invalid") => Object.assign(new Error(message), { status, code });
 const TERM_BY_SLUG = new Map(ALL_TERMS.map((t) => [t.slug, t]));
-const keyOf = (text) => hash(String(text).toLowerCase());
+const keyOf = (/** @type {string} */ text) => hash(String(text).toLowerCase());
 const TERMS_UNITS = UNITS.filter((u) => u.kind === "terms");
-const unitOfTerm = (t) => TERMS_UNITS.find((u) => u.chapter === t.chapter && u.terms.includes(t.term));
-const unitOfScenario = (n) => UNITS.find((u) => u.kind === "scen" && u.items.some((x) => x.n === n));
-const SCENARIO_META = new Map(CHAPTERS.flatMap((c) => (c.scenarios || []).map((s) => [s.n, { ...s, chapter: c.id, number: c.number, group: c.title.replace(/^Scenarios: /, "") }])));
+const unitOfTerm = (/** @type {Shape} */ t) => TERMS_UNITS.find((u) => u.chapter === t.chapter && u.terms.includes(t.term));
+const unitOfScenario = (/** @type {number} */ n) => UNITS.find((u) => u.kind === "scen" && u.items.some((/** @type {ChScenario} */ x) => x.n === n));
+const SCENARIO_META = new Map(CHAPTERS.flatMap((c) => (c.scenarios || []).map((/** @type {ChScenario} */ s) => [s.n, { ...s, chapter: c.id, number: c.number, group: c.title.replace(/^Scenarios: /, "") }])));
 
 class AcademyService {
-  constructor({ docs, ai = null, now = () => Date.now(), log = console, gapMs, sleep, onChange = null }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, ai = null, now = () => Date.now(), log = console, gapMs, sleep, onChange = null }) {
     this.ai = ai;
     this.now = now;
     this.content = new ContentStore({ docs });
     this.progress = new Progress({ docs, now });
-    this.generator = new Generator({ ai, docs, content: this.content, context: (u) => this.contextFor(u), now, log, gapMs, sleep, onChange });
+    this.generator = new Generator({ ai, docs, content: this.content, context: (/** @type {UnitsOfChapterRow} */ u) => this.contextFor(u), now, log, gapMs, sleep, onChange });
     this._cards = null;
     this._index = null;
   }
 
-  _data(unitId) {
+  _data(/** @type {string} */ unitId) {
     const c = this.content.current(unitId);
     return c ? c.data : null;
   }
@@ -46,7 +46,7 @@ class AcademyService {
   /** The saved term cards by slug, rebuilt when the course changes. */
   cards() {
     if (!this._cards || this._cards.stamp !== this.content.stamp) {
-      const map = new Map();
+      /** @type {Map<string, MapT>} */ const map = new Map();
       for (const u of TERMS_UNITS) {
         const v = this.content.current(u.id);
         if (v) for (const t of v.data.terms) map.set(t.slug, { ...t, unit: u.id, by: { model: v.model, company: v.company, free: v.free, at: v.at } });
@@ -57,13 +57,13 @@ class AcademyService {
   }
 
   /** Continuity for the writer: what was taught before this unit. */
-  contextFor(unit) {
+  contextFor(/** @type {UnitsOfChapterRow} */ unit) {
     const ctx = {};
     if (unit.kind === "lesson") {
       const at = CHAPTERS.findIndex((c) => c.id === unit.chapter);
       ctx.taughtTerms = CHAPTERS.slice(0, at).flatMap((c) => c.terms);
       const prev = at > 0 ? CHAPTERS[at - 1] : null;
-      if (prev) ctx.previous = { number: prev.number, title: prev.title, summary: (this._data(`lesson:${prev.id}`) || {}).summary || [] };
+      if (prev) ctx.previous = { number: prev.number, title: prev.title, summary: this._data(`lesson:${prev.id}`)?.summary || [] };
     }
     if (unit.kind === "mcq" || unit.kind === "cases") {
       ctx.lessons = {};
@@ -75,7 +75,7 @@ class AcademyService {
     return ctx;
   }
 
-  _ready(units) {
+  _ready(/** @type {(UnitsOfChapterRow | UnitsInRow)[]} */ units) {
     return { ready: units.filter((u) => this.content.has(u.id)).length, total: units.length };
   }
 
@@ -89,7 +89,7 @@ class AcademyService {
   }
 
   /* ------------------------------------------------------------------------------------------ the course */
-  overview(user) {
+  overview(/** @type {User} */ user) {
     const me = this.progress.get(user.email);
     const modules = MODULES.map((m) => {
       const chapters = m.chapters.map((c) => ({
@@ -113,7 +113,7 @@ class AcademyService {
         chapters,
         written: this._ready(unitsIn({ type: "module", id: m.id })),
         read: chapters.filter((c) => c.read).length,
-        quiz: { ready: this.content.has(`mcq:m${m.id}`), cases: this.content.has(`cases:m${m.id}`), attempts: attempts.length, best: attempts.length ? Math.max(...attempts.map((a) => a.score)) : null, last: attempts[0] || null },
+        quiz: { ready: this.content.has(`mcq:m${m.id}`), cases: this.content.has(`cases:m${m.id}`), attempts: attempts.length, best: attempts.length ? Math.max(...attempts.map((/** @type {CopyQuizM1Row} */ a) => a.score)) : null, last: attempts[0] || null },
       };
     });
     const readCount = CHAPTERS.filter((c) => me.read[c.id]).length;
@@ -133,7 +133,7 @@ class AcademyService {
     };
   }
 
-  _weak(me) {
+  _weak(/** @type {Me} */ me) {
     return this.progress
       .weak(me)
       .map((w) => {
@@ -145,7 +145,7 @@ class AcademyService {
   }
 
   /** Marks the rule-sensitive text blocks of a lesson, for the "confirm this" tag. */
-  _checks(lesson) {
+  _checks(/** @type {Lesson} */ lesson) {
     if (!lesson) return [];
     const flagged = [];
     if (needsCheck(lesson.introduction)) flagged.push("introduction");
@@ -154,13 +154,13 @@ class AcademyService {
     return flagged;
   }
 
-  chapter(id, user) {
+  chapter(/** @type {string} */ id, /** @type {User} */ user) {
     const c = chapterOf(id);
     if (!c) throw fail("There is no such chapter.", 404, "not_found");
     const me = this.progress.get(user.email);
     const m = moduleOf(c.module);
     const at = CHAPTERS.findIndex((x) => x.id === c.id);
-    const side = (x) => (x ? { id: x.id, number: x.number, title: x.title } : null);
+    const side = (/** @type {ModuleOfChapter | null} */ x) => (x ? { id: x.id, number: x.number, title: x.title } : null);
     const units = unitsIn({ type: "chapter", id: c.id });
     const lesson = this._data(`lesson:${c.id}`);
     const extras = this._data(`extras:${c.id}`);
@@ -182,7 +182,7 @@ class AcademyService {
       official: cardsFor(c),
       check: this._checks(lesson),
       lesson,
-      extras: extras && { ...extras, questions: extras.questions.map((q) => ({ ...q, key: `q:${c.id}:${keyOf(q.question)}` })) },
+      extras: extras && { ...extras, questions: extras.questions.map((/** @type {{ question: string, answer: string }} */ q) => ({ ...q, key: `q:${c.id}:${keyOf(q.question)}` })) },
       terms: c.terms.map((name) => {
         const slug = slugOf(name);
         return { name, slug, card: cards.get(slug) || null };
@@ -200,7 +200,7 @@ class AcademyService {
     };
   }
 
-  quiz(moduleId, user) {
+  quiz(/** @type {number} */ moduleId, /** @type {{ email: string, role: string }} */ user) {
     const m = moduleOf(moduleId);
     if (!m) throw fail("There is no such module.", 404, "not_found");
     const me = this.progress.get(user.email);
@@ -208,8 +208,8 @@ class AcademyService {
     const cases = this.content.current(`cases:m${m.id}`);
     return {
       module: { id: m.id, title: m.title, chapters: m.chapters.map((c) => ({ id: c.id, number: c.number, title: c.title })) },
-      mcq: mcq && { at: mcq.at, model: mcq.model, company: mcq.company, free: mcq.free, note: mcq.note || "", questions: mcq.data.questions.map((q) => ({ ...q, key: `mcq:m${m.id}:${keyOf(q.question)}` })) },
-      cases: cases && { at: cases.at, model: cases.model, company: cases.company, free: cases.free, scenarios: cases.data.scenarios.map((s) => ({ ...s, key: `case:m${m.id}:${keyOf(s.question + s.situation)}` })), remember: cases.data.remember },
+      mcq: mcq && { at: mcq.at, model: mcq.model, company: mcq.company, free: mcq.free, note: mcq.note || "", questions: mcq.data.questions.map((/** @type {ShuffleOption} */ q) => ({ ...q, key: `mcq:m${m.id}:${keyOf(q.question)}` })) },
+      cases: cases && { at: cases.at, model: cases.model, company: cases.company, free: cases.free, scenarios: cases.data.scenarios.map((/** @type {Shape2} */ s) => ({ ...s, key: `case:m${m.id}:${keyOf(s.question + s.situation)}` })), remember: cases.data.remember },
       attempts: me.quiz[`m${m.id}`] || [],
       parts: unitsIn({ type: "quiz", id: m.id }).map((u) => ({ id: u.id, kind: u.kind, label: u.label.replace(/^[^:]+: /, ""), written: this.content.has(u.id), versions: this.content.versions(u.id) })),
       ai: this.aiStatus(),
@@ -217,23 +217,26 @@ class AcademyService {
     };
   }
 
-  /** Mark a module test here, so the record cannot disagree with the saved answer key. @param answers { key: optionIndex } */
-  submitQuiz(moduleId, answers, user) {
+  /** Mark a module test here, so the record cannot disagree with the saved answer key. @param answers - { key: optionIndex } */
+  submitQuiz(/** @type {number} */ moduleId, /** @type {Record<string, number>} */ answers, /** @type {{ email: string, role: string }} */ user) {
     const q = this.quiz(moduleId, user);
     if (!q.mcq) throw fail("This module's test has not been written yet.", 409, "not_written");
     const given = answers && typeof answers === "object" ? answers : {};
-    const chapterId = (number) => (q.module.chapters.find((c) => c.number === number) || {}).id || "";
-    const marked = q.mcq.questions.map((x) => ({ key: x.key, good: Number(given[x.key]) === x.answer && given[x.key] !== undefined && given[x.key] !== null && given[x.key] !== "", chapter: chapterId(x.chapter), kind: "mcq", ref: `m${q.module.id}` }));
-    if (!Object.keys(given).some((k) => marked.some((m) => m.key === k))) throw fail("These answers belong to an older version of the test. Reload the page.", 409, "stale");
+    const chapterId = (/** @type {string} */ number) => q.module.chapters.find((c) => c.number === number)?.id || "";
+    const marked = q.mcq.questions.map((/** @type {QuizMcqQuestion} */ x) => ({ key: x.key, good: Number(given[x.key]) === x.answer && given[x.key] !== undefined && given[x.key] !== null && given[x.key] !== "", chapter: chapterId(x.chapter), kind: "mcq", ref: `m${q.module.id}` }));
+    if (!Object.keys(given).some((k) => marked.some((/** @type {Shape3} */ m) => m.key === k))) throw fail("These answers belong to an older version of the test. Reload the page.", 409, "stale");
     this.progress.quiz(user.email, `m${q.module.id}`, marked);
-    return { score: marked.filter((m) => m.good).length, total: marked.length, marked: marked.map((m) => ({ key: m.key, good: m.good })) };
+    return { score: marked.filter((/** @type {Shape3} */ m) => m.good).length, total: marked.length, marked: marked.map((/** @type {Shape3} */ m) => ({ key: m.key, good: m.good })) };
   }
 
   /* ------------------------------------------------------------------------------------------- revision */
-  /** A revision key → what to show, from the current text or an earlier version of it. null when it no longer exists. */
-  resolve(key) {
+  /**
+   * A revision key → what to show, from the current text or an earlier version of it. null when it no longer exists.
+   * @returns {Item | null}
+   */
+  resolve(/** @type {string} */ key) {
     const [kind, ref] = String(key).split(":");
-    const find = (unitId, pick) => {
+    const find = (/** @type {string} */ unitId, /** @type {(d: VerifyKeyData) => ShuffleOption | undefined} */ pick) => {
       const rec = this.content.record(unitId);
       for (const v of rec ? [rec.current, ...(rec.history || [])] : []) {
         const hit = pick(v.data);
@@ -272,9 +275,9 @@ class AcademyService {
     return null;
   }
 
-  revision(user) {
+  revision(/** @type {{ email: string, role: string }} */ user) {
     const me = this.progress.get(user.email);
-    const named = (item) => {
+    const named = (/** @type {Item} */ item) => {
       const c = chapterOf(item.chapter);
       return { ...item, chapterNumber: c ? c.number : "", chapterTitle: c ? c.title : "" };
     };
@@ -291,7 +294,7 @@ class AcademyService {
   }
 
   /** A self-marked answer. The key must be one the saved course has: the chapter is read from it, never from the request. */
-  mark(key, rating, user) {
+  mark(/** @type {string} */ key, /** @type {string} */ rating, /** @type {{ email: string, role: string }} */ user) {
     const item = this.resolve(key);
     if (!item) throw fail("That question is not in the saved course any more.", 404, "not_found");
     this.progress.mark(user.email, { key: item.key, rating, chapter: item.chapter, kind: item.kind, ref: String(key).split(":")[1] });
@@ -299,7 +302,7 @@ class AcademyService {
   }
 
   /* ------------------------------------------------------------------------------------------- practice */
-  practice(user) {
+  practice(/** @type {{ email: string, role: string }} */ user) {
     const me = this.progress.get(user.email);
     const bank = [...SCENARIO_META.values()].map((s) => {
       const d = this._data(unitOfScenario(s.n).id);
@@ -325,7 +328,7 @@ class AcademyService {
     };
   }
 
-  term(slug, user) {
+  term(/** @type {string} */ slug, /** @type {{ email: string, role: string }} */ user) {
     const t = TERM_BY_SLUG.get(String(slug));
     if (!t) throw fail("That term is not in the course.", 404, "not_found");
     const me = this.progress.get(user.email);
@@ -347,8 +350,8 @@ class AcademyService {
   /* --------------------------------------------------------------------------------------------- search */
   _searchIndex() {
     if (this._index && this._index.stamp === this.content.stamp) return this._index.rows;
-    const rows = [];
-    const add = (type, ref, title, where, text, weight) => rows.push({ type, ref, title, where, text: String(text || ""), hay: `${title}\n${text || ""}`.toLowerCase(), weight });
+    /** @type {Row[]} */ const rows = [];
+    const add = (/** @type {string} */ type, /** @type {string} */ ref, /** @type {string} */ title, /** @type {string} */ where, /** @type {string} */ text, /** @type {number} */ weight) => rows.push({ type, ref, title, where, text: String(text || ""), hay: `${title}\n${text || ""}`.toLowerCase(), weight });
     for (const m of MODULES) {
       add("module", `m${m.id}`, `Module ${m.id}: ${m.title}`, "Module", m.goal, 6);
       for (const c of m.chapters) {
@@ -359,10 +362,10 @@ class AcademyService {
           for (const s of lesson.sections) add("chapter", c.id, `${s.number} ${s.title}`, `Chapter ${c.number}`, `${s.explanation} ${s.why} ${s.comparison} ${s.example}`, 2);
         }
         const x = this._data(`extras:${c.id}`);
-        if (x) add("chapter", c.id, `${c.number} ${c.title}`, "Tables and knowledge check", [...x.applications, ...x.limitations, ...x.questions.flatMap((q) => [q.question, q.answer]), ...x.misconceptions.flatMap((y) => [y.myth, y.truth]), ...x.tables.flatMap((t) => [t.title, ...t.rows.flat()])].join(" "), 1);
+        if (x) add("chapter", c.id, `${c.number} ${c.title}`, "Tables and knowledge check", [...x.applications, ...x.limitations, ...x.questions.flatMap((/** @type {{ question: string, answer: string }} */ q) => [q.question, q.answer]), ...x.misconceptions.flatMap((/** @type {{ myth: string, truth: string }} */ y) => [y.myth, y.truth]), ...x.tables.flatMap((/** @type {{ title: string, columns: string[], rows: string[][] }} */ t) => [t.title, ...t.rows.flat()])].join(" "), 1);
         for (const s of c.scenarios || []) {
           const d = this._data(unitOfScenario(s.n).id);
-          const i = d && d.items.find((y) => y.n === s.n);
+          const i = d && d.items.find((/** @type {number} */ y) => y.n === s.n);
           add("scenario", c.id, `Scenario ${s.n}`, `Chapter ${c.number}`, `${s.setup} ${i ? `${i.headline} ${i.reading} ${i.lesson}` : ""}`, 3);
         }
       }
@@ -376,7 +379,7 @@ class AcademyService {
     return rows;
   }
 
-  search(q, user) {
+  search(/** @type {string} */ q, /** @type {{ email: string, role?: string }} */ user) {
     const query = String(q || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 80);
     if (query.length < 2) return { q: query, results: [], more: 0 };
     const words = query.split(" ");
@@ -390,8 +393,8 @@ class AcademyService {
         return { r, score };
       })
       .sort((a, b) => b.score - a.score);
-    const seen = new Set();
-    const out = [];
+    /** @type {Set<string>} */ const seen = new Set();
+    /** @type {Row[]} */ const out = [];
     for (const { r } of hits) {
       const k = `${r.type}|${r.ref}|${r.title}`;
       if (seen.has(k)) continue;
@@ -403,7 +406,7 @@ class AcademyService {
 
   /* ---------------------------------------------------------------------------------- bookmarks and notes */
   /** A bookmark's or note's address must be a real place in the course; its title comes from here, never from the request. */
-  titleOf(ref) {
+  titleOf(/** @type {string} */ ref) {
     const r = String(ref || "");
     const c = chapterOf(r);
     if (c) return `${c.number} ${c.title}`;
@@ -412,27 +415,27 @@ class AcademyService {
     throw fail("That is not a place in the course.", 400, "bad_ref");
   }
 
-  saved(user) {
+  saved(/** @type {{ email: string, role?: string }} */ user) {
     const me = this.progress.get(user.email);
-    const list = (obj) => Object.entries(obj).map(([ref, v]) => ({ ref, ...v })).sort((a, b) => (a.at < b.at ? 1 : -1));
+    const list = (/** @type {Obj} */ obj) => Object.entries(obj).map(([ref, v]) => ({ ref, ...v })).sort((a, b) => (a.at < b.at ? 1 : -1));
     return { bookmarks: list(me.bookmarks), notes: list(me.notes) };
   }
 
-  setRead(id, on, user) {
+  setRead(/** @type {string} */ id, /** @type {boolean} */ on, /** @type {User} */ user) {
     if (!chapterOf(id)) throw fail("There is no such chapter.", 404, "not_found");
     this.progress.markRead(user.email, id, on);
     return { ok: true, read: Boolean(on) };
   }
-  visit(id, user) {
+  visit(/** @type {string} */ id, /** @type {string} */ user) {
     if (!chapterOf(id)) throw fail("There is no such chapter.", 404, "not_found");
     this.progress.visit(user.email, id);
     return { ok: true };
   }
-  setBookmark(ref, on, user) {
+  setBookmark(/** @type {string} */ ref, /** @type {boolean} */ on, /** @type {{ email: string, role: string }} */ user) {
     this.progress.bookmark(user.email, ref, this.titleOf(ref), on);
     return { ok: true, bookmarked: Boolean(on) };
   }
-  setNote(ref, text, user) {
+  setNote(/** @type {string} */ ref, /** @type {string} */ text, /** @type {{ email: string, role: string }} */ user) {
     this.progress.note(user.email, ref, this.titleOf(ref), text);
     return { ok: true };
   }
@@ -441,7 +444,7 @@ class AcademyService {
   studio() {
     const modules = MODULES.map((m) => ({ id: m.id, title: m.title, written: this._ready(unitsIn({ type: "module", id: m.id })) }));
     const written = this.content.records().map((r) => r.current);
-    const by = {};
+    /** @type {Record<string, number>} */ const by = {};
     for (const v of written) {
       const k = `${v.company} · ${v.model}`;
       by[k] = (by[k] || 0) + 1;
@@ -455,7 +458,7 @@ class AcademyService {
     };
   }
 
-  restore(unitId, at, by) {
+  restore(/** @type {string} */ unitId, /** @type {string} */ at, /** @type {string} */ by) {
     if (!unitOf(unitId)) throw fail("There is no such part.", 404, "not_found");
     if (this.generator.busy()) throw fail("Pause the writer before putting an earlier version back.", 409, "busy");
     const rec = this.content.restore(unitId, String(at));
@@ -463,7 +466,7 @@ class AcademyService {
     return { versions: this.content.versions(unitId), by };
   }
 
-  exportHtml(user) {
+  exportHtml(/** @type {User} */ user) {
     const me = this.progress.get(user.email);
     return exportHtml({ content: this.content, notes: me.notes, at: new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10) });
   }
@@ -476,7 +479,7 @@ class AcademyService {
 }
 
 /** A short piece of text around the first word found. */
-function snippet(text, words) {
+function snippet(/** @type {string} */ text, /** @type {string[]} */ words) {
   const t = String(text || "").replace(/\s+/g, " ").trim();
   if (!t) return "";
   const low = t.toLowerCase();
@@ -489,3 +492,44 @@ function snippet(text, words) {
 }
 
 module.exports = { AcademyService, snippet };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./curriculum").ChScenario} ChScenario */
+/** @typedef {import("./curriculum").ModuleOfChapter} ModuleOfChapter */
+/** @typedef {import("./progress").CopyAnswers} CopyAnswers */
+/** @typedef {import("./progress").CopyBookmarksM1c2} CopyBookmarksM1c2 */
+/** @typedef {import("./progress").CopyBookmarks} CopyBookmarks */
+/** @typedef {import("./progress").CopyNotes} CopyNotes */
+/** @typedef {import("./progress").CopyQuizM1Row} CopyQuizM1Row */
+/** @typedef {import("./progress").CopyQuiz} CopyQuiz */
+/** @typedef {import("./progress").CopyRead} CopyRead */
+/** @typedef {import("./progress").CopyReview} CopyReview */
+/** @typedef {import("./progress").EmptyAnswers} EmptyAnswers */
+/** @typedef {import("./progress").EmptyBookmarks} EmptyBookmarks */
+/** @typedef {import("./progress").EmptyNotes} EmptyNotes */
+/** @typedef {import("./progress").EmptyQuiz} EmptyQuiz */
+/** @typedef {import("./progress").EmptyRead} EmptyRead */
+/** @typedef {import("./progress").EmptyReview} EmptyReview */
+/** @typedef {import("./units").UnitsInRow} UnitsInRow */
+/** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
+/** @typedef {import("./writer").ShuffleOption} ShuffleOption */
+/** @typedef {import("./writer").VerifyKeyData} VerifyKeyData */
+/** @typedef {NonNullable<NonNullable<ReturnType<AcademyService["contextFor"]>>["lessons"]>} ContextForLessons */
+/** @typedef {NonNullable<ReturnType<AcademyService["contextFor"]>> & { lessons?: ContextForLessons }} ContextForOut */
+/** @typedef {{ term: string, slug: string, chapter: string, module: number, number: string }} Shape */
+/** @typedef {{ docs: FileDocs, ai?: AiService | null, now?: () => number, log?: Log, gapMs?: number, sleep?: () => Promise<void>, onChange?: ((name: string) => unknown) | null }} ConstructorArgs */
+/** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} User */
+/** @typedef {{ id: string, read: CopyRead | EmptyRead, bookmarks: CopyBookmarks | EmptyBookmarks, notes: CopyNotes | EmptyNotes, quiz: CopyQuiz | EmptyQuiz, review: CopyReview | EmptyReview, answers: CopyAnswers | EmptyAnswers, last: number | null }} Me */
+/** @typedef {{ introduction: string, basics: string[], sections: Section[], examples: { title: string, story: string, takeaway: string }[], summary: string[] }} Lesson */
+/** @typedef {{ number: string, title: string, explanation: string, comparison: string, why: string, example: string }} Section */
+/** @typedef {{ title: string, situation: string, question: string, answer: string, explanation: string, chapter: string }} Shape2 */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<AcademyService["quiz"]>>["mcq"]>["questions"]>[number]} QuizMcqQuestion */
+/** @typedef {{ key: string, good: boolean, chapter: string, kind: string, ref: string }} Shape3 */
+/** @typedef {{ key: string, kind: string, chapter: string, front: string, options?: string[], correct?: number, answer: string, more: string, box?: number, wrong?: number, right?: number }} Item */
+/** @typedef {{ m1c2?: CopyBookmarksM1c2, "term:ipo"?: { title: string, text: string, at: string } }} Obj */
+/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[], unit: string, by: By }} MapT */
+/** @typedef {{ model: string, company: string, free: boolean, at: string }} By */
+/** @typedef {{ type: string, ref: string, title: string, where: string, text?: string, hay?: string, weight?: number, snippet?: string }} Row */

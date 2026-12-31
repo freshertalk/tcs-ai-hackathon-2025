@@ -29,10 +29,8 @@ const AFTER = [15, 45]; // minutes the stocks are followed for
 const MIN_STOCKS = 30; // stocks with an auction reading before a session counts
 const KEEP = 250; // sessions of the auction kept
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r1 = (x) => Math.round(x * 10) / 10;
-const r3 = (x) => Math.round(x * 1000) / 1000;
-const median = (list) => {
+const { num, round1: r1, round3: r3 } = require("../figures");
+const median = (/** @type {unknown} */ list) => {
   const a = [...list].sort((x, y) => x - y);
   return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
 };
@@ -40,8 +38,8 @@ const median = (list) => {
 const empty = () => ({ v: VERSION, spread: {}, spreadDays: 0, pre: [] });
 
 /** One session's usual spread for every stock that has one: { SYM: [first half hour, the day, the last hour] } in basis points, null where too few readings. */
-function spreadsOf(day) {
-  const out = {};
+function spreadsOf(/** @type {Day} */ day) {
+  /** @type {Record<string, unknown>} */ const out = {};
   for (const [sym, col] of Object.entries((day && day.cols) || {})) {
     if (!col.sp) continue;
     const parts = [[], [], []];
@@ -57,9 +55,9 @@ function spreadsOf(day) {
 
 /**
  * One session of the auction: the stocks in thirds by the book's lean at 9:07, and what each third did from 9:16, less what all of them did.
- * @returns { n, k, lean: [bottom third's average lean, top third's], after: [[bottom, top] in % for each of AFTER] } or null when too few stocks
+ * Returns { n, k, lean: [bottom third's average lean, top third's], after: [[bottom, top] in % for each of AFTER] } or null when too few stocks
  */
-function preOf(day) {
+function preOf(/** @type {Day} */ day) {
   const rows = [];
   for (const sym of (day && day.symbols) || []) {
     const book = T.auctionOf(day, sym, "pre")
@@ -75,7 +73,7 @@ function preOf(day) {
   if (rows.length < MIN_STOCKS) return null;
   rows.sort((a, b) => a.lean - b.lean);
   const k = Math.floor(rows.length / 3);
-  const avg = (list, f) => list.reduce((a, x) => a + f(x), 0) / list.length;
+  const avg = (/** @type {unknown} */ list, /** @type {unknown} */ f) => list.reduce((/** @type {number} */ a, x) => a + f(x), 0) / list.length;
   const [lo, hi] = [rows.slice(0, k), rows.slice(-k)];
   return {
     n: rows.length,
@@ -89,7 +87,7 @@ function preOf(day) {
 }
 
 /** Add a recorded session to the study (in place; a session already in it is not counted twice). @returns the study */
-function addDay(study, day) {
+function addDay(/** @type {Study} */ study, /** @type {Day} */ day) {
   const s = study && study.v === VERSION ? study : Object.assign(study || {}, empty());
   if (!day || !day.date || (s.last && day.date <= s.last)) return s;
   s.last = day.date;
@@ -98,7 +96,7 @@ function addDay(study, day) {
     s.spreadDays += 1;
     for (const [sym, got] of Object.entries(sp)) {
       const was = s.spread[sym] || [0, 1, 2].map(() => [0, 0, 0]); // for each part: [sum, weight, sessions]
-      s.spread[sym] = was.map(([sum, w, n], i) => (num(got[i]) ? [r3(sum * FADE + got[i]), r3(w * FADE + 1), n + 1] : [sum, w, n]));
+      s.spread[sym] = was.map((/** @type {unknown[]} */ [sum, w, n], /** @type {number} */ i) => (num(got[i]) ? [r3(sum * FADE + got[i]), r3(w * FADE + 1), n + 1] : [sum, w, n]));
     }
   }
   const pre = preOf(day);
@@ -106,36 +104,47 @@ function addDay(study, day) {
   return s;
 }
 
-/** For market/costs.js useSpreads: { SYM: [first half hour, the day, the last hour] } in basis points, only what three sessions back. */
+/**
+ * For market/costs.js useSpreads: { SYM: [first half hour, the day, the last hour] } in basis points, only what three sessions back.
+ * @param {EmptyOut | AddDayOut} [study]
+ */
 function spreadBook(study) {
-  const out = {};
+  /** @type {Record<string, unknown>} */ const out = {};
   for (const [sym, parts] of Object.entries((study && study.spread) || {})) {
-    const got = parts.map(([sum, w, n]) => (n >= MIN_DAYS && w > 0 ? r1(sum / w) : null));
+    const got = parts.map((/** @type {unknown[]} */ [sum, w, n]) => (n >= MIN_DAYS && w > 0 ? r1(sum / w) : null));
     if (got.some(num)) out[sym] = got;
   }
   return out;
 }
 
-/** What the auction's lean has been worth over `minutes` (one of AFTER). @returns splitOf's figures and { word, text } */
+/**
+ * What the auction's lean has been worth over `minutes` (one of AFTER). @returns splitOf's figures and { word, text }
+ * @param {EmptyOut | AddDayOut} [study]
+ * @param {number} [minutes]
+ * @returns {PreVerdictResult}
+ */
 function preVerdict(study, minutes = AFTER[0]) {
   const i = AFTER.indexOf(minutes);
   const pairs = ((study && study.pre) || []).map((d) => ({ hi: { n: d.k, net: d.after[i][1] }, lo: { n: d.k, net: d.after[i][0] } }));
   const s = splitOf(pairs);
   const need = `${s.sessions} of ${RULE.minDays} sessions`;
   if (s.sessions < RULE.minDays) return { ...s, minutes, word: "too early", text: `the pre-open auction's lean is being measured (${need}): nothing is said from it yet` };
-  const f = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%`;
+  const f = (/** @type {unknown} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%`;
   const said = `over the ${minutes} minutes from 9:16 the stocks the auction leaned to buy did ${f(s.hi)} against the rest and those it leaned to sell ${f(s.lo)} (${s.sessions} sessions)`;
   if (num(s.t) && s.t >= RULE.minT) return { ...s, minutes, word: "leads", text: `the auction's lean has carried on: ${said}` };
   if (num(s.t) && s.t <= -RULE.minT) return { ...s, minutes, word: "fades", text: `the auction's lean has been undone: ${said}` };
   return { ...s, minutes, word: "not shown", text: `the auction's lean has told nothing: ${said}` };
 }
 
-/** For the screen, the system card and the report: figures only, no stock's name beyond the widest five. */
+/**
+ * For the screen, the system card and the report: figures only, no stock's name beyond the widest five.
+ * @param {EmptyOut | AddDayOut} [study]
+ */
 function report(study) {
   const book = spreadBook(study);
   const syms = Object.keys(book);
-  const col = (i) => syms.map((s) => book[s][i]).filter(num);
-  const mid = (i) => (col(i).length ? r1(median(col(i))) : null);
+  const col = (/** @type {number} */ i) => syms.map((s) => book[s][i]).filter(num);
+  const mid = (/** @type {number} */ i) => (col(i).length ? r1(median(col(i))) : null);
   const wide = syms
     .filter((s) => num(book[s][1]))
     .sort((a, b) => book[b][1] - book[a][1])
@@ -154,10 +163,13 @@ function report(study) {
   };
 }
 
-/** The study in sentences, for the lessons and the skills file. */
+/**
+ * The study in sentences, for the lessons and the skills file.
+ * @param {Study} [study]
+ */
 function lessons(study) {
   const r = report(study);
-  const out = [];
+  /** @type {string[]} */ const out = [];
   const sp = r.spread;
   if (!sp.stocks) out.push(`Spreads: ${sp.sessions} of ${MIN_DAYS} recorded sessions carry the bid-ask spread; until then every stock is costed alike.`);
   else
@@ -169,3 +181,15 @@ function lessons(study) {
 }
 
 module.exports = { VERSION, PARTS, MIN_DAYS, AFTER, empty, spreadsOf, preOf, addDay, spreadBook, preVerdict, report, lessons };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ColdGetFut */
+/** @typedef {import("./tapeflow").EmptyDayCols} EmptyDayCols */
+/** @typedef {import("./tapeflow").EmptyDayFut} EmptyDayFut */
+/** @typedef {import("./tapeflow").SteppedOut} SteppedOut */
+/** @typedef {NonNullable<ReturnType<typeof spreadBook>> & { ALPHA?: number[] }} SpreadBookOut */
+/** @typedef {{ date: string, symbols: string[], fut: ColdGetFut | EmptyDayFut, cols: SteppedOut | EmptyDayCols, taken: number, first: string, last: string, slotsTaken: number[], sec: null[], failed: number, extra: number | null }} Day */
+/** @typedef {{ v: number, spread: Record<string, never>, spreadDays: number, pre: unknown[], last?: string }} Study */
+/** @typedef {NonNullable<ReturnType<typeof empty>> & { last?: string }} EmptyOut */
+/** @typedef {NonNullable<ReturnType<typeof addDay>>} AddDayOut */
+/** @typedef {{ sessions: number, hi: number | null, lo: number | null, diff: number | null, t: null, minutes: number, word: string, text: string }} PreVerdictResult */

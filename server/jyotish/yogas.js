@@ -6,33 +6,33 @@ const T = require("./tables");
 const { houseFrom } = require("./varga");
 
 const P = T.PLANETS;
-const ord = (n) => T.ORDINALS[n - 1];
+const ord = (/** @type {number} */ n) => T.ORDINALS[n - 1];
 const KENDRA = [1, 4, 7, 10];
 const TRIKONA = [1, 5, 9];
 const DUSTHANA = [6, 8, 12];
-const names = (ids) => ids.map((id) => P[id]).join("–");
+const names = (/** @type {string[]} */ ids) => ids.map((id) => P[id]).join("–");
 
-/** @param x { signs, lons, houses: { id: house }, lagna, dig: { id: dignity }, combust, retro, shad, timeKnown } */
-function yogasOf(x) {
+/** @param x - { signs, lons, houses: { id: house }, lagna, dig: { id: dignity }, combust, retro, shad, timeKnown } */
+function yogasOf(/** @type {Shape} */ x) {
   const { signs, houses, lagna, dig } = x;
-  const out = [];
-  const add = (name, kind, basis, effect, strength = "") => out.push({ name, kind, from: "गणना से", basis, effect, ...(strength ? { strength } : {}) });
-  const lordOf = (h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
-  const owns = (id) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((h) => lordOf(h) === id);
-  const together = (a, b) => a !== b && signs[a] === signs[b];
-  const sees = (a, b) => (T.ASPECTS[a] || [7]).includes(houseFrom(signs[b], signs[a]));
-  const exchange = (a, b) => a !== b && T.LORD_OF[signs[a] - 1] === b && T.LORD_OF[signs[b] - 1] === a;
-  const link = (a, b) => (together(a, b) ? "युति" : exchange(a, b) ? "राशि परिवर्तन" : sees(a, b) && sees(b, a) ? "परस्पर दृष्टि" : "");
-  const strong = (id) => dig[id].rank >= 3;
-  const weak = (id) => dig[id].rank <= -4 || x.combust[id];
-  const power = (...ids) => {
+  /** @type {OutRow[]} */ const out = [];
+  const add = (/** @type {string} */ name, /** @type {string} */ kind, /** @type {string} */ basis, /** @type {string} */ effect, /** @type {string} */ strength = "") => out.push({ name, kind, from: "गणना से", basis, effect, ...(strength ? { strength } : {}) });
+  const lordOf = (/** @type {number} */ h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
+  const owns = (/** @type {string} */ id) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((h) => lordOf(h) === id);
+  const together = (/** @type {string} */ a, /** @type {string} */ b) => a !== b && signs[a] === signs[b];
+  const sees = (/** @type {string} */ a, /** @type {string} */ b) => (T.ASPECTS[a] || [7]).includes(houseFrom(signs[b], signs[a]));
+  const exchange = (/** @type {string} */ a, /** @type {string} */ b) => a !== b && T.LORD_OF[signs[a] - 1] === b && T.LORD_OF[signs[b] - 1] === a;
+  const link = (/** @type {string} */ a, /** @type {string} */ b) => (together(a, b) ? "युति" : exchange(a, b) ? "राशि परिवर्तन" : sees(a, b) && sees(b, a) ? "परस्पर दृष्टि" : "");
+  const strong = (/** @type {string} */ id) => dig[id].rank >= 3;
+  const weak = (/** @type {string} */ id) => dig[id].rank <= -4 || x.combust[id];
+  const power = (/** @type {string[]} */ ...ids) => {
     const r = x.shad ? ids.filter((i) => x.shad[i]).map((i) => x.shad[i].ratio) : [];
     const hurt = ids.filter(weak);
     const avg = r.length ? r.reduce((a, b) => a + b, 0) / r.length : 1;
     const base = avg >= 1.2 ? "प्रबल" : avg >= 0.95 ? "मध्यम" : "साधारण";
     return hurt.length ? `${base}, पर ${hurt.map((i) => `${P[i]} ${dig[i].rank <= -4 ? "नीच" : "अस्त"}`).join(", ")} होने से फल घटता है` : base;
   };
-  const inWords = (id) => `${P[id]} ${ord(houses[id])} भाव (${T.SIGNS[signs[id] - 1]})`;
+  const inWords = (/** @type {string} */ id) => `${P[id]} ${ord(houses[id])} भाव (${T.SIGNS[signs[id] - 1]})`;
 
   // पंच महापुरुष
   for (const [id, name, effect] of [
@@ -52,8 +52,8 @@ function yogasOf(x) {
   // योगकारक, राजयोग, धनयोग
   const yk = T.SEVEN.find((id) => owns(id).some((h) => [4, 7, 10].includes(h)) && owns(id).some((h) => [5, 9].includes(h)));
   if (yk) add(`${P[yk]} — योगकारक`, "शुभ", `${P[yk]} ${owns(yk).map(ord).join(" और ")} भाव का स्वामी है (केंद्र और त्रिकोण दोनों); ${inWords(yk)}`, "यह ग्रह अपनी दशा में पद, प्रतिष्ठा और प्रगति देने में सबसे सक्षम है।", power(yk));
-  const seen = new Set();
-  const pair = (a, b, name, effect) => {
+  /** @type {Set<string>} */ const seen = new Set();
+  const pair = (/** @type {string} */ a, /** @type {string} */ b, /** @type {string} */ name, /** @type {string} */ effect) => {
     if (a === b) return;
     const key = [a, b].sort().join() + name;
     const how = link(a, b);
@@ -69,7 +69,7 @@ function yogasOf(x) {
     if (k === t || a === b || done.has(key)) continue;
     if (link(a, b)) done.add(key), pair(a, b, "राजयोग", "केंद्र और त्रिकोण के स्वामियों का संबंध: अवसर, पद और मान में वृद्धि।");
   }
-  const rich = new Set();
+  /** @type {Set<string>} */ const rich = new Set();
   for (const [h, k] of [[2, 11], [2, 5], [2, 9], [11, 5], [11, 9], [1, 2], [1, 11]]) {
     const [a, b] = [lordOf(h), lordOf(k)];
     const key = [a, b].sort().join();
@@ -85,7 +85,7 @@ function yogasOf(x) {
     if (dig[id].key !== "debilitated") continue;
     const lord = T.LORD_OF[signs[id] - 1];
     const exalts = T.SEVEN.find((q) => T.EXALT[q][0] === signs[id]);
-    const why = [];
+    /** @type {string[]} */ const why = [];
     for (const q of new Set([lord, exalts].filter((q) => q && q !== id))) {
       if (KENDRA.includes(houses[q])) why.push(`${P[q]} लग्न से केंद्र में`);
       else if (KENDRA.includes(houseFrom(signs[q], signs.mo))) why.push(`${P[q]} चंद्र से केंद्र में`);
@@ -130,18 +130,18 @@ function yogasOf(x) {
 
 const KAAL = ["अनंत", "कुलिक", "वासुकि", "शंखपाल", "पद्म", "महापद्म", "तक्षक", "कर्कोटक", "शंखचूड़", "घातक", "विषधर", "शेषनाग"];
 
-function doshasOf(x) {
+function doshasOf(/** @type {Shape} */ x) {
   const { signs, lons, houses, lagna, dig, nakshatra, pada } = x;
-  const out = [];
-  const lordOf = (h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
-  const together = (a, b) => signs[a] === signs[b];
-  const sees = (a, b) => T.ASPECTS[a].includes(houseFrom(signs[b], signs[a]));
+  /** @type {OutRow2[]} */ const out = [];
+  const lordOf = (/** @type {number} */ h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
+  const together = (/** @type {string} */ a, /** @type {string} */ b) => signs[a] === signs[b];
+  const sees = (/** @type {string} */ a, /** @type {string} */ b) => T.ASPECTS[a].includes(houseFrom(signs[b], signs[a]));
 
   // मंगल दोष
   const HM = [1, 2, 4, 7, 8, 12];
   const from = [["लग्न", lagna], ["चंद्र", signs.mo], ["शुक्र", signs.ve]].filter(([, s]) => HM.includes(houseFrom(signs.ma, s)));
   const fromLagna = from.some(([k]) => k === "लग्न");
-  const eased = [];
+  /** @type {string[]} */ const eased = [];
   if (dig.ma.rank >= 3) eased.push(`मंगल ${dig.ma.name} में है`);
   if (together("ma", "ju") || sees("ju", "ma")) eased.push(`मंगल पर गुरु की ${together("ma", "ju") ? "युति" : "दृष्टि"} है`);
   if (together("ma", "mo")) eased.push("मंगल चंद्र के साथ है");
@@ -174,7 +174,7 @@ function doshasOf(x) {
 
   // पितृ दोष
   const l9 = lordOf(9);
-  const pit = [];
+  /** @type {string[]} */ const pit = [];
   for (const n of ["ra", "ke"]) if (together("su", n)) pit.push(`सूर्य के साथ ${T.PLANETS[n]}`);
   if (together("su", "sa")) pit.push("सूर्य–शनि की युति");
   for (const n of ["ra", "ke"]) if (houses[n] === 9) pit.push(`नवम भाव में ${T.PLANETS[n]}`);
@@ -206,3 +206,11 @@ function doshasOf(x) {
 }
 
 module.exports = { yogasOf, doshasOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./varga").DignityOut} DignityOut */
+/** @typedef {import("./varga").ShadbalaOut} ShadbalaOut */
+/** @typedef {{ signs: Signs, lons: Signs, houses: Signs, lagna: number, dig: Signs, combust: Signs, shad: ShadbalaOut | null, nakshatra: number, pada: number }} Shape */
+/** @typedef {{ su: number | boolean | DignityOut, mo: number | boolean | DignityOut, ma: number | boolean | DignityOut, me: number | boolean | DignityOut, ju: number | boolean | DignityOut, ve: number | boolean | DignityOut, sa: number | boolean | DignityOut, ra: number | boolean | DignityOut, ke: number | boolean | DignityOut }} Signs */
+/** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string }} OutRow */
+/** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string, remedy?: string }} OutRow2 */

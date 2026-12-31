@@ -28,14 +28,14 @@ const TRANSIENT = new Set(["rate_limited", "timeout", "upstream", "unreachable",
 const FATAL = new Set(["bad_key", "not_configured", "not_asked", "no_credit"]);
 const DROP_MODEL = new Set(["bad_model", "forbidden"]);
 
-const fail = (message, status = 400, code = "invalid") => Object.assign(new Error(message), { status, code });
+const fail = (/** @type {string} */ message, /** @type {number} */ status = 400, /** @type {string} */ code = "invalid") => Object.assign(new Error(message), { status, code });
 
 class Generator {
   /**
    * @param context  (unit) => the prompt's context (continuity), from the service
    * @param sleep    for tests; the default can be cut short by pause()
    */
-  constructor({ ai, docs, content, context = () => ({}), now = () => Date.now(), log = console, gapMs = GAP_MS, sleep = null, onChange = null }) {
+  constructor(/** @type {ConstructorArgs} */ { ai, docs, content, context = () => ({}), now = () => Date.now(), log = console, gapMs = GAP_MS, sleep = null, onChange = null }) {
     this.ai = ai;
     this.docs = docs;
     this.content = content;
@@ -61,12 +61,12 @@ class Generator {
     }
     return this._saved;
   }
-  _save(patch = {}) {
+  _save(/** @type {Patch} */ patch = {}) {
     this._saved = { ...this.state(), ...patch, updatedAt: new Date(this.now()).toISOString() };
     this.docs.write(NAME, this._saved);
     if (this.onChange) this.onChange();
   }
-  _note(text, tone = "") {
+  _note(/** @type {string} */ text, /** @type {string} */ tone = "") {
     this._save({ log: [{ at: new Date(this.now()).toISOString(), text: String(text).slice(0, 400), tone }, ...this.state().log].slice(0, KEEP_LOG) });
   }
 
@@ -100,7 +100,7 @@ class Generator {
   }
 
   /** The units still to write for a job, in course order. A rewrite is done once this job has written (or failed) them. */
-  _queue(s) {
+  _queue(/** @type {Patch} */ s) {
     const done = new Set(s.done || []);
     return unitsIn(s.scope).filter((u) => {
       if (done.has(u.id)) return false;
@@ -110,6 +110,7 @@ class Generator {
   }
 
   /* ------------------------------------------------------------------------------------------------ control */
+  /** @param {string} mode @param {string} [provider] */
   _plan(mode, provider) {
     if (mode === "paid") {
       const choice = paidChoices(this.ai).find((c) => !provider || c.provider === provider);
@@ -122,10 +123,10 @@ class Generator {
   }
 
   /**
-   * Begin writing. @param scope { type, id }  mode "free" | "paid"
+   * Begin writing. @param scope - { type, id }  mode "free" | "paid"
    * Paid writing is bounded: one chapter, one module test or one unit at a time — never a whole module or the course.
    */
-  start({ scope = { type: "all" }, mode = "free", provider = "", rewrite = false, by = "" } = {}) {
+  start(/** @type {{ scope?: { type: string, id: string }, mode?: string, provider?: string, rewrite?: boolean, by?: string }} */ { scope = { type: "all" }, mode = "free", provider = "", rewrite = false, by = "" } = {}) {
     if (this.busy()) throw fail("The writer is already working. Pause it first.", 409, "busy");
     if (!["free", "paid"].includes(mode)) throw fail("Unknown way of writing.");
     const units = unitsIn(scope);
@@ -146,7 +147,7 @@ class Generator {
     return this.status();
   }
 
-  pause(why = "Paused by you.") {
+  pause(/** @type {string} */ why = "Paused by you.") {
     const s = this.state();
     this._stop = true;
     if (this._wake) this._wake();
@@ -158,13 +159,13 @@ class Generator {
   }
 
   /** Carry on with the same job: what is missing, and (after a pause) what failed, once more. */
-  resume({ by = "" } = {}) {
+  resume(/** @type {{ by?: string }} */ { by = "" } = {}) {
     if (this.busy()) throw fail("The writer is still finishing a request. Try again in a moment.", 409, "busy");
     const s = this.state();
     if (!s.scope) return this.start({ by });
     const specs = this._plan(s.mode, s.provider);
     this._stop = false;
-    this._save({ status: "running", failed: {}, done: (s.done || []).filter((id) => !s.failed[id]), why: "", company: specs[0].company });
+    this._save({ status: "running", failed: {}, done: (s.done || []).filter((/** @type {string} */ id) => !s.failed[id]), why: "", company: specs[0].company });
     if (!this._queue(this.state()).length) {
       this._save({ status: "done", why: "Everything there is already written." });
       return this.status();
@@ -216,7 +217,7 @@ class Generator {
     this._running = p;
   }
 
-  _wait(ms) {
+  _wait(/** @type {number} */ ms) {
     if (this._sleep) return this._sleep(ms);
     return new Promise((resolve) => {
       const t = setTimeout(done, ms);
@@ -237,7 +238,7 @@ class Generator {
     let turn = 0; // which model leads: it stays with the one that is working
     let waits = 0;
     let failedInARow = 0;
-    const dropped = new Set();
+    /** @type {Set<string>} */ const dropped = new Set();
     while (!this._stop) {
       const s = this.state();
       const unit = this._queue(s)[0];
@@ -327,10 +328,27 @@ class Generator {
     return undefined;
   }
 
-  _halt(why) {
+  _halt(/** @type {string} */ why) {
     this._save({ status: "paused", why, current: null, waitUntil: null });
     this._note(why, "bad");
   }
 }
 
 module.exports = { Generator, NAME, MAX_TRIES, WAITS_MS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./store").ContentStore>} ContentStore */
+/** @typedef {import("../market/indices").SeasonalPathCurrentPathRow} SeasonalPathCurrentPathRow */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./service").ContextForOut} ContextForOut */
+/** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
+/** @typedef {{ ai: AiService, docs: FileDocs, content: ContentStore, context?: (u: UnitsOfChapterRow) => ContextForOut, now?: () => number, log?: Log, gapMs?: number, sleep?: ((ms: number) => Promise<unknown>) | null, onChange?: ((name: string) => unknown) | null }} ConstructorArgs */
+/** @typedef {{ status?: string, scope?: { type: string, id: string | number }, mode?: string, provider?: string, company?: string, rewrite?: boolean, by?: string, startedAt?: string, written?: number, done?: string[], failed?: Record<string, { why: string, at: string, kept: boolean }>, current?: Current | null, why?: string, log?: { at: string, text: string, tone: string }[], waitUntil?: string | null, updatedAt?: string }} Patch */
+/** @typedef {{ id?: string, label?: string, model?: string, company?: string, free?: boolean, attempt?: number, at?: string, provider?: string, by?: string, data?: Data, note?: string, verified?: { by: string, disputed: number }, y?: number, path?: SeasonalPathCurrentPathRow[] }} Current */
+/** @typedef {{ introduction?: string, basics?: string[], sections?: Section[], examples?: { title: string, story: string, takeaway: string }[], summary?: string[], terms?: Term[], tables?: { title: string, columns: string[], rows: unknown[][] }[], bullish?: string[], bearish?: string[], limitations?: string[], facts?: string[], interpretations?: string[], assumptions?: string[], applications?: string[], misconceptions?: { myth: string, truth: string }[], questions?: Question[], scenarios?: Scenario[], remember?: { term: string, why: string }[] }} Data */
+/** @typedef {{ number: string, title: string, explanation: string, comparison: string, why: string, example: string }} Section */
+/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Term */
+/** @typedef {{ question: string, answer: string | number, options?: string[], explanation?: string, chapter?: string }} Question */
+/** @typedef {{ title: string, situation: string, question: string, answer: string, explanation: string, chapter: string }} Scenario */

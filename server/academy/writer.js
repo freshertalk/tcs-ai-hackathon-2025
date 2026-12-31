@@ -18,10 +18,10 @@ const FREE_TIMEOUT_MS = 240000; // a long chapter from a large free model takes 
 const MAX_FREE_MODELS = 4;
 
 /** The schema without "no other keys": free models add the odd extra key, which the quality gate simply ignores. */
-function loose(schema) {
+function loose(/** @type {string | string[] | Schema} */ schema) {
   if (Array.isArray(schema)) return schema.map(loose);
   if (!schema || typeof schema !== "object") return schema;
-  const out = {};
+  /** @type {Record<string, string | string[] | Out>} */ const out = {};
   for (const [k, v] of Object.entries(schema)) {
     if (k === "additionalProperties") continue;
     out[k] = k === "properties" ? Object.fromEntries(Object.entries(v).map(([p, s]) => [p, loose(s)])) : loose(v);
@@ -30,17 +30,17 @@ function loose(schema) {
 }
 
 /** The NVIDIA models to write with, best first: the chosen one, its stand-in, then others the key can use. [] without a key. */
-function freeModels(ai) {
+function freeModels(/** @type {AiService} */ ai) {
   if (!ai || typeof ai._key !== "function" || !ai._key(FREE)) return [];
   const settings = ai._settings();
-  const live = (((settings.aiModelLists || {})[FREE] || {}).models || []).map((m) => m.id);
+  const live = ((settings.aiModelLists || {})[FREE]?.models || []).map((m) => m.id);
   const wanted = [ai._modelOf(FREE), settings.aiFreeBackup, ...FREE_PREFERENCE.filter((id) => !live.length || live.includes(id))];
   const names = new Map(ai.modelsFor(FREE).map((m) => [m.id, m.name]));
   return [...new Set(wanted.filter((id) => id && ai.validModel(FREE, id)))].slice(0, MAX_FREE_MODELS).map((model) => ({ provider: FREE, model, name: names.get(model) || model, company: "NVIDIA", free: true }));
 }
 
 /** The paid companies a person can pick for the paid button (those with a saved key), the AI page's fallback first. */
-function paidChoices(ai) {
+function paidChoices(/** @type {AiService} */ ai) {
   if (!ai || typeof ai._key !== "function") return [];
   const first = ai.paidFallbackId();
   return [...new Set([first, ...PROVIDERS.map((p) => p.id)])]
@@ -52,14 +52,14 @@ function paidChoices(ai) {
     });
 }
 
-function clientFor(ai, spec) {
+function clientFor(/** @type {AiService} */ ai, /** @type {FreeModel} */ spec) {
   const apiKey = ai._key(spec.provider);
   if (!apiKey) throw new AiError(`No ${spec.company} API key is saved. Add it on the AI page.`, "not_configured", 409);
   return ai.engine.client({ providerId: spec.provider, apiKey, model: spec.model, ...(spec.free ? { timeoutMs: FREE_TIMEOUT_MS } : {}) });
 }
 
 /** A deterministic shuffle of each question's options, so the right one is not always in the same place. */
-function shuffleOptions(questions) {
+function shuffleOptions(/** @type {Question[]} */ questions) {
   return questions.map((q) => {
     let seed = 2166136261;
     for (const ch of q.question) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
@@ -78,22 +78,23 @@ const DISPUTES_TOO_MANY = 4;
 /**
  * The module test's answer key, put to a second FREE model that is not told the answers. Where it disagrees the question is
  * marked; when it disagrees often the test is rejected. With no second free model free of charge, the test says it was not checked.
+ * @returns {Promise<VerifyKeyResult>}
  */
-async function verifyKey(ai, data, writerSpec) {
+async function verifyKey(/** @type {AiService} */ ai, /** @type {{ questions: ShuffleOption[] }} */ data, /** @type {FreeModel} */ writerSpec) {
   const others = freeModels(ai);
   const checker = others.find((m) => m.model !== writerSpec.model) || others[0];
   if (!checker) return { data, verified: null, note: "The answer key was not checked by a second model (no free model is set up)." };
-  let answers;
+  /** @type {Map<number, number> | undefined} */ let answers;
   try {
     const r = await clientFor(ai, checker).ask({
       system: SOLVE_SYSTEM,
-      user: data.questions.map((q, i) => `Question ${i}: ${q.question}\n${q.options.map((o, k) => `  ${k}) ${o}`).join("\n")}`).join("\n\n"),
+      user: data.questions.map((q, i) => `Question ${i}: ${q.question}\n${q.options.map((/** @type {string} */ o, /** @type {number} */ k) => `  ${k}) ${o}`).join("\n")}`).join("\n\n"),
       schema: loose(SCHEMAS.solve),
       effort: "medium",
       maxTokens: MAX_TOKENS.solve,
       fresh: true,
     });
-    answers = new Map((r.data.answers || []).map((a) => [Number(a.index), Number(a.choice)]));
+    answers = new Map((r.data.answers || []).map((/** @type {ReadJsonAnswer} */ a) => [Number(a.index), Number(a.choice)]));
   } catch (err) {
     if (err && (err.code === "bad_key" || err.code === "not_asked")) throw err;
     return { data, verified: null, note: "The answer key could not be checked by a second model this time." };
@@ -111,12 +112,13 @@ async function verifyKey(ai, data, writerSpec) {
 
 /**
  * Ask one model for one unit and put the answer through the quality gate.
- * @param spec      { provider, model, company, free } from freeModels() or paidChoices()
+ * @param spec - { provider, model, company, free } from freeModels() or paidChoices()
  * @param ctx       prompts.js userFor's context
  * @param feedback  what was wrong with the last try (strings)
- * @returns { ok: true, version } or { ok: false, problems }   — a request that fails throws (AiError)
+ * Returns { ok: true, version } or { ok: false, problems }   — a request that fails throws (AiError)
+ * @returns {Promise<WriteUnitResult>}
  */
-async function writeUnit(ai, unit, { spec, ctx, feedback = [], by = "", now = Date.now() }) {
+async function writeUnit(/** @type {AiService} */ ai, /** @type {UnitsOfChapterRow} */ unit, /** @type {{ spec: FreeModel, ctx: ContextForOut, feedback?: string[], by?: string, now?: number }} */ { spec, ctx, feedback = [], by = "", now = Date.now() }) {
   const client = clientFor(ai, spec);
   const redo = feedback.length ? `\n\nA previous attempt at this part was rejected. Avoid these faults:\n- ${feedback.slice(0, 8).join("\n- ")}` : "";
   const schema = spec.free ? loose(SCHEMAS[unit.kind]) : SCHEMAS[unit.kind];
@@ -142,3 +144,29 @@ async function writeUnit(ai, unit, { spec, ctx, feedback = [], by = "", now = Da
 }
 
 module.exports = { writeUnit, freeModels, paidChoices, shuffleOptions, loose, FREE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
+/** @typedef {import("../ai/providers").ReadJsonAnswer} ReadJsonAnswer */
+/** @typedef {import("../ai/providers").UsageOut} UsageOut */
+/** @typedef {import("./prompts").ArrItems} ArrItems */
+/** @typedef {import("./prompts").ObjOut} ObjOut */
+/** @typedef {import("./prompts").ObjProperties} ObjProperties */
+/** @typedef {import("./service").ContextForOut} ContextForOut */
+/** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
+/** @typedef {NonNullable<ReturnType<typeof shuffleOptions>>[number]} ShuffleOption */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof verifyKey>>>["verified"]>} VerifyKeyVerified */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof verifyKey>>>["data"]>} VerifyKeyData */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof writeUnit>>>["version"]>} WriteUnitVersion */
+/** @typedef {{ type: string, additionalProperties?: boolean, required?: string[], properties?: ObjProperties, description?: string, items?: ArrItems | ObjOut }} Schema */
+/** @typedef {NonNullable<ReturnType<typeof freeModels>>[number] & { id?: string, lead?: boolean, search?: boolean }} FreeModel */
+/** @typedef {{ question: string, options: string[], answer: number, explanation: string, chapter: string }} Question */
+/** @typedef {{ introduction?: { type: string, description: string }, basics?: { type: string, items: { type: string }, description: string }, sections?: Sections, examples?: { type: string, items: Items, description: string }, summary?: { type: string, items: { type: string }, description: string }, number?: { type: string, description: string }, explanation?: { type: string, description: string }, comparison?: { type: string, description: string }, why?: { type: string, description: string }, example?: { type: string, description: string }, type?: string, required?: string[], properties?: Properties }} Out */
+/** @typedef {{ number: { type: string, description: string }, explanation: { type: string, description: string }, comparison: { type: string, description: string }, why: { type: string, description: string }, example: { type: string, description: string } }} Properties */
+/** @typedef {{ type: string, items: { type: string, required: string[], properties: Properties }, description: string }} Sections */
+/** @typedef {{ type: string, required: string[], properties: { title: object, story: object, takeaway: object } }} Items */
+/** @typedef {{ data?: { questions: ShuffleOption[] }, verified?: { by: string, disputed: number }, note?: string, reject?: string }} VerifyKeyResult */
+/** @typedef {{ ok: boolean, version?: Version, usage?: UsageOut, problems?: string[] }} WriteUnitResult */
+/** @typedef {{ at: string, provider: string, company: string, model: string, free: boolean, by: string, data: Data, note?: string, verified?: VerifyKeyVerified }} Version */
+/** @typedef {{ introduction?: string, basics?: string[], sections?: Properties[], examples?: { title: string, story: string, takeaway: string }[], summary?: string[], terms?: Term[], tables?: { title: string, columns: string[], rows: unknown[][] }[], bullish?: string[], bearish?: string[], limitations?: string[], facts?: string[], interpretations?: string[], assumptions?: string[], applications?: string[], misconceptions?: { myth: string, truth: string }[], questions?: Question[], scenarios?: Question[], remember?: { term: string, why: string }[] }} Data */
+/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Term */

@@ -19,8 +19,7 @@
 // part. A set-up counts only if it passes there; until then it is shown as "not proven".
 
 const VERSION = "edge-v1";
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("../figures");
 const { istDate: dateOf, istMin: minOf } = require("./istclock");
 
 const RULES = {
@@ -47,14 +46,14 @@ const RULES = {
   lastEntry: 14 * 60 + 45,
 };
 
-const SETUPS = {
+/** @type {Record<string, string>} */ const SETUPS = {
   "orb-confluence": "Opening-range break with every timeframe agreeing",
   "value-revert": "Back inside yesterday's value area, in a ranging market",
   "zone-trend": "Pull-back to a demand or supply zone, in a trending market",
 };
 
 /** The previous session's volume profile: point of control and the 70% value area. */
-function profile(bars, bins = RULES.bins, share = RULES.valueArea) {
+function profile(/** @type {Bar[]} */ bars, /** @type {number} */ bins = RULES.bins, /** @type {number} */ share = RULES.valueArea) {
   if (!bars || !bars.length) return null;
   let lo = Infinity;
   let hi = -Infinity;
@@ -92,7 +91,7 @@ function profile(bars, bins = RULES.bins, share = RULES.valueArea) {
  * Every reading, bar by bar. @returns arrays the length of the bars, plus per-bar objects for the set-ups.
  * Each value at index i is known at the close of bar i.
  */
-function readings(rawBars) {
+function readings(/** @type {Bar[]} */ rawBars) {
   const b = (rawBars || []).filter((x) => x && num(x.t) && num(x.o) && num(x.h) && num(x.l) && num(x.c) && x.c > 0).sort((p, q) => p.t - q.t);
   const n = b.length;
   const R = RULES;
@@ -116,14 +115,14 @@ function readings(rawBars) {
   let pvSum = 0;
   let vSum = 0;
   let start = 0;
-  const closes = []; // previous sessions' closes
-  const ranges = []; // previous sessions' high-low as % of close
+  /** @type {number[]} */ const closes = []; // previous sessions' closes
+  /** @type {number[]} */ const ranges = []; // previous sessions' high-low as % of close
   let prevSession = [];
   let curProf = null;
   let dTrendNow = 0;
   let volNow = "normal";
-  const highs = []; // confirmed swing highs (values)
-  const lows = [];
+  /** @type {number[]} */ const highs = []; // confirmed swing highs (values)
+  /** @type {number[]} */ const lows = [];
   let live = []; // zones: { kind: "demand"|"supply", lo, hi, at }
   let oh = -Infinity;
   let ol = Infinity;
@@ -237,15 +236,15 @@ function readings(rawBars) {
 }
 
 /** The regime of bar i in words used everywhere: "trend·normal", "range·high"… */
-const regimeOf = (X, i) => `${X.regime[i]}·${X.vol[i]}`;
+const regimeOf = (/** @type {ReadingsOut} */ X, /** @type {number} */ i) => `${X.regime[i]}·${X.vol[i]}`;
 
 /** The three set-ups, as bench signals: [{ i, side, stop, rr, key, id, tag, why }]. */
-function signals(rawBars, { only = null, X: given = null } = {}) {
+function signals(/** @type {Bar[] | null} */ rawBars, /** @type {{ only?: null, X?: ReadingsOut | null }} */ { only = null, X: given = null } = {}) {
   const X = given || readings(rawBars);
   const R = RULES;
-  const out = [];
-  const done = new Set();
-  const push = (id, i, side, stop, rr, why) => {
+  /** @type {OutRow[]} */ const out = [];
+  /** @type {Set<string>} */ const done = new Set();
+  const push = (/** @type {string} */ id, /** @type {number} */ i, /** @type {string} */ side, /** @type {number} */ stop, /** @type {number} */ rr, /** @type {string[]} */ why) => {
     if (only && only !== id) return;
     const k = `${X.day[i]}|${id}`;
     if (done.has(k)) return;
@@ -311,13 +310,13 @@ function signals(rawBars, { only = null, X: given = null } = {}) {
 }
 
 /** What the layer reads about a stock right now (the last bar), in words a trader checks. */
-function snapshot(rawBars, { X: given = null } = {}) {
+function snapshot(/** @type {null} */ rawBars, /** @type {{ X?: ReadingsOut | null }} */ { X: given = null } = {}) {
   const X = given || readings(rawBars);
   if (X.n < 80) return null;
   const i = X.n - 1;
   const c = X.b[i].c;
   const P = X.prof[i];
-  const Z = (X.zones[i] || []).map((z) => ({ kind: z.kind, lo: r2(z.lo), hi: r2(z.hi) }));
+  const Z = (X.zones[i] || []).map((/** @type {Shape} */ z) => ({ kind: z.kind, lo: r2(z.lo), hi: r2(z.hi) }));
   const intra = c > X.emaF[i] && X.emaF[i] > X.emaS[i] ? 1 : c < X.emaF[i] && X.emaF[i] < X.emaS[i] ? -1 : 0;
   return {
     version: VERSION,
@@ -336,3 +335,10 @@ function snapshot(rawBars, { X: given = null } = {}) {
 }
 
 module.exports = { VERSION, RULES, SETUPS, profile, readings, regimeOf, signals, snapshot };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {NonNullable<ReturnType<typeof readings>>} ReadingsOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof snapshot>>["zones"]>[number]} SnapshotZone */
+/** @typedef {{ kind: string, lo: number, hi: number, at: number }} Shape */
+/** @typedef {{ i: number, side: string, stop: number, rr: number, key: string, id: string, tag: string, why: string[] }} OutRow */

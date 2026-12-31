@@ -23,9 +23,8 @@ const zlib = require("zlib");
 const { align, noteOf, jumpsOf } = require("./rescale");
 
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => Math.round(x * 100) / 100;
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { num, round2: r2 } = require("../figures");
+const dateOf = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const TABLE = "robot_history";
 const KEEP_DAYS = 400;
 const YEAR_DAYS = 370; // how far back the first download reaches
@@ -34,21 +33,21 @@ const TOPUP_DAYS = 10;
 const MIN_SESSION_BARS = 60; // a whole NSE session has 75 five-minute bars
 const AGAIN_A_DAY = 3; // stocks read from the start again on one date, after a split or an unexplained jump
 // (28 Dec 2026) the pause between two reads never keeps a finished process alive: a test file used to hang on it now and then
-const sleep = (ms) =>
+const sleep = (/** @type {number} */ ms) =>
   new Promise((r) => {
     const t = setTimeout(r, ms);
     if (t.unref) t.unref();
   });
 
-const msOf = (t) => {
+const msOf = (/** @type {string | number} */ t) => {
   if (num(t)) return t;
   const x = String(t || "").replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
   return Date.parse(/[+-]\d{2}:\d{2}$|Z$/.test(x) ? x : `${x}+05:30`);
 };
 
-/** Bars → { n, from, to, z }: columns, compressed. @param bars [{ t, o, h, l, c, v }] in time order */
-function pack(bars) {
-  const col = { t: [], o: [], h: [], l: [], c: [], v: [] };
+/** Bars → { n, from, to, z }: columns, compressed. @param bars - [{ t, o, h, l, c, v }] in time order */
+function pack(/** @type {Bar[]} */ bars) {
+  /** @type {Col} */ const col = { t: [], o: [], h: [], l: [], c: [], v: [] };
   for (const b of bars) {
     col.t.push(Math.round(b.t / 1000));
     col.o.push(r2(b.o));
@@ -61,7 +60,7 @@ function pack(bars) {
 }
 
 /** The bars of a record. */
-function unpack(rec) {
+function unpack(/** @type {Rec} */ rec) {
   if (!rec || !rec.z) return [];
   const col = JSON.parse(zlib.gunzipSync(Buffer.from(rec.z, "base64")).toString("utf8"));
   const out = new Array(col.t.length);
@@ -70,8 +69,8 @@ function unpack(rec) {
 }
 
 /** Two lists of bars merged by time (the second wins on the same minute), the oldest beyond `keepDays` dropped. */
-function merge(a, b, { keepDays = KEEP_DAYS, now = null } = {}) {
-  const m = new Map();
+function merge(/** @type {Bar[]} */ a, /** @type {Bar[]} */ b, /** @type {{ keepDays?: number, now?: number | null }} */ { keepDays = KEEP_DAYS, now = null } = {}) {
+  /** @type {Map<number, Bar>} */ const m = new Map();
   for (const x of a) m.set(x.t, x);
   for (const x of b) m.set(x.t, x);
   let out = [...m.values()].sort((x, y) => x.t - y.t);
@@ -83,8 +82,8 @@ function merge(a, b, { keepDays = KEEP_DAYS, now = null } = {}) {
 }
 
 /** Whole sessions: Map date → bars, the unfinished ones (too few bars) left out. */
-function sessions(bars, { minBars = MIN_SESSION_BARS } = {}) {
-  const m = new Map();
+function sessions(/** @type {Bar[]} */ bars, /** @type {{ minBars?: number }} */ { minBars = MIN_SESSION_BARS } = {}) {
+  /** @type {Map<string, Bar[]>} */ const m = new Map();
   let day = NaN;
   let list = null;
   for (const b of bars) {
@@ -102,13 +101,13 @@ function sessions(bars, { minBars = MIN_SESSION_BARS } = {}) {
 }
 
 /** The date of the last session that should be in the record: today after 3:35 PM on a weekday, else the weekday before. */
-function expectedSession(now, isTradingDay = null) {
+function expectedSession(/** @type {number} */ now, /** @type {((d: string) => boolean) | null} */ isTradingDay = null) {
   let d = new Date(now + IST);
   const afterClose = d.getUTCHours() * 60 + d.getUTCMinutes() >= 15 * 60 + 35;
   let day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   // 8 Dec 2026: with the exchange calendar an NSE holiday on a weekday is not a session (before, all ~100 stocks were read
   // again for a day that could not exist, every holiday); weekdays only when no calendar is given, as before
-  const wk = (x) => x.getUTCDay() !== 0 && x.getUTCDay() !== 6 && (typeof isTradingDay !== "function" || isTradingDay(x.toISOString().slice(0, 10)) !== false);
+  const wk = (/** @type {Date} */ x) => x.getUTCDay() !== 0 && x.getUTCDay() !== 6 && (typeof isTradingDay !== "function" || isTradingDay(x.toISOString().slice(0, 10)) !== false);
   if (!(wk(day) && afterClose)) {
     do day = new Date(day.getTime() - 86400000);
     while (!wk(day));
@@ -117,7 +116,7 @@ function expectedSession(now, isTradingDay = null) {
 }
 
 /** The newest session that at least nine in ten of the wanted stocks hold (null with fewer than half of them stored). */
-function fullTo(stocks, wanted) {
+function fullTo(/** @type {Rec[]} */ stocks, /** @type {number} */ wanted) {
   const tos = stocks.map((r) => r.to).filter(Boolean).sort();
   if (!tos.length || tos.length < Math.max(1, Math.ceil(wanted / 2))) return null;
   const k = Math.max(0, Math.min(tos.length - 1, Math.floor(Math.max(wanted, tos.length) * 0.1)));
@@ -127,14 +126,14 @@ function fullTo(stocks, wanted) {
   return idx < 0 ? null : tos[idx];
 }
 
-/** The records that wait to be read from the start again, as many as today still allows. @param rows [{ symbol, again, fullOn }] */
-function againNow(rows, today) {
+/** The records that wait to be read from the start again, as many as today still allows. @param rows - [{ symbol, again, fullOn }] */
+function againNow(/** @type {Rec[]} */ rows, /** @type {string} */ today) {
   const done = rows.filter((r) => r.fullOn === today).length;
   return rows.filter((r) => r.again && r.fullOn !== today).slice(0, Math.max(0, AGAIN_A_DAY - done));
 }
 
 /** A day's close as Zerodha gives it now (adjusted), 0 when it has none. One request. */
-async function dayClose(market, symbol, date) {
+async function dayClose(/** @type {unknown} */ market, /** @type {string} */ symbol, /** @type {string} */ date) {
   const it = await market._instrument(symbol);
   const at = Date.parse(`${date}T00:00:00+05:30`);
   const rows = await market._call((k) => k.historical(it.t, "day", new Date(at), new Date(at + 86400000 - 1000)));
@@ -148,10 +147,15 @@ async function dayClose(market, symbol, date) {
  * the next call. The lists are shared: a caller must not change them.
  */
 class OpenBars {
-  constructor({ max = 24, maxBars = 375000, idleMs = 120000, now = () => Date.now() } = {}) {
-    Object.assign(this, { max, maxBars, idleMs, now, kept: new Map(), size: 0 }); // 375,000 bars are about 60 MB
+  constructor(/** @type {{ max?: number, maxBars?: number, idleMs?: number, now?: () => number }} */ { max = 24, maxBars = 375000, idleMs = 120000, now = () => Date.now() } = {}) {
+    this.max = max;
+    this.maxBars = maxBars;
+    this.idleMs = idleMs;
+    this.now = now;
+    this.kept = new Map();
+    this.size = 0; // 375,000 bars are about 60 MB
   }
-  _drop(id) {
+  _drop(/** @type {string} */ id) {
     const x = this.kept.get(id);
     if (x) this.size -= x.bars.length;
     this.kept.delete(id);
@@ -161,7 +165,7 @@ class OpenBars {
     const now = this.now();
     for (const [id, x] of this.kept) if (now - x.at > this.idleMs || now < x.at) this._drop(id);
   }
-  get(rec) {
+  get(/** @type {Rec} */ rec) {
     this.cool();
     const hit = this.kept.get(rec.id);
     const bars = hit && hit.z === rec.z ? hit.bars : unpack(rec);
@@ -179,7 +183,7 @@ class HistoryStore {
    * @param market    the MarketService: instruments(), _instrument(symbol), _call(fn) — reads only
    * @param universe  () → the symbols to keep
    */
-  constructor({ docs, market, universe, now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, market, universe, now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null }) {
     this.isTradingDay = isTradingDay; // 8 Dec 2026: the exchange calendar (app.js sets it); weekdays without it
     this.docs = docs;
     this.market = market;
@@ -189,7 +193,7 @@ class HistoryStore {
     this.gapMs = gapMs;
     this.job = null;
     this.lastError = "";
-    this._tries = new Map(); // symbol → { n, at } (a stock that fails is tried again, a few times, ten minutes apart)
+    /** @type {Map<string, { n: number, at: number }>} */ this._tries = new Map(); // symbol → { n, at } (a stock that fails is tried again, a few times, ten minutes apart)
     this._open = new OpenBars({ now: () => this.now() });
   }
 
@@ -197,21 +201,21 @@ class HistoryStore {
     return typeof this.docs.items === "function" ? this.docs.items(TABLE) : [];
   }
 
-  record(symbol) {
+  record(/** @type {string} */ symbol) {
     return this._tbl().find((r) => r.id === symbol) || null;
   }
 
   /** A stock's bars, oldest first. The list is shared between callers: copy it before changing anything in it. */
-  bars(symbol) {
+  bars(/** @type {string} */ symbol) {
     const rec = this.record(symbol);
     return rec && rec.z ? this._open.get(rec) : [];
   }
 
   /** Nights with a move over 25% that no split or bonus explains: [{ date, pct }]. A learner leaves these sessions out. */
-  breaks(symbol) {
+  breaks(/** @type {string} */ symbol) {
     const rec = this.record(symbol);
     if (!rec) return [];
-    return (rec.jumps || jumpsOf(this.bars(symbol))).map((j) => ({ date: j.date, pct: j.pct }));
+    return (rec.jumps || jumpsOf(this.bars(symbol))).map((/** @type {{ date: string, pct: number, read?: boolean }} */ j) => ({ date: j.date, pct: j.pct }));
   }
 
   /** What is stored and how far it reaches. */
@@ -257,7 +261,7 @@ class HistoryStore {
     const have = new Map(this._tbl().map((r) => [r.id, r]));
     const expected = expectedSession(this.now(), this.isTradingDay);
     const deepEdge = dateOf(Date.parse(`${dateOf(this.now() - YEAR_DAYS * 86400000)}T00:00:00Z`) + 20 * 86400000);
-    const out = [];
+    /** @type {{ symbol: string, mode: string }[]} */ const out = [];
     const want = this.universe();
     const again = new Set(againNow(want.map((s) => have.get(s)).filter(Boolean), dateOf(this.now())).map((r) => r.id));
     for (const s of want) {
@@ -273,9 +277,9 @@ class HistoryStore {
     return out;
   }
 
-  async _read(symbol, from, to) {
+  async _read(/** @type {string} */ symbol, /** @type {number} */ from, /** @type {number} */ to) {
     const it = await this.market._instrument(symbol);
-    const out = [];
+    /** @type {Bar[]} */ const out = [];
     for (let end = to; end > from; end -= WINDOW_DAYS * 86400000) {
       const start = Math.max(from, end - WINDOW_DAYS * 86400000);
       const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(end)));
@@ -292,7 +296,7 @@ class HistoryStore {
    * Read what is missing for every stock that needs it — a year for one never read, ten days for the rest — and
    * save each stock as soon as it is read. One run at a time. Resolves with { stocks, failed } when done.
    */
-  sync({ trigger = "itself", max = Infinity } = {}) {
+  sync(/** @type {{ trigger?: string, max?: number }} */ { trigger = "itself", max = Infinity } = {}) {
     if (!this.market) return Promise.reject(new Error("The history needs the market connection."));
     if (this.job && !this.job.finishedAt) return Promise.resolve({ busy: true });
     const todo = this.needs().slice(0, max);
@@ -302,11 +306,11 @@ class HistoryStore {
     });
   }
 
-  async _sync(todo) {
+  async _sync(/** @type {Need[]} */ todo) {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const now = this.now();
     const expected = expectedSession(now, this.isTradingDay);
-    const failed = [];
+    /** @type {{ symbol: string, error: string }[]} */ const failed = [];
     let saved = 0;
     for (const x of todo) {
       this.job.current = x.symbol;
@@ -320,7 +324,7 @@ class HistoryStore {
         const from = full ? now - YEAR_DAYS * 86400000 : topFrom;
         const fresh = await this._read(x.symbol, from, now);
         if (!fresh.length && x.mode === "again") throw new Error("Zerodha gave no bars");
-        const same = await align(old ? unpack(old) : [], fresh, { dayClose: (date) => dayClose(this.market, x.symbol, date) });
+        const same = await align(old ? unpack(old) : [], fresh, { dayClose: (/** @type {string} */ date) => dayClose(this.market, x.symbol, date) });
         if (same.ratio !== 1) this.log.log(`[robot] history: ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
         const bars = merge(same.bars, fresh, { now });
         const sess = sessions(bars);
@@ -350,3 +354,15 @@ class HistoryStore {
 }
 
 module.exports = { HistoryStore, OpenBars, againNow, dayClose, fullTo, pack, unpack, merge, sessions, expectedSession, msOf, dateOf, TABLE, KEEP_DAYS, YEAR_DAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {NonNullable<ReturnType<typeof pack>>} PackOut */
+/** @typedef {{ symbol?: string, n: number, from: string, to: string, z?: string, sessions?: number, asOf?: string, shallow?: boolean, at?: string, jumps?: { date: string, pct: number, read: boolean }[], fullOn?: string, id: string, again?: string, adjusted?: { on: string, ratio: number }, kb?: number }} Rec */
+/** @typedef {{ t: number[], o: number[], h: number[], l: number[], c: number[], v: number[] }} Col */
+/** @typedef {{ docs: FileDocs, market: MarketService, universe: () => string[], now?: () => number, log?: Log, gapMs?: number, isTradingDay?: (date: string) => boolean | null }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<HistoryStore["needs"]>>[number]} Need */
+/** @typedef {NonNullable<NonNullable<ReturnType<HistoryStore["status"]>>["job"]>} StatusJob */

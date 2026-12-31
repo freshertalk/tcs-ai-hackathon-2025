@@ -8,18 +8,15 @@
 
 const I = require("./indicators");
 
-const num = I.isNum;
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const fx = (x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
+const { num, r2, r1, pct } = require("../figures");
+const fx = (/** @type {number} */ x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 
 // A date's week never changes, and the same few thousand dates are asked for on every
 // reading of every stock — so each one is worked out once and remembered.
-const weekKeys = new Map();
+/** @type {Map<string, string>} */ const weekKeys = new Map();
 
 /** Monday (UTC) of the week a date falls in — the key for weekly bars. */
-function weekStart(iso) {
+function weekStart(/** @type {string} */ iso) {
   const day = String(iso).slice(0, 10);
   let key = weekKeys.get(day);
   if (key === undefined) {
@@ -33,8 +30,8 @@ function weekStart(iso) {
 }
 
 /** Daily bars → weekly bars (open of the first day, close of the last, high/low extremes). */
-function toWeekly(candles) {
-  const out = [];
+function toWeekly(/** @type {DayBar[]} */ candles) {
+  /** @type {DayBar[]} */ const out = [];
   let key = null;
   for (const c of candles) {
     const k = weekStart(c.t);
@@ -53,7 +50,7 @@ function toWeekly(candles) {
 }
 
 /** Compound annual growth over the last `years`, or null when the history is shorter. */
-function cagr(candles, years) {
+function cagr(/** @type {DayBar[]} */ candles, /** @type {number} */ years) {
   const n = candles.length;
   const end = candles[n - 1];
   const endMs = Date.parse(`${end.t}T00:00:00Z`);
@@ -72,8 +69,9 @@ function cagr(candles, years) {
  * @param candles  daily bars, oldest first
  * @param a        analyze() output for the same bars (returns, drawdown, 52-week range, relative strength)
  * @param last     the price to measure from (the live price when there is one)
+ * @returns {LongTermViewResult}
  */
-function longTermView(candles, a, last) {
+function longTermView(/** @type {DayBar[]} */ candles, /** @type {Shape} */ a, /** @type {number} */ last) {
   const n = candles.length;
   if (n < 260) return { available: false, reason: `Only ${n} daily bars — about a year (260) is needed before a long-term trend can be read.` };
 
@@ -97,8 +95,8 @@ function longTermView(candles, a, last) {
   const y1 = a.returns ? a.returns.y1 : null;
   const rel = a.relative && num(a.relative.y1) ? a.relative : null;
 
-  const checks = [];
-  const check = (name, ok, reading) => checks.push({ name, ok: Boolean(ok), reading });
+  /** @type {{ name: string, ok: boolean, reading: string }[]} */ const checks = [];
+  const check = (/** @type {string} */ name, /** @type {boolean} */ ok, /** @type {string} */ reading) => checks.push({ name, ok: Boolean(ok), reading });
   check("Price above its 200-day average", px > e200, `₹${fx(px)} vs ₹${fx(e200)} (${(pct(px, e200) || 0).toFixed(1)}%)`);
   check("50-day average above the 200-day", e50 > e200, `₹${fx(e50)} vs ₹${fx(e200)}`);
   if (num(e200Then)) check("200-day average rising", e200 > e200Then, `${(pct(e200, e200Then) || 0).toFixed(1)}% over 3 months`);
@@ -107,7 +105,7 @@ function longTermView(candles, a, last) {
   if (num(y1)) check("Higher than a year ago", y1 > 0, `${y1 > 0 ? "+" : ""}${y1.toFixed(1)}% in 12 months`);
   if (rel) check(`Ahead of ${rel.name} over 12 months`, rel.y1 > 0, `${rel.y1 > 0 ? "+" : ""}${rel.y1.toFixed(1)} percentage points`);
 
-  const met = checks.filter((c) => c.ok).length;
+  const met = checks.filter((/** @type {{ name: string, ok: boolean, reading: string }} */ c) => c.ok).length;
   const share = met / checks.length;
   const trend = px > e200 && share >= 0.7 ? "up" : px < e200 && share <= 0.3 ? "down" : "mixed";
 
@@ -118,7 +116,7 @@ function longTermView(candles, a, last) {
   const zoneHigh = Math.max(num(w30) ? w30 : e200, e200);
   const stretchPct = pct(px, e200);
 
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   let stance;
   let rule;
   if (trend === "up") {
@@ -134,7 +132,7 @@ function longTermView(candles, a, last) {
     rule = `The long-term picture is undecided. A weekly close above ₹${fx(Math.max(line, zoneHigh))} with the averages turning up would make it an uptrend; below ₹${fx(Math.min(line, zoneLow))}, a downtrend.`;
   }
   if (num(stretchPct) && stretchPct > 40) notes.push(`Price is ${stretchPct.toFixed(0)}% above its 200-day average. Stretches this large have usually been followed by a long pause or a deep pullback.`);
-  const dd = a.drawdown || {};
+  /** @type {Partial<NonNullable<typeof a.drawdown>>} */ const dd = a.drawdown || {};
   if (num(dd.maxPct) && dd.maxPct >= 40) notes.push(`In this history it has fallen as much as ${dd.maxPct.toFixed(0)}% from a peak (${dd.maxFrom} → ${dd.maxTo}). A long-term holder has to be able to sit through that.`);
 
   const first = candles[0].t;
@@ -185,3 +183,21 @@ function longTermView(candles, a, last) {
 }
 
 module.exports = { longTermView, toWeekly, weekStart, cagr };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./analyze").DrawdownOut} DrawdownOut */
+/** @typedef {import("./analyze").LevelsOut} LevelsOut */
+/** @typedef {import("./analyze").RelativeStrengthOut} RelativeStrengthOut */
+/** @typedef {import("./analyze").ReturnsTableOut} ReturnsTableOut */
+/** @typedef {import("./analyze").SetupsTodayRow} SetupsTodayRow */
+/** @typedef {{ enoughData: boolean, bars: number, fullHistory: boolean, asOf: string, firstBar: string, price: Price, score: Score, cautions: string[], indicators: Indicators, levels: LevelsOut, setups: SetupsTodayRow[], bearish: BearishRow[], patterns: { name: string, bias: string, note: string }[], returns: ReturnsTableOut, yearly: { year: number, returnPct: number, partial: boolean }[], drawdown: DrawdownOut, volatilityPct: number, liquidity: { avgTurnoverCr: number, avgVolume20: number }, relative: RelativeStrengthOut | null, chart: Chart }} Shape */
+/** @typedef {{ last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number }} Price */
+/** @typedef {{ value: number, label: string, points: number, max: number, factors: Factor[] }} Score */
+/** @typedef {{ group: string, name: string, value: string | number, reading: string, points: number, max: number }} Factor */
+/** @typedef {{ rsi14: number, rsi2: number, macd: number, macdSignal: number, macdHist: number, adx: number, plusDI: number, minusDI: number, stochK: number, stochD: number, atr14: number, atrPct: number, bbUpper: number, bbMid: number, bbLower: number, bbWidthPct: number, bbPctB: number, supertrend: number, supertrendDir: number, roc20: number, relVolume: number, avgVolume20: number, high20: number, low20: number, high55: number }} Indicators */
+/** @typedef {{ name: string, detail: string, date: string, barsAgo: number }} BearishRow */
+/** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
+/** @typedef {{ available: boolean, trend?: string, stance?: string, met?: number, total?: number, checks?: { name: string, ok: boolean, reading: string }[], rule?: string, notes?: string[], levels?: Levels, returns?: Returns, risk?: { maxDrawdownPct: number, currentDrawdownPct: number, volatilityPct: number }, caveat?: string, reason?: string }} LongTermViewResult */
+/** @typedef {{ ema200: number, ema50: number, week30: number, week40: number | null, line: number, lineName: string, zoneLow: number, zoneHigh: number, week52High: number, week52Low: number, peak: number, peakDate: string, fromPeakPct: number, stretchPct: number }} Levels */
+/** @typedef {{ y1: number, cagr3: number | null, cagr5: number | null, cagrAll: number | null, years: number, since: string, vsIndex1y: number | null, indexName: string | null }} Returns */

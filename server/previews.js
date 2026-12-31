@@ -45,17 +45,17 @@ const PAGES = {
 };
 
 // the desk's workspaces (/vdesk/stock-report?view=…), as the terminal names them
-const VIEW_PAGE = { analyzer: "desk", advisor: "advisor", account: "positions", journal: "journal", research: "research", screener: "screener", paper: "paper", debrief: "debrief", calendar: "calendar", analysis: "analysis", engine: "engine", document: "document" };
-const ROUTE_PAGE = { "": "dashboard", "/stock-report": "stockReport", "/tradeai": "tradeai", "/social": "social", "/ai": "ai", "/google": "google", "/analytics": "analytics", "/admins": "admins" };
+/** @type {Record<string, string>} */ const VIEW_PAGE = { analyzer: "desk", advisor: "advisor", account: "positions", journal: "journal", research: "research", screener: "screener", paper: "paper", debrief: "debrief", calendar: "calendar", analysis: "analysis", engine: "engine", document: "document" };
+/** @type {Record<string, string>} */ const ROUTE_PAGE = { "": "dashboard", "/stock-report": "stockReport", "/tradeai": "tradeai", "/social": "social", "/ai": "ai", "/google": "google", "/analytics": "analytics", "/admins": "admins" };
 const SYMBOL = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 
 /**
  * The preview of one private-area address.
  * @param pathname  e.g. "/vdesk/stock-report"
  * @param query     the request's query object (view=…)
- * @returns { key, name, title, description, image, path } — an unknown address gets the dashboard's
+ * Returns { key, name, title, description, image, path } — an unknown address gets the dashboard's
  */
-function previewFor(pathname, query = {}) {
+function previewFor(/** @type {string} */ pathname, /** @type {{ view?: string }} */ query = {}) {
   const rest = String(pathname || "").slice(String(pathname || "").startsWith(ADMIN_BASE) ? ADMIN_BASE.length : 0).replace(/\/+$/, "");
   let key = ROUTE_PAGE[rest];
   let extra = null;
@@ -75,10 +75,10 @@ function previewFor(pathname, query = {}) {
   return { key, name, title: p.title || `${name} — ${SITE}`, description: extra ? `${extra} on NSE: ${p.description.charAt(0).toLowerCase()}${p.description.slice(1)}` : p.description, image: p.image, path };
 }
 
-const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const esc = (/** @type {string} */ s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** The tags for one page; `origin` is the site's address (https://…), no trailing slash. */
-function previewTags(p, origin) {
+function previewTags(/** @type {PreviewForOut} */ p, /** @type {string} */ origin) {
   const url = `${origin}${p.path}`;
   const img = `${origin}/img/og/${p.image}.png`;
   const alt = `${p.name} — ${SITE}, ${LINE}: the page name beside Vinay's portrait`;
@@ -116,7 +116,7 @@ const END = "<!--/preview-->";
  * The admin shell with this page's tags: the block between the preview markers (written by
  * scripts/prerender.js) is replaced; an older shell without markers gets its <title> replaced.
  */
-function injectPreview(html, tags) {
+function injectPreview(/** @type {string} */ html, /** @type {string} */ tags) {
   const block = `${START}\n    ${tags}\n    ${END}`;
   const a = html.indexOf(START);
   const b = html.indexOf(END);
@@ -128,3 +128,6 @@ function injectPreview(html, tags) {
 }
 
 module.exports = { PAGES, VIEW_PAGE, SITE, LINE, IMG_W, IMG_H, previewFor, previewTags, injectPreview, START, END };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof previewFor>>} PreviewForOut */

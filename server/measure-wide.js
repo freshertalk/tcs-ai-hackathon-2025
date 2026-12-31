@@ -12,7 +12,7 @@ const fs = require("fs");
 const path = require("path");
 const { openHistory } = require("./measure-shots");
 
-async function main(argv, { open = openHistory, print = console.log, now = Date.now(), flips } = {}) {
+async function main(/** @type {string[]} */ argv, /** @type {{ open?: () => Promise<Open>, print?: (x: string) => number, now?: number, flips?: number }} */ { open = openHistory, print = console.log, now = Date.now(), flips } = {}) {
   const outArg = argv.find((a) => a.startsWith("--out="));
   const out = path.resolve(outArg ? outArg.slice(6) : "drishtiai-wide.json");
   const { heavyHold } = require("./market/hours");
@@ -31,14 +31,14 @@ async function main(argv, { open = openHistory, print = console.log, now = Date.
   let last = 0;
   const rec = await measureWide({
     symbols: [...h.rows.keys()].sort(),
-    bars: (s) => h.unpack(h.rows.get(s)),
+    bars: (/** @type {string} */ s) => h.unpack(h.rows.get(s)),
     cost: costOf,
     slipPct: h.slip && Number(h.slip.slipPct) > 0 ? Number(h.slip.slipPct) : undefined,
     flips,
     now,
     where: process.platform === "win32" ? "the owner's PC" : "the VPS",
     pause: () => new Promise((r) => setImmediate(r)),
-    step: (t) => {
+    step: (/** @type {string} */ t) => {
       if (Date.now() - last > 10000) {
         last = Date.now();
         print(`  ${t}`);
@@ -63,3 +63,7 @@ if (require.main === module) {
 }
 
 module.exports = { main };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {{ rows: Map<string, string>, unpack: (s: string) => Bar[], slip: number | null, kind: string }} Open */

@@ -15,12 +15,12 @@ const CRC = Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   return c >>> 0;
 });
-function crc32(buf) {
+function crc32(/** @type {Buffer} */ buf) {
   let c = 0xffffffff;
   for (let i = 0; i < buf.length; i += 1) c = CRC[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
-function chunk(type, data) {
+function chunk(/** @type {string} */ type, /** @type {Buffer} */ data) {
   const head = Buffer.alloc(4);
   head.writeUInt32BE(data.length);
   const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
@@ -29,7 +29,7 @@ function chunk(type, data) {
   return Buffer.concat([head, body, tail]);
 }
 /** @param lines the picture's rows, each led by its PNG filter byte */
-function png({ width, height, depth, colorType, palette, lines }) {
+function png(/** @type {{ width: number, height: number, depth: number, colorType: number, palette: null, lines: Buffer }} */ { width, height, depth, colorType, palette, lines }) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
@@ -38,9 +38,9 @@ function png({ width, height, depth, colorType, palette, lines }) {
 }
 
 /* ------------------------------------------------------------------------------------------------ one picture */
-const filtersOf = (v) => String(v || "").match(/\/[A-Za-z0-9]+/g) || [];
+const filtersOf = (/** @type {string} */ v) => String(v || "").match(/\/[A-Za-z0-9]+/g) || [];
 
-function inflate(buf) {
+function inflate(/** @type {Buffer} */ buf) {
   try {
     return zlib.inflateSync(buf, { maxOutputLength: MAX_BYTES });
   } catch (_) {
@@ -49,7 +49,7 @@ function inflate(buf) {
 }
 
 /** The colours of a picture: { channels, palette } or null for a kind that is not drawn here. */
-function colours(objs, value, tools, depth = 0) {
+function colours(/** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ objs, /** @type {string} */ value, /** @type {Tools} */ tools, /** @type {number} */ depth = 0) {
   const { entry, refOf, decoded } = tools;
   let v = String(value || "").trim();
   const ref = refOf(v);
@@ -81,11 +81,12 @@ function colours(objs, value, tools, depth = 0) {
 
 /**
  * What is needed to make the picture later, held on its own (the file may have been locked: it is already open here).
- * @returns { ok: true, kind: "jpeg" | "raw", … } or { ok: false, why }
+ * Returns { ok: true, kind: "jpeg" | "raw", … } or { ok: false, why }
+ * @returns {DescribeResult}
  */
-function describe(objs, o, tools) {
+function describe(/** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ objs, /** @type {{ dict: string, stream: Buffer, gen: number }} */ o, /** @type {Tools} */ tools) {
   const { entry, refOf } = tools;
-  const num = (key) => {
+  const num = (/** @type {string} */ key) => {
     const v = entry(o.dict, key);
     const ref = refOf(v);
     return Number(ref !== null && objs.get(ref) ? objs.get(ref).dict : v);
@@ -118,7 +119,7 @@ function describe(objs, o, tools) {
 }
 
 /** The picture itself: { mime, data } — or null when it does not unpack. */
-function pictureOf(d) {
+function pictureOf(/** @type {DescribeOut} */ d) {
   if (!d || !d.ok) return null;
   if (d.kind === "jpeg") return { mime: "image/jpeg", data: d.data };
   const raw = inflate(d.data);
@@ -144,3 +145,8 @@ function pictureOf(d) {
 }
 
 module.exports = { describe, pictureOf, crc32 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof describe>>} DescribeOut */
+/** @typedef {{ entry: (dict: string, key: string) => string | null, refOf: (v: string | null) => number | null, decoded: (o: { dict: string, stream: Buffer, gen: number }) => Buffer }} Tools */
+/** @typedef {{ ok: boolean, kind: string, width: number, height: number, bpc: number, channels: number, palette: null, filtered: boolean, invert: boolean, data: Buffer, why?: undefined }} DescribeResult */

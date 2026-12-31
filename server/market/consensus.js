@@ -24,7 +24,7 @@
 // Pure: no clock, no network, no records.
 
 const HZ = [1, 3]; // 5 and 15 minutes, in 5-minute bars
-const KEYS = { 1: "5", 3: "15" };
+/** @type {Record<string, string>} */ const KEYS = { 1: "5", 3: "15" };
 const DIM = 5;
 const FEATURES = ["bias", "forecaster", "evidence", "early", "book"];
 const W0 = [0, 1, 0, 0, 0];
@@ -38,14 +38,13 @@ const MIN_GAIN = 0.02;
 const DIR_MIN = 0.1; // a move smaller than this (in usual moves) is not a direction
 const Z70 = 1.0364;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { num, r4 } = require("../figures");
 const { onBand } = require("./ticks");
-const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
-const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
+const clip = (/** @type {number} */ x, /** @type {number} */ a) => (x > a ? a : x < -a ? -a : x);
+const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => (x < lo ? lo : x > hi ? hi : x);
 
 /** The normal distribution's cumulative function. */
-function phi(x) {
+function phi(/** @type {number} */ x) {
   const t = 1 / (1 + 0.2316419 * Math.abs(x));
   const d = 0.3989423 * Math.exp((-x * x) / 2);
   const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
@@ -62,7 +61,7 @@ function emptyStats() {
 }
 
 /** Solve A w = b (Gaussian elimination with pivoting). Returns null when A is singular. */
-function solve(A, b) {
+function solve(/** @type {number[][]} */ A, /** @type {number[]} */ b) {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);
   for (let c = 0; c < n; c += 1) {
@@ -81,14 +80,14 @@ function solve(A, b) {
 
 /**
  * The inputs for one horizon.
- * @param hz    { pct, low, high, pUp, price } — the forecaster at this horizon (pct in percent)
+ * @param hz - { pct, low, high, pUp, price } — the forecaster at this horizon (pct in percent)
  * @param sigmaPct the stock's usual 5-minute move, in percent
  * @param h     bars ahead
- * @param ev    { pUp, pDown } or null — the evidence desk's call nearest this horizon
- * @param early { run, dir (+1/−1), follow: { p, usual }, reversal: { p, usual } } or null
- * @param book  { buyQty, sellQty } or null
+ * @param ev - { pUp, pDown } or null — the evidence desk's call nearest this horizon
+ * @param early - { run, dir (+1/−1), follow: { p, usual }, reversal: { p, usual } } or null
+ * @param book - { buyQty, sellQty } or null
  */
-function inputsOf({ hz, sigmaPct, h, ev = null, early = null, book = null }) {
+function inputsOf(/** @type {InputsOfArgs} */ { hz, sigmaPct, h, ev = null, early = null, book = null }) {
   const s = sigmaPct * Math.sqrt(h);
   if (!hz || !num(hz.pct) || !num(s) || s <= 0) return null;
   const z = clip(hz.pct / s, 4);
@@ -103,16 +102,17 @@ function inputsOf({ hz, sigmaPct, h, ev = null, early = null, book = null }) {
   return [1, r4(z), r4(e), r4(a), r4(bq)];
 }
 
-const dot = (w, x) => w.reduce((s, wi, i) => s + wi * x[i], 0);
+const dot = (/** @type {number[]} */ w, /** @type {number[]} */ x) => w.reduce((s, wi, i) => s + wi * x[i], 0);
 
 /**
  * How much less one forecast missed than another, a session at a time.
- * @param byDay [{ d, n, b, s, f }]: the session, its checks, and the summed misses of the blend, the forecaster and "no change"
- * @returns { days, n, gain: the share of the other's miss that was saved, t: how many errors the sessions' average stands above 0 }
+ * @param byDay - [{ d, n, b, s, f }]: the session, its checks, and the summed misses of the blend, the forecaster and "no change"
+ * Returns { days, n, gain: the share of the other's miss that was saved, t: how many errors the sessions' average stands above 0 }
  */
+/** @param {ByDayRow[] | undefined} byDay @param {string} mine @param {string} other */
 function gainOver(byDay, mine, other) {
   const rows = (byDay || []).filter((r) => r.n > 0);
-  const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+  const sum = (/** @type {string} */ k) => rows.reduce((a, r) => a + r[k], 0);
   const n = sum("n");
   if (!rows.length || !(sum(other) > 0)) return { days: rows.length, n, gain: null, t: null };
   const xs = rows.map((r) => (r[other] - r[mine]) / r.n);
@@ -121,28 +121,31 @@ function gainOver(byDay, mine, other) {
   const t = xs.length > 1 && sd > 1e-9 ? mean / (sd / Math.sqrt(xs.length)) : null;
   return { days: rows.length, n, gain: r4(1 - sum(mine) / sum(other)), t: t === null ? null : Math.round(t * 100) / 100 };
 }
-const ahead = (g, least) => g.n >= MIN_CHECKS && g.days >= MIN_DAYS && num(g.gain) && g.gain >= least && num(g.t) && g.t >= MIN_T;
+const ahead = (/** @type {Shape} */ g, /** @type {number} */ least) => g.n >= MIN_CHECKS && g.days >= MIN_DAYS && num(g.gain) && g.gain >= least && num(g.t) && g.t >= MIN_T;
 
 /** One check into its session's row. */
-function addDay(byDay, { zb, zs, y, date }) {
-  const last = byDay.find((r) => r.d === date) || { d: date, n: 0, b: 0, s: 0, f: 0 };
+function addDay(/** @type {ByDayRow[]} */ byDay, /** @type {{ zb: number, zs: number, y: number, date: string }} */ { zb, zs, y, date }) {
+  const last = byDay.find((/** @type {ByDayRow} */ r) => r.d === date) || { d: date, n: 0, b: 0, s: 0, f: 0 };
   const next = { d: date, n: last.n + 1, b: r4(last.b + Math.abs(y - zb)), s: r4(last.s + Math.abs(y - zs)), f: r4(last.f + Math.abs(y)) };
-  return [...byDay.filter((r) => r.d !== date), next].sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-DAYS_KEPT);
+  return [...byDay.filter((/** @type {ByDayRow} */ r) => r.d !== date), next].sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-DAYS_KEPT);
 }
 
 /** The sessions' rows from checked forecasts that were kept: [{ zb, zs, y, date }]. For a model saved before the rows existed. */
-const rowsFrom = (checks) => checks.filter((c) => num(c.zb) && num(c.zs) && num(c.y) && c.date).reduce((rows, c) => addDay(rows, { ...c, y: clip(c.y, 8) }), []);
+const rowsFrom = (/** @type {Check[]} */ checks) => checks.filter((c) => num(c.zb) && num(c.zs) && num(c.y) && c.date).reduce((rows, c) => addDay(rows, { ...c, y: clip(c.y, 8) }), []);
 
 /** Has the blend earned the lead at this horizon? */
-function provenOf(st) {
+function provenOf(/** @type {EmptyStatsOut} */ st) {
   if (!st || st.n < MIN_CHECKS || !ahead(gainOver(st.byDay, "b", "s"), MIN_GAIN) || !ahead(gainOver(st.byDay, "b", "f"), 0)) return false;
   const dirB = st.blend.dirN ? st.blend.dirOk / st.blend.dirN : 0;
   const dirS = st.solo.dirN ? st.solo.dirOk / st.solo.dirN : 0;
   return dirB >= dirS - 0.01;
 }
 
-/** The record of one horizon, for the screen. */
-function summaryOf(st) {
+/**
+ * The record of one horizon, for the screen.
+ * @returns {SummaryOfResult}
+ */
+function summaryOf(/** @type {EmptyStatsOut} */ st) {
   if (!st || !st.n) return { checks: 0, days: 0, proven: false };
   const n = st.n;
   return {
@@ -163,9 +166,9 @@ function summaryOf(st) {
 
 /**
  * The forecast at one horizon from the model as it stands.
- * @returns { blend: { z, pct, price, low, high, pUp }, solo: { … the forecaster's own }, contributions, proven }
+ * Returns { blend: { z, pct, price, low, high, pUp }, solo: { … the forecaster's own }, contributions, proven }
  */
-function forecastOf(model, h, x, { price, sigmaPct, hz, volMult = 1 }) {
+function forecastOf(/** @type {EmptyModelOut} */ model, /** @type {number} */ h, /** @type {number[]} */ x, /** @type {{ price: number, sigmaPct: number, hz: ReadHvHorizon, volMult?: number }} */ { price, sigmaPct, hz, volMult = 1 }) {
   const m = model.h[h];
   const s = sigmaPct * Math.sqrt(h);
   const zb = clip(dot(m.w, x), 4);
@@ -187,7 +190,7 @@ function forecastOf(model, h, x, { price, sigmaPct, hz, volMult = 1 }) {
  * Learn one checked forecast: y is the move that happened (usual moves), zb and zs what the blend and the forecaster said.
  * Mutates the model. `date` counts the sessions behind the record.
  */
-function learn(model, h, x, y, { zb, zs, date }) {
+function learn(/** @type {EmptyModelOut} */ model, /** @type {number} */ h, /** @type {number[]} */ x, /** @type {number} */ y, /** @type {{ zb: number, zs: number, date: string }} */ { zb, zs, date }) {
   const m = model.h[h];
   if (!m || !Array.isArray(x) || x.length !== DIM || !num(y)) return;
   const yy = clip(y, 8);
@@ -202,7 +205,7 @@ function learn(model, h, x, y, { zb, zs, date }) {
   const st = m.stats;
   st.n += 1;
   if (date && !st.days.includes(date)) st.days = [...st.days, date].slice(-60);
-  const score = (side, z) => {
+  const score = (/** @type {EmptyStatsBlend | EmptyStatsSolo} */ side, /** @type {number} */ z) => {
     side.abs += Math.abs(yy - z);
     side.sq += (yy - z) ** 2;
     if (Math.abs(z) >= DIR_MIN && Math.abs(yy) >= DIR_MIN) {
@@ -216,7 +219,7 @@ function learn(model, h, x, y, { zb, zs, date }) {
 }
 
 /** The early calls' momentum reading as a band multiplier: a larger move building widens it, a quiet one narrows it. */
-function volMultOf(early) {
+function volMultOf(/** @type {Early | null} */ early) {
   if (!early || !early.momentum) return 1;
   const { big, calm } = early.momentum;
   const b = big && num(big.p) && num(big.usual) ? big.p - big.usual : 0;
@@ -225,3 +228,23 @@ function volMultOf(early) {
 }
 
 module.exports = { HZ, KEYS, DIM, FEATURES, W0, LAMBDA, FADE, MIN_CHECKS, MIN_DAYS, MIN_GAIN, MIN_T, gainOver, rowsFrom, DIR_MIN, phi, emptyModel, emptyStats, solve, inputsOf, forecastOf, learn, provenOf, summaryOf, volMultOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../consensus").ReadEvCall} ReadEvCall */
+/** @typedef {import("../consensus").ReadHvHorizon} ReadHvHorizon */
+/** @typedef {import("./refine").EmptyModelOut} EmptyModelOut2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof forecastOf>>["blend"]>} ForecastOfBlend */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof forecastOf>>["solo"]>} ForecastOfSolo */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof forecastOf>>["contributions"]>[number]} ForecastOfContribution */
+/** @typedef {NonNullable<ReturnType<typeof summaryOf>>} SummaryOfOut */
+/** @typedef {{ run: boolean, dir: number, follow: { p: number, usual: number }, reversal: { p: number, usual: number }, momentum: { state: string, big: { p: number, usual: number }, calm: { p: number, usual: number } }, read: string, tone: string }} Early */
+/** @typedef {{ hz: ReadHvHorizon, sigmaPct: number, h: number, ev?: ReadEvCall | null, early?: Early | null, book?: { buyQty: number, sellQty: number } | null }} InputsOfArgs */
+/** @typedef {{ d: string, n: number, b: number, s: number, f: number }} ByDayRow */
+/** @typedef {{ days: number, n: number, gain: number | null, t: number | null, proven?: boolean }} Shape */
+/** @typedef {{ zb: number, zs: number, y: number, date: string }} Check */
+/** @typedef {NonNullable<ReturnType<typeof emptyStats>>} EmptyStatsOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyModel>> & { refine?: EmptyModelOut2 }} EmptyModelOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyStats>>["blend"]>} EmptyStatsBlend */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyStats>>["solo"]>} EmptyStatsSolo */
+/** @typedef {{ checks: number, days: number, proven: boolean, blend?: { missAvg: number, dirAcc: number, dirCalls: number }, forecaster?: { missAvg: number, dirAcc: number, dirCalls: number }, gain?: number, vsForecaster?: GainOverOut, vsNoChange?: GainOverOut, forecasterVsNoChange?: Shape, need?: { checks: number, days: number } }} SummaryOfResult */
+/** @typedef {NonNullable<ReturnType<typeof gainOver>>} GainOverOut */

@@ -24,15 +24,15 @@ const SCHEMA = {
 };
 
 /** Ask the default model for each position's action and note. */
-async function adviseAll(ai, all) {
+async function adviseAll(/** @type {unknown} */ ai, /** @type {string} */ all) {
   // 30 Dec 2026: no quantities, no cash and no rupees of gain go out (private.js)
   const { funds, ...facts } = all;
   const book = (all.positions || []).reduce((s, p) => s + Math.abs(p.quantity || 0) * (p.last || 0), 0);
   const capital = funds && funds.available > 0 ? funds.available + book : null;
-  facts.positions = (all.positions || []).map(({ quantity, pnl, pnlPct, ...p }) => ({ ...p, ...positionView({ ...p, quantity }, { capital }) }));
+  facts.positions = (all.positions || []).map((/** @type {{ quantity: number, pnl: number, pnlPct: unknown }} */ { quantity, pnl, pnlPct, ...p }) => ({ ...p, ...positionView({ ...p, quantity }, { capital }) }));
   const r = await askDefault(ai, { system: SYSTEM, user: `Open positions and the market now:\n${JSON.stringify(markOutside(facts))}\n\nGive the update.`, schema: SCHEMA, maxTokens: 2000, timeoutSec: 60 });
   if (!r.data) return { ok: false, models: r.tried || [] };
-  const out = {};
+  /** @type {Record<string, unknown>} */ const out = {};
   for (const p of r.data.positions || []) {
     const s = String(p.symbol || "").toUpperCase();
     if (!s || out[s]) continue;

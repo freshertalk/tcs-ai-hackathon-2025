@@ -25,7 +25,7 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 const WITH_FALLBACK = new Set(["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"]);
 
 class AiError extends Error {
-  constructor(message, code = "ai_error", status = 502) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "ai_error", /** @type {number} */ status = 502) {
     super(message);
     this.code = code;
     this.status = status;
@@ -33,7 +33,7 @@ class AiError extends Error {
 }
 
 /** Turn an SDK exception into something a person can act on. Most specific first. */
-function explain(err) {
+function explain(/** @type {object} */ err) {
   if (err instanceof AiError) return err;
   // AI credit protection (ai/spend.js) refused the request inside fetch: the SDK wraps that as a connection error, but it was no outage
   if (err && err.cause instanceof AiError) return err.cause;
@@ -52,12 +52,12 @@ function explain(err) {
   return new AiError(err && err.message ? err.message : "The AI request failed.", "ai_error", 502);
 }
 
-const usageOf = (m) => {
+const usageOf = (/** @type {Shape} */ m) => {
   const u = (m && m.usage) || {};
   return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0 };
 };
 /** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
-const paid = (usage, ...a) => Object.assign(new AiError(...a), { usage });
+const paid = (/** @type {UsageOfOut} */ usage, /** @type {(string | number)[]} */ ...a) => Object.assign(new AiError(...a), { usage });
 
 // Preserved thinking (turn() below): an old thinking block whose conversation prefix no longer matches is dropped, not refused.
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
@@ -67,8 +67,8 @@ const BINDING_BETA = "thinking-binding-controls-2026-08-01";
  * sent it when its own content was kept; otherwise (a conversation begun with another company) it is rebuilt from its text
  * and calls. All the answers to one round's calls travel in one user message, as the API asks.
  */
-function toAnthropic(transcript) {
-  const out = [];
+function toAnthropic(/** @type {TranscriptRow[]} */ transcript) {
+  /** @type {{ role: string, content: ContentRow[] }[]} */ const out = [];
   for (const e of transcript || []) {
     if (!e) continue;
     if (e.role === "user") out.push({ role: "user", content: [{ type: "text", text: String(e.text || "") }] });
@@ -84,7 +84,7 @@ function toAnthropic(transcript) {
 }
 
 class AiClient {
-  constructor({ apiKey, model = DEFAULT_MODEL, fetchImpl, timeoutMs }) {
+  constructor(/** @type {{ apiKey: string, model?: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number }} */ { apiKey, model = DEFAULT_MODEL, fetchImpl, timeoutMs }) {
     if (!apiKey) throw new AiError("No Anthropic API key is set.", "not_configured", 409);
     // the service checks the model against the list (the catalogue, or the live one read from Anthropic)
     this.model = typeof model === "string" && model ? model : DEFAULT_MODEL;
@@ -99,9 +99,9 @@ class AiClient {
    *                  what comes back is still the whole message. `limitMs` bounds the whole answer.
    * @param fallback  false: only this model may answer. A request it declines is reported as declined, never handed to
    *                  another model (the Kundali: the model the owner picked writes it, or nothing does).
-   * @returns { data, usage, model, servedBy }
+   * Returns { data, usage, model, servedBy }
    */
-  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images, cache = false, stream = false, limitMs = 0, fallback: mayHand = true }) {
+  async ask(/** @type {AskArgs} */ { system, user, schema, maxTokens = 16000, effort = "high", images, cache = false, stream = false, limitMs = 0, fallback: mayHand = true }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const fallback = mayHand && WITH_FALLBACK.has(this.model);
     let message;
@@ -148,7 +148,7 @@ class AiClient {
    * A question answered with Anthropic's web search tool: prose, plus the pages it drew on.
    * Search failures arrive inside a normal response, so they are looked for explicitly.
    */
-  async search({ system, user, maxUses = 6, maxTokens = 8000, effort = "medium" }) {
+  async search(/** @type {{ system: string, user: string, maxUses?: number, maxTokens?: number, effort?: string }} */ { system, user, maxUses = 6, maxTokens = 8000, effort = "medium" }) {
     // the current tool version filters results before the model reads them; Haiku uses the basic one
     const tool = {
       type: /haiku|claude-3|-4-[0-5]\b/.test(this.model) ? "web_search_20250305" : "web_search_20260209",
@@ -158,7 +158,7 @@ class AiClient {
     };
     const messages = [{ role: "user", content: user }];
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, searches: 0 };
-    const blocks = [];
+    /** @type {ContentRow[]} */ const blocks = [];
     let message;
     try {
       // a long search turn can pause; sending the assistant turn back lets the server resume it
@@ -180,8 +180,8 @@ class AiClient {
     if (message.stop_reason === "pause_turn") throw paid(usage, "The search did not finish in time. Try again.", "truncated", 504);
 
     const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
-    const sources = new Map();
-    const errors = [];
+    /** @type {Map<string, Source>} */ const sources = new Map();
+    /** @type {string[]} */ const errors = [];
     for (const b of blocks) {
       if (b.type === "text") {
         for (const c of b.citations || []) if (c.type === "web_search_result_location" && c.url) sources.set(c.url, { ...(sources.get(c.url) || {}), url: c.url, title: c.title || c.url, cited: true }); // keeps the page's age when the search result came first
@@ -213,10 +213,10 @@ class AiClient {
    * @param transcript  provider-neutral entries: { role: "user", text } · { role: "assistant", text, calls: [{ id, name, input }],
    *                    raw } · { role: "tool", results: [{ id, content, isError }] }. `raw` is this provider's own content for
    *                    an assistant entry (thinking blocks included) and is sent back exactly as it came.
-   * @param tools       [{ name, description, schema }]
-   * @returns { stop: "tools" | "text", text, calls: [{ id, name, input }], raw, usage, model, servedBy }
+   * @param tools - [{ name, description, schema }]
+   * Returns { stop: "tools" | "text", text, calls: [{ id, name, input }], raw, usage, model, servedBy }
    */
-  async turn({ system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
+  async turn(/** @type {TurnArgs} */ { system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
     const messages = toAnthropic(transcript);
     const body = {
       model: this.model,
@@ -269,3 +269,29 @@ class AiClient {
 }
 
 module.exports = { AiClient, AiError, MODELS, DEFAULT_MODEL, explain };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../chattrade/tools").ObjOut} ObjOut */
+/** @typedef {{ id: string, type: string, role: string, model: string, content: ContentRow[], stop_reason: string, stop_sequence?: null, usage: Usage, stop_details?: undefined, parsed_output?: null }} Shape */
+/** @typedef {{ type: string, text?: string, id?: string, name?: string, input?: Input, tool_use_id?: string, content?: string | ContentRow2[] | { type: string, error_code: string }, citations?: Citation[], thinking?: string, signature?: string, is_error?: boolean }} ContentRow */
+/** @typedef {{ query?: string, symbol?: string, side?: string, purpose?: string, quantity_mode?: string, quantity_value?: number, order_type?: string, price?: number | null, trigger_price?: null, iceberg_legs?: null, stop_loss_trigger?: number | null, inferred_fields?: string[] }} Input */
+/** @typedef {{ type: string, url: string, title: string, encrypted_content: string, page_age: string | null }} ContentRow2 */
+/** @typedef {{ type: string, url: string, title: string, cited_text: string, encrypted_index: string }} Citation */
+/** @typedef {{ input_tokens: number, output_tokens: number, server_tool_use?: { web_search_requests: number, web_fetch_requests: number } }} Usage */
+/** @typedef {NonNullable<ReturnType<typeof usageOf>> & { searches?: number, input?: number, output?: number, cacheRead?: number, input_tokens?: number, output_tokens?: number }} UsageOfOut */
+/** @typedef {{ role: string, text?: string, provider?: string, calls?: TurnCall[], raw?: TurnRawRow[], results?: { id: string, content: string, isError: boolean }[] }} TranscriptRow */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<AiClient["turn"]>>>["calls"]>[number]} TurnCall */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<AiClient["turn"]>>>["raw"]>[number]} TurnRawRow */
+/** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ type: string, additionalProperties: boolean, required: string[], properties: Record<string, Schema> }} Schema */
+/** @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, effort?: string, images: unknown, cache?: boolean, stream?: boolean, limitMs?: number, fallback?: boolean }} AskArgs */
+/** @typedef {{ system: string, transcript: TranscriptRow[], tools: { name: string, description: string, schema: ObjOut }[], maxTokens?: number, effort?: string }} TurnArgs */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["by_stock"]>[number]} AskDataBy_stockRow */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>} AskData */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["plans"]>[number] & { kind?: string, price: string, why?: string }} AskDataPlan */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["cues"]>[number]} AskDataCue */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["sectors"]>[number]} AskDataSector */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["items"]>[number]} AskDataItem */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["long"]>} AskDataLong */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["short"]>} AskDataShort */
+/** @typedef {{ url: string, title: string, age: string | null, cited: boolean }} Source */

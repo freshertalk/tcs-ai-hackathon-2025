@@ -18,36 +18,36 @@
 const L = require("../riskguardian/limits");
 
 const HEADS = ["brokerage", "stt", "exchange", "sebi", "gst", "stamp", "dp"];
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => Math.round(x * 100) / 100;
-const keyOf = (p) => `${p.exchange}:${p.symbol}:${p.product}`;
+const { num, round2: r2 } = require("../figures");
+const keyOf = (/** @type {{ exchange: string, symbol: string, product: string }} */ p) => `${p.exchange}:${p.symbol}:${p.product}`;
 
 /** Today's trades, each with its position's multiplier (a commodity lot's, say; 1 for stocks and NSE F&O). */
-function legsOf(trades, positions) {
+function legsOf(/** @type {(Trade | null)[]} */ trades, /** @type {PricedRow[]} */ positions) {
   const mult = new Map((positions || []).map((p) => [keyOf(p), num(p.multiplier) && p.multiplier > 0 ? p.multiplier : 1]));
-  return (trades || []).filter((t) => t && num(t.quantity) && t.quantity > 0 && num(t.price) && t.price > 0).map((t) => ({ ...t, multiplier: mult.get(keyOf(t)) || 1 }));
+  return /** @type {Trade[]} */ ((trades || []).filter((t) => t && num(t.quantity) && t.quantity > 0 && num(t.price) && t.price > 0)).map((t) => ({ ...t, multiplier: mult.get(keyOf(t)) || 1 }));
 }
 
 /** The orders that would close every open position at its price now: one a position (as limits.exitChargesOf counts them). */
-function closingLegs(positions) {
+function closingLegs(/** @type {(CopyNetRow | PricedRow)[]} */ positions) {
   return (positions || [])
     .filter((p) => p && num(p.quantity) && p.quantity !== 0 && num(p.last) && p.last > 0)
     .map((p) => ({ exchange: p.exchange, symbol: p.symbol, product: p.product, side: p.quantity > 0 ? "SELL" : "BUY", quantity: Math.abs(p.quantity), price: p.last, multiplier: num(p.multiplier) && p.multiplier > 0 ? p.multiplier : 1, orderId: `close:${keyOf(p)}` }));
 }
 
 /** chargesOf's answer (its `stamp` holds the DP charge too) as separate heads: stamp duty and the DP charge apart. */
-function heads(c) {
+function heads(/** @type {ChargesOfOut} */ c) {
   const dp = c.dp || 0;
-  return { brokerage: c.brokerage || 0, stt: c.stt || 0, exchange: c.exchange || 0, sebi: c.sebi || 0, gst: c.gst || 0, stamp: (c.stamp || 0) - dp, dp };
+  /** @type {Record<string, number>} */ const apart = { brokerage: c.brokerage || 0, stt: c.stt || 0, exchange: c.exchange || 0, sebi: c.sebi || 0, gst: c.gst || 0, stamp: (c.stamp || 0) - dp, dp };
+  return apart;
 }
 
 /** The heads in the shape the pages read: each head, the total, and brokerage apart from the taxes and fees. */
-function shape(c, extra = {}) {
-  const out = {};
+function shape(/** @type {Record<string, number>} */ c, /** @type {number} */ count) {
+  /** @type {Record<string, number>} */ const out = {};
   for (const h of HEADS) out[h] = r2(Math.max(0, c[h] || 0));
   out.total = r2(HEADS.reduce((a, h) => a + out[h], 0));
   out.taxes = r2(out.total - out.brokerage);
-  return { ...out, ...extra };
+  return /** @type {Heads & { total: number, taxes: number, count: number }} */ ({ ...out, count });
 }
 
 /**
@@ -58,7 +58,7 @@ function shape(c, extra = {}) {
  * @returns null without a trades list; else { orders, close, total, brokerage, taxes, net, open, estimate }
  *          orders: the charges on today's executed orders · close: what closing the open positions now would add
  */
-function dayCharges({ trades, positions, day } = {}) {
+function dayCharges(/** @type {{ trades: Trade[] | null, positions: PricedRow[], day: number }} */ { trades, positions, day }) {
   if (!Array.isArray(trades)) return null;
   const legs = legsOf(trades, positions);
   const doneRaw = L.chargesOf(legs);
@@ -68,10 +68,10 @@ function dayCharges({ trades, positions, day } = {}) {
   // delivery shares bought today and sold today become an intraday trade, whose rates are lower: what the buy has cost is then
   // counted at the rate it would really pay if everything were closed now (28 Dec 2026)
   for (const h of HEADS) done[h] = Math.min(done[h] || 0, all[h] || 0);
-  const orders = shape(done, { count: doneRaw.orders });
-  const diff = {};
+  const orders = shape(done, doneRaw.orders);
+  /** @type {Record<string, number>} */ const diff = {};
   for (const h of HEADS) diff[h] = (all[h] || 0) - (done[h] || 0);
-  const close = shape(diff, { count: exits.length });
+  const close = shape(diff, exits.length);
   const total = r2(orders.total + close.total);
   const brokerage = r2(orders.brokerage + close.brokerage);
   return {
@@ -91,8 +91,8 @@ function dayCharges({ trades, positions, day } = {}) {
  * today's trades for it. Zerodha's positions and its trades list catch up with a fill a moment apart; until they agree, the
  * charges are worked out again on the next read. Positions without the day's quantities (an older answer) are not judged.
  */
-function tradesMatch(trades, positions) {
-  const sum = new Map();
+function tradesMatch(/** @type {Trade[]} */ trades, /** @type {CopyNetRow[]} */ positions) {
+  /** @type {Map<string, number>} */ const sum = new Map();
   for (const t of trades || []) {
     if (!t || !num(t.quantity)) continue;
     const k = `${keyOf(t)}:${t.side === "BUY" ? "B" : "S"}`;
@@ -108,7 +108,7 @@ function tradesMatch(trades, positions) {
 }
 
 /** What changes when a fill lands: each position's bought and sold quantity today (a new read of the trades is due). */
-function fillsSig(positions) {
+function fillsSig(/** @type {CopyNetRow[]} */ positions) {
   return (positions || [])
     .map((p) => `${keyOf(p)}:${num(p.dayBuyQty) ? p.dayBuyQty : num(p.buyQty) ? p.buyQty : ""}:${num(p.daySellQty) ? p.daySellQty : num(p.sellQty) ? p.sellQty : ""}`)
     .sort()
@@ -116,3 +116,12 @@ function fillsSig(positions) {
 }
 
 module.exports = { dayCharges, tradesMatch, fillsSig, closingLegs, legsOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../riskguardian/limits").ChargesOfOut} ChargesOfOut */
+/** @typedef {import("./livebook").PricedRow} PricedRow */
+/** @typedef {import("./readcache").CopyNetRow} CopyNetRow */
+/** @typedef {import("../types/trading").Trade} Trade */
+/** @typedef {NonNullable<ReturnType<typeof shape>>} ShapeOut */
+/** @typedef {NonNullable<ReturnType<typeof dayCharges>>} DayChargesOut */
+/** @typedef {{ brokerage: number, stt: number, exchange: number, sebi: number, gst: number, stamp: number, dp: number }} Heads */

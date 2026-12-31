@@ -26,31 +26,29 @@ const { pictureOf } = require("./picture");
 const { isTradingDay } = require("./nse-holidays");
 const { longTermView, toWeekly, weekStart } = require("./longterm");
 
-const num = I.isNum;
+const { num, r2, clamp } = require("../figures");
 /** The exchange trades at this moment: a trading day by NSE's list, 9:15 AM to 3:30 PM. */
-const tradingAt = (ms) => {
+const tradingAt = (/** @type {number} */ ms) => {
   const d = new Date(ms + 5.5 * 3600000);
   const min = d.getUTCHours() * 60 + d.getUTCMinutes();
   return min >= 555 && min < 930 && isTradingDay(d.toISOString().slice(0, 10));
 };
 /** A trading day, before the 9:15 AM open: the session ahead is today's. */
-const opensToday = (ms) => {
+const opensToday = (/** @type {number} */ ms) => {
   const d = new Date(ms + 5.5 * 3600000);
   return d.getUTCHours() * 60 + d.getUTCMinutes() < 555 && isTradingDay(d.toISOString().slice(0, 10));
 };
 const { bandTick, onBand } = require("./ticks"); // the step of the stock's price band (28 Dec 2026; it was 5 paise for every stock)
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const tick = onBand;
-const pctOf = (a, b) => (num(a) && num(b) && b !== 0 ? r2(((a - b) / b) * 100) : null);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const pctOf = (/** @type {number} */ a, /** @type {number} */ b) => (num(a) && num(b) && b !== 0 ? r2(((a - b) / b) * 100) : null);
 /** A price inside a sentence: always two decimals. */
-const fx = (x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+const fx = (/** @type {number} */ x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 /** The daily score must itself be at least this far from zero before any direction is called. */
 const DAILY_MIN = 15;
 
 /* ---------------------------------------------------------- time frames */
 
-const frame = (name, dir, basis, extra = {}) => ({
+const frame = (/** @type {string} */ name, /** @type {string | null} */ dir, /** @type {string} */ basis, /** @type {{ ema10?: number, ema30?: number, weak?: boolean }} */ extra = {}) => ({
   name,
   dir, // "up" | "down" | "sideways" | null (not enough data)
   label: dir === "up" ? "Up" : dir === "down" ? "Down" : dir === "sideways" ? "Sideways" : "Not enough data",
@@ -58,7 +56,7 @@ const frame = (name, dir, basis, extra = {}) => ({
   ...extra,
 });
 
-function weeklyTrend(candles) {
+function weeklyTrend(/** @type {DayBar[]} */ candles) {
   const wk = toWeekly(candles);
   if (wk.length < 32) return frame("Weekly", null, `Only ${wk.length} weekly bars — 32 are needed.`);
   const closes = wk.map((w) => w.c);
@@ -74,7 +72,7 @@ function weeklyTrend(candles) {
   });
 }
 
-function dailyTrend(a) {
+function dailyTrend(/** @type {Shape} */ a) {
   const ma = a.levels.movingAverages;
   const c = a.price.last;
   if (!num(ma.ema50) || !num(ma.ema20)) return frame("Daily", null, "Fewer than 50 daily bars.");
@@ -86,7 +84,7 @@ function dailyTrend(a) {
 }
 
 /** Today's 5-minute bars: VWAP, the first-15-minute range, and short moving averages. */
-function intradayPicture(bars, last, avgPrice = null) {
+function intradayPicture(/** @type {DayBar[] | null} */ bars, /** @type {number} */ last, /** @type {number | null} */ avgPrice = null) {
   if (!Array.isArray(bars) || bars.length < 4) return null;
   const v = I.vwap(bars);
   // ONE VWAP on every page (27 Dec 2026): the exchange's own average traded price when the quote carries it — the live
@@ -99,7 +97,7 @@ function intradayPicture(bars, last, avgPrice = null) {
   const closes = bars.map((b) => b.c);
   const px = num(last) ? last : closes[closes.length - 1];
   let pts = 0;
-  const why = [];
+  /** @type {string[]} */ const why = [];
   if (num(vwap)) {
     pts += px > vwap ? 1 : px < vwap ? -1 : 0;
     why.push(`price ${px > vwap ? "above" : "below"} VWAP ${fx(vwap)}`);
@@ -133,8 +131,8 @@ function intradayPicture(bars, last, avgPrice = null) {
 
 /* ------------------------------------------------------------- verdict */
 
-const dirScore = (d) => (d === "up" ? 100 : d === "down" ? -100 : 0);
-const want = (direction) => (direction === "bullish" ? "up" : direction === "bearish" ? "down" : "sideways");
+const dirScore = (/** @type {string} */ d) => (d === "up" ? 100 : d === "down" ? -100 : 0);
+const want = (/** @type {string} */ direction) => (direction === "bullish" ? "up" : direction === "bearish" ? "down" : "sideways");
 
 /**
  * @param analysis      output of analyze() for the daily bars
@@ -145,8 +143,9 @@ const want = (direction) => (direction === "bullish" ? "up" : direction === "bea
  * @param stale         true when the daily data could not be refreshed
  * @param priorBars     earlier days' 5-minute bars (warm-up for the intraday averages)
  * @param nowMs         the clock; without it there is no live intraday call
+ * @returns {BuildVerdictResult}
  */
-function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null, raceTable = undefined, touchScale = 1, trust = undefined }) {
+function buildVerdict(/** @type {BuildVerdictArgs} */ { analysis: a, candles, quote = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null, raceTable = undefined, touchScale = 1, trust = undefined }) {
   if (!a || !a.enoughData) return { available: false, reason: (a && a.message) || "Not enough price history for a verdict." };
 
   const n = candles.length;
@@ -196,7 +195,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   }
 
   /* ---- 3. what argues against it */
-  const against = [];
+  /** @type {string[]} */ const against = [];
   const frames = [weekly, daily, intraday].filter((f) => f.dir);
   let conviction = Math.abs(composite);
   if (direction !== "neutral") {
@@ -214,8 +213,8 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const rsi = a.indicators.rsi14;
   if (direction === "bullish" && num(rsi) && rsi >= 72) against.push(`RSI is ${rsi} — already overbought. Late entries usually need a wide stop.`);
   if (direction === "bearish" && num(rsi) && rsi <= 28) against.push(`RSI is ${rsi} — already oversold. A snap-back rally is common from here.`);
-  const res1 = a.levels.resistances.find((r) => r.price > last);
-  const sup1 = a.levels.supports.find((s) => s.price < last);
+  const res1 = a.levels.resistances.find((/** @type {LevelsResistance} */ r) => r.price > last);
+  const sup1 = a.levels.supports.find((/** @type {LevelsSupport} */ s) => s.price < last);
   if (direction === "bullish" && res1 && res1.price - last < atr) against.push(`Resistance at ${fx(res1.price)} is less than one day's range (ATR ${fx(atr)}) above the price.`);
   if (direction === "bearish" && sup1 && last - sup1.price < atr) against.push(`Support at ${fx(sup1.price)} is less than one day's range below the price.`);
   if (num(a.liquidity.avgTurnoverCr) && a.liquidity.avgTurnoverCr < 5) against.push(`Thin trading (about ₹${a.liquidity.avgTurnoverCr} crore a day): entries and exits can slip.`);
@@ -227,7 +226,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   if (!live) against.push("No live quote: levels are measured from the last close, not the current price.");
   if (live && num(quote.prevClose) && quote.prevClose > 0) {
     // the exchange's previous close should be one of the last two closes in the history
-    const near = (x) => Math.abs(quote.prevClose / x - 1) < 0.01;
+    const near = (/** @type {number} */ x) => Math.abs(quote.prevClose / x - 1) < 0.01;
     if (!near(lastClose) && !(n >= 2 && near(candles[n - 2].c))) {
       conviction -= 15;
       against.push(`The exchange's previous close (${fx(quote.prevClose)}) does not match the saved price history (${fx(done.c)}). Prices may have been re-based by a corporate action, or a session is missing — treat every level here with suspicion.`);
@@ -260,11 +259,11 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const pv = I.pivots(done);
 
   /* ---- 6. swing plan (delivery, long only) */
-  const active = a.setups.find((s) => s.triggered && s.plan);
+  const active = a.setups.find((/** @type {SetupsTodayRow} */ s) => s.triggered && s.plan);
   const ma = a.levels.movingAverages;
   let swing;
   if (direction === "bullish") {
-    let entry;
+    /** @type {number | undefined} */ let entry;
     let stop;
     let basis;
     if (active) {
@@ -274,13 +273,13 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
     } else {
       entry = tick(Math.max(a.price.high, last) + bandTick(last));
       stop = entry - 1.5 * atr;
-      const s = a.levels.supports.find((x) => x.price < entry - 0.4 * atr && x.price > entry - 2.5 * atr);
+      const s = a.levels.supports.find((/** @type {LevelsSupport} */ x) => x.price < entry - 0.4 * atr && x.price > entry - 2.5 * atr);
       if (s) stop = s.price - 0.25 * atr;
       stop = tick(stop);
       basis = `No setup has triggered. Strength is confirmed only if price trades above ${fx(entry)} (the latest high); the stop sits ${s ? `just under support at ${fx(s.price)}` : "1.5 ATR below"}.`;
     }
     const risk = entry - stop;
-    const resistance = a.levels.resistances.find((r) => r.price > entry);
+    const resistance = a.levels.resistances.find((/** @type {LevelsResistance} */ r) => r.price > entry);
     const extended = num(ma.ema20) && last - ma.ema20 > atr;
     swing = {
       action: active ? "buy-setup" : "buy-on-trigger",
@@ -347,7 +346,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const capDown = circuit ? circuit.lower * 1.002 : -Infinity;
   // 30 Dec 2026: the targets were the pivots, however near: one 0.2 of a day's range away beside a stop 0.5 away paid 0.4 for each 1 risked.
   // They are now where a strong run ends (market/planner.js); the pivots stay on the ladder
-  const drawn = (side, entry) => PLAN.planOf({ side, entry, stop: side === "long" ? entry - half : entry + half, atr, min: usingOpeningRange ? Math.max(minNow, PLAN.NEXT) : PLAN.NEXT, reach: usingOpeningRange ? reachNow : null });
+  const drawn = (/** @type {string} */ side, /** @type {number} */ entry) => PLAN.planOf({ side, entry, stop: side === "long" ? entry - half : entry + half, atr, min: usingOpeningRange ? Math.max(minNow, PLAN.NEXT) : PLAN.NEXT, reach: usingOpeningRange ? reachNow : null });
   const longPlan = drawn("long", longEntry);
   const shortPlan = drawn("short", shortEntry);
   const longTargets = longPlan.targets.filter((x) => x < capUp);
@@ -412,8 +411,8 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   }
 
   /* ---- 9. the ladder: every level, top to bottom */
-  const rungs = [];
-  const add = (label, price, kind) => {
+  /** @type {Rung[]} */ const rungs = [];
+  const add = (/** @type {string} */ label, /** @type {number} */ price, /** @type {string} */ kind) => {
     if (num(price) && price > 0) rungs.push({ label, price: r2(price), kind, awayPct: pctOf(price, last) });
   };
   if (circuit) {
@@ -429,8 +428,8 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   add("S3", pv.s3, "pivot");
   add("CPR top", pv.cprTop, "pivot");
   add("CPR bottom", pv.cprBottom, "pivot");
-  a.levels.resistances.forEach((x) => add(`Resistance (${x.touches}×)`, x.price, "resistance"));
-  a.levels.supports.forEach((x) => add(`Support (${x.touches}×)`, x.price, "support"));
+  a.levels.resistances.forEach((/** @type {LevelsResistance} */ x) => add(`Resistance (${x.touches}×)`, x.price, "resistance"));
+  a.levels.supports.forEach((/** @type {LevelsSupport} */ x) => add(`Support (${x.touches}×)`, x.price, "support"));
   add("52-week high", a.levels.week52.high, "resistance");
   add("52-week low", a.levels.week52.low, "support");
   add("Previous day high", done.h, "ref");
@@ -497,9 +496,58 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
     ladder,
     picture,
     against,
-    activeSetups: a.setups.filter((s) => s.triggered).map((s) => s.name),
-    warnings: a.bearish.filter((b) => b.barsAgo <= 1).map((b) => b.name),
+    activeSetups: a.setups.filter((/** @type {SetupsTodayRow} */ s) => s.triggered).map((/** @type {SetupsTodayRow} */ s) => s.name),
+    warnings: a.bearish.filter((/** @type {BearishRow} */ b) => b.barsAgo <= 1).map((/** @type {BearishRow} */ b) => b.name),
   };
 }
 
 module.exports = { buildVerdict, toWeekly, weekStart, weeklyTrend, intradayPicture };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./analyze").DrawdownOut} DrawdownOut */
+/** @typedef {import("./analyze").LevelsOut} LevelsOut */
+/** @typedef {import("./analyze").LevelsResistance} LevelsResistance */
+/** @typedef {import("./analyze").LevelsSupport} LevelsSupport */
+/** @typedef {import("./analyze").RelativeStrengthOut} RelativeStrengthOut */
+/** @typedef {import("./analyze").ReturnsTableOut} ReturnsTableOut */
+/** @typedef {import("./analyze").SetupsTodayRow} SetupsTodayRow */
+/** @typedef {import("./intraday").FastReadOut} FastReadOut */
+/** @typedef {import("./intraday").SessionAtOut} SessionAtOut */
+/** @typedef {import("./picture").PictureOfLadderRow} PictureOfLadderRow */
+/** @typedef {import("./picture").PictureOfLikely} PictureOfLikely */
+/** @typedef {import("./picture").PictureOfTrust} PictureOfTrust */
+/** @typedef {import("./picture").SideOfOut} SideOfOut */
+/** @typedef {import("./standing").StandingOut} StandingOut */
+/** @typedef {NonNullable<ReturnType<typeof frame>>} FrameOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildVerdict>>["swing"]>} VerdictSwing */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildVerdict>>["intraday"]>} VerdictIntraday */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildVerdict>>["circuit"]>} VerdictCircuit */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildVerdict>>["movement"]>} VerdictMovement */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildVerdict>>["picture"]>} VerdictPicture */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof buildVerdict>>["swing"]>["targets"]>[number]} VerdictSwingTarget */
+/** @typedef {{ enoughData: boolean, bars: number, fullHistory: boolean, asOf: string, firstBar: string, price: Price, score: Score, cautions: string[], indicators: Indicators, levels: LevelsOut, setups: SetupsTodayRow[], bearish: BearishRow[], patterns: { name: string, bias: string, note: string }[], returns: ReturnsTableOut, yearly: { year: number, returnPct: number, partial: boolean }[], drawdown: DrawdownOut, volatilityPct: number, liquidity: { avgTurnoverCr: number, avgVolume20: number }, relative: RelativeStrengthOut | null, chart: Chart }} Shape */
+/** @typedef {{ last: number, prevClose: number, change?: number, changePct?: number, open: number, high: number, low: number, volume: number, time?: string | null, token?: number, avgPrice?: number, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] } | null, asOf?: string }} Price */
+/** @typedef {{ value: number, label: string, points: number, max: number, factors: Factor[] }} Score */
+/** @typedef {{ group: string, name: string, value: string | number, reading: string, points: number, max: number }} Factor */
+/** @typedef {{ rsi14: number, rsi2: number, macd: number, macdSignal: number, macdHist: number, adx: number, plusDI: number, minusDI: number, stochK: number, stochD: number, atr14: number, atrPct: number, bbUpper: number, bbMid: number, bbLower: number, bbWidthPct: number, bbPctB: number, supertrend: number, supertrendDir: number, roc20: number, relVolume: number, avgVolume20: number, high20: number, low20: number, high55: number }} Indicators */
+/** @typedef {{ name: string, detail: string, date: string, barsAgo: number }} BearishRow */
+/** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
+/** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor2 */
+/** @typedef {{ analysis: Shape, candles: DayBar[], quote?: Price | null, intradayBars?: DayBar[] | null, inProgress?: boolean, stale?: boolean, priorBars?: DayBar[], nowMs?: number | null, market?: MarketService | null, micro?: number | null, fast?: FastReadOut | null, raceTable?: number[][][], touchScale?: number, trust?: unknown }} BuildVerdictArgs */
+/** @typedef {{ label: string, price: number, kind: string, awayPct: number }} Rung */
+/** @typedef {{ available: boolean, direction?: string, stance?: string, composite?: number, conviction?: number, convictionLabel?: string, summary?: string, live?: boolean, last?: number, asOf?: string, completedSession?: string, frames?: FrameOut[], dailyScore?: number, swing?: Swing, intraday?: Intraday, day?: Day, longTerm?: LongTerm, circuit?: Circuit | null, movement?: Movement2, ladder?: PictureOfLadderRow[], picture?: Picture, against?: string[], activeSetups?: string[], warnings?: string[], reason?: string }} BuildVerdictResult */
+/** @typedef {{ action: string, headline: string, basis: string, entry?: number, stop?: number, riskPerShare?: number, riskPct?: number, targets?: { r: number, price: number }[], firstResistance?: { price: number, rewardToRisk: number } | null, pullbackZone?: { low: number, high: number, note: string } | null, invalidBelow?: number, invalidNote?: string, bullishAbove?: number, bearishBelow?: number, note?: string, holdersExitBelow?: number, holdersNote?: string, improvesAbove?: number, improvesNote?: string }} Swing */
+/** @typedef {{ basedOn: string, forSession: string, preferred: string, preferredNote: string, state: string, long: Long, short: Long, vwap: number | null, stopRule: string }} Intraday */
+/** @typedef {{ entry: number, stop: number, riskPerShare: number, targets: number[], rr: number, ok: boolean, note: string }} Long */
+/** @typedef {{ available: boolean, session: SessionAtOut | null, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: Factor2[], threshold?: number, bias?: string, withDaily?: string, factors?: Factor2[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: null, fast?: FastReadOut | null, plan?: Plan | null, triggers?: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number, reason?: string }} Day */
+/** @typedef {{ side: string, entry: number, entryNote: string, stop: number, riskPerShare: number, riskPct: number, costR: number, no: null, targets: { label: string, price: number, rr: number }[], clipped: boolean, nextLevels: { label: string, price: number }[] }} Plan */
+/** @typedef {{ long: number, short: number, rangeSet: boolean, closedAbove: boolean, closedBelow: boolean, shut: string | null }} Triggers */
+/** @typedef {{ last: number, changePct: number, gapPct: number, fromOpenPct: number, open: number, vwap: number, vsVwapPct: number, dayHigh: number, dayLow: number, dayPosPct: number, rangeUsedPct: number, atr: number, m15Pct: number, m30Pct: number, orHigh: number, orLow: number, orSet: boolean, rsi5: number | null, volume: number, volumePace: number, volumeSurge: number | null, bars: number, lastBarAt: string, quoteAgeSec: number | null }} Movement */
+/** @typedef {{ available: boolean, trend: string, stance: string, met: number, total: number, checks: { name: string, ok: boolean, reading: string }[], rule: string, notes: string[], levels: Levels, returns: Returns, risk: { maxDrawdownPct: number, currentDrawdownPct: number, volatilityPct: number }, caveat: string }} LongTerm */
+/** @typedef {{ ema200: number, ema50: number, week30: number, week40: number, line: number, lineName: string, zoneLow: number, zoneHigh: number, week52High: number, week52Low: number, peak: number, peakDate: string, fromPeakPct: number, stretchPct: number }} Levels */
+/** @typedef {{ y1: number, cagr3: number | null, cagr5: number | null, cagrAll: number | null, years: number, since: string, vsIndex1y: number | null, indexName: string | null }} Returns */
+/** @typedef {{ upper: number, lower: number, toUpperPct: number, toLowerPct: number, positionPct: number }} Circuit */
+/** @typedef {{ atr: number, atrPct: number, expectedLow: number, expectedHigh: number, gapPct: number | null, dayHigh: number | null, dayLow: number | null, rangeUsedPct: number | null, relVolume: number }} Movement2 */
+/** @typedef {{ say: string, signs: ({ name: string, dir: number | null, text: string })[], buy: SideOfOut | null, sell: SideOfOut | null, likely: PictureOfLikely | null, trust: PictureOfTrust }} Picture */

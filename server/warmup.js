@@ -25,8 +25,8 @@
 // It reads only; it places nothing and asks no AI model.
 
 const IST = 5.5 * 3600 * 1000;
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { istDate } = require("./figures");
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
@@ -34,7 +34,7 @@ const minuteOfDay = (ms) => {
 const PRE_FROM = 8 * 60 + 45;
 const PRE_TO = 9 * 60 + 10;
 
-const withLimit = (p, ms, what, hold = true) =>
+const withLimit = (/** @type {Promise<unknown>} */ p, /** @type {number} */ ms, /** @type {string} */ what, /** @type {boolean} */ hold = true) =>
   new Promise((resolve, reject) => {
     // a foreground step's limit is kept "ref'd" on purpose (short, always cleared; a step that never answers must still end on
     // time); a background step's is not, so a long background job never keeps a stopping process alive
@@ -54,12 +54,12 @@ const withLimit = (p, ms, what, hold = true) =>
 
 class Warmup {
   /**
-   * @param steps   [{ id, name, needsKite?: boolean, background?: boolean, limitMs?: number, run: async () => string|void }]
+   * @param steps - [{ id, name, needsKite?: boolean, background?: boolean, limitMs?: number, run: async () => string|void }]
    * @param kite    () => { configured, connected } (market.kiteState)
    * @param events  an EventEmitter that emits "kite" when the Zerodha session changes (market.events)
    * @param alert   ({ id, level, title, body }) => void — the owner is told (notifier + in-app critical alerts)
    */
-  constructor({ steps = [], kite = () => ({ configured: false, connected: false }), events = null, alert = () => {}, flags = null, metrics = null, isTradingDay = () => true, budgetMs = 12000, holdMs = 10000, now = () => Date.now(), log = console, publish = () => {} } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { steps = [], kite = () => ({ configured: false, connected: false }), events = null, alert = () => {}, flags = null, metrics = null, isTradingDay = () => true, budgetMs = 12000, holdMs = 10000, now = () => Date.now(), log = console, publish = () => {} } = {}) {
     this.steps = steps;
     this.kite = kite;
     this.events = events;
@@ -77,10 +77,10 @@ class Warmup {
     this.partial = false;
     this.startedAt = null;
     this.readyAt = null;
-    this.runs = []; // the last few runs: { reason, at, ms, steps: [{ id, ok, ms, note }] }
+    /** @type {Run[]} */ this.runs = []; // the last few runs: { reason, at, ms, steps: [{ id, ok, ms, note }] }
     this.lastPremarket = null;
-    this.alerted = {}; // alert id → date told
-    this._waiters = new Set();
+    /** @type {Record<string, string>} */ this.alerted = {}; // alert id → date told
+    /** @type {Set<string>} */ this._waiters = new Set();
     this._timer = null;
     this._running = null;
     this._onKite = () => this._kiteChanged();
@@ -124,11 +124,11 @@ class Warmup {
    * One warm-up. Foreground steps in order within the budget; the server is ready when they end or the budget does.
    * Background steps follow. Steps that need Zerodha are skipped (and noted) while there is no session.
    */
-  run({ reason = "manual", only = null } = {}) {
+  run(/** @type {{ reason?: string, only?: ((s: Shape) => boolean | undefined) | null }} */ { reason = "manual", only = null } = {}) {
     // one at a time; a request that comes while one runs (a login during the start) runs right after it
     if (this._running) return this._running.then(() => this.run({ reason, only }));
     const t0 = this.now();
-    const rec = { reason, at: new Date(t0).toISOString(), ms: 0, steps: [], partial: false, running: true };
+    /** @type {Run} */ const rec = { reason, at: new Date(t0).toISOString(), ms: 0, steps: [], partial: false, running: true };
     // filed at once, so the panel (and the readiness answer) shows the steps as they finish, not only after the background ones
     this.runs.unshift(rec);
     this.runs = this.runs.slice(0, 8);
@@ -139,7 +139,7 @@ class Warmup {
         return false;
       }
     };
-    const runStep = async (s) => {
+    const runStep = async (/** @type {Shape} */ s) => {
       if (only && !only(s)) return;
       if (this._stopped) return;
       if (s.needsKite && !kiteOn()) {
@@ -160,7 +160,7 @@ class Warmup {
     const foreground = (async () => {
       for (const s of fore) await runStep(s);
     })();
-    let budgetTimer = null;
+    /** @type {NodeJS.Timeout | null} */ let budgetTimer = null;
     const budget = new Promise((resolve) => {
       budgetTimer = setTimeout(() => resolve("budget"), this.budgetMs);
     });
@@ -190,7 +190,7 @@ class Warmup {
     return this._running;
   }
 
-  _markReady(partial, note = "") {
+  _markReady(/** @type {boolean} */ partial, /** @type {string} */ note = "") {
     this.ready = true;
     this.partial = Boolean(partial);
     this.readyAt = this.now();
@@ -215,7 +215,7 @@ class Warmup {
   }
 
   /** Zerodha configured but no live session: tell the owner, once per day per reason. */
-  _checkKite(reason) {
+  _checkKite(/** @type {string} */ reason) {
     if (!this._kiteMissing()) {
       if (this.state === "waiting-login") this.state = "ready";
       return;
@@ -255,7 +255,7 @@ class Warmup {
     this.publish();
     // the session object changes a moment after the event (the client is rebuilt on first use): start on the next turn
     setTimeout(() => {
-      this.run({ reason: "kite-login", only: (s) => s.needsKite }).catch(() => {});
+      this.run({ reason: "kite-login", only: (/** @type {Shape} */ s) => s.needsKite }).catch(() => {});
     }, 50);
   }
 
@@ -275,8 +275,8 @@ class Warmup {
    * Express middleware: while the first warm-up runs, hold a private API request (up to holdMs), then 503 + Retry-After.
    * @param skip (req) => boolean — requests that are never held (sign-in, Kite login, probes, the live channel)
    */
-  gate(skip = () => false) {
-    return (req, res, next) => {
+  gate(/** @type {(req: Req) => unknown} */ skip = () => false) {
+    return (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {Function} */ next) => {
       if (this.ready || this.state === "idle" || !this._on() || skip(req)) return next();
       const t0 = this.now();
       let done = false;
@@ -332,3 +332,14 @@ class Warmup {
 }
 
 module.exports = { Warmup };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./metrics").Metrics>} Metrics */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ id: number, topic: string, at: number, via: string }} Publish */
+/** @typedef {{ steps?: unknown[], kite?: () => { configured: boolean, connected: boolean }, events?: string[] | null, alert?: () => void, flags?: string[] | null, metrics?: Metrics | null, isTradingDay?: () => boolean, budgetMs?: number, holdMs?: number, now?: () => number, log?: Log, publish?: () => Publish }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, run: () => Promise<number>, needsKite?: boolean, background?: boolean, limitMs?: number }} Shape */
+/** @typedef {{ reason: string, at: string, ms: number, steps: Step[], partial: boolean, running: boolean }} Run */
+/** @typedef {{ id: string, name: string, ok: boolean, ms: number, note: string }} Step */

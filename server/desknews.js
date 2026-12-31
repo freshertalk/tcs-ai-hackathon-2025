@@ -41,9 +41,8 @@ const REUSE_MARKET_MS = 15 * 60000;
 const REUSE_MS = 60 * 60000;
 const PRESS_MS = 10 * 60000;
 const SCORE_AFTER_MS = 30 * 60000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { num, istDate } = require("./figures");
+const str = (/** @type {string | null} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 
 const SEARCH_SYSTEM = `You gather the news on one NSE-listed company for an intraday trader who has its chart open right now. Use web search for every fact, date and time; do not rely on memory.
 
@@ -118,12 +117,12 @@ tag(SHAPE_SYSTEM, "desknews", "News & events (web search)");
 const OFFICIAL = ["nseindia.com", "nseindia.in", "bseindia.com", "sebi.gov.in", "rbi.org.in", "gov.in", "nic.in", "nsdl.co.in", "cdslindia.com"];
 const PRESS = ["reuters.com", "bloomberg.com", "indiatimes.com", "livemint.com", "business-standard.com", "moneycontrol.com", "cnbctv18.com", "thehindubusinessline.com", "financialexpress.com", "ndtvprofit.com", "ndtv.com", "businesstoday.in", "zeebiz.com", "ft.com", "wsj.com", "cnbc.com", "thehindu.com", "indianexpress.com", "hindustantimes.com", "ptinews.com", "fortuneindia.com", "forbesindia.com", "outlookbusiness.com", "marketwatch.com", "barrons.com", "nikkei.com", "apnews.com", "bbc.com", "bbc.co.uk", "theprint.in", "deccanherald.com", "telegraphindia.com", "news18.com", "indiatoday.in", "cnbcawaaz.com", "upstox.com", "zerodha.com", "businessworld.in", "vccircle.com", "entrackr.com", "inc42.com", "techcrunch.com"];
 const SOCIAL = ["x.com", "twitter.com", "reddit.com", "youtube.com", "youtu.be", "t.me", "telegram.org", "facebook.com", "instagram.com", "linkedin.com", "stocktwits.com", "quora.com", "medium.com", "substack.com", "threads.net", "threads.com", "valuepickr.com", "tradingview.com", "whatsapp.com", "discord.com", "blogspot.com", "wordpress.com"];
-const SOURCE_NAMES = { "economictimes.indiatimes.com": "The Economic Times", "timesofindia.indiatimes.com": "The Times of India", "livemint.com": "Mint", "business-standard.com": "Business Standard", "moneycontrol.com": "Moneycontrol", "cnbctv18.com": "CNBC-TV18", "thehindubusinessline.com": "BusinessLine", "financialexpress.com": "Financial Express", "ndtvprofit.com": "NDTV Profit", "reuters.com": "Reuters", "bloomberg.com": "Bloomberg", "nseindia.com": "NSE", "nsearchives.nseindia.com": "NSE", "bseindia.com": "BSE", "sebi.gov.in": "SEBI", "rbi.org.in": "RBI", "x.com": "X", "twitter.com": "X", "reddit.com": "Reddit", "youtube.com": "YouTube", "businesstoday.in": "Business Today", "thehindu.com": "The Hindu", "zeebiz.com": "Zee Business" };
-const TIER_LABEL = { official: "Official", press: "Press", other: "Other site", social: "Social, unverified" };
-const under = (host, list) => list.some((d) => host === d || host.endsWith(`.${d}`));
+/** @type {Record<string, string>} */ const SOURCE_NAMES = { "economictimes.indiatimes.com": "The Economic Times", "timesofindia.indiatimes.com": "The Times of India", "livemint.com": "Mint", "business-standard.com": "Business Standard", "moneycontrol.com": "Moneycontrol", "cnbctv18.com": "CNBC-TV18", "thehindubusinessline.com": "BusinessLine", "financialexpress.com": "Financial Express", "ndtvprofit.com": "NDTV Profit", "reuters.com": "Reuters", "bloomberg.com": "Bloomberg", "nseindia.com": "NSE", "nsearchives.nseindia.com": "NSE", "bseindia.com": "BSE", "sebi.gov.in": "SEBI", "rbi.org.in": "RBI", "x.com": "X", "twitter.com": "X", "reddit.com": "Reddit", "youtube.com": "YouTube", "businesstoday.in": "Business Today", "thehindu.com": "The Hindu", "zeebiz.com": "Zee Business" };
+/** @type {Record<string, string>} */ const TIER_LABEL = { official: "Official", press: "Press", other: "Other site", social: "Social, unverified" };
+const under = (/** @type {string} */ host, /** @type {string[]} */ list) => list.some((d) => host === d || host.endsWith(`.${d}`));
 
-/** @returns { host, tier: "official"|"press"|"other"|"social", source } for a web address, or null when it is not one */
-function placeOf(url) {
+/** Returns { host, tier: "official"|"press"|"other"|"social", source } for a web address, or null when it is not one */
+function placeOf(/** @type {string} */ url) {
   let host = "";
   try {
     const u = new URL(String(url || ""));
@@ -137,7 +136,7 @@ function placeOf(url) {
   return { host, tier, source: known ? SOURCE_NAMES[known] : host };
 }
 /** A publisher's name (a Google News item carries the name, not the address) → its tier. */
-function tierOfPublisher(name) {
+function tierOfPublisher(/** @type {string} */ name) {
   const n = String(name || "").toLowerCase();
   if (/\b(nse|bse|sebi|rbi)\b/.test(n)) return "official";
   if (/(economic times|mint|business standard|moneycontrol|cnbc|businessline|business line|financial express|ndtv|reuters|bloomberg|business today|the hindu|indian express|hindustan times|times of india|zee business|pti|fortune india|forbes|news18|india today|deccan herald|telegraph|upstox|zerodha|et now|et markets|barron|marketwatch|wsj|financial times)/.test(n)) return "press";
@@ -145,11 +144,11 @@ function tierOfPublisher(name) {
   return "other";
 }
 
-const W_STRENGTH = { low: 0.5, medium: 1, high: 2 };
-const W_NOVELTY = { new: 1, unclear: 0.5, "priced-in": 0 };
-const W_TIER = { official: 1, press: 1, other: 0.5, social: 0.25 };
+/** @type {Record<string, number>} */ const W_STRENGTH = { low: 0.5, medium: 1, high: 2 };
+/** @type {Record<string, number>} */ const W_NOVELTY = { new: 1, unclear: 0.5, "priced-in": 0 };
+/** @type {Record<string, number>} */ const W_TIER = { official: 1, press: 1, other: 0.5, social: 0.25 };
 /** The lean of a read: what its items, weighed by strength, freshness and credibility, say about the share price. */
-function leanOf(items) {
+function leanOf(/** @type {Item[]} */ items) {
   let sum = 0;
   for (const i of items) sum += (i.direction === "up" ? 1 : i.direction === "down" ? -1 : 0) * W_STRENGTH[i.strength] * W_NOVELTY[i.novelty] * W_TIER[i.tier];
   return sum >= 1 ? "up" : sum <= -1 ? "down" : "none";
@@ -159,12 +158,12 @@ function leanOf(items) {
  * The model's structured answer, checked: every item tied to a page the search returned, credibility set from the address.
  * @param d        the shaped answer
  * @param sources  the search's pages [{ url, title, age }]
- * @returns { summary, nothing, eventRisk, eventWhy, items, upcoming, caveats, dropped, lean }
+ * Returns { summary, nothing, eventRisk, eventWhy, items, upcoming, caveats, dropped, lean }
  */
-function checkRead(d, sources) {
+function checkRead(/** @type {Shape} */ d, /** @type {({ url: string, title: string, age: string | null })[]} */ sources) {
   const pages = Array.isArray(sources) ? sources : [];
   const raw = d && Array.isArray(d.items) ? d.items : [];
-  const items = [];
+  /** @type {Item[]} */ const items = [];
   let dropped = 0;
   for (const x of raw.slice(0, 12)) {
     const page = x && Number.isInteger(x.source) ? pages[x.source - 1] : null;
@@ -194,7 +193,7 @@ function checkRead(d, sources) {
   let eventRisk = d && ["none", "caution", "high"].includes(d.event_risk) ? d.event_risk : "none";
   let eventWhy = str(d && d.event_risk_why, 240);
   // an event needs a page that is not social media behind it
-  if (eventRisk !== "none" && !items.some((i) => i.tier !== "social")) {
+  if (eventRisk !== "none" && !items.some((/** @type {Item} */ i) => i.tier !== "social")) {
     caveats.unshift(items.length ? "Only unverified social posts point to an event: it is not used for the grade." : "An event was mentioned with no page to back it: it is not used for the grade.");
     eventRisk = "none";
     eventWhy = "";
@@ -208,7 +207,7 @@ function checkRead(d, sources) {
     eventRisk,
     eventWhy,
     items: kept,
-    upcoming: (d && Array.isArray(d.upcoming) ? d.upcoming : []).map((c) => str(c, 240)).filter(Boolean).slice(0, 5),
+    upcoming: (d && Array.isArray(d.upcoming) ? d.upcoming : []).map((/** @type {string} */ c) => str(c, 240)).filter(Boolean).slice(0, 5),
     caveats: caveats.slice(0, 6),
     dropped,
     lean: leanOf(kept),
@@ -216,7 +215,7 @@ function checkRead(d, sources) {
 }
 
 /** The read in the shape of the older "news check" (ai/service.js news()), which the strategist, AI Research and TradeAI read. */
-function legacyOf(read) {
+function legacyOf(/** @type {Read} */ read) {
   const ups = read.items.filter((i) => i.direction === "up").length;
   const downs = read.items.filter((i) => i.direction === "down").length;
   return {
@@ -239,7 +238,7 @@ function legacyOf(read) {
 }
 
 /** A read with a lean and a price that has not been checked yet. */
-const unchecked = (r) => Boolean(r && !r.scored && (r.lean === "up" || r.lean === "down") && num(r.last));
+const unchecked = (/** @type {ReadACMESTEEL | ReadWaitingRow} */ r) => Boolean(r && !r.scored && (r.lean === "up" || r.lean === "down") && num(r.last));
 
 class DeskNews {
   /**
@@ -252,7 +251,7 @@ class DeskNews {
    * @param marketOpen () => boolean
    * @param onRead     (read in the older news check's shape) => void — so the other AI features find this read (ai.adoptNews)
    */
-  constructor({ ai, gate, filings, social = null, market, factsOf = null, marketOpen = () => true, onRead = null, background = (fn) => fn(), fetchImpl = globalThis.fetch, docs, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { ai, gate, filings, social = null, market, factsOf = null, marketOpen = () => true, onRead = null, background = (fn) => fn(), fetchImpl = globalThis.fetch, docs, now = () => Date.now(), log = console }) {
     this.ai = ai;
     this.gate = gate;
     this.filings = filings;
@@ -266,9 +265,9 @@ class DeskNews {
     this.docs = docs;
     this.now = now;
     this.log = log;
-    this._press = new Map(); // symbol -> { at, items, error }
-    this._pressBusy = new Map();
-    this._busy = new Map(); // symbol -> promise of the AI read in flight
+    /** @type {Map<string, { at: number, items: Shape2[], error: string }>} */ this._press = new Map(); // symbol -> { at, items, error }
+    /** @type {Map<string, unknown>} */ this._pressBusy = new Map();
+    /** @type {Map<string, unknown>} */ this._busy = new Map(); // symbol -> promise of the AI read in flight
     this._rev = 0;
   }
   fingerprint() {
@@ -281,11 +280,11 @@ class DeskNews {
     return all && typeof all === "object" && !Array.isArray(all) ? all : {};
   }
   /** The stored AI read of a stock, whatever its age, or null. */
-  readOf(symbol) {
+  readOf(/** @type {string} */ symbol) {
     const r = this._all()[symbol];
     return r && r.at ? r : null;
   }
-  _keep(read) {
+  _keep(/** @type {Read} */ read) {
     const all = this._all();
     // a read replaced before its 30 minutes were over is still checked (30 Dec 2026: only the last read of a busy stock ever was)
     const old = all[read.symbol];
@@ -307,11 +306,11 @@ class DeskNews {
       }
     }
   }
-  _ageMin(read) {
+  _ageMin(/** @type {ReadACMESTEEL} */ read) {
     return read ? Math.max(0, Math.round((this.now() - Date.parse(read.at)) / 60000)) : null;
   }
   /** Is the stored read still today's and recent enough to stand for "the news"? */
-  _fresh(read) {
+  _fresh(/** @type {ReadACMESTEEL} */ read) {
     if (!read) return false;
     const made = Date.parse(read.at);
     return istDate(made) === istDate(this.now()) && this.now() - made < (this.marketOpen() ? REUSE_MARKET_MS : REUSE_MS);
@@ -327,7 +326,7 @@ class DeskNews {
   }
 
   /* ------------------------------------------------------------------------------------------- free headlines */
-  async _name(symbol) {
+  async _name(/** @type {string} */ symbol) {
     try {
       return typeof this.market.nameOf === "function" ? (await this.market.nameOf(symbol)) || "" : "";
     } catch (_) {
@@ -335,17 +334,17 @@ class DeskNews {
     }
   }
   /** Today's headlines on the company: a Google News search of its name (kept ten minutes) and the owner's own feeds. */
-  async _pressFor(symbol, name) {
+  async _pressFor(/** @type {string} */ symbol, /** @type {string} */ name) {
     const hit = this._press.get(symbol);
     if (hit && this.now() - hit.at < PRESS_MS) return hit;
     if (this._pressBusy.has(symbol)) return hit || { at: 0, items: [], error: "", loading: true };
     const run = (async () => {
-      const out = { at: this.now(), items: [], error: "" };
+      /** @type {{ at: number, items: Shape2[], error: string }} */ const out = { at: this.now(), items: [], error: "" };
       const who = name && name.toUpperCase() !== symbol ? name : "";
       if (who && this.fetch) {
         const r = await readSource({ type: "google", value: `"${who}"` }, { fetchImpl: this.fetch });
         out.error = r.error || "";
-        out.items = (r.items || []).slice(0, 8).map((i) => ({ title: str(i.title, 220), source: str(i.author, 60) || "Google News", link: i.link, at: i.at, tier: tierOfPublisher(i.author), via: "Google News" }));
+        out.items = (r.items || []).slice(0, 8).map((/** @type {TidyGoogleOut} */ i) => ({ title: str(i.title, 220), source: str(i.author, 60) || "Google News", link: i.link, at: i.at, tier: tierOfPublisher(i.author), via: "Google News" }));
       }
       this._press.set(symbol, out);
       if (this._press.size > 80) this._press.delete(this._press.keys().next().value);
@@ -360,17 +359,17 @@ class DeskNews {
     });
     return Promise.race([run.catch(() => ({ at: this.now(), items: [], error: "The headlines could not be read." })), late]);
   }
-  _feedsFor(symbol) {
+  _feedsFor(/** @type {string} */ symbol) {
     try {
       const f = this.social && typeof this.social.forSymbol === "function" ? this.social.forSymbol(symbol, { hours: 24 }) : null;
-      return f ? f.items.map((i) => ({ title: str(i.title, 220), source: str(i.source, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.source), via: "Your feeds" })) : [];
+      return f ? f.items.map((/** @type {Shape2} */ i) => ({ title: str(i.title, 220), source: str(i.source, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.source), via: "Your feeds" })) : [];
     } catch (_) {
       return [];
     }
   }
   /** Which sources are connected, in words (the panel shows this so nothing is implied that is not there). */
   _connected() {
-    const out = [];
+    /** @type {OutRow[]} */ const out = [];
     const fs = this.filings ? this.filings.status() : null;
     const bad = fs ? fs.feeds.filter((f) => f.error) : [];
     out.push({ id: "nse", label: "NSE filings", on: Boolean(fs && fs.polledAt), note: !fs || !fs.polledAt ? "not read yet." : bad.length ? `${bad.length} of ${fs.feeds.length} feeds failed on the last read.` : "Announcements, corporate actions, board meetings, results, bulk and block deals." });
@@ -379,7 +378,7 @@ class DeskNews {
     let x = false;
     try {
       const s = this.social && typeof this.social.settings === "function" ? this.social.settings() : null;
-      feeds = s ? s.sources.filter((q) => q.enabled).length : 0;
+      feeds = s ? s.sources.filter((/** @type {{ enabled: boolean }} */ q) => q.enabled).length : 0;
       x = Boolean(s && s.creds && s.creds.x);
     } catch (_) {
       feeds = 0;
@@ -396,11 +395,11 @@ class DeskNews {
    * @param auto  the caller may spend on need (a superadmin with the stock open): the need test is run and, when it and the
    *              gate say yes, an AI read is started in the background
    */
-  async view(symbol, { auto = false } = {}) {
+  async view(/** @type {string} */ symbol, /** @type {{ auto?: boolean }} */ { auto = false } = {}) {
     const name = await this._name(symbol);
     const filed = this.filings ? this.filings.forSymbol(symbol, name) : { items: [], flag: null };
     const press = await this._pressFor(symbol, name);
-    const seen = new Set();
+    /** @type {Set<string>} */ const seen = new Set();
     const headlines = [...this._feedsFor(symbol), ...press.items]
       .filter((i) => {
         const k = i.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").slice(0, 60);
@@ -431,7 +430,7 @@ class DeskNews {
   }
 
   /** The event-risk flag for the trading core: the exchange's filings first, then a fresh AI read. Only "caution" is ever set here. */
-  flagFor(symbol, { filed = null } = {}) {
+  flagFor(/** @type {string} */ symbol, /** @type {{ filed?: ForSymbolOut | null }} */ { filed = null } = {}) {
     let f = filed;
     if (!f) {
       try {
@@ -449,19 +448,19 @@ class DeskNews {
   }
 
   /** The news in a few lines, for the trade decision's brief (null when there is none worth sending). */
-  briefFor(symbol) {
+  briefFor(/** @type {string} */ symbol) {
     const read = this.readOf(symbol);
     const flag = this.flagFor(symbol);
     if (!(read && this._fresh(read)) && !flag) return null;
     return {
       ...(flag ? { eventRisk: flag.text } : {}),
-      ...(read && this._fresh(read) ? { summary: read.summary, readMinutesAgo: this._ageMin(read), items: read.items.slice(0, 4).map((i) => ({ what: i.headline, source: i.source, credibility: i.tier, direction: i.direction, strength: i.strength, novelty: i.novelty })) } : {}),
+      ...(read && this._fresh(read) ? { summary: read.summary, readMinutesAgo: this._ageMin(read), items: read.items.slice(0, 4).map((/** @type {ReadACMESTEELItem} */ i) => ({ what: i.headline, source: i.source, credibility: i.tier, direction: i.direction, strength: i.strength, novelty: i.novelty })) } : {}),
     };
   }
 
   /* ------------------------------------------------------------------------------------------------ the AI read */
-  /** The automatic path: run the need test; when it and the gate say yes, read the news in the background. @returns { asked, why } */
-  consider(symbol) {
+  /** The automatic path: run the need test; when it and the gate say yes, read the news in the background. Returns { asked, why } */
+  consider(/** @type {string} */ symbol) {
     if (this._busy.has(symbol)) return { asked: false, why: "The AI is reading the news on this stock." };
     if (!this.ready()) return { asked: false, why: "No AI company with web search is set up." };
     let facts = null;
@@ -489,8 +488,11 @@ class DeskNews {
     return { asked: true, why: need.why.join(" ") };
   }
 
-  /** A press on "Get AI news". A read younger than the reuse window is returned as it is: the same news is not paid for twice. */
-  async ask(symbol) {
+  /**
+   * A press on "Get AI news". A read younger than the reuse window is returned as it is: the same news is not paid for twice.
+   * @returns {Promise<Read | Promise<unknown>>}
+   */
+  async ask(/** @type {string} */ symbol) {
     const have = this.readOf(symbol);
     if (have && this._fresh(have)) return { ...have, ageMin: this._ageMin(have), repeated: true };
     if (this._busy.has(symbol)) {
@@ -507,9 +509,9 @@ class DeskNews {
     return p;
   }
 
-  async _run(symbol, why, auto) {
+  async _run(/** @type {string} */ symbol, /** @type {string[]} */ why, /** @type {boolean} */ auto) {
     const guard = this.ai.guard;
-    const inNeed = (fn) => (auto && guard ? guard.run({ need: true, route: "News & events" }, fn) : fn());
+    const inNeed = (/** @type {() => Promise<unknown>} */ fn) => (auto && guard ? guard.run({ need: true, route: "News & events" }, fn) : fn());
     const name = await this._name(symbol);
     let move = null;
     try {
@@ -541,7 +543,7 @@ class DeskNews {
     // 2. the shape: a free model when one is set up, else the owner's own model. The pages are numbered so that every item
     //    can be tied to one of them here, not on the model's word
     const pages = (found.sources || []).slice(0, 12);
-    const list = pages.map((p, i) => `${i + 1}. ${str(p.title, 140)} (${(placeOf(p.url) || { host: "?" }).host})`).join("\n");
+    const list = pages.map((/** @type {{ url: string, title: string, age: string | null }} */ p, /** @type {number} */ i) => `${i + 1}. ${str(p.title, 140)} (${(placeOf(p.url) || { host: "?" }).host})`).join("\n");
     const chain = typeof this.ai.modelChain === "function" ? this.ai.modelChain() : [];
     const free = chain.filter((m) => m.free);
     const paid = chain.filter((m) => !m.free);
@@ -595,10 +597,10 @@ class DeskNews {
     };
   }
   /** Check reads that leaned up or down against the price 30 minutes later (called from the trading core's minute tick). */
-  async scoreDue({ max = 2 } = {}) {
+  async scoreDue(/** @type {{ max?: number }} */ { max = 2 } = {}) {
     const all = this._all();
     const now = this.now();
-    const waiting = ((this.docs && this.docs.read(RECORD, null)) || {}).waiting || [];
+    const waiting = (this.docs && this.docs.read(RECORD, null))?.waiting || [];
     const due = [...waiting, ...Object.values(all)].filter((r) => unchecked(r) && now - Date.parse(r.at) >= SCORE_AFTER_MS + 2 * 60000);
     let done = 0;
     for (const r of due.slice(0, max)) {
@@ -612,7 +614,7 @@ class DeskNews {
       }
       const cur = this._all();
       const rec = (this.docs && this.docs.read(RECORD, null)) || { n: 0, right: 0 };
-      const left = (rec.waiting || []).filter((x) => !(x.symbol === r.symbol && x.at === r.at));
+      const left = (rec.waiting || []).filter((/** @type {ReadWaitingRow} */ x) => !(x.symbol === r.symbol && x.at === r.at));
       const replaced = left.length < (rec.waiting || []).length;
       const mine = replaced ? { ...r } : cur[r.symbol];
       if (!mine || mine.at !== r.at) continue;
@@ -644,3 +646,24 @@ class DeskNews {
 }
 
 module.exports = { DeskNews, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf, tierOfPublisher, leanOf, checkRead, NAME, RECORD };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/need").NeedGate>} NeedGate */
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./filings").Filings>} Filings */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./social/service").SocialService>} SocialService */
+/** @typedef {import("./types/records").Stored} ReadACMESTEELItem */
+/** @typedef {import("./types/records").Stored} ReadACMESTEEL */
+/** @typedef {import("./types/records").Stored} ReadWaitingRow */
+/** @typedef {import("./filings").ForSymbolOut} ForSymbolOut */
+/** @typedef {import("./social/feeds").TidyGoogleOut} TidyGoogleOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ headline: string, url?: string, source: string | number, tier: string, tierLabel: string, when: string, age?: string, why: string, direction: string, strength: string, novelty: string, confidence: string }} Item */
+/** @typedef {{ summary: string, nothing_found: boolean, event_risk: string, event_risk_why: string, items: Item[], upcoming: string[], caveats: string[] }} Shape */
+/** @typedef {{ symbol: string, name: string, at: string, model: string, shapedBy: string, auto: boolean, why: string[], summary: string, nothing: boolean, eventRisk: string, eventWhy: string, items: Item[], upcoming: string[], caveats: string[], dropped: number, lean: string, last: number, usage: { input: number, output: number, searches: number }, usd: number, sec: number, ageMin?: number, repeated?: boolean }} Read */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
+/** @typedef {{ ai: AiService, gate: NeedGate, filings: Filings, social?: SocialService | null, market: MarketService, factsOf?: ((symbol: string) => unknown) | null, marketOpen?: () => unknown, onRead?: ((legacy: unknown) => unknown) | null, background?: (fn: unknown) => unknown, fetchImpl?: Function | null, docs: FileDocs, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ title: string, source: string, at: string, link: string, tier: string, via?: string }} Shape2 */
+/** @typedef {{ id: string, label: string, on: boolean, note: string }} OutRow */

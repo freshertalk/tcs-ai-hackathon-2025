@@ -99,22 +99,18 @@ const FEATURES = [
 ];
 const P = FEATURES.length;
 const F = Object.fromEntries(FEATURES.map(([id], j) => [id, j]));
-const SQ = (h) => Math.sqrt(h);
+const SQ = (/** @type {number} */ h) => Math.sqrt(h);
 const SQH = H.map(([h]) => Math.sqrt(h));
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const clip = (x, a = 4) => (x > a ? a : x < -a ? -a : x === x ? x : 0);
-const sgn = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
+const { num, r1, r2, r3, r4 } = require("../figures");
+const clip = (/** @type {number} */ x, /** @type {number} */ a = 4) => (x > a ? a : x < -a ? -a : x === x ? x : 0);
+const sgn = (/** @type {number} */ x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
 
 /* ============================================================ the published pieces */
 
 /** log Γ(z) (Lanczos), for the Student-t of the change detector. */
 const LANCZOS = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
-function lgamma(z) {
+function lgamma(/** @type {number} */ z) {
   if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - lgamma(1 - z);
   const y = z - 1;
   let x = LANCZOS[0];
@@ -126,7 +122,7 @@ function lgamma(z) {
 // the change detector's prior for a new stretch: mean 0, variance about 1 (the moves are divided by a slow volatility first)
 const CP = { mu0: 0, k0: 1, a0: 1, b0: 1, cap: 400, floor: 1e-7 };
 let LG = new Float64Array(0);
-function lgTable(n) {
+function lgTable(/** @type {number} */ n) {
   if (LG.length >= n) return LG;
   const t = new Float64Array(n);
   for (let r = 0; r < n; r += 1) {
@@ -141,9 +137,9 @@ function lgTable(n) {
  * Bayesian online change-point detection (Adams & MacKay 2007): after every observation, how long has the current stretch
  * (one mean, one variance, both unknown) been running? Each possible length keeps its own summary of the stretch; lengths
  * with almost no weight are dropped. A value that is not a number is skipped (the answer before it is repeated).
- * @returns { cp: the chance the stretch began within the last `recent` observations, run: the most likely length }
+ * Returns { cp: the chance the stretch began within the last `recent` observations, run: the most likely length }
  */
-function changePoints(xs, { hazard = HAZARD, recent = RECENT } = {}) {
+function changePoints(/** @type {Float64Array} */ xs, /** @type {{ hazard?: number, recent?: number }} */ { hazard = HAZARD, recent = RECENT } = {}) {
   const n = xs.length;
   const lg = lgTable(n + 2);
   const cp = new Float32Array(n);
@@ -244,7 +240,7 @@ function changePoints(xs, { hazard = HAZARD, recent = RECENT } = {}) {
  * A Kalman filter for a drift that moves slowly (Harvey 1989): each observation is the drift plus noise of variance 1, and
  * the drift itself takes a random step of variance q each session. @returns the drift divided by its own uncertainty
  */
-function kalman(xs, q) {
+function kalman(/** @type {Float64Array} */ xs, /** @type {number} */ q) {
   const n = xs.length;
   const out = new Float32Array(n);
   let b = 0;
@@ -266,9 +262,9 @@ function kalman(xs, q) {
 
 /**
  * A two-state hidden Markov model with normal moves (Hamilton 1989), fitted by Baum-Welch. State 0 is the calmer one.
- * @returns { mu: [2], va: [2], A: [[2],[2]] } or null
+ * Returns { mu: [2], va: [2], A: [[2],[2]] } or null
  */
-function hmmFit(x, iters = 20) {
+function hmmFit(/** @type {Float64Array} */ x, /** @type {number} */ iters = 20) {
   const n = x.length;
   if (n < 120) return null;
   let m = 0;
@@ -366,7 +362,7 @@ function hmmFit(x, iters = 20) {
   return { mu, va, A };
 }
 /** One step of the filter: yesterday's chances of each state, today's move → today's chances. Past moves only. */
-function hmmStep(par, post, x) {
+function hmmStep(/** @type {HmmFitOut} */ par, /** @type {number[]} */ post, /** @type {number} */ x) {
   const p0 = post[0] * par.A[0][0] + post[1] * par.A[1][0];
   const p1 = post[0] * par.A[0][1] + post[1] * par.A[1][1];
   const l0 = (p0 * Math.exp((-0.5 * (x - par.mu[0]) ** 2) / par.va[0])) / Math.sqrt(par.va[0]);
@@ -378,7 +374,7 @@ function hmmStep(par, post, x) {
 /* ============================================================ the readings */
 
 /** Whole daily bars only, oldest first, at most MAX_DAYS. */
-function clean(days) {
+function clean(/** @type {Day[]} */ days) {
   const out = (days || []).filter((d) => d && typeof d.date === "string" && num(d.c) && d.c > 0);
   return out.length > MAX_DAYS ? out.slice(-MAX_DAYS) : out;
 }
@@ -387,7 +383,7 @@ function clean(days) {
  * One stock's own readings at every session (each known at that session's close). The columns that need the other stocks
  * (the ranks) and the market are left at 0 here and filled by `prepare` (or, for one stock now, by `forecastNow`).
  */
-function readings(days) {
+function readings(/** @type {Day[]} */ days) {
   const n = days.length;
   const S = DF.states(days);
   const lc = new Float64Array(n);
@@ -416,7 +412,7 @@ function readings(days) {
   const kalS = kalman(xk, 1e-4);
   const { cp, run } = changePoints(xc);
   // the highest high of the last 252 sessions (a queue of the highs that can still be the highest)
-  const top = (k) => (num(days[k].h) && days[k].h >= days[k].c ? days[k].h : days[k].c);
+  const top = (/** @type {number} */ k) => (num(days[k].h) && days[k].h >= days[k].c ? days[k].h : days[k].c);
   const hi = new Float64Array(n);
   const q = new Int32Array(n);
   let qa = 0;
@@ -486,7 +482,7 @@ function readings(days) {
  * The market: each date's average move over every stock (the same definition daily-v2 uses), its volatility, and the
  * turbulent-state chance from a hidden Markov model refitted every FOLD sessions on the moves BEFORE that date.
  */
-function marketSeries(use, gidx, G) {
+function marketSeries(/** @type {{ symbol: string, days: Day[] }[]} */ use, /** @type {Int32Array[]} */ gidx, /** @type {number} */ G) {
   const sum = new Float64Array(G);
   const cnt = new Int32Array(G);
   for (let s = 0; s < use.length; s += 1) {
@@ -504,9 +500,9 @@ function marketSeries(use, gidx, G) {
   const f = new Float32Array(G * 4); // mT, mM, mVol, hmm
   const okM = new Uint8Array(G);
   const turb = new Float32Array(G).fill(0.5);
-  const sigs = [];
-  const sorted = [];
-  const at = (x) => {
+  /** @type {number[]} */ const sigs = [];
+  /** @type {number[]} */ const sorted = [];
+  const at = (/** @type {number} */ x) => {
     let lo = 0;
     let hi = sorted.length;
     while (lo < hi) {
@@ -546,7 +542,7 @@ function marketSeries(use, gidx, G) {
  * Everything the fit and the scoring need, worked out once: the dates, the market, every stock's readings, the ranks.
  * A generator: it yields between the heavy steps, so the bench can let the server breathe; `prepare` runs it straight through.
  */
-function* prepareSteps(stocks) {
+function* prepareSteps(/** @type {{ symbol: string, days: Day[] }[]} */ stocks) {
   const use = (stocks || []).map((s) => ({ symbol: s.symbol, days: clean(s.days) })).filter((s) => s.days.length >= WARM + FOLD);
   const dates = [...new Set(use.flatMap((s) => s.days.map((d) => d.date)))].sort();
   const need = WARM + MIN_TRAIN + FOLD;
@@ -555,7 +551,7 @@ function* prepareSteps(stocks) {
   const gOf = new Map(dates.map((d, g) => [d, g]));
   const gidx = use.map((s) => Int32Array.from(s.days, (d) => gOf.get(d.date)));
   const mk = marketSeries(use, gidx, dates.length);
-  const R = [];
+  /** @type {ReadingsOut[]} */ const R = [];
   for (const s of use) {
     R.push(readings(s.days));
     yield;
@@ -581,10 +577,10 @@ function* prepareSteps(stocks) {
   }
   // each stock's place among the others that day, from −√3 (the lowest) to +√3 (the highest): a unit-variance rank
   const RANKS = [
-    [F.xs12, (rec, i) => rec.raw12[i]],
-    [F.xs1, (rec, i) => rec.raw1[i]],
-    [F.xsVol, (rec, i) => rec.sig[i]],
-    [F.xsHi, (rec, i) => rec.rawHi[i]],
+    [F.xs12, (/** @type {ReadingsOut} */ rec, /** @type {number} */ i) => rec.raw12[i]],
+    [F.xs1, (/** @type {ReadingsOut} */ rec, /** @type {number} */ i) => rec.raw1[i]],
+    [F.xsVol, (/** @type {ReadingsOut} */ rec, /** @type {number} */ i) => rec.sig[i]],
+    [F.xsHi, (/** @type {ReadingsOut} */ rec, /** @type {number} */ i) => rec.rawHi[i]],
   ];
   let done = 0;
   for (const L of lists) {
@@ -601,7 +597,7 @@ function* prepareSteps(stocks) {
   }
   return { available: true, use, dates, gidx, mk, R, lists };
 }
-function prepare(stocks) {
+function prepare(/** @type {{ symbol: string, days: Day[] }[]} */ stocks) {
   const it = prepareSteps(stocks);
   let x = it.next();
   while (!x.done) x = it.next();
@@ -609,7 +605,7 @@ function prepare(stocks) {
 }
 
 /** The `sessions` sessions of every stock before `cutDate` (and a little run-in): what daily-v1 and daily-v2 are refitted on. */
-function windowBefore(use, cutDate, sessions) {
+function windowBefore(/** @type {{ symbol: string, days: Day[] }[]} */ use, /** @type {string} */ cutDate, /** @type {number} */ sessions) {
   return use
     .map((s) => {
       let hi = s.days.length;
@@ -622,7 +618,7 @@ function windowBefore(use, cutDate, sessions) {
 /* ============================================================ fitting */
 
 const newStat = () => ({ A: new Float64Array(P * P), v: new Float64Array(P), yy: 0, n: 0 });
-function addStat(into, s) {
+function addStat(/** @type {NewStatOut} */ into, /** @type {NewStatOut} */ s) {
   for (let k = 0; k < P * P; k += 1) into.A[k] += s.A[k];
   for (let k = 0; k < P; k += 1) into.v[k] += s.v[k];
   into.yy += s.yy;
@@ -630,7 +626,7 @@ function addStat(into, s) {
   return into;
 }
 /** (XᵀX + λ·n on every weight but the constant) β = Xᵀy, from the sums alone (the upper triangle is kept). */
-function solve(stat, lambda) {
+function solve(/** @type {NewStatOut} */ stat, /** @type {number} */ lambda) {
   const M = Array.from({ length: P }, () => new Array(P + 1).fill(0));
   for (let a = 0; a < P; a += 1) {
     for (let b = a; b < P; b += 1) {
@@ -655,7 +651,7 @@ function solve(stat, lambda) {
   return Float64Array.from(M, (row, a) => row[P] / M[a][a]);
 }
 /** The mean squared miss of weights β on a block, from its sums alone. */
-function mseOf(stat, beta) {
+function mseOf(/** @type {NewStatOut} */ stat, /** @type {Float64Array} */ beta) {
   if (!stat.n) return Infinity;
   let q = 0;
   let l = 0;
@@ -667,7 +663,7 @@ function mseOf(stat, beta) {
   }
   return (stat.yy - 2 * l + q) / stat.n;
 }
-const driftOnly = (stat) => {
+const driftOnly = (/** @type {NewStatOut} */ stat) => {
   const b = new Float64Array(P);
   b[0] = stat.n ? stat.v[0] / stat.n : 0;
   return b;
@@ -676,15 +672,15 @@ const driftOnly = (stat) => {
 /**
  * Choose and fit for one horizon. `inner` = the sums of every block but the last, `val` = the last block: the plainest
  * answer wins unless a richer one misses by less on `val`, which it was not fitted on. The chosen kind is then refitted
- * on both. @returns { kind: "none" | "drift" | "ridge", lambda, beta, base, mean, valGain }
+ * on both. Returns { kind: "none" | "drift" | "ridge", lambda, beta, base, mean, valGain }
  */
-function chooseFit(inner, val) {
+function chooseFit(/** @type {NewStatOut} */ inner, /** @type {NewStatOut} */ val) {
   const all = addStat(addStat(newStat(), inner), val);
   const base = all.n ? all.v[0] / all.n : 0;
   const mean = Array.from({ length: P }, (_, j) => (all.n ? all.A[j] / all.n : 0)); // row 0 of XᵀX: the sum of each input
   const zero = new Float64Array(P);
   const e0 = mseOf(val, zero);
-  let best = { kind: "none", lambda: null, err: e0 };
+  /** @type {{ kind: string, lambda: null, err: number }} */ let best = { kind: "none", lambda: null, err: e0 };
   if (inner.n >= 2000 && val.n >= 500) {
     const ed = mseOf(val, driftOnly(inner));
     if (ed < best.err) best = { kind: "drift", lambda: null, err: ed };
@@ -699,13 +695,13 @@ function chooseFit(inner, val) {
   return { kind: best.kind, lambda: best.lambda, beta, base, mean, valGain: e0 > 0 ? 1 - best.err / e0 : 0 };
 }
 
-const dotRow = (beta, X, o) => {
+const dotRow = (/** @type {number[] | Float64Array} */ beta, /** @type {Float32Array | Float64Array} */ X, /** @type {number} */ o) => {
   let z = 0;
   for (let j = 0; j < P; j += 1) z += beta[j] * X[o + j];
   return z;
 };
 /** One tree's answer for a row stored at offset `o` (the tree's inputs are the readings without the constant). */
-function treeFlat(t, Fm, o) {
+function treeFlat(/** @type {GrowTreeOut} */ t, /** @type {Float64Array | Float32Array} */ Fm, /** @type {number} */ o) {
   let i = 0;
   for (let d = 0; d < BO.DEPTH; d += 1) {
     const f = t.f[i];
@@ -714,7 +710,7 @@ function treeFlat(t, Fm, o) {
   }
   return t.v[i];
 }
-const treesAt = (trees, X, o) => {
+const treesAt = (/** @type {GrowTreeOut[]} */ trees, /** @type {Float32Array | Float64Array} */ X, /** @type {number} */ o) => {
   let z = 0;
   for (let k = 0; k < trees.length; k += 1) z += treeFlat(trees[k], X, o);
   return z;
@@ -729,7 +725,7 @@ const scratch = () => ({ Fm: new Float64Array(SAMPLE * (P - 1)), g: new Float64A
  * there by TREE_GAIN.
  * @param rows (packed) → rows; yOf(pk) → the outcome in volatility units
  */
-function growTrees(R, yOf, beta, train, pick, rand, mem = scratch()) {
+function growTrees(/** @type {ReadingsOut[]} */ R, /** @type {(pk: number) => number} */ yOf, /** @type {Float64Array} */ beta, /** @type {number[]} */ train, /** @type {number[]} */ pick, /** @type {() => number} */ rand, /** @type {ScratchOut} */ mem = scratch()) {
   const f = P - 1;
   const n = Math.min(train.length, SAMPLE);
   const m = Math.min(pick.length, PICK + 1);
@@ -752,13 +748,13 @@ function growTrees(R, yOf, beta, train, pick, rand, mem = scratch()) {
     se0 += e0[k] * e0[k];
     add[k] = 0;
   }
-  const list = [];
+  /** @type {GrowTreeOut[]} */ const list = [];
   let bestSe = se0;
   let bestN = 0;
   for (let t = 0; t < MAX_TREES; t += 1) {
-    const idx = [];
+    /** @type {number[]} */ const idx = [];
     for (let k = 0; k < n; k += 1) if (rand() < 0.5) idx.push(k);
-    const cols = [];
+    /** @type {number[]} */ const cols = [];
     for (let j = 0; j < f; j += 1) if (rand() < 0.7) cols.push(j);
     if (!cols.length) cols.push(Math.floor(rand() * f));
     const tree = BO.growTree(Bn, f, edges, g, idx, cols);
@@ -780,17 +776,17 @@ function growTrees(R, yOf, beta, train, pick, rand, mem = scratch()) {
 }
 
 /** A forecast in the same shape daily-v1 and daily-v2 make: z is the expected move in volatility units, Z the sorted misses. */
-function fcAt(c, z, sd, Z) {
+function fcAt(/** @type {number} */ c, /** @type {number} */ z, /** @type {number} */ sd, /** @type {number[] | Float64Array} */ Z) {
   const mu = z * sd;
   const emp = Z && Z.length > 30;
-  const q = (p) => (emp ? DF.quant(Z, p) : DF.normQ(p));
-  const at = (p) => c * Math.exp(mu + q(p) * sd);
+  const q = (/** @type {number} */ p) => (emp ? DF.quant(Z, p) : DF.normQ(p));
+  const at = (/** @type {number} */ p) => c * Math.exp(mu + q(p) * sd);
   return { from: c, mid: c * Math.exp(mu), low68: at(0.16), high68: at(0.84), low90: at(0.05), high90: at(0.95), pUp: emp ? 1 - DF.cdf(Z, -z) : 0.5, predPct: (Math.exp(mu) - 1) * 100 };
 }
 
 /* ============================================================ the bench */
 
-function verdictOf(e) {
+function verdictOf(/** @type {Shape} */ e) {
   if (!e || (e.windows || 0) < PASS.windows) return { verdict: "not proven", why: `Too few: ${(e && e.windows) || 0} separate dates one window apart on the sessions never fitted on (needs ${PASS.windows}; a longer kept history gives more).` };
   const dir = e.dHitPct > 0 && e.t !== null && e.t >= PASS.t;
   const miss = e.missSkill !== null && e.missSkill > 0;
@@ -800,11 +796,12 @@ function verdictOf(e) {
 }
 
 /**
- * Fit and score the layer, walk-forward. @param stocks [{ symbol, days: [{ date, o, h, l, c, v }] }] (long daily bars)
+ * Fit and score the layer, walk-forward. @param stocks - [{ symbol, days: [{ date, o, h, l, c, v }] }] (long daily bars)
  * @param pause   an async pause between the heavy steps, so the server stays responsive
  * @param trees   false: the ridge alone        @param compare false: daily-v1 and daily-v2 are not refitted beside it
+ * @returns {Promise<BenchResult>}
  */
-async function bench(stocks, { pause = async () => {}, trees = true, compare = true, seed = 2026, lookback = null } = {}) {
+async function bench(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @type {{ pause?: () => Promise<unknown>, trees?: boolean, compare?: boolean, seed?: number, lookback?: number | null }} */ { pause = async () => {}, trees = true, compare = true, seed = 2026, lookback = null } = {}) {
   // 8 Dec 2026 (additive): `lookback` (sessions) fits each step on only the latest blocks whose outcome was known, instead of
   // everything since the start; the scored sessions are exactly the same, so the two can be compared
   const it = prepareSteps(stocks);
@@ -821,8 +818,8 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
   const t0a = WARM + Math.floor(MIN_TRAIN * 0.8);
   const K = Math.max(1, Math.floor((G - t0) / FOLD)); // the last fold takes the remainder
   const nB = 2 + K;
-  const blockOf = (g) => (g < t0a ? 0 : g < t0 ? 1 : 2 + Math.min(K - 1, Math.floor((g - t0) / FOLD)));
-  const yOfH = H.map(([h], hk) => (pk) => {
+  const blockOf = (/** @type {number} */ g) => (g < t0a ? 0 : g < t0 ? 1 : 2 + Math.min(K - 1, Math.floor((g - t0) / FOLD)));
+  const yOfH = H.map(([h], hk) => (/** @type {number} */ pk) => {
     const rec = R[Math.floor(pk / PACK)];
     const i = pk % PACK;
     return clip((rec.lc[i + h] - rec.lc[i]) / (rec.sig[i] * SQH[hk]), CLIP_Y);
@@ -871,7 +868,7 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
   /** The model that may be used from block `tb` on: fitted on blocks 0 … tb−1, the last of them doing the choosing. */
   const LB = Number.isFinite(lookback) && lookback > 0 ? Math.max(1, Math.round(lookback / FOLD)) : 0; // blocks
   /** The sums and training rows of blocks lo … tb−2 only (the rolling window), built afresh for this step. */
-  const windowAt = (hk, tb) => {
+  const windowAt = (/** @type {number} */ hk, /** @type {number} */ tb) => {
     const lo = Math.max(0, tb - 1 - LB);
     const st = newStat();
     const res = new BO.Reservoir(SAMPLE, seed + hk + 97 * tb);
@@ -881,7 +878,7 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
     }
     return { st, items: res.items };
   };
-  const fitAt = (hk, tb) => {
+  const fitAt = (/** @type {number} */ hk, /** @type {number} */ tb) => {
     let cumUse;
     let train;
     if (LB) {
@@ -908,10 +905,10 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
     const pick = all.filter((_, k) => k % step === 0);
     const grown = trees && fit.kind === "ridge" ? growTrees(R, yOf, fit.beta, train, pick, rand, mem) : { trees: [], gain: 0 };
     // the bands: the misses of the model on the rows it was fitted on (the bench checks that they hold on unseen ones)
-    const zs = [];
-    const zl = [];
-    const zd = [];
-    const miss = (pk) => {
+    /** @type {number[]} */ const zs = [];
+    /** @type {number[]} */ const zl = [];
+    /** @type {number[]} */ const zd = [];
+    const miss = (/** @type {number} */ pk) => {
       const rec = R[Math.floor(pk / PACK)];
       const o = (pk % PACK) * P;
       const y = yOf(pk);
@@ -922,16 +919,16 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
     };
     for (const pk of train) miss(pk);
     for (const pk of pick) miss(pk);
-    const sort = (a) => Float64Array.from(a).sort();
+    const sort = (/** @type {number[]} */ a) => Float64Array.from(a).sort();
     const Zl = sort(zl);
     return { ...fit, trees: grown.trees, treeGain: grown.gain, Z: grown.trees.length ? sort(zs) : Zl, Zlin: Zl, Zd: sort(zd), rows: train.length + pick.length };
   };
 
   const boxes = H.map(() => ({ trend: DF.emptyBox(), lin: DF.emptyBox(), drift: DF.emptyBox(), walk: DF.emptyBox(), v1: DF.emptyBox(), v2: DF.emptyBox() }));
   const pairs = H.map(() => ({ hit: new Map(), sq: new Map(), rule: new Map(), ruleN: 0 }));
-  const warn = { on: new Map(), off: new Map() }; // the month's trend-rule calls, with and without the change warning
+  /** @type {{ on: Map<string, number[]>, off: Map<string, number[]> }} */ const warn = { on: new Map(), off: new Map() }; // the month's trend-rule calls, with and without the change warning
   const chosen = H.map(() => ({ none: 0, drift: 0, ridge: 0, trees: 0 }));
-  const bump = (map, date, v) => {
+  const bump = (/** @type {Map<string, number[]>} */ map, /** @type {string} */ date, /** @type {number} */ v) => {
     const x = map.get(date);
     if (x) {
       x[0] += v;
@@ -943,7 +940,7 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
   let m2 = null;
   const HK_WARN = H.findIndex(([h]) => h === 21);
   for (let tb = 2; tb < nB; tb += 1) {
-    const models = [];
+    /** @type {LiveRow[]} */ const models = [];
     for (let hk = 0; hk < H.length; hk += 1) {
       models.push(fitAt(hk, tb));
       await pause();
@@ -1018,14 +1015,14 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
 
   // 3. the figures, from the sessions never fitted on
   const late = dates.slice(t0);
-  const rows = [];
-  const share = (map, steps) => ST.clustered([...map].filter(([d]) => steps.has(d)).map(([, [s, n]]) => s / n));
+  /** @type {HolmRow[]} */ const rows = [];
+  const share = (/** @type {Map<string, number[]>} */ map, /** @type {Set<string>} */ steps) => ST.clustered([...map].filter(([d]) => steps.has(d)).map(([, [s, n]]) => s / n));
   for (let hk = 0; hk < H.length; hk += 1) {
     const [h, id, name] = H[hk];
     const steps = new Set(late.filter((_, j) => j % h === 0));
     const B = boxes[hk];
     const m = DF.figures(B.trend, B.walk, steps);
-    const small = (box) => {
+    const small = (/** @type {EmptyBoxOut} */ box) => {
       const x = DF.figures(box, B.walk, steps);
       return x.n ? { n: x.n, rmsePct: x.rmsePct, hitPct: x.hitPct, t: x.t, rmseSkill: x.rmseSkill, band68Pct: x.band68Pct } : null;
     };
@@ -1057,12 +1054,12 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
       ...verdictOf(edge),
     });
   }
-  holm(rows, { passWord: BEATS, tOf: (r) => r.edge.t, dfOf: (r) => (r.edge.windows || 0) - 1 });
+  holm(rows, { passWord: BEATS, tOf: (/** @type {Shape2} */ r) => r.edge.t, dfOf: (/** @type {Shape2} */ r) => (r.edge.windows || 0) - 1 });
   for (const r of rows) {
     if (r.strict && r.strict.why) r.strict.why = r.strict.why.replace("Does not pass the plain bench.", "Does not beat the usual drift.").replace(/engines tried/, "horizons tried");
     const m = r.model;
     const calibrated = num(m.band68Pct) && m.band68Pct >= 60 && m.band68Pct <= 76;
-    const beats = (o) => !o || (num(m.rmsePct) && m.rmsePct < o.rmsePct && (!num(o.hitPct) || (num(m.hitPct) && m.hitPct >= o.hitPct)));
+    const beats = (/** @type {HolmRowV1 | HolmRowV2} */ o) => !o || (num(m.rmsePct) && m.rmsePct < o.rmsePct && (!num(o.hitPct) || (num(m.hitPct) && m.hitPct >= o.hitPct)));
     r.calibrated = calibrated;
     r.leads = Boolean(r.verdict === BEATS && r.strict && r.strict.pass && calibrated && beats(r.v1) && beats(r.v2));
     r.lead = r.leads
@@ -1075,7 +1072,7 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
   }
   const wOn = share(warn.on, new Set(late.filter((_, j) => j % 21 === 0)));
   const wOff = share(warn.off, new Set(late.filter((_, j) => j % 21 === 0)));
-  const tot = (map) => [...map.values()].reduce((a, [s, n]) => [a[0] + s, a[1] + n], [0, 0]);
+  const tot = (/** @type {Map<string, number[]>} */ map) => [...map.values()].reduce((a, [s, n]) => [a[0] + s, a[1] + n], [0, 0]);
   const [onHit, onN] = tot(warn.on);
   const [offHit, offN] = tot(warn.off);
   const warning = {
@@ -1086,7 +1083,7 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
   warning.matters = Boolean(onN >= 300 && offN >= 300 && num(warning.on.hitPct) && num(warning.off.hitPct) && warning.off.hitPct - warning.on.hitPct >= 3);
 
   // 4. the model for today's forecasts: one more step of the same procedure, fitted on every session
-  const live = [];
+  /** @type {LiveRow[]} */ const live = [];
   for (let hk = 0; hk < H.length; hk += 1) {
     await pause();
     live.push(fitAt(hk, nB));
@@ -1113,9 +1110,9 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
 }
 
 /** Small enough for the bench record: the weights, 201 points of each band, the trees, the market and the ranks' cut-offs. */
-function compact(live, pre, g) {
+function compact(/** @type {LiveRow[]} */ live, /** @type {Pre} */ pre, /** @type {number} */ g) {
   const { mk, R, lists, dates } = pre;
-  const out = { version: VERSION, features: FEATURES.map(([id]) => id), beta: {}, kind: {}, lambda: {}, base: {}, mean: {}, z: {}, trees: {}, trainedTo: "every session" };
+  /** @type {Model} */ const out = { version: VERSION, features: FEATURES.map(([id]) => id), beta: {}, kind: {}, lambda: {}, base: {}, mean: {}, z: {}, trees: {}, trainedTo: "every session" };
   H.forEach(([h], hk) => {
     const M = live[hk];
     out.beta[h] = Array.from(M.beta, r4);
@@ -1128,7 +1125,7 @@ function compact(live, pre, g) {
   });
   if (g >= 0) {
     out.market = { date: dates[g], mT: r3(mk.f[g * 4]), mM: r3(mk.f[g * 4 + 1]), mVol: r3(mk.f[g * 4 + 2]), hmm: r3(mk.turb[g]), raw6: g >= 126 ? r4(mk.cum[g] - mk.cum[g - 126]) : 0 };
-    const cuts = (of) => {
+    const cuts = (/** @type {(rec: ReadingsOut, i: number) => number} */ of) => {
       const v = lists[g].map((pk) => of(R[Math.floor(pk / PACK)], pk % PACK)).filter(num).sort((a, z) => a - z);
       return Array.from({ length: 41 }, (_, j) => Number(DF.quant(v, j / 40).toPrecision(5)));
     };
@@ -1140,7 +1137,7 @@ function compact(live, pre, g) {
 /* ============================================================ one stock, now */
 
 /** Where a value stands among the kept cut-offs, on the ranks' scale (−√3 … +√3). */
-function rankIn(cuts, v) {
+function rankIn(/** @type {number[]} */ cuts, /** @type {number} */ v) {
   if (!Array.isArray(cuts) || cuts.length < 2 || !num(v)) return 0;
   const n = cuts.length;
   if (v <= cuts[0]) return -0.5 * Math.sqrt(12);
@@ -1166,7 +1163,7 @@ const VOTES = [
 ];
 
 /** The trend as it stands at the latest session: the plain rule's state, how long it has stood, and the change warning. */
-function trendAt(rec, i, market) {
+function trendAt(/** @type {ReadingsOut} */ rec, /** @type {number} */ i, /** @type {MarketService | null} */ market) {
   const st = rec.state[i];
   let age = 0;
   for (let k = i; k >= WARM && rec.ok[k] && rec.state[k] === st; k -= 1) age += 1;
@@ -1186,9 +1183,9 @@ function trendAt(rec, i, market) {
 /**
  * The layer's forecasts and trend reading for one stock now. @param days0 its long daily bars, oldest first (the last one
  * may be today's so far) @param model the model the bench kept
- * @returns { horizons: [{ id, h, name, from, mid, low68 … high90, pUp, pushes }], trend, asOf } or null
+ * Returns { horizons: [{ id, h, name, from, mid, low68 … high90, pUp, pushes }], trend, asOf } or null
  */
-function forecastNow(days0, model) {
+function forecastNow(/** @type {Day[]} */ days0, /** @type {Model} */ model) {
   if (!model || !model.beta) return null;
   const days = clean(days0);
   if (days.length < WARM + 2) return null;
@@ -1197,13 +1194,13 @@ function forecastNow(days0, model) {
   if (!rec.ok[i]) return null;
   const x = Float64Array.from(rec.X.subarray(i * P, i * P + P));
   // the market, and where this stock stands among the others, as the latest bench run kept them
-  const mk = model.market || {};
+  /** @type {Partial<NonNullable<typeof model.market>>} */ const mk = model.market || {};
   x[F.mT] = mk.mT || 0;
   x[F.mM] = mk.mM || 0;
   x[F.mVol] = mk.mVol || 0;
   x[F.hmm] = num(mk.hmm) ? mk.hmm : 0.5;
   x[F.res6] = clip((rec.lc[i] - rec.lc[i - 126] - (mk.raw6 || 0)) / (rec.sig[i] * SQ(126)));
-  const xs = model.xs || {};
+  /** @type {Partial<NonNullable<typeof model.xs>>} */ const xs = model.xs || {};
   x[F.xs12] = rankIn(xs.m12, rec.raw12[i]);
   x[F.xs1] = rankIn(xs.m1, rec.raw1[i]);
   x[F.xsVol] = rankIn(xs.vol, rec.sig[i]);
@@ -1227,3 +1224,35 @@ function forecastNow(days0, model) {
 }
 
 module.exports = { VERSION, H, FEATURES, WARM, MIN_TRAIN, FOLD, MIN_STOCKS, BEATS, WORSE, PASS, lgamma, changePoints, kalman, hmmFit, hmmStep, clean, readings, prepare, chooseFit, verdictOf, bench, compact, forecastNow, rankIn, trendAt };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("./bench").HolmRowV1} HolmRowV1 */
+/** @typedef {import("./bench").HolmRowV2} HolmRowV2 */
+/** @typedef {import("./bench").HolmRow} HolmRow */
+/** @typedef {import("./boost").GrowTreeOut} GrowTreeOut */
+/** @typedef {import("./dailyfc").EmptyBoxOut} EmptyBoxOut */
+/** @typedef {import("./dailyfc").FiguresOut} FiguresOut */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof bench>>>["warning"]>} BenchWarning */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof bench>>>} BenchOut */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof bench>>>["rules"]>} BenchRules */
+/** @typedef {NonNullable<ReturnType<typeof forecastNow>>} ForecastNowOut */
+/** @typedef {NonNullable<ReturnType<typeof hmmFit>>} HmmFitOut */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number }} Day */
+/** @typedef {NonNullable<ReturnType<typeof readings>>} ReadingsOut */
+/** @typedef {NonNullable<ReturnType<typeof newStat>>} NewStatOut */
+/** @typedef {NonNullable<ReturnType<typeof scratch>>} ScratchOut */
+/** @typedef {{ windows: number, dHitPct: number, t: number | null, missSkill: number, tMiss: number | null }} Shape */
+/** @typedef {{ id: string, h: number, name: string, model: FiguresOut, edge: Shape, walk: FiguresOut, drift: Drift, lin: Drift, v1: Drift | null, v2: Drift | null, rule: { calls: number, dHitPct: number, t: number }, chosen: Chosen, trees: { folds: number, cutPct: number }, verdict: string, why: string }} Shape2 */
+/** @typedef {{ n: number, rmsePct: number, hitPct: number | null, t: number | null, rmseSkill: number, band68Pct: number }} Drift */
+/** @typedef {{ folds: number, none: number, drift: number, ridge: number, trees: number }} Chosen */
+/** @typedef {{ kind: string, lambda: number | null, beta: Float64Array, base: number, mean: number[], valGain: number, trees: GrowTreeOut[], treeGain: number, Z: Float64Array, Zlin: Float64Array, Zd: Float64Array, rows: number }} LiveRow */
+/** @typedef {{ available: boolean, use: { symbol: string, days: object[] }[], dates: string[], gidx: Int32Array[], mk: MarketSeriesOut, R: ReadingsOut[], lists: number[][] }} Pre */
+/** @typedef {NonNullable<ReturnType<typeof marketSeries>>} MarketSeriesOut */
+/** @typedef {{ version: string, features: string[], beta: Record<string, number[]>, kind: Record<string, string>, lambda: Record<string, number | null>, base: Record<string, number>, mean: Record<string, number[]>, z: Record<string, number[]>, trees: Record<string, { f: number[], t: number[], v: number[] }[]>, trainedTo: string, market?: MarketService, xs?: Xs }} Model */
+/** @typedef {{ date: string, stocks: number, m12: number[], m1: number[], vol: number[], hi: number[] }} Xs */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof trendAt>>["votes"]>[number]} TrendAtVote */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof trendAt>>["change"]>} TrendAtChange */
+/** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, firstScored?: string, scored?: number, folds?: number, stocks?: number, rules?: Rules, rows: HolmRow[], warning?: Warning, model?: Model, reason?: string }} BenchResult */
+/** @typedef {{ warm: number, minTrain: number, fold: number, windows: number, t: number, compareWindow: number, lookback?: number }} Rules */
+/** @typedef {{ threshold: number, on: { calls: number, hitPct: number, dates: number }, off: { calls: number, hitPct: number, dates: number }, matters: boolean }} Warning */

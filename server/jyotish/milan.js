@@ -16,7 +16,7 @@ const { vashya } = require("./chart");
 const { houseFrom, sign, P } = require("./lens");
 
 const SPAN = 360 / 27;
-const VARNA_RANK = { ब्राह्मण: 4, क्षत्रिय: 3, वैश्य: 2, शूद्र: 1 };
+/** @type {Record<string, number>} */ const VARNA_RANK = { ब्राह्मण: 4, क्षत्रिय: 3, वैश्य: 2, शूद्र: 1 };
 const VASHYA = ["चतुष्पद", "मानव", "जलचर", "वनचर", "कीट"];
 // rows: the bride's group, columns: the groom's
 const VASHYA_PTS = [[2, 1, 1, 0.5, 1], [1, 2, 0.5, 0, 1], [1, 0.5, 2, 1, 1], [0, 0, 0, 2, 0], [1, 1, 1, 0, 2]];
@@ -42,12 +42,12 @@ const GANA = ["देव", "मनुष्य", "राक्षस"];
 // rows: the bride's gana, columns: the groom's
 const GANA_PTS = [[6, 5, 1], [6, 6, 0], [0, 0, 6]];
 const TARA = ["परम मित्र", "जन्म", "संपत", "विपत", "क्षेम", "प्रत्यरि", "साधक", "सप्तम (कष्ट)", "मित्र"];
-const BHAKOOT = { 2: "द्विर्द्वादश (2-12)", 12: "द्विर्द्वादश (2-12)", 5: "नव-पंचम (5-9)", 9: "नव-पंचम (5-9)", 6: "षडाष्टक (6-8)", 8: "षडाष्टक (6-8)" };
-const REL = { 1: "मित्र", 0: "सम", "-1": "शत्रु" };
-const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+/** @type {Record<string, string>} */ const BHAKOOT = { 2: "द्विर्द्वादश (2-12)", 12: "द्विर्द्वादश (2-12)", 5: "नव-पंचम (5-9)", 9: "नव-पंचम (5-9)", 6: "षडाष्टक (6-8)", 8: "षडाष्टक (6-8)" };
+/** @type {Record<string, string>} */ const REL = { 1: "मित्र", 0: "सम", "-1": "शत्रु" };
+const fmt = (/** @type {number} */ n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** The birth Moon of a chart, as the eight tests need it. */
-function moonOf(chart, input) {
+function moonOf(/** @type {Chart} */ chart, /** @type {Input} */ input) {
   const mo = (chart.planets || []).find((p) => p.id === "mo");
   if (!mo || !Number.isFinite(mo.lon)) return null;
   const nak = Math.floor(mo.lon / SPAN);
@@ -60,29 +60,29 @@ function moonOf(chart, input) {
     mangal: mangal ? mangal.status : "", timeKnown: !(chart.birth && chart.birth.timeKnown === false),
   };
 }
-const natural = (a, b) => (a === b ? 1 : T.NATURAL[a][b]);
-const maitriOf = (a, b) => {
+const natural = (/** @type {string} */ a, /** @type {string} */ b) => (a === b ? 1 : T.NATURAL[a][b]);
+const maitriOf = (/** @type {string} */ a, /** @type {string} */ b) => {
   if (a === b) return [5, "दोनों राशियों का स्वामी एक ही है"];
   const [x, y] = [natural(a, b), natural(b, a)].sort((p, q) => q - p);
   const pts = x === 1 && y === 1 ? 5 : x === 1 && y === 0 ? 4 : x === 0 && y === 0 ? 3 : x === 1 && y === -1 ? 1 : x === 0 && y === -1 ? 0.5 : 0;
   return [pts, `${P[a]} के लिए ${P[b]} ${REL[natural(a, b)]} है और ${P[b]} के लिए ${P[a]} ${REL[natural(b, a)]}`];
 };
-const tone = (got, max) => (got / max >= 0.75 ? "strong" : got / max >= 0.4 ? "mid" : "low");
+const tone = (/** @type {number} */ got, /** @type {number} */ max) => (got / max >= 0.75 ? "strong" : got / max >= 0.4 ? "mid" : "low");
 
 /**
  * @param a, b { chart, input } of the two Kundalis; a man and a woman take the groom's and the bride's place, any other pair
  *             the order given
- * @returns { sides: [groom's place, bride's place], byGender, total, max, tone, verdict, koots, faults, mangal, notes, sky }, or
+ * Returns { sides: [groom's place, bride's place], byGender, total, max, tone, verdict, koots, faults, mangal, notes, sky }, or
  *          null when a chart holds no calculated Moon
  */
-function milan(a, b) {
+function milan(/** @type {{ chart: Chart, input: Input }} */ a, /** @type {Shape} */ b) {
   let [g, w] = [moonOf(a.chart, a.input), moonOf(b.chart, b.input)];
   if (!g || !w) return null;
   const byGender = (g.gender === "पुरुष" && w.gender === "स्त्री") || (g.gender === "स्त्री" && w.gender === "पुरुष");
   if (g.gender === "स्त्री" && w.gender === "पुरुष") [g, w] = [w, g];
   const [G, W] = byGender ? ["वर", "वधू"] : ["पहला पक्ष", "दूसरा पक्ष"];
-  const koots = [];
-  const add = (id, name, max, got, x, y, what, why, means, more = {}) => koots.push({ id, name, max, got, a: x, b: y, tone: tone(got, max), what, why, means, ...more });
+  /** @type {Shape2[]} */ const koots = [];
+  const add = (/** @type {string} */ id, /** @type {string} */ name, /** @type {number} */ max, /** @type {number} */ got, /** @type {string} */ x, /** @type {string} */ y, /** @type {string} */ what, /** @type {string} */ why, /** @type {string} */ means, /** @type {{ fault?: string, parihar?: string }} */ more = {}) => koots.push({ id, name, max, got, a: x, b: y, tone: tone(got, max), what, why, means, ...more });
 
   // 1 varna
   const varna = VARNA_RANK[g.varna] >= VARNA_RANK[w.varna] ? 1 : 0;
@@ -100,7 +100,7 @@ function milan(a, b) {
 
   // 3 tara
   const [t1, t2] = [(((g.nak - w.nak + 27) % 27) + 1) % 9, (((w.nak - g.nak + 27) % 27) + 1) % 9];
-  const ok = (r) => ![3, 5, 7].includes(r);
+  const ok = (/** @type {number} */ r) => ![3, 5, 7].includes(r);
   const tara = ok(t1) && ok(t2) ? 3 : ok(t1) || ok(t2) ? 1.5 : 0;
   add("tara", "तारा", 3, tara, g.nakshatra, w.nakshatra,
     "तारा कूट (3 गुण) दोनों के जन्म नक्षत्रों की आपसी दूरी से भाग्य और स्वास्थ्य का साथ देखता है। एक के नक्षत्र से दूसरे के नक्षत्र तक गिनकर 9 से भाग देते हैं; शेष 3 (विपत), 5 (प्रत्यरि) या 7 आए तो वह तारा अशुभ है।",
@@ -149,8 +149,8 @@ function milan(a, b) {
     nadi ? "शरीर की प्रकृति एक-दूसरे की पूरक है; स्वास्थ्य और संतान के विषय में यह शुभ संकेत है।" : "एक ही नाड़ी को परंपरा स्वास्थ्य और संतान के विषय में विचारणीय मानती है। विवाह से पहले दोनों की सामान्य स्वास्थ्य जाँच समझदारी है; यह दोष अंकों से अलग देखा जाता है।",
     nadi ? {} : { fault: "नाड़ी दोष", parihar: nadiSoft });
 
-  const total = koots.reduce((s, k) => s + k.got, 0);
-  const open = koots.filter((k) => k.fault && !k.parihar && k.id !== "gana");
+  const total = koots.reduce((/** @type {number} */ s, /** @type {Shape2} */ k) => s + k.got, 0);
+  const open = koots.filter((/** @type {Shape2} */ k) => k.fault && !k.parihar && k.id !== "gana");
   const band = total > 32 ? 3 : total > 24 ? 2 : total >= 18 ? 1 : 0;
   const verdict = {
     title: ["परंपरा की कसौटी पर मिलान कमज़ोर है", "मध्यम मिलान: परंपरा में स्वीकार्य", "उत्तम मिलान", "अति उत्तम मिलान"][band],
@@ -161,12 +161,12 @@ function milan(a, b) {
         "25 से 32 गुण का मिलान उत्तम माना जाता है।",
         "32 से ऊपर का मिलान अति उत्तम माना जाता है।",
       ][band]}`,
-      open.length ? `ध्यान रहे: ${open.map((k) => k.fault).join(" और ")} बना हुआ है और उसका कोई परिहार यहाँ नहीं मिलता। परंपरा इसे कुल अंकों से अलग, अपने में गंभीरता से देखती है।` : koots.some((k) => k.fault && k.parihar) ? "जो दोष बने हैं उनका परिहार मिलता है, इसलिए वे शिथिल माने जाते हैं; गुण वही गिने गए हैं जो तालिका देती है।" : "आठों कूटों में कोई बड़ा दोष नहीं बना।",
+      open.length ? `ध्यान रहे: ${open.map((/** @type {Shape2} */ k) => k.fault).join(" और ")} बना हुआ है और उसका कोई परिहार यहाँ नहीं मिलता। परंपरा इसे कुल अंकों से अलग, अपने में गंभीरता से देखती है।` : koots.some((/** @type {Shape2} */ k) => k.fault && k.parihar) ? "जो दोष बने हैं उनका परिहार मिलता है, इसलिए वे शिथिल माने जाते हैं; गुण वही गिने गए हैं जो तालिका देती है।" : "आठों कूटों में कोई बड़ा दोष नहीं बना।",
       "गुण मिलान मेल की एक कसौटी है, पूरा निर्णय नहीं। दोनों की समझ, परिवार, स्वास्थ्य और आपसी सहमति उतनी ही देखी जानी चाहिए।",
     ],
   };
-  const has = (m) => Boolean(m) && !m.startsWith("नहीं");
-  const calm = (m) => m.includes("शमित");
+  const has = (/** @type {string} */ m) => Boolean(m) && !m.startsWith("नहीं");
+  const calm = (/** @type {string} */ m) => m.includes("शमित");
   const [mg, mw] = [g.mangal, w.mangal];
   const mangal = !mg || !mw
     ? null
@@ -177,12 +177,38 @@ function milan(a, b) {
         : calm(has(mg) ? mg : mw)
           ? { tone: "info", text: `${has(mg) ? G : W} की कुंडली में मंगल दोष है, पर वह उसी कुंडली में शमित है; दूसरी कुंडली में दोष नहीं है। शमित दोष मिलान में बाधा नहीं माना जाता।` }
           : { tone: "warn", text: `केवल ${has(mg) ? G : W} की कुंडली में मंगल दोष है; दूसरी में नहीं है। परंपरा में ऐसे मिलान पर विशेष विचार किया जाता है और विवाह से पहले मंगल की शांति (मंगलवार का व्रत, हनुमान चालीसा, मंगल का दान) की सलाह दी जाती है।` };
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   if (!byGender) notes.push("अष्टकूट की तालिकाएँ वर और वधू के क्रम से बनी हैं। यहाँ दोनों कुंडलियाँ पुरुष और स्त्री की नहीं हैं, इसलिए जो कुंडली खुली है वह पहले पक्ष (वर के स्थान) पर और चुनी हुई दूसरे पक्ष पर रखी गई है; वर्ण, वश्य और गण के गुण इसी क्रम पर निर्भर हैं।");
   for (const x of [g, w]) if (!x.timeKnown) notes.push(`${x.name || "एक कुंडली"} का जन्म समय ज्ञात नहीं है: चंद्र की स्थिति दोपहर 12 बजे की ली गई है। उस दिन चंद्र ने नक्षत्र या राशि बदली हो तो गुण बदल सकते हैं।`);
   notes.push("गुण दोनों की जन्म राशि और जन्म नक्षत्र (चंद्र की गणित से निकली स्थिति) से गिने गए हैं; नाम के अक्षर से नहीं।");
-  const side = (x) => ({ name: x.name, gender: x.gender, rashi: x.rashi, lord: P[x.lord], nakshatra: x.nakshatra, pada: x.pada, varna: x.varna, vashya: x.vashya, yoni: x.yoni, gana: x.gana, nadi: x.nadi, mangal: x.mangal, lon: x.lon });
+  const side = (/** @type {MoonOfOut} */ x) => ({ name: x.name, gender: x.gender, rashi: x.rashi, lord: P[x.lord], nakshatra: x.nakshatra, pada: x.pada, varna: x.varna, vashya: x.vashya, yoni: x.yoni, gana: x.gana, nadi: x.nadi, mangal: x.mangal, lon: x.lon });
   return { sides: [side(g), side(w)], labels: [G, W], byGender, total, max: 36, tone: ["low", "mid", "strong", "strong"][band], verdict, koots, mangal, notes };
 }
 
 module.exports = { milan, VASHYA_PTS, YONI, YONI_PTS, GANA, GANA_PTS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadD8d2bc31d7d8bf32Chart */
+/** @typedef {import("../types/records").Stored} ReadD8d2bc31d7d8bf32Input */
+/** @typedef {{ version?: number, made?: { by: string, at: string, asOf: string }, person?: { name: string, gender: string }, source?: Source, birth?: Birth, panchang?: string[][], avakhada?: string[][], lagna?: Lagna, planets: Planet[], charts?: Chart2[], vargas?: { cols: string[], rows: ((string | number)[])[], note: string }, summary?: { k: string, v: string, d: string }[], keyPoints?: unknown[], areas?: Area[], karakas?: { role: string, id: string }[], arudha?: { lagna: number, upapada: number }, houses?: House[], housesNote?: string, shadbala?: { rows: Row[], note: string }, ashtakavarga?: { rows: { id: string, by: number[], sum: number }[], total: number[] }, yogas?: Yoga[], doshas?: Dosha[], doshasNote?: string, dasha?: Dasha, sadesati?: { rows: string[][], note: string }, gochar?: { intro: string, rows: Row2[], notes: Note[] }, analysis?: unknown[], remedies?: Remedy[], remediesNote?: string, favourable?: string[][], numerology?: { rows: string[][], note: string }, cautions?: { title: string, text: string }[] }} Chart */
+/** @typedef {{ name: string, pages: string, printed: string, ayanamsa: string, note: string }} Source */
+/** @typedef {{ ymd?: number[], time?: string, place?: Place, utc?: string, timeKnown: boolean, rows?: string[][] }} Birth */
+/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */
+/** @typedef {{ sign: number, deg: string, nak: string, pada: number, lord: string, lon: number }} Lagna */
+/** @typedef {{ id: string, sign?: number, deg?: string, lon: number, nak?: string, pada?: number, house?: number, state?: string, dignity?: string, retro?: boolean, combust?: boolean, lords?: string, navamsa?: number, aspects?: number[], chalit?: number, note?: string }} Planet */
+/** @typedef {{ id: string, title: string, sub: string, lagna: number, at: At, note: string }} Chart2 */
+/** @typedef {{ su: number, mo: number, ma: number, me: number, ju: number, ve: number, sa: number, ra: number, ke: number }} At */
+/** @typedef {{ id: string, title: string, houses: number[], value: number }} Area */
+/** @typedef {{ n: number, sign: number, lord: string, lordId: string, lordIn: string, has: string, sees: string, sav: number, bala: number, rank: number, text: string }} House */
+/** @typedef {{ id: string, rupa: number, need: number, ratio: number }} Row */
+/** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string }} Yoga */
+/** @typedef {{ key: string, name?: string, status: string, tone?: string, basis?: string, detail?: string, remedy?: string }} Dosha */
+/** @typedef {{ system: string, first: string, balance: number[], birth: number[] }} Dasha */
+/** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number }} Row2 */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string }} Remedy */
+/** @typedef {{ name?: string, gender?: string, ymd?: number[], time?: string, timeKnown?: boolean, timeSure?: boolean, place?: Place, marital?: string, work?: string, concerns?: string[], questions?: Question[] }} Input */
+/** @typedef {{ question: string, answer: string | number, options?: string[], explanation?: string, chapter?: string }} Question */
+/** @typedef {{ chart: ReadD8d2bc31d7d8bf32Chart, input: ReadD8d2bc31d7d8bf32Input }} Shape */
+/** @typedef {{ id: string, name: string, max: number, got: number, a: string, b: string, tone: string, what: string, why: string, means: string, fault?: string, parihar?: string }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof moonOf>>} MoonOfOut */

@@ -29,7 +29,7 @@ const SECONDS = Number(args.seconds || 30);
 const TABS = Number(args.tabs || 10);
 const SIZE = Number(args.size || 600);
 const UNIVERSE_STREAM = args.universe === "1"; // ask the server to stream the whole screener universe too (the warm tier, when built)
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 function clients() {
   const child = fork(path.join(__dirname, "clients.js"), [], { stdio: ["ignore", "inherit", "inherit", "ipc"] });
@@ -42,7 +42,7 @@ function clients() {
   const next = () => new Promise((r) => waiters.push(r));
   return {
     events,
-    async open(port, cookie, streams) {
+    async open(/** @type {number} */ port, /** @type {string} */ cookie, /** @type {unknown} */ streams) {
       child.send({ type: "open", port, cookie, streams });
       await next();
     },
@@ -125,7 +125,7 @@ async function main() {
   {
     const c = clients();
     const streams = [];
-    const pick = (i) => {
+    const pick = (/** @type {number} */ i) => {
       const list = [];
       for (let k = 0; k < 80; k += 1) list.push(s.names[(i * 37 + k * 7) % s.names.length]);
       return [...new Set(list)];

@@ -27,15 +27,13 @@ const { squareOffAt } = require("../market/session");
 const { barsSince, stopFill } = require("../market/since");
 
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const OPEN = (date) => Date.parse(`${date}T03:45:00Z`); // 9:15 AM IST
-const OR_END = (date) => Date.parse(`${date}T04:00:00Z`); // 9:30 AM IST
+const { num, r2, istDate } = require("../figures");
+const OPEN = (/** @type {string} */ date) => Date.parse(`${date}T03:45:00Z`); // 9:15 AM IST
+const OR_END = (/** @type {string} */ date) => Date.parse(`${date}T04:00:00Z`); // 9:30 AM IST
 // the broker's square-off on that day (market/session.js): 3:12 PM in a closing-auction stock since 3 August 2026, 3:15 PM before
-const SQUARE = (date) => squareOffAt(Date.parse(`${date}T05:00:00Z`));
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istHour = (ms) => new Date(ms + IST).getUTCHours();
-const istClock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const SQUARE = (/** @type {string} */ date) => squareOffAt(Date.parse(`${date}T05:00:00Z`));
+const istHour = (/** @type {number} */ ms) => new Date(ms + IST).getUTCHours();
+const istClock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 
 /** The exit rules every trade is replayed with (on the same entry and quantity). */
 const RULES = [
@@ -62,7 +60,7 @@ const FLAGS = {
 };
 
 /** The volume-weighted average price from the first bar up to (and including) the bar at `t`. */
-function vwapAt(bars, t) {
+function vwapAt(/** @type {Bar[]} */ bars, /** @type {number} */ t) {
   let pv = 0;
   let v = 0;
   for (const b of bars) {
@@ -78,13 +76,13 @@ function vwapAt(bars, t) {
  * One exit rule on one trade: walk the 1-minute bars from the entry to 3:15 PM. When a bar touches
  * both the stop and the target, the stop is taken (the cautious reading).
  */
-function simulate(rule, trade, bars, date) {
+function simulate(/** @type {Rule} */ rule, /** @type {Trade} */ trade, /** @type {Bar[]} */ bars, /** @type {string} */ date) {
   const s = trade.side === "long" ? 1 : -1;
   const e = trade.entryAvg;
   const q = trade.qty;
   const after = barsSince(bars, trade.entryAt, { to: SQUARE(date) });
   if (!after.length) return null;
-  const done = (exit, how, at) => ({ exit: r2(exit), how, at, pnl: r2(s * (exit - e) * q) });
+  const done = (/** @type {number} */ exit, /** @type {string} */ how, /** @type {number} */ at) => ({ exit: r2(exit), how, at, pnl: r2(s * (exit - e) * q) });
   if (rule.id === "close") {
     const last = after[after.length - 1];
     return done(last.c, "time", last.t);
@@ -105,7 +103,7 @@ function simulate(rule, trade, bars, date) {
 }
 
 /** What the bars say about one closed intraday trade. */
-function readTrade(trade, bars, date) {
+function readTrade(/** @type {Trade} */ trade, /** @type {Bar[]} */ bars, /** @type {string} */ date) {
   const s = trade.side === "long" ? 1 : -1;
   const q = trade.qty;
   const e = trade.entryAvg;
@@ -148,7 +146,7 @@ function readTrade(trade, bars, date) {
   out.minutesIn = Math.round((trade.entryAt - OPEN(date)) / 60000);
 
   // the best moment to have left: the bar where the position was worth most (the least loss when it never paid)
-  const best = (list) => {
+  const best = (/** @type {Bar[]} */ list) => {
     let top = null;
     for (const b of list) {
       const px = s > 0 ? b.h : b.l;
@@ -186,7 +184,7 @@ function readTrade(trade, bars, date) {
  * (hindsight's ceiling), the share of it you took, what was left, how many exits came before and
  * after the best moment, and the same entries closed where the exit coach said EXIT NOW.
  */
-function exitStats(replayed) {
+function exitStats(/** @type {ReplayedRow[]} */ replayed) {
   const xs = replayed.filter((t) => t.read && t.read.bestExit);
   if (!xs.length) return { bestPossible: null, efficiency: null, leftOnTable: null, early: 0, late: 0, onTime: 0, avgGapMin: null, coachNet: null, coachVsYours: null };
   const bestSum = xs.reduce((a, t) => a + Math.max(0, t.read.bestExit.pnl), 0);
@@ -210,13 +208,13 @@ function exitStats(replayed) {
 /**
  * The lab for one day.
  * @param trips   the day's closed round trips from the journal ({ key, symbol, side, entryAt, exitAt, entryAvg, exitAvg, maxQty|qty, pnl, charges, net, intraday })
- * @param bars    { SYMBOL: [{ t, o, h, l, c, v }] } — that day's 1-minute bars (a symbol may be missing)
- * @param limits  { stop, target } in ₹ for the day (from the daily goal), or null
+ * @param bars - { SYMBOL: [{ t, o, h, l, c, v }] } — that day's 1-minute bars (a symbol may be missing)
+ * @param limits - { stop, target } in ₹ for the day (from the daily goal), or null
  */
-function labDay({ date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
+function labDay(/** @type {{ date: string, trips?: Trade[], bars?: BarsOut, limits?: Limits | null, maxTrades?: number }} */ { date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
   const closed = trips.filter((t) => !t.open && num(t.entryAt) && num(t.exitAt)).sort((a, b) => a.entryAt - b.entryAt);
-  const notes = [];
-  const trades = [];
+  /** @type {string[]} */ const notes = [];
+  /** @type {ReplayedRow[]} */ const trades = [];
   let i = 0;
   for (const t of closed) {
     i += 1;
@@ -225,7 +223,7 @@ function labDay({ date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
     const base = { key: t.key || `${t.symbol}-${t.entryAt}`, symbol: t.symbol, side: t.side, qty, entryAt: t.entryAt, exitAt: t.exitAt, entryClock: istClock(t.entryAt), exitClock: istClock(t.exitAt), entryAvg: r2(t.entryAvg), exitAvg: r2(t.exitAvg), holdMin: Math.round((t.exitAt - t.entryAt) / 60000), pnl: r2(t.pnl), charges: r2(t.charges || 0), net: r2(num(t.net) ? t.net : t.pnl - (t.charges || 0)), n: i, intraday: same };
     const b = Array.isArray(bars[t.symbol]) ? bars[t.symbol].slice().sort((x, y) => x.t - y.t) : [];
     const read = same && b.length ? readTrade({ ...t, qty }, b, date) : null;
-    const whatIf = {};
+    /** @type {Record<string, Fixed>} */ const whatIf = {};
     if (same && b.length) {
       for (const rule of RULES.slice(1)) {
         if (rule.id === "coach") continue;
@@ -243,13 +241,13 @@ function labDay({ date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
     trades.push({ ...base, read, whatIf, flags: [] });
   }
   if (closed.some((t) => istDate(t.entryAt) !== istDate(t.exitAt))) notes.push("Trades held overnight are counted but left out of the replay: the lab replays intraday trades only.");
-  if (trades.some((t) => t.intraday && !t.read)) notes.push("1-minute bars could not be read for some trades (they need the Zerodha connection; Zerodha keeps about 60 days of them): those trades are counted without the replay.");
+  if (trades.some((/** @type {ReplayedRow} */ t) => t.intraday && !t.read)) notes.push("1-minute bars could not be read for some trades (they need the Zerodha connection; Zerodha keeps about 60 days of them): those trades are counted without the replay.");
 
   // behaviour, in the order the trades were taken
   for (const t of trades) {
-    const before = trades.filter((x) => x.exitAt <= t.entryAt);
-    const dayNet = before.reduce((a, x) => a + x.net, 0);
-    const lastLoss = before.filter((x) => x.net < 0).sort((a, b) => b.exitAt - a.exitAt)[0];
+    const before = trades.filter((/** @type {ReplayedRow} */ x) => x.exitAt <= t.entryAt);
+    const dayNet = before.reduce((/** @type {number} */ a, /** @type {ReplayedRow} */ x) => a + x.net, 0);
+    const lastLoss = before.filter((/** @type {ReplayedRow} */ x) => x.net < 0).sort((/** @type {ReplayedRow} */ a, /** @type {ReplayedRow} */ b) => b.exitAt - a.exitAt)[0];
     const f = t.flags;
     if (lastLoss && t.entryAt - lastLoss.exitAt <= 10 * 60000) f.push("revenge");
     if (limits && num(limits.stop) && limits.stop > 0 && dayNet <= -limits.stop) f.push("afterStop");
@@ -267,19 +265,19 @@ function labDay({ date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
     if (t.pnl > 0 && t.charges >= t.pnl * 0.5) f.push("costs");
   }
 
-  const sum = (xs, f) => r2(xs.reduce((a, x) => a + (f(x) || 0), 0));
-  const replayed = trades.filter((t) => t.read);
-  const mfeSum = replayed.reduce((a, t) => a + (t.read.mfe || 0), 0);
-  const capture = mfeSum > 0 ? Math.round((replayed.reduce((a, t) => a + t.pnl, 0) / mfeSum) * 100) : null;
+  const sum = (/** @type {ReplayedRow[]} */ xs, /** @type {(t: ReplayedRow) => number} */ f) => r2(xs.reduce((a, x) => a + (f(x) || 0), 0));
+  const replayed = trades.filter((/** @type {ReplayedRow} */ t) => t.read);
+  const mfeSum = replayed.reduce((/** @type {number} */ a, /** @type {ReplayedRow} */ t) => a + (t.read.mfe || 0), 0);
+  const capture = mfeSum > 0 ? Math.round((replayed.reduce((/** @type {number} */ a, /** @type {ReplayedRow} */ t) => a + t.pnl, 0) / mfeSum) * 100) : null;
   const rules = RULES.map((rule) => {
     if (rule.id === "actual") return { id: rule.id, name: rule.name, net: sum(replayed, (t) => t.net), trades: replayed.length };
-    const xs = replayed.filter((t) => t.whatIf[rule.id]);
+    const xs = replayed.filter((/** @type {ReplayedRow} */ t) => t.whatIf[rule.id]);
     return { id: rule.id, name: rule.name, net: sum(xs, (t) => t.whatIf[rule.id].net), trades: xs.length };
   });
   for (const r of rules) r.vsActual = vsOwn(r, replayed).total;
   const flagRows = Object.entries(FLAGS)
     .map(([id, x]) => {
-      const xs = trades.filter((t) => t.flags.includes(id));
+      const xs = trades.filter((/** @type {ReplayedRow} */ t) => t.flags.includes(id));
       return { id, name: x.name, major: x.major, text: x.text, count: xs.length, net: sum(xs, (t) => t.net) };
     })
     .filter((x) => x.count);
@@ -307,8 +305,8 @@ function labDay({ date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
 
 const PROOF = { trades: 20, days: 10, t: 2.5, hourTrades: 10, hourDays: 5, hourT: 2 }; // 28 Dec 2026: before a lesson asks you to change something
 /** Day totals → how far their sum stands from luck, in errors. Trades of one day stand and fall together, so the day is counted. */
-function dayT(xs, f) {
-  const by = new Map();
+function dayT(/** @type {ReplayedRow[]} */ xs, /** @type {(t: ReplayedRow) => number} */ f) {
+  /** @type {Map<string, number>} */ const by = new Map();
   for (const t of xs) by.set(istDate(t.entryAt), (by.get(istDate(t.entryAt)) || 0) + f(t));
   const v = [...by.values()];
   const m = v.reduce((a, x) => a + x, 0) / (v.length || 1);
@@ -316,23 +314,23 @@ function dayT(xs, f) {
   return { days: v.length, t: sd > 1e-9 ? (m / sd) * Math.sqrt(v.length) : v.length > 1 && Math.abs(m) > 1e-9 ? Math.sign(m) * 99 : 0 };
 }
 /** A fixed exit rule against your own exits ON THE SAME TRADES: a rule that could replay fewer trades is not credited with the rest. */
-function vsOwn(rule, replayed) {
+function vsOwn(/** @type {Rule2} */ rule, /** @type {ReplayedRow[]} */ replayed) {
   if (rule.id === "actual") return { total: 0, days: dayT(replayed, (t) => t.net).days, proven: false };
   const xs = replayed.filter((t) => t.whatIf[rule.id]);
-  const gap = (t) => t.whatIf[rule.id].net - t.net;
+  const gap = (/** @type {ReplayedRow} */ t) => t.whatIf[rule.id].net - t.net;
   const d = dayT(xs, gap);
   return { total: r2(xs.reduce((a, t) => a + gap(t), 0)), days: d.days, proven: xs.length >= PROOF.trades && d.days >= PROOF.days && Math.abs(d.t) >= PROOF.t };
 }
 
 /**
  * Many days' labs added up, with the lessons in plain words.
- * @param labs [labDay(...)]
+ * @param labs - [labDay(...)]
  */
-function labRange(labs) {
+function labRange(/** @type {Lab[]} */ labs) {
   const days = labs.filter((l) => l && l.trades && l.trades.length);
   const trades = days.flatMap((d) => d.trades);
   const replayed = trades.filter((t) => t.read);
-  const sum = (xs, f) => r2(xs.reduce((a, x) => a + (f(x) || 0), 0));
+  const sum = (/** @type {ReplayedRow[]} */ xs, /** @type {(t: ReplayedRow) => number} */ f) => r2(xs.reduce((a, x) => a + (f(x) || 0), 0));
   const mfeSum = replayed.reduce((a, t) => a + (t.read.mfe || 0), 0);
   const capture = mfeSum > 0 ? Math.round((replayed.reduce((a, t) => a + t.pnl, 0) / mfeSum) * 100) : null;
   const rules = RULES.map((rule) => {
@@ -353,12 +351,12 @@ function labRange(labs) {
     })
     .filter((x) => x.count)
     .sort((a, b) => a.net - b.net);
-  const byHour = [];
+  /** @type {Shape[]} */ const byHour = [];
   for (let h = 9; h <= 15; h += 1) {
     const xs = trades.filter((t) => istHour(t.entryAt) === h);
     if (xs.length) byHour.push({ hour: h, label: `${h > 12 ? h - 12 : h}${h >= 12 ? " PM" : " AM"}`, trades: xs.length, net: sum(xs, (t) => t.net), wins: xs.filter((t) => t.net > 0).length });
   }
-  const ctx = (pred) => {
+  const ctx = (/** @type {(t: ReplayedRow) => boolean} */ pred) => {
     const xs = replayed.filter(pred);
     return { trades: xs.length, net: sum(xs, (t) => t.net), wins: xs.filter((t) => t.net > 0).length };
   };
@@ -372,8 +370,8 @@ function labRange(labs) {
   ].filter((x) => x.trades);
   const scores = days.map((d) => d.summary.score).filter(num);
   const best = rules.slice(1).filter((r) => r.trades).sort((a, b) => b.vsActual - a.vsActual)[0] || null;
-  const rs = (x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
-  const lessons = [];
+  const rs = (/** @type {number} */ x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
+  /** @type {string[]} */ const lessons = [];
   if (best && best.vsActual > 0 && best.trades >= 5) lessons.push(`“${best.name}” would have made ${rs(best.vsActual)} more than your own exits on the same ${best.trades} entries${best.proven ? `, over ${best.days} days: more than luck explains.` : `. Too few or too uneven to change your exits for (${best.days} day${best.days === 1 ? "" : "s"}): the best of ${rules.length - 1} rules always looks good.`}`);
   else if (best && best.vsActual < 0 && best.trades >= 5) lessons.push(`Your own exits beat every fixed rule tested, by at least ${rs(-best.vsActual)}${best.proven ? ": your exit timing is a strength." : ` so far (${best.days} day${best.days === 1 ? "" : "s"}, not yet proof).`}`);
   const worst = flags.filter((x) => x.net < 0 && x.count >= 2)[0];
@@ -381,7 +379,7 @@ function labRange(labs) {
   const against = context.find((x) => x.id === "againstVwap");
   const withV = context.find((x) => x.id === "withVwap");
   if (against && withV && against.trades >= 3 && against.net < withV.net) lessons.push(`Against VWAP you made ${against.net < 0 ? "−" : ""}${rs(against.net)} on ${against.trades} trades; with VWAP ${withV.net < 0 ? "−" : ""}${rs(withV.net)} on ${withV.trades}.`);
-  const hourBad = byHour.filter((x) => x.trades >= PROOF.hourTrades).sort((a, b) => a.net - b.net)[0];
+  const hourBad = byHour.filter((/** @type {Shape} */ x) => x.trades >= PROOF.hourTrades).sort((/** @type {number} */ a, b) => a.net - b.net)[0];
   const hourT = hourBad ? dayT(trades.filter((t) => istHour(t.entryAt) === hourBad.hour), (t) => t.net) : null;
   if (hourBad && hourBad.net < 0 && hourT.days >= PROOF.hourDays && hourT.t <= -PROOF.hourT) lessons.push(`Your weakest hour is ${hourBad.label}: ${hourBad.trades} trades, −${rs(hourBad.net)} net.`);
   if (num(capture) && capture < 40 && replayed.length >= 5) lessons.push(`You kept ${capture}% of the best move on average; after your exits the price ran on by ${rs(sum(replayed, (t) => t.read.ranOn))} in all.`);
@@ -399,3 +397,28 @@ function labRange(labs) {
 }
 
 module.exports = { labDay, labRange, simulate, vwapAt, RULES, FLAGS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./service").BarsOut} BarsOut */
+/** @typedef {{ exit: Exit, changes: Exit[], gapMin: number, vsYours: number }} Coach */
+/** @typedef {{ at: number, clock: string, price: number, pnl: number, why?: string, kind?: string, said?: boolean, state?: string }} Exit */
+/** @typedef {NonNullable<ReturnType<typeof readTrade>> & { coach: Coach }} ReadTradeOut */
+/** @typedef {{ id: string, name: string, stopPct?: number, targetPct?: number, trailPct: number, bePct?: number }} Rule */
+/** @typedef {{ key: string, symbol: string, exchange?: string, side: string, product?: string, intraday: boolean, entryAt: number, exitAt: number, entryAvg: number, exitAvg: number, maxQty: number, qty: number, pnl: number, charges: number, net: number, holdMin?: number, parts?: Parts }} Trade */
+/** @typedef {{ brokerage: number, stt: number, exchange: number, sebi: number, gst: number, stamp: number, dp: number }} Parts */
+/** @typedef {{ key: string, symbol: string, side: string, qty?: number, entryAt: number, exitAt: number, entryClock?: string, exitClock?: string, entryAvg?: number, exitAvg?: number, holdMin: number, pnl: number, charges: number, net: number, n: number, intraday: boolean, read: Read | null, whatIf: WhatIf, flags: string[] }} ReplayedRow */
+/** @typedef {{ bars?: number, mfe: number, mae?: number, mfePct?: number, maePct?: number, capture?: number | null, ranOn?: number, avoided?: number, vwap?: number, vsVwapPct?: number, rangePos?: number, opening?: string, orBreak?: boolean, minutesIn?: number, bestExit?: ReadTradeBestExit, bestExitDay?: ReadTradeBestExitDay | null, worst?: ReadTradeWorst, timing?: ReadTradeTiming, path?: number[][], coach?: Coach }} Read */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readTrade>>["bestExit"]>} ReadTradeBestExit */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readTrade>>["bestExitDay"]>} ReadTradeBestExitDay */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readTrade>>["worst"]>} ReadTradeWorst */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readTrade>>["timing"]>} ReadTradeTiming */
+/** @typedef {{ fixed?: Fixed, trail?: Fixed, breakeven?: Fixed, close?: Fixed, coach?: Fixed }} WhatIf */
+/** @typedef {{ exit?: number, how?: string, at: number, pnl: number, net: number }} Fixed */
+/** @typedef {{ maxQty?: number, maxValue?: number, riskPerTradePct?: number, dailyLossPct?: number, lockActivatePct?: number, lockKeepPct?: number, lockStepPct?: number, lockKeepStepPct?: number, maxOpen?: number, weeklyLossPct?: number, monthlyLossPct?: number, capitalSource?: string, capitalFixed?: number, maxSymbolPct?: number, maxSectorPct?: number, maxLots?: number, checkMargin?: boolean, targetPct?: number, targetAction?: string, targetTighten?: number, capitalFloor?: number }} Limits */
+/** @typedef {{ id: string, name: string, net: number, trades: number, wins?: number, vsActual?: number }} Rule2 */
+/** @typedef {{ date: string, trades: ReplayedRow[], summary: Summary, rules: Rule2[], best: Rule2, flags: Flag[], limits: Limits | null, notes: Note[] }} Lab */
+/** @typedef {{ trades: number, replayed: number, gross: number, charges: number, net: number, capture: number, ranOn: number, avoided: number, score: number, label: string, bestPossible: number, efficiency: number, leftOnTable: number, late: number, onTime: number, early: number, avgGapMin: number, coachNet: number, coachVsYours: number }} Summary */
+/** @typedef {{ id: string, name: string, major: boolean, text: string, count: number, net: number }} Flag */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ hour: number, label: string, trades: number, net: number, wins: number }} Shape */

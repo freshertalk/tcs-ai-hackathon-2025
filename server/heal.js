@@ -5,18 +5,18 @@
 // after `ms` and the next tick runs normally — and counts how often that happened, for the health page.
 
 class DeadlineError extends Error {
-  constructor(label, ms) {
+  constructor(/** @type {string} */ label, /** @type {number} */ ms) {
     super(`${label} took longer than ${Math.round(ms / 1000)} s and was let go (it will be tried again on the next round)`);
     this.code = "deadline";
   }
 }
 
 /** A pause of `ms` (one place for it: every service that spaces out its requests uses this). */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Resolve or reject with `job`, or reject with a DeadlineError after `ms`. */
-function deadline(job, ms, label = "a job") {
-  let timer;
+function deadline(/** @type {Promise<unknown>} */ job, /** @type {number} */ ms, /** @type {string} */ label = "a job") {
+  /** @type {NodeJS.Timeout | undefined} */ let timer;
   const clock = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new DeadlineError(label, ms)), ms); // cleared as soon as the job settles
     // the clock never keeps the process alive by itself (a stop, or a test that leaves a job open, ends on time)
@@ -27,14 +27,14 @@ function deadline(job, ms, label = "a job") {
 
 /**
  * One-at-a-time ticks that heal: `run()` is the tick body. While one run is in flight a second call returns it; a run older than
- * `ms` is abandoned (logged once) so the service carries on. @returns { tick(), status() }
+ * `ms` is abandoned (logged once) so the service carries on. Returns { tick(), status() }
  */
-function guardedTick(name, run, { ms = 4 * 60000, log = console, now = () => Date.now() } = {}) {
-  let inFlight = null;
+function guardedTick(/** @type {string} */ name, /** @type {() => Promise<unknown>} */ run, /** @type {{ ms?: number, log?: Log, now?: () => number }} */ { ms = 4 * 60000, log = console, now = () => Date.now() } = {}) {
+  /** @type {Promise<unknown> | null} */ let inFlight = null;
   let startedAt = 0;
   let abandoned = 0;
   let lastError = "";
-  let lastAbandonAt = null;
+  /** @type {string | null} */ let lastAbandonAt = null;
   const tick = () => {
     if (inFlight && now() - startedAt < ms) return inFlight;
     if (inFlight) {
@@ -62,9 +62,9 @@ function guardedTick(name, run, { ms = 4 * 60000, log = console, now = () => Dat
  * passed since a bar ended. A plain 30-second timer keeps whatever phase the server happened to start in, so work due 10 seconds
  * after a bar began anywhere from 10 to 40 seconds after it. Returns the timer (clearInterval stops it).
  */
-function barTimer(tick, afterMs, { now = () => Date.now(), everyMs = 30000, stepMs = 2000, barMs = 300000 } = {}) {
+function barTimer(/** @type {() => void} */ tick, /** @type {number} */ afterMs, /** @type {{ now?: () => number, everyMs?: number, stepMs?: number, barMs?: number }} */ { now = () => Date.now(), everyMs = 30000, stepMs = 2000, barMs = 300000 } = {}) {
   let last = now();
-  const slotOf = (t) => Math.floor((t - afterMs) / barMs);
+  const slotOf = (/** @type {number} */ t) => Math.floor((t - afterMs) / barMs);
   const timer = setInterval(() => {
     const t = now();
     if (t - last < everyMs && slotOf(t) === slotOf(last)) return;
@@ -76,3 +76,6 @@ function barTimer(tick, afterMs, { now = () => Date.now(), everyMs = 30000, step
 }
 
 module.exports = { sleep, deadline, guardedTick, barTimer };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Log} Log */

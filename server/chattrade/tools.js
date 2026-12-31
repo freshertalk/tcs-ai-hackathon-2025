@@ -13,8 +13,8 @@
 
 const VERSION = "ct-2"; // 11 Dec 2026: the desk's controls, the desk's levels and the hand-off to the analyst
 
-const nullable = (schema) => ({ anyOf: [schema, { type: "null" }] });
-const obj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+const nullable = (/** @type {{ type: string, enum?: string[], description: string }} */ schema) => ({ anyOf: [schema, { type: "null" }] });
+const obj = (/** @type {Properties} */ properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 
 const ORDER_TYPES = ["MARKET", "LIMIT", "SL", "SL-M"];
 const SIDES = ["BUY", "SELL"];
@@ -253,8 +253,8 @@ const forOpenAI = () => TOOLS.map((t) => ({ type: "function", function: { name: 
 // ── checking what a model sent ───────────────────────────────────────────────────────────────────────────────────────────
 // Strict mode makes the provider hold the model to the schema. The server still checks every call itself: a provider that
 // does not enforce it, a proxy, or a future model must not be able to hand the checks a shape they were not written for.
-const isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
-function fits(schema, value, path, errors) {
+const isObj = (/** @type {Properties} */ x) => x && typeof x === "object" && !Array.isArray(x);
+function fits(/** @type {Schema} */ schema, /** @type {string | number | boolean | unknown[] | Properties | null} */ value, /** @type {string} */ path, /** @type {string[]} */ errors) {
   if (schema.anyOf) {
     if (schema.anyOf.some((s) => fits(s, value, path, []))) return true;
     errors.push(`${path}: is not one of the allowed kinds`);
@@ -292,12 +292,21 @@ function fits(schema, value, path, errors) {
 }
 
 /** Is this a call to a known tool with arguments of the right shape? → { ok, tool, errors } */
-function checkCall(name, input) {
+function checkCall(/** @type {string} */ name, /** @type {Properties} */ input) {
   const tool = BY_NAME.get(name);
   if (!tool) return { ok: false, tool: null, errors: [`"${String(name).slice(0, 40)}" is not one of the tools`] };
-  const errors = [];
+  /** @type {string[]} */ const errors = [];
   const ok = fits(tool.schema, input, "input", errors);
   return { ok, tool, errors };
 }
 
 module.exports = { VERSION, TOOLS, BY_NAME, WRITE_TOOLS, CONTROL_TOOLS, SCREENS, SIDES, DECLINE_REASONS, forAnthropic, forOpenAI, checkCall };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
+/** @typedef {NonNullable<ReturnType<typeof nullable>> & { type: string, description?: string }} NullableOut */
+/** @typedef {{ query?: { type: string, description: string }, symbol?: string | { type?: string, description?: string, anyOf?: NullableAnyOfRow[] } | null, which?: { type: string, enum: string[], description: string }, side?: string | { type: string, enum: string[], description: string }, purpose?: string | { type: string, enum: string[], description: string }, quantity_mode?: string | { type: string, enum: string[], description: string }, quantity_value?: string | number | { type: string, description: string }, order_type?: string | NullableOut | null, price?: number | { anyOf?: NullableAnyOfRow[], type?: string, description?: string } | null, trigger_price?: number | NullableOut | null, iceberg_legs?: number | NullableOut | null, stop_loss_trigger?: number | NullableOut | null, inferred_fields?: string[] | { type: string, items: { type: string, enum: string[] }, description: string }, order_id?: string | { type?: string, description?: string, anyOf?: NullableAnyOfRow[] } | null, new_price?: number | NullableOut | null, new_trigger_price?: number | NullableOut | null, new_quantity?: number | NullableOut | null, new_order_type?: NullableOut | null, scope?: string | { type: string, enum: string[], description: string }, percent?: number | NullableOut | null, about?: string | { type: string, enum: string[], description: string }, question?: string | { type: string, description: string }, options?: string[] | { type: string, items: { type: string }, description: string }, reason?: string | { type: string, enum: string[], description: string }, message?: string | { type: string, description: string }, kind?: { type: string, enum: string[], description: string }, phrase?: { type: string, description: string }, shares?: NullableOut, on?: string | boolean | { type: string, description: string }, tightness?: string | { type: string, enum: string[], description: string }, direction?: string | NullableOut | null, action?: string | { type: string, enum: string[], description: string }, target_percent?: number | NullableOut, stop_percent?: NullableOut | null, screen?: string | { type: string, enum: string[], description: string }, mode?: string, product?: string, exchange?: string, validity?: string, __unreadable?: string }} Properties */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof nullable>>["anyOf"]>[number]} NullableAnyOfRow */
+/** @typedef {{ type?: string, properties?: ObjProperties, required?: string[], additionalProperties?: boolean, description?: string, anyOf?: NullableAnyOfRow[], enum?: string[], items?: ObjPropertiesInferred_fieldsItems }} Schema */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>} ObjProperties */
+/** @typedef {NonNullable<NonNullable<NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>["inferred_fields"]>["items"]>} ObjPropertiesInferred_fieldsItems */

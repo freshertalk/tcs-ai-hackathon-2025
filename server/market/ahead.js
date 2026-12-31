@@ -38,8 +38,8 @@ const SETS = [
   { id: "run", kinds: ["turn", "go"] },
   { id: "all", kinds: ["big", "calm"] },
 ];
-const targetsOf = (set) => AHEAD.flatMap((h) => set.kinds.map((k) => `${k}${h}`));
-const setOf = (id) => SETS.find((s) => s.id === id);
+const targetsOf = (/** @type {{ id: string, kinds: string[] }} */ set) => AHEAD.flatMap((h) => set.kinds.map((k) => `${k}${h}`));
+const setOf = (/** @type {string} */ id) => SETS.find((s) => s.id === id);
 
 const MODEL_VERSION = 1; // tied to the list of inputs below and to the forecaster's own (H.MODEL_VERSION)
 const LAMBDA = 4e-3;
@@ -53,10 +53,9 @@ const MIN_DAYS = 10; // …from this many sessions at least (30 Dec 2026: it was
 const MIN_SKILL = 0.004; // …and it must miss at least 0.4% less (Brier) than "always say the usual rate"
 const DECAY_DAY = H.DECAY_DAY;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
-const fx = (name) => H.FEATURES.indexOf(name);
+const { num, r4 } = require("../figures");
+const clip = (/** @type {number} */ x, /** @type {number} */ a) => (x > a ? a : x < -a ? -a : x);
+const fx = (/** @type {string} */ name) => H.FEATURES.indexOf(name);
 
 /* ============================================================================ the inputs */
 
@@ -72,12 +71,12 @@ const IX = Object.fromEntries(FEATURES.map((f, i) => [f, i]));
 const SRC = { signed: SIGNED.map(fx), plain: PLAIN.map(fx), r1: fx("r1"), r3: fx("r3"), fromOpen: fx("fromOpen"), vwap: fx("vwap"), z20: fx("z20"), vol: fx("vol"), vnow: fx("vnow"), m3: fx("m3"), dHigh: fx("dHigh"), dLow: fx("dLow") };
 
 /** Which way the price has just been going: the last 15 minutes; failing that the last bar, then the day. */
-function dirOf(x) {
+function dirOf(/** @type {Float64Array} */ x) {
   return Math.sign(x[SRC.r3]) || Math.sign(x[SRC.r1]) || Math.sign(x[SRC.fromOpen]) || 1;
 }
 
 /** Is a move on? The last 15 minutes covered at least RUN_MIN of a usual 15-minute move. */
-function hasRun(x) {
+function hasRun(/** @type {Float64Array} */ x) {
   return Math.abs(x[SRC.r3]) >= RUN_MIN * Math.sqrt(RUN_BARS);
 }
 
@@ -85,7 +84,7 @@ function hasRun(x) {
  * One finished bar as the early calls see it. @param x the forecaster's inputs for the bar (H.dayRows) @param d its
  * direction (+1 / −1) @param run how many bars in a row have closed that way (0 when the last one did not)
  */
-function inputsOf(x, d, run) {
+function inputsOf(/** @type {Float64Array} */ x, /** @type {number} */ d, /** @type {number} */ run) {
   const z = new Float64Array(D);
   let k = 0;
   z[k++] = 1;
@@ -113,10 +112,10 @@ function inputsOf(x, d, run) {
 /**
  * A session's rows (from H.dayRows, every bar, in order) as the early calls see them, with — when asked — what happened
  * next. A row whose outcome the session does not hold is left out when `labels` is on.
- * @returns [{ s, t, price, sigma, d, run, z, y: { run: Float64Array|null, all: Float64Array } | null }]
+ * Returns [{ s, t, price, sigma, d, run, z, y: { run: Float64Array|null, all: Float64Array } | null }]
  */
-function aheadRows(rows, { labels = true } = {}) {
-  const out = [];
+function aheadRows(/** @type {Row[]} */ rows, /** @type {{ labels?: boolean }} */ { labels = true } = {}) {
+  /** @type {Item[]} */ const out = [];
   const n = rows.length;
   let streak = 0;
   let streakDir = 0;
@@ -165,7 +164,7 @@ function aheadRows(rows, { labels = true } = {}) {
 /* ============================================================================ sums that add, and the fit */
 
 class Sums {
-  constructor(T) {
+  constructor(/** @type {number} */ T) {
     this.T = T;
     this.w = 0;
     this.n = 0;
@@ -173,7 +172,7 @@ class Sums {
     this.xty = new Float64Array(T * D);
   }
 
-  add(z, y, w = 1) {
+  add(/** @type {Float64Array} */ z, /** @type {Float64Array} */ y, /** @type {number} */ w = 1) {
     this.n += 1;
     this.w += w;
     const xtx = this.xtx;
@@ -190,13 +189,13 @@ class Sums {
     }
   }
 
-  scale(f) {
+  scale(/** @type {number} */ f) {
     this.w *= f;
     for (let i = 0; i < this.xtx.length; i += 1) this.xtx[i] *= f;
     for (let i = 0; i < this.xty.length; i += 1) this.xty[i] *= f;
   }
 
-  merge(o) {
+  merge(/** @type {Sums} */ o) {
     this.w += o.w;
     this.n += o.n;
     for (let i = 0; i < this.xtx.length; i += 1) this.xtx[i] += o.xtx[i];
@@ -210,11 +209,11 @@ class Sums {
   }
 
   toJSON() {
-    const rnd = (a) => Array.from(a, (v) => Math.round(v * 1e5) / 1e5);
+    const rnd = (/** @type {Float64Array} */ a) => Array.from(a, (v) => Math.round(v * 1e5) / 1e5);
     return { T: this.T, w: this.w, n: this.n, xtx: rnd(this.xtx), xty: rnd(this.xty) };
   }
 
-  static from(o, T) {
+  static from(/** @type {ToJSONOut} */ o, /** @type {number} */ T) {
     const s = new Sums(T);
     if (!o || o.T !== T || !Array.isArray(o.xtx) || o.xtx.length !== D * D || !Array.isArray(o.xty) || o.xty.length !== T * D) return s;
     s.w = o.w;
@@ -226,12 +225,12 @@ class Sums {
 }
 
 /** The weights of every outcome from the sums: T arrays of D numbers, or null when there are too few rows. */
-function fit(sums, lambda = LAMBDA, minRows = MIN_ROWS) {
+function fit(/** @type {Sums} */ sums, /** @type {number} */ lambda = LAMBDA, /** @type {number} */ minRows = MIN_ROWS) {
   if (!sums || sums.n < minRows) return null;
   const A = new Float64Array(D * D);
   for (let a = 0; a < D; a += 1) for (let b = a; b < D; b += 1) A[a * D + b] = A[b * D + a] = sums.xtx[a * D + b];
   for (let a = 1; a < D; a += 1) A[a * D + a] += lambda * sums.w; // the intercept is not shrunk
-  const W = [];
+  /** @type {number[][]} */ const W = [];
   for (let k = 0; k < sums.T; k += 1) {
     const w = H.solve(A, sums.xty.subarray(k * D, (k + 1) * D), D);
     if (!w) return null;
@@ -240,19 +239,19 @@ function fit(sums, lambda = LAMBDA, minRows = MIN_ROWS) {
   return W;
 }
 
-const rawOf = (w, z) => {
+const rawOf = (/** @type {number[]} */ w, /** @type {number[] | Float64Array | Float32Array} */ z) => {
   let s = 0;
   for (let a = 0; a < D; a += 1) s += w[a] * z[a];
   return s;
 };
-const binOf = (raw) => Math.max(0, Math.min(NB - 1, Math.floor(raw * NB)));
+const binOf = (/** @type {number} */ raw) => Math.max(0, Math.min(NB - 1, Math.floor(raw * NB)));
 
 /* ============================================================================ calibration: the score against what happened */
 
-const emptyCal = (T) => ({ n: Array.from({ length: T }, () => new Array(NB).fill(0)), hit: Array.from({ length: T }, () => new Array(NB).fill(0)) });
+const emptyCal = (/** @type {number} */ T) => ({ n: Array.from({ length: T }, () => new Array(NB).fill(0)), hit: Array.from({ length: T }, () => new Array(NB).fill(0)) });
 
 /** Add unseen rows to the calibration counts. @param W the weights as they stood when the rows were unseen */
-function calAdd(cal, W, items, pick, w = 1) {
+function calAdd(/** @type {EmptyCalOut} */ cal, /** @type {number[][]} */ W, /** @type {Item[]} */ items, /** @type {(it: { date: string, z: Float32Array, y: Uint8Array }) => Uint8Array} */ pick, /** @type {number} */ w = 1) {
   for (const it of items) {
     const y = pick(it);
     if (!y) continue;
@@ -265,7 +264,7 @@ function calAdd(cal, W, items, pick, w = 1) {
   return cal;
 }
 
-function calScale(cal, f) {
+function calScale(/** @type {EmptyCalOut} */ cal, /** @type {number} */ f) {
   for (const row of cal.n) for (let b = 0; b < NB; b += 1) row[b] *= f;
   for (const row of cal.hit) for (let b = 0; b < NB; b += 1) row[b] *= f;
   return cal;
@@ -277,11 +276,11 @@ function calScale(cal, f) {
  * rises). A bin nothing has landed in takes the value of the nearest one below it.
  * @returns Float64Array(NB), or null when too little has been counted
  */
-function calCurve(n, hit, base) {
+function calCurve(/** @type {number[]} */ n, /** @type {number[]} */ hit, /** @type {number} */ base) {
   let total = 0;
   for (let b = 0; b < NB; b += 1) total += n[b];
   if (total < MIN_CAL) return null;
-  const blocks = [];
+  /** @type {{ w: number, v: number, from: number }[]} */ const blocks = [];
   for (let b = 0; b < NB; b += 1) {
     if (n[b] <= 0) continue;
     blocks.push({ w: n[b] + CAL_PRIOR, v: (hit[b] + base * CAL_PRIOR) / (n[b] + CAL_PRIOR), from: b });
@@ -303,7 +302,7 @@ function calCurve(n, hit, base) {
 }
 
 /** The probability shown for a raw score: the measured frequency of its bin; without enough counts, the score itself, kept modest. */
-function probOf(raw, curve, base) {
+function probOf(/** @type {number} */ raw, /** @type {Float64Array | null} */ curve, /** @type {number} */ base) {
   if (curve) return curve[binOf(raw)];
   return Math.max(0.03, Math.min(0.9, 0.5 * Math.max(0, Math.min(1, raw)) + 0.5 * base));
 }
@@ -316,7 +315,7 @@ function probOf(raw, curve, base) {
  * low      clearly less likely than usual
  * usual    neither
  */
-function tierOf(p, base) {
+function tierOf(/** @type {number} */ p, /** @type {number} */ base) {
   if (!num(p) || !num(base)) return "usual";
   if (p >= 0.5) return "likely";
   if (p >= Math.max(base * 1.25, base + 0.05)) return "raised";
@@ -330,15 +329,15 @@ function tierOf(p, base) {
 // (`cur`) and the spread is taken between sessions (`qb`, `days`), as the forecaster and the evidence desk do.
 // `sn`, `sd`, `sq`: does a warned outcome come more often than its OPPOSITE (a turn against a carry-on)? A busy hour lifts both, and then the
 // warning says "a sharp move", not which way (sidedOf).
-const emptyEv = (T) => ({ sn: new Array(T).fill(0), sd: new Array(T).fill(0), sq: new Array(T).fill(0), scur: new Array(T).fill(0), qb: new Array(T).fill(0), cur: new Array(T).fill(0), days: [0], n: new Array(T).fill(0), y: new Array(T).fill(0), se: new Array(T).fill(0), se0: new Array(T).fill(0), saidN: new Array(T).fill(0), saidY: new Array(T).fill(0), lowN: new Array(T).fill(0), lowY: new Array(T).fill(0) });
+const emptyEv = (/** @type {number} */ T) => ({ sn: new Array(T).fill(0), sd: new Array(T).fill(0), sq: new Array(T).fill(0), scur: new Array(T).fill(0), qb: new Array(T).fill(0), cur: new Array(T).fill(0), days: [0], n: new Array(T).fill(0), y: new Array(T).fill(0), se: new Array(T).fill(0), se0: new Array(T).fill(0), saidN: new Array(T).fill(0), saidY: new Array(T).fill(0), lowN: new Array(T).fill(0), lowY: new Array(T).fill(0) });
 
 /**
  * Score unseen rows with the model as it stood. For each outcome: how often it happened, the squared miss of the
  * probability shown and of "always the usual rate", and what followed the times it was called (raised or likely) and the
  * times it was called unlikely.
- * @param model { W, base, curves }
+ * @param model - { W, base, curves }
  */
-function evAdd(ev, model, items, pick) {
+function evAdd(/** @type {EmptyEvOut} */ ev, /** @type {{ W: number[][], base: number[], curves: Float64Array[] }} */ model, /** @type {{ date: string, z: Float32Array, y: Uint8Array }[]} */ items, /** @type {(it: { date: string, z: Float32Array, y: Uint8Array }) => Uint8Array} */ pick) {
   const { W, base, curves } = model;
   for (const it of items) {
     const y = pick(it);
@@ -369,7 +368,7 @@ function evAdd(ev, model, items, pick) {
 }
 
 /** The session is over: its own result joins the spread between sessions. A record kept before 28 Dec 2026 has none (`qb` absent). */
-function evClose(ev) {
+function evClose(/** @type {EmptyEvOut} */ ev) {
   if (!ev.cur || !ev.cur.some((v) => v !== 0)) return ev;
   for (let k = 0; k < ev.cur.length; k += 1) {
     ev.qb[k] += ev.cur[k] ** 2;
@@ -382,13 +381,13 @@ function evClose(ev) {
   return ev;
 }
 
-function evScale(ev, f) {
+function evScale(/** @type {EmptyEvOut} */ ev, /** @type {number} */ f) {
   evClose(ev);
   for (const key of Object.keys(ev)) for (let k = 0; k < ev[key].length; k += 1) ev[key][k] *= key === "qb" || key === "sq" ? f * f : key === "days" ? 1 : f;
   return ev;
 }
 
-function evMerge(a, b) {
+function evMerge(/** @type {EmptyEvOut} */ a, /** @type {EmptyEvOut} */ b) {
   evClose(a);
   evClose(b);
   for (const key of Object.keys(a)) for (let k = 0; k < a[key].length; k += 1) a[key][k] += (b[key] && b[key][k]) || 0;
@@ -396,7 +395,7 @@ function evMerge(a, b) {
 }
 
 /** Proven: enough unseen examples, a smaller miss than "always the usual rate", and that session after session (two standard errors). */
-function provenOf(ev, k) {
+function provenOf(/** @type {EmptyEvOut} */ ev, /** @type {number} */ k) {
   if (!(ev.n[k] >= MIN_PROOF && ev.se0[k] > 0 && 1 - ev.se[k] / ev.se0[k] >= MIN_SKILL)) return false;
   if (!ev.qb) return true; // an older record, until the early calls have retrained themselves
   evClose(ev);
@@ -407,14 +406,14 @@ function provenOf(ev, k) {
  * Does a warned turn (or carry-on) really name the side? Only when it came clearly more often than its opposite, session after session.
  * null: a record kept before this was counted.
  */
-function sidedOf(ev, k) {
+function sidedOf(/** @type {EmptyEvOut | ReadSetsRunEv} */ ev, /** @type {number} */ k) {
   if (!ev || !ev.sq) return null;
   evClose(ev);
   return ev.sn[k] >= MIN_SIDED && ev.days[0] >= MIN_DAYS && ev.sq[k] > 0 && ev.sd[k] / Math.sqrt(ev.sq[k]) > 2;
 }
 
 /** The evidence in words-ready numbers, one entry per outcome of a family. */
-function summarise(set, ev) {
+function summarise(/** @type {{ id: string, kinds: string[] }} */ set, /** @type {EmptyEvOut | ReadSetsRunEv} */ ev) {
   return targetsOf(set).map((name, k) => {
     const h = AHEAD[Math.floor(k / set.kinds.length)];
     const kind = set.kinds[k % set.kinds.length];
@@ -440,7 +439,7 @@ function summarise(set, ev) {
 /* ============================================================================ why: which inputs pushed a call */
 
 /** Each input in words: [when it is positive, when it is negative]. "The move" is the way the price has just been going. */
-const WHY = {
+/** @type {Record<string, string[]>} */ const WHY = {
   a_r1: ["the last 5 minutes went with the move", "the last 5 minutes went against the move"],
   a_r3: ["the last 15 minutes moved a long way", ""],
   a_r6: ["the last half hour goes the same way", "the last half hour went the other way"],
@@ -485,8 +484,8 @@ const WHY = {
 };
 
 /** The inputs that moved a call most, in words: `side` "for" raised it, "against" lowered it. */
-function whyOf(w, z, limit = 3) {
-  const out = [];
+function whyOf(/** @type {number[]} */ w, /** @type {Float64Array} */ z, /** @type {number} */ limit = 3) {
+  /** @type {OutRow[]} */ const out = [];
   for (let a = 1; a < D; a += 1) {
     const c = w[a] * z[a];
     if (!num(c) || Math.abs(c) < 0.008) continue;
@@ -502,12 +501,12 @@ function whyOf(w, z, limit = 3) {
 /* ============================================================================ a kept call, settled */
 
 /**
- * What happened after a kept call. @param rec { anchorEnd, price, sigma (a fraction), d } @param rawBars the session's bars
- * @returns { [h]: { price, pct, ret (in usual moves for that time), turn, go, big, calm } } for the horizons whose bar exists
+ * What happened after a kept call. @param rec - { anchorEnd, price, sigma (a fraction), d } @param rawBars the session's bars
+ * Returns { [h]: { price, pct, ret (in usual moves for that time), turn, go, big, calm } } for the horizons whose bar exists
  */
-function settle(rec, rawBars) {
+function settle(/** @type {Rec} */ rec, /** @type {TodayBarsTodayRow[]} */ rawBars) {
   const bars = H.cleanBars(rawBars);
-  const out = {};
+  /** @type {Record<string, Out>} */ const out = {};
   for (const h of AHEAD) {
     const start = rec.anchorEnd - BAR + h * BAR; // the bar that ends h bars after the call
     const b = bars.find((x) => x.t === start);
@@ -526,3 +525,17 @@ module.exports = {
   emptyEv, evAdd, evClose, evScale, evMerge, provenOf, sidedOf, summarise,
   whyOf, settle,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadSetsRunEv */
+/** @typedef {import("../horizon").TodayBarsTodayRow} TodayBarsTodayRow */
+/** @typedef {NonNullable<ReturnType<Sums["toJSON"]>>} ToJSONOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyCal>>} EmptyCalOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyEv>>} EmptyEvOut */
+/** @typedef {NonNullable<ReturnType<typeof summarise>>[number]} SummariseRow */
+/** @typedef {NonNullable<ReturnType<typeof aheadRows>>[number] & { date?: string }} AheadRow */
+/** @typedef {{ s: number, t: number, price: number, sigma: number, x: Float64Array, y: Float64Array, bucket: number, hi: number, lo: number, vwap: number, p: Float64Array }} Row */
+/** @typedef {{ date?: string, z: Float32Array | Float64Array, y: { run: Float64Array | null, all: Float64Array } | Uint8Array | null, s?: number, t?: number, price?: number, sigma?: number, d?: number, run?: boolean, streak?: number, r3?: number }} Item */
+/** @typedef {{ id: string, date: string, symbol: string, anchorEnd: number, madeAt: string, price: number, sigma: number, d: number, run: boolean, p: (number | null)[], u: (number | null)[], t: string, settled: boolean, actual: null }} Rec */
+/** @typedef {{ key: string, push: number, side: string, text: string }} OutRow */
+/** @typedef {{ price: number, pct: number, ret: number, turn: boolean, go: boolean, big: boolean, calm: boolean }} Out */

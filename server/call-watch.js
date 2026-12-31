@@ -20,9 +20,8 @@ const GAP_MS = 20 * 60000;
 const MAX_A_DAY = 12;
 const NEAR_R = 0.25; // of the first risk: this close to the stop is told …
 const CLEAR_R = 0.5; // … and may be told again once the price has been this far away from it
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const rs = (x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const { istDate, num } = require("./figures");
+const rs = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 class CallWatch {
   /**
@@ -33,12 +32,20 @@ class CallWatch {
    * @param send       (text, kind) → a promise
    * @param callWord   () → the measured record of the calls, in a few words
    */
-  constructor({ docs = null, calls = async () => ({}), prices = () => null, positions = () => [], wanted = () => false, send = async () => {}, callWord = null, isOpen = () => false, now = () => Date.now(), log = console } = {}) {
-    Object.assign(this, { docs, calls, prices, positions, wanted, send, isOpen, now, log });
+  constructor(/** @type {ConstructorArgs} */ { docs = null, calls = async () => ({}), prices = () => null, positions = () => [], wanted = () => false, send = async () => {}, callWord = null, isOpen = () => false, now = () => Date.now(), log = console } = {}) {
+    this.docs = docs;
+    this.calls = calls;
+    this.prices = prices;
+    this.positions = positions;
+    this.wanted = wanted;
+    this.send = send;
+    this.isOpen = isOpen;
+    this.now = now;
+    this.log = log;
     this.callWord = callWord || (() => "not proven after costs");
     this.d = (docs && docs.read(NAME, null)) || {};
     this.lookedAt = 0;
-    this.lastPx = new Map(); // symbol → { at, last }: the price at the look before
+    /** @type {Map<string, { at: number, last: number }>} */ this.lastPx = new Map(); // symbol → { at, last }: the price at the look before
     this.busy = false;
   }
 
@@ -67,7 +74,7 @@ class CallWatch {
   }
 
   /** Close to the stop, or past it. Told on coming near, not while it stays there. */
-  _stop({ key, symbol, side, last, stop, risk }) {
+  _stop(/** @type {{ key: string, symbol: string, side: string, last: number, stop: number, risk: number }} */ { key, symbol, side, last, stop, risk }) {
     if (!num(last) || !num(stop) || !(risk > 0)) return;
     const room = side === "short" ? stop - last : last - stop;
     if (room > CLEAR_R * risk) delete this.d.near[key];
@@ -76,7 +83,7 @@ class CallWatch {
     if (this._say("stops", symbol, `⚠️ ${symbol} (${side}) ${where}\nNow ${rs(last)}, stop ${rs(stop)}. Check that the stop order stands at Zerodha.`)) this.d.near[key] = true;
   }
 
-  _call(symbol, call, since) {
+  _call(/** @type {string} */ symbol, /** @type {Call} */ call, /** @type {number} */ since) {
     if (!call || !call.available) return;
     const was = this.d.state[symbol];
     this.d.state[symbol] = call.state;
@@ -103,7 +110,7 @@ class CallWatch {
   }
 
   /** @param what which thing about the stock it says @returns true when it was sent, false when that or the day has had its share */
-  _say(kind, symbol, text, what = "") {
+  _say(/** @type {string} */ kind, /** @type {string} */ symbol, /** @type {string} */ text, /** @type {string} */ what = "") {
     const now = this.now();
     const id = `${kind}:${symbol}${what ? `:${what}` : ""}`;
     if (now - (this.d.at[id] || 0) < GAP_MS || (this.d.n[kind] || 0) >= MAX_A_DAY) return false;
@@ -119,3 +126,11 @@ class CallWatch {
 }
 
 module.exports = { CallWatch };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./chattrade/validate").MisPosition} MisPosition */
+/** @typedef {import("./trading/livebook").PricedRow} PricedRow */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs?: FileDocs | null, calls?: () => Promise<unknown>, prices?: (s: string, since: number) => unknown, positions?: () => (PricedRow | MisPosition)[], wanted?: (kind: string) => boolean, send?: (text: string, kind: string) => unknown, callWord?: null, isOpen?: (ms: number) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ available: boolean, state?: string, plan?: { entry: number, stop: number, target: number }, reason?: string, triggers?: { long: number, short: number } }} Call */

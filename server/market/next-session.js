@@ -23,29 +23,29 @@ const OPEN_MIN = 9 * 60 + 15;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMinute = (ms) => {
+const { istDate } = require("../figures");
+const istMinute = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const midnight = (date) => Date.parse(`${date}T00:00:00Z`) - IST; // IST midnight of a date, as a moment
-const at = (date, min) => midnight(date) + min * 60000;
-const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-const weekdayOf = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
-const isWeekendDate = (date) => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+const midnight = (/** @type {string} */ date) => Date.parse(`${date}T00:00:00Z`) - IST; // IST midnight of a date, as a moment
+const at = (/** @type {string} */ date, /** @type {number} */ min) => midnight(date) + min * 60000;
+const addDays = (/** @type {string} */ date, /** @type {number} */ n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+const weekdayOf = (/** @type {string} */ date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+const isWeekendDate = (/** @type {string} */ date) => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 /** "Wednesday, 25 November 2026" */
-const longLabel = (date) => {
+const longLabel = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`);
   return `${WEEKDAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 };
 /** "Wed 25 Nov" */
-const shortLabel = (date) => {
+const shortLabel = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`);
   return `${WEEKDAYS[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)}`;
 };
 
 /** A trading day's times: pre-open, open, the close, and the closing auction for F&O stocks when there is one. */
-function timesFor(date) {
+function timesFor(/** @type {string} */ date) {
   const all = sessionFor(date, { cas: false }); // the market as a whole (and every stock outside the F&O list)
   const fno = sessionFor(date, { cas: true }); // stocks in the F&O list (closing auction since 3 Aug 2026)
   const closingAuction = fno.auction
@@ -68,7 +68,7 @@ function timesFor(date) {
 }
 
 /** Why a day is shut (or "" when it is a trading day). */
-function shutReason(cal, date) {
+function shutReason(/** @type {Cal} */ cal, /** @type {string} */ date) {
   if (cal.isTradingDay(date)) return null;
   const name = cal.holidayName(date);
   if (name && !isWeekendDate(date)) return { reason: "holiday", name };
@@ -76,7 +76,7 @@ function shutReason(cal, date) {
 }
 
 /** The year-by-year check of NSE's list against the built-in table, for the years this answer touches. */
-function verifyFor(years, official, cal) {
+function verifyFor(/** @type {number[]} */ years, /** @type {SnapshotOut | null} */ official, /** @type {Cal} */ cal) {
   const rows = (official && Array.isArray(official.verify) ? official.verify : []).filter((v) => years.includes(v.year));
   const nseYears = years.filter((y) => cal.sourceOf && cal.sourceOf(y) === "nse");
   if (!nseYears.length) {
@@ -93,8 +93,8 @@ function verifyFor(years, official, cal) {
   const differs = rows.filter((r) => r.status === "differs");
   if (differs.length) {
     const bits = differs.map((r) => [
-      ...r.onlyNse.map((d) => `NSE adds ${d.date}${d.name ? ` (${d.name})` : ""}`),
-      ...r.onlyTable.map((d) => `NSE no longer lists ${d.date}`),
+      ...r.onlyNse.map((/** @type {string} */ d) => `NSE adds ${d.date}${d.name ? ` (${d.name})` : ""}`),
+      ...r.onlyTable.map((/** @type {string} */ d) => `NSE no longer lists ${d.date}`),
     ].join("; "));
     return { status: "differs", years, text: `NSE's list differs from the built-in table — ${bits.join("; ")}. NSE's list is the one used.`, rows };
   }
@@ -112,7 +112,7 @@ function verifyFor(years, official, cal) {
  * @param official  the NSE holiday service's snapshot (for where the list came from and the check), optional
  * @param calendar  the trading-day rules (tests may pass their own)
  */
-function nextSession({ now = Date.now(), official = null, calendar = nseCalendarModule, upcomingCount = 3 } = {}) {
+function nextSession(/** @type {{ now?: number, official?: SnapshotOut | null, calendar?: Cal, upcomingCount?: number }} */ { now = Date.now(), official = null, calendar = nseCalendarModule, upcomingCount = 3 } = {}) {
   const cal = calendar;
   const date = istDate(now);
   const minute = istMinute(now);
@@ -133,7 +133,7 @@ function nextSession({ now = Date.now(), official = null, calendar = nseCalendar
   else Object.assign(today, { status: "weekend", text: `Weekend · market closed${shut && shut.name ? ` (${shut.name})` : ""}` });
 
   // the next trading day after today, and the days skipped on the way
-  const skipped = [];
+  /** @type {SkippedRow[]} */ const skipped = [];
   let next = addDays(date, 1);
   for (let i = 0; i < 30 && !cal.isTradingDay(next); i += 1) {
     const r = shutReason(cal, next) || { reason: "weekend", name: "" };
@@ -164,7 +164,7 @@ function nextSession({ now = Date.now(), official = null, calendar = nseCalendar
   };
 
   // the next few weekday holidays (from tomorrow)
-  const upcoming = [];
+  /** @type {SkippedRow[]} */ const upcoming = [];
   for (let i = 1; i <= 400 && upcoming.length < upcomingCount; i += 1) {
     const d = addDays(date, i);
     if (isWeekendDate(d)) continue;
@@ -202,3 +202,11 @@ function nextSession({ now = Date.now(), official = null, calendar = nseCalendar
 }
 
 module.exports = { nextSession };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../holidays/nse-service").SnapshotOut} SnapshotOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof timesFor>>["closingAuction"]>} TimesForClosingAuction */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof timesFor>>["phases"]>[number]} TimesForPhase */
+/** @typedef {NonNullable<ReturnType<typeof verifyFor>>} VerifyForOut */
+/** @typedef {{ HOURS?: Record<string, { from: number, to: number }>, hoursOf?: (date: string) => { from: number, to: number, squareOff?: number } | null, isOpenAt?: (ms: number) => boolean, muhuratWithoutHours?: (from: string, days?: number) => string, certainClosures?: (year: number) => Record<string, string>, isTradingDay: (date: string) => boolean, nextTradingDay?: (date: string) => string, prevTradingDay?: (date: string) => string, holidayName: (date: string) => string, closuresBetween?: (from: string, days: number) => object[], lastTradingDayOfMonth?: (date: string) => string, known: (date: string) => boolean, isWeekend?: (date: string) => boolean, SPECIAL?: Record<string, string>, setOfficial?: (years: Record<string, object[]>) => number[], officialLists?: () => Record<string, object[]>, isOfficial?: (date: string) => boolean, sourceOf: (year: number) => string, localClosed?: (year: number) => Record<string, string> }} Cal */
+/** @typedef {{ date: string, weekday: string, short: string, reason?: string, name: string, daysAway?: number }} SkippedRow */

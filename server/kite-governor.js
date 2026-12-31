@@ -28,13 +28,16 @@ const als = new AsyncLocalStorage();
 
 /**
  * Run fn in a lane; every Zerodha call made inside it (however deep, across awaits) uses that lane.
- * @param extra  { display: true } marks a plain page view (a GET): only such a read may be served a stored answer
+ * @param extra - { display: true } marks a plain page view (a GET): only such a read may be served a stored answer
  *               (trading/readcache.js). Anything that changes something, or decides on an order, reads fresh.
  */
-function withPriority(priority, fn, extra = {}) {
+function withPriority(/** @type {string} */ priority, /** @type {() => Promise<unknown>} */ fn, /** @type {{ display?: boolean }} */ extra = {}) {
   return als.run({ priority: PRIORITIES.includes(priority) ? priority : "background", display: extra.display === true }, fn);
 }
-/** The best lane of a store and of everything that started it (see shared()). */
+/**
+ * The best lane of a store and of everything that started it (see shared()).
+ * @param {Store} [store]
+ */
 function laneOf(store) {
   let best = "background";
   for (let s = store; s; s = s.up) if (PRIORITIES.indexOf(s.priority) < PRIORITIES.indexOf(best)) best = s.priority;
@@ -48,7 +51,7 @@ function currentPriority() {
  * asked for something a background job had already begun. `join()` lifts the work, and what it has waiting at Zerodha, to the
  * lane of whoever joins it. Every caller gets the same promise.
  */
-function shared(fn) {
+function shared(/** @type {() => Promise<unknown>} */ fn) {
   const up = als.getStore();
   const store = { priority: laneOf(up), display: Boolean(up && up.display), up };
   const promise = als.run(store, fn);
@@ -69,7 +72,7 @@ function currentDisplay() {
   return Boolean(s && s.display);
 }
 
-const LIMITS = {
+/** @type {Record<string, { perSecond: number, inFlight: number, tradeExtra?: number, perMinute?: number, perDay?: number }>} */ const LIMITS = {
   // 30 Dec 2026: one more may be on its way for the "trade" lane: a hung page quote held up an exit's own quote for 15 seconds
   quote: { perSecond: 1, inFlight: 1, tradeExtra: 1 },
   historical: { perSecond: 3, inFlight: 3 },
@@ -80,7 +83,7 @@ const MARGIN_MS = 60; // a little under the limit: clocks and networks are not e
 const IST = 19800000;
 
 class GovernorError extends Error {
-  constructor(message, code, status = 503) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code, /** @type {number} */ status = 503) {
     super(message);
     this.name = "GovernorError";
     this.code = code;
@@ -90,7 +93,7 @@ class GovernorError extends Error {
   }
 }
 
-const isNetwork = (err) => {
+const isNetwork = (/** @type {(Error & { code?: string, cause?: { code?: string } }) | null} */ err) => {
   if (!err) return false;
   if (err.name === "TimeoutError" || err.name === "AbortError") return true;
   const c = err.code || (err.cause && err.cause.code);
@@ -98,13 +101,13 @@ const isNetwork = (err) => {
 };
 
 class KiteGovernor {
-  constructor({ key = "", now = () => Date.now(), metrics = processMetrics, limits = LIMITS, maxQueue = 200, maxWaitMs = 30000, breaker = {} } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { key = "", now = () => Date.now(), metrics = processMetrics, limits = LIMITS, maxQueue = 200, maxWaitMs = 30000, breaker = {} } = {}) {
     this.key = key;
     this.now = now;
     this.metrics = metrics;
     this.maxQueue = maxQueue;
     this.maxWaitMs = maxWaitMs;
-    this.buckets = {};
+    /** @type {Record<string, Bucket>} */ this.buckets = {};
     for (const [name, lim] of Object.entries(limits)) {
       this.buckets[name] = { name, lim, sent: [], minute: [], window: [], day: "", dayCount: 0, inFlight: 0, queues: { trade: [], interactive: [], background: [] }, pausedUntil: 0, coolMs: 0, timer: null, stats: { sent: 0, r429: 0, refused: 0, failed: 0 } };
     }
@@ -117,8 +120,14 @@ class KiteGovernor {
    * @param write  an order or other change: never retried here, never stopped by the breaker
    * @param drop   () → true when the job is no longer needed (another request already carries its answer): it leaves the queue
    *               without using any budget and resolves to undefined
+   * @template T
+   * @param {string} bucket
+   * @param {() => Promise<T>} fn
+   * @param {{ priority?: string | null, write?: boolean, drop?: (() => boolean) | null }} [opts]
+   * @returns {Promise<T>}
    */
-  run(bucket, fn, { priority, write = false, drop = null } = {}) {
+  run(bucket, fn, opts = {}) {
+    const { priority, write = false, drop = null } = opts;
     const b = this.buckets[bucket] || this.buckets.other;
     let lane = priority || currentPriority();
     if (b.name === "order") lane = "trade";
@@ -142,9 +151,9 @@ class KiteGovernor {
   }
 
   /** Move what this piece of work has waiting into a better lane (behind what already waits there). */
-  lift(store, lane) {
-    const within = (s) => {
-      for (let x = s; x; x = x.up) if (x === store) return true;
+  lift(/** @type {Store} */ store, /** @type {string} */ lane) {
+    const within = (/** @type {Store} */ s) => {
+      for (let x = /** @type {Store | undefined} */ (s); x; x = x.up) if (x === store) return true;
       return false;
     };
     for (const b of Object.values(this.buckets)) {
@@ -164,24 +173,24 @@ class KiteGovernor {
     }
   }
 
-  _peek(b) {
+  _peek(/** @type {Bucket} */ b) {
     for (const p of PRIORITIES) if (b.queues[p].length) return b.queues[p][0];
     return null;
   }
 
-  _shift(b) {
+  _shift(/** @type {Bucket} */ b) {
     for (const p of PRIORITIES) if (b.queues[p].length) return b.queues[p].shift();
     return null;
   }
 
-  _nextSlot(b, t) {
+  _nextSlot(/** @type {Bucket} */ b, /** @type {number} */ t) {
     let at = Math.max(t, b.pausedUntil);
     if (b.sent.length >= b.lim.perSecond) at = Math.max(at, b.sent[b.sent.length - b.lim.perSecond] + 1000 + MARGIN_MS);
     if (b.lim.perMinute && b.minute.length >= b.lim.perMinute) at = Math.max(at, b.minute[b.minute.length - b.lim.perMinute] + 60000 + MARGIN_MS);
     return at;
   }
 
-  _pump(b) {
+  _pump(/** @type {Bucket} */ b) {
     if (b.timer) {
       clearTimeout(b.timer);
       b.timer = null;
@@ -225,7 +234,7 @@ class KiteGovernor {
     }
   }
 
-  _start(b, job, t) {
+  _start(/** @type {Bucket} */ b, /** @type {PeekOut} */ job, /** @type {number} */ t) {
     b.sent.push(t);
     if (b.sent.length > b.lim.perSecond) b.sent.shift();
     if (b.lim.perMinute) {
@@ -275,7 +284,7 @@ class KiteGovernor {
     );
   }
 
-  _cool(b) {
+  _cool(/** @type {Bucket} */ b) {
     b.coolMs = Math.min(10000, b.coolMs ? b.coolMs * 2 : 1000);
     b.pausedUntil = this.now() + b.coolMs;
   }
@@ -321,6 +330,7 @@ class KiteGovernor {
     this._count("kite.circuit_open", "all");
   }
 
+  /** @param {string} name @param {string} bucket @param {string} [lane] */
   _count(name, bucket, lane) {
     if (this.metrics) this.metrics.inc(name, 1, lane ? { bucket, lane } : { bucket });
   }
@@ -328,10 +338,10 @@ class KiteGovernor {
   /** For Site health and perf/run.js. */
   snapshot() {
     const t = this.now();
-    const buckets = {};
+    /** @type {Record<string, BucketView>} */ const buckets = {};
     for (const b of Object.values(this.buckets)) {
-      const lastMinute = b.window.filter((x) => t - x <= 60000).length;
-      const lastSecond = b.window.filter((x) => t - x <= 1000).length;
+      const lastMinute = b.window.filter((/** @type {number} */ x) => t - x <= 60000).length;
+      const lastSecond = b.window.filter((/** @type {number} */ x) => t - x <= 1000).length;
       buckets[b.name] = {
         limitPerSecond: b.lim.perSecond,
         ...(b.lim.perMinute ? { limitPerMinute: b.lim.perMinute, limitPerDay: b.lim.perDay, today: b.dayCount } : {}),
@@ -349,9 +359,9 @@ class KiteGovernor {
   }
 }
 
-const registry = new Map();
+/** @type {Map<string, KiteGovernor>} */ const registry = new Map();
 /** The one governor of an API key, made on first use. */
-function governorFor(key, opts = {}) {
+function governorFor(/** @type {string} */ key, /** @type {Record<string, never>} */ opts = {}) {
   const k = String(key || "");
   if (!registry.has(k)) registry.set(k, new KiteGovernor({ key: k, ...opts }));
   return registry.get(k);
@@ -359,7 +369,7 @@ function governorFor(key, opts = {}) {
 const governors = () => [...registry.values()];
 
 /** Which bucket a request to Zerodha belongs to. */
-function bucketFor(method, p) {
+function bucketFor(/** @type {string} */ method, /** @type {string} */ p) {
   if (/^\/quote/.test(p)) return "quote";
   if (/^\/instruments\/historical\//.test(p)) return "historical";
   if (String(method).toUpperCase() !== "GET" && /^\/orders/.test(p)) return "order";
@@ -367,3 +377,15 @@ function bucketFor(method, p) {
 }
 
 module.exports = { KiteGovernor, governorFor, governors, withPriority, shared, currentPriority, currentDisplay, bucketFor, LIMITS, PRIORITIES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./metrics").Metrics>} Metrics */
+/** @typedef {{ priority: string, display: boolean, up?: Store }} Store */
+/** @typedef {{ perSecond: number, perMinute?: number, perDay?: number, inFlight: number, tradeExtra?: number }} Budget */
+/** @typedef {{ key?: string, now?: () => number, metrics?: Metrics, limits?: Record<string, Budget>, maxQueue?: number, maxWaitMs?: number, breaker?: { failures?: number, openMs?: number } }} ConstructorArgs */
+/** @typedef {{ name: string, lim: Budget, sent: number[], minute: number[], window: number[], day: string, dayCount: number, inFlight: number, queues: Record<string, Job[]>, pausedUntil: number, coolMs: number, timer: NodeJS.Timeout | null, stats: Stats }} Bucket */
+/** @typedef {{ fn: () => Promise<any>, resolve: Function, reject: Function, at: number, lane: string, write: boolean, tries: number, drop: (() => boolean) | null, store?: Store | null }} Job */
+/** @typedef {{ sent: number, r429: number, refused: number, failed: number }} Stats */
+/** @typedef {NonNullable<ReturnType<KiteGovernor["_peek"]>>} PeekOut */
+/** @typedef {{ limitPerSecond: number, lastSecond: number, lastMinute: number, usePercent: number, waiting: { trade: number, interactive: number, background: number }, inFlight: number, pausedMs: number, sent: number, r429: number, refused: number, failed: number, limitPerMinute?: number, limitPerDay?: number, today?: number }} BucketView */
+/** @typedef {NonNullable<ReturnType<typeof shared>>} SharedOut */

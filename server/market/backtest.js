@@ -16,30 +16,30 @@
 
 const { buildContext, triggered, WARMUP } = require("./strategies");
 
-const round = (x, d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
+const round = (/** @type {number} */ x, /** @type {number} */ d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
 
-function yearsBetween(a, b) {
+function yearsBetween(/** @type {string} */ a, /** @type {string} */ b) {
   return (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / (365.25 * 86400000);
 }
 
 /**
  * @param candles   daily bars, oldest first
  * @param strategy  an entry from STRATEGIES
- * @param opts      { costPct = 0.3, ctx? }
+ * @param opts - { costPct = 0.3, ctx? }
  */
-function runBacktest(candles, strategy, opts = {}) {
+function runBacktest(/** @type {DayBar[]} */ candles, /** @type {Strategy} */ strategy, /** @type {{ costPct: number, ctx?: ContextOut }} */ opts = {}) {
   const costPct = Number.isFinite(opts.costPct) ? opts.costPct : 0.3;
   const ctx = opts.ctx || buildContext(candles);
   const n = candles.length;
   const start = Math.min(WARMUP, n);
 
-  const trades = [];
-  const equity = []; // { t, v } marked to market on every bar from `start`
+  /** @type {Trade[]} */ const trades = [];
+  /** @type {{ t: string, v: number }[]} */ const equity = []; // { t, v } marked to market on every bar from `start`
   let cash = 1; // equity while flat (starts at 1.0)
-  let pos = null; // { entryI, entry, stop, shares }
+  /** @type {Pos | null} */ let pos = null; // { entryI, entry, stop, shares }
   let barsInMarket = 0;
 
-  const close = (i, price, reason) => {
+  const close = (/** @type {number} */ i, /** @type {number} */ price, /** @type {string} */ reason) => {
     const gross = price / pos.entry - 1;
     const net = (1 + gross) * (1 - costPct / 100) - 1;
     cash = pos.cashAtEntry * (1 + net);
@@ -114,14 +114,15 @@ function runBacktest(candles, strategy, opts = {}) {
   return { strategy: strategy.id, costPct, trades, open, equity, stats: summarise(candles, start, trades, equity, barsInMarket, costPct) };
 }
 
-function summarise(candles, start, trades, equity, barsInMarket, costPct = 0) {
+/** @returns {SummariseResult} */
+function summarise(/** @type {DayBar[]} */ candles, /** @type {number} */ start, /** @type {Trade[]} */ trades, /** @type {{ t: string, v: number }[]} */ equity, /** @type {number} */ barsInMarket, /** @type {number} */ costPct = 0) {
   const n = candles.length;
   const tested = n - start;
   if (tested <= 0) return { enoughData: false, trades: 0 };
 
   const wins = trades.filter((t) => t.returnPct > 0);
   const losses = trades.filter((t) => t.returnPct <= 0);
-  const sum = (a) => a.reduce((s, x) => s + x, 0);
+  const sum = (/** @type {number[]} */ a) => a.reduce((s, x) => s + x, 0);
   const grossWin = sum(wins.map((t) => t.returnPct));
   const grossLoss = Math.abs(sum(losses.map((t) => t.returnPct)));
 
@@ -186,3 +187,11 @@ function summarise(candles, start, trades, equity, barsInMarket, costPct = 0) {
 }
 
 module.exports = { runBacktest };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./strategies").ContextOut} ContextOut */
+/** @typedef {{ id: string, exitText: string, name: string, style: string, idea: string, conditions: Function, stop: Function, exit: Function, maxHold?: number }} Strategy */
+/** @typedef {{ entryDate: string, entry: number, stop: number, exitDate: string, exit: number, reason: string, bars: number, returnPct: number, r: number }} Trade */
+/** @typedef {{ entryI: number, entry: number, stop: number, cashAtEntry: number }} Pos */
+/** @typedef {{ enoughData: boolean, from?: string, to?: string, years?: number, trades: number, wins?: number, losses?: number, winRatePct?: number | null, avgWinPct?: number | null, avgLossPct?: number | null, payoffRatio?: number | null, expectancyPct?: number | null, profitFactor?: number | null, avgBars?: number | null, worstLosingStreak?: number, totalReturnPct?: number, cagrPct?: number, maxDrawdownPct?: number, exposurePct?: number, buyHoldReturnPct?: number, buyHoldCagrPct?: number, buyHoldMaxDrawdownPct?: number, reliability?: string }} SummariseResult */

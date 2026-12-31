@@ -23,14 +23,14 @@ const MAX_RTT_MS = 1000;
 const EVERY_MS = 15 * 60 * 1000;
 
 /** Read a 64-bit NTP timestamp at `off` as Unix milliseconds. */
-function ntpToMs(buf, off) {
+function ntpToMs(/** @type {Buffer} */ buf, /** @type {number} */ off) {
   const sec = buf.readUInt32BE(off);
   const frac = buf.readUInt32BE(off + 4);
   return (sec - NTP_EPOCH) * 1000 + (frac * 1000) / 0x100000000;
 }
 
 /** Write Unix milliseconds as a 64-bit NTP timestamp at `off`. */
-function msToNtp(buf, off, ms) {
+function msToNtp(/** @type {Buffer} */ buf, /** @type {number} */ off, /** @type {number} */ ms) {
   const sec = Math.floor(ms / 1000) + NTP_EPOCH;
   const frac = Math.round(((ms % 1000) / 1000) * 0x100000000) >>> 0;
   buf.writeUInt32BE(sec >>> 0, off);
@@ -41,19 +41,19 @@ function msToNtp(buf, off, ms) {
  * One SNTP question. Resolves { server, offsetMs, rttMs, stratum } or rejects.
  * `now` is the local clock (ms); `socketFactory` lets tests answer without a network.
  */
-function sntpQuery(server, opts = {}) {
+function sntpQuery(/** @type {string} */ server, /** @type {Opts} */ opts = {}) {
   // the name is looked up FIRST, so the timed round trip is the network's alone (a lookup inside it skews the offset)
-  const lookup = opts.lookup || ((name) => new Promise((res, rej) => dns.lookup(name, { family: 4 }, (err, address) => (err ? rej(err) : res(address)))));
+  const lookup = opts.lookup || ((/** @type {string} */ name) => new Promise((res, rej) => dns.lookup(name, { family: 4 }, (err, address) => (err ? rej(err) : res(address)))));
   return Promise.resolve(lookup(server)).then((address) => sntpAsk(server, address, opts));
 }
 
-function sntpAsk(server, address, { now = () => Date.now(), timeoutMs = 2500, socketFactory = () => dgram.createSocket("udp4") } = {}) {
+function sntpAsk(/** @type {string} */ server, /** @type {string} */ address, /** @type {{ now?: () => number, timeoutMs?: number, socketFactory?: () => EventEmitter }} */ { now = () => Date.now(), timeoutMs = 2500, socketFactory = () => dgram.createSocket("udp4") } = {}) {
   return new Promise((resolve, reject) => {
     const sock = socketFactory();
     const req = Buffer.alloc(48);
     req[0] = 0x23; // LI 0, version 4, mode 3 (client)
     let t0 = 0;
-    const done = (err, val) => {
+    const done = /** @param {Error | null} err @param {Val} [val] */ (err, val) => {
       clearTimeout(timer);
       try {
         sock.close();
@@ -83,20 +83,20 @@ function sntpAsk(server, address, { now = () => Date.now(), timeoutMs = 2500, so
     });
     t0 = now();
     msToNtp(req, 40, t0); // transmit timestamp: the server echoes it as "origin"
-    sock.send(req, 0, 48, 123, address, (err) => {
+    sock.send(req, 0, 48, 123, address, (/** @type {null} */ err) => {
       if (err) done(err);
     });
   });
 }
 
-const median = (xs) => {
+const median = (/** @type {number[]} */ xs) => {
   const s = [...xs].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
 class ExchangeClock {
-  constructor({ servers = SERVERS, now = () => Date.now(), query = sntpQuery, log = console } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { servers = SERVERS, now = () => Date.now(), query = sntpQuery, log = console } = {}) {
     this.servers = servers;
     this.now = now;
     this.query = query;
@@ -155,7 +155,7 @@ class ExchangeClock {
     };
   }
 
-  start(everyMs = EVERY_MS) {
+  start(/** @type {number} */ everyMs = EVERY_MS) {
     this.sync().catch(() => {});
     this._timer = setInterval(() => this.sync().catch(() => {}), everyMs);
     if (this._timer.unref) this._timer.unref();
@@ -168,3 +168,10 @@ class ExchangeClock {
 }
 
 module.exports = { ExchangeClock, sntpQuery, ntpToMs, msToNtp, median };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("node:events").EventEmitter} EventEmitter */
+/** @typedef {{ now: () => number, lookup: () => Promise<string>, socketFactory: () => EventEmitter }} Opts */
+/** @typedef {{ server: string, offsetMs: number, rttMs: number, stratum: number }} Val */
+/** @typedef {{ servers?: string[], now?: () => number, query?: (server: string, opts?: { now: Function, lookup: Function, socketFactory: Function }) => Promise<unknown>, log?: Log }} ConstructorArgs */

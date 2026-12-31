@@ -23,9 +23,9 @@ const KEEP = 30;
 const REUSE_MS = 10 * 60000; // asked again sooner than this for the same session: the stored one
 const MAX_STOCKS = 15;
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const { istDate } = require("../figures");
+const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const list = (/** @type {string | string[] | null} */ x, /** @type {number} */ max, /** @type {number} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const DEBRIEF_SYSTEM = `You write the end-of-day debrief for a private day-trading desk in NSE (India) cash equities. One trader reads it after the close, to learn from the day.
 
@@ -63,7 +63,7 @@ const DEBRIEF_SCHEMA = {
 
 class Debrief {
   /** @param ai  the AiService: key, model, market service, journal, co-pilot and clock come from it */
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
     this.name = "ai/debriefs.json";
     this._busy = null; // the request in flight: a second press does not pay twice
@@ -74,7 +74,7 @@ class Debrief {
     return Array.isArray(all) ? all : [];
   }
 
-  _save(all) {
+  _save(/** @type {AllRow[]} */ all) {
     this.ai.docs.write(this.name, all.slice(-KEEP));
   }
 
@@ -85,7 +85,8 @@ class Debrief {
 
   /**
    * Everything the model is shown: arithmetic and stored records, nothing personal.
-   * @returns { facts, scorecard }
+   * Returns { facts, scorecard }
+   * @param {number} [costPct]
    */
   async facts(costPct) {
     const market = this.ai.market;
@@ -97,8 +98,8 @@ class Debrief {
     const rows = sc.rows.slice(0, MAX_STOCKS);
 
     const stocks = rows
-      .filter((r) => r.available)
-      .map((r) => ({
+      .filter((/** @type {Shape} */ r) => r.available)
+      .map((/** @type {Shape} */ r) => ({
         symbol: r.symbol,
         day: {
           changePct: r.day.changePct,
@@ -114,7 +115,7 @@ class Debrief {
           openingRange: [r.day.orLow, r.day.orHigh],
           closedVsOpeningRange: r.day.closedVsOpeningRange,
         },
-        calls: r.trades.map((t) => ({
+        calls: r.trades.map((/** @type {Trade} */ t) => ({
           side: t.side,
           at: t.at,
           sessionPhase: t.phase,
@@ -133,7 +134,7 @@ class Debrief {
         })),
         result: { calls: r.summary.calls, target: r.summary.target, stop: r.summary.stop, squareOff: r.summary.squareOff, closedByOppositeCall: r.summary.flip, stillOpen: r.summary.open, grossR: r.summary.grossR, costR: r.summary.costR, netR: r.summary.netR },
         callChanges: r.changes.length,
-        firstChanges: r.changes.slice(0, 12).map((c) => `${c.t} ${c.from} → ${c.to} at ${c.price}`),
+        firstChanges: r.changes.slice(0, 12).map((/** @type {Change} */ c) => `${c.t} ${c.from} → ${c.to} at ${c.price}`),
       }));
 
     // the co-pilot's readings from the same session, when it was used
@@ -143,7 +144,7 @@ class Debrief {
       .all()
       .filter((e) => e.source === "kite" && istDate(Date.parse(e.at)) === date)
       .flatMap((e) =>
-        e.plans.map((p) => ({
+        e.plans.map((/** @type {AddPlan} */ p) => ({
           symbol: e.symbol,
           madeAt: new Date(Date.parse(e.at) + IST).toISOString().slice(11, 16),
           horizon: p.horizon,
@@ -175,9 +176,9 @@ class Debrief {
         `At each 5-minute close the rule engine is asked for its call with only what was known then (daily picture as of the previous close; no market-direction, tick or order-book inputs). A change to 'in play' opens one simulated trade at that close: the stop is checked first, then the 1R target; the opposite call closes it; otherwise it is closed at ${clockOf(exitMinFor(date))}, just before the broker's square-off. One trade at a time per stock.`,
       assumedCostPctPerRoundTrip: sc.costPct,
       totals: sc.totals,
-      everyFinishedCallInOrder: sc.curve.map((p) => ({ endedAt: p.t, symbol: p.symbol, side: p.side, how: p.why, netR: p.netR, runningTotalR: p.total })),
+      everyFinishedCallInOrder: sc.curve.map((/** @type {CombineCurveRow} */ p) => ({ endedAt: p.t, symbol: p.symbol, side: p.side, how: p.why, netR: p.netR, runningTotalR: p.total })),
       stocks,
-      notReplayed: rows.filter((r) => !r.available).map((r) => ({ symbol: r.symbol, why: r.reason })),
+      notReplayed: rows.filter((/** @type {Shape} */ r) => !r.available).map((/** @type {{ symbol: string, available: boolean, reason: string }} */ r) => ({ symbol: r.symbol, why: r.reason })),
       copilot: cp,
       strategistPlans: plans,
       marketAtTheTimeOfWriting: india,
@@ -186,7 +187,7 @@ class Debrief {
   }
 
   /** Write the debrief for the latest session, if the key is set. */
-  async build({ refresh = false, costPct } = {}) {
+  async build(/** @type {{ refresh?: boolean, costPct?: number }} */ { refresh = false, costPct } = {}) {
     const client = this.ai._client(undefined, { job: true }); // fails here, before anything is replayed, when no key is set
     if (this._busy) return this._busy;
     this._busy = this._build(client, refresh, costPct).finally(() => {
@@ -195,6 +196,12 @@ class Debrief {
     return this._busy;
   }
 
+  /** 
+   * @param {AiClient} client
+   * @param {boolean} refresh
+   * @param {number} [costPct]
+   * @returns {Promise<AllRow>}
+   */
   async _build(client, refresh, costPct) {
     const { facts, scorecard } = await this.facts(costPct);
     const now = this.ai.now();
@@ -211,7 +218,7 @@ class Debrief {
       fresh: refresh, // "write a new one": never the answer the engine already has for the same facts
     });
     const d = answer.data;
-    const known = new Set(facts.stocks.map((s) => s.symbol));
+    const known = new Set(facts.stocks.map((/** @type {FactsFactsStock} */ s) => s.symbol));
     const out = {
       id: crypto.randomBytes(6).toString("hex"),
       at: new Date(now).toISOString(),
@@ -224,9 +231,9 @@ class Debrief {
       didNot: list(d.what_did_not, 4, 400),
       // a note about a stock that was not in the facts is not kept
       byStock: (Array.isArray(d.by_stock) ? d.by_stock : [])
-        .filter((x) => x && known.has(String(x.symbol || "").toUpperCase()))
+        .filter((/** @type {AskDataBy_stockRow} */ x) => x && known.has(String(x.symbol || "").toUpperCase()))
         .slice(0, MAX_STOCKS)
-        .map((x) => ({ symbol: String(x.symbol).toUpperCase(), note: str(x.note, 400) })),
+        .map((/** @type {AskDataBy_stockRow} */ x) => ({ symbol: String(x.symbol).toUpperCase(), note: str(x.note, 400) })),
       copilotNote: str(d.copilot_note, 500),
       lessons: list(d.lessons, 3, 300).map((text) => ({ text, added: false })),
       tomorrow: list(d.watch_tomorrow, 5, 300),
@@ -248,7 +255,7 @@ class Debrief {
   }
 
   /** The trader accepts one suggested lesson: it goes into the trading-skills file, once, and waits there to be tried (lessons.js). */
-  addLesson(id, index) {
+  addLesson(/** @type {string} */ id, /** @type {number} */ index) {
     const all = this._all();
     const d = all.find((x) => x.id === id);
     if (!d) throw new AiError("That debrief is no longer stored.", "not_found", 404);
@@ -267,3 +274,22 @@ class Debrief {
 require("./brains").register("debrief", DEBRIEF_SYSTEM, "Day debrief");
 
 module.exports = { Debrief };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./client").AiClient>} AiClient */
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../types/records").Stored} ReadRowTotals */
+/** @typedef {import("../types/records").Stored} ReadRowUsage */
+/** @typedef {import("../market/replay").CombineCurveRow} CombineCurveRow */
+/** @typedef {import("../market/replay").CombineTotals} CombineTotals */
+/** @typedef {import("./client").AskDataBy_stockRow} AskDataBy_stockRow */
+/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {import("./journal").AddPlan} AddPlan */
+/** @typedef {{ id: string, at: string, day: string, complete: boolean, model: string, headline: string, summary: string, worked: string[], didNot: string[], byStock: { symbol: string, note: string }[], copilotNote: string, lessons: { text: string, added: boolean }[], tomorrow: string[], caveat: string, totals: CombineTotals | ReadRowTotals, costPct: number, stocks: number, sawCopilot: boolean, sawPlans: number, usage: UsageOfOut | ReadRowUsage, repeated?: boolean }} AllRow */
+/** @typedef {{ symbol: string, source?: string, stale?: boolean, today?: boolean, available: boolean, date?: string, costPct?: number, day: Day, steps?: Step[], changes: Change[], trades: Trade[], summary: Summary, reason?: string }} Shape */
+/** @typedef {{ date: string, bars: number, complete: boolean, open: number, high: number, low: number, close: number, prevClose: number, changePct: number, gapPct: number, fromOpenPct: number, rangePct: number, rangeVsAtr: number, atr: number, vwap: number, closeVsVwapPct: number, orHigh: number, orLow: number, closedVsOpeningRange: string, volume: number }} Day */
+/** @typedef {{ t: string, state: string, score: number | null, price: number }} Step */
+/** @typedef {{ t: string, from: string, to: string, price: number }} Change */
+/** @typedef {{ side: string, at: string, entry: number, stop: number, target: number, riskPerShare: number, riskPct: number, score: number, withDaily: string, phase: string, costR: number, exitAt: string, exit: number, why: string, r: number, netR: number }} Trade */
+/** @typedef {{ calls: number, finished: number, target: number, stop: number, squareOff: number, flip: number, open: number, wins: number, losses: number, grossR: number, costR: number, netR: number, bestR: number, worstR: number, callChanges: number }} Summary */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Debrief["facts"]>>>["facts"]>["stocks"]>[number]} FactsFactsStock */

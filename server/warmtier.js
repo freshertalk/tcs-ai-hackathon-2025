@@ -20,16 +20,14 @@
 const I = require("./market/indicators");
 
 const IST = 5.5 * 3600 * 1000;
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { istDate, num, r2 } = require("./figures");
 const MODEL = "warm-v1";
 
 /* ------------------------------------------------------------------------------------------- step-by-step indicators */
 
 /** Wilder RSI, one close at a time; `peek(price)` = the RSI if the next close were `price` (nothing kept). Equals I.rsi. */
 class IncRsi {
-  constructor(n = 14) {
+  constructor(/** @type {unknown} */ n = 14) {
     this.n = n;
     this.count = 0; // closes seen
     this.prev = null;
@@ -38,7 +36,7 @@ class IncRsi {
     this.ag = null;
     this.al = null;
   }
-  push(close) {
+  push(/** @type {unknown} */ close) {
     if (this.prev !== null) {
       const d = close - this.prev;
       const g = d > 0 ? d : 0;
@@ -60,7 +58,7 @@ class IncRsi {
     this.count += 1;
     return this.value();
   }
-  static _of(ag, al) {
+  static _of(/** @type {unknown} */ ag, /** @type {unknown} */ al) {
     if (ag === null || al === null) return null;
     if (al === 0) return ag === 0 ? 50 : 100;
     return 100 - 100 / (1 + ag / al);
@@ -68,7 +66,7 @@ class IncRsi {
   value() {
     return IncRsi._of(this.ag, this.al);
   }
-  peek(price) {
+  peek(/** @type {number} */ price) {
     if (this.prev === null) return null;
     const d = price - this.prev;
     const g = d > 0 ? d : 0;
@@ -82,21 +80,21 @@ class IncRsi {
 
 /** EMA seeded by the simple average of the first n values, as I.ema. */
 class IncEma {
-  constructor(n) {
+  constructor(/** @type {unknown} */ n) {
     this.n = n;
     this.k = 2 / (n + 1);
     this.count = 0;
     this.sum = 0;
     this.v = null;
   }
-  push(x) {
+  push(/** @type {unknown} */ x) {
     this.count += 1;
     if (this.count < this.n) this.sum += x;
     else if (this.count === this.n) this.v = (this.sum + x) / this.n;
     else this.v = x * this.k + this.v * (1 - this.k);
     return this.v;
   }
-  peek(x) {
+  peek(/** @type {unknown} */ x) {
     if (this.count + 1 < this.n) return null;
     if (this.count + 1 === this.n) return (this.sum + x) / this.n;
     return x * this.k + this.v * (1 - this.k);
@@ -105,14 +103,14 @@ class IncEma {
 
 /** ATR (Wilder over true ranges from the second candle), as I.atr. */
 class IncAtr {
-  constructor(n = 14) {
+  constructor(/** @type {unknown} */ n = 14) {
     this.n = n;
     this.count = 0;
     this.prevClose = null;
     this.sum = 0;
     this.v = null;
   }
-  push(c) {
+  push(/** @type {unknown} */ c) {
     const tr = this.prevClose === null ? c.h - c.l : Math.max(c.h - c.l, Math.abs(c.h - this.prevClose), Math.abs(c.l - this.prevClose));
     if (this.count >= 1) {
       const k = this.count; // index of this true range (from 1)
@@ -132,7 +130,7 @@ class IncVwap {
     this.pv = 0;
     this.vol = 0;
   }
-  push(c) {
+  push(/** @type {unknown} */ c) {
     this.pv += ((c.h + c.l + c.c) / 3) * c.v;
     this.vol += c.v;
     return this.vol ? this.pv / this.vol : null;
@@ -142,7 +140,7 @@ class IncVwap {
 /* ------------------------------------------------------------------------------------------- the tier */
 
 class WarmTier {
-  constructor({ market, flags = null, metrics = null, now = () => Date.now(), log = console, isTradingDay = () => true, everyMs = 1000, staleMs = 60000, keep = 120 } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { market, flags = null, metrics = null, now = () => Date.now(), log = console, isTradingDay = () => true, everyMs = 1000, staleMs = 60000, keep = 120 } = {}) {
     this.market = market;
     this.flags = flags;
     this.metrics = metrics;
@@ -152,17 +150,17 @@ class WarmTier {
     this.everyMs = everyMs;
     this.staleMs = staleMs;
     this.keep = keep;
-    this.rows = new Map(); // symbol → row
-    this.rsi = new Map(); // symbol → IncRsi seeded to the last session
-    this.byToken = new Map(); // token → symbol
-    this.dirty = new Set();
+    /** @type {Map<string, unknown>} */ this.rows = new Map(); // symbol → row
+    /** @type {Map<string, unknown>} */ this.rsi = new Map(); // symbol → IncRsi seeded to the last session
+    /** @type {Map<string, unknown>} */ this.byToken = new Map(); // token → symbol
+    /** @type {Set<string>} */ this.dirty = new Set();
     this.seq = 0;
     this.ring = []; // [{ seq, at, rows }]
-    this.clients = new Set(); // (delta) => void
+    /** @type {Set<string>} */ this.clients = new Set(); // (delta) => void
     this.state = "off";
     this.note = "";
     this._timer = null;
-    this._onTick = (t) => this._tick(t);
+    this._onTick = (/** @type {unknown} */ t) => this._tick(t);
   }
 
   _on() {
@@ -170,7 +168,7 @@ class WarmTier {
   }
 
   /** Subscribe the universe and start the once-a-second deltas. Returns a short status. */
-  async start({ index = "nifty500", period = 14 } = {}) {
+  async start(/** @type {{ index?: unknown, period?: unknown }} */ { index = "nifty500", period = 14 } = {}) {
     if (this._timer) return this.status();
     if (!this._on()) {
       this.state = "off";
@@ -184,7 +182,7 @@ class WarmTier {
       return this.status();
     }
     await m.instruments();
-    const symbols = m.indexList && m.indexList.has(index) ? m.indexList.list(index) : Object.keys(((m.universe && m.universe._load()) || {}).symbols || {});
+    const symbols = m.indexList && m.indexList.has(index) ? m.indexList.list(index) : Object.keys((m.universe && m.universe._load())?.symbols || {});
     const stored = (m.universe && m.universe._load && m.universe._load().symbols) || {};
     const today = istDate(this.now());
     // the last session before today: a stored series must reach it, or its RSI would look right and be wrong
@@ -231,7 +229,7 @@ class WarmTier {
     this.state = "off";
   }
 
-  _tick(t) {
+  _tick(/** @type {unknown} */ t) {
     const s = this.byToken.get(t.token);
     if (!s || !num(t.last) || t.last <= 0) return;
     const a = this.now();
@@ -281,7 +279,7 @@ class WarmTier {
   }
 
   /** Deltas after `seq`, or null when they are no longer kept (send a snapshot instead). */
-  since(seq) {
+  since(/** @type {number} */ seq) {
     const n = Number(seq) || 0;
     if (n > this.seq) return null;
     const oldest = this.ring.length ? this.ring[0].seq : this.seq + 1;
@@ -289,7 +287,7 @@ class WarmTier {
     return this.ring.filter((d) => d.seq > n);
   }
 
-  watch(fn) {
+  watch(/** @type {unknown} */ fn) {
     this.clients.add(fn);
     return () => this.clients.delete(fn);
   }
@@ -300,3 +298,10 @@ class WarmTier {
 }
 
 module.exports = { WarmTier, IncRsi, IncEma, IncAtr, IncVwap, MODEL, batch: I };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./flags").Flags>} Flags */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./metrics").Metrics>} Metrics */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ market: MarketService, flags?: Flags | null, metrics?: Metrics | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean, everyMs?: number, staleMs?: number, keep?: number }} ConstructorArgs */

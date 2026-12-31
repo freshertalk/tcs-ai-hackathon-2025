@@ -15,29 +15,37 @@ const FIRST = 530; // 8:50
 const AGAIN = 545; // 9:05
 const UNTIL = 560; // 9:20: after that it is no morning report
 const EVENING = 1140; // 19:00, once the evening's learning is over
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOf = (ms) => Math.floor(((ms + IST) % 86400000) / 60000);
+const { istDate } = require("./figures");
+const minuteOf = (/** @type {number} */ ms) => Math.floor(((ms + IST) % 86400000) / 60000);
 
 class DailyCheck {
   /**
    * @param checks   () → [{ id, name, read: () => { ok, text, fix? } }]      @param notes () → [() => string or ""] what is special today
    * @param promises () → [{ id, name, promise, days }]                       @param tell  (text) → sends it to the phone
    */
-  constructor({ docs, checks = () => [], notes = () => [], promises = () => [], lastSession, isTradingDay = () => true, tell = () => {}, now = () => Date.now(), log = console }) {
-    Object.assign(this, { docs, checks, notes, promises, lastSession, isTradingDay, tell, now, log });
+  constructor(/** @type {ConstructorArgs} */ { docs, checks = () => [], notes = () => [], promises = () => [], lastSession, isTradingDay = () => true, tell = () => {}, now = () => Date.now(), log = console }) {
+    this.docs = docs;
+    this.checks = checks;
+    this.notes = notes;
+    this.promises = promises;
+    this.lastSession = lastSession;
+    this.isTradingDay = isTradingDay;
+    this.tell = tell;
+    this.now = now;
+    this.log = log;
   }
   view() {
     return this.docs.read(DOC, null) || { morning: null, evening: null, past: [] };
   }
   /** The last evening's verdict on one forecast's promise (market/promises.js judge), or null. */
-  promise(id) {
-    return ((this.view().evening || {}).rows || []).find((r) => r.id === id) || null;
+  promise(/** @type {string} */ id) {
+    return (this.view().evening?.rows || []).find((r) => r.id === id) || null;
   }
   /** This morning's report in short, for the Desk: { ready, missing: [text], notes }, or null before it is made. */
   today() {
     const m = this.view().morning;
     if (!m || m.date !== istDate(this.now())) return null;
-    return { at: m.at, ready: m.ready, missing: m.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.text}`), notes: m.notes };
+    return { at: m.at, ready: m.ready, missing: m.checks.filter((/** @type {ReadMorningCheck} */ c) => !c.ok).map((/** @type {ReadMorningCheck} */ c) => `${c.name}: ${c.text}`), notes: m.notes };
   }
   /** Why the morning report should be made now, or "". */
   morningDue() {
@@ -63,7 +71,7 @@ class DailyCheck {
     const today = istDate(t);
     const rec = this.view();
     const second = Boolean(rec.morning && rec.morning.date === today);
-    const checks = this.checks().map((c) => {
+    const checks = this.checks().map((/** @type {{ id: string, name: string, read: () => { ok: boolean, text: string, fix: string } }} */ c) => {
       try {
         const r = c.read();
         return { id: c.id, name: c.name, ok: Boolean(r.ok), text: r.text, fix: r.ok ? "" : r.fix || "" };
@@ -72,7 +80,7 @@ class DailyCheck {
       }
     });
     const notes = this.notes()
-      .map((f) => {
+      .map((/** @type {() => string} */ f) => {
         try {
           return f() || "";
         } catch (_) {
@@ -80,29 +88,29 @@ class DailyCheck {
         }
       })
       .filter(Boolean);
-    const bad = checks.filter((c) => !c.ok);
+    const bad = checks.filter((/** @type {Shape} */ c) => !c.ok);
     const ready = bad.length === 0;
     this.docs.write(DOC, { ...rec, morning: { date: today, at: new Date(t).toISOString(), look: second ? 2 : 1, ready, checks, notes } });
     const head = ready ? (second ? "✅ Now ready to trade" : "✅ Ready to trade") : `⚠️ Not ready yet: ${bad.length} to look at`;
-    this._send([head, ...bad.map((c) => `• ${c.name}: ${c.text}${c.fix ? `. ${c.fix}` : ""}`), ...(second ? [] : notes.map((n) => `📌 ${n}`))]);
+    this._send([head, ...bad.map((/** @type {Shape} */ c) => `• ${c.name}: ${c.text}${c.fix ? `. ${c.fix}` : ""}`), ...(second ? [] : notes.map((/** @type {string} */ n) => `📌 ${n}`))]);
     return { ready, missing: bad.length };
   }
 
   evening() {
     const rec = this.view();
     const date = this.lastSession();
-    const was = new Map(((rec.evening && rec.evening.rows) || []).map((r) => [r.id, r.verdict]));
+    const was = new Map(((rec.evening && rec.evening.rows) || []).map((/** @type {ReadEveningRow} */ r) => [r.id, r.verdict]));
     const rows = this.promises().map(judge);
-    const broken = rows.filter((r) => r.verdict === "broken");
-    const back = rows.filter((r) => was.get(r.id) === "broken" && r.verdict !== "broken");
-    this.docs.write(DOC, { ...rec, evening: { date, at: new Date(this.now()).toISOString(), rows }, past: [{ date, broken: broken.map((r) => r.id) }, ...(rec.past || []).filter((p) => p.date !== date)].slice(0, 250) });
-    const judged = rows.filter((r) => r.verdict !== "learning");
+    const broken = rows.filter((/** @type {JudgeOut} */ r) => r.verdict === "broken");
+    const back = rows.filter((/** @type {JudgeOut} */ r) => was.get(r.id) === "broken" && r.verdict !== "broken");
+    this.docs.write(DOC, { ...rec, evening: { date, at: new Date(this.now()).toISOString(), rows }, past: [{ date, broken: broken.map((/** @type {JudgeOut} */ r) => r.id) }, ...(rec.past || []).filter((/** @type {ReadPastRow} */ p) => p.date !== date)].slice(0, 250) });
+    const judged = rows.filter((/** @type {JudgeOut} */ r) => r.verdict !== "learning");
     const head = !judged.length ? "📏 Forecast check: too few sessions to judge any forecast yet" : broken.length ? `📏 Forecast check: ${broken.length} of ${judged.length} broke ${broken.length === 1 ? "its" : "their"} promise` : `📏 Forecast check: all ${judged.length} kept their promise`;
-    this._send([head, ...judged.map((r) => `${r.verdict === "broken" ? "✕" : "✓"} ${r.name}: ${r.text}`), ...back.map((r) => `↩ ${r.name} is back within its promise.`)]);
+    this._send([head, ...judged.map((/** @type {JudgeOut} */ r) => `${r.verdict === "broken" ? "✕" : "✓"} ${r.name}: ${r.text}`), ...back.map((/** @type {JudgeOut} */ r) => `↩ ${r.name} is back within its promise.`)]);
     return { judged: judged.length, broken: broken.length };
   }
 
-  _send(lines) {
+  _send(/** @type {string[]} */ lines) {
     try {
       Promise.resolve(this.tell(lines.join("\n"))).catch(() => {});
     } catch (err) {
@@ -112,3 +120,13 @@ class DailyCheck {
 }
 
 module.exports = { DailyCheck, DOC };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/records").Stored} ReadEveningRow */
+/** @typedef {import("./types/records").Stored} ReadMorningCheck */
+/** @typedef {import("./types/records").Stored} ReadPastRow */
+/** @typedef {import("./market/promises").JudgeOut} JudgeOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs: FileDocs, checks?: () => object[], notes?: () => Function[], promises?: () => object[], lastSession: () => string, isTradingDay?: (d: string) => boolean, tell?: (text: string) => unknown, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, ok: boolean, text: string, fix: string }} Shape */

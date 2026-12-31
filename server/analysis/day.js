@@ -20,17 +20,14 @@
 const IST = 5.5 * 3600 * 1000;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PARTS = ["brokerage", "stt", "exchange", "sebi", "gst", "stamp", "dp", "other"]; // "other": a few paise of IPFT and the like, so the heads always add up to the charges
-const PART_LABEL = { brokerage: "Brokerage", stt: "STT / CTT", exchange: "Exchange transaction charges", sebi: "SEBI turnover fee", gst: "GST", stamp: "Stamp duty", dp: "DP charges", other: "Other (IPFT, corrections)" };
+/** @type {Record<string, string>} */ const PART_LABEL = { brokerage: "Brokerage", stt: "STT / CTT", exchange: "Exchange transaction charges", sebi: "SEBI turnover fee", gst: "GST", stamp: "Stamp duty", dp: "DP charges", other: "Other (IPFT, corrections)" };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const sum = (a, f) => a.reduce((s, t) => s + f(t), 0);
-const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const rs = (x) => `${x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
-const signed = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
-const median = (xs) => {
+const { num, r2, r1, clamp } = require("../figures");
+const sum = (/** @type {(string | ARow)[]} */ a, /** @type {(k: string) => number} */ f) => a.reduce((s, t) => s + f(t), 0);
+const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const rs = (/** @type {number} */ x) => `${x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
+const signed = (/** @type {number} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
+const median = (/** @type {number[]} */ xs) => {
   const a = xs.filter(num).sort((p, q) => p - q);
   if (!a.length) return null;
   const m = Math.floor(a.length / 2);
@@ -40,7 +37,7 @@ const median = (xs) => {
 const emptyParts = () => Object.fromEntries(PARTS.map((k) => [k, 0]));
 
 /** Charges as a total and by kind; "statutory" is STT + GST + stamp duty + SEBI fee. */
-function chargeSet(parts) {
+function chargeSet(/** @type {EmptyPartsOut} */ parts) {
   const p = { ...emptyParts(), ...parts };
   const out = Object.fromEntries(PARTS.map((k) => [k, r2(p[k])]));
   out.total = r2(sum(PARTS, (k) => p[k]));
@@ -53,16 +50,16 @@ function chargeSet(parts) {
 
 /**
  * @param closed   the day's closed round trips, oldest exit first (each with entryAt, exitAt, pnl, net, qty, symbol)
- * @param ctx      { avgTrades (usual per day, or null), avgLossDay (usual losing day, or null), openPositions }
- * @returns { good: [...], bad: [...] }  each { id, title, detail, impact? }
+ * @param ctx - { avgTrades (usual per day, or null), avgLossDay (usual losing day, or null), openPositions }
+ * Returns { good: [...], bad: [...] }  each { id, title, detail, impact? }
  */
-function practices(closed, sm, ctx) {
-  const good = [];
-  const bad = [];
+function practices(/** @type {ARow[]} */ closed, /** @type {Summary} */ sm, /** @type {Ctx} */ ctx) {
+  /** @type {{ id: string, title: string, detail: string }[]} */ const good = [];
+  /** @type {BadRow[]} */ const bad = [];
   const n = closed.length;
   if (!n) return { good, bad };
-  const G = (id, title, detail) => good.push({ id, title, detail });
-  const B = (id, title, detail, advice, impact = null) => bad.push({ id, title, detail, advice, impact: r2(impact) });
+  const G = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ detail) => good.push({ id, title, detail });
+  const B = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ detail, /** @type {string} */ advice, /** @type {number | null} */ impact = null) => bad.push({ id, title, detail, advice, impact: r2(impact) });
 
   /* how many trades */
   if (ctx.avgTrades && n >= 6 && n > 1.5 * ctx.avgTrades) B("overtrading", "Overtrading", `${n} trades today against your usual ${r1(ctx.avgTrades)} a day (${Math.round((n / ctx.avgTrades) * 100)}%). More trades means more charges and more chances to be wrong.`, `Set a ceiling of about ${Math.max(3, Math.round(ctx.avgTrades * 1.2))} trades a day and stop when you reach it.`);
@@ -84,7 +81,7 @@ function practices(closed, sm, ctx) {
   }
 
   /* holding time */
-  const hold = (a) => (a.length ? sum(a, (t) => t.holdMin || 0) / a.length : null);
+  const hold = (/** @type {ARow[]} */ a) => (a.length ? sum(a, (t) => t.holdMin || 0) / a.length : null);
   const hw = hold(wins);
   const hl = hold(losses);
   if (hw !== null && hl !== null) {
@@ -104,7 +101,7 @@ function practices(closed, sm, ctx) {
 
   /* revenge: back in within ten minutes of a loss, on the same stock or with a bigger size */
   const byEntry = [...closed].sort((a, b) => a.entryAt - b.entryAt);
-  const revenge = [];
+  /** @type {ARow[]} */ const revenge = [];
   for (const t of byEntry) {
     const prev = closed.filter((p) => p !== t && p.exitAt <= t.entryAt && p.pnl < 0).sort((a, b) => b.exitAt - a.exitAt)[0];
     if (prev && t.entryAt - prev.exitAt <= 10 * 60000 && (t.symbol === prev.symbol || t.qty >= 1.5 * prev.qty)) revenge.push(t);
@@ -116,7 +113,7 @@ function practices(closed, sm, ctx) {
 
   /* the rule: after two losing trades in a row, stop for the day */
   let run = 0;
-  let stopAt = null;
+  /** @type {number | null} */ let stopAt = null;
   for (const t of closed) {
     run = t.pnl < 0 ? run + 1 : 0;
     if (run >= 2) {
@@ -144,7 +141,7 @@ function practices(closed, sm, ctx) {
   else if (sm.grossProfit > 0 && sm.charges.total / sm.grossProfit < 0.1) G("costs", "Costs stayed light", `Charges were ${Math.round((sm.charges.total / sm.grossProfit) * 100)}% of the profit made.`);
 
   /* where the trades piled up */
-  const bySym = new Map();
+  /** @type {Map<string, { symbol: string, trades: number, net: number }>} */ const bySym = new Map();
   for (const t of closed) {
     const g = bySym.get(t.symbol) || { symbol: t.symbol, trades: 0, net: 0 };
     g.trades += 1;
@@ -172,7 +169,7 @@ function practices(closed, sm, ctx) {
 }
 
 /** Process score, 0–100, from the practices: a reminder, not a grade of the result. */
-const scoreOf = (p, n) => (n ? clamp(60 + 8 * Math.min(p.good.length, 5) - 12 * p.bad.length, 0, 100) : null);
+const scoreOf = (/** @type {{ good: { id: string, title: string, detail: string }[], bad: BadRow[] }} */ p, /** @type {number} */ n) => (n ? clamp(60 + 8 * Math.min(p.good.length, 5) - 12 * p.bad.length, 0, 100) : null);
 
 /* ------------------------------------------------------------------------------- the day */
 
@@ -180,13 +177,13 @@ const scoreOf = (p, n) => (n ? clamp(60 + 8 * Math.min(p.good.length, 5) - 12 * 
  * @param date      "YYYY-MM-DD"
  * @param trips     the day's CLOSED round trips: { key, symbol, side, qty, entryAt, exitAt, entryAvg, exitAvg, pnl, charges, parts, net, holdMin, product, intraday }
  * @param funds     the equity margin segment, or null
- * @param market    { niftyChangePct } or null
+ * @param market - { niftyChangePct } or null
  * @param history   earlier days' summaries, for the usual figures
- * @param openPositions  [{ symbol, quantity, product }] at the time of capture, or null when not known
+ * @param openPositions - [{ symbol, quantity, product }] at the time of capture, or null when not known
  * Every figure comes from the trades (Zerodha's fills in the journal) and the broker's readings;
  * nothing is entered by hand.
  */
-function buildDay({ date, trips, funds = null, market = null, history = [], openPositions = null }) {
+function buildDay(/** @type {BuildDayArgs} */ { date, trips, funds = null, market = null, history = [], openPositions = null }) {
   const closed = [...trips].sort((a, b) => a.exitAt - b.exitAt);
   const wins = closed.filter((t) => t.pnl > 0);
   const losses = closed.filter((t) => t.pnl < 0);
@@ -251,8 +248,8 @@ function buildDay({ date, trips, funds = null, market = null, history = [], open
   const pr = practices(closed, sm, ctx);
 
   /* by hour and by stock */
-  const hours = new Map();
-  const syms = new Map();
+  /** @type {Map<string, Hour>} */ const hours = new Map();
+  /** @type {Map<string, SymbolT>} */ const syms = new Map();
   for (const t of closed) {
     const h = clock(t.entryAt).slice(0, 2);
     const a = hours.get(h) || { hour: h, trades: 0, wins: 0, net: 0 };
@@ -270,7 +267,7 @@ function buildDay({ date, trips, funds = null, market = null, history = [], open
   const symsOut = [...syms.values()].sort((a, b) => b.net - a.net).map((s) => ({ ...s, net: r2(s.net) }));
 
   /* why: the day in plain sentences, from the numbers */
-  const why = [];
+  /** @type {string[]} */ const why = [];
   if (nTrades) {
     why.push(`${net >= 0 ? "Net profit" : "Net loss"} of ${rs(Math.abs(net))}: winners made ${rs(grossProfit)}, losers lost ${rs(grossLoss)}, and charges and taxes took ${rs(ch.total)}${ch.total && gross > 0 ? ` (${Math.round((ch.total / gross) * 100)}% of the gross profit)` : ""}.`);
     why.push(`${nWins} of ${nTrades} trades won (${sm.winRatePct}%)${sm.payoff !== null ? `; the average win (${rs(avgWin)}) was ${sm.payoff}× the average loss (${rs(avgLoss)})` : ""}.`);
@@ -290,9 +287,9 @@ function buildDay({ date, trips, funds = null, market = null, history = [], open
   } else why.push("No closed trades were found for this day.");
 
   /* advice: what the bad practices say to do, then what to keep doing */
-  const advice = pr.bad.map((b) => b.advice).filter(Boolean);
+  const advice = pr.bad.map((/** @type {BadRow} */ b) => b.advice).filter(Boolean);
   if (!pr.bad.length && nTrades) advice.push(net >= 0 ? "The process was sound today. Repeat it, with the same size and the same stops." : "A loss with sound process happens. Keep the size and the stops exactly as they are; do not 'fix' what was not broken.");
-  if (pr.good.length && pr.bad.length) advice.push(`Keep doing: ${pr.good.slice(0, 2).map((g) => g.title.toLowerCase()).join("; ")}.`);
+  if (pr.good.length && pr.bad.length) advice.push(`Keep doing: ${pr.good.slice(0, 2).map((/** @type {{ id: string, title: string, detail: string }} */ g) => g.title.toLowerCase()).join("; ")}.`);
 
   return {
     date,
@@ -313,9 +310,9 @@ function buildDay({ date, trips, funds = null, market = null, history = [], open
 
 /* -------------------------------------------------------------------------------- analytics */
 
-const rate = (a, b) => (b ? r1((a / b) * 100) : null);
+const rate = (/** @type {number} */ a, /** @type {number} */ b) => (b ? r1((a / b) * 100) : null);
 
-function totalsOf(days) {
+function totalsOf(/** @type {DayOut[]} */ days) {
   const d = days.filter((x) => x.summary);
   const tot = { days: d.length, trades: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, charges: { ...emptyParts(), total: 0, statutory: 0, brokerAndOther: 0 }, net: 0, other: 0 };
   for (const x of d) {
@@ -386,7 +383,7 @@ function totalsOf(days) {
  * length of days before them for comparison.
  * @param days  stored day reports (any order)
  */
-function analytics(days, { from = null, to = null } = {}) {
+function analytics(/** @type {Day[]} */ days, /** @type {{ from?: string | null, to?: null }} */ { from = null, to = null } = {}) {
   const all = days.filter((d) => d && d.summary).sort((a, b) => (a.date < b.date ? -1 : 1));
   const inRange = all.filter((d) => (!from || d.date >= from) && (!to || d.date <= to));
   const t = totalsOf(inRange);
@@ -412,8 +409,8 @@ function analytics(days, { from = null, to = null } = {}) {
     const tr = sum(win10, (x) => x.summary.trades);
     return { date: d.date, weekday: d.weekday, wins: s.wins, net: s.net, gross: s.gross, grossProfit: s.grossProfit, grossLoss: s.grossLoss, charges: s.charges.total, trades: s.trades, winRatePct: s.winRatePct, cumNet: r2(cum), cumGross: r2(cumGross), drawdown: r2(peak - cum), rollingWinPct: tr ? r1((w / tr) * 100) : null, score: d.score, marginAvailable: d.margin ? d.margin.available : null, netPctOfMargin: s.netPctOfMargin };
   });
-  const group = (rows, keyOf, order) => {
-    const m = new Map();
+  const group = (/** @type {Row[]} */ rows, /** @type {(s: Row) => string} */ keyOf, /** @type {string[]} */ order) => {
+    /** @type {Map<string, Shape>} */ const m = new Map();
     for (const r of rows) {
       const k = keyOf(r);
       const g = m.get(k) || { key: k, days: 0, trades: 0, wins: 0, net: 0, greenDays: 0 };
@@ -429,7 +426,7 @@ function analytics(days, { from = null, to = null } = {}) {
   };
   const weekday = group(series, (s) => s.weekday, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
   // hours: from each day's own buckets
-  const hm = new Map();
+  /** @type {Map<string, Shape>} */ const hm = new Map();
   for (const d of inRange) for (const h of d.hours || []) {
     const g = hm.get(h.hour) || { key: `${h.hour}:00`, trades: 0, wins: 0, net: 0 };
     g.trades += h.trades;
@@ -438,7 +435,7 @@ function analytics(days, { from = null, to = null } = {}) {
     hm.set(h.hour, g);
   }
   const hours = [...hm.values()].sort((a, b) => (a.key < b.key ? -1 : 1)).map((g) => ({ ...g, net: r2(g.net), winRatePct: rate(g.wins, g.trades) }));
-  const sm = new Map();
+  /** @type {Map<string, SymbolT>} */ const sm = new Map();
   for (const d of inRange) for (const s of d.symbols || []) {
     const g = sm.get(s.symbol) || { symbol: s.symbol, trades: 0, wins: 0, net: 0, days: 0 };
     g.trades += s.trades;
@@ -449,8 +446,8 @@ function analytics(days, { from = null, to = null } = {}) {
   }
   const symbols = [...sm.values()].map((g) => ({ ...g, net: r2(g.net), winRatePct: rate(g.wins, g.trades) })).sort((a, b) => b.net - a.net);
   // which practices recur, and what the days that had them netted against the days that did not
-  const pr = (kind) => {
-    const m = new Map();
+  const pr = (/** @type {string} */ kind) => {
+    /** @type {Map<string, Shape2>} */ const m = new Map();
     for (const d of inRange) for (const p of (d.practices && d.practices[kind]) || []) {
       const g = m.get(p.id) || { id: p.id, title: p.title, days: 0, net: 0, impact: 0 };
       g.days += 1;
@@ -460,7 +457,7 @@ function analytics(days, { from = null, to = null } = {}) {
     }
     return [...m.values()]
       .map((g) => {
-        const others = inRange.filter((d) => !((d.practices && d.practices[kind]) || []).some((p) => p.id === g.id));
+        const others = inRange.filter((d) => !((d.practices && d.practices[kind]) || []).some((/** @type {BadRow} */ p) => p.id === g.id));
         return { id: g.id, title: g.title, days: g.days, pctDays: rate(g.days, inRange.length), netOnThoseDays: r2(g.net), avgOnThoseDays: r2(g.net / g.days), avgOnOtherDays: others.length ? r2(sum(others, (d) => d.summary.net) / others.length) : null, impact: r2(g.impact) };
       })
       .sort((a, b) => b.days - a.days);
@@ -483,3 +480,28 @@ function analytics(days, { from = null, to = null } = {}) {
 }
 
 module.exports = { buildDay, analytics, totalsOf, practices, chargeSet, PARTS, WEEKDAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../trading/journal").ChargePartsOut} ChargePartsOut */
+/** @typedef {import("./service").FundsOfOut} FundsOfOut */
+/** @typedef {import("./service").ReadOut} ReadOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildDay>>["trades"]>[number]} DayTrade */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildDay>>["hours"]>[number]} DayHour */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildDay>>["symbols"]>[number]} DaySymbol */
+/** @typedef {{ key?: string, symbol?: string, exchange?: string, side?: string, qty?: number, maxQty?: number, entryAvg?: number, exitAvg?: number, entryAt: string | number, exitAt?: string | number, turnoverBuy?: number, turnoverSell?: number, pnl: number, open?: boolean, intraday?: boolean, product?: string, holdMin?: number, parts?: Parts, charges: number, net: number, date?: string, summary?: Summary, weekday?: string, margin?: null, market?: null, trades?: DayTrade[], hours?: DayHour[], symbols?: DaySymbol[], practices?: { good: { id: string, title: string, detail: string }[], bad: BadRow[] }, score?: number, why?: string[], advice?: string[], edited?: boolean, fills?: number, sources?: string[], orderBrokerage?: number | null, orderShares?: ((string | number)[])[] | null, orders?: number, chargesEst?: number, chargesPub?: number, partsEst?: ChargePartsOut, brokerage?: number, tags?: null, exc?: null, other?: number }} ARow */
+/** @typedef {{ brokerage: number, stt?: number, exchange?: number, sebi?: number, gst?: number, stamp?: number, dp?: number, other?: number, total: number, statutory?: number, brokerAndOther?: number }} Parts */
+/** @typedef {{ trades: number, net: number, wins?: number, losses?: number, flat?: number, winRatePct: number, grossProfit: number, grossLoss: number, gross: number, charges: Parts, other?: number, netPctOfMargin?: number | null, chargesPctOfGross?: number | null, chargesPctOfProfit?: number | null, avgWin: number, avgLoss?: number, payoff?: number | null, profitFactor?: number | null, bestTrade?: number | null, worstTrade?: number | null, avgHoldMin?: number | null, turnover?: number, long?: number, short?: number, intraday?: number, openPositions?: number | null }} Summary */
+/** @typedef {{ id: string, title: string, detail: string, advice?: string, impact?: number | null }} BadRow */
+/** @typedef {NonNullable<ReturnType<typeof emptyParts>>} EmptyPartsOut */
+/** @typedef {{ avgTrades: number | null, avgLossDay: number | null, openPositions: { symbol: string, quantity: number, product: string }[] | null }} Ctx */
+/** @typedef {{ date: string, trips: ARow[], funds?: ReadOut | FundsOfOut | null, market?: MarketService | null, history?: { date: string, summary: Summary }[], openPositions?: unknown[] | null }} BuildDayArgs */
+/** @typedef {{ text: string, rating: number | null, lessons: string[], mood: string }} Notes */
+/** @typedef {NonNullable<ReturnType<typeof buildDay>> & { source?: string, capturedAt?: string, editedAt?: string | null, overrides?: { grossProfit: number, grossLoss: number } | null, formerOverrides?: null, notes?: Notes, ai?: null, readNotes?: unknown[] }} DayOut */
+/** @typedef {{ date: string, weekday: string, summary: Summary, margin: Margin, market: MarketService, trades: ARow[], hours: Hour[], symbols: SymbolT[], practices: { good: { id: string, title: string, detail: string }[], bad: BadRow[] }, score: number, why: string[], advice: string[], edited: boolean, source: string, capturedAt: string, editedAt: string | null, overrides: { grossProfit: number, grossLoss: number } | null, formerOverrides: null, notes: Notes, ai: null, readNotes: unknown[] }} Day */
+/** @typedef {{ available: number, opening: number, used: number, net: number, source: string }} Margin */
+/** @typedef {{ hour: string, trades: number, wins: number, net: number }} Hour */
+/** @typedef {{ symbol: string, trades: number, wins: number, net: number, days: number }} SymbolT */
+/** @typedef {{ date: string, weekday: string, wins: number, net: number, gross: number, grossProfit: number, grossLoss: number, charges: number, trades: number, winRatePct: number, cumNet: number, cumGross: number, drawdown: number, rollingWinPct: number, score: number, marginAvailable: number | null, netPctOfMargin: number | null }} Row */
+/** @typedef {{ key: string, days?: number, trades: number, wins: number, net: number, greenDays: number }} Shape */
+/** @typedef {{ id: string, title: string, days: number, net: number, impact: number }} Shape2 */

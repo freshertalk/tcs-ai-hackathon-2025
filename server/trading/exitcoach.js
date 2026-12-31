@@ -32,23 +32,20 @@ const { breakEvenPct } = require("./exitguard-rules");
 
 const IST = 5.5 * 3600 * 1000;
 const { stepOf, onStep } = require("../market/ticks"); // the step of the stock's price band (30 Dec 2026; it was 5 paise for every stock)
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const rs = (x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
-const pc = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
-const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const { num, clamp, r2, r1 } = require("../figures");
+const rs = (/** @type {number} */ x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+const pc = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
+const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 // When the broker squares off intraday positions on that day (market/session.js): 3:12 PM in a stock with a closing auction
 // (the F&O list) since 3 August 2026, 3:25 PM in the rest; before that the desk counted to 3:15 PM. `cas` = the stock has a
 // closing auction; when that is not known it is assumed to (the earlier time: early is safe, late is the broker's market order).
-const squareOffOf = (ms, cas = true) => squareOffAt(ms, { cas });
+const squareOffOf = (/** @type {number} */ ms, /** @type {boolean} */ cas = true) => squareOffAt(ms, { cas });
 
-const RANK = { hold: 0, tighten: 1, "book-part": 2, "exit-now": 3 };
-const WORD = { hold: "HOLD", tighten: "TIGHTEN", "book-part": "BOOK PART", "exit-now": "EXIT NOW" };
+/** @type {Record<string, number>} */ const RANK = { hold: 0, tighten: 1, "book-part": 2, "exit-now": 3 };
+/** @type {Record<string, string>} */ const WORD = { hold: "HOLD", tighten: "TIGHTEN", "book-part": "BOOK PART", "exit-now": "EXIT NOW" };
 
 /** Wilder's RSI on closes. */
-function rsi(closes, n = 14) {
+function rsi(/** @type {number[]} */ closes, /** @type {number} */ n = 14) {
   if (closes.length < n + 1) return null;
   let up = 0;
   let dn = 0;
@@ -67,7 +64,7 @@ function rsi(closes, n = 14) {
   return dn === 0 ? 100 : 100 - 100 / (1 + up / dn);
 }
 
-function vwapOf(bars) {
+function vwapOf(/** @type {Bar[]} */ bars) {
   let pv = 0;
   let v = 0;
   for (const b of bars) {
@@ -79,27 +76,27 @@ function vwapOf(bars) {
 }
 
 /** What the coach remembers about one position between two looks. */
-function newMemory(pos) {
+function newMemory(/** @type {Pos} */ pos) {
   return { peak: pos.avg, peakAt: pos.entryAt, trough: pos.avg, troughAt: pos.entryAt, trail: null, state: "hold", stateAt: pos.entryAt, seeded: false };
 }
 
 /**
  * One look at one open position.
- * @param pos   { symbol, side: "long" | "short", qty, avg, entryAt (ms), product }
+ * @param pos - { symbol, side: "long" | "short", qty, avg, entryAt (ms), product }
  * @param bars  today's 1-minute bars [{ t (ms), o, h, l, c, v }], oldest first, up to now
- * @param tick  { last, bid, ask, vwap } — the latest price (bid / ask when the book is streamed)
- * @param opts  { now, memory, flow, levels: [{ label, price }], pulse: { score, lean, window: { low, high } },
+ * @param tick - { last, bid, ask, vwap } — the latest price (bid / ask when the book is streamed)
+ * @param opts - { now, memory, flow, levels: [{ label, price }], pulse: { score, lean, window: { low, high } },
  *                tide: { score }, forecast: { score, word, firm }, news: { sentiment, high, title, at },
  *                goal: { state }, liveCall: { side, active }, costPct (default: this order's own charges), bar: { h, l } (a replay's bar) }
- * @returns { state, word, pressure, headline, exit, stop, target, reasons: { exit, hold }, parts, metrics, memory }
+ * Returns { state, word, pressure, headline, exit, stop, target, reasons: { exit, hold }, parts, metrics, memory }
  */
-function coach(pos, bars, tick, opts = {}) {
+function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tick} */ tick, /** @type {Opts} */ opts = {}) {
   const now = opts.now || Date.now();
   const s = pos.side === "short" ? -1 : 1;
   const e = pos.avg;
   const qty = Math.abs(pos.qty);
   const mem = { ...(opts.memory || newMemory(pos)) };
-  const onTick = (x) => onStep(x, pos);
+  const onTick = (/** @type {number} */ x) => onStep(x, pos);
   const since = bars.filter((b) => b.t >= pos.entryAt - 60000 && b.t <= now);
   const last = num(tick && tick.last) ? tick.last : bars.length ? bars[bars.length - 1].c : e;
   const done = bars.filter((b) => b.t <= now - 60000 || opts.bar); // completed bars (in a replay every bar handed in is complete)
@@ -176,9 +173,9 @@ function coach(pos, bars, tick, opts = {}) {
   }
   stop = onTick(stop);
 
-  const parts = [];
-  const hold = [];
-  const add = (id, pts, text) => parts.push({ id, pts, text });
+  /** @type {{ id: string, pts: number, text: string }[]} */ const parts = [];
+  /** @type {string[]} */ const hold = [];
+  const add = (/** @type {string} */ id, /** @type {number} */ pts, /** @type {string} */ text) => parts.push({ id, pts, text });
 
   /* ---- hard exits */
   const stopHit = s * (loNow - stop) <= 0;
@@ -216,7 +213,7 @@ function coach(pos, bars, tick, opts = {}) {
   }
   const rsiNow = rsi(closes.slice(-60));
   if (num(rsiNow) && closes.length >= 20) {
-    const earlier = [];
+    /** @type {(number | null)[]} */ const earlier = [];
     for (let k = 2; k <= 6; k += 1) earlier.push(rsi(closes.slice(-60 - k, -k)));
     const ext = earlier.filter(num);
     if (s > 0 && ext.some((x) => x >= 75) && rsiNow < 65) add("rsi", 8, `Momentum rolled over from overbought (1-minute RSI ${Math.round(Math.max(...ext))} → ${Math.round(rsiNow)}).`);
@@ -294,7 +291,7 @@ function coach(pos, bars, tick, opts = {}) {
   // and only once the pressure is clearly under the line it crossed — no flicker around a threshold
   // 7 Dec 2026: what made it rise is remembered (mem.why), so a word that is being KEPT says why, instead of borrowing a reason
   // to stay ("EXIT NOW — … Holding near its best" read as a contradiction, seen in the simulator after a stop was hit).
-  const whyNow = hard || (parts.slice().sort((a, b) => b.pts - a.pts)[0] || {}).text || "";
+  const whyNow = hard || parts.slice().sort((a, b) => b.pts - a.pts)[0]?.text || "";
   let kept = false;
   if (RANK[state] < RANK[mem.state]) {
     const floor = { tighten: 25, "book-part": 45, "exit-now": gainPct < 0 ? 55 : 70 }[mem.state] || 0;
@@ -325,7 +322,7 @@ function coach(pos, bars, tick, opts = {}) {
   // 30 Dec 2026: a place to take profit is one that pays. The nearest level ahead was named whatever it left: long 50 at ₹1,000 with a
   // pivot at ₹1,000.70, "the next place to take profit" lost ₹18 after charges. Now it is the nearest one past the entry and its costs.
   const floor = e * (1 + (s * (costPct + 0.04)) / 100);
-  const pays = (x) => num(x) && s * (x - floor) >= 0;
+  const pays = (/** @type {number | null} */ x) => num(x) && s * (x - floor) >= 0;
   const goalAt = nearby.find((l) => pays(l.price)) || null;
   const wallStop = wallAhead ? wallAhead.price - s * step : null;
   const atWall = pays(wallStop) && (!goalAt || s * (wallStop - goalAt.price) < 0);
@@ -397,15 +394,15 @@ function coach(pos, bars, tick, opts = {}) {
 /**
  * A finished trade replayed bar by bar: what the coach would have said, minute by minute, from the
  * entry to 3:15 PM (bars only — no order book in the past). Stops at its first EXIT NOW.
- * @returns { changes: [{ at, clock, state, price, why }], exit: { at, clock, price, pnl, why, kind: "signal" | "stop" | "time" } | null }
+ * Returns { changes: [{ at, clock, state, price, why }], exit: { at, clock, price, pnl, why, kind: "signal" | "stop" | "time" } | null }
  */
-function replay(trade, bars, { costPct } = {}) {
+function replay(/** @type {Pos} */ trade, /** @type {Bar[]} */ bars, /** @type {{ costPct: number }} */ { costPct } = {}) {
   const s = trade.side === "short" ? -1 : 1;
   const pos = { symbol: trade.symbol, side: trade.side, qty: trade.qty, avg: trade.entryAvg, entryAt: trade.entryAt, product: "MIS" };
   const sq = squareOffOf(trade.entryAt);
   const day = bars.filter((b) => b.t <= sq).sort((a, b) => a.t - b.t);
   let memory = { ...newMemory(pos), seeded: true };
-  const changes = [];
+  /** @type {Change[]} */ const changes = [];
   let exit = null;
   let state = "hold";
   for (let i = 0; i < day.length; i += 1) {
@@ -427,3 +424,17 @@ function replay(trade, bars, { costPct } = {}) {
 }
 
 module.exports = { coach, replay, newMemory, rsi, squareOffOf, RANK, WORD };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../ai/route").ReplyForecast} ReplyForecast */
+/** @typedef {import("../ai/tradeai").SnapshotLiveCall} SnapshotLiveCall */
+/** @typedef {import("../ai/verdict").DeskVerdictForecast} DeskVerdictForecast */
+/** @typedef {import("../market/flow").BookNowOut} BookNowOut */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {{ symbol: string, side: string, qty: number, avg?: number, entryAt: number, product?: string, exchange?: string, entryAvg?: number }} Pos */
+/** @typedef {{ last: number, bid?: number | null, ask?: number | null, vwap: number | null, volume?: number | null }} Tick */
+/** @typedef {{ now: number, memory: Memory, bar?: Bar, costPct?: undefined, squareOffAt?: number, ownStop?: null, cas?: boolean, flow?: BookNowOut | null, levels?: { label: string, price: number }[], pulse?: Pulse | null, tide?: Tide | null, forecast?: ReplyForecast | DeskVerdictForecast | null, news?: null, goal?: { state: string } | null, liveCall?: SnapshotLiveCall | null }} Opts */
+/** @typedef {{ peak: number, peakAt: number, trough: number, troughAt: number, trail: number | null, state: string, stateAt: number, seeded: boolean, trailKind?: string, why?: string }} Memory */
+/** @typedef {{ score: number, lean: string, call?: string, headline?: string, window?: { low: number, high: number }, low?: number, high?: number }} Pulse */
+/** @typedef {{ score: number, label?: string, summary?: string, factors?: { name: string, reading: string, pts: number, max: number }[], live?: boolean }} Tide */
+/** @typedef {{ at: number, clock: string, state: string, price: number, why: string }} Change */

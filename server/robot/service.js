@@ -48,7 +48,7 @@ const SNAP = require("../market/index-snapshots.json");
 
 const IST = 5.5 * 3600 * 1000;
 const STATE = "robot/state.json";
-const dayName = (d) => `robot/day-${d}.json`;
+const dayName = (/** @type {string} */ d) => `robot/day-${d}.json`;
 const INDEX = "robot/index.json";
 const TRADES = "robot_trades"; // one record per finished paper trade
 const DAYS = "robot_days"; // one record per session: the comparison, the corrections, the AI's note
@@ -67,21 +67,20 @@ const STUDY_DAYS_FIRST = 45; // calendar days of 5-minute history on the first r
 const STUDY_DAYS_DAILY = 9;
 const SESSIONS_TARGET = 15;
 const MAX_SHADOW = 6; // calls its corrections kept out that are followed at one time
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istParts = (ms) => {
+const { num, r2 } = require("../figures");
+const istParts = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), mins: d.getUTCHours() * 60 + d.getUTCMinutes() };
 };
 const { sleep } = require("../heal");
-const msOf = (t) => {
+const msOf = (/** @type {string} */ t) => {
   if (num(t)) return t;
   const x = String(t || "").replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
   return Date.parse(/[+-]\d{2}:\d{2}$|Z$/.test(x) ? x : `${x}+05:30`);
 };
 
 class RobotError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -95,7 +94,7 @@ class PaperRobot {
    * @param actual  async (date) → the trader's trades of that day (the Trade Analysis snapshot's trades)
    * @param ai      the AiService (ai.robotCoach, ai.configured(), ai.playbook), optional
    */
-  constructor({ docs, feed, market = null, actual = null, ai = null, now = () => Date.now(), log = console, isHoliday = () => false, gapMs = 400 }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, feed, market = null, actual = null, ai = null, now = () => Date.now(), log = console, isHoliday = () => false, gapMs = 400 }) {
     this.docs = docs;
     this.feed = feed;
     this.market = market;
@@ -115,7 +114,7 @@ class PaperRobot {
     this._afterBusy = false;
     this._bookCache = null;
     this._skillCache = null;
-    this._lastClosed = {};
+    /** @type {Record<string, number>} */ this._lastClosed = {};
     // the one-year history of the NIFTY 100 and the learning that is built on it, kept current without anyone asking
     this.history = market ? new HistoryStore({ docs, market, universe: () => this.universe(), now: () => this.now(), log, gapMs }) : null;
     this._learnBusy = false;
@@ -144,7 +143,7 @@ class PaperRobot {
     };
   }
 
-  _save(force = true) {
+  _save(/** @type {boolean} */ force = true) {
     if (!force && this.now() - this._saveAt < SAVE_MS) return;
     this._saveAt = this.now();
     this._dirty = false;
@@ -152,21 +151,21 @@ class PaperRobot {
     if (this.rec) this.docs.write(dayName(this.rec.date), this.rec);
   }
 
-  _tbl(name) {
+  _tbl(/** @type {string} */ name) {
     return typeof this.docs.items === "function" ? this.docs.items(name) : [];
   }
 
-  _put(name, list) {
+  _put(/** @type {string} */ name, /** @type {ListRow[]} */ list) {
     if (list.length && typeof this.docs.putItems === "function") this.docs.putItems(name, list);
   }
 
-  _note(text) {
+  _note(/** @type {string} */ text) {
     this.s.log = [{ at: new Date(this.now()).toISOString(), text }, ...this.s.log].slice(0, 60);
     this._dirty = true;
   }
 
   /** Today's flight record, from memory or from the database (a restart in the session keeps it). */
-  _rec(date) {
+  _rec(/** @type {string} */ date) {
     if (this.rec && this.rec.date === date) return this.rec;
     if (this.rec) this.docs.write(dayName(this.rec.date), this.rec);
     const d = this.docs.read(dayName(date), null);
@@ -197,7 +196,7 @@ class PaperRobot {
     return { on: this.s.on, withAi: this.s.withAi, aiReady: Boolean(this.ai && typeof this.ai.configured === "function" && this.ai.configured() && this.ai.robotCoach), capital: this.s.rules.capital, riskPct: this.s.rules.riskPct, since: this.s.since };
   }
 
-  setSettings(p = {}) {
+  setSettings(/** @type {{ on?: boolean, capital?: number, riskPct?: number }} */ p = {}) {
     if (typeof p.on === "boolean") {
       this.s.on = p.on;
       if (p.on && !this.s.since) this.s.since = new Date(this.now()).toISOString();
@@ -224,9 +223,9 @@ class PaperRobot {
 
   /** The rulebook now, against the defaults it started from. */
   rules() {
-    const rows = [];
+    /** @type {Row2[]} */ const rows = [];
     const cur = this.s.rules;
-    const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, `${pre}${k}.`) : [[`${pre}${k}`, v]]));
+    const flat = (/** @type {Shape} */ o, /** @type {string} */ pre = "") => Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, `${pre}${k}.`) : [[`${pre}${k}`, v]]));
     const base = Object.fromEntries(flat(E.DEFAULTS));
     for (const [k, v] of flat(cur)) rows.push({ param: k, value: v, start: base[k] === undefined ? null : base[k], changed: JSON.stringify(v) !== JSON.stringify(base[k]) });
     return { rules: cur, rows, bounds: E.BOUNDS };
@@ -273,15 +272,15 @@ class PaperRobot {
     return null;
   }
 
-  _ctx(now, rec) {
+  _ctx(/** @type {number} */ now, /** @type {RecOut} */ rec) {
     const rules = this.s.rules;
-    const openSymbols = new Set(this.s.open.map((p) => p.symbol));
+    const openSymbols = new Set(this.s.open.map((/** @type {OpenPositionOut} */ p) => p.symbol));
     const today = Object.keys(rec.trades).length + this.s.open.length;
-    const net = Object.values(rec.trades).reduce((a, t) => a + (t.net || 0), 0) + this.s.open.reduce((a, p) => a + this._unreal(p), 0);
+    const net = Object.values(rec.trades).reduce((a, t) => a + (t.net || 0), 0) + this.s.open.reduce((/** @type {number} */ a, /** @type {OpenPositionOut} */ p) => a + this._unreal(p), 0);
     return { now, openSymbols, open: this.s.open.length, today, dayNetPct: (net / rules.capital) * 100, lastClosed: this._lastClosed, date: istParts(now).date, lean: this._lean(), levelEdge: null };
   }
 
-  _unreal(p) {
+  _unreal(/** @type {OpenPositionOut | ReadOpenRow} */ p) {
     const dir = p.side === "long" ? 1 : -1;
     return num(p.last) ? p.realised + dir * (p.last - p.entryAvg) * p.qty : p.realised;
   }
@@ -295,7 +294,7 @@ class PaperRobot {
     }
   }
 
-  _decide(rec, now, d) {
+  _decide(/** @type {RecOut} */ rec, /** @type {number} */ now, /** @type {Shape2} */ d) {
     const key = `${d.symbol}|${d.action}|${d.why}`;
     const last = [...rec.decisions].reverse().find((x) => `${x.symbol}|${x.action}|${x.why}` === key);
     if (last && now - last.at < 10 * 60000) return;
@@ -304,7 +303,7 @@ class PaperRobot {
     this._dirty = true;
   }
 
-  _session(now) {
+  _session(/** @type {number} */ now) {
     const rules = this.s.rules;
     const rec = this._rec(istParts(now).date);
     if (!rec.openedAt) rec.openedAt = new Date(now).toISOString();
@@ -371,7 +370,7 @@ class PaperRobot {
   }
 
   /** The level a pick is entering at, and the Level Book's edge there: { level, edge }, each null when there is none. */
-  _levelAt(pick, book) {
+  _levelAt(/** @type {PickT} */ pick, /** @type {null} */ book) {
     try {
       const d = this.feed.detail ? this.feed.detail(pick.symbol) : null;
       const f = d && d.f ? d.f : null;
@@ -392,7 +391,7 @@ class PaperRobot {
    * 30 Dec 2026: a call that only its own corrections kept out. It is followed to its exit like a trade, on the correction's account and
    * never in the book: what it would have made is the only way to know whether the correction helps (improve.js, CHECK).
    */
-  _followSkipped(pick, rules, ctx, book, now) {
+  _followSkipped(/** @type {PickT} */ pick, /** @type {Shape} */ rules, /** @type {CtxOut} */ ctx, /** @type {null} */ book, /** @type {number} */ now) {
     if (!pick || !pick.eligible || !pick.plan || this.s.shadow.length >= MAX_SHADOW || this.s.shadow.some((p) => p.symbol === pick.symbol)) return;
     const u = I.unfiltered(rules, this.s.corrections);
     if (!u.mine.length || now - ((this._shadowAt || {})[pick.symbol] || 0) < rules.cooldownMin * 60000) return;
@@ -404,9 +403,9 @@ class PaperRobot {
     this._dirty = true;
   }
 
-  _runShadow(now, rules, closeAt = null) {
+  _runShadow(/** @type {number} */ now, /** @type {Shape} */ rules, /** @type {number | null} */ closeAt = null) {
     const today = istParts(now).date;
-    if (this.s.shadow.some((p) => p.date !== today)) this.s.shadow = this.s.shadow.filter((p) => p.date === today); // left by a stop in another session: no price of that day to end it at
+    if (this.s.shadow.some((/** @type {ListRow} */ p) => p.date !== today)) this.s.shadow = this.s.shadow.filter((p) => p.date === today); // left by a stop in another session: no price of that day to end it at
     for (const pos of [...this.s.shadow]) {
       const price = this.feed.priceOf(pos.symbol);
       if (num(price)) pos.last = price;
@@ -414,7 +413,7 @@ class PaperRobot {
       const flip = Boolean(row && row.eligible && row.side && row.side !== pos.side && Math.abs(row.score || 0) >= rules.minScore);
       E.step(pos, num(closeAt) ? pos.last : price, num(closeAt) ? closeAt : now, rules, { flip });
       if (pos.status !== "closed") continue;
-      this.s.shadow = this.s.shadow.filter((p) => p !== pos);
+      this.s.shadow = this.s.shadow.filter((/** @type {ListRow} */ p) => p !== pos);
       this._shadowAt = { ...this._shadowAt, [pos.symbol]: pos.exitAt };
       const netR = E.finish(pos).netR;
       for (const c of this.s.corrections) if (pos.by.includes(c.id)) c.shadow = [...(c.shadow || []), { date: pos.date, symbol: pos.symbol, side: pos.side, netR }].slice(-300);
@@ -422,17 +421,17 @@ class PaperRobot {
     }
   }
 
-  _frame(rec, pos, now) {
+  _frame(/** @type {RecOut} */ rec, /** @type {OpenPositionOut} */ pos, /** @type {number} */ now) {
     pos.frameAt = now;
     (rec.frames[pos.id] || (rec.frames[pos.id] = [])).push([now, pos.last, r2(this._unreal(pos)), pos.score]);
   }
 
   /** A finished position: its figures, the table, the cooldown. */
-  _land(pos, now) {
+  _land(/** @type {OpenPositionOut} */ pos, /** @type {number} */ now) {
     const rec = this._rec(pos.date);
     const t = E.finish(pos);
     t.after = { until: t.exitAt + 45 * 60000, best: null, worst: null };
-    this.s.open = this.s.open.filter((p) => p.id !== pos.id);
+    this.s.open = this.s.open.filter((/** @type {OpenPositionOut} */ p) => p.id !== pos.id);
     rec.trades[t.id] = t;
     this._lastClosed[t.symbol] = t.exitAt;
     this._put(TRADES, [this._flat(t)]);
@@ -441,12 +440,12 @@ class PaperRobot {
     return t;
   }
 
-  _flat(t) {
+  _flat(/** @type {FinishOut} */ t) {
     return { ...t, events: (t.events || []).slice(0, 60), id: t.id };
   }
 
   /** Follow the stocks of trades closed in the last 45 minutes; then settle each trade's class. */
-  _watch(now) {
+  _watch(/** @type {number} */ now) {
     const rec = this.rec;
     if (!rec) return;
     for (const t of Object.values(rec.trades)) {
@@ -463,7 +462,7 @@ class PaperRobot {
   }
 
   /** After 3:31 PM anything still open is out at the last price seen. */
-  _closeOut(now) {
+  _closeOut(/** @type {number} */ now) {
     for (const pos of [...this.s.open]) {
       const price = num(pos.last) ? pos.last : pos.entryAvg;
       E.step(pos, price, Math.max(now, squareOffAt(Date.parse(`${pos.date}T05:00:00Z`))), this.s.rules, {}); // at or after that day's square-off
@@ -486,7 +485,7 @@ class PaperRobot {
 
   /* -------------------------------------------------------------------------- after close */
 
-  async _after(now) {
+  async _after(/** @type {number} */ now) {
     if (this._afterBusy) return;
     const t = istParts(now);
     const date = t.date;
@@ -522,7 +521,7 @@ class PaperRobot {
   }
 
   /** The robot's day against the trader's, kept in the robot_days table. */
-  async compare(date) {
+  async compare(/** @type {string} */ date) {
     const trades = this._tbl(TRADES).filter((t) => t.date === date);
     const rec = this.docs.read(dayName(date), null);
     let actual = [];
@@ -537,7 +536,7 @@ class PaperRobot {
    * Count the robot's mistakes, look at every correction again and put the changes that are proven so far on trial (improve.js);
    * ask the AI to review the day and veto a change if it finds a reason in the data.
    */
-  async improveDay(date, { by = "manual" } = {}) {
+  async improveDay(/** @type {string} */ date, /** @type {{ by?: string }} */ { by = "manual" } = {}) {
     const trades = this._tbl(TRADES);
     const dates = this._tbl(DAYS).map((x) => x.id);
     const today = date;
@@ -553,7 +552,7 @@ class PaperRobot {
     // then the new ones
     const weighed = I.candidates({ trades, rules, corrections: this.s.corrections, dates, barsOf });
     const proposals = I.propose({ weighed, today });
-    this.s.waiting = weighed.filter((x) => !x.ok).map((x) => ({ key: x.key, summary: x.summary, text: x.text }));
+    this.s.waiting = weighed.filter((/** @type {Candidate} */ x) => !x.ok).map((/** @type {Candidate} */ x) => ({ key: x.key, summary: x.summary, text: x.text }));
     let aiNote = null;
     if (this.s.withAi && (!this.ai || !this.ai.guard || this.ai.guard.autoAllowed() || this.ai.guard.clicked()) && this.ai && this.ai.robotCoach && typeof this.ai.configured === "function" && this.ai.configured() && (proposals.length || trades.some((t) => t.date === date))) {
       try {
@@ -563,14 +562,14 @@ class PaperRobot {
       }
     }
     const vetoes = aiNote && !aiNote.failed ? aiNote.vetoes || [] : [];
-    const vetoed = proposals.filter((p) => vetoes.some((v) => v.id === p.id)).map((p) => ({ ...p, status: "vetoed", vetoWhy: (vetoes.find((v) => v.id === p.id) || {}).why || "" }));
+    const vetoed = proposals.filter((p) => vetoes.some((/** @type {{ id: string, why: string }} */ v) => v.id === p.id)).map((p) => ({ ...p, status: "vetoed", vetoWhy: vetoes.find((/** @type {{ id: string, why: string }} */ v) => v.id === p.id)?.why || "" }));
     const trials = proposals.filter((p) => !vetoed.some((v) => v.id === p.id)).map((p) => ({ ...p, status: "trial" }));
     this.s.corrections.push(...trials, ...vetoed);
     this.s.corrections = this.s.corrections.slice(-300);
     this.s.rules = rules;
     const mine = trades.filter((t) => t.date === date);
     const row = this._tbl(DAYS).find((x) => x.id === date) || { id: date, date };
-    this._put(DAYS, [{ ...row, improved: { at: new Date(this.now()).toISOString(), by, applied: applied.map((c) => ({ id: c.id, title: c.title, summary: c.summary, why: c.why })), trials: trials.map((c) => ({ id: c.id, title: c.title, summary: c.summary, why: c.why })), vetoed: vetoed.map((c) => ({ id: c.id, title: c.title, why: c.vetoWhy })), reverted: reverted.map((c) => ({ id: c.id, title: c.title, result: c.result })), ai: aiNote }, summary: { trades: mine.length, net: r2(mine.reduce((a, t) => a + (t.net || 0), 0)), bad: mine.filter((t) => t.outcome && t.outcome.tone === "bad").length } }]);
+    this._put(DAYS, [{ ...row, improved: { at: new Date(this.now()).toISOString(), by, applied: applied.map((/** @type {Shape3} */ c) => ({ id: c.id, title: c.title, summary: c.summary, why: c.why })), trials: trials.map((c) => ({ id: c.id, title: c.title, summary: c.summary, why: c.why })), vetoed: vetoed.map((c) => ({ id: c.id, title: c.title, why: c.vetoWhy })), reverted: reverted.map((c) => ({ id: c.id, title: c.title, result: c.result })), ai: aiNote }, summary: { trades: mine.length, net: r2(mine.reduce((a, t) => a + (t.net || 0), 0)), bad: mine.filter((t) => t.outcome && t.outcome.tone === "bad").length } }]);
     if (aiNote && !aiNote.failed) {
       this.s.notes = [{ date, at: new Date(this.now()).toISOString(), ...aiNote }, ...this.s.notes].slice(0, 30);
     }
@@ -584,7 +583,7 @@ class PaperRobot {
 
   /** (trade) → the stored 5-minute bars of its session, or null: each stock's record is opened once for one evening's look. */
   _barsOf() {
-    const seen = new Map();
+    /** @type {Map<string, unknown>} */ const seen = new Map();
     return (t) => {
       if (!this.history) return null;
       if (!seen.has(t.symbol)) {
@@ -601,16 +600,16 @@ class PaperRobot {
     };
   }
 
-  _coachInput(date, trades, proposals) {
+  _coachInput(/** @type {string} */ date, /** @type {ListRow[]} */ trades, /** @type {ProposeRow[]} */ proposals) {
     const mine = trades.filter((t) => t.date === date);
     const reg = I.register(trades, this.s.corrections, this._tbl(DAYS).map((x) => x.id));
-    const cmp = (this._tbl(DAYS).find((x) => x.id === date) || {}).compare || null;
+    const cmp = this._tbl(DAYS).find((x) => x.id === date)?.compare || null;
     return {
       date,
       rules: this.s.rules,
       today: mine.map((t) => ({ symbol: t.symbol, side: t.side, score: t.score, entry: t.entryClock, exit: t.exitClock, why: t.why, netR: t.netR, net: t.net, peakR: t.peakR, outcome: t.outcome && t.outcome.id, hour: t.hour })),
       recent: { trades: trades.filter((t) => t.date <= date).slice(-80).length, avgR: r2(trades.slice(-80).filter((t) => num(t.netR)).reduce((a, t, _, xs) => a + t.netR / xs.length, 0)) },
-      mistakes: reg.slice(0, 8).map((m) => ({ id: m.id, title: m.title, count: m.count, recent: m.recent, cost: m.cost, state: m.state })),
+      mistakes: reg.slice(0, 8).map((/** @type {Shape4} */ m) => ({ id: m.id, title: m.title, count: m.count, recent: m.recent, cost: m.cost, state: m.state })),
       proposals: proposals.map((p) => ({ id: p.id, title: p.title, change: p.summary, why: p.why, evidence: p.evidence })),
       trialRule: { proposedAfter: T.RULE.found, entersAfter: T.RULE.trial, staysAfter: T.RULE.check, what: "trades and sessions needed; times: how often the gain must exceed its own error" },
       onTrial: this.s.corrections.filter((c) => c.status === "trial").map((c) => ({ id: c.id, summary: c.summary, since: c.date, soFar: (c.result && c.result.text) || "" })),
@@ -624,12 +623,12 @@ class PaperRobot {
     const pb = this.ai && this.ai.playbook;
     if (!pb || typeof pb.setSection !== "function") return;
     const trades = this._tbl(TRADES).filter((t) => num(t.netR));
-    const active = this.s.corrections.filter((c) => c.status === "active" || c.status === "kept").slice(-6);
-    const lines = [];
+    const active = this.s.corrections.filter((/** @type {Shape3} */ c) => c.status === "active" || c.status === "kept").slice(-6);
+    /** @type {string[]} */ const lines = [];
     lines.push(`Paper trades the advisor's calls with play money: ${trades.length} finished, ${trades.length ? r2(trades.reduce((a, t) => a + t.netR, 0) / trades.length) : 0}R a trade after costs.`);
     for (const c of active) lines.push(`- Corrected ${c.date}: ${c.summary} (${c.why})${c.status === "kept" ? " — measured in use, kept" : " — in use, not proven yet"}.`);
-    for (const c of this.s.corrections.filter((x) => x.status === "trial").slice(-3)) lines.push(`- On trial since ${c.date}, not in use: ${c.summary}.`);
-    const rejected = this.s.corrections.filter((c) => c.status === "reverted").slice(-3);
+    for (const c of this.s.corrections.filter((/** @type {Shape3} */ x) => x.status === "trial").slice(-3)) lines.push(`- On trial since ${c.date}, not in use: ${c.summary}.`);
+    const rejected = this.s.corrections.filter((/** @type {Shape3} */ c) => c.status === "reverted").slice(-3);
     for (const c of rejected) lines.push(`- Tried and undone ${c.date}: ${c.summary} — it did not help.`);
     try {
       pb.setSection(SECTION_ROBOT, lines.join("\n"));
@@ -654,7 +653,7 @@ class PaperRobot {
    * Read the NIFTY 100's 5-minute bars, trade every level's first test of every whole session not yet studied,
    * and add the sessions to the Level Book. The first run goes back about 30 sessions.
    */
-  study({ trigger = "manual", days = null, universe = null } = {}) {
+  study(/** @type {{ trigger?: string, days?: number | null, universe?: string[] | null }} */ { trigger = "manual", days = null, universe = null } = {}) {
     if (!this.market) return Promise.reject(new RobotError("The study needs the market connection.", "no_market", 409));
     if (this.job && !this.job.finishedAt) return Promise.reject(new RobotError("The study is already running.", "busy", 409));
     const uni = universe || this.universe();
@@ -671,14 +670,14 @@ class PaperRobot {
       });
   }
 
-  async _study(uni, days) {
+  async _study(/** @type {string[]} */ uni, /** @type {number} */ days) {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const now = this.now();
     // a session studied under another fill rule is studied again (30 Dec 2026: the stop was filled at its own price through a gap)
     const have = new Set(this._tbl(STUDY).filter((r) => r.rule === L.RULE).map((r) => r.id));
     const todayDone = istParts(now).mins >= 15 * 60 + 35;
     const today = istParts(now).date;
-    const bySession = new Map(); // date → { trials: {SYM: [..]}, lasts: {}, own: {} }
+    /** @type {Map<string, BySession>} */ const bySession = new Map(); // date → { trials: {SYM: [..]}, lasts: {}, own: {} }
     const failed = [];
     let bars5 = 0;
     for (const symbol of uni) {
@@ -691,11 +690,11 @@ class PaperRobot {
         if (fromStore) bars = this.history.bars(symbol);
         else {
           const it = await this.market._instrument(symbol);
-          const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(now - days * 86400000), new Date(now)));
-          bars = (raw || []).map((b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((b) => num(b.t));
+          const raw = await this.market._call((/** @type {{ historical: (token: string) => Promise<DayBar[]> }} */ k) => k.historical(it.t, "5minute", new Date(now - days * 86400000), new Date(now)));
+          bars = (raw || []).map((/** @type {DayBar} */ b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((/** @type {Bar} */ b) => num(b.t));
         }
         bars5 += bars.length;
-        const byDate = new Map();
+        /** @type {Map<string, Bar[]>} */ const byDate = new Map();
         for (const b of bars) {
           const d = istParts(b.t).date;
           (byDate.get(d) || byDate.set(d, []).get(d)).push(b);
@@ -721,7 +720,7 @@ class PaperRobot {
       if (fromStore) await new Promise((r) => setImmediate(r)); // let the server breathe between stocks
       else if (this.gapMs) await sleep(this.gapMs);
     }
-    const rows = [];
+    /** @type {ListRow[]} */ const rows = [];
     for (const [date, slot] of bySession) {
       if (Object.keys(slot.trials).length < Math.min(10, Math.ceil(uni.length / 2))) continue; // a day most stocks lack is not a session
       const agg = L.aggregate(slot.trials);
@@ -750,7 +749,7 @@ class PaperRobot {
     const rows = Object.entries(book.pooled)
       .filter(([, v]) => v[0] >= L.MIN_POOLED)
       .map(([k, v]) => ({ k, n: v[0], hit: Math.round((v[1] / v[0]) * 100), avg: v[2] / v[0] }));
-    const name = (k) => {
+    const name = (/** @type {string} */ k) => {
       const [kind, play, side] = k.split("|");
       return `${L.KINDS[kind]} ${play === "bounce" ? "holds" : "breaks"} (${side})`;
     };
@@ -795,7 +794,7 @@ class PaperRobot {
    * the Level Book and the predictor are rebuilt from every stored session and the learning points saved.
    * Never in the half hour the scanner fills its buffer; in the session only a few stocks at a time.
    */
-  _learnAuto(now) {
+  _learnAuto(/** @type {number} */ now) {
     if (this._learnBusy || !this.history || !this._connected()) return;
     // 8 Dec 2026: the owner's hours (set by the app, market/hours.js): no history download or relearning in market hours
     if (typeof this.heavyHold === "function" && this.heavyHold(now)) return;
@@ -836,9 +835,9 @@ class PaperRobot {
     if (!this.history) return null;
     // 30 Dec 2026: one stock at a time, the server breathing in between. A year of all hundred used to be opened, held and worked
     // through in one go: some seconds in which nothing else was answered.
-    const samples = [];
+    /** @type {Sample[]} */ const samples = [];
     const latest = {};
-    let lastDate = null;
+    /** @type {string | null} */ let lastDate = null;
     let stocks = 0;
     for (const sym of this.universe()) {
       if (!this.history.record(sym)) continue;
@@ -878,7 +877,7 @@ class PaperRobot {
   }
 
   /** What the predictor has found, in plain words, for the trading-skills file every AI feature reads. */
-  _predLessons(doc) {
+  _predLessons(/** @type {Doc} */ doc) {
     const pb = this.ai && this.ai.playbook;
     if (!pb || typeof pb.setSection !== "function") return;
     const top = doc.points.filter((p) => p.kind === "market").slice(0, 4).map((p) => `- ${p.text}`);
@@ -891,7 +890,7 @@ class PaperRobot {
   }
 
   /** The tag a trade carries for the predictor's ranking of its stock for the day (rank, chance, side). */
-  _pickOf(symbol) {
+  _pickOf(/** @type {string} */ symbol) {
     const d = this.docs.read(PRED, null);
     if (!d) return null;
     if (this._picksSeen !== d.at) {
@@ -908,13 +907,19 @@ class PaperRobot {
     return this.historyView();
   }
 
-  /** The year of history: how much is stored, how current it is, and whether the learning is running. */
+  /**
+   * The year of history: how much is stored, how current it is, and whether the learning is running.
+   * @returns {HistoryViewResult}
+   */
   historyView() {
     if (!this.history) return { available: false, reason: "The history needs the market connection." };
     return { available: true, ...this.history.status(), learned: this.s.learned || null, busy: this._learnBusy, connected: this._connected() };
   }
 
-  /** The predictor's page: the ranked stocks for the next session with their best levels, the points, the skill. */
+  /**
+   * The predictor's page: the ranked stocks for the next session with their best levels, the points, the skill.
+   * @returns {Doc}
+   */
   predictor() {
     const d = this.docs.read(PRED, null);
     const history = this.historyView();
@@ -922,14 +927,14 @@ class PaperRobot {
     const study = this._tbl(STUDY).sort((a, b) => (a.date < b.date ? -1 : 1));
     const book = study.length >= L.MIN_SESSIONS ? L.buildBook(study) : null;
     const own = study.length ? study[study.length - 1].own : {};
-    const picks = (d.picks || []).map((p) => ({ ...p, levels: book && own[p.symbol] ? L.suggestFor(book, p.symbol, own[p.symbol], { top: 2 }) : [] }));
+    const picks = (d.picks || []).map((/** @type {ReadPick} */ p) => ({ ...p, levels: book && own[p.symbol] ? L.suggestFor(book, p.symbol, own[p.symbol], { top: 2 }) : [] }));
     const { counts, ...rest } = d;
     return { available: true, ...rest, picks, graduated: d.summary.state === "graduated", base: counts.g.n ? Math.round((counts.g.k / counts.g.n) * 100) : null, history };
   }
 
   /* --------------------------------------------------------------------------- the views */
 
-  _row(p) {
+  _row(/** @type {OpenPositionOut | ReadOpenRow} */ p) {
     const dir = p.side === "long" ? 1 : -1;
     const last = num(p.last) ? p.last : p.entryAvg;
     const pnl = r2(this._unreal(p));
@@ -942,8 +947,8 @@ class PaperRobot {
     const date = istParts(now).date;
     const rec = this.rec && this.rec.date === date ? this.rec : this.docs.read(dayName(date), null) || { date, trades: {}, decisions: [], frames: {} };
     const closed = Object.values(rec.trades).sort((a, b) => b.exitAt - a.exitAt);
-    const open = this.s.open.map((p) => this._row(p));
-    const net = closed.reduce((a, t) => a + (t.net || 0), 0) + open.reduce((a, p) => a + p.pnl, 0);
+    const open = this.s.open.map((/** @type {OpenPositionOut | ReadOpenRow} */ p) => this._row(p));
+    const net = closed.reduce((a, t) => a + (t.net || 0), 0) + open.reduce((/** @type {number} */ a, /** @type {RowOut} */ p) => a + p.pnl, 0);
     const wins = closed.filter((t) => t.net > 0).length;
     return {
       at: new Date(now).toISOString(),
@@ -959,8 +964,11 @@ class PaperRobot {
     };
   }
 
-  /** One day's flight record: every trade with its frames and events, and every decision. */
-  day(date) {
+  /**
+   * One day's flight record: every trade with its frames and events, and every decision.
+   * @returns {DayResult}
+   */
+  day(/** @type {string} */ date) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new RobotError("That is not a valid date (use YYYY-MM-DD).");
     const d = this.rec && this.rec.date === date ? this.rec : this.docs.read(dayName(date), null);
     if (!d) return { available: false, date, reason: "The robot recorded nothing on that day (it records while Zerodha is connected in market hours)." };
@@ -975,7 +983,7 @@ class PaperRobot {
     return ix.days
       .slice()
       .reverse()
-      .map((date) => {
+      .map((/** @type {string} */ date) => {
         const mine = trades.filter((t) => t.date === date);
         const r = rows.get(date) || {};
         const open = this.s.open.filter((p) => p.date === date).length;
@@ -983,8 +991,11 @@ class PaperRobot {
       });
   }
 
-  /** The comparison of a day, worked out if it has not been (or when asked again). */
-  async comparison(date, { refresh = false } = {}) {
+  /**
+   * The comparison of a day, worked out if it has not been (or when asked again).
+   * @returns {Promise<Compare>}
+   */
+  async comparison(/** @type {string} */ date, /** @type {{ refresh?: boolean }} */ { refresh = false } = {}) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new RobotError("That is not a valid date (use YYYY-MM-DD).");
     const row = this._tbl(DAYS).find((x) => x.id === date);
     if (row && row.compare && !refresh) return { ...row.compare, comparedAt: row.comparedAt };
@@ -1002,7 +1013,7 @@ class PaperRobot {
    * Level Book and the robot's note for the AI all ask for it, and each used to work it out again (31 Dec 2026: 4.5 s
    * with every page and price waiting, each time). Nothing that reads it changes it.
    */
-  _skill(study) {
+  _skill(/** @type {ListRow[]} */ study) {
     const end = study.length ? study[study.length - 1] : null;
     const key = `${L.RULE}|${study.length}|${study.length ? study[0].date : ""}|${end ? end.date : ""}|${end ? end.at || "" : ""}`;
     if (!this._skillCache || this._skillCache.key !== key) this._skillCache = { key, series: L.skillSeries(study) };
@@ -1021,7 +1032,7 @@ class PaperRobot {
       sessions: dates.length,
       curve: I.progress(trades),
       mistakes: I.register(trades, this.s.corrections, dates),
-      corrections: this.s.corrections.slice().reverse().slice(0, 40).map(({ shadow, ...c }) => c),
+      corrections: this.s.corrections.slice().reverse().slice(0, 40).map((/** @type {{ shadow?: unknown[] }} */ { shadow, ...c }) => c),
       waiting: this.s.waiting,
       rules: this.rules(),
       notes: this.s.notes.slice(0, 5),
@@ -1031,8 +1042,11 @@ class PaperRobot {
     };
   }
 
-  /** The Level Book: the best levels for the next session, one stock's levels, and the record by kind of level. */
-  levels({ symbol = null, limit = 40 } = {}) {
+  /**
+   * The Level Book: the best levels for the next session, one stock's levels, and the record by kind of level.
+   * @returns {LevelsResult}
+   */
+  levels(/** @type {{ symbol?: string | null, limit?: number }} */ { symbol = null, limit = 40 } = {}) {
     const study = this._tbl(STUDY).sort((a, b) => (a.date < b.date ? -1 : 1));
     if (!study.length) return { available: false, reason: "Not studied yet: the robot reads the NIFTY 100's 5-minute bars each weekday evening from 4 PM while Zerodha is connected, or press Study now.", job: this.job ? { ...this.job } : null };
     const book = L.buildBook(study);
@@ -1080,3 +1094,89 @@ class PaperRobot {
 const DEFAULT_RISK = () => E.DEFAULTS.riskPct;
 
 module.exports = { PaperRobot, RobotError };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/records").Stored} ReadOpenRow */
+/** @typedef {import("../types/records").Stored} ReadPickLast */
+/** @typedef {import("../types/records").Stored} ReadPick */
+/** @typedef {import("../types/records").Stored} ReadSummary */
+/** @typedef {import("../market/analyze").DrawdownOut} DrawdownOut */
+/** @typedef {import("../market/analyze").LevelsOut} LevelsOut */
+/** @typedef {import("../market/analyze").RelativeStrengthOut} RelativeStrengthOut */
+/** @typedef {import("../market/analyze").ReturnsTableOut} ReturnsTableOut */
+/** @typedef {import("../market/analyze").SetupsTodayRow} SetupsTodayRow */
+/** @typedef {import("../market/situation").ForAiCheck} ForAiCheck */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./compare").NormOut2} NormOut2 */
+/** @typedef {import("./engine").FinishOut} FinishOut */
+/** @typedef {import("./engine").FinishPeak} FinishPeak */
+/** @typedef {import("./engine").FinishTrough} FinishTrough */
+/** @typedef {import("./engine").OpenPositionOut} OpenPositionOut */
+/** @typedef {import("./engine").OpenPositionPeak} OpenPositionPeak */
+/** @typedef {import("./engine").OpenPositionTrough} OpenPositionTrough */
+/** @typedef {import("./history").StatusJob} StatusJob */
+/** @typedef {import("./improve").CandidateEvidence} CandidateEvidence */
+/** @typedef {import("./improve").Candidate} Candidate */
+/** @typedef {import("./improve").ProposeRow} ProposeRow */
+/** @typedef {import("./levels").GraduationOut} GraduationOut */
+/** @typedef {import("./levels").SuggestForRow} SuggestForRow */
+/** @typedef {import("./predict").NewCountsOut} NewCountsOut */
+/** @typedef {import("./predict").SkillOut} SkillOut */
+/** @typedef {NonNullable<ReturnType<PaperRobot["_ctx"]>>} CtxOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<PaperRobot["_levelAt"]>>["level"]>} LevelAtLevel */
+/** @typedef {{ live: () => boolean, picks: () => unknown, rowOf: (s: unknown) => unknown, priceOf: (s: unknown) => unknown, detail: (s: unknown) => unknown, lean: () => unknown }} Feed */
+/** @typedef {{ symbol: string, source: string, barInProgress: boolean, enoughData: boolean, bars: number, fullHistory: boolean, asOf: string, firstBar: string, price: Price, score: { value: number, label: string, points: number, max: number, factors: Factor[] }, cautions: string[], indicators: Indicators, levels: LevelsOut, setups: SetupsTodayRow[], bearish: unknown[], patterns: { name: string, bias: string, note: string }[], returns: ReturnsTableOut, yearly: { year: number, returnPct: number, partial: boolean }[], drawdown: DrawdownOut, volatilityPct: number, liquidity: { avgTurnoverCr: number, avgVolume20: number }, relative: RelativeStrengthOut | null, chart: Chart }} Analysis */
+/** @typedef {{ last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number }} Price */
+/** @typedef {{ group: string, name: string, value: string | number, reading: string, points: number, max: number }} Factor */
+/** @typedef {{ rsi14: number, rsi2: number, macd: number, macdSignal: number, macdHist: number, adx: number, plusDI: number, minusDI: number, stochK: number, stochD: number, atr14: number, atrPct: number, bbUpper: number, bbMid: number, bbLower: number, bbWidthPct: number, bbPctB: number, supertrend: number, supertrendDir: number, roc20: number, relVolume: number, avgVolume20: number, high20: number, low20: number, high55: number }} Indicators */
+/** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
+/** @typedef {{ docs: FileDocs, feed: Feed, market?: MarketService | null, actual?: ((date: string) => Promise<unknown>) | null, ai?: AiService | null, now?: () => number, log?: Log, isHoliday?: () => boolean, gapMs?: number }} ConstructorArgs */
+/** @typedef {{ id: string, date: string, rule?: number, source?: string, at?: string, stocks?: number, tests?: number, pooled?: Record<string, number[]>, stock?: Record<string, Record<string, number[]>>, lasts?: Record<string, Last>, own?: Record<string, Last>, compare?: Compare, comparedAt?: string, improved?: Improved, summary?: { trades: number, net: number, bad: number }, symbol?: string, side?: string, qty?: number, qty0?: number, entryAt?: number, entryClock?: string, entryAvg?: number, stop?: number, stop0?: number, t1?: number, t2?: number, risk?: number, riskRs?: number, score?: number, agree?: number, why?: string | string[], knowledge?: Knowledge | null, aiKept?: null, lean?: number, level?: Level | null, nextLevel?: { name: string, roomR: number }, hour?: number, midday?: boolean, realised?: number, exits?: Exit[], peak?: OpenPositionPeak | FinishPeak, trough?: FinishTrough | OpenPositionTrough, t1Hit?: boolean, beDone?: boolean, trailLogged?: number, events?: (FlatEvent | RowEvent)[], status?: string, last?: number, dayPick?: null, frameAt?: number, exitAt?: number, exitClock?: string, exitAvg?: number, pnl?: number, charges?: number, net?: number, netR?: number, peakR?: number, peakPnl?: number, peakPct?: number, holdMin?: number, outcome?: Outcome, after?: After, by?: string[], frames?: number[][] }} ListRow */
+/** @typedef {{ h: number, l: number, c: number, atr5: number }} Last */
+/** @typedef {{ date: string, available: boolean, you: You, robot: You, gap: number, pairs: Pair[], robotOnly: RobotOnlyRow[], youOnly: RobotOnlyRow[], habits: (string | Habit)[], lessons: string[], sample: string, comparedAt?: string }} Compare */
+/** @typedef {{ trades: number, net: number, wins: number, winPct: number | null, leftOnTable: number, efficiency: number | null }} You */
+/** @typedef {{ symbol: string, side: string, you: NormOut2, robot: NormOut2, youLaterMin: number, entryEdgePct: number, exitEdgePct: number, netDiff: number, better: string }} Pair */
+/** @typedef {{ who: string, key: string, symbol: string, side: string, qty?: number, entryAt: number, exitAt: number, entryClock?: string, exitClock?: string, entryAvg: number, exitAvg: number, net: number, pnl: number, peakClock: string | null, peakPnl: number | null, leftOnTable: number | null, efficiency: number | null, outcome: { id: string, name: string, tone: string }, flags: string[], why: string | null, reason?: string }} RobotOnlyRow */
+/** @typedef {{ id: string, title: string, onThisStock?: number, ever?: number, count?: number, upTo?: number, repeat?: boolean }} Habit */
+/** @typedef {{ at: string, by: string, applied: AppliedRow[], trials: AppliedRow[], vetoed: { id: string, title: string, why: string }[], reverted: unknown[], ai: Ai | null }} Improved */
+/** @typedef {{ id: string, title: string, summary: string, why: string }} AppliedRow */
+/** @typedef {{ review: string, vetoes: { id: string, why: string }[], lessons: string[], watch: unknown[] }} Ai */
+/** @typedef {{ vote?: number | null, cautions?: number, notes?: { id: string, topic: string, title: string, stance: string, side: string, text: string }[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules: string[] }} Knowledge */
+/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
+/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
+/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {{ kind: string, name: string, play: string, level: number, ev: null, hit: null, n: number | null }} Level */
+/** @typedef {{ at: number, clock: string, price: number, qty?: number, why?: string, kind?: string, text?: string }} Exit */
+/** @typedef {NonNullable<NonNullable<ReturnType<PaperRobot["_flat"]>>["events"]>[number]} FlatEvent */
+/** @typedef {NonNullable<NonNullable<ReturnType<PaperRobot["_row"]>>["events"]>[number]} RowEvent */
+/** @typedef {{ id: string, name: string, tone: string, text?: string }} Outcome */
+/** @typedef {{ until: number, best: { price: number, at: number } | null, worst: { price: number, at: number } | null, done?: boolean }} After */
+/** @typedef {{ capital?: number, riskPct?: number, minScore?: number, minAgree?: number, maxOpen?: number, maxTradesDay?: number, entryFrom?: number, entryTo?: number, middayExtra?: number, minRoomR?: number, maxCostR?: number, giveBackPct?: number, t1Share?: number, beR?: number, trailR?: number, maxHoldMin?: number, slipPct?: number, dayStopPct?: number, cooldownMin?: number, maxPositionPct?: number, minLevelEdge?: number, respectAi?: boolean, requireMarket?: boolean, sideBump?: { long: number, short: number }, blockHours?: number[], blockSymbols?: Record<string, never>, long?: number, short?: number }} Shape */
+/** @typedef {NonNullable<ReturnType<PaperRobot["_rec"]>>} RecOut */
+/** @typedef {{ symbol: string, side: string, action: string, why: string, score: number }} Shape2 */
+/** @typedef {{ symbol: string, side: string, eligible: boolean, score: number, agree: number, plan: Plan, reasons: { text: string }[], ai: null }} PickT */
+/** @typedef {{ side: string, entry: number, stop: number, t1: number, t2: number, risk: number, level: { name: string, roomR: number } }} Plan */
+/** @typedef {{ key: string, touch: string, title: string, summary: string, changes: { op: string, param: string, to: number }[], why: string, cost: number, evidence: CandidateEvidence, v: number, date: string, status: string, id: string, checkedAt?: string, result: Result, vetoWhy?: string }} Shape3 */
+/** @typedef {{ n: number, sessions: number, avgR: number, text: string }} Result */
+/** @typedef {{ id: string, title: string, text: string, count: number, recent: number, cost: number, firstSeen: string, lastSeen: string, daysSince: number, state: string, correction: null, after: number, avgR?: number }} Shape4 */
+/** @typedef {{ ver?: number, at?: string, lastDate?: string, nextDate?: string, stocks?: number, samples?: number, counts?: NewCountsOut, series?: Sery[], summary?: ReadSummary | SkillOut, picks?: PickT2[], points?: Point[], gone?: string[], available?: boolean, reason?: string, history?: HistoryViewResult, graduated?: boolean, base?: number }} Doc */
+/** @typedef {{ date: string, stocks: number, base: number, top: number, lift: number, dirCalls: number, dirHits: number }} Sery */
+/** @typedef {{ rank: number, symbol: string, p: number, base: number, lift: number, pUp: number, side: string, stockRate: number, stockN: number, avgRangePct: number, targetPct: number, why: string[], last: ReadPickLast, levels: SuggestForRow[] }} PickT2 */
+/** @typedef {{ id: string, kind: string, text: string, n: number, lift: number, firstSeen: string, state: string, symbol?: string }} Point */
+/** @typedef {{ available: boolean, stocks?: number, expected?: number, current?: number, deep?: number, sessions?: number, bars?: number, kb?: number, from?: string | null, to?: string | null, fullTo?: string | null, asOf?: string, complete?: boolean, upToDate?: boolean, membership?: string, again?: number, jumps?: number, running?: boolean, job?: StatusJob | null, error?: string, learned?: { at: string, to?: string } | null, busy?: boolean, connected?: boolean, reason?: string }} HistoryViewResult */
+/** @typedef {NonNullable<ReturnType<PaperRobot["_row"]>>} RowOut */
+/** @typedef {{ param: string, value: number | boolean | number[], start: number | boolean | number[], changed: boolean }} Row2 */
+/** @typedef {{ k: string, p: string, s: string, m: number, r: number, why: string }} TrialRow */
+/** @typedef {{ trials: Record<string, TrialRow[]>, lasts: Record<string, Last>, own: Record<string, Last> }} BySession */
+/** @typedef {{ date: string, symbol: string, f: Shape5, avgRange: number, clean: number, dir: string | null, hiIdx: number, loIdx: number, n: number }} Sample */
+/** @typedef {{ prev: string, loc: string, range: string, trend: string, dow: string }} Shape5 */
+/** @typedef {{ available: boolean, date: string, trades: ListRow[], decisions: BoardDecision[], reason?: undefined }} DayResult */
+/** @typedef {NonNullable<NonNullable<ReturnType<PaperRobot["board"]>>["decisions"]>[number]} BoardDecision */
+/** @typedef {{ available: boolean, gated: boolean, minSessions: number, provisional: boolean, basedOn: string, sessions: number, from: string, to: string, graduation: GraduationOut, forSession: string, rows: SuggestForRow[], kinds: Kind[], symbol: string | null, stock: { own: Last, records: Kind[] } | null, symbols: string[], job: Job, reason?: undefined }} LevelsResult */
+/** @typedef {{ key: string, kind?: string, name?: string, play?: string, side?: string, n: number, hitPct: number, avgR: number }} Kind */
+/** @typedef {{ trigger: string, total: number, done: number, current: string, error: string, startedAt: string, finishedAt: string, sessions: number, backfill: boolean, failed: number }} Job */

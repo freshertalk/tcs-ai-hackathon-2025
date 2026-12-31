@@ -29,21 +29,20 @@ const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "Ju
 const ELECTIONS = [1996, 1998, 1999, 2004, 2009, 2014, 2019, 2024];
 const MODEL = "desk-v1";
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const mean = (xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
-const median = (xs) => {
+const { num, z2: r2 } = require("../figures");
+const mean = (/** @type {number[]} */ xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
+const median = (/** @type {number[]} */ xs) => {
   if (!xs.length) return null;
   const s = xs.slice().sort((a, b) => a - b);
   const k = Math.floor(s.length / 2);
   return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
 };
-const std = (xs) => {
+const std = (/** @type {number[]} */ xs) => {
   if (xs.length < 2) return null;
   const m = mean(xs);
   return Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1));
 };
-const quantile = (xs, q) => {
+const quantile = (/** @type {number[]} */ xs, /** @type {number} */ q) => {
   if (!xs.length) return null;
   const s = xs.slice().sort((a, b) => a - b);
   const p = (s.length - 1) * q;
@@ -52,26 +51,26 @@ const quantile = (xs, q) => {
   return s[lo] + (s[hi] - s[lo]) * (p - lo);
 };
 /** The mean without the single best and worst case once there are six or more: one wild year does not set the month's character. */
-const trimmed = (xs) => {
+const trimmed = (/** @type {number[]} */ xs) => {
   if (xs.length < 6) return mean(xs);
   const s = xs.slice().sort((a, b) => a - b);
   return mean(s.slice(1, -1));
 };
-const pctOf = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
-const cases = (n, word = "case") => `${n} ${word}${n === 1 ? "" : "s"}`;
-const share = (n, of) => (of ? Math.round((n / of) * 100) : null);
-const sign = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
+const pctOf = (/** @type {number} */ a, /** @type {number} */ b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
+const cases = (/** @type {number} */ n, /** @type {string} */ word = "case") => `${n} ${word}${n === 1 ? "" : "s"}`;
+const share = (/** @type {number} */ n, /** @type {number} */ of) => (of ? Math.round((n / of) * 100) : null);
+const sign = (/** @type {number} */ x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
 /** The normal distribution's cumulative function (Abramowitz–Stegun 26.2.17). */
-function phi(z) {
+function phi(/** @type {number} */ z) {
   const t = 1 / (1 + 0.2316419 * Math.abs(z));
   const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
   const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
   return z >= 0 ? 1 - p : p;
 }
-const monthKey = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
-const labelOf = (key) => (key.length === 4 ? key : `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`);
+const monthKey = (/** @type {number} */ y, /** @type {number} */ m) => `${y}-${String(m).padStart(2, "0")}`;
+const labelOf = (/** @type {string} */ key) => (key.length === 4 ? key : `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`);
 /** Weekdays from one date to another, both included (exchange holidays are not known here: a close estimate). */
-function weekdays(fromIso, toIso) {
+function weekdays(/** @type {string} */ fromIso, /** @type {string} */ toIso) {
   let n = 0;
   for (let t = Date.parse(`${fromIso}T00:00:00Z`), end = Date.parse(`${toIso}T00:00:00Z`); t <= end; t += 86400000) {
     const d = new Date(t).getUTCDay();
@@ -79,12 +78,12 @@ function weekdays(fromIso, toIso) {
   }
   return n;
 }
-const lastDayOf = (y, m) => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-const nextDay = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+const lastDayOf = (/** @type {number} */ y, /** @type {number} */ m) => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+const nextDay = (/** @type {string} */ iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
 /** Candles in one shape: [{ d: "YYYY-MM-DD", o, h, l, c }], oldest first, one per day. */
-function normalize(candles) {
-  const by = new Map();
+function normalize(/** @type {Candle[]} */ candles) {
+  /** @type {Map<string, Candle>} */ const by = new Map();
   for (const x of candles || []) {
     const c = Array.isArray(x) ? { d: x[0], o: x[1], h: x[2], l: x[3], c: x[4] } : { d: x.d || x.t, o: x.o, h: x.h, l: x.l, c: x.c };
     const d = String(c.d || "").slice(0, 10);
@@ -97,10 +96,10 @@ function normalize(candles) {
 
 /* ======================================================================== the past */
 
-function periodOf(days, ref) {
+function periodOf(/** @type {Candle[]} */ days, /** @type {number | null} */ ref) {
   let high = -Infinity;
   let low = Infinity;
-  const ranges = [];
+  /** @type {number[]} */ const ranges = [];
   for (const x of days) {
     high = Math.max(high, x.h);
     low = Math.min(low, x.l);
@@ -129,19 +128,19 @@ function periodOf(days, ref) {
 
 /**
  * Every month. @param today "YYYY-MM-DD" — the month it falls in (and any later) is marked partial
- * @returns [{ key, y, m, open, high, low, close, prevClose, chg, pct, upExcPct, downExcPct, rangePct, dayRangePct, days, first, last, partial }]
+ * Returns [{ key, y, m, open, high, low, close, prevClose, chg, pct, upExcPct, downExcPct, rangePct, dayRangePct, days, first, last, partial }]
  */
-function monthsOf(daily, { today } = {}) {
+function monthsOf(/** @type {Candle[]} */ daily, /** @type {{ today: string }} */ { today } = {}) {
   const d = normalize(daily);
   for (let i = 0; i < d.length; i += 1) d[i].pc = i ? d[i - 1].c : null;
-  const groups = new Map();
+  /** @type {Map<string, Candle[]>} */ const groups = new Map();
   for (const x of d) {
     const k = x.d.slice(0, 7);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(x);
   }
   const tk = String(today || "").slice(0, 7);
-  const out = [];
+  /** @type {Month[]} */ const out = [];
   let prev = null;
   for (const [key, days] of groups) {
     const p = periodOf(days, prev);
@@ -152,17 +151,17 @@ function monthsOf(daily, { today } = {}) {
 }
 
 /** Every year, with its up and down months, its best and worst month and the deepest fall from a high inside it. */
-function yearsOf(daily, months, { today } = {}) {
+function yearsOf(/** @type {Candle[]} */ daily, /** @type {Month[]} */ months, /** @type {{ today: string }} */ { today } = {}) {
   const d = normalize(daily);
   for (let i = 0; i < d.length; i += 1) d[i].pc = i ? d[i - 1].c : null;
-  const groups = new Map();
+  /** @type {Map<string, Candle[]>} */ const groups = new Map();
   for (const x of d) {
     const k = x.d.slice(0, 4);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(x);
   }
   const ty = String(today || "").slice(0, 4);
-  const out = [];
+  /** @type {Month[]} */ const out = [];
   let prev = null;
   for (const [key, days] of groups) {
     const p = periodOf(days, prev);
@@ -194,23 +193,23 @@ function yearsOf(daily, months, { today } = {}) {
   return out;
 }
 
-const complete = (rows) => rows.filter((x) => !x.partial && num(x.prevClose) && num(x.pct));
+const complete = (/** @type {Month[]} */ rows) => rows.filter((x) => !x.partial && num(x.prevClose) && num(x.pct));
 
-const pick = (rows, dir) => {
+const pick = (/** @type {Month[]} */ rows, /** @type {number} */ dir) => {
   if (!rows.length) return null;
   const x = rows.reduce((a, b) => (dir * b.pct > dir * a.pct ? b : a));
   return { y: x.y, pct: x.pct, chg: x.chg };
 };
 
 /** One set of moves summarised. */
-function summary(rows) {
+function summary(/** @type {Month[]} */ rows) {
   const p = rows.map((x) => x.pct);
   const up = rows.filter((x) => x.pct > 0).length;
   return { n: rows.length, up, down: rows.filter((x) => x.pct < 0).length, winRate: share(up, rows.length), avgPct: r2(mean(p)), medianPct: r2(median(p)), stdPct: r2(std(p)) };
 }
 
 /** Each calendar month over the years: the seasonality table. */
-function monthStats(months) {
+function monthStats(/** @type {Month[]} */ months) {
   const done = complete(months);
   const lastY = done.length ? done[done.length - 1].y : null;
   return MONTHS.map((short, i) => {
@@ -239,7 +238,7 @@ function monthStats(months) {
 }
 
 /** The table of years × months, newest year first. */
-function heat(months, years) {
+function heat(/** @type {Month[]} */ months, /** @type {Month[]} */ years) {
   return years
     .slice()
     .reverse()
@@ -255,7 +254,7 @@ function heat(months, years) {
 }
 
 /** The average path of a year: year-to-date at each month end, with the middle half of the years, against this year. */
-function seasonalPath(months, years) {
+function seasonalPath(/** @type {Month[]} */ months, /** @type {Month[]} */ years) {
   const closeOf = new Map(years.map((y) => [y.y, y]));
   const full = years.filter((y) => !y.partial && num(y.prevClose) && months.filter((m) => m.y === y.y && !m.partial).length === 12);
   const rows = MONTHS.map((short, i) => {
@@ -272,7 +271,7 @@ function seasonalPath(months, years) {
 }
 
 /** Close-to-close moves by the day of the week. */
-function dayOfWeek(daily) {
+function dayOfWeek(/** @type {Candle[]} */ daily) {
   const d = normalize(daily);
   const by = [[], [], [], [], []];
   for (let i = 1; i < d.length; i += 1) {
@@ -283,12 +282,12 @@ function dayOfWeek(daily) {
 }
 
 /** The turn of the month: the last three and the first three sessions against every other day. */
-function turnOfMonth(daily) {
+function turnOfMonth(/** @type {Candle[]} */ daily) {
   const d = normalize(daily);
-  const keyOf = (x) => x.d.slice(0, 7);
-  const turn = [];
-  const rest = [];
-  const first = [];
+  const keyOf = (/** @type {Candle} */ x) => x.d.slice(0, 7);
+  /** @type {number[]} */ const turn = [];
+  /** @type {number[]} */ const rest = [];
+  /** @type {number[]} */ const first = [];
   for (let i = 1; i < d.length; i += 1) {
     const k = keyOf(d[i]);
     let fromStart = 0;
@@ -303,17 +302,17 @@ function turnOfMonth(daily) {
     if (fromStart === 0) first.push(x);
     (fromStart < 3 || toEnd < 3 ? turn : rest).push(x);
   }
-  const s = (xs) => ({ n: xs.length, avgPct: xs.length ? Math.round(mean(xs) * 1000) / 1000 : null, winRate: share(xs.filter((x) => x > 0).length, xs.length) });
+  const s = (/** @type {number[]} */ xs) => ({ n: xs.length, avgPct: xs.length ? Math.round(mean(xs) * 1000) / 1000 : null, winRate: share(xs.filter((x) => x > 0).length, xs.length) });
   return { turn: s(turn), rest: s(rest), firstDay: s(first) };
 }
 
 /** What followed a big month (beyond one standard deviation), an up month and a down month. */
-function afterMonths(months) {
+function afterMonths(/** @type {Month[]} */ months) {
   const done = complete(months);
   const p = done.map((x) => x.pct);
   const m = mean(p);
   const sd = std(p);
-  const groups = { bigUp: [], up: [], down: [], bigDown: [] };
+  /** @type {Groups} */ const groups = { bigUp: [], up: [], down: [], bigDown: [] };
   for (let i = 1; i < done.length; i += 1) {
     const a = done[i - 1];
     const b = done[i];
@@ -322,14 +321,14 @@ function afterMonths(months) {
     if (num(sd) && a.pct <= m - sd) groups.bigDown.push(b.pct);
     (a.pct > 0 ? groups.up : groups.down).push(b.pct);
   }
-  const s = (xs) => ({ n: xs.length, avgPct: r2(mean(xs)), winRate: share(xs.filter((x) => x > 0).length, xs.length) });
+  const s = (/** @type {number[]} */ xs) => ({ n: xs.length, avgPct: r2(mean(xs)), winRate: share(xs.filter((x) => x > 0).length, xs.length) });
   return { threshold: { upPct: r2(num(sd) ? m + sd : null), downPct: r2(num(sd) ? m - sd : null) }, afterBigUp: s(groups.bigUp), afterUp: s(groups.up), afterDown: s(groups.down), afterBigDown: s(groups.bigDown) };
 }
 
 /** The longest runs of up and down months, and the run now. */
-function streaks(months) {
+function streaks(/** @type {Month[]} */ months) {
   const done = complete(months);
-  let best = { up: null, down: null };
+  /** @type {{ up: null, down: null }} */ let best = { up: null, down: null };
   let cur = null;
   for (const x of done) {
     const dir = x.pct > 0 ? "up" : x.pct < 0 ? "down" : null;
@@ -343,18 +342,18 @@ function streaks(months) {
     } else cur = { dir, n: 1, from: x.key, to: x.key };
     if (!best[dir] || cur.n > best[dir].n) best = { ...best, [dir]: { ...cur } };
   }
-  const lab = (s) => (s ? { n: s.n, from: labelOf(s.from), to: labelOf(s.to) } : null);
+  const lab = (/** @type {Shape} */ s) => (s ? { n: s.n, from: labelOf(s.from), to: labelOf(s.to) } : null);
   return { longestUp: lab(best.up), longestDown: lab(best.down), now: cur ? { dir: cur.dir, n: cur.n, from: labelOf(cur.from) } : null };
 }
 
 /** The all-time high, the fall from it now, and the deepest falls on record (10% or more). */
-function drawdowns(daily) {
+function drawdowns(/** @type {Candle[]} */ daily) {
   const d = normalize(daily);
   if (!d.length) return null;
   let peak = d[0];
   let trough = d[0];
   let open = null;
-  const episodes = [];
+  /** @type {Shape2[]} */ const episodes = [];
   for (const x of d) {
     if (x.c >= peak.c) {
       if (open && (trough.c / open.c - 1) * 100 <= -10) episodes.push({ peak: open.d, peakClose: r2(open.c), trough: trough.d, troughClose: r2(trough.c), pct: r2((trough.c / open.c - 1) * 100), recovered: x.d });
@@ -370,13 +369,13 @@ function drawdowns(daily) {
   const last = d[d.length - 1];
   return {
     ath: { close: r2(peak.c), d: peak.d },
-    now: { pct: r2((last.c / peak.c - 1) * 100), sessions: d.length - 1 - d.findIndex((x) => x.d === peak.d) },
-    episodes: episodes.sort((a, b) => a.pct - b.pct).slice(0, 8),
+    now: { pct: r2((last.c / peak.c - 1) * 100), sessions: d.length - 1 - d.findIndex((/** @type {Candle} */ x) => x.d === peak.d) },
+    episodes: episodes.sort((/** @type {Shape2} */ a, /** @type {Shape2} */ b) => a.pct - b.pct).slice(0, 8),
   };
 }
 
 /** General-election years against the rest. */
-function elections(years) {
+function elections(/** @type {Month[]} */ years) {
   const done = complete(years);
   const e = done.filter((y) => y.election);
   const o = done.filter((y) => !y.election);
@@ -386,8 +385,8 @@ function elections(years) {
 /* ======================================================================== ahead */
 
 /** The trend regime at the start of each month: the previous close above or below the average of the last ten month closes. */
-function regimes(months) {
-  const out = new Map();
+function regimes(/** @type {Month[]} */ months) {
+  /** @type {Map<string, string>} */ const out = new Map();
   for (let i = 10; i <= months.length; i += 1) {
     const w = months.slice(i - 10, i);
     if (w.some((x) => !num(x.close))) continue;
@@ -402,7 +401,7 @@ function regimes(months) {
 }
 
 /** The daily volatility (standard deviation of log returns) over the last n sessions before a date. */
-function dailyVol(daily, beforeIso, n = 63) {
+function dailyVol(/** @type {Candle[]} */ daily, /** @type {string} */ beforeIso, /** @type {number} */ n = 63) {
   let hi = daily.length;
   if (beforeIso) {
     let lo = 0;
@@ -414,18 +413,18 @@ function dailyVol(daily, beforeIso, n = 63) {
   }
   const w = daily.slice(Math.max(0, hi - n - 1), hi);
   if (w.length < 20) return null;
-  const r = [];
+  /** @type {number[]} */ const r = [];
   for (let i = 1; i < w.length; i += 1) r.push(Math.log(w[i].c / w[i - 1].c));
   return std(r);
 }
 
 /** What a conditional record says, shrunk towards the long-run average by how few cases it rests on. */
-const shrink = (avg, base, n, k) => (num(avg) && n > 0 ? ((avg - base) * n) / (n + k) : 0);
+const shrink = (/** @type {number | null} */ avg, /** @type {number} */ base, /** @type {number} */ n, /** @type {number} */ k) => (num(avg) && n > 0 ? ((avg - base) * n) / (n + k) : 0);
 
-function bandOf(base, expPct, sigmaPct) {
+function bandOf(/** @type {number} */ base, /** @type {number} */ expPct, /** @type {number} */ sigmaPct) {
   const c = Math.log(1 + expPct / 100);
   const s = sigmaPct / 100;
-  const at = (z) => r2(base * Math.exp(c + z * s));
+  const at = (/** @type {number} */ z) => r2(base * Math.exp(c + z * s));
   return { mid: r2(base * (1 + expPct / 100)), low68: at(-1), high68: at(1), low90: at(-1.645), high90: at(1.645), low98: at(-2.326), high98: at(2.326) };
 }
 
@@ -434,9 +433,10 @@ function bandOf(base, expPct, sigmaPct) {
  * it, carried forward from the close of that day.
  * @param months all months (monthsOf), daily normalized candles
  * @param key    "YYYY-MM"
- * @param asOf   { d, close } inside that month, or null for the projection made at its start
+ * @param asOf - { d, close } inside that month, or null for the projection made at its start
+ * @returns {ProjectMonthResult}
  */
-function projectMonth(months, daily, key, { asOf = null, regimeMap = null } = {}) {
+function projectMonth(/** @type {Month[]} */ months, /** @type {Candle[]} */ daily, /** @type {string} */ key, /** @type {{ asOf?: { d: string, close: number } | null, regimeMap?: Map<string, string> | null }} */ { asOf = null, regimeMap = null } = {}) {
   const hist = complete(months).filter((x) => x.key < key);
   if (hist.length < 24) return { available: false, reason: `Two years of complete months are needed before a projection (${hist.length} so far).` };
   const y = Number(key.slice(0, 4));
@@ -463,7 +463,7 @@ function projectMonth(months, daily, key, { asOf = null, regimeMap = null } = {}
   if (num(sdAll) && num(prev.pct) && !prev.partial) {
     const dir = prev.pct >= muAll + 1.5 * sdAll ? "up" : prev.pct <= muAll - 1.5 * sdAll ? "down" : null;
     if (dir) {
-      const xs = [];
+      /** @type {number[]} */ const xs = [];
       for (let i = 1; i < hist.length; i += 1) {
         const a = hist[i - 1];
         if (a.y * 12 + a.m + 1 !== hist[i].y * 12 + hist[i].m) continue;
@@ -498,7 +498,7 @@ function projectMonth(months, daily, key, { asOf = null, regimeMap = null } = {}
     else probUp = phi((Math.log(base / base0) + Math.log(1 + eLeft / 100)) / (sigma / 100));
   }
   const lean = probUp >= 0.58 && band.mid >= base0 ? "up" : probUp <= 0.42 && band.mid <= base0 ? "down" : "none";
-  const reasons = [];
+  /** @type {string[]} */ const reasons = [];
   reasons.push(`${MONTH_NAMES[m - 1]} rose in ${upM} of ${hm.length} years on record (average ${r2(mean(hm.map((x) => x.pct)))}%, median ${r2(median(hm.map((x) => x.pct)))}%).`);
   if (state) reasons.push(`It begins ${state === "above" ? "above" : "below"} its 10-month average: months that began so rose ${share(upR, hr.length)}% of the time (average ${r2(muR)}%, ${hr.length} months).`);
   if (extreme) reasons.push(`Last month was an extreme ${extreme.dir} month (${prev.pct}%): after such months it rose ${extreme.winRate}% of the time (average ${extreme.avgPct}%, ${cases(extreme.n)}).`);
@@ -532,8 +532,11 @@ function projectMonth(months, daily, key, { asOf = null, regimeMap = null } = {}
   };
 }
 
-/** The projection for one year, the same way: the long-run drift, the regime at its start, what followed an extreme year, election years. */
-function projectYear(years, months, daily, y, { asOf = null, regimeMap = null } = {}) {
+/**
+ * The projection for one year, the same way: the long-run drift, the regime at its start, what followed an extreme year, election years.
+ * @returns {ProjectMonthResult}
+ */
+function projectYear(/** @type {Month[]} */ years, /** @type {Month[]} */ months, /** @type {Candle[]} */ daily, /** @type {number} */ y, /** @type {{ asOf?: { d: string, close: number } | null, regimeMap?: Map<string, string> | null }} */ { asOf = null, regimeMap = null } = {}) {
   const hist = complete(years).filter((x) => x.y < y);
   if (hist.length < 5) return { available: false, reason: `Five complete years are needed before a yearly projection (${hist.length} so far).` };
   const prev = years.filter((x) => x.y < y).pop();
@@ -615,7 +618,7 @@ function projectYear(years, months, daily, y, { asOf = null, regimeMap = null } 
 }
 
 /** One projection against what happened. */
-function scored(pj, actual) {
+function scored(/** @type {ProjectMonthOut} */ pj, /** @type {number} */ actual) {
   const up = actual > pj.base;
   const dirHit = pj.lean === "none" ? null : (pj.lean === "up") === up && actual !== pj.base;
   return {
@@ -630,7 +633,8 @@ function scored(pj, actual) {
   };
 }
 
-function scoreRows(rows) {
+/** @returns {ScoreRowsResult} */
+function scoreRows(/** @type {Row[]} */ rows) {
   const n = rows.length;
   if (!n) return { n: 0 };
   const leaned = rows.filter((x) => x.dirHit !== null);
@@ -654,11 +658,11 @@ function scoreRows(rows) {
 
 /**
  * The projection run on every past period with only what was known before it (walk-forward).
- * @returns { summary, byYear: [{ y, n, hitRate, in68Rate }], rows: [{ period, label, base, mid, low68, high68, low90, high90, lean, probUp, actual, actualPct, dirHit, signHit, in68, in90, errPct }] }
+ * Returns { summary, byYear: [{ y, n, hitRate, in68Rate }], rows: [{ period, label, base, mid, low68, high68, low90, high90, lean, probUp, actual, actualPct, dirHit, signHit, in68, in90, errPct }] }
  */
-function walkForward(months, years, daily, horizon = "month") {
+function walkForward(/** @type {Month[]} */ months, /** @type {Month[]} */ years, /** @type {Candle[]} */ daily, /** @type {string} */ horizon = "month") {
   const rg = regimes(months);
-  const rows = [];
+  /** @type {Row[]} */ const rows = [];
   if (horizon === "month") {
     for (const x of complete(months)) {
       const pj = projectMonth(months, daily, x.key, { regimeMap: rg });
@@ -683,7 +687,7 @@ function walkForward(months, years, daily, horizon = "month") {
 
 /* ======================================================================== side by side */
 
-function corr(a, b) {
+function corr(/** @type {number[]} */ a, /** @type {number[]} */ b) {
   if (a.length < 3) return null;
   const ma = mean(a);
   const mb = mean(b);
@@ -700,16 +704,16 @@ function corr(a, b) {
 
 /**
  * Two indices month by month and year by year.
- * @returns { months: { n, corr, sameDirPct, aBetter, bBetter, avgAbsDiffPct }, years: { … }, rows: [{ y, a, b, months: [12]{ a, b } }] }
+ * Returns { months: { n, corr, sameDirPct, aBetter, bBetter, avgAbsDiffPct }, years: { … }, rows: [{ y, a, b, months: [12]{ a, b } }] }
  */
-function compare(a, b) {
+function compare(/** @type {AnalyzeOut} */ a, /** @type {AnalyzeOut} */ b) {
   const bm = new Map(b.months.map((x) => [x.key, x]));
   const pairs = a.months.filter((x) => num(x.pct) && bm.has(x.key) && num(bm.get(x.key).pct) && num(x.prevClose) && num(bm.get(x.key).prevClose)).map((x) => [x, bm.get(x.key)]);
   const done = pairs.filter(([x, y]) => !x.partial && !y.partial);
-  const by = new Map(b.years.map((x) => [x.y, x]));
-  const ypairs = a.years.filter((x) => by.has(x.y) && num(x.prevClose) && num(by.get(x.y).prevClose)).map((x) => [x, by.get(x.y)]);
-  const ydone = ypairs.filter(([x, y]) => !x.partial && !y.partial);
-  const stat = (ps) => ({
+  const by = new Map(b.years.map((/** @type {Month} */ x) => [x.y, x]));
+  const ypairs = a.years.filter((/** @type {Month} */ x) => by.has(x.y) && num(x.prevClose) && num(by.get(x.y).prevClose)).map((/** @type {Month} */ x) => [x, by.get(x.y)]);
+  const ydone = ypairs.filter((/** @type {Month[]} */ [x, y]) => !x.partial && !y.partial);
+  const stat = (/** @type {Month[][]} */ ps) => ({
     n: ps.length,
     corr: r2(corr(ps.map(([x]) => x.pct), ps.map(([, y]) => y.pct))),
     sameDirPct: share(ps.filter(([x, y]) => sign(x.pct) === sign(y.pct)).length, ps.length),
@@ -718,9 +722,9 @@ function compare(a, b) {
     avgAbsDiffPct: r2(mean(ps.map(([x, y]) => Math.abs(x.pct - y.pct)))),
     avgDiffPct: r2(mean(ps.map(([x, y]) => x.pct - y.pct))),
   });
-  const cell = (x) => (x ? { pct: x.pct, chg: x.chg, close: x.close, partial: x.partial } : null);
+  const cell = (/** @type {Month} */ x) => (x ? { pct: x.pct, chg: x.chg, close: x.close, partial: x.partial } : null);
   const rows = ypairs
-    .map(([x, y]) => ({
+    .map((/** @type {Month[]} */ [x, y]) => ({
       y: x.y,
       a: cell(x),
       b: cell(y),
@@ -741,9 +745,10 @@ function compare(a, b) {
 
 /**
  * @param daily candles of the index (any shape normalize accepts)
- * @param opts  { today: "YYYY-MM-DD" }
+ * @param opts - { today: "YYYY-MM-DD" }
+ * @returns {AnalyzeResult}
  */
-function analyze(daily, { today } = {}) {
+function analyze(/** @type {Candle[]} */ daily, /** @type {{ today: string }} */ { today } = {}) {
   const d = normalize(daily);
   if (d.length < 60) return { available: false, reason: "Too little history to analyse (fewer than 60 sessions)." };
   const t = today || d[d.length - 1].d;
@@ -789,8 +794,61 @@ function analyze(daily, { today } = {}) {
     projections: { month: { live: monthLive, start: monthStart }, year: { live: yearLive, start: yearStart } },
     backtest: { month: { ...wfM, rows: wfM.rows.slice(-60) }, year: wfY },
     // the month path so far (for the projection chart): the period's daily closes
-    path: { month: d.filter((x) => x.d.slice(0, 7) === curKey).map((x) => [x.d, r2(x.c)]), year: d.filter((x) => x.d.slice(0, 4) === String(curY)).map((x) => [x.d, r2(x.c)]) },
+    path: { month: d.filter((/** @type {Candle} */ x) => x.d.slice(0, 7) === curKey).map((/** @type {Candle} */ x) => [x.d, r2(x.c)]), year: d.filter((/** @type {Candle} */ x) => x.d.slice(0, 4) === String(curY)).map((/** @type {Candle} */ x) => [x.d, r2(x.c)]) },
   };
 }
 
 module.exports = { analyze, normalize, monthsOf, yearsOf, monthStats, heat, dayOfWeek, turnOfMonth, afterMonths, streaks, drawdowns, elections, regimes, projectMonth, walkForward, scored, scoreRows, compare, weekdays, MONTHS, MONTH_NAMES, MODEL };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof seasonalPath>>["current"]>["path"]>[number]} SeasonalPathCurrentPathRow */
+/** @typedef {NonNullable<ReturnType<typeof analyze>>} AnalyzeOut */
+/** @typedef {NonNullable<ReturnType<typeof projectMonth>>} ProjectMonthOut */
+/** @typedef {NonNullable<ReturnType<typeof projectYear>>} ProjectYearOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof monthStats>>[number]["years"]>[number]} MonthStatYear */
+/** @typedef {{ d: string, o: number, h: number, l: number, c: number, t?: string, pc?: number | null }} Candle */
+/** @typedef {{ key: string, y: number, m: number, open?: number, high: number, low: number, close: number, prevClose: number | null, chg: number, pct: number, upExcPct?: number, downExcPct?: number, rangePct?: number, dayRangePct?: number | null, days?: number, first?: string, last?: string, partial: boolean, maxDdPct?: number, upMonths?: number, downMonths?: number, bestMonth?: { m: number, pct: number, chg: number }, worstMonth?: { m: number, pct: number, chg: number }, election?: boolean }} Month */
+/** @typedef {{ dir: string, n: number, from: string, to: string }} Shape */
+/** @typedef {{ peak: string, peakClose: number, trough: string, troughClose: number, pct: number, recovered: string | null }} Shape2 */
+/** @typedef {{ period: string, label: string, y: number, base: number, mid: number, low68: number, high68: number, low90: number, high90: number, lean: string, probUp: number, actual: number, actualPct: number, dirHit: boolean | null, signHit: boolean, in68: boolean, in90: boolean, errPct: number, naivePct: number }} Row */
+/** @typedef {{ bigUp: number[], up: number[], down: number[], bigDown: number[] }} Groups */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["last"]>} AnalyzeLast */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["mtd"]>} AnalyzeMtd */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["ytd"]>} AnalyzeYtd */
+/** @typedef {NonNullable<ReturnType<typeof monthStats>>[number]} MonthStat */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["overall"]>} AnalyzeOverall */
+/** @typedef {NonNullable<ReturnType<typeof heat>>[number]} HeatRow */
+/** @typedef {NonNullable<ReturnType<typeof seasonalPath>>} SeasonalPathOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["patterns"]>} AnalyzePatterns */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["projections"]>} AnalyzeProjections */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["backtest"]>} AnalyzeBacktest */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof analyze>>["path"]>} AnalyzePath */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof compare>>["months"]>} CompareMonths */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof compare>>["years"]>} CompareYears */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof compare>>["rows"]>[number]} CompareRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof compare>>["largestGaps"]>[number]} CompareLargestGap */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof monthStats>>[number]["best"]>} MonthStatBest */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof monthStats>>[number]["worst"]>} MonthStatWorst */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof monthStats>>[number]["last10"]>} MonthStatLast10 */
+/** @typedef {NonNullable<ReturnType<typeof scoreRows>>} ScoreRowsOut */
+/** @typedef {{ available: boolean, model?: string, horizon?: string, period?: string, label?: string, base0?: number, base?: number, asOf?: string | null, expPct?: number, mid?: number, low68?: number, high68?: number, low90: number, high90: number, low98?: number, high98?: number, probUp?: number, lean?: string, sigmaPct?: number, sigmaFullPct?: number, daysTotal?: number, daysLeft?: number, parts?: Parts, reasons?: string[], reason?: string }} ProjectMonthResult */
+/** @typedef {{ drift: Drift, seasonal?: Seasonal, regime: Seasonal, extreme: Extreme | null, vol: { dailyPct: number }, election?: { n: number, avgPct: number } | null }} Parts */
+/** @typedef {{ n: number, winRate: number, avgPct: number, stdPct: number, up?: number, down?: number, medianPct?: number, avgPts?: number, best?: PickOut, worst?: PickOut }} Drift */
+/** @typedef {NonNullable<ReturnType<typeof pick>>} PickOut */
+/** @typedef {{ n: number, up?: number, winRate: number, avgPct: number, trimmedPct?: number, shrunkPct?: number, state?: string }} Seasonal */
+/** @typedef {{ dir: string, n: number, avgPct: number | null, winRate: number | null }} Extreme */
+/** @typedef {{ n: number, leaned: number, hits: number, hitRate: number | null, signHitRate: number, upShare: number, in68Rate: number, in90Rate: number, maePct: number, maeNaivePct: number, skillPct: number }} ScoreRowsResult */
+/** @typedef {{ available: boolean, from: string, to: string, sessions: number, yearsCovered: number, last: Last, mtd: Mtd | null, ytd: Month, thisMonth: MonthStat, overall: { months: Drift, years: Drift, cagrPct: number }, months: Month[], years: Month[], heat: HeatRow[], monthStats: MonthStat[], seasonal: SeasonalPathOut, patterns: Patterns, projections: Projections, backtest: { month: Month2, year: WalkForwardOut }, path: { month: ((string | number)[])[], year: ((string | number)[])[] }, reason?: undefined }} AnalyzeResult */
+/** @typedef {{ d: string, close: number, prevClose: number, chg: number, pct: number }} Last */
+/** @typedef {{ key: string, label: string, chg: number, pct: number, high: number, low: number, upExcPct: number, downExcPct: number }} Mtd */
+/** @typedef {{ dayOfWeek: DayOfWeekRow[], turnOfMonth: TurnOfMonthOut, afterMonths: AfterMonthsOut, streaks: StreaksOut, drawdowns: Drawdowns, elections: ElectionsOut }} Patterns */
+/** @typedef {NonNullable<ReturnType<typeof dayOfWeek>>[number]} DayOfWeekRow */
+/** @typedef {NonNullable<ReturnType<typeof turnOfMonth>>} TurnOfMonthOut */
+/** @typedef {NonNullable<ReturnType<typeof afterMonths>>} AfterMonthsOut */
+/** @typedef {NonNullable<ReturnType<typeof streaks>>} StreaksOut */
+/** @typedef {{ ath: { close: number, d: string }, now: { pct: number, sessions: number }, episodes: Shape2[] }} Drawdowns */
+/** @typedef {NonNullable<ReturnType<typeof elections>>} ElectionsOut */
+/** @typedef {{ month: { live: ProjectMonthOut, start: ProjectMonthOut }, year: { live: ProjectYearOut, start: ProjectYearOut } }} Projections */
+/** @typedef {{ model: string, summary: ScoreRowsOut, byYear: WalkForwardByYearRow[], rows: Row[] }} Month2 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof walkForward>>["byYear"]>[number]} WalkForwardByYearRow */
+/** @typedef {NonNullable<ReturnType<typeof walkForward>>} WalkForwardOut */

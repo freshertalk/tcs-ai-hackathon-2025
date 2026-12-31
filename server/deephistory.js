@@ -25,19 +25,26 @@ const YEARS = 5;
 const WINDOW_DAYS = 90;
 const SAVE_WINDOWS = 5; // requests between two saves of one stock
 const EXTEND_DAYS = 150; // the one-year store is copied over once this far behind it
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { num } = require("./figures");
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 class DeepHistory {
   /**
    * @param base     () → the one-year store (bars(symbol), record(symbol))     @param universe () → its symbols
    * @param hold     (now) → why a download must wait now, or ""
    */
-  constructor({ docs, market, base, universe, hold = () => "", now = () => Date.now(), log = console, gapMs = 450 }) {
-    Object.assign(this, { docs, market, base, universe, hold, now, log, gapMs });
+  constructor(/** @type {ConstructorArgs} */ { docs, market, base, universe, hold = () => "", now = () => Date.now(), log = console, gapMs = 450 }) {
+    this.docs = docs;
+    this.market = market;
+    this.base = base;
+    this.universe = universe;
+    this.hold = hold;
+    this.now = now;
+    this.log = log;
+    this.gapMs = gapMs;
     this.job = null;
     this.lastError = "";
-    this._tries = new Map();
+    /** @type {Map<string, unknown>} */ this._tries = new Map();
   }
 
   _index() {
@@ -53,7 +60,7 @@ class DeepHistory {
     const idx = this._index().stocks;
     const store = this.base();
     if (!store) return [];
-    const out = [];
+    /** @type {{ symbol: string, mode: string }[]} */ const out = [];
     for (const s of this.universe()) {
       const r = store.record(s);
       if (!r || !r.from) continue; // the one-year store comes first
@@ -68,14 +75,14 @@ class DeepHistory {
 
   status() {
     const idx = this._index().stocks;
-    const rows = this.universe().map((s) => idx[s]).filter(Boolean);
+    const rows = this.universe().map((/** @type {string} */ s) => idx[s]).filter(Boolean);
     return {
       wanted: this.universe().length,
       membership: "today's list", // LIMIT above
       stocks: rows.filter((r) => r.done).length,
       from: rows.map((r) => r.from).filter(Boolean).sort()[0] || null,
-      sessions: rows.reduce((a, r) => Math.max(a, r.sessions || 0), 0),
-      kb: rows.reduce((a, r) => a + (r.kb || 0), 0),
+      sessions: rows.reduce((/** @type {number} */ a, r) => Math.max(a, r.sessions || 0), 0),
+      kb: rows.reduce((/** @type {number} */ a, r) => a + (r.kb || 0), 0),
       running: this.running(),
       job: this.job ? { ...this.job } : null,
       error: this.lastError,
@@ -83,7 +90,7 @@ class DeepHistory {
   }
 
   /** Fill what is missing, one stock at a time; stops by itself when the owner's hours begin. Resolves with { stocks, left }. */
-  sync({ trigger = "itself" } = {}) {
+  sync(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this.running()) return Promise.resolve({ busy: true });
     const todo = this.needs();
     this.job = { trigger, total: todo.length, done: 0, current: "", startedAt: new Date(this.now()).toISOString(), finishedAt: null, failed: 0 };
@@ -93,7 +100,7 @@ class DeepHistory {
     });
   }
 
-  async _save(symbol, bars, done) {
+  async _save(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {boolean} */ done) {
     const p = H.pack(bars);
     const sess = H.sessions(bars).size;
     await this.docs.coldPut(SHELF, idOf(symbol), { symbol, ...p, sessions: sess, done });
@@ -101,7 +108,7 @@ class DeepHistory {
     this.docs.write(INDEX, this._index());
   }
 
-  async _sync(todo) {
+  async _sync(/** @type {{ symbol: string, mode: string }[]} */ todo) {
     let saved = 0;
     for (const x of todo) {
       if (this.hold(this.now())) break;
@@ -129,7 +136,7 @@ class DeepHistory {
     return { stocks: saved, left: this.needs().length };
   }
 
-  async _download(symbol, have) {
+  async _download(/** @type {string} */ symbol, /** @type {unknown} */ have) {
     const it = await this.market._instrument(symbol);
     const edge = this.now() - YEARS * 365.25 * DAY;
     let bars = have;
@@ -161,3 +168,12 @@ class DeepHistory {
 }
 
 module.exports = { DeepHistory, SHELF, INDEX, YEARS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./robot/history").HistoryStore>} HistoryStore */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {{ docs: FileDocs, market: MarketService, base: () => HistoryStore, universe: () => string[], hold?: (t: unknown) => unknown, now?: () => number, log?: Log, gapMs?: number }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<DeepHistory["status"]>>} StatusOut */

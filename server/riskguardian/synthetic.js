@@ -12,11 +12,11 @@ const FIRST = Date.parse("2026-06-01T03:45:00Z"); // Monday 9:15 AM IST
 
 /**
  * Sessions of intraday bars with trending days, range days, pullbacks, an opening burst and a quiet middle.
- * @param o { seed, days, minutes (bar size), price, volPct (one bar's usual move, % of price), trendShare (share of days that trend),
+ * @param o - { seed, days, minutes (bar size), price, volPct (one bar's usual move, % of price), trendShare (share of days that trend),
  *            gapPct (overnight gap size), tick, start (ms of the first session's 9:15) }
  * @returns bars { t, o, h, l, c, v } oldest first
  */
-function sessions({ seed = 7, days = 60, minutes = 5, price = 1000, volPct = 0.14, trendShare = 0.45, gapPct = 0.4, tick = 0.05, start = FIRST } = {}) {
+function sessions(/** @type {{ seed?: number, days?: number, minutes?: number, price?: number, volPct?: number, trendShare?: number, gapPct?: number, tick?: number, start?: number }} */ { seed = 7, days = 60, minutes = 5, price = 1000, volPct = 0.14, trendShare = 0.45, gapPct = 0.4, tick = 0.05, start = FIRST } = {}) {
   const rnd = M.rng(seed);
   const gauss = () => {
     let u = 0;
@@ -24,7 +24,7 @@ function sessions({ seed = 7, days = 60, minutes = 5, price = 1000, volPct = 0.1
     return (u - 3) / Math.sqrt(0.5); // close enough to a bell curve, and repeatable
   };
   const perDay = Math.floor(375 / minutes);
-  const out = [];
+  /** @type {Bar[]} */ const out = [];
   let px = price;
   let t0 = start;
   let made = 0;
@@ -62,7 +62,7 @@ function sessions({ seed = 7, days = 60, minutes = 5, price = 1000, volPct = 0.1
 }
 
 /** One hand-drawn session from a list of closes (each bar's high/low a fixed step around it): for exact unit tests. */
-function fromCloses(closes, { minutes = 5, start = FIRST, wiggle = 0.5, volume = 10000 } = {}) {
+function fromCloses(/** @type {number[]} */ closes, /** @type {{ minutes?: number, start?: number, wiggle?: number, volume?: number }} */ { minutes = 5, start = FIRST, wiggle = 0.5, volume = 10000 } = {}) {
   return closes.map((c, i) => {
     const o = i ? closes[i - 1] : c;
     return { t: start + i * minutes * 60000, o, h: Math.max(o, c) + wiggle, l: Math.min(o, c) - wiggle, c, v: volume };
@@ -70,3 +70,6 @@ function fromCloses(closes, { minutes = 5, start = FIRST, wiggle = 0.5, volume =
 }
 
 module.exports = { sessions, fromCloses, FIRST };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */

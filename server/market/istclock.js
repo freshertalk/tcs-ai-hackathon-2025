@@ -9,10 +9,10 @@
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
 const MOST = 5000; // days kept: far more than the longest history has
-const names = new Map(); // day number → "2026-12-31"
+/** @type {Map<number, string>} */ const names = new Map(); // day number → "2026-12-31"
 
 /** The date in India, "2026-12-31". Throws a RangeError on what is not a time, as Date itself does. */
-function istDate(ms) {
+function istDate(/** @type {number} */ ms) {
   const k = Math.floor((ms + IST) / DAY);
   let s = names.get(k);
   if (s === undefined) {
@@ -24,7 +24,7 @@ function istDate(ms) {
 }
 
 /** Minutes since midnight in India: 9:15 AM is 555. */
-function istMin(ms) {
+function istMin(/** @type {number} */ ms) {
   const x = (ms + IST) % DAY;
   return Math.floor((x < 0 ? x + DAY : x) / 60000);
 }

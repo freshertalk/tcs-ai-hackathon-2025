@@ -18,22 +18,30 @@
 const { currentDisplay } = require("../kite-governor");
 const { metrics: processMetrics } = require("../metrics");
 
+/** @template T @param {T} v @returns {T} */
 const copy = (v) => (v === undefined || v === null ? v : typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
 
 class ReadCache {
-  constructor({ ttlMs = 1000, now = () => Date.now(), metrics = processMetrics, name = "account" } = {}) {
+  constructor(/** @type {{ ttlMs?: number, now?: () => number, metrics?: Metrics, name?: string }} */ { ttlMs = 1000, now = () => Date.now(), metrics = processMetrics, name = "account" } = {}) {
     this.ttlMs = ttlMs;
     this.now = now;
     this.metrics = metrics;
     this.name = name;
     this.version = 0;
-    this.entries = new Map(); // kind → { value, at, version, flight, flightVersion }
+    /** @type {Map<string, Entry<any>>} */ this.entries = new Map(); // kind → { value, at, version, flight, flightVersion }
   }
 
-  /** @param load  () => Promise of a fresh answer from Zerodha */
+  /**
+   * @template T
+   * @param {string} kind
+   * @param {() => Promise<T>} load  a fresh answer from Zerodha
+   * @param {{ fresh?: boolean }} [how]
+   * @returns {Promise<T>}
+   */
   get(kind, load, { fresh = false } = {}) {
-    let e = this.entries.get(kind);
-    if (!e) this.entries.set(kind, (e = { value: undefined, at: 0, version: -1, flight: null, flightVersion: -1 }));
+    /** @type {Entry<T> | undefined} */ let had = this.entries.get(kind); // one kind is always read the same way
+    if (!had) this.entries.set(kind, (had = { value: undefined, at: 0, version: -1, flight: null, flightVersion: -1 }));
+    const e = had;
     const display = !fresh && currentDisplay();
     if (display && e.flight && e.flightVersion === this.version) {
       this._count("shared", kind);
@@ -41,7 +49,7 @@ class ReadCache {
     }
     if (display && e.value !== undefined && e.version === this.version && this.now() - e.at <= this.ttlMs) {
       this._count("hit", kind);
-      return Promise.resolve(copy(e.value));
+      return Promise.resolve(copy(/** @type {T} */ (e.value)));
     }
     this._count("miss", kind);
     const v = this.version;
@@ -68,12 +76,12 @@ class ReadCache {
   }
 
   /** Something changed at Zerodha (an order update, our own write, a new session): nothing older is handed out again. */
-  invalidate(reason = "") {
+  invalidate(/** @type {string} */ reason = "") {
     this.version += 1;
     if (this.metrics) this.metrics.inc("cache.invalidate", 1, { cache: this.name, reason: reason || "change" });
   }
 
-  _count(what, kind) {
+  _count(/** @type {string} */ what, /** @type {string} */ kind) {
     if (!this.metrics) return;
     // "shared" counts as a hit for the ratio: no extra request went to Zerodha
     this.metrics.inc(`cache.${this.name}.${what === "miss" ? "miss" : "hit"}`);
@@ -82,3 +90,11 @@ class ReadCache {
 }
 
 module.exports = { ReadCache };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../metrics").Metrics>} Metrics */
+/** @template T @typedef {{ value: T | undefined, at: number, version: number, flight: Promise<T> | null, flightVersion: number }} Entry */
+/** @typedef {import("../types/trading").Position} CopyNetRow */
+/** @typedef {import("../types/trading").Order} CopyRow */
+/** @typedef {import("../types/trading").Positions} CopyOut */
+/** @typedef {import("../types/trading").Segment["used"]} CopyEquityUsed */

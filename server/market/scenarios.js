@@ -14,21 +14,19 @@
 //
 // Pure functions: the service supplies the daily bars, the intraday plan, the events and the live prices.
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+const { num, r2, clamp } = require("../figures");
+const mean = (/** @type {number[]} */ xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
 // 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock)
 const { onBand: onTick } = require("./ticks");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 const { clockOf } = require("./session");
-const rank = (xs, v) => (xs.length ? Math.round((xs.filter((x) => x <= v).length / xs.length) * 100) : null);
-const mins = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+const rank = (/** @type {number[]} */ xs, /** @type {number} */ v) => (xs.length ? Math.round((xs.filter((x) => x <= v).length / xs.length) * 100) : null);
+const mins = (/** @type {string} */ hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const OPEN = mins("09:15");
 
 /* ------------------------------------------------------------------------------------------- the regime */
 
-function ema(xs, n) {
+function ema(/** @type {number[]} */ xs, /** @type {number} */ n) {
   const k = 2 / (n + 1);
   let e = xs[0];
   const out = [e];
@@ -45,14 +43,14 @@ function ema(xs, n) {
  *   squeeze    Bollinger width in the lowest part of its own last 120 sessions: compression, which tends to end in expansion
  *   volatile   the 14-day average range is in the top of its own last 120 sessions
  *   range      none of the above
- * @returns { kind, word, er, atrPct, atrRank, bbRank, doThis[] } or null with fewer than 60 bars
+ * Returns { kind, word, er, atrPct, atrRank, bbRank, doThis[] } or null with fewer than 60 bars
  */
-function regimeOf(daily) {
+function regimeOf(/** @type {DayBar[]} */ daily) {
   if (!Array.isArray(daily) || daily.length < 60) return null;
   const c = daily.map((b) => b.c);
   const n = c.length - 1;
   const trPct = daily.map((b, i) => (i ? (Math.max(b.h, daily[i - 1].c) - Math.min(b.l, daily[i - 1].c)) / daily[i - 1].c * 100 : null));
-  const atrSeries = [];
+  /** @type {number[]} */ const atrSeries = [];
   for (let i = 14; i <= n; i += 1) atrSeries.push(mean(trPct.slice(i - 13, i + 1)));
   const atrPct = atrSeries[atrSeries.length - 1];
   const atrRank = rank(atrSeries.slice(-120), atrPct);
@@ -60,7 +58,7 @@ function regimeOf(daily) {
   const er = path > 0 ? Math.abs(c[n] - c[n - 19]) / path : 0;
   const e20 = ema(c, 20)[n];
   const e50 = ema(c, 50)[n];
-  const bbw = [];
+  /** @type {number[]} */ const bbw = [];
   for (let i = 19; i <= n; i += 1) {
     const w = c.slice(i - 19, i + 1);
     const m = mean(w);
@@ -73,7 +71,7 @@ function regimeOf(daily) {
   else if (atrRank >= 85) kind = "volatile";
   if (er >= 0.35 && c[n] > e20 && e20 > e50) kind = "trending-up";
   else if (er >= 0.35 && c[n] < e20 && e20 < e50) kind = "trending-down";
-  const GUIDE = {
+  /** @type {Record<string, { word: string, doThis: string[] }>} */ const GUIDE = {
     "trending-up": { word: "Trending up", doThis: ["Trade with the trend: buy pullbacks to the 20-day average and breaks of the day's range; skip shorts unless a daily support fails.", "Let winners run to the second target; trail under each higher low.", "A first fade at the open is usually a gift in an uptrend, not a reversal."] },
     "trending-down": { word: "Trending down", doThis: ["Trade with the trend: short rallies into resistance and breaks of the day's low (intraday only in cash); skip longs unless a daily resistance is reclaimed.", "Cover into strength; do not hold a short overnight in the cash market.", "A bounce that fails at the 20-day average is the classic place to be short."] },
     squeeze: { word: "Squeeze (compressed)", doThis: ["Volatility is unusually low for this stock: expansion tends to follow, direction unknown. Do not anticipate — trade the break with the opening-range scenarios and a tight stop.", "Expect the first break to be the best; a false break that returns inside is a signal in itself.", "Keep size normal, not larger: the move is likely, its direction is not."] },
@@ -86,7 +84,7 @@ function regimeOf(daily) {
 /* --------------------------------------------------------------------------------------------- the day */
 
 /** The day by time window — what usually happens, and what to do — with this stock's own measured habits where they exist. */
-function scriptFor({ open = null, habits = null, plan = null, events = null } = {}) {
+function scriptFor(/** @type {{ open?: Open | null, habits?: Habits | null, plan?: Plan | null, events?: EventsOnOut | null }} */ { open = null, habits = null, plan = null, events = null } = {}) {
   const orb = habits && habits.openingRange;
   const gapLine = open && num(open.gapPct) ? `This morning's forecast open is ${open.expected ? `₹${open.expected}` : "near the last close"} (${open.gapPct >= 0 ? "+" : ""}${open.gapPct}%).` : "";
   const gapHabit = habits && num(habits.gapFillPct) ? ` This stock has filled ${habits.gapFillPct}% of its gaps within the day (${habits.gaps} gaps).` : "";
@@ -105,10 +103,10 @@ function scriptFor({ open = null, habits = null, plan = null, events = null } = 
 
 /* ----------------------------------------------------------------------------------------- scenarios */
 
-const edgeOf = (rec) => (rec && rec.trades >= 8 ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: rec.verdict } : rec && rec.trades ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: "too few to judge" } : null);
+const edgeOf = (/** @type {Lean2} */ rec) => (rec && rec.trades >= 8 ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: rec.verdict } : rec && rec.trades ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: "too few to judge" } : null);
 
 /** The opening-range plan once the range is known: a break of its high or low, the stop at the other side (capped), the targets by the one rule (market/planner.js). */
-function orbPlan(orb, side, dayRs) {
+function orbPlan(/** @type {OpeningRangeOut | ReadOrbABC} */ orb, /** @type {string} */ side, /** @type {number} */ dayRs) {
   const entry = side === "long" ? orb.high : orb.low;
   const far = side === "long" ? orb.low : orb.high;
   const cap = 0.5 * dayRs;
@@ -120,23 +118,23 @@ function orbPlan(orb, side, dayRs) {
 
 /**
  * Every situation worth having a plan for.
- * @param a { symbol, plan (the intraday plan: plans, open, decision, lean, habits, record, options, pivots, dayRangePct),
+ * @param a - { symbol, plan (the intraday plan: plans, open, decision, lean, habits, record, options, pivots, dayRangePct),
  *            regime, events (eventsOn), dayRs (a normal day's range in ₹) }
- * @returns [{ id, label, kind: "entry"|"advice", side?, trigger?, plan?, sizeFactor, measured, edge, why, cancels, tags }]
+ * Returns [{ id, label, kind: "entry"|"advice", side?, trigger?, plan?, sizeFactor, measured, edge, why, cancels, tags }]
  */
-function buildScenarios({ symbol, plan, regime = null, events = null, dayRs = null }) {
+function buildScenarios(/** @type {{ symbol: string, plan: Plan, regime?: RegimeOfOut | null, events?: EventsOnOut | null, dayRs?: number | null }} */ { symbol, plan, regime = null, events = null, dayRs = null }) {
   if (!plan || !plan.available) return [];
-  const out = [];
+  /** @type {Sc[]} */ const out = [];
   const lean = plan.lean ? plan.lean.call : "neutral";
-  const withLean = (side) => (lean === "long-bias" ? side === "long" : lean === "short-bias" ? side === "short" : null);
+  const withLean = (/** @type {string} */ side) => (lean === "long-bias" ? side === "long" : lean === "short-bias" ? side === "short" : null);
   const ev = events || { sizeFactor: 1, noOvernight: false, avoidNew: false, events: [] };
   const rec = plan.record || null;
   const orbHab = plan.habits && plan.habits.openingRange;
   const reg = regime ? regime.kind : "range";
   // how much to trade: events, regime and the setup's own record all scale it, and never above 1
-  const base = (side, rec2, tag) => {
+  const base = (/** @type {string} */ side, /** @type {Lean2} */ rec2, /** @type {string} */ tag) => {
     let f = ev.sizeFactor;
-    const notes = [];
+    /** @type {string[]} */ const notes = [];
     if (ev.sizeFactor < 1) notes.push(`events today ×${ev.sizeFactor}`);
     if (reg === "volatile") {
       f *= 0.75;
@@ -245,10 +243,11 @@ function buildScenarios({ symbol, plan, regime = null, events = null, dayRs = nu
 /**
  * Where one scenario stands against the live market.
  * @param sc    a scenario from buildScenarios
- * @param live  { minute, price, bars1: [{ t, o, h, l, c }] today's COMPLETED 1-minute bars (the minute still forming left out), orb: {high,low}|null, fired: boolean }
- * @returns { state: "waiting"|"armed"|"breaking"|"triggered"|"late"|"invalid"|"expired"|"info", note, plan? }
+ * @param live - { minute, price, bars1: [{ t, o, h, l, c }] today's COMPLETED 1-minute bars (the minute still forming left out), orb: {high,low}|null, fired: boolean }
+ * Returns { state: "waiting"|"armed"|"breaking"|"triggered"|"late"|"invalid"|"expired"|"info", note, plan? }
+ * @returns {EvaluateResult}
  */
-function evaluate(sc, live) {
+function evaluate(/** @type {Sc} */ sc, /** @type {Live} */ live) {
   if (!sc || sc.kind !== "entry" || !sc.trigger) return { state: "info", note: "" };
   const t = sc.trigger;
   const after = mins(t.after);
@@ -259,7 +258,7 @@ function evaluate(sc, live) {
   const price = live.price;
   if (!num(price)) return { state: "waiting", note: "No live price." };
   const long = t.side === "long";
-  let level;
+  /** @type {number | undefined} */ let level;
   let plan = sc.plan;
   if (t.type === "orb") {
     if (!live.orb || !num(live.orb.high) || !num(live.orb.low)) return { state: "waiting", note: "The 9:15–9:30 range is not known yet." };
@@ -286,7 +285,7 @@ function evaluate(sc, live) {
 }
 
 /** The opening range from today's 1-minute bars: the high and low of 9:15–9:29. Null until 9:30 or with too few bars. */
-function openingRange(bars1, dayStartMs) {
+function openingRange(/** @type {Bar[]} */ bars1, /** @type {number} */ dayStartMs) {
   const from = dayStartMs + OPEN * 60000;
   const to = from + 15 * 60000;
   const w = (bars1 || []).filter((b) => b.t >= from && b.t < to);
@@ -295,3 +294,24 @@ function openingRange(bars1, dayStartMs) {
 }
 
 module.exports = { regimeOf, scriptFor, buildScenarios, evaluate, orbPlan, openingRange, edgeOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadOrbABC */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./events").EventsOnOut} EventsOnOut */
+/** @typedef {NonNullable<ReturnType<typeof edgeOf>>} EdgeOfOut */
+/** @typedef {NonNullable<ReturnType<typeof regimeOf>>} RegimeOfOut */
+/** @typedef {NonNullable<ReturnType<typeof scriptFor>>[number]} ScriptForRow */
+/** @typedef {{ expected: number, low: number, high: number, gapPct: number }} Open */
+/** @typedef {{ gapFillPct: number, gaps: number, openingRange: { note: string }, firstHourExtremePct: number, trendDayPct: number, vwapHoldPct: number }} Habits */
+/** @typedef {{ available: boolean, nextSession: string, last: number, lean: Lean, plans: { long: Long, short: Long }, open: Open, habits: Habits, record: { lean: Lean2, orb: Lean2, both: Record<string, never> }, options: Options, dayRangePct: number }} Plan */
+/** @typedef {{ call: string, score: number, agreement: number, chartBucket: string }} Lean */
+/** @typedef {{ side?: string, entry: number, stop: number, targets: number[], riskPerShare: number, riskPct: number, rewardToRisk: number, ok?: boolean, why?: string | null, untilMin?: number }} Long */
+/** @typedef {{ trades: number, avgR: number, winRate: number, verdict: string, long?: Lean2, short?: Lean2 }} Lean2 */
+/** @typedef {{ resistance: number, support: number, maxPain: number, pcr: number, label: string }} Options */
+/** @typedef {NonNullable<ReturnType<typeof openingRange>>} OpeningRangeOut */
+/** @typedef {{ id: string, label: string, kind: string, side?: string, trigger?: Trigger, plan?: Long | null, sizeFactor: number, sizeNotes?: string[], with?: boolean, measured: string, edge?: EdgeOfOut, why: string, cancels: string[], tags: string[], then?: string[], event?: boolean }} Sc */
+/** @typedef {{ type: string, side: string, level?: number, after: string, before: string, hold: number, dayRs?: number, untilMin?: number }} Trigger */
+/** @typedef {{ minute: number, price: number, bars1: Bar[], orb: ReadOrbABC | OpeningRangeOut, fired: boolean, firedPlan: Long | null }} Live */
+/** @typedef {{ state: string, note: string, plan?: Long, distancePct?: number }} EvaluateResult */

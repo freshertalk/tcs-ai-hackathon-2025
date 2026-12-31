@@ -28,16 +28,16 @@ const FREE_PAGES = [
   ["ten", "nifty100"],
 ];
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
+const { istDate } = require("./figures");
+const istMin = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d >= 1 && d <= 5;
 };
-const msg = (err) => String((err && err.message) || err || "failed").slice(0, 240);
+const msg = (/** @type {Error} */ err) => String((err && err.message) || err || "failed").slice(0, 240);
 
 class MorningAI {
   /**
@@ -46,7 +46,7 @@ class MorningAI {
    * @param ten     () → the Ten at 8 AM in brief, or null
    * @param kiteOn  () → is Zerodha connected?
    */
-  constructor({ docs, review, ai, ten = null, kiteOn = () => false, isTradingDay = weekday, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, review, ai, ten = null, kiteOn = () => false, isTradingDay = weekday, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.review = review;
     this.ai = ai;
@@ -66,7 +66,7 @@ class MorningAI {
     return d && typeof d === "object" ? { mode: MODES.includes(d.mode) ? d.mode : "paid", provider: d.provider || "", runs: Array.isArray(d.runs) ? d.runs : [] } : { mode: "paid", provider: "", runs: [] };
   }
 
-  _save(d) {
+  _save(/** @type {{ mode: string, provider: string, runs: Run[] }} */ d) {
     if (this.docs) this.docs.write(DOC, { ...d, runs: d.runs.slice(-KEEP) });
   }
 
@@ -76,7 +76,7 @@ class MorningAI {
   }
 
   /** The owner's choice: "paid" (one paid request each trading morning), "fallback" (only if the free answer failed), "off". */
-  setSettings({ mode, provider } = {}) {
+  setSettings(/** @type {{ mode?: string, provider?: string }} */ { mode, provider } = {}) {
     const d = this._doc();
     if (mode !== undefined) {
       if (!MODES.includes(mode)) throw Object.assign(new Error("Choose paid, fallback or off."), { status: 400, code: "invalid" });
@@ -91,7 +91,7 @@ class MorningAI {
     return this.settings();
   }
 
-  _has(pid) {
+  _has(/** @type {string} */ pid) {
     try {
       return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
     } catch (_) {
@@ -104,7 +104,7 @@ class MorningAI {
   }
 
   /** The paid company to ask: the owner's choice here, else the AI page's company when it is a paid one, else the first with a key. */
-  _paidPick(d = this._doc()) {
+  _paidPick(/** @type {DocOut} */ d = this._doc()) {
     const list = this._paidCompanies();
     if (!list.length) return null;
     if (d.provider && list.some((c) => c.id === d.provider)) return d.provider;
@@ -120,11 +120,11 @@ class MorningAI {
   /** Today's run, or null. */
   today() {
     const date = istDate(this.now());
-    return this._doc().runs.find((r) => r.date === date) || null;
+    return this._doc().runs.find((/** @type {ReadRun} */ r) => r.date === date) || null;
   }
 
   /** Should the clock run it now? */
-  due(now = this.now()) {
+  due(/** @type {number} */ now = this.now()) {
     const date = istDate(now);
     if (!this.isTradingDay(date) || this.busy) return false;
     const m = istMin(now);
@@ -147,13 +147,13 @@ class MorningAI {
    * Run the analysis. @param trigger "the 7:30 AM clock" or "you asked"; @param paidNow the owner's press (a click context
    * already allows paid credit) — a press always asks the paid company once when one has a key.
    */
-  run({ trigger = "the 7:30 AM clock", press = false } = {}) {
+  run(/** @type {{ trigger?: string, press?: boolean }} */ { trigger = "the 7:30 AM clock", press = false } = {}) {
     if (this.busy) return this.busy;
     this.busy = (async () => {
       const d = this._doc();
       const date = istDate(this.now());
-      const rec = { date, at: new Date(this.now()).toISOString(), trigger, zerodha: this.kiteOn(), free: null, paid: null };
-      let figures;
+      /** @type {Run} */ const rec = { date, at: new Date(this.now()).toISOString(), trigger, zerodha: this.kiteOn(), free: null, paid: null };
+      /** @type {FiguresOut | undefined} */ let figures;
       try {
         figures = await this._figures();
       } catch (err) {
@@ -198,7 +198,7 @@ class MorningAI {
     return this.busy;
   }
 
-  _keep(d, rec) {
+  _keep(/** @type {DocOut} */ d, /** @type {Run} */ rec) {
     const fresh = this._doc(); // the owner may have changed the switch meanwhile
     fresh.runs = fresh.runs.filter((r) => !(r.date === rec.date && r.trigger === rec.trigger && rec.trigger !== "you asked")).concat(rec);
     this._save({ ...fresh, mode: fresh.mode, provider: fresh.provider || d.provider || "" });
@@ -215,7 +215,7 @@ class MorningAI {
    * 8 AM are made without any page open — once per market phase each (page-review.js starts one only when none is in for the
    * phase), checked every ten minutes from 7:30 AM to 4:30 PM on a trading day. Free models only: no credit is used here.
    */
-  freeRound(now = this.now()) {
+  freeRound(/** @type {number} */ now = this.now()) {
     if (!this.isTradingDay(istDate(now))) return 0;
     const m = istMin(now);
     if (m < FROM || m > 16 * 60 + 30 || (this._freeAt && now - this._freeAt < 10 * 60000)) return 0;
@@ -250,3 +250,16 @@ class MorningAI {
 }
 
 module.exports = { MorningAI, DOC, FROM, UNTIL, MODES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./page-review").PageReview>} PageReview */
+/** @typedef {import("./types/records").Stored} ReadRun */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs: FileDocs, review: PageReview, ai: AiService, ten?: (() => unknown) | null, kiteOn?: () => unknown, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ date: string, at: string, trigger: string, zerodha: boolean, free: Free | null, paid: Paid | null }} Run */
+/** @typedef {{ review?: { summary: string }, by?: { company: string, model: string, free: boolean }, error?: string }} Free */
+/** @typedef {{ review?: { summary: string }, by?: { company: string, model: string, free: boolean }, error?: string, company?: string }} Paid */
+/** @typedef {NonNullable<ReturnType<MorningAI["_doc"]>>} DocOut */
+/** @typedef {NonNullable<Awaited<ReturnType<MorningAI["_figures"]>>>} FiguresOut */

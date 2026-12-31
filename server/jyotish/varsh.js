@@ -29,20 +29,20 @@ const { periodScore, carries, subjects, GRADE } = require("./phal");
 const DAY = astro.DAY;
 const YEAR = 365.256363 * DAY; // the Sun back at the same star
 const AHEAD = 10;
-const two = (n) => String(n).padStart(2, "0");
-const cap = (v) => Math.max(0, Math.min(1, v));
-const gap = (a, b) => ((a - b + 540) % 360) - 180;
-const sunAt = (ms) => astro.longitude("su", astro.timeOf(ms));
-const words = ([y, m, d]) => `${d} ${T.GREGORIAN[m - 1]} ${y}`;
-const iso = ([y, m, d]) => `${y}-${two(m)}-${two(d)}`;
-const wall = (ms, zone) => {
+const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+const cap = (/** @type {number} */ v) => Math.max(0, Math.min(1, v));
+const gap = (/** @type {number} */ a, /** @type {number} */ b) => ((a - b + 540) % 360) - 180;
+const sunAt = (/** @type {number} */ ms) => astro.longitude("su", astro.timeOf(ms));
+const words = (/** @type {number[]} */ [y, m, d]) => `${d} ${T.GREGORIAN[m - 1]} ${y}`;
+const iso = (/** @type {number[]} */ [y, m, d]) => `${y}-${two(m)}-${two(d)}`;
+const wall = (/** @type {number} */ ms, /** @type {string} */ zone) => {
   const d = new Date(ms + astro.offsetAt(zone, ms) * 60000);
   return { ymd: [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()], h: d.getUTCHours(), m: d.getUTCMinutes(), day: d.getUTCDay() };
 };
-const clock = (w) => `${two(((w.h + 11) % 12) + 1)}:${two(w.m)} ${w.h < 4 ? "रात्रि" : w.h < 12 ? "प्रातः" : w.h < 16 ? "दोपहर" : w.h < 20 ? "सायं" : "रात्रि"}`;
+const clock = (/** @type {WallOut} */ w) => `${two(((w.h + 11) % 12) + 1)}:${two(w.m)} ${w.h < 4 ? "रात्रि" : w.h < 12 ? "प्रातः" : w.h < 16 ? "दोपहर" : w.h < 20 ? "सायं" : "रात्रि"}`;
 
 /** The moment near `guess` at which the Sun stands at `lon` (ms; to a fraction of a second). */
-function sunAtLon(lon, guess) {
+function sunAtLon(/** @type {number} */ lon, /** @type {number} */ guess) {
   let t = guess;
   for (let i = 0; i < 12; i += 1) {
     const d = gap(lon, sunAt(t));
@@ -71,7 +71,7 @@ const MUNTHA = [
   "मुंथा एकादश भाव में है: लाभ का वर्ष है। आय के नए स्रोत, मित्रों का सहयोग और मन की इच्छाओं के पूरे होने के योग हैं।",
   "मुंथा द्वादश भाव में है: खर्च, दूर की यात्रा और एकांत का वर्ष है। बचत पर ध्यान रखें, नींद और स्वास्थ्य सँभालें; दान और साधना शुभ फल देते हैं।",
 ];
-const munthaWorth = (h) => ([9, 10, 11].includes(h) ? 1 : [1, 2, 3, 5].includes(h) ? 0.75 : [4, 7].includes(h) ? 0.3 : 0.15);
+const munthaWorth = (/** @type {number} */ h) => ([9, 10, 11].includes(h) ? 1 : [1, 2, 3, 5].includes(h) ? 0.75 : [4, 7].includes(h) ? 0.3 : 0.15);
 // the Sun passing each place from the birth Moon, a month at a time: [favourable, what the month brings]
 const SUN = [
   [0, "सूर्य आपकी चंद्र राशि पर रहेगा: थकान और भागदौड़ बढ़ती है; स्वास्थ्य और मान की रक्षा करें।"],
@@ -95,21 +95,21 @@ const SHORT_TIME = [
 ];
 // where the steps stand: weighed over many births the figure runs from about 20 to 95, half of the years between 51 and 71;
 // about three in ten come out favourable, a half mixed and a fifth as years of effort
-const TONE = (v) => (v >= 70 ? "strong" : v >= 50 ? "mid" : "low");
-const TONE_WORD = (v) => (v >= 80 ? "बहुत अनुकूल वर्ष" : v >= 70 ? "अनुकूल वर्ष" : v >= 50 ? "मिश्रित फल का वर्ष" : "परिश्रम और सावधानी का वर्ष");
+const TONE = (/** @type {number} */ v) => (v >= 70 ? "strong" : v >= 50 ? "mid" : "low");
+const TONE_WORD = (/** @type {number} */ v) => (v >= 80 ? "बहुत अनुकूल वर्ष" : v >= 70 ? "अनुकूल वर्ष" : v >= 50 ? "मिश्रित फल का वर्ष" : "परिश्रम और सावधानी का वर्ष");
 const TARA = ["परम मित्र", "जन्म", "संपत", "विपत", "क्षेम", "प्रत्यरि", "साधक", "कष्ट (सप्तम)", "मित्र"]; // by the remainder of 9
 const TARA_GOOD = [1, 0, 1, 0, 1, 0, 1, 0, 1]; // the birth tara is neither
 const CHANDRA_GOOD = [1, 3, 6, 7, 10, 11];
 const CHANDRA_BAD = [4, 8, 12];
 
 /* ------------------------------------------------------------------ the sky of a moment */
-function skyOf(ms, place) {
+function skyOf(/** @type {number} */ ms, /** @type {Place} */ place) {
   const pos = astro.positions(ms);
   const lons = Object.fromEntries(astro.IDS.map((id) => [id, pos[id].lon]));
   const signs = Object.fromEntries(astro.IDS.map((id) => [id, V.signOf(lons[id])]));
   const asc = astro.angles(ms, place.lat, place.lon).asc;
   const lagna = V.signOf(asc);
-  const by = {};
+  /** @type {Record<string, Shape>} */ const by = {};
   for (const id of astro.IDS) {
     const node = id === "ra" || id === "ke";
     by[id] = { sign: signs[id], house: houseFrom(signs[id], lagna), retro: pos[id].retro && !node, combust: V.combust(id, lons, pos[id].retro), dig: V.dignity(id, lons[id], signs) };
@@ -117,15 +117,15 @@ function skyOf(ms, place) {
   // the Sun is above the horizon on the half of the circle that runs from the setting point, over the meridian, to the rising one
   return { lons, signs, lagna, by, din: astro.norm(lons.su - asc) >= 180 };
 }
-const flags = (p) => [p.dig.name, p.combust ? "अस्त" : "", p.retro ? "वक्री" : ""].filter(Boolean).join(", ");
+const flags = (/** @type {Shape} */ p) => [p.dig.name, p.combust ? "अस्त" : "", p.retro ? "वक्री" : ""].filter(Boolean).join(", ");
 /** 0 … 1: how well a graha is placed in the year's chart to do its work. */
-const worth = (p) => cap(0.5 + p.dig.rank / 10 + ([6, 8, 12].includes(p.house) ? -0.2 : SEEN.includes(p.house) ? 0.12 : 0) - (p.combust ? 0.15 : 0));
+const worth = (/** @type {Shape} */ p) => cap(0.5 + p.dig.rank / 10 + ([6, 8, 12].includes(p.house) ? -0.2 : SEEN.includes(p.house) ? 0.12 : 0) - (p.combust ? 0.15 : 0));
 
 /* ------------------------------------------------------------------ what runs inside a span of time */
 /** The antardashas that fall in [from, to): { m, a, from, to, w (its share of the span), v (its worth) }. */
-function dashaIn(L, from, to) {
+function dashaIn(/** @type {Shape2} */ L, /** @type {number} */ from, /** @type {number} */ to) {
   const born = D.stamp(L.chart.birth.ymd);
-  const out = [];
+  /** @type {ListRow[]} */ const out = [];
   for (const m of L.run.list) for (const a of D.antardashas(m)) {
     const s = Math.max(D.stamp(a.from), from, born);
     const e = Math.min(D.stamp(a.to), to);
@@ -134,9 +134,9 @@ function dashaIn(L, from, to) {
   return out;
 }
 /** Saturn and Jupiter from the birth Moon through a span, month by month: { sa: [houses in order], ju: [...] } and their worth. */
-function slowIn(L, from, to) {
+function slowIn(/** @type {Shape2} */ L, /** @type {number} */ from, /** @type {number} */ to) {
   const moon = L.by.mo.sign;
-  const seen = { sa: [], ju: [] };
+  /** @type {{ sa: number[], ju: number[] }} */ const seen = { sa: [], ju: [] };
   for (let k = 0; k < 12; k += 1) {
     const t = astro.timeOf(from + ((k + 0.5) / 12) * (to - from));
     for (const id of ["sa", "ju"]) seen[id].push(houseFrom(V.signOf(astro.longitude(id, t)), moon));
@@ -145,20 +145,23 @@ function slowIn(L, from, to) {
   const ju = seen.ju.reduce((s, h) => s + (GOCHAR.ju[h - 1][0] ? 1 : 0.35), 0) / 12;
   return { sa: [...new Set(seen.sa)], ju: [...new Set(seen.ju)], saWorth: sa, juWorth: ju };
 }
-const dashaWorth = (list) => cap((list.reduce((s, x) => s + x.w * x.v, 0) + 1.5) / 5.5);
-const dashaNames = (list) => joinAnd(list.filter((x) => x.w >= 0.04).map((x) => `${P[x.m]}–${P[x.a]}`));
+const dashaWorth = (/** @type {ListRow[]} */ list) => cap((list.reduce((s, x) => s + x.w * x.v, 0) + 1.5) / 5.5);
+const dashaNames = (/** @type {ListRow[]} */ list) => joinAnd(list.filter((x) => x.w >= 0.04).map((x) => `${P[x.m]}–${P[x.a]}`));
 
 /** What a chart must hold for a year to be worked out, or null. */
-function natalOf(chart) {
+function natalOf(/** @type {Chart} */ chart) {
   const by = Object.fromEntries((chart.planets || []).map((p) => [p.id, p]));
-  const b = chart.birth || {};
+  /** @type {Partial<NonNullable<typeof chart.birth>>} */ const b = chart.birth || {};
   const ms = Date.parse(b.utc || "");
   if (!by.su || !by.mo || !Number.isFinite(by.su.lon) || !Number.isFinite(by.mo.lon) || !Number.isFinite(ms) || !b.place || !chart.dasha) return null;
   return { ms, sun: by.su.lon, moon: by.mo.lon, nak: Math.floor(by.mo.lon / (360 / 27)), place: b.place, known: b.timeKnown !== false, lagna: chart.lagna.sign };
 }
 
-/** One year: its span, its sky, its Muntha and what weighs on it. */
-function yearOf(L, N, n, from, to) {
+/**
+ * One year: its span, its sky, its Muntha and what weighs on it.
+ * @returns {YearOfResult}
+ */
+function yearOf(/** @type {Shape2} */ L, /** @type {NatalOfOut} */ N, /** @type {number} */ n, /** @type {number} */ from, /** @type {number} */ to) {
   const dasha = dashaIn(L, from, to);
   const slow = slowIn(L, from, to);
   const w = wall(from, N.place.zone);
@@ -175,9 +178,9 @@ function yearOf(L, N, n, from, to) {
   return { ...base, sky, muntha, lagnesh, score };
 }
 /** The years of life from the one that holds `nowMs`: [{ n, from, to, … }]. */
-function yearsFrom(L, N, nowMs, count) {
+function yearsFrom(/** @type {Shape2} */ L, /** @type {NatalOfOut} */ N, /** @type {number} */ nowMs, /** @type {number} */ count) {
   let n = Math.max(0, Math.floor((nowMs - N.ms) / YEAR));
-  const at = (k) => (k === 0 ? N.ms : sunAtLon(N.sun, N.ms + k * YEAR));
+  const at = (/** @type {number} */ k) => (k === 0 ? N.ms : sunAtLon(N.sun, N.ms + k * YEAR));
   if (at(n) > nowMs && n > 0) n -= 1;
   else if (at(n + 1) <= nowMs) n += 1;
   const edges = Array.from({ length: count + 1 }, (_, k) => at(n + k));
@@ -185,17 +188,17 @@ function yearsFrom(L, N, nowMs, count) {
 }
 
 /* ------------------------------------------------------------------ the words */
-const span = (N, a, b) => `${words(wall(a, N.place.zone).ymd)} – ${words(wall(b, N.place.zone).ymd)}`;
-const slowLines = (L, y) => [...y.slow.sa.map((h) => GOCHAR.sa[h - 1][1]), ...y.slow.ju.map((h) => GOCHAR.ju[h - 1][1])];
+const span = (/** @type {NatalOfOut} */ N, /** @type {number} */ a, /** @type {number} */ b) => `${words(wall(a, N.place.zone).ymd)} – ${words(wall(b, N.place.zone).ymd)}`;
+const slowLines = (/** @type {Shape2} */ L, /** @type {YearOfOut} */ y) => [...y.slow.sa.map((h) => GOCHAR.sa[h - 1][1]), ...y.slow.ju.map((h) => GOCHAR.ju[h - 1][1])];
 /** A year in one line, for its card. */
-function yearLine(L, y) {
+function yearLine(/** @type {Shape2} */ L, /** @type {YearOfOut} */ y) {
   const parts = [`दशा ${dashaNames(y.dasha)}`];
   if (y.muntha) parts.unshift(`मुंथा ${ord(y.muntha.house)} भाव में`);
   parts.push(`शनि चंद्र से ${joinAnd(y.slow.sa.map(ord))}`, `गुरु चंद्र से ${joinAnd(y.slow.ju.map(ord))}`);
   return `${parts.join("; ")}।`;
 }
 /** The five that hold office over the year, and how each stands in the year's chart. */
-function adhikariOf(L, N, y) {
+function adhikariOf(/** @type {Shape2} */ L, /** @type {NatalOfOut} */ N, /** @type {YearOfOut} */ y) {
   const s = y.sky;
   const list = [
     ["मुंथेश", y.muntha.lord, `मुंथा ${sign(y.muntha.sign)} राशि में है; उसका स्वामी`],
@@ -209,12 +212,12 @@ function adhikariOf(L, N, y) {
     return { role, id, name: P[id], house: p.house, state: flags(p), sees: SEEN.includes(p.house), why, tone: worth(p) >= 0.62 ? "strong" : worth(p) >= 0.42 ? "mid" : "low" };
   });
 }
-const muddaScore = (L, sky, id) => {
+const muddaScore = (/** @type {Shape2} */ L, /** @type {SkyOfOut} */ sky, /** @type {string} */ id) => {
   const p = sky.by[id];
   return L.dashaScore(id) + ([1, 4, 5, 7, 9, 10, 11].includes(p.house) ? 0.8 : [2, 3].includes(p.house) ? 0.3 : -1) + p.dig.rank / 4 - (p.combust ? 0.5 : 0);
 };
 /** The year's own dasha: nine spans from the graha the rule names. */
-function muddaOf(L, N, y) {
+function muddaOf(/** @type {Shape2} */ L, /** @type {NatalOfOut} */ N, /** @type {YearOfOut} */ y) {
   const first = ((((N.nak + 1 + y.n - 2) % 9) + 9) % 9 + 8) % 9; // remainder 1 → the Sun … 0 → Venus
   let at = y.from;
   return MUDDA.map((_, k) => {
@@ -233,16 +236,16 @@ function muddaOf(L, N, y) {
   });
 }
 /** The twelve months of the year, each from the Sun's entry into its next thirty degrees. */
-function maasOf(L, N, y, mudda) {
+function maasOf(/** @type {Shape2} */ L, /** @type {NatalOfOut} */ N, /** @type {YearOfOut} */ y, /** @type {MuddaRow[]} */ mudda) {
   const edges = Array.from({ length: 13 }, (_, k) => (k === 0 ? y.from : k === 12 ? y.to : sunAtLon(astro.norm(N.sun + 30 * k), y.from + (k * (y.to - y.from)) / 12)));
-  const stampOf = (isoDay) => Date.parse(`${isoDay}T00:00:00Z`);
+  const stampOf = (/** @type {string} */ isoDay) => Date.parse(`${isoDay}T00:00:00Z`);
   return edges.slice(0, 12).map((from, k) => {
     const to = edges[k + 1];
     const s = V.signOf(N.sun + 30 * k + 0.001);
     const [hl, hm] = [houseFrom(s, L.lagna), houseFrom(s, L.by.mo.sign)];
-    const over = (r) => Math.max(0, Math.min(stampOf(r.to), to) - Math.max(stampOf(r.from), from));
+    const over = (/** @type {MuddaRow} */ r) => Math.max(0, Math.min(stampOf(r.to), to) - Math.max(stampOf(r.from), from));
     const md = mudda.slice().sort((a, b) => over(b) - over(a))[0];
-    const ad = dashaIn(L, from, to).sort((a, b) => b.w - a.w)[0];
+    const ad = dashaIn(L, from, to).sort((/** @type {ListRow} */ a, /** @type {ListRow} */ b) => b.w - a.w)[0];
     const v = 0.25 * (SUN[hm - 1][0] ? 1 : 0.3) + 0.4 * (md.g / 3) + 0.35 * (ad ? GRADE(ad.v) / 3 : 0.5);
     const tone = v >= 0.62 ? "strong" : v >= 0.42 ? "mid" : "low"; // the chip and the closing words say the same
     const moves = ["sa", "ju", "ra"].map((id) => {
@@ -256,7 +259,7 @@ function maasOf(L, N, y, mudda) {
   });
 }
 /** The next days by the Moon: the day's tara from the birth nakshatra, and the Moon's house from the birth Moon. */
-function daysOf(N, today, count = 30) {
+function daysOf(/** @type {NatalOfOut} */ N, /** @type {number[]} */ today, /** @type {number} */ count = 30) {
   const start = Date.UTC(today[0], today[1] - 1, today[2], 0, 30); // six in the morning in India: about sunrise
   return Array.from({ length: count }, (_, k) => {
     const ms = start + k * DAY;
@@ -273,22 +276,22 @@ function daysOf(N, today, count = 30) {
 }
 
 /** The running year in full. */
-function nowOf(L, N, y, next) {
+function nowOf(/** @type {Shape2} */ L, /** @type {NatalOfOut} */ N, /** @type {YearOfOut} */ y, /** @type {YearOfOut} */ next) {
   const s = y.sky;
   const w = wall(y.from, N.place.zone);
   const mudda = muddaOf(L, N, y);
   const adhikari = adhikariOf(L, N, y);
   const [mp, lp] = [s.by[y.muntha.lord], s.by[y.lagnesh]];
   const natalHouse = houseFrom(s.lagna, L.lagna);
-  const best = mudda.slice().sort((a, b) => b.g - a.g || (a.from < b.from ? -1 : 1))[0];
-  const hard = mudda.slice().sort((a, b) => a.g - b.g || (a.from < b.from ? -1 : 1))[0];
+  const best = mudda.slice().sort((/** @type {MuddaRow} */ a, /** @type {MuddaRow} */ b) => b.g - a.g || (a.from < b.from ? -1 : 1))[0];
+  const hard = mudda.slice().sort((/** @type {MuddaRow} */ a, /** @type {MuddaRow} */ b) => a.g - b.g || (a.from < b.from ? -1 : 1))[0];
   const marks = Object.fromEntries(astro.IDS.filter((id) => s.by[id].retro || s.by[id].combust).map((id) => [id, s.by[id].retro ? "व" : "अ"]));
   const saar = [
     `${words(w.ymd)} (${T.VARAS[w.day]}) को ${clock(w)} पर सूर्य ठीक उसी अंश पर लौटा जहाँ वह आपके जन्म के समय था। इसी क्षण से आपकी आयु का ${y.n + 1}वाँ वर्ष आरंभ हुआ, जो ${words(wall(y.to, N.place.zone).ymd)} तक चलेगा। उस क्षण ${N.place.name} में ${sign(s.lagna)} लग्न उदित था; यही इस वर्ष की कुंडली का लग्न है।`,
     `सब कारकों को तौलने पर यह ${TONE_WORD(y.score)} है (100 में ${y.score})। यह अंक दशा, मुंथा, वर्ष लग्नेश और शनि-गुरु के गोचर से बना है; यह परंपरा की कसौटी है, भविष्य का निश्चित कथन नहीं।`,
     `${MUNTHA[y.muntha.house - 1]} मुंथा का स्वामी ${P[y.muntha.lord]} वर्ष कुंडली में ${ord(mp.house)} भाव में (${flags(mp)}) है: ${worth(mp) >= 0.62 ? "इससे मुंथा के फल को बल मिलता है।" : worth(mp) >= 0.42 ? "इससे मुंथा का फल सामान्य रूप से मिलता है।" : "इससे मुंथा के फल में देर और रुकावट आती है; धैर्य से काम लें।"}`,
     `वर्ष लग्न ${sign(s.lagna)} आपकी जन्म कुंडली का ${ord(natalHouse)} भाव है, इसलिए इस वर्ष ${SHORT[natalHouse - 1]} के विषय केंद्र में रहेंगे। वर्ष लग्नेश ${P[y.lagnesh]} ${ord(lp.house)} भाव में (${flags(lp)}) है: ${worth(lp) >= 0.62 ? "शरीर, मन और प्रयास में बल रहेगा।" : worth(lp) >= 0.42 ? "प्रयास के अनुपात में फल मिलेगा।" : "स्वास्थ्य और ऊर्जा को सँभालकर चलना होगा।"}`,
-    `विंशोत्तरी में इस वर्ष ${dashaNames(y.dasha)} की दशा चलेगी: ${["यह दशा परिश्रम और सावधानी माँगती है।", "इस दशा का फल मिला-जुला है।", "यह दशा अनुकूल है।", "यह दशा बहुत अनुकूल है।"][GRADE(y.dasha.reduce((a, x) => a + x.w * x.v, 0))]} ${slowLines(L, y).join(" ")}`,
+    `विंशोत्तरी में इस वर्ष ${dashaNames(y.dasha)} की दशा चलेगी: ${["यह दशा परिश्रम और सावधानी माँगती है।", "इस दशा का फल मिला-जुला है।", "यह दशा अनुकूल है।", "यह दशा बहुत अनुकूल है।"][GRADE(y.dasha.reduce((/** @type {number} */ a, /** @type {ListRow} */ x) => a + x.w * x.v, 0))]} ${slowLines(L, y).join(" ")}`,
     `वर्ष के भीतर सबसे अनुकूल समय ${best.name} की मुद्दा दशा (${best.when}) है${hard.lord !== best.lord && hard.g < 2 ? `; ${hard.name} की मुद्दा दशा (${hard.when}) में धैर्य और सावधानी रखें` : ""}।${next ? ` अगला वर्ष (${next.y}) ${TONE_WORD(next.score)} दिखता है।` : ""}`,
   ];
   return {
@@ -298,16 +301,16 @@ function nowOf(L, N, y, next) {
     muntha: { sign: y.muntha.sign, house: y.muntha.house, lord: P[y.muntha.lord], tone: munthaWorth(y.muntha.house) >= 0.7 ? "strong" : "low", text: MUNTHA[y.muntha.house - 1] },
     adhikari,
     claim: `वर्षेश इन्हीं पाँच में से चुना जाता है: जो वर्ष लग्न को देखता हो और पंचवर्गीय बल में सबसे आगे हो। इस वर्ष लग्न को ${joinAnd([...new Set(adhikari.filter((a) => a.sees).map((a) => a.name))]) || "इनमें से कोई नहीं"} देख${adhikari.some((a) => a.sees) ? "ते हैं" : "ता"}। पंचवर्गीय बल की हद्दा-तालिकाएँ ग्रंथों में एक-सी नहीं मिलतीं, इसलिए यहाँ किसी एक को गणना का नाम देकर वर्षेश नहीं कहा गया; पाँचों की स्थिति सामने है और फल इन्हीं से लिखा गया है।`,
-    saar, mudda: mudda.map(({ g, ...r }) => r), maas: maasOf(L, N, y, mudda),
+    saar, mudda: mudda.map((/** @type {{ g: number }} */ { g, ...r }) => r), maas: maasOf(L, N, y, mudda),
   };
 }
 
 /**
  * The year that holds `nowMs`, the years after it, and the next thirty days.
- * @param chart a Kundali as kept (a calculated one); @param today [y, m, d] in India
- * @returns { known, now, years: [{ n, y, when, score, tone, word, line }], days, note } or null for a chart that cannot be read so
+ * @param chart a Kundali as kept (a calculated one); @param today - [y, m, d] in India
+ * Returns { known, now, years: [{ n, y, when, score, tone, word, line }], days, note } or null for a chart that cannot be read so
  */
-function varshOf(chart, today, nowMs) {
+function varshOf(/** @type {Chart} */ chart, /** @type {number[]} */ today, /** @type {number} */ nowMs) {
   const N = natalOf(chart);
   if (!N) return null;
   const L = lens(chart, today);
@@ -325,24 +328,25 @@ function varshOf(chart, today, nowMs) {
 }
 
 /* ------------------------------------------------------------------ pressed on the page: the meaning in full */
-const block = (h, p, more = {}) => ({ h, p: [].concat(p || []).filter(Boolean), ...more });
+const block = (/** @type {string} */ h, /** @type {string[]} */ p, /** @type {{ rows?: string[][] }} */ more = {}) => ({ h, p: [].concat(p || []).filter(Boolean), ...more });
 const HOW = [
   "हर वर्ष का अंक (0 से 100) इन बातों से बनता है: विंशोत्तरी की जो अंतर्दशाएँ उस वर्ष में चलेंगी उनका बल (40%), मुंथा का भाव (18%), मुंथेश और वर्ष लग्नेश की वर्ष कुंडली में स्थिति (18%), और जन्म के चंद्र से शनि (14%) तथा गुरु (10%) का गोचर।",
   "70 या अधिक अनुकूल वर्ष है, 50 से 69 मिश्रित, और उससे कम परिश्रम तथा सावधानी का। यह तौल परंपरा के नियमों की है; कर्म, परिस्थिति और निर्णय फल को बदलते हैं।",
 ];
 const SHEETS = {
   pravesh: () => ({ title: "वर्ष प्रवेश और वर्ष कुंडली", blocks: [block("वर्ष प्रवेश क्या है", ["हर वर्ष सूर्य जिस क्षण ठीक उसी राशि, अंश और कला पर लौटता है जहाँ वह जन्म के समय था, वही क्षण वर्ष प्रवेश है। यह जन्मदिन की तारीख़ के आसपास पड़ता है, पर हर वर्ष लगभग छह घंटे आगे खिसकता है, इसलिए कभी एक दिन आगे-पीछे भी होता है।", "उस क्षण का आकाश, जन्म स्थान से देखा हुआ, वर्ष कुंडली है। इसका लग्न हर वर्ष बदलता है, इसलिए हर वर्ष जीवन का अलग भाव केंद्र में आता है।"]), block("इसे कैसे पढ़ें", ["वर्ष कुंडली अकेले नहीं पढ़ी जाती। जन्म कुंडली जो वचन देती है, वर्ष कुंडली बताती है कि उसका कौन-सा भाग इस वर्ष सामने आएगा। जो बात जन्म कुंडली में नहीं है, वह वर्ष कुंडली से नहीं आती।"])] }),
-  muntha: (v) => ({ title: "मुंथा", sub: v.now ? `${sign(v.now.muntha.sign)} राशि · वर्ष कुंडली का ${ord(v.now.muntha.house)} भाव` : "", blocks: [block("मुंथा क्या है", ["मुंथा ताजिक पद्धति का एक गणितीय बिंदु है। जन्म के समय यह लग्न में होती है और हर वर्ष एक राशि आगे बढ़ती है; बारह वर्ष में पूरा चक्र घूम लेती है।", "वर्ष कुंडली में मुंथा जिस भाव में पड़ती है, उस वर्ष का पहला संकेत वही देता है। नवम, दशम और एकादश में वह सबसे शुभ है; प्रथम, द्वितीय, तृतीय और पंचम में शुभ; चतुर्थ, षष्ठ, सप्तम, अष्टम और द्वादश में सावधानी का वर्ष बताती है।"]), ...(v.now ? [block("इस वर्ष", [v.now.muntha.text, v.now.saar[2].slice(v.now.muntha.text.length + 1)])] : []), block("क्या करें", ["मुंथेश जिस ग्रह का नाम है, उसी ग्रह के वार को उसका मंत्र और दान मुंथा के फल को सँभालता है (उपाय वाले पृष्ठ पर हर ग्रह के उपाय हैं)।"])] }),
-  adhikari: (v) => ({ title: "वर्ष के पाँच अधिकारी (पंचाधिकारी)", blocks: [block("ये कौन हैं", ["ताजिक में वर्ष का भार पाँच ग्रह उठाते हैं: मुंथा की राशि का स्वामी (मुंथेश), जन्म लग्न का स्वामी, वर्ष लग्न का स्वामी, वर्ष लग्न के तत्व-त्रिकोण का स्वामी (त्रिराशिपति), और वर्ष प्रवेश दिन में हो तो सूर्य की राशि का, रात में हो तो चंद्र की राशि का स्वामी (दिनपति या रात्रिपति)।"]), ...(v.now ? [block("इस वर्ष के अधिकारी", [], { rows: v.now.adhikari.map((a) => [a.role, `${a.name}: ${ord(a.house)} भाव में, ${a.state}; लग्न को ${a.sees ? "देखता है" : "नहीं देखता"}`]) }), block("वर्षेश", [v.now.claim])] : [])] }),
-  mudda: (v) => ({ title: "मुद्दा दशा", blocks: [block("मुद्दा दशा क्या है", ["मुद्दा दशा विंशोत्तरी का एक वर्ष में समेटा हुआ रूप है: 120 वर्ष के क्रम को एक वर्ष पर फैला दिया जाता है, इसलिए हर ग्रह को वर्ष का उतना ही भाग मिलता है जितना विंशोत्तरी में (सूर्य लगभग 18 दिन, चंद्र 30, मंगल 21, राहु 54, गुरु 48, शनि 57, बुध 51, केतु 21, शुक्र 60)।", "वर्ष किस ग्रह से खुलेगा, यह इस नियम से निकलता है: जन्म नक्षत्र की संख्या में पूरे हुए वर्ष जोड़ें, 2 घटाएँ और 9 से भाग दें। शेष 1 हो तो सूर्य, 2 चंद्र, 3 मंगल, 4 राहु, 5 गुरु, 6 शनि, 7 बुध, 8 केतु और 0 हो तो शुक्र।", "कुछ ग्रंथ पहली दशा को जन्म नक्षत्र के शेष भाग के अनुपात में छोटा करते हैं; यहाँ हर ग्रह को उसका पूरा भाग दिया गया है, जैसा अधिकांश पंचांगों में मिलता है।"]), ...(v.now ? [block("इस वर्ष का क्रम", [], { rows: v.now.mudda.map((m) => [m.name, m.when]) })] : [])] }),
+  muntha: (/** @type {Varsh} */ v) => ({ title: "मुंथा", sub: v.now ? `${sign(v.now.muntha.sign)} राशि · वर्ष कुंडली का ${ord(v.now.muntha.house)} भाव` : "", blocks: [block("मुंथा क्या है", ["मुंथा ताजिक पद्धति का एक गणितीय बिंदु है। जन्म के समय यह लग्न में होती है और हर वर्ष एक राशि आगे बढ़ती है; बारह वर्ष में पूरा चक्र घूम लेती है।", "वर्ष कुंडली में मुंथा जिस भाव में पड़ती है, उस वर्ष का पहला संकेत वही देता है। नवम, दशम और एकादश में वह सबसे शुभ है; प्रथम, द्वितीय, तृतीय और पंचम में शुभ; चतुर्थ, षष्ठ, सप्तम, अष्टम और द्वादश में सावधानी का वर्ष बताती है।"]), ...(v.now ? [block("इस वर्ष", [v.now.muntha.text, v.now.saar[2].slice(v.now.muntha.text.length + 1)])] : []), block("क्या करें", ["मुंथेश जिस ग्रह का नाम है, उसी ग्रह के वार को उसका मंत्र और दान मुंथा के फल को सँभालता है (उपाय वाले पृष्ठ पर हर ग्रह के उपाय हैं)।"])] }),
+  adhikari: (/** @type {Varsh} */ v) => ({ title: "वर्ष के पाँच अधिकारी (पंचाधिकारी)", blocks: [block("ये कौन हैं", ["ताजिक में वर्ष का भार पाँच ग्रह उठाते हैं: मुंथा की राशि का स्वामी (मुंथेश), जन्म लग्न का स्वामी, वर्ष लग्न का स्वामी, वर्ष लग्न के तत्व-त्रिकोण का स्वामी (त्रिराशिपति), और वर्ष प्रवेश दिन में हो तो सूर्य की राशि का, रात में हो तो चंद्र की राशि का स्वामी (दिनपति या रात्रिपति)।"]), ...(v.now ? [block("इस वर्ष के अधिकारी", [], { rows: v.now.adhikari.map((/** @type {AdhikariOfRow} */ a) => [a.role, `${a.name}: ${ord(a.house)} भाव में, ${a.state}; लग्न को ${a.sees ? "देखता है" : "नहीं देखता"}`]) }), block("वर्षेश", [v.now.claim])] : [])] }),
+  mudda: (/** @type {Varsh} */ v) => ({ title: "मुद्दा दशा", blocks: [block("मुद्दा दशा क्या है", ["मुद्दा दशा विंशोत्तरी का एक वर्ष में समेटा हुआ रूप है: 120 वर्ष के क्रम को एक वर्ष पर फैला दिया जाता है, इसलिए हर ग्रह को वर्ष का उतना ही भाग मिलता है जितना विंशोत्तरी में (सूर्य लगभग 18 दिन, चंद्र 30, मंगल 21, राहु 54, गुरु 48, शनि 57, बुध 51, केतु 21, शुक्र 60)।", "वर्ष किस ग्रह से खुलेगा, यह इस नियम से निकलता है: जन्म नक्षत्र की संख्या में पूरे हुए वर्ष जोड़ें, 2 घटाएँ और 9 से भाग दें। शेष 1 हो तो सूर्य, 2 चंद्र, 3 मंगल, 4 राहु, 5 गुरु, 6 शनि, 7 बुध, 8 केतु और 0 हो तो शुक्र।", "कुछ ग्रंथ पहली दशा को जन्म नक्षत्र के शेष भाग के अनुपात में छोटा करते हैं; यहाँ हर ग्रह को उसका पूरा भाग दिया गया है, जैसा अधिकांश पंचांगों में मिलता है।"]), ...(v.now ? [block("इस वर्ष का क्रम", [], { rows: v.now.mudda.map((/** @type {MuddaRow} */ m) => [m.name, m.when]) })] : [])] }),
   tara: () => ({ title: "शुभ दिन: तारा बल और चंद्र बल", blocks: [block("तारा बल", ["जन्म नक्षत्र से उस दिन के नक्षत्र तक गिनकर 9 से भाग देने पर जो शेष आता है, वही उस दिन की तारा है। संपत (2), क्षेम (4), साधक (6), मित्र (8) और परम मित्र (9) शुभ हैं; विपत (3), प्रत्यरि (5) और सप्तम तारा (7) में नए और बड़े काम टाले जाते हैं; जन्म तारा (1) मध्यम है।"]), block("चंद्र बल", ["उस दिन चंद्र आपकी जन्म राशि से जिस स्थान पर है, वह चंद्र बल बताता है। 1, 3, 6, 7, 10 और 11वाँ स्थान शुभ है; 4, 8 और 12वाँ अशुभ (आठवाँ चंद्राष्टम कहलाता है); 2, 5 और 9वाँ मध्यम।"]), block("कैसे काम लें", ["जिस दिन दोनों बल शुभ हों, वह शुभ दिन है: नए काम, यात्रा, बातचीत और ख़रीद के लिए चुना जाता है। जिस दिन एक बल शुभ हो और दूसरा नहीं, वह सामान्य दिन है: रोज़ के काम चलते रहें, बड़े आरंभ सोचकर करें। जिस दिन चंद्र आठवें स्थान पर हो (चंद्राष्टम), या एक बल अशुभ हो और दूसरा भी साथ न दे, वह सावधानी का दिन है: बड़े आरंभ और विवाद टालें।", "दिन का नक्षत्र भारतीय समय से सूर्योदय (लगभग छह बजे) का लिया गया है। यह सामान्य दिनों की छँटाई है; विवाह, गृहप्रवेश जैसे संस्कारों का मुहूर्त पंचांग के पूरे विचार से ही निकलता है।"])] }),
   ank: () => ({ title: "वर्ष का अंक कैसे बना", blocks: [block("तौल", HOW)] }),
 };
 /**
  * What one thing on the year's page means: `key` is a year's place in the list ("0" … "9") or one of SHEETS' names.
- * @returns { title, sub, blocks } or null
+ * Returns { title, sub, blocks } or null
+ * @returns {{ title: string, sub?: string, blocks: BlockOut[] } | null}
  */
-function sheet(chart, today, key) {
+function sheet(/** @type {WithReadingOut} */ chart, /** @type {number[]} */ today, /** @type {string} */ key) {
   const v = chart.varsh;
   if (!v) return null;
   if (Object.prototype.hasOwnProperty.call(SHEETS, key)) return SHEETS[key](v);
@@ -360,11 +364,11 @@ function sheet(chart, today, key) {
     blocks.push(
       block("वर्ष प्रवेश और वर्ष लग्न", [`वर्ष प्रवेश ${words(w.ymd)} (${T.VARAS[w.day]}) को ${clock(w)} पर होगा (${N.place.name})। वर्ष लग्न ${sign(y.sky.lagna)} है, जो जन्म कुंडली का ${ord(nh)} भाव है: ${SHORT[nh - 1]} के विषय केंद्र में रहेंगे।`, `वर्ष लग्नेश ${P[y.lagnesh]} ${ord(lp.house)} भाव में (${flags(lp)}) है।`]),
       block("मुंथा", [MUNTHA[y.muntha.house - 1], `मुंथा ${sign(y.muntha.sign)} राशि में है; उसका स्वामी ${P[y.muntha.lord]} ${ord(mp.house)} भाव में (${flags(mp)}) है।`]),
-      block("मुद्दा दशा", [], { rows: muddaOf(L, N, y).map((m) => [m.name, `${m.when}: ${SHORT_TIME[m.g]}`]) })
+      block("मुद्दा दशा", [], { rows: muddaOf(L, N, y).map((/** @type {MuddaRow} */ m) => [m.name, `${m.when}: ${SHORT_TIME[m.g]}`]) })
     );
   }
   blocks.push(
-    block("विंशोत्तरी दशा", [], { rows: y.dasha.map((x) => [`${P[x.m]}–${P[x.a]}`, `${span(N, x.from, x.to)}: ${["परिश्रम और सावधानी", "मिश्रित फल", "अनुकूल", "बहुत अनुकूल"][GRADE(x.v)]}`]) }),
+    block("विंशोत्तरी दशा", [], { rows: y.dasha.map((/** @type {ListRow} */ x) => [`${P[x.m]}–${P[x.a]}`, `${span(N, x.from, x.to)}: ${["परिश्रम और सावधानी", "मिश्रित फल", "अनुकूल", "बहुत अनुकूल"][GRADE(x.v)]}`]) }),
     block("शनि और गुरु का गोचर", slowLines(L, y)),
     block("अंक कैसे बना", HOW)
   );
@@ -372,3 +376,52 @@ function sheet(chart, today, key) {
 }
 
 module.exports = { varshOf, sheet, sunAtLon, skyOf, daysOf, TRI, MUDDA };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../kundali-people").WithReadingAnalysi} WithReadingAnalysi */
+/** @typedef {import("../kundali-people").WithReadingAnswer} WithReadingAnswer */
+/** @typedef {import("../kundali-people").WithReadingOut} WithReadingOut */
+/** @typedef {import("../kundali-people").WithReadingSadhana} WithReadingSadhana */
+/** @typedef {import("../kundali-people").WithReadingWrote} WithReadingWrote */
+/** @typedef {import("./dasha").RunningOnOut} RunningOnOut */
+/** @typedef {import("./varga").DignityOut} DignityOut */
+/** @typedef {NonNullable<ReturnType<typeof block>>} BlockOut */
+/** @typedef {NonNullable<ReturnType<typeof adhikariOf>>[number]} AdhikariOfRow */
+/** @typedef {NonNullable<ReturnType<typeof maasOf>>[number]} MaasOfRow */
+/** @typedef {NonNullable<ReturnType<typeof daysOf>>[number]} DaysOfRow */
+/** @typedef {NonNullable<ReturnType<typeof wall>>} WallOut */
+/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */
+/** @typedef {{ sign: number, house: number, retro: boolean, combust: boolean, dig: DignityOut }} Shape */
+/** @typedef {{ chart: Chart, today: number[], known: boolean, lagna: number, by: At, ids: string[], signOf: (h: number) => number, lordOf: (h: number) => string, owns: (id: string) => number[], rank: (id: string) => number, ratio: (id: string) => number | null, disp: (id: string) => string, force: (id: string) => number, inHouse: (h: number) => string[], seers: (h: number) => string[], sav: (h: number) => number, natBenefic: (id: string) => boolean, func: (id: string) => number, yogakarak: string, houseScore: (h: number) => HouseScore, dist: (a: string, b: string) => number, dashaScore: (id: string) => number, run: RunningOnOut, age: number, shad: At | null, strongest: string, weakest: string }} Shape2 */
+/** @typedef {{ version: number, made: { by: string, at: string, asOf: string }, person: { name: string, gender: string }, source: Source, birth: Birth, panchang: string[][], avakhada: string[][], lagna: Lagna, planets: Planet[], charts: Chart2[], vargas?: { cols: string[], rows: ((string | number)[])[], note: string }, summary: { k: string, v: string, d: string }[], keyPoints: string[], areas?: Area[], karakas?: { role: string, id: string }[], arudha?: { lagna: number, upapada: number }, houses: House[], housesNote: string, shadbala?: { rows: Row[], note: string }, ashtakavarga: { rows: { id: string, by: number[], sum: number }[], total: number[] }, yogas: Yoga[], doshas: Dosha[], doshasNote: string, dasha: Dasha, sadesati: { rows: string[][], note: string, text?: string }, gochar: { intro: string, rows: Row2[], notes: Note[] }, analysis: WithReadingAnalysi[], remedies: Remedy[], remediesNote: string, favourable: string[][], numerology: { rows: string[][], note: string }, cautions: { title: string, text: string }[], message?: string, year?: { title: string, when: string[], text: string }[], steps?: { rin: string[], unnati: string[] }, answers?: WithReadingAnswer[], rin?: Rin, grahas?: At, varsh?: Varsh, sadhana?: WithReadingSadhana, wrote?: WithReadingWrote }} Chart */
+/** @typedef {{ name: string, pages: string, printed: string, ayanamsa: string, note: string }} Source */
+/** @typedef {{ ymd: number[], time: string, place: Place, utc: string, timeKnown: boolean, rows: string[][] }} Birth */
+/** @typedef {{ sign: number, deg: string, nak: string, pada: number, lord: string, lon: number }} Lagna */
+/** @typedef {{ id: string, sign: number, deg: string, lon: number, nak: string, pada: number, house: number, state: string, dignity: string, retro: boolean, combust: boolean, lords: string, navamsa: number, aspects: number[], chalit?: number, note: string }} Planet */
+/** @typedef {{ id: string, title: string, sub?: string, lagna: number, at: At, note?: string, lons: At, marks?: Marks }} Chart2 */
+/** @typedef {{ su: string | number | string[] | Planet, mo: string | number | string[] | Planet, ma: string | number | string[] | Planet, me: string | number | string[] | Planet, ju: string | number | string[] | Planet, ve: string | number | string[] | Planet, sa: string | number | string[] | Planet, ra?: string | number | string[] | Planet, ke?: string | number | string[] | Planet }} At */
+/** @typedef {{ ma: string, me: string, ju: string, ve: string }} Marks */
+/** @typedef {{ id: string, title: string, houses: number[], value: number }} Area */
+/** @typedef {{ n: number, sign: number, lord: string, lordId: string, lordIn: string, has: string, sees: string, sav: number, bala: number | null, rank: number, text: string }} House */
+/** @typedef {{ id: string, rupa: number, need: number, ratio: number }} Row */
+/** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string, detail?: string[], when?: string, do?: string }} Yoga */
+/** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string | string[], remedy?: string }} Dosha */
+/** @typedef {{ system: string, first: string, balance: number[], birth: number[], detail?: At }} Dasha */
+/** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number, effect?: string }} Row2 */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string, aacharan?: string[] }} Remedy */
+/** @typedef {{ level: number, head: string, say: string, now: string, relief: string, signs: { tone: string, t: string, d: string }[], basis: string, rows: Row3[], plan: string[], upay: string[][], first: { text: string, months: number }, best: null, covered: string, note: string }} Rin */
+/** @typedef {{ from: string, to: string, text: string, kind: string, months: number, v: number, dasha: string, why: string[], far?: boolean }} Row3 */
+/** @typedef {{ known: boolean, src: string, now: Now, years: Year[], days: DaysOfRow[], note: string }} Varsh */
+/** @typedef {{ n: number, title: string, when: string, from: string, to: string, score: number, tone: string, word: string, pravesh: Pravesh, chart: Chart2, muntha: Muntha, adhikari: AdhikariOfRow[], claim: string, saar: string[], mudda: MuddaRow[], maas: MaasOfRow[] }} Now */
+/** @typedef {{ at: string, utc: string, din: boolean, place: string }} Pravesh */
+/** @typedef {{ sign: number, house: number, lord: string, tone: string, text: string }} Muntha */
+/** @typedef {{ lord: string, name: string, from: string, to: string, when: string, tone: string, text: string, g: number }} MuddaRow */
+/** @typedef {{ n: number, y: string, age: number, when: string, score: number, tone: string, word: string, line: string }} Year */
+/** @typedef {{ score: number, level: number, lord: string, here: string[], look: string[], sav: number }} HouseScore */
+/** @typedef {{ m: string, a: string, from: number, to: number, w: number, v: number }} ListRow */
+/** @typedef {NonNullable<ReturnType<typeof natalOf>>} NatalOfOut */
+/** @typedef {NonNullable<ReturnType<typeof yearOf>>} YearOfOut */
+/** @typedef {NonNullable<ReturnType<typeof skyOf>>} SkyOfOut */
+/** @typedef {{ n: number, from: number, to: number, y: string, dasha: ListRow[], slow: SlowInOut, sky: SkyOfOut, muntha: { sign: number, house: number, lord: string }, lagnesh: string, score: number }} YearOfResult */
+/** @typedef {NonNullable<ReturnType<typeof slowIn>>} SlowInOut */

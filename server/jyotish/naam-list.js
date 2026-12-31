@@ -766,7 +766,7 @@ const GIRLS = `
 चित्रांगदा|Chitrangada|अर्जुन की पत्नी
 `;
 
-const rows = (text) => text.trim().split("\n").map((line) => {
+const rows = (/** @type {string} */ text) => text.trim().split("\n").map((line) => {
   const [hi, en, meaning] = line.split("|");
   return { hi, en, meaning };
 });

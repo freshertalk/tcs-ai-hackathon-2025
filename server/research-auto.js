@@ -18,13 +18,13 @@ const WINDOWS = {
   post: { from: 16 * 60, to: 18 * 60, label: "16:00" },
 };
 
-function istParts(ms) {
+function istParts(/** @type {number} */ ms) {
   const d = new Date(ms + IST);
   return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), mins: d.getUTCHours() * 60 + d.getUTCMinutes() };
 }
 
 /** Which run, if any, is due at this moment. Pure, for tests. */
-function dueRun(ms, lastRuns = {}) {
+function dueRun(/** @type {number} */ ms, /** @type {ReadLastRuns | StateLastRuns} */ lastRuns = {}) {
   const t = istParts(ms);
   if (t.dow === 0 || t.dow === 6) return null;
   for (const phase of ["pre", "post"]) {
@@ -35,7 +35,7 @@ function dueRun(ms, lastRuns = {}) {
 }
 
 class ResearchAuto {
-  constructor({ ai, market, docs, now = () => Date.now(), log = console, isHoliday = () => false }) {
+  constructor(/** @type {ConstructorArgs} */ { ai, market, docs, now = () => Date.now(), log = console, isHoliday = () => false }) {
     this.ai = ai;
     this.market = market;
     this.docs = docs;
@@ -55,7 +55,7 @@ class ResearchAuto {
     return { enabled: s.enabled, withAi: s.withAi && (!this.ai.guard || this.ai.guard.autoAllowed()), aiHeld: Boolean(s.withAi && this.ai.guard && !this.ai.guard.autoAllowed()), times: { pre: WINDOWS.pre.label, post: WINDOWS.post.label }, lastRuns: s.lastRuns, history: s.history.slice(0, 10), aiConfigured: this.ai.configured() };
   }
 
-  set({ enabled, withAi } = {}) {
+  set(/** @type {{ enabled?: boolean, withAi?: boolean }} */ { enabled, withAi } = {}) {
     const s = this._state();
     if (typeof enabled === "boolean") s.enabled = enabled;
     if (typeof withAi === "boolean") s.withAi = withAi;
@@ -67,7 +67,7 @@ class ResearchAuto {
    * The day's run that ended without a report — an error, or the server restarted in the middle of it — may start again while its
    * window lasts (30 Dec 2026: it counted as done, and the morning had no research). Three tries in all; two with AI notes.
    */
-  _again(s) {
+  _again(/** @type {StateOut} */ s) {
     const r = s.run;
     if (!r || r.over || s.lastRuns[r.phase] !== r.date) return;
     const job = this.ai.research.job;
@@ -129,3 +129,13 @@ class ResearchAuto {
 }
 
 module.exports = { ResearchAuto, dueRun, WINDOWS, NAME };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./types/records").Stored} ReadLastRuns */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<NonNullable<ReturnType<ResearchAuto["_state"]>>["lastRuns"]>} StateLastRuns */
+/** @typedef {{ ai: AiService, market: MarketService, docs: FileDocs, now?: () => number, log?: Log, isHoliday?: (date: string) => boolean }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<ResearchAuto["_state"]>>} StateOut */

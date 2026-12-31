@@ -23,23 +23,23 @@ const GTT_GAP_PCT = 0.25;
 const TAG_RE = /^[A-Za-z0-9]{1,20}$/;
 
 /** May a stop-loss MARKET order (SL-M) be used for this instrument? Where it may not, or is not confirmed, a limit stop is used. */
-function slmAllowed(exchange, symbol) {
+function slmAllowed(/** @type {string} */ exchange, /** @type {string} */ symbol) {
   if (exchange === "NSE") return true; // equity cash
   if (exchange === "NFO") return L.isFuture(symbol); // futures yes; index and stock options no
   return false; // BSE and BFO: discontinued. MCX, CDS: not confirmed from a primary source — the safer order is used
 }
 
 /** CNC and NRML positions can be carried overnight: their stop must be a GTT, because a day order dies at the close. */
-const carries = (product) => product === "CNC" || product === "NRML";
+const carries = (/** @type {string} */ product) => product === "CNC" || product === "NRML";
 
 /**
  * The order that expresses a stop for a position.
- * @param pos   { exchange, symbol, quantity (signed) }
+ * @param pos - { exchange, symbol, quantity (signed) }
  * @param stop  the trigger price (already on the tick)
- * @param o     { tick, limitBufferPct = 0.5, optionBufferPct = 5, bufferTicks = 5, upperCircuit, lowerCircuit }
- * @returns { side, type: "SL-M" | "SL", trigger, price (the limit of an SL, else null), why }
+ * @param o - { tick, limitBufferPct = 0.5, optionBufferPct = 5, bufferTicks = 5, upperCircuit, lowerCircuit }
+ * Returns { side, type: "SL-M" | "SL", trigger, price (the limit of an SL, else null), why }
  */
-function stopOrder(pos, stop, o = {}) {
+function stopOrder(/** @type {Pos} */ pos, /** @type {number} */ stop, /** @type {Shape} */ o = {}) {
   const tick = o.tick > 0 ? o.tick : 0.05;
   const side = pos.quantity > 0 ? "SELL" : "BUY";
   if (slmAllowed(pos.exchange, pos.symbol)) return { side, type: "SL-M", trigger: stop, price: null, why: "stop-loss market (with Zerodha's price protection)" };
@@ -55,9 +55,9 @@ function stopOrder(pos, stop, o = {}) {
 
 /**
  * A single-leg GTT that expresses a stop for a position that may be carried.
- * @returns { side, trigger, price, ok, why } — ok false when Zerodha's own rule would refuse it (too close to the last price)
+ * Returns { side, trigger, price, ok, why } — ok false when Zerodha's own rule would refuse it (too close to the last price)
  */
-function gttOrder(pos, stop, last, o = {}) {
+function gttOrder(/** @type {Pos} */ pos, /** @type {number} */ stop, /** @type {number} */ last, /** @type {{ tick: number, gttBufferPct: number, optionBufferPct: number }} */ o = {}) {
   const tick = o.tick > 0 ? o.tick : 0.05;
   const side = pos.quantity > 0 ? "SELL" : "BUY";
   const option = L.kindOf(pos.exchange, pos.symbol) === "option";
@@ -76,7 +76,7 @@ function gttOrder(pos, stop, last, o = {}) {
  * (0.01, 0.05, 0.10, 0.50, 1.00, 5.00) divides the grid chosen here, which is one band coarser than the band's own tick. A
  * stop that sits a few paise further out is a small price; a stop refused for being off the grid is not.
  */
-function safeTick(price) {
+function safeTick(/** @type {number} */ price) {
   if (!(price > 0) || price < 250) return 0.05;
   if (price < 1000) return 0.1;
   if (price < 5000) return 0.5;
@@ -85,7 +85,7 @@ function safeTick(price) {
 }
 
 /** A tag that marks every order of one position as the Risk Guardian's: letters and digits only, 20 at most. */
-function tagFor(key, day) {
+function tagFor(/** @type {string} */ key, /** @type {string} */ day) {
   let h = 2166136261;
   for (const ch of `${key}|${day}`) {
     h ^= ch.charCodeAt(0);
@@ -93,6 +93,12 @@ function tagFor(key, day) {
   }
   return `RG${h.toString(36).toUpperCase().padStart(7, "0")}`;
 }
-const isOurs = (tag) => /^RG[0-9A-Z]{7}$/.test(String(tag || ""));
+const isOurs = (/** @type {string} */ tag) => /^RG[0-9A-Z]{7}$/.test(String(tag || ""));
 
 module.exports = { AS_OF, MAX_MODS, PER_SECOND, PER_MINUTE, PER_DAY, TAG_RE, slmAllowed, carries, safeTick, stopOrder, gttOrder, tagFor, isOurs };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof stopOrder>>} StopOrderOut */
+/** @typedef {NonNullable<ReturnType<typeof gttOrder>>} GttOrderOut */
+/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number }} Pos */
+/** @typedef {{ tick: number, limitBufferPct: number, optionBufferPct: number, upperCircuit: number | null, lowerCircuit: number | null }} Shape */

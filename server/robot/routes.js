@@ -5,8 +5,8 @@
 
 const { RobotError } = require("./service");
 
-function mountRobot(app, { robot, requireSuper, limiter }) {
-  const wrap = (fn) => async (req, res) => {
+function mountRobot(/** @type {Application} */ app, /** @type {{ robot: PaperRobot, requireSuper: Guard, limiter: Limiter }} */ { robot, requireSuper, limiter }) {
+  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -15,19 +15,19 @@ function mountRobot(app, { robot, requireSuper, limiter }) {
       res.status(500).json({ error: "robot_failed", message: err && err.message ? err.message : "The paper robot failed." });
     }
   };
-  const date = (req) => String(req.params.date || "");
+  const date = (/** @type {Req} */ req) => String(req.params.date || "");
 
   app.get("/api/admin/robot", requireSuper, limiter(240, 60 * 1000), wrap(async () => robot.board()));
   app.get("/api/admin/robot/settings", requireSuper, wrap(async () => robot.settings()));
-  app.put("/api/admin/robot/settings", requireSuper, limiter(30, 10 * 60 * 1000), wrap(async (req) => robot.setSettings(req.body || {})));
+  app.put("/api/admin/robot/settings", requireSuper, limiter(30, 10 * 60 * 1000), wrap(async (/** @type {Req} */ req) => robot.setSettings(req.body || {})));
   app.get("/api/admin/robot/days", requireSuper, limiter(120, 60 * 1000), wrap(async () => ({ days: robot.days(), summary: robot.comparisons() })));
-  app.get("/api/admin/robot/day/:date", requireSuper, limiter(60, 60 * 1000), wrap(async (req) => robot.day(date(req))));
-  app.get("/api/admin/robot/compare/:date", requireSuper, limiter(60, 60 * 1000), wrap(async (req) => robot.comparison(date(req), { refresh: req.query.refresh === "1" })));
+  app.get("/api/admin/robot/day/:date", requireSuper, limiter(60, 60 * 1000), wrap(async (/** @type {Req} */ req) => robot.day(date(req))));
+  app.get("/api/admin/robot/compare/:date", requireSuper, limiter(60, 60 * 1000), wrap(async (/** @type {Req} */ req) => robot.comparison(date(req), { refresh: req.query.refresh === "1" })));
   app.get("/api/admin/robot/learning", requireSuper, limiter(120, 60 * 1000), wrap(async () => robot.learning()));
-  app.get("/api/admin/robot/levels", requireSuper, limiter(120, 60 * 1000), wrap(async (req) => robot.levels({ symbol: String(req.query.symbol || "").slice(0, 25) || null })));
+  app.get("/api/admin/robot/levels", requireSuper, limiter(120, 60 * 1000), wrap(async (/** @type {Req} */ req) => robot.levels({ symbol: String(req.query.symbol || "").slice(0, 25) || null })));
   // the robot's own corrections, now (it makes them by itself after every close)
-  app.post("/api/admin/robot/improve", requireSuper, limiter(10, 60 * 60 * 1000), wrap(async (req) => {
-    const d = String((req.body || {}).date || "");
+  app.post("/api/admin/robot/improve", requireSuper, limiter(10, 60 * 60 * 1000), wrap(async (/** @type {Req} */ req) => {
+    const d = String(req.body?.date || "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new RobotError("Say which session to review (YYYY-MM-DD).");
     return { result: await robot.improveDay(d, { by: "manual" }), learning: robot.learning() };
   }));
@@ -43,3 +43,12 @@ function mountRobot(app, { robot, requireSuper, limiter }) {
 }
 
 module.exports = { mountRobot };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").PaperRobot>} PaperRobot */
+/** @typedef {import("../types/http").Guard} Guard */
+/** @typedef {import("../types/http").Handler} Handler */
+/** @typedef {import("../types/http").Limiter} Limiter */
+/** @typedef {import("../types/http").Req} Req */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */

@@ -17,23 +17,23 @@
 
 const DAY = 86400000;
 const DOW = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const utc = (d) => Date.parse(`${d}T00:00:00Z`);
-const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-const dowOf = (d) => new Date(utc(d)).getUTCDay();
-const monthOf = (d) => String(d).slice(0, 7);
+const utc = (/** @type {string} */ d) => Date.parse(`${d}T00:00:00Z`);
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().slice(0, 10);
+const dowOf = (/** @type {string} */ d) => new Date(utc(d)).getUTCDay();
+const monthOf = (/** @type {string} */ d) => String(d).slice(0, 7);
 
 /** The index contracts of each exchange, with the name a person knows them by. Anything else in the list is a stock. */
-const INDEX = {
+/** @type {Record<string, IndexRow>} */ const INDEX = {
   NSE: { NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY Bank", FINNIFTY: "NIFTY Financial Services", MIDCPNIFTY: "NIFTY Midcap Select", NIFTYNXT50: "NIFTY Next 50" },
   BSE: { SENSEX: "SENSEX", BANKEX: "BANKEX", SENSEX50: "SENSEX 50", FOCIT: "FOCIT" },
 };
 /** What is assumed until the list has been read: the main index, and the weekday in force since 1 September 2025. */
-const DEFAULTS = { NSE: { main: "NIFTY", dow: 2, file: "NFO" }, BSE: { main: "SENSEX", dow: 4, file: "BFO" } };
+/** @type {Record<string, { main: string, dow: number, file: string }>} */ const DEFAULTS = { NSE: { main: "NIFTY", dow: 2, file: "NFO" }, BSE: { main: "SENSEX", dow: 4, file: "BFO" } };
 const EXCHANGES = Object.keys(DEFAULTS);
 
 /** One line of a CSV file into its fields (quotes may hold commas). */
-function splitCsv(line) {
-  const out = [];
+function splitCsv(/** @type {string} */ line) {
+  /** @type {string[]} */ const out = [];
   let cur = "";
   let quoted = false;
   for (let i = 0; i < line.length; i += 1) {
@@ -50,15 +50,15 @@ function splitCsv(line) {
 
 /**
  * The exchange's contract file into what matters here: for each underlying, the dates its options expire on and the
- * dates its futures do. @returns { NAME: { o: [dates, oldest first], f: [dates] } } — or null when the file is not the
+ * dates its futures do. Returns { NAME: { o: [dates, oldest first], f: [dates] } } — or null when the file is not the
  * list it should be (a page of text, an error, a truncated download)
  */
-function parseList(csv) {
+function parseList(/** @type {string} */ csv) {
   const lines = String(csv || "").split(/\r?\n/);
   const head = splitCsv(lines[0] || "");
   const c = { name: head.indexOf("name"), expiry: head.indexOf("expiry"), type: head.indexOf("instrument_type") };
   if (c.name < 0 || c.expiry < 0 || c.type < 0) return null;
-  const by = new Map();
+  /** @type {Map<string, { o: Set<string>, f: Set<string> }>} */ const by = new Map();
   for (let i = 1; i < lines.length; i += 1) {
     if (!lines[i]) continue;
     const r = splitCsv(lines[i]);
@@ -70,20 +70,20 @@ function parseList(csv) {
     (type === "FUT" ? k.f : k.o).add(date);
   }
   if (by.size < 2) return null;
-  const out = {};
+  /** @type {Record<string, { o: string[], f: string[] }>} */ const out = {};
   for (const [name, k] of by) out[name] = { o: [...k.o].sort(), f: [...k.f].sort() };
   return out;
 }
 
 /** An underlying's monthly expiries: its futures' dates, and the last option date of each month (the far months have no future yet). */
-function monthlyOf(u) {
-  const last = new Map();
+function monthlyOf(/** @type {{ o: string[], f: string[] }} */ u) {
+  /** @type {Map<string, string>} */ const last = new Map();
   for (const d of u.o) if (!last.has(monthOf(d)) || d > last.get(monthOf(d))) last.set(monthOf(d), d);
   for (const d of u.f) last.set(monthOf(d), d); // where a future is listed, its date is the month's
   return [...last.values()].sort();
 }
-const mode = (xs) => {
-  const n = new Map();
+const mode = (/** @type {number[]} */ xs) => {
+  /** @type {Map<number, number>} */ const n = new Map();
   for (const x of xs) n.set(x, (n.get(x) || 0) + 1);
   let best = null;
   for (const [x, k] of n) if (best === null || k > n.get(best)) best = x;
@@ -92,10 +92,10 @@ const mode = (xs) => {
 
 /**
  * What the exchange lists, read for the calendar.
- * @returns { main, dow (the weekday expiries fall on, read from the list), fromList (was it?), weekly: [dates of the
+ * Returns { main, dow (the weekday expiries fall on, read from the list), fromList (was it?), weekly: [dates of the
  *            weekly series], monthly: { "YYYY-MM": { date, indices: [labels], stocks } }, others: [{ date, what }] }
  */
-function readList(parsed, exchange) {
+function readList(/** @type {ParseListOut | null} */ parsed, /** @type {string} */ exchange) {
   const def = DEFAULTS[exchange];
   const names = INDEX[exchange];
   const main = parsed && parsed[def.main] ? parsed[def.main] : null;
@@ -104,7 +104,7 @@ function readList(parsed, exchange) {
   const weekly = main.o.filter((d) => !mMain.has(d));
   // the weekday: what most of the listed weekly contracts fall on (a holiday moves one or two, never most)
   const dow = weekly.length >= 2 ? mode(weekly.map(dowOf)) : mMain.size >= 2 ? mode([...mMain].map(dowOf)) : def.dow;
-  const monthly = {};
+  /** @type {Record<string, { date: string, indices: string[], stocks: number }>} */ const monthly = {};
   const others = [];
   for (const d of mMain) monthly[monthOf(d)] = { date: d, indices: [], stocks: 0 };
   for (const [name, u] of Object.entries(parsed)) {
@@ -121,12 +121,12 @@ function readList(parsed, exchange) {
 }
 
 /** The last trading day on or before a date (a holiday or a weekend moves an expiry back, never forward). */
-function tradingOnOrBefore(date, cal) {
+function tradingOnOrBefore(/** @type {string} */ date, /** @type {Cal} */ cal) {
   let ms = utc(date);
   for (let i = 0; i < 10 && !cal.isTradingDay(iso(ms)); i += 1) ms -= DAY;
   return iso(ms);
 }
-const whatOf = (indices, stocks) => {
+const whatOf = (/** @type {string[]} */ indices, /** @type {number} */ stocks) => {
   const all = indices.slice();
   if (stocks > 0) all.push(`${stocks} stock${stocks === 1 ? "" : "s"}`);
   return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0] || "";
@@ -135,24 +135,24 @@ const whatOf = (indices, stocks) => {
 /**
  * One exchange's expiries from `from` to `until`, one row per week: the listed date where the exchange lists the
  * contract, the rule's date otherwise.
- * @param cal    { isTradingDay(date), holidayName(date), known(date) } — the trading-holiday calendar
- * @param seen   { nominal date: the date once read from the list } — kept by the service, so a passed week keeps its real date
- * @returns [{ exchange, date, day, kind: "weekly"|"monthly", what, indices, stocks, status: "listed"|"scheduled"|"passed",
+ * @param cal - { isTradingDay(date), holidayName(date), known(date) } — the trading-holiday calendar
+ * @param seen - { nominal date: the date once read from the list } — kept by the service, so a passed week keeps its real date
+ * Returns [{ exchange, date, day, kind: "weekly"|"monthly", what, indices, stocks, status: "listed"|"scheduled"|"passed",
  *             nominal (the weekday's own date), moved, why, uncertain, past }]
  */
-function build({ exchange, parsed = null, today, from, until, cal, seen = {} }) {
+function build(/** @type {{ exchange: string, parsed?: ParseListOut | null, today: string, from: string, until: string, cal: Cal, seen?: Record<string, string> }} */ { exchange, parsed = null, today, from, until, cal, seen = {} }) {
   const L = readList(parsed, exchange);
   const names = INDEX[exchange];
   const label = names[L.main] || L.main;
   // which week does a listed date belong to? the first expiry weekday on or after it (the exchange moves a date back, not forward)
-  const slotOf = (d) => iso(utc(d) + ((7 - dowOf(d) + L.dow) % 7) * DAY);
-  const listed = new Map();
+  const slotOf = (/** @type {string} */ d) => iso(utc(d) + ((7 - dowOf(d) + L.dow) % 7) * DAY);
+  /** @type {Map<string, string>} */ const listed = new Map();
   for (const d of L.weekly) listed.set(slotOf(d), d);
   for (const m of Object.values(L.monthly)) listed.set(slotOf(m.date), m.date);
   // who expires with the monthly when the month's own list is not out yet: as in the nearest listed month
   const nearest = Object.keys(L.monthly).sort()[0];
   const usual = nearest ? L.monthly[nearest] : { indices: Object.values(names), stocks: 0 };
-  const rows = [];
+  /** @type {Row[]} */ const rows = [];
   let ms = utc(from) + ((7 - dowOf(from) + L.dow) % 7) * DAY;
   for (; ms <= utc(until) + 6 * DAY; ms += 7 * DAY) {
     const nominal = iso(ms);
@@ -189,14 +189,14 @@ function build({ exchange, parsed = null, today, from, until, cal, seen = {} }) 
 }
 
 /** How far the calendar runs: to the end of this year — and, from 24 December, to the end of the next. */
-function horizon(today) {
+function horizon(/** @type {string} */ today) {
   const y = Number(today.slice(0, 4));
   const lastWeek = today >= `${y}-12-24`;
   return { from: `${y}-01-01`, until: `${lastWeek ? y + 1 : y}-12-31`, nextYear: lastWeek };
 }
 
 /** What the exchange already lists beyond the calendar's end (the first weeks of next year), for a line under the table. */
-function beyond(parsed, exchange, until, limit = 4) {
+function beyond(/** @type {ParseListOut | null} */ parsed, /** @type {string} */ exchange, /** @type {string} */ until, /** @type {number} */ limit = 4) {
   const L = readList(parsed, exchange);
   const m = new Set(Object.values(L.monthly).map((x) => x.date));
   const cap = iso(utc(until) + 45 * DAY); // the first weeks only: the far quarterly contracts are not what is asked for here
@@ -207,8 +207,8 @@ function beyond(parsed, exchange, until, limit = 4) {
  * What changed between two calendars: a week whose date is no longer what it was.
  * @param before, after  { "EXCHANGE|nominal": date }
  */
-function changes(before, after, today) {
-  const out = [];
+function changes(/** @type {Record<string, string>} */ before, /** @type {Record<string, string>} */ after, /** @type {string} */ today) {
+  /** @type {OutRow[]} */ const out = [];
   for (const [key, now] of Object.entries(after)) {
     const was = before[key];
     if (was && was !== now && (now >= today || was >= today)) out.push({ key, exchange: key.split("|")[0], nominal: key.split("|")[1], was, now });
@@ -217,3 +217,10 @@ function changes(before, after, today) {
 }
 
 module.exports = { DOW, INDEX, DEFAULTS, EXCHANGES, splitCsv, parseList, monthlyOf, readList, build, horizon, beyond, changes };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof parseList>>} ParseListOut */
+/** @typedef {{ isTradingDay: (date: string) => boolean, holidayName: (date: string) => string, known: (date: string) => boolean }} Cal */
+/** @typedef {{ exchange: string, date: string, day: string, kind: string, what: string, indices: string[], stocks: number, status: string, nominal: string, moved: boolean, why: string, uncertain: boolean, past: boolean }} Row */
+/** @typedef {{ key: string, exchange: string, nominal: string, was: string, now: string }} OutRow */
+/** @typedef {{ NIFTY?: string, BANKNIFTY?: string, FINNIFTY?: string, MIDCPNIFTY?: string, NIFTYNXT50?: string, SENSEX?: string, BANKEX?: string, SENSEX50?: string, FOCIT?: string }} IndexRow */

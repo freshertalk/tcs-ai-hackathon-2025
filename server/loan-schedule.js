@@ -14,12 +14,12 @@
 //   is shown before anything is saved.
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const r2 = (x) => Math.round(x * 100) / 100;
+const { round2: r2 } = require("./figures");
 const MAX_ROWS = 600;
 
 /* ---------------------------------------------------------------- dates */
-const yearOf = (y) => (y < 100 ? (y < 70 ? 2000 + y : 1900 + y) : y);
-const iso = (y, m, d) => {
+const yearOf = (/** @type {number} */ y) => (y < 100 ? (y < 70 ? 2000 + y : 1900 + y) : y);
+const iso = (/** @type {number} */ y, /** @type {number} */ m, /** @type {number} */ d) => {
   if (!(y >= 1980 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   if (d > last) return null;
@@ -28,17 +28,17 @@ const iso = (y, m, d) => {
 const MON = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
 // the order matters: the fuller forms first
 const DATE_FORMS = [
-  { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, to: (m) => iso(+m[1], +m[2], +m[3]) },
-  { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of\\b)?[\\s\\-\\/.]*${MON}\\.?[\\s\\-\\/.,']*(\\d{4}|\\d{2})\\b`, "i"), to: (m) => iso(yearOf(+m[3]), monthNo(m[2]), +m[1]) },
-  { re: new RegExp(`\\b${MON}\\.?[\\s\\-]+(\\d{1,2})(?:st|nd|rd|th)?,?[\\s\\-]+(\\d{4})\\b`, "i"), to: (m) => iso(+m[3], monthNo(m[1]), +m[2]) },
-  { re: /\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})\b/, to: (m) => iso(yearOf(+m[3]), +m[2], +m[1]) || iso(yearOf(+m[3]), +m[1], +m[2]) },
-  { re: new RegExp(`\\b${MON}\\.?[\\s\\-\\/.']*(\\d{4}|\\d{2})\\b`, "i"), to: (m) => iso(yearOf(+m[2]), monthNo(m[1]), 1), monthOnly: true },
+  { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, to: (/** @type {unknown} */ m) => iso(+m[1], +m[2], +m[3]) },
+  { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of\\b)?[\\s\\-\\/.]*${MON}\\.?[\\s\\-\\/.,']*(\\d{4}|\\d{2})\\b`, "i"), to: (/** @type {string[]} */ m) => iso(yearOf(+m[3]), monthNo(m[2]), +m[1]) },
+  { re: new RegExp(`\\b${MON}\\.?[\\s\\-]+(\\d{1,2})(?:st|nd|rd|th)?,?[\\s\\-]+(\\d{4})\\b`, "i"), to: (/** @type {unknown} */ m) => iso(+m[3], monthNo(m[1]), +m[2]) },
+  { re: /\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})\b/, to: (/** @type {string[]} */ m) => iso(yearOf(+m[3]), +m[2], +m[1]) || iso(yearOf(+m[3]), +m[1], +m[2]) },
+  { re: new RegExp(`\\b${MON}\\.?[\\s\\-\\/.']*(\\d{4}|\\d{2})\\b`, "i"), to: (/** @type {string[]} */ m) => iso(yearOf(+m[2]), monthNo(m[1]), 1), monthOnly: true },
 ];
-function monthNo(word) {
+function monthNo(/** @type {string} */ word) {
   return MONTHS.indexOf(String(word).slice(0, 3).toLowerCase()) + 1;
 }
 /** The first date in a piece of text: { date, at, length, monthOnly } or null. */
-function findDate(text) {
+function findDate(/** @type {string} */ text) {
   let best = null;
   for (const f of DATE_FORMS) {
     const m = f.re.exec(text);
@@ -53,7 +53,7 @@ function findDate(text) {
 /* ---------------------------------------------------------------- one line */
 const NUMBER = /^[(\-+]?(?:₹|rs\.?|inr)?\s?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?\)?(?:\s?%|\s?(?:cr|dr))?[)]?$/i;
 /** "15,00,000.00" → 1500000; "(1,234)" → -1234; "8.5%" → { pct }. */
-function numberOf(token) {
+function numberOf(/** @type {string} */ token) {
   const t = String(token).trim();
   if (!NUMBER.test(t)) return null;
   const pct = /%$/.test(t);
@@ -67,7 +67,7 @@ function numberOf(token) {
  * One row of cells → { date, monthOnly, nums } when it looks like an instalment line (one date, one or more numbers).
  * Words between them ("Paid", "EMI") are passed over; a line that is mostly words is not one.
  */
-function lineOf(cells) {
+function lineOf(/** @type {string[]} */ cells) {
   const text = cells.join("   ").replace(/\s*\|\s*/g, "   ");
   const first = findDate(text);
   if (!first) return null;
@@ -80,7 +80,7 @@ function lineOf(cells) {
   }
   rest = rest.replace(/(₹|\bRs\.?|\bINR)\s+(?=\d)/gi, "");
   const parts = rest.split(/\s+/).filter(Boolean);
-  const nums = [];
+  /** @type {ListRow[]} */ const nums = [];
   let words = 0;
   let seen = false;
   for (const p of parts) {
@@ -98,8 +98,8 @@ function lineOf(cells) {
 
 /* ---------------------------------------------------------------- Excel */
 /** Excel keeps a date as a number: columns of rising day numbers become dates, long decimals become paise. */
-function fromSheet(rows) {
-  const serial = (c) => /^\d{5}(\.\d+)?$/.test(c) && Number(c) >= 29221 && Number(c) <= 73051; // 1980 … 2100
+function fromSheet(/** @type {unknown} */ rows) {
+  const serial = (/** @type {unknown} */ c) => /^\d{5}(\.\d+)?$/.test(c) && Number(c) >= 29221 && Number(c) <= 73051; // 1980 … 2100
   const width = Math.max(0, ...rows.map((r) => r.length));
   const dateCols = new Set();
   for (let c = 0; c < width; c += 1) {
@@ -132,18 +132,18 @@ function fromSheet(rows) {
 }
 
 /* ---------------------------------------------------------------- the columns */
-const median = (a) => {
+const median = (/** @type {number[]} */ a) => {
   const s = [...a].sort((x, y) => x - y);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
-const share = (list, ok) => (list.length ? list.filter(ok).length / list.length : 0);
-const tolOf = (v) => Math.max(1.5, Math.abs(v) * 0.0005);
-const near = (a, b, tol) => Math.abs(a - b) <= (tol === undefined ? tolOf(Math.max(Math.abs(a), Math.abs(b))) : tol);
+const share = (/** @type {(number | number[] | ListRow)[]} */ list, /** @type {(x: ListRow) => boolean} */ ok) => (list.length ? list.filter(ok).length / list.length : 0);
+const tolOf = (/** @type {number} */ v) => Math.max(1.5, Math.abs(v) * 0.0005);
+const near = /** @param {number} a @param {number} b @param {number} [tol] */ (a, b, tol) => Math.abs(a - b) <= (tol === undefined ? tolOf(Math.max(Math.abs(a), Math.abs(b))) : tol);
 
 /** Take out the columns that are not money: the instalment number, a count of days, the rate. */
-function classify(lines, k) {
+function classify(/** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ lines, /** @type {number} */ k) {
   const cols = Array.from({ length: k }, (_, c) => lines.map((l) => l.nums[c]));
-  const out = { amounts: [], rate: -1, number: -1 };
+  /** @type {{ amounts: number[], rate: number, number: number }} */ const out = { amounts: [], rate: -1, number: -1 };
   cols.forEach((col, c) => {
     const v = col.map((x) => x.v);
     const whole = share(col, (x) => x.whole && !x.pct);
@@ -169,7 +169,7 @@ function classify(lines, k) {
 }
 
 /** The balance column that falls by column `p`: { col, type: "closing" | "opening", score } or null. */
-function balanceFor(M, p, taken) {
+function balanceFor(/** @type {number[][]} */ M, /** @type {number} */ p, /** @type {number[]} */ taken) {
   let best = null;
   const n = M.length;
   if (n < 2) return null;
@@ -187,22 +187,22 @@ function balanceFor(M, p, taken) {
   return best;
 }
 
-const falling = (v) => share(v.slice(1).map((x, i) => x - v[i]), (d) => d <= 0.01) >= 0.9 && v[0] > v[v.length - 1];
-const rising = (v) => share(v.slice(1).map((x, i) => x - v[i]), (d) => d >= -0.01) >= 0.85 && v[v.length - 1] > v[0];
-const steady = (v) => {
+const falling = (/** @type {number[]} */ v) => share(v.slice(1).map((x, i) => x - v[i]), (d) => d <= 0.01) >= 0.9 && v[0] > v[v.length - 1];
+const rising = (/** @type {number[]} */ v) => share(v.slice(1).map((x, i) => x - v[i]), (d) => d >= -0.01) >= 0.85 && v[v.length - 1] > v[0];
+const steady = (/** @type {number[]} */ v) => {
   const m = median(v);
   return m > 0 && share(v, (x) => near(x, m, Math.max(2, m * 0.01))) >= 0.75;
 };
 
 /**
  * Decide the columns of the money matrix M (rows × columns).
- * @returns { emi, principal, interest, balance, balanceType, how } with -1 for a column not there, or null
+ * Returns { emi, principal, interest, balance, balanceType, how } with -1 for a column not there, or null
  */
-function rolesOf(M) {
+function rolesOf(/** @type {number[][]} */ M) {
   const m = M[0].length;
-  const col = (c) => M.map((r) => r[c]);
+  const col = (/** @type {number} */ c) => M.map((r) => r[c]);
   // 1) an amount that is two others added, on nearly every line
-  const triples = [];
+  /** @type {Triple[]} */ const triples = [];
   for (let e = 0; e < m; e += 1) {
     for (let a = 0; a < m; a += 1) {
       for (let b = a + 1; b < m; b += 1) {
@@ -236,7 +236,7 @@ function rolesOf(M) {
     return { emi: t.e, principal, interest, balance: t.bal ? t.bal.col : -1, balanceType: t.bal ? t.bal.type : "none", how: "lender" };
   }
   // 2) a balance that falls by one column: that is the principal; beside it the interest or the EMI
-  let found = null;
+  /** @type {{ p: number, bal: BalanceForOut } | null} */ let found = null;
   for (let p = 0; p < m; p += 1) {
     const bal = balanceFor(M, p, []);
     if (bal && (!found || bal.score > found.bal.score) && share(M, (r) => r[p] >= 0 && r[p] < r[bal.col] + r[p] + 1) > 0.9 && median(col(p)) < median(col(bal.col))) found = { p, bal };
@@ -284,8 +284,8 @@ function rolesOf(M) {
  * The yearly rate at which `emis` repay `amount` exactly (month by month on the reducing balance), by halving.
  * @returns percent, or null when no rate from 0 to 100 % does
  */
-function rateFor(amount, emis) {
-  const left = (annual) => {
+function rateFor(/** @type {number} */ amount, /** @type {number[]} */ emis) {
+  const left = (/** @type {number} */ annual) => {
     let b = amount;
     for (const e of emis) b = b + (b * annual) / 1200 - e;
     return b;
@@ -303,7 +303,7 @@ function rateFor(amount, emis) {
   return Math.round(lo * 100) / 100;
 }
 /** The loan amount that `emis` repay at `annual` percent: what the instalments are worth today. */
-function amountFor(annual, emis) {
+function amountFor(/** @type {number} */ annual, /** @type {number[]} */ emis) {
   let v = 0;
   for (let i = emis.length - 1; i >= 0; i -= 1) v = (v + emis[i]) / (1 + annual / 1200);
   return r2(v);
@@ -313,7 +313,7 @@ function amountFor(annual, emis) {
  * Principal and interest for instalments that come without them: month by month on the reducing balance.
  * The last line takes up the paise left over when it all but clears the loan.
  */
-function splitByRate(list, amount, annual) {
+function splitByRate(/** @type {ListRow2[]} */ list, /** @type {number} */ amount, /** @type {number} */ annual) {
   let bal = amount;
   return list.map((x, i) => {
     const interest = r2(Math.min(x.emi, (bal * annual) / 1200));
@@ -329,14 +329,14 @@ function splitByRate(list, amount, annual) {
 
 /**
  * @param rows  rows of cells (strings), in the document's order
- * @param hint  { amount, rate } from the loan or the document's words, used only where the schedule needs them
+ * @param hint - { amount, rate } from the loan or the document's words, used only where the schedule needs them
  * @param roles forced columns (from the AI's reading of the headings), checked like any other
- * @returns { found: false, reason, candidates } or
+ * Returns { found: false, reason, candidates } or
  *          { found: true, how: "lender" | "balance" | "computed", rows: [{ no, date, emi, principal, interest, closing }],
  *            amount, rate, needs: [] , checks: { lines, addUp, carry, cleared }, warnings, columns, sample }
  */
-function parseSchedule(rows, { hint = {}, roles: forced = null } = {}) {
-  const lines = [];
+function parseSchedule(/** @type {string[][]} */ rows, /** @type {{ hint?: { amount?: number, rate?: number }, roles?: Roles | null }} */ { hint = {}, roles: forced = null } = {}) {
+  /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ const lines = [];
   for (const cells of rows) {
     const l = lineOf(cells);
     if (l) lines.push(l);
@@ -344,9 +344,9 @@ function parseSchedule(rows, { hint = {}, roles: forced = null } = {}) {
   }
   if (lines.length < 2) return { found: false, reason: "No instalment lines (a date and amounts) were found.", candidates: lines.length };
   // the schedule is the largest family of lines with the same number of figures
-  const families = new Map();
+  /** @type {Map<number, { date: string, monthOnly: boolean, nums: ListRow[] }[]>} */ const families = new Map();
   for (const l of lines) families.set(l.nums.length, [...(families.get(l.nums.length) || []), l]);
-  const weight = ([k, list]) => list.length * Math.min(k + 1, 4);
+  const weight = (/** @type {unknown[]} */ [k, list]) => list.length * Math.min(k + 1, 4);
   const ranked = [...families.entries()].sort((a, b) => weight(b) - weight(a));
   for (const [k, list] of ranked.slice(0, 4)) {
     const out = readFamily(rows, lines, k, list, hint, forced);
@@ -355,9 +355,9 @@ function parseSchedule(rows, { hint = {}, roles: forced = null } = {}) {
   return { found: false, reason: "The lines with dates and amounts do not add up like a repayment schedule.", candidates: lines.length };
 }
 
-function readFamily(rows, allLines, k, family, hint, forced) {
+function readFamily(/** @type {string[][]} */ rows, /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ allLines, /** @type {number} */ k, /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ family, /** @type {{ amount?: number, rate?: number }} */ hint, /** @type {null} */ forced) {
   // dates must run forward: a stray dated line (a statement's own date) is left out
-  const ordered = [];
+  /** @type {{ date: string, monthOnly: boolean, nums: ListRow[] }[]} */ const ordered = [];
   for (const l of family) {
     const prev = ordered[ordered.length - 1];
     if (!prev || l.date >= prev.date) ordered.push(l);
@@ -371,8 +371,8 @@ function readFamily(rows, allLines, k, family, hint, forced) {
   const M = ordered.map((l) => kinds.amounts.map((c) => l.nums[c].v));
   const roles = forced || rolesOf(M);
   if (!roles) return null;
-  const at = (i, c) => (c >= 0 && c < M[i].length ? M[i][c] : null);
-  const warnings = [];
+  const at = (/** @type {number} */ i, /** @type {number} */ c) => (c >= 0 && c < M[i].length ? M[i][c] : null);
+  /** @type {string[]} */ const warnings = [];
   let list = ordered.map((l, i) => {
     let emi = at(i, roles.emi);
     const principal = at(i, roles.principal);
@@ -391,7 +391,7 @@ function readFamily(rows, allLines, k, family, hint, forced) {
   const sheetRate = list.map((x) => x.rate).filter((v) => v > 0);
   if (sheetRate.length) rate = sheetRate[0] < 1 ? r2(sheetRate[0] * 100) : sheetRate[0];
   let how = roles.how;
-  const needs = [];
+  /** @type {string[]} */ const needs = [];
 
   if (roles.principal < 0 && roles.interest >= 0 && roles.emi >= 0) list = list.map((x) => ({ ...x, principal: r2(Math.max(0, x.emi - x.interest)) }));
   if (roles.principal >= 0 || (roles.interest >= 0 && roles.emi >= 0)) {
@@ -416,7 +416,7 @@ function readFamily(rows, allLines, k, family, hint, forced) {
   } else if (roles.balance >= 0) {
     // the split from the fall of the balance
     how = "balance";
-    let before;
+    /** @type {number[] | undefined} */ let before;
     if (roles.balanceType === "opening") before = list.map((x) => x.balance);
     else {
       const startGuess = opening ? opening.balance : Number.isFinite(hint.amount) && hint.amount > list[0].balance && hint.amount - list[0].balance <= list[0].emi + 1 ? hint.amount : null;
@@ -488,3 +488,15 @@ function readFamily(rows, allLines, k, family, hint, forced) {
 }
 
 module.exports = { parseSchedule, findDate, fromSheet, rateFor, MAX_ROWS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["rows"]>[number] & { month: string, paid?: boolean, paidAt?: string | null, paidBy?: string, extra: number, bankBalance?: number | null, remarks?: string, createdAt?: string, updatedAt?: string, before?: number, reduced: number, outstanding?: number, state?: string }} ReadFamilyRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["totals"]>} ReadFamilyTotals */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["checks"]>} ReadFamilyChecks */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["columns"]>} ReadFamilyColumns */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readFamily>>["sample"]>[number]} ReadFamilySampleRow */
+/** @typedef {{ v: number, pct: boolean, whole: boolean, beforeDate: boolean }} ListRow */
+/** @typedef {{ no: number, date: string, monthOnly: boolean, emi: number, principal: number | null, interest: number | null, balance: number[] | null, rate: null }} ListRow2 */
+/** @typedef {{ emi: number, principal: number, interest: number, balance: number, balanceType: string, how: string }} Roles */
+/** @typedef {{ e: number, a: number, b: number, score: number }} Triple */
+/** @typedef {NonNullable<ReturnType<typeof balanceFor>>} BalanceForOut */

@@ -15,24 +15,22 @@
 const retro = require("./retro");
 
 const IST = 5.5 * 3600 * 1000;
-const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
+const istDay = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istMin = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const sum = (a, f = (x) => x) => a.reduce((s, x) => s + f(x), 0);
-const mean = (a) => (a.length ? sum(a) / a.length : null);
-const median = (a) => {
+const { num, r2, r1 } = require("../figures");
+const sum = (/** @type {(number | ARow)[]} */ a, /** @type {(x: number) => number} */ f = (x) => x) => a.reduce((s, x) => s + f(x), 0);
+const mean = (/** @type {number[]} */ a) => (a.length ? sum(a) / a.length : null);
+const median = (/** @type {number[]} */ a) => {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y);
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-const pct = (part, whole) => (whole ? (part / whole) * 100 : null);
-const entryValue = (t) => (num(t.entryAvg) && num(t.maxQty || t.qty) ? t.entryAvg * (t.maxQty || t.qty) : 0);
+const pct = (/** @type {number} */ part, /** @type {number} */ whole) => (whole ? (part / whole) * 100 : null);
+const entryValue = (/** @type {ARow} */ t) => (num(t.entryAvg) && num(t.maxQty || t.qty) ? t.entryAvg * (t.maxQty || t.qty) : 0);
 const DERIV = new Set(["NFO", "BFO", "CDS", "BCD", "MCX", "NCO"]);
 
 /** The day Trading 2.0 began, unless the owner picks another. */
@@ -57,12 +55,12 @@ const SLOTS = [
 /* ------------------------------------------------------------------ chance: the standard tests, written out */
 
 /** The normal distribution's cumulative probability (Abramowitz & Stegun 7.1.26, error under 1.5e-7). */
-function normCdf(z) {
+function normCdf(/** @type {number} */ z) {
   const t = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2);
   const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(z * z) / 2);
   return z >= 0 ? (1 + y) / 2 : (1 - y) / 2;
 }
-function logGamma(x) {
+function logGamma(/** @type {number} */ x) {
   const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
   let y = x;
   const tmp = x + 5.5 - (x + 0.5) * Math.log(x + 5.5);
@@ -71,11 +69,11 @@ function logGamma(x) {
   return -tmp + Math.log((2.5066282746310005 * ser) / x);
 }
 /** The regularised incomplete beta function (continued fraction, Numerical Recipes betacf). */
-function betaInc(a, b, x) {
+function betaInc(/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ x) {
   if (x <= 0) return 0;
   if (x >= 1) return 1;
   const front = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
-  const cf = (aa, bb, xx) => {
+  const cf = (/** @type {number} */ aa, /** @type {number} */ bb, /** @type {number} */ xx) => {
     let c = 1;
     let d = 1 - ((aa + bb) * xx) / (aa + 1);
     d = 1 / (Math.abs(d) < 1e-30 ? 1e-30 : d);
@@ -100,12 +98,12 @@ function betaInc(a, b, x) {
   return x < (a + 1) / (a + b + 2) ? (front * cf(a, b, x)) / a : 1 - (front * cf(b, a, 1 - x)) / b;
 }
 /** Two-sided p-value of Student's t with df degrees of freedom. */
-function tP(t, df) {
+function tP(/** @type {number} */ t, /** @type {number} */ df) {
   if (!num(t) || !num(df) || df <= 0) return null;
   return betaInc(df / 2, 0.5, df / (df + t * t));
 }
 /** Welch's test: could two sets of numbers have the same average? → p (two-sided), or null with too little to test. */
-function welch(a, b) {
+function welch(/** @type {number[]} */ a, /** @type {number[]} */ b) {
   if (a.length < 2 || b.length < 2) return null;
   const ma = mean(a);
   const mb = mean(b);
@@ -118,7 +116,7 @@ function welch(a, b) {
   return tP(t, df);
 }
 /** Two shares (k1 of n1, k2 of n2): could they be the same? → p (two-sided). */
-function twoProp(k1, n1, k2, n2) {
+function twoProp(/** @type {number} */ k1, /** @type {number} */ n1, /** @type {number} */ k2, /** @type {number} */ n2) {
   if (!n1 || !n2) return null;
   const p = (k1 + k2) / (n1 + n2);
   const se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2));
@@ -127,7 +125,7 @@ function twoProp(k1, n1, k2, n2) {
   return 2 * (1 - normCdf(Math.abs(z)));
 }
 /** Wilson's 95% interval for k successes in n, in percent. */
-function wilson(k, n) {
+function wilson(/** @type {number} */ k, /** @type {number} */ n) {
   if (!n) return null;
   const z = 1.96;
   const p = k / n;
@@ -139,8 +137,8 @@ function wilson(k, n) {
 
 /* ------------------------------------------------------------------ one era */
 
-const groupBy = (list, keyOf) => {
-  const m = new Map();
+const groupBy = (/** @type {ARow[]} */ list, /** @type {(t: ARow) => string} */ keyOf) => {
+  /** @type {Map<string, ARow[]>} */ const m = new Map();
   for (const t of list) {
     const k = keyOf(t);
     if (k === null || k === undefined || k === "") continue;
@@ -149,7 +147,7 @@ const groupBy = (list, keyOf) => {
   }
   return m;
 };
-const rowOf = (key, label, list, total) => {
+const rowOf = (/** @type {string} */ key, /** @type {string} */ label, /** @type {ARow[]} */ list, /** @type {number} */ total) => {
   const wins = list.filter((t) => t.net > 0).length;
   return { key, label, trades: list.length, share: r1(pct(list.length, total)), winRate: list.length ? r1(pct(wins, list.length)) : null, net: r2(sum(list, (t) => t.net)), avg: list.length ? r2(sum(list, (t) => t.net) / list.length) : null };
 };
@@ -157,7 +155,7 @@ const rowOf = (key, label, list, total) => {
 /**
  * One era's figures. @param list closed trips (exit inside the era)  @param summarize journal.js summarize()
  */
-function measure(list, summarize, { key, label }) {
+function measure(/** @type {ARow[]} */ list, /** @type {(closed: object[]) => Summarize} */ summarize, /** @type {{ key: string, label: string }} */ { key, label }) {
   const trips = [...list].sort((a, b) => a.exitAt - b.exitAt);
   const n = trips.length;
   const summary = summarize(trips);
@@ -173,7 +171,7 @@ function measure(list, summarize, { key, label }) {
   const perDay = days.map((d) => d.trades);
   const busy = days.filter((d) => d.trades >= BUSY);
   // when: the part of the session each trade was entered in
-  const slotOf = (t) => SLOTS.find((s) => istMin(t.entryAt) < s.to) || SLOTS[SLOTS.length - 1];
+  const slotOf = (/** @type {ARow} */ t) => SLOTS.find((s) => istMin(t.entryAt) < s.to) || SLOTS[SLOTS.length - 1];
   const bySlot = groupBy(trips, (t) => slotOf(t).key);
   const slots = SLOTS.map((s) => rowOf(s.key, s.label, bySlot.get(s.key) || [], n));
   // how long: winners and losers held (intraday trades, minutes)
@@ -189,8 +187,8 @@ function measure(list, summarize, { key, label }) {
   const avgWin = wins.length ? sum(wins, (t) => t.net) / wins.length : null;
   const bigLosses = avgWin ? losses.filter((t) => -t.net > avgWin) : [];
   // after a loss: a trade entered within 15 minutes of a losing exit, the same day; the same stock again after a loss on it
-  const quick = [];
-  const again = [];
+  /** @type {ARow[]} */ const quick = [];
+  /** @type {ARow[]} */ const again = [];
   for (const [, l] of byDay) {
     const exits = l.filter((t) => t.net <= 0).map((t) => ({ at: t.exitAt, symbol: t.symbol }));
     for (const t of l) {
@@ -217,9 +215,9 @@ function measure(list, summarize, { key, label }) {
   // which side, which kind, which stocks, which setups
   const sides = ["long", "short"].map((s) => rowOf(s, s === "long" ? "Buy first (long)" : "Sell first (short)", trips.filter((t) => t.side === s), n)).filter((r) => r.trades);
   const kinds = [
-    ["intraday", "Intraday", (t) => t.intraday && !DERIV.has(t.exchange)],
-    ["delivery", "Delivery (kept overnight)", (t) => !t.intraday && !DERIV.has(t.exchange)],
-    ["deriv", "F&O, currency, commodity", (t) => DERIV.has(t.exchange)],
+    ["intraday", "Intraday", (/** @type {ARow} */ t) => t.intraday && !DERIV.has(t.exchange)],
+    ["delivery", "Delivery (kept overnight)", (/** @type {ARow} */ t) => !t.intraday && !DERIV.has(t.exchange)],
+    ["deriv", "F&O, currency, commodity", (/** @type {ARow} */ t) => DERIV.has(t.exchange)],
   ].map(([k, l, test]) => rowOf(k, l, trips.filter(test), n)).filter((r) => r.trades);
   const bySym = [...groupBy(trips, (t) => t.symbol).entries()].map(([s, l]) => rowOf(s, s, l, n)).sort((a, b) => b.trades - a.trades || b.net - a.net);
   const top5 = sum(bySym.slice(0, 5), (r) => r.trades);
@@ -284,9 +282,10 @@ function measure(list, summarize, { key, label }) {
 /**
  * One measure before and after. better: "up" (higher is better), "down" (lower is better) or null (neither: shown, not judged).
  * kind: "result" (tested against chance) or "habit" (a choice: judged by size once there are enough trades).
+ * @returns {Out}
  */
-function change({ key, group, label, before, after, unit, better, kind, test = null, base = "trades", hint = "" }, B, A) {
-  const out = { key, group, label, before, after, unit, better, kind, hint, delta: num(before) && num(after) ? r2(after - before) : null, verdict: "info", sure: "", p: null };
+function change(/** @type {ChangeArgs} */ { key, group, label, before, after, unit, better, kind, test = null, base = "trades", hint = "" }, /** @type {MeasureOut} */ B, /** @type {MeasureOut} */ A) {
+  /** @type {Out} */ const out = { key, group, label, before, after, unit, better, kind, hint, delta: num(before) && num(after) ? r2(after - before) : null, verdict: "info", sure: "", p: null };
   if (!num(before) || !num(after)) return { ...out, verdict: "na" };
   const enough = base === "days" ? A.days >= MIN_DAYS && B.days >= MIN_DAYS : A.trades >= MIN_TRADES && B.trades >= MIN_TRADES;
   const scale = Math.max(Math.abs(before), Math.abs(after), 1e-9);
@@ -301,7 +300,7 @@ function change({ key, group, label, before, after, unit, better, kind, test = n
   return out;
 }
 
-function changes(B, A) {
+function changes(/** @type {MeasureOut} */ B, /** @type {MeasureOut} */ A) {
   const rb = B.results;
   const ra = A.results;
   const hb = B.habits;
@@ -337,30 +336,30 @@ function changes(B, A) {
 
 /* ------------------------------------------------------------------ the read, in words */
 
-const rs = (x) => (num(x) ? `${x < 0 ? "−" : ""}₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}` : "—");
-const lakh = (x) => (!num(x) ? "—" : x >= 100000 ? `₹${(x / 100000).toFixed(x >= 1000000 ? 1 : 2).replace(/\.?0+$/, "")} lakh` : rs(x));
-const p0 = (x) => (num(x) ? `${Math.round(x)}%` : "—");
-const mins = (x) => (num(x) ? `${Math.round(x)} min` : "—");
+const rs = (/** @type {number} */ x) => (num(x) ? `${x < 0 ? "−" : ""}₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}` : "—");
+const lakh = (/** @type {number} */ x) => (!num(x) ? "—" : x >= 100000 ? `₹${(x / 100000).toFixed(x >= 1000000 ? 1 : 2).replace(/\.?0+$/, "")} lakh` : rs(x));
+const p0 = (/** @type {number | null} */ x) => (num(x) ? `${Math.round(x)}%` : "—");
+const mins = (/** @type {number} */ x) => (num(x) ? `${Math.round(x)} min` : "—");
 
 /** What changed in how the trading is done, in plain sentences: the habits first, each with what it did to the results. */
-function behaviour(B, A) {
+function behaviour(/** @type {MeasureOut} */ B, /** @type {MeasureOut} */ A) {
   const hb = B.habits;
   const ha = A.habits;
-  const out = [];
-  const add = (key, text, tone = "") => out.push({ key, text, tone });
+  /** @type {{ key: string, text: string, tone: string }[]} */ const out = [];
+  const add = (/** @type {string} */ key, /** @type {string} */ text, /** @type {string} */ tone = "") => out.push({ key, text, tone });
   if (num(hb.tradesPerDay) && num(ha.tradesPerDay)) add("freq", `You take ${ha.tradesPerDay} trades a day now; before, ${hb.tradesPerDay}. Busy days (${BUSY}+ trades) were ${p0(hb.busy.share)} of days${hb.busy.days ? `, together ${rs(hb.busy.net)}` : ""}; now ${p0(ha.busy.share)}.`, ha.tradesPerDay < hb.tradesPerDay ? "up" : ha.tradesPerDay > hb.tradesPerDay * 1.2 ? "down" : "");
   const ob = hb.slots[0];
   const oa = ha.slots[0];
   if (ob.trades || oa.trades) add("open", `The opening rush (9:15–9:30) holds ${p0(oa.share)} of your trades now (before ${p0(ob.share)}). There, trades won ${p0(ob.winRate)} of the time before${oa.trades ? ` and ${p0(oa.winRate)} now` : ""}.`, oa.share < ob.share && ob.winRate !== null && ob.winRate < B.results.winRate ? "up" : "");
   const bestB = [...hb.slots].filter((s) => s.trades >= 10).sort((a, b) => (b.avg || 0) - (a.avg || 0))[0];
   const worstB = [...hb.slots].filter((s) => s.trades >= 10).sort((a, b) => (a.avg || 0) - (b.avg || 0))[0];
-  if (bestB && worstB && bestB.key !== worstB.key) add("slots", `Before, your best part of the day was ${bestB.label} (${rs(bestB.avg)} a trade) and your worst ${worstB.label} (${rs(worstB.avg)} a trade); now ${p0((ha.slots.find((s) => s.key === worstB.key) || {}).share)} of trades are in that worst part.`);
+  if (bestB && worstB && bestB.key !== worstB.key) add("slots", `Before, your best part of the day was ${bestB.label} (${rs(bestB.avg)} a trade) and your worst ${worstB.label} (${rs(worstB.avg)} a trade); now ${p0(ha.slots.find((s) => s.key === worstB.key)?.share)} of trades are in that worst part.`);
   if (num(hb.holdLoss) && num(ha.holdLoss)) add("hold", `Losing trades are closed after ${mins(ha.holdLoss)} now and winners kept ${mins(ha.holdWin)} (medians). Before: losers ${mins(hb.holdLoss)}, winners ${mins(hb.holdWin)}.${ha.holdLoss < ha.holdWin ? " Losers go faster than winners: the way round that protects money." : ha.holdLoss > ha.holdWin ? " Losers are still held longer than winners." : ""}`, ha.holdLoss <= ha.holdWin ? "up" : "down");
   if (num(hb.quick.share) && num(ha.quick.share)) add("quick", `Trades taken within ${AFTER_LOSS_MIN} minutes of a loss: ${ha.quick.trades} now (${p0(ha.quick.share)} of trades), ${hb.quick.trades} before (${p0(hb.quick.share)}), which won ${p0(hb.quick.winRate)} of the time and made ${rs(hb.quick.net)}.`, ha.quick.share < hb.quick.share ? "up" : ha.quick.share > hb.quick.share ? "down" : "");
   if (hb.again.trades || ha.again.trades) add("again", `The same stock again on a day it had already lost: ${ha.again.trades} now, ${hb.again.trades} before (won ${p0(hb.again.winRate)}, made ${rs(hb.again.net)}).`, ha.again.share < hb.again.share ? "up" : "");
   if (num(hb.sizeMedian) && num(ha.sizeMedian)) add("size", `A typical trade puts ${lakh(ha.sizeMedian)} to work now (before ${lakh(hb.sizeMedian)}); size varies ${num(ha.sizeCv) && num(hb.sizeCv) ? (ha.sizeCv < hb.sizeCv ? "less" : ha.sizeCv > hb.sizeCv ? "more" : "as much") : "—"} than before.`, num(ha.sizeCv) && num(hb.sizeCv) && ha.sizeCv < hb.sizeCv ? "up" : "");
   if (num(hb.bigLosses.share) && num(ha.bigLosses.share)) add("big", `Losses bigger than an average win: ${p0(ha.bigLosses.share)} of losing trades now, ${p0(hb.bigLosses.share)} before (together ${rs(hb.bigLosses.net)} before).`, ha.bigLosses.share < hb.bigLosses.share ? "up" : ha.bigLosses.share > hb.bigLosses.share ? "down" : "");
-  const sideOf = (h, k) => h.sides.find((s) => s.key === k) || { share: 0, winRate: null };
+  const sideOf = (/** @type {MeasureHabits} */ h, /** @type {string} */ k) => h.sides.find((s) => s.key === k) || { share: 0, winRate: null };
   if (hb.sides.length || ha.sides.length) add("side", `Short trades (sell first) are ${p0(sideOf(ha, "short").share)} of trades now, ${p0(sideOf(hb, "short").share)} before; longs won ${p0(sideOf(hb, "long").winRate)} and shorts ${p0(sideOf(hb, "short").winRate)} before.`);
   if (hb.symbols.distinct || ha.symbols.distinct) add("stocks", `${ha.symbols.distinct} different stock${ha.symbols.distinct === 1 ? "" : "s"} traded now (top five: ${p0(ha.symbols.topShare)} of trades); ${hb.symbols.distinct} before (${p0(hb.symbols.topShare)}).${ha.symbols.top[0] ? ` Most traded now: ${ha.symbols.top.slice(0, 3).map((s) => `${s.key} (${s.trades})`).join(", ")}.` : ""}`);
   if (hb.afterRed.days && ha.afterRed.days) add("red", `The day after a red day averaged ${rs(ha.afterRed.avg)} now and ${rs(hb.afterRed.avg)} before.`, ha.afterRed.avg > hb.afterRed.avg ? "up" : ha.afterRed.avg < hb.afterRed.avg ? "down" : "");
@@ -370,7 +369,7 @@ function behaviour(B, A) {
 }
 
 /** The one-line read: how many measures moved which way, and how sure that is. */
-function verdict(B, A, list) {
+function verdict(/** @type {MeasureOut} */ B, /** @type {MeasureOut} */ A, /** @type {ChangeOut[]} */ list) {
   const judged = list.filter((c) => c.verdict === "better" || c.verdict === "worse" || c.verdict === "same");
   const better = judged.filter((c) => c.verdict === "better");
   const worse = judged.filter((c) => c.verdict === "worse");
@@ -394,7 +393,7 @@ function verdict(B, A, list) {
  * The comparison. @param closed every closed trip on record (any order)  @param summarize journal.js summarize()
  * @param split "YYYY-MM-DD": the first day of Trading 2.0 (a trade counts on the day it was closed, as in Zerodha's P&L)
  */
-function compareEras(closed, { summarize, split = SPLIT, now = Date.now() } = {}) {
+function compareEras(/** @type {Trip[]} */ closed, /** @type {{ summarize: (closed: object[]) => Summarize, split?: string, now?: number }} */ { summarize, split = SPLIT, now = Date.now() } = {}) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(split || "")) ? String(split) : SPLIT;
   const list = closed.filter((t) => !t.open && num(t.exitAt) && num(t.net));
   const beforeList = list.filter((t) => istDay(t.exitAt) < day);
@@ -403,7 +402,7 @@ function compareEras(closed, { summarize, split = SPLIT, now = Date.now() } = {}
   const A = measure(afterList, summarize, { key: "after", label: "Trading 2.0" });
   const list2 = B.trades && A.trades ? changes(B, A) : [];
   const read = verdict(B, A, list2);
-  const strip = (e) => {
+  const strip = (/** @type {MeasureOut} */ e) => {
     const { _tripNets, _dayNets, _wins, _green, ...rest } = e; // eslint-disable-line no-unused-vars
     return rest;
   };
@@ -420,3 +419,15 @@ function compareEras(closed, { summarize, split = SPLIT, now = Date.now() } = {}
 }
 
 module.exports = { compareEras, measure, changes, welch, twoProp, wilson, tP, normCdf, SPLIT, SLOTS, MIN_TRADES, MIN_DAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./journal").ChargePartsOut} ChargePartsOut */
+/** @typedef {import("./journal").PricedParts} PricedParts */
+/** @typedef {import("./journal").Trip} Trip */
+/** @typedef {{ key: string, symbol: string, exchange: string, side: string, intraday: boolean, open: boolean, entryAt: number, exitAt: number, entryAvg: number, qty: number, maxQty: number, pnl: number, charges: number, brokerage: number, net: number, holdMin: number, tags: { setup: string } | null, exitAvg?: number, turnoverBuy?: number, turnoverSell?: number, fills?: number, product?: string, sources?: string[], orderBrokerage?: number | null, orderShares?: ((string | number)[])[] | null, orders?: number, chargesEst?: number, chargesPub?: number, partsEst?: ChargePartsOut, parts?: PricedParts, exc?: null }} ARow */
+/** @typedef {{ trades: number, wins: number, losses: number, winRate: number, gross: number, charges: number, brokerage: number, taxes: number, net: number, invested: number, netPct: number | null, profitFactor: number | null, expectancy: number, avgWin: number, avgLoss: number, maxDrawdown: number, days: number, greenDays: number, bestDay: { day: string, net: number } | null, worstDay: { day: string, net: number } | null, chargesPct: number | null }} Summarize */
+/** @typedef {{ key: string, group: string, label: string, before: number | null, after: number | null, unit: string, better: string | null, kind: string, test?: (() => number) | null, base?: string, hint?: string }} ChangeArgs */
+/** @typedef {NonNullable<ReturnType<typeof measure>>} MeasureOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof measure>>["habits"]>} MeasureHabits */
+/** @typedef {NonNullable<ReturnType<typeof change>>} ChangeOut */
+/** @typedef {{ key: string, group: string, label: string, before: number | null, after: number | null, unit: string, better: string | null, kind: string, hint: string, delta: number | null, verdict: string, sure: string, p: number | null }} Out */

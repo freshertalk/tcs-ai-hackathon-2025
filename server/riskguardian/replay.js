@@ -15,11 +15,11 @@ const T = require("./trail");
 const { chargeParts } = require("../trading/journal");
 const { exitMinFor } = require("../market/session");
 
-const fixed = (pct) => ({ kind: "fixed", name: `fixed ${pct}%`, pct });
-const adaptive = (params, name = "adaptive") => ({ kind: "adaptive", name, params: T.cleanParams(params) });
+const fixed = (/** @type {number} */ pct) => ({ kind: "fixed", name: `fixed ${pct}%`, pct });
+const adaptive = (/** @type {Params} */ params, /** @type {string} */ name = "adaptive") => ({ kind: "adaptive", name, params: T.cleanParams(params) });
 
 /** Zerodha's charges on an intraday NSE round trip of `qty` shares (the journal's own estimate). */
-function costOf(entry, exit, qty, long = true, exchange = "NSE") {
+function costOf(/** @type {number} */ entry, /** @type {number} */ exit, /** @type {number} */ qty, /** @type {boolean} */ long = true, /** @type {string} */ exchange = "NSE") {
   const buy = (long ? entry : exit) * qty;
   const sell = (long ? exit : entry) * qty;
   const p = chargeParts({ exchange, turnoverBuy: buy, turnoverSell: sell, intraday: true });
@@ -28,12 +28,12 @@ function costOf(entry, exit, qty, long = true, exchange = "NSE") {
 
 /**
  * @param frame  context.build(bars…) with its profile set
- * @param trade  { i: the bar whose close gave the signal (entry at the next bar's open), side, price?: an own entry price, qty? }
+ * @param trade - { i: the bar whose close gave the signal (entry at the next bar's open), side, price?: an own entry price, qty? }
  * @param model  fixed(pct) | adaptive(params)
- * @param o      { slipPct = 0.02, notional = 100000, tick = 0.05, spreadPct = 0.03, cas = true, lead = 0 (minutes before the exit minute), exitMin }
+ * @param o - { slipPct = 0.02, notional = 100000, tick = 0.05, spreadPct = 0.03, cas = true, lead = 0 (minutes before the exit minute), exitMin }
  * @returns the trade's result, or null when there was no bar left to trade on
  */
-function simulate(frame, trade, model, o = {}) {
+function simulate(/** @type {Frame} */ frame, /** @type {{ i: number, side: string }} */ trade, /** @type {AdaptiveOut | FixedOut} */ model, /** @type {Record<string, never>} */ o = {}) {
   const bars = frame.bars;
   const side = trade.side === "short" ? "short" : "long";
   const s = side === "short" ? -1 : 1;
@@ -50,7 +50,7 @@ function simulate(frame, trade, model, o = {}) {
   const qty = trade.qty > 0 ? trade.qty : Math.max(1, Math.floor((o.notional || 100000) / entry));
   const cost1 = costOf(entry, entry, qty, s > 0) / qty;
   const sp = ((o.spreadPct === undefined ? 0.03 : o.spreadPct) / 100) * entry;
-  const extra = (j) => ({ tick, costPerShare: cost1, bid: bars[j].c - sp / 2, ask: bars[j].c + sp / 2, minutesLeft: exitMin - (M.istMinute(bars[j].t) + frame.minutes) });
+  const extra = (/** @type {number} */ j) => ({ tick, costPerShare: cost1, bid: bars[j].c - sp / 2, ask: bars[j].c + sp / 2, minutesLeft: exitMin - (M.istMinute(bars[j].t) + frame.minutes) });
 
   let st;
   if (model.kind === "fixed") {
@@ -135,7 +135,7 @@ function simulate(frame, trade, model, o = {}) {
 }
 
 /** The figures a set of results is judged by. Win rate is shown and never optimised. */
-function summarize(trades) {
+function summarize(/** @type {Trade[]} */ trades) {
   const t = (trades || []).filter(Boolean);
   const n = t.length;
   if (!n) return { n: 0, net: 0, gross: 0, charges: 0, avg: 0, winRate: null, profitFactor: null, capture: null, gaveBack: null, maxDrawdown: 0, stopOuts: 0, noiseStops: 0, noiseRate: null, se: null };
@@ -178,11 +178,11 @@ function summarize(trades) {
  * recommended — it is the kind of entry a trailing stop is used on, applied identically to every exit model so that only
  * the exits differ.
  */
-function breakouts(frame, { lookback = 12, gap = 6, maxPerDay = 4, lastEntryMin = 14 * 60 + 30 } = {}) {
+function breakouts(/** @type {Frame} */ frame, /** @type {{ lookback?: number, gap?: number, maxPerDay?: number, lastEntryMin?: number }} */ { lookback = 12, gap = 6, maxPerDay = 4, lastEntryMin = 14 * 60 + 30 } = {}) {
   const b = frame.bars;
-  const out = [];
+  /** @type {{ i: number, side: string }[]} */ const out = [];
   for (const d of frame.days) {
-    const lastOf = { long: -99, short: -99 };
+    /** @type {Record<string, number>} */ const lastOf = { long: -99, short: -99 };
     let n = 0;
     for (let i = d.lo + lookback; i < d.hi - 2 && n < maxPerDay; i++) {
       if (M.istMinute(b[i].t) > lastEntryMin) break;
@@ -203,9 +203,9 @@ function breakouts(frame, { lookback = 12, gap = 6, maxPerDay = 4, lastEntryMin 
 }
 
 /** The owner's own trades as entries: each at its own price, inside the bar its time falls in. */
-function fromTrips(frame, trips) {
+function fromTrips(/** @type {Frame} */ frame, /** @type {Trip[]} */ trips) {
   const b = frame.bars;
-  const out = [];
+  /** @type {OutRow[]} */ const out = [];
   for (const t of trips || []) {
     const at = Number(t.entryAt);
     if (!(at > 0) || !(t.price > 0)) continue;
@@ -221,3 +221,22 @@ function fromTrips(frame, trips) {
 }
 
 module.exports = { fixed, adaptive, costOf, simulate, summarize, breakouts, fromTrips };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./profile").TableOut} TableOut */
+/** @typedef {import("./trail").CleanParamsOut} CleanParamsOut */
+/** @typedef {NonNullable<ReturnType<typeof summarize>>} SummarizeOut */
+/** @typedef {NonNullable<ReturnType<typeof adaptive>> & { pct: number }} AdaptiveOut */
+/** @typedef {NonNullable<ReturnType<typeof fixed>> & { params?: CleanParamsOut }} FixedOut */
+/** @typedef {{ pct: number, mult: number, buffer: number, snap: number, beAt: number, tightenFrom: number, tightenFull: number, tightenTo: number, fade: number, lastMin: number, lastMult: number, minTicks: number, spreadMult: number, slipTicks: number, minK: number, bookAt: number, bookFraction: number }} Params */
+/** @typedef {{ bars: Bar[], n: number, minutes: number, daily: boolean, profile: Profile | null, atr: number[], atrH: (number | null)[], vwap: number[], adx: (number | null)[], rsi: (number | null)[], hist: number[], st: ({ line: number, up: boolean } | null)[], day: number[], days: Day[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Frame */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, n: number }} Bar */
+/** @typedef {{ v?: string, symbol?: string, tf?: number, asOf: number | null, bars?: number, sessions: number | null, noise?: Noise, ripple?: TableOut, tod?: TodRow[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number, quality: string, pullbacks?: null }} Profile */
+/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
+/** @typedef {{ b: number, n: number, tr50: number, tr80: number }} TodRow */
+/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: { h: number, l: number, c: number } | null, swings: Swing[] }} Day */
+/** @typedef {{ i: number, seen: number, price: number, kind: string }} Swing */
+/** @typedef {{ key: string, day: string, side?: string, model?: string, entryI?: number, exitI?: number, entry?: number, exit?: number, qty: number, how: string, gap?: boolean, stage?: string, firstStop?: number, R?: number, gross: number, charges: number, net: number, peak?: number, mfe?: number, capturable: number, gaveBack: number, noise: boolean, bars?: number }} Trade */
+/** @typedef {{ side?: string, entryAt: number, price: number, qty: number }} Trip */
+/** @typedef {NonNullable<ReturnType<typeof simulate>>} SimulateOut */
+/** @typedef {{ i: number, side: string, price: number, qty: number }} OutRow */

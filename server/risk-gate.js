@@ -16,18 +16,17 @@
 
 const { sectorOf: defaultSector } = require("./market/sectors");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("./figures");
 /** Whole shares: 100 × 0.1 of risk in a budget of 10 is 100 shares, not the 99 floating point makes of it (28 Dec 2026). */
-const whole = (x) => Math.floor(x + 1e-9);
-const rs = (x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
+const whole = (/** @type {number} */ x) => Math.floor(x + 1e-9);
+const rs = (/** @type {number} */ x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
 
 // `practice` is play money: the autopilot works its own proposals out on it while no capital is set. No other part of the desk reads it.
 const DEFAULTS = { capital: 0, practice: 20000, riskPct: 0.5, maxPositionPct: 25, maxSectorPct: 35, maxGrossPct: 150, minRR: 1.5, maxProposals: 6 };
 
 /** Clean the owner's settings: numbers inside sane limits, never looser than the hard caps. */
-function cleanSettings(input = {}, cur = DEFAULTS) {
-  const pick = (v, lo, hi, d) => {
+function cleanSettings(/** @type {Partial<Input>} */ input = {}, /** @type {SettingsOut} */ cur = DEFAULTS) {
+  const pick = /** @param {string | number | undefined} v @param {number} lo @param {number} hi @param {number} d */ (v, lo, hi, d) => {
     const x = Number(v);
     return Number.isFinite(x) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, x)) : d;
   };
@@ -44,8 +43,8 @@ function cleanSettings(input = {}, cur = DEFAULTS) {
 }
 
 /** Pearson correlation of two return series (the last n of each), or null with fewer than 20 pairs. */
-function correlation(closesA, closesB, n = 60) {
-  const ret = (c) => c.slice(1).map((x, i) => (c[i] > 0 ? x / c[i] - 1 : 0));
+function correlation(/** @type {number[]} */ closesA, /** @type {number[]} */ closesB, /** @type {number} */ n = 60) {
+  const ret = (/** @type {number[]} */ c) => c.slice(1).map((x, i) => (c[i] > 0 ? x / c[i] - 1 : 0));
   const a = ret(closesA.slice(-(n + 1)));
   const b = ret(closesB.slice(-(n + 1)));
   const m = Math.min(a.length, b.length);
@@ -67,24 +66,24 @@ function correlation(closesA, closesB, n = 60) {
 
 /**
  * Would this trade be allowed, and how big?
- * @param a { symbol, side: "long"|"short", entry, stop, targets: [t1, t2], sizeFactor (0..1),
+ * @param a - { symbol, side: "long"|"short", entry, stop, targets: [t1, t2], sizeFactor (0..1),
  *            settings, positions: [{ symbol, side, qty, avg, last }], standing (the risk guard's), events: { avoidNew },
  *            note: a plain warning about the day, or ""; proposalsToday, corr: (symbol, otherSymbol) => number|null, sectorOf }
- * @returns { allowed, qty, riskRs, riskOfCapitalPct, valueRs, capitalPct, rr, sizeFactor, reasons: [{ level: "block"|"cut"|"warn"|"ok", text }], exposure }
+ * Returns { allowed, qty, riskRs, riskOfCapitalPct, valueRs, capitalPct, rr, sizeFactor, reasons: [{ level: "block"|"cut"|"warn"|"ok", text }], exposure }
  */
-function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, settings = DEFAULTS, positions = [], standing = null, events = null, proposalsToday = 0, corr = () => null, sectorOf = defaultSector, note = "" }) {
+function gate(/** @type {GateArgs} */ { symbol, side, entry, stop, targets = [], sizeFactor = 1, settings = DEFAULTS, positions = [], standing = null, events = null, proposalsToday = 0, corr = () => null, sectorOf = defaultSector, note = "" }) {
   const S = { ...DEFAULTS, ...settings };
-  const reasons = [];
-  const block = (code, text) => reasons.push({ level: "block", code, text }); // the code says why in a word (server/pilotrecord.js)
-  const cut = (text) => reasons.push({ level: "cut", text });
-  const warn = (text) => reasons.push({ level: "warn", text });
+  /** @type {{ level: string, text: string, code?: string }[]} */ const reasons = [];
+  const block = (/** @type {string} */ code, /** @type {string} */ text) => reasons.push({ level: "block", code, text }); // the code says why in a word (server/pilotrecord.js)
+  const cut = (/** @type {string} */ text) => reasons.push({ level: "cut", text });
+  const warn = (/** @type {string} */ text) => reasons.push({ level: "warn", text });
   const long = side === "long";
   const risk = long ? entry - stop : stop - entry;
   const t1 = targets[0];
   const rr = num(t1) && risk > 0 ? r2((long ? t1 - entry : entry - t1) / risk) : null;
 
   const open = (positions || []).filter((p) => p && p.qty);
-  const val = (p) => Math.abs(p.qty) * (num(p.last) ? p.last : p.avg || 0);
+  const val = (/** @type {Position} */ p) => Math.abs(p.qty) * (num(p.last) ? p.last : p.avg || 0);
   const sector = sectorOf(symbol);
   const exposure = { grossRs: Math.round(open.reduce((s, p) => s + val(p), 0)), sector, sectorRs: Math.round(open.filter((p) => sectorOf(p.symbol) === sector).reduce((s, p) => s + val(p), 0)), open: open.length };
 
@@ -97,7 +96,7 @@ function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, setting
   const same = open.find((p) => p.symbol === symbol);
   if (same && (same.qty > 0) === long) block("held", `You already hold ${symbol} on that side.`);
   if (standing && standing.room && standing.room.open === 0 && !same) block("openlimit", "The open-positions limit of the risk guard is reached.");
-  if (reasons.some((r) => r.level === "block")) return { allowed: false, qty: 0, riskRs: 0, riskOfCapitalPct: 0, valueRs: 0, capitalPct: 0, rr, sizeFactor: 0, reasons, exposure };
+  if (reasons.some((/** @type {{ level: string }} */ r) => r.level === "block")) return { allowed: false, qty: 0, riskRs: 0, riskOfCapitalPct: 0, valueRs: 0, capitalPct: 0, rr, sizeFactor: 0, reasons, exposure };
 
   // size from the risk budget
   const f = Math.min(1, Math.max(0, sizeFactor));
@@ -148,3 +147,13 @@ function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, setting
 }
 
 module.exports = { gate, cleanSettings, correlation, DEFAULTS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./autopilot").SettingsOut} SettingsOut */
+/** @typedef {import("./market/events").EventsOnOut} EventsOnOut */
+/** @typedef {import("./trading/risk").CleanConfigOut} CleanConfigOut */
+/** @typedef {{ capital: number, riskPct: number, practice?: number, exclude?: string[], on?: boolean, notify?: boolean, maxPositionPct: number, maxSectorPct: number, maxGrossPct: number, minRR: number, maxProposals: number, by?: string, at?: string }} Input */
+/** @typedef {{ symbol: string, side?: string, qty: number, avg: number, last: number, end?: number }} Position */
+/** @typedef {{ locked: boolean, dayPnl: number, room?: Room, lock?: { reason: string } | null, enabled?: boolean, breach?: null, ordersToday?: number, openCount?: number, config?: CleanConfigOut, openSymbols?: unknown[] }} Standing */
+/** @typedef {{ loss: number | null, open: number | null, profit?: number | null, orders?: number | null }} Room */
+/** @typedef {{ symbol: string, side: string, entry: number, stop: number, targets?: number[], sizeFactor?: number, settings?: Input, positions?: Position[], standing?: Standing | null, events?: EventsOnOut | null, proposalsToday?: number, corr?: (a: string, b: string) => number | null, sectorOf?: (symbol: string) => string, note?: string }} GateArgs */

@@ -28,7 +28,7 @@ const WEEK = 7 * 86400000;
 const RETRY = 6 * 3600000;
 const TODAYS = "today's list";
 const EACH_DAY = "as of each day";
-const istDate = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
+const { istDate } = require("../figures");
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 const RSI_INDEX = "nifty500";
 
@@ -70,14 +70,14 @@ const BY_ID = new Map([...CATALOG, ...EXTRA].map((c) => [c.id, c]));
  * like the list it should be: an empty page, an error page, or a count far from the last known.
  * @param expected  the size of the last known list, for the sanity check (optional)
  */
-function parseIndexCsv(text, expected = null) {
+function parseIndexCsv(/** @type {string} */ text, /** @type {number | null} */ expected = null) {
   const lines = String(text || "").replace(/\r/g, "").split("\n").filter(Boolean);
   if (lines.length < 2) throw new Error("empty file");
   const head = lines[0].split(",").map((x) => x.trim().toLowerCase());
   const col = head.indexOf("symbol");
   const ser = head.indexOf("series");
   if (col < 0) throw new Error("no Symbol column");
-  const out = [];
+  /** @type {string[]} */ const out = [];
   for (const l of lines.slice(1)) {
     const cells = l.split(",");
     const s = String(cells[col] || "").trim().toUpperCase();
@@ -91,8 +91,8 @@ function parseIndexCsv(text, expected = null) {
 }
 
 /** What changed from one dated list to the next, newest first: [{ date, added, removed }] (the first list has nothing before it). */
-function changesOf(dated) {
-  const out = [];
+function changesOf(/** @type {DatedRow[]} */ dated) {
+  /** @type {{ date: string, added: string[], removed: string[] }[]} */ const out = [];
   for (let i = 1; i < (dated || []).length; i += 1) {
     const was = new Set(dated[i - 1].symbols);
     const is = new Set(dated[i].symbols);
@@ -103,21 +103,21 @@ function changesOf(dated) {
 
 class IndexList {
   /** @param fetchImpl  null: never read from NSE (tests, simulators) — the copies are used */
-  constructor({ dir, fetchImpl = null, now = () => Date.now(), log = console, docs = () => null }) {
+  constructor(/** @type {{ dir: string, fetchImpl?: Function | null, now?: () => number, log?: Log, docs?: () => unknown }} */ { dir, fetchImpl = null, now = () => Date.now(), log = console, docs = () => null }) {
     this.docs = docs; // () → the records' store (server/docs.js), or null
     this.dir = path.join(dir, "indices");
     this.fetch = fetchImpl;
     this.now = now;
     this.log = log;
-    this._busy = new Map();
-    this._triedAt = new Map();
+    /** @type {Map<string, unknown>} */ this._busy = new Map();
+    /** @type {Map<string, number>} */ this._triedAt = new Map();
   }
 
-  _file(id) {
+  _file(/** @type {string} */ id) {
     return path.join(this.dir, `${id}.json`);
   }
 
-  _read(id) {
+  _read(/** @type {string} */ id) {
     try {
       const d = JSON.parse(fs.readFileSync(this._file(id), "utf8"));
       if (d && Array.isArray(d.symbols) && d.symbols.length >= 5) return d;
@@ -128,7 +128,7 @@ class IndexList {
   }
 
   /** The dated lists of an index, oldest first: [{ from, symbols }]. */
-  dated(id = "nifty100") {
+  dated(/** @type {string} */ id = "nifty100") {
     if (!this._dated) this._dated = new Map();
     if (!this._dated.has(id)) {
       let d = null;
@@ -137,7 +137,7 @@ class IndexList {
       } catch (_) {
         /* none kept yet */
       }
-      const good = (list) => (Array.isArray(list) ? list.filter((x) => x && x.from && Array.isArray(x.symbols)) : []);
+      const good = (/** @type {{ from: string, symbols: string[] }[] | null} */ list) => (Array.isArray(list) ? list.filter((x) => x && x.from && Array.isArray(x.symbols)) : []);
       const file = good(d);
       const kept = good(this._copy(id));
       // a new disk has only what was read since: the copy in the database reaches further back
@@ -146,7 +146,11 @@ class IndexList {
     return this._dated.get(id);
   }
 
-  /** The dated lists as the database has them; with `v`, written there when they differ. */
+  /**
+   * The dated lists as the database has them; with `v`, written there when they differ.
+   * @param {string} id
+   * @param {{ from: string, symbols: string[] }[]} [v]
+   */
   _copy(id, v) {
     try {
       const docs = this.docs();
@@ -161,12 +165,12 @@ class IndexList {
   }
 
   /** Who came into an index and who left, newest first: [{ date, added, removed }]. The date is the day the new list was first read. */
-  changes(id = "nifty100") {
+  changes(/** @type {string} */ id = "nifty100") {
     return changesOf(this.dated(id));
   }
 
   /** Keeps a list that was read when it differs from the last one kept. */
-  _keep(id, symbols, date) {
+  _keep(/** @type {string} */ id, /** @type {string[]} */ symbols, /** @type {string} */ date) {
     const all = this.dated(id);
     const last = all[all.length - 1];
     const was = new Set(last ? last.symbols : []);
@@ -176,7 +180,7 @@ class IndexList {
     this._dated.set(id, next);
   }
 
-  _write(name, v) {
+  _write(/** @type {string} */ name, /** @type {{ from: string, symbols: string[] }[] | { fetchedAt: string, source: string, symbols: string[] }} */ v) {
     fs.mkdirSync(this.dir, { recursive: true });
     const file = path.join(this.dir, name);
     const tmp = `${file}.${process.pid}.tmp`;
@@ -185,26 +189,26 @@ class IndexList {
   }
 
   /**
-   * The members in force on a day (YYYY-MM-DD). @returns { known, from, symbols }: before the first dated list `known` is false and
+   * The members in force on a day (YYYY-MM-DD). Returns { known, from, symbols }: before the first dated list `known` is false and
    * the symbols are today's
    */
-  membersOn(date, id = "nifty100") {
+  membersOn(/** @type {string} */ date, /** @type {string} */ id = "nifty100") {
     let hit = null;
     for (const x of this.dated(id)) if (x.from <= date) hit = x;
     return hit ? { known: true, from: hit.from, symbols: hit.symbols } : { known: false, from: null, symbols: this.list(id) };
   }
 
   /** Every stock that was a member at any time since a date, today's included: what a fair measurement has to read. */
-  membersSince(date, id = "nifty100") {
+  membersSince(/** @type {string} */ date, /** @type {string} */ id = "nifty100") {
     const all = new Set(this.list(id));
-    this.dated(id).forEach((x, i, list) => {
+    this.dated(id).forEach((/** @type {DatedRow} */ x, /** @type {number} */ i, /** @type {DatedRow[]} */ list) => {
       if (!list[i + 1] || list[i + 1].from > date) for (const s of x.symbols) all.add(s);
     });
     return [...all];
   }
 
   /** What a measurement from `date` on can say about its stocks: "as of each day", or "today's list". */
-  membership(date, id = "nifty100") {
+  membership(/** @type {string} */ date, /** @type {string} */ id = "nifty100") {
     return this.membersOn(date, id).known ? EACH_DAY : TODAYS;
   }
 
@@ -213,16 +217,16 @@ class IndexList {
     return CATALOG.map((c) => ({ id: c.id, name: c.name, group: c.group, count: this.list(c.id).length }));
   }
 
-  has(id) {
+  has(/** @type {string} */ id) {
     return BY_ID.has(id);
   }
 
-  meta(id) {
+  meta(/** @type {string} */ id) {
     return BY_ID.get(id) || null;
   }
 
   /** One index's members (array). Starts a weekly re-read in the background when one is due. */
-  list(id = RSI_INDEX) {
+  list(/** @type {string} */ id = RSI_INDEX) {
     if (!BY_ID.has(id)) return [];
     const d = this._read(id);
     const age = d ? this.now() - Date.parse(d.fetchedAt) : Infinity;
@@ -231,25 +235,26 @@ class IndexList {
   }
 
   /** The stocks the RSI search covers (the Nifty 500), as a Set. */
-  symbols(id = RSI_INDEX) {
+  symbols(/** @type {string} */ id = RSI_INDEX) {
     return new Set(this.list(id));
   }
 
   /** Every stock in any index of the catalogue: what the daily-history download covers. */
   allSymbols() {
-    const all = new Set();
+    /** @type {Set<string>} */ const all = new Set();
     for (const c of CATALOG) for (const s of this.list(c.id)) all.add(s);
     return all;
   }
 
-  status(id = RSI_INDEX) {
+  /** @returns {StatusResult} */
+  status(/** @type {string} */ id = RSI_INDEX) {
     const c = BY_ID.get(id);
     const d = this._read(id);
     return d ? { index: c.name, id, count: d.symbols.length, source: "NSE", fetchedAt: d.fetchedAt } : { index: c.name, id, count: (SNAP.indices[id] || []).length, source: "snapshot", fetchedAt: null, asOf: SNAP.asOf };
   }
 
   /** Read one list from NSE now (at most one attempt every six hours per list). */
-  refresh(id = RSI_INDEX) {
+  refresh(/** @type {string} */ id = RSI_INDEX) {
     const c = BY_ID.get(id);
     if (!c || !this.fetch) return Promise.resolve(c ? this.status(id) : null);
     if (this._busy.has(id)) return this._busy.get(id);
@@ -278,3 +283,10 @@ class IndexList {
 }
 
 module.exports = { IndexList, parseIndexCsv, CATALOG, EXTRA, RSI_INDEX, BASE, SNAP, TODAYS, EACH_DAY };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<IndexList["catalog"]>>[number]} CatalogRow */
+/** @typedef {NonNullable<ReturnType<IndexList["status"]>>} StatusOut */
+/** @typedef {NonNullable<ReturnType<IndexList["dated"]>>[number]} DatedRow */
+/** @typedef {{ index: string, id: string, count: number, source: string, fetchedAt: string | null, asOf?: string }} StatusResult */

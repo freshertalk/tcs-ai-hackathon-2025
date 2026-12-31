@@ -31,11 +31,11 @@ const YEAR_DAYS = H.YEAR_DAYS; // how far back the first download reaches
 const WINDOW_DAYS = 90; // bars read per request (Zerodha allows 100 days of 5-minute bars)
 const TOPUP_DAYS = 10;
 const SAVE_EVERY = 20; // the index is written after this many stocks, and at the end
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { num } = require("./figures");
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A stock's record id on the shelf: letters, digits, ".", "_" and "-" only ("M&M" → "M_26M"). */
-function idOf(symbol) {
+function idOf(/** @type {string} */ symbol) {
   const s = String(symbol || "").replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}`);
   return (/^[A-Za-z0-9]/.test(s) ? s : `x${s}`).slice(0, 60);
 }
@@ -48,8 +48,11 @@ class WideHistory {
    * @param base      () → the NIFTY 100 store (robot/history.js HistoryStore) or null
    * @param baseSymbols () → the symbols that store keeps
    */
-  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null, shelf = SHELF, index = INDEX, name = "wide-history", splits = true }) {
-    Object.assign(this, { shelf, index, name, splits }); // 30 Dec 2026: the indices' bars are a second copy of this store (index-history.js)
+  constructor(/** @type {ConstructorArgs} */ { docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null, shelf = SHELF, index = INDEX, name = "wide-history", splits = true }) {
+    this.shelf = shelf;
+    this.index = index;
+    this.name = name;
+    this.splits = splits; // 30 Dec 2026: the indices' bars are a second copy of this store (index-history.js)
     this.isTradingDay = isTradingDay; // 30 Dec 2026: the exchange calendar (app.js sets it), as the NIFTY 100 store has: a holiday is no session to read 400 stocks for
     this.docs = docs;
     this.market = market;
@@ -62,8 +65,8 @@ class WideHistory {
     this.job = null;
     this.lastError = "";
     this.filledAt = null; // when the last run that saved something finished (ms)
-    this._tries = new Map(); // symbol → { n, at }
-    this._unknown = new Map(); // symbol → the date Zerodha's list did not have it: not asked again that day
+    /** @type {Map<string, { n: number, at: number }>} */ this._tries = new Map(); // symbol → { n, at }
+    /** @type {Map<string, unknown>} */ this._unknown = new Map(); // symbol → the date Zerodha's list did not have it: not asked again that day
     this._idx = null;
   }
 
@@ -102,7 +105,7 @@ class WideHistory {
   }
 
   /** A stock's 5-minute bars, oldest first: from the NIFTY 100 store for its stocks, from the shelf for the rest. */
-  async bars(symbol) {
+  async bars(/** @type {string} */ symbol) {
     const sym = String(symbol || "").toUpperCase();
     if (this._baseSet().has(sym)) {
       const b = this.base();
@@ -114,7 +117,7 @@ class WideHistory {
   }
 
   /** Nights with a move over 25% that no split or bonus explains: [{ date, pct }]. A learner leaves these sessions out. */
-  async breaks(symbol) {
+  async breaks(/** @type {string} */ symbol) {
     const sym = String(symbol || "").toUpperCase();
     if (this._baseSet().has(sym)) {
       const b = this.base();
@@ -122,11 +125,11 @@ class WideHistory {
     }
     const e = this.entry(sym);
     if (!e) return [];
-    return (e.jumps || jumpsOf(await this.bars(sym))).map((j) => ({ date: j.date, pct: j.pct }));
+    return (e.jumps || jumpsOf(await this.bars(sym))).map((/** @type {number} */ j) => ({ date: j.date, pct: j.pct }));
   }
 
   /** What the index says about one stock: { from, to, n, sessions, asOf } or null. */
-  entry(symbol) {
+  entry(/** @type {string} */ symbol) {
     return this._index().stocks[String(symbol || "").toUpperCase()] || null;
   }
 
@@ -139,7 +142,7 @@ class WideHistory {
     const idx = this._index().stocks;
     const expected = H.expectedSession(this.now(), this.isTradingDay);
     const deepEdge = this._deepEdge();
-    const out = [];
+    /** @type {{ symbol: string, mode: string }[]} */ const out = [];
     const own = this.own();
     const again = new Set(H.againNow(own.filter((s) => idx[s]).map((s) => ({ symbol: s, ...idx[s] })), H.dateOf(this.now())).map((r) => r.symbol));
     for (const s of own) {
@@ -196,9 +199,9 @@ class WideHistory {
     };
   }
 
-  async _read(symbol, from, to) {
+  async _read(/** @type {string} */ symbol, /** @type {number} */ from, /** @type {number} */ to) {
     const it = await this.market._instrument(symbol);
-    const out = [];
+    /** @type {Bar[]} */ const out = [];
     for (let end = to; end > from; end -= WINDOW_DAYS * DAY) {
       const start = Math.max(from, end - WINDOW_DAYS * DAY);
       const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(end)));
@@ -215,7 +218,7 @@ class WideHistory {
    * Read what is missing for every stock that needs it and save each stock as soon as it is read. One run at a time.
    * Resolves with { stocks, failed } when done; rejects when Zerodha is not connected or nothing at all could be read.
    */
-  sync({ trigger = "itself", max = Infinity } = {}) {
+  sync(/** @type {{ trigger?: string, max?: number }} */ { trigger = "itself", max = Infinity } = {}) {
     if (!this.market) return Promise.reject(new Error("The history needs the market connection."));
     if (this.running()) return Promise.resolve({ busy: true });
     const todo = this.needs().slice(0, max);
@@ -226,13 +229,13 @@ class WideHistory {
     });
   }
 
-  async _sync(todo) {
+  async _sync(/** @type {Need[]} */ todo) {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const now = this.now();
     const expected = H.expectedSession(now, this.isTradingDay);
     const deepEdge = this._deepEdge();
     const idx = this._index().stocks;
-    const failed = [];
+    /** @type {{ symbol: string, error: string }[]} */ const failed = [];
     let saved = 0;
     let unsaved = 0;
     for (const x of todo) {
@@ -249,7 +252,7 @@ class WideHistory {
         const fresh = await this._read(x.symbol, from, now);
         if (!fresh.length && x.mode === "again") throw new Error("Zerodha gave no bars");
         // an index has no split, and India VIX does move by a quarter in a night
-        const same = !this.splits ? { bars: old, ratio: 1, again: "" } : await align(old, fresh, { dayClose: (date) => H.dayClose(this.market, x.symbol, date) });
+        const same = !this.splits ? { bars: old, ratio: 1, again: "" } : await align(old, fresh, { dayClose: (/** @type {string} */ date) => H.dayClose(this.market, x.symbol, date) });
         if (same.ratio !== 1) this.log.log(`[${this.name}] ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
         const bars = H.merge(same.bars, fresh, { keepDays: KEEP_DAYS, now });
         const note = !this.splits ? {} : noteOf(kept && kept.symbol === x.symbol ? kept : null, bars, { again: same.again, ratio: same.ratio, full: year || !lastT, today: H.dateOf(now) });
@@ -295,3 +298,11 @@ class WideHistory {
 }
 
 module.exports = { WideHistory, idOf, SHELF, INDEX, KEEP_DAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {{ docs: FileDocs, market: MarketService, universe: () => string[], base?: () => unknown, baseSymbols?: () => unknown[], now?: () => number, log?: Log, gapMs?: number, isTradingDay?: (date: string) => boolean | null, shelf?: string, index?: string, name?: string, splits?: boolean }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<WideHistory["needs"]>>[number]} Need */

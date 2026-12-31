@@ -14,25 +14,25 @@ const HEAVY_FROM = 7 * 60 + 45;
 const HEAVY_TO = 15 * 60 + 35;
 const DOWNLOAD_FROM = 15 * 60 + 45;
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
+const { istDate } = require("../figures");
+const istMin = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d >= 1 && d <= 5;
 };
-const clock = (m) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "AM" : "PM"}`;
+const clock = (/** @type {number} */ m) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "AM" : "PM"}`;
 
 let calendar = weekday; // set by the app to NSE's own calendar
 
 /** Use NSE's calendar (date → is it a trading day?). */
-function setCalendar(fn) {
+function setCalendar(/** @type {((d: string) => boolean) | null} */ fn) {
   calendar = typeof fn === "function" ? fn : weekday;
 }
 
-function tradingDay(date) {
+function tradingDay(/** @type {string} */ date) {
   try {
     return Boolean(calendar(date));
   } catch (_) {
@@ -41,14 +41,14 @@ function tradingDay(date) {
 }
 
 /** "" when heavy work may run now; otherwise why not, in plain words. */
-function heavyHold(now = Date.now()) {
+function heavyHold(/** @type {number} */ now = Date.now()) {
   if (!tradingDay(istDate(now))) return "";
   const m = istMin(now);
   return m >= HEAVY_FROM && m < HEAVY_TO ? `market hours (${clock(HEAVY_FROM)} to ${clock(HEAVY_TO)} on a trading day) are kept for the trading desk; heavy learning waits until ${clock(HEAVY_TO)}` : "";
 }
 
 /** "" when a historical download may run now; otherwise why not. */
-function downloadHold(now = Date.now()) {
+function downloadHold(/** @type {number} */ now = Date.now()) {
   if (!tradingDay(istDate(now))) return "";
   const m = istMin(now);
   return m >= HEAVY_FROM && m < DOWNLOAD_FROM ? `historical downloads wait until ${clock(DOWNLOAD_FROM)} on a trading day, when the day's bars are final (market hours are kept for the trading desk)` : "";

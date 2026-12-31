@@ -37,23 +37,21 @@ const SWEEP_FROM = 8 * 60 + 30;
 const KEEP_DAYS = 400;
 const MAX_AUTO = 40;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { num, r2, istDate } = require("./figures");
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 // trading days by NSE's own holiday list (28 Dec 2026; weekends only before, so the day before a holiday named the wrong session)
 const { isTradingDay: weekday, nextTradingDay: nextWeekday } = require("./market/nse-holidays");
 /** The session a forecast made now is for: today until the close on a trading day, else the next trading day. */
-function targetOf(nowMs) {
+function targetOf(/** @type {number} */ nowMs) {
   const today = istDate(nowMs);
   return weekday(today) && minuteOfDay(nowMs) < CLOSE_MIN ? today : nextWeekday(today);
 }
 
 class OpenForecastError extends Error {
-  constructor(message, code = "open_forecast", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "open_forecast", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -68,7 +66,7 @@ class OpenForecast {
    * @param playbook  the trading-skills file, optional
    * @param world     () => the AI's world brief for the market forecast, optional
    */
-  constructor({ market, docs, ai = null, playbook = null, world = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { market, docs, ai = null, playbook = null, world = null, now = () => Date.now(), log = console }) {
     this.market = market;
     this.docs = docs;
     this.ai = ai;
@@ -81,8 +79,8 @@ class OpenForecast {
     this._map = null;
     this._learn = null;
     this._cueAt = null;
-    this._busy = new Map();
-    this._bt = new Map();
+    /** @type {Map<string, unknown>} */ this._busy = new Map();
+    /** @type {Map<string, WalkForwardOut>} */ this._bt = new Map();
     this._sweepAt = 0;
     this._scoreAt = 0;
     this._backfillAt = 0;
@@ -93,7 +91,7 @@ class OpenForecast {
     if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, r]));
     return this._map;
   }
-  _save(rec) {
+  _save(/** @type {Rec} */ rec) {
     this._rev = (this._rev || 0) + 1;
     this._recs().set(rec.id, rec);
     this.docs.putItems(COLLECTION, [rec]);
@@ -110,18 +108,18 @@ class OpenForecast {
     return this._learn;
   }
   /** The index's expected gap as this record says it should be read (the morning call uses the same correction). */
-  fixCue(gapPct) {
+  fixCue(/** @type {number} */ gapPct) {
     return cueFix(this.learned(), gapPct);
   }
-  _of(symbol) {
+  _of(/** @type {string} */ symbol) {
     return [...this._recs().values()].filter((r) => r.symbol === symbol).sort((a, b) => (a.date < b.date ? 1 : -1));
   }
 
   /* --------------------------------------------------------------------------- the inputs */
   /** The index's expected gap this morning, from the desk's market forecast. Shared for three minutes. */
-  async _cue(now) {
+  async _cue(/** @type {number} */ now) {
     if (this._cueAt && now - this._cueAt.at < 180000) return this._cueAt.cue;
-    let cue = { gapPct: null, source: "none", basis: "No overnight cue for the index (Zerodha not connected, or no GIFT Nifty reading yet)." };
+    /** @type {{ gapPct: number | null, source: string, basis: string }} */ let cue = { gapPct: null, source: "none", basis: "No overnight cue for the index (Zerodha not connected, or no GIFT Nifty reading yet)." };
     if (typeof this.market.mode === "function" && this.market.mode() === "kite") {
       try {
         const f = await this.market.marketForecast({ world: this.world ? this.world() : null });
@@ -138,7 +136,7 @@ class OpenForecast {
    * The Nasdaq's daily closes and what it has done since the last Indian close (28 Dec 2026); null without an overseas key, or while
    * the US session that follows that close has not begun (before midnight): it is then not known, which is not the same as 0%.
    */
-  async _us(prevDate, target, now) {
+  async _us(/** @type {string} */ prevDate, /** @type {string} */ target, /** @type {number} */ now) {
     const g = this.market.global;
     if (!g || typeof g.history !== "function" || !g.configured() || target !== istDate(now)) return null;
     try {
@@ -156,7 +154,7 @@ class OpenForecast {
   }
 
   /** The soft evidence, each −100…+100 or absent. Nothing here costs an AI call. */
-  async _soft(symbol, candles, { light }) {
+  async _soft(/** @type {string} */ symbol, /** @type {DayBar[]} */ candles, /** @type {{ light: boolean }} */ { light }) {
     const soft = {};
     try {
       const o = buildOutlook({ candles, forming: false, edge: null });
@@ -193,7 +191,7 @@ class OpenForecast {
    * The forecast for the session a stock opens next. Made (or refreshed) only before 9:00 of that session;
    * after that the stored one is final. @returns the record, or null when none could be made
    */
-  forecast(symbol, opts = {}) {
+  forecast(/** @type {string} */ symbol, /** @type {{ light?: boolean, force?: boolean }} */ opts = {}) {
     const hit = this._busy.get(symbol);
     if (hit) return hit;
     const p = this._forecast(symbol, opts).finally(() => this._busy.delete(symbol));
@@ -201,7 +199,7 @@ class OpenForecast {
     return p;
   }
 
-  async _forecast(symbol, { light = false, force = false } = {}) {
+  async _forecast(/** @type {string} */ symbol, /** @type {{ light?: boolean, force?: boolean }} */ { light = false, force = false } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new OpenForecastError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const today = istDate(now);
@@ -216,12 +214,12 @@ class OpenForecast {
     if (typeof this.market.mode === "function" && this.market.mode() === "demo") return old;
 
     const d = await this.market.daily(symbol);
-    const candles = (d.candles || []).filter((c) => String(c.t).slice(0, 10) < target);
+    const candles = (d.candles || []).filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target);
     const isIndex = symbol === INDEX;
     let nifty = null;
     if (!isIndex) {
       const ix = await this.market.index();
-      nifty = ix && Array.isArray(ix.candles) ? ix.candles.filter((c) => String(c.t).slice(0, 10) < target) : null;
+      nifty = ix && Array.isArray(ix.candles) ? ix.candles.filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target) : null;
     }
     const cue = await this._cue(now);
     const soft = await this._soft(symbol, candles, { light });
@@ -260,7 +258,7 @@ class OpenForecast {
     return rec;
   }
 
-  _dividend(symbol, date) {
+  _dividend(/** @type {string} */ symbol, /** @type {string} */ date) {
     try {
       return this.dividendOn ? this.dividendOn(symbol, date) || 0 : 0;
     } catch (_) {
@@ -269,9 +267,9 @@ class OpenForecast {
   }
 
   /* --------------------------------------------------------------------------- scoring */
-  _settle(rec, open, source, now) {
+  _settle(/** @type {ForecastOut} */ rec, /** @type {number} */ open, /** @type {string} */ source, /** @type {number} */ now) {
     const gap = (open / rec.prevClose - 1) * 100;
-    const errs = {};
+    /** @type {Record<string, number>} */ const errs = {};
     const ex = rec.dividend && num(rec.dividend.pct) ? rec.dividend.pct : 0; // the experts know nothing of a dividend
     for (const [k, v] of Object.entries(rec.experts || {})) if (num(v)) errs[k] = Math.round(Math.abs(v + ex - gap) * 10000) / 10000;
     const done = {
@@ -324,11 +322,11 @@ class OpenForecast {
     for (const r of left.values()) {
       try {
         const d = await this.market.daily(r.symbol);
-        const bar = (d.candles || []).find((c) => String(c.t).slice(0, 10) === r.date);
+        const bar = (d.candles || []).find((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) === r.date);
         if (bar && num(bar.o) && bar.o > 0) {
           this._settle(r, bar.o, "day bar", now);
           scored += 1;
-        } else if ((d.candles || []).some((c) => String(c.t).slice(0, 10) > r.date)) {
+        } else if ((d.candles || []).some((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) > r.date)) {
           // sessions after it exist but not that day: the market was shut (a holiday) — there was no open to forecast
           this._save({ ...r, void: true });
         }
@@ -364,7 +362,7 @@ class OpenForecast {
   }
 
   /* --------------------------------------------------------------------------- reading */
-  _pub(r) {
+  _pub(/** @type {SettleOut | ForecastOut | null} */ r) {
     if (!r) return null;
     return {
       date: r.date,
@@ -396,7 +394,7 @@ class OpenForecast {
   }
 
   /** The current forecast in a few fields, without computing anything (for the intraday plan and the AI). */
-  peek(symbol) {
+  peek(/** @type {string} */ symbol) {
     const now = this.now();
     const r = this._recs().get(`${targetOf(now)}|${symbol}`);
     if (!r || r.void) return null;
@@ -404,7 +402,7 @@ class OpenForecast {
   }
 
   /** Everything the Desk shows for one stock: the forecast, the real open once known, the record and what was learned. */
-  async view(symbol) {
+  async view(/** @type {string} */ symbol) {
     if (!SYMBOL_RE.test(symbol)) throw new OpenForecastError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const today = istDate(now);
@@ -449,7 +447,7 @@ class OpenForecast {
       else if (symbol !== INDEX && cur) {
         const d = await this.market.daily(symbol);
         const ix = await this.market.index();
-        backtest = walkForward((d.candles || []).filter((c) => String(c.t).slice(0, 10) < target), ix ? ix.candles.filter((c) => String(c.t).slice(0, 10) < target) : null);
+        backtest = walkForward((d.candles || []).filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target), ix ? ix.candles.filter((/** @type {DayBar} */ c) => String(c.t).slice(0, 10) < target) : null);
         if (this._bt.size > 60) this._bt.clear();
         this._bt.set(key, backtest);
       }
@@ -507,7 +505,7 @@ class OpenForecast {
   _universe() {
     const set = new Set([INDEX]);
     try {
-      (this.market.watchlist ? this.market.watchlist() : []).forEach((s) => set.add(s));
+      (this.market.watchlist ? this.market.watchlist() : []).forEach((/** @type {string} */ s) => set.add(s));
     } catch (_) {
       /* no watchlist */
     }
@@ -569,3 +567,28 @@ class OpenForecast {
 }
 
 module.exports = { OpenForecast, targetOf, SECTION, COLLECTION, LEARN };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/playbook").Playbook>} Playbook */
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./market/openfc").ForecastOpenBand} ForecastOpenBand */
+/** @typedef {import("./market/openfc").ForecastOpenCue} ForecastOpenCue */
+/** @typedef {import("./market/openfc").ForecastOpenExperts} ForecastOpenExperts */
+/** @typedef {import("./market/openfc").ForecastOpenFit} ForecastOpenFit */
+/** @typedef {import("./market/openfc").ForecastOpenWeights} ForecastOpenWeights */
+/** @typedef {import("./market/openfc").WalkForwardOut} WalkForwardOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {NonNullable<Awaited<ReturnType<OpenForecast["_cue"]>>>} CueOut */
+/** @typedef {NonNullable<Awaited<ReturnType<OpenForecast["_soft"]>>> & { research?: number, news?: number }} SoftOut */
+/** @typedef {NonNullable<ReturnType<OpenForecast["_settle"]>>} SettleOut */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<OpenForecast["_forecast"]>>>["first"]>} ForecastFirst */
+/** @typedef {NonNullable<NonNullable<ReturnType<OpenForecast["_settle"]>>["expertMiss"]>} SettleExpertMiss */
+/** @typedef {{ market: MarketService, docs: FileDocs, ai?: AiService | null, playbook?: Playbook | null, world?: (() => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, date: string, symbol: string, isIndex: boolean, madeAt: string, firstAt: string, first: { gapPct: number, predicted: number }, revisions: number, stage: string, stale: boolean, prevClose: number, prevDate: string, gapPct: number, predicted: number, band: ForecastOpenBand, experts: ForecastOpenExperts, weights: ForecastOpenWeights, bias: number, blendPct: number, cue: ForecastOpenCue, tilt: { score: number, parts: { name: string, score: number, weight: number }[] }, fit: ForecastOpenFit | null, usualMissPct: number, actual: Actual | null, errPct?: number, missPct?: number, inBand?: boolean, expertMiss?: ExpertMiss }} Rec */
+/** @typedef {{ open: number, gapPct: number, at: string, source: string }} Actual */
+/** @typedef {{ flat: number, index: number, pattern?: number, signals: number }} ExpertMiss */
+/** @typedef {NonNullable<Awaited<ReturnType<OpenForecast["_forecast"]>>> & { errPct?: number, missPct?: number, inBand?: boolean, expertMiss?: SettleExpertMiss }} ForecastOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<OpenForecast["board"]>>["learning"]>} BoardLearning */

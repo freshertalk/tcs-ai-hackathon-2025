@@ -39,23 +39,26 @@ const KEEP_ITEMS = 5000;
 const EVERY_MS = 5 * 60000;
 const DEALS_EVERY_MS = 60 * 60000;
 const IST = 5.5 * 3600 * 1000;
-const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+/** @type {Record<string, number>} */ const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+const { istDate } = require("./figures");
 
 /** "27-Dec-2026 16:48:47" or "27-DEC-2026" (India time, as NSE writes it) → ms, or null. */
-function nseTime(s) {
+function nseTime(/** @type {string} */ s) {
   const m = /(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(s || ""));
   if (!m || MONTHS[m[2].toLowerCase()] === undefined) return null;
   const t = Date.UTC(Number(m[3]), MONTHS[m[2].toLowerCase()], Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)) - IST;
   return Number.isFinite(t) ? t : null;
 }
 /** "27-Dec-2026" → "2026-12-27", or "" */
-function nseDay(s) {
+function nseDay(/** @type {string} */ s) {
   const t = nseTime(s);
   return t === null ? "" : istDate(t);
 }
 
-/** A company's name as it is compared: lower case, no "Limited", no punctuation. */
+/**
+ * A company's name as it is compared: lower case, no "Limited", no punctuation.
+ * @param {string} [s]
+ */
 function normName(s) {
   return String(s || "")
     .toLowerCase()
@@ -66,15 +69,15 @@ function normName(s) {
     .trim();
 }
 /** Do two company names mean the same company? Only when they are equal once "Limited" and punctuation are set aside. */
-function sameCompany(a, b) {
+function sameCompany(/** @type {string} */ a, /** @type {string} */ b) {
   const x = normName(a);
   return Boolean(x) && x === normName(b);
 }
 /** NSE's list of listed companies (SYMBOL, NAME OF COMPANY, …) → { "name as compared": SYMBOL } */
-function parseNames(csv) {
+function parseNames(/** @type {string} */ csv) {
   const lines = String(csv || "").split(/\r?\n/);
   if (!/^symbol\s*,\s*name of company/i.test(lines[0] || "")) return {};
-  const out = {};
+  /** @type {Record<string, string>} */ const out = {};
   for (const l of lines.slice(1, 6000)) {
     const [sym, name] = csvLine(l);
     const n = normName(name);
@@ -83,15 +86,15 @@ function parseNames(csv) {
   return out;
 }
 
-const tagOf = (block, name) => {
+const tagOf = (/** @type {string} */ block, /** @type {string} */ name) => {
   const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, "i").exec(block);
   return m ? m[1] : "";
 };
-const field = (text, key) => {
+const field = (/** @type {string} */ text, /** @type {string} */ key) => {
   const m = new RegExp(`${key}\\s*:\\s*([^|]*)`, "i").exec(text);
   return m ? m[1].trim() : "";
 };
-const safeLink = (link, fallback) => {
+const safeLink = (/** @type {string} */ link, /** @type {string} */ fallback) => {
   try {
     const u = new URL(link);
     return u.protocol === "https:" && /(^|\.)nseindia\.(com|in)$/.test(u.hostname) ? u.toString() : fallback;
@@ -100,14 +103,14 @@ const safeLink = (link, fallback) => {
   }
 };
 /** The symbol in a filed document's name: …/corporate/YESBANK_27122026152245_Intimation.pdf → YESBANK */
-function symbolInLink(link) {
+function symbolInLink(/** @type {string} */ link) {
   const m = /\/corporate\/([A-Z][A-Z0-9&-]{1,19})_\d{8,}/.exec(String(link || ""));
   return m ? m[1] : "";
 }
 
-/** One RSS feed → items. @returns [{ key, kind, company, sym, title, text, link, at (ms), day (the event's own date) }] */
-function parseFeed(feed, xml) {
-  const out = [];
+/** One RSS feed → items. Returns [{ key, kind, company, sym, title, text, link, at (ms), day (the event's own date) }] */
+function parseFeed(/** @type {Feed} */ feed, /** @type {string} */ xml) {
+  /** @type {Item[]} */ const out = [];
   const blocks = String(xml || "").match(/<item\b[\s\S]*?<\/item>/gi) || [];
   for (const b of blocks.slice(0, 200)) {
     const rawTitle = plain(tagOf(b, "title"), 300);
@@ -146,15 +149,15 @@ function parseFeed(feed, xml) {
 }
 
 /** "INTERIM DIVIDEND - RS 7.50 PER SHARE AND SPECIAL DIVIDEND - RE 1 PER SHARE" → 8.5. A face value split's rupees are not a dividend. */
-function dividendIn(title) {
+function dividendIn(/** @type {string} */ title) {
   let sum = 0;
   for (const m of String(title || "").matchAll(/DIVIDEND[\s\-–:.]*(?:RS|RE|INR|₹)\.?\s*(\d+(?:\.\d+)?)/gi)) sum += Number(m[1]);
   return Math.round(sum * 10000) / 10000;
 }
 
 /** One CSV line, quotes honoured. */
-function csvLine(line) {
-  const out = [];
+function csvLine(/** @type {string} */ line) {
+  /** @type {string[]} */ const out = [];
   let cur = "";
   let q = false;
   for (let i = 0; i < line.length; i += 1) {
@@ -176,10 +179,10 @@ function csvLine(line) {
 }
 
 /** The bulk or block deal file → items (one per deal). */
-function parseDeals(feed, csv) {
+function parseDeals(/** @type {Feed} */ feed, /** @type {string} */ csv) {
   const lines = String(csv || "").split(/\r?\n/).filter((l) => l.trim());
   if (lines.length < 2 || !/^date\s*,\s*symbol/i.test(lines[0])) return [];
-  const out = [];
+  /** @type {Item[]} */ const out = [];
   for (const l of lines.slice(1, 1500)) {
     const [date, sym, company, client, side, qty, price] = csvLine(l);
     const at = nseTime(date);
@@ -206,7 +209,7 @@ function parseDeals(feed, csv) {
 
 class Filings {
   /** @param hold () => a reason the daily name list may not be downloaded now ("" when it may): the owner's hours */
-  constructor({ docs, fetchImpl = globalThis.fetch, hold = () => "", now = () => Date.now(), log = console }) {
+  constructor(/** @type {{ docs: FileDocs, fetchImpl?: Function | null, hold?: (t: number) => string, now?: () => number, log?: Log }} */ { docs, fetchImpl = globalThis.fetch, hold = () => "", now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.fetch = fetchImpl;
     this.hold = hold;
@@ -237,7 +240,7 @@ class Filings {
   }
 
   /** New filings into the ledger; and once an evening, with the day's bars in, the measurement. */
-  _results(items, now) {
+  _results(/** @type {Item[]} */ items, /** @type {number} */ now) {
     const led = this.resultsLedger();
     let changed = RB.note(led, items, now) > 0;
     const t = new Date(now + IST);
@@ -277,7 +280,7 @@ class Filings {
     return this._names;
   }
   /** The symbol of a company named in a feed, from NSE's own list ("" when it is not there). */
-  _symOf(company) {
+  _symOf(/** @type {string} */ company) {
     return this._nameList().map[normName(company)] || "";
   }
   /** NSE's list of listed companies, once a day and never inside the owner's no-download hours. */
@@ -303,12 +306,13 @@ class Filings {
     return true;
   }
 
-  async _read(feed, st) {
+  /** @returns {Promise<{ text: string | null, etag?: string | null, lastModified?: null }>} */
+  async _read(/** @type {Feed} */ feed, /** @type {St} */ st) {
     const headers = { "User-Agent": UA, Accept: "application/rss+xml, application/xml, text/xml, text/csv, */*" };
     if (st.etag) headers["If-None-Match"] = st.etag;
     if (st.lastModified) headers["If-Modified-Since"] = st.lastModified;
     const res = await this.fetch(feed.url, { headers, signal: AbortSignal.timeout(15000) });
-    const head = (k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
+    const head = (/** @type {string} */ k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
     if (res.status === 304) return { text: null };
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
@@ -316,17 +320,17 @@ class Filings {
     return { text, etag: head("etag"), lastModified: head("last-modified") };
   }
 
-  /** Read every feed that is due. One run at a time. @returns { added, errors } */
-  poll({ force = false } = {}) {
+  /** Read every feed that is due. One run at a time. Returns { added, errors } */
+  poll(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (!this._busy) this._busy = this._poll(force).finally(() => (this._busy = null));
     return this._busy;
   }
-  async _poll(force) {
+  async _poll(/** @type {boolean} */ force) {
     const rec = this._load();
     const now = this.now();
-    const have = new Set(rec.items.map((i) => i.key));
+    const have = new Set(rec.items.map((/** @type {Item} */ i) => i.key));
     let added = 0;
-    const errors = [];
+    /** @type {string[]} */ const errors = [];
     try {
       // a fresh list may name companies whose filings were kept without a symbol
       if (await this._refreshNames()) for (const it of rec.items) if (!it.sym) it.sym = this._symOf(it.company);
@@ -363,11 +367,11 @@ class Filings {
     }
     const cut = now - KEEP_MS;
     // a date still to come (a results day filed two weeks before) is never pushed out by the newer filings (30 Dec 2026)
-    const ahead = (i) => Boolean(i.day) && i.day >= istDate(now);
-    rec.items = rec.items.filter((i) => i.at >= cut || ahead(i)).sort((a, b) => b.at - a.at).filter((i, k) => k < KEEP_ITEMS || ahead(i));
+    const ahead = (/** @type {Item} */ i) => Boolean(i.day) && i.day >= istDate(now);
+    rec.items = rec.items.filter((/** @type {Item} */ i) => i.at >= cut || ahead(i)).sort((/** @type {Item} */ a, /** @type {Item} */ b) => b.at - a.at).filter((/** @type {Item} */ i, /** @type {number} */ k) => k < KEEP_ITEMS || ahead(i));
     rec.polledAt = now;
     this._save();
-    this._results(rec.items.filter((i) => i.seenAt === now), now);
+    this._results(rec.items.filter((/** @type {Item} */ i) => i.seenAt === now), now);
     if (added) this.log.log(`[filings] ${added} new exchange filing${added === 1 ? "" : "s"}`);
     return { added, errors };
   }
@@ -375,21 +379,21 @@ class Filings {
   /**
    * What the exchange has for one stock.
    * @param name the company's name (the instrument list's), for the feeds that carry no symbol
-   * @returns { items: [{ kind, label, title, text, link, at (ISO), day, tier: "official" }], today: [...], flag: { level, text } | null }
+   * Returns { items: [{ kind, label, title, text, link, at (ISO), day, tier: "official" }], today: [...], flag: { level, text } | null }
    */
-  forSymbol(symbol, name = "", { days = 7 } = {}) {
+  forSymbol(/** @type {string} */ symbol, /** @type {string} */ name = "", /** @type {{ days?: number }} */ { days = 7 } = {}) {
     const rec = this._load();
     const now = this.now();
     const sym = String(symbol || "").toUpperCase();
     const today = istDate(now);
     const since = now - days * 86400000;
     const labels = Object.fromEntries([...FEEDS, ...DEALS].map((f) => [f.id, f.label]));
-    const mine = rec.items.filter((i) => (i.sym ? i.sym === sym : sameCompany(i.company, name)) && (i.at >= since || (i.day && i.day >= today)));
-    const items = mine.slice(0, 30).map((i) => ({ kind: i.kind, label: labels[i.kind] || i.kind, title: i.title, text: i.text, link: i.link, at: new Date(i.at).toISOString(), day: i.day || "", tier: "official", source: "NSE", ...(i.side ? { side: i.side, value: i.value } : {}) }));
+    const mine = rec.items.filter((/** @type {Item} */ i) => (i.sym ? i.sym === sym : sameCompany(i.company, name)) && (i.at >= since || (i.day && i.day >= today)));
+    const items = mine.slice(0, 30).map((/** @type {Item} */ i) => ({ kind: i.kind, label: labels[i.kind] || i.kind, title: i.title, text: i.text, link: i.link, at: new Date(i.at).toISOString(), day: i.day || "", tier: "official", source: "NSE", ...(i.side ? { side: i.side, value: i.value } : {}) }));
     // what makes TODAY different: a board meeting (results above all), an ex-date
-    const board = mine.find((i) => i.kind === "board" && i.day === today);
-    const ex = mine.find((i) => i.kind === "action" && i.day === today);
-    const soon = mine.find((i) => i.kind === "board" && i.day > today && Date.parse(`${i.day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) <= 2 * 86400000);
+    const board = mine.find((/** @type {Item} */ i) => i.kind === "board" && i.day === today);
+    const ex = mine.find((/** @type {Item} */ i) => i.kind === "action" && i.day === today);
+    const soon = mine.find((/** @type {Item} */ i) => i.kind === "board" && i.day > today && Date.parse(`${i.day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) <= 2 * 86400000);
     let flag = null;
     if (board) flag = { level: "caution", text: `Board meeting today (${board.title}): the outcome can move the stock sharply at any minute.` };
     else if (ex) flag = { level: "caution", text: `Ex-date today (${ex.title}): today's price is adjusted for it, so yesterday's levels do not line up.` };
@@ -398,30 +402,30 @@ class Filings {
   }
 
   /** Rupees a share a stock pays its holders on that ex-date, as NSE's own notice says it; 0 without a dividend (or without an amount). */
-  dividendOn(symbol, date) {
-    const titles = new Set(this._load().items.filter((i) => i.kind === "action" && i.day === date && i.sym === symbol).map((i) => i.title.toUpperCase()));
+  dividendOn(/** @type {string} */ symbol, /** @type {string} */ date) {
+    const titles = new Set(this._load().items.filter((/** @type {Item} */ i) => i.kind === "action" && i.day === date && i.sym === symbol).map((/** @type {Item} */ i) => i.title.toUpperCase()));
     return [...titles].reduce((a, t) => a + dividendIn(t), 0);
   }
 
   /** The symbols whose ex-date (dividend, bonus, split) is that day, "YYYY-MM-DD": their price falls by the payout, not by selling. */
-  exOn(date) {
+  exOn(/** @type {string} */ date) {
     return this.onDay("action", date);
   }
   /** The symbols with a filing of that kind for that day: "action" (ex-dates) or "board" (board meetings, results among them). */
-  onDay(kind, date) {
-    return [...new Set(this._load().items.filter((i) => i.kind === kind && i.day === date && i.sym).map((i) => i.sym))].sort();
+  onDay(/** @type {string} */ kind, /** @type {string} */ date) {
+    return [...new Set(this._load().items.filter((/** @type {Item} */ i) => i.kind === kind && i.day === date && i.sym).map((/** @type {Item} */ i) => i.sym))].sort();
   }
 
   /**
    * The board meetings from today on, one a stock and day, for the event calendar (market/events.js filedEvents, 30 Dec 2026).
-   * @returns [{ symbol, date, title, results, outAt }] `results`: called to approve results; `outAt`: when today's were filed (ms), or null
+   * Returns [{ symbol, date, title, results, outAt }] `results`: called to approve results; `outAt`: when today's were filed (ms), or null
    */
   meetings() {
     const today = istDate(this.now());
     const key = `${this._rev}|${today}`;
     if (this._meet && this._meet.key === key) return this._meet.list;
-    const by = new Map();
-    const out = new Map();
+    /** @type {Map<string, Meeting>} */ const by = new Map();
+    /** @type {Map<string, number>} */ const out = new Map();
     for (const i of this._load().items) {
       if (!i.sym) continue;
       if (i.kind === "board" && i.day >= today) {
@@ -443,7 +447,7 @@ class Filings {
       feeds: [...FEEDS, ...DEALS].map((f) => {
         const st = rec.state[f.id] || {};
         const good = st.good || (st.error ? 0 : st.at); // `good` is kept since 30 Dec 2026
-        const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+        const iso = /** @param {number} [ms] */ (ms) => (ms ? new Date(ms).toISOString() : null);
         return { id: f.id, label: f.label, at: iso(st.at), good: iso(good), error: st.error || "" };
       }),
     };
@@ -467,3 +471,12 @@ class Filings {
 }
 
 module.exports = { Filings, dividendIn, FEEDS, DEALS, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, NAME, NAMES, NAMES_URL };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<ReturnType<Filings["forSymbol"]>>} ForSymbolOut */
+/** @typedef {{ id: string, label: string, url: string, page: string }} Feed */
+/** @typedef {{ key: string, kind: string, company: string, sym: string, title: string, text: string, link: string, at: number, day: string, seenAt?: number, side?: string, value?: number }} Item */
+/** @typedef {{ at: number, error?: string, etag?: string, lastModified?: undefined, items?: number, good?: number }} St */
+/** @typedef {NonNullable<ReturnType<Filings["meetings"]>>[number]} Meeting */

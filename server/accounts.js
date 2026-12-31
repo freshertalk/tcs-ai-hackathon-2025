@@ -32,7 +32,7 @@ const DOC = "accounts/secrets.json";
 const AUDIT_KEEP = 500;
 
 class AccountError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -40,7 +40,7 @@ class AccountError extends Error {
 }
 
 /** A name for a person's records that is safe in a path: letters and digits of the address, and a short hash of all of it. */
-const slugOf = (email) => {
+const slugOf = (/** @type {string} */ email) => {
   const e = String(email || "").toLowerCase();
   return `${e.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)}-${crypto.createHash("sha1").update(e).digest("hex").slice(0, 8)}`;
 };
@@ -50,27 +50,27 @@ const slugOf = (email) => {
  * and no shared lists at all — so the journal of one account can never touch another's.
  */
 class AccountDocs {
-  constructor(docs, slug) {
+  constructor(/** @type {FileDocs} */ docs, /** @type {string} */ slug) {
     this.docs = docs;
     this.base = `accounts/${slug}/`;
     this.kind = docs.kind;
   }
-  read(name, fallback = null) {
+  read(/** @type {string} */ name, /** @type {boolean | null} */ fallback = null) {
     return this.docs.read(this.base + name, fallback);
   }
-  write(name, value) {
+  write(/** @type {string} */ name, /** @type {unknown} */ value) {
     this.docs.write(this.base + name, value);
   }
-  remove(name) {
+  remove(/** @type {string} */ name) {
     if (typeof this.docs.remove === "function") this.docs.remove(this.base + name);
   }
-  append(name, entry) {
+  append(/** @type {string} */ name, /** @type {Entry} */ entry) {
     const file = `${this.base}${name}.json`;
     const list = this.docs.read(file, null) || [];
     list.push(entry);
     this.docs.write(file, list.slice(-AUDIT_KEEP));
   }
-  tail(name, n = 100) {
+  tail(/** @type {string} */ name, /** @type {number} */ n = 100) {
     return (this.docs.read(`${this.base}${name}.json`, null) || []).slice(-n);
   }
   flush() {
@@ -81,11 +81,11 @@ class AccountDocs {
 class Accounts {
   /**
    * @param docs     the record store
-   * @param secrets  { encrypt, decrypt } with the site's settings key
+   * @param secrets - { encrypt, decrypt } with the site's settings key
    * @param market   the MarketService: prices and bars for the order ticket's checks (never its Kite session)
    * @param isAdmin  (email) => is this person on the admin list right now (and not the owner)?
    */
-  constructor({ docs, secrets, market, dataDir, isAdmin = () => false, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, gapMs, makeTrading = null }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, secrets, market, dataDir, isAdmin = () => false, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, gapMs, makeTrading = null }) {
     this.docs = docs;
     this.secrets = secrets;
     this.market = market;
@@ -97,7 +97,7 @@ class Accounts {
     this.gapMs = gapMs;
     this.makeTrading = makeTrading;
     this._d = null;
-    this._services = new Map(); // email → TradingService
+    /** @type {Map<string, TradingService2>} */ this._services = new Map(); // email → TradingService
     this._rev = 0;
   }
 
@@ -113,15 +113,16 @@ class Accounts {
     this._rev += 1;
     this.docs.write(DOC, this._d);
   }
-  _rec(email) {
+  _rec(/** @type {string} */ email) {
     return this._all().people[email] || null;
   }
-  _own(email) {
+  _own(/** @type {string} */ email) {
     const all = this._all();
     if (!all.people[email]) all.people[email] = { allowed: false, kite: {}, trading: null };
     if (!all.people[email].kite) all.people[email].kite = {};
     return all.people[email];
   }
+  /** @param {string} [blob] */
   _dec(blob) {
     if (!blob) return "";
     try {
@@ -136,17 +137,17 @@ class Accounts {
 
   /* --------------------------------------------------------------------------- who may */
   /** May this person use their own Zerodha account here? On the admin list, and switched on by the owner. */
-  allowed(email) {
+  allowed(/** @type {string} */ email) {
     const r = this._rec(email);
     return Boolean(r && r.allowed) && Boolean(this.isAdmin(email));
   }
 
-  _need(email) {
+  _need(/** @type {string} */ email) {
     if (!this.allowed(email)) throw new AccountError("Trading on your own Zerodha account has not been switched on for you. Ask the owner.", "forbidden", 403);
   }
 
   /** The owner switches a person's account on. They must already be on the admin list. */
-  grant(email, by) {
+  grant(/** @type {string} */ email, /** @type {string} */ by) {
     if (!this.isAdmin(email)) throw new AccountError("Add this person under People first: only someone who can sign in can be given an account.", "not_admin", 409);
     const r = this._own(email);
     r.allowed = true;
@@ -158,7 +159,7 @@ class Accounts {
   }
 
   /** …and off: their day's token is thrown away and their trading switch goes off. Their key stays, so switching on again is one press. */
-  revoke(email, by) {
+  revoke(/** @type {string} */ email, /** @type {string} */ by) {
     const r = this._rec(email);
     if (!r) return this.list();
     r.allowed = false;
@@ -174,7 +175,7 @@ class Accounts {
   }
 
   /** A person removed from the site: everything about their account goes. */
-  forget(email) {
+  forget(/** @type {string} */ email) {
     const all = this._all();
     if (!all.people[email]) return;
     delete all.people[email];
@@ -194,7 +195,7 @@ class Accounts {
   }
 
   /* --------------------------------------------------------------------------- one person's connection */
-  state(email) {
+  state(/** @type {string} */ email) {
     const r = this._rec(email);
     const k = (r && r.kite) || {};
     const allowed = this.allowed(email);
@@ -215,7 +216,7 @@ class Accounts {
     };
   }
 
-  setCredentials(email, apiKey, apiSecret) {
+  setCredentials(/** @type {string} */ email, /** @type {string} */ apiKey, /** @type {string} */ apiSecret) {
     this._need(email);
     const key = String(apiKey || "").trim();
     const secret = String(apiSecret || "").trim();
@@ -238,14 +239,14 @@ class Accounts {
     return this.state(email);
   }
 
-  loginUrl(email, state) {
+  loginUrl(/** @type {string} */ email, /** @type {string} */ state) {
     this._need(email);
-    const k = (this._rec(email) || {}).kite || {};
+    const k = this._rec(email)?.kite || {};
     if (!k.apiKey || !this._dec(k.apiSecretEnc)) throw new AccountError("Add your Kite API key and secret first.", "not_configured", 409);
     return loginUrl(k.apiKey, state);
   }
 
-  async completeLogin(email, requestToken) {
+  async completeLogin(/** @type {string} */ email, /** @type {string} */ requestToken) {
     this._need(email);
     if (!/^[A-Za-z0-9]{6,64}$/.test(String(requestToken || ""))) throw new AccountError("Kite did not send a valid request token.", "invalid");
     const r = this._own(email);
@@ -262,7 +263,7 @@ class Accounts {
   }
 
   /** Log out of Zerodha here (the key stays). */
-  disconnect(email) {
+  disconnect(/** @type {string} */ email) {
     const r = this._rec(email);
     if (!r) return this.state(email);
     r.kite.accessTokenEnc = "";
@@ -273,7 +274,7 @@ class Accounts {
   }
 
   /** Take the key and the secret away as well (their own choice). */
-  removeKeys(email) {
+  removeKeys(/** @type {string} */ email) {
     const r = this._rec(email);
     if (!r) return this.state(email);
     r.kite = {};
@@ -285,9 +286,9 @@ class Accounts {
 
   /* --------------------------------------------------------------------------- one person's trading */
   /** What the trading service is handed in place of the site's market service: this person's Kite session, the site's prices. */
-  _marketFor(email) {
+  _marketFor(/** @type {string} */ email) {
     const self = this;
-    const m = this.market || {};
+    /** @type {Partial<NonNullable<typeof this.market>>} */ const m = this.market || {};
     return {
       ticker: null, // order updates are read, not streamed, for these accounts
       events: null,
@@ -307,14 +308,14 @@ class Accounts {
         self._save();
       },
       // prices and bars for the ticket's checks: the site's own data, read-only
-      quotes: (...a) => (typeof m.quotes === "function" ? m.quotes(...a) : Promise.resolve({ quotes: {}, live: false, at: null })),
-      verdict: (...a) => (typeof m.verdict === "function" ? m.verdict(...a) : Promise.resolve({ available: false })),
-      minuteBarsBetween: (...a) => (typeof m.minuteBarsBetween === "function" ? m.minuteBarsBetween(...a) : Promise.resolve([])),
+      quotes: (/** @type {string[][]} */ ...a) => (typeof m.quotes === "function" ? m.quotes(...a) : Promise.resolve({ quotes: {}, live: false, at: null })),
+      verdict: (/** @type {unknown[]} */ ...a) => (typeof m.verdict === "function" ? m.verdict(...a) : Promise.resolve({ available: false })),
+      minuteBarsBetween: (/** @type {unknown[]} */ ...a) => (typeof m.minuteBarsBetween === "function" ? m.minuteBarsBetween(...a) : Promise.resolve([])),
     };
   }
 
   /** …and in place of the site's main record: this person's trading settings, saved with their account. */
-  _storeFor(email, docs) {
+  _storeFor(/** @type {string} */ email, /** @type {FileDocs} */ docs) {
     const self = this;
     const store = {
       docs,
@@ -324,12 +325,12 @@ class Accounts {
           get trading() {
             return r.trading;
           },
-          set trading(v) {
+          set trading(/** @type {Shape} */ v) {
             r.trading = v;
           },
         };
       },
-      update(fn) {
+      update(/** @type {(d: EMPTYOut) => Shape} */ fn) {
         fn(store.data);
         self._save();
       },
@@ -338,7 +339,7 @@ class Accounts {
   }
 
   /** This person's trading service (made once, kept while their key does not change). Refuses anyone not allowed. */
-  tradingFor(email) {
+  tradingFor(/** @type {string} */ email) {
     this._need(email);
     let t = this._services.get(email);
     if (!t) {
@@ -351,18 +352,21 @@ class Accounts {
     return t;
   }
 
-  /** The day's positions in the shape the pages draw (the site's live book has it for the owner): Zerodha's own figures, read now. */
-  async book(email) {
+  /**
+   * The day's positions in the shape the pages draw (the site's live book has it for the owner): Zerodha's own figures, read now.
+   * @returns {Promise<BookResult>}
+   */
+  async book(/** @type {string} */ email) {
     const t = this.tradingFor(email);
     const at = new Date(this.now()).toISOString();
     if (!this.state(email).connected) return { at, available: false, connected: false, error: "", streaming: false };
     try {
       // today's trades beside the positions, for the day's charges (8 Dec 2026); a failed read leaves the charges out, never the P&L
       const [p, trades] = await Promise.all([t.positions(), typeof t.trades === "function" ? Promise.resolve().then(() => t.trades()).catch(() => null) : Promise.resolve(null)]);
-      const rows = ((p && p.net) || []).map((x) => ({ ...x, live: false }));
+      const rows = ((p && p.net) || []).map((/** @type {CopyNetRow} */ x) => ({ ...x, live: false }));
       const sums = totals(rows);
       const charges = Array.isArray(trades) ? dayCharges({ trades, positions: rows, day: sums.day }) : null;
-      return { at, available: true, connected: true, baseAt: at, error: "", streaming: false, ...sums, live: false, charges, chargesAt: charges ? at : null, positions: rows.map((x) => ({ key: keyOf(x), ...x })) };
+      return { at, available: true, connected: true, baseAt: at, error: "", streaming: false, ...sums, live: false, charges, chargesAt: charges ? at : null, positions: rows.map((/** @type {Shape2} */ x) => ({ key: keyOf(x), ...x })) };
     } catch (err) {
       return { at, available: false, connected: true, error: err && err.message ? err.message : "Could not read the positions.", streaming: false };
     }
@@ -370,3 +374,23 @@ class Accounts {
 }
 
 module.exports = { Accounts, AccountError, slugOf, DOC, KiteError };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService2 */
+/** @typedef {import("./store").EMPTYOut} EMPTYOut */
+/** @typedef {import("./trading/daycharges").DayChargesOut} DayChargesOut */
+/** @typedef {import("./trading/readcache").CopyNetRow} CopyNetRow */
+/** @typedef {import("./trading/service").StopHintOut} StopHintOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ at: string, by: string, action: string, input: Input, result: { ok: boolean, orderId?: string } }} Entry */
+/** @typedef {{ variety?: string, exchange?: string, tradingsymbol?: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string, validity?: string, tag?: string, price?: string, maxQty?: number, maxValue?: number }} Input */
+/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, market: MarketService, dataDir: string, isAdmin?: (email: string) => boolean, fetchImpl?: (url: string, init?: Init) => Promise<FetchImpl>, now?: () => number, log?: Log, gapMs?: number, makeTrading?: null }} ConstructorArgs */
+/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, lossShieldDay?: { day: string, base: number }, following?: Following }} Shape */
+/** @typedef {{ day: string, closers: Record<string, never>, opened: Record<string, Opened>, stopping: Record<string, never>, autoStops: Record<string, never> }} Following */
+/** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, named: boolean, stop: StopHintOut }} Opened */
+/** @typedef {{ exchange: string, symbol: string, token: number, product: string, quantity: number, overnight: number, multiplier: number, average: number, last: number, close: number, pnl: number, m2m: number, realised: number, unrealised: number, buyQty: number, buyPrice: number, buyValue: number, sellQty: number, sellPrice: number, sellValue: number, dayBuyQty: number, daySellQty: number, live: boolean, key?: string }} Shape2 */
+/** @typedef {{ at: string, available: boolean, connected: boolean, baseAt: string, error: string, streaming: boolean, day: number, pnl: number, realised: number, unrealisedKite: number, unrealised: number, booked: number, open: number, closed: number, live: boolean, charges: DayChargesOut, chargesAt: string, positions: Shape2[] }} BookResult */

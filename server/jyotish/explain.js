@@ -17,12 +17,12 @@ const { tone: rinTone } = require("./rin");
 const { sheet: varshSheet } = require("./varsh");
 const { bhavPara, inVarga, names, mahaText, antarText, pratyText, periodScore, carries, subjects, whenFor, GRADE, GRADE_WORD } = require("./phal");
 
-const block = (h, p, more = {}) => ({ h, p: [].concat(p || []).filter(Boolean), ...more });
-const stampOf = (ymd) => D.stamp(ymd);
-const nakIndex = (name) => Math.max(0, T.NAKSHATRAS.indexOf(name));
+const block = (/** @type {string} */ h, /** @type {string[]} */ p, /** @type {{ li?: string[], rows?: string[][] }} */ more = {}) => ({ h, p: [].concat(p || []).filter(Boolean), ...more });
+const stampOf = (/** @type {number[]} */ ymd) => D.stamp(ymd);
+const nakIndex = (/** @type {string} */ name) => Math.max(0, T.NAKSHATRAS.indexOf(name));
 const LEVEL = ["विशेष ध्यान माँगता है", "मिश्रित है", "संतोषजनक है", "बली है"];
-const levelOf = (v) => (v >= 66 ? 3 : v >= 50 ? 2 : v >= 36 ? 1 : 0);
-const VARG_SAY = {
+const levelOf = (/** @type {number} */ v) => (v >= 66 ? 3 : v >= 50 ? 2 : v >= 36 ? 1 : 0);
+/** @type {Record<string, string>} */ const VARG_SAY = {
   केंद्र: "केंद्र (1, 4, 7, 10) कुंडली के चार स्तंभ हैं: यहाँ के ग्रह सबसे अधिक सक्रिय होकर फल देते हैं।",
   त्रिकोण: "त्रिकोण (1, 5, 9) लक्ष्मी के स्थान हैं: भाग्य, बुद्धि और पुण्य यहीं से आते हैं।",
   दुःस्थान: "दुःस्थान (6, 8, 12) संघर्ष, परिवर्तन और व्यय के भाव हैं: यहाँ का फल परिश्रम और सावधानी के बाद मिलता है।",
@@ -30,9 +30,9 @@ const VARG_SAY = {
 };
 
 /** What to do for a graha: its mantra, day, gifts and the conduct that is its real remedy. */
-function upayOf(L, id) {
+function upayOf(/** @type {Shape} */ L, /** @type {string} */ id) {
   const R = T.REMEDY[id];
-  const own = ((L.chart.remedies || []).find((r) => r.id === id) || {}).ratna;
+  const own = (L.chart.remedies || []).find((/** @type {WithReadingRemedy} */ r) => r.id === id)?.ratna;
   return [
     `${R.day} को “${R.simple}” का 108 बार जप करें (देवता: ${R.deity})।`,
     `दान: ${R.daan}; ${R.day} को, अपनी सामर्थ्य के अनुसार।`,
@@ -42,18 +42,19 @@ function upayOf(L, id) {
   ];
 }
 /** The periods of one graha: its mahadasha, and its antardashas in the years just ahead. */
-function periodsOf(L, id) {
+function periodsOf(/** @type {Shape} */ L, /** @type {string} */ id) {
   const now = stampOf(L.today);
-  const out = [];
-  const m = L.run.list.find((x) => x.lord === id);
+  /** @type {string[]} */ const out = [];
+  const m = L.run.list.find((/** @type {Mahadasha} */ x) => x.lord === id);
   if (m) out.push(`${P[id]} की महादशा: ${dateWords(m.from)} से ${dateWords(m.to)}${stampOf(m.to) <= now ? " (बीत चुकी)" : stampOf(m.from) <= now ? " (अभी चल रही है)" : ""}।`);
-  const near = [];
+  /** @type {string[]} */ const near = [];
   for (const x of L.run.list) for (const a of D.antardashas(x)) if (a.lord === id && stampOf(a.to) > now && near.length < 3 && stampOf(a.to) > stampOf(L.chart.birth.ymd)) near.push(`${P[x.lord]}–${P[id]} (${dateWords(a.from)} से ${dateWords(a.to)}): ${GRADE_WORD[GRADE(periodScore(L, [x.lord, id]))]}`);
   if (near.length) out.push(`आने वाली अंतर्दशाएँ: ${near.join("; ")}।`);
   return out;
 }
 
 /* ------------------------------------------------------------------ a graha */
+/** @param {Shape} L @param {string} id @param {{ h: string, p: string[] }} [lead] */
 function grahaX(L, id, lead) {
   const p = L.by[id];
   const g = GRAHA[id];
@@ -62,9 +63,9 @@ function grahaX(L, id, lead) {
   const nk = NAK[nakIndex(p.nak)];
   const own = seven ? L.owns(id) : [];
   const sh = L.shad && L.shad[id];
-  const d9 = (L.chart.charts || []).find((c) => c.id === "D9");
+  const d9 = (L.chart.charts || []).find((/** @type {WithReadingChart} */ c) => c.id === "D9");
   const aspects = p.aspects || [];
-  const blocks = [];
+  /** @type {BlockOut[]} */ const blocks = [];
   if (lead) blocks.push(lead);
   blocks.push(block("यह ग्रह क्या है", [`${P[id]}: ${g.tatva}। ${g.swabhav}`, `यह इन विषयों का कारक है: ${g.karak}। शरीर में: ${g.sharir}।`]));
   blocks.push(
@@ -82,7 +83,7 @@ function grahaX(L, id, lead) {
         "स्वामित्व: यह ग्रह किन भावों को चलाता है",
         seven
           ? [
-              ...own.map((h) => `${ord(h)} भाव (${SHORT[h - 1]}) का स्वामी होकर ${ord(p.house)} भाव में बैठा है: इससे ${ord(h)} भाव ${LORD_HINT[p.house - 1]}।`),
+              ...own.map((/** @type {number} */ h) => `${ord(h)} भाव (${SHORT[h - 1]}) का स्वामी होकर ${ord(p.house)} भाव में बैठा है: इससे ${ord(h)} भाव ${LORD_HINT[p.house - 1]}।`),
               own.includes(1)
                 ? "यह लग्नेश है: कुंडली का सबसे महत्वपूर्ण ग्रह, जो जहाँ बैठे उस भाव से जातक को जोड़ता है और सदा जातक के पक्ष में काम करता है। इसे बली रखना पूरी कुंडली को बल देता है।"
                 : id === L.yogakarak
@@ -99,9 +100,9 @@ function grahaX(L, id, lead) {
     if (aspects.length) {
       blocks.push(
         block("दृष्टि: यह ग्रह कहाँ देख रहा है", [
-          `${P[id]} की दृष्टि ${joinAnd(aspects.map((h) => `${ord(h)}`))} भाव पर है, यानी ${subjects(aspects)} पर।`,
+          `${P[id]} की दृष्टि ${joinAnd(aspects.map((/** @type {number} */ h) => `${ord(h)}`))} भाव पर है, यानी ${subjects(aspects)} पर।`,
           L.natBenefic(id) ? "शुभ ग्रह की दृष्टि जिस भाव पर पड़ती है उसकी रक्षा और वृद्धि करती है।" : "पाप ग्रह की दृष्टि जिस भाव पर पड़ती है वहाँ परिश्रम, अनुशासन और सावधानी माँगती है; पर अपने ही भाव पर पड़े तो उसे बल देती है।",
-          L.seers(p.house).filter((x) => x !== id).length ? `इस ग्रह के भाव पर ${names(L.seers(p.house).filter((x) => x !== id))} की दृष्टि है, जो इसके फल में अपना रंग मिलाती है।` : "",
+          L.seers(p.house).filter((/** @type {string} */ x) => x !== id).length ? `इस ग्रह के भाव पर ${names(L.seers(p.house).filter((/** @type {string} */ x) => x !== id))} की दृष्टि है, जो इसके फल में अपना रंग मिलाती है।` : "",
         ]),
       );
     }
@@ -121,12 +122,13 @@ function grahaX(L, id, lead) {
 }
 
 /* ------------------------------------------------------------------ a house of the birth chart */
+/** @param {Shape} L @param {number} n @param {string} [title] */
 function bhavaX(L, n, title) {
   const b = BHAVA[n - 1];
   const s = L.houseScore(n);
   const lord = L.lordOf(n);
   const here = L.inHouse(n);
-  const bad = here.filter((id) => !L.natBenefic(id));
+  const bad = here.filter((/** @type {string} */ id) => !L.natBenefic(id));
   const varg = Object.keys(VARG_SAY).filter((k) => b.varg.includes(k));
   const blocks = [
     block("यह भाव क्या दिखाता है", [`${b.naam}: ${b.vishay}।`, ...varg.map((k) => VARG_SAY[k])]),
@@ -134,24 +136,24 @@ function bhavaX(L, n, title) {
     block("भाव का बल", [`इस भाव का बल ${s.score}/100 है: यह ${LEVEL[s.level]}। यह अंक चार बातों से बना है: भाव के स्वामी ${P[lord]} का बल, स्वामी किस भाव में बैठा है, इस भाव में बैठे और इसे देखने वाले ग्रह, और सर्वाष्टकवर्ग के बिंदु${s.sav !== null ? ` (${s.sav}; औसत 28)` : ""}। यह एक ही कुंडली के भीतर की तुलना है, सफलता की संभावना नहीं।`]),
     block("जातक के जीवन पर प्रभाव", [s.level >= 2 ? `भाव ${s.level === 3 ? "बली" : "संतोषजनक बल का"} होने से ${b.bali} के योग हैं।` : `भाव कमज़ोर पड़ने पर ${b.nirbal} जैसी स्थिति बन सकती है। इसे बल देने पर यही भाव ${b.bali} देता है।`, here.length ? `यहाँ बैठे ${names(here)} इस भाव के विषयों को सीधे चलाते हैं; इनकी दशा में ये विषय सबसे अधिक सक्रिय होंगे।` : `भाव खाली है: खाली भाव कमज़ोर नहीं होता, उसका फल उसके स्वामी ${P[lord]} की स्थिति और दशा से आता है।`]),
     block("कब सक्रिय होगा", [whenFor(L, [lord, ...here], [n])]),
-    block(s.level >= 2 ? "इस भाव को प्रबल बनाए रखने के उपाय" : "इस भाव को बल देने और बचाव के उपाय", [`इस भाव का स्वामी ${P[lord]} है, इसलिए पहला उपाय ${P[lord]} को साधना है${bad.length ? `; यहाँ बैठे ${names(bad)} की शांति दूसरा` : ""}।`], { li: [...upayOf(L, lord).slice(0, 5), ...bad.filter((id) => id !== lord).flatMap((id) => upayOf(L, id).slice(0, 2))] }),
+    block(s.level >= 2 ? "इस भाव को प्रबल बनाए रखने के उपाय" : "इस भाव को बल देने और बचाव के उपाय", [`इस भाव का स्वामी ${P[lord]} है, इसलिए पहला उपाय ${P[lord]} को साधना है${bad.length ? `; यहाँ बैठे ${names(bad)} की शांति दूसरा` : ""}।`], { li: [...upayOf(L, lord).slice(0, 5), ...bad.filter((/** @type {string} */ id) => id !== lord).flatMap((/** @type {string} */ id) => upayOf(L, id).slice(0, 2))] }),
   ];
   return { title: title || `${ord(n)} भाव`, sub: `${b.naam} · ${sign(L.signOf(n))} राशि · बल ${s.score}/100`, blocks };
 }
 
 /* ------------------------------------------------------------------ a divisional chart, and one house of one */
-const vargaKey = (id) => (id === "moon" ? "MOON" : id);
+const vargaKey = (/** @type {string} */ id) => (id === "moon" ? "MOON" : id);
 const SIX = ["D1", "moon", "D9", "D10", "D2", "D7"];
-function chartX(L, id) {
-  const ch = (L.chart.charts || []).find((c) => c.id === id);
+function chartX(/** @type {Shape} */ L, /** @type {string} */ id) {
+  const ch = (L.chart.charts || []).find((/** @type {WithReadingChart} */ c) => c.id === id);
   const V = VARGA[vargaKey(id)];
   if (!ch || !V) return null;
   const seven = T.SEVEN.filter((k) => ch.at[k]);
   const good = seven.filter((k) => T.EXALT[k][0] === ch.at[k] || T.OWN[k].includes(ch.at[k]));
   const low = seven.filter((k) => houseFrom(ch.at[k], T.EXALT[k][0]) === 7);
-  const d1 = (L.chart.charts || []).find((c) => c.id === "D1");
-  const same = id === "D9" && d1 ? L.ids.filter((k) => ch.at[k] && ch.at[k] === d1.at[k]) : [];
-  const kendra = L.ids.filter((k) => ch.at[k] && KENDRA.includes(houseFrom(ch.at[k], ch.lagna)));
+  const d1 = (L.chart.charts || []).find((/** @type {WithReadingChart} */ c) => c.id === "D1");
+  const same = id === "D9" && d1 ? L.ids.filter((/** @type {string} */ k) => ch.at[k] && ch.at[k] === d1.at[k]) : [];
+  const kendra = L.ids.filter((/** @type {string} */ k) => ch.at[k] && KENDRA.includes(houseFrom(ch.at[k], ch.lagna)));
   const blocks = [
     block("यह कुंडली क्या है", [V.kya]),
     block("इसे कब देखें", [V.kab]),
@@ -170,8 +172,9 @@ function chartX(L, id) {
   ];
   return { title: V.naam, sub: `लग्न ${sign(ch.lagna)} · विषय: ${VARGA_VISHAY[vargaKey(id)]}`, blocks };
 }
-function cellX(L, id, h) {
-  const ch = (L.chart.charts || []).find((c) => c.id === id);
+/** @returns {{ title: string, sub: string, blocks: BlockOut[] } | null} */
+function cellX(/** @type {Shape} */ L, /** @type {string} */ id, /** @type {number} */ h) {
+  const ch = (L.chart.charts || []).find((/** @type {WithReadingChart} */ c) => c.id === id);
   const V = VARGA[vargaKey(id)];
   if (!ch || !V || !(h >= 1 && h <= 12)) return null;
   if (id === "D1" && L.known) {
@@ -180,17 +183,17 @@ function cellX(L, id, h) {
     return x;
   }
   const s = ((ch.lagna - 1 + h - 1) % 12) + 1;
-  const here = L.ids.filter((k) => ch.at[k] === s);
+  const here = L.ids.filter((/** @type {string} */ k) => ch.at[k] === s);
   const lord = T.LORD_OF[s - 1];
   const lordAt = ch.at[lord] ? houseFrom(ch.at[lord], ch.lagna) : null;
   const what = VARGA_VISHAY[vargaKey(id)];
   const b = BHAVA[h - 1];
-  const good = here.filter((k) => L.natBenefic(k)).length - here.filter((k) => !L.natBenefic(k)).length;
+  const good = here.filter((/** @type {string} */ k) => L.natBenefic(k)).length - here.filter((/** @type {string} */ k) => !L.natBenefic(k)).length;
   const seat = lordAt === null ? 0 : KENDRA.includes(lordAt) || TRIKONA.includes(lordAt) ? 1 : DUSTHANA.includes(lordAt) ? -1 : 0;
   const dig = ch.at[lord] && T.EXALT[lord] ? (T.EXALT[lord][0] === ch.at[lord] || T.OWN[lord].includes(ch.at[lord]) ? 1 : houseFrom(ch.at[lord], T.EXALT[lord][0]) === 7 ? -1 : 0) : 0;
   const total = seat + dig + Math.sign(good) + ([3, 6, 11].includes(h) && good < 0 ? 1 : 0);
   const lv = total >= 2 ? 2 : total >= 0 ? 1 : 0;
-  const bad = here.filter((k) => !L.natBenefic(k));
+  const bad = here.filter((/** @type {string} */ k) => !L.natBenefic(k));
   const blocks = [
     block("यह खाना क्या दिखाता है", [
       id === "moon"
@@ -200,7 +203,7 @@ function cellX(L, id, h) {
     block("आपकी कुंडली के इस खाने में", [
       `यहाँ ${sign(s)} राशि है (${RASHI[s - 1].tatva} तत्व, ${RASHI[s - 1].guna})। इसका स्वामी ${P[lord]} इसी कुंडली में ${lordAt ? `${ord(lordAt)} भाव में, ${sign(ch.at[lord])} राशि में है${inVarga(lord, ch.at[lord])}` : "है"}।`,
       seat > 0 ? "स्वामी केंद्र या त्रिकोण में है, इसलिए इस खाने के विषय को सहारा और बल मिलता है।" : seat < 0 ? "स्वामी छठे, आठवें या बारहवें भाव में है, इसलिए इस खाने के विषय में प्रयास, धैर्य और उपाय चाहिए।" : "स्वामी सामान्य स्थान पर है: फल उसकी दशा और बल के अनुसार मिलेगा।",
-      ...here.map((k) => `${P[k]}${inVarga(k, s)}${id === "D9" && L.by[k].sign === s ? " (वर्गोत्तम)" : ""}: ${IN_BHAVA[k][h - 1]}`),
+      ...here.map((/** @type {string} */ k) => `${P[k]}${inVarga(k, s)}${id === "D9" && L.by[k].sign === s ? " (वर्गोत्तम)" : ""}: ${IN_BHAVA[k][h - 1]}`),
       here.length ? "" : "इस खाने में कोई ग्रह नहीं है। खाली खाना कमज़ोर नहीं होता: उसका फल उसके स्वामी की स्थिति से आता है।",
     ]),
     block("जातक के जीवन पर प्रभाव", [
@@ -211,20 +214,20 @@ function cellX(L, id, h) {
       ][lv],
       id === "D1" ? "" : "ध्यान रहे: वर्ग कुंडली अकेले निर्णय नहीं देती। जो बात लग्न कुंडली और इस कुंडली दोनों में दिखे, वही पक्का फल देती है।",
     ]),
-    block(lv === 2 ? "इसे प्रबल बनाए रखने के उपाय" : "इसे बल देने और बचाव के उपाय", [`इस खाने का स्वामी ${P[lord]} है${bad.length ? ` और यहाँ ${names(bad)} बैठे हैं` : ""}; इसलिए:`], { li: [...upayOf(L, lord).slice(0, 4), ...bad.filter((k) => k !== lord).flatMap((k) => upayOf(L, k).slice(0, 2))] }),
+    block(lv === 2 ? "इसे प्रबल बनाए रखने के उपाय" : "इसे बल देने और बचाव के उपाय", [`इस खाने का स्वामी ${P[lord]} है${bad.length ? ` और यहाँ ${names(bad)} बैठे हैं` : ""}; इसलिए:`], { li: [...upayOf(L, lord).slice(0, 4), ...bad.filter((/** @type {string} */ k) => k !== lord).flatMap((/** @type {string} */ k) => upayOf(L, k).slice(0, 2))] }),
     block("यह कुंडली कब देखें", [V.kab]),
   ];
   return { title: `${V.naam} · ${ord(h)} भाव`, sub: `${sign(s)} राशि · ${here.length ? names(here) : "कोई ग्रह नहीं"}`, blocks };
 }
 /** A row of the table of sixteen vargas. */
-function vargaX(L, i) {
+function vargaX(/** @type {Shape} */ L, /** @type {number} */ i) {
   const v = L.chart.vargas;
   const row = v && v.rows[i];
   if (!row) return null;
   const key = String(row[0]).split(" ")[0];
   const V = VARGA[key] || VARGA[vargaKey(key)];
   if (!V) return null;
-  const cells = v.cols.map((c, k) => [c, sign(row[k + 1])]);
+  const cells = v.cols.map((/** @type {string} */ c, /** @type {number} */ k) => [c, sign(row[k + 1])]);
   return {
     title: V.naam,
     sub: `विषय: ${VARGA_VISHAY[key] || ""}`,
@@ -233,13 +236,14 @@ function vargaX(L, i) {
 }
 
 /* ------------------------------------------------------------------ periods */
+/** @param {Shape} L @param {number} mi @param {number} [ai] @param {number} [pi] */
 function dashaX(L, mi, ai, pi) {
   const m = L.run.list[mi];
   if (!m) return null;
   const now = stampOf(L.today);
-  const live = (r) => stampOf(r.from) <= now && now < stampOf(r.to);
-  const past = (r) => stampOf(r.to) <= now;
-  const tag = (r) => (live(r) ? " · अभी चल रही है" : past(r) ? " · बीत चुकी" : "");
+  const live = (/** @type {Shape2} */ r) => stampOf(r.from) <= now && now < stampOf(r.to);
+  const past = (/** @type {Shape2} */ r) => stampOf(r.to) <= now;
+  const tag = (/** @type {Shape2} */ r) => (live(r) ? " · अभी चल रही है" : past(r) ? " · बीत चुकी" : "");
   const ads = D.antardashas(m).filter((a) => stampOf(a.to) > stampOf(L.chart.birth.ymd));
   if (ai === undefined) {
     const t = mahaText(L, m);
@@ -290,18 +294,18 @@ function dashaX(L, mi, ai, pi) {
 }
 
 /* ------------------------------------------------------------------ yogas, doshas, transits */
-function yogaX(L, i) {
+function yogaX(/** @type {Shape} */ L, /** @type {number} */ i) {
   const y = (L.chart.yogas || [])[i];
   if (!y) return null;
   const known = YOGA.find(([k]) => y.name.includes(k));
-  const made = L.ids.filter((id) => String(y.basis || "").includes(P[id]) || String(y.name).includes(P[id]));
-  const STR = { प्रबल: "प्रबल: बनाने वाले ग्रह बली हैं, इसलिए योग अपना फल स्पष्ट रूप से देता है।", मध्यम: "मध्यम: योग बना है, पर फल बनाने वाले ग्रहों की दशा और प्रयास के साथ मिलता है।", क्षीण: "क्षीण: योग बना तो है, पर बनाने वाले ग्रह निर्बल हैं; उनके उपाय से ही फल जागता है।" };
+  const made = L.ids.filter((/** @type {string} */ id) => String(y.basis || "").includes(P[id]) || String(y.name).includes(P[id]));
+  /** @type {Record<string, string>} */ const STR = { प्रबल: "प्रबल: बनाने वाले ग्रह बली हैं, इसलिए योग अपना फल स्पष्ट रूप से देता है।", मध्यम: "मध्यम: योग बना है, पर फल बनाने वाले ग्रहों की दशा और प्रयास के साथ मिलता है।", क्षीण: "क्षीण: योग बना तो है, पर बनाने वाले ग्रह निर्बल हैं; उनके उपाय से ही फल जागता है।" };
   return {
     title: y.name,
     sub: [y.kind, y.strength].filter(Boolean).join(" · "),
     blocks: [
       block("यह योग क्या है", [known ? known[1] : "", "योग का अर्थ है ग्रहों का ऐसा विशेष मेल जो जीवन में कोई निश्चित प्रवृत्ति बनाता है।"]),
-      block("आपकी कुंडली में कैसे बना", [y.basis ? `${String(y.basis).replace(/[।.]$/, "")}।` : "", ...made.slice(0, 3).map((id) => `${standing(L, id)} है और ${strength(L, id)} है।`)]),
+      block("आपकी कुंडली में कैसे बना", [y.basis ? `${String(y.basis).replace(/[।.]$/, "")}।` : "", ...made.slice(0, 3).map((/** @type {string} */ id) => `${standing(L, id)} है और ${strength(L, id)} है।`)]),
       block("इसका फल", [y.effect, known ? known[2] : "", ...[].concat(y.detail || []).filter((t) => !known || (t !== known[1] && t !== known[2]))]),
       block("योग कितना बली है", [STR[y.strength] || "", y.kind === "अशुभ" ? "यह योग सावधानी का संकेत है, कोई निर्णय नहीं: नीचे दिए उपाय और सही आचरण इसे सँभाल लेते हैं।" : y.kind === "मिश्रित" || y.kind === "मिश्र" ? "यह योग मिला-जुला फल देता है: उसका अच्छा पक्ष अनुशासन से जागता है।" : ""]),
       block("कब फल देगा", [y.when]),
@@ -309,7 +313,7 @@ function yogaX(L, i) {
     ],
   };
 }
-function doshaX(L, i) {
+function doshaX(/** @type {Shape} */ L, /** @type {number} */ i) {
   const d = (L.chart.doshas || [])[i];
   if (!d) return null;
   const g = DOSHA[DOSHA_KEY[d.key] || d.key];
@@ -326,8 +330,8 @@ function doshaX(L, i) {
     ],
   };
 }
-function gocharX(L, i) {
-  const r = ((L.chart.gochar || {}).rows || [])[i];
+function gocharX(/** @type {Shape} */ L, /** @type {number} */ i) {
+  const r = (L.chart.gochar?.rows || [])[i];
   if (!r) return null;
   const moon = L.by.mo ? houseFrom(r.signNo, L.by.mo.sign) : null;
   const lag = L.known ? houseFrom(r.signNo, L.lagna) : null;
@@ -343,8 +347,8 @@ function gocharX(L, i) {
     ],
   };
 }
-function sadeX(L, i) {
-  const s = L.chart.sadesati || {};
+function sadeX(/** @type {Shape} */ L, /** @type {number} */ i) {
+  /** @type {Partial<NonNullable<typeof L.chart.sadesati>>} */ const s = L.chart.sadesati || {};
   const r = (s.rows || [])[i];
   if (!r) return null;
   const dhaiya = /ढैया/.test(r[0]);
@@ -366,6 +370,7 @@ function sadeX(L, i) {
 }
 
 /* ------------------------------------------------------------------ the summary tiles, the rows of facts, the sides of life */
+/** @param {Shape} L @param {string} k @param {string} v @param {string} [d] */
 function rowX(L, k, v, d) {
   const what = SHABD[k];
   const blocks = [block("यह क्या है", [what || "यह जन्म विवरण की एक पंक्ति है, जिससे कुंडली की गणना होती है।"]), block("आपकी कुंडली में", [`${k}: ${v}${d ? ` (${d})` : ""}।`])];
@@ -376,7 +381,8 @@ function rowX(L, k, v, d) {
   if (["जन्म तिथि", "जन्म समय", "जन्म स्थान"].includes(k)) blocks.push(block("यह क्यों महत्वपूर्ण है", ["कुंडली जन्म की तिथि, समय और स्थान, तीनों से बनती है। समय में चार मिनट का अंतर लग्न को लगभग एक अंश खिसका देता है, और स्थान से स्थानीय समय तथा लग्न बदलते हैं। इसलिए जन्म समय जितना पक्का होगा, भाव और वर्ग कुंडलियाँ उतनी ही विश्वसनीय होंगी।"]));
   return { title: k, sub: String(v), blocks };
 }
-function tileX(L, i) {
+/** @returns {{ title: string, sub: string, blocks: (BlockOut | GrahaXBlock)[] } | null} */
+function tileX(/** @type {Shape} */ L, /** @type {number} */ i) {
   const s = (L.chart.summary || [])[i];
   if (!s) return null;
   const lead = block("यह क्या है", [SHABD[s.k] || ""]);
@@ -405,31 +411,31 @@ function tileX(L, i) {
     return { ...x, blocks: [lead, block(`${P[L.run.maha.lord]} की महादशा`, mahaText(L, L.run.maha)), ...x.blocks.slice(1)] };
   }
   if (s.k === "साढ़े साती") {
-    const rows = (L.chart.sadesati || {}).rows || [];
-    const at = rows.findIndex((r) => /चल रही/.test(r[2]));
+    const rows = L.chart.sadesati?.rows || [];
+    const at = rows.findIndex((/** @type {string[]} */ r) => /चल रही/.test(r[2]));
     const next = at >= 0 ? at : rows.findIndex((r) => !/बीत/.test(r[2]));
     const x = sadeX(L, next >= 0 ? next : rows.length - 1);
-    if (x) return { ...x, blocks: [lead, ...x.blocks, block("सभी अवधियाँ", [], { rows: rows.map((r) => [r[0], `${r[1]} · ${r[2]}`]) })] };
+    if (x) return { ...x, blocks: [lead, ...x.blocks, block("सभी अवधियाँ", [], { rows: rows.map((/** @type {string[]} */ r) => [r[0], `${r[1]} · ${r[2]}`]) })] };
   }
   return rowX(L, s.k, s.v, s.d);
 }
-const AREA_TOPIC = { swasthya: "swasthya", dhan: "dhan", karma: "karma", bhagya: "adhyatma", shiksha: "shiksha", vivah: "vivah", santan: "santan", sampatti: "sampatti", rin: "rin", samaj: "samaj" };
-function areaX(L, id) {
-  const a = (L.chart.areas || []).find((x) => x.id === id);
+/** @type {Record<string, string>} */ const AREA_TOPIC = { swasthya: "swasthya", dhan: "dhan", karma: "karma", bhagya: "adhyatma", shiksha: "shiksha", vivah: "vivah", santan: "santan", sampatti: "sampatti", rin: "rin", samaj: "samaj" };
+function areaX(/** @type {Shape} */ L, /** @type {string} */ id) {
+  const a = (L.chart.areas || []).find((/** @type {WithReadingArea} */ x) => x.id === id);
   if (!a) return null;
   const lv = levelOf(a.value);
-  const topic = (L.chart.analysis || []).find((t) => t.id === AREA_TOPIC[id]);
-  const lords = [...new Set(a.houses.map((h) => L.lordOf(h)))];
+  const topic = (L.chart.analysis || []).find((/** @type {WithReadingAnalysi} */ t) => t.id === AREA_TOPIC[id]);
+  const lords = [...new Set(a.houses.map((/** @type {number} */ h) => L.lordOf(h)))];
   return {
     title: a.title,
     sub: `बल ${a.value}/100 · ${LEVEL[lv]}`,
     blocks: [
       block("यह अंक क्या है", [
-        `${a.value}/100 इस क्षेत्र का बल है: यह क्षेत्र ${LEVEL[lv]}। अंक 0 से 100 के बीच है और केवल गणना से बना है: इस क्षेत्र के भावों (${joinAnd(a.houses.map((h) => ord(h)))}) के अष्टकवर्ग बिंदु औसत 28 से कितने ऊपर या नीचे हैं, उन भावों के स्वामियों का षड्बल, इस विषय के कारक ग्रह का बल, और स्वामी किस भाव में बैठे हैं।`,
+        `${a.value}/100 इस क्षेत्र का बल है: यह क्षेत्र ${LEVEL[lv]}। अंक 0 से 100 के बीच है और केवल गणना से बना है: इस क्षेत्र के भावों (${joinAnd(a.houses.map((/** @type {number} */ h) => ord(h)))}) के अष्टकवर्ग बिंदु औसत 28 से कितने ऊपर या नीचे हैं, उन भावों के स्वामियों का षड्बल, इस विषय के कारक ग्रह का बल, और स्वामी किस भाव में बैठे हैं।`,
         "66 या अधिक: बली। 50 से 65: संतोषजनक। 36 से 49: मिश्रित। 35 या कम: विशेष ध्यान। यह एक ही कुंडली के भीतर क्षेत्रों की तुलना है; यह सफलता की संभावना या प्रतिशत नहीं है, और दूसरों से तुलना भी नहीं।",
       ]),
       block("यह किन भावों से बना है", [], {
-        rows: a.houses.map((h) => {
+        rows: a.houses.map((/** @type {number} */ h) => {
           const s = L.houseScore(h);
           return [`${ord(h)} भाव (${sign(L.signOf(h))})`, `स्वामी ${standing(L, s.lord, { own: false })}; ${s.here.length ? `बैठे ग्रह: ${names(s.here)}` : "कोई ग्रह नहीं"}; ${s.look.length ? `दृष्टि: ${names(s.look)}` : "किसी की दृष्टि नहीं"}${s.sav !== null ? `; बिंदु ${s.sav}` : ""}`];
         }),
@@ -439,29 +445,29 @@ function areaX(L, id) {
     ],
   };
 }
-function binduX(L, n) {
+function binduX(/** @type {Shape} */ L, /** @type {number} */ n) {
   const av = L.chart.ashtakavarga;
   if (!av || !(n >= 1 && n <= 12)) return null;
   const s = L.signOf(n);
   const total = av.total[s - 1];
-  const hits = ((L.chart.gochar || {}).rows || []).filter((r) => r.signNo === s);
+  const hits = (L.chart.gochar?.rows || []).filter((/** @type {WithReadingGocharRow} */ r) => r.signNo === s);
   return {
     title: `${ord(n)} भाव के बिंदु`,
     sub: `${sign(s)} राशि · सर्वाष्टकवर्ग ${total}`,
     blocks: [
       block("अष्टकवर्ग क्या है", ["अष्टकवर्ग में सात ग्रह और लग्न, हर राशि को अपनी-अपनी ओर से शुभ बिंदु देते हैं। एक ग्रह किसी राशि को अधिक से अधिक 8 बिंदु दे सकता है। सातों ग्रहों के बिंदु जोड़ने पर सर्वाष्टकवर्ग बनता है: बारह राशियों का योग सदा 337 होता है, यानी औसत 28 प्रति राशि।"]),
-      block("इस भाव में", [`${ord(n)} भाव (${SHORT[n - 1]}) की राशि ${sign(s)} को ${total} बिंदु मिले हैं: ${total >= 30 ? "भाव बली है। इस भाव के विषय सहज फल देते हैं, और यहाँ से गुज़रने वाले ग्रह शुभ फल देते हैं।" : total >= 25 ? "भाव सामान्य बल का है: फल प्रयास के अनुपात में मिलता है।" : "भाव औसत से कमज़ोर है: इसके विषयों में अधिक प्रयास चाहिए, और जब शनि या राहु यहाँ से गुज़रें तब सावधानी रखें।"}`], { rows: av.rows.map((r) => [P[r.id], `${r.by[s - 1]} बिंदु${r.by[s - 1] >= 5 ? " (बली)" : r.by[s - 1] <= 2 ? " (कमज़ोर)" : ""}`]) }),
-      block("इसका उपयोग", ["जिस ग्रह के बिंदु किसी राशि में 4 या अधिक हों, उस राशि से उसका गोचर अच्छा फल देता है; 3 या कम हों तो वही गोचर भारी लगता है। इसी से पता चलता है कि एक ही साढ़े साती किसी को भारी और किसी को हल्की क्यों लगती है।", hits.length ? `आने वाले वर्षों में इस राशि से ${names([...new Set(hits.map((r) => r.id))])} का गोचर होगा (${hits.map((r) => r.when).join("; ")})।` : ""]),
+      block("इस भाव में", [`${ord(n)} भाव (${SHORT[n - 1]}) की राशि ${sign(s)} को ${total} बिंदु मिले हैं: ${total >= 30 ? "भाव बली है। इस भाव के विषय सहज फल देते हैं, और यहाँ से गुज़रने वाले ग्रह शुभ फल देते हैं।" : total >= 25 ? "भाव सामान्य बल का है: फल प्रयास के अनुपात में मिलता है।" : "भाव औसत से कमज़ोर है: इसके विषयों में अधिक प्रयास चाहिए, और जब शनि या राहु यहाँ से गुज़रें तब सावधानी रखें।"}`], { rows: av.rows.map((/** @type {WithReadingAshtakavargaRow} */ r) => [P[r.id], `${r.by[s - 1]} बिंदु${r.by[s - 1] >= 5 ? " (बली)" : r.by[s - 1] <= 2 ? " (कमज़ोर)" : ""}`]) }),
+      block("इसका उपयोग", ["जिस ग्रह के बिंदु किसी राशि में 4 या अधिक हों, उस राशि से उसका गोचर अच्छा फल देता है; 3 या कम हों तो वही गोचर भारी लगता है। इसी से पता चलता है कि एक ही साढ़े साती किसी को भारी और किसी को हल्की क्यों लगती है।", hits.length ? `आने वाले वर्षों में इस राशि से ${names([...new Set(hits.map((/** @type {WithReadingGocharRow} */ r) => r.id))])} का गोचर होगा (${hits.map((/** @type {WithReadingGocharRow} */ r) => r.when).join("; ")})।` : ""]),
     ],
   };
 }
-function karakX(L, i) {
+function karakX(/** @type {Shape} */ L, /** @type {number} */ i) {
   const k = (L.chart.karakas || [])[i];
   if (!k) return null;
   const x = grahaX(L, k.id, block("यह कारक क्या है", [KARAK[k.role] || "", "जैमिनी पद्धति में सात ग्रहों को उनके अंशों के क्रम से सात कारक माना जाता है: जिसके अंश सबसे अधिक, वह आत्मकारक।"]));
   return { ...x, title: `${k.role}: ${P[k.id]}` };
 }
-function arudhaX(L, which) {
+function arudhaX(/** @type {Shape} */ L, /** @type {string} */ which) {
   const a = L.chart.arudha;
   if (!a || !a[which]) return null;
   const s = a[which];
@@ -479,8 +485,8 @@ function arudhaX(L, which) {
     ],
   };
 }
-function upayX(L, id) {
-  const r = (L.chart.remedies || []).find((x) => x.id === id);
+function upayX(/** @type {Shape} */ L, /** @type {string} */ id) {
+  const r = (L.chart.remedies || []).find((/** @type {WithReadingRemedy} */ x) => x.id === id);
   if (!r) return null;
   const rows = [["बीज मंत्र", r.mantra], ["जप संख्या", r.japa], ["वैदिक मंत्र", r.vedic], ["गायत्री", r.gayatri], ["स्तोत्र", r.stotra], ["दिन", r.day], ["दान", r.daan], ["व्रत", r.vrat], ["रत्न (परामर्श के बाद)", r.ratna], ["उपरत्न", r.uparatna], ["रुद्राक्ष", r.rudraksha]].filter((x) => x[1]);
   return {
@@ -497,7 +503,7 @@ function upayX(L, id) {
 }
 
 /* ------------------------------------------------------------------ debt: a stretch of time, a sign in the chart, a remedy */
-const RIN_DO = {
+/** @type {Record<string, string[]>} */ const RIN_DO = {
   दबाव: [
     "नया उधार, क्रेडिट कार्ड की बड़ी खरीद और किसी की ज़मानत इस समय न लें।",
     "केवल तय किश्तें समय पर दें; एक भी किश्त न चूके, इसके लिए बैंक से अपने आप कटने की व्यवस्था रखें।",
@@ -519,20 +525,20 @@ const RIN_DO = {
     "राहत के समय में ही अगले कठिन समय के लिए तीन माह के खर्च की निधि अलग रख दें।",
   ],
 };
-const RIN_KIND = {
+/** @type {Record<string, string>} */ const RIN_KIND = {
   दबाव: "दबाव का समय: परंपरा के नियमों से इस समय में खर्च, देनदारी और रुकावट की प्रवृत्ति अधिक रहती है। इसका अर्थ यह नहीं कि ऋण बढ़ेगा ही; अर्थ यह है कि इस समय में लापरवाही महँगी पड़ती है और सावधानी सबसे अधिक काम आती है।",
   मिश्रित: "मिला-जुला समय: कुछ संकेत सहारा देते हैं और कुछ दबाव। ऐसे समय में ऋण न अपने आप घटता है, न बढ़ता है: जो नियम से चुकाता है वह आगे निकलता है।",
   राहत: "राहत का समय: परंपरा के नियमों से इस समय में आय, सहायता और बातचीत के रास्ते खुलते हैं और देनदारी घटाना सहज होता है। यह अवसर है, वचन नहीं: ऋण उतना ही घटेगा जितना इस समय में चुकाया जाएगा।",
 };
-const idOfName = (name) => T.NINE.find((id) => P[id] === name);
-function rinX(L, what, i) {
+const idOfName = (/** @type {string} */ name) => T.NINE.find((id) => P[id] === name);
+function rinX(/** @type {Shape} */ L, /** @type {string} */ what, /** @type {number} */ i) {
   const r = L.chart.rin;
   if (!r) return null;
   if (what === "samay") {
     const row = (r.rows || [])[i];
     if (!row || !RIN_KIND[row.kind]) return null;
     const lords = [...new Set(String(row.dasha).split(/[,–]/).map((x) => idOfName(x.trim())).filter(Boolean))];
-    const lean = (id) => {
+    const lean = (/** @type {string} */ id) => {
       const t = rinTone(L, id);
       return t >= 0.4 ? "ऋण पर दबाव की ओर झुकता है" : t <= -0.4 ? "ऋण घटाने की ओर झुकता है" : "ऋण के विषय में लगभग सम है";
     };
@@ -553,7 +559,7 @@ function rinX(L, what, i) {
   if (what === "sanket") {
     const s = (r.signs || [])[i];
     if (!s) return null;
-    const who = L.ids.filter((id) => String(s.t).includes(P[id]));
+    const who = L.ids.filter((/** @type {string} */ id) => String(s.t).includes(P[id]));
     const say = { warn: "ऋण की ओर झुकाने वाला संकेत", ok: "ऋण से बचाने वाला संकेत", info: "जानने योग्य संकेत" }[s.tone] || "संकेत";
     return {
       title: s.t,
@@ -573,7 +579,7 @@ function rinX(L, what, i) {
         block(s.tone === "warn" ? "इससे बचाव कैसे करें" : s.tone === "ok" ? "इस सहारे का उपयोग कैसे करें" : "इसका उपयोग कैसे करें", [], {
           li: s.tone === "warn" ? [...r.plan.slice(0, 3), "यह संकेत प्रवृत्ति बताता है, परिणाम नहीं: लिखित योजना और अपने आप कटने वाली किश्त इस प्रवृत्ति को काट देती है।"] : ["यह आपकी कुंडली का बल है: इसी के भरोसे चुकाने की योजना बनाएँ और उसे अनुकूल समय में तेज़ करें।", ...r.plan.slice(1, 3)],
         }),
-        ...who.slice(0, 2).map((id) => block(`${P[id]} के उपाय`, [], { li: upayOf(L, id).slice(0, 4) })),
+        ...who.slice(0, 2).map((/** @type {string} */ id) => block(`${P[id]} के उपाय`, [], { li: upayOf(L, id).slice(0, 4) })),
         block("ध्यान रहे", [r.note]),
       ],
     };
@@ -597,20 +603,20 @@ function rinX(L, what, i) {
 
 /* ------------------------------------------------------------------ the door */
 const SHAPE = /^[a-z]+(:[A-Za-z0-9]{1,12}(-[a-z]{2}){0,2}){0,2}$/;
-const num = (t) => (/^\d{1,3}$/.test(String(t)) ? Number(t) : NaN);
+const num = /** @param {string} [t] */ (t) => (/^\d{1,3}$/.test(String(t)) ? Number(t) : NaN);
 const KINDS = {
-  tile: (L, a) => tileX(L, num(a)),
-  graha: (L, a) => (T.NINE.includes(a) && L.by[a] ? grahaX(L, a) : null),
-  bala: (L, a) => (T.NINE.includes(a) && L.by[a] ? grahaX(L, a, block("षड्बल क्या है", [SHABD["षड्बल"] || "षड्बल ग्रह के बल का छह स्रोतों से जोड़ है: स्थान बल (राशि और वर्गों में स्थिति), दिग्बल (दिशा), काल बल (जन्म का समय), चेष्टा बल (गति), नैसर्गिक बल (स्वाभाविक तेज) और दृग्बल (दूसरे ग्रहों की दृष्टि)। हर ग्रह की एक न्यूनतम आवश्यकता होती है: उससे अधिक बल वाला ग्रह अपना फल देने में समर्थ माना जाता है।"])) : null),
-  bhava: (L, a) => (L.known && num(a) >= 1 && num(a) <= 12 ? bhavaX(L, num(a)) : null),
-  bindu: (L, a) => binduX(L, num(a)),
-  chart: (L, a) => chartX(L, a),
-  cell: (L, a, b) => cellX(L, a, num(b)),
-  varga: (L, a) => vargaX(L, num(a)),
+  tile: (/** @type {Shape} */ L, /** @type {string} */ a) => tileX(L, num(a)),
+  graha: (/** @type {Shape} */ L, /** @type {string} */ a) => (T.NINE.includes(a) && L.by[a] ? grahaX(L, a) : null),
+  bala: (/** @type {Shape} */ L, /** @type {string} */ a) => (T.NINE.includes(a) && L.by[a] ? grahaX(L, a, block("षड्बल क्या है", [SHABD["षड्बल"] || "षड्बल ग्रह के बल का छह स्रोतों से जोड़ है: स्थान बल (राशि और वर्गों में स्थिति), दिग्बल (दिशा), काल बल (जन्म का समय), चेष्टा बल (गति), नैसर्गिक बल (स्वाभाविक तेज) और दृग्बल (दूसरे ग्रहों की दृष्टि)। हर ग्रह की एक न्यूनतम आवश्यकता होती है: उससे अधिक बल वाला ग्रह अपना फल देने में समर्थ माना जाता है।"])) : null),
+  bhava: (/** @type {Shape} */ L, /** @type {string} */ a) => (L.known && num(a) >= 1 && num(a) <= 12 ? bhavaX(L, num(a)) : null),
+  bindu: (/** @type {Shape} */ L, /** @type {string} */ a) => binduX(L, num(a)),
+  chart: (/** @type {Shape} */ L, /** @type {string} */ a) => chartX(L, a),
+  cell: (/** @type {Shape} */ L, /** @type {string} */ a, /** @type {string} */ b) => cellX(L, a, num(b)),
+  varga: (/** @type {Shape} */ L, /** @type {string} */ a) => vargaX(L, num(a)),
   // by the lords' names ("ra", "ra-ju", "ra-ju-sa"): a lord comes once at each depth, so the name is the period
-  dasha: (L, a) => {
+  dasha: (/** @type {Shape} */ L, /** @type {string} */ a) => {
     const [m, x, y] = String(a).split("-");
-    const mi = L.run.list.findIndex((r) => r.lord === m);
+    const mi = L.run.list.findIndex((/** @type {Mahadasha} */ r) => r.lord === m);
     if (mi < 0) return null;
     const ads = D.antardashas(L.run.list[mi]);
     const ai = x === undefined ? undefined : ads.findIndex((r) => r.lord === x);
@@ -618,19 +624,19 @@ const KINDS = {
     const pi = y === undefined ? undefined : D.pratyantars(ads[ai]).findIndex((r) => r.lord === y);
     return pi === -1 ? null : dashaX(L, mi, ai, pi);
   },
-  yoga: (L, a) => yogaX(L, num(a)),
-  dosha: (L, a) => doshaX(L, num(a)),
-  gochar: (L, a) => gocharX(L, num(a)),
-  sade: (L, a) => sadeX(L, num(a)),
-  area: (L, a) => areaX(L, a),
-  karak: (L, a) => karakX(L, num(a)),
-  arudha: (L, a) => (a === "lagna" || a === "upapada" ? arudhaX(L, a) : null),
-  upay: (L, a) => (T.NINE.includes(a) ? upayX(L, a) : null),
-  rin: (L, a, b) => (["samay", "sanket", "upay"].includes(a) ? rinX(L, a, num(b)) : null),
-  varsh: (L, a) => varshSheet(L.chart, L.today, a), // a year of the ten ahead ("0" … "9"), or "muntha", "mudda", "adhikari", "pravesh", "tara", "ank"
-  row: (L, a, b) => {
+  yoga: (/** @type {Shape} */ L, /** @type {string} */ a) => yogaX(L, num(a)),
+  dosha: (/** @type {Shape} */ L, /** @type {string} */ a) => doshaX(L, num(a)),
+  gochar: (/** @type {Shape} */ L, /** @type {string} */ a) => gocharX(L, num(a)),
+  sade: (/** @type {Shape} */ L, /** @type {string} */ a) => sadeX(L, num(a)),
+  area: (/** @type {Shape} */ L, /** @type {string} */ a) => areaX(L, a),
+  karak: (/** @type {Shape} */ L, /** @type {string} */ a) => karakX(L, num(a)),
+  arudha: (/** @type {Shape} */ L, /** @type {string} */ a) => (a === "lagna" || a === "upapada" ? arudhaX(L, a) : null),
+  upay: (/** @type {Shape} */ L, /** @type {string} */ a) => (T.NINE.includes(a) ? upayX(L, a) : null),
+  rin: /** @param {Shape} L @param {string} a @param {string} [b] */ (L, a, b) => (["samay", "sanket", "upay"].includes(a) ? rinX(L, a, num(b)) : null),
+  varsh: (/** @type {Shape} */ L, /** @type {string} */ a) => varshSheet(L.chart, L.today, a), // a year of the ten ahead ("0" … "9"), or "muntha", "mudda", "adhikari", "pravesh", "tara", "ank"
+  row: (/** @type {Shape} */ L, /** @type {string} */ a, /** @type {string} */ b) => {
     const c = L.chart;
-    const groups = { birth: (c.birth || {}).rows, panchang: c.panchang, avakhada: c.avakhada, fav: c.favourable, ank: (c.numerology || {}).rows };
+    const groups = { birth: c.birth?.rows, panchang: c.panchang, avakhada: c.avakhada, fav: c.favourable, ank: c.numerology?.rows };
     const rows = Object.prototype.hasOwnProperty.call(groups, a) ? groups[a] : null;
     const r = rows && rows[num(b)];
     return r ? rowX(L, r[0], r[1]) : null;
@@ -640,7 +646,7 @@ const KINDS = {
  * The full meaning of one thing on the page: { title, sub, blocks: [{ h, p[], li[], rows[[k, v]] }] }, or null when the chart
  * does not hold it. `chart` is the chart as the page shows it (with its reading), `today` an IST day.
  */
-function explain(chart, about, today) {
+function explain(/** @type {WithReadingOut} */ chart, /** @type {string} */ about, /** @type {number[]} */ today) {
   const text = String(about || "");
   if (text.length > 40 || !SHAPE.test(text)) return null;
   const [kind, a, b] = text.split(":");
@@ -650,7 +656,27 @@ function explain(chart, about, today) {
   const L = lens(chart, today);
   const out = make(L, a, b);
   if (!out) return null;
-  return { title: out.title, sub: out.sub || "", blocks: out.blocks.map((x) => ({ ...x, p: (x.p || []).filter(Boolean), ...(x.li ? { li: x.li.filter(Boolean) } : {}), ...(x.rows ? { rows: x.rows.filter((r) => r && r[1] !== undefined && r[1] !== "") } : {}) })).filter((x) => x.p.length || (x.li && x.li.length) || (x.rows && x.rows.length)) };
+  return { title: out.title, sub: out.sub || "", blocks: out.blocks.map((/** @type {BlockOut | BlockOut2} */ x) => ({ ...x, p: (x.p || []).filter(Boolean), ...(x.li ? { li: x.li.filter(Boolean) } : {}), ...(x.rows ? { rows: x.rows.filter((/** @type {string[]} */ r) => r && r[1] !== undefined && r[1] !== "") } : {}) })).filter((/** @type {Shape3} */ x) => x.p.length || (x.li && x.li.length) || (x.rows && x.rows.length)) };
 }
 
 module.exports = { explain, KINDS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../kundali-people").WithReadingAnalysi} WithReadingAnalysi */
+/** @typedef {import("../kundali-people").WithReadingArea} WithReadingArea */
+/** @typedef {import("../kundali-people").WithReadingAshtakavargaRow} WithReadingAshtakavargaRow */
+/** @typedef {import("../kundali-people").WithReadingChart} WithReadingChart */
+/** @typedef {import("../kundali-people").WithReadingGocharRow} WithReadingGocharRow */
+/** @typedef {import("../kundali-people").WithReadingOut} WithReadingOut */
+/** @typedef {import("../kundali-people").WithReadingRemedy} WithReadingRemedy */
+/** @typedef {import("./dasha").Mahadasha} Mahadasha */
+/** @typedef {import("./dasha").RunningOnOut} RunningOnOut */
+/** @typedef {import("./varsh").BlockOut} BlockOut2 */
+/** @typedef {{ chart: WithReadingOut, today: number[], known: boolean, lagna: number, by: By, ids: string[], signOf: (h: number) => number, lordOf: (h: number) => string, owns: (id: string) => number[], rank: (id: string) => number, ratio: (id: string) => number | null, disp: (id: string) => string, force: (id: string) => number, inHouse: (h: number) => string[], seers: (h: number) => string[], sav: (h: number) => number, natBenefic: (id: string) => boolean, func: (id: string) => number, yogakarak: string, houseScore: (h: number) => HouseScore, dist: (a: string, b: string) => number, dashaScore: (id: string) => number, run: RunningOnOut, age: number, shad: By | null, strongest: string, weakest: string }} Shape */
+/** @typedef {{ su: Su, mo: Su, ma: Su, me: Su, ju: Su, ve: Su, sa: Su, ra?: Su, ke?: Su }} By */
+/** @typedef {{ id: string, sign: number, deg: string, lon: number, nak: string, pada: number, house: number, state: string, dignity: string, retro: boolean, combust: boolean, lords: string, navamsa: number, aspects: number[], chalit?: number, note: string }} Su */
+/** @typedef {{ score: number, level: number, lord: string, here: string[], look: string[], sav: number }} HouseScore */
+/** @typedef {{ lord: string, from: number[], to: number[], days?: number, start?: number[], years?: number }} Shape2 */
+/** @typedef {NonNullable<ReturnType<typeof block>>} BlockOut */
+/** @typedef {{ h: string, p: string[], li?: string[], rows?: string[][] }} Shape3 */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof grahaX>>["blocks"]>[number]} GrahaXBlock */

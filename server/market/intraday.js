@@ -15,21 +15,17 @@ const { sessionFor, clockOf, dayShare } = require("./session");
 const { isTradingDay } = require("./nse-holidays");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 
-const num = I.isNum;
+const { num, r2, r1, clamp, pct } = require("../figures");
 const { bandTick, onBand } = require("./ticks"); // the step of the stock's price band (28 Dec 2026; it was 5 paise for every stock)
 const IST = 5.5 * 3600 * 1000;
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const tick = onBand;
-const fx = (x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
+const fx = (/** @type {number} */ x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 
 // NSE cash session, minutes after midnight IST
 const T = { open: 9 * 60 + 15, rangeSet: 9 * 60 + 30, midday: 11 * 60 + 30, afternoon: 13 * 60 + 30, cutoff: 14 * 60 + 45, squareOff: 15 * 60 + 15, close: 15 * 60 + 30 };
 const SESSION_MIN = T.close - T.open;
 
-const PHASES = {
+/** @type {Record<string, { label: string, note: string, entries: boolean }>} */ const PHASES = {
   closed: { label: "Market closed", note: "The cash market trades 9:15 AM – 3:30 PM IST, Monday to Friday.", entries: false },
   preopen: { label: "Before the open", note: "The market opens at 9:15 AM. Levels below are for the session ahead.", entries: false },
   opening: { label: "Opening range forming", note: "The first 15 minutes set the day's range. No entries until 9:30 AM — the open is where most false moves happen.", entries: false },
@@ -45,7 +41,7 @@ const PHASES = {
  * boundaries and words sessionAt() answers with, so the home page's rail and every stock's live call name the same phase at
  * the same minute. Minutes after midnight IST. Pure.
  */
-function phaseTable(date, { cas = true } = {}) {
+function phaseTable(/** @type {string} */ date, /** @type {{ cas?: boolean }} */ { cas = true } = {}) {
   const day = sessionFor(date, { cas });
   const marks = [
     ["preopen", T.open - 15, T.open],
@@ -75,7 +71,7 @@ function phaseTable(date, { cas = true } = {}) {
  * The square-off is the broker's for that date (market/session.js): 3:12 PM in a stock with a closing auction (the F&O list)
  * since 3 August 2026, 3:25 PM in the rest; 3:15 PM before. `cas` = the stock has a closing auction (assumed when not known).
  */
-function sessionAt(nowMs, { cas = true } = {}) {
+function sessionAt(/** @type {number} */ nowMs, /** @type {{ cas?: boolean }} */ { cas = true } = {}) {
   const d = new Date(nowMs + IST);
   const date = d.toISOString().slice(0, 10);
   const day = sessionFor(date, { cas });
@@ -110,7 +106,10 @@ function sessionAt(nowMs, { cas = true } = {}) {
   };
 }
 
-/** Kite sends "2026-11-12 10:15:00" in IST, with no zone. */
+/**
+ * Kite sends "2026-11-12 10:15:00" in IST, with no zone.
+ * @param {string | null} [s]
+ */
 function tradeTime(s) {
   if (!s) return null;
   const m = String(s).match(/^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)$/);
@@ -119,7 +118,7 @@ function tradeTime(s) {
 }
 
 /** When a 5-minute bar began. Kite writes the zone as "+0530". */
-function barStart(t) {
+function barStart(/** @type {string} */ t) {
   const ms = Date.parse(String(t).replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
   return Number.isFinite(ms) ? ms : null;
 }
@@ -131,7 +130,7 @@ function barStart(t) {
  * has no opening range of its own: its first bars stand in (`standIn`), as before. Bars whose time cannot be read fall
  * back to the first three by position.
  */
-function openingRange(bars) {
+function openingRange(/** @type {DayBar[]} */ bars) {
   if (!Array.isArray(bars) || bars.length === 0) return { high: null, low: null, set: false, bars: 0, standIn: false };
   const mins = bars.map((b) => {
     const s = barStart(b.t);
@@ -149,10 +148,10 @@ function openingRange(bars) {
  * One session's bars, shaped for the intraday chart: time, OHLC, volume and running VWAP.
  * Works for 5-minute and 1-minute bars alike: the opening range is every bar before 9:30.
  */
-function buildTape(bars, { prevClose = null } = {}) {
+function buildTape(/** @type {HistoricalRow[]} */ bars, /** @type {{ prevClose?: number | null }} */ { prevClose = null } = {}) {
   if (!Array.isArray(bars) || bars.length === 0) return null;
   const vw = I.vwap(bars);
-  const clock = (b) => String(b.t).slice(11, 16);
+  const clock = (/** @type {DayBar} */ b) => String(b.t).slice(11, 16);
   const opening = bars.filter((b) => clock(b) >= "09:15" && clock(b) < "09:30");
   const set = opening.length > 0 && bars.some((b) => clock(b) >= "09:30");
   return {
@@ -169,8 +168,9 @@ function buildTape(bars, { prevClose = null } = {}) {
  * view the desk has: it turns before the 5-minute view does, and is wrong more often.
  * @param bars  today's 1-minute bars, oldest first
  * @param last  the live price (it stands in for the close of the bar still forming)
+ * @returns {FastReadResult}
  */
-function fastRead(bars, { last = null } = {}) {
+function fastRead(/** @type {DayBar[]} */ bars, /** @type {{ last?: number | null }} */ { last = null } = {}) {
   if (!Array.isArray(bars) || bars.length < 5) return { available: false, reason: "Fewer than five 1-minute bars so far." };
   const closes = bars.map((b) => b.c);
   const px = num(last) && last > 0 ? last : closes[closes.length - 1];
@@ -180,7 +180,7 @@ function fastRead(bars, { last = null } = {}) {
   const e9 = warm ? I.ema(closes, 9)[k] : null;
   const e21 = warm ? I.ema(closes, 21)[k] : null;
   const rsi = closes.length >= 16 ? I.rsi(closes, 14)[k] : null;
-  const back = (n) => (k - n >= 0 ? pct(px, closes[k - n]) : null);
+  const back = (/** @type {number} */ n) => (k - n >= 0 ? pct(px, closes[k - n]) : null);
 
   let structure = "not enough bars yet";
   let swingLow = null;
@@ -236,7 +236,7 @@ function fastRead(bars, { last = null } = {}) {
  * @param atr        the daily ATR (a normal day's range)
  * @param done       the last completed daily bar
  * @param pivots     pivots from that bar: { r1, r2, r3, s1, s2, s3, p }
- * @param circuit    { upper, lower } or null
+ * @param circuit - { upper, lower } or null
  * @param nowMs      the clock
  * @param dailyDirection  "bullish" | "bearish" | "neutral" — the swing reading, for context only
  * @param avgVolume  average full-day volume over the last 20 completed sessions
@@ -244,10 +244,11 @@ function fastRead(bars, { last = null } = {}) {
  *                   { tide: { score, label, summary }, nifty: { fromOpenPct }, vix: { changePct }, world: { mood, time, headline } }
  * @param reach      one side's reach until the close (market/wall.js reachOf), or null: then it is worked out from the ATR
  * @param micro      how far the price moved in the last seconds, from the tick stream, or null: { d30, d60, d180 }
+ * @returns {LiveCallResult}
  */
-function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = null, nowMs, dailyDirection = "neutral", avgVolume = null, market = null, micro = null, fast = null, reach = null }) {
+function liveCall(/** @type {LiveCallArgs} */ { bars, prior = [], quote, atr, done, pivots = {}, circuit = null, nowMs, dailyDirection = "neutral", avgVolume = null, market = null, micro = null, fast = null, reach = null }) {
   const session = sessionAt(nowMs);
-  const off = (reason) => ({ available: false, reason, session });
+  const off = (/** @type {string} */ reason) => ({ available: false, reason, session });
 
   if (!session.open) return off(session.phase === "preopen" ? "The market has not opened yet." : "The market is closed. The live call starts at 9:15 AM IST on the next trading day.");
   if (!Array.isArray(bars) || bars.length === 0) return off("No trades today yet — a market holiday, a suspended stock, or the intraday feed is not available.");
@@ -321,8 +322,8 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   const rangeUsedPct = Math.round((span / atr) * 100);
 
   /* ------------------------------------------------------------ the score */
-  const factors = [];
-  const add = (name, reading, pts, max) => factors.push({ name, reading, pts: Math.round(pts), max });
+  /** @type {Factor[]} */ const factors = [];
+  const add = (/** @type {string} */ name, /** @type {string} */ reading, /** @type {number} */ pts, /** @type {number} */ max) => factors.push({ name, reading, pts: Math.round(pts), max });
 
   const vwapDist = pct(last, vwap);
   add("Price vs VWAP", `${last >= vwap ? "above" : "below"} VWAP ${fx(vwap)} by ${Math.abs(vwapDist).toFixed(2)}%`, clamp(vwapDist / 0.25, -1, 1) * 25, 25);
@@ -358,7 +359,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   // The market around the stock. A long needs more of its own evidence while the Nifty is
   // falling, a short needs more while it is rising, and a stock moving against the index is
   // showing real strength or weakness. Kept apart from the tape factors so its effect is visible.
-  const marketFactors = [];
+  /** @type {Factor[]} */ const marketFactors = [];
   if (market && market.tide && num(market.tide.score)) {
     marketFactors.push({ name: "Market tide (Nifty)", reading: market.tide.summary || `${market.tide.label} (${market.tide.score})`, pts: Math.round((market.tide.score / 100) * 8), max: 8 });
     const niftyOpen = market.nifty ? market.nifty.fromOpenPct : null;
@@ -373,7 +374,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
       });
     }
   }
-  const marketAdj = marketFactors.reduce((s, f) => s + f.pts, 0);
+  const marketAdj = marketFactors.reduce((/** @type {number} */ s, /** @type {Factor} */ f) => s + f.pts, 0);
   const score = clamp(tapeScore + marketAdj, -100, 100);
   const threshold = session.phase === "midday" ? 45 : 35;
   const bias = score >= threshold ? "long" : score <= -threshold ? "short" : "none";
@@ -384,7 +385,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   const capUp = circuit && num(circuit.upper) ? circuit.upper * 0.998 : Infinity;
   const capDown = circuit && num(circuit.lower) ? circuit.lower * 1.002 : -Infinity;
 
-  const levelsAbove = (from) =>
+  const levelsAbove = (/** @type {number} */ from) =>
     [
       ["R1", pivots.r1],
       ["R2", pivots.r2],
@@ -396,7 +397,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
       .sort((x, y) => x[1] - y[1])
       .slice(0, 2)
       .map(([label, p]) => ({ label, price: r2(p) }));
-  const levelsBelow = (from) =>
+  const levelsBelow = (/** @type {number} */ from) =>
     [
       ["S1", pivots.s1],
       ["S2", pivots.s2],
@@ -412,7 +413,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   // 30 Dec 2026: the stop is the one that proves the idea wrong, never inside the day's noise, and the targets are where a strong run from
   // here ends (market/planner.js); they were one and two times whatever the stop happened to be
   const nowMin = Math.floor(((nowMs + IST) % 86400000) / 60000);
-  function plan(side, entry, stop, entryNote) {
+  function plan(/** @type {string} */ side, /** @type {number} */ entry, /** @type {number} */ stop, /** @type {string} */ entryNote) {
     const p = PLAN.planOf({ side, entry, stop, atr, min: Math.max(nowMin, PLAN.NEXT), reach });
     const raw = p.targets.map((price, i) => ({ label: `${i + 1}`, price, rr: r2(Math.abs(price - p.entry) / p.risk) }));
     const targets = raw.filter((t) => (side === "long" ? t.price < capUp : t.price > capDown && t.price > 0));
@@ -432,7 +433,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   }
 
   /* -------------------------------------------------------------- the call */
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   let state = "wait";
   let headline = "Wait — no edge right now";
   let detail = `The intraday score is ${score}; it needs ${threshold} or more on either side. Long only above ${fx(longTrigger)}, short only below ${fx(shortTrigger)}.`;
@@ -498,12 +499,12 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   }
 
   /* ----------------------------------------- reasons to stand down anyway */
-  const HEAD = { wide: "No fresh trade: the stop would be too far", late: "No fresh trade: too little of the day is left", quiet: "No day trade: this stock moves too little" };
+  /** @type {Record<string, string>} */ const HEAD = { wide: "No fresh trade: the stop would be too far", late: "No fresh trade: too little of the day is left", quiet: "No day trade: this stock moves too little" };
   // 31 Dec 2026: the two triggers are an offer only while a trade from them could pay with the nearest sound stop. The Watchlist and the
   // Desk went on saying "long above, short below" for hours after the plan rule had stopped taking either
   const least = [["long", longTrigger], ["short", shortTrigger]].map(([side, entry]) => PLAN.planOf({ side, entry, atr, min: Math.max(nowMin, PLAN.NEXT), reach }));
   const shut = least.every((p) => p && !p.ok) ? least[0].why : null;
-  const block = (why, text) => {
+  const block = (/** @type {string} */ why, /** @type {string} */ text) => {
     state = "no-trade";
     headline = why;
     detail = text;
@@ -550,8 +551,8 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   // The first signs that a move is changing character. They never start a trade — an entry
   // still needs the confirmation above — but they are what to know first when you are in one,
   // and a reason to wait when you are not. Fast to warn, slow to commit.
-  const early = [];
-  const warn = (id, against, text) => early.push({ id, against, text });
+  /** @type {{ id: string, against: string, text: string }[]} */ const early = [];
+  const warn = (/** @type {string} */ id, /** @type {string} */ against, /** @type {string} */ text) => early.push({ id, against, text });
   if (rangeSet) {
     if (dayHigh > orHigh + 0.1 * atr && last < orHigh && last < vwap) {
       warn("failed-breakout", "long", `Broke above the opening range (as far as ₹${fx(dayHigh)}) and is back inside it, under VWAP: a failed breakout. Buyers who chased it are trapped.`);
@@ -572,8 +573,8 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
     }
     if (rsiSeries) {
       // a new extreme made on weaker momentum than the one before it
-      const at = (s) => rsiSeries[prior.length + s.i];
-      const recent = (s) => closed.length - 1 - s.i <= 6;
+      const at = (/** @type {{ i: number, price: number, t: string }} */ s) => rsiSeries[prior.length + s.i];
+      const recent = (/** @type {{ i: number, price: number, t: string }} */ s) => closed.length - 1 - s.i <= 6;
       if (highs.length === 2 && highs[1].price > highs[0].price && recent(highs[1]) && num(at(highs[0])) && num(at(highs[1])) && at(highs[1]) < at(highs[0]) - 3 && last < highs[1].price) {
         warn("divergence-down", "long", `The latest high (₹${fx(highs[1].price)}) came on weaker momentum than the one before it (5-minute RSI ${Math.round(at(highs[1]))} against ${Math.round(at(highs[0]))}): the push is tiring.`);
       }
@@ -691,3 +692,24 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
 }
 
 module.exports = { liveCall, sessionAt, phaseTable, tradeTime, buildTape, fastRead, barStart, openingRange, PHASES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {import("./indicators").PivotsOut} PivotsOut */
+/** @typedef {import("./kite").HistoricalRow} HistoricalRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof buildTape>>["bars"]>[number]} TapeBar */
+/** @typedef {NonNullable<ReturnType<typeof buildTape>> & { today?: boolean, step?: number, forming?: boolean }} TapeOut */
+/** @typedef {NonNullable<ReturnType<typeof fastRead>>} FastReadOut */
+/** @typedef {NonNullable<ReturnType<typeof sessionAt>> & { minutesToEntryCutOff?: number }} SessionAtOut */
+/** @typedef {{ last: number, open: number, high: number, low: number, prevClose: number, volume: number, upperCircuit?: number | null, lowerCircuit?: number | null, time?: string | null, avgPrice?: number, token?: number, change?: number, changePct?: number, buyQty?: number | null, sellQty?: number | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] } | null, asOf?: string }} Quote */
+/** @typedef {{ t?: string, o: number, h: number, l: number, c: number, v: number, date?: string, wk?: string, mo?: string, bars?: Bar[] }} Done */
+/** @typedef {{ upper: number, lower: number, toUpperPct: number, toLowerPct: number, positionPct: number }} Circuit */
+/** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor */
+/** @typedef {{ bars: DayBar[] | null, prior?: DayBar[], quote: Quote | null, atr: number, done: Done, pivots?: PivotsOut, circuit?: Circuit | null, nowMs: number, dailyDirection?: string, avgVolume?: number | null, market?: MarketService | null, micro?: number | null, fast?: FastReadOut | null, reach?: number | null }} LiveCallArgs */
+/** @typedef {{ available: boolean, bars?: number, trend?: string, ema9?: number | null, ema21?: number | null, rsi?: number | null, m1Pct?: number, m5Pct?: number, m15Pct?: number | null, structure: string, swingLow?: number | null, swingHigh?: number | null, volumeSurge?: number, summary?: string, reason?: string }} FastReadResult */
+/** @typedef {{ available: boolean, session: SessionAtOut, state?: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: Factor[], threshold?: number, bias?: string, withDaily?: string, factors?: Factor[], early?: { id: string, against: string, text: string }[], weakening?: boolean, tapeSpeed?: null, fast?: FastReadOut | null, plan?: Plan | null, triggers?: Triggers, movement?: Movement, notes?: string[], reason?: string }} LiveCallResult */
+/** @typedef {{ side: string, entry: number, entryNote: string, stop: number, riskPerShare: number, riskPct: number, costR: number, no: null, targets: { label: string, price: number, rr: number }[], clipped: boolean, nextLevels: { label: string, price: number }[] }} Plan */
+/** @typedef {{ long: number, short: number, rangeSet: boolean, closedAbove: boolean, closedBelow: boolean, shut: string | null }} Triggers */
+/** @typedef {{ last: number, changePct: number, gapPct: number, fromOpenPct: number, open: number, vwap: number, vsVwapPct: number, dayHigh: number, dayLow: number, dayPosPct: number, rangeUsedPct: number, atr: number, m15Pct: number, m30Pct: number, orHigh: number, orLow: number, orSet: boolean, rsi5: number | null, volume: number, volumePace: number | null, volumeSurge: number | null, bars: number, lastBarAt: string, quoteAgeSec: number | null }} Movement */

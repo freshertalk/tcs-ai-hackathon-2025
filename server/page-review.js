@@ -17,26 +17,24 @@ const PAGES = ["advisor", "screener", "setup", "positions", "calendar", "daypick
 // and funds, so it never starts by itself, not even on the free models. The market pages' free reviews still start by themselves.
 const PRESS_ONLY = new Set(["positions"]);
 // "home" (29 Nov 2026): /vdesk's market briefing — the market only, never an account (server/home-brief.js)
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const cleanIndex = (x) => (/^[a-z0-9-]{2,40}$/.test(String(x || "")) ? String(x) : "nifty50");
+const { num, r2, istDate } = require("./figures");
+const cleanIndex = (/** @type {string} */ x) => (/^[a-z0-9-]{2,40}$/.test(String(x || "")) ? String(x) : "nifty50");
 // 8 Dec 2026: the pages that pick from a stock group have their own default (a request without one means that page's own list,
 // never the NIFTY 50's)
-const PAGE_INDEX = { daypicks: "nifty500", ten: "nifty100" };
-const indexFor = (page, x) => (x === undefined || x === null || x === "" ? PAGE_INDEX[page] || "nifty50" : cleanIndex(x));
+/** @type {Record<string, string>} */ const PAGE_INDEX = { daypicks: "nifty500", ten: "nifty100" };
+const indexFor = (/** @type {string} */ page, /** @type {string} */ x) => (x === undefined || x === null || x === "" ? PAGE_INDEX[page] || "nifty50" : cleanIndex(x));
 
 // 3 Dec 2026 (safety review): the free review is open to every member, but only a superadmin may choose a paid company. The
 // page showed the paid choices to everyone and the route trusted whatever the browser sent.
-const freeOnly = (choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
-function mayChoose(choices, provider, isOwner) {
+const freeOnly = (/** @type {Choices} */ choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
+function mayChoose(/** @type {Choices} */ choices, /** @type {string} */ provider, /** @type {boolean} */ isOwner) {
   if (!provider || isOwner) return;
   const c = (choices.companies || []).find((x) => x.id === provider);
   if (!(c && c.free)) throw Object.assign(new Error("Only a superadmin can choose a paid AI model. The free review is open to you."), { status: 403, code: "forbidden" });
 }
 
 class PageReview {
-  constructor({ docs, ai, market, records = null, setup = null, calendar = null, daypicks = null, home = null, ten = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, ai, market, records = null, setup = null, calendar = null, daypicks = null, home = null, ten = null, now = () => Date.now(), log = console }) {
     this.ten = ten; // 8 Dec 2026: (group) → the Ten at 8 AM in brief, for its AI review
     this.docs = docs;
     this.daypicks = daypicks;
@@ -48,7 +46,7 @@ class PageReview {
     this.records = records;
     this.now = now;
     this.log = log;
-    this.busy = new Set();
+    /** @type {Set<string>} */ this.busy = new Set();
   }
 
   _doc() {
@@ -56,7 +54,7 @@ class PageReview {
     return { items: (d && d.items && typeof d.items === "object" ? d.items : {}) || {} };
   }
 
-  _put(key, value) {
+  _put(/** @type {string} */ key, /** @type {Value} */ value) {
     const doc = this._doc();
     doc.items[key] = value;
     const keys = Object.keys(doc.items).sort((a, b) => String(doc.items[a].at || "").localeCompare(String(doc.items[b].at || "")));
@@ -65,11 +63,11 @@ class PageReview {
   }
 
   /** The page's board, trimmed for the AI, and the symbols on it. */
-  async _board(page, index, ctx = {}) {
+  async _board(/** @type {string} */ page, /** @type {string} */ index, /** @type {{ trading: TradingService | null }} */ ctx = {}) {
     if (page === "setup") {
       if (!this.setup || typeof this.setup.brief !== "function") throw Object.assign(new Error("The trade setup is not running."), { status: 409, code: "not_ready" });
       const v = this.setup.brief();
-      const syms = new Set();
+      /** @type {Set<string>} */ const syms = new Set();
       for (const part of [v.buildNow, v.buildLastSession]) if (part && part.top) for (const l of Object.values(part.top)) for (const s of l) syms.add(String(s).split(" ")[0]);
       for (const s of v.highDelivery || []) syms.add(String(s).split(" ")[0]);
       for (const s of v.fnoBan || []) syms.add(s);
@@ -83,7 +81,7 @@ class PageReview {
     if (page === "ten") {
       if (!this.ten) throw Object.assign(new Error("Ten at 8 AM is not running."), { status: 409, code: "not_ready" });
       const b = this.ten(index || "");
-      const symbols = (b.picks || []).map((x) => x.symbol);
+      const symbols = (b.picks || []).map((/** @type {{ symbol: string, rank: number }} */ x) => x.symbol);
       if (!symbols.length) throw Object.assign(new Error("No list is prepared yet: the review comes with the list (prepared each evening, published at 8:00 AM)."), { status: 409, code: "not_ready" });
       return { symbols, figures: b };
     }
@@ -91,7 +89,7 @@ class PageReview {
       if (!this.daypicks) throw Object.assign(new Error("Stocks of the Day is not running."), { status: 409, code: "not_ready" });
       // 8 Dec 2026: the stock group chosen on the page (sent as the index; the NIFTY 500 is the scan's own list)
       const b = this.daypicks.brief({ group: index || "" });
-      const symbols = [...(b.picks || []).map((x) => x.symbol), ...(b.watchBeforeOpen || []).map((x) => x.symbol)];
+      const symbols = [...(b.picks || []).map((/** @type {{ symbol: string, side?: string }} */ x) => x.symbol), ...(b.watchBeforeOpen || []).map((x) => x.symbol)];
       if (!symbols.length) throw Object.assign(new Error("No stock is listed yet: the review comes with the first list."), { status: 409, code: "not_ready" });
       return { symbols, figures: b };
     }
@@ -102,33 +100,33 @@ class PageReview {
     }
     if (page === "advisor") {
       const b = await this.market.edgeBoard();
-      const rows = ((b && b.rows) || []).map((r) => ({ symbol: r.symbol, available: Boolean(r.available), asOf: r.asOf || null, close: r.close ?? null, atr: r.atr ?? null, best: r.best || null, warning: r.warning || null, knowledgeCautions: r.knowledge ? r.knowledge.cautions : null }));
-      return { symbols: rows.map((r) => r.symbol), figures: { rows, pooled: b ? b.pooled : null, proof: b ? b.proof : null } };
+      const rows = ((b && b.rows) || []).map((/** @type {{ symbol: string, available: boolean, best?: Best }} */ r) => ({ symbol: r.symbol, available: Boolean(r.available), asOf: r.asOf || null, close: r.close ?? null, atr: r.atr ?? null, best: r.best || null, warning: r.warning || null, knowledgeCautions: r.knowledge ? r.knowledge.cautions : null }));
+      return { symbols: rows.map((/** @type {Shape2} */ r) => r.symbol), figures: { rows, pooled: b ? b.pooled : null, proof: b ? b.proof : null } };
     }
     const b = await this.market.screenerBoard({ index });
-    const rows = ((b && b.rows) || []).map((r) => ({ symbol: r.symbol, changePct: r2(r.changePct), last: r.last ?? null, rsi: r2(r.rsi), rsiPrev: r2(r.rsiPrev), vsVwapPct: r2(r.vsVwapPct), turnoverCr: r2(r.turnoverCr), relTurnover: r2(r.relTurnover), fromHigh52Pct: r2(r.fromHigh52Pct), fromLow52Pct: r2(r.fromLow52Pct) }));
-    rows.sort((a, c) => (c.changePct ?? -1e9) - (a.changePct ?? -1e9));
+    const rows = ((b && b.rows) || []).map((/** @type {{ symbol: string, changePct: number, rsi: number }} */ r) => ({ symbol: r.symbol, changePct: r2(r.changePct), last: r.last ?? null, rsi: r2(r.rsi), rsiPrev: r2(r.rsiPrev), vsVwapPct: r2(r.vsVwapPct), turnoverCr: r2(r.turnoverCr), relTurnover: r2(r.relTurnover), fromHigh52Pct: r2(r.fromHigh52Pct), fromLow52Pct: r2(r.fromLow52Pct) }));
+    rows.sort((/** @type {number} */ a, c) => (c.changePct ?? -1e9) - (a.changePct ?? -1e9));
     const pick = rows.length > 60 ? [...rows.slice(0, 30), ...rows.slice(-30)] : rows; // the leaders and the laggards
-    return { symbols: rows.map((r) => r.symbol), figures: { index: (b && b.index) || index, live: Boolean(b && b.live), breadth: b ? b.breadth : null, rows: pick } };
+    return { symbols: rows.map((/** @type {Shape3} */ r) => r.symbol), figures: { index: (b && b.index) || index, live: Boolean(b && b.live), breadth: b ? b.breadth : null, rows: pick } };
   }
 
   /** The signed-in person's own account (positions, holdings, orders, funds), trimmed for the AI. */
-  async _account(trading) {
+  async _account(/** @type {TradingService} */ trading) {
     if (!trading || typeof trading.summary !== "function") throw Object.assign(new Error("Connect your Zerodha account to get the review."), { status: 409, code: "not_connected" });
     const s = await trading.summary();
-    const net = ((s.positions && s.positions.net) || []).map((p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, quantity: p.quantity, average: r2(p.average), last: r2(p.last), close: r2(p.close), pnl: r2(p.pnl), m2m: r2(p.m2m), open: p.quantity !== 0, squareOff: s.squareOff && s.squareOff[p.symbol] ? s.squareOff[p.symbol].clock || null : null }));
+    const net = ((s.positions && s.positions.net) || []).map((/** @type {Shape} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, quantity: p.quantity, average: r2(p.average), last: r2(p.last), close: r2(p.close), pnl: r2(p.pnl), m2m: r2(p.m2m), open: p.quantity !== 0, squareOff: s.squareOff && s.squareOff[p.symbol] ? s.squareOff[p.symbol].clock || null : null }));
     const holdings = (s.holdings || []).map((h) => ({ symbol: h.symbol, quantity: (h.quantity || 0) + (h.t1 || 0), average: r2(h.average), last: r2(h.last), close: r2(h.close), pnl: r2(h.pnl), dayChangePct: r2(h.dayChangePct) }));
-    const byStatus = {};
+    /** @type {Record<string, number>} */ const byStatus = {};
     for (const o of s.orders || []) byStatus[o.status] = (byStatus[o.status] || 0) + 1;
     const eq = s.funds && s.funds.equity ? s.funds.equity : null;
-    const st = s.status || {};
+    /** @type {Partial<NonNullable<typeof s.status>>} */ const st = s.status || {};
     return {
-      symbols: [...new Set([...net.map((p) => p.symbol), ...holdings.map((h) => h.symbol)])],
+      symbols: [...new Set([...net.map((/** @type {Shape} */ p) => p.symbol), ...holdings.map((h) => h.symbol)])],
       figures: {
         at: s.at,
         positions: net,
         holdings: holdings.slice(0, 60),
-        orders: { byStatus, waiting: (s.orders || []).filter((o) => ["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED"].includes(o.status)).map((o) => ({ symbol: o.symbol, side: o.side || o.transactionType, type: o.type || o.orderType, quantity: o.quantity, price: r2(o.price), trigger: r2(o.triggerPrice) })).slice(0, 30) },
+        orders: { byStatus, waiting: (s.orders || []).filter((/** @type {{ status: string }} */ o) => ["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED"].includes(o.status)).map((o) => ({ symbol: o.symbol, side: o.side || o.transactionType, type: o.type || o.orderType, quantity: o.quantity, price: r2(o.price), trigger: r2(o.triggerPrice) })).slice(0, 30) },
         tradesToday: (s.trades || []).length,
         funds: eq ? { available: r2(eq.net), used: r2(eq.utilised && eq.utilised.debits) } : null,
         riskRules: st.risk || null,
@@ -145,7 +143,7 @@ class PageReview {
     }
   }
 
-  _records(symbols) {
+  _records(/** @type {string[] | null} */ symbols) {
     try {
       return this.records ? this.records(symbols) : null;
     } catch (_) {
@@ -154,25 +152,26 @@ class PageReview {
   }
 
   /** What the AI reads for a page: its board and (counts only) your record on its stocks. */
-  async _figures(page, index, ctx = {}) {
+  async _figures(/** @type {string} */ page, /** @type {string} */ index, /** @type {{ trading: TradingService | null }} */ ctx = {}) {
     const { symbols, figures } = await this._board(page, index, ctx);
     const rec = this._records(symbols) || {};
     const yourRecord = Object.entries(rec)
       .filter(([, g]) => g.repeats > 0 || g.trades >= 2)
-      .map(([symbol, g]) => ({ symbol, trades: g.trades, wins: g.wins, repeats: g.repeats, habits: g.habits.slice(0, 3).map((h) => `${h.title}: ${h.onThisStock} on this stock, ${h.ever} in the whole record`) }));
+      .map(([symbol, g]) => ({ symbol, trades: g.trades, wins: g.wins, repeats: g.repeats, habits: g.habits.slice(0, 3).map((/** @type {Shape4} */ h) => `${h.title}: ${h.onThisStock} on this stock, ${h.ever} in the whole record`) }));
     return { page, ...figures, yourRecord };
   }
 
   /**
    * A stored review as this reader may see it (31 Dec 2026). It is made once for everybody, with the owner's own record in it: where that
    * record repeats a mistake is the owner's alone, and the calendar's review is about the owner's results by kind of day from end to end.
+   * @returns {{ summary: string, repeating?: RepeatingRow[], best?: unknown[] } | null}
    */
-  _seen(page, review, isOwner) {
+  _seen(/** @type {string} */ page, /** @type {{ summary: string, best?: unknown[], repeating?: RepeatingRow[] }} */ review, /** @type {boolean} */ isOwner) {
     if (!review || isOwner || page === "positions") return review; // Positions is each person's own account, under their own key
     return page === "calendar" ? null : { ...review, repeating: [] };
   }
 
-  _key(page, index, who = "") {
+  _key(/** @type {string} */ page, /** @type {string} */ index, /** @type {string} */ who = "") {
     // Stocks of the Day: the review of the morning's watch list is made afresh once today's own list appears. The briefing likewise:
     // once Zerodha connects, and again once today's list appears, so it never rests on a morning without them.
     const list = (page === "daypicks" || page === "home") && this.daypicks && typeof this.daypicks.stage === "function" ? this.daypicks.stage() : "";
@@ -181,7 +180,7 @@ class PageReview {
   }
 
   /** Your record on the page's stocks and the AI's review; a free review starts by itself when none is in for this session phase. */
-  async view(page, { index = "", symbols = null, isOwner = false, trading = null, who = "" } = {}) {
+  async view(/** @type {string} */ page, /** @type {{ index?: string, symbols?: string[] | null, isOwner?: boolean, trading?: TradingService | null, who?: string }} */ { index = "", symbols = null, isOwner = false, trading = null, who = "" } = {}) {
     if (!PAGES.includes(page)) throw Object.assign(new Error("There is no review for that page."), { status: 404, code: "not_found" });
     const ix = indexFor(page, index);
     const key = this._key(page, ix, who);
@@ -219,7 +218,7 @@ class PageReview {
   }
 
   /** A review on request (a press): NVIDIA's free models by default, or (a superadmin only) the company and model chosen. */
-  async analyse(page, { index = "", provider = "", model = "", trading = null, who = "", isOwner = false } = {}) {
+  async analyse(/** @type {string} */ page, /** @type {{ index?: string, provider?: string, model?: string, trading?: TradingService | null, who?: string, isOwner?: boolean }} */ { index = "", provider = "", model = "", trading = null, who = "", isOwner = false } = {}) {
     if (!PAGES.includes(page)) throw Object.assign(new Error("There is no review for that page."), { status: 404, code: "not_found" });
     mayChoose(this.desk.choices(), String(provider || "").slice(0, 20), isOwner);
     const ix = indexFor(page, index);
@@ -231,3 +230,30 @@ class PageReview {
 }
 
 module.exports = { PageReview, PAGES };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./daypicks").DayPicks>} DayPicks */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./setup").TradeSetup>} TradeSetup */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./expense-review").FiguresOfLastMonth} FiguresOfLastMonth */
+/** @typedef {import("./expense-review").FiguresOfThisMonth} FiguresOfThisMonth */
+/** @typedef {import("./market/callcard").TrendBlockWarning} TrendBlockWarning */
+/** @typedef {import("./market/trendfc").BenchWarning} BenchWarning */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<PageReview["_figures"]>>>["yourRecord"]>[number]["habits"]>} FiguresYourRecordRowHabits */
+/** @typedef {NonNullable<Awaited<ReturnType<PageReview["_figures"]>>> & { currency?: string, thisMonth?: FiguresOfThisMonth, lastMonth?: FiguresOfLastMonth, last12Months?: string[], last12MonthsByGroup?: string[], last12MonthsByCategory?: string[], costsThatComeRound?: string[], last90DaysByWeekday?: string[], last90DaysByWayOfPaying?: string[], moneyUnit?: string }} FiguresOut */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<PageReview["_account"]>>>["figures"]>["positions"]>[number]} AccountFiguresPosition */
+/** @typedef {{ ready?: boolean, free: { id: string, name?: string, model?: string }, companies: Company[], setup?: string }} Choices */
+/** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Company */
+/** @typedef {{ docs: FileDocs, ai: AiService, market: MarketService, records?: ((symbols: unknown) => unknown) | null, setup?: TradeSetup | null, calendar?: (() => unknown) | null, daypicks?: DayPicks | null, home?: (() => unknown) | null, ten?: ((group: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ page: string, index: string, who: string, at: string, review?: { summary: string, best?: unknown[], repeating?: RepeatingRow[] }, by?: By, error?: string }} Value */
+/** @typedef {{ symbol: string, habit: string, times: string, fix: string }} RepeatingRow */
+/** @typedef {{ company: string, model: string, free: boolean, auto: boolean }} By */
+/** @typedef {{ symbol: string, exchange: string, product: string, quantity: number, average: number, last: number, pnl: number, close?: null, m2m?: number | null, open?: boolean, squareOff?: number | null }} Shape */
+/** @typedef {{ grade: string, kind: string, side: string, winPct: number, n: number }} Best */
+/** @typedef {{ symbol: string, available: boolean, asOf: string | null, close: null, atr: null, best: Best | null, warning: BenchWarning | TrendBlockWarning | null, knowledgeCautions: null }} Shape2 */
+/** @typedef {{ symbol: string, changePct: number, last: number | null, rsi: number, rsiPrev: number | null, vsVwapPct: number | null, turnoverCr: number | null, relTurnover: number | null, fromHigh52Pct: number | null, fromLow52Pct: number | null }} Shape3 */
+/** @typedef {{ title: string, onThisStock: number, ever: number, id?: string }} Shape4 */

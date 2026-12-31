@@ -13,20 +13,20 @@ const RETRY_MS = 30 * 60000;
 const IST = 5.5 * 3600000;
 const DAY = 86400000;
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { istDate } = require("./figures");
 /** The session phase a reading belongs to: before the open, during, after the close (a new reading is due at each). */
-function phaseOf(ms) {
+function phaseOf(/** @type {number} */ ms) {
   const d = new Date(ms + IST);
   const m = d.getUTCHours() * 60 + d.getUTCMinutes();
   return m < 555 ? "pre" : m < 930 ? "open" : "post";
 }
 
 /** The stock's event days in a window: its own (results, …) and the exchange's expiries. */
-function stockEvents({ symbol, expiries = [], custom = [], today, days = 30, back = 0 }) {
+function stockEvents(/** @type {{ symbol: string, expiries?: Expiry[], custom?: CustomRow[], today: string, days?: number, back?: number }} */ { symbol, expiries = [], custom = [], today, days = 30, back = 0 }) {
   const from = new Date(Date.parse(`${today}T00:00:00Z`) - back * DAY).toISOString().slice(0, 10);
   const to = new Date(Date.parse(`${today}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-  const out = [];
-  const seen = new Set();
+  /** @type {Shape[]} */ const out = [];
+  /** @type {Set<string>} */ const seen = new Set();
   for (const x of expiries) {
     if (!x || !x.date || x.date < from || x.date > to) continue;
     const kind = x.kind === "monthly" ? "monthly" : "weekly";
@@ -41,20 +41,20 @@ function stockEvents({ symbol, expiries = [], custom = [], today, days = 30, bac
     if (syms.length && !syms.includes(symbol)) continue; // a stock's own event only for that stock; a market-wide one for all
     out.push({ date: c.date, kind: c.kind === "results" ? "results" : "yours", label: `${c.title || "Event"}${c.time ? ` · ${c.time}` : ""}`, daysAway: Math.round((Date.parse(`${c.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY), impact: c.impact || null });
   }
-  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+  return out.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => (a.date < b.date ? -1 : 1));
 }
 
 // 3 Dec 2026 (safety review): the free review is open to every member, but only a superadmin may choose a paid company. The
 // page showed the paid choices to everyone and the route trusted whatever the browser sent.
-const freeOnly = (choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
-function mayChoose(choices, provider, isOwner) {
+const freeOnly = (/** @type {Choices} */ choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
+function mayChoose(/** @type {Choices} */ choices, /** @type {string} */ provider, /** @type {boolean} */ isOwner) {
   if (!provider || isOwner) return;
   const c = (choices.companies || []).find((x) => x.id === provider);
   if (!(c && c.free)) throw Object.assign(new Error("Only a superadmin can choose a paid AI model. The free review is open to you."), { status: 403, code: "forbidden" });
 }
 
 class StockResearch {
-  constructor({ docs, ai, dossier, events, history = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, ai, dossier, events, history = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.desk = new StockDesk({ ai });
     this.dossier = dossier;
@@ -62,7 +62,7 @@ class StockResearch {
     this.history = history;
     this.now = now;
     this.log = log;
-    this.busy = new Set();
+    /** @type {Set<string>} */ this.busy = new Set();
   }
 
   _doc() {
@@ -70,7 +70,7 @@ class StockResearch {
     return { items: (d && d.items && typeof d.items === "object" ? d.items : {}) || {} };
   }
 
-  _put(key, value) {
+  _put(/** @type {string} */ key, /** @type {Value} */ value) {
     const doc = this._doc();
     doc.items[key] = value;
     const keys = Object.keys(doc.items).sort((a, b) => String(doc.items[a].at || "").localeCompare(String(doc.items[b].at || "")));
@@ -78,8 +78,8 @@ class StockResearch {
     this.docs.write(DOC, doc);
   }
 
-  _events(symbol) {
-    let ev = { expiries: [], custom: [] };
+  _events(/** @type {string} */ symbol) {
+    /** @type {{ expiries: Expiry[], custom: CustomRow[] }} */ let ev = { expiries: [], custom: [] };
     try {
       ev = (this.events && this.events()) || ev;
     } catch (_) {
@@ -88,7 +88,7 @@ class StockResearch {
     return stockEvents({ symbol, ...ev, today: istDate(this.now()), days: 30, back: 0 });
   }
 
-  _history(symbol) {
+  _history(/** @type {string} */ symbol) {
     try {
       return this.history ? this.history(symbol) : null;
     } catch (_) {
@@ -97,19 +97,19 @@ class StockResearch {
   }
 
   /** A stored reading as this reader may see it: what it says of the owner's own record is the owner's alone (31 Dec 2026). */
-  _seen(review, isOwner) {
+  _seen(/** @type {{ summary: string, yourRecord?: string }} */ review, /** @type {boolean} */ isOwner) {
     return review && !isOwner ? { ...review, yourRecord: "" } : review;
   }
 
   /** What the AI reads: the dossier, the stock's events, and your record on it (counts only, no account figures). */
-  async _figures(symbol) {
+  async _figures(/** @type {string} */ symbol) {
     const dossier = await this.dossier(symbol);
     const h = this._history(symbol);
     return {
       dossier,
       events: this._events(symbol),
       // 31 Dec 2026: counts only, as this says: the totals' net and best result in rupees went along, to the free company too
-      yourRecord: h ? { totals: { trades: h.totals.trades, wins: h.totals.wins, capturePct: h.totals.capture, repeats: h.totals.repeats }, habits: h.habits, outcomes: h.outcomes.map((o) => ({ outcome: o.name, trades: o.count })) } : null,
+      yourRecord: h ? { totals: { trades: h.totals.trades, wins: h.totals.wins, capturePct: h.totals.capture, repeats: h.totals.repeats }, habits: h.habits, outcomes: h.outcomes.map((/** @type {Shape2} */ o) => ({ outcome: o.name, trades: o.count })) } : null,
     };
   }
 
@@ -117,7 +117,7 @@ class StockResearch {
    * The stock's events, your record and the AI's reading. Without a reading for this stock and session phase, a free one is
    * started by itself when NVIDIA's key is saved (never a paid one).
    */
-  view(symbol, { isOwner = false } = {}) {
+  view(/** @type {string} */ symbol, /** @type {{ isOwner?: boolean }} */ { isOwner = false } = {}) {
     const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
     const have = this._doc().items[key] || null;
     const last = have && have.review ? have : Object.values(this._doc().items).filter((x) => x.symbol === symbol && x.review).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
@@ -149,7 +149,7 @@ class StockResearch {
   }
 
   /** A reading on request (a press): NVIDIA's free models by default, or (a superadmin only) the company and model chosen. */
-  async analyse(symbol, { provider = "", model = "", isOwner = false } = {}) {
+  async analyse(/** @type {string} */ symbol, /** @type {{ provider?: string, model?: string, isOwner?: boolean }} */ { provider = "", model = "", isOwner = false } = {}) {
     mayChoose(this.desk.choices(), String(provider || "").slice(0, 20), isOwner);
     const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
     const x = await this.desk.review(await this._figures(symbol), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
@@ -159,4 +159,20 @@ class StockResearch {
   }
 }
 
-module.exports = { StockResearch, stockEvents, phaseOf, sig: (x) => crypto.createHash("sha1").update(JSON.stringify(x)).digest("hex").slice(0, 12) };
+module.exports = { StockResearch, stockEvents, phaseOf, sig: (/** @type {unknown} */ x) => crypto.createHash("sha1").update(JSON.stringify(x)).digest("hex").slice(0, 12) };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<StockResearch["_figures"]>>>["yourRecord"]>} FiguresYourRecord */
+/** @typedef {NonNullable<Awaited<ReturnType<StockResearch["_figures"]>>>} FiguresOut */
+/** @typedef {{ name?: string, date: string, kind: string, index?: boolean, exchange?: string, status?: string, what?: string }} Expiry */
+/** @typedef {{ date: string, kind: string, title: string, symbols?: string[] }} CustomRow */
+/** @typedef {{ date: string, kind: string, label: string, daysAway: number, impact?: string | null }} Shape */
+/** @typedef {{ ready: boolean, free: { id: string, name?: string, model?: string }, companies: Company[], setup?: string }} Choices */
+/** @typedef {{ id: string, free: boolean, name?: string, model?: string, models?: { id: string, name: string }[] }} Company */
+/** @typedef {{ docs: FileDocs, ai: AiService, dossier: (symbol: string) => unknown, events: () => unknown, history?: ((symbol: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ symbol: string, at: string, review: { summary: string, yourRecord?: string }, by: By }} Value */
+/** @typedef {{ company: string, model: string, free: boolean, auto: boolean, id: string }} By */
+/** @typedef {{ id: string, name: string, tone: string, count: number, net: number }} Shape2 */

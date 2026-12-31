@@ -22,12 +22,11 @@ const { bookNow } = require("./market/flow");
 const { levelMap } = require("./trading/exitlevels");
 
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const openOf = (ms) => Date.parse(`${istDate(ms)}T03:45:00Z`); // 9:15 AM IST
+const { num, istDate } = require("./figures");
+const openOf = (/** @type {number} */ ms) => Date.parse(`${istDate(ms)}T03:45:00Z`); // 9:15 AM IST
 
 /** One level of the map as the model reads it. */
-const levelRow = (a) => ({
+const levelRow = (/** @type {LevelMapAnchor} */ a) => ({
   price: a.price,
   what: a.label,
   strength: a.strength,
@@ -38,11 +37,11 @@ const levelRow = (a) => ({
 });
 
 /** A position on the Live board, as the model and the instant answer read it. */
-function readingOf(p) {
+function readingOf(/** @type {Shape} */ p) {
   const a = p.advice;
   const m = a.metrics;
   const set = p.levels && !p.levels.failed ? p.levels : null;
-  const near = (side, n) => ((p.map && p.map.anchors) || []).filter((x) => x.side === side).sort((x, y) => Math.abs(x.awayPct) - Math.abs(y.awayPct)).slice(0, n).map(levelRow);
+  const near = (/** @type {string} */ side, /** @type {number} */ n) => ((p.map && p.map.anchors) || []).filter((/** @type {LevelMapAnchor} */ x) => x.side === side).sort((/** @type {LevelMapAnchor} */ x, /** @type {LevelMapAnchor} */ y) => Math.abs(x.awayPct) - Math.abs(y.awayPct)).slice(0, n).map(levelRow);
   return {
     symbol: p.symbol,
     exchange: p.exchange,
@@ -83,7 +82,7 @@ function readingOf(p) {
       : null,
     aiOpinion: p.ai ? { at: p.ai.clock, by: p.ai.by, action: p.ai.action, exitPrice: p.ai.exitPrice, stop: p.ai.stop, reason: p.ai.reason, watch: p.ai.watch } : null,
     levelsAhead: { above: near("above", 3), below: near("below", 3) },
-    recent: (p.events || []).slice(-5).map((e) => `${e.clock} ${e.text}`),
+    recent: (p.events || []).slice(-5).map((/** @type {EventOut} */ e) => `${e.clock} ${e.text}`),
   };
 }
 
@@ -93,9 +92,9 @@ function readingOf(p) {
  * @param analysis the AnalysisService (the Execution Lab)
  * @param learn    the LearnWatch (the level learner), or null
  */
-function makeDeskReaders({ market, flight, analysis = null, learn = null, now = () => Date.now() }) {
+function makeDeskReaders(/** @type {MakeDeskReadersArgs} */ { market, flight, analysis = null, learn = null, now = () => Date.now() }) {
   return {
-    async reading(symbol = null) {
+    async reading(/** @type {string | null} */ symbol = null) {
       await flight.sync().catch(() => {});
       return flight
         .board()
@@ -103,7 +102,7 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
         .map(readingOf);
     },
 
-    async tape(symbol) {
+    async tape(/** @type {string} */ symbol) {
       const t = now();
       const [bars, qs] = await Promise.all([market.minuteBarsBetween(symbol, openOf(t), t).catch(() => []), market.quotes([symbol]).catch(() => null)]);
       const q = qs && qs.quotes ? qs.quotes[symbol] : null;
@@ -128,7 +127,7 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
       };
     },
 
-    async levels(symbol) {
+    async levels(/** @type {string} */ symbol) {
       const t = now();
       const slot = [...flight.slots.values()].find((s) => s.symbol === symbol);
       let map = slot ? flight._map(slot) : null;
@@ -146,8 +145,8 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
         map = levelMap({ side: "long", avg: last, entryAt: t }, bars, {
           now: t,
           last,
-          daily: daily && Array.isArray(daily.candles) ? daily.candles.slice(-30).map((c) => ({ t: String(c.t).slice(0, 10), o: c.o, h: c.h, l: c.l, c: c.c })) : [],
-          ladder: verdict && verdict.available !== false ? (verdict.ladder || []).filter((l) => num(l.price) && l.kind !== "circuit" && l.kind !== "price").map((l) => ({ label: l.label, price: l.price })) : [],
+          daily: daily && Array.isArray(daily.candles) ? daily.candles.slice(-30).map((/** @type {DayBar} */ c) => ({ t: String(c.t).slice(0, 10), o: c.o, h: c.h, l: c.l, c: c.c })) : [],
+          ladder: verdict && verdict.available !== false ? (verdict.ladder || []).filter((/** @type {{ label: string, price: number, kind: string }} */ l) => num(l.price) && l.kind !== "circuit" && l.kind !== "price").map((/** @type {{ label: string, price: number, kind: string }} */ l) => ({ label: l.label, price: l.price })) : [],
           vwap: q && num(q.avgPrice) ? q.avgPrice : null,
           pulse: pulse && pulse.available && pulse.window ? { window: { low: pulse.window.low, high: pulse.window.high } } : null,
           learned: learn ? (sources) => learn.holdOf(symbol, sources, { at: t }) : undefined,
@@ -163,7 +162,7 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
       };
     },
 
-    async lab(date = null) {
+    async lab(/** @type {string | null} */ date = null) {
       if (!analysis) return null;
       let day = date;
       if (!day) {
@@ -185,10 +184,28 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
       };
     },
 
-    learned(symbol = null) {
+    learned(/** @type {string | null} */ symbol = null) {
       return learn ? learn.view(symbol) : { available: false };
     },
   };
 }
 
 module.exports = { makeDeskReaders, readingOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./analysis/service").DayAnalysis>} DayAnalysis */
+/** @typedef {InstanceType<typeof import("./flight").FlightDeck>} FlightDeck */
+/** @typedef {InstanceType<typeof import("./learn").LearnWatch>} LearnWatch */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./ai/tradeai").SnapshotLiveCall} SnapshotLiveCall */
+/** @typedef {import("./flight").EventOut} EventOut */
+/** @typedef {import("./trading/exitlevels").LevelMapAnchor} LevelMapAnchor */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {{ key: string, symbol: string, exchange: string, product: string, side: string, qty: number, avg: number, entryAt: number, entryClock: string, advice: Advice, ai: null, at: number, path: number[][], frames: number[][], events: EventOut[], levels: null, levelsBusy: boolean, map: { at: number, last: number, anchors: LevelMapAnchor[] }, news: null, pulse: Pulse | null, liveCall: SnapshotLiveCall | null }} Shape */
+/** @typedef {{ state: string, word: string, pressure: number, headline: string, hard: boolean, hardKind: string, exit: Exit, stop: number, stopKind: string, target: number, reasons: { exit: string[], hold: string[] }, metrics: Metrics }} Advice */
+/** @typedef {{ price: number, qty: number, how: string, limit: number, note: string }} Exit */
+/** @typedef {{ last: number, pnl: number, gainPct: number, peak: Peak, trough: Peak, givebackPct: number, minutesIn: number, minutesToSquareOff: number, vwap: number, vsVwapPct: number, rsi1: number, move3Pct: number, unit: number, bid: number | null, ask: number | null, book: Book, pulse: Pulse | null }} Metrics */
+/** @typedef {{ price: number, at: number, clock: string, gainPct: number, pnl: number }} Peak */
+/** @typedef {{ pressure: number, label: string, buyersPct: number, delta60: undefined, lean: string, wall: null, spread: number }} Book */
+/** @typedef {{ score: number, lean: string, call?: string, headline?: string, window?: { low: number, high: number }, low?: number, high?: number }} Pulse */
+/** @typedef {{ market: MarketService, flight: FlightDeck, analysis?: DayAnalysis | null, learn?: LearnWatch | null, now?: () => number }} MakeDeskReadersArgs */

@@ -16,8 +16,8 @@ const COLS_AT_ONCE = 12; // stocks of a recorded session to a line
 
 /* ------------------------------------------------------------------- in the server */
 
-/** For Morning.apart. @returns { model, sessions, rows } (see morning.js fitFrom) */
-function morning(me, store, symbols, opts = {}) {
+/** For Morning.apart. Returns { model, sessions, rows } (see morning.js fitFrom) */
+function morning(/** @type {Morning} */ me, /** @type {HistoryStoreOut} */ store, /** @type {string[]} */ symbols, /** @type {Record<string, never>} */ opts = {}) {
   function* parts() {
     yield { k: "start", kind: "morning", at: me.now(), stocks: symbols };
     for (const s of symbols) yield barsPart(store, s);
@@ -27,7 +27,7 @@ function morning(me, store, symbols, opts = {}) {
 }
 
 /** A recorded session as messages: the packed record as it is stored, or today's from memory, a few stocks at a time. */
-async function* sessionParts(rec, date) {
+async function* sessionParts(/** @type {Recorder2} */ rec, /** @type {string} */ date) {
   const day = rec.day;
   if (!day || day.date !== date) {
     const packed = await rec.packedDay(date);
@@ -40,8 +40,8 @@ async function* sessionParts(rec, date) {
   for (let i = 0; i < names.length; i += COLS_AT_ONCE) yield { k: "cols", date, cols: Object.fromEntries(names.slice(i, i + COLS_AT_ONCE).map((s) => [s, cols[s]])) };
 }
 
-/** For Recorder.apart and Nowcast.apart. @returns { m, learned, done, rows }, or null when the forecaster changed meanwhile */
-async function replayed(kind, me, rec, dates, opts) {
+/** For Recorder.apart and Nowcast.apart. Returns { m, learned, done, rows }, or null when the forecaster changed meanwhile */
+async function replayed(/** @type {string} */ kind, /** @type {Recorder2 | Nowcast2} */ me, /** @type {Recorder2} */ rec, /** @type {string[]} */ dates, /** @type {{ file?: string }} */ opts) {
   const needs = me.horizon.replayNeeds();
   if (!needs) return null;
   async function* parts() {
@@ -53,7 +53,7 @@ async function replayed(kind, me, rec, dates, opts) {
     yield { k: "go" };
   }
   const on = {
-    job: (m) => {
+    job: (/** @type {{ k: string, job: { phase: string, done: number, rows: number } }} */ m) => {
       Object.assign(me._job, m.job);
       me._rev += 1;
     },
@@ -62,15 +62,15 @@ async function replayed(kind, me, rec, dates, opts) {
   const r = await runBeside({ file: __filename, parts: parts(), on, log: me.log, label, ...opts });
   return me.horizon.ready() && me.horizon.model() === needs.model ? r : null;
 }
-const flow = (me, dates, opts = {}) => replayed("flow", me, me, dates, opts);
-const live = (me, dates, opts = {}) => replayed("live", me, me._rec(), dates, opts);
+const flow = (/** @type {Recorder2} */ me, /** @type {string[]} */ dates, /** @type {Record<string, never>} */ opts = {}) => replayed("flow", me, me, dates, opts);
+const live = (/** @type {Nowcast2} */ me, /** @type {string[]} */ dates, /** @type {Record<string, never>} */ opts = {}) => replayed("live", me, me._rec(), dates, opts);
 
 /* ------------------------------------------------------------------- in the process of its own */
 
 /** @param messages what the parts above yield   @param send (message) → void */
-async function work(messages, send, log) {
+async function work(/** @type {unknown} */ messages, /** @type {unknown} */ send, /** @type {unknown} */ log) {
   const store = new HandedStore();
-  const model = {};
+  /** @type {Record<string, unknown>} */ const model = {};
   const tapes = new Map();
   let index = [];
   let start = null;
@@ -95,10 +95,10 @@ async function work(messages, send, log) {
   const { Recorder } = require("./recorder");
   const { Nowcast } = require("./nowcast");
   const { unpackDay } = require("./market/tapeflow");
-  const docs = { read: (name, other) => other, items: () => [], write: () => {}, putItems: () => {} }; // the server writes, not this
+  const docs = { read: (/** @type {string} */ name, /** @type {unknown} */ other) => other, items: () => [], write: () => {}, putItems: () => {} }; // the server writes, not this
   const horizon = new Horizon({ market: {}, docs, history: () => store, universe: () => start.stocks, index: { bars: async () => index }, now, log });
   horizon._model = model;
-  const dayOf = async (date) => {
+  const dayOf = async (/** @type {string} */ date) => {
     const t = tapes.get(date);
     return !t ? null : t.day || unpackDay(t);
   };
@@ -127,3 +127,9 @@ async function work(messages, send, log) {
 if (require.main === module) serve(work);
 
 module.exports = { morning, flow, live, work };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./morning").Morning>} Morning */
+/** @typedef {InstanceType<typeof import("./nowcast").Nowcast>} Nowcast2 */
+/** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder2 */
+/** @typedef {import("./horizon").HistoryStoreOut} HistoryStoreOut */

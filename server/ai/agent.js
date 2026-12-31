@@ -87,7 +87,7 @@ const READERS = [
 ];
 const BY_ID = new Map(READERS.map((r) => [r.id, r]));
 const SYMBOL = /^[A-Z][A-Z0-9&-]{1,19}$/;
-const GIST = {
+/** @type {Record<string, string>} */ const GIST = {
   market: "the market: indices, VIX, sectors, tide",
   positions: "every open position with its P&L",
   funds: "available margin",
@@ -111,7 +111,7 @@ const GIST = {
   ten: "the Ten at 8 AM: stocks likeliest to move, ranges, leans",
   session: "today's market status, the next trading day, holidays",
 };
-const gistOf = (key) => {
+const gistOf = (/** @type {string} */ key) => {
   const m = key.match(/^(stock|tape|levels|position|shared|learned|web|card|morning|autopilot)_(.+)$/);
   if (!m) return GIST[key] || key;
   const what = { stock: "the engines' snapshot (live call, verdict, ladder, indicators, habits, odds)", tape: "the tape (RSI, VWAP, Bollinger, volume, order book)", levels: "the level map with each level's record", position: "the exit coach's live reading of the open position", shared: "what the desk's AI already found", learned: "the measured record of levels", web: "a web search", card: "the call card: today/next session/week/month calls, measured level map, day range lines", morning: "the morning call and the opening-price forecast", autopilot: "the autopilot playbook: lean, regime, scenarios" }[m[1]];
@@ -119,14 +119,14 @@ const gistOf = (key) => {
 };
 
 class DeskAgent {
-  constructor(tradeai) {
+  constructor(/** @type {TradeAI} */ tradeai) {
     this.t = tradeai;
     this.ai = tradeai.ai;
   }
 
   /** The readers that may be offered now. */
-  catalogue({ owner = false, web = false } = {}) {
-    const desk = this.t.desk || {};
+  catalogue(/** @type {{ owner?: boolean, web?: boolean }} */ { owner = false, web = false } = {}) {
+    /** @type {Partial<NonNullable<typeof this.t.desk>>} */ const desk = this.t.desk || {};
     return READERS.filter((r) => {
       if (r.owner && !owner) return false;
       if (r.paid && !web) return false;
@@ -142,19 +142,19 @@ class DeskAgent {
   }
 
   /** One reader, run. Adds its block(s) to `data` and returns the keys it filled. */
-  async read(tool, { symbol = "", query = "" } = {}, { data, used, owner, onStep = () => {} }) {
+  async read(/** @type {string} */ tool, /** @type {{ symbol?: string, query?: string }} */ { symbol = "", query = "" } = {}, /** @type {{ data: Data, used: string[], owner: boolean, onStep?: (s: string) => void }} */ { data, used, owner, onStep = () => {} }) {
     const r = BY_ID.get(tool);
     if (!r) return [];
     const sym = String(symbol || "").toUpperCase().trim();
     if (r.needs === "symbol" && sym && !SYMBOL.test(sym)) return [];
-    const desk = this.t.desk || {};
-    const put = (key, value, label) => {
+    /** @type {Partial<NonNullable<typeof this.t.desk>>} */ const desk = this.t.desk || {};
+    const put = (/** @type {string} */ key, /** @type {Value | null} */ value, /** @type {string} */ label) => {
       if (value === null || value === undefined) return [];
       data[key] = value;
       if (label) used.push(label);
       return [key];
     };
-    const within = (p, ms) => this.t._within(Promise.resolve(p), ms).then((x) => (x && x.__timeout ? null : x)).catch(() => null);
+    const within = (/** @type {Promise<unknown>} */ p, /** @type {number} */ ms) => this.t._within(Promise.resolve(p), ms).then((x) => (x && x.__timeout ? null : x)).catch(() => null);
 
     if (r.via) {
       if (r.needs === "symbol" && !sym && !["options"].includes(r.id)) return [];
@@ -265,14 +265,14 @@ class DeskAgent {
 
   /**
    * What is free and nearly always matters, read without asking a model.
-   * @param want { exit: the question is about managing a position }
+   * @param want - { exit: the question is about managing a position }
    */
-  async seed(plan, data, used, { owner, onStep, exit = false, shared = true }) {
+  async seed(/** @type {PlanOut} */ plan, /** @type {Record<string, never>} */ data, /** @type {unknown[]} */ used, /** @type {{ owner: boolean, onStep: (s: string) => void, exit?: boolean, shared?: boolean }} */ { owner, onStep, exit = false, shared = true }) {
     const held = owner ? (plan.positions || []).filter((p) => p.exchange === "NSE" || p.exchange === "BSE").map((p) => p.symbol) : [];
     const asked = plan.named || plan.symbols || []; // what the question names, not every stock held
     // the positions the question is about: the ones it names, or all of them when it names none
     const mine = exit && !asked.some((s) => held.includes(s)) && !asked.length ? held.slice(0, 3) : asked.filter((s) => held.includes(s)).slice(0, 3);
-    const jobs = [];
+    /** @type {Promise<unknown>[]} */ const jobs = [];
     const ctx = { data, used, owner, onStep };
     if (mine.length) jobs.push(this.read("position", { symbol: mine.length === 1 ? mine[0] : "" }, ctx));
     for (const s of mine.slice(0, 2)) {
@@ -290,18 +290,18 @@ class DeskAgent {
   }
 
   /** What the desk's other AI features have already found on these stocks (paid for once, read by all). */
-  async sharedFor(symbols, ctx) {
+  async sharedFor(/** @type {string[]} */ symbols, /** @type {Ctx} */ ctx) {
     for (const s of symbols || []) await this.read("shared", { symbol: s }, ctx).catch(() => []);
     return symbols || [];
   }
 
   /**
    * The planning steps.
-   * @param level { steps, seeData, web }
-   * @returns { steps: [{ n, thought, calls: [{ tool, symbol, query, ok, keys }] }], usage, tried }
+   * @param level - { steps, seeData, web }
+   * Returns { steps: [{ n, thought, calls: [{ tool, symbol, query, ok, keys }] }], usage, tried }
    */
-  async run(question, { data, used, models, level, owner, history = [], onStep = () => {}, fresh = false }) {
-    const out = { steps: [], usage: { input: 0, output: 0 }, tried: [] };
+  async run(/** @type {string} */ question, /** @type {RunArgs} */ { data, used, models, level, owner, history = [], onStep = () => {}, fresh = false }) {
+    /** @type {{ steps: unknown[], usage: { input: number, output: number }, tried: unknown[] }} */ const out = { steps: [], usage: { input: 0, output: 0 }, tried: [] };
     if (!models.length || !level || !(level.steps > 0)) return out;
     let paid = 0;
     const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 400)}`).join("\n");
@@ -357,3 +357,35 @@ require("./brains").register("tradeai", AGENT_SYSTEM, "TradeAI agent: choosing w
 require("./brains").register("tradeai", WEB_SYSTEM, "TradeAI agent: web research");
 
 module.exports = { DeskAgent, READERS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./tradeai").TradeAI>} TradeAI */
+/** @typedef {import("../callcard").LiveRow} LiveRow */
+/** @typedef {import("../callcard").LiveTrendRow} LiveTrendRow */
+/** @typedef {import("../recorder").WorkMHistoryRow} WorkMHistoryRow */
+/** @typedef {import("../setup").BriefOut} BriefOut */
+/** @typedef {import("./tradeai").GatherDataPlan} GatherDataPlan */
+/** @typedef {import("./tradeai").GatherData} GatherData */
+/** @typedef {import("./tradeai").LevelOut} LevelOut */
+/** @typedef {import("./tradeai").PlanOut} PlanOut */
+/** @typedef {import("./tradeai").SnapshotOut} SnapshotOut */
+/** @typedef {import("./verdict").PartsOfCardRangeHigh} PartsOfCardRangeHigh */
+/** @typedef {import("./verdict").PartsOfCardRangeLow} PartsOfCardRangeLow */
+/** @typedef {import("./verdict").PartsOfCard} PartsOfCard */
+/** @typedef {import("./verdict").PartsOfLiveRow} PartsOfLiveRow */
+/** @typedef {import("./verdict").PartsOfLive} PartsOfLive */
+/** @typedef {{ asOf?: string, plan?: GatherDataPlan, stock_SBIN?: SnapshotOut, card_SBIN?: { card: Card, live: Live }, autopilot_SBIN?: Autopilot_SBIN, card_INFY?: { card: PartsOfCard, live: PartsOfLive }, setup?: BriefOut, market?: MarketService }} Data */
+/** @typedef {{ symbol: string, version?: string, available: boolean, reason?: string, horizons: Horizon[], price?: number, trend?: { available: boolean }, levels?: Levels, range?: RangeT }} Card */
+/** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: { price: number, rr?: number }[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
+/** @typedef {{ available: boolean, price: number, resistances: Resistance[], supports: Resistance[], forSession?: string }} Levels */
+/** @typedef {{ price: number, names: string[], awayPct: number, proven: boolean, holdPct: number | null, tests: number }} Resistance */
+/** @typedef {{ available: boolean, forSession?: string, fromWhat?: string, high?: PartsOfCardRangeHigh, low?: PartsOfCardRangeLow, proven?: boolean }} RangeT */
+/** @typedef {{ rows: (PartsOfLiveRow | LiveRow)[], trend?: LiveTrendRow[], from?: string | null }} Live */
+/** @typedef {{ available: boolean, symbol: string, lean: { call: string, score?: number }, scenarios: Scenario[] }} Autopilot_SBIN */
+/** @typedef {{ id: string, label: string, kind: string, side: string, plan: { entry: number, stop: number, targets: number[] }, status: { state: string } }} Scenario */
+/** @typedef {{ card?: Card, live?: Live, available?: boolean, symbol?: string, lean?: { call: string, score?: number }, scenarios?: Scenario[], morning?: { available: boolean, reason?: string }, open?: null, session?: string, picks?: PickT[], phase?: string, callsToday?: CallsTodayRow[], record?: Record<string, never> }} Value */
+/** @typedef {{ symbol: string, side: string, score?: number, entry?: number, stop?: number, target?: number, reasons?: string[] }} PickT */
+/** @typedef {{ symbol: string, side: string, at: string, result: string, netR: number }} CallsTodayRow */
+/** @typedef {{ data: Data, used: string[], owner: boolean, onStep: (s: string) => void }} Ctx */
+/** @typedef {{ data: GatherData, used: string[], models: { id: string, name: string, note: string }[], level: LevelOut, owner: boolean, history?: WorkMHistoryRow[], onStep?: (s: string) => void, fresh?: boolean }} RunArgs */

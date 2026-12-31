@@ -39,28 +39,26 @@ const HELD_MAX = 60000; // unseen rows kept in memory during a training, per fam
 const FADE = 0.985; // the calibration and the evidence fade a little with each new session
 const CHECKED = [1, 3]; // a kept call is checked 5 and 15 minutes after it was made
 const ORDER = CHECKED.flatMap((h) => ["turn", "go", "big", "calm"].map((k) => `${k}${h}`)); // the order of a kept call's numbers
-const TIER_CODE = { likely: "l", raised: "r", low: "w", usual: "u" };
-const CODE_TIER = { l: "likely", r: "raised", w: "low", u: "usual" };
+/** @type {Record<string, string>} */ const TIER_CODE = { likely: "l", raised: "r", low: "w", usual: "u" };
+/** @type {Record<string, string>} */ const CODE_TIER = { l: "likely", r: "raised", w: "low", u: "usual" };
 const OFFSET_K = 40; // a stock's own correction is shrunk until it has many checks
 const OFFSET_MAX = 0.08;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
+const { num, r4, istDate } = require("./figures");
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d !== 0 && d !== 6;
 };
-const iso = (ms) => new Date(ms).toISOString();
-const pc = (p) => `${Math.round(p * 100)}%`;
-const setOfKind = (kind) => (kind === "turn" || kind === "go" ? A.setOf("run") : A.setOf("all"));
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+const pc = (/** @type {number} */ p) => `${Math.round(p * 100)}%`;
+const setOfKind = (/** @type {string} */ kind) => (kind === "turn" || kind === "go" ? A.setOf("run") : A.setOf("all"));
 
 class AheadError extends Error {
-  constructor(message, code = "ahead", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "ahead", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -77,7 +75,7 @@ class Ahead {
    *                 pending(), watching(), checkTotals(), barsFor()
    * @param docs     the record store
    */
-  constructor({ horizon, docs, guard = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { horizon, docs, guard = null, now = () => Date.now(), log = console }) {
     // automatic training / learning never right after a start, nor again at once after a run the server did not live through
     // (server/train-guard.js); optional: without it, nothing changes
     this.guard = guard;
@@ -92,9 +90,9 @@ class Ahead {
     this._map = null;
     this._job = null;
     this._rev = 0;
-    this._anchor = new Map(); // symbol → anchor end of the last call kept
-    this._cache = new Map(); // symbol → { at, part }
-    this._pending = [];
+    /** @type {Map<string, number>} */ this._anchor = new Map(); // symbol → anchor end of the last call kept
+    /** @type {Map<string, { at: number, part: Part }>} */ this._cache = new Map(); // symbol → { at, part }
+    /** @type {Shape3[]} */ this._pending = [];
     this._sweepSlot = "";
     this._scoreAt = 0;
     this._dailyAt = "";
@@ -116,7 +114,7 @@ class Ahead {
     const m = this.model();
     return m && m.version === A.MODEL_VERSION && m.forecaster === H.MODEL_VERSION && m.sets && A.SETS.every((s) => m.sets[s.id] && m.sets[s.id].W) ? m : null;
   }
-  _saveModel(m) {
+  _saveModel(/** @type {Shape} */ m) {
     this._rev += 1;
     this._model = m;
     this._curves = null;
@@ -139,12 +137,12 @@ class Ahead {
   }
 
   /** The measured frequency of each score bin, per family and outcome (worked out once per model). */
-  _curvesOf(m) {
+  _curvesOf(/** @type {ModelOut | ReadOut} */ m) {
     if (this._curves && this._curves.m === m) return this._curves.v;
-    const v = {};
+    /** @type {Record<string, Float64Array[]>} */ const v = {};
     for (const set of A.SETS) {
       const s = m.sets[set.id];
-      v[set.id] = s.W.map((_, k) => (s.cal ? A.calCurve(s.cal.n[k], s.cal.hit[k], s.base[k]) : null));
+      v[set.id] = s.W.map((/** @type {number[]} */ _, /** @type {number} */ k) => (s.cal ? A.calCurve(s.cal.n[k], s.cal.hit[k], s.base[k]) : null));
     }
     this._curves = { m, v };
     return v;
@@ -155,7 +153,7 @@ class Ahead {
    * Learn from every stored session. The newest quarter is held back: half of those rows set the calibration, the other
    * half give the numbers shown; then everything is fitted. One run at a time. Resolves with the summary.
    */
-  train({ trigger = "manual" } = {}) {
+  train(/** @type {{ trigger?: string }} */ { trigger = "manual" } = {}) {
     if (this._busy()) return Promise.resolve({ busy: true });
     if (!this.horizon.ready()) return Promise.reject(new AheadError("The early calls learn through the 15-minute forecaster, which is not ready yet (it needs the stored NIFTY 100 history, and is trained first).", "not_ready", 409));
     const wait = this.guard ? this.guard.wait("ahead-train", trigger) : "";
@@ -184,8 +182,8 @@ class Ahead {
     const mk = () => Object.fromEntries(A.SETS.map((s) => [s.id, new A.Sums(A.targetsOf(s).length)]));
     const train = mk();
     const val = mk();
-    const held = { run: [], all: [] };
-    const seenHeld = { run: 0, all: 0 };
+    /** @type {Held} */ const held = { run: [], all: [] };
+    /** @type {Record<string, number>} */ const seenHeld = { run: 0, all: 0 };
     // the unseen rows are many (a session of a stock is about 70): keep an even share of them, HELD_MAX per family at most
     const expected = this.horizon.storedStocks() * dates.filter((d) => d > cut).length * 70;
     const STRIDE = { all: Math.max(1, Math.ceil(expected / HELD_MAX)), run: Math.max(1, Math.ceil((expected * 0.45) / HELD_MAX)) };
@@ -213,9 +211,9 @@ class Ahead {
       { needAll: false }
     );
     job.phase = "measuring it on sessions it has not seen";
-    const sets = {};
-    const shown = [];
-    const pick = (it) => it.y;
+    /** @type {Record<string, Run>} */ const sets = {};
+    /** @type {SummariseRow[]} */ const shown = [];
+    const pick = (/** @type {{ date: string, z: Float32Array, y: Uint8Array }} */ it) => it.y;
     for (const set of A.SETS) {
       const T = A.targetsOf(set).length;
       const Wtrain = A.fit(train[set.id]);
@@ -225,12 +223,12 @@ class Ahead {
       // (28 Dec 2026): rows split one by one put neighbouring bars of the same stock on both sides, and the judge had half seen the answer
       const unseen = dates.filter((d) => d > cut);
       const isJudge = new Set(unseen.filter((_, i) => i % 2 === 1));
-      const choose = held[set.id].filter((it) => !isJudge.has(it.date));
-      const judge = held[set.id].filter((it) => isJudge.has(it.date));
+      const choose = held[set.id].filter((/** @type {{ date: string, z: Float32Array, y: Uint8Array }} */ it) => !isJudge.has(it.date));
+      const judge = held[set.id].filter((/** @type {{ date: string, z: Float32Array, y: Uint8Array }} */ it) => isJudge.has(it.date));
       const cal = A.calAdd(A.emptyCal(T), Wtrain, choose, pick);
       const curves = Wtrain.map((_, k) => A.calCurve(cal.n[k], cal.hit[k], base0[k]));
       const ev = A.emptyEv(T);
-      for (const d of isJudge) A.evClose(A.evAdd(ev, { W: Wtrain, base: base0, curves }, judge.filter((it) => it.date === d), pick));
+      for (const d of isJudge) A.evClose(A.evAdd(ev, { W: Wtrain, base: base0, curves }, judge.filter((/** @type {{ date: string, z: Float32Array, y: Uint8Array }} */ it) => it.date === d), pick));
       shown.push(...A.summarise(set, ev));
       // for use from now on: fitted on everything, calibrated on every unseen row
       A.calAdd(cal, Wtrain, judge, pick);
@@ -240,7 +238,7 @@ class Ahead {
       await new Promise((r) => setImmediate(r));
     }
     job.phase = "saving";
-    const model = {
+    /** @type {Shape} */ const model = {
       version: A.MODEL_VERSION,
       forecaster: H.MODEL_VERSION,
       trainedAt: iso(this.now()),
@@ -260,7 +258,7 @@ class Ahead {
 
   /* --------------------------------------------------------------------------- learning each evening */
   /** Every stored session newer than what the model has learned: called and checked with the model as it stood, then learned. */
-  learnDays({ trigger = "itself" } = {}) {
+  learnDays(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this._busy()) return Promise.resolve({ busy: true });
     const m = this._usable();
     if (!m) return Promise.resolve({ skipped: "untrained" });
@@ -282,7 +280,8 @@ class Ahead {
     return this.guard ? this.guard.track("ahead-learn", trigger, run) : run;
   }
 
-  async _learnDays(m) {
+  /** @returns {Promise<{ days: number, to?: string }>} */
+  async _learnDays(/** @type {ModelOut} */ m) {
     const job = this._job;
     // 8 Dec 2026: never past the session nine stocks in ten hold (the forecaster's storedTo), so a half-downloaded evening is not marked learned
     const capTo = typeof this.horizon.learnCap === "function" ? this.horizon.learnCap() || "" : "";
@@ -295,7 +294,7 @@ class Ahead {
     const curves = this._curvesOf(m);
     const fade = FADE ** dates.length;
     const gap = A.DECAY_DAY ** Math.max(1, H.daysBetween(m.lastDate, newest));
-    const st = {};
+    /** @type {Record<string, St>} */ const st = {};
     for (const set of A.SETS) {
       const T = A.targetsOf(set).length;
       const s = m.sets[set.id];
@@ -314,7 +313,7 @@ class Ahead {
         for (const set of A.SETS) {
           const x = st[set.id];
           const list = set.id === "run" ? items.filter((it) => it.y.run) : items;
-          const pick = (it) => it.y[set.id];
+          const pick = (/** @type {It} */ it) => it.y[set.id];
           // first the calls, with the model as it stood; then the lesson
           A.evAdd(x.day.get(date), x.asStood, list, pick);
           A.calAdd(x.cal, x.asStood.W, list, pick);
@@ -326,7 +325,7 @@ class Ahead {
       { needAll: false }
     );
     job.phase = "saving";
-    const dayRecords = [];
+    /** @type {Shape4[]} */ const dayRecords = [];
     for (const date of dates) {
       if (!counts.get(date)) continue;
       const targets = A.SETS.flatMap((set) => A.summarise(set, st[set.id].day.get(date)));
@@ -372,15 +371,18 @@ class Ahead {
 
   /* --------------------------------------------------------------------------- the calls for now */
   /** A stock's own correction for one outcome, learned from its checked calls (0 until there are some). */
-  _offset(symbol, name) {
+  _offset(/** @type {string} */ symbol, /** @type {string} */ name) {
     const s = (this._live().stocks || {})[symbol];
     const r = s && s[name];
     if (!r || !r.n) return 0;
     return Math.max(-OFFSET_MAX, Math.min(OFFSET_MAX, (r.sy - r.sp) / (r.n + OFFSET_K)));
   }
 
-  /** @returns { reason, closed } or the raw pieces of the calls for a stock */
-  async _compute(symbol, { background = false } = {}) {
+  /**
+   * Returns { reason, closed } or the raw pieces of the calls for a stock
+   * @returns {Promise<ComputeResult>}
+   */
+  async _compute(/** @type {string} */ symbol, /** @type {{ background?: boolean }} */ { background = false } = {}) {
     const m = this._usable();
     if (!m) return { reason: this._busy() ? "The early calls are learning from the stored sessions; they are ready in a few minutes." : "The early calls have not learned yet. They learn from the same stored NIFTY 100 history as the 15-minute forecaster, right after it." };
     const r = await this.horizon.inputs(symbol, { background });
@@ -390,7 +392,7 @@ class Ahead {
     if (!it || it.t + A.BAR !== r.fc.anchor.end) return { reason: "The early calls could not be made from today's bars." };
     const curves = this._curvesOf(m);
     const left = H.closeOf(r.ctx) - 1 - it.s; // bars of continuous trading left (it ends at 3:15 PM in a closing-auction stock)
-    const calls = {}; // name → { p, usual, tier, proven, raw, off }
+    /** @type {Record<string, Shape2>} */ const calls = {}; // name → { p, usual, tier, proven, raw, off }
     for (const set of A.SETS) {
       if (set.id === "run" && !it.run) continue;
       const s = m.sets[set.id];
@@ -408,19 +410,19 @@ class Ahead {
     return { m, it, calls, fc: r.fc, now: this.now(), left };
   }
 
-  _whyFor(m, it, name) {
+  _whyFor(/** @type {ModelOut | ReadOut} */ m, /** @type {AheadRow | ComputeIt} */ it, /** @type {string} */ name) {
     const set = setOfKind(name.replace(/\d+$/, ""));
     const k = A.targetsOf(set).indexOf(name);
     return k < 0 ? [] : A.whyOf(m.sets[set.id].W[k], it.z);
   }
 
   /** One horizon of the screen: the forecaster's trend call beside the early calls, and one line that reads them together. */
-  _horizonView(c, key, h, head) {
+  _horizonView(/** @type {ComputeOut} */ c, /** @type {string} */ key, /** @type {number} */ h, /** @type {HeadlineOut} */ head) {
     const { calls, it, m } = c;
     const at = it.t + A.BAR + h * A.BAR;
     // the words count from NOW (the bar the call was made from closed a few minutes ago): "within the next 7 minutes"
     const minutes = Math.max(1, Math.round((at - c.now) / 60000));
-    const get = (kind) => {
+    const get = (/** @type {string} */ kind) => {
       const x = calls[`${kind}${h}`];
       return x ? { p: x.p, usual: x.usual, tier: x.tier, proven: x.proven, ...(x.sided === null ? {} : { sided: x.sided }) } : null;
     };
@@ -430,14 +432,14 @@ class Ahead {
     const calm = get("calm");
     const call = H.callOf(head);
     const trend = head ? { word: call.word, side: call.side, p: call.p, grade: call.grade, pct: head.pct, price: head.price, low: head.low, high: head.high } : null;
-    const warn = (x) => x && (x.tier === "raised" || x.tier === "likely");
+    const warn = (/** @type {Shape2} */ x) => x && (x.tier === "raised" || x.tier === "likely");
     const state = warn(big) && (!warn(calm) || big.p - big.usual >= calm.p - calm.usual) ? "building" : warn(calm) ? "fading" : "steady";
     const dirWord = it.d > 0 ? "up" : "down";
     let read;
     let tone = "none";
     if (it.run) {
       // 28 Dec 2026: a side is named only where the record shows the warned side coming more often than its opposite
-      const named = (x) => warn(x) && x.sided !== false;
+      const named = (/** @type {Shape2} */ x) => warn(x) && x.sided !== false;
       if (named(turn)) {
         read = `The ${dirWord}-move is at risk of turning within ${minutes} minutes: ${pc(turn.p)} against a usual ${pc(turn.usual)}.`;
         tone = "warn";
@@ -475,8 +477,11 @@ class Ahead {
     };
   }
 
-  /** The early calls for one stock, with their record: what the Desk and Research show. Keeps the call when the bar is new. */
-  async view(symbol, { background = false } = {}) {
+  /**
+   * The early calls for one stock, with their record: what the Desk and Research show. Keeps the call when the bar is new.
+   * @returns {Promise<Part>}
+   */
+  async view(/** @type {string} */ symbol, /** @type {{ background?: boolean }} */ { background = false } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new AheadError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const m = this._usable();
@@ -491,10 +496,10 @@ class Ahead {
         this._keep(symbol, c);
         this._flush();
         const end = c.it.t + A.BAR;
-        const pickH = (lead) => A.AHEAD.find((h) => h <= c.left && end + h * A.BAR >= now + lead * 60000 - 1000) || null;
+        const pickH = (/** @type {number} */ lead) => A.AHEAD.find((h) => h <= c.left && end + h * A.BAR >= now + lead * 60000 - 1000) || null;
         const h5 = pickH(2.5);
         const h15 = pickH(15);
-        const horizons = [];
+        /** @type {HorizonViewOut[]} */ const horizons = [];
         if (h5) horizons.push(this._horizonView(c, "5", h5, H.headline(c.fc, now, 2.5)));
         if (h15) horizons.push(this._horizonView(c, "15", h15, H.headline(c.fc, now)));
         part = {
@@ -516,7 +521,7 @@ class Ahead {
   }
 
   /** The part of a view that does not need the market: the record and what has been learned. */
-  _baseView(symbol, m) {
+  _baseView(/** @type {string} */ symbol, /** @type {ModelOut | ReadOut | null} */ m) {
     const mine = [...this._recs().values()].filter((r) => r.symbol === symbol && r.settled).sort((a, b) => b.anchorEnd - a.anchorEnd);
     let trendChecks = null;
     try {
@@ -534,7 +539,8 @@ class Ahead {
     };
   }
 
-  _learning(m) {
+  /** @returns {LearningResult} */
+  _learning(/** @type {ModelOut | ReadOut | null} */ m) {
     if (!m) return { trained: false, job: this.jobView() };
     const targets = A.SETS.flatMap((set) => A.summarise(set, m.sets[set.id].ev || A.emptyEv(A.targetsOf(set).length)));
     return {
@@ -552,16 +558,16 @@ class Ahead {
   }
 
   /* --------------------------------------------------------------------------- keeping and checking the calls */
-  _keep(symbol, c) {
+  _keep(/** @type {string} */ symbol, /** @type {ComputeOut} */ c) {
     const end = c.it.t + A.BAR;
     if (this._anchor.get(symbol) === end || !settled(end, c.now)) return;
     this._anchor.set(symbol, end);
     const date = istDate(c.now);
     const id = `${date}|${symbol}|${end}`;
     if (this._recs().has(id)) return;
-    const p = [];
-    const u = [];
-    const o = [];
+    /** @type {(number | null)[]} */ const p = [];
+    /** @type {(number | null)[]} */ const u = [];
+    /** @type {number[]} */ const o = [];
     let t = "";
     for (const name of ORDER) {
       const x = c.calls[name];
@@ -570,7 +576,7 @@ class Ahead {
       o.push(x ? x.off : 0);
       t += x ? TIER_CODE[x.tier] : "-";
     }
-    const rec = { id, date, symbol, anchorEnd: end, madeAt: iso(c.now), price: c.it.price, sigma: c.it.sigma, d: c.it.d, run: c.it.run, p, u, t, settled: false, actual: null };
+    /** @type {Shape3} */ const rec = { id, date, symbol, anchorEnd: end, madeAt: iso(c.now), price: c.it.price, sigma: c.it.sigma, d: c.it.d, run: c.it.run, p, u, t, settled: false, actual: null };
     if (o.some((v) => v)) rec.o = o;
     this._rev += 1;
     this._recs().set(id, rec);
@@ -585,7 +591,7 @@ class Ahead {
   }
 
   /** The statements a kept call made at one horizon, with what happened: [{ kind, said: "warned"|"unlikely", p, usual, happened, ok }]. */
-  _statements(r, h) {
+  _statements(/** @type {Shape3} */ r, /** @type {number} */ h) {
     const a = (r.actual || {})[h];
     const out = [];
     const base = CHECKED.indexOf(h) * 4;
@@ -600,13 +606,13 @@ class Ahead {
     return out;
   }
 
-  _row(r) {
-    const a = r.actual || {};
+  _row(/** @type {Shape3} */ r) {
+    /** @type {Partial<NonNullable<typeof r.actual>>} */ const a = r.actual || {};
     return { at: iso(r.anchorEnd), price: r.price, dir: r.d > 0 ? "up" : "down", run: Boolean(r.run), move5: a[1] ? a[1].pct : null, move15: a[3] ? a[3].pct : null, c5: this._statements(r, 1), c15: this._statements(r, 3) };
   }
 
   /** Totals of the checked statements: per horizon and kind — how many were warned and how many of those happened; the same for "unlikely". */
-  _tallyOf(recs) {
+  _tallyOf(/** @type {Shape3[]} */ recs) {
     const mk = () => ({ said: 0, came: 0, low: 0, lowCame: 0, usual: 0, n: 0 });
     const v = { 5: { turn: mk(), go: mk(), big: mk(), calm: mk() }, 15: { turn: mk(), go: mk(), big: mk(), calm: mk() }, calls: 0 };
     for (const r of recs) {
@@ -645,10 +651,10 @@ class Ahead {
     const now = this.now();
     const due = [...this._recs().values()].filter((r) => !r.settled && !r.void && now >= r.anchorEnd + 3 * A.BAR + 20000);
     if (!due.length) return 0;
-    const bySym = new Map();
+    /** @type {Map<string, Shape3[]>} */ const bySym = new Map();
     for (const r of due) (bySym.get(`${r.symbol}|${r.date}`) || bySym.set(`${r.symbol}|${r.date}`, []).get(`${r.symbol}|${r.date}`)).push(r);
     const today = istDate(now);
-    const just = [];
+    /** @type {Shape3[]} */ const just = [];
     for (const list of bySym.values()) {
       const { symbol, date } = list[0];
       let bars = null;
@@ -694,7 +700,7 @@ class Ahead {
   }
 
   /** Each stock's own correction: how much more (or less) often a thing happened to it than the calls said. */
-  _learnLive(just) {
+  _learnLive(/** @type {Shape3[]} */ just) {
     const live = this._live();
     live.stocks = live.stocks || {};
     for (const r of just) {
@@ -735,7 +741,7 @@ class Ahead {
   board() {
     const m = this._usable();
     const days = this.docs.items(DAYS).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 30);
-    const pickT = (d, name) => d.targets.find((t) => t.target === name) || null;
+    const pickT = (/** @type {Shape4} */ d, /** @type {string} */ name) => d.targets.find((t) => t.target === name) || null;
     return {
       trained: Boolean(m),
       learning: this._learning(m),
@@ -823,3 +829,46 @@ class Ahead {
 }
 
 module.exports = { Ahead, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./horizon").Horizon>} Horizon2 */
+/** @typedef {InstanceType<typeof import("./market/ahead").Sums>} Sums */
+/** @typedef {import("./types/records").Stored} ReadOut */
+/** @typedef {import("./market/ahead").AheadRow} AheadRow */
+/** @typedef {import("./market/ahead").EmptyCalOut} EmptyCalOut */
+/** @typedef {import("./market/ahead").EmptyEvOut} EmptyEvOut */
+/** @typedef {import("./market/ahead").SummariseRow} SummariseRow */
+/** @typedef {import("./market/ahead").ToJSONOut} ToJSONOut */
+/** @typedef {import("./market/horizon").HeadlineOut} HeadlineOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ horizon: Horizon2, docs: FileDocs, guard?: boolean | null, now: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ version: number, forecaster: number, trainedAt: string, lastDate: string, sets: { run: Run, all: Run }, validation: Validation, learned: { days: number, lastAt: string | null, last: string | null } }} Shape */
+/** @typedef {{ stats: ToJSONOut, W: number[][], base: number[], cal: EmptyCalOut, ev: EmptyEvOut, rows: number }} Run */
+/** @typedef {{ from: string, to: string, trainTo: string, sessions: number, examples: { run: number, all: number }, targets: SummariseRow[] }} Validation */
+/** @typedef {NonNullable<ReturnType<Ahead["model"]>>} ModelOut */
+/** @typedef {{ s: number, t: number, price: number, sigma: number, d: number, run: boolean, streak: number, r3: number, z: Float64Array, y: { run: Float64Array | null, all: Float64Array } | null }} It */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Ahead["_compute"]>>>["it"]>} ComputeIt */
+/** @typedef {NonNullable<Awaited<ReturnType<Ahead["_compute"]>>>} ComputeOut */
+/** @typedef {{ p: number, usual: number, tier: string, proven: boolean, sided?: boolean | null, off?: number, k?: number, set?: string }} Shape2 */
+/** @typedef {{ id: string, date: string, symbol: string, anchorEnd: number, madeAt: string, price: number, sigma: number, d: number, run: boolean, p: (number | null)[], u: (number | null)[], t: string, settled: boolean, actual: Record<string, Actual> | null, o?: number[] }} Shape3 */
+/** @typedef {{ price: number, pct: number, ret: number, turn: boolean, go: boolean, big: boolean, calm: boolean }} Actual */
+/** @typedef {{ id: string, date: string, at: string, rows: number, targets: Target[] }} Shape4 */
+/** @typedef {{ target: string, kind: string, h: number, minutes: number, n: number, usual: number, skill: number, said: number, saidRate: number, low: number, lowRate: number, proven: boolean, sided: boolean | null }} Target */
+/** @typedef {{ available: boolean, reason: string, closed: boolean, asOf?: string, anchor?: { at: string, price: number }, move?: Move, horizons?: HorizonViewOut[], symbol?: string, trained?: boolean, record?: BaseViewRecord, learning?: LearningOut, rule?: string, checkRule?: string }} Part */
+/** @typedef {{ dir: string, on: boolean, bars: number, pct15: number, usual15Pct: number }} Move */
+/** @typedef {NonNullable<ReturnType<Ahead["_horizonView"]>>} HorizonViewOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<Ahead["_baseView"]>>["record"]>} BaseViewRecord */
+/** @typedef {NonNullable<ReturnType<Ahead["_learning"]>>} LearningOut */
+/** @typedef {{ run: { date: string, z: Float32Array, y: Uint8Array }[], all: { date: string, z: Float32Array, y: Uint8Array }[] }} Held */
+/** @typedef {{ T: number, sums: Sums, asStood: { W: number[][], base: number[], curves: Float64Array[] }, cal: EmptyCalOut, ev: EmptyEvOut, day: Map<string, EmptyEvOut> }} St */
+/** @typedef {{ reason?: string, m?: ModelOut | ReadOut, it: It, calls?: Calls, fc: Fc, now: number, left?: number, closed?: undefined }} ComputeResult */
+/** @typedef {{ big1: Shape2, calm1: Shape2, big2: Shape2, calm2: Shape2, big3: Shape2, calm3: Shape2, big4: Shape2, calm4: Shape2, turn1?: Shape2, go1?: Shape2, turn2?: Shape2, go2?: Shape2, turn3?: Shape2, go3?: Shape2, turn4?: Shape2, go4?: Shape2 }} Calls */
+/** @typedef {{ anchor: Anchor, sigma: number, bucket: number, x: Shape5, horizons: Record<string, Horizon>, reach: Record<string, Reach>, levels: Level[], day: { high: number, low: number, vwap: number } }} Fc */
+/** @typedef {{ t: number, end: number, price: number, slot: number }} Anchor */
+/** @typedef {{ r1: number, r3: number, r6: number, r12: number, fromOpen: number, gap: number, vwap: number, pos: number, rsi: number, vol: number, volDir: number, vnow: number, tOpen: number, tClose: number, m3: number, m6: number, prevDay: number, trend: number, clv: number, clv3: number, wick: number, z20: number, orb: number, r1sq: number, rsiX: number, dHigh: number, dLow: number, orb5: number, noise: number, mom30: number, tod1: number, tod3: number, rs: number, ema: number, er: number, pivot: number, pdx: number, cpr: number, gapGo: number, vwSide: number, sqz: number }} Shape5 */
+/** @typedef {{ h: number, minutes: number, at: number, pct: number, price: number, low: number, high: number, pUp: number, sd: number, z: number }} Horizon */
+/** @typedef {{ h: number, minutes: number, up: { pct: number, price: number, sd: number }, down: { pct: number, price: number, sd: number } }} Reach */
+/** @typedef {{ name: string, price: number, side: string, distPct: number, p15: number, p30: number }} Level */
+/** @typedef {{ trained: boolean, job: JobViewOut | null, trainedAt?: string, lastDate?: string, rows?: { all: number, run: number }, days?: number, lastAt?: string | null, targets?: SummariseRow[], validation?: { from: string, to: string, sessions: number } }} LearningResult */
+/** @typedef {NonNullable<ReturnType<Ahead["jobView"]>>} JobViewOut */

@@ -16,7 +16,7 @@ const { positionView, capitalOf, PRIVATE_NOTE } = require("./private");
 const KC = require("../market/situation");
 
 /** The knowledge base's checks on a stock from its verdict, as short lines (null when none speaks). */
-function knowledgeLines(v) {
+function knowledgeLines(/** @type {unknown} */ v) {
   try {
     const r = KC.check(KC.fromVerdict(v));
     return r.notes.length ? r.notes.slice(0, 6).map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) : null;
@@ -29,9 +29,9 @@ const KEEP = 20;
 const MAX_POS = 10;
 const MAX_HOLD = 10;
 const CASH = new Set(["NSE", "BSE"]);
-const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const numOr = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : null);
-const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).trim().slice(0, n);
+const numOr = (/** @type {unknown} */ x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : null);
+const r2 = (/** @type {unknown} */ x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
 
 const COACH_SYSTEM = `You are the position coach on a private trading desk for Indian markets (NSE/BSE cash, and sometimes F&O). One trader reads your notes about the positions and holdings they already have, and decides for themselves. You never place, change or cancel orders, and you never claim that anything has been done.
 
@@ -46,7 +46,7 @@ How to work:
 - ${PRIVATE_NOTE}`;
 
 /** Does a waiting order close a position that is held, or add to it? */
-const closes = (o, net) => {
+const closes = (/** @type {unknown} */ o, /** @type {number} */ net) => {
   const p = net.find((x) => x.symbol === o.symbol && x.product === o.product);
   if (!p) return "opens a new position";
   if (p.quantity > 0 === (o.side === "BUY")) return "adds to the position";
@@ -97,7 +97,7 @@ const COACH_SCHEMA = {
 };
 
 class Coach {
-  constructor(ai) {
+  constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
     this.name = "ai/coach.json";
     this._busy = null;
@@ -113,11 +113,11 @@ class Coach {
   }
 
   /** The desk's reading of one NSE stock, cut to what the coach needs. */
-  async _engine(symbol) {
+  async _engine(/** @type {string} */ symbol) {
     try {
       const v = await this.ai.market.verdict(symbol);
       if (!v || !v.available) return { available: false };
-      const d = v.day || {};
+      /** @type {Partial<NonNullable<typeof v.day>>} */ const d = v.day || {};
       return {
         available: true,
         last: v.last,
@@ -138,15 +138,15 @@ class Coach {
   }
 
   /**
-   * @param account  { positions: {net:[…]}, holdings:[…], funds:{equity}, orders:[…] } — plain data
+   * @param account - { positions: {net:[…]}, holdings:[…], funds:{equity}, orders:[…] } — plain data
    *                 from the trading routes
    */
-  async read(account, { holdings = true } = {}) {
+  async read(/** @type {unknown} */ account, /** @type {{ holdings?: unknown }} */ { holdings = true } = {}) {
     if (this._busy) return this._busy;
     const client = this.ai._client(); // no key → a clear error before any work
     this._busy = (async () => {
       const net = ((account.positions && account.positions.net) || []).filter((p) => p.quantity !== 0).slice(0, MAX_POS);
-      const held = holdings ? (account.holdings || []).filter((h) => h.quantity + h.t1 > 0).sort((a, b) => b.last * (b.quantity + b.t1) - a.last * (a.quantity + a.t1)).slice(0, MAX_HOLD) : [];
+      const held = holdings ? (account.holdings || []).filter((h) => h.quantity + h.t1 > 0).sort((/** @type {number} */ a, b) => b.last * (b.quantity + b.t1) - a.last * (a.quantity + a.t1)).slice(0, MAX_HOLD) : [];
       if (!net.length && !held.length) throw new AiError("There are no open positions or holdings to read.", "no_data", 409);
       // 30 Dec 2026: quantities, cash and rupees stay here; the company is told shares of capital and percentages (private.js)
       const eq = account.funds && account.funds.equity;
@@ -232,3 +232,6 @@ class Coach {
 require("./brains").register("coach", COACH_SYSTEM, "Position coach");
 
 module.exports = { Coach, COACH_SYSTEM };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */

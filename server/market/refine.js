@@ -36,7 +36,7 @@ const DIM = 7;
 const OLD_DIM = 5;
 const FEATURES = ["bias", "micro", "queue", "spreadXcall", "volXcall", "buildup", "setupLean"];
 /** A list of inputs from before the setup inputs: padded with zeros (they said nothing then). */
-const padX = (x) => (Array.isArray(x) && x.length === OLD_DIM ? [...x, 0, 0] : x);
+const padX = (/** @type {number[]} */ x) => (Array.isArray(x) && x.length === OLD_DIM ? [...x, 0, 0] : x);
 const LAMBDA = 80; // the pull towards "add nothing", in checks' worth
 const FADE = 0.9995;
 const MIN_CHECKS = 150;
@@ -53,20 +53,19 @@ const PH_DELTA = 0.2; // Page-Hinkley: the slack per check, as a share of the us
 const PH_LIMIT = 15; // …and the alarm level, in usual misses
 const PH_MIN = 20; // checks today before an alarm can sound
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
-const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const dot = (w, x) => w.reduce((s, wi, i) => s + wi * x[i], 0);
+const { num, r4 } = require("../figures");
+const clip = (/** @type {number} */ x, /** @type {number} */ a) => (x > a ? a : x < -a ? -a : x);
+const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => (x < lo ? lo : x > hi ? hi : x);
+const dot = (/** @type {number[]} */ w, /** @type {number[]} */ x) => w.reduce((s, wi, i) => s + wi * x[i], 0);
 
-function phi(x) {
+function phi(/** @type {number} */ x) {
   const t = 1 / (1 + 0.2316419 * Math.abs(x));
   const d = 0.3989423 * Math.exp((-x * x) / 2);
   const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
   return x > 0 ? 1 - p : p;
 }
 
-function solve(A, b) {
+function solve(/** @type {number[][]} */ A, /** @type {number[]} */ b) {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);
   for (let c = 0; c < n; c += 1) {
@@ -88,7 +87,7 @@ const emptyConf = () => ({ scores: [], alpha: 1 - TARGET, n: 0, inC: 0, inO: 0, 
  * The interval score of a central band of half-width `half` for a miss `miss` (Gneiting & Raftery 2007, a proper scoring
  * rule): its width, plus 2/α times how far the outcome fell outside it. Lower is better: narrow, but not by missing.
  */
-const intervalScore = (half, miss) => 2 * half + (2 / (1 - TARGET)) * Math.max(0, miss - half);
+const intervalScore = (/** @type {number} */ half, /** @type {number} */ miss) => 2 * half + (2 / (1 - TARGET)) * Math.max(0, miss - half);
 function emptyHorizon() {
   return {
     A: Array.from({ length: DIM }, (_, i) => Array.from({ length: DIM }, (__, j) => (i === j ? LAMBDA : 0))),
@@ -105,7 +104,7 @@ function emptyHorizon() {
 function emptyModel() {
   return { version: 1, h: { 1: emptyHorizon(), 3: emptyHorizon() } };
 }
-function horizonOf(model, h) {
+function horizonOf(/** @type {EmptyModelOut} */ model, /** @type {number} */ h) {
   const m = model && model.h ? model.h[h] || model.h[h <= 2 ? 1 : 3] : null;
   if (m && !m.conf2) m.conf2 = emptyConf(); // a model saved before the multi-day band
   if (m && Array.isArray(m.A) && m.A.length < DIM) {
@@ -122,7 +121,7 @@ function horizonOf(model, h) {
  * Today's realized volatility against the usual: the exponentially weighted mean of the squared 5-minute returns, over the
  * usual 5-minute move squared. 1 is an ordinary session; 2 is twice the usual variance. Null with fewer than 3 bars.
  */
-function volRatio(bars, sigmaPct) {
+function volRatio(/** @type {CleanBar[] | null} */ bars, /** @type {number} */ sigmaPct) {
   if (!Array.isArray(bars) || bars.length < 3 || !num(sigmaPct) || sigmaPct <= 0) return null;
   const s2 = (sigmaPct / 100) ** 2;
   let v = s2;
@@ -139,7 +138,7 @@ function volRatio(bars, sigmaPct) {
   return r4(clamp(v / s2, 0.1, 10));
 }
 /** The scale the misses are measured against: √(volatility ratio), bounded. */
-const scaleOf = (ratio) => (num(ratio) ? clamp(Math.sqrt(ratio), 0.6, 2.5) : 1);
+const scaleOf = (/** @type {number | null} */ ratio) => (num(ratio) ? clamp(Math.sqrt(ratio), 0.6, 2.5) : 1);
 
 /**
  * The refiner's inputs for one horizon.
@@ -149,7 +148,7 @@ const scaleOf = (ratio) => (num(ratio) ? clamp(Math.sqrt(ratio), 0.6, 2.5) : 1);
  * @param zl     the leading forecast's move, in usual moves
  * @param ratio  today's volatility ratio (volRatio)
  */
-function inputsOf({ q = null, price, s, zl, ratio = null, buildup = 0, setupLean = 0 }) {
+function inputsOf(/** @type {{ q?: ReadQ | null, price: number, s: number, zl: number, ratio?: number | null, buildup?: number, setupLean?: number }} */ { q = null, price, s, zl, ratio = null, buildup = 0, setupLean = 0 }) {
   if (!num(price) || price <= 0 || !num(s) || s <= 0 || !num(zl)) return null;
   let micro = 0;
   let queue = 0;
@@ -170,7 +169,7 @@ function inputsOf({ q = null, price, s, zl, ratio = null, buildup = 0, setupLean
 }
 
 /** The q-th quantile of a list (the conformal rank: ⌈(n+1)q⌉-th smallest). */
-function conformalQuantile(list, q) {
+function conformalQuantile(/** @type {number[]} */ list, /** @type {number} */ q) {
   if (!list.length) return null;
   const s = [...list].sort((a, b) => a - b);
   const k = Math.min(s.length - 1, Math.max(0, Math.ceil((s.length + 1) * q) - 1));
@@ -178,7 +177,7 @@ function conformalQuantile(list, q) {
 }
 
 /** Has the residual model earned the lead? */
-function meanProven(m) {
+function meanProven(/** @type {EmptyHorizonOut} */ m) {
   if (!m || m.n < MIN_CHECKS || (m.days || []).length < MIN_DAYS) return false;
   const L = m.mean.lead;
   const R = m.mean.refined;
@@ -188,7 +187,7 @@ function meanProven(m) {
 }
 
 /** Has a conformal band (`c`) earned the lead: closer to its stated 70% than the old band, or as honest and narrower? */
-function confProven(m, c) {
+function confProven(/** @type {EmptyHorizonOut} */ m, /** @type {EmptyHorizonConf | EmptyConfOut} */ c) {
   if (!c || c.nC < MIN_CHECKS || (m.days || []).length < MIN_DAYS) return false;
   const covC = c.inC / c.nC;
   const covO = c.inO / c.nC;
@@ -204,12 +203,12 @@ function confProven(m, c) {
   return ((errC + 0.02 <= errO || (errC <= 0.03 && errO <= 0.05 && c.wC < c.wO * 0.97)) && scoreOk) || scoreBetter;
 }
 /** The today-only conformal band. */
-const bandProven = (m) => Boolean(m && confProven(m, m.conf));
+const bandProven = (/** @type {EmptyHorizonOut} */ m) => Boolean(m && confProven(m, m.conf));
 /**
  * Which band leads: "multi" (misses scaled by the multi-day volatility) when proven and, if the today-only band is proven
  * too, at least 2% narrower without holding worse; "today"; or null (the consensus's own band).
  */
-function bandChoice(m) {
+function bandChoice(/** @type {EmptyHorizonOut} */ m) {
   if (!m) return null;
   const a = confProven(m, m.conf);
   const c2 = m.conf2;
@@ -227,16 +226,16 @@ function bandChoice(m) {
 }
 
 /** Is today flagged off-form at this horizon? */
-const offFormOf = (m, date) => Boolean(m && m.drift && m.drift.alarm && m.drift.date === date);
+const offFormOf = (/** @type {EmptyHorizonOut} */ m, /** @type {string} */ date) => Boolean(m && m.drift && m.drift.alarm && m.drift.date === date);
 
 /**
  * The refined forecast at one horizon.
  * @param zl    the leading forecast's move (usual moves)
  * @param ho    the leading forecast's band half-width (usual moves)
  * @param scale today's volatility scale (scaleOf)
- * @returns { zr, zShown, half, halfConformal, pUp, leads: { mean, band }, offForm, adds }
+ * Returns { zr, zShown, half, halfConformal, pUp, leads: { mean, band }, offForm, adds }
  */
-function forecastOf(model, h, { x, zl, ho, scale = 1, scale2 = null, date = "" }) {
+function forecastOf(/** @type {EmptyModelOut} */ model, /** @type {number} */ h, /** @type {{ x: number[], zl: number, ho: number, scale?: number, scale2?: null, date?: string }} */ { x, zl, ho, scale = 1, scale2 = null, date = "" }) {
   const m = horizonOf(model, h);
   x = padX(x);
   if (!m || !Array.isArray(x) || x.length !== DIM || !num(zl)) return null;
@@ -272,7 +271,7 @@ function forecastOf(model, h, { x, zl, ho, scale = 1, scale2 = null, date = "" }
  * Learn one checked forecast. `kept` is what was stored with the forecast: { x, zl, zs (the centre shown), scale, hc (the
  * conformal half then, or null), ho (the old half) }; y is the move that happened. Mutates the model.
  */
-function learn(model, h, kept, y, { date = "" } = {}) {
+function learn(/** @type {EmptyModelOut} */ model, /** @type {number} */ h, /** @type {Kept} */ kept, /** @type {number} */ y, /** @type {{ date?: string }} */ { date = "" } = {}) {
   const m = horizonOf(model, h);
   if (kept && Array.isArray(kept.x)) kept = { ...kept, x: padX(kept.x) };
   if (!m || !kept || !Array.isArray(kept.x) || kept.x.length !== DIM || !num(y) || !num(kept.zl)) return;
@@ -289,7 +288,7 @@ function learn(model, h, kept, y, { date = "" } = {}) {
   if (w && w.every(num)) m.w = w.map((v) => r4(clip(v, 2)));
   m.n += 1;
   if (date && !m.days.includes(date)) m.days = [...m.days, date].slice(-60);
-  const score = (side, z) => {
+  const score = (/** @type {EmptyHorizonMeanLead | EmptyHorizonMeanRefined} */ side, /** @type {number} */ z) => {
     side.abs += Math.abs(yy - z);
     if (Math.abs(z) >= DIR_MIN && Math.abs(yy) >= DIR_MIN) {
       side.dirN += 1;
@@ -353,8 +352,11 @@ function learn(model, h, kept, y, { date = "" } = {}) {
   d.sum = r4(d.sum);
 }
 
-/** The refiner's record at one horizon, for the screen and the skills file. */
-function summaryOf(m, date = "") {
+/**
+ * The refiner's record at one horizon, for the screen and the skills file.
+ * @returns {SummaryOfResult}
+ */
+function summaryOf(/** @type {EmptyHorizonOut} */ m, /** @type {string} */ date = "") {
   if (!m || !m.n) return { checks: 0, days: 0, mean: { proven: false }, band: { proven: false }, offForm: false };
   const c = m.conf;
   const L = m.mean.lead;
@@ -373,3 +375,21 @@ function summaryOf(m, date = "") {
 }
 
 module.exports = { DIM, FEATURES, LAMBDA, FADE, MIN_CHECKS, MIN_DAYS, TARGET, GAMMA, emptyModel, emptyHorizon, horizonOf, volRatio, scaleOf, inputsOf, conformalQuantile, forecastOf, learn, offFormOf, summaryOf, phi };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../consensus").ReadQ} ReadQ */
+/** @typedef {import("./horizon").CleanBar} CleanBar */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof forecastOf>>["leads"]>} ForecastOfLeads */
+/** @typedef {NonNullable<ReturnType<typeof summaryOf>>} SummaryOfOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyModel>>} EmptyModelOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyHorizon>>} EmptyHorizonOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyHorizon>>["conf"]> & { sC?: number, sO?: number }} EmptyHorizonConf */
+/** @typedef {NonNullable<ReturnType<typeof emptyConf>>} EmptyConfOut */
+/** @typedef {{ x: number[], zl: number, zr: number, zs: number, scale: number, hc: number | null, ho: number }} Kept */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof emptyHorizon>>["mean"]>["lead"]>} EmptyHorizonMeanLead */
+/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof emptyHorizon>>["mean"]>["refined"]>} EmptyHorizonMeanRefined */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof inputsOf>>["top"]>} InputsOfTop */
+/** @typedef {{ checks: number, days: number, mean: Mean, band: Band, offForm: boolean, band2?: { proven: boolean, checks: number }, bandBy?: string | null, today?: { checks: number, missAvg: number, usual: number } | null, weights?: Weights }} SummaryOfResult */
+/** @typedef {{ proven: boolean, missLead?: number, missRefined?: number, dirLead?: number | null, dirRefined?: number | null, gain?: number }} Mean */
+/** @typedef {{ proven: boolean, stated?: number, checks?: number, coverage?: number | null, oldCoverage?: number | null, width?: number | null, score?: number | null, oldWidth?: number | null, level?: number }} Band */
+/** @typedef {{ bias: number, micro: number, queue: number, spreadXcall: number, volXcall: number, buildup: number, setupLean: number }} Weights */

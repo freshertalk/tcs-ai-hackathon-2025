@@ -45,28 +45,25 @@ const TIX = Object.fromEntries(TARGETS.map((t, i) => [t, i]));
 const DIRECTIONAL = ["c15", "c45", "cD"];
 const SOFT = ["oi", "setup", "world", "preImb", "book"];
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const msOf = (t) => {
+const { num, r2, r3, clamp } = require("../figures");
+const msOf = (/** @type {number} */ t) => {
   if (num(t)) return t;
   const x = String(t || "").replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
   return Date.parse(/[+-]\d{2}:\d{2}$|Z$/.test(x) ? x : `${x}+05:30`);
 };
-const minOf = (t) => {
+const minOf = (/** @type {number} */ t) => {
   const d = new Date(msOf(t) + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 /** The 5-minute slot of a bar from 9:15 (0 = 9:15 – 9:20). */
-const slotOf = (t) => Math.round((minOf(t) - OPEN_MIN) / 5);
-function median(a) {
+const slotOf = (/** @type {number} */ t) => Math.round((minOf(t) - OPEN_MIN) / 5);
+function median(/** @type {number[]} */ a) {
   const s = a.filter(num).sort((x, y) => x - y);
   if (!s.length) return null;
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
-function quantile(sorted, q) {
+function quantile(/** @type {number[]} */ sorted, /** @type {number} */ q) {
   if (!sorted.length) return null;
   const i = clamp((sorted.length - 1) * q, 0, sorted.length - 1);
   const lo = Math.floor(i);
@@ -80,7 +77,7 @@ function quantile(sorted, q) {
  * A session's day bar, and what the morning model needs from its 5-minute bars.
  * @param bars  that session's 5-minute bars in time order ({ t, o, h, l, c, v })
  */
-function daySummary(date, bars) {
+function daySummary(/** @type {string} */ date, /** @type {Bar[]} */ bars) {
   const n = bars.length;
   let h = -Infinity;
   let l = Infinity;
@@ -90,7 +87,7 @@ function daySummary(date, bars) {
     if (b.l < l) l = b.l;
     v += b.v || 0;
   }
-  const firstVol = [];
+  /** @type {number[]} */ const firstVol = [];
   let cum = 0;
   for (let i = 0; i < WIN - 1; i += 1) {
     cum += bars[i] ? bars[i].v || 0 : 0;
@@ -100,14 +97,14 @@ function daySummary(date, bars) {
 }
 
 /** A daily candle as a summary (no intraday detail: the last hour and the first minutes' volume are unknown). */
-const fromCandle = (c) => ({ date: String(c.t).slice(0, 10), o: c.o, h: c.h, l: c.l, c: c.c, v: c.v || 0, lastHour: null, firstVol: null });
+const fromCandle = (/** @type {DayBar} */ c) => ({ date: String(c.t).slice(0, 10), o: c.o, h: c.h, l: c.l, c: c.c, v: c.v || 0, lastHour: null, firstVol: null });
 
 /**
  * What the previous sessions say, in the stock's own units.
  * @param prior  the sessions before the one forecast, oldest first (daySummary or fromCandle), at least 21
- * @returns { atr, prevClose, atrPct, x: { …DAILY }, firstVolAvg: [5] | null } | null
+ * Returns { atr, prevClose, atrPct, x: { …DAILY }, firstVolAvg: [5] | null } | null
  */
-function contextOf(prior) {
+function contextOf(/** @type {PriorRow[]} */ prior) {
   const n = prior ? prior.length : 0;
   if (n < MIN_PRIOR) return null;
   const last = prior[n - 1];
@@ -167,10 +164,10 @@ function contextOf(prior) {
  * @param last       the price now (from 9:15); the last finished bar's close when not given
  * @param mktMvPct   the market's move since its open, %
  */
-function featuresOf(ctx, { open, mktGapPct = 0, k = 0, bars = [], last = null, mktMvPct = 0 } = {}) {
+function featuresOf(/** @type {ContextOfOut} */ ctx, /** @type {{ open: number, mktGapPct?: number, k?: number, bars?: Bar[], last?: number | null, mktMvPct?: number }} */ { open, mktGapPct = 0, k = 0, bars = [], last = null, mktMvPct = 0 } = {}) {
   const x = new Float64Array(F);
   const a = ctx.atr;
-  const set = (name, v) => {
+  const set = (/** @type {string} */ name, /** @type {number} */ v) => {
     x[IDX[name]] = clamp(num(v) ? v : 0, -CLIP_X, CLIP_X * (name === "atrPct" ? 2 : 1));
   };
   for (const name of DAILY) set(name, ctx.x[name]);
@@ -215,7 +212,7 @@ function featuresOf(ctx, { open, mktGapPct = 0, k = 0, bars = [], last = null, m
  * @param bars  the whole session's 5-minute bars, slot-aligned from 9:15 (the first six must be there)
  * @returns Float64Array in TARGETS order, ATR units
  */
-function targetsOf(bars, k, L, atr) {
+function targetsOf(/** @type {Bar[]} */ bars, /** @type {number} */ k, /** @type {number} */ L, /** @type {number} */ atr) {
   const y = new Float64Array(T);
   const n = bars.length;
   let u = -Infinity;
@@ -230,7 +227,7 @@ function targetsOf(bars, k, L, atr) {
     U = Math.max(U, bars[i].h);
     D = Math.min(D, bars[i].l);
   }
-  const put = (t, v) => {
+  const put = (/** @type {string} */ t, /** @type {number} */ v) => {
     y[TIX[t]] = clamp(v / atr, -CLIP_Y, CLIP_Y);
   };
   put("c15", bars[Math.min(k + 2, n - 1)].c - L);
@@ -244,7 +241,7 @@ function targetsOf(bars, k, L, atr) {
 }
 
 /** True when the session's first six bars are the slots 9:15 … 9:40 in order (no gap in the opening half-hour). */
-function alignedOpening(bars) {
+function alignedOpening(/** @type {Bar[]} */ bars) {
   if (!bars || bars.length < WIN + 6) return false;
   for (let i = 0; i < WIN; i += 1) if (slotOf(bars[i].t) !== i) return false;
   return true;
@@ -258,11 +255,11 @@ function alignedOpening(bars) {
  * @param symbols   the stocks
  * @param barsOf    (symbol) => that stock's stored 5-minute bars (ms times)
  * @param sessions  (bars) => Map date → bars (whole sessions)
- * @returns { k: [{ X: Float32Array, Y: Float32Array, D: Int32Array }], n, dates: [..] (sorted), stocks }
+ * Returns { k: [{ X: Float32Array, Y: Float32Array, D: Int32Array }], n, dates: [..] (sorted), stocks }
  */
-function rowsFrom(symbols, barsOf, sessions) {
+function rowsFrom(/** @type {string[]} */ symbols, /** @type {(s: string) => Bar[]} */ barsOf, /** @type {(bars: Bar[]) => Map<string, Bar[]>} */ sessions) {
   // pass 1: each morning's gap and move for the market (the middle of every stock's)
-  const perDate = new Map(); // date → { gaps: [], mv: [[] × 5] }
+  /** @type {Map<string, { gaps: number[], mv: number[][] }>} */ const perDate = new Map(); // date → { gaps: [], mv: [[] × 5] }
   let count = 0;
   let stocks = 0;
   for (const s of symbols) {
@@ -319,7 +316,7 @@ function rowsFrom(symbols, barsOf, sessions) {
 /* ------------------------------------------------------------------------------------------------ ridge */
 
 /** Solves A w = b for a small symmetric positive-definite A (Cholesky). A is n×n row-major. */
-function solve(A, b, n) {
+function solve(/** @type {Float64Array} */ A, /** @type {Float64Array} */ b, /** @type {number} */ n) {
   const L = new Float64Array(n * n);
   for (let i = 0; i < n; i += 1) {
     for (let j = 0; j <= i; j += 1) {
@@ -346,9 +343,9 @@ function solve(A, b, n) {
 
 /**
  * Ridge for every target at once on the rows `take(i)` says yes to.
- * @returns { mean, sd, w: [T][F] (on the standardised inputs), b: [T] }
+ * Returns { mean, sd, w: [T][F] (on the standardised inputs), b: [T] }
  */
-function fit(block, take, lambda = 30) {
+function fit(/** @type {RowsFromKRow} */ block, /** @type {(i: number) => boolean} */ take, /** @type {number} */ lambda = 30) {
   const { X, Y, D } = block;
   const n = D.length;
   const mean = new Float64Array(F);
@@ -393,7 +390,7 @@ function fit(block, take, lambda = 30) {
 }
 
 /** A fitted block's prediction for one target from raw inputs. */
-function apply(p, x, t) {
+function apply(/** @type {FitOut} */ p, /** @type {Float64Array} */ x, /** @type {number} */ t) {
   let s = p.b[t];
   const w = p.w[t];
   for (let f = 0; f < F; f += 1) if (p.sd[f] > 1e-9) s += w[f] * ((x[f] - p.mean[f]) / p.sd[f]);
@@ -407,22 +404,22 @@ function apply(p, x, t) {
  * fifth (the record shown), then the fit on everything that is used.
  * @returns the model document, or null when there are too few sessions
  */
-function train(rows, { valShare = 0.2, minSessions = 60, now = Date.now() } = {}) {
+function train(/** @type {RowsFromOut} */ rows, /** @type {{ valShare?: number, minSessions?: number, now?: number }} */ { valShare = 0.2, minSessions = 60, now = Date.now() } = {}) {
   const nd = rows.dates.length;
   if (rows.n < 500 || nd < minSessions) return null;
   const cut = Math.floor(nd * (1 - valShare)); // date index where the test sessions begin
-  const perK = [];
+  /** @type {PerKRow[]} */ const perK = [];
   for (let k = 0; k < CHECKS; k += 1) {
     const block = rows.k[k];
     const old = fit(block, (i) => block.D[i] < cut);
     const all = fit(block, () => true);
     if (!old || !all) return null;
-    const stats = {};
+    /** @type {Record<string, C15>} */ const stats = {};
     const resid = TARGETS.map(() => []);
     const preds = TARGETS.map(() => []);
     const ys = TARGETS.map(() => []);
     const x = new Float64Array(F);
-    const sessions = new Set();
+    /** @type {Set<number>} */ const sessions = new Set();
     for (let i = 0; i < block.D.length; i += 1) {
       if (block.D[i] < cut) continue;
       sessions.add(block.D[i]);
@@ -477,12 +474,12 @@ function train(rows, { valShare = 0.2, minSessions = 60, now = Date.now() } = {}
 
 /**
  * How often the price really rose, by how strongly the call leaned: six bins of the test calls, sorted by the prediction.
- * @returns [[from, to, ups, n], …]
+ * Returns [[from, to, ups, n], …]
  */
-function calibrate(preds, ys, bins = 6) {
+function calibrate(/** @type {number[]} */ preds, /** @type {number[]} */ ys, /** @type {number} */ bins = 6) {
   const pairs = preds.map((p, i) => [p, ys[i]]).filter((x) => x[1] !== 0).sort((a, b) => a[0] - b[0]);
   if (pairs.length < bins * 30) return [];
-  const out = [];
+  /** @type {number[][]} */ const out = [];
   for (let b = 0; b < bins; b += 1) {
     const part = pairs.slice(Math.floor((pairs.length * b) / bins), Math.floor((pairs.length * (b + 1)) / bins));
     out.push([r3(part[0][0]), r3(part[part.length - 1][0]), part.filter((x) => x[1] > 0).length, part.length]);
@@ -491,7 +488,7 @@ function calibrate(preds, ys, bins = 6) {
 }
 
 /** The measured chance of a rise for a prediction, from the bin it falls in (shrunk a little toward even). */
-function probUp(cal, pred) {
+function probUp(/** @type {number[][]} */ cal, /** @type {number} */ pred) {
   if (!Array.isArray(cal) || !cal.length || !num(pred)) return null;
   let bin = cal[0];
   for (const c of cal) if (pred >= c[0]) bin = c;
@@ -500,14 +497,14 @@ function probUp(cal, pred) {
 }
 
 /** The model's numbers for one call: every target, the band of the 9:45 price, and the chances of a rise. */
-function predict(model, k, x, soft = null) {
+function predict(/** @type {Model} */ model, /** @type {number} */ k, /** @type {Float64Array} */ x, /** @type {SoftOut | null} */ soft = null) {
   const pk = model.perK[clamp(k, 0, CHECKS - 1)];
-  const y = {};
+  /** @type {Record<string, number>} */ const y = {};
   TARGETS.forEach((name, t) => {
     y[name] = apply(pk.fit, x, t);
   });
   // the learned correction from the readings with no stored history, where it has proved itself
-  const corr = { c45: 0, cD: 0 };
+  /** @type {Record<string, number>} */ const corr = { c45: 0, cD: 0 };
   if (soft && model.soft) {
     for (const t of ["c45", "cD"]) {
       const s = model.soft[t];
@@ -540,18 +537,18 @@ function predict(model, k, x, soft = null) {
  * other half better, both ways round, by at least 2%.
  * @param recs  scored calls: [{ date, soft: {…}, pred: { c45, cD }, y: { c45, cD } }]
  */
-function softFrom(recs, { minSessions = 10, minRecs = 100, lambda = 25 } = {}) {
-  const out = {};
+function softFrom(/** @type {unknown[]} */ recs, /** @type {{ minSessions?: number, minRecs?: number, lambda?: number }} */ { minSessions = 10, minRecs = 100, lambda = 25 } = {}) {
+  /** @type {Record<string, Out>} */ const out = {};
   for (const t of ["c45", "cD"]) {
     const rows = recs.filter((r) => r.soft && r.pred && r.y && num(r.pred[t]) && num(r.y[t]));
     const dates = [...new Set(rows.map((r) => r.date))].sort();
-    const base = { on: false, n: rows.length, sessions: dates.length, w: SOFT.map(() => 0), gain: null };
+    /** @type {Out} */ const base = { on: false, n: rows.length, sessions: dates.length, w: SOFT.map(() => 0), gain: null };
     if (rows.length < minRecs || dates.length < minSessions) {
       out[t] = { ...base, why: `${dates.length} of ${minSessions} sessions and ${rows.length} of ${minRecs} scored calls so far` };
       continue;
     }
     const parity = new Map(dates.map((d, i) => [d, i % 2]));
-    const fitOn = (part) => {
+    const fitOn = (/** @type {PartRow[]} */ part) => {
       const A = new Float64Array(SOFT.length * SOFT.length);
       const b = new Float64Array(SOFT.length);
       for (const r of part) {
@@ -565,7 +562,7 @@ function softFrom(recs, { minSessions = 10, minRecs = 100, lambda = 25 } = {}) {
       for (let i = 0; i < SOFT.length; i += 1) A[i * SOFT.length + i] += lambda;
       return Array.from(solve(A, b, SOFT.length));
     };
-    const errOf = (part, w) => {
+    const errOf = (/** @type {PartRow[]} */ part, /** @type {number[]} */ w) => {
       let before = 0;
       let after = 0;
       for (const r of part) {
@@ -592,10 +589,10 @@ function softFrom(recs, { minSessions = 10, minRecs = 100, lambda = 25 } = {}) {
  * What this stock's own recent sessions say about its first half-hour and its day — measured medians in ATR units — used
  * while the pooled model has not learned (no stored history). @param sums daySummary-like rows with their bars
  */
-function ownHabits(sessionsWithBars, atr) {
+function ownHabits(/** @type {unknown[]} */ sessionsWithBars, /** @type {number} */ atr) {
   const rows = sessionsWithBars.filter((x) => alignedOpening(x.bars));
   if (rows.length < 8 || !(atr > 0)) return null;
-  const pick = (f) => median(rows.map(f));
+  const pick = (/** @type {unknown} */ f) => median(rows.map(f));
   return {
     n: rows.length,
     u45: pick((x) => (Math.max(...x.bars.slice(0, WIN).map((b) => b.h)) - x.bars[0].o) / atr),
@@ -607,11 +604,11 @@ function ownHabits(sessionsWithBars, atr) {
 
 /**
  * A lean from fixed votes, for when the model has not learned. No chance is given: there is no measured record behind it.
- * @returns { score −1…+1, side "up" | "down" | "none", votes: [{ name, vote, weight, why }] }
+ * Returns { score −1…+1, side "up" | "down" | "none", votes: [{ name, vote, weight, why }] }
  */
-function ruleLean({ x, soft = {}, k = 0 }) {
-  const votes = [];
-  const add = (name, weight, v, why) => {
+function ruleLean(/** @type {{ x: Float64Array, soft?: SoftOut, k?: number }} */ { x, soft = {}, k = 0 }) {
+  /** @type {Shape[]} */ const votes = [];
+  const add = /** @param {string} name @param {number} weight @param {number | undefined} v @param {string} why */ (name, weight, v, why) => {
     if (num(v) && v !== 0) votes.push({ name, weight, vote: r2(clamp(v, -1, 1)), why });
   };
   add("Market gap", 1, x[IDX.mktGap] / 0.5, "the market's expected or real gap");
@@ -627,20 +624,20 @@ function ruleLean({ x, soft = {}, k = 0 }) {
     add("Market since its open", 1, x[IDX.mktMv] / 0.3, "the Nifty's move since the open");
     add("Order book", 0.6, soft.book, "buyers against sellers waiting");
   }
-  const wsum = votes.reduce((s, v) => s + v.weight, 0);
-  const score = wsum ? votes.reduce((s, v) => s + v.vote * v.weight, 0) / Math.max(wsum, 4) : 0;
+  const wsum = votes.reduce((/** @type {number} */ s, /** @type {Shape} */ v) => s + v.weight, 0);
+  const score = wsum ? votes.reduce((/** @type {number} */ s, /** @type {Shape} */ v) => s + v.vote * v.weight, 0) / Math.max(wsum, 4) : 0;
   return { score: r2(score), side: score >= 0.2 ? "up" : score <= -0.2 ? "down" : "none", votes };
 }
 
 /** Plain words for the inputs that pushed a model call most (standardised input × weight on the 9:45 target). */
-function driversOf(model, k, x, top = 5) {
+function driversOf(/** @type {Model} */ model, /** @type {number} */ k, /** @type {Float64Array} */ x, /** @type {number} */ top = 5) {
   const p = model.perK[clamp(k, 0, CHECKS - 1)].fit;
   const t = TIX.c45;
   const rows = FEATURES.map((name, f) => ({ name, push: p.sd[f] > 1e-9 ? p.w[t][f] * ((x[f] - p.mean[f]) / p.sd[f]) : 0 })).filter((r) => Math.abs(r.push) >= 0.005);
   return rows.sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, top).map((r) => ({ name: r.name, label: LABELS[r.name] || r.name, push: r3(r.push), side: r.push > 0 ? "up" : "down" }));
 }
 
-const LABELS = {
+/** @type {Record<string, string>} */ const LABELS = {
   atrPct: "How volatile the stock is",
   prevRet: "The last session's move",
   prevClv: "Where the last session closed in its range",
@@ -697,3 +694,24 @@ module.exports = {
   msOf,
   median,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../morning").SoftFitOut} SoftFitOut */
+/** @typedef {import("../morning").SoftOut} SoftOut */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number, lastHour: number, firstVol: number[] }} PriorRow */
+/** @typedef {NonNullable<ReturnType<typeof contextOf>>} ContextOfOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof rowsFrom>>["k"]>[number]} RowsFromKRow */
+/** @typedef {NonNullable<ReturnType<typeof fit>>} FitOut */
+/** @typedef {NonNullable<ReturnType<typeof rowsFrom>>} RowsFromOut */
+/** @typedef {{ version: number, features: string[], targets: string[], trainedAt: string, trainedTo: string, from: string, sessions: number, testFrom: string, testSessions: number, rows: number, stocks: number, perK: PerKRow[], soft: SoftFitOut }} Model */
+/** @typedef {{ k: number, fit: FitOut, test: { sessions: number }, stats: Stats }} PerKRow */
+/** @typedef {{ c15: C15, c45: C15, u45: C15, d45: C15, cD: C15, uD: C15, dD: C15 }} Stats */
+/** @typedef {{ n: number, mae: number, base: number, skill: number, q15: number, q85: number, dir?: Dir, cal?: number[][] }} C15 */
+/** @typedef {{ called: number, hit: number, rate: number | null, share: number }} Dir */
+/** @typedef {{ date: string, soft: { oi: number }, pred: { c45: number, cD: number }, y: { c45: number, cD: number } }} PartRow */
+/** @typedef {{ name: string, weight: number, vote: number, why: string }} Shape */
+/** @typedef {{ on: boolean, n: number, sessions: number, w: number[], gain: number | null, why?: string }} Out */
+/** @typedef {NonNullable<ReturnType<typeof daySummary>> & { official?: number }} DaySummaryOut */
+/** @typedef {NonNullable<ReturnType<typeof driversOf>>[number]} DriversOfRow */

@@ -34,8 +34,8 @@ const STALE_MS = 48 * 3600000;
 // jobs that download history before they learn (the forecaster's evening learning tops the NIFTY 100 store up first)
 const DOWNLOAD_IDS = ["horizon-learn"];
 
-const iso = (ms) => new Date(ms).toISOString();
-const ended = (r) => Boolean(r && r.endedAt && (!r.startedAt || Date.parse(r.endedAt) >= Date.parse(r.startedAt)));
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+const ended = (/** @type {Shape} */ r) => Boolean(r && r.endedAt && (!r.startedAt || Date.parse(r.endedAt) >= Date.parse(r.startedAt)));
 
 class TrainGuard {
   /**
@@ -44,7 +44,7 @@ class TrainGuard {
    * @param graceMs    how long after a start automatic training waits (5 minutes)
    * @param stoppedPlainly  (since ms) => true when the process that was running then was asked to stop with memory to spare
    */
-  constructor({ docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console, hold = null, downloadHold = null, downloadIds = DOWNLOAD_IDS, stoppedPlainly = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console, hold = null, downloadHold = null, downloadIds = DOWNLOAD_IDS, stoppedPlainly = null } = {}) {
     // 8 Dec 2026 (additive): the owner's hours (market/hours.js). hold(now) → why heavy work waits now ("" = it may run);
     // downloadHold(now) the same for the jobs in downloadIds, which download history first. None by default (tests, tools).
     this.hold = hold;
@@ -57,13 +57,13 @@ class TrainGuard {
     this.baseMs = baseMs;
     this.maxMs = maxMs;
     this.log = log;
-    this._live = new Set(); // ids running in THIS process (an unended record of one of these did not die)
-    this._told = new Set(); // ids whose "never finished" has been logged by this process
+    /** @type {Set<string>} */ this._live = new Set(); // ids running in THIS process (an unended record of one of these did not die)
+    /** @type {Set<string>} */ this._told = new Set(); // ids whose "never finished" has been logged by this process
     if (typeof stoppedPlainly === "function") this._excuse(stoppedPlainly);
   }
 
   /** At the start: a run the last process left unended because of a plain restart is closed as cut short, not taken for dead. */
-  _excuse(stoppedPlainly) {
+  _excuse(/** @type {unknown} */ stoppedPlainly) {
     try {
       for (const [id, r] of Object.entries(this._all())) {
         if (!r || !r.startedAt || ended(r) || (Number(r.cut) || 0) >= MAX_CUTS || !stoppedPlainly(Date.parse(r.startedAt))) continue;
@@ -79,7 +79,7 @@ class TrainGuard {
     const v = this.docs && typeof this.docs.read === "function" ? this.docs.read(NAME, null) : null;
     return v && typeof v === "object" ? v : {};
   }
-  _put(id, rec) {
+  _put(/** @type {string} */ id, /** @type {Shape} */ rec) {
     if (!this.docs || typeof this.docs.write !== "function") return;
     const all = this._all();
     all[id] = rec;
@@ -87,12 +87,12 @@ class TrainGuard {
   }
 
   /** The record of one job, or null. */
-  record(id) {
+  record(/** @type {string} */ id) {
     return this._all()[id] || null;
   }
 
   /** How long the pause is after `n` attempts in a row that never ended. */
-  pauseAfter(n) {
+  pauseAfter(/** @type {number} */ n) {
     return Math.min(this.maxMs, this.baseMs * 2 ** Math.max(0, n - 1));
   }
 
@@ -100,7 +100,7 @@ class TrainGuard {
    * "" when `id` may start now; otherwise why not, in plain words.
    * @param trigger  who asks: "you asked" (the owner, by hand) is never refused
    */
-  wait(id, trigger = "itself") {
+  wait(/** @type {string} */ id, /** @type {string} */ trigger = "itself") {
     if (MANUAL.has(String(trigger))) return "";
     const now = this.now();
     // the owner's hours: market hours are kept for the trading desk (a press is never held back)
@@ -124,7 +124,7 @@ class TrainGuard {
   }
 
   /** Record that `id` begins now. */
-  begin(id, trigger = "itself") {
+  begin(/** @type {string} */ id, /** @type {string} */ trigger = "itself") {
     const prev = this.record(id);
     // the one before began and never ended (and is not running here): one more stop in a row
     const lost = prev && prev.startedAt && !ended(prev) && !this._live.has(id);
@@ -136,14 +136,14 @@ class TrainGuard {
   }
 
   /** Record that `id` ended (well or with an error: either way the process lived through it). */
-  end(id, { ok = true, error = "" } = {}) {
+  end(/** @type {string} */ id, /** @type {{ ok?: boolean, error?: string }} */ { ok = true, error = "" } = {}) {
     this._live.delete(id);
     const prev = this.record(id) || {};
     this._put(id, { ...prev, endedAt: iso(this.now()), ok: Boolean(ok), error: String(error || "").slice(0, 200), died: 0, cut: 0 });
   }
 
   /** Wrap a running job: begun now, ended when the promise settles. Returns the same promise. */
-  track(id, trigger, promise) {
+  track(/** @type {string} */ id, /** @type {string} */ trigger, /** @type {Promise<unknown>} */ promise) {
     this.begin(id, trigger);
     return Promise.resolve(promise).then(
       (v) => {
@@ -178,7 +178,7 @@ class TrainGuard {
  * recorded begun/ended with track(). A duty already wrapped is left alone.
  */
 const HEAVY = { bench: "bench-run", "flow-learner": "flow-learn", "nowcast-learner": "nowcast-learn", "ten-night": "ten-night", "ten-groups": "ten-groups" };
-function guardHeavyDuties(duties, guard, kinds = HEAVY, trigger = "the supervisor") {
+function guardHeavyDuties(/** @type {Duty[]} */ duties, /** @type {TrainGuard} */ guard, /** @type {Record<string, string>} */ kinds = HEAVY, /** @type {string} */ trigger = "the supervisor") {
   if (!guard || !Array.isArray(duties)) return 0;
   let n = 0;
   for (const d of duties) {
@@ -200,3 +200,10 @@ function guardHeavyDuties(duties, guard, kinds = HEAVY, trigger = "the superviso
 }
 
 module.exports = { TrainGuard, NAME, BASE_MS, HEAVY, guardHeavyDuties };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ startedAt: string, endedAt: string | null, trigger?: string, ok?: boolean | null, error?: string, died?: number, cut?: number }} Shape */
+/** @typedef {{ docs: FileDocs, now?: () => number, startedAt?: number | null, graceMs?: number, baseMs?: number, maxMs?: number, log?: Log, hold?: ((now?: number) => string) | null, downloadHold?: ((now?: number) => string) | null, downloadIds?: string[], stoppedPlainly?: null }} ConstructorArgs */
+/** @typedef {{ id: string, run: () => Promise<string>, waitFor?: () => string, guarded?: string, name?: string, due?: () => unknown }} Duty */

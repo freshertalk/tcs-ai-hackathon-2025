@@ -4,20 +4,21 @@
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-const r2 = (x) => Math.round(x * 100) / 100;
+const { round2: r2 } = require("../figures");
 
 /**
  * @param bars daily candles, oldest first ({ t: "YYYY-MM-DD", c })
- * @returns { years: [{ year, months: [pct|null ×12], total }], months: [{ name, avg, median, up, n }], weekdays: [...], from, to }
+ * Returns { years: [{ year, months: [pct|null ×12], total }], months: [{ name, avg, median, up, n }], weekdays: [...], from, to }
+ * @returns {SeasonalityResult}
  */
-function seasonality(bars, { weekdayYears = 3 } = {}) {
+function seasonality(/** @type {{ t: string, c: number }[]} */ bars, /** @type {{ weekdayYears?: number }} */ { weekdayYears = 3 } = {}) {
   const clean = (bars || []).filter((b) => b && /^\d{4}-\d{2}-\d{2}$/.test(b.t) && b.c > 0);
   if (clean.length < 60) return { available: false, reason: "Seasonality needs at least about three months of daily history." };
   // the last close of every month
-  const lastOf = new Map();
+  /** @type {Map<string, number>} */ const lastOf = new Map();
   for (const b of clean) lastOf.set(b.t.slice(0, 7), b.c);
   const keys = [...lastOf.keys()];
-  const byYear = new Map();
+  /** @type {Map<number, (number | null)[]>} */ const byYear = new Map();
   for (let i = 1; i < keys.length; i += 1) {
     const [y, m] = keys[i].split("-").map(Number);
     const prev = lastOf.get(keys[i - 1]);
@@ -63,3 +64,7 @@ function seasonality(bars, { weekdayYears = 3 } = {}) {
 }
 
 module.exports = { seasonality, MONTHS, WEEKDAYS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ available: boolean, from?: string, to?: string, running?: string, years?: ({ year: number, months: (number | null)[], total: number })[], months?: Month[], weekdays?: Month[], weekdaySince?: string, reason?: string }} SeasonalityResult */
+/** @typedef {{ name: string, n: number, avg: number, median?: number, up: number }} Month */

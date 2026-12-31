@@ -19,9 +19,8 @@ const MIN_EVENTS = 30; // results sessions before anything is said
 const LAST_MIN = 915; // 3:15 PM: results filed later are first traded on the next session
 const MIN_GAP = 0.1; // % an open must be from the last close to count as having opened one way
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => Math.round(x * 100) / 100;
-const median = (list) => {
+const { num, round2: r2 } = require("../figures");
+const median = (/** @type {number[]} */ list) => {
   const a = [...list].sort((x, y) => x - y);
   return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
 };
@@ -32,7 +31,7 @@ const empty = () => ({ v: VERSION, days: {} });
  * @param items server/filings.js items: { kind, sym, at (ms) }   @param now ms, to drop what is older than five years
  * @returns how many results days are new
  */
-function note(ledger, items, now = null) {
+function note(/** @type {EmptyOut} */ ledger, /** @type {Item[]} */ items, /** @type {number | null} */ now = null) {
   if (!ledger.days || ledger.v !== VERSION) Object.assign(ledger, empty());
   let added = 0;
   for (const i of items || []) {
@@ -55,7 +54,7 @@ function note(ledger, items, now = null) {
 }
 
 /** The index of the session that first traded on results filed on `day` at `min`: that day's when filed by 3:15 PM, else the next one's; −1 when it is not in `bars`. */
-function sessionAt(bars, day, min) {
+function sessionAt(/** @type {Bar[]} */ bars, /** @type {string} */ day, /** @type {number} */ min) {
   for (let i = 0; i < bars.length; i += 1) {
     if (bars[i].date < day) continue;
     if (bars[i].date === day && num(min) && min > LAST_MIN) continue;
@@ -66,16 +65,17 @@ function sessionAt(bars, day, min) {
 
 /**
  * @param daysOf (symbol) => [{ date, o, h, l, c }] oldest first, or null when the desk keeps no daily bars of it
- * @returns { events, stocks, sessions, rangeX, gapX, withGap: { n, pct }, word: "too early" | "measured", text }
+ * Returns { events, stocks, sessions, rangeX, gapX, withGap: { n, pct }, word: "too early" | "measured", text }
+ * @returns {Measured}
  */
-function measure(ledger, daysOf) {
-  const rows = [];
-  const stocks = new Set();
-  const dates = new Set();
+function measure(/** @type {EmptyOut} */ ledger, /** @type {() => unknown} */ daysOf) {
+  /** @type {({ rangeX: number, gapX: number | null, with: boolean | null })[]} */ const rows = [];
+  /** @type {Set<string>} */ const stocks = new Set();
+  /** @type {Set<string>} */ const dates = new Set();
   for (const [sym, days] of Object.entries((ledger && ledger.days) || {})) {
     const bars = daysOf(sym);
     if (!Array.isArray(bars) || bars.length <= USUAL) continue;
-    const seen = new Set(); // results on a Saturday and a correction on the Monday are one session
+    /** @type {Set<number>} */ const seen = new Set(); // results on a Saturday and a correction on the Monday are one session
     for (const [day, min] of Object.entries(days)) {
       const i = sessionAt(bars, day, min);
       if (i < USUAL + 1 || seen.has(i)) continue;
@@ -112,3 +112,10 @@ function measure(ledger, daysOf) {
 }
 
 module.exports = { VERSION, LAST_MIN, empty, note, sessionAt, measure };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof measure>>} MeasureOut */
+/** @typedef {{ events: number, needed: number, stocks: number, sessions: number, rangeX: number | null, gapX: number | null, withGap: { n: number, pct: number } | null, word: string, text: string }} Measured */
+/** @typedef {NonNullable<ReturnType<typeof empty>> & { measured?: Measured, measuredOn?: string }} EmptyOut */
+/** @typedef {{ key: string, kind: string, company: string, sym: string, title: string, text: string, link: string, at: number, day: string, seenAt: number, side?: string, value?: number }} Item */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number }} Bar */

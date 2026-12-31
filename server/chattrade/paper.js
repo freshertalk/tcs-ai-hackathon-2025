@@ -9,12 +9,11 @@
 
 const IST = 5.5 * 3600000;
 const DOC = "chattrade/paper.json";
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const r2 = (x) => Math.round(x * 100) / 100;
+const { istDate, round2: r2 } = require("../figures");
 const OPEN = new Set(["OPEN", "TRIGGER PENDING"]);
 
 class PaperError extends Error {
-  constructor(message, code = "paper_refused", status = 422) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "paper_refused", /** @type {number} */ status = 422) {
     super(message);
     this.code = code;
     this.status = status;
@@ -28,14 +27,14 @@ class PaperBook {
    * @param capital   () → the paper account's margin in rupees
    * @param onUpdate  (update) → called on every order change, like Zerodha's order stream
    */
-  constructor({ docs, quotes, leverage = async () => null, capital = () => 500000, now = () => Date.now(), onUpdate = () => {} }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, quotes, leverage = async () => null, capital = () => 500000, now = () => Date.now(), onUpdate = () => {} }) {
     this.docs = docs;
     this.quotes = quotes;
     this.leverage = leverage;
     this.capital = capital;
     this.now = now;
     this.onUpdate = onUpdate;
-    this.s = (docs && docs.read(DOC, null)) || null;
+    /** @type {Book | null} */ this.s = (docs && docs.read(DOC, null)) || null;
   }
 
   async _day() {
@@ -53,17 +52,17 @@ class PaperBook {
     if (this.docs) this.docs.write(DOC, this.s);
   }
 
-  async _quote(symbol) {
+  async _quote(/** @type {string} */ symbol) {
     const q = (await this.quotes([symbol]))[symbol];
     if (!q || !(q.last > 0)) throw new PaperError(`No live price for ${symbol} just now, so the simulated order cannot be filled. Try again in a moment.`, "no_price", 503);
     return q;
   }
 
-  _shape(o) {
+  _shape(/** @type {PaperOrder} */ o) {
     return { id: o.id, parentId: null, status: o.status, message: o.message || "", variety: o.variety, exchange: "NSE", symbol: o.symbol, side: o.side, type: o.type, product: "MIS", validity: "DAY", quantity: o.quantity, pending: o.status === "COMPLETE" || o.status === "CANCELLED" || o.status === "REJECTED" ? 0 : o.quantity - o.filled, filled: o.filled, cancelled: o.status === "CANCELLED" ? o.quantity - o.filled : 0, price: o.price || 0, trigger: o.trigger || 0, average: o.average || 0, tag: o.tag || "", placedAt: o.placedAt, simulated: true };
   }
 
-  _emit(o) {
+  _emit(/** @type {PaperOrder} */ o) {
     try {
       this.onUpdate({ at: new Date(this.now()).toISOString(), id: o.id, status: o.status, symbol: o.symbol, side: o.side, filled: o.filled, quantity: o.quantity, average: o.average || 0, message: o.message || "", simulated: true });
     } catch (_) {
@@ -72,8 +71,8 @@ class PaperBook {
   }
 
   /** Apply a fill to the position (netting, as Zerodha shows an intraday position). */
-  _fill(o, qty, px) {
-    const s = this.s;
+  _fill(/** @type {PaperOrder} */ o, /** @type {number} */ qty, /** @type {number} */ px) {
+    const s = /** @type {Book} */ (this.s); // read by _day before any order is touched
     const p = s.pos[o.symbol] || (s.pos[o.symbol] = { symbol: o.symbol, qty: 0, avg: 0, realised: 0, buyQty: 0, sellQty: 0, last: px });
     const signed = o.side === "BUY" ? qty : -qty;
     if (o.side === "BUY") p.buyQty += qty;
@@ -105,13 +104,14 @@ class PaperBook {
    * smaller or withdrawn, stops and targets each on their own, so a stop and a target can rest side by side and neither opens a
    * position the other way. An order that opens a position is never touched.
    */
-  _trim(symbol, filling = null) {
-    const p = this.s.pos[symbol];
+  _trim(/** @type {string} */ symbol, /** @type {PaperOrder | null} */ filling = null) {
+    const s = /** @type {Book} */ (this.s);
+    const p = s.pos[symbol];
     const held = p ? p.qty : 0;
-    const closers = this.s.orders.filter((x) => x !== filling && x.closes && x.symbol === symbol && OPEN.has(x.status));
+    const closers = s.orders.filter((/** @type {PaperOrder} */ x) => x !== filling && x.closes && x.symbol === symbol && OPEN.has(x.status));
     for (const stops of [true, false]) {
       let room = Math.abs(held);
-      for (const x of closers.filter((y) => /^SL/.test(y.type) === stops)) {
+      for (const x of closers.filter((/** @type {PaperOrder} */ y) => /^SL/.test(y.type) === stops)) {
         const pending = x.quantity - x.filled;
         const mine = held > 0 ? x.side === "SELL" : held < 0 ? x.side === "BUY" : false;
         const keep = mine ? Math.min(pending, room) : 0;
@@ -128,7 +128,7 @@ class PaperBook {
     }
   }
 
-  _try(o, q) {
+  _try(/** @type {PaperOrder} */ o, /** @type {Quote} */ q) {
     const bid = q.depth && q.depth.b && q.depth.b[0] && q.depth.b[0][0] > 0 ? q.depth.b[0][0] : q.last;
     const ask = q.depth && q.depth.a && q.depth.a[0] && q.depth.a[0][0] > 0 ? q.depth.a[0][0] : q.last;
     const buy = o.side === "BUY";
@@ -156,7 +156,7 @@ class PaperBook {
   async positions() {
     const s = await this._day();
     const syms = Object.keys(s.pos);
-    let qs = {};
+    /** @type {Record<string, Quote>} */ let qs = {};
     if (syms.length) {
       try {
         qs = await this.quotes(syms);
@@ -173,7 +173,7 @@ class PaperBook {
 
   async orders() {
     const s = await this._day();
-    return s.orders.map((o) => this._shape(o));
+    return s.orders.map((/** @type {PaperOrder} */ o) => this._shape(o));
   }
 
   async funds() {
@@ -192,8 +192,8 @@ class PaperBook {
 
   /* ------------------------------------------------------------------ writes */
 
-  /** @param o { symbol, side, type, quantity, price, trigger, variety, icebergLegs, tag, opening, reduceOnly } */
-  async place(o) {
+  /** @param o - { symbol, side, type, quantity, price, trigger, variety, icebergLegs, tag, opening, reduceOnly } */
+  async place(/** @type {Ask} */ o) {
     const s = await this._day();
     // 6 Dec 2026 (the in-depth review): as at Zerodha, a reduce-only order (a stop after a fill) goes only while it still closes
     // what is held — never into a position the other way
@@ -201,7 +201,7 @@ class PaperBook {
       const p = s.pos[o.symbol];
       const held = p ? p.qty : 0;
       // as at Zerodha, what other stops already cover is counted (1 Jan 2027)
-      const covered = s.orders.filter((x) => x.symbol === o.symbol && x.side === o.side && OPEN.has(x.status) && /^SL/.test(x.type)).reduce((n, x) => n + x.quantity - x.filled, 0);
+      const covered = s.orders.filter((/** @type {PaperOrder} */ x) => x.symbol === o.symbol && x.side === o.side && OPEN.has(x.status) && /^SL/.test(x.type)).reduce((/** @type {number} */ n, /** @type {PaperOrder} */ x) => n + x.quantity - x.filled, 0);
       if (!((held > 0 && o.side === "SELL") || (held < 0 && o.side === "BUY")) || Number(o.quantity) + covered > Math.abs(held)) {
         throw new PaperError(`Not sent: this ${o.type} ${o.side} ${o.quantity} ${o.symbol} would no longer close anything — ${held ? `${Math.abs(held)} are held ${held > 0 ? "long" : "short"}` : "the position is closed"} (simulated).`, "would_open", 409);
       }
@@ -209,7 +209,8 @@ class PaperBook {
     const q = await this._quote(o.symbol);
     s.seq += 1;
     const ord = { id: `P${String(s.seq).padStart(9, "0")}`, symbol: o.symbol, side: o.side, type: o.type, quantity: o.quantity, price: o.price || 0, trigger: o.trigger || 0, variety: o.variety || "regular", tag: o.tag || "", ...(o.closes || o.reduceOnly ? { closes: true } : {}), filled: 0, average: 0, status: o.type === "SL" || o.type === "SL-M" ? "TRIGGER PENDING" : "OPEN", message: "", placedAt: new Date(this.now()).toISOString() };
-    const band = q.lowerCircuit > 0 && q.upperCircuit > 0 ? [q.lowerCircuit, q.upperCircuit] : null;
+    const [low, high] = [q.lowerCircuit || 0, q.upperCircuit || 0];
+    const band = low > 0 && high > 0 ? [low, high] : null;
     const px = ord.price || ord.trigger || q.last;
     if (band && ((ord.price && (ord.price < band[0] || ord.price > band[1])) || (ord.trigger && (ord.trigger < band[0] || ord.trigger > band[1])))) {
       ord.status = "REJECTED";
@@ -230,9 +231,9 @@ class PaperBook {
     return { orderId: ord.id, simulated: true };
   }
 
-  async modify(id, { type, quantity, price, trigger }) {
+  async modify(/** @type {string} */ id, /** @type {{ type: string, quantity: number, price: number | null, trigger: number }} */ { type, quantity, price, trigger }) {
     const s = await this._day();
-    const o = s.orders.find((x) => x.id === id);
+    const o = s.orders.find((/** @type {PaperOrder} */ x) => x.id === id);
     if (!o) throw new PaperError("There is no such simulated order.", "unknown_order", 404);
     if (!OPEN.has(o.status)) throw new PaperError(`The simulated order is ${o.status}; it cannot be changed.`, "not_pending", 409);
     if (type) o.type = type;
@@ -251,9 +252,9 @@ class PaperBook {
     return { orderId: o.id, simulated: true };
   }
 
-  async cancel(id) {
+  async cancel(/** @type {string} */ id) {
     const s = await this._day();
-    const o = s.orders.find((x) => x.id === id);
+    const o = s.orders.find((/** @type {PaperOrder} */ x) => x.id === id);
     if (!o) throw new PaperError("There is no such simulated order.", "unknown_order", 404);
     if (!OPEN.has(o.status)) throw new PaperError(`The simulated order is ${o.status}; there is nothing to cancel.`, "not_pending", 409);
     o.status = "CANCELLED";
@@ -263,7 +264,7 @@ class PaperBook {
   }
 
   /** Close (part of) a simulated position at market or at a limit. */
-  async exit({ symbol, quantity, type = "MARKET", price = null, tag = "" }) {
+  async exit(/** @type {{ symbol: string, quantity?: number, type?: string, price?: number | null, tag?: string }} */ { symbol, quantity, type = "MARKET", price = null, tag = "" }) {
     const s = await this._day();
     const p = s.pos[symbol];
     if (!p || p.qty === 0) throw new PaperError(`There is no open simulated position in ${symbol}.`, "no_position", 409);
@@ -275,11 +276,11 @@ class PaperBook {
   /** One look at the market for every waiting simulated order. */
   async tick() {
     const s = await this._day();
-    const waiting = s.orders.filter((o) => OPEN.has(o.status));
+    const waiting = s.orders.filter((/** @type {PaperOrder} */ o) => OPEN.has(o.status));
     if (!waiting.length) return 0;
-    let qs = {};
+    /** @type {Record<string, Quote>} */ let qs = {};
     try {
-      qs = await this.quotes([...new Set(waiting.map((o) => o.symbol))]);
+      qs = await this.quotes([...new Set(waiting.map((/** @type {PaperOrder} */ o) => o.symbol))]);
     } catch (_) {
       return 0;
     }
@@ -298,10 +299,10 @@ class PaperBook {
   }
 
   /** Every waiting simulated order cancelled, every simulated position closed at market. */
-  async flatten(tag = "") {
+  async flatten(/** @type {string} */ tag = "") {
     const s = await this._day();
-    const out = [];
-    for (const o of s.orders.filter((x) => OPEN.has(x.status))) {
+    /** @type {OutRow[]} */ const out = [];
+    for (const o of s.orders.filter((/** @type {PaperOrder} */ x) => OPEN.has(x.status))) {
       o.status = "CANCELLED";
       this._emit(o);
       out.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: true });
@@ -319,8 +320,21 @@ class PaperBook {
   }
 
   hasWaiting() {
-    return Boolean(this.s && this.s.day === istDate(this.now()) && this.s.orders.some((o) => OPEN.has(o.status)));
+    return Boolean(this.s && this.s.day === istDate(this.now()) && this.s.orders.some((/** @type {PaperOrder} */ o) => OPEN.has(o.status)));
   }
 }
 
 module.exports = { PaperBook, PaperError };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {NonNullable<ReturnType<PaperBook["_shape"]>> & { exchangeId?: null, token?: number, exchangeAt?: null, placedBy?: string }} ShapeOut */
+/** @typedef {{ at: string, id: string, status: string, symbol: string, side: string, filled: number, quantity: number, average: number, message: string, simulated: boolean }} Update */
+/** @typedef {{ docs: FileDocs, quotes: (symbols: string[]) => Promise<Record<string, Quote>>, leverage?: (symbol: string) => Promise<number | null>, capital?: () => number, now?: () => number, onUpdate?: (u: Update) => unknown }} ConstructorArgs */
+/** @typedef {{ id: string, symbol: string, side: string, type: string, quantity: number, price: number, trigger: number, variety?: string, tag: string, filled: number, average: number, status: string, message?: string, placedAt?: string, closes?: boolean, triggered?: boolean, icebergLegs?: number | null, opening?: boolean, reduceOnly?: boolean }} PaperOrder */
+/** @typedef {{ token?: number | null, last: number, prevClose?: number | null, change?: number | null, changePct?: number | null, open?: number | null, high?: number | null, low?: number | null, volume?: number | null, avgPrice?: number | null, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, time?: string | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] }, asOf?: string }} Quote */
+/** @typedef {NonNullable<Awaited<ReturnType<PaperBook["positions"]>>>[number] & { token?: number, overnight?: number, multiplier?: number, close?: number, m2m?: number, buyPrice?: number, buyValue?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number }} Position */
+/** @typedef {{ kind: string, symbol: string, orderId?: string, ok: boolean, error?: string }} OutRow */
+/** @typedef {{ symbol: string, side: string, type: string, quantity: number, price?: number | null, trigger?: number | null, variety?: string, tag?: string, closes?: boolean, opening?: boolean, reduceOnly?: boolean, icebergLegs?: number | null }} Ask */
+/** @typedef {{ day: string, seq: number, orders: PaperOrder[], pos: Record<string, PaperPosition>, realised: number, closedOvernight?: { symbol: string, qty: number, at: number }[] }} Book */
+/** @typedef {{ symbol: string, qty: number, avg: number, last: number, realised: number, buyQty: number, sellQty: number }} PaperPosition */

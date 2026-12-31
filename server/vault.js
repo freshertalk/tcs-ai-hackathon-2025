@@ -31,15 +31,15 @@ const FILE_RE = /^drishtiai-backup-\d{4}-\d{2}-\d{2}-\d{6}\.ndjson\.gz$/;
 const NAME_RE = /^[a-z][a-z0-9_]{1,40}$/;
 const DOC_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,120}$/;
 const FORMAT = 1;
-const DEFAULTS = { auto: true, keep: 5 };
+/** @type {Record<string, boolean | number>} */ const DEFAULTS = { auto: true, keep: 5 };
 const STALE_MS = 20 * 3600000;
 const REHEARSE_MS = 6.5 * 86400000; // a backup is read through again about once a week
 
-const istStamp = (ms) => new Date(ms + IST).toISOString();
-const iso = (ms) => new Date(ms).toISOString();
+const istStamp = (/** @type {number} */ ms) => new Date(ms + IST).toISOString();
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 
 /** What each list is, in plain words, and where it belongs on the screen. */
-const LISTS = {
+/** @type {Record<string, { group: string, title: string, what: string }>} */ const LISTS = {
   loans: {
     group: "Other records",
     title: "Loan book",
@@ -156,7 +156,7 @@ const LISTS = {
     what: "What happened after each day's calls.",
   },
 };
-const DOCS = {
+/** @type {Record<string, { group: string, title: string, what: string }>} */ const DOCS = {
   "market/horizon-model.json": {
     group: "The learning brain",
     title: "15-minute forecaster: the model",
@@ -200,7 +200,7 @@ const PRIVATE_DOC = /(^|\/)db\.json$|\.key$|secret|^accounts\//i;
 
 /* ============================================================================ CSV */
 
-const cell = (v) => {
+const cell = (/** @type {unknown} */ v) => {
   if (v === null || v === undefined) return "";
   let s = typeof v === "object" ? JSON.stringify(v) : String(v);
   // text that a spreadsheet would run as a formula (=, +, -, @, tab, return first) is kept as text with a leading apostrophe;
@@ -210,7 +210,7 @@ const cell = (v) => {
 };
 
 /** An object as one flat row: nested objects become "a.b" columns, lists stay as JSON in one cell. */
-function flatten(obj, prefix = "", out = {}, depth = 0) {
+function flatten(/** @type {unknown} */ obj, /** @type {string} */ prefix = "", /** @type {unknown} */ out = {}, /** @type {number} */ depth = 0) {
   for (const [k, v] of Object.entries(obj || {})) {
     const key = prefix ? `${prefix}.${k}` : k;
     if (v && typeof v === "object" && !Array.isArray(v) && depth < 3) flatten(v, key, out, depth + 1);
@@ -220,10 +220,10 @@ function flatten(obj, prefix = "", out = {}, depth = 0) {
 }
 
 /** A list of records as a spreadsheet (at most 300 columns: the rest is in the JSON download). */
-function toCsv(items) {
+function toCsv(/** @type {unknown[]} */ items) {
   const rows = items.map((it) => flatten(it));
   const cols = [];
-  const seen = new Set();
+  /** @type {Set<string>} */ const seen = new Set();
   for (const r of rows) {
     for (const k of Object.keys(r)) {
       if (!seen.has(k) && cols.length < 300) {
@@ -238,7 +238,7 @@ function toCsv(items) {
 }
 
 /** One stock's stored bars as a spreadsheet. */
-function barsCsv(symbol, bars, header = true) {
+function barsCsv(/** @type {string} */ symbol, /** @type {unknown} */ bars, /** @type {unknown} */ header = true) {
   const out = header ? ["symbol,date,time,open,high,low,close,volume"] : [];
   for (const b of bars) {
     const t = istStamp(b.t);
@@ -249,8 +249,8 @@ function barsCsv(symbol, bars, header = true) {
 
 /* ============================================================================ the backup file */
 
-/** Write every record of a store to a compressed file of JSON lines. @returns { counts, bytes } */
-async function writeBackup(docs, file, { now = Date.now() } = {}) {
+/** Write every record of a store to a compressed file of JSON lines. Returns { counts, bytes } */
+async function writeBackup(/** @type {FileDocs} */ docs, /** @type {string} */ file, /** @type {{ now?: number }} */ { now = Date.now() } = {}) {
   const tmp = `${file}.tmp`;
   const gz = zlib.createGzip({ level: 6 });
   const sink = fs.createWriteStream(tmp, { mode: 0o600 });
@@ -261,8 +261,8 @@ async function writeBackup(docs, file, { now = Date.now() } = {}) {
   });
   broken.catch(() => {});
   gz.pipe(sink);
-  const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
-  const put = async (obj) => {
+  /** @type {Record<string, number>} */ const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
+  const put = async (/** @type {Obj} */ obj) => {
     if (!gz.write(`${JSON.stringify(obj)}\n`)) await Promise.race([once(gz, "drain"), broken]);
   };
   try {
@@ -295,7 +295,7 @@ async function writeBackup(docs, file, { now = Date.now() } = {}) {
   return { counts, bytes: fs.statSync(file).size };
 }
 
-async function eachLine(file, fn) {
+async function eachLine(/** @type {string} */ file, /** @type {(e: Obj) => void} */ fn) {
   const rl = readline.createInterface({
     input: fs.createReadStream(file).pipe(zlib.createGunzip()),
     crlfDelay: Infinity,
@@ -307,11 +307,11 @@ async function eachLine(file, fn) {
 }
 
 /** Read a backup through without changing anything: is it whole, and what is in it? */
-async function inspect(file) {
-  let meta = null;
-  let end = null;
-  const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
-  const names = {
+async function inspect(/** @type {string} */ file) {
+  /** @type {Obj | null} */ let meta = null;
+  /** @type {{ kind: string, counts: Counts } | null} */ let end = null;
+  /** @type {Record<string, number>} */ const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
+  /** @type {Counts} */ const names = {
     doc: new Set(),
     log: new Set(),
     item: new Set(),
@@ -339,16 +339,17 @@ async function inspect(file) {
  * Put a backup's records into a store. The file is read through first: a file that is cut short changes nothing.
  * Documents, lists and recorded sessions replace what is there (record by record; what the backup does not hold is left
  * alone). A log is only restored into an EMPTY log, so entries are never doubled.
- * @param opts { dryRun, only: ["doc","log","item","cold"] }
+ * @param opts - { dryRun, only: ["doc","log","item","cold"] }
+ * @returns {Promise<RestoreResult>}
  */
-async function restore(file, docs, { dryRun = false, only = null } = {}) {
+async function restore(/** @type {string} */ file, /** @type {MongoDocs | FileDocs} */ docs, /** @type {{ dryRun?: boolean, only?: null }} */ { dryRun = false, only = null } = {}) {
   const seen = await inspect(file);
   if (!seen.whole) throw new Error("This backup file is incomplete (it has no proper end): nothing was changed.");
   if (seen.meta.format !== FORMAT) throw new Error(`This backup is of format ${seen.meta.format}; this server reads format ${FORMAT}.`);
-  const want = (k) => !only || only.includes(k);
-  const done = { doc: 0, log: 0, item: 0, cold: 0, own: 0, skippedLogs: [] };
+  const want = (/** @type {string} */ k) => !only || only.includes(k);
+  /** @type {Counts} */ const done = { doc: 0, log: 0, item: 0, cold: 0, own: 0, skippedLogs: [] };
   if (dryRun) return { ...seen, dryRun: true, done };
-  const logOpen = new Map(); // log name → may it be restored (was empty at the start)
+  /** @type {Map<string, unknown>} */ const logOpen = new Map(); // log name → may it be restored (was empty at the start)
   let batch = [];
   let batchName = "";
   const flushItems = () => {
@@ -398,7 +399,7 @@ class Vault {
    * @param dataDir   server/data: backups are kept in its "backups" folder
    * @param recorder  the market recorder (status(), csv(date), _index()), optional
    */
-  constructor({ docs, dataDir, recorder = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, dataDir, recorder = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.dir = path.join(dataDir, "backups");
     this.recorder = recorder;
@@ -417,7 +418,7 @@ class Vault {
     };
   }
 
-  setSettings(input = {}) {
+  setSettings(/** @type {{ auto: boolean, keep: number }} */ input = {}) {
     const cur = this.settings();
     const next = {
       auto: typeof input.auto === "boolean" ? input.auto : cur.auto,
@@ -458,13 +459,13 @@ class Vault {
   }
 
   /** The full path of a backup, or null when the name is not one of ours (nothing else can be read through this). */
-  pathOf(file) {
+  pathOf(/** @type {string} */ file) {
     if (!FILE_RE.test(String(file))) return null;
     const p = path.join(this.dir, file);
     return fs.existsSync(p) ? p : null;
   }
 
-  remove(file) {
+  remove(/** @type {string} */ file) {
     const p = this.pathOf(file);
     if (!p) return false;
     fs.unlinkSync(p);
@@ -495,14 +496,14 @@ class Vault {
   }
 
   /** Make a backup now. One at a time. Resolves with { file, bytes, counts }. */
-  backup({ trigger = "you asked" } = {}) {
+  backup(/** @type {{ trigger?: string }} */ { trigger = "you asked" } = {}) {
     if (this._job && !this._job.finishedAt) return this._job.promise;
     this._sweep();
     const now = this.now();
     const stamp = istStamp(now);
     const file = `drishtiai-backup-${stamp.slice(0, 10)}-${stamp.slice(11, 19).replace(/:/g, "")}.ndjson.gz`;
     fs.mkdirSync(this.dir, { recursive: true });
-    const job = {
+    /** @type {Job} */ const job = {
       trigger,
       file,
       startedAt: iso(now),
@@ -539,9 +540,9 @@ class Vault {
   /**
    * Once a week the newest backup is opened and read through to its end (30 Dec 2026: a backup nobody has opened is a hope): is
    * the file whole, and does it hold what it says? Nothing is restored. The answer is kept beside the settings, for Site health.
-   * @returns { file, at, ok, text } or null when none is due
+   * Returns { file, at, ok, text } or null when none is due
    */
-  async rehearse({ force = false } = {}) {
+  async rehearse(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     const newest = this.list()[0];
     const last = this.rehearsal();
     if (!newest || (!force && last && last.ok && this.now() - Date.parse(last.at) < REHEARSE_MS)) return null;
@@ -578,12 +579,12 @@ class Vault {
   }
 
   /* --------------------------------------------------------------------------- downloads */
-  items(name) {
+  items(/** @type {string} */ name) {
     if (!NAME_RE.test(String(name))) return null;
     return this.docs.items(name);
   }
 
-  collectionCsv(name) {
+  collectionCsv(/** @type {string} */ name) {
     const items = this.items(name);
     if (!items || name === "robot_history") return null; // the price history has its own, streamed, downloads
     return toCsv(items);
@@ -597,13 +598,13 @@ class Vault {
       .sort();
   }
 
-  historyCsv(symbol, header = true) {
+  historyCsv(/** @type {string} */ symbol, /** @type {boolean} */ header = true) {
     const rec = this.docs.items("robot_history").find((r) => r.id === symbol);
     return rec ? barsCsv(symbol, unpack(rec), header) : null;
   }
 
   /** A record as it is stored: { type, body } or null. The accounts-and-settings record is not served one by one. */
-  doc(name) {
+  doc(/** @type {string} */ name) {
     if (!DOC_RE.test(String(name)) || name.includes("..") || PRIVATE_DOC.test(name)) return null;
     const v = this.docs.read(name, undefined);
     if (v === undefined || v === null) return null;
@@ -615,7 +616,7 @@ class Vault {
         };
   }
 
-  log_(name) {
+  log_(/** @type {string} */ name) {
     if (!Object.keys(LOGS).includes(name)) return null;
     return this.docs
       .tail(name, 1e9)
@@ -625,8 +626,8 @@ class Vault {
 
   /** Everything that can be downloaded, grouped, with how much there is of each. */
   async datasets() {
-    const out = [];
-    const kb = (n) => Math.round(n / 1024);
+    /** @type {Shape2[]} */ const out = [];
+    const kb = (/** @type {number} */ n) => Math.round(n / 1024);
     // the recorded tape
     if (this.recorder) {
       const st = this.recorder.status();
@@ -666,7 +667,7 @@ class Vault {
         unit: "sessions",
         kb: st.stored.kb,
         links: st.stored.sessions ? [{ label: "All sessions' chain summaries (CSV, compressed)", href: "/api/admin/vault/options.csv.gz" }] : [],
-        days: st.days.map((d) => ({ date: d.date, minutes: d.readings, kb: d.kb, href: `/api/admin/vault/options/${d.date}` })),
+        days: st.days.map((/** @type {string} */ d) => ({ date: d.date, minutes: d.readings, kb: d.kb, href: `/api/admin/vault/options/${d.date}` })),
       });
     }
     // every list
@@ -729,7 +730,7 @@ class Vault {
       });
     }
     // every record (document) and log
-    const seen = new Set();
+    /** @type {Set<string>} */ const seen = new Set();
     await this.docs.dump(
       async (e) => {
         if (e.kind === "log") {
@@ -783,7 +784,7 @@ class Vault {
     );
     return GROUPS.map((g) => ({
       group: g,
-      items: out.filter((x) => x.group === g).sort((a, b) => (a.title < b.title ? -1 : 1)),
+      items: out.filter((/** @type {Shape2} */ x) => x.group === g).sort((/** @type {Shape2} */ a, /** @type {Shape2} */ b) => (a.title < b.title ? -1 : 1)),
     })).filter((g) => g.items.length);
   }
 
@@ -830,3 +831,27 @@ module.exports = {
   SETTINGS,
   LISTS,
 };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./docs").MongoDocs>} MongoDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./recorder").Recorder>} Recorder */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./chattrade/controls").ScreenLinkOut} ScreenLinkOut */
+/** @typedef {import("./types/records").Stored} ReadAuditRow */
+/** @typedef {import("./types/records").Stored} ReadSettings */
+/** @typedef {import("./types/records").Stored} ReadUsers */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ kind: string, app?: string, format?: number, at?: string, store?: string, name: string, v: string | Shape, counts?: Counts, id?: string }} Obj */
+/** @typedef {{ email: string, addedBy: string, addedAt: string, role?: string, madeSuperBy?: string, madeSuperAt?: string }} Admin */
+/** @typedef {{ settings?: ReadSettings, admins?: Admin[], users?: ReadUsers, audit?: ReadAuditRow[], requests?: unknown[], market?: MarketService, trading?: TradingService, id?: string, name?: string, size?: number, data?: { $b64: string }, owner?: string, messages?: { role: string, text: string }[] }} Shape */
+/** @typedef {{ doc: number | Set<string>, log: Log, item: number | Set<string>, cold: number | Set<string>, own: number | Set<string>, skippedLogs: unknown[] }} Counts */
+/** @typedef {{ docs: FileDocs, dataDir: string, recorder?: Recorder | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, group: string, title: string, what: string, rows: number, unit: string, kb: number | null, links: ScreenLinkOut[], days?: unknown[], stocks?: unknown[] }} Shape2 */
+/** @typedef {{ trigger: string, file: string, startedAt: string, finishedAt: string | null, error: string, bytes: number, counts: WriteBackupCounts | null, promise?: Promise<unknown> }} Job */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof writeBackup>>>["counts"]>} WriteBackupCounts */
+/** @typedef {{ whole: boolean, meta: InspectMeta, counts: InspectCounts, names: InspectNames, dryRun: boolean, done: Counts }} RestoreResult */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof inspect>>>["meta"]>} InspectMeta */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof inspect>>>["counts"]>} InspectCounts */
+/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof inspect>>>["names"]>} InspectNames */

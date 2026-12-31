@@ -16,10 +16,10 @@ const crypto = require("node:crypto");
 
 const FILE = "report-key.json";
 const TAIL = 256 * 1024; // of the error log
-const sha = (s) => crypto.createHash("sha256").update(String(s)).digest();
+const sha = (/** @type {string} */ s) => crypto.createHash("sha256").update(String(s)).digest();
 
 /** A new key; the old one stops working. */
-function makeKey(dir, now = Date.now()) {
+function makeKey(/** @type {string} */ dir, /** @type {number} */ now = Date.now()) {
   const key = `drishti_${crypto.randomBytes(32).toString("base64url")}`;
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, FILE);
@@ -28,11 +28,15 @@ function makeKey(dir, now = Date.now()) {
   return key;
 }
 
-function dropKey(dir) {
+function dropKey(/** @type {string} */ dir) {
   fs.rmSync(path.join(dir, FILE), { force: true });
 }
 
-/** "none" (no key was made), "no" or "yes". Read at every request, so a new or withdrawn key needs no restart. */
+/**
+ * "none" (no key was made), "no" or "yes". Read at every request, so a new or withdrawn key needs no restart.
+ * @param {string} dir
+ * @param {string} [header]
+ */
 function checkKey(dir, header) {
   let want;
   try {
@@ -46,7 +50,7 @@ function checkKey(dir, header) {
 }
 
 /** Takes out what could name a person, an account, a secret or a sum of money. */
-function clean(text) {
+function clean(/** @type {string} */ text) {
   return String(text)
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]")
     .replace(/(Connected as )[^·]*?( until |$|\.)/g, "$1[account]$2")
@@ -57,7 +61,7 @@ function clean(text) {
 }
 
 /** Every string of an answer cleaned, whatever its shape. */
-function cleanAll(x, depth = 0) {
+function cleanAll(/** @type {string | number | boolean | (string | number | XRow | null)[] | XRow | null} */ x, /** @type {number} */ depth = 0) {
   if (typeof x === "string") return clean(x);
   if (!x || typeof x !== "object") return x;
   if (depth > 12) return null;
@@ -65,7 +69,12 @@ function cleanAll(x, depth = 0) {
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, cleanAll(v, depth + 1)]));
 }
 
-/** The newest lines of the error log, the same message once with how often it came. */
+/**
+ * The newest lines of the error log, the same message once with how often it came.
+ * @param {string} [file]
+ * @param {number} [max]
+ * @returns {Promise<ErrorsOfResult>}
+ */
 async function errorsOf(file, max = 60) {
   if (!file) return { available: false, lines: [] };
   let fh;
@@ -75,7 +84,7 @@ async function errorsOf(file, max = 60) {
     const from = Math.max(0, size - TAIL);
     const buf = Buffer.alloc(size - from);
     await fh.read(buf, 0, buf.length, from);
-    const seen = new Map();
+    /** @type {Map<string, { last: string, count: number, text: string }>} */ const seen = new Map();
     const lines = buf.toString("utf8").split("\n");
     if (from) lines.shift(); // cut in the middle
     for (const line of lines) {
@@ -96,7 +105,7 @@ async function errorsOf(file, max = 60) {
 }
 
 /** parts: name → function. One that throws says so; the rest still answer. */
-async function buildReport(parts, now = Date.now()) {
+async function buildReport(/** @type {Parts} */ parts, /** @type {number} */ now = Date.now()) {
   const out = { at: new Date(now).toISOString() };
   for (const [name, fn] of Object.entries(parts)) {
     await new Promise(setImmediate); // prices and pages go between two parts: together they held the server up (30 Dec 2026)
@@ -110,9 +119,9 @@ async function buildReport(parts, now = Date.now()) {
 }
 
 /** The same report for whoever asks within `ms`, and for those who ask while it is being made. build: (now, …) → a promise */
-function keptReport(build, ms = 20000) {
-  let kept = null; // { at, made }
-  return (now, ...how) => {
+function keptReport(/** @type {(now: number, how: { secure: boolean, host: string }) => Promise<unknown>} */ build, /** @type {number} */ ms = 20000) {
+  /** @type {{ at: number, made: Promise<unknown> } | null} */ let kept = null; // { at, made }
+  return (/** @type {number} */ now, /** @type {{ secure: boolean, host: string }[]} */ ...how) => {
     if (!kept || now - kept.at >= ms || now < kept.at) {
       const one = { at: now, made: build(now, ...how) };
       one.made.catch(() => kept === one && (kept = null));
@@ -134,3 +143,21 @@ if (require.main === module) {
     process.exitCode = 2;
   }
 }
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./advice-report").AdviceOfOut} AdviceOfOut */
+/** @typedef {import("./bestcast").StatusOut} StatusOut */
+/** @typedef {import("./deephistory").StatusOut} StatusOut3 */
+/** @typedef {import("./deploy-request").StatusOut} StatusOut6 */
+/** @typedef {import("./horizon").BoardOut} BoardOut */
+/** @typedef {import("./longhistory").StatusOut} StatusOut4 */
+/** @typedef {import("./metrics").SnapshotOut} SnapshotOut */
+/** @typedef {import("./nowcast").StatusOut} StatusOut2 */
+/** @typedef {import("./open-forecast").BoardLearning} BoardLearning */
+/** @typedef {import("./setup").RecordOut} RecordOut */
+/** @typedef {import("./setupfactory").ViewOut} ViewOut */
+/** @typedef {import("./supervisor").StatusOut} StatusOut5 */
+/** @typedef {{ id?: string, group?: string, name?: string, status?: string, detail?: string, hint?: string, c?: boolean, n?: number, host?: string, at?: string, overall?: string, counts?: Counts, checks?: XRow[], ok?: number, warn?: number, error?: number, off?: number, slight?: { calls: number, right: number | null }, clear?: { calls: number, right: number | null }, strong?: { calls: number, right: number | null }, days?: number, avgPct?: number | null, beatPct?: null, t?: null, what?: string, state?: string, reason?: string, quietOnly?: boolean, runs?: number, lastRunAt?: string | null, lastOkAt?: string | null, lastError?: string, nextAt?: number | null }} XRow */
+/** @typedef {{ ok: number, warn: number, error: number, off: number }} Counts */
+/** @typedef {{ health: () => Promise<unknown>, process: () => SnapshotOut, forecaster: () => BoardOut, bestForecast: () => StatusOut, liveUpdate: () => StatusOut2, opening: () => BoardLearning, setups: () => ViewOut, setupLean: () => RecordOut, advice: () => AdviceOfOut, deepHistory: () => StatusOut3, longHistory: () => StatusOut4, jobs: () => StatusOut5, records: () => unknown[], deploy: () => StatusOut6, errors: () => Promise<unknown> }} Parts */
+/** @typedef {{ available: boolean, lines: { last: string, count: number, text: string }[], reason?: string }} ErrorsOfResult */

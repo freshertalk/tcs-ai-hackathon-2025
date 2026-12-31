@@ -24,7 +24,7 @@ const TODAY_MS = 30000; // today's bars are read again this often
 const STALE_MS = 15000; // a price older than this is not acted on
 const SAMPLE_KEEP = 400;
 const VIX_DAYS = "riskguardian/vix.json";
-const dayStart = (ms) => Date.parse(`${M.istDay(ms)}T00:00:00Z`) - M.IST_MS;
+const dayStart = (/** @type {number} */ ms) => Date.parse(`${M.istDay(ms)}T00:00:00Z`) - M.IST_MS;
 
 class Feeds {
   /**
@@ -34,18 +34,25 @@ class Feeds {
    * @param calibration  (symbol) → { profile, params, verdict } | null (what the weekly calibration kept)
    * @param marketProfile () → a blended profile for stocks with too little history of their own, or null
    */
-  constructor({ market, history = null, optionIv = null, calibration = null, marketProfile = null, docs = null, now = () => Date.now(), log = console } = {}) {
-    Object.assign(this, { market, history, optionIv, calibration, marketProfile, docs, now, log });
-    this._hist = new Map(); // symbol → { day, bars }
-    this._today = new Map(); // symbol → { at, bars }
-    this._frames = new Map(); // key → { sig, frame }
-    this._samples = new Map(); // key → [{ t, o, h, l, c, v }] (1-minute bars made from polled prices)
-    this._profiles = new Map(); // symbol → { day, profile }
-    this._lots = { day: "", map: new Map() };
-    this._vix = { at: 0, value: null, usual: null };
+  constructor(/** @type {ConstructorArgs} */ { market, history = null, optionIv = null, calibration = null, marketProfile = null, docs = null, now = () => Date.now(), log = console } = {}) {
+    this.market = market;
+    this.history = history;
+    this.optionIv = optionIv;
+    this.calibration = calibration;
+    this.marketProfile = marketProfile;
+    this.docs = docs;
+    this.now = now;
+    this.log = log;
+    /** @type {Map<string, { day: string, bars: unknown[], all: unknown[] }>} */ this._hist = new Map(); // symbol → { day, bars }
+    /** @type {Map<string, { at: number, bars: Bar[] }>} */ this._today = new Map(); // symbol → { at, bars }
+    /** @type {Map<string, { sig: string, frame: Frame }>} */ this._frames = new Map(); // key → { sig, frame }
+    /** @type {Map<string, unknown>} */ this._samples = new Map(); // key → [{ t, o, h, l, c, v }] (1-minute bars made from polled prices)
+    /** @type {Map<string, { day: string, profile: Profile | null }>} */ this._profiles = new Map(); // symbol → { day, profile }
+    /** @type {{ day: string, map: Map<string, unknown> }} */ this._lots = { day: "", map: new Map() };
+    /** @type {{ at: number, value: null, usual: number | null }} */ this._vix = { at: 0, value: null, usual: null };
   }
 
-  async _stored(symbol, now) {
+  async _stored(/** @type {string} */ symbol, /** @type {number} */ now) {
     const day = M.istDay(now);
     const hit = this._hist.get(symbol);
     if (hit && hit.day === day) return hit.bars;
@@ -65,7 +72,7 @@ class Feeds {
     return out;
   }
 
-  async _todayBars(symbol, now) {
+  async _todayBars(/** @type {string} */ symbol, /** @type {number} */ now) {
     const hit = this._today.get(symbol);
     if (hit && now - hit.at < TODAY_MS && M.istDay(hit.at) === M.istDay(now)) return hit.bars;
     let bars = hit && M.istDay(hit.at) === M.istDay(now) ? hit.bars : [];
@@ -80,14 +87,14 @@ class Feeds {
   }
 
   /** The stock's measured profile: the calibration's, else built here from stored history, else the market's, else none. */
-  async profileOf(symbol, now) {
+  async profileOf(/** @type {string} */ symbol, /** @type {number} */ now) {
     const cal = this.calibration ? this.calibration(symbol) : null;
     if (cal && cal.profile && cal.profile.quality === "calibrated") return { profile: cal.profile, cal };
     const day = M.istDay(now);
     const hit = this._profiles.get(symbol);
     if (hit && hit.day === day) return { profile: hit.profile, cal };
     await this._stored(symbol, now);
-    const all = (this._hist.get(symbol) || {}).all || [];
+    const all = this._hist.get(symbol)?.all || [];
     let profile = all.length ? P.build(all, { symbol, minutes: MINUTES, upTo: dayStart(now) }) : null;
     if (!profile || profile.quality !== "calibrated") {
       const m = this.marketProfile ? this.marketProfile() : null;
@@ -98,11 +105,11 @@ class Feeds {
     return { profile, cal };
   }
 
-  async _lot(symbol, now) {
+  async _lot(/** @type {string} */ symbol, /** @type {number} */ now) {
     const day = M.istDay(now);
     if (this._lots.day !== day) {
-      const map = new Map();
-      const names = new Set();
+      /** @type {Map<string, number>} */ const map = new Map();
+      /** @type {Set<string>} */ const names = new Set();
       try {
         for (const d of (await this.market.derivatives()) || []) {
           if (d.s) map.set(d.s, d.l > 0 ? d.l : 1);
@@ -116,7 +123,7 @@ class Feeds {
     return { lot: this._lots.map.get(symbol) || 1, fno: Boolean(this._lots.names && this._lots.names.has(symbol)) };
   }
 
-  async _vixNow(now) {
+  async _vixNow(/** @type {number} */ now) {
     if (now - this._vix.at < 60000) return this._vix;
     let value = null;
     try {
@@ -130,7 +137,7 @@ class Feeds {
     const day = M.istDay(now);
     if (!this._vixDays) {
       try {
-        this._vixDays = (this.docs && (this.docs.read(VIX_DAYS, null) || {}).days) || {};
+        this._vixDays = (this.docs && this.docs.read(VIX_DAYS, null)?.days) || {};
       } catch (_) {
         this._vixDays = {};
       }
@@ -154,7 +161,7 @@ class Feeds {
   }
 
   /** A polled last price added to the engine's own 1-minute bars (instruments without stored history). */
-  sample(key, last, now) {
+  sample(/** @type {string} */ key, /** @type {number} */ last, /** @type {number} */ now) {
     if (!(last > 0)) return;
     const list = this._samples.get(key) || [];
     const t = Math.floor(now / 60000) * 60000;
@@ -168,18 +175,18 @@ class Feeds {
     this._samples.set(key, list);
   }
 
-  forget(key) {
+  forget(/** @type {string} */ key) {
     this._samples.delete(key);
     this._frames.delete(key);
   }
 
   /**
    * Everything the trail needs for one position, now.
-   * @param pos  { key, exchange, symbol, product, quantity, last (Zerodha's last price of the position), entryAt }
-   * @returns { ok, stale, age, last, bid, ask, tick, tickFrom, lot, upperCircuit, lowerCircuit, frame, i, profile, cal, kind,
+   * @param pos - { key, exchange, symbol, product, quantity, last (Zerodha's last price of the position), entryAt }
+   * Returns { ok, stale, age, last, bid, ask, tick, tickFrom, lot, upperCircuit, lowerCircuit, frame, i, profile, cal, kind,
    *            source, minutesLeft, squareOffAt, implied, vix, ctx(side, extra) }
    */
-  async read(pos, { side = "long", extra = {} } = {}) {
+  async read(/** @type {Pos} */ pos, /** @type {{ side?: string, extra?: Record<string, never> }} */ { side = "long", extra = {} } = {}) {
     const now = this.now();
     const kind = L.kindOf(pos.exchange, pos.symbol);
     const nse = pos.exchange === "NSE";
@@ -208,7 +215,7 @@ class Feeds {
     const cas = nse ? fno : false;
     const sq = squareOffAt(now, { cas: kind === "equity" ? cas : false });
 
-    let frame = null;
+    /** @type {Frame | null} */ let frame = null;
     let i = -1;
     let profile = null;
     let cal = null;
@@ -229,7 +236,7 @@ class Feeds {
       }
       // the best and worst price since the position was opened, from finished minutes (a peak between two looks is not lost)
       if (pos.entryAt) {
-        const since = today.filter((b) => b.t >= pos.entryAt);
+        const since = today.filter((/** @type {Bar} */ b) => b.t >= pos.entryAt);
         if (since.length) extra = { hiSince: Math.max(...since.map((b) => b.h)), loSince: Math.min(...since.map((b) => b.l)), ...extra };
       }
     } else {
@@ -258,7 +265,7 @@ class Feeds {
     }
     const minutesLeft = (sq - now) / 60000;
     const feed = { ok: last > 0, stale: !(age <= STALE_MS), age, last, bid, ask, tick, tickFrom: fromBook ? "the order book's own prices" : "a safe grid for this price (the book was not readable)", lot, cas, fno, upperCircuit: q ? q.upperCircuit : null, lowerCircuit: q ? q.lowerCircuit : null, frame, i, profile, cal, kind, source, minutesLeft, squareOffAt: sq, implied, vix: vix.value };
-    feed.ctx = (sideOf, more = {}) => {
+    feed.ctx = (/** @type {string} */ sideOf, /** @type {{ costPerShare: number, fallbackPct: number, tightenAll?: number | null }} */ more = {}) => {
       const base = { tick, bid, ask, upperCircuit: feed.upperCircuit, lowerCircuit: feed.lowerCircuit, implied, minutesLeft: pos.product === "MIS" ? minutesLeft : null, profile };
       const hi = Math.max(last, M.num(extra.hiSince) ? extra.hiSince : last);
       const lo = Math.min(last, M.num(extra.loSince) ? extra.loSince : last);
@@ -270,3 +277,20 @@ class Feeds {
 }
 
 module.exports = { Feeds, MINUTES, STALE_MS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./math").AggregateRow} AggregateRow */
+/** @typedef {import("./math").SupertrendRow} SupertrendRow */
+/** @typedef {import("./profile").TableOut} TableOut */
+/** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
+/** @typedef {{ market: MarketService, history?: ((symbol: string) => Promise<Promise<unknown>>) | null, optionIv?: ((symbol: string) => unknown) | null, calibration?: ((symbol: string) => unknown) | null, marketProfile?: (() => unknown) | null, docs?: FileDocs | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ key: string, exchange: string, symbol: string, product: string, quantity: number, average: number | null, last: number | null, readAt: number, entryAt: number }} Pos */
+/** @typedef {{ bars: AggregateRow[], n: number, minutes: number, daily: boolean, profile: Profile | null, atr: number[], atrH: null[], vwap: number[], adx: null[], rsi: (number | null)[], hist: number[], st: (SupertrendRow | null)[], day: number[], days: Day2[], _fade: Map<string, { on: boolean, why: string[] }>, _lev: Map<string, { price: number, name: string, major: boolean }[]> }} Frame */
+/** @typedef {{ quality: string, sessions: number | null, asOf: number | null, pullbacks?: null, v?: string, symbol?: string, tf?: number, bars?: number, noise?: Noise, ripple?: TableOut, tod?: { b: number, n: number, tr50: number, tr80: number }[], weekday?: number[], trPct?: number, trPct20?: number, dayRange?: { p50: number, p80: number }, legs?: number }} Profile */
+/** @typedef {{ up: TableOut, down: TableOut, all: TableOut }} Noise */
+/** @typedef {{ lo: number, hi: number, day: string, orHi: number, orLo: number, orEnd: number, h: number, l: number, c: number, prior: null, swings: Swing[] }} Day2 */
+/** @typedef {{ i: number, seen: number, price: number, kind: string }} Swing */

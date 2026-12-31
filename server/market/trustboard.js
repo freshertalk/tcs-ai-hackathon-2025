@@ -7,21 +7,21 @@
 
 const { standOf, RULE } = require("./standing");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { num } = require("../figures");
 const MIN_CALLS = 100; // a forecast with fewer judged calls than this is not judged at all, whatever its sessions
-const ORDER = { proven: 0, "not proven": 1, losing: 2 };
+/** @type {Record<string, number>} */ const ORDER = { proven: 0, "not proven": 1, losing: 2 };
 
-/** One line. @param r { n, sessions, net, unit: "%" | "R", t } */
-function line(id, name, where, r) {
+/** One line. @param r - { n, sessions, net, unit: "%" | "R", t } */
+function line(/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ where, /** @type {unknown} */ r) {
   if (!r || !(r.n > 0) || !num(r.net)) return { id, name, where, n: (r && r.n) || 0, sessions: (r && r.sessions) || 0, net: null, unit: (r && r.unit) || "%", proof: "not proven" };
   const sessions = r.sessions || 0;
   if (r.least && r.n < r.least) return { id, name, where, n: r.n, sessions, net: r.net, unit: r.unit, proof: "not proven", few: true, note: "too few to judge" };
   return { id, name, where, n: r.n, sessions, net: r.net, unit: r.unit, proof: standOf({ net: r.net, sessions, t: r.t }) };
 }
 
-/** @returns { rows, proven: n, of: n, text } — proven first, then not proven, then losing; the better result first in each */
-function trustBoard({ call, bench, daypicks, ten, autopilot } = {}) {
-  const read = (fn) => {
+/** Returns { rows, proven: n, of: n, text } — proven first, then not proven, then losing; the better result first in each */
+function trustBoard(/** @type {{ call: unknown, bench: unknown, daypicks: unknown, ten: unknown, autopilot: unknown }} */ { call, bench, daypicks, ten, autopilot } = {}) {
+  const read = (/** @type {unknown} */ fn) => {
     try {
       return fn() || null;
     } catch (_) {
@@ -34,7 +34,7 @@ function trustBoard({ call, bench, daypicks, ten, autopilot } = {}) {
   if (c) rows.push(line("call", "Live call on a stock", "Desk, Watchlist, Now", { n: c.calls, sessions: c.sessions, net: c.net, unit: "%", t: c.t }));
   const d = read(daypicks);
   if (d) for (const [key, name] of [["longs", "Stocks of the Day, long"], ["shorts", "Stocks of the Day, short"]]) if (d[key]) rows.push(line(`day:${key}`, name, "Research, home", { n: d[key].n, sessions: d[key].days, net: d[key].avgR, unit: "R", t: d[key].t }));
-  const f = (read(ten) || {}).fill;
+  const f = read(ten)?.fill;
   if (f) rows.push(line("ten", "Ten at 8 AM, its side", "Research, home", { n: f.calls, sessions: f.dates, net: f.netPct, unit: "%", t: f.t }));
   const a = read(autopilot);
   if (a && a.overall) rows.push(line("autopilot", "Autopilot's triggers", "Desk", { n: a.overall.n, sessions: a.overall.sessions, net: a.overall.net, unit: "R", t: a.overall.t }));
@@ -43,10 +43,10 @@ function trustBoard({ call, bench, daypicks, ten, autopilot } = {}) {
   for (const s of setups) if (s.proof === "proven") rows.push({ ...s, name: `Set-up: ${s.name}` });
   const all = engines.find((r) => r.id === "setups");
   if (all) rows.push({ ...line("setups", "Named set-ups, all together", "Desk, scanner", { n: all.n, sessions: all.sessions, net: all.avgR, unit: "R", t: all.t }), note: `${setups.filter((s) => s.proof === "proven").length || "none"} of the ${setups.length} proven on its own` });
-  const NAMES = { "best:5": "Forecast, next 5 minutes", "best:15": "Forecast, next 15 minutes", "morning:opening": "Morning call after the open", open: "Opening-price forecast" };
-  const WHERE = { "best:5": "Desk", "best:15": "Desk", "morning:opening": "Desk", open: "Desk, before 9:15" };
+  /** @type {Record<string, string>} */ const NAMES = { "best:5": "Forecast, next 5 minutes", "best:15": "Forecast, next 15 minutes", "morning:opening": "Morning call after the open", open: "Opening-price forecast" };
+  /** @type {Record<string, string>} */ const WHERE = { "best:5": "Desk", "best:15": "Desk", "morning:opening": "Desk", open: "Desk, before 9:15" };
   for (const r of (b.forecasts && b.forecasts.rows) || []) if (NAMES[r.id]) rows.push({ ...line(r.id, NAMES[r.id], WHERE[r.id], { n: r.judged, sessions: r.sessions, net: r.netPct, unit: "%", t: r.netT, least: MIN_CALLS }), ...(num(r.hitPct) && r.judged >= MIN_CALLS ? { note: `right ${Math.round(r.hitPct)}% of the time` } : {}) });
-  const thin = (r) => Number(Boolean(r.few) || !r.n); // a handful of calls says nothing: under those with a record, whatever it made
+  const thin = (/** @type {unknown} */ r) => Number(Boolean(r.few) || !r.n); // a handful of calls says nothing: under those with a record, whatever it made
   rows.sort((x, y) => ORDER[x.proof] - ORDER[y.proof] || thin(x) - thin(y) || (num(y.net) ? y.net : -99) / (y.unit === "R" ? 3 : 1) - (num(x.net) ? x.net : -99) / (x.unit === "R" ? 3 : 1));
   const good = rows.filter((r) => r.proof === "proven");
   const bad = rows.filter((r) => r.proof === "losing").length;

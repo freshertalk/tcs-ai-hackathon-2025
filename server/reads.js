@@ -15,14 +15,14 @@ const MAY = [/^\/api\/admin\/market\/(status|context|next-session|quotes|verdict
 const KEEP = ["cookie", "host", "user-agent", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip", "x-requested-with"];
 
 /** The reads asked for that may be made here, each once. */
-const cleaned = (paths) => [...new Set((Array.isArray(paths) ? paths : [paths]).map(String))].filter((p) => !p.includes("..") && MAY.some((re) => re.test(p))).slice(0, MOST);
+const cleaned = (/** @type {string[]} */ paths) => [...new Set((Array.isArray(paths) ? paths : [paths]).map(String))].filter((p) => !p.includes("..") && MAY.some((re) => re.test(p))).slice(0, MOST);
 
-function readOne(req, path) {
+function readOne(/** @type {Req} */ req, /** @type {string} */ path) {
   return new Promise((resolve) => {
     const headers = { accept: "application/json" };
     for (const k of KEEP) if (req.headers[k]) headers[k] = req.headers[k];
     const r = http.request({ host: req.socket.localAddress, port: req.socket.localPort, path, method: "GET", headers }, (res) => {
-      const parts = [];
+      /** @type {Buffer[]} */ const parts = [];
       res.on("data", (c) => parts.push(c));
       res.on("end", () => {
         if (res.statusCode !== 200) return resolve(null);
@@ -39,11 +39,11 @@ function readOne(req, path) {
   });
 }
 
-/** @returns { reads: { path: answer } } with every read that was ready in time */
-async function together(req, paths, { waitMs = WAIT_MS } = {}) {
-  const reads = {};
+/** Returns { reads: { path: answer } } with every read that was ready in time */
+async function together(/** @type {Req} */ req, /** @type {string[]} */ paths, /** @type {{ waitMs?: number }} */ { waitMs = WAIT_MS } = {}) {
+  /** @type {Record<string, Read>} */ const reads = {};
   if (!req.socket || !req.socket.localPort) return { reads };
-  let timer;
+  /** @type {NodeJS.Timeout | undefined} */ let timer;
   let over = false;
   const late = new Promise((resolve) => (timer = setTimeout(resolve, waitMs)));
   const all = Promise.all(
@@ -59,3 +59,23 @@ async function together(req, paths, { waitMs = WAIT_MS } = {}) {
 }
 
 module.exports = { together, cleaned, MOST, WAIT_MS };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./market/bench").HolmRowChosen} HolmRowChosen */
+/** @typedef {import("./market/bench").HolmRowDrift} HolmRowDrift */
+/** @typedef {import("./market/bench").HolmRowLin} HolmRowLin */
+/** @typedef {import("./market/bench").HolmRowRule} HolmRowRule */
+/** @typedef {import("./market/bench").HolmRowStrict} HolmRowStrict */
+/** @typedef {import("./market/bench").HolmRowTrees} HolmRowTrees */
+/** @typedef {import("./market/bench").HolmRowV1} HolmRowV1 */
+/** @typedef {import("./market/bench").HolmRowV2} HolmRowV2 */
+/** @typedef {import("./market/dailyfc").FiguresOut} FiguresOut */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {{ mode?: string, demo?: boolean, demoAllowed?: boolean, kite?: Kite, marketHours?: boolean, looksClosed?: boolean, today: string | Today, indexName?: string, redirectUrl?: string, watchlist?: unknown[], at?: string, nowClock?: string, next?: Today, session?: Session, skipped?: unknown[], upcoming?: { date: string, weekday: string, short: string, name: string, daysAway: number }[], calendar?: Calendar, verify?: Verify, refreshAt?: number }} Read */
+/** @typedef {{ configured: boolean, connected: boolean, apiKeyHint: string, user: string, loginAt: null, expiresAt: null, lastError: string, answering: boolean }} Kite */
+/** @typedef {{ date: string, weekday: string, label: string, short: string, trading?: boolean, special: string, holiday?: string, preOpenAt: number, opensAt: number, closesAt: number, preOpenClock: string, openClock: string, closeClock: string, closingAuction: { from: string, to: string, fnoContinuousTill: string, text: string }, squareOffAt: number, squareOffClock: string, phases: Phase[], status?: string, text?: string, daysAway?: number }} Today */
+/** @typedef {{ id: string, label: string, note: string, entries: boolean, fromMin: number, toMin: number, from: string, to: string, fromAt: number, toAt: number }} Phase */
+/** @typedef {{ date: string, isToday: boolean, phase: string, preOpenAt: number, opensAt: number, closesAt: number }} Session */
+/** @typedef {{ source: string, years: Record<string, string>, sourceName: string, sourceUrl: string, lastSuccessAt: string | null, lastAttemptAt: string | null, lastError: string, known: boolean }} Calendar */
+/** @typedef {{ status: string, years: number[], text: string, rows: (string[] | Row)[] }} Verify */
+/** @typedef {{ id?: string, h: number, name: string, model?: FiguresOut, edge: { windows?: number, dHitPct?: number, t?: number, missSkill: number, tMiss?: number }, walk?: FiguresOut, drift?: HolmRowDrift, lin?: HolmRowLin, v1?: HolmRowV1 | null, v2?: HolmRowV2 | null, rule?: HolmRowRule, chosen?: HolmRowChosen, trees?: HolmRowTrees, verdict: string, why?: string, strict?: HolmRowStrict, calibrated?: boolean, leads: boolean, lead?: string }} Row */

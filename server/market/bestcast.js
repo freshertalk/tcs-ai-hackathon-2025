@@ -45,7 +45,7 @@
 //      open on the Desk is now also checked in the middle and at the end of the bar, and the record says how each does.
 
 const CANDS = ["still", "forecaster", "update", "consensus", "consensusUpdated"];
-const NAMES = {
+/** @type {Record<string, string>} */ const NAMES = {
   still: "No change (the price now)",
   forecaster: "The 15-minute forecaster",
   update: "The forecaster updated with the live price",
@@ -53,7 +53,7 @@ const NAMES = {
   consensusUpdated: "The consensus moved by the live price",
 };
 const KEYS = ["5", "15"];
-const LEAD = { 5: 2.5, 15: 15 }; // the target: the first 5-minute bar end at least this many minutes away (as the forecaster's own headlines)
+/** @type {Record<string, number>} */ const LEAD = { 5: 2.5, 15: 15 }; // the target: the first 5-minute bar end at least this many minutes away (as the forecaster's own headlines)
 const FADE = 0.998; // each new check: older misses keep 99.8% of their weight (half-life ≈ 350 checks)
 const PRIOR_N = 300; // how many checks the prior is worth when learned weights are mixed with it
 const PROOF = { checks: 150, sessions: 10, gain: 0.02 }; // 10 sessions (30 Dec 2026; it was 3): thirty stocks checked together are one piece of evidence
@@ -64,7 +64,7 @@ const TARGET = 0.7; // the band aims to hold 70% of outcomes
 const ACI_STEP = 0.005;
 const FLOOR = 1e-4;
 // 15 Dec 2026
-const LIVE_OF = { forecaster: "update", consensus: "consensusUpdated" }; // a bar-close forecast and its twin from the price now
+/** @type {Record<string, string>} */ const LIVE_OF = { forecaster: "update", consensus: "consensusUpdated" }; // a bar-close forecast and its twin from the price now
 const HARM = { checks: 60, worse: 1.04 }; // the twin gives way only when measured to miss clearly more (2% in root mean square)
 // 30 Dec 2026: how much of a forecast move the outcomes follow is judged on SESSIONS. It was a fading record of about 500 checks,
 // a third of one session (thirty stocks are checked at every bar and move together), so it answered to the last market-wide swing:
@@ -86,13 +86,11 @@ const TIERS = ["slight", "clear", "strong"];
 const LEAN_FADE = 0.997;
 const HOLD = { calls: 60, below: 0.5, release: 0.53 };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
+const { num, r4, clamp } = require("../figures");
 const { onBand: round05 } = require("./ticks"); // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 /** The normal distribution's cumulative probability (Abramowitz & Stegun 26.2.17, error below 1e-7). */
-function phi(x) {
+function phi(/** @type {number} */ x) {
   if (!num(x)) return 0.5;
   const t = 1 / (1 + 0.2316419 * Math.abs(x));
   const d = 0.3989422804014327 * Math.exp((-x * x) / 2);
@@ -100,7 +98,7 @@ function phi(x) {
   return x >= 0 ? 1 - p : p;
 }
 /** Its inverse (Acklam's rational approximation, error below 1.2e-9 in relative terms). */
-function probit(p) {
+function probit(/** @type {number} */ p) {
   if (!num(p)) return 0;
   const q = clamp(p, 1e-6, 1 - 1e-6);
   const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
@@ -147,7 +145,7 @@ function emptyModel() {
   return { version: 1, h: Object.fromEntries(KEYS.map((k) => [k, emptyHorizon()])), updatedAt: null };
 }
 /** A record kept before 15 Dec 2026 gets the new counters (its checks and weights stay). */
-function ensure(hz) {
+function ensure(/** @type {EmptyHorizonOut} */ hz) {
   if (!hz) return hz;
   if (!hz.comb.lead) hz.comb.lead = { sse: 0, w: 0 };
   if (!hz.mz) hz.mz = { n: 0 };
@@ -178,7 +176,7 @@ function ensure(hz) {
  * A bar-close forecast carried onto the price now: the share of its move that the time left stands for (`fl`), from the live
  * price; its band narrows with the square root of that share, and so does its lean (less time, less drift, less doubt).
  */
-function carry(base, { anchor, nowPrice, fl }) {
+function carry(/** @type {Horizon} */ base, /** @type {{ anchor: number, nowPrice: number, fl: number }} */ { anchor, nowPrice, fl }) {
   if (!base || !num(anchor) || !num(nowPrice) || !num(fl)) return null;
   const price = nowPrice + (base.price - anchor) * fl;
   if (!(price > 0)) return null;
@@ -187,7 +185,7 @@ function carry(base, { anchor, nowPrice, fl }) {
 }
 
 /** Read the candidate forecasts for one target from the views of the forecaster (`hv`) and the consensus (`cv`). */
-function candidatesOf({ hv, cv, key, now }) {
+function candidatesOf(/** @type {{ hv: Hv, cv: { available: boolean, horizons: Horizon[] }, key: string, now: number }} */ { hv, cv, key, now }) {
   if (!hv || !hv.available || !Array.isArray(hv.horizons)) return null;
   const lead = LEAD[key];
   const pick = hv.horizons.find((x) => Date.parse(x.at) >= now + lead * 60000 - 1000);
@@ -197,8 +195,8 @@ function candidatesOf({ hv, cv, key, now }) {
   const lp = hv.livePrice && num(hv.livePrice.price) && !hv.livePrice.stale ? hv.livePrice.price : null;
   const nowPrice = lp || anchor;
   if (!num(nowPrice) || nowPrice <= 0) return null;
-  const c = {};
-  const take = (x) => (x && num(x.price) && x.price > 0 ? { price: x.price, low: num(x.low) ? x.low : null, high: num(x.high) ? x.high : null, pUp: num(x.pUp) ? clamp(x.pUp, 0.01, 0.99) : 0.5 } : null);
+  /** @type {Record<string, Shown>} */ const c = {};
+  const take = (/** @type {Horizon} */ x) => (x && num(x.price) && x.price > 0 ? { price: x.price, low: num(x.low) ? x.low : null, high: num(x.high) ? x.high : null, pUp: num(x.pUp) ? clamp(x.pUp, 0.01, 0.99) : 0.5 } : null);
   c.still = { price: nowPrice, low: null, high: null, pUp: 0.5 };
   c.forecaster = take(pick);
   const up = hv.nowcast && hv.nowcast.available && Array.isArray(hv.nowcast.horizons) ? hv.nowcast.horizons.find((x) => x.at === at) : null;
@@ -241,7 +239,7 @@ function candidatesOf({ hv, cv, key, now }) {
 }
 
 /** The prior: what the desk already trusts (the consensus, moved by the live update once that has proved itself). */
-function priorOf(cands, updateLeads) {
+function priorOf(/** @type {CandidatesOfCands} */ cands, /** @type {boolean} */ updateLeads) {
   const w = {};
   if (updateLeads && cands.consensusUpdated) w.consensusUpdated = 1;
   else if (cands.consensus) w.consensus = 1;
@@ -251,10 +249,10 @@ function priorOf(cands, updateLeads) {
   return w;
 }
 
-const mseOf = (hz, k) => (hz && hz.w[k] > 0 ? hz.sse[k] / hz.w[k] : null);
+const mseOf = (/** @type {EmptyHorizonOut} */ hz, /** @type {string} */ k) => (hz && hz.w[k] > 0 ? hz.sse[k] / hz.w[k] : null);
 
 /** Has the record shown that a forecast from the price now misses clearly more than its bar-close twin? */
-function twinHarms(hz, base, twin) {
+function twinHarms(/** @type {EmptyHorizonOut} */ hz, /** @type {string} */ base, /** @type {string} */ twin) {
   if (!hz || !(hz.raw[base] >= HARM.checks) || !(hz.raw[twin] >= HARM.checks)) return false;
   return mseOf(hz, twin) > HARM.worse * mseOf(hz, base);
 }
@@ -263,7 +261,7 @@ function twinHarms(hz, base, twin) {
  * What leads before the learned weights do (15 Dec 2026): the prior, CARRIED onto the price now — its twin made from the live
  * price — unless the record says the twin misses clearly more. `by` says which: "carried" or "prior".
  */
-function leadOf(hz, cands, updateLeads) {
+function leadOf(/** @type {EmptyHorizonOut} */ hz, /** @type {CandidatesOfCands} */ cands, /** @type {boolean} */ updateLeads) {
   const prior = priorOf(cands, updateLeads);
   const base = Object.keys(prior)[0];
   const twin = LIVE_OF[base];
@@ -272,7 +270,7 @@ function leadOf(hz, cands, updateLeads) {
 }
 
 /** The forecasts that may be mixed: a bar-close forecast steps aside for its twin from the price now (unless the record says otherwise). */
-function mixable(hz, cands) {
+function mixable(/** @type {EmptyHorizonOut} */ hz, /** @type {CandidatesOfCands} */ cands) {
   return Object.keys(cands).filter((k) => {
     const twin = LIVE_OF[k];
     return !(twin && cands[twin] && !twinHarms(hz, k, twin));
@@ -280,8 +278,8 @@ function mixable(hz, cands) {
 }
 
 /** Inverse-MSE weights over the forecasts at hand, from the faded record; null while a forecast has too few checks. */
-function learnedOf(hz, cands) {
-  const inv = {};
+function learnedOf(/** @type {EmptyHorizonOut} */ hz, /** @type {CandidatesOfCands} */ cands) {
+  /** @type {Record<string, number>} */ const inv = {};
   let sum = 0;
   const keys = mixable(hz, cands);
   for (const k of keys) {
@@ -302,28 +300,28 @@ function learnedOf(hz, cands) {
  * sessions differ, and it is pulled toward 1 by that much. Between 0 (the forecast moves told nothing: "no change" is shown)
  * and 1 (a move is never stretched).
  */
-function betaOf(hz) {
-  const days = ((hz && hz.mz && hz.mz.days) || []).filter((x) => x.n >= MZ_DAY_CHECKS && x.dd > 0);
+function betaOf(/** @type {EmptyHorizonOut} */ hz) {
+  const days = ((hz && hz.mz && hz.mz.days) || []).filter((/** @type {Shape} */ x) => x.n >= MZ_DAY_CHECKS && x.dd > 0);
   const k = days.length;
   if (k < MZ_MIN_DAYS) return 1;
-  const dd = days.reduce((a, x) => a + x.dd, 0);
-  const share = days.reduce((a, x) => a + x.dy, 0) / dd;
-  const err = Math.sqrt((days.reduce((a, x) => a + (x.dy - share * x.dd) ** 2, 0) * k) / (k - 1)) / dd;
+  const dd = days.reduce((/** @type {number} */ a, /** @type {Shape} */ x) => a + x.dd, 0);
+  const share = days.reduce((/** @type {number} */ a, /** @type {Shape} */ x) => a + x.dy, 0) / dd;
+  const err = Math.sqrt((days.reduce((/** @type {number} */ a, /** @type {Shape} */ x) => a + (x.dy - share * x.dd) ** 2, 0) * k) / (k - 1)) / dd;
   const lam = MZ_PRIOR ** 2 / (MZ_PRIOR ** 2 + err ** 2);
   return r4(clamp(1 + lam * (share - 1), 0, 1));
 }
 /** One checked forecast into its session's sums: the move forecast from the price now, and the move that came (in usual moves). */
-function intoShare(hz, rec, actual, date) {
+function intoShare(/** @type {EmptyHorizonOut} */ hz, /** @type {Rec} */ rec, /** @type {number} */ actual, /** @type {string} */ date) {
   if (!num(rec.raw) || !date) return false;
-  const m = (p) => clamp(missOf(p, actual, rec.nowPrice, rec.sigmaPct, rec.h || 1), -8, 8);
+  const m = (/** @type {number} */ p) => clamp(missOf(p, actual, rec.nowPrice, rec.sigmaPct, rec.h || 1), -8, 8);
   const y = -m(rec.nowPrice);
   const d = m(rec.raw) + y;
   const days = hz.mz.days;
-  let day = days.find((x) => x.d === date);
+  let day = days.find((/** @type {Shape} */ x) => x.d === date);
   if (!day) {
     day = { d: date, dd: 0, dy: 0, n: 0 };
     days.push(day);
-    days.sort((a, b) => (a.d < b.d ? -1 : 1));
+    days.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => (a.d < b.d ? -1 : 1));
     if (days.length > MZ_DAYS) days.splice(0, days.length - MZ_DAYS);
   }
   day.dd += d * d;
@@ -333,7 +331,7 @@ function intoShare(hz, rec, actual, date) {
   return true;
 }
 /** A model from before 30 Dec 2026 has no sessions: they are counted from the forecasts still kept, each with what came. */
-function seedShares(model, recs) {
+function seedShares(/** @type {EmptyModelOut} */ model, /** @type {Rec[]} */ recs) {
   let n = 0;
   for (const key of KEYS) {
     const hz = ensure(model.h[key]);
@@ -346,10 +344,10 @@ function seedShares(model, recs) {
   return n;
 }
 
-const sessionsOf = (hz) => (hz.days || []).length;
+const sessionsOf = (/** @type {EmptyHorizonOut} */ hz) => (hz.days || []).length;
 
 /** How often leans of this strength have been right lately: the strength's own record, or every strength together until it has one. */
-function leanRateOf(hz, tier) {
+function leanRateOf(/** @type {EmptyHorizonOut} */ hz, /** @type {string} */ tier) {
   const sh = hz && hz.leanSh;
   if (!sh || !sh[tier]) return null;
   const own = sh[tier];
@@ -359,7 +357,7 @@ function leanRateOf(hz, tier) {
   return n >= HOLD.calls ? { calls: Math.round(n), right: r4(right / n), of: "all" } : null;
 }
 /** Hold a strength back below half, let it out again at 53%; between the two it stays as it was. */
-function refreshHold(hz) {
+function refreshHold(/** @type {EmptyHorizonOut} */ hz) {
   for (const t of TIERS) {
     const r = leanRateOf(hz, t);
     if (!r) continue;
@@ -367,8 +365,11 @@ function refreshHold(hz) {
     else if (r.right >= HOLD.release) hz.leanHold[t] = false;
   }
 }
-/** Is a lean of this strength held back now? null, or the record that holds it: { tier, calls, right, of }. */
-function heldOf(model, key, tier) {
+/**
+ * Is a lean of this strength held back now? null, or the record that holds it: { tier, calls, right, of }.
+ * @returns {HeldOfResult | null}
+ */
+function heldOf(/** @type {EmptyModelOut} */ model, /** @type {string} */ key, /** @type {string} */ tier) {
   const hz = ensure(model.h[key]);
   if (!hz || !hz.leanHold[tier]) return null;
   const r = leanRateOf(hz, tier);
@@ -377,8 +378,9 @@ function heldOf(model, key, tier) {
 /**
  * The forecast as it is stated (30 Dec 2026): its lean stands unless the record holds leans of that strength back, and then the
  * chance of a rise is the coin the record says it is. `would` keeps what the arithmetic came to, so it goes on being judged.
+ * @returns {Base}
  */
-function stated(model, key, shown) {
+function stated(/** @type {EmptyModelOut} */ model, /** @type {string} */ key, /** @type {Base} */ shown) {
   if (!shown) return shown;
   if (shown.lean !== "up" && shown.lean !== "down") return { ...shown, held: null };
   const held = heldOf(model, key, shown.tier);
@@ -394,7 +396,7 @@ function stated(model, key, shown) {
  * out again by itself below 51.5% or under two errors. Its chance is what the record says, drawn half-way to a coin, never more.
  */
 const HELP = { calls: 200, sessions: 10, right: 0.53, t: 3, out: 0.515, outT: 2, keep: 40, name: "the evidence desk" };
-function helpRecord(hz) {
+function helpRecord(/** @type {EmptyHorizonOut} */ hz) {
   const days = Object.values((hz.help && hz.help.days) || {});
   const calls = days.reduce((a, d) => a + d[0], 0);
   if (!calls) return { calls: 0, right: null, sessions: 0, t: null };
@@ -402,7 +404,7 @@ function helpRecord(hz) {
   const err = Math.sqrt(days.reduce((a, d) => a + (d[1] - p * d[0]) ** 2, 0)) / calls;
   return { calls, right: r4(p), sessions: days.length, t: err > 0 ? r4((p - 0.5) / err) : null };
 }
-function intoHelp(hz, side, from, actual, date) {
+function intoHelp(/** @type {EmptyHorizonOut} */ hz, /** @type {string | null} */ side, /** @type {number} */ from, /** @type {number} */ actual, /** @type {string} */ date) {
   if ((side !== "up" && side !== "down") || !date || !(from > 0) || !(actual > 0) || Math.abs(actual / from - 1) < 1e-6) return false;
   const day = hz.help.days[date] || (hz.help.days[date] = [0, 0]);
   day[0] += 1;
@@ -416,7 +418,7 @@ function intoHelp(hz, side, from, actual, date) {
   return true;
 }
 /** Once: the evidence desk's own kept calls of the sessions before today, each from the price it was read at. @param calls evidence_calls */
-function seedHelp(model, calls, today) {
+function seedHelp(/** @type {EmptyModelOut} */ model, /** @type {unknown[]} */ calls, /** @type {string} */ today) {
   let n = 0;
   for (const [key, bars] of [["5", 1], ["15", 3]]) {
     const hz = ensure(model.h[key]);
@@ -432,7 +434,14 @@ function seedHelp(model, calls, today) {
   }
   return n;
 }
-/** The stated forecast with the evidence desk's lean, where it has none of its own and that desk's record carries one. */
+/**
+ * The stated forecast with the evidence desk's lean, where it has none of its own and that desk's record carries one.
+ * @param {EmptyModelOut} model
+ * @param {string} key
+ * @param {StatedOut} shown
+ * @param {string | null} [side]
+ * @returns {Base}
+ */
 function withHelp(model, key, shown, side) {
   if (!shown || shown.lean === "up" || shown.lean === "down" || (side !== "up" && side !== "down")) return shown;
   const hz = ensure(model.h[key]);
@@ -448,7 +457,7 @@ function withHelp(model, key, shown, side) {
  * Is the stated lean right more often than a coin, beyond luck? (28 Dec 2026) The stocks move together, so the calls of one session
  * are one piece of evidence: 100 calls over 10 sessions, 55% right, and above half by more than twice the error by whole sessions.
  */
-function leanProvenOf(hz) {
+function leanProvenOf(/** @type {EmptyHorizonOut} */ hz) {
   const days = Object.values(hz.leanDays || {});
   const n = days.reduce((a, d) => a + d[0], 0);
   if (n < 100 || days.length < 10) return false;
@@ -458,7 +467,7 @@ function leanProvenOf(hz) {
 }
 
 /** Do the learned weights lead? (enough checks, sessions, and they miss clearly less than the prior on the same forecasts) */
-function provenOf(hz) {
+function provenOf(/** @type {EmptyHorizonOut} */ hz) {
   const p = hz.comb.prior;
   const l = hz.comb.learned;
   if (hz.checks < PROOF.checks || sessionsOf(hz) < PROOF.sessions || !(p.w > 0) || !(l.w > 0)) return false;
@@ -469,7 +478,7 @@ function provenOf(hz) {
 }
 
 /** The weights of both combinations for these forecasts: the prior, the learned (shrunk toward the prior) and which leads. */
-function weightsOf(model, key, cands, updateLeads) {
+function weightsOf(/** @type {EmptyModelOut} */ model, /** @type {string} */ key, /** @type {CandidatesOfCands} */ cands, /** @type {boolean} */ updateLeads) {
   const hz = ensure(model.h[key]);
   const prior = priorOf(cands, updateLeads);
   // 15 Dec 2026: what leads before the learned weights is the prior carried onto the price now; the learned weights are
@@ -490,7 +499,7 @@ function weightsOf(model, key, cands, updateLeads) {
 }
 
 /** One combined forecast from weighted forecasts: centre, band (conformally scaled), chance of a rise, lean. */
-function combine(cands, w, { scale = 1, nowPrice, circuit = null, beta = 1 } = {}) {
+function combine(/** @type {CandidatesOfCands} */ cands, /** @type {LeadOfW | PriorOfOut} */ w, /** @type {{ scale?: number, nowPrice: number, circuit?: null, beta?: number }} */ { scale = 1, nowPrice, circuit = null, beta = 1 } = {}) {
   let price = 0;
   let pUp = 0;
   let tw = 0;
@@ -542,17 +551,17 @@ function combine(cands, w, { scale = 1, nowPrice, circuit = null, beta = 1 } = {
   return { price: shownAt, low: num(low) ? round05(low) : null, high: num(high) ? round05(high) : null, pct: r4(pct), pUp: r4(pUp), lean: tier === "none" ? "none" : pUp >= 0.5 ? "up" : "down", tier };
 }
 
-const missOf = (pred, actual, nowPrice, sigmaPct, h) => (((pred - actual) / nowPrice) * 100) / (sigmaPct * Math.sqrt(h));
+const missOf = (/** @type {number} */ pred, /** @type {number} */ actual, /** @type {number} */ nowPrice, /** @type {number} */ sigmaPct, /** @type {number} */ h) => (((pred - actual) / nowPrice) * 100) / (sigmaPct * Math.sqrt(h));
 
 /**
  * Learn from one checked forecast. `rec` is what was kept: { key, h, nowPrice, sigmaPct, preds: {k: price}, prior: price,
  * learned: price|null, shown: { price, low, high, lean, tier } }; `actual` is the bar's close at the target.
  */
-function learn(model, rec, actual, date) {
+function learn(/** @type {EmptyModelOut} */ model, /** @type {Rec} */ rec, /** @type {number} */ actual, /** @type {string} */ date) {
   const hz = ensure(model.h[rec.key]);
   if (!hz || !num(actual) || actual <= 0 || !num(rec.nowPrice) || !num(rec.sigmaPct) || rec.sigmaPct <= 0) return false;
   const h = rec.h || 1;
-  const m = (p) => clamp(missOf(p, actual, rec.nowPrice, rec.sigmaPct, h), -8, 8); // one wild bar does not rule the record
+  const m = (/** @type {number} */ p) => clamp(missOf(p, actual, rec.nowPrice, rec.sigmaPct, h), -8, 8); // one wild bar does not rule the record
   for (const k of CANDS) {
     const p = rec.preds && rec.preds[k];
     if (!num(p)) continue;
@@ -578,7 +587,7 @@ function learn(model, rec, actual, date) {
     hz.comb.lead.w = hz.comb.lead.w * FADE + 1;
   }
   intoShare(hz, rec, actual, date);
-  const s = rec.shown || {};
+  /** @type {Partial<NonNullable<typeof rec.shown>>} */ const s = rec.shown || {};
   const ph = hz.ph[rec.ph === 1 || rec.ph === 2 ? rec.ph : 0];
   if (num(s.price)) {
     const e = m(s.price);
@@ -644,7 +653,7 @@ function learn(model, rec, actual, date) {
 }
 
 /** The band's scale for a forecast made in third `ph` of the bar (0, 1, 2). */
-function scaleOf(model, key, ph = 0) {
+function scaleOf(/** @type {EmptyModelOut} */ model, /** @type {string} */ key, /** @type {number} */ ph = 0) {
   const hz = ensure(model.h[key]);
   if (!hz) return 1;
   const v = hz.scaleBy[ph === 1 || ph === 2 ? ph : 0];
@@ -652,10 +661,10 @@ function scaleOf(model, key, ph = 0) {
 }
 
 /** The record of one horizon, for the screen. */
-function summaryOf(model, key) {
+function summaryOf(/** @type {EmptyModelOut} */ model, /** @type {string} */ key) {
   const hz = ensure(model.h[key]);
   if (!hz) return null;
-  const rmse = (sse, n) => (n > 0 ? r4(Math.sqrt(sse / n)) : null);
+  const rmse = (/** @type {number} */ sse, /** @type {number} */ n) => (n > 0 ? r4(Math.sqrt(sse / n)) : null);
   const shownMiss = rmse(hz.shown.sse, hz.shown.n);
   const stillMiss = rmse(hz.still.sse, hz.still.n);
   const each = CANDS.map((k) => ({ key: k, name: NAMES[k], checks: hz.raw[k], miss: hz.w[k] > 0 ? rmse(hz.sse[k], hz.w[k]) : null }));
@@ -685,9 +694,33 @@ function summaryOf(model, key) {
     // the record by third of the 5-minute bar the forecast was made in
     moveKept: betaOf(hz),
     moveChecks: hz.mz.n,
-    moveSessions: hz.mz.days.filter((x) => x.n >= MZ_DAY_CHECKS).length,
+    moveSessions: hz.mz.days.filter((/** @type {Shape} */ x) => x.n >= MZ_DAY_CHECKS).length,
     byPhase: hz.ph.map((q, i) => ({ phase: PHASES[i], checks: q.n, skill: q.n >= 20 && q.still > 0 ? r4(1 - Math.sqrt(q.sse / q.still)) : null, bandHeld: q.band >= 20 ? r4(q.inside / q.band) : null })),
   };
 }
 
 module.exports = { CANDS, NAMES, KEYS, FADE, PROOF, TARGET, HARM, seedShares, PHASES, TIERS, HOLD, heldOf, stated, HELP, seedHelp, withHelp, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, phi, probit };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof heldOf>>} HeldOfOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof stated>>["would"]>} StatedWould */
+/** @typedef {NonNullable<ReturnType<typeof summaryOf>>} SummaryOfOut */
+/** @typedef {NonNullable<ReturnType<typeof candidatesOf>>} CandidatesOfOut */
+/** @typedef {{ by: string, calls: number, right: number, sessions: number, t: number | null }} Helped */
+/** @typedef {NonNullable<ReturnType<typeof stated>> & { own?: { lean: string, tier: string, pUp: number }, helped?: Helped }} StatedOut */
+/** @typedef {NonNullable<ReturnType<typeof combine>>} CombineOut */
+/** @typedef {NonNullable<ReturnType<typeof emptyHorizon>> & { help: { days: Record<string, number[]>, on: boolean, seeded?: boolean }, scaleBy: number[] }} EmptyHorizonOut */
+/** @typedef {{ key?: string, at?: string, price: number, low: number | null, high: number | null, pUp: number, parts?: { evidence: Evidence } }} Horizon */
+/** @typedef {{ lean: string, tier: string, pUp: number, pDown: number }} Evidence */
+/** @typedef {{ available: boolean, anchor: { at: string, price: number }, sigmaPct: number, livePrice: { price: number, stale: boolean }, horizons: Horizon[], nowcast: { available: boolean, leads: boolean, horizons: Horizon[] }, notes: Note[] }} Hv */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof candidatesOf>>["cands"]> & { a?: Horizon }} CandidatesOfCands */
+/** @typedef {{ d: string, dd: number, dy: number, n: number }} Shape */
+/** @typedef {{ key: string, h: number, nowPrice: number, sigmaPct: number, preds: Preds, prior?: number, learned?: number | null, shown: Shown, raw?: number, would?: { lean: string, tier: string }, date: string, settled?: boolean, actual?: number, help: string, id?: string, symbol?: string, at: string, targetAt?: number, lead?: number, ph?: number }} Rec */
+/** @typedef {{ still: number, forecaster?: number, update?: number, consensus?: number, consensusUpdated?: number }} Preds */
+/** @typedef {{ price: number, low?: number | null, high?: number | null, lean?: string, tier: string, pUp: number, pUpBar?: number }} Shown */
+/** @typedef {NonNullable<ReturnType<typeof emptyModel>>} EmptyModelOut */
+/** @typedef {{ price: number, low?: number, high?: number, pUp: number, minutes?: number, at: string, pct?: number, key?: string, parts?: { evidence?: Evidence, still?: Horizon, forecaster?: Horizon, update?: Horizon }, lean?: string, tier: string, minutesAhead?: number, h?: number, from?: number, help: null, weights?: { key: string, name: string, weight: number }[], learnedLeads?: boolean, basis?: string, by?: string, moveKept?: number, tierRecord?: null, record?: SummaryOfOut, carried?: boolean, held?: HeldOfResult | null, would?: { lean: string, tier: string, pUp: number }, own?: { lean: string, tier: string, pUp: number }, helped?: Helped }} Base */
+/** @typedef {{ tier: string, calls: number, right: number, of: string }} HeldOfResult */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof leadOf>>["w"]>} LeadOfW */
+/** @typedef {NonNullable<ReturnType<typeof priorOf>>} PriorOfOut */

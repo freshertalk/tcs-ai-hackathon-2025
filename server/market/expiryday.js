@@ -9,11 +9,11 @@ const { isTradingDay } = require("./nse-holidays");
 
 const REACH = [[555, 1], [615, 1.09], [675, 1.12], [735, 1.16], [795, 1.23], [855, 1.32], [915, 1.35]];
 const NATIONAL = new Set(["01-26", "05-01", "08-15", "10-02", "12-25"]); // closed every year, also in a year whose holiday list is not out yet
-const listed = new Map(); // "YYYY-MM" → the date in the exchange's own contract list, when it is known (app.js)
-const cache = new Map();
+/** @type {Map<string, string>} */ const listed = new Map(); // "YYYY-MM" → the date in the exchange's own contract list, when it is known (app.js)
+/** @type {Map<string, string>} */ const cache = new Map();
 
 /** The month's expiry by the rule: its last Tuesday (Thursday to August 2025), moved back over holidays. */
-function byRule(month) {
+function byRule(/** @type {string} */ month) {
   const [y, m] = month.split("-").map(Number);
   const dow = month < "2025-09" ? 4 : 2;
   const d = new Date(Date.UTC(y, m, 0));
@@ -22,7 +22,7 @@ function byRule(month) {
   for (let i = 0; i < 6 && (NATIONAL.has(iso().slice(5)) || !isTradingDay(iso())); i += 1) d.setUTCDate(d.getUTCDate() - 1);
   return iso();
 }
-function isMonthlyExpiry(date) {
+function isMonthlyExpiry(/** @type {string} */ date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return false;
   const month = date.slice(0, 7);
   if (listed.has(month)) return listed.get(month) === date;
@@ -30,7 +30,7 @@ function isMonthlyExpiry(date) {
   return cache.get(month) === date;
 }
 /** The exchange's own monthly dates take the place of the rule. */
-function learn(dates) {
+function learn(/** @type {unknown[]} */ dates) {
   for (const d of dates || []) if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) listed.set(d.slice(0, 7), d);
 }
 
@@ -40,7 +40,7 @@ const learned = () => [...listed.values()];
 /** What a trader needs to know on the monthly expiry, from the open to the close; "" on every other day. */
 const NOTE = "Monthly expiry today: from 2:15 PM stocks have moved about 30% more than usual, the NIFTY about 50% more. Trade smaller, or be out before then.";
 const IST = 5.5 * 3600000;
-const noteAt = (now) => {
+const noteAt = (/** @type {number} */ now) => {
   const min = Math.floor(((now + IST) % 86400000) / 60000);
   return min < 930 && isMonthlyExpiry(new Date(now + IST).toISOString().slice(0, 10)) ? NOTE : "";
 };

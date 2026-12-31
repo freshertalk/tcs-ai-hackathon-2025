@@ -18,12 +18,12 @@ const { SUPERADMIN_EMAIL } = require("../config");
 
 const IST = 19800000;
 const DAY = process.env.SIM_DAY || "2026-12-07"; // a Monday, an ordinary session; SIM_DAY=2027-01-01 plays the same day on another date
-const at = (hm) => Date.parse(`${DAY}T${hm}:00+05:30`);
+const at = (/** @type {string} */ hm) => Date.parse(`${DAY}T${hm}:00+05:30`);
 const OPEN = at("09:15");
-const r2 = (x) => Math.round(x * 100) / 100;
+const { round2: r2 } = require("../figures");
 
 /** A repeatable random stream. */
-function rng(seed) {
+function rng(/** @type {number} */ seed) {
   let s = seed % 2147483647 || 7;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
@@ -36,17 +36,17 @@ const LIVELY = 1.75;
  * One stock's session as 375 one-minute bars. `shape` gives the price as a share of the day's usual move at a few
  * times of day (minutes from 9:15); between them the price is drawn straight, with a little noise on top.
  */
-function session(prevClose, shape, { seed = 1, usualPct = 1.4 * LIVELY, volume = 4000, noise = 0.03, wick = 0.01 } = {}) {
+function session(/** @type {number} */ prevClose, /** @type {number[][]} */ shape, /** @type {{ seed?: number, usualPct?: number, volume?: number, noise?: number, wick?: number }} */ { seed = 1, usualPct = 1.4 * LIVELY, volume = 4000, noise = 0.03, wick = 0.01 } = {}) {
   const rand = rng(seed);
   const unit = (prevClose * usualPct) / 100;
-  const px = (m) => {
+  const px = (/** @type {number} */ m) => {
     let i = 0;
     while (i < shape.length - 2 && m >= shape[i + 1][0]) i += 1;
     const [m0, v0] = shape[i];
     const [m1, v1] = shape[i + 1];
     return prevClose + unit * (v0 + ((v1 - v0) * Math.min(1, Math.max(0, (m - m0) / (m1 - m0)))));
   };
-  const bars = [];
+  /** @type {Bar[]} */ const bars = [];
   let c = px(0);
   for (let m = 0; m < 375; m += 1) {
     const o = c;
@@ -59,7 +59,7 @@ function session(prevClose, shape, { seed = 1, usualPct = 1.4 * LIVELY, volume =
 }
 
 // level = share of the usual day's move from yesterday's close; third figure = minutes of heavy volume from there
-const SHAPES = {
+/** @type {Record<string, number[][]>} */ const SHAPES = {
   // opens a little up, a 15-minute range, an hour inside it, then a clean break upward on volume that carries on
   SBIN: [[0, 0.15], [7, 0.5], [15, 0.3], [55, 0.45], [62, 0.62, 25], [75, 0.8], [165, 1.5], [300, 1.7], [375, 1.6]],
   // the mirror: breaks its opening low late in the first hour and keeps falling
@@ -71,9 +71,9 @@ const STOCKS = { SBIN: { close: 800, drift: 0.0012, name: "STATE BANK OF INDIA" 
 const INDICES = { "NIFTY 50": 24000, "NIFTY BANK": 51000, "INDIA VIX": 13 };
 
 /** Minute bars joined into bars of `mins` minutes. */
-function join(bars, mins) {
+function join(/** @type {Bar[]} */ bars, /** @type {number} */ mins) {
   if (mins <= 1) return bars;
-  const out = [];
+  /** @type {Bar[]} */ const out = [];
   for (const b of bars) {
     const start = OPEN + Math.floor((b.t - OPEN) / (mins * 60000)) * mins * 60000;
     const last = out[out.length - 1];
@@ -86,7 +86,7 @@ function join(bars, mins) {
   }
   return out;
 }
-const MINS = { minute: 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30, "60minute": 60 };
+/** @type {Record<string, number>} */ const MINS = { minute: 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30, "60minute": 60 };
 
 /**
  * Boot the server on the made-up day.
@@ -96,9 +96,9 @@ const MINS = { minute: 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute"
  * @param port   a fixed port to listen on (this computer only); 0 = any free one
  * @param faults what goes wrong at Zerodha, changed while the day runs (server/test/dayfaults.test.js): { call(url, method) → an answer in
  *               place of the simulator's, bars(candles) → candles, quote(q) }
- * @returns { made, req, admin, clock, setTime(hm), orders (order requests the simulator received), close(), sim }
+ * Returns { made, req, admin, clock, setTime(hm), orders (order requests the simulator received), close(), sim }
  */
-async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHAPES, faults = {} } = {}) {
+async function bootDay(/** @type {BootDayArgs} */ { extra = {}, port: wanted = 0, noise, wick, shapes = SHAPES, faults = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-day-"));
   process.once("exit", () => {
     try {
@@ -109,24 +109,24 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
   });
   const clock = { t: at("09:00") };
   const sim = new KiteMock({ now: () => clock.t });
-  const today = new Map(); // token → the day's minute bars
-  const daily = new Map(); // token → daily bars before today
+  /** @type {Map<number, Bar[]>} */ const today = new Map(); // token → the day's minute bars
+  /** @type {Map<number, Bar[]>} */ const daily = new Map(); // token → daily bars before today
   let n = 0;
-  const add = (symbol, close, { drift = 0, name = symbol, index = false } = {}) => {
+  const add = (/** @type {string} */ symbol, /** @type {number} */ close, /** @type {{ drift?: number, name?: string, index?: boolean }} */ { drift = 0, name = symbol, index = false } = {}) => {
     n += 1;
     const it = sim.instrument("NSE", symbol, { last: close, close, name });
     it.token = n * 256 + (index ? 9 : 1);
     if (!index && sim.mis instanceof Map) sim.mis.set(symbol, 5);
     // about 15 months of daily bars that end at yesterday's close
     const rand = rng(n * 7919);
-    const days = [];
+    /** @type {number[]} */ const days = [];
     for (let t = Date.parse("2025-09-01T00:00:00+05:30"); t < Date.parse(`${DAY}T00:00:00+05:30`); t += 86400000) {
       const w = new Date(t + IST).getUTCDay();
       if (w !== 0 && w !== 6) days.push(t);
     }
     let c = close;
     const k = index ? 1 : LIVELY;
-    const rows = [];
+    /** @type {Bar[]} */ const rows = [];
     for (let i = days.length - 1; i >= 0; i -= 1) {
       const prev = c / (1 + drift + (rand() - 0.5) * 0.02 * k);
       rows.unshift({ t: days[i], o: r2(prev), h: r2(Math.max(prev, c) * (1 + 0.006 * k)), l: r2(Math.min(prev, c) * (1 - 0.006 * k)), c: r2(c), v: 9000000 + Math.floor(rand() * 4000000) });
@@ -140,11 +140,12 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
   for (const [s, o] of Object.entries(STOCKS)) add(s, o.close, o);
   for (const [s, v] of Object.entries(INDICES)) add(s, v, { index: true });
 
-  const sofar = (token) => (today.get(token) || []).filter((b) => b.t + 60000 <= clock.t);
+  const sofar = (/** @type {number} */ token) => (today.get(token) || []).filter((b) => b.t + 60000 <= clock.t);
   const orders = [];
-  const answer = (body) => ({ ok: true, status: 200, json: async () => ({ status: "success", data: body }), text: async () => JSON.stringify({ status: "success", data: body }) });
-  const candle = (b) => [`${new Date(b.t + IST).toISOString().slice(0, 19)}+0530`, b.o, b.h, b.l, b.c, b.v];
-  const fetchImpl = async (url, init = {}) => {
+  const answer = (/** @type {{ candles: ((string | number)[])[] }} */ body) => ({ ok: true, status: 200, json: async () => ({ status: "success", data: body }), text: async () => JSON.stringify({ status: "success", data: body }) });
+  const candle = (/** @type {Bar} */ b) => [`${new Date(b.t + IST).toISOString().slice(0, 19)}+0530`, b.o, b.h, b.l, b.c, b.v];
+  /** @returns {Promise<FetchImplResult>} */
+  const fetchImpl = async (/** @type {string} */ url, /** @type {Init} */ init = {}) => {
     const u = new URL(url);
     const method = String(init.method || "GET").toUpperCase();
     const instead = faults.call ? faults.call(u, method) : null;
@@ -162,7 +163,7 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
         if (mins.length) rows.push({ t: Date.parse(`${DAY}T00:00:00+05:30`), o: mins[0].o, h: Math.max(...mins.map((b) => b.h)), l: Math.min(...mins.map((b) => b.l)), c: mins[mins.length - 1].c, v: mins.reduce((s, b) => s + b.v, 0) });
         return answer({ candles: rows.filter((b) => b.t >= from && b.t <= to).map(candle) });
       }
-      const rows = join(mins, MINS[m[2]] || 1).filter((b) => b.t >= from && b.t <= to).map(candle);
+      const rows = join(mins, MINS[m[2]] || 1).filter((/** @type {Bar} */ b) => b.t >= from && b.t <= to).map(candle);
       return answer({ candles: faults.bars ? faults.bars(rows) : rows });
     }
     const res = await sim.fetch(url, init);
@@ -183,7 +184,7 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
   };
 
   /** Move the clock to a time of this day ("10:30") and the prices with it. */
-  const setTime = (hm) => {
+  const setTime = (/** @type {string} */ hm) => {
     clock.t = at(hm);
     for (const it of sim.inst.values()) {
       const mins = sofar(it.token);
@@ -203,8 +204,8 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
     buildDir: path.join(dir, "no-build"),
     env: { SETUP_TOKEN: "tok" },
     google: () => ({
-      authUrl: ({ state, nonce: n2 }) => ((nonce = n2), `https://accounts.google.com/fake?state=${state}`),
-      exchange: async (code) => ({ email: code, emailVerified: true, name: "Day", picture: "", nonce }),
+      authUrl: (/** @type {{ state: string, nonce: string }} */ { state, nonce: n2 }) => ((nonce = n2), `https://accounts.google.com/fake?state=${state}`),
+      exchange: async (/** @type {string} */ code) => ({ email: code, emailVerified: true, name: "Day", picture: "", nonce }),
     }),
     holidayFetch: async () => {
       throw new Error("no network");
@@ -227,7 +228,7 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
     const s = made.app.listen(wanted, "127.0.0.1", () => res(s)); // this computer only
   });
   const port = server.address().port;
-  const req = (method, url, o) => request(port, method, url, o);
+  const req = /** @param {string} method @param {string} url @param {{ body?: Body, cookie?: string }} [o] */ (method, url, o) => request(port, method, url, o);
   await req("POST", "/api/setup", { body: { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" } });
   const start = await req("GET", "/api/auth/google/start");
   const state = new URL(start.headers.location).searchParams.get("state");
@@ -247,11 +248,11 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
 }
 
 /** Walk the day: at each time ask the Desk's card for each stock, take a graded plan on paper once, and settle. */
-async function runDay({ boot = {}, times = ["09:20", "09:40", "10:00", "10:20", "10:30", "10:45", "11:15", "12:00", "13:00", "14:00", "14:50", "15:20", "15:35"], log = null } = {}) {
+async function runDay(/** @type {{ boot?: unknown, times?: unknown, log?: unknown }} */ { boot = {}, times = ["09:20", "09:40", "10:00", "10:20", "10:30", "10:45", "11:15", "12:00", "13:00", "14:00", "14:50", "15:20", "15:35"], log = null } = {}) {
   const d = await bootDay(boot);
   if (boot.extra && boot.extra.filingsFetch && d.made.filings) await d.made.filings.poll({ force: true });
-  const get = async (url) => (await d.req("GET", url, { cookie: d.admin })).json;
-  const post = async (url, body) => (await d.req("POST", url, { cookie: d.admin, body: body || {} })).json;
+  const get = async (/** @type {string} */ url) => (await d.req("GET", url, { cookie: d.admin })).json;
+  const post = async (/** @type {string} */ url, /** @type {string} */ body) => (await d.req("POST", url, { cookie: d.admin, body: body || {} })).json;
   const seen = [];
   const taken = new Set();
   try {
@@ -273,7 +274,7 @@ async function runDay({ boot = {}, times = ["09:20", "09:40", "10:00", "10:20", 
     const board = await get("/api/admin/market/core?days=5");
     const status = await get("/api/admin/trading/status").catch(() => null);
     const need = await get("/api/admin/ai/need");
-    const news = {};
+    /** @type {Record<string, unknown>} */ const news = {};
     for (const s of d.symbols) news[s] = await get(`/api/admin/market/news/${s}`);
     return { seen, taken: [...taken], board, status, need, news, orders: d.orders.slice() };
   } finally {
@@ -284,7 +285,7 @@ async function runDay({ boot = {}, times = ["09:20", "09:40", "10:00", "10:20", 
 module.exports = { bootDay, runDay, session, join, DAY };
 
 if (require.main === module) {
-  runDay({ log: (line) => console.log(line) })
+  runDay({ log: (/** @type {unknown} */ line) => console.log(line) })
     .then((r) => {
       console.log(`\ntaken on paper: ${r.taken.length} | orders that reached the simulator: ${r.orders.length}`);
       for (const c of r.board.today) console.log(`  ${c.symbol} ${c.side} grade ${c.grade} ${c.setup}: ${c.outcome ? `${c.outcome.how} ${c.outcome.r}R` : "open"}${c.took ? " (taken on paper)" : ""}`);
@@ -298,3 +299,18 @@ if (require.main === module) {
       process.exit(1);
     });
 }
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {{ extra?: Record<string, never>, port?: number, noise: unknown, wick: unknown, shapes?: Record<string, number[][]>, faults?: { bars?: (rows: ((string | number)[])[]) => ((string | number)[])[] } }} BootDayArgs */
+/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ token?: string, googleClientId?: string, googleClientSecret?: string, apiKey?: string, apiSecret?: string }} Body */
+/** @typedef {{ ok: boolean, status: number, json: () => Promise<Json>, text: () => Promise<string> }} FetchImplResult */
+/** @typedef {{ status: string, data?: DataRow[] | Data, message?: string, error_type?: string }} Json */
+/** @typedef {{ order_id: string, parent_order_id?: null, status?: string, status_message?: string, variety?: string, exchange: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price?: number, trigger_price?: number, average_price: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string, trade_id?: string, fill_timestamp?: string }} DataRow */
+/** @typedef {{ tradingsymbol: string, exchange: string, instrument_token: number, product: string, quantity: number, overnight_quantity: number, multiplier: number, average_price: number, close_price: number, last_price: number, buy_quantity: number, buy_value: number, sell_quantity: number, sell_value: number, day_buy_quantity: number, day_sell_quantity: number, buy_price: number, sell_price: number, pnl: number, m2m: number, unrealised: number, realised: number }} NetRow */
+/** @typedef {{ instrument_token: number, last_price: number, ohlc?: { open: number, high: number, low: number, close: number }, volume?: number, average_price?: number, buy_quantity?: number, sell_quantity?: number, upper_circuit_limit?: number, lower_circuit_limit?: number, timestamp?: string, depth?: { buy: object[], sell: object[] } }} NSESBIN */
+/** @typedef {{ cash: number, opening_balance: number, live_balance: number, collateral: number, intraday_payin: number, adhoc_margin: number }} Available */
+/** @typedef {{ debits: number, exposure: number, span: number, option_premium: number, holding_sales: number, delivery: number, m2m_realised: number, m2m_unrealised: number, payout: number }} Utilised */
+/** @typedef {{ instrument_token: number, last_price: number, ohlc: { open: number, high: number, low: number, close: number }, volume: number, average_price: number, buy_quantity: number, sell_quantity: number, upper_circuit_limit: number, lower_circuit_limit: number, timestamp: string, depth: { buy: object[], sell: object[] } }} NSENIFTY50 */
+/** @typedef {{ access_token?: string, user_id?: string, user_name?: string, net?: NetRow[], day?: NetRow[], "NSE:SBIN"?: NSESBIN, equity?: { enabled: boolean, net: number, available: Available, utilised: Utilised }, commodity?: null, candles?: ((string | number)[])[], "NSE:INFY"?: NSESBIN, order_id?: string, "NSE:HDFCBANK"?: NSESBIN, "NSE:ICICIBANK"?: { instrument_token: number, last_price: number }, "NSE:ITC"?: { instrument_token: number, last_price: number }, "NSE:NIFTY 50"?: NSENIFTY50, "NSE:NIFTY BANK"?: NSENIFTY50, "NSE:INDIA VIX"?: NSENIFTY50, "NSE:TCS"?: NSENIFTY50 }} Data */

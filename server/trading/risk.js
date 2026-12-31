@@ -14,12 +14,12 @@
 // Pure functions: the trading service supplies the numbers.
 
 const IST = 5.5 * 3600 * 1000;
-const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istDay = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
 const RISK_DEFAULTS = { enabled: false, dailyLoss: 0, profitLock: 0, maxOrders: 0, maxOpen: 0 };
 
-function cleanConfig(c = {}) {
-  const n = (x, max) => {
+function cleanConfig(/** @type {RiskRules} */ c = {}) {
+  const n = /** @param {number | undefined} x @param {number} max */ (x, max) => {
     const v = Math.floor(Number(x));
     return Number.isFinite(v) && v > 0 ? Math.min(v, max) : 0;
   };
@@ -33,18 +33,18 @@ function cleanConfig(c = {}) {
 }
 
 /** Would `next` loosen any limit of `cur`? (0 means "no limit", the loosest of all.) */
-function loosens(cur, next) {
+function loosens(/** @type {CleanConfigOut} */ cur, /** @type {CleanConfigOut} */ next) {
   if (cur.enabled && !next.enabled) return true;
-  const looser = (a, b) => a > 0 && (b === 0 || b > a);
+  const looser = (/** @type {number} */ a, /** @type {number} */ b) => a > 0 && (b === 0 || b > a);
   return looser(cur.dailyLoss, next.dailyLoss) || looser(cur.profitLock, next.profitLock) || looser(cur.maxOrders, next.maxOrders) || looser(cur.maxOpen, next.maxOpen);
 }
 
 /**
  * Where the account stands against the rules right now.
- * @param a { cfg, lock, now, dayPnl, ordersToday, openSymbols: Set }
- * @returns { enabled, locked, lock, breach, room{ loss, profit, orders, open }, dayPnl, ordersToday, openCount }
+ * @param a - { cfg, lock, now, dayPnl, ordersToday, openSymbols: Set }
+ * Returns { enabled, locked, lock, breach, room{ loss, profit, orders, open }, dayPnl, ordersToday, openCount }
  */
-function standing({ cfg, lock, now, dayPnl, ordersToday, openSymbols }) {
+function standing(/** @type {{ cfg: CleanConfigOut, lock: Lock | null, now: number, dayPnl: number, ordersToday: number, openSymbols: Set<string> }} */ { cfg, lock, now, dayPnl, ordersToday, openSymbols }) {
   const day = istDay(now);
   const live = lock && lock.day === day ? lock : null;
   let breach = null;
@@ -75,15 +75,21 @@ function standing({ cfg, lock, now, dayPnl, ordersToday, openSymbols }) {
  * @param symbol   the order's symbol (a new position counts against maxOpen; adding to one does not)
  * @returns null when allowed, else { code, message }
  */
-function refusal(s, cfg, { opening, symbol, openSymbols }) {
+function refusal(/** @type {StandingOut} */ s, /** @type {CleanConfigOut} */ cfg, /** @type {{ opening: boolean, symbol?: string, openSymbols?: Set<string> }} */ { opening, symbol, openSymbols }) {
   if (!cfg.enabled || !opening) return null;
   if (s.locked) {
-    const why = s.lock ? s.lock.reason : s.breach.reason;
+    const why = s.lock ? s.lock.reason : s.breach && s.breach.reason;
     return { code: "risk_locked", message: `Risk guard: the day is locked. ${why} Only exits, cancels and stop changes are allowed until tomorrow.` };
   }
   if (cfg.maxOrders > 0 && s.ordersToday >= cfg.maxOrders) return { code: "risk_orders", message: `Risk guard: ${s.ordersToday} orders have been executed today, your limit is ${cfg.maxOrders}. Exits are still allowed.` };
-  if (cfg.maxOpen > 0 && s.openCount >= cfg.maxOpen && !(openSymbols && openSymbols.has(symbol))) return { code: "risk_open", message: `Risk guard: ${s.openCount} positions are open, your limit is ${cfg.maxOpen}. Close one before opening another.` };
+  if (cfg.maxOpen > 0 && s.openCount >= cfg.maxOpen && !(openSymbols && symbol && openSymbols.has(symbol))) return { code: "risk_open", message: `Risk guard: ${s.openCount} positions are open, your limit is ${cfg.maxOpen}. Close one before opening another.` };
   return null;
 }
 
 module.exports = { RISK_DEFAULTS, cleanConfig, loosens, standing, refusal, istDay };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof cleanConfig>>} CleanConfigOut */
+/** @typedef {{ enabled?: boolean, dailyLoss?: number, profitLock?: number, maxOrders?: number, maxOpen?: number }} RiskRules */
+/** @typedef {{ kind?: string, day?: string, week?: string, reason?: string, at?: string | number, net?: number, level?: number }} Lock */
+/** @typedef {NonNullable<ReturnType<typeof standing>>} StandingOut */

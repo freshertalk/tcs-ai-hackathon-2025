@@ -22,26 +22,26 @@ const PENDING_MS = 30 * 60 * 1000;
 const ID_RE = /^[a-f0-9]{16}$/;
 
 class UploadError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
   }
 }
 
-const typeOf = (name, buf) => (buf && buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50 ? "xlsx" : /\.xlsx$/i.test(name || "") ? "xlsx" : "csv");
+const typeOf = (/** @type {string} */ name, /** @type {Buffer} */ buf) => (buf && buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50 ? "xlsx" : /\.xlsx$/i.test(name || "") ? "xlsx" : "csv");
 
 class JournalFiles {
-  constructor(docs, { now = () => Date.now() } = {}) {
+  constructor(/** @type {FileDocs | null} */ docs, /** @type {{ now?: () => number }} */ { now = () => Date.now() } = {}) {
     this.docs = docs;
     this.now = now;
     this.col = docs && docs.kind === "mongodb" && docs.db ? docs.db.collection("journal_files") : null;
     this.dir = docs && docs.dir ? path.join(docs.dir, "journal-files") : null;
-    this.pending = new Map(); // upload id → { name, size, parts: [Buffer], got, at }
+    /** @type {Map<string, unknown>} */ this.pending = new Map(); // upload id → { name, size, parts: [Buffer], got, at }
   }
 
   /* ------------------------------------------------------------------ chunked upload */
-  start({ name, size } = {}) {
+  start(/** @type {{ name: string, size: number }} */ { name, size } = {}) {
     const n = String(name || "").replace(/[\\/\r\n\t]/g, " ").trim().slice(0, 120);
     const bytes = Number(size);
     if (!n) throw new UploadError("The file needs a name.");
@@ -55,7 +55,7 @@ class JournalFiles {
     return { id, partSize: PART, parts: Math.ceil(bytes / PART) };
   }
 
-  part(id, index, buf) {
+  part(/** @type {string} */ id, /** @type {number} */ index, /** @type {Buffer} */ buf) {
     const u = this.pending.get(String(id));
     if (!u) throw new UploadError("That upload is not open any more. Start it again.", "not_found", 404);
     if (Number(index) !== u.parts.length) throw new UploadError(`Part ${index} came out of order (expected ${u.parts.length}).`);
@@ -68,7 +68,7 @@ class JournalFiles {
   }
 
   /** The whole file, once every part is in. The upload is closed. */
-  take(id) {
+  take(/** @type {string} */ id) {
     const u = this.pending.get(String(id));
     if (!u) throw new UploadError("That upload is not open any more. Start it again.", "not_found", 404);
     this.pending.delete(String(id));
@@ -82,8 +82,8 @@ class JournalFiles {
     return Array.isArray(d && d.files) ? d.files : [];
   }
 
-  /** Keep a file. @returns { id, duplicate, meta } — duplicate when the same bytes are already kept. */
-  async keep({ name, buf, result = null }) {
+  /** Keep a file. Returns { id, duplicate, meta } — duplicate when the same bytes are already kept. */
+  async keep(/** @type {{ name: string, buf: Buffer, result?: Result | null }} */ { name, buf, result = null }) {
     const id = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
     const meta = { id, name: String(name || "tradebook").slice(0, 120), type: typeOf(name, buf), size: buf.length, at: new Date(this.now()).toISOString(), result };
     const existing = (await this.list()).find((f) => f.id === id);
@@ -101,7 +101,7 @@ class JournalFiles {
     return { id, duplicate: false, meta };
   }
 
-  async _setResult(id, meta) {
+  async _setResult(/** @type {string} */ id, /** @type {unknown} */ meta) {
     if (this.col) await this.col.updateOne({ _id: id }, { $set: { lastImportAt: meta.lastImportAt, result: meta.result } });
     else this.docs.write(INDEX, { files: this._index().map((f) => (f.id === id ? { ...f, lastImportAt: meta.lastImportAt, result: meta.result } : f)) });
   }
@@ -109,13 +109,13 @@ class JournalFiles {
   async list() {
     if (this.col) {
       const rows = await this.col.find({}, { projection: { data: 0 } }).sort({ at: -1 }).limit(500).toArray();
-      return rows.map(({ _id, data, ...m }) => ({ ...m, id: m.id || _id }));
+      return rows.map((/** @type {{ _id: unknown, data: unknown }} */ { _id, data, ...m }) => ({ ...m, id: m.id || _id }));
     }
     return this._index();
   }
 
-  /** @returns { meta, buf } or null */
-  async get(id) {
+  /** Returns { meta, buf } or null */
+  async get(/** @type {string} */ id) {
     if (!ID_RE.test(String(id))) return null;
     if (this.col) {
       const r = await this.col.findOne({ _id: String(id) });
@@ -134,7 +134,7 @@ class JournalFiles {
   }
 
   /** Deletes the kept copy of a file (its trades stay in the journal). */
-  async remove(id) {
+  async remove(/** @type {string} */ id) {
     if (!ID_RE.test(String(id))) return false;
     if (this.col) {
       const r = await this.col.deleteOne({ _id: String(id) });
@@ -152,3 +152,7 @@ class JournalFiles {
 }
 
 module.exports = { JournalFiles, UploadError, MAX_FILE, PART };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {{ added: number, read: number, skipped: number, kind: string, segments: string[], fromDay: string, toDay: string }} Result */

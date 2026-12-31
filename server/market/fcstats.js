@@ -15,30 +15,30 @@
 //                   observation. The same series gives the Diebold & Mariano (1995) test of two forecasts' losses.
 //     solve         ridge least squares by Gaussian elimination (small systems)
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { num } = require("../figures");
 const LN2 = Math.log(2);
 
-/** @param days [{ o, h, l, c }] oldest first; the estimate uses the last n sessions (and the close before them). */
-function parkinson(days, n = 20) {
+/** @param days - [{ o, h, l, c }] oldest first; the estimate uses the last n sessions (and the close before them). */
+function parkinson(/** @type {Day[]} */ days, /** @type {number} */ n = 20) {
   const d = days.slice(-n);
   if (d.length < 5) return null;
   let s = 0;
   for (const x of d) s += Math.log(x.h / x.l) ** 2;
   return s / (4 * LN2 * d.length);
 }
-function garmanKlass(days, n = 20) {
+function garmanKlass(/** @type {Day[]} */ days, /** @type {number} */ n = 20) {
   const d = days.slice(-n);
   if (d.length < 5) return null;
   let s = 0;
   for (const x of d) s += 0.5 * Math.log(x.h / x.l) ** 2 - (2 * LN2 - 1) * Math.log(x.c / x.o) ** 2;
   return Math.max(0, s / d.length);
 }
-function yangZhang(days, n = 20) {
+function yangZhang(/** @type {Day[]} */ days, /** @type {number} */ n = 20) {
   if (days.length < n + 1 || n < 5) return null;
   const d = days.slice(-n);
   const before = days[days.length - n - 1];
-  const over = [];
-  const oc = [];
+  /** @type {number[]} */ const over = [];
+  /** @type {number[]} */ const oc = [];
   let rs = 0;
   let prevC = before.c;
   for (const x of d) {
@@ -47,7 +47,7 @@ function yangZhang(days, n = 20) {
     rs += Math.log(x.h / x.c) * Math.log(x.h / x.o) + Math.log(x.l / x.c) * Math.log(x.l / x.o);
     prevC = x.c;
   }
-  const variance = (xs) => {
+  const variance = (/** @type {number[]} */ xs) => {
     const m = xs.reduce((a, v) => a + v, 0) / xs.length;
     return xs.reduce((a, v) => a + (v - m) ** 2, 0) / (xs.length - 1);
   };
@@ -57,15 +57,15 @@ function yangZhang(days, n = 20) {
 }
 
 /** The pinball loss of forecasting quantile q of y as f. */
-const pinball = (y, f, q) => (y >= f ? q * (y - f) : (1 - q) * (f - y));
+const pinball = (/** @type {number} */ y, /** @type {number} */ f, /** @type {number} */ q) => (y >= f ? q * (y - f) : (1 - q) * (f - y));
 
 /** The interval score of a central (1 − alpha) band [lo, hi] for an outcome y. Lower is better. */
-function interval(y, lo, hi, alpha) {
+function interval(/** @type {number} */ y, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ alpha) {
   return hi - lo + (y < lo ? (2 / alpha) * (lo - y) : 0) + (y > hi ? (2 / alpha) * (y - hi) : 0);
 }
 
 /** The 95% Wilson range of k successes in n, in percent. */
-function wilson(k, n) {
+function wilson(/** @type {number} */ k, /** @type {number} */ n) {
   if (!n) return null;
   const z = 1.96;
   const p = k / n;
@@ -76,7 +76,7 @@ function wilson(k, n) {
 }
 
 /** Mean, standard error and t of a list of per-date values. */
-function clustered(values) {
+function clustered(/** @type {number[]} */ values) {
   const x = values.filter(num);
   const n = x.length;
   if (n < 2) return { n, mean: n ? x[0] : null, se: null, t: null };
@@ -87,7 +87,7 @@ function clustered(values) {
 }
 
 /** Ridge least squares: rows [[x…], y] → weights. `free` leading weights (an intercept) are not shrunk. */
-function solve(rows, lambda = 0, free = 0) {
+function solve(/** @type {((number | number[])[])[]} */ rows, /** @type {number} */ lambda = 0, /** @type {number} */ free = 0) {
   if (!rows.length) return null;
   const p = rows[0][0].length;
   const A = Array.from({ length: p }, () => new Array(p + 1).fill(0));
@@ -113,7 +113,7 @@ function solve(rows, lambda = 0, free = 0) {
 }
 
 /** Empirical quantile of a sorted list. */
-function quantile(sorted, q) {
+function quantile(/** @type {number[]} */ sorted, /** @type {number} */ q) {
   if (!sorted.length) return null;
   const x = (sorted.length - 1) * q;
   const a = Math.floor(x);
@@ -122,3 +122,6 @@ function quantile(sorted, q) {
 }
 
 module.exports = { parkinson, garmanKlass, yangZhang, pinball, interval, wilson, clustered, solve, quantile };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, rv: number, n: number }} Day */

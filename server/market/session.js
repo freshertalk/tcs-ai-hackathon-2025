@@ -27,26 +27,27 @@ const { HOURS } = require("./nse-holidays");
 
 const IST = 5.5 * 3600 * 1000;
 const OPEN_MIN = 9 * 60 + 15;
-const m = (h, min) => h * 60 + min;
+const m = (/** @type {number} */ h, /** @type {number} */ min) => h * 60 + min;
 
 /** Oldest first. Minutes after midnight IST. */
+/** @type {{ id: string, from: string, close: { cas: number, other: number }, squareOff: { cas: number, other: number }, auction: number[] | null, unconfirmed?: string }[]} */
 const REGIMES = [
   { id: "vwap-close", from: "0000-01-01", close: { cas: m(15, 30), other: m(15, 30) }, squareOff: { cas: m(15, 15), other: m(15, 15) }, auction: null },
   { id: "closing-auction-1", from: "2026-08-03", close: { cas: m(15, 15), other: m(15, 30) }, squareOff: { cas: m(15, 12), other: m(15, 25) }, auction: [m(15, 15), m(15, 35)] },
   { id: "closing-auction-2", from: "2026-12-07", close: { cas: m(15, 30), other: m(15, 30) }, squareOff: { cas: m(15, 25), other: m(15, 25) }, auction: [m(15, 31), m(15, 40)] },
 ];
 
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const { istDate } = require("../figures");
 /** 912 → "3:12 PM" */
-const clockOf = (min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "PM" : "AM"}`;
+const clockOf = (/** @type {number} */ min) => `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, "0")} ${min >= 720 ? "PM" : "AM"}`;
 /** A moment as its IST clock, "3:12 PM". */
-const clockAt = (ms) => {
+const clockAt = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return clockOf(d.getUTCHours() * 60 + d.getUTCMinutes());
 };
 
 /** The rules in force on a date ("YYYY-MM-DD", IST). */
-function regimeFor(date) {
+function regimeFor(/** @type {string} */ date) {
   let r = REGIMES[0];
   for (const x of REGIMES) if (String(date) >= x.from) r = x;
   return r;
@@ -54,10 +55,10 @@ function regimeFor(date) {
 
 /**
  * A stock's day on a date.
- * @returns { regime, cas, closeMin, closeSlot (5-minute slots from 9:15: 75 = 3:30 PM, 72 = 3:15 PM), squareOffMin,
+ * Returns { regime, cas, closeMin, closeSlot (5-minute slots from 9:15: 75 = 3:30 PM, 72 = 3:15 PM), squareOffMin,
  *            closeClock, squareOffClock, auction: [fromMin, toMin] | null, unconfirmed: "" | why }
  */
-function sessionFor(date, { cas = true } = {}) {
+function sessionFor(/** @type {string} */ date, /** @type {{ cas?: boolean }} */ { cas = true } = {}) {
   const r = regimeFor(date);
   const k = cas ? "cas" : "other";
   const h = HOURS[date]; // a Muhurat session: the circular's hours, with no closing auction
@@ -78,13 +79,13 @@ function sessionFor(date, { cas = true } = {}) {
 }
 
 /** The moment Zerodha squares off intraday positions on the IST day of `ms`. */
-function squareOffAt(ms, { cas = true } = {}) {
+function squareOffAt(/** @type {number} */ ms, /** @type {{ cas?: boolean }} */ { cas = true } = {}) {
   const date = istDate(ms);
   return Date.parse(`${date}T00:00:00Z`) - IST + sessionFor(date, { cas }).squareOffMin * 60000;
 }
 
 /** The moment continuous trading ends on the IST day of `ms`. */
-function closeAt(ms, { cas = true } = {}) {
+function closeAt(/** @type {number} */ ms, /** @type {{ cas?: boolean }} */ { cas = true } = {}) {
   const date = istDate(ms);
   return Date.parse(`${date}T00:00:00Z`) - IST + sessionFor(date, { cas }).closeMin * 60000;
 }
@@ -94,7 +95,7 @@ function closeAt(ms, { cas = true } = {}) {
  * themselves say whether it has a closing auction) — except on the first day of new rules, when the table is used.
  * @param priorSlot  the slot after the previous session's last bar (75 when unknown)
  */
-function liveCloseSlot(priorSlot, priorDate, today) {
+function liveCloseSlot(/** @type {number} */ priorSlot, /** @type {string} */ priorDate, /** @type {string} */ today) {
   const was = Number.isFinite(priorSlot) && priorSlot >= 60 && priorSlot <= 75 ? priorSlot : 75;
   if (!priorDate || regimeFor(priorDate).id === regimeFor(today).id) return was;
   // new rules today: a stock that closed early yesterday is a closing-auction stock; under the old rules nothing closed early
@@ -109,23 +110,27 @@ function liveCloseSlot(priorSlot, priorDate, today) {
  * closing-auction stock since 3 August 2026 (square-off 3:12 PM); 3:25 PM in a stock with no auction.
  * A simulation that does not know the stock treats it as a closing-auction stock, like the exit coach.
  */
-function exitMinFor(date, { cas = true } = {}) {
+function exitMinFor(/** @type {string} */ date, /** @type {{ cas?: boolean }} */ { cas = true } = {}) {
   const sq = sessionFor(date, { cas }).squareOffMin;
   return sq - ((sq - OPEN_MIN) % 5);
 }
 /** …the same as a 24-hour clock, "15:10", for the simulations that compare clock strings. */
-const exitHmFor = (date, opts) => {
+const exitHmFor = /** @param {string} date @param {{ cas?: boolean }} [opts] */ (date, opts) => {
   const x = exitMinFor(date, opts);
   return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
 };
-/** …and the moment itself, on the IST day of `ms`. */
+/**
+ * …and the moment itself, on the IST day of `ms`.
+ * @param {number} ms
+ * @param {{ cas?: boolean }} [opts]
+ */
 function exitAt(ms, opts) {
   const date = istDate(ms);
   return Date.parse(`${date}T00:00:00Z`) - IST + exitMinFor(date, opts) * 60000;
 }
 
 /** One sentence for a prompt or a note: when intraday positions are squared off, as of a date. */
-function squareOffNote(date) {
+function squareOffNote(/** @type {string} */ date) {
   const a = sessionFor(date, { cas: true });
   const b = sessionFor(date, { cas: false });
   if (a.squareOffMin === b.squareOffMin) return `Intraday (MIS) positions are squared off by the broker at about ${a.squareOffClock}.`;
@@ -133,7 +138,7 @@ function squareOffNote(date) {
 }
 
 /** How much of a usual day's volume has traded after this share of the session (0 to 1): heavier early, a gentle curve. */
-const dayShare = (part) => (part > 0 ? Math.pow(Math.min(1, part), 0.8) : 0);
+const dayShare = (/** @type {number} */ part) => (part > 0 ? Math.pow(Math.min(1, part), 0.8) : 0);
 
 const SETTLE_MS = 2000; // Zerodha's own candle takes a moment after the minute to hold its last trades
 /**
@@ -142,12 +147,12 @@ const SETTLE_MS = 2000; // Zerodha's own candle takes a moment after the minute 
  * again once more after the settling moment, for a read made in the very second the bar ended.
  * NSE's bars start at 9:15 IST, which falls on a whole 1, 3 and 5 minutes of the clock everywhere.
  */
-function sameBar(at, now, stepMs = 300000) {
+function sameBar(/** @type {number} */ at, /** @type {number} */ now, /** @type {number} */ stepMs = 300000) {
   return Math.floor(at / stepMs) === Math.floor(now / stepMs) && Math.floor((at - SETTLE_MS) / stepMs) === Math.floor((now - SETTLE_MS) / stepMs);
 }
 
 /** Whether a bar that ended at `end` has settled: a forecast from it is only kept, and later scored, once it has. */
-const settled = (end, now) => now - end >= SETTLE_MS;
+const settled = (/** @type {number} */ end, /** @type {number} */ now) => now - end >= SETTLE_MS;
 
 module.exports = {
   sameBar,

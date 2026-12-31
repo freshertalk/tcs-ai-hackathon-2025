@@ -51,7 +51,7 @@ const NAME = "ai/spend.json";
 const KEEP = 60; // refusals listed
 
 class SpendGuard {
-  constructor({ docs = null, now = () => Date.now(), log = console, enforce = false } = {}) {
+  constructor(/** @type {{ docs?: FileDocs | null, now?: () => number, log?: Log, enforce?: boolean }} */ { docs = null, now = () => Date.now(), log = console, enforce = false } = {}) {
     this.docs = docs;
     this.now = now;
     this.log = log;
@@ -61,8 +61,8 @@ class SpendGuard {
     this.openAllowed = null; // () => boolean: is the AI read on opening a stock switched on? (set by the app, server/evidence.js)
     this.morningAllowed = null; // () => boolean: may the 7:30 AM analysis make its one paid request now? (server/morning-ai.js)
     this.needAllowed = null; // () => boolean: is the need-based gate holding a request open right now? (ai/need.js NeedGate.open)
-    this._asks = new Map(); // key → { key, feature, why, page, first, last, n, run }
-    this._snooze = new Map(); // key → until (ms)
+    /** @type {Map<string, Desc>} */ this._asks = new Map(); // key → { key, feature, why, page, first, last, n, run }
+    /** @type {Map<string, number>} */ this._snooze = new Map(); // key → until (ms)
     this.onAsk = null; // () => void: a new or changed ask (the app tells every open page)
     this.freeOk = () => false; // () => boolean: may free-model requests run on their own? (set by AiService from the owner's switch)
     this.leadFree = () => false; // () => boolean: is the default model a free one, with its key saved? (set by AiService)
@@ -73,12 +73,12 @@ class SpendGuard {
    * An automatic feature would like the AI. Runs `run` now when allowed; otherwise keeps an ask that the owner may allow (then
    * `later` — by default `run` — is called as a click). @returns run()'s result, or null when it became an ask
    */
-  async wants({ key, feature, why = "", page = "" }, run, later = run) {
+  async wants(/** @type {{ key: string, feature: string, why?: string, page?: string }} */ { key, feature, why = "", page = "" }, /** @type {() => Promise<unknown>} */ run, /** @type {() => unknown} */ later = run) {
     if (this.allowed().ok || this.freeLead()) return run();
     this.ask({ key, feature, why, page, run: later });
     return null;
   }
-  ask({ key, feature, why = "", page = "", run }) {
+  ask(/** @type {{ key: string, feature: string, why?: string, page?: string, run: () => Promise<void> }} */ { key, feature, why = "", page = "", run }) {
     if (!key || typeof run !== "function") return false;
     const now = this.now();
     const until = this._snooze.get(key);
@@ -103,7 +103,7 @@ class SpendGuard {
     return [...this._asks.values()].map(({ run, ...rest }) => rest);
   }
   /** The owner allowed one: it leaves the list and its work starts (inside the caller's click). @returns the promise, or null */
-  allowAsk(key) {
+  allowAsk(/** @type {string} */ key) {
     const a = this._asks.get(key);
     if (!a) return null;
     this._asks.delete(key);
@@ -111,7 +111,7 @@ class SpendGuard {
     return Promise.resolve().then(() => a.run());
   }
   /** Not now: the ask leaves and the same one is not shown again for `ms`. */
-  dismissAsk(key, ms = 2 * 3600000) {
+  dismissAsk(/** @type {string} */ key, /** @type {number} */ ms = 2 * 3600000) {
     const had = this._asks.delete(key);
     this._snooze.set(key, this.now() + ms);
     if (this._snooze.size > 100) this._snooze.delete(this._snooze.keys().next().value);
@@ -127,7 +127,7 @@ class SpendGuard {
     return Math.max(60000, (day + 1) * 86400000 - IST - now);
   }
   /** Quiet for today: one ask, or every open ask when `key` is "all", not shown again before midnight in India. */
-  quietToday(key) {
+  quietToday(/** @type {string} */ key) {
     const ms = this.untilMidnight();
     const keys = key === "all" ? [...this._asks.keys()] : [key];
     let n = 0;
@@ -137,7 +137,7 @@ class SpendGuard {
 
   /* ----------------------------------------------------------------------------------- the context */
   /** Run `fn` as a click (or as not-a-click): everything it starts keeps the answer. */
-  run(ctx, fn) {
+  run(/** @type {Ctx} */ ctx, /** @type {() => Promise<unknown>} */ fn) {
     return this.als.run({ click: false, ...ctx }, fn);
   }
   context() {
@@ -169,7 +169,7 @@ class SpendGuard {
       return false;
     }
   }
-  setAuto(on, by = "") {
+  setAuto(/** @type {boolean} */ on, /** @type {string} */ by = "") {
     const r = this._load();
     r.auto = Boolean(on);
     r.by = by;
@@ -179,7 +179,7 @@ class SpendGuard {
     return this.status();
   }
 
-  /** Would a paid request be allowed here and now? @returns { ok, why } */
+  /** Would a paid request be allowed here and now? Returns { ok, why } */
   allowed() {
     if (!this.enforce) return { ok: true, why: "not enforced" };
     if (this.clicked()) return { ok: true, why: "a click" };
@@ -194,7 +194,7 @@ class SpendGuard {
   }
 
   /** Throws unless a paid request may go out now; remembers the refusal. @param label what was trying (a feature, a host) */
-  check(label = "a model request", { free = false } = {}) {
+  check(/** @type {string} */ label = "a model request", /** @type {{ free?: boolean }} */ { free = false } = {}) {
     if (free && this.enforce) {
       let ok = false;
       try {
@@ -211,12 +211,12 @@ class SpendGuard {
     throw new AiError(`The AI was not asked for this: it runs only when you press an AI button, so no credit was used${c && c.route ? ` (${c.route})` : ""}. ${label ? `It was trying to do: ${label}.` : ""}`.trim(), "not_asked", 409);
   }
 
-  _note(label) {
+  _note(/** @type {string} */ label) {
     const r = this._load();
     const day = new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10);
     if (r.blocked.date !== day) r.blocked = { date: day, count: 0, items: [] };
     r.blocked.count += 1;
-    const hit = r.blocked.items.find((x) => x.what === label);
+    const hit = r.blocked.items.find((/** @type {Shape2} */ x) => x.what === label);
     const at = new Date(this.now()).toISOString();
     if (hit) {
       hit.n += 1;
@@ -226,10 +226,13 @@ class SpendGuard {
     this._save();
   }
 
-  /** The guarded fetch every model client is built with: only POSTs (the paid requests) are checked. */
+  /**
+   * The guarded fetch every model client is built with: only POSTs (the paid requests) are checked.
+   * @param {() => Promise<void>} [inner]
+   */
   wrapFetch(inner) {
     const self = this;
-    return async function guardedFetch(url, init) {
+    return async function guardedFetch(/** @type {string} */ url, /** @type {Init} */ init) {
       const method = String((init && init.method) || (url && url.method) || "GET").toUpperCase();
       if (method !== "GET" && method !== "HEAD") {
         let host = "";
@@ -253,10 +256,19 @@ class SpendGuard {
 }
 
 /** For a feature that holds the AI service: ask through its guard when there is one, otherwise just run. */
-function wantAi(ai, desc, run, later = run) {
+function wantAi(/** @type {AiService | null} */ ai, /** @type {Desc} */ desc, /** @type {() => Promise<unknown>} */ run, /** @type {() => unknown} */ later = run) {
   const g = ai && ai.guard;
   if (g && typeof g.wants === "function") return g.wants(desc, run, later);
   return run();
 }
 
 module.exports = { SpendGuard, wantAi };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {{ click?: boolean, route: string, by?: string, need?: boolean, morning?: boolean }} Ctx */
+/** @typedef {{ what: string, n: number, first: string, last: string }} Shape2 */
+/** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ key: string, feature: string, why: string, page: string, first?: string, last?: string, n?: number, run?: () => Promise<string> }} Desc */

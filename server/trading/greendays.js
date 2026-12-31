@@ -12,17 +12,18 @@
 // It is hindsight on your own past, not a forecast. Pure arithmetic: no AI, no network, no orders.
 
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r0 = (x) => Math.round(x);
-const clockOf = (ms) => (num(ms) ? new Date(ms + IST).toISOString().slice(11, 16) : null);
+const { num } = require("../figures");
+const r0 = (/** @type {number} */ x) => Math.round(x);
+const clockOf = (/** @type {number | null} */ ms) => (num(ms) ? new Date(ms + IST).toISOString().slice(11, 16) : null);
+/** @template T @param {T[]} list @param {(x: T) => number} f */
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
 
 /** The day's running total, trade by trade, in the order they were closed. */
-function pathOf(trips) {
+function pathOf(/** @type {{ net: number, exitAt: number }[]} */ trips) {
   const list = [...(trips || [])].sort((a, b) => a.exitAt - b.exitAt);
   let cum = 0;
   let peak = 0;
-  let peakAt = null;
+  /** @type {number | null} */ let peakAt = null;
   let peakIdx = -1;
   const path = list.map((t, i) => {
     cum += num(t.net) ? t.net : 0;
@@ -37,24 +38,24 @@ function pathOf(trips) {
 }
 
 /** "never" (never green enough to count) · "red" (ended at or below zero) · "half" (under half the best kept) · "kept". */
-function kindOf(peak, final, min) {
+function kindOf(/** @type {number} */ peak, /** @type {number} */ final, /** @type {number} */ min) {
   if (!(peak >= min)) return "never";
   if (final <= 0) return "red";
   return final < peak / 2 ? "half" : "kept";
 }
 
-const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-const median = (list) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
+const quantile = (/** @type {number[]} */ sorted, /** @type {number} */ q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+const median = (/** @type {number[]} */ list) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
 
 /**
- * @param a.days     journal.days(...).days — every day with closed trades, each with its trips
- * @param a.records  the daily goal's own record: [{ day, peak, peakAt, pnl, choices }]
- * @param a.min      the smallest best that counts as a green day, ₹
- * @param a.today    "YYYY-MM-DD": today is still running, so it is not counted
+ * days:     journal.days(...).days — every day with closed trades, each with its trips
+ * records:  the daily goal's own record: [{ day, peak, peakAt, pnl, choices }]
+ * min:      the smallest best that counts as a green day, ₹
+ * today:    "YYYY-MM-DD": today is still running, so it is not counted
  */
-function greenDays({ days = [], records = [], min = 500, today = "" } = {}) {
-  const rows = new Map();
-  const paths = [];
+function greenDays(/** @type {{ days?: { date: string, trips: any[] }[], records?: PutDayOut[], min?: number, today?: string }} */ { days = [], records = [], min = 500, today = "" } = {}) {
+  /** @type {Map<string, ListRow>} */ const rows = new Map();
+  /** @type {PathOfOut[]} */ const paths = [];
   for (const d of days) {
     if (d.date === today) continue;
     const p = pathOf(d.trips);
@@ -84,7 +85,7 @@ function greenDays({ days = [], records = [], min = 500, today = "" } = {}) {
   const red = green.filter((x) => x.kind === "red");
   const after = lost.filter((x) => num(x.afterTrades) && x.afterTrades > 0);
   const peakMinutes = lost.filter((x) => num(x.peakAt)).map((x) => {
-    const d = new Date(x.peakAt + IST);
+    const d = new Date(Number(x.peakAt) + IST);
     return d.getUTCHours() * 60 + d.getUTCMinutes();
   });
   const at = median(peakMinutes);
@@ -103,7 +104,7 @@ function greenDays({ days = [], records = [], min = 500, today = "" } = {}) {
     ended: r0(sum(green, (x) => x.final)),
     gaveBack: r0(sum(green, (x) => x.peak - x.final)),
     redDays: { atPeaks: r0(sum(red, (x) => x.peak)), ended: r0(sum(red, (x) => x.final)) },
-    afterBest: { days: after.length, trades: sum(after, (x) => x.afterTrades), net: r0(sum(after, (x) => x.afterNet)) },
+    afterBest: { days: after.length, trades: sum(after, (x) => Number(x.afterTrades)), net: r0(sum(after, (x) => Number(x.afterNet))) },
     usualPeakClock: at === null ? null : `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`,
     keptStreak: streak,
     from: all.length ? all[all.length - 1].date : null,
@@ -129,15 +130,21 @@ function greenDays({ days = [], records = [], min = 500, today = "" } = {}) {
   });
 
   // what happened after each time you chose to carry on
-  const choices = [];
+  /** @type {Shape[]} */ const choices = [];
   for (const r of records) {
     const row = rows.get(r.day);
     const end = r.day === today ? null : row ? r0(row.final) : null;
     for (const c of r.choices || []) choices.push({ ...c, day: r.day, ended: end, change: end === null ? null : end - c.pnl });
   }
-  choices.sort((a, b) => (a.at < b.at ? 1 : -1));
-  const judged = choices.filter((c) => c.choice === "continue" && c.change !== null);
-  return { min, summary, whatIf, days: all, choices: choices.slice(0, 200), carriedOn: { times: judged.length, endedLower: judged.filter((c) => c.change < 0).length, net: r0(sum(judged, (c) => c.change)) } };
+  choices.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => (a.at < b.at ? 1 : -1));
+  const judged = choices.filter((/** @type {Shape} */ c) => c.choice === "continue" && c.change !== null);
+  return { min, summary, whatIf, days: all, choices: choices.slice(0, 200), carriedOn: { times: judged.length, endedLower: judged.filter((/** @type {Shape} */ c) => Number(c.change) < 0).length, net: r0(sum(judged, (c) => Number(c.change))) } };
 }
 
 module.exports = { greenDays, pathOf, kindOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./service").PutDayOut} PutDayOut */
+/** @typedef {{ date: string, peak: number, peakAt: number | null, final: number, trades?: number | null, afterTrades?: number | null, afterNet?: number | null, source?: string, peakClock?: string | null, gaveBack?: number, kind?: string, path?: number[], at?: string, choice?: string, pnl?: number, day?: string, ended?: number | null, change?: number | null }} ListRow */
+/** @typedef {{ at: string, choice: string, pnl: number, pledge?: number, day: string, ended: number | null, change: number | null }} Shape */
+/** @typedef {NonNullable<ReturnType<typeof pathOf>>} PathOfOut */

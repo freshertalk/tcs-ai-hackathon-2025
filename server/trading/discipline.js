@@ -26,18 +26,18 @@
 const { onStep } = require("../market/ticks"); // a price on the step NSE trades the stock in
 
 const IST = 5.5 * 3600 * 1000;
-const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istDay = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const SESSION_FROM = "09:00"; // IST: the pre-open; Zerodha's positions are today's by then
 /** When the day's counting starts (ms): 9:00 AM IST on that date. */
-const sessionStart = (date) => Date.parse(`${date}T${SESSION_FROM}:00+05:30`);
-const weekday = (date) => {
+const sessionStart = (/** @type {string} */ date) => Date.parse(`${date}T${SESSION_FROM}:00+05:30`);
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d >= 1 && d <= 5;
 };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r0 = (x) => Math.round(x);
-const rs = (x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
-const signed = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${rs(x)}`;
+const { num } = require("../figures");
+const r0 = (/** @type {number} */ x) => Math.round(x);
+const rs = (/** @type {number} */ x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
+const signed = (/** @type {number} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${rs(x)}`;
 
 const DISCIPLINE_DEFAULTS = {
   enabled: true,
@@ -54,8 +54,8 @@ const DISCIPLINE_DEFAULTS = {
   note: "", // your own words to yourself, shown when you are asked to collect
 };
 
-function cleanDiscipline(c = {}) {
-  const f = (x, lo, hi, d) => {
+function cleanDiscipline(/** @type {Shape} */ c = {}) {
+  const f = /** @param {number | undefined} x @param {number} lo @param {number} hi @param {number} d */ (x, lo, hi, d) => {
     const v = Number(x);
     return Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : d;
   };
@@ -80,10 +80,10 @@ function cleanDiscipline(c = {}) {
  * The morning's available margin: Zerodha's opening balance plus collateral (steady through the
  * day), or the live available margin when the opening balance is not reported.
  */
-function baseOf(funds) {
+function baseOf(/** @type {{ equity: Equity, commodity?: null } | null} */ funds) {
   const e = funds && funds.equity;
   if (!e) return null;
-  const a = e.available || {};
+  /** @type {Partial<NonNullable<typeof e.available>>} */ const a = e.available || {};
   const open = (num(a.opening) ? a.opening : 0) + (num(a.collateral) ? a.collateral : 0);
   if (open > 0) return open;
   return num(e.net) && e.net > 0 ? e.net : null;
@@ -92,15 +92,15 @@ function baseOf(funds) {
 const PATH_FROM = 9 * 60 + 15;
 const PATH_TO = 15 * 60 + 30;
 const PATH_EVERY = 3;
-const posKey = (p) => `${p.exchange}:${p.symbol}:${p.product}`;
-const dayPnlOf = (net) => net.reduce((a, p) => a + (num(p.m2m) ? p.m2m : num(p.pnl) ? p.pnl : 0), 0);
+const posKey = (/** @type {Shape2} */ p) => `${p.exchange}:${p.symbol}:${p.product}`;
+const dayPnlOf = (/** @type {Shape2[]} */ net) => net.reduce((a, p) => a + (num(p.m2m) ? p.m2m : num(p.pnl) ? p.pnl : 0), 0);
 
 /**
  * Today's standing and the reminders it raises.
- * @param a { cfg, day (the stored record for today, or null), now, funds, positions: { net } }
- * @returns { standing, day (the record to store), fresh: [events raised now] }
+ * @param a - { cfg, day (the stored record for today, or null), now, funds, positions: { net } }
+ * Returns { standing, day (the record to store), fresh: [events raised now] }
  */
-function assess({ cfg, day, now, funds, positions, session }) {
+function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, session }) {
   const today = istDay(now);
   const rec = day && day.day === today ? { ...day, pos: { ...(day.pos || {}) }, events: [...(day.events || [])], last: { ...(day.last || {}) } } : { day: today, base: null, peak: 0, trough: 0, pos: {}, events: [], last: {} };
   // 9 Dec 2026: today counts only from 9:00 AM IST on a trading day (`session`: the caller's NSE calendar says; else weekdays)
@@ -117,7 +117,7 @@ function assess({ cfg, day, now, funds, positions, session }) {
     rec.trough = 0;
     rec.pos = {};
     rec.last = {};
-    rec.events = rec.events.filter((e) => e && Date.parse(e.at) >= start);
+    rec.events = rec.events.filter((/** @type {{ id: string, at: string, kind: string }} */ e) => e && Date.parse(e.at) >= start);
     rec.cleared = new Date(now).toISOString();
   }
   // the morning margin read before the session may be the last session's: read once more in the session
@@ -137,7 +137,7 @@ function assess({ cfg, day, now, funds, positions, session }) {
   rec.trough = Math.min(rec.trough || 0, pnl);
   // 28 Dec 2026: the way the day went, one point every three minutes from the first trade on (about 125 a day). A point is
   // never rewritten, so the record is saved no more often than that; the page adds the P&L of this second at the end.
-  rec.path = Array.isArray(rec.path) ? rec.path.filter(([m]) => m >= PATH_FROM) : [];
+  rec.path = Array.isArray(rec.path) ? rec.path.filter((/** @type {number[]} */ [m]) => m >= PATH_FROM) : [];
   const minute = Math.floor((now - Date.parse(`${today}T00:00:00+05:30`)) / 60000);
   const lastPoint = rec.path[rec.path.length - 1];
   if (net.length && minute >= PATH_FROM && minute <= PATH_TO && (!lastPoint || minute - lastPoint[0] >= PATH_EVERY)) rec.path = [...rec.path, [minute, r0(pnl)]];
@@ -237,10 +237,10 @@ function assess({ cfg, day, now, funds, positions, session }) {
   for (const k of Object.keys(rec.pos)) if (!open.some((p) => posKey(p) === k)) delete rec.pos[k];
 
   // reminders: raised when a state or a position alert first appears, and repeated while it holds
-  const fresh = [];
+  /** @type {EventT[]} */ const fresh = [];
   const iso = new Date(now).toISOString();
   const repeatMs = cfg.repeatMin * 60000;
-  const raise = (key, ev) => {
+  const raise = (/** @type {string} */ key, /** @type {EventT} */ ev) => {
     const lastAt = rec.last[key] ? Date.parse(rec.last[key]) : 0;
     const first = !lastAt;
     if (first || now - lastAt >= repeatMs) {
@@ -302,3 +302,14 @@ function assess({ cfg, day, now, funds, positions, session }) {
 }
 
 module.exports = { DISCIPLINE_DEFAULTS, cleanDiscipline, baseOf, assess, istDay, dayPnlOf, sessionStart };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./readcache").CopyEquityUsed} CopyEquityUsed */
+/** @typedef {NonNullable<ReturnType<typeof cleanDiscipline>>} CleanDisciplineOut */
+/** @typedef {{ enabled?: boolean, targetPct?: number, stopPct?: number, protectFromPct?: number, keepPct?: number, posGivebackPct?: number, posMinGain?: number, repeatMin?: number, notify?: boolean, applyToGuard?: boolean, collectPct?: number, note?: string }} Shape */
+/** @typedef {{ enabled?: boolean, net: number, available: Available, used?: CopyEquityUsed }} Equity */
+/** @typedef {{ cash?: number, opening: number, live?: number, payin?: number, collateral?: number, adhoc?: number }} Available */
+/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, average: number, pnl: number, m2m: number, multiplier: number, last: number, token?: number, overnight?: number, close?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number, live?: boolean }} Shape2 */
+/** @typedef {{ day: string, base: number, peak: number, trough: number, pos: Record<string, { peak: number, at: string }>, events: EventT[], last: { collect?: string }, baseAt: number, path: number[][], peakAt?: number }} Day */
+/** @typedef {{ id?: string, at?: string, repeat?: boolean, kind: string, level: string, title: string, text: string, symbol?: string }} EventT */
+/** @typedef {{ cfg: CleanDisciplineOut, day: Day | null, now: number, funds: { equity: Equity, commodity?: null } | null, positions: { net: Shape2[], day?: unknown[] }, session?: boolean }} AssessArgs */

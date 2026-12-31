@@ -24,19 +24,15 @@
 
 const I = require("./indicators");
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const { num, r2, r1, clamp, pct } = require("../figures");
 // 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock: a ₹2,528 share got a target of 2,540.15)
 const { bandTick, onBand: onTick } = require("./ticks");
 const PLAN = require("./planner");
-const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 
 const W = { engine: 2, momentum: 2, vwap: 1.5, structure: 1, volume: 1, rsi: 1, candles: 0.75, orb: 1, flow: 0.75 };
 
 /** True range of 5-minute bars: a normal move of one bar, the yardstick for everything else. */
-function atr5(bars, n = 12) {
+function atr5(/** @type {Bar[]} */ bars, /** @type {number} */ n = 12) {
   const rows = bars.slice(-(n + 1));
   if (rows.length < 3) return null;
   let s = 0;
@@ -53,9 +49,10 @@ function atr5(bars, n = 12) {
  * @param bars5   today's 5-minute bars as the tape gives them: { t, o, h, l, c, v, w }
  * @param fast    the 1-minute read (verdict.day.fast or tape.fast), or null
  * @param flow    market.flowSnapshot(symbol), or null
- * @param account { position, funds } read-only, or null
+ * @param account - { position, funds } read-only, or null
+ * @returns {BuildPulseResult}
  */
-function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null, riskPct = 1, circuit = null }) {
+function buildPulse(/** @type {{ day: Day, bars5?: Bar[], fast?: Fast | null, flow?: Flow | null, account?: Account | null, riskPct?: number, circuit?: { upper: number, lower: number } | null }} */ { day, bars5 = [], fast = null, flow = null, account = null, riskPct = 1, circuit = null }) {
   if (!day || !day.available) return { available: false, reason: (day && day.reason) || "The live session is not available: it needs the market open and Zerodha connected." };
   const m = day.movement;
   const last = m.last;
@@ -64,10 +61,10 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
 
   const a5 = atr5(bars5) || (m.atr ? m.atr / 8 : null);
   if (!num(a5) || a5 <= 0) return { available: false, reason: "The recent bars have no range to measure." };
-  const comps = [];
-  const add = (id, label, w, v, why) => comps.push({ id, label, weight: w, vote: r2(clamp(v, -1, 1)), why });
+  /** @type {Shape[]} */ const comps = [];
+  const add = (/** @type {string} */ id, /** @type {string} */ label, /** @type {number} */ w, /** @type {number} */ v, /** @type {string} */ why) => comps.push({ id, label, weight: w, vote: r2(clamp(v, -1, 1)), why });
   const k = bars5.length - 1;
-  const closeAt = (n) => (k - n >= 0 ? bars5[k - n].c : null);
+  const closeAt = (/** @type {number} */ n) => (k - n >= 0 ? bars5[k - n].c : null);
   const m15 = num(m.m15Pct) ? m.m15Pct : pct(last, closeAt(3));
   const m30 = num(m.m30Pct) ? m.m30Pct : pct(last, closeAt(6));
   const move15 = num(closeAt(3)) ? last - closeAt(3) : null;
@@ -181,17 +178,17 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
   if (flow && num(flow.pressure)) add("flow", "Order flow", W.flow, clamp(flow.pressure / 100, -1, 1), `${flow.label || "order book"}; signed volume last 5 min ${flow.delta300 ?? "—"}`);
 
   /* ---------------------------------------------------------------- the lean and its agreement */
-  const wsum = comps.reduce((s, c) => s + c.weight, 0);
-  const lean = wsum ? comps.reduce((s, c) => s + c.vote * c.weight, 0) / wsum : 0; // -1..+1
+  const wsum = comps.reduce((/** @type {number} */ s, /** @type {Shape} */ c) => s + c.weight, 0);
+  const lean = wsum ? comps.reduce((/** @type {number} */ s, /** @type {Shape} */ c) => s + c.vote * c.weight, 0) / wsum : 0; // -1..+1
   const score = Math.round(lean * 100);
   const side = score > 0 ? 1 : score < 0 ? -1 : 0;
-  const agreeW = side === 0 ? 0 : comps.filter((c) => Math.sign(c.vote) === side && Math.abs(c.vote) >= 0.1).reduce((s, c) => s + c.weight, 0);
-  const againstW = side === 0 ? 0 : comps.filter((c) => Math.sign(c.vote) === -side && Math.abs(c.vote) >= 0.1).reduce((s, c) => s + c.weight, 0);
+  const agreeW = side === 0 ? 0 : comps.filter((/** @type {Shape} */ c) => Math.sign(c.vote) === side && Math.abs(c.vote) >= 0.1).reduce((/** @type {number} */ s, /** @type {Shape} */ c) => s + c.weight, 0);
+  const againstW = side === 0 ? 0 : comps.filter((/** @type {Shape} */ c) => Math.sign(c.vote) === -side && Math.abs(c.vote) >= 0.1).reduce((s, c) => s + c.weight, 0);
   const agreement = wsum ? Math.round((agreeW / wsum) * 100) : 0;
 
   /* gates: reasons to stand aside whatever the lean */
-  const gates = [];
-  const sess = day.session || {};
+  /** @type {string[]} */ const gates = [];
+  /** @type {Partial<NonNullable<typeof day.session>>} */ const sess = day.session || {};
   if (sess.entries === false) gates.push(sess.label ? `${sess.label}: no fresh intraday entries now.` : "Outside the entry window.");
   if (num(m.volumePace) && m.volumePace < 0.5) gates.push(`Volume is running at ${m.volumePace.toFixed(1)}× its usual pace: moves on thin volume are easy to reverse.`);
   // 30 Dec 2026: the spread is set against what a short-term trade can make (a typical 5-minute move), not against a count of
@@ -228,7 +225,7 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
   const swingHigh = fast && fast.available && num(fast.swingHigh) ? fast.swingHigh : null;
   const minStop = 0.12 * dailyAtr;
   const maxStop = 0.8 * dailyAtr;
-  const plans = {};
+  /** @type {Record<string, Plan>} */ const plans = {};
   for (const sideName of ["long", "short"]) {
     const long = sideName === "long";
     const beyond = long ? Math.min(...bars5.slice(-4).map((b) => b.l)) : Math.max(...bars5.slice(-4).map((b) => b.h));
@@ -242,7 +239,7 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
     stop = rule.stop;
     const [t1, t2] = rule.targets;
     // a target beyond the day's price band cannot trade: it is left out, and the plan says so
-    const reach = (t) => (long ? !(circuit && num(circuit.upper)) || t <= circuit.upper * 0.998 : !(circuit && num(circuit.lower)) || t >= circuit.lower * 1.002);
+    const reach = (/** @type {number} */ t) => (long ? !(circuit && num(circuit.upper)) || t <= circuit.upper * 0.998 : !(circuit && num(circuit.lower)) || t >= circuit.lower * 1.002);
     const targets = [t1, t2].filter(reach).map(onTick);
     const engineSide = long ? day.plan && day.plan.side === "long" : day.plan && day.plan.side === "short";
     plans[sideName] = {
@@ -335,3 +332,21 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
 }
 
 module.exports = { buildPulse, atr5, W };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../ai/stockdesk").ObjOut} ObjOut */
+/** @typedef {import("./scan").PlanOut} PlanOut */
+/** @typedef {{ t: string, o: number, h: number, l: number, c: number, v: number, w: number }} Bar */
+/** @typedef {{ available: boolean, session?: Session, state?: string, headline?: string, score?: number, plan: PlanOut | ObjOut | null, fast?: Fast, movement: Movement, reason?: string }} Day */
+/** @typedef {{ ist: string, phase: string, label: string, open: boolean, entries: boolean, minutesToCutoff: number, minutesToSquareOff: number }} Session */
+/** @typedef {{ available: boolean, trend: string, structure: string, swingLow: number | null, swingHigh: number | null }} Fast */
+/** @typedef {{ last: number, vwap: number, vsVwapPct: number, m15Pct: number, m30Pct: number, rsi5: number, atr: number, orHigh: number, orLow: number, volumePace: number, quoteAgeSec: number, lastBarAt: string }} Movement */
+/** @typedef {{ available: boolean, bid: number, ask: number, spread: number, spreadTicks: number, pressure: number, label: string }} Flow */
+/** @typedef {{ position: { quantity: number, average: number, product: string } | null, funds: { available: number } }} Account */
+/** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */
+/** @typedef {{ side: string, entry: number, stop: number, targets: number[], clipped: string, riskPerShare: number, riskPct: number, rewardToRisk: number, worth: boolean, no: string, basis: string, matchesEngine: boolean, engine: null }} Plan */
+/** @typedef {{ available: boolean, symbol?: string | null, at?: string, last?: number, call?: string, lean?: string, score?: number, confidence?: number, agreement?: number, headline?: string, gates?: string[], components?: Shape[], window?: Window, plans?: { long: Plan, short: Plan }, you?: You | null, patterns?: { name: string, bias: string, note: string }[], stats?: Stats, rule?: string, reason?: string }} BuildPulseResult */
+/** @typedef {{ minutes: number, typicalMove: number, low: number, high: number, basis: string }} Window */
+/** @typedef {{ hasPosition: boolean, cash: number, side?: string, quantity?: number, average?: number, pnl?: number, product?: string, advice?: string, why?: string, sizing: Sizing }} You */
+/** @typedef {{ riskPct: number, riskRs: number, qtyByRisk: number, qtyByCash: number, qty: number, note: string }} Sizing */
+/** @typedef {{ dailyAtr: number, atr5: number, m15Pct: number, m30Pct: number, rsi5: number, volumeSurge: number, vsVwapPct: number }} Stats */

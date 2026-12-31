@@ -25,27 +25,25 @@ const { costOf } = require("./prices");
 
 const NAME = "ai/need.json";
 const IST = 5.5 * 3600 * 1000;
-const DEFAULTS = { on: true, gapMin: 15, limitUsd: 3, limitCalls: null };
+/** @type {Patch} */ const DEFAULTS = { on: true, gapMin: 15, limitUsd: 3, limitCalls: null };
 const BREAKER = { windowMs: 10 * 60000, max: 8 };
 const KEEP_ITEMS = 300;
 const KEEP_DAYS = 30;
 const JUDGE_MIN = 30; // settled calls with an AI answer before the AI itself is judged
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
+const { num, istDate, r1 } = require("../figures");
 
 /* ----------------------------------------------------------------------------------------- the need tests */
 /**
  * Does this trade plan need a second opinion now?
  * @param card   the trading core's card (tradecore.js card())
  * @param holds  the side of the position the person holds in this stock ("long" | "short"), or null
- * @returns { need, why: [text], skip }
+ * Returns { need, why: [text], skip }
  */
-function tradeNeed(card, { holds = null } = {}) {
+function tradeNeed(/** @type {Card} */ card, /** @type {{ holds?: string | null }} */ { holds = null } = {}) {
   if (!card || !card.available || !card.plan || !card.grade || card.grade === "none") return { need: false, why: [], skip: "There is no graded call to decide on." };
-  const why = [];
+  /** @type {string[]} */ const why = [];
   const checks = card.checks || [];
-  const facts = card.facts || {};
+  /** @type {Partial<NonNullable<typeof card.facts>>} */ const facts = card.facts || {};
   const heavy = checks.filter((c) => c.ok === false && ["market", "daily", "forecast"].includes(c.id));
   if (card.grade !== "C" && heavy.length) why.push(`The call is graded ${card.grade}, but ${heavy.map((c) => lower(c.text)).join(" and ")}.`);
   if (card.event && card.event.level === "caution") why.push(`Event risk: ${card.event.text}`);
@@ -56,7 +54,7 @@ function tradeNeed(card, { holds = null } = {}) {
   if (!why.length) return { need: false, why, skip: card.grade === "A" ? "Everything lines up: the AI would add nothing." : "Nothing in the readings calls for a second opinion." };
   return { need: true, why, skip: "" };
 }
-const lower = (s) => String(s || "").replace(/^./, (c) => c.toLowerCase());
+const lower = (/** @type {string} */ s) => String(s || "").replace(/^./, (c) => c.toLowerCase());
 
 /**
  * Does the stock need the paid AI to look for news now?
@@ -65,10 +63,10 @@ const lower = (s) => String(s || "").replace(/^./, (c) => c.toLowerCase());
  * @param changePct       today's move in %;  usualPct the stock's usual daily range in %
  * @param volumePace      volume against the usual by this time
  */
-function newsNeed({ decisionNeeded = false, newsAgeMin = null, changePct = null, usualPct = null, volumePace = null, event = null } = {}) {
+function newsNeed(/** @type {{ decisionNeeded?: boolean, newsAgeMin?: number | null, changePct?: number | null, usualPct?: number | null, volumePace?: number | null, event?: string | null }} */ { decisionNeeded = false, newsAgeMin = null, changePct = null, usualPct = null, volumePace = null, event = null } = {}) {
   const fresh = num(newsAgeMin) && newsAgeMin < 30;
   if (fresh) return { need: false, why: [], skip: "The news was read less than half an hour ago." };
-  const why = [];
+  /** @type {string[]} */ const why = [];
   if (decisionNeeded) why.push("A trade decision is being weighed and there is no fresh news for it.");
   if (num(changePct) && num(usualPct) && usualPct > 0 && Math.abs(changePct) >= 1.2 * usualPct && Math.abs(changePct) >= 2) why.push(`The stock has moved ${r1(changePct)}% today, more than its usual day: is there a reason?`);
   if (num(volumePace) && volumePace >= 3) why.push(`Volume is ${r1(volumePace)}× the usual: is there a reason?`);
@@ -77,7 +75,7 @@ function newsNeed({ decisionNeeded = false, newsAgeMin = null, changePct = null,
 }
 
 /** The same facts are never paid for twice: what a decision was asked about, as one string. */
-function factsKey(card) {
+function factsKey(/** @type {Card} */ card) {
   if (!card || !card.plan) return "";
   const against = (card.checks || []).filter((c) => c.ok === false).map((c) => c.id).sort().join(",");
   return [card.symbol, card.plan.side, card.setup ? card.setup.id : "level", card.grade, against, card.event ? card.event.level : ""].join("|");
@@ -87,10 +85,11 @@ function factsKey(card) {
  * Has the AI helped? From the review's calls grouped by what the AI said (take / wait / avoid).
  * It helps when the calls it said "take" to have paid more than the ones it said "wait" or "avoid" to, by more than twice the
  * error of that difference (28 Dec 2026: any gap above zero was "The AI has helped"). "No" stays quick: it only stops spending.
- * @returns { helps: "yes"|"no"|"unknown", n, note }
+ * Returns { helps: "yes"|"no"|"unknown", n, note }
+ * @returns {AiVerdictResult}
  */
-function aiVerdict(byAi = []) {
-  const of = (id) => byAi.find((g) => g.id === id) || { n: 0, avgR: null };
+function aiVerdict(/** @type {unknown[]} */ byAi = []) {
+  const of = (/** @type {string} */ id) => byAi.find((g) => g.id === id) || { n: 0, avgR: null };
   const take = of("take");
   const other = [of("wait"), of("avoid")].filter((g) => g.n > 0);
   const n = take.n + other.reduce((s, g) => s + g.n, 0);
@@ -115,7 +114,7 @@ class NeedGate {
    * @param spent    () => { usd, assumed } — what all paid AI for trading has cost today (ai/engine.js); optional: this meter's own
    * @param onTrip   (why) => void — tell the owner the breaker has stopped the automatic AI (optional)
    */
-  constructor({ docs, paidOk = () => true, verdict = null, spent = null, onTrip = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, paidOk = () => true, verdict = null, spent = null, onTrip = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.paidOk = paidOk;
     this.verdict = verdict;
@@ -125,7 +124,7 @@ class NeedGate {
     this.log = log;
     this._rec = null;
     this._open = 0; // automatic requests in flight: the spend guard lets "need" through only while this is above zero
-    this._last = new Map(); // "kind|symbol" -> { at, key }
+    /** @type {Map<string, { at: number, key: string }>} */ this._last = new Map(); // "kind|symbol" -> { at, key }
     this._recent = []; // times of the newest automatic requests (the breaker's window)
     this._rev = 0;
   }
@@ -137,7 +136,7 @@ class NeedGate {
     if (!r.settings) r.settings = { ...DEFAULTS };
     if (!r.day || r.day.date !== today) {
       if (r.day && r.day.items && r.day.items.length) {
-        r.history = [{ date: r.day.date, calls: r.day.items.length, usd: sumUsd(r.day.items), unpriced: r.day.items.filter((i) => i.usd === null).length }, ...(r.history || [])].slice(0, KEEP_DAYS);
+        r.history = [{ date: r.day.date, calls: r.day.items.length, usd: sumUsd(r.day.items), unpriced: r.day.items.filter((/** @type {NoteOut} */ i) => i.usd === null).length }, ...(r.history || [])].slice(0, KEEP_DAYS);
       }
       r.day = { date: today, items: [] };
     }
@@ -158,14 +157,17 @@ class NeedGate {
     if (s.limitUsd === null && !s.limitChosen) s.limitUsd = DEFAULTS.limitUsd;
     return s;
   }
-  /** What counts towards the day's limit so far. */
+  /**
+   * What counts towards the day's limit so far.
+   * @returns {{ usd: number, assumed: number, calls?: number }}
+   */
   used() {
     if (typeof this.spent === "function") return this.spent();
-    return { usd: sumUsd(this._load().day.items.filter((i) => !i.free)), assumed: 0 };
+    return { usd: sumUsd(this._load().day.items.filter((/** @type {NoteOut} */ i) => !i.free)), assumed: 0 };
   }
-  setSettings(patch = {}, by = "") {
+  setSettings(/** @type {Patch} */ patch = {}, /** @type {string} */ by = "") {
     const cur = this.settings();
-    const lim = (v, hi) => (v === null || v === "" || v === undefined || !(Number(v) > 0) ? null : Math.min(hi, Number(v)));
+    const lim = (/** @type {string | number | null} */ v, /** @type {number} */ hi) => (v === null || v === "" || v === undefined || !(Number(v) > 0) ? null : Math.min(hi, Number(v)));
     const next = {
       on: patch.on === undefined ? cur.on : Boolean(patch.on),
       gapMin: patch.gapMin === undefined || !(Number(patch.gapMin) >= 5) ? cur.gapMin : Math.min(240, Math.round(Number(patch.gapMin))),
@@ -182,7 +184,7 @@ class NeedGate {
   }
 
   /** The owner starts the automatic AI again after the breaker (or the "has not helped" pause). */
-  resume(by = "") {
+  resume(/** @type {string} */ by = "") {
     const r = this._load();
     r.breaker = { tripped: false, at: null, why: "" };
     r.judgedFrom = istDate(this.now());
@@ -192,15 +194,15 @@ class NeedGate {
     return this.status();
   }
 
-  /** Is an automatic request of this kind allowed now? Nothing is counted yet. @returns { ok, why } */
-  may(kind, symbol, key = "") {
+  /** Is an automatic request of this kind allowed now? Nothing is counted yet. Returns { ok, why } */
+  may(/** @type {string} */ kind, /** @type {string} */ symbol, /** @type {string} */ key = "") {
     const r = this._load();
     const s = this.settings();
     const now = this.now();
     if (!s.on) return { ok: false, why: "Need-based AI is switched off." };
     if (!this.paidOk()) return { ok: false, why: "No paid AI model is set up." };
     if (r.breaker.tripped) return { ok: false, why: `Stopped by the breaker: ${r.breaker.why} Press Resume to start it again.` };
-    const paid = r.day.items.filter((i) => i.auto && !i.free);
+    const paid = r.day.items.filter((/** @type {NoteOut} */ i) => i.auto && !i.free);
     if (num(s.limitCalls) && paid.length >= s.limitCalls) return { ok: false, why: `Your limit of ${s.limitCalls} automatic requests a day is reached.` };
     if (num(s.limitUsd) && this.used().usd >= s.limitUsd) return { ok: false, why: `Today's limit of $${s.limitUsd} for paid AI is reached.` };
     const last = this._last.get(`${kind}|${symbol}`);
@@ -219,7 +221,7 @@ class NeedGate {
   }
 
   /** An automatic request starts: the cool-down begins and the breaker counts it. @returns false when the breaker trips instead */
-  begin(kind, symbol, key = "") {
+  begin(/** @type {string} */ kind, /** @type {string} */ symbol, /** @type {string} */ key = "") {
     const now = this.now();
     this._recent = this._recent.filter((t) => now - t < BREAKER.windowMs);
     if (this._recent.length >= BREAKER.max) {
@@ -252,12 +254,12 @@ class NeedGate {
 
   /**
    * Put one request on the meter.
-   * @param e { kind: "decision"|"news"|"triage", symbol, why, auto, provider, model, name, usage: { input, output, cacheRead, searches }, ms, ok, error }
+   * @param e - { kind: "decision"|"news"|"triage", symbol, why, auto, provider, model, name, usage: { input, output, cacheRead, searches }, ms, ok, error }
    */
-  note(e) {
+  note(/** @type {Shape} */ e) {
     const r = this._load();
     const c = costOf({ provider: e.provider, model: e.model, usage: e.usage || {} });
-    const u = e.usage || {};
+    /** @type {Partial<NonNullable<typeof e.usage>>} */ const u = e.usage || {};
     r.day.items.unshift({
       at: new Date(this.now()).toISOString(),
       kind: e.kind,
@@ -298,11 +300,11 @@ class NeedGate {
       today: {
         date: r.day.date,
         calls: items.length,
-        automatic: items.filter((i) => i.auto).length,
+        automatic: items.filter((/** @type {NoteOut} */ i) => i.auto).length,
         usd: sumUsd(items),
-        unpriced: items.filter((i) => i.usd === null).length,
-        free: items.filter((i) => i.free).length,
-        searches: items.reduce((s, i) => s + (i.searches || 0), 0),
+        unpriced: items.filter((/** @type {NoteOut} */ i) => i.usd === null).length,
+        free: items.filter((/** @type {NoteOut} */ i) => i.free).length,
+        searches: items.reduce((/** @type {number} */ s, /** @type {NoteOut} */ i) => s + (i.searches || 0), 0),
         items: items.slice(0, 60),
       },
       history: r.history || [],
@@ -311,6 +313,29 @@ class NeedGate {
     };
   }
 }
-const sumUsd = (items) => Math.round(items.reduce((s, i) => s + (num(i.usd) ? i.usd : 0), 0) * 10000) / 10000;
+const sumUsd = (/** @type {NoteOut[]} */ items) => Math.round(items.reduce((s, i) => s + (num(i.usd) ? i.usd : 0), 0) * 10000) / 10000;
 
 module.exports = { NeedGate, tradeNeed, newsNeed, factsKey, aiVerdict, DEFAULTS, BREAKER, NAME };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("../market/standing").StandingOut} StandingOut */
+/** @typedef {import("../types/http").Log} Log */
+/** @typedef {import("./engine").PaidTodayOut} PaidTodayOut */
+/** @typedef {{ symbol: string, at?: string, available: boolean, reason?: string, core?: CoreRow[], rule?: string, grade: string, action?: string, score: number, max?: number, headline?: string, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[], state?: string, stand?: StandingOut, side?: string, last: number, facts: Facts, setup: CoreRow | null, losing?: null, alone?: boolean, setupsNote?: string, plan: Plan, odds?: Odds, size: Size, gate?: { allowed: boolean, reasons: { level: string, text: string }[] }, clock: Clock, event: string | null, ai?: null, callId: string, record?: RecordT, management?: { tradingOn: boolean, guardian: string, exitGuard: boolean }, ticket?: Ticket, margin?: null }} Card */
+/** @typedef {{ id: string, name: string, what: string, proof: string, why?: string }} CoreRow */
+/** @typedef {{ volumePace: number, rangeUsedPct: number, vsVwapPct?: number, changePct?: number, gapPct?: number, usualPct?: number, rsi5?: number | null, marketLean: number, dailyTrend?: string, rr: number, spreadR?: number | null, chaseR?: number }} Facts */
+/** @typedef {{ side: string, entry: number, stop: number, target: number, protectAt?: number, tickSize?: number, riskPerShare?: number, riskPct: number, rr: number, source: string, entryNote?: string, holdMin?: number | null }} Plan */
+/** @typedef {{ target: number, stop: number, neither: number, need: number, costRs: number, setup: string | null }} Odds */
+/** @typedef {{ qty: number, value: number, riskRs: number, charges?: number, atTarget?: number, atStop?: number, rrAfterCosts: number, capital: number, capitalFrom?: string, riskPct?: number }} Size */
+/** @typedef {{ minsToSquareOff: number, squareOffClock?: string, minsToCutoff: number, bucket: string }} Clock */
+/** @typedef {{ setup: string | null, grade: string | null, gradesNote: string, settled: number, own: string }} RecordT */
+/** @typedef {{ symbol: string, exchange: string, side: string, product: string, type: string, quantity: number, price: number, tick: number, plan: Plan2, proven: boolean, note: string }} Ticket */
+/** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan2 */
+/** @typedef {NonNullable<ReturnType<typeof aiVerdict>>} AiVerdictOut */
+/** @typedef {{ docs: FileDocs, paidOk?: () => boolean, verdict?: (() => AiVerdictOut) | null, spent?: (() => PaidTodayOut) | null, onTrip?: ((why: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {NonNullable<ReturnType<NeedGate["note"]>>} NoteOut */
+/** @typedef {{ limitUsd?: number | null, on?: boolean, gapMin?: number, limitCalls?: string | number | null }} Patch */
+/** @typedef {{ kind: string, symbol: string, why: string, auto: boolean, provider: string, model?: string, name?: string, usage?: Usage, ms: number, ok?: boolean, error?: string }} Shape */
+/** @typedef {{ input: number, output: number, cacheRead: number, searches?: number }} Usage */
+/** @typedef {{ helps: string, n: number, note: string, gap?: number }} AiVerdictResult */

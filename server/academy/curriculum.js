@@ -14,13 +14,13 @@
 //
 // Pure data and lookups: no AI, no network, no clock.
 
-const split = (s) =>
+const split = (/** @type {string} */ s) =>
   String(s || "")
     .split("|")
     .map((x) => x.trim())
     .filter(Boolean);
 
-const ch = (title, subs, terms, extra = {}) => ({ title, subs: split(subs), terms: split(terms), rules: [], figures: [], note: "", ...extra });
+const ch = (/** @type {string} */ title, /** @type {string} */ subs, /** @type {string} */ terms, /** @type {Extra} */ extra = {}) => ({ title, subs: split(subs), terms: split(terms), rules: [], figures: [], note: "", ...extra });
 
 /** The four price / open-interest positions: arithmetic, not opinion, so it is written by hand. */
 const FOUR_CASES = {
@@ -399,12 +399,12 @@ for (const m of MODULES) {
 
 const CHAPTERS = MODULES.flatMap((m) => m.chapters);
 const CHAPTER_BY_ID = new Map(CHAPTERS.map((c) => [c.id, c]));
-const moduleOf = (id) => MODULES.find((m) => m.id === Number(id)) || null;
-const chapterOf = (id) => CHAPTER_BY_ID.get(String(id)) || null;
+const moduleOf = (/** @type {string | number} */ id) => MODULES.find((m) => m.id === Number(id)) || null;
+const chapterOf = (/** @type {string} */ id) => CHAPTER_BY_ID.get(String(id)) || null;
 const SCENARIO_COUNT = SCENARIOS.reduce((a, g) => a + g.items.length, 0);
 
 /** A term's address: "put-call-ratio". */
-const slugOf = (term) =>
+const slugOf = (/** @type {string} */ term) =>
   String(term)
     .toLowerCase()
     .replace(/&/g, " and ")
@@ -416,3 +416,10 @@ const slugOf = (term) =>
 const ALL_TERMS = CHAPTERS.flatMap((c) => c.terms.map((term) => ({ term, slug: slugOf(term), chapter: c.id, module: c.module, number: c.number })));
 
 module.exports = { MODULES, CHAPTERS, ALL_TERMS, SCENARIOS, SCENARIO_COUNT, SCENARIOS_PER_UNIT, FOUR_CASES, moduleOf, chapterOf, slugOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof ch>>["scenarios"]>[number]} ChScenario */
+/** @typedef {{ rules?: string[], note?: string, figures?: string[], fixed?: FixedRow[], kind?: string }} Extra */
+/** @typedef {{ title: string, columns: string[], rows: string[][], note: string }} FixedRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof ch>>["fixed"]>[number]} ChFixedRow */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof moduleOf>>["chapters"]>[number]} ModuleOfChapter */

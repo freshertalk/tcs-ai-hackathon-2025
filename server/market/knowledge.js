@@ -119,7 +119,7 @@ const TOPICS = [
 ];
 
 /** The classic set-ups as the knowledge base describes them. Their code is in market/setups.js. */
-const SETUP_NOTES = {
+/** @type {Record<string, { name: string, rules: string, avoid: string }>} */ const SETUP_NOTES = {
   orb: { name: "Opening-range breakout", rules: "A 5-minute close beyond the 9:15–9:30 high (low) after 9:30, on volume above its usual, on the right side of VWAP. Stop at the middle of the range (or the bar's other end). Best in the morning, with the market's direction.", avoid: "An opening range already wider than the stock's usual daily range; a break against a clearly trending market; after about 11:30 AM." },
   "vwap-pullback": { name: "VWAP pullback in a trend", rules: "In a stock trending above VWAP (EMA 9 over EMA 21), a dip to VWAP that is bought — the bar closes back up. Stop just under VWAP or the dip's low. Mirror for shorts.", avoid: "A stock that has crossed VWAP back and forth all day (no trend); the midday lull." },
   "vwap-reclaim": { name: "VWAP reclaim (or loss)", rules: "After at least half an hour below VWAP, a close back above it on rising volume — buyers taking control. Stop under the reclaim bar. Mirror for a loss of VWAP.", avoid: "A reclaim into yesterday's high or a heavy level just above; thin volume." },
@@ -136,17 +136,17 @@ const SETUP_NOTES = {
   "vwap-fade": { name: "Stretched move faded to VWAP", rules: "Counter-trend: a stock 2.5 ATR or more from VWAP with RSI stretched (78+ or 22−) printing a reversal bar is faded back toward VWAP, with small size and a tight stop beyond the extreme.", avoid: "A trend day in the move's direction — stretched can stay stretched; news-driven moves." },
 };
 
-const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const clip = (/** @type {string} */ s, /** @type {number} */ n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /**
  * The topics that matter for a situation, as compact text for an AI request. The most specific come
  * first — the set-ups in play, then the time of day and the market's mood, then risk, costs, the honest
  * odds and discipline. Every topic that fits comes with its first rule; the room left goes to their other rules, in that
  * order. A rule is never cut in the middle.
- * @param ctx { setups: [ids], minute (IST minutes), gapPct, question, market: { score }, tags: [...] }
+ * @param ctx - { setups: [ids], minute (IST minutes), gapPct, question, market: { score }, tags: [...] }
  * @param maxChars  the whole block's length at most
  */
-function relevant(ctx = {}, maxChars = 3500) {
+function relevant(/** @type {Ctx} */ ctx = {}, /** @type {number} */ maxChars = 3500) {
   const want = new Set(["always", ...(ctx.tags || [])]);
   const m = Number.isFinite(ctx.minute) ? ctx.minute : null;
   if (m !== null) want.add("time");
@@ -168,7 +168,7 @@ function relevant(ctx = {}, maxChars = 3500) {
   // 31 Dec 2026: whole topics were filled from the top until the length was used, and the scanner's AI (3,000 characters) never read the risk
   // and the cost of a trade at all
   let used = lead ? clip(lead, maxChars).length + 2 : 0;
-  const parts = [];
+  /** @type {{ t: Shape, n: number }[]} */ const parts = [];
   for (const t of picked) {
     const len = t.title.length + 1 + NL.length + 2 + t.rules[0].length + 2;
     if (used + len > maxChars) continue;
@@ -200,14 +200,14 @@ const BY_ID = new Map(ALL.map((t) => [t.id, t]));
 const AREAS = [...new Set(ALL.map((t) => t.area))];
 
 const STOP = new Set("a an the and or of to in on for is are was be by with how what why when which who does do i my me it its this that at as from about explain meaning mean tell show give between vs versus can should would use used using work works".split(" "));
-const words = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9%&+.\s-]/g, " ").split(/\s+/).filter((w) => w.length >= 2 && !STOP.has(w));
+const words = (/** @type {string} */ s) => String(s || "").toLowerCase().replace(/[^a-z0-9%&+.\s-]/g, " ").split(/\s+/).filter((w) => w.length >= 2 && !STOP.has(w));
 
 /**
  * The topics that answer a question best, scored by where the question's words appear (a phrase from the
  * topic's keywords counts most, then the title, the keywords, the text).
- * @returns [{ id, area, title, rules, score }]
+ * Returns [{ id, area, title, rules, score }]
  */
-function search(query, { limit = 5 } = {}) {
+function search(/** @type {string} */ query, /** @type {{ limit?: number }} */ { limit = 5 } = {}) {
   const q = String(query || "").toLowerCase();
   const ws = words(q);
   if (!ws.length) return [];
@@ -237,9 +237,9 @@ function search(query, { limit = 5 } = {}) {
 }
 
 /** Search results as compact text within a length (whole topics; the first rule of one that does not fit). */
-function searchText(query, { limit = 5, maxChars = 5000 } = {}) {
+function searchText(/** @type {string} */ query, /** @type {{ limit?: number, maxChars?: number }} */ { limit = 5, maxChars = 5000 } = {}) {
   const NL = String.fromCharCode(10);
-  const out = [];
+  /** @type {string[]} */ const out = [];
   let used = 0;
   for (const t of search(query, { limit })) {
     const full = `${t.title} (${t.area}):${NL}${t.rules.map((r) => `- ${r}`).join(NL)}`;
@@ -254,7 +254,7 @@ function searchText(query, { limit = 5, maxChars = 5000 } = {}) {
 
 // What each AI feature is given with every request: a compact pack of the topics that matter to its job.
 // TradeAI reads more on demand (its "playbook" reader searches the whole knowledge base).
-const PACKS = {
+/** @type {Record<string, string[]>} */ const PACKS = {
   copilot: ["st-intraday", "tr-intraday-hacks", "ind-vwap", "tr-levels-hacks", "risk-stops"],
   "ensemble-live": ["st-intraday", "ind-vwap", "vol-analysis", "st-daytypes", "time"],
   decision: ["tr-checklist", "pa-structure", "risk-sizing", "cal-days", "honest-odds"],
@@ -276,10 +276,10 @@ const PACKS = {
   robot: ["risk-stops", "risk-expectancy", "psy-discipline", "honest-odds"],
 };
 const PACK_CHARS = 1800;
-const packs = new Map();
+/** @type {Map<string, string>} */ const packs = new Map();
 
 /** The knowledge pack for one AI feature, as text to add to its instructions ("" for none). */
-function packFor(feature) {
+function packFor(/** @type {string | null} */ feature) {
   if (!feature || !PACKS[feature]) return "";
   if (packs.has(feature)) return packs.get(feature);
   const NL = String.fromCharCode(10);
@@ -317,3 +317,9 @@ function all() {
 }
 
 module.exports = { TOPICS, SETUP_NOTES, ALL, AREAS, PACKS, relevant, all, search, searchText, packFor };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {NonNullable<ReturnType<typeof search>>[number]} SearchRow */
+/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {{ id: string, title: string, tags: string[], rules: string[] }} Shape */

@@ -26,26 +26,26 @@ const { BOYS, GIRLS } = require("./naam-list");
 const { DAY, norm } = astro;
 const SPAN = 360 / 27;
 const PADA = SPAN / 4;
-const two = (n) => String(n).padStart(2, "0");
-const dateWords = ([y, m, d]) => `${d} ${T.GREGORIAN[m - 1]} ${y}`;
-const iso = ([y, m, d]) => `${y}-${two(m)}-${two(d)}`;
-function wall(ms, zone) {
+const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+const dateWords = (/** @type {number[]} */ [y, m, d]) => `${d} ${T.GREGORIAN[m - 1]} ${y}`;
+const iso = (/** @type {number[]} */ [y, m, d]) => `${y}-${two(m)}-${two(d)}`;
+function wall(/** @type {number} */ ms, /** @type {string} */ zone) {
   const d = new Date(ms + astro.offsetAt(zone, ms) * 60000);
   return { ymd: [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()], h: d.getUTCHours(), m: d.getUTCMinutes(), day: d.getUTCDay() };
 }
-const clock = (w) => `${two(((w.h + 11) % 12) + 1)}:${two(w.m)} ${w.h < 4 ? "रात्रि" : w.h < 12 ? "प्रातः" : w.h < 16 ? "दोपहर" : w.h < 20 ? "सायं" : "रात्रि"}`;
-const whenWords = (ms, zone) => {
+const clock = (/** @type {WallOut} */ w) => `${two(((w.h + 11) % 12) + 1)}:${two(w.m)} ${w.h < 4 ? "रात्रि" : w.h < 12 ? "प्रातः" : w.h < 16 ? "दोपहर" : w.h < 20 ? "सायं" : "रात्रि"}`;
+const whenWords = (/** @type {number} */ ms, /** @type {string} */ zone) => {
   const w = wall(ms, zone);
   return `${w.ymd[2]} ${T.GREGORIAN[w.ymd[1] - 1]}, ${clock(w)}`;
 };
 
 /* ------------------------------------------------------------------ a name's first sound */
-const VOWEL = { अ: "a", आ: "a", इ: "i", ई: "i", उ: "u", ऊ: "u", ए: "e", ऐ: "e", ओ: "o", औ: "o", ऑ: "o", ॐ: "o" };
-const MATRA = { "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "ृ": "i", "े": "e", "ै": "e", "ो": "o", "ौ": "o", "ॉ": "o" };
-const READ_AS = { ब: "व", श: "स" };
+/** @type {Record<string, string>} */ const VOWEL = { अ: "a", आ: "a", इ: "i", ई: "i", उ: "u", ऊ: "u", ए: "e", ऐ: "e", ओ: "o", औ: "o", ऑ: "o", ॐ: "o" };
+/** @type {Record<string, string>} */ const MATRA = { "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "ृ": "i", "े": "e", "ै": "e", "ो": "o", "ौ": "o", "ॉ": "o" };
+/** @type {Record<string, string>} */ const READ_AS = { ब: "व", श: "स" };
 const CONSONANT = /[\u0915-\u0939]/;
 /** The first sound of a word in Devanagari: its consonant ("" for a vowel) and its vowel's class. null when there is none. */
-function soundOf(word) {
+function soundOf(/** @type {string} */ word) {
   const s = [...String(word === undefined || word === null ? "" : word).normalize("NFC").replace(/[^\u0900-\u097F]/g, "")];
   const first = s[0];
   if (!first) return null;
@@ -67,7 +67,7 @@ const times = CHAKRA.reduce((m, e) => m.set(e.c, (m.get(e.c) || 0) + 1), new Map
 for (const e of CHAKRA) e.any = Boolean(e.c) && times.get(e.c) === 1; // घ, छ, ठ, ध, फ …: the consonant's only syllable
 // अभिजित, the twenty-eighth: the last quarter of उत्तराषाढ़ा and the first fifteenth of श्रवण, with four syllables of its own
 const ABHIJIT = { from: 276 + 40 / 60, to: 280 + 53 / 60 + 20 / 3600, letters: ["जू", "जे", "जो", "खा"].map((akshar, i) => ({ akshar, nak: -1, pada: i + 1, ...soundOf(akshar), any: false })) };
-const fits = (sound, e) => Boolean(sound) && sound.c === e.c && (e.any || sound.v === e.v);
+const fits = (/** @type {SoundOfOut} */ sound, /** @type {Shape} */ e) => Boolean(sound) && sound.c === e.c && (e.any || sound.v === e.v);
 
 const LIST = {
   पुरुष: BOYS.map((n) => ({ ...n, for: "पुरुष" })),
@@ -77,12 +77,12 @@ for (const n of [...LIST.पुरुष, ...LIST.स्त्री]) {
   n.sound = soundOf(n.hi);
   n.total = ank.chaldean([n.en]);
 }
-const listFor = (gender) => (gender === "पुरुष" ? LIST.पुरुष : gender === "स्त्री" ? LIST.स्त्री : [...LIST.पुरुष, ...LIST.स्त्री]);
+const listFor = (/** @type {string} */ gender) => (gender === "पुरुष" ? LIST.पुरुष : gender === "स्त्री" ? LIST.स्त्री : [...LIST.पुरुष, ...LIST.स्त्री]);
 
 /* ------------------------------------------------------------------ the Moon */
-const moonAt = (ms) => astro.longitude("mo", astro.timeOf(ms));
+const moonAt = (/** @type {number} */ ms) => astro.longitude("mo", astro.timeOf(ms));
 /** When the Moon stands at a longitude, near a guess: it moves 12 to 15 degrees a day, so a few steps settle it. */
-function whenAt(target, guess) {
+function whenAt(/** @type {number} */ target, /** @type {number} */ guess) {
   let t = guess;
   for (let k = 0; k < 9; k += 1) {
     const d = ((target - moonAt(t) + 540) % 360) - 180;
@@ -90,8 +90,8 @@ function whenAt(target, guess) {
   }
   return t;
 }
-const padaAt = (lon) => Math.floor(norm(lon) / PADA); // 0 to 107
-const NAK_LORD = (nak) => T.PLANETS[T.DASHA_ORDER[nak % 9]];
+const padaAt = (/** @type {number} */ lon) => Math.floor(norm(lon) / PADA); // 0 to 107
+const NAK_LORD = (/** @type {number} */ nak) => T.PLANETS[T.DASHA_ORDER[nak % 9]];
 
 /* ------------------------------------------------------------------ the days for the ceremony */
 // the nakshatras the muhurta texts name for a naming: the fixed, the movable, the gentle and the light ones
@@ -99,11 +99,11 @@ const GOOD_NAK = [0, 3, 4, 6, 7, 11, 12, 13, 14, 16, 20, 21, 22, 23, 25, 26];
 const GOOD_DAY = [1, 3, 4, 5]; // Monday, Wednesday, Thursday, Friday
 const RIKTA = [3, 8, 13]; // the fourth, ninth and fourteenth tithi of either half
 const TARA = ["परम मित्र", "जन्म", "संपत", "विपत", "क्षेम", "प्रत्यरि", "साधक", "कष्ट (सप्तम)", "मित्र"];
-function daysOf(birthMs, birthNak, place, nowMs) {
+function daysOf(/** @type {number} */ birthMs, /** @type {number} */ birthNak, /** @type {ReadBirthPlace} */ place, /** @type {number} */ nowMs) {
   const zone = place.zone;
   const first = wall(Math.max(birthMs + 10 * DAY, nowMs), zone).ymd;
   const start = Date.UTC(first[0], first[1] - 1, first[2]);
-  const out = [];
+  /** @type {OutRow[]} */ const out = [];
   for (let k = 0; k < 75 && out.length < 8; k += 1) {
     const d = new Date(start + k * DAY);
     const ymd = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
@@ -122,13 +122,14 @@ function daysOf(birthMs, birthNak, place, nowMs) {
 
 /* ------------------------------------------------------------------ the answer */
 class NaamError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
   }
 }
 const GENDERS = ["पुरुष", "स्त्री", "अन्य"];
+/** @param {Shape2 | undefined} x @param {number} now */
 function readBirth(x, now) {
   const b = x && typeof x === "object" ? x : {};
   if (!GENDERS.includes(b.gender)) throw new NaamError("बालक या बालिका चुनें।");
@@ -141,7 +142,7 @@ function readBirth(x, now) {
   if (p.lat === "" || p.lon === "" || p.lat === null || p.lon === null || p.lat === undefined || p.lon === undefined || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 66 || Math.abs(lon) > 180) throw new NaamError("जन्म स्थान सूची से चुनें।");
   const zone = String(p.zone || "");
   if (!astro.validZone(zone)) throw new NaamError("समय क्षेत्र सही नहीं है।");
-  const clean = (s, max) => String(s === undefined || s === null ? "" : s).normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  const clean = /** @param {string | undefined} s @param {number} max */ (s, max) => String(s === undefined || s === null ? "" : s).normalize("NFC").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
   const surname = clean(b.surname, 40);
   const idea = clean(b.idea, 40);
   const ideaEn = clean(b.ideaEn, 40);
@@ -164,11 +165,11 @@ const RING_NOTE = {
 };
 
 /**
- * @param b    { gender, date: "YYYY-MM-DD", time: "HH:MM", timeKind: exact|about|unknown, place: { name, lat, lon, zone },
+ * @param b - { gender, date: "YYYY-MM-DD", time: "HH:MM", timeKind: exact|about|unknown, place: { name, lat, lon, zone },
  *               surname (Latin, optional), idea (a name in mind, Devanagari, optional), ideaEn (its English spelling, optional) }
  * @param now  ms
  */
-function naamkaranOf(b, now = Date.now()) {
+function naamkaranOf(/** @type {Shape2} */ b, /** @type {number} */ now = Date.now()) {
   const x = readBirth(b, now);
   const zone = x.place.zone;
   const [hour, minute] = (x.known ? x.time : "12:00").split(":").map(Number);
@@ -179,20 +180,20 @@ function naamkaranOf(b, now = Date.now()) {
   const { mool, bhagya } = ank.birthOf(x.ymd);
   const extra = x.surname.length ? ank.chaldean(x.surname) : 0;
   const pool = listFor(x.gender);
-  const shown = new Set();
-  const nameRow = (n) => {
+  /** @type {Set<string>} */ const shown = new Set();
+  const nameRow = (/** @type {Shape3} */ n) => {
     const fit = ank.fitOf(n.total + extra, mool, bhagya);
     return { hi: n.hi, en: n.en, meaning: n.meaning, for: n.for, total: fit.total, n: fit.n, lord: fit.lord, compound: fit.compound ? { n: fit.compound.n, kind: fit.compound.kind } : null, score: fit.score, tone: fit.tone };
   };
-  const syllable = (e, more = {}) => {
+  const syllable = (/** @type {Shape} */ e, /** @type {{ span?: string }} */ more = {}) => {
     const names = pool.filter((n) => fits(n.sound, e) && !shown.has(`${n.for}|${n.hi}`)).map(nameRow).sort((p, q) => q.score - p.score || (p.hi < q.hi ? -1 : 1));
     for (const n of names) shown.add(`${n.for}|${n.hi}`);
     return { akshar: e.akshar, where: e.nak < 0 ? `अभिजित, चरण ${e.pada}` : `${T.NAKSHATRAS[e.nak]}, चरण ${e.pada}`, any: e.any, names, ...more };
   };
 
-  const rings = [];
+  /** @type {Ring[]} */ const rings = [];
   let moon;
-  let cautions = [];
+  /** @type {{ title: string, text: string }[]} */ let cautions = [];
   if (x.known) {
     const e = CHAKRA[g];
     const [enter, leave] = [whenAt(g * PADA, ms), whenAt((g + 1) * PADA, ms)];
@@ -232,7 +233,7 @@ function naamkaranOf(b, now = Date.now()) {
 
   const sameNak = moon.nak >= 0;
   if (sameNak && T.GANDMOOL.includes(moon.nak)) cautions.push({ title: "गंडमूल नक्षत्र", text: `${T.NAKSHATRAS[moon.nak]} गंडमूल नक्षत्रों में गिना जाता है। परंपरा में ऐसे जन्म पर सत्ताईसवें दिन, जब वही नक्षत्र लौटता है, मूल शांति का पूजन किया जाता है। यह एक विधि है, चिंता की बात नहीं; अपने कुल पुरोहित से पूछकर करें।` });
-  const signName = (s) => T.SIGNS[s - 1];
+  const signName = (/** @type {number} */ s) => T.SIGNS[s - 1];
   const rows = [
     ["चंद्र राशि", moon.sign ? `${signName(moon.sign)} (स्वामी ${T.PLANETS[T.LORD_OF[moon.sign - 1]]})` : moon.signs.map(signName).join(" या ")],
     ["नक्षत्र", sameNak ? `${T.NAKSHATRAS[moon.nak]} (स्वामी ${NAK_LORD(moon.nak)})` : moon.naks.map((n) => T.NAKSHATRAS[n]).join(" या ")],
@@ -246,8 +247,8 @@ function naamkaranOf(b, now = Date.now()) {
   let idea = null;
   if (x.idea || x.ideaEn.length) {
     const sound = soundOf(x.idea);
-    const all = rings.flatMap((r) => r.syllables.map((s) => ({ ring: r.key, s })));
-    const entryOf = (akshar) => CHAKRA.find((e) => e.akshar === akshar) || ABHIJIT.letters.find((e) => e.akshar === akshar);
+    const all = rings.flatMap((r) => r.syllables.map((/** @type {Shape4} */ s) => ({ ring: r.key, s })));
+    const entryOf = (/** @type {string} */ akshar) => CHAKRA.find((e) => e.akshar === akshar) || ABHIJIT.letters.find((e) => e.akshar === akshar);
     const hit = sound ? all.find(({ s }) => fits(sound, entryOf(s.akshar))) : null;
     const home = sound && !hit ? CHAKRA.find((e) => fits(sound, e)) : null;
     const fit = x.ideaEn.length ? ank.fitOf(ank.chaldean(x.ideaEn) + extra, mool, bhagya) : null;
@@ -261,12 +262,12 @@ function naamkaranOf(b, now = Date.now()) {
   }
 
   const birthDay = Date.UTC(x.ymd[0], x.ymd[1] - 1, x.ymd[2]);
-  const nth = (n) => {
+  const nth = (/** @type {number} */ n) => {
     const d = new Date(birthDay + (n - 1) * DAY);
     const ymd = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
     return { n, d: iso(ymd), date: dateWords(ymd), vara: T.VARAS[d.getUTCDay()] };
   };
-  const total = rings.reduce((a, r) => a + r.syllables.reduce((s, y) => s + y.names.length, 0), 0);
+  const total = rings.reduce((a, r) => a + r.syllables.reduce((/** @type {number} */ s, /** @type {Shape4} */ y) => s + y.names.length, 0), 0);
   return {
     birth: { gender: x.gender, text: `${dateWords(x.ymd)}${x.known ? `, ${clock({ h: hour, m: minute })}${x.sure ? "" : " (अनुमानित)"}` : ", समय ज्ञात नहीं"}, ${x.place.name}`, known: x.known },
     moon: { ...moon, signName: moon.sign ? signName(moon.sign) : "", nakName: sameNak ? T.NAKSHATRAS[moon.nak] : "", lon: Math.round(lon * 100) / 100, deg: x.known ? `${Math.floor(lon % 30)}°${two(Math.floor(((lon % 30) % 1) * 60))}′` : "" },
@@ -290,3 +291,15 @@ function naamkaranOf(b, now = Date.now()) {
 }
 
 module.exports = { naamkaranOf, soundOf, fits, CHAKRA, ABHIJIT, NaamError, whenAt, daysOf, GOOD_NAK };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {NonNullable<ReturnType<typeof wall>>} WallOut */
+/** @typedef {NonNullable<ReturnType<typeof soundOf>>} SoundOfOut */
+/** @typedef {{ akshar: string, nak: number, pada: number, c: string, v: string, any: boolean }} Shape */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof readBirth>>["place"]>} ReadBirthPlace */
+/** @typedef {{ gender: string, date: string, time?: string, timeKind: string, place: Place | null, surname?: string, idea?: string, ideaEn?: string }} Shape2 */
+/** @typedef {{ name?: string, lat?: number, lon?: number, zone?: string }} Place */
+/** @typedef {{ hi: string, en: string, meaning: string, for: string, sound?: SoundOfOut, total: number, n?: number, lord?: string, compound?: { n: number, kind: string } | null, score?: number, tone?: string }} Shape3 */
+/** @typedef {{ akshar: string, where: string, any: boolean, names: Shape3[], span?: string }} Shape4 */
+/** @typedef {{ d: string, date: string, vara: string, nak: string, tithi: string, tara: string, rise: string }} OutRow */
+/** @typedef {{ key: string, title: string, note: string, syllables: Shape4[] }} Ring */

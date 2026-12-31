@@ -23,26 +23,33 @@ class RealFeedback {
   /**
    * @param journal the owner's trade journal   @param planOf (symbol, maxAgeMs) → the desk's newest trade plan card, or null
    */
-  constructor({ docs, journal, planOf = () => null, now = () => Date.now(), log = console }) {
-    Object.assign(this, { docs, journal, planOf, now, log });
+  constructor(/** @type {ConstructorArgs} */ { docs, journal, planOf = () => null, now = () => Date.now(), log = console }) {
+    this.docs = docs;
+    this.journal = journal;
+    this.planOf = planOf;
+    this.now = now;
+    this.log = log;
     this._map = null;
     this._key = "";
     this._own = null;
     this._slip = null;
-    this.apply((docs.read(DOC, null) || {}).slip);
+    this.apply(docs.read(DOC, null)?.slip);
   }
 
   _sent() {
-    if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [String(r.id), r]));
+    if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((/** @type {Shape} */ r) => [String(r.id), r]));
     return this._map;
   }
-  _save(r) {
+  _save(/** @type {Shape} */ r) {
     this._sent().set(String(r.id), r);
     this.docs.putItems(COLLECTION, [r]);
     this._key = "";
   }
 
-  /** The figure every cost uses from now on: the measured one, or the assumed one again when there is none. */
+  /**
+   * The figure every cost uses from now on: the measured one, or the assumed one again when there is none.
+   * @param {SlippageOut | ReadSlip} [slip]
+   */
   apply(slip) {
     this._slip = slip || null;
     COSTS.useSlip(slip ? slip.usedPct : null, slip ? slip.text : "");
@@ -50,9 +57,9 @@ class RealFeedback {
 
   /**
    * An order went to Zerodha, or a waiting one was changed (the same id again: only its prices are new).
-   * @param o { id, at, exchange, symbol, side, product, type, qty, limit, trigger, shown, last, opens }
+   * @param o - { id, at, exchange, symbol, side, product, type, qty, limit, trigger, shown, last, opens }
    */
-  sent(o) {
+  sent(/** @type {Shape} */ o) {
     if (!o || !o.id) return;
     const was = this._sent().get(String(o.id));
     let plan = null;
@@ -64,7 +71,7 @@ class RealFeedback {
   }
 
   /** A stop-loss placed in Kite itself has its price too: its trigger. So has one moved there. @param o Zerodha's own order update */
-  noteOrder(o) {
+  noteOrder(/** @type {Shape2} */ o) {
     if (!o || String(o.status).toUpperCase() !== "COMPLETE" || !/^SL/.test(String(o.order_type || "")) || !(Number(o.trigger_price) > 0)) return;
     const id = String(o.order_id || "");
     const was = this._sent().get(id);
@@ -82,7 +89,7 @@ class RealFeedback {
     const old = [...this._sent().values()].filter((r) => r.at < from).map((r) => r.id);
     if (old.length && typeof this.docs.removeItems === "function") this.docs.removeItems(COLLECTION, old);
     for (const id of old) this._sent().delete(String(id));
-    const by = O.fillsByOrder(fills.filter((f) => f.at >= from));
+    const by = O.fillsByOrder(fills.filter((/** @type {Shape3} */ f) => f.at >= from));
     const rows = [...this._sent().values()].map((s) => O.rowOf(s, by.get(`${s.side}:${s.id}`))).filter(Boolean);
     const slip = O.slippage(rows);
     this._own = this._trades(from);
@@ -97,11 +104,11 @@ class RealFeedback {
     return this.view();
   }
 
-  _trades(from) {
+  _trades(/** @type {number} */ from) {
     return O.ownTrades(
       this.journal
         .trips({ from })
-        .map((t) => O.tradeOf(t, this._sent()))
+        .map((/** @type {Trip} */ t) => O.tradeOf(t, this._sent()))
         .filter(Boolean)
     );
   }
@@ -112,7 +119,7 @@ class RealFeedback {
   }
 
   /** The owner's own trades beside the desk's record of a kind of call, or "" while there are none. */
-  line(kind) {
+  line(/** @type {{ grade: string, setup: string }} */ kind) {
     try {
       return O.ownLine(this.own(), kind);
     } catch (err) {
@@ -134,3 +141,15 @@ class RealFeedback {
 }
 
 module.exports = { RealFeedback, COLLECTION, DOC, SLIP };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./trading/journal").TradeJournal>} TradeJournal */
+/** @typedef {import("./types/records").Stored} ReadSlip */
+/** @typedef {import("./trading/journal").Trip} Trip */
+/** @typedef {import("./trading/ownrecord").SlippageOut} SlippageOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ docs: FileDocs, journal: TradeJournal, planOf?: (s: string, ms: number) => unknown, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, at: number, exchange: string, symbol: string, side: string, product: string, type: string, qty: number, limit?: number | null, trigger: number | null, shown?: number | null, last?: number | null, opens?: boolean, grade?: string, setup?: string, setupName?: string }} Shape */
+/** @typedef {{ order_id: string, parent_order_id?: null, status: string, status_message?: string, variety?: string, exchange?: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product?: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price?: number, trigger_price?: number, average_price?: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string }} Shape2 */
+/** @typedef {{ id: string, orderId: string, exchange: string, symbol: string, side: string, qty: number, price: number, at: number, product: string, source: string }} Shape3 */

@@ -36,14 +36,13 @@ const TEMPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2];
 const GROUPS = { short: [0, 1], long: [2, 3, 4] }; // the 5-minute headline reads 5 or 10 minutes ahead; the 15-minute one 15 or 20
 const VERSION = 1;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
-const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
+const { num, r4 } = require("../figures");
+const clip = (/** @type {number} */ x, /** @type {number} */ a) => (x > a ? a : x < -a ? -a : x);
 const { onBand: tick } = require("./ticks"); // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
-const groupOf = (k) => (GROUPS.short.includes(k) ? "short" : "long");
+const groupOf = (/** @type {number} */ k) => (GROUPS.short.includes(k) ? "short" : "long");
 
 /** The minute bucket of an elapsed time (minutes after the bar's close): 1…5, or 0 when it is outside what was measured. */
-function bucketOf(elapsedMin) {
+function bucketOf(/** @type {number} */ elapsedMin) {
   if (!num(elapsedMin) || elapsedMin < 0.25 || elapsedMin > 5.75) return 0;
   return Math.max(1, Math.min(5, Math.round(elapsedMin)));
 }
@@ -72,8 +71,11 @@ function emptyModel() {
   };
 }
 
-/** A stored record, made whole (a missing or older one starts empty). */
-function fromJSON(o) {
+/**
+ * A stored record, made whole (a missing or older one starts empty).
+ * @returns {Shape}
+ */
+function fromJSON(/** @type {Shape | null} */ o) {
   const m = emptyModel();
   if (!o || o.version !== VERSION || !Array.isArray(o.cells) || o.cells.length !== K) return m;
   return { ...m, ...o };
@@ -82,10 +84,10 @@ function fromJSON(o) {
 /* ============================================================================ the coefficients */
 
 /** The bridge's own coefficients for a share of the horizon still ahead. */
-const bridgeOf = (fl) => ({ a: 1, b: fl, v: Math.max(0.02, fl) });
+const bridgeOf = (/** @type {number} */ fl) => ({ a: 1, b: fl, v: Math.max(0.02, fl) });
 
 /** The measured coefficients of one cell (shrunk to the bridge's until the record is long), or the bridge's when too few rows. */
-function fitCell(c) {
+function fitCell(/** @type {CellRow} */ c) {
   if (!c || c.n < 50) return null;
   const fl = c.fl / c.n;
   const k0 = PRIOR;
@@ -103,7 +105,7 @@ function fitCell(c) {
 }
 
 /** The miss of  a·o + b·μ  as a share of the bar forecast's miss, shrunk towards the share left. */
-function varRatio(c, a, b, fl) {
+function varRatio(/** @type {CellRow} */ c, /** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ fl) {
   const seNow = c.yy - 2 * a * c.oy - 2 * b * c.my + a * a * c.oo + 2 * a * b * c.om + b * b * c.mm;
   const seBar = c.yy - 2 * c.my + c.mm;
   const ratio = seBar > 0 ? Math.max(0, seNow) / seBar : fl;
@@ -111,14 +113,14 @@ function varRatio(c, a, b, fl) {
 }
 
 /** The measured coefficients of a cell for a share left `fl` (whatever the mode), or null while the cell has too few rows. */
-function fittedOf(model, k, mi, fl) {
+function fittedOf(/** @type {Shape} */ model, /** @type {number} */ k, /** @type {number} */ mi, /** @type {number} */ fl) {
   const c = model && model.cells && model.cells[k] ? model.cells[k][mi] : null;
   const f = fitCell(c);
   return f ? { ...f, b: f.b + (fl - c.fl / c.n) } : null; // the live share left differs a little from the cell's average
 }
 
 /** The coefficients to use in one cell for a share left `fl`: the measured ones in "fit" mode, else the bridge's (with a measured v). */
-function coefOf(model, k, mi, fl) {
+function coefOf(/** @type {Shape | null} */ model, /** @type {number} */ k, /** @type {number} */ mi, /** @type {number} */ fl) {
   const c = model && model.cells && model.cells[k] ? model.cells[k][mi] : null;
   if (model && model.mode === "fit") {
     const f = fittedOf(model, k, mi, fl);
@@ -130,7 +132,7 @@ function coefOf(model, k, mi, fl) {
 }
 
 /** The probability temperature of a group: the best on the record, or 1 unless it clearly beats 1. */
-function tempOf(model, group) {
+function tempOf(/** @type {Shape | null} */ model, /** @type {string} */ group) {
   const ll = model && model.ll ? model.ll[group] : null;
   if (!ll || (model.llN && model.llN[group] < 2000)) return 1;
   let best = TEMPS.indexOf(1);
@@ -145,7 +147,7 @@ function tempOf(model, group) {
  * A session's accumulator. Every observation is first SCORED with `model` as it stood (out of sample), then added to the
  * session's own sums; merge() folds the session into the model afterwards.
  */
-function newSession(model) {
+function newSession(/** @type {Shape} */ model) {
   return { model, cells: Array.from({ length: K }, () => Array.from({ length: M }, emptyCell)), ev: Array.from({ length: K }, () => Array.from({ length: M }, emptyEv)), ll: { short: TEMPS.map(() => 0), long: TEMPS.map(() => 0) }, llN: { short: 0, long: 0 }, bins: { short: H.BINS.slice(0, -1).map(() => [0, 0]), long: H.BINS.slice(0, -1).map(() => [0, 0]) }, rows: 0 };
 }
 
@@ -154,7 +156,7 @@ function newSession(model) {
  * the close); the forecaster had said `mu` for target k; the price at the target ended `y` from the close (same units).
  * `sd` (optional) is the forecaster's usual miss for that target and regime, `z` its 70% band multiplier.
  */
-function observe(sess, k, elapsed, { o, mu, y, sd = null, z = null }) {
+function observe(/** @type {Sess} */ sess, /** @type {number} */ k, /** @type {number} */ elapsed, /** @type {{ o: number, mu: number, y: number, sd?: number | null, z?: number | null }} */ { o, mu, y, sd = null, z = null }) {
   const mi = bucketOf(elapsed) - 1;
   if (mi < 0 || k < 0 || k >= K || ![o, mu, y].every(num)) return false;
   const span = H.HORIZONS[k] * 5;
@@ -220,7 +222,7 @@ function observe(sess, k, elapsed, { o, mu, y, sd = null, z = null }) {
 }
 
 /** Fold a session into the model (old sessions fade), then decide the mode and whether the update leads. Returns the model. */
-function merge(model, sess, date) {
+function merge(/** @type {Shape} */ model, /** @type {Sess} */ sess, /** @type {string} */ date) {
   const m = fromJSON(model);
   if (!sess.rows) {
     m.lastDate = date || m.lastDate;
@@ -237,9 +239,9 @@ function merge(model, sess, date) {
     }
   }
   for (const g of Object.keys(GROUPS)) {
-    m.ll[g] = m.ll[g].map((v, i) => v * FADE + sess.ll[g][i]);
+    m.ll[g] = m.ll[g].map((/** @type {number} */ v, /** @type {number} */ i) => v * FADE + sess.ll[g][i]);
     m.llN[g] = m.llN[g] * FADE + sess.llN[g];
-    m.bins[g] = m.bins[g].map(([n, r], b) => [n * FADE + sess.bins[g][b][0], r * FADE + sess.bins[g][b][1]]);
+    m.bins[g] = m.bins[g].map((/** @type {number[]} */ [n, r], /** @type {number} */ b) => [n * FADE + sess.bins[g][b][0], r * FADE + sess.bins[g][b][1]]);
   }
   m.days += 1;
   m.rows += sess.rows;
@@ -251,8 +253,8 @@ function merge(model, sess, date) {
 }
 
 /** The record's totals per group: rows, the miss of each forecast, and the gain of the update over the bar's forecast. */
-function gainsOf(ev, mode = "bridge") {
-  const out = {};
+function gainsOf(/** @type {EvidenceRowRow[][]} */ ev, /** @type {string} */ mode = "bridge") {
+  /** @type {Record<string, Shape3>} */ const out = {};
   for (const [g, ks] of Object.entries(GROUPS)) {
     let n = 0;
     let bar = 0;
@@ -292,10 +294,10 @@ function gainsOf(ev, mode = "bridge") {
   }
   return out;
 }
-const gains = (m) => gainsOf(m.evidence, m.mode);
+const gains = (/** @type {Shape} */ m) => gainsOf(m.evidence, m.mode);
 
 /** The mode (measured coefficients only when they beat the plain bridge) and the lead (only on proof; kept while harmless). */
-function decide(m) {
+function decide(/** @type {Shape} */ m) {
   const b = gainsOf(m.evidence, "bridge");
   const fitBetter = ["short", "long"].every((k) => num(b[k].gainFit) && num(b[k].gainBridge) && b[k].gainFit - b[k].gainBridge >= MIN_GAIN / 2);
   m.mode = fitBetter ? "fit" : "bridge";
@@ -314,12 +316,13 @@ function decide(m) {
 /**
  * The forecaster's forecast (H.forecastFrom), updated with the live price.
  * @param fc     the bar's forecast: { anchor: { end, price }, sigma (%), horizons: { h: { at, pct, sd (%), z, … } }, reach }
- * @param live   { price, at (ms) } — the last traded price and when it was read
+ * @param live - { price, at (ms) } — the last traded price and when it was read
  * @param model  the stored record (coefficients, temperatures); null = the plain bridge
- * @param opts   { temp: [per horizon] the forecaster's own temperatures (used when the record has none), circuit: { upper, lower } }
- * @returns { at, price, elapsedMin, horizons: { h: … }, reach } or { reason }
+ * @param opts - { temp: [per horizon] the forecaster's own temperatures (used when the record has none), circuit: { upper, lower } }
+ * Returns { at, price, elapsedMin, horizons: { h: … }, reach } or { reason }
+ * @returns {UpdateResult}
  */
-function update(fc, live, model = null, { circuit = null } = {}) {
+function update(/** @type {Fc} */ fc, /** @type {LivePriceOut} */ live, /** @type {Shape | null} */ model = null, /** @type {{ circuit?: { upper: number, lower: number } | null }} */ { circuit = null } = {}) {
   if (!fc || !fc.anchor || !fc.horizons) return { reason: "No forecast to update." };
   if (!live || !num(live.price) || live.price <= 0 || !num(live.at)) return { reason: "No live price for this stock just now." };
   const A = fc.anchor.end;
@@ -330,7 +333,7 @@ function update(fc, live, model = null, { circuit = null } = {}) {
   const mi = bucketOf(elapsed) - 1;
   if (mi < 0) return { reason: elapsed < 0.25 ? "The bar has only just closed: the forecast already starts from the price now." : "The newest 5-minute bar is late, so the update waits for it." };
   const o = clip((live.price - pA) / pA / sg, 12);
-  const horizons = {};
+  /** @type {Record<string, Horizon>} */ const horizons = {};
   for (const [hs, x] of Object.entries(fc.horizons)) {
     const h = Number(hs);
     const k = H.HORIZONS.indexOf(h);
@@ -379,7 +382,7 @@ function update(fc, live, model = null, { circuit = null } = {}) {
   }
   if (!Object.keys(horizons).length) return { reason: "The session is too close to its end for an update." };
   // the reach (the high and the low on the way): what is already traded since the close counts towards it
-  const reach = {};
+  /** @type {Record<string, Reach>} */ const reach = {};
   for (const [hs, r] of Object.entries(fc.reach || {})) {
     if (!r || !r.up || !r.down) continue;
     reach[hs] = { ...r, up: { ...r.up, price: tick(Math.max(r.up.price, live.price)) }, down: { ...r.down, price: tick(Math.min(r.down.price, live.price)) } };
@@ -388,11 +391,11 @@ function update(fc, live, model = null, { circuit = null } = {}) {
 }
 
 /** The record for a screen: whether the update leads, its gain at 5 and at 15 minutes, and the calls by stated chance. */
-function summary(model) {
+function summary(/** @type {Shape | null} */ model) {
   const m = fromJSON(model);
   const g = gains(m);
-  const tidy = (x) => ({ n: x.n, gainPct: num(x.gain) ? r4(x.gain * 100) : null, dirNow: r4(x.dirNow), dirBar: r4(x.dirBar), coverBar: r4(x.coverBar), coverNow: r4(x.coverNow) });
-  const binsOf = (gname) => H.BINS.slice(0, -1).map((lo, b) => {
+  const tidy = (/** @type {Shape3} */ x) => ({ n: x.n, gainPct: num(x.gain) ? r4(x.gain * 100) : null, dirNow: r4(x.dirNow), dirBar: r4(x.dirBar), coverBar: r4(x.coverBar), coverNow: r4(x.coverNow) });
+  const binsOf = (/** @type {string} */ gname) => H.BINS.slice(0, -1).map((lo, b) => {
     const [n, r] = m.bins[gname][b];
     return { lo, hi: H.BINS[b + 1] > 1 ? 1 : H.BINS[b + 1], calls: Math.round(n), right: Math.round(r), acc: n >= 1 ? r4(r / n) : null };
   });
@@ -411,3 +414,26 @@ function summary(model) {
 }
 
 module.exports = { VERSION, MINUTES, PRIOR, FADE, MIN_EVIDENCE, MIN_DAYS, MIN_GAIN, TEMPS, GROUPS, bucketOf, emptyModel, fromJSON, fitCell, tempOf, newSession, observe, merge, gainsOf, decide, update, summary, groupOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../horizon").LivePriceOut} LivePriceOut */
+/** @typedef {NonNullable<ReturnType<typeof summary>>} SummaryOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof summary>>["long"]>} SummaryLong */
+/** @typedef {NonNullable<NonNullable<ReturnType<typeof summary>>["short"]>} SummaryShort */
+/** @typedef {NonNullable<ReturnType<typeof update>>} UpdateOut */
+/** @typedef {{ version: number, cells: CellRow[][], evidence: EvidenceRowRow[][], ll: { short: number[], long: number[] }, bins: { short: number[][], long: number[][] }, llN: { short: number, long: number }, mode: string, leads: boolean, days: number, rows: number, lastDate: string, history: HistoryRow[], changed: { to: string, at: string } | null }} Shape */
+/** @typedef {NonNullable<ReturnType<typeof emptyCell>>} EmptyCellOut */
+/** @typedef {{ n: number, fl: number, oo: number, om: number, mm: number, oy: number, my: number, yy: number }} CellRow */
+/** @typedef {NonNullable<ReturnType<typeof emptyEv>>} EmptyEvOut */
+/** @typedef {{ n: number, bar: number, bridge: number, fit: number, hitNow: number, hitBar: number, nd: number, coverBar: number, coverNow: number, nc: number }} EvidenceRowRow */
+/** @typedef {{ date: string, rows: number, short: number, long: number }} HistoryRow */
+/** @typedef {{ model: Shape, cells: EmptyCellOut[][], ev: EmptyEvOut[][], ll: { short: number[], long: number[] }, llN: { short: number, long: number }, bins: { short: number[][], long: number[][] }, rows: number }} Sess */
+/** @typedef {{ anchor: Anchor, sigma: number, bucket: number, x: Shape2, horizons: Record<string, Horizon>, reach: Record<string, Reach>, levels: Level[], day: { high: number, low: number, vwap: number } }} Fc */
+/** @typedef {{ t: number, end: number, price: number, slot: number }} Anchor */
+/** @typedef {{ r1: number, r3: number, r6: number, r12: number, fromOpen: number, gap: number, vwap: number, pos: number, rsi: number, vol: number, volDir: number, vnow: number, tOpen: number, tClose: number, m3: number, m6: number, prevDay: number, trend: number, clv: number, clv3: number, wick: number, z20: number, orb: number, r1sq: number, rsiX: number, dHigh: number, dLow: number, orb5: number, noise: number, mom30: number, tod1: number, tod3: number, rs: number, ema: number, er: number, pivot: number, pdx: number, cpr: number, gapGo: number, vwSide: number, sqz: number }} Shape2 */
+/** @typedef {{ h: number, minutes: number, at: number, pct: number, price: number, low: number, high: number, pUp: number, sd: number, z: number, fromClosePct?: number, share?: number, coef?: { a: number, b: number, v: number }, notes?: Note[] }} Horizon */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
+/** @typedef {{ h: number, minutes: number, up: { pct?: number, price: number, sd?: number }, down: { pct?: number, price: number, sd?: number } }} Reach */
+/** @typedef {{ name: string, price: number, side: string, distPct: number, p15: number, p30: number }} Level */
+/** @typedef {{ n: number, gain: number | null, gainBridge: number | null, gainFit: number | null, dirNow: number | null, dirBar: number | null, coverBar: number | null, coverNow: number | null }} Shape3 */
+/** @typedef {{ at?: number, price?: number, anchorAt?: number, anchorPrice?: number, elapsedMin?: number, moveSincePct?: number, horizons?: Record<string, Horizon>, reach?: Record<string, Reach>, reason?: string }} UpdateResult */

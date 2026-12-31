@@ -14,35 +14,35 @@ const { signOf, degOf, houseFrom, vargaSign } = V;
 const { DAY, norm } = astro;
 const SPAN = 360 / 27;
 const P = T.PLANETS;
-const sign = (n) => T.SIGNS[n - 1];
-const two = (n) => String(n).padStart(2, "0");
+const sign = (/** @type {number} */ n) => T.SIGNS[n - 1];
+const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
 
 /** 23.456° → "23°27′" (never 60′). */
-function dms(deg) {
+function dms(/** @type {number} */ deg) {
   const m = Math.min(30 * 60 - 1, Math.floor(deg * 60 + 1e-6));
   return `${two(Math.floor(m / 60))}°${two(m % 60)}′`;
 }
-const nakOf = (lon) => Math.floor(norm(lon) / SPAN);
-const padaOf = (lon) => Math.floor((norm(lon) % SPAN) / (SPAN / 4)) + 1;
+const nakOf = (/** @type {number} */ lon) => Math.floor(norm(lon) / SPAN);
+const padaOf = (/** @type {number} */ lon) => Math.floor((norm(lon) % SPAN) / (SPAN / 4)) + 1;
 
 /** A moment on a zone's wall clock. */
-function wall(ms, offset) {
+function wall(/** @type {number} */ ms, /** @type {number} */ offset) {
   const d = new Date(ms + offset * 60000);
   return { ymd: [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()], h: d.getUTCHours(), m: d.getUTCMinutes(), s: d.getUTCSeconds(), day: d.getUTCDay() };
 }
-const clock = (w) => `${two(((w.h + 11) % 12) + 1)}:${two(w.m)} ${w.h < 4 ? "रात्रि" : w.h < 12 ? "प्रातः" : w.h < 16 ? "दोपहर" : w.h < 20 ? "सायं" : "रात्रि"}`;
-const dateWords = ([y, m, d]) => `${d} ${T.GREGORIAN[m - 1]} ${y}`;
-const iso = ([y, m, d]) => `${y}-${two(m)}-${two(d)}`;
+const clock = (/** @type {WallOut} */ w) => `${two(((w.h + 11) % 12) + 1)}:${two(w.m)} ${w.h < 4 ? "रात्रि" : w.h < 12 ? "प्रातः" : w.h < 16 ? "दोपहर" : w.h < 20 ? "सायं" : "रात्रि"}`;
+const dateWords = (/** @type {number[]} */ [y, m, d]) => `${d} ${T.GREGORIAN[m - 1]} ${y}`;
+const iso = (/** @type {number[]} */ [y, m, d]) => `${y}-${two(m)}-${two(d)}`;
 const IST = 330;
-const istDate = (ms) => wall(ms, IST).ymd;
-const monthYear = (ms) => {
+const istDate = (/** @type {number} */ ms) => wall(ms, IST).ymd;
+const monthYear = (/** @type {number} */ ms) => {
   const [y, m] = istDate(ms);
   return `${T.GREGORIAN[m - 1]} ${y}`;
 };
 
 /* ------------------------------------------------------------------ the day of birth */
 /** Sunrise that began the day (a Hindu day runs from sunrise to sunrise), sunset, and the next sunrise. */
-function dayOf(ms, lat, lon) {
+function dayOf(/** @type {number} */ ms, /** @type {number} */ lat, /** @type {number} */ lon) {
   let rise = null;
   let t = ms - 1.3 * DAY;
   for (let i = 0; i < 4; i += 1) {
@@ -58,7 +58,7 @@ function dayOf(ms, lat, lon) {
   return { rise, set, next };
 }
 
-function panchangOf(ms, pos, day, offset) {
+function panchangOf(/** @type {number} */ ms, /** @type {PositionsOut} */ pos, /** @type {DayOfOut} */ day, /** @type {number} */ offset) {
   const gap = norm(pos.mo.lon - pos.su.lon);
   const ti = Math.floor(gap / 12); // 0 … 29
   const paksha = ti < 15 ? "शुक्ल" : "कृष्ण";
@@ -69,7 +69,7 @@ function panchangOf(ms, pos, day, offset) {
   const vara = wall(day ? day.rise : ms, offset).day;
   // the lunar month: named by the Sun's sign at the new moon that began it (amanta); north India's month turns at the full moon
   const nm = astro.newMoons(ms);
-  const sunAt = (x) => signOf(astro.longitude("su", astro.timeOf(x)));
+  const sunAt = (/** @type {number} */ x) => signOf(astro.longitude("su", astro.timeOf(x)));
   const amanta = sunAt(nm.last) % 12; // the Sun in Meena → Chaitra (0)
   const adhika = sunAt(nm.last) === sunAt(nm.next);
   const purnimanta = paksha === "कृष्ण" && !adhika ? (amanta + 1) % 12 : amanta;
@@ -78,8 +78,8 @@ function panchangOf(ms, pos, day, offset) {
   return { ti, tithi, paksha, karana, yoga, vara, month: `${adhika ? "अधिक " : ""}${T.MONTHS[purnimanta]}`, amanta: T.MONTHS[amanta], vikram, shaka: vikram - 135, ayana: pos.su.lon >= 270 || pos.su.lon < 90 ? "उत्तरायण" : "दक्षिणायन" };
 }
 
-const YONI_OF = (n) => T.YONI[n];
-function vashya(s, d) {
+const YONI_OF = (/** @type {number} */ n) => T.YONI[n];
+function vashya(/** @type {number} */ s, /** @type {number} */ d) {
   if ([3, 6, 7, 11].includes(s) || (s === 9 && d < 15)) return "मानव";
   if ([1, 2].includes(s) || (s === 9 && d >= 15) || (s === 10 && d < 15)) return "चतुष्पद";
   if ([4, 12].includes(s) || (s === 10 && d >= 15)) return "जलचर";
@@ -87,11 +87,11 @@ function vashya(s, d) {
 }
 
 /* ------------------------------------------------------------------ Saturn over the Moon, and the slow grahas ahead */
-function sadesati(moonSign, bornMs, nowMs) {
+function sadesati(/** @type {number} */ moonSign, /** @type {number} */ bornMs, /** @type {number} */ nowMs) {
   const spans = astro.signSpans("sa", bornMs, bornMs + 90 * 365.25 * DAY);
-  const rel = (s) => houseFrom(s, moonSign);
-  const rows = [];
-  let run = null;
+  const rel = (/** @type {number} */ s) => houseFrom(s, moonSign);
+  /** @type {Shape[]} */ const rows = [];
+  /** @type {Shape | null} */ let run = null;
   const close = () => {
     if (run) rows.push(run);
     run = null;
@@ -110,9 +110,9 @@ function sadesati(moonSign, bornMs, nowMs) {
     }
   }
   close();
-  const status = (r) => (nowMs >= r.to ? "बीत चुकी" : nowMs >= r.from ? "चल रही है" : "आगे");
-  const PHASE = { 12: "प्रथम चरण (चढ़ती)", 1: "द्वितीय चरण (शिखर)", 2: "तृतीय चरण (उतरती)" };
-  const table = [];
+  const status = (/** @type {Shape} */ r) => (nowMs >= r.to ? "बीत चुकी" : nowMs >= r.from ? "चल रही है" : "आगे");
+  /** @type {Record<string, string>} */ const PHASE = { 12: "प्रथम चरण (चढ़ती)", 1: "द्वितीय चरण (शिखर)", 2: "तृतीय चरण (उतरती)" };
+  /** @type {string[][]} */ const table = [];
   for (const r of rows) {
     const label = r.kind === "sade" ? "साढ़े साती" : r.kind === "dhaiya4" ? "ढैया (चतुर्थ शनि)" : "ढैया (अष्टम शनि)";
     table.push([label, `${monthYear(r.from)} – ${monthYear(r.to)}`, status(r)]);
@@ -128,13 +128,13 @@ function sadesati(moonSign, bornMs, nowMs) {
   return { rows: table, note, running: running ? running.kind : "", next: next ? monthYear(next.from) : "" };
 }
 
-function gocharOf(natal, nowMs, years = 5) {
+function gocharOf(/** @type {{ lagna: number, signs: Signs, av: AshtakavargaOut }} */ natal, /** @type {number} */ nowMs, /** @type {number} */ years = 5) {
   const until = nowMs + years * 365.25 * DAY;
-  const rows = [];
+  /** @type {Row[]} */ const rows = [];
   for (const id of ["sa", "ju", "ra", "ke"]) {
     // the passage running now is shown from its true beginning
     const spans = astro.signSpans(id, nowMs - 3 * 365.25 * DAY, until);
-    const bySign = new Map();
+    /** @type {Map<number, { first: number, spans: ((string | number)[])[] }>} */ const bySign = new Map();
     for (const s of spans) {
       if (s.to < nowMs) continue;
       const near = bySign.get(s.sign);
@@ -159,13 +159,13 @@ function gocharOf(natal, nowMs, years = 5) {
 }
 
 /* ------------------------------------------------------------------ how sure the ascendant is */
-function timeMargin(ms, lat, lon) {
-  const at = (t) => {
+function timeMargin(/** @type {number} */ ms, /** @type {number} */ lat, /** @type {number} */ lon) {
+  const at = (/** @type {number} */ t) => {
     const { asc } = astro.angles(t, lat, lon);
     return [signOf(asc), vargaSign(9, asc)];
   };
   const [s0, n0] = at(ms);
-  const reach = (step, k, max) => {
+  const reach = (/** @type {number} */ step, /** @type {number} */ k, /** @type {number} */ max) => {
     const base = k === 0 ? s0 : n0;
     for (let i = 1; i <= max; i += 1) if (at(ms + step * i * 60000)[k] !== base) return i;
     return null;
@@ -175,15 +175,15 @@ function timeMargin(ms, lat, lon) {
 
 /* ------------------------------------------------------------------ remedies, by rule */
 /** Which gem may be worn: only the lords of the good houses (1, 5, 9) that own no evil one beyond them. */
-function remediesOf(c) {
+function remediesOf(/** @type {Shape2} */ c) {
   const { lagna, dig, houses, combust, shad, running, dosha } = c;
-  const lordOf = (h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
-  const owns = (id) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((h) => lordOf(h) === id);
+  const lordOf = (/** @type {number} */ h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
+  const owns = (/** @type {string} */ id) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((h) => lordOf(h) === id);
   const good = new Set([lordOf(1), lordOf(5), lordOf(9)]);
-  const out = [];
-  const score = {};
-  const why = {};
-  const mark = (id, n, text) => {
+  /** @type {OutRow[]} */ const out = [];
+  /** @type {Record<string, number>} */ const score = {};
+  /** @type {Record<string, string[]>} */ const why = {};
+  const mark = (/** @type {string} */ id, /** @type {number} */ n, /** @type {string} */ text) => {
     score[id] = (score[id] || 0) + n;
     (why[id] = why[id] || []).push(text);
   };
@@ -219,16 +219,16 @@ function remediesOf(c) {
   return { list: out, good: [...good] };
 }
 
-const DIGIT = (n) => (n === 0 ? 0 : ((n - 1) % 9) + 1);
-const NUM_LORD = { 1: "su", 2: "mo", 3: "ju", 4: "ra", 5: "me", 6: "ve", 7: "ke", 8: "sa", 9: "ma" };
-const DISHA = { su: "पूर्व", mo: "वायव्य (उत्तर-पश्चिम)", ma: "दक्षिण", me: "उत्तर", ju: "ईशान (उत्तर-पूर्व)", ve: "आग्नेय (दक्षिण-पूर्व)", sa: "पश्चिम" };
+const DIGIT = (/** @type {number} */ n) => (n === 0 ? 0 : ((n - 1) % 9) + 1);
+/** @type {Record<string, string>} */ const NUM_LORD = { 1: "su", 2: "mo", 3: "ju", 4: "ra", 5: "me", 6: "ve", 7: "ke", 8: "sa", 9: "ma" };
+/** @type {Record<string, string>} */ const DISHA = { su: "पूर्व", mo: "वायव्य (उत्तर-पश्चिम)", ma: "दक्षिण", me: "उत्तर", ju: "ईशान (उत्तर-पूर्व)", ve: "आग्नेय (दक्षिण-पूर्व)", sa: "पश्चिम" };
 
 /* ------------------------------------------------------------------ Jaimini: karakas and arudhas */
 const KARAKA = ["आत्मकारक", "अमात्यकारक", "भ्रातृकारक", "मातृकारक", "पुत्रकारक", "ज्ञातिकारक", "दाराकारक"];
 /** The seven grahas by the degrees gone in their signs, the furthest first. */
-const karakasOf = (lons) => T.SEVEN.slice().sort((a, b) => degOf(lons[b]) - degOf(lons[a])).map((id, i) => ({ role: KARAKA[i], id }));
+const karakasOf = (/** @type {Signs} */ lons) => T.SEVEN.slice().sort((a, b) => degOf(lons[b]) - degOf(lons[a])).map((id, i) => ({ role: KARAKA[i], id }));
 /** Where a house's image falls: as far from its lord as the lord is from it; the house itself or its seventh gives the tenth from there. */
-function arudha(h, lagna, signs) {
+function arudha(/** @type {number} */ h, /** @type {number} */ lagna, /** @type {Signs} */ signs) {
   const s = ((lagna - 1 + h - 1) % 12) + 1;
   const away = houseFrom(signs[T.LORD_OF[s - 1]], s) - 1;
   let a = ((s - 1 + away * 2) % 12) + 1;
@@ -247,24 +247,24 @@ const AREAS = [
  * strength of their lords and of the graha that stands for it, and where the lords sit. A comparison within one Kundali, not a mark
  * against other people, and not a chance of anything happening: the page says so.
  */
-function areasOf({ lagna, houses, av, shad, dig, combust }) {
-  const cap = (v) => Math.max(0, Math.min(1, v));
+function areasOf(/** @type {{ lagna: number, houses: Signs, av: AshtakavargaOut, shad: ShadbalaOut, dig: Signs, combust: Signs }} */ { lagna, houses, av, shad, dig, combust }) {
+  const cap = (/** @type {number} */ v) => Math.max(0, Math.min(1, v));
   return AREAS.map(([id, title, hs, stands]) => {
-    const lords = hs.map((h) => T.LORD_OF[(lagna - 1 + h - 1) % 12]);
-    const avg = (l) => l.reduce((a, b) => a + b, 0) / l.length;
-    const bindu = cap((avg(hs.map((h) => av.total[(lagna - 1 + h - 1) % 12])) - 18) / 20);
-    const force = (g) => cap(((shad ? shad[g].ratio : 1) - 0.6) / 0.9) * 0.6 + cap((dig[g].rank + 4) / 9) * 0.4 - (combust[g] ? 0.12 : 0);
-    const seat = avg(lords.map((g) => ([1, 4, 5, 7, 9, 10].includes(houses[g]) ? 1 : [2, 3, 11].includes(houses[g]) ? 0.65 : 0.2)));
+    const lords = hs.map((/** @type {number} */ h) => T.LORD_OF[(lagna - 1 + h - 1) % 12]);
+    const avg = (/** @type {number[]} */ l) => l.reduce((a, b) => a + b, 0) / l.length;
+    const bindu = cap((avg(hs.map((/** @type {number} */ h) => av.total[(lagna - 1 + h - 1) % 12])) - 18) / 20);
+    const force = (/** @type {string} */ g) => cap(((shad ? shad[g].ratio : 1) - 0.6) / 0.9) * 0.6 + cap((dig[g].rank + 4) / 9) * 0.4 - (combust[g] ? 0.12 : 0);
+    const seat = avg(lords.map((/** @type {string} */ g) => ([1, 4, 5, 7, 9, 10].includes(houses[g]) ? 1 : [2, 3, 11].includes(houses[g]) ? 0.65 : 0.2)));
     return { id, title, houses: hs, value: Math.round(100 * cap(bindu * 0.4 + avg([...lords, ...stands].map(force)) * 0.4 + seat * 0.2)) };
   });
 }
 
 /**
  * The whole chart.
- * @param b { name, gender, ymd: [y, m, d], time: "HH:MM[:SS]", timeKnown, place: { name, lat, lon, zone, state } }
+ * @param b - { name, gender, ymd: [y, m, d], time: "HH:MM[:SS]", timeKnown, place: { name, lat, lon, zone, state } }
  * @param nowMs the moment the running dasha and the transits are for
  */
-function buildChart(b, nowMs) {
+function buildChart(/** @type {Shape3} */ b, /** @type {number} */ nowMs) {
   const [year, month, day] = b.ymd;
   const timeKnown = b.timeKnown !== false;
   const [hour, minute, second = 0] = (timeKnown ? b.time : "12:00").split(":").map(Number);
@@ -280,8 +280,8 @@ function buildChart(b, nowMs) {
   const houses = Object.fromEntries(astro.IDS.map((id) => [id, houseFrom(signs[id], lagna)]));
   const combust = Object.fromEntries(astro.IDS.map((id) => [id, V.combust(id, lons, pos[id].retro)]));
   const dig = Object.fromEntries(astro.IDS.map((id) => [id, V.dignity(id, lons[id], signs)]));
-  const lordOf = (h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
-  const owns = (id) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((h) => T.SEVEN.includes(id) && lordOf(h) === id);
+  const lordOf = (/** @type {number} */ h) => T.LORD_OF[(lagna - 1 + h - 1) % 12];
+  const owns = (/** @type {string} */ id) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((h) => T.SEVEN.includes(id) && lordOf(h) === id);
 
   const sun = dayOf(ms, lat, lon);
   const pan = panchangOf(ms, pos, sun, offset);
@@ -290,7 +290,7 @@ function buildChart(b, nowMs) {
   const local = wall(ms, offset);
 
   /* strengths: only with a known time (they lean on the ascendant and the hour) */
-  let shad = null;
+  /** @type {ShadbalaOut | null} */ let shad = null;
   if (timeKnown && sun) {
     const noon = (sun.rise + sun.set) / 2;
     let gap = Math.abs(ms - noon) / 3600000;
@@ -312,10 +312,10 @@ function buildChart(b, nowMs) {
   const av = V.ashtakavarga(signs, lagna);
 
   /* bhava chalit (Sripati): a graha near a sign's edge may serve the house beside it */
-  const chalit = {};
+  /** @type {Record<string, number>} */ const chalit = {};
   if (timeKnown) {
     const q = norm(lagnaLon - ang.mc) / 3; // from the tenth's middle to the first's
-    const mids = [];
+    /** @type {(number | undefined)[]} */ const mids = [];
     const ic = norm(ang.mc + 180);
     const down = norm(ic - lagnaLon) / 3;
     for (let h = 1; h <= 12; h += 1) {
@@ -324,7 +324,7 @@ function buildChart(b, nowMs) {
       else if (h <= 9) mids[h] = norm(lagnaLon + 180 + down * (h - 7));
       else mids[h] = norm(ang.mc + q * (h - 10));
     }
-    const edge = (h) => {
+    const edge = (/** @type {number} */ h) => {
       const a = mids[h];
       const n = mids[(h % 12) + 1];
       return norm(a + norm(n - a) / 2);
@@ -353,11 +353,11 @@ function buildChart(b, nowMs) {
 
   /* ---- words */
   const HNAME = T.ORDINALS;
-  const lordWords = (id) => (owns(id).length ? `${owns(id).map((h) => HNAME[h - 1]).join("/")} भाव के स्वामी` : "");
+  const lordWords = (/** @type {string} */ id) => (owns(id).length ? `${owns(id).map((h) => HNAME[h - 1]).join("/")} भाव के स्वामी` : "");
   const planets = astro.IDS.map((id) => {
     const s = signs[id];
     const n = nakOf(lons[id]);
-    const seen = T.ASPECTS[id].map((a) => ((houses[id] - 1 + a - 1) % 12) + 1).sort((p, q) => p - q);
+    const seen = T.ASPECTS[id].map((/** @type {number} */ a) => ((houses[id] - 1 + a - 1) % 12) + 1).sort((/** @type {number} */ p, /** @type {number} */ q) => p - q);
     return {
       id, sign: s, deg: dms(degOf(lons[id])), lon: Math.round(lons[id] * 10000) / 10000, nak: T.NAKSHATRAS[n], pada: padaOf(lons[id]), house: houses[id],
       state: dig[id].name, dignity: dig[id].key, retro: pos[id].retro, combust: combust[id],
@@ -366,8 +366,8 @@ function buildChart(b, nowMs) {
       note: [lordWords(id), chalit[id] && chalit[id] !== houses[id] ? `चलित में ${HNAME[chalit[id] - 1]} भाव` : "", vargaSign(9, lons[id]) === s ? "वर्गोत्तम" : "", `दृष्टि ${seen.join(", ")}`].filter(Boolean).join("; "),
     };
   });
-  const at = (n) => Object.fromEntries(astro.IDS.map((id) => [id, vargaSign(n, lons[id])]));
-  const figure = (n, id, title, sub, note) => ({ id, title, sub, lagna: vargaSign(n, lagnaLon), at: at(n), note });
+  const at = (/** @type {number} */ n) => Object.fromEntries(astro.IDS.map((id) => [id, vargaSign(n, lons[id])]));
+  const figure = (/** @type {number} */ n, /** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ sub, /** @type {string} */ note) => ({ id, title, sub, lagna: vargaSign(n, lagnaLon), at: at(n), note });
   const charts = [
     figure(1, "D1", timeKnown ? "लग्न कुंडली" : "चंद्र कुंडली", timeKnown ? "राशि चक्र — पूरा जीवन" : "जन्म समय अज्ञात: चंद्र राशि से", ""),
     ...(timeKnown ? [
@@ -385,20 +385,20 @@ function buildChart(b, nowMs) {
     const s = ((lagna - 1 + i) % 12) + 1;
     const l = T.LORD_OF[s - 1];
     const inside = astro.IDS.filter((id) => houses[id] === i + 1);
-    const lookers = astro.IDS.filter((id) => T.ASPECTS[id].some((a) => ((houses[id] - 1 + a - 1) % 12) + 1 === i + 1));
+    const lookers = astro.IDS.filter((id) => T.ASPECTS[id].some((/** @type {number} */ a) => ((houses[id] - 1 + a - 1) % 12) + 1 === i + 1));
     return { n: i + 1, sign: s, lord: P[l], lordId: l, lordIn: `${HNAME[houses[l] - 1]} भाव (${sign(signs[l])}, ${dig[l].name})`, has: inside.length ? inside.map((id) => P[id]).join(", ") : "कोई नहीं", sees: lookers.length ? lookers.map((id) => P[id]).join(", ") : "कोई नहीं", sav: av.total[s - 1], bala: shad ? Math.round(shad[l].ratio * 100) / 100 : null, rank: order.findIndex(([, k]) => k === s - 1) + 1, text: "" };
   });
 
-  const rows = (list) => list.filter(([, v]) => v !== "" && v !== null && v !== undefined);
+  const rows = (/** @type {string[][]} */ list) => list.filter(([, v]) => v !== "" && v !== null && v !== undefined);
   const zone0 = offset === IST ? "भारतीय मानक समय (+5:30)" : `यूटीसी ${offset < 0 ? "−" : "+"}${Math.floor(Math.abs(offset) / 60)}:${two(Math.round(Math.abs(offset) % 60))}`;
-  const coord = (v, a, c) => `${Math.floor(Math.abs(v))}°${two(Math.floor((Math.abs(v) % 1) * 60))}′ ${v < 0 ? c : a}`;
+  const coord = (/** @type {number} */ v, /** @type {string} */ a, /** @type {string} */ c) => `${Math.floor(Math.abs(v))}°${two(Math.floor((Math.abs(v) % 1) * 60))}′ ${v < 0 ? c : a}`;
   const ishta = sun ? (ms - sun.rise) / DAY * 60 : null; // ghatis since sunrise
   const age = nowMs > ms ? Math.floor((nowMs - ms) / (365.2425 * DAY)) : 0;
   const mool = DIGIT(day);
   const bhagya = DIGIT(String(year).split("").concat(String(month).split(""), String(day).split("")).reduce((a, c) => a + Number(c), 0));
   const lucky = [...new Set([lordOf(1), lordOf(9), lordOf(5)])];
 
-  const cautions = [];
+  /** @type {{ title: string, text: string }[]} */ const cautions = [];
   if (!timeKnown) cautions.push({ title: "जन्म समय ज्ञात नहीं", text: "यह कुंडली दोपहर 12 बजे की ग्रह स्थिति और चंद्र राशि से बनी है। लग्न, भाव, नवांश और षड्बल सही समय के बिना नहीं बताए जा सकते, इसलिए नहीं दिखाए गए।" });
   else {
     const near = margin.lagna.filter((v) => v !== null && v <= 10);
@@ -465,7 +465,7 @@ function buildChart(b, nowMs) {
     remediesNote: "मंत्र, दान और व्रत परंपरा के निश्चित पाठ हैं। सबसे पहले वे उपाय करें जिनमें खर्च नहीं है; रत्न अनिवार्य नहीं।",
     favourable: rows([
       ["शुभ वार", [...new Set(lucky.map((id) => T.VARAS[T.VARA_LORD.indexOf(id)]))].join(", ")], ["शुभ अंक", [...new Set([mool, bhagya])].join(", ")], ["शुभ रंग", lucky.map((id) => T.REMEDY[id].colour).join("; ")],
-      ["शुभ दिशा", [...new Set(lucky.map((id) => DISHA[id]))].join(", ")], ["इष्ट देव", T.REMEDY[lordOf(5)].deity], ["शुभ रत्न (परामर्श के बाद)", rem.good.map((id) => T.REMEDY[id].ratna).join(", ")], ["शुभ ग्रह", rem.good.map((id) => P[id]).join(", ")],
+      ["शुभ दिशा", [...new Set(lucky.map((id) => DISHA[id]))].join(", ")], ["इष्ट देव", T.REMEDY[lordOf(5)].deity], ["शुभ रत्न (परामर्श के बाद)", rem.good.map((/** @type {string} */ id) => T.REMEDY[id].ratna).join(", ")], ["शुभ ग्रह", rem.good.map((/** @type {string} */ id) => P[id]).join(", ")],
     ]),
     numerology: { rows: [["मूलांक", `${mool} (${P[NUM_LORD[mool]]})`], ["भाग्यांक", `${bhagya} (${P[NUM_LORD[bhagya]]})`]], note: "अंक ज्योतिष पाराशरी ज्योतिष से अलग पद्धति है।" },
     cautions,
@@ -474,3 +474,20 @@ function buildChart(b, nowMs) {
 }
 
 module.exports = { buildChart, arudha, dateWords, iso, istDate, monthYear, nakOf, vashya };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./astro").PositionsOut} PositionsOut */
+/** @typedef {import("./dasha").RunningOnOut} RunningOnOut */
+/** @typedef {import("./varga").AshtakavargaOut} AshtakavargaOut */
+/** @typedef {import("./varga").DignityOut} DignityOut */
+/** @typedef {import("./varga").ShadbalaOut} ShadbalaOut */
+/** @typedef {NonNullable<ReturnType<typeof wall>>} WallOut */
+/** @typedef {NonNullable<ReturnType<typeof dayOf>>} DayOfOut */
+/** @typedef {{ kind: string, from: number, to: number, phases: { h: number, from: number, to: number }[] }} Shape */
+/** @typedef {{ su: number | boolean | DignityOut, mo: number | boolean | DignityOut, ma: number | boolean | DignityOut, me: number | boolean | DignityOut, ju: number | boolean | DignityOut, ve: number | boolean | DignityOut, sa: number | boolean | DignityOut, ra: number | boolean | DignityOut, ke: number | boolean | DignityOut }} Signs */
+/** @typedef {{ lagna: number, dig: Signs, houses: Signs, combust: Signs, shad: ShadbalaOut | null, running: RunningOnOut, dosha: DoshaRow[] }} Shape2 */
+/** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string, remedy?: string }} DoshaRow */
+/** @typedef {{ name: string, gender: string, ymd: number[], time: string, place: Place, timeKnown?: boolean, timeSure?: boolean, marital?: string, work?: string, concerns?: string[], questions?: string[] }} Shape3 */
+/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */
+/** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number }} Row */
+/** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string }} OutRow */

@@ -20,9 +20,9 @@ const MAX_STREAM = 25 * 1024 * 1024;
 class PdfError extends Error {}
 
 /* ------------------------------------------------------------------------------------------------ objects */
-const latin = (buf) => buf.toString("latin1");
+const latin = (/** @type {Buffer} */ buf) => buf.toString("latin1");
 
-function inflate(buf) {
+function inflate(/** @type {Buffer} */ buf) {
   try {
     return zlib.inflateSync(buf, { maxOutputLength: MAX_STREAM });
   } catch (_) {
@@ -35,13 +35,13 @@ function inflate(buf) {
 }
 
 /** The value of /Key in a dictionary text: a number, a name, a reference "N G R", a dictionary or an array, as text. */
-function entry(dict, key) {
+function entry(/** @type {string} */ dict, /** @type {string} */ key) {
   const re = new RegExp(`/${key}(?![A-Za-z0-9_.])\\s*`, "g");
   const m = re.exec(dict);
   if (!m) return null;
   return grab(dict, m.index + m[0].length);
 }
-function grab(s, i) {
+function grab(/** @type {string} */ s, /** @type {number} */ i) {
   const c = s[i];
   if (c === "<" && s[i + 1] === "<") return balanced(s, i, "<<", ">>");
   if (c === "[") return balanced(s, i, "[", "]");
@@ -61,7 +61,7 @@ function grab(s, i) {
   const m = /^(\/[^\s/<>[\]()]+|\d+\s+\d+\s+R|[-+]?\d*\.?\d+|true|false|null|<[0-9A-Fa-f\s]*>)/.exec(s.slice(i, i + 200));
   return m ? m[0] : null;
 }
-function balanced(s, i, open, close) {
+function balanced(/** @type {string} */ s, /** @type {number} */ i, /** @type {string} */ open, /** @type {string} */ close) {
   let d = 0;
   for (let j = i; j < s.length; j += 1) {
     if (s.startsWith(open, j)) {
@@ -75,14 +75,14 @@ function balanced(s, i, open, close) {
   }
   return s.slice(i);
 }
-const refOf = (v) => {
+const refOf = (/** @type {string | null} */ v) => {
   const m = v && /^(\d+)\s+\d+\s+R$/.exec(v.trim());
   return m ? Number(m[1]) : null;
 };
-const refsIn = (v) => [...String(v || "").matchAll(/(\d+)\s+\d+\s+R/g)].map((m) => Number(m[1]));
+const refsIn = (/** @type {string} */ v) => [...String(v || "").matchAll(/(\d+)\s+\d+\s+R/g)].map((m) => Number(m[1]));
 
 /** A stream's declared /Length: the number itself, or the number in the object it points to; null when not found. */
-function lengthOf(text, dict) {
+function lengthOf(/** @type {string} */ text, /** @type {string} */ dict) {
   const m = /\/Length(?![A-Za-z0-9])\s+(\d+)(\s+(\d+)\s+R)?/.exec(dict);
   if (!m) return null;
   if (!m[2]) return Number(m[1]);
@@ -91,9 +91,9 @@ function lengthOf(text, dict) {
 }
 
 /** Every object of the file: number → { dict (text), stream (Buffer | null) }. Objects inside object streams are added. */
-function readObjects(buf, unlock = null) {
+function readObjects(/** @type {Buffer} */ buf, /** @type {((text: string, found: Map<number, object>) => ((objNum: number, gen: number, bytes: Buffer) => Buffer) | null) | null} */ unlock = null) {
   const text = latin(buf);
-  const objs = new Map();
+  /** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ const objs = new Map();
   const re = /(?:^|[\r\n\s])(\d+)\s+(\d+)\s+obj\b/g;
   let m;
   while ((m = re.exec(text))) {
@@ -147,7 +147,7 @@ function readObjects(buf, unlock = null) {
 }
 
 /** The decoded bytes of a stream object, or null when its filter is not Flate. */
-function decoded(o) {
+function decoded(/** @type {{ dict: string, stream: Buffer, gen: number }} */ o) {
   if (!o || !o.stream) return null;
   const f = entry(o.dict, "Filter");
   if (!f) return o.stream;
@@ -161,15 +161,15 @@ function decoded(o) {
 
 /* ------------------------------------------------------------------------------------------------ fonts */
 /** A ToUnicode CMap → { bytes, map: Map(code → string) } */
-function readCMap(text) {
-  const map = new Map();
+function readCMap(/** @type {string} */ text) {
+  /** @type {Map<number, string>} */ const map = new Map();
   let bytes = 1;
   const cs = /begincodespacerange([\s\S]*?)endcodespacerange/.exec(text);
   if (cs) {
     const h = /<([0-9A-Fa-f]+)>/.exec(cs[1]);
     if (h) bytes = Math.max(1, Math.round(h[1].length / 2));
   }
-  const uni = (hex) => {
+  const uni = (/** @type {string} */ hex) => {
     let s = "";
     for (let i = 0; i + 3 < hex.length + 1; i += 4) s += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16));
     return s;
@@ -194,12 +194,12 @@ function readCMap(text) {
 }
 
 /** Windows-1252 for the bytes 0x80–0x9F; the rest is Latin-1. */
-const CP1252 = { 0x80: "€", 0x82: "‚", 0x83: "ƒ", 0x84: "„", 0x85: "…", 0x86: "†", 0x87: "‡", 0x88: "ˆ", 0x89: "‰", 0x8a: "Š", 0x8b: "‹", 0x8c: "Œ", 0x8e: "Ž", 0x91: "‘", 0x92: "’", 0x93: "“", 0x94: "”", 0x95: "•", 0x96: "–", 0x97: "—", 0x98: "˜", 0x99: "™", 0x9a: "š", 0x9b: "›", 0x9c: "œ", 0x9e: "ž", 0x9f: "Ÿ" };
+/** @type {Record<string, string>} */ const CP1252 = { 0x80: "€", 0x82: "‚", 0x83: "ƒ", 0x84: "„", 0x85: "…", 0x86: "†", 0x87: "‡", 0x88: "ˆ", 0x89: "‰", 0x8a: "Š", 0x8b: "‹", 0x8c: "Œ", 0x8e: "Ž", 0x91: "‘", 0x92: "’", 0x93: "“", 0x94: "”", 0x95: "•", 0x96: "–", 0x97: "—", 0x98: "˜", 0x99: "™", 0x9a: "š", 0x9b: "›", 0x9c: "œ", 0x9e: "ž", 0x9f: "Ÿ" };
 
-function loadFont(objs, ref, cache) {
+function loadFont(/** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ objs, /** @type {number} */ ref, /** @type {Map<number, Cache>} */ cache) {
   if (cache.has(ref)) return cache.get(ref);
   const o = objs.get(ref);
-  const font = { bytes: 1, map: null, simple: true };
+  /** @type {Cache} */ const font = { bytes: 1, map: null, simple: true };
   cache.set(ref, font);
   if (!o) return font;
   const tu = refOf(entry(o.dict, "ToUnicode"));
@@ -218,12 +218,12 @@ function loadFont(objs, ref, cache) {
 }
 
 /** The glyph widths (1/1000 em) of a font: code → width, and the default for a code not listed. */
-function widthsOf(objs, dict, sub) {
-  const deref = (v) => {
+function widthsOf(/** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ objs, /** @type {string} */ dict, /** @type {string} */ sub) {
+  const deref = (/** @type {string | null} */ v) => {
     const r = refOf(v);
     return r && objs.get(r) ? objs.get(r).dict : v;
   };
-  const w = { map: new Map(), dflt: sub === "/Type0" ? 1000 : 500, known: false };
+  /** @type {{ map: Map<number, number>, dflt: number, known: boolean }} */ const w = { map: new Map(), dflt: sub === "/Type0" ? 1000 : 500, known: false };
   try {
     if (sub === "/Type0") {
       const d = deref(entry(dict, "DescendantFonts"));
@@ -265,7 +265,7 @@ function widthsOf(objs, dict, sub) {
 }
 
 /** The distance the pen moves for these bytes, in text space units (width × size). */
-function advanceOf(bytes, font, size) {
+function advanceOf(/** @type {Buffer} */ bytes, /** @type {Cache} */ font, /** @type {number} */ size) {
   if (!font || !font.widths || !font.widths.known) return null;
   const wd = font.widths;
   const k = font.map && font.map.size ? font.bytes || 1 : font.simple ? 1 : 2;
@@ -278,7 +278,7 @@ function advanceOf(bytes, font, size) {
   return (sum / 1000) * size;
 }
 
-function decodeString(bytes, font) {
+function decodeString(/** @type {Buffer} */ bytes, /** @type {Cache} */ font) {
   let out = "";
   if (font && font.map && font.map.size) {
     const w = font.bytes || 1;
@@ -299,9 +299,9 @@ const WS = /[\s\0]/;
 const DELIM = /[()<>[\]{}/%]/;
 
 /** The operands and operators of a content stream, one operation at a time: { op, args }. Strings are Buffers. */
-function* operations(text) {
+function* operations(/** @type {string} */ text) {
   let i = 0;
-  let args = [];
+  /** @type {Buffer[]} */ let args = [];
   const n = text.length;
   while (i < n) {
     const c = text[i];
@@ -311,7 +311,7 @@ function* operations(text) {
       while (i < n && text[i] !== "\n" && text[i] !== "\r") i += 1;
     } else if (c === "(") {
       let d = 1;
-      const out = [];
+      /** @type {number[]} */ const out = [];
       i += 1;
       while (i < n && d > 0) {
         const ch = text[i];
@@ -324,7 +324,7 @@ function* operations(text) {
             out.push(parseInt(o, 8) & 255);
             i += 1 + o.length;
           } else {
-            const map = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
+            /** @type {Record<string, number>} */ const map = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
             if (nx === "\r" || nx === "\n") i += nx === "\r" && text[i + 2] === "\n" ? 3 : 2;
             else {
               out.push(map[nx] !== undefined ? map[nx] : nx.charCodeAt(0));
@@ -362,12 +362,12 @@ function* operations(text) {
     } else if (c === "<") {
       const e = text.indexOf(">", i);
       const hex = text.slice(i + 1, e < 0 ? n : e).replace(/\s+/g, "");
-      const out = [];
+      /** @type {number[]} */ const out = [];
       for (let k = 0; k < hex.length; k += 2) out.push(parseInt((hex.slice(k, k + 2) + "0").slice(0, 2), 16));
       args.push(Buffer.from(out));
       i = e < 0 ? n : e + 1;
     } else if (c === "[") {
-      const arr = [];
+      /** @type {Buffer[]} */ const arr = [];
       i += 1;
       const sub = [];
       // the array's items are read with the same rules, up to the matching ]
@@ -421,9 +421,9 @@ function* operations(text) {
 }
 
 /** The text of one content stream. `res` gives { fonts: name → font, xobjects: name → { text, res } }. */
-function streamText(data, res, depth, ctx) {
+function streamText(/** @type {Buffer} */ data, /** @type {ResourcesOfOut} */ res, /** @type {number} */ depth, /** @type {Record<string, never>} */ ctx) {
   let out = "";
-  let font = null;
+  /** @type {Cache | null} */ let font = null;
   let size = 10;
   let pen = 0; // how far the text has run since the current line began (text space units); null when widths are unknown
   let tmY = null;
@@ -436,7 +436,7 @@ function streamText(data, res, depth, ctx) {
   const space = () => {
     if (out && !/\s$/.test(out)) out += " ";
   };
-  const show = (bytes) => {
+  const show = (/** @type {Buffer} */ bytes) => {
     out += decodeString(bytes, font);
     const a = advanceOf(bytes, font, size);
     if (a === null) known = false;
@@ -497,11 +497,11 @@ function streamText(data, res, depth, ctx) {
 }
 
 /* ------------------------------------------------------------------------------------------------ pages */
-function resourcesOf(objs, dictText, cache) {
+function resourcesOf(/** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ objs, /** @type {string} */ dictText, /** @type {Map<string, unknown>} */ cache) {
   let r = entry(dictText, "Resources");
   const ref = refOf(r);
   if (ref && objs.get(ref)) r = objs.get(ref).dict;
-  const sub = (key) => {
+  const sub = (/** @type {string} */ key) => {
     let v = r ? entry(r, key) : null;
     const rr = refOf(v);
     if (rr && objs.get(rr)) v = objs.get(rr).dict;
@@ -509,7 +509,7 @@ function resourcesOf(objs, dictText, cache) {
   };
   const fontDict = sub("Font");
   const xoDict = sub("XObject");
-  const lookup = (dict) => (name) => {
+  const lookup = (/** @type {string | null} */ dict) => (/** @type {string} */ name) => {
     if (!dict || !name) return null;
     const v = entry(dict, name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     return refOf(v);
@@ -517,11 +517,11 @@ function resourcesOf(objs, dictText, cache) {
   const fontRef = lookup(fontDict);
   const xoRef = lookup(xoDict);
   return {
-    fonts: (name) => {
+    fonts: (/** @type {string} */ name) => {
       const f = fontRef(name);
       return f ? loadFont(objs, f, cache) : null;
     },
-    xobjects: (name) => {
+    xobjects: (/** @type {string} */ name) => {
       const n = xoRef(name);
       const o = n && objs.get(n);
       if (!o || !/\/Subtype\s*\/Form/.test(o.dict)) return null;
@@ -535,7 +535,7 @@ function resourcesOf(objs, dictText, cache) {
 }
 
 /** The biggest picture a page draws (also one wrapped in a form), as its object — a scanned page is one such picture. */
-function pagePicture(objs, dictText, depth = 0) {
+function pagePicture(/** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ objs, /** @type {string} */ dictText, /** @type {number} */ depth = 0) {
   let r = entry(dictText, "Resources");
   const ref = refOf(r);
   if (ref && objs.get(ref)) r = objs.get(ref).dict;
@@ -557,11 +557,11 @@ function pagePicture(objs, dictText, depth = 0) {
   return best;
 }
 
-function pageList(objs) {
+function pageList(/** @type {Map<number, { dict: string, stream: Buffer | null, gen?: number }>} */ objs) {
   const cat = [...objs.values()].find((o) => /\/Type\s*\/Catalog/.test(o.dict));
-  const out = [];
-  const seen = new Set();
-  const walk = (num, inherited, depth) => {
+  /** @type {{ num: number, dict: string, inherited: string }[]} */ const out = [];
+  /** @type {Set<number>} */ const seen = new Set();
+  const walk = (/** @type {number} */ num, /** @type {string} */ inherited, /** @type {number} */ depth) => {
     const o = objs.get(num);
     if (!o || depth > 12 || seen.has(num)) return;
     seen.add(num);
@@ -580,17 +580,17 @@ function pageList(objs) {
 }
 
 /**
- * @returns { text, pages, shown, note } — the text page by page ("--- Page N ---"), how many pages there are, how many were read
+ * Returns { text, pages, shown, note } — the text page by page ("--- Page N ---"), how many pages there are, how many were read
  * @throws PdfError for a file that is not a PDF, is password-protected, or has no text in it
  */
-function pdfText(buf) {
+function pdfText(/** @type {Buffer} */ buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 8 || latin(buf.subarray(0, 5)) !== "%PDF-") throw new PdfError("This is not a PDF file.");
   const objs = readObjects(buf);
   if (!objs.size) throw new PdfError("This PDF could not be read (no objects found).");
   if (/\/Encrypt\s+\d+\s+\d+\s+R|\/Encrypt\s*<</.test(latin(buf.subarray(Math.max(0, buf.length - 4096))))) throw new PdfError("This PDF is password-protected. Save an unprotected copy and attach that.");
   const pages = pageList(objs);
-  const cache = new Map();
-  const parts = [];
+  /** @type {Map<number, Cache>} */ const cache = new Map();
+  /** @type {string[]} */ const parts = [];
   let chars = 0;
   let read = 0;
   for (const [i, p] of pages.slice(0, MAX_PAGES).entries()) {
@@ -622,22 +622,22 @@ function pdfText(buf) {
 // (28 Nov 2026, for the loan book's repayment schedules) A table's columns are told apart by where each piece of text sits on
 // the page, not by the order the file happens to write it: every piece is placed (through the page's transforms), pieces on one
 // baseline make a row, and a gap wider than a space starts a new cell.
-const mul = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
+const mul = (/** @type {number[]} */ a, /** @type {number[]} */ b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 
-function streamRuns(data, res, depth, base, runs) {
+function streamRuns(/** @type {Buffer} */ data, /** @type {ResourcesOfOut} */ res, /** @type {number} */ depth, /** @type {number[]} */ base, /** @type {unknown[]} */ runs) {
   let ctm = base;
   const saved = [];
   let tm = IDENTITY;
   let lm = IDENTITY;
-  let font = null;
+  /** @type {Cache | null} */ let font = null;
   let size = 10;
   let leading = 0;
-  const move = (x, y) => {
+  const move = (/** @type {number} */ x, /** @type {number} */ y) => {
     lm = mul([1, 0, 0, 1, x, y], lm);
     tm = lm;
   };
-  const show = (bytes) => {
+  const show = (/** @type {Buffer} */ bytes) => {
     const s = decodeString(bytes, font);
     const known = advanceOf(bytes, font, size);
     const adv = known === null ? s.length * size * 0.5 : known;
@@ -652,7 +652,7 @@ function streamRuns(data, res, depth, base, runs) {
   };
   for (const { op, args } of operations(latin(data))) {
     if (runs.length > 60000) break;
-    const n = (i) => Number(args[i]) || 0;
+    const n = (/** @type {number} */ i) => Number(args[i]) || 0;
     if (op === "q") saved.push(ctm);
     else if (op === "Q") ctm = saved.pop() || base;
     else if (op === "cm") ctm = mul([n(0), n(1), n(2), n(3), n(4), n(5)], ctm);
@@ -691,16 +691,16 @@ function streamRuns(data, res, depth, base, runs) {
 }
 
 /** One page's placed pieces → its rows, top to bottom, each a list of cells left to right. */
-function rowsOf(runs) {
+function rowsOf(/** @type {Run[]} */ runs) {
   const sorted = [...runs].sort((a, b) => b.y - a.y || a.x - b.x);
-  const rows = [];
+  /** @type {{ y: number, h: number, parts: Run[] }[]} */ const rows = [];
   for (const r of sorted) {
     const row = rows[rows.length - 1];
     if (row && Math.abs(row.y - r.y) <= Math.max(2, Math.min(row.h, r.h) * 0.45)) row.parts.push(r);
     else rows.push({ y: r.y, h: r.h, parts: [r] });
   }
   return rows.map((row) => {
-    const cells = [];
+    /** @type {string[]} */ const cells = [];
     let end = null;
     for (const p of row.parts.sort((a, b) => a.x - b.x)) {
       const gap = end === null ? Infinity : p.x - end;
@@ -714,13 +714,13 @@ function rowsOf(runs) {
 
 /**
  * A PDF as rows of cells, page by page; a password-protected one is opened with its password.
- * @returns { rows: [[cell, …], …], text, pages, note, locked }
+ * Returns { rows: [[cell, …], …], text, pages, note, locked }
  * @throws PdfError (code "password" when a password is needed or wrong)
  */
-function pdfRows(buf, { password = "", maxPages = MAX_PAGES, pictures = 0 } = {}) {
+function pdfRows(/** @type {Buffer} */ buf, /** @type {{ password?: string, maxPages?: number, pictures?: number }} */ { password = "", maxPages = MAX_PAGES, pictures = 0 } = {}) {
   if (!Buffer.isBuffer(buf) || buf.length < 8 || latin(buf.subarray(0, 5)) !== "%PDF-") throw new PdfError("This is not a PDF file.");
   let locked = false;
-  let objs;
+  /** @type {Map<number, { dict: string, stream: Buffer | null, gen: number }>} */ let objs;
   try {
     objs = readObjects(buf, (text, found) => {
       const open = decryptorFor(text, found, entry, password);
@@ -737,14 +737,14 @@ function pdfRows(buf, { password = "", maxPages = MAX_PAGES, pictures = 0 } = {}
   }
   if (!objs.size) throw new PdfError("This PDF could not be read (no objects found).");
   const pages = pageList(objs);
-  const cache = new Map();
-  const rows = [];
-  const scans = []; // pages with (next to) no words but a page-sized picture: { page, picture }
+  /** @type {Map<number, Cache>} */ const cache = new Map();
+  /** @type {string[][]} */ const rows = [];
+  /** @type {{ page: number, picture: DescribeOut }[]} */ const scans = []; // pages with (next to) no words but a page-sized picture: { page, picture }
   for (const [index, p] of pages.slice(0, maxPages).entries()) {
     const res = resourcesOf(objs, /\/Resources/.test(p.dict) ? p.dict : p.inherited || p.dict, cache);
     const contents = entry(p.dict, "Contents");
     const single = refOf(contents);
-    const runs = [];
+    /** @type {Run[]} */ const runs = [];
     // the page's streams are one program: joined before they are run, so a transform set in one holds in the next
     const bits = (single ? [single] : refsIn(contents)).map((r) => decoded(objs.get(r))).filter(Boolean);
     if (bits.length) streamRuns(Buffer.concat(bits.flatMap((b) => [b, Buffer.from("\n")])), res, 0, IDENTITY, runs);
@@ -762,3 +762,10 @@ function pdfRows(buf, { password = "", maxPages = MAX_PAGES, pictures = 0 } = {}
 }
 
 module.exports = { pdfText, pdfRows, PdfError, operations };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("./pdf-pictures").DescribeOut} DescribeOut */
+/** @typedef {{ bytes: number, map: Map<number, string> | null, simple: boolean, widths?: WidthsOfOut }} Cache */
+/** @typedef {NonNullable<ReturnType<typeof widthsOf>>} WidthsOfOut */
+/** @typedef {NonNullable<ReturnType<typeof resourcesOf>>} ResourcesOfOut */
+/** @typedef {{ x: number, y: number, w: number, h: number, s: string }} Run */

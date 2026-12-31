@@ -10,7 +10,7 @@ const COLLECTION = "academy_content";
 const KEEP_OLD = 4;
 
 class ContentStore {
-  constructor({ docs }) {
+  constructor(/** @type {{ docs: FileDocs }} */ { docs }) {
     this.docs = docs;
     this._map = null;
     this.stamp = 0; // goes up with every change: views and the search cache know when to rebuild
@@ -22,15 +22,15 @@ class ContentStore {
   }
 
   /** The unit's record { id, current, history }, or null. Treat it as read-only. */
-  record(unitId) {
+  record(/** @type {string} */ unitId) {
     return this._load().get(unitId) || null;
   }
   /** The current version { at, model, provider, company, free, by, data, notes }, or null. */
-  current(unitId) {
+  current(/** @type {string} */ unitId) {
     const r = this.record(unitId);
     return r ? r.current : null;
   }
-  has(unitId) {
+  has(/** @type {string} */ unitId) {
     return Boolean(this.current(unitId));
   }
   ids() {
@@ -40,7 +40,7 @@ class ContentStore {
     return [...this._load().values()];
   }
 
-  _put(rec) {
+  _put(/** @type {Rec} */ rec) {
     this.docs.putItems(COLLECTION, [rec]);
     this._load().set(rec.id, rec);
     this.stamp += 1;
@@ -48,28 +48,33 @@ class ContentStore {
   }
 
   /** Make `version` current; what was current moves to the history. */
-  save(unitId, version) {
+  save(/** @type {string} */ unitId, /** @type {WriteUnitVersion} */ version) {
     const old = this.record(unitId);
     const history = old ? [old.current, ...(old.history || [])].filter(Boolean).slice(0, KEEP_OLD) : [];
     return this._put({ id: unitId, current: version, history });
   }
 
   /** Make an earlier version current again (the one it replaces goes to the history, so this can be undone too). */
-  restore(unitId, at) {
+  restore(/** @type {string} */ unitId, /** @type {string} */ at) {
     const rec = this.record(unitId);
-    const pick = rec && (rec.history || []).find((v) => v.at === at);
+    const pick = rec && (rec.history || []).find((/** @type {WriteUnitVersion} */ v) => v.at === at);
     if (!pick) return null;
-    const history = [rec.current, ...rec.history.filter((v) => v !== pick)].filter(Boolean).slice(0, KEEP_OLD);
+    const history = [rec.current, ...rec.history.filter((/** @type {WriteUnitVersion} */ v) => v !== pick)].filter(Boolean).slice(0, KEEP_OLD);
     return this._put({ id: unitId, current: pick, history });
   }
 
   /** The versions of a unit, newest first, without their text. */
-  versions(unitId) {
+  versions(/** @type {string} */ unitId) {
     const rec = this.record(unitId);
     if (!rec) return [];
-    const brief = (v, current) => ({ at: v.at, model: v.model, company: v.company, free: Boolean(v.free), by: v.by || "", current });
-    return [brief(rec.current, true), ...(rec.history || []).map((v) => brief(v, false))];
+    const brief = (/** @type {WriteUnitVersion} */ v, /** @type {boolean} */ current) => ({ at: v.at, model: v.model, company: v.company, free: Boolean(v.free), by: v.by || "", current });
+    return [brief(rec.current, true), ...(rec.history || []).map((/** @type {WriteUnitVersion} */ v) => brief(v, false))];
   }
 }
 
 module.exports = { ContentStore, COLLECTION };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
+/** @typedef {import("./writer").WriteUnitVersion} WriteUnitVersion */
+/** @typedef {{ id: string, current: WriteUnitVersion, history: WriteUnitVersion[] }} Rec */

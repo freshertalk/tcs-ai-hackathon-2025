@@ -55,17 +55,17 @@ const TO_MIN = 940; // 15:40 IST
 const SETTINGS = "scanner/settings.json";
 const RECORD = "scanner/record.json";
 const KB_DOC = "scanner/knowledge.json"; // what the knowledge base's vote made, a line a session (31 Dec 2026)
-const dayDoc = (d) => `scanner/day-${d}.json`;
-const DEFAULTS = { aiMode: "need", aiDailyCap: 12 };
+const dayDoc = (/** @type {string} */ d) => `scanner/day-${d}.json`;
+/** @type {Record<string, string | number>} */ const DEFAULTS = { aiMode: "need", aiDailyCap: 12 };
 const MAX_PICKS = 8;
 const MAX_WATCH = 6;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { num } = require("./figures");
 const IST = 5.5 * 3600 * 1000;
-const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 19);
+const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 19);
 
 class ScannerError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -74,7 +74,7 @@ class ScannerError extends Error {
 
 class Scanner extends EventEmitter {
   /** @param ai  the AiService (ai.scanAi, ai.shared), optional */
-  constructor({ market, ai = null, docs, now = () => Date.now(), log = console, universe = null, isTradingDay = NH.isTradingDay }) {
+  constructor(/** @type {ConstructorArgs} */ { market, ai = null, docs, now = () => Date.now(), log = console, universe = null, isTradingDay = NH.isTradingDay }) {
     super();
     this.isTradingDay = isTradingDay;
     this.setMaxListeners(200);
@@ -84,17 +84,17 @@ class Scanner extends EventEmitter {
     this.now = now;
     this.log = log;
     this.fixedUniverse = universe; // tests
-    this.states = new Map(); // symbol → buffer state
-    this.byToken = new Map(); // token → symbol
+    /** @type {Map<string, State>} */ this.states = new Map(); // symbol → buffer state
+    /** @type {Map<number, string>} */ this.byToken = new Map(); // token → symbol
     this.nifty = S.newState(NIFTY.symbol, NIFTY.token);
-    this.rows = new Map(); // symbol → the latest reading
+    /** @type {Map<string, Shape2>} */ this.rows = new Map(); // symbol → the latest reading
     this.niftyRow = null;
     this.lean = null;
     this.rec = null;
     this.state = "off";
     this.reason = "Waiting for Zerodha.";
-    this.held = new Set();
-    this.timers = [];
+    /** @type {Set<string>} */ this.held = new Set();
+    /** @type {NodeJS.Timeout[]} */ this.timers = [];
     this.seeding = false;
     this.lastSeedAt = 0;
     this.lastReadAt = 0;
@@ -105,9 +105,9 @@ class Scanner extends EventEmitter {
     this._aiBusy = false;
     this._shared = "";
     this._view = null;
-    this._onTick = (t) => this._tick(t);
+    this._onTick = (/** @type {Shape} */ t) => this._tick(t);
     this._downAt = 0;
-    this._onState = (s) => this._stream(s && s.state);
+    this._onState = (/** @type {{ state: string, reason: string }} */ s) => this._stream(s && s.state);
     this.edges = null; // () => each set-up's measured record (server/setuplab.js), set by the app
   }
 
@@ -126,13 +126,13 @@ class Scanner extends EventEmitter {
     const day = this.rec ? this.rec.date : "";
     if (!this._kb || this._kb.day !== day) {
       const d = this.docs ? this.docs.read(KB_DOC, null) : null;
-      this._kb = { day, v: S.knowledgeTrust(((d && d.days) || []).filter((x) => x.date !== day)) }; // finished sessions only
+      this._kb = { day, v: S.knowledgeTrust(((d && d.days) || []).filter((/** @type {{ date: string, n: number, net: number }} */ x) => x.date !== day)) }; // finished sessions only
     }
     return this._kb.v;
   }
 
   /** One set-up with what it has measured on this desk (or null when not measured yet). */
-  _withEdge(su, edges) {
+  _withEdge(/** @type {Su} */ su, /** @type {EdgesOut} */ edges) {
     const e = edges ? edges[`${su.id}:${su.side}`] : null;
     return { ...su, edge: e && e.n ? { n: e.n, days: e.days || null, winPct: e.winPct, avgR: e.avgR, proof: e.proof || "not proven", words: LP.words(e) } : null };
   }
@@ -150,7 +150,7 @@ class Scanner extends EventEmitter {
     };
   }
 
-  setSettings(patch = {}) {
+  setSettings(/** @type {{ aiDailyCap?: number, aiMode?: string }} */ patch = {}) {
     const d = (this.docs && this.docs.read(SETTINGS, null)) || {};
     if (patch.aiMode !== undefined) {
       if (!["need", "off"].includes(patch.aiMode)) throw new ScannerError("The AI mode is need or off.");
@@ -193,7 +193,7 @@ class Scanner extends EventEmitter {
     }
   }
 
-  _window(ms = this.now()) {
+  _window(/** @type {number} */ ms = this.now()) {
     const d = new Date(ms + IST);
     const m = d.getUTCHours() * 60 + d.getUTCMinutes();
     // by NSE's own list (30 Dec 2026): on a weekday holiday it seeded a hundred stocks and scanned a market that was shut
@@ -223,7 +223,7 @@ class Scanner extends EventEmitter {
     this._save(true);
   }
 
-  _hold(tokens) {
+  _hold(/** @type {number[]} */ tokens) {
     const tk = this.market.ticker;
     const next = new Set(tokens.filter((t) => Number.isInteger(t) && t > 0));
     const add = [...next].filter((t) => !this.held.has(t));
@@ -235,7 +235,7 @@ class Scanner extends EventEmitter {
     this.held = next;
   }
 
-  _set(state, reason = "") {
+  _set(/** @type {string} */ state, /** @type {string} */ reason = "") {
     if (this.state === state && this.reason === reason) return;
     this.state = state;
     this.reason = reason;
@@ -303,7 +303,7 @@ class Scanner extends EventEmitter {
     this._hold([NIFTY.token, ...[...this.states.values()].map((x) => x.token)]);
   }
 
-  _tick(t) {
+  _tick(/** @type {Shape} */ t) {
     if (!t || !this.held.has(t.token)) return;
     const sym = this.byToken.get(t.token);
     if (!sym) return;
@@ -319,7 +319,7 @@ class Scanner extends EventEmitter {
    * or low, which every tick carries (30 Dec 2026). When both ticks are in one bar the extreme is that bar's. When a bar ended between
    * them nobody can say whose it was: the stock's bars are read from history next, instead of at the twenty-minute re-read.
    */
-  _extreme(st, was) {
+  _extreme(/** @type {NewStateOut} */ st, /** @type {Shape | null} */ was) {
     const bar = st.forming;
     const t = st.tick;
     if (!bar || !was || !t || t === was || S.istDate(was.at) !== S.istDate(t.at)) return;
@@ -337,7 +337,7 @@ class Scanner extends EventEmitter {
 
   /** The stocks whose bars matter most: followed by the owner, with a call open, or eligible now. */
   _first() {
-    const out = new Set();
+    /** @type {Set<string>} */ const out = new Set();
     try {
       for (const s of this.market.watchlist ? this.market.watchlist() : []) out.add(s);
     } catch (_) {
@@ -353,7 +353,7 @@ class Scanner extends EventEmitter {
    * came in one lump with the first tick and made that 5-minute bar look like a burst of volume. The running totals start again, and
    * every stock's bars are read from Zerodha's history again, which knows the minutes that were missed.
    */
-  _stream(state) {
+  _stream(/** @type {string} */ state) {
     const now = this.now();
     if (state !== "live") {
       if (!this._downAt) this._downAt = now;
@@ -375,7 +375,7 @@ class Scanner extends EventEmitter {
     if (this.seeding) return; // one history read at a time, whoever asks
     const now = this.now();
     let all = [this.nifty, ...this.states.values()];
-    const wants = (x) => !x.seededAt || (x.holeAt && now - x.holeAt >= HOLE_MS);
+    const wants = (/** @type {NewStateOut} */ x) => !x.seededAt || (x.holeAt && now - x.holeAt >= HOLE_MS);
     if (all.some(wants)) {
       const first = this._first();
       all = [this.nifty, ...[...this.states.values()].sort((a, b) => first.has(b.symbol) - first.has(a.symbol))];
@@ -393,7 +393,7 @@ class Scanner extends EventEmitter {
     try {
       const to = new Date(now);
       const from = new Date(now - 33 * 86400000); // 21 sessions and the holidays between (the set-ups look back 20 sessions)
-      const bars = await this.market._call((k) => k.historical(st.token, "5minute", from, to));
+      const bars = await this.market._call((/** @type {KiteClient} */ k) => k.historical(st.token, "5minute", from, to));
       S.seed(st, bars, this.now(), now);
       // 30 Dec 2026: "yesterday" is read again on every new day. It was read once for the life of the process, so from the second
       // session the server stayed up, every row's previous high, low and close, its pivots, its 20-day volume and its daily trend
@@ -420,8 +420,8 @@ class Scanner extends EventEmitter {
   }
 
   /** Daily candles folded from 5-minute bars (the index's yesterday, for its levels). */
-  _dailyBars(bars) {
-    const by = new Map();
+  _dailyBars(/** @type {DayBar[]} */ bars) {
+    /** @type {Map<string, DayBar>} */ const by = new Map();
     for (const b of bars || []) {
       const t = S.msOf(b.t);
       if (!num(t)) continue;
@@ -483,7 +483,7 @@ class Scanner extends EventEmitter {
     return { now, nifty: nf, market: this.lean, edges: this._edges(), changed: false };
   }
 
-  _readOne(sym, st, ctx) {
+  _readOne(/** @type {string} */ sym, /** @type {NewStateOut} */ st, /** @type {ReadStartOut} */ ctx) {
     const now = this.now(); // its own moment: in a reading taken in slices the ticks have moved on since the first stock
     // 30 Dec 2026: a stock whose ticks have stopped is read once more, so its row says "no tick for N s" and stops being
     // eligible. A row was read only on a tick: one that went silent kept its last call, eligible, with the tick age of that moment.
@@ -501,15 +501,15 @@ class Scanner extends EventEmitter {
     // again while its last call on that side is open or was opened in the last fifteen minutes (a stock
     // hovering at a rule's edge must not count as many calls)
     if (r.ready && r.eligible && (!prev || !prev.eligible || prev.side !== r.side)) {
-      const recent = this.rec.calls.some((c) => c.symbol === sym && c.side === r.side && (!c.outcome || now - c.at < 15 * 60000));
+      const recent = this.rec.calls.some((/** @type {OpenCallOut} */ c) => c.symbol === sym && c.side === r.side && (!c.outcome || now - c.at < 15 * 60000));
       if (!recent) S.openCall(this.rec, r, now, this.lean);
     }
   }
 
-  _readEnd({ now, changed }) {
+  _readEnd(/** @type {{ now: number, changed: boolean }} */ { now, changed }) {
     const rows = [...this.rows.values()];
     this.lean = S.marketLean(this.niftyRow, rows);
-    const priceOf = (s) => {
+    const priceOf = (/** @type {unknown} */ s) => {
       const st = this.states.get(s);
       return st && st.tick ? st.tick.last : null;
     };
@@ -544,7 +544,7 @@ class Scanner extends EventEmitter {
 
   _ranked() {
     const rows = [...this.rows.values()].filter((r) => r.ready);
-    const key = (r) => Math.abs(r.score) * (r.agree || 0);
+    const key = (/** @type {Shape2} */ r) => Math.abs(r.score) * (r.agree || 0);
     const picks = rows.filter((r) => r.eligible).sort((a, b) => key(b) - key(a));
     const watch = rows.filter((r) => !r.eligible && r.next.dir !== "flat" && Math.abs(r.score) >= 25).sort((a, b) => key(b) - key(a));
     // the AI's order, where it has given one, for the names it kept (eligibility is still the desk's)
@@ -560,8 +560,8 @@ class Scanner extends EventEmitter {
   }
 
   /** The three strongest by the desk's own key: whether new names came up is asked of these, not of the list in the AI's order. */
-  _deskTop(picks) {
-    const key = (r) => Math.abs(r.score) * (r.agree || 0);
+  _deskTop(/** @type {Shape2[]} */ picks) {
+    const key = (/** @type {Shape2} */ r) => Math.abs(r.score) * (r.agree || 0);
     return [...picks]
       .sort((a, b) => key(b) - key(a))
       .slice(0, 3)
@@ -569,7 +569,7 @@ class Scanner extends EventEmitter {
   }
 
   /** What the AI said of a name: today, and of the side the name is on now. */
-  _noteOf(r) {
+  _noteOf(/** @type {Shape2} */ r) {
     const n = this.aiNote && this.aiNote.notes ? this.aiNote.notes[r.symbol] : null;
     return n && n.side === r.side && S.istDate(Date.parse(this.aiNote.at)) === S.istDate(this.now()) ? n : null;
   }
@@ -584,7 +584,7 @@ class Scanner extends EventEmitter {
   }
 
   /* -------------------------------------------------------------------------- AI */
-  _aiNeed(picks) {
+  _aiNeed(/** @type {Shape2[]} */ picks) {
     const st = this.settings();
     if (st.aiMode !== "need" || !st.aiReady || st.aiToday >= st.aiDailyCap || !picks.length || this._aiBusy) return "";
     const top = this._deskTop(picks);
@@ -598,7 +598,7 @@ class Scanner extends EventEmitter {
     return "";
   }
 
-  _candidate(r) {
+  _candidate(/** @type {Shape2} */ r) {
     const f = r.f;
     return {
       symbol: r.symbol,
@@ -608,18 +608,18 @@ class Scanner extends EventEmitter {
       agreePct: Math.round((r.agree || 0) * 100),
       next: (({ dir, strength, rangeLow, rangeHigh }) => ({ dir, strength, rangeLow, rangeHigh }))(this._lean(r.next)),
       plan: r.plan,
-      reasons: r.reasons.slice(0, 6).map((x) => x.text),
-      against: r.against.slice(0, 4).map((x) => x.text),
+      reasons: r.reasons.slice(0, 6).map((/** @type {{ id: string, text: string, weight: number }} */ x) => x.text),
+      against: r.against.slice(0, 4).map((/** @type {{ id: string, text: string, weight: number }} */ x) => x.text),
       blocks: r.blocks,
-      setups: (r.f.setups || []).map((su) => this._withEdge(su, this._edges())).map((su) => ({ setup: su.name, side: su.side, why: su.why, measured: LP.words(su.edge) })),
+      setups: (r.f.setups || []).map((/** @type {Su} */ su) => this._withEdge(su, this._edges())).map((/** @type {WithEdgeOut} */ su) => ({ setup: su.name, side: su.side, why: su.why, measured: LP.words(su.edge) })),
       data: { last: f.last, chgPct: f.chgPct, vwap: f.vwap, vsVwapAtr: f.vsVwapAtr, rsi: f.rsi, adx: f.adx, macdHist: f.macdHist, supertrend: f.supertrend, orb: f.orb, relVol: f.relVol, rsNifty: f.rsNifty, bookBuyPct: f.bookBuyPct, atrPct: f.atrPct, pdh: f.pdh, pdl: f.pdl, dailyTrend: f.dailyTrend, turnoverCr: f.turnoverCr },
       // the knowledge base's checks on this stock now (market/situation.js): which rules agree, which argue against
-      knowledge: f.knowledge && f.knowledge.notes.length ? { vote: f.knowledge.vote, voteRecord: this._knowledge().proof, checks: f.knowledge.notes.slice(0, 7).map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) } : null,
+      knowledge: f.knowledge && f.knowledge.notes.length ? { vote: f.knowledge.vote, voteRecord: this._knowledge().proof, checks: f.knowledge.notes.slice(0, 7).map((/** @type {Note} */ n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) } : null,
     };
   }
 
   /** The AI Engine's look at the desk's candidates. `why` says what asked for it. */
-  async review(why = "you asked") {
+  async review(/** @type {string} */ why = "you asked") {
     if (this._aiBusy) throw new ScannerError("The AI is already reviewing the list.", "busy", 409);
     if (!this.ai || !this.ai.scanAi || !this.ai.scanAi.ready()) throw new ScannerError("No AI company is set up: add a key on the AI page.", "not_configured", 409);
     const asked = why === "you asked";
@@ -646,8 +646,8 @@ class Scanner extends EventEmitter {
       if (!r) throw new Error("no answer");
       if (!r.cached) this._countAi();
       const known = new Map(cands.map((x) => [x.symbol, x]));
-      const notes = {};
-      const order = [];
+      /** @type {Record<string, Note2>} */ const notes = {};
+      /** @type {string[]} */ const order = [];
       for (const o of r.picks) {
         const x = known.get(o.symbol);
         if (!x || notes[o.symbol]) continue; // only the desk's candidates, once each
@@ -665,7 +665,7 @@ class Scanner extends EventEmitter {
     return this.aiNote;
   }
 
-  _share(top) {
+  _share(/** @type {Shape2[]} */ top) {
     if (!this.ai || !this.ai.shared || !top.length) return;
     const key = top.map((r) => `${r.symbol}:${r.side}`).join(",");
     if (key === this._shared && this.now() - (this._sharedAt || 0) < 10 * 60000) return;
@@ -691,7 +691,7 @@ class Scanner extends EventEmitter {
   }
 
   /* ---------------------------------------------------------------------- record */
-  _loadDay(date) {
+  _loadDay(/** @type {string} */ date) {
     const d = this.docs ? this.docs.read(dayDoc(date), null) : null;
     const rec = d && d.record && d.record.date === date ? d.record : S.newRecord(date);
     if (!Array.isArray(rec.leans)) rec.leans = [];
@@ -699,7 +699,7 @@ class Scanner extends EventEmitter {
   }
 
   /** Once a day: the day records older than 45 days are deleted (they were kept for ever, and all loaded at each start). */
-  _pruneDays(today) {
+  _pruneDays(/** @type {string} */ today) {
     if (this._prunedOn === today || !this.docs || typeof this.docs.remove !== "function") return;
     this._prunedOn = today;
     const t = Date.parse(`${today}T00:00:00Z`);
@@ -709,7 +709,7 @@ class Scanner extends EventEmitter {
     }
   }
 
-  _save(force = false) {
+  _save(/** @type {boolean} */ force = false) {
     if (!this.docs || !this.rec) return;
     this.lastSaveAt = this.now();
     try {
@@ -717,7 +717,7 @@ class Scanner extends EventEmitter {
       this.docs.write(dayDoc(this.rec.date), { date: this.rec.date, savedAt: new Date(this.now()).toISOString(), record: light, summary: S.recordSummary(this.rec), last: this._view ? { at: this._view.at, market: this._view.market, picks: this._view.picks.slice(0, 5) } : null });
       const h = this.docs.read(RECORD, null) || { sessions: [] };
       const sum = S.recordSummary(this.rec);
-      h.sessions = [...h.sessions.filter((x) => x.date !== this.rec.date), sum].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-30);
+      h.sessions = [...h.sessions.filter((/** @type {Shape4} */ x) => x.date !== this.rec.date), sum].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-30);
       this.docs.write(RECORD, h);
       if (sum.knowledge) {
         const kb = this.docs.read(KB_DOC, null) || { days: [] };
@@ -738,12 +738,12 @@ class Scanner extends EventEmitter {
     const s = h.sessions || [];
     // 31 Dec 2026: the calls are counted by their own plan (market/scan.js FOLLOW). The sessions followed under the earlier rule (thirty
     // minutes) stay on file and are said beside the new count until it has sessions of its own; they are never added to it
-    const cur = s.filter((x) => x.rule === S.FOLLOW);
-    const old = s.filter((x) => x.rule !== S.FOLLOW);
-    const add = (k) => cur.reduce((a, x) => a + (x[k] || 0), 0);
+    const cur = s.filter((/** @type {Shape4} */ x) => x.rule === S.FOLLOW);
+    const old = s.filter((/** @type {Shape4} */ x) => x.rule !== S.FOLLOW);
+    const add = (/** @type {string} */ k) => cur.reduce((/** @type {number} */ a, /** @type {Shape4} */ x) => a + (x[k] || 0), 0);
     const tg = add("targets");
     const sp = add("stops");
-    const lean = {};
+    /** @type {Record<string, Strong>} */ const lean = {};
     for (const x of s) {
       for (const [k, v] of Object.entries(x.lean || {})) {
         const t = lean[k] || (lean[k] = { n: 0, right: 0, wrong: 0 });
@@ -755,7 +755,7 @@ class Scanner extends EventEmitter {
     for (const v of Object.values(lean)) v.rightPct = v.right + v.wrong ? Math.round((v.right / (v.right + v.wrong)) * 100) : null;
     // what the followed calls made after charges, whole sessions as the unit of error; finished sessions only, so that no word turns
     // in the middle of a day. `by`: the same by side, hour, score and the market's lean
-    const finished = (list) => list.filter((x) => x.net && x.net.n && !(this.rec && x.date === this.rec.date));
+    const finished = (/** @type {Shape4[]} */ list) => list.filter((x) => x.net && x.net.n && !(this.rec && x.date === this.rec.date));
     const done = finished(cur);
     const earlier = S.knowledgeTrust(finished(old).map((x) => x.net));
     const groups = [...new Set(done.flatMap((x) => Object.keys(x.net.by || {})))].sort();
@@ -764,7 +764,7 @@ class Scanner extends EventEmitter {
     // does a higher score do better (31 Dec 2026)? each session's calls of 75 and more against its others, after charges
     const score = sortsOf(
       done.map((x) => {
-        const b = x.net.by || {};
+        /** @type {Partial<NonNullable<typeof x.net.by>>} */ const b = x.net.by || {};
         const rest = [b["score:60-74"], b["score:under 60"]].filter((g) => g && g.n > 0);
         const n = rest.reduce((a, g) => a + g.n, 0);
         return { hi: b["score:75+"], lo: n ? { n, net: rest.reduce((a, g) => a + g.n * g.net, 0) / n } : null };
@@ -776,11 +776,14 @@ class Scanner extends EventEmitter {
   }
 
   /** The lean as it is shown: held back while its strength has been wrong more often than right (market/scan.js shownLean). */
-  _lean(next) {
+  _lean(/** @type {Next} */ next) {
     return S.shownLean(next, this._history().summary);
   }
-  /** What a call on this side may say: its own side's record decides once it has the sessions, all calls' until then. */
-  _standing(side = null) {
+  /**
+   * What a call on this side may say: its own side's record decides once it has the sessions, all calls' until then.
+   * @returns {{ proof: string, act: boolean, text: string }}
+   */
+  _standing(/** @type {string | null} */ side = null) {
     const h = this._history().summary;
     const own = side ? h.by[`side:${side}`] : null;
     const st = standing(own && own.sessions >= RULE.minDays ? own : h.trust);
@@ -802,7 +805,7 @@ class Scanner extends EventEmitter {
   _backfill() {
     if (this._filled || !this.docs) return;
     const h = this.docs.read(RECORD, null);
-    const x = ((h && h.sessions) || []).find((y) => y.net === undefined && !(this.rec && y.date === this.rec.date));
+    const x = ((h && h.sessions) || []).find((/** @type {Shape4} */ y) => y.net === undefined && !(this.rec && y.date === this.rec.date));
     if (!x) {
       this._filled = true;
       return;
@@ -819,7 +822,7 @@ class Scanner extends EventEmitter {
   }
 
   /* ------------------------------------------------------------------------ views */
-  _row(r, rank = null) {
+  _row(/** @type {Shape2} */ r, /** @type {number | null} */ rank = null) {
     const f = r.f;
     const note = this._noteOf(r);
     return {
@@ -835,7 +838,7 @@ class Scanner extends EventEmitter {
       reasons: r.reasons.slice(0, 5),
       against: r.against.slice(0, 3),
       blocks: r.blocks,
-      setups: (f.setups || []).map((su) => this._withEdge(su, this._edges())),
+      setups: (f.setups || []).map((/** @type {Su} */ su) => this._withEdge(su, this._edges())),
       // the rows go out on every push: the first few checks only (the warnings come first); the detail has all
       knowledge: KC.brief(f.knowledge, { limit: 4 }),
       ai: note,
@@ -876,25 +879,28 @@ class Scanner extends EventEmitter {
   }
 
   /** The latest reading of one stock in short form (the paper robot reads it to see whether the call has flipped). */
-  rowOf(symbol) {
+  rowOf(/** @type {string} */ symbol) {
     const r = this.rows.get(String(symbol || "").toUpperCase());
     return r && r.ready ? { symbol: r.symbol, eligible: r.eligible, side: r.side, score: r.score, agree: r.agree } : null;
   }
 
   /** The last price seen on the stream for one stock. */
-  priceOf(symbol) {
+  priceOf(/** @type {string} */ symbol) {
     const st = this.states.get(String(symbol || "").toUpperCase());
     return st && st.tick && num(st.tick.last) ? st.tick.last : null;
   }
 
-  /** Everything about one stock in the buffer. */
-  detail(symbol) {
+  /**
+   * Everything about one stock in the buffer.
+   * @returns {Shape2}
+   */
+  detail(/** @type {string} */ symbol) {
     const s = String(symbol || "").toUpperCase();
     const st = this.states.get(s);
     if (!st) throw new ScannerError(`${s || "That stock"} is not in the NIFTY 100 scanner.`, "not_found", 404);
     const r = this.rows.get(s) || S.read(st, { now: this.now(), nifty: this.niftyRow && this.niftyRow.ready ? this.niftyRow.f : null, market: this.lean });
     if (!r.ready) return { symbol: s, ready: false, reason: r.reason };
-    return { ...this._row(r), knowledge: KC.brief(r.f.knowledge, { limit: 14 }), ready: true, f: r.f, votes: r.votes, reasons: r.reasons, against: r.against, calls: (this.rec ? this.rec.calls : []).filter((c) => c.symbol === s).slice(-10) };
+    return { ...this._row(r), knowledge: KC.brief(r.f.knowledge, { limit: 14 }), ready: true, f: r.f, votes: r.votes, reasons: r.reasons, against: r.against, calls: (this.rec ? this.rec.calls : []).filter((/** @type {OpenCallOut} */ c) => c.symbol === s).slice(-10) };
   }
 
   /** A short form for TradeAI's agent. */
@@ -915,7 +921,7 @@ class Scanner extends EventEmitter {
   }
 
   /* ----------------------------------------------------------------------- push */
-  _push(now = false) {
+  _push(/** @type {boolean} */ now = false) {
     if (!this.listenerCount("update")) return;
     if (now) {
       clearTimeout(this._pushTimer);
@@ -932,7 +938,7 @@ class Scanner extends EventEmitter {
   }
 
   /** A page wants the scanner: `send(view)` now and on every change, until the returned function is called. */
-  watch(send) {
+  watch(/** @type {(v: ViewOut) => number} */ send) {
     this.on("update", send);
     try {
       send(this.view());
@@ -944,3 +950,47 @@ class Scanner extends EventEmitter {
 }
 
 module.exports = { Scanner, ScannerError, NIFTY };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/kite").KiteClient>} KiteClient */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./market/scan").DailyContextOut} DailyContextOut */
+/** @typedef {import("./market/scan").DailyContextPivots} DailyContextPivots */
+/** @typedef {import("./market/scan").KnowledgeTrustOut} KnowledgeTrustOut */
+/** @typedef {import("./market/scan").NewStateOut} NewStateOut */
+/** @typedef {import("./market/scan").OpenCallOut} OpenCallOut */
+/** @typedef {import("./market/scan").PlanOut} PlanOut */
+/** @typedef {import("./market/situation").BriefOut} BriefOut */
+/** @typedef {import("./market/situation").ForAiCheck} ForAiCheck */
+/** @typedef {import("./market/standing").StandingOut} StandingOut */
+/** @typedef {import("./market/ticker").BookOfDepth} BookOfDepth */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/market").Bar} Bar */
+/** @typedef {import("./types/market").DayBar} DayBar */
+/** @typedef {NonNullable<NonNullable<ReturnType<Scanner["_history"]>>["summary"]> & { earlier?: KnowledgeTrustOut }} HistorySummary */
+/** @typedef {NonNullable<ReturnType<Scanner["_edges"]>>} EdgesOut */
+/** @typedef {NonNullable<NonNullable<ReturnType<Scanner["view"]>>["rules"]>} ViewRules */
+/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight: number, counts: boolean }} Note */
+/** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log, universe?: null, isTradingDay?: (date: string) => boolean }} ConstructorArgs */
+/** @typedef {{ token: number, last: number, lastQty?: number, avgPrice?: number, volume?: number | null, buyQty?: number | null, sellQty?: number | null, open: number | null, high: number, low: number, prevClose: number | null, lastTradeTime?: number, exchangeTime?: number, bid?: number | null, bidQty?: number | null, ask?: number | null, askQty?: number | null, depth?: BookOfDepth | null, at: number, polled?: boolean, index?: boolean, vwap: number | null }} Shape */
+/** @typedef {{ id: string, name: string, side: string, entry: number, stop: number, target: number, risk: number, rr: number, quality: number, why: string, again: boolean }} Su */
+/** @typedef {NonNullable<ReturnType<Scanner["_readStart"]>>} ReadStartOut */
+/** @typedef {{ symbol?: string, ready: boolean, f: Shape3, score: number, agree: number, reasons: { id: string, text: string, weight: number }[], against: { id: string, text: string, weight: number }[], votes?: Votes, next: Next, eligible?: boolean, side: string | null, blocks: string[], plan: PlanOut | null, reason?: string, rank?: number | null, stand?: StandingOut, setups?: WithEdgeOut[], knowledge: BriefOut, ai?: ReviewNotesUPCO, calls?: OpenCallOut[] }} Shape2 */
+/** @typedef {{ ready?: boolean, symbol: string, at?: number, last: number, prevClose?: number, chgPct: number, gapPct?: number, dayOpen: number, dayHigh: number, dayLow: number, rangePos?: number, vwap: number, vsVwapPct: number, vsVwapAtr: number, ema9: number, ema21: number, ema9Slope?: number, rsi: number, macdHist: number, macdHistPrev?: number, supertrend: number, supertrendLine?: number, adx: number, plusDI: number, minusDI: number, atr5: number, dayAtr?: number, atrPct: number, bbPctB: number, bbWidth?: number, squeeze: boolean, orh: number, orl: number, orb: string, pdh: number, pdl: number, pdc?: number, pivots?: DailyContextPivots, relVol: number, dayVol?: number, rsNifty: number, rs30?: number, ret30?: number, roc3: number, bookBuyPct: number, swingLow?: number, swingHigh?: number, turnoverCr: number, dailyTrend: number, dailyRsi?: number, bars?: number, todayBars?: number, minsIn?: number, tickAge?: number, setups: Su[], knowledge: Knowledge }} Shape3 */
+/** @typedef {{ notes: Note[], vote: number | null, long: number, short: number, cautions: number, voteWhy: string }} Knowledge */
+/** @typedef {{ vwap: number, ema: number, supertrend: number, macd: number, rsi: number, adx: number, orb: number, prevday: number, pivots: number, rs: number, volume: number, book: number, momentum: number, bollinger: number, daily?: number, market?: number }} Votes */
+/** @typedef {{ dir: string, strength: string, horizon: string, rangeLow: number, rangeHigh: number, text: string }} Next */
+/** @typedef {NonNullable<ReturnType<Scanner["_withEdge"]>>} WithEdgeOut */
+/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Scanner["review"]>>>["notes"]>["UPCO"]>} ReviewNotesUPCO */
+/** @typedef {{ date: string, rule?: string, calls: number, settled?: number, open?: number, targets: number, stops: number, timedOut: number, hitPct?: number | null, avgR?: number | null, lean: { strong?: Strong, moderate?: Strong, weak?: Strong }, bySetup?: Record<string, never>, net: { n: number, net: number, by: Record<string, { n: number, net: number }> } | null, knowledge: Knowledge2 | null }} Shape4 */
+/** @typedef {{ n: number, right: number, wrong: number, rightPct?: null }} Strong */
+/** @typedef {{ vote?: number | null, cautions?: number, notes?: Note[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge2 */
+/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
+/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
+/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {NonNullable<ReturnType<Scanner["view"]>>} ViewOut */
+/** @typedef {{ symbol: string, token: number, bars: Bar[], forming?: Forming | null, tick: Shape | null, prevVol?: number | null, daily?: DailyContextOut | null, seededAt: number, ticks?: number, dirty?: boolean, holeAt?: number, dailyDay?: string, prevVolDay?: string, _su?: { key: string, list: Su[] } }} State */
+/** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, v0: number }} Forming */
+/** @typedef {{ side: string, keep: boolean, thesis: string, risk: string, confidence: string }} Note2 */

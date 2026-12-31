@@ -7,7 +7,7 @@
 
 const { peek } = require("./docs");
 
-const FLAGS = {
+/** @type {Record<string, { default: boolean, label: string, tip: string }>} */ const FLAGS = {
   kiteGovernor: { default: true, label: "Zerodha budget and priorities", tip: "One shared budget per API key for every call to Zerodha (quotes 1/s, history 3/s, orders 10/s and 400/min, others 10/s), with orders and protection first, pages next, background jobs last; pauses on a rate-limit answer; a circuit breaker that never blocks orders or protective reads." },
   brokerCache: { default: true, label: "Shared account reads", tip: "Positions, orders, holdings, funds and GTTs read once for every page that asks within a second; any order update clears them. Protection logic always reads fresh." },
   warmup: { default: true, label: "Warm start and readiness", tip: "On every start, data for every feature is loaded before the server says it is ready; private pages wait (up to a few seconds) instead of being served cold." },
@@ -19,16 +19,16 @@ const FLAGS = {
   warmTier: { default: false, label: "Live screener over the NIFTY 500", tip: "Streams every stock of the screener universe (the NIFTY 500) in quote mode, at the lowest priority, and keeps its price, VWAP and RSI readings up to date within a second, computed step by step. Off by default until it is measured on the server at 9:15." },
 };
 
-const truthy = (v) => /^(1|true|on|yes)$/i.test(String(v).trim());
-const falsy = (v) => /^(0|false|off|no)$/i.test(String(v).trim());
-const envName = (k) => `FLAG_${k.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`;
+const truthy = (/** @type {string} */ v) => /^(1|true|on|yes)$/i.test(String(v).trim());
+const falsy = (/** @type {string} */ v) => /^(0|false|off|no)$/i.test(String(v).trim());
+const envName = (/** @type {string} */ k) => `FLAG_${k.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`;
 
 class Flags {
-  constructor({ docs = null, env = process.env, onChange = null } = {}) {
+  constructor(/** @type {{ docs?: FileDocs | null, env?: Record<string, string> | object, onChange?: ((name: string) => unknown) | null }} */ { docs = null, env = process.env, onChange = null } = {}) {
     this.docs = docs;
     this.env = env || {};
     this.onChange = onChange;
-    this.listeners = new Set();
+    /** @type {Set<(name: string) => unknown>} */ this.listeners = new Set();
   }
 
   _saved() {
@@ -38,7 +38,7 @@ class Flags {
   }
 
   /** Is this piece on? Unknown names are off. */
-  on(name) {
+  on(/** @type {string} */ name) {
     const f = FLAGS[name];
     if (!f) return false;
     const saved = this._saved();
@@ -61,7 +61,7 @@ class Flags {
   }
 
   /** The owner's switch. value null = back to the environment / default. */
-  set(name, value, by = "") {
+  set(/** @type {string} */ name, /** @type {unknown} */ value, /** @type {string} */ by = "") {
     if (!FLAGS[name]) throw Object.assign(new Error("Unknown switch."), { status: 400, code: "invalid" });
     if (value !== null && typeof value !== "boolean") throw Object.assign(new Error("A switch is on, off or default."), { status: 400, code: "invalid" });
     const saved = { ...this._saved() };
@@ -80,7 +80,7 @@ class Flags {
     return this.list();
   }
 
-  watch(fn) {
+  watch(/** @type {(name: string) => unknown} */ fn) {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
@@ -93,7 +93,10 @@ class Flags {
 
 // a process-wide instance for modules built before createApp hands them the app's own (tests build their own)
 let current = new Flags({ docs: null });
-const setCurrent = (f) => (current = f);
+const setCurrent = (/** @type {Flags} */ f) => (current = f);
 const getCurrent = () => current;
 
 module.exports = { Flags, FLAGS, setCurrent, getCurrent };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */

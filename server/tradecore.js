@@ -28,20 +28,19 @@ const COLLECTION = "core_calls";
 const KEEP_DAYS = 200;
 const SWEEP_MAX = 12; // followed stocks read every five minutes
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOf = (ms) => {
+const { num, istDate } = require("./figures");
+const minuteOf = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const dayStart = (date) => Date.parse(`${date}T00:00:00Z`) - IST;
-const weekday = (date) => {
+const dayStart = (/** @type {string} */ date) => Date.parse(`${date}T00:00:00Z`) - IST;
+const weekday = (/** @type {string} */ date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d >= 1 && d <= 5;
 };
 
 /** The round trip's charges in rupees: Zerodha-style intraday equity on NSE (the journal's own calculation). */
-function costOf(entry, exit, qty, long) {
+function costOf(/** @type {number} */ entry, /** @type {number} */ exit, /** @type {number} */ qty, /** @type {boolean} */ long) {
   const buy = (long ? entry : exit) * qty;
   const sell = (long ? exit : entry) * qty;
   const p = chargeParts({ exchange: "NSE", turnoverBuy: buy, turnoverSell: sell, intraday: true });
@@ -49,7 +48,7 @@ function costOf(entry, exit, qty, long) {
 }
 
 class TradeCoreError extends Error {
-  constructor(message, code = "tradecore", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "tradecore", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -57,7 +56,7 @@ class TradeCoreError extends Error {
 }
 
 /** What kind of trade a card is: its set-up, the losing set-up behind it, or a bare level break. */
-const kindOf = (b) => (b.setup ? b.setup.id : b.losing ? b.losing.id : "level");
+const kindOf = (/** @type {Shape} */ b) => (b.setup ? b.setup.id : b.losing ? b.losing.id : "level");
 
 class TradeCore {
   /**
@@ -73,7 +72,7 @@ class TradeCore {
    * @param guardian     Risk Guardian (settings().mode), optional
    * @param exitGuard    Exit Guard (settings().on), optional
    */
-  constructor({ market, scanner = null, bench = null, bestcast = null, setup = null, settings = null, events = null, news = null, decision = null, guardian = null, exitGuard = null, docs, now = () => Date.now(), log = console, isTradingDay = weekday }) {
+  constructor(/** @type {ConstructorArgs} */ { market, scanner = null, bench = null, bestcast = null, setup = null, settings = null, events = null, news = null, decision = null, guardian = null, exitGuard = null, docs, now = () => Date.now(), log = console, isTradingDay = weekday }) {
     this.market = market;
     this.scanner = scanner;
     this.bench = bench;
@@ -92,12 +91,12 @@ class TradeCore {
     this.timer = null;
     this._map = null;
     this._rev = 0;
-    this._cards = new Map(); // symbol -> { at, base }
+    /** @type {Map<string, { at: number, base: Shape }>} */ this._cards = new Map(); // symbol -> { at, base }
     this._accounts = new WeakMap(); // trading service -> { at, facts }
-    this._margins = new Map(); // "symbol|side|qty|price" -> { at, value, pending }: Zerodha's own margin figure for a sized plan
+    /** @type {Map<string, { at: number, value: Value }>} */ this._margins = new Map(); // "symbol|side|qty|price" -> { at, value, pending }: Zerodha's own margin figure for a sized plan
     this._coreAt = 0;
     this._core = null;
-    this._settledAt = new Map(); // symbol -> ms of the last bars read
+    /** @type {Map<string, unknown>} */ this._settledAt = new Map(); // symbol -> ms of the last bars read
     this._sweepAt = 0;
     this._busy = false;
     this._lastError = "";
@@ -105,7 +104,7 @@ class TradeCore {
     this.onNeed = null; // (symbol, card) => void — the need-based AI listens here (ai/need.js decides)
     this.onTick = null; // async () => void — run once a minute after the core's own work (the news read is graded there)
     this.own = null; // server/realfeedback.js: the owner's own real trades, said beside the desk's record and never counted in it
-    this._last = new Map(); // symbol -> { at, card }: the newest card of each stock (the news need test reads it)
+    /** @type {Map<string, { at: number, card: CardOut }>} */ this._last = new Map(); // symbol -> { at, card }: the newest card of each stock (the news need test reads it)
   }
 
   /* ------------------------------------------------------------------------------------------- records */
@@ -113,7 +112,7 @@ class TradeCore {
     if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, r]));
     return this._map;
   }
-  _save(r) {
+  _save(/** @type {Shape2} */ r) {
     this._rev += 1;
     this._recs().set(r.id, r);
     this.docs.putItems(COLLECTION, [r]);
@@ -123,7 +122,7 @@ class TradeCore {
   fingerprint() {
     return String(this._rev);
   }
-  calls({ days = 30 } = {}) {
+  calls(/** @type {{ days?: number }} */ { days = 30 } = {}) {
     const since = istDate(this.now() - days * 86400000);
     return [...this._recs().values()].filter((r) => r.date >= since).sort((a, b) => a.at - b.at);
   }
@@ -139,7 +138,7 @@ class TradeCore {
    * What Zerodha would block for the sized plan, and what is available: { required, available, leverage, enough } or null
    * while it is not known. Nothing is sent or reserved (trading.preview is the order ticket's own pre-trade check).
    */
-  _margin(trading, ticket) {
+  _margin(/** @type {TradingService | null} */ trading, /** @type {Ticket} */ ticket) {
     if (!trading || typeof trading.preview !== "function") return null;
     const key = `${ticket.symbol}|${ticket.side}|${ticket.quantity}|${ticket.price}`;
     const now = this.now();
@@ -194,12 +193,12 @@ class TradeCore {
   }
 
   /* ---------------------------------------------------------------------------------------- the account */
-  async _account(trading) {
+  async _account(/** @type {TradingService | null} */ trading) {
     if (!trading) return null;
     const now = this.now();
     const hit = this._accounts.get(trading);
     if (hit && now - hit.at < 15000) return hit.facts;
-    const facts = { positions: [], standing: null, funds: null, tradingOn: null };
+    /** @type {Facts2} */ const facts = { positions: [], standing: null, funds: null, tradingOn: null };
     try {
       const p = await trading.positions();
       facts.positions = ((p && p.net) || []).filter((x) => Number(x.quantity) !== 0).map((x) => ({ symbol: x.symbol, side: Number(x.quantity) > 0 ? "long" : "short", qty: Number(x.quantity), avg: x.average, last: x.last }));
@@ -228,7 +227,7 @@ class TradeCore {
 
   /* ------------------------------------------------------------------------------------------- the card */
   /** Everything about the stock that does not depend on whose account it is. Shared for four seconds. */
-  async _base(symbol) {
+  async _base(/** @type {string} */ symbol) {
     const now = this.now();
     const hit = this._cards.get(symbol);
     if (hit && now - hit.at < 4000 && sameBar(hit.at, now)) return hit.base;
@@ -257,9 +256,9 @@ class TradeCore {
       base.state = called || !lone ? day.state : lone.side;
       base.alone = Boolean(lone);
       // 30 Dec 2026: a set-up that already fired here today (scan.js marks it `again`) is not the one its record measured
-      const repeat = fired.filter((s) => s.side === side && coreIds.has(s.id) && s.again).map((s) => s.name);
-      const mine = fired.filter((s) => s.side === side && coreIds.has(s.id) && !s.again).sort((a, b) => core.findIndex((c) => c.id === a.id) - core.findIndex((c) => c.id === b.id));
-      const outside = fired.filter((s) => s.side === side && !coreIds.has(s.id)).map((s) => s.name);
+      const repeat = fired.filter((/** @type {Setup} */ s) => s.side === side && coreIds.has(s.id) && s.again).map((s) => s.name);
+      const mine = fired.filter((/** @type {Setup} */ s) => s.side === side && coreIds.has(s.id) && !s.again).sort((/** @type {number} */ a, b) => core.findIndex((c) => c.id === a.id) - core.findIndex((c) => c.id === b.id));
+      const outside = fired.filter((/** @type {Setup} */ s) => s.side === side && !coreIds.has(s.id)).map((s) => s.name);
       const su = mine[0] || null;
       const meta = su ? core.find((c) => c.id === su.id) : null;
       base.setup = su ? { id: su.id, name: su.name, what: meta.what, proof: meta.proof, why: meta.why, entry: su.entry, stop: su.stop, target: su.target, side: su.side, hold: su.hold || null, quality: num(su.quality) ? su.quality : null } : null;
@@ -310,7 +309,7 @@ class TradeCore {
   }
 
   /** Today's event risk for the stock: an F&O ban, a results or announcement window, the News & events flag. */
-  async _event(symbol) {
+  async _event(/** @type {string} */ symbol) {
     try {
       const tags = this.setup && typeof this.setup.forStock === "function" ? this.setup.forStock(symbol) : null;
       // NSE's surveillance lists (30 Dec 2026): the brokers mostly allow no intraday trade there, and the desk's own lists leave these stocks out
@@ -340,8 +339,9 @@ class TradeCore {
    * The trade card of one stock.
    * @param trading the signed-in person's trading service (their Zerodha account), or null: the card is then unsized
    * @param record  keep a graded call for the review (default true)
+   * @returns {Promise<Grade>}
    */
-  async card(symbol, { trading = null, record = true, source = "desk", ai: mayAsk = false, owner = true } = {}) {
+  async card(/** @type {string} */ symbol, /** @type {{ trading?: TradingService | null, record?: boolean, source?: string, ai?: boolean, owner?: boolean }} */ { trading = null, record = true, source = "desk", ai: mayAsk = false, owner = true } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new TradeCoreError("That is not a valid symbol.", "invalid");
     const b = await this._base(symbol);
     const now = this.now();
@@ -468,7 +468,7 @@ class TradeCore {
     return out;
   }
 
-  _decision(symbol, plan) {
+  _decision(/** @type {string} */ symbol, /** @type {PlanOfOut | null} */ plan) {
     if (!plan || typeof this.decisionOf !== "function") return null;
     try {
       const d = this.decisionOf(symbol);
@@ -495,7 +495,7 @@ class TradeCore {
     }
   }
 
-  _record(id, b, plan, grade, ai, source) {
+  _record(/** @type {string} */ id, /** @type {Shape} */ b, /** @type {PlanOfOut} */ plan, /** @type {Grade} */ grade, /** @type {null} */ ai, /** @type {string} */ source) {
     if (this._recs().has(id)) return;
     this._save({
       id,
@@ -522,7 +522,7 @@ class TradeCore {
   }
 
   /** The person pressed "Review order" for this call: kept so the review can set the calls acted on beside the rest. */
-  opened(id, by = "", { paper = false, qty = null } = {}) {
+  opened(/** @type {string} */ id, /** @type {string} */ by = "", /** @type {{ paper?: unknown, qty?: number | null }} */ { paper = false, qty = null } = {}) {
     let r = this._recs().get(id);
     if (!r) throw new TradeCoreError("That call is no longer there.", "not_found", 404);
     // 30 Dec 2026: the first call of a kind, side and stock in a day keeps the id, so a later card of the same kind comes with it.
@@ -573,13 +573,13 @@ class TradeCore {
   }
 
   /** The newest card worked out for a stock, when it is at most `maxAgeMs` old. */
-  lastCard(symbol, maxAgeMs = 120000) {
+  lastCard(/** @type {string} */ symbol, /** @type {number} */ maxAgeMs = 120000) {
     const h = this._last.get(symbol);
     return h && this.now() - h.at <= maxAgeMs ? h.card : null;
   }
 
   /** The AI's answer for a call arrives after the call was recorded: it is kept on the call, so the review can judge the AI. */
-  attachAi(id, decision) {
+  attachAi(/** @type {string} */ id, /** @type {unknown} */ decision) {
     const r = this._recs().get(id);
     if (!r || r.outcome || !decision || !["take", "wait", "avoid"].includes(decision.action)) return false;
     this._save({ ...r, ai: decision.action, aiBy: decision.model || "", aiAuto: Boolean(decision.auto), aiAt: decision.at || new Date(this.now()).toISOString() });
@@ -588,15 +588,15 @@ class TradeCore {
   }
 
   /* --------------------------------------------------------------------------------------------- review */
-  _reviewLite(setupId, grade) {
+  _reviewLite(/** @type {string} */ setupId, /** @type {string} */ grade) {
     const rv = this.review();
     const s = rv.bySetup.find((x) => x.id === setupId) || null;
     const g = rv.byGrade.find((x) => x.id === grade) || null;
-    const line = (x) => (x && x.n ? { n: x.n, avgR: x.avgR, hitPct: x.hitPct, proof: x.proof } : null);
+    const line = (/** @type {null} */ x) => (x && x.n ? { n: x.n, avgR: x.avgR, hitPct: x.hitPct, proof: x.proof } : null);
     return { setup: line(s), grade: line(g), gradesNote: rv.gradesNote, settled: rv.settled };
   }
 
-  review({ days = KEEP_DAYS } = {}) {
+  review(/** @type {{ days?: number }} */ { days = KEEP_DAYS } = {}) {
     const now = this.now();
     if (this._review && this._review.rev === this._rev && this._review.days === days && now - this._review.at < 60000) return this._review.value;
     const value = T.review(this.calls({ days }), { names: SU.NAMES });
@@ -605,11 +605,11 @@ class TradeCore {
   }
 
   /** The page's view: today's calls, the record, the core six and what was dropped from it. */
-  board({ days = 30, owner = true } = {}) {
+  board(/** @type {{ days?: number, owner?: boolean }} */ { days = 30, owner = true } = {}) {
     const today = istDate(this.now());
     const all = this.calls({ days });
     const core = this.core();
-    const name = (c) => (c.setup ? SU.NAMES[c.setup] || c.setup : "Level break");
+    const name = (/** @type {Call} */ c) => (c.setup ? SU.NAMES[c.setup] || c.setup : "Level break");
     return {
       at: new Date(this.now()).toISOString(),
       today: all
@@ -728,3 +728,47 @@ class TradeCore {
 }
 
 module.exports = { TradeCore, costOf, COLLECTION };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./bench").Bench>} Bench */
+/** @typedef {InstanceType<typeof import("./bestcast").Bestcast>} Bestcast */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {InstanceType<typeof import("./riskguardian/engine").RiskGuardian>} RiskGuardian */
+/** @typedef {InstanceType<typeof import("./scanner").Scanner>} Scanner */
+/** @typedef {InstanceType<typeof import("./setup").TradeSetup>} TradeSetup */
+/** @typedef {InstanceType<typeof import("./trading/exitguard").ExitGuard>} ExitGuard */
+/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
+/** @typedef {import("./ai/route").ReplyForecast} ReplyForecast */
+/** @typedef {import("./ai/verdict").DeskVerdictForecast} DeskVerdictForecast */
+/** @typedef {import("./autopilot").SettingsOut} SettingsOut */
+/** @typedef {import("./chattrade/validate").MisPosition} MisPosition */
+/** @typedef {import("./market/intraday").FastReadOut} FastReadOut */
+/** @typedef {import("./market/standing").StandingOut} StandingOut */
+/** @typedef {import("./market/tradecore").PlanOfOut} PlanOfOut */
+/** @typedef {import("./trading/livebook").PricedRow} PricedRow */
+/** @typedef {import("./trading/service").RiskStatusOut} RiskStatusOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {NonNullable<Awaited<ReturnType<TradeCore["card"]>>>} CardOut */
+/** @typedef {NonNullable<ReturnType<TradeCore["calls"]>>[number]} Call */
+/** @typedef {{ symbol: string, at: number, date: string, min: number, available: boolean, reason: string, day: Day, last: number, state: string, alone: boolean, setup: Setup | null, losing: null, setupsNote: string, tide: number, spreadPct: number | null, book: null, forecast: ReplyForecast | DeskVerdictForecast | null, event: string | null, plan: PlanOfOut | null }} Shape */
+/** @typedef {{ available: boolean, session: Session, state: string, side: string, headline?: string, detail: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily: string, factors?: MarketFactor[], early?: unknown[], weakening?: boolean, tapeSpeed?: null, fast?: FastReadOut, plan: Plan | null, triggers?: Triggers, movement: Movement, notes?: string[], stand?: StandingOut, reach: number, touchReach?: number }} Day */
+/** @typedef {{ ist?: string, phase?: string, label?: string, note?: string, open?: boolean, entries?: boolean, elapsedPct?: number, minutesToCutoff: number, minutesToSquareOff: number, squareOffClock: string, minutesToClose?: number }} Session */
+/** @typedef {{ name: string, reading: string, pts: number, max: number }} MarketFactor */
+/** @typedef {{ side?: string, entry: number, entryNote?: string, stop: number, riskPerShare?: number, riskPct?: number, costR?: number, no?: null, targets: { label?: string, price: number, rr?: number }[], clipped?: boolean, nextLevels?: { label: string, price: number }[] }} Plan */
+/** @typedef {{ long: number, short: number, rangeSet: boolean, closedAbove: boolean, closedBelow: boolean, shut: string | null }} Triggers */
+/** @typedef {{ last: number, changePct: number, gapPct: number, fromOpenPct: number, open?: number, vwap?: number, vsVwapPct: number, dayHigh?: number, dayLow?: number, dayPosPct?: number, rangeUsedPct: number, atr: number, m15Pct?: number, m30Pct?: number, orHigh?: number, orLow?: number, orSet?: boolean, rsi5: number | null, volume: number, volumePace: number, volumeSurge?: number, bars: number, lastBarAt?: string, quoteAgeSec: number }} Movement */
+/** @typedef {{ id: string, name: string, what: string, proof: string, why: string, entry?: number, stop?: number, target?: number, side?: string, hold?: null, quality?: null }} Setup */
+/** @typedef {{ market: MarketService, scanner?: Scanner | null, bench?: Bench | null, bestcast?: Bestcast | null, setup?: TradeSetup | null, settings?: (() => SettingsOut) | null, events?: ((symbol: string) => Promise<unknown>) | null, news?: null, decision?: null, guardian?: RiskGuardian | null, exitGuard?: ExitGuard | null, docs: FileDocs, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
+/** @typedef {{ id: string, date: string, at: number, symbol: string, side: string, setup: string | null, proof: string | null, grade: string, score: number, entry: number, stop: number, target: number, riskPerShare: number, holdMin: number | null, planFrom: string, bucket: string, ai: null, source: string, took: boolean, outcome: null }} Shape2 */
+/** @typedef {{ symbol: string, exchange: string, side: string, product: string, type: string, quantity: number, price: number, tick: number, plan: Plan2, proven: boolean, note: string }} Ticket */
+/** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan2 */
+/** @typedef {{ grade: string, action: string, score?: number, max?: number, headline: string, checks: ({ id: string, ok: boolean | null, text: string })[], caps: string[], symbol?: string, at?: string, available?: boolean, reason?: string, core?: Setup[], rule?: string, state?: string, stand?: StandingOut | null, side?: string, last?: number, facts?: Facts, setup?: Setup | null, losing?: null, alone?: boolean, setupsNote?: string, plan?: PlanOfOut | null, odds?: Odds | null, size?: Size | null, gate?: { allowed: boolean, reasons: { level: string, text: string }[] } | null, clock?: Clock, event?: string | null, ai?: null, callId?: string | null, record?: RecordT, management?: { tradingOn: boolean | null, guardian: string | null, exitGuard: boolean | null }, ticket?: Ticket | null, margin?: null }} Grade */
+/** @typedef {{ volumePace: number, rangeUsedPct: number, vsVwapPct: number, changePct: number, gapPct: number, usualPct: number, rsi5: number | null, marketLean: number, dailyTrend: string, rr: number | null, spreadR: number | null, chaseR: number | null }} Facts */
+/** @typedef {{ target: number, stop: number, neither: number, need: number, costRs: number, setup: Setup2 | null }} Odds */
+/** @typedef {{ n: number, hitPct: number, usualPct: number, word: string }} Setup2 */
+/** @typedef {{ qty: number, value: number, riskRs: number, charges: number, atTarget: number, atStop: number, rrAfterCosts: number, capital: number, capitalFrom: string, riskPct: number }} Size */
+/** @typedef {{ minsToSquareOff: number, squareOffClock: string, minsToCutoff: number, bucket: string }} Clock */
+/** @typedef {{ setup: string | null, grade: string | null, gradesNote: string, settled: number, own: string }} RecordT */
+/** @typedef {{ required: number, available: number, leverage: number, enough: boolean }} Value */
+/** @typedef {{ positions: (PricedRow | MisPosition)[], standing: RiskStatusOut | null, funds: number | null, tradingOn: boolean | null }} Facts2 */

@@ -12,11 +12,13 @@ const MIN_TRADES = 30;
 const MIN_T = 2;
 const WORKS = { days: 20, t: 3 };
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { num, r2 } = require("../figures");
 
-/** n, average, spread and t of a list of results in R. `dates`: the session of each, so that t is counted by whole sessions. */
-function stats(rs, dates = null) {
+/**
+ * n, average, spread and t of a list of results in R. `dates`: the session of each, so that t is counted by whole sessions.
+ * @returns {StatsResult}
+ */
+function stats(/** @type {number[]} */ rs, /** @type {string[] | null} */ dates = null) {
   const n = rs.length;
   if (!n) return { n: 0, avg: null, sd: null, t: null, winPct: null, sum: 0 };
   const sum = rs.reduce((s, x) => s + x, 0);
@@ -25,7 +27,7 @@ function stats(rs, dates = null) {
   let t = n > 1 && sd > 0 ? avg / (sd / Math.sqrt(n)) : null;
   let days = null;
   if (dates) {
-    const by = new Map();
+    /** @type {Map<string, number>} */ const by = new Map();
     rs.forEach((x, i) => by.set(dates[i], (by.get(dates[i]) || 0) + (x - avg)));
     days = by.size;
     const error = days > 1 ? Math.sqrt(([...by.values()].reduce((s, v) => s + v * v, 0) * days) / (days - 1)) / n : 0;
@@ -35,7 +37,7 @@ function stats(rs, dates = null) {
 }
 
 /** The entry window a trade belongs to (IST clock "HH:MM"). */
-function windowOf(at) {
+function windowOf(/** @type {string} */ at) {
   const t = String(at || "");
   if (t < "11:00") return "09:30–11:00";
   if (t < "13:00") return "11:00–13:00";
@@ -44,22 +46,22 @@ function windowOf(at) {
 
 const SLICES = [
   { id: "all", label: "every call", test: () => true },
-  { id: "long", label: "long calls", test: (t) => t.side === "long" },
-  { id: "short", label: "short calls", test: (t) => t.side === "short" },
-  { id: "with", label: "calls with the daily trend", test: (t) => t.withDaily === true },
-  { id: "against", label: "calls against the daily trend", test: (t) => t.withDaily === false },
-  { id: "w1", label: "calls entered 09:30–11:00", test: (t) => windowOf(t.at) === "09:30–11:00" },
-  { id: "w2", label: "calls entered 11:00–13:00", test: (t) => windowOf(t.at) === "11:00–13:00" },
-  { id: "w3", label: "calls entered 13:00–14:45", test: (t) => windowOf(t.at) === "13:00–14:45" },
-  { id: "long-with", label: "long calls with the daily trend", test: (t) => t.side === "long" && t.withDaily === true },
-  { id: "short-with", label: "short calls with the daily trend", test: (t) => t.side === "short" && t.withDaily === true },
+  { id: "long", label: "long calls", test: (/** @type {Shape} */ t) => t.side === "long" },
+  { id: "short", label: "short calls", test: (/** @type {Shape} */ t) => t.side === "short" },
+  { id: "with", label: "calls with the daily trend", test: (/** @type {Shape} */ t) => t.withDaily === true },
+  { id: "against", label: "calls against the daily trend", test: (/** @type {Shape} */ t) => t.withDaily === false },
+  { id: "w1", label: "calls entered 09:30–11:00", test: (/** @type {Shape} */ t) => windowOf(t.at) === "09:30–11:00" },
+  { id: "w2", label: "calls entered 11:00–13:00", test: (/** @type {Shape} */ t) => windowOf(t.at) === "11:00–13:00" },
+  { id: "w3", label: "calls entered 13:00–14:45", test: (/** @type {Shape} */ t) => windowOf(t.at) === "13:00–14:45" },
+  { id: "long-with", label: "long calls with the daily trend", test: (/** @type {Shape} */ t) => t.side === "long" && t.withDaily === true },
+  { id: "short-with", label: "short calls with the daily trend", test: (/** @type {Shape} */ t) => t.side === "short" && t.withDaily === true },
 ];
 
 /**
  * @param trades  finished paper trades [{ side, at, withDaily, netR }]
- * @returns { total, slices: [{ id, label, ...stats, verdict }], findings: [{ id, kind, text }] }
+ * Returns { total, slices: [{ id, label, ...stats, verdict }], findings: [{ id, kind, text }] }
  */
-function findingsOf(trades) {
+function findingsOf(/** @type {(SizeDayRow | ReadLedgerRow)[]} */ trades) {
   const done = trades.filter((t) => num(t.netR) && t.why !== "open");
   const slices = SLICES.map((s) => {
     const mine = done.filter(s.test);
@@ -82,3 +84,9 @@ function findingsOf(trades) {
 }
 
 module.exports = { findingsOf, stats, windowOf, MIN_TRADES, MIN_T };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/records").Stored} ReadLedgerRow */
+/** @typedef {import("./service").SizeDayRow} SizeDayRow */
+/** @typedef {{ side: string, at: string, entry: number, stop: number, target: number, riskPerShare: number, riskPct: number, score: number, withDaily: boolean, phase: string, costR: number, exitAt: string, exit: number, why: string, r: number, netR: number, date?: string, symbol?: string, setup?: string, source?: string, qty?: number, pnl?: number }} Shape */
+/** @typedef {{ n: number, avg: number | null, sd: number | null, t: number | null, winPct: number | null, sum: number, days: number }} StatsResult */

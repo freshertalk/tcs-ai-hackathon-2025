@@ -29,14 +29,14 @@ const { WideHistory } = require("./widehistory");
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 
 const IST = 5.5 * 3600 * 1000;
-const INDICES = {
+/** @type {Record<string, { id: string, name: string, exchange: string }>} */ const INDICES = {
   NIFTY: { id: "NIFTY", name: "NIFTY 50", exchange: "NSE" },
   SENSEX: { id: "SENSEX", name: "SENSEX", exchange: "BSE" },
 };
 // the indices whose 5-minute bars are kept, by the exchange's own names: the market, its fear, and the sectors the desk shows
 const FIVE = ["NIFTY 50", "NIFTY BANK", "INDIA VIX", ...SECTORS.map(([key]) => key.slice(4)), "NIFTY MEDIA"];
-const ALSO = { NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK", "BANK NIFTY": "NIFTY BANK", VIX: "INDIA VIX" };
-const candlesDoc = (id) => `indices/candles-${id}.json`;
+/** @type {Record<string, string>} */ const ALSO = { NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK", "BANK NIFTY": "NIFTY BANK", VIX: "INDIA VIX" };
+const candlesDoc = (/** @type {string} */ id) => `indices/candles-${id}.json`;
 const LEDGER = "indices/ledger.json";
 const SETTINGS = "indices/settings.json";
 const DEFAULTS = { aiAuto: true };
@@ -44,22 +44,21 @@ const AI_MANUAL_GAP_MS = 3 * 3600000; // one asked projection per index and peri
 const AI_DAILY_CAP = 12;
 const MAX_LEDGER = 800;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const istIso = (ms) => new Date(ms + IST).toISOString();
-const istDate = (ms) => istIso(ms).slice(0, 10);
-const minuteOfDay = (ms) => {
+const { num, z2: r2 } = require("./figures");
+const istIso = (/** @type {number} */ ms) => new Date(ms + IST).toISOString();
+const istDate = (/** @type {number} */ ms) => istIso(ms).slice(0, 10);
+const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (ms) => {
+const weekday = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST).getUTCDay();
   return d !== 0 && d !== 6;
 };
-const pctOf = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
+const pctOf = (/** @type {number} */ a, /** @type {number} */ b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 
 class IndexError extends Error {
-  constructor(message, code = "invalid", status = 400) {
+  constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
     super(message);
     this.code = code;
     this.status = status;
@@ -71,17 +70,17 @@ class IndexHistory {
    * @param market the MarketService (indexDaily, mode, marketForecast, social)
    * @param ai     the AiService (ai.indexAi), optional
    */
-  constructor({ market, ai = null, docs, now = () => Date.now(), log = console, gapMs = 450 }) {
+  constructor(/** @type {ConstructorArgs} */ { market, ai = null, docs, now = () => Date.now(), log = console, gapMs = 450 }) {
     this.five = new WideHistory({ docs, market, universe: () => FIVE, now, log, gapMs, shelf: "index_history", index: "market/index-five.json", name: "index-history", splits: false });
     this.market = market;
     this.ai = ai;
     this.docs = docs;
     this.now = now;
     this.log = log;
-    this.busy = new Map();
-    this.cache = new Map(); // id → { key, a } — the analysis of one series, while it is unchanged
+    /** @type {Map<string, unknown>} */ this.busy = new Map();
+    /** @type {Map<string, { key: string, a: AnalyzeOut }>} */ this.cache = new Map(); // id → { key, a } — the analysis of one series, while it is unchanged
     this.timer = null;
-    this.asking = new Set();
+    /** @type {Set<string>} */ this.asking = new Set();
     this._dayDone = "";
   }
 
@@ -91,7 +90,7 @@ class IndexHistory {
     const today = istDate(this.now());
     return { aiAuto: d.aiAuto === undefined ? DEFAULTS.aiAuto : Boolean(d.aiAuto), aiToday: d.ai && d.ai.day === today ? d.ai.n : 0, aiDailyCap: AI_DAILY_CAP };
   }
-  setSettings(patch = {}) {
+  setSettings(/** @type {{ aiAuto: boolean }} */ patch = {}) {
     const d = this.docs.read(SETTINGS, null) || {};
     if (patch.aiAuto !== undefined) d.aiAuto = Boolean(patch.aiAuto);
     this.docs.write(SETTINGS, d);
@@ -106,7 +105,7 @@ class IndexHistory {
 
   /* ----------------------------------------------------------------------------- 5-minute bars */
   /** An index's stored 5-minute bars, oldest first: [{ t, o, h, l, c, v: 0 }]; [] for one that is not kept. @param name "NIFTY IT", "INDIA VIX"… */
-  bars5(name) {
+  bars5(/** @type {string} */ name) {
     const x = String(name || "").trim().toUpperCase();
     return this.five.bars(ALSO[x] || x);
   }
@@ -125,7 +124,7 @@ class IndexHistory {
   }
 
   /** Is a saved copy recent enough? In market hours 20 minutes; otherwise until the next close. */
-  _fresh(rec) {
+  _fresh(/** @type {ReadOut} */ rec) {
     if (!rec || !rec.fetchedAt) return false;
     const now = this.now();
     const at = Date.parse(rec.fetchedAt);
@@ -139,9 +138,9 @@ class IndexHistory {
   }
 
   /**
-   * The daily candles of one index. @returns { candles, demo, name, source, fetchedAt, stale, staleReason }
+   * The daily candles of one index. Returns { candles, demo, name, source, fetchedAt, stale, staleReason }
    */
-  candles(id, { refresh = false } = {}) {
+  candles(/** @type {string} */ id, /** @type {{ refresh?: boolean }} */ { refresh = false } = {}) {
     const key = `${id}|${refresh ? 1 : 0}`;
     if (this.busy.has(key)) return this.busy.get(key);
     const job = this._candles(id, { refresh }).finally(() => this.busy.delete(key));
@@ -149,7 +148,8 @@ class IndexHistory {
     return job;
   }
 
-  async _candles(id, { refresh }) {
+  /** @returns {Promise<CandlesResult>} */
+  async _candles(/** @type {string} */ id, /** @type {{ refresh: boolean }} */ { refresh }) {
     const ix = INDICES[id];
     if (!ix) throw new IndexError("Unknown index: NIFTY or SENSEX.");
     const mode = this._mode();
@@ -159,7 +159,7 @@ class IndexHistory {
       return { candles: demo.demoIndexHistory(id, istDate(now)), demo: true, name: d.name, source: "demo", fetchedAt: new Date(now).toISOString(), stale: false, staleReason: "" };
     }
     const rec = this.docs.read(candlesDoc(id), null);
-    const out = (r, stale = false, why = "") => ({ candles: r.candles.map((c) => ({ d: c[0], o: c[1], h: c[2], l: c[3], c: c[4] })), demo: false, name: ix.name, source: "kite", fetchedAt: r.fetchedAt, stale, staleReason: why });
+    const out = (/** @type {Shape} */ r, /** @type {boolean} */ stale = false, /** @type {string} */ why = "") => ({ candles: r.candles.map((c) => ({ d: c[0], o: c[1], h: c[2], l: c[3], c: c[4] })), demo: false, name: ix.name, source: "kite", fetchedAt: r.fetchedAt, stale, staleReason: why });
     if (rec && Array.isArray(rec.candles) && rec.candles.length && !refresh && this._fresh(rec)) return out(rec);
     if (mode !== "kite") {
       if (rec && Array.isArray(rec.candles) && rec.candles.length) return out(rec, true, `Zerodha is not connected: showing the history saved on ${String(rec.fetchedAt).slice(0, 10)}.`);
@@ -170,7 +170,7 @@ class IndexHistory {
       // a top-up from ten days before the last saved day; the first read goes back as far as Kite keeps
       const fromMs = have.length ? Date.parse(`${have[have.length - 1][0]}T00:00:00Z`) - 10 * 86400000 : undefined;
       const rows = await this.market.indexDaily(id, { fromMs });
-      const by = new Map(have.map((c) => [c[0], c]));
+      const by = new Map(have.map((/** @type {(string | number)[]} */ c) => [c[0], c]));
       for (const c of rows) if (num(c.c) && c.c > 0) by.set(c.t, [c.t, r2(c.o), r2(c.h), r2(c.l), r2(c.c)]);
       const candles = [...by.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
       if (!candles.length) throw new IndexError("Zerodha returned no history for the index.", "empty", 502);
@@ -184,7 +184,7 @@ class IndexHistory {
   }
 
   /** The analysis of one index (kept while its series is unchanged). */
-  async _analysis(id, { refresh = false } = {}) {
+  async _analysis(/** @type {string} */ id, /** @type {{ refresh?: boolean }} */ { refresh = false } = {}) {
     const c = await this.candles(id, { refresh });
     const last = c.candles[c.candles.length - 1];
     const today = istDate(this.now());
@@ -201,12 +201,12 @@ class IndexHistory {
     const d = this.docs.read(LEDGER, null);
     return d && Array.isArray(d.items) ? d.items : [];
   }
-  _saveLedger(items) {
+  _saveLedger(/** @type {Item[]} */ items) {
     this.docs.write(LEDGER, { items: items.slice(0, MAX_LEDGER) });
   }
 
   /** The desk's projection for the current month and year, frozen in the ledger the first time it is seen. */
-  _record(id, a, isDemo) {
+  _record(/** @type {string} */ id, /** @type {AnalyzeOut} */ a, /** @type {boolean} */ isDemo) {
     if (isDemo) return 0; // demo series are not backtested in the ledger
     const items = this._ledger();
     let added = 0;
@@ -214,7 +214,7 @@ class IndexHistory {
       const pj = a.projections[horizon].start;
       if (!pj || !pj.available) continue;
       const lid = `${id}-${horizon}-${pj.period}-desk`;
-      if (items.some((x) => x.id === lid)) continue;
+      if (items.some((/** @type {Item} */ x) => x.id === lid)) continue;
       items.unshift({
         id: lid,
         index: id,
@@ -246,13 +246,13 @@ class IndexHistory {
   }
 
   /** Every open projection of this index whose period has ended gets the actual close and its score. */
-  _settle(id, a, isDemo) {
+  _settle(/** @type {string} */ id, /** @type {AnalyzeOut} */ a, /** @type {boolean} */ isDemo) {
     if (isDemo) return 0;
     const items = this._ledger();
     let n = 0;
     for (const x of items) {
       if (x.index !== id || x.status !== "open") continue;
-      const done = x.horizon === "month" ? a.months.find((m) => m.key === x.period && !m.partial) : a.years.find((y) => y.key === x.period && !y.partial);
+      const done = x.horizon === "month" ? a.months.find((m) => m.key === x.period && !m.partial) : a.years.find((/** @type {Shape2} */ y) => y.key === x.period && !y.partial);
       if (!done) continue;
       const actual = done.close;
       const up = actual > x.startLevel;
@@ -274,25 +274,28 @@ class IndexHistory {
     return n;
   }
 
-  _ledgerView(id) {
-    const items = this._ledger().filter((x) => x.index === id);
-    const settled = items.filter((x) => x.status === "settled");
-    const sc = (rows) => {
+  _ledgerView(/** @type {string} */ id) {
+    const items = this._ledger().filter((/** @type {ReadItem} */ x) => x.index === id);
+    const settled = items.filter((/** @type {ReadItem} */ x) => x.status === "settled");
+    const sc = (/** @type {ReadItem[]} */ rows) => {
       const s = scoreRows(rows.map((x) => ({ ...x, base: x.startLevel, in68: Boolean(x.in68), in90: Boolean(x.in90) })));
       return { ...s, in90Rate: rows.some((x) => x.in90 !== null) ? s.in90Rate : null };
     };
     return {
       items: items.slice(0, 120),
-      desk: { month: sc(settled.filter((x) => x.kind === "desk" && x.horizon === "month")), year: sc(settled.filter((x) => x.kind === "desk" && x.horizon === "year")) },
-      ai: { month: sc(settled.filter((x) => x.kind === "ai" && x.horizon === "month")), year: sc(settled.filter((x) => x.kind === "ai" && x.horizon === "year")) },
-      open: items.filter((x) => x.status === "open").length,
-      refused: items.filter((x) => x.status === "refused").length,
+      desk: { month: sc(settled.filter((/** @type {ReadItem} */ x) => x.kind === "desk" && x.horizon === "month")), year: sc(settled.filter((/** @type {ReadItem} */ x) => x.kind === "desk" && x.horizon === "year")) },
+      ai: { month: sc(settled.filter((/** @type {ReadItem} */ x) => x.kind === "ai" && x.horizon === "month")), year: sc(settled.filter((/** @type {ReadItem} */ x) => x.kind === "ai" && x.horizon === "year")) },
+      open: items.filter((/** @type {ReadItem} */ x) => x.status === "open").length,
+      refused: items.filter((/** @type {ReadItem} */ x) => x.status === "refused").length,
     };
   }
 
   /* ------------------------------------------------------------------------------- views */
-  /** Everything the Indices page shows for one index. */
-  async view(id, { refresh = false } = {}) {
+  /**
+   * Everything the Indices page shows for one index.
+   * @returns {Promise<ViewResult>}
+   */
+  async view(/** @type {string} */ id, /** @type {{ refresh?: boolean }} */ { refresh = false } = {}) {
     if (!INDICES[id]) throw new IndexError("Unknown index: NIFTY or SENSEX.");
     const { c, a } = await this._analysis(id, { refresh });
     if (!a.available) return { available: false, index: INDICES[id], reason: a.reason, demo: c.demo };
@@ -314,25 +317,31 @@ class IndexHistory {
     };
   }
 
-  /** The two indices side by side. */
+  /**
+   * The two indices side by side.
+   * @returns {Promise<CompareResult>}
+   */
   async compare() {
     const [n, s] = await Promise.all([this._analysis("NIFTY"), this._analysis("SENSEX")]);
     if (!n.a.available || !s.a.available) return { available: false, reason: (!n.a.available ? n.a : s.a).reason };
     return { available: true, demo: n.c.demo || s.c.demo, a: { id: "NIFTY", name: n.c.demo ? n.c.name : "NIFTY 50", from: n.a.from, to: n.a.to }, b: { id: "SENSEX", name: s.c.demo ? s.c.name : "SENSEX", from: s.a.from, to: s.a.to }, ...compare(n.a, s.a) };
   }
 
-  /** A short reading for TradeAI's agent: this month and year in history, the projections and their records. */
-  async brief(id) {
+  /**
+   * A short reading for TradeAI's agent: this month and year in history, the projections and their records.
+   * @returns {Promise<BriefResult | null>}
+   */
+  async brief(/** @type {string} */ id) {
     if (!INDICES[id]) return null;
     const { c, a } = await this._analysis(id);
     if (!a.available) return { available: false, reason: a.reason };
-    const pj = (p) => (p && p.available ? { period: p.label, startLevel: p.base0, level: p.base, expectedClose: p.mid, range68: [p.low68, p.high68], range90: [p.low90, p.high90], chanceUpPct: p.probUp, lean: p.lean, sessionsLeft: p.daysLeft, reasons: p.reasons } : null);
-    const ai = this._ledger().filter((x) => x.index === id && x.kind === "ai" && x.status !== "refused");
-    const lastAi = (h) => {
-      const x = ai.find((e) => e.horizon === h);
+    const pj = (/** @type {ProjectMonthOut | ProjectYearOut} */ p) => (p && p.available ? { period: p.label, startLevel: p.base0, level: p.base, expectedClose: p.mid, range68: [p.low68, p.high68], range90: [p.low90, p.high90], chanceUpPct: p.probUp, lean: p.lean, sessionsLeft: p.daysLeft, reasons: p.reasons } : null);
+    const ai = this._ledger().filter((/** @type {ReadItem} */ x) => x.index === id && x.kind === "ai" && x.status !== "refused");
+    const lastAi = (/** @type {string} */ h) => {
+      const x = ai.find((/** @type {ReadItem} */ e) => e.horizon === h);
       return x ? { period: x.label, madeAt: x.madeAt, by: x.by, close: x.mid, range: [x.low68, x.high68], lean: x.lean, chanceUpPct: x.probUp, status: x.status, actual: x.actual || null } : null;
     };
-    const tm = a.thisMonth || {};
+    /** @type {Partial<NonNullable<typeof a.thisMonth>>} */ const tm = a.thisMonth || {};
     return {
       available: true,
       index: c.demo ? `${c.name} (demo data, not the real index)` : INDICES[id].name,
@@ -359,9 +368,9 @@ class IndexHistory {
   }
 
   /* ---------------------------------------------------------------------- the AI's projection */
-  _snapshot(id, a, horizon, isDemo, world = null) {
+  _snapshot(/** @type {string} */ id, /** @type {AnalyzeOut} */ a, /** @type {string} */ horizon, /** @type {boolean} */ isDemo, /** @type {{ lean: { word: string, score: number }, headline: string } | null} */ world = null) {
     const live = a.projections[horizon].live;
-    const tm = a.thisMonth || {};
+    /** @type {Partial<NonNullable<typeof a.thisMonth>>} */ const tm = a.thisMonth || {};
     const ms = a.monthStats;
     let news = null;
     try {
@@ -370,7 +379,7 @@ class IndexHistory {
     } catch (_) {
       news = null;
     }
-    const lastYears = a.years.filter((y) => !y.partial).slice(-10).map((y) => [y.y, y.pct, y.maxDdPct]);
+    const lastYears = a.years.filter((/** @type {Shape2} */ y) => !y.partial).slice(-10).map((/** @type {Shape2} */ y) => [y.y, y.pct, y.maxDdPct]);
     const last12 = a.heat
       .slice(0, 2)
       .flatMap((r) => r.cells.map((c, i) => (c ? [`${r.y}-${String(i + 1).padStart(2, "0")}`, c.pct, c.partial] : null)))
@@ -388,7 +397,7 @@ class IndexHistory {
       sessionsLeft: live.daysLeft,
       sessionsInPeriod: live.daysTotal,
       oneStandardMoveForTimeLeftPct: live.sigmaPct,
-      calendarMonth: horizon === "month" ? { name: tm.name, years: tm.n, rose: tm.up, winRatePct: tm.winRate, avgPct: tm.avgPct, medianPct: tm.medianPct, stdPct: tm.stdPct, best: tm.best, worst: tm.worst, avgBestPointPct: tm.avgUpExcPct, avgWorstPointPct: tm.avgDownExcPct, last10Years: tm.last10, byYear: (tm.years || []).slice(-15).map((x) => [x.y, x.pct]) } : null,
+      calendarMonth: horizon === "month" ? { name: tm.name, years: tm.n, rose: tm.up, winRatePct: tm.winRate, avgPct: tm.avgPct, medianPct: tm.medianPct, stdPct: tm.stdPct, best: tm.best, worst: tm.worst, avgBestPointPct: tm.avgUpExcPct, avgWorstPointPct: tm.avgDownExcPct, last10Years: tm.last10, byYear: (tm.years || []).slice(-15).map((/** @type {MonthStatYear} */ x) => [x.y, x.pct]) } : null,
       allMonths: a.overall.months,
       allYears: { ...a.overall.years, cagrPct: a.overall.cagrPct },
       lastMonths: { columns: ["month", "pct", "inProgress"], rows: last12 },
@@ -404,9 +413,12 @@ class IndexHistory {
     };
   }
 
-  /** The AI's answer, checked against the index's own volatility before it is kept. */
-  _check(r, live) {
-    const notes = [];
+  /**
+   * The AI's answer, checked against the index's own volatility before it is kept.
+   * @returns {CheckResult}
+   */
+  _check(/** @type {Shape3} */ r, /** @type {ProjectMonthOut | ProjectYearOut} */ live) {
+    /** @type {string[]} */ const notes = [];
     if (![r.close, r.low, r.high].every(num)) return { ok: false, notes: ["It did not give a close and a range in numbers."] };
     if (!(r.low <= r.close && r.close <= r.high)) return { ok: false, notes: [`Its range ${r.low}–${r.high} does not contain its own close ${r.close}.`] };
     if (r.close < live.low98 || r.close > live.high98) return { ok: false, notes: [`A close of ${r.close} is beyond what the index's own volatility allows in ${live.daysLeft} sessions (98% range ${live.low98}–${live.high98}).`] };
@@ -427,7 +439,7 @@ class IndexHistory {
    * The AI Engine's projection for one index and period, checked and kept in the ledger.
    * @param horizon "month" | "year"
    */
-  async askAi(id, horizon = "month", { auto = false } = {}) {
+  async askAi(/** @type {string} */ id, /** @type {string} */ horizon = "month", /** @type {{ auto?: boolean }} */ { auto = false } = {}) {
     if (!INDICES[id]) throw new IndexError("Unknown index: NIFTY or SENSEX.");
     if (!["month", "year"].includes(horizon)) throw new IndexError("The period is month or year.");
     if (!this.ai || !this.ai.indexAi || !this.ai.indexAi.ready()) throw new IndexError("No AI key is saved (the default model is Claude Sonnet 5.5 — save its key on the AI page).", "not_configured", 409);
@@ -442,9 +454,9 @@ class IndexHistory {
     if (!live || !live.available) throw new IndexError(live ? live.reason : "No projection can be made yet.", "not_ready", 409);
     if (live.daysLeft <= 0) throw new IndexError("The period is over: its projection can no longer be made.", "not_ready", 409);
     const items = this._ledger();
-    const mine = items.filter((x) => x.index === id && x.horizon === horizon && x.kind === "ai");
-    if (auto && mine.some((x) => x.period === live.period && x.trigger === "auto")) return null;
-    const recent = mine.find((x) => x.trigger === "asked" && this.now() - Date.parse(x.madeAt) < AI_MANUAL_GAP_MS);
+    const mine = items.filter((/** @type {ReadItem} */ x) => x.index === id && x.horizon === horizon && x.kind === "ai");
+    if (auto && mine.some((/** @type {ReadItem} */ x) => x.period === live.period && x.trigger === "auto")) return null;
+    const recent = mine.find((/** @type {ReadItem} */ x) => x.trigger === "asked" && this.now() - Date.parse(x.madeAt) < AI_MANUAL_GAP_MS);
     if (!auto && recent) throw new IndexError(`The AI gave its ${horizon} projection for ${INDICES[id].name} at ${istIso(Date.parse(recent.madeAt)).slice(11, 16)}. One every three hours.`, "rate_limited", 429);
     this.asking.add(key);
     try {
@@ -464,7 +476,7 @@ class IndexHistory {
       if (!r) throw new IndexError("The AI model did not answer just now.", "ai_failed", 502);
       if (!r.cached) this._countAi();
       const chk = this._check(r, live);
-      const entry = {
+      /** @type {Item} */ const entry = {
         id: `${id}-${horizon}-${live.period}-ai-${this.now()}`,
         index: id,
         horizon,
@@ -548,3 +560,53 @@ class IndexHistory {
 }
 
 module.exports = { IndexHistory, IndexError, INDICES, FIVE, MODEL };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
+/** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
+/** @typedef {import("./types/records").Stored} ReadItem */
+/** @typedef {import("./types/records").Stored} ReadOut */
+/** @typedef {import("./market/indices").AnalyzeBacktest} AnalyzeBacktest */
+/** @typedef {import("./market/indices").AnalyzeLast} AnalyzeLast */
+/** @typedef {import("./market/indices").AnalyzeMtd} AnalyzeMtd */
+/** @typedef {import("./market/indices").AnalyzeOut} AnalyzeOut */
+/** @typedef {import("./market/indices").AnalyzeOverall} AnalyzeOverall */
+/** @typedef {import("./market/indices").AnalyzePath} AnalyzePath */
+/** @typedef {import("./market/indices").AnalyzePatterns} AnalyzePatterns */
+/** @typedef {import("./market/indices").AnalyzeProjections} AnalyzeProjections */
+/** @typedef {import("./market/indices").AnalyzeYtd} AnalyzeYtd */
+/** @typedef {import("./market/indices").CompareLargestGap} CompareLargestGap */
+/** @typedef {import("./market/indices").CompareMonths} CompareMonths */
+/** @typedef {import("./market/indices").CompareRow} CompareRow */
+/** @typedef {import("./market/indices").CompareYears} CompareYears */
+/** @typedef {import("./market/indices").HeatRow} HeatRow */
+/** @typedef {import("./market/indices").MonthStatBest} MonthStatBest */
+/** @typedef {import("./market/indices").MonthStatLast10} MonthStatLast10 */
+/** @typedef {import("./market/indices").MonthStatWorst} MonthStatWorst */
+/** @typedef {import("./market/indices").MonthStatYear} MonthStatYear */
+/** @typedef {import("./market/indices").MonthStat} MonthStat */
+/** @typedef {import("./market/indices").ProjectMonthOut} ProjectMonthOut */
+/** @typedef {import("./market/indices").ProjectYearOut} ProjectYearOut */
+/** @typedef {import("./market/indices").ScoreRowsOut} ScoreRowsOut */
+/** @typedef {import("./market/indices").SeasonalPathOut} SeasonalPathOut */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {{ market: MarketService, ai?: AiService | null, docs: FileDocs, now?: () => number, log?: Log, gapMs?: number }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, fetchedAt: string, from: string, candles: ((string | number)[])[] }} Shape */
+/** @typedef {{ id: string, index: string, horizon: string, period: string, label: string, kind: string, by: string, trigger: string, madeAt: string, asOf: string | null, note?: string, startLevel: number, base: number, mid: number, low68: number, high68: number, low90: number | null, high90: number | null, lean: string, probUp: number, reasons: string[], status: string, settledAt?: string, actual?: number, actualPct?: number, dirHit?: boolean | null, signHit?: boolean, in68?: boolean, in90?: boolean | null, errPct?: number, naivePct?: number, demo?: boolean, confidence?: string, risks?: string[], check?: { ok: boolean, notes: string[] }, desk?: Desk }} Item */
+/** @typedef {{ mid: number, low68: number, high68: number, probUp: number, lean: string }} Desk */
+/** @typedef {{ key: string, y: number, open: number, high: number, low: number, close: number, prevClose: number | null, chg: number, pct: number, upExcPct: number, downExcPct: number, rangePct: number, dayRangePct: number, days: number, first: string, last: string, maxDdPct: number, upMonths: number, downMonths: number, bestMonth: { m: number, pct: number, chg: number }, worstMonth: { m: number, pct: number, chg: number }, election: boolean, partial: boolean }} Shape2 */
+/** @typedef {{ lean: string, close: number, low: number, high: number, probUp: number, reasons: string[], risks: string[], confidence: string, by: string, cached: boolean }} Shape3 */
+/** @typedef {{ candles: Candle[], demo: boolean, name: string, source: string, fetchedAt: string, stale: boolean, staleReason: string }} CandlesResult */
+/** @typedef {{ d?: string, o: number, h: number, l: number, c: number, t?: string }} Candle */
+/** @typedef {{ available: boolean, from: string, to: string, sessions: number, yearsCovered: number, last: AnalyzeLast, mtd: AnalyzeMtd | null, ytd: AnalyzeYtd, thisMonth: MonthStat, overall: AnalyzeOverall, years: Shape2[], heat: HeatRow[], monthStats: MonthStat[], seasonal: SeasonalPathOut, patterns: AnalyzePatterns, projections: AnalyzeProjections, backtest: AnalyzeBacktest, path: AnalyzePath, index: { id: string, name: string, exchange: string }, demo: boolean, source: string, fetchedAt: string, stale: boolean, staleReason: string, ledger: LedgerViewOut, settings: SettingsOut, ai: { ready: boolean, model: string | null }, reason: undefined }} ViewResult */
+/** @typedef {NonNullable<ReturnType<IndexHistory["_ledgerView"]>>} LedgerViewOut */
+/** @typedef {NonNullable<ReturnType<IndexHistory["settings"]>>} SettingsOut */
+/** @typedef {{ available: boolean, demo: boolean, a: Shape4, b: Shape4, months: CompareMonths, years: CompareYears, rows: CompareRow[], largestGaps: CompareLargestGap[], reason?: undefined }} CompareResult */
+/** @typedef {{ id: string, name: string, from: string, to: string }} Shape4 */
+/** @typedef {{ available: boolean, index: string, history: string, last: AnalyzeLast, monthToDate: null, yearToDate: AnalyzeYtd, fromAllTimeHigh: { pct: number, sessions: number }, thisCalendarMonthInHistory: ThisCalendarMonthInHistory, deskProjection: { month: Month, year: Month }, deskWalkForwardRecord: DeskWalkForwardRecord, aiProjection: { month: Month2, year: null }, note: string, reason: undefined }} BriefResult */
+/** @typedef {{ month: string, years: number, rose: number, winRatePct: number, avgPct: number, medianPct: number, best: MonthStatBest, worst: MonthStatWorst, last10Years: MonthStatLast10 }} ThisCalendarMonthInHistory */
+/** @typedef {{ period: string, startLevel: number, level: number, expectedClose: number, range68: number[], range90: number[], chanceUpPct: number, lean: string, sessionsLeft: number, reasons: string[] }} Month */
+/** @typedef {{ month: ScoreRowsOut, year: ScoreRowsOut }} DeskWalkForwardRecord */
+/** @typedef {{ period: string, madeAt: string, by: string, close: number, range: number[], lean: string, chanceUpPct: number, status: string, actual: null }} Month2 */
+/** @typedef {{ ok: boolean, notes: string[], low?: number, high?: number }} CheckResult */

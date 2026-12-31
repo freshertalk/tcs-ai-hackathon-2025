@@ -17,18 +17,19 @@ const V = require("./venue");
 
 const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
 const SETTLING = new Set(["OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
-const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0 };
+/** @type {Record<string, number>} */ const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0 };
 
-const pendingOf = (o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
-const isStop = (o) => o.type === "SL" || o.type === "SL-M";
+const pendingOf = (/** @type {Shape} */ o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
+const isStop = (/** @type {Shape} */ o) => o.type === "SL" || o.type === "SL-M";
 const newMemory = () => ({ ours: [], adopted: [], mods: {}, sentAt: {}, triggeredAt: {}, unprotectedSince: null, failures: 0, retryAt: 0 });
 
 /**
- * @param a { pos: { exchange, symbol, product, quantity (signed) } | null, orders: [today's orders in this symbol and product],
+ * @param a - { pos: { exchange, symbol, product, quantity (signed) } | null, orders: [today's orders in this symbol and product],
  *            want: { type, trigger, price } | null, mem (newMemory), tag (this position's order tag), cfg, now }
- * @returns { actions: [{ kind: "place" | "modify" | "cancel" | "exit" | "alert", … }], mem, cover: { qty, covered, stop, by } }
+ * Returns { actions: [{ kind: "place" | "modify" | "cancel" | "exit" | "alert", … }], mem, cover: { qty, covered, stop, by } }
+ * @returns {{ actions: Action[], mem: Mem, cover: Cover }}
  */
-function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg: c = {}, now }) {
+function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: given = null, tag = "", cfg: c = {}, now }) {
   const cfg = { ...DEFAULTS, ...c };
   const mem = { ...newMemory(), ...(given || {}) };
   mem.ours = [...new Set(mem.ours)];
@@ -36,7 +37,7 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
   mem.mods = { ...mem.mods };
   mem.sentAt = { ...mem.sentAt };
   mem.triggeredAt = { ...mem.triggeredAt };
-  const actions = [];
+  /** @type {Action[]} */ const actions = [];
   const live = orders.filter((o) => LIVE.has(o.status) && pendingOf(o) > 0);
   // 6 Dec 2026 (in-depth review): with a position open, only a stop on its CLOSING side is taken as ours by the tag. A stop of
   // ours on the other side (left from before the position reversed) protects nothing and would ENLARGE the position if it
@@ -45,8 +46,8 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
   const wrongSide = sideNow ? live.filter((o) => tag && o.tag === tag && isStop(o) && o.side !== sideNow) : [];
   // an order carrying this position's tag is ours even if the answer to placing it never arrived
   for (const o of live) if (tag && o.tag === tag && isStop(o) && !mem.ours.includes(o.id) && (!sideNow || o.side === sideNow)) mem.ours.push(o.id);
-  const ours = (o) => mem.ours.includes(o.id);
-  const known = (o) => ours(o) || mem.adopted.includes(o.id);
+  const ours = (/** @type {Shape} */ o) => mem.ours.includes(o.id);
+  const known = (/** @type {Shape} */ o) => ours(o) || mem.adopted.includes(o.id);
 
   // 1. no position: nothing of what guarded it may stay
   if (!pos || !pos.quantity) {
@@ -62,7 +63,7 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
   const mine = waiting.filter(ours);
   const theirs = waiting.filter((o) => !ours(o));
   const covered = waiting.reduce((a, o) => a + pendingOf(o), 0);
-  const nearest = (list) => (list.length ? list.reduce((a, o) => (closeSide === "SELL" ? Math.max(a, o.trigger) : Math.min(a, o.trigger)), closeSide === "SELL" ? -Infinity : Infinity) : null);
+  const nearest = (/** @type {Shape[]} */ list) => (list.length ? list.reduce((a, o) => (closeSide === "SELL" ? Math.max(a, o.trigger) : Math.min(a, o.trigger)), closeSide === "SELL" ? -Infinity : Infinity) : null);
   const cover = { qty, covered: Math.min(covered, qty), stop: nearest(waiting), by: mine.length && theirs.length ? "both" : mine.length ? "ours" : theirs.length ? "yours" : "none" };
   const tail = wrongSide.map((o) => ({ kind: "cancel", wrongSide: true, id: o.id, variety: o.variety || "regular", why: "a stop of ours on the wrong side of the position (left from before it reversed): it would enlarge the position if it fired" }));
   const done = () => ({ actions: tail.length ? actions.concat(tail) : actions, mem, cover });
@@ -171,7 +172,7 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
 }
 
 /** What the memory looks like after an action was carried out (ok) or refused (not ok). Pure. */
-function settle(mem, action, { ok, orderId = "", now, backoffMs = [250, 500, 1000, 2000, 4000] } = {}) {
+function settle(/** @type {Mem} */ mem, /** @type {Action} */ action, /** @type {{ ok: boolean, orderId?: string, now: number, backoffMs?: number[] }} */ { ok, orderId = "", now, backoffMs = [250, 500, 1000, 2000, 4000] } = {}) {
   const m = { ...newMemory(), ...mem, ours: [...(mem.ours || [])], mods: { ...(mem.mods || {}) }, sentAt: { ...(mem.sentAt || {}) } };
   if (!ok) {
     if (action.kind === "place" || (action.kind === "modify" && action.quantity)) {
@@ -191,13 +192,14 @@ function settle(mem, action, { ok, orderId = "", now, backoffMs = [250, 500, 100
 
 /**
  * The same question for a position that may be carried overnight, whose stop is a GTT.
- * @param a { pos, gtts: [{ id, status, exchange, symbol, side, quantity, trigger, price }], want: { trigger, price, ok, why } | null,
+ * @param a - { pos, gtts: [{ id, status, exchange, symbol, side, quantity, trigger, price }], want: { trigger, price, ok, why } | null,
  *            mem: { gtt: id | null, sentAt, unprotectedSince, failures, retryAt }, cfg, now, last }
+ * @returns {{ actions: Action[], mem: Mem, cover: Cover }}
  */
-function planGtt({ pos, gtts = [], want = null, mem: given = null, cfg: c = {}, now }) {
+function planGtt(/** @type {{ pos: Pos | null, gtts?: GttOut[], want?: GttOrderOut | null, mem?: Mem | null, cfg?: Cfg, now: number }} */ { pos, gtts = [], want = null, mem: given = null, cfg: c = {}, now }) {
   const cfg = { ...DEFAULTS, minGapMs: 60000, ...c };
   const mem = { gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0, ...(given || {}) };
-  const actions = [];
+  /** @type {Action[]} */ const actions = [];
   const active = gtts.filter((g) => g.status === "active");
   if (!pos || !pos.quantity) {
     const g = active.find((x) => x.id === mem.gtt);
@@ -253,3 +255,17 @@ function planGtt({ pos, gtts = [], want = null, mem: given = null, cfg: c = {}, 
 }
 
 module.exports = { LIVE, DEFAULTS, newMemory, pendingOf, isStop, plan, settle, planGtt };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../trading/broker").GttOut} GttOut */
+/** @typedef {import("../trading/readcache").CopyRow} CopyRow */
+/** @typedef {import("./venue").GttOrderOut} GttOrderOut */
+/** @typedef {import("./venue").StopOrderOut} StopOrderOut */
+/** @typedef {{ id: string, parentId?: null, exchangeId?: null, status: string, message?: string, variety?: string, exchange?: string, symbol?: string, token?: number, side: string, type: string, product: string, validity?: string, quantity: number, pending: number, filled: number, cancelled?: number, price?: number, trigger: number, average?: number, tag?: string, placedAt?: string | null, exchangeAt?: null, placedBy?: string }} Shape */
+/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number }} Pos */
+/** @typedef {{ ours?: string[], adopted?: string[], mods?: Record<string, number>, sentAt: number | Record<string, number>, triggeredAt?: Record<string, number>, unprotectedSince: number | null, failures: number, retryAt: number, unsure?: Unsure | null, gtt?: number | null }} Mem */
+/** @typedef {{ at: number, clearAt: number, quantity: number, trigger: number, side?: string }} Unsure */
+/** @typedef {{ unprotectedSecs?: number, stuckSecs?: number, minImproveTicks?: number, minImprovePct?: number, minGapMs: number, tick: number, slice: number }} Cfg */
+/** @typedef {{ pos: Pos | null, orders?: CopyRow[], want?: StopOrderOut | null, mem?: Mem | null, tag?: string, cfg?: Cfg, now: number }} PlanArgs */
+/** @typedef {{ kind: string, quantity?: number, side?: string, type?: string, trigger?: number, price?: number | null, why?: string, id?: string | number, variety?: string, critical?: boolean, level?: string, title?: string, text?: string, key?: string, wrongSide?: boolean }} Action */
+/** @typedef {{ qty: number, covered: number, stop: number | null, by: string, leaving?: number }} Cover */

@@ -60,21 +60,21 @@ const STRIKE_WINDOW_MS = 15 * 60 * 1000;
 const STRIKE_BLOCK_MS = 30 * 60 * 1000; // …for this long
 const NOT_AUTHORIZED = "You are not authorized to enter this space. Please do not try to sign in: this is the personal space of Vinay Kumar Tiwari, open only to the email addresses he has allowed.";
 
-const sha = (x) => crypto.createHash("sha256").update(String(x)).digest("hex");
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const maskEmail = (e) => {
+const sha = (/** @type {unknown} */ x) => crypto.createHash("sha256").update(String(x)).digest("hex");
+const esc = (/** @type {unknown} */ s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const maskEmail = (/** @type {unknown} */ e) => {
   const [l, d] = String(e).split("@");
   return `${l.slice(0, 1)}${"•".repeat(Math.max(2, Math.min(6, l.length - 1)))}@${d}`;
 };
 
 /** The three switches, with "on" as the default for anything never set. */
-function toggles(store) {
+function toggles(/** @type {Store} */ store) {
   const s = (store.data.settings && store.data.settings.signIn) || {};
   return { google: s.google !== false, password: s.password !== false, code: s.code !== false };
 }
 
 /** A small, plain message: text for every client and a simple card for those that show HTML. */
-function message({ title, lines, button, fine }) {
+function message(/** @type {{ title: string, lines: unknown, button: unknown, fine: unknown }} */ { title, lines, button, fine }) {
   const text = [title, "", ...lines, ...(button ? ["", `${button.label}: ${button.url}`] : []), "", fine || "", "", `— ${BRAND.name}`].join("\n").replace(/\n{3,}/g, "\n\n");
   const html = `<!doctype html><html><body style="margin:0;background:#f3f5f8;padding:24px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#17212b">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
@@ -90,9 +90,9 @@ ${fine ? `<tr><td style="font-size:12px;line-height:1.5;color:#6a7b8e;border-top
 }
 
 /**
- * @returns { methods() } — what is open for sign-in right now: { google, password, code }
+ * Returns { methods() } — what is open for sign-in right now: { google, password, code }
  */
-function mountEmailAuth(app, ctx) {
+function mountEmailAuth(/** @type {Application} */ app, /** @type {Ctx} */ ctx) {
   const { store, mailer, sessionKey, limiter, requireAdmin, requireSuper, identify, startSession, trustedOrigin, audit, googleReady } = ctx;
   const now = ctx.now || (() => Date.now());
   const log = ctx.log || console;
@@ -103,35 +103,35 @@ function mountEmailAuth(app, ctx) {
     return { google: t.google && Boolean(googleReady()), password: t.password, code: t.code && mailer.configured() };
   };
 
-  const record = (id) => (id ? store.data.users[id.email] || null : null);
-  const touch = (id, fn) =>
+  const record = (/** @type {{ email: string }} */ id) => (id ? store.data.users[id.email] || null : null);
+  const touch = (/** @type {{ email: string, role: string, owner: boolean }} */ id, /** @type {(x: Record<string, never>) => number} */ fn) =>
     store.update((d) => {
       if (!d.users[id.email]) d.users[id.email] = {};
       fn(d.users[id.email], d);
     });
-  const bad = (res, status, error, message2, extra) => res.status(status).json({ error, message: message2, ...(extra || {}) });
+  const bad = /** @param {Response2} res @param {number} status @param {string} error @param {string} message2 @param {unknown} [extra] */ (res, status, error, message2, extra) => res.status(status).json({ error, message: message2, ...(extra || {}) });
   // only text is an answer: an object in its place (its own toString could throw) counts as nothing typed
-  const typed = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "").trim().slice(0, 254);
+  const typed = (/** @type {unknown} */ v) => (typeof v === "string" || typeof v === "number" ? String(v) : "").trim().slice(0, 254);
 
   /* ------------------------------------------------ wrong tries and the lock */
-  const memFails = new Map(); // for addresses that are not on the list: kept only in memory
-  const visitorFails = new Map(); // `${address}|${visitor}` → { n, first, until } (memory; a restart forgets, the address lock stays)
-  const visitorOf = (req) => addressKey((req && (req.ip || (req.socket && req.socket.remoteAddress))) || "?").slice(0, 64);
-  const failsOf = (canon, id) => (id ? (record(id) || {}).fails || null : memFails.get(canon) || null);
-  const left = (f) => (f && f.until > now() ? f.until - now() : 0);
+  /** @type {Map<string, unknown>} */ const memFails = new Map(); // for addresses that are not on the list: kept only in memory
+  /** @type {Map<string, unknown>} */ const visitorFails = new Map(); // `${address}|${visitor}` → { n, first, until } (memory; a restart forgets, the address lock stays)
+  const visitorOf = (/** @type {Req} */ req) => addressKey((req && (req.ip || (req.socket && req.socket.remoteAddress))) || "?").slice(0, 64);
+  const failsOf = (/** @type {string} */ canon, /** @type {{ email: string }} */ id) => (id ? record(id)?.fails || null : memFails.get(canon) || null);
+  const left = (/** @type {null} */ f) => (f && f.until > now() ? f.until - now() : 0);
   /** How long this address is locked: for one visitor (`who`), or — without `who` — for anyone (the admin page's "locked"). */
-  const lockLeft = (canon, id, who) => {
+  const lockLeft = /** @param {string} canon @param {{ email: string }} id @param {string} [who] */ (canon, id, who) => {
     let ms = left(failsOf(canon, id));
     if (who) ms = Math.max(ms, left(visitorFails.get(`${canon}|${who}`)));
     else for (const [k, f] of visitorFails) if (k.startsWith(`${canon}|`)) ms = Math.max(ms, left(f));
     return ms;
   };
-  const bump = (f, t, max) => {
+  const bump = (/** @type {unknown} */ f, /** @type {unknown} */ t, /** @type {number} */ max) => {
     let g = f || { n: 0, first: t, until: 0 };
     if (t - g.first > FAIL_WINDOW_MS || (g.until && g.until <= t)) g = { n: 0, first: t, until: 0 };
     return { n: g.n + 1, first: g.first, until: g.n + 1 >= max ? t + LOCK_MS : 0 };
   };
-  function recordFail(canon, id, who) {
+  function recordFail(/** @type {unknown} */ canon, /** @type {string} */ id, /** @type {string} */ who) {
     const t = now();
     // the address as a whole: a listed one only after many wrong tries from everyone; an unlisted one as before
     const f = bump(failsOf(canon, id), t, id && who ? MAX_FAILS_ALL : MAX_FAILS);
@@ -148,7 +148,7 @@ function mountEmailAuth(app, ctx) {
     if (visitorFails.size > 20000) visitorFails.delete(visitorFails.keys().next().value);
     return { n: Math.max(f.n, v.n), until: Math.max(f.until || 0, v.until || 0) };
   }
-  function clearFails(canon, id, who) {
+  function clearFails(/** @type {unknown} */ canon, /** @type {string} */ id, /** @type {string} */ who) {
     if (id) {
       const u = record(id);
       if (u && u.fails && !who) touch(id, (x) => delete x.fails);
@@ -156,7 +156,7 @@ function mountEmailAuth(app, ctx) {
     if (who) visitorFails.delete(`${canon}|${who}`);
     else for (const k of [...visitorFails.keys()]) if (k.startsWith(`${canon}|`)) visitorFails.delete(k);
   }
-  const lockedReply = (res, canon, id, req, method) => {
+  const lockedReply = (/** @type {Response2} */ res, /** @type {unknown} */ canon, /** @type {string} */ id, /** @type {Req} */ req, /** @type {string} */ method) => {
     const ms = lockLeft(canon, id, visitorOf(req));
     audit(req, "locked", canon, { method });
     res.set("Retry-After", String(Math.ceil(ms / 1000)));
@@ -164,10 +164,10 @@ function mountEmailAuth(app, ctx) {
   };
 
   /* ------------------------------------------------ unlisted addresses: refused, counted, shut out */
-  const strikes = new Map(); // visitor address -> { n, first, until }
-  const visitor = (req) => (req && req.ip ? addressKey(req.ip) : "unknown");
+  /** @type {Map<string, unknown>} */ const strikes = new Map(); // visitor address -> { n, first, until }
+  const visitor = (/** @type {Req} */ req) => (req && req.ip ? addressKey(req.ip) : "unknown");
   /** Is this visitor shut out for too many refusals? Answers at once, with the same warning, and says for how long. */
-  const shutOut = (req, res) => {
+  const shutOut = (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     const f = strikes.get(visitor(req));
     if (!f || !f.until || f.until <= now()) return false;
     const mins = Math.max(1, Math.ceil((f.until - now()) / 60000));
@@ -177,9 +177,9 @@ function mountEmailAuth(app, ctx) {
   };
   // an unlisted address: refused, or — once its visitor has been shut out — turned away at once. A listed address is NEVER held up by this:
   // the pause is only for addresses that are not on the list (the owner's instruction, 22 Nov 2026)
-  const deny = (req, res, canon, method) => (shutOut(req, res) ? undefined : refuse(req, res, canon, method));
+  const deny = (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {unknown} */ canon, /** @type {string} */ method) => (shutOut(req, res) ? undefined : refuse(req, res, canon, method));
   /** The one refusal for an address that is not on the list. Nothing is sent to it and nothing is made for it. */
-  const refuse = (req, res, canon, method) => {
+  const refuse = (/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {unknown} */ canon, /** @type {string} */ method) => {
     const t = now();
     const key = visitor(req);
     let f = strikes.get(key) || { n: 0, first: t, until: 0, tried: [] };
@@ -196,7 +196,7 @@ function mountEmailAuth(app, ctx) {
     return bad(res, 403, "not_authorized", NOT_AUTHORIZED, f.until ? { blocked: true, retryAfter: Math.ceil(STRIKE_BLOCK_MS / 1000) } : undefined);
   };
   // the owner is told, once per shut-out, when a visitor keeps trying addresses that are not on the list (only when mail is set up)
-  function alertOwner(req, f) {
+  function alertOwner(/** @type {Req} */ req, /** @type {unknown} */ f) {
     if (!mailer.configured() || !mayMail("owner-alert")) return;
     const m = message({
       title: "Someone keeps trying to get into your private room",
@@ -213,8 +213,8 @@ function mountEmailAuth(app, ctx) {
   const STRIKE_BLOCK_MINUTES = () => STRIKE_BLOCK_MS / 60000;
 
   /* ------------------------------------------------ sending links and codes */
-  const sent = new Map(); // canonical address -> [timestamps]
-  function mayMail(canon) {
+  /** @type {Map<string, unknown>} */ const sent = new Map(); // canonical address -> [timestamps]
+  function mayMail(/** @type {unknown} */ canon) {
     const t = now();
     const list = (sent.get(canon) || []).filter((x) => t - x < 3600000);
     if (list.length && t - list[list.length - 1] < RESEND_MS) return false;
@@ -226,7 +226,7 @@ function mountEmailAuth(app, ctx) {
   }
 
   /** Make a one-time link for a listed person and mail it. Rejects with MailError. */
-  async function sendLink(req, id, { invite = false, by = "" } = {}) {
+  async function sendLink(/** @type {Req} */ req, /** @type {string} */ id, /** @type {{ invite?: unknown, by?: string }} */ { invite = false, by = "" } = {}) {
     const base = trustedOrigin(req);
     if (!base) throw new MailError("The site address for links is not set yet. Set it in Email & sign-in first.", "no_origin");
     const jti = randomToken(16);
@@ -236,7 +236,7 @@ function mountEmailAuth(app, ctx) {
     });
     const token = sign({ typ: "pw", e: id.email, j: jti }, linkKey, invite ? INVITE_TTL : LINK_TTL);
     const url = `${base}${ADMIN_BASE}/reset?token=${encodeURIComponent(token)}`;
-    const has = Boolean((record(id) || {}).passwordHash);
+    const has = Boolean(record(id)?.passwordHash);
     const hours = invite ? "3 days" : "1 hour";
     const m = invite
       ? message({
@@ -254,13 +254,13 @@ function mountEmailAuth(app, ctx) {
     await mailer.send({ to: id.email, subject: invite ? `Your access to ${BRAND.name}` : has ? `Reset your ${BRAND.name} password` : `Choose your ${BRAND.name} password`, ...m });
   }
 
-  const fire = (promise, what) =>
+  const fire = (/** @type {unknown} */ promise, /** @type {string} */ what) =>
     promise.catch((err) => log.warn(`[auth] ${what} not sent: ${String((err && err.message) || err).slice(0, 160)}`));
 
   /* ------------------------------------------------ the security gate: a picture, a proof of work, a flood guard (server/captcha.js) */
   // ctx.captcha === false switches it off (the tests of the routes below); otherwise it is always on
   const cap = ctx.captcha === false ? null : ctx.captcha instanceof Captcha ? ctx.captcha : new Captcha({ key: sessionKey });
-  const perVisitor = (max, mins) => limiter(max, mins * 60 * 1000);
+  const perVisitor = (/** @type {number} */ max, /** @type {number} */ mins) => limiter(max, mins * 60 * 1000);
   // ONE ceiling over every visitor together: past it, a sign-in request is turned away for almost nothing (before any password
   // hashing, any mail, any record) with "wait a few seconds", so a flood cannot take the server down
   app.use(["/api/auth/email", "/api/auth/captcha", "/api/auth/gate"], (req, res, next) => {
@@ -270,16 +270,16 @@ function mountEmailAuth(app, ctx) {
     return bad(res, 503, "busy", "The sign-in is very busy just now. Please wait a few seconds and try again.", { retryAfter: wait });
   });
   /** Every email sign-in route asks for the pass first. True when it has answered (no pass): the caller returns. */
-  const needGate = (req, res) => {
-    if (!cap || cap.checkGate((req.body || {}).gate, visitor(req))) return false;
+  const needGate = (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+    if (!cap || cap.checkGate(req.body?.gate, visitor(req))) return false;
     bad(res, 403, "gate_required", "Please complete the security check first.");
     return true;
   };
-  const challengeFor = (req) => {
+  const challengeFor = (/** @type {Req} */ req) => {
     const f = strikes.get(visitor(req));
     return cap.issue(visitor(req), { extra: f && f.n ? Math.min(4, f.n) : 0 }); // a visitor who has been refused works a little harder
   };
-  const WHY = {
+  /** @type {Record<string, string>} */ const WHY = {
     wrong: "That is not what the picture shows. Here is a new one — please try again.",
     work: "The check could not be finished. Here is a new picture — please try again.",
     used: "That picture was already used. Here is a new one.",
@@ -291,11 +291,11 @@ function mountEmailAuth(app, ctx) {
     if (!cap) return res.json({ off: true });
     res.json(challengeFor(req));
   });
-  const captchaNoted = new Map();
+  /** @type {Map<string, unknown>} */ const captchaNoted = new Map();
   app.post("/api/auth/gate", perVisitor(30, 10), (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!cap) return res.json({ ok: true, off: true });
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const r = cap.solve({ token: b.token, answer: b.answer, nonce: b.nonce }, visitor(req));
     if (r.ok) return res.json({ ok: true, gate: r.gate, expiresIn: r.expiresIn });
     // 28 Dec 2026: at most three lines in the trail per visitor per ten minutes — a stranger sending wrong answers by the
@@ -316,18 +316,18 @@ function mountEmailAuth(app, ctx) {
   // field and the reset / code options. An unlisted address gets the refusal and nothing else.
   app.post("/api/auth/email/check", perVisitor(12, 15), (req, res) => {
     if (needGate(req, res)) return;
-    const email = typed((req.body || {}).email);
+    const email = typed(req.body?.email);
     if (!EMAIL_RE.test(email)) return bad(res, 400, "invalid", "Enter a valid email address.");
     const canon = canonicalEmail(email);
     const id = identify(email);
     if (!id) return deny(req, res, canon, "check");
     const m = methods();
-    res.json({ ok: true, email: id.email, hasPassword: Boolean((record(id) || {}).passwordHash), can: { password: m.password, code: m.code, link: mailer.configured() } });
+    res.json({ ok: true, email: id.email, hasPassword: Boolean(record(id)?.passwordHash), can: { password: m.password, code: m.code, link: mailer.configured() } });
   });
 
   app.post("/api/auth/email/login", perVisitor(20, 15), async (req, res) => {
     if (needGate(req, res)) return;
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const email = typed(b.email);
     const password = typeof b.password === "string" ? b.password.slice(0, 256) : "";
     if (!EMAIL_RE.test(email) || !password) return bad(res, 400, "invalid", "Enter your email address and password.");
@@ -358,7 +358,7 @@ function mountEmailAuth(app, ctx) {
   // "Email me a link" — to choose a password the first time, or to reset a forgotten one
   app.post("/api/auth/email/link", perVisitor(10, 15), async (req, res) => {
     if (needGate(req, res)) return;
-    const email = typed((req.body || {}).email);
+    const email = typed(req.body?.email);
     if (!EMAIL_RE.test(email)) return bad(res, 400, "invalid", "Enter a valid email address.");
     const canon = canonicalEmail(email);
     const id = identify(email);
@@ -374,7 +374,7 @@ function mountEmailAuth(app, ctx) {
   // Sign up: ask for access (or, if already allowed, get the link to choose a password)
   app.post("/api/auth/email/signup", perVisitor(8, 60), async (req, res) => {
     if (needGate(req, res)) return;
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const email = typed(b.email);
     const name = typed(b.name).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
     const note = typed(b.note).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
@@ -415,12 +415,12 @@ function mountEmailAuth(app, ctx) {
   });
 
   app.post("/api/auth/email/token", perVisitor(30, 15), (req, res) => {
-    const t = checkLink((req.body || {}).token);
+    const t = checkLink(req.body?.token);
     if (!t) return bad(res, 400, "expired", "This link has expired or has already been used. Ask for a new one.");
     res.json({ ok: true, email: maskEmail(t.id.email), hasPassword: Boolean(t.rec.passwordHash), name: t.rec.name || "" });
   });
 
-  function checkLink(token) {
+  function checkLink(/** @type {unknown} */ token) {
     const p = verify(typeof token === "string" ? token : "", linkKey);
     if (!p || p.typ !== "pw" || !p.e || !p.j) return null;
     const id = identify(p.e); // taken off the list since? then the link is dead
@@ -430,7 +430,7 @@ function mountEmailAuth(app, ctx) {
   }
 
   app.post("/api/auth/email/password", perVisitor(15, 15), async (req, res) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const t = checkLink(b.token);
     if (!t) return bad(res, 400, "expired", "This link has expired or has already been used. Ask for a new one.");
     const password = typeof b.password === "string" ? b.password : "";
@@ -455,7 +455,7 @@ function mountEmailAuth(app, ctx) {
     res.json({ ok: true });
   });
 
-  async function noticePasswordChanged(id) {
+  async function noticePasswordChanged(/** @type {string} */ id) {
     if (!mailer.configured()) return;
     const m = message({
       title: "Your password was changed",
@@ -466,11 +466,11 @@ function mountEmailAuth(app, ctx) {
   }
 
   // a code by email, instead of a password
-  const codeMac = (id, code) => crypto.createHmac("sha256", linkKey).update(`${id.email}:${code}`).digest("hex");
+  const codeMac = (/** @type {string} */ id, /** @type {string} */ code) => crypto.createHmac("sha256", linkKey).update(`${id.email}:${code}`).digest("hex");
 
   app.post("/api/auth/email/code", perVisitor(10, 15), async (req, res) => {
     if (needGate(req, res)) return;
-    const email = typed((req.body || {}).email);
+    const email = typed(req.body?.email);
     if (!EMAIL_RE.test(email)) return bad(res, 400, "invalid", "Enter a valid email address.");
     const canon = canonicalEmail(email);
     const id = identify(email);
@@ -492,7 +492,7 @@ function mountEmailAuth(app, ctx) {
 
   app.post("/api/auth/email/code/verify", perVisitor(30, 15), async (req, res) => {
     if (needGate(req, res)) return;
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const email = typed(b.email);
     const code = typed(b.code).replace(/\s+/g, "");
     if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) return bad(res, 400, "invalid", "Enter the email address and the 6-digit code.");
@@ -538,7 +538,7 @@ function mountEmailAuth(app, ctx) {
       lastLogin: u.lastLogin || null,
       methods: methods(),
       canSetPasswordDirectly: !mailer.configured(),
-      activity: (store.data.audit || []).filter((a) => canonicalEmail(a.email) === canonicalEmail(id.email)).slice(-12).reverse(),
+      activity: (store.data.audit || []).filter((/** @type {number} */ a) => canonicalEmail(a.email) === canonicalEmail(id.email)).slice(-12).reverse(),
     });
   });
 
@@ -555,7 +555,7 @@ function mountEmailAuth(app, ctx) {
   });
 
   app.post("/api/auth/password/change", requireAdmin, perVisitor(10, 15), async (req, res) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const id = identify(req.user.email);
     const u = record(id) || {};
     if (!methods().password) return bad(res, 403, "disabled", "Signing in with a password is turned off.");
@@ -597,7 +597,7 @@ function mountEmailAuth(app, ctx) {
   });
 
   /* ------------------------------------------------ routes: the superadmin */
-  const view = (req) => {
+  const view = (/** @type {Req} */ req) => {
     const c = mailer.config();
     const origin = trustedOrigin(req);
     return {
@@ -614,7 +614,7 @@ function mountEmailAuth(app, ctx) {
   app.get("/api/admin/settings/email", requireSuper, (req, res) => res.json(view(req)));
 
   app.put("/api/admin/settings/email", requireSuper, (req, res) => {
-    const b = req.body || {};
+    /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     // The mail server and the site address carry EVERY sign-in code and reset link — the owner's too. Whoever controls them could
     // receive the owner's code and sign in as the owner, so only the owner may change them (security review, 23 Nov 2026). A
     // superadmin still sees the settings and can send the test message.
@@ -643,7 +643,7 @@ function mountEmailAuth(app, ctx) {
       if (!["starttls", "ssl", "none"].includes(security)) return bad(res, 400, "invalid", "Choose STARTTLS, SSL or none for the connection.");
       if (!EMAIL_RE.test(fromEmail)) return bad(res, 400, "invalid", "Enter the address mail is sent from.");
       if (pass.length > 256 || /[\u0000-\u001f\u007f]/.test(pass)) return bad(res, 400, "invalid", "That password cannot be used.");
-      const had = Boolean(mailer.config().pass) && Boolean((store.data.settings.smtp || {}).host);
+      const had = Boolean(mailer.config().pass) && Boolean(store.data.settings.smtp?.host);
       if (user && !pass && !had) return bad(res, 400, "invalid", "Enter the password for that user name.");
       smtp = { host, port, security, user, fromEmail, fromName, pass };
     }
@@ -672,7 +672,7 @@ function mountEmailAuth(app, ctx) {
       d.settings.publicUrl = publicUrl;
       if (clearSmtp) delete d.settings.smtp;
       else if (smtp) {
-        const old = d.settings.smtp || {};
+        /** @type {Partial<NonNullable<typeof d.settings.smtp>>} */ const old = d.settings.smtp || {};
         const { pass, ...rest } = smtp;
         d.settings.smtp = { ...rest, passEnc: pass ? ctx.encrypt(pass) : rest.user ? old.passEnc || "" : "" };
       }
@@ -688,7 +688,7 @@ function mountEmailAuth(app, ctx) {
   });
 
   app.post("/api/admin/settings/email/test", requireSuper, limiter(8, 10 * 60 * 1000), async (req, res) => {
-    const to = typed((req.body || {}).to) || req.user.email;
+    const to = typed(req.body?.to) || req.user.email;
     if (!identify(to)) return bad(res, 400, "invalid", "A test goes only to someone who has access here.");
     if (!mailer.configured()) return bad(res, 400, "email_off", "Save the mail server settings first.");
     try {
@@ -758,7 +758,7 @@ function mountEmailAuth(app, ctx) {
     res.json({ ok: true, requests: requestRows() });
   });
 
-  const person = (req, res) => {
+  const person = (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     const id = identify(String(req.params.email || ""));
     if (!id) {
       bad(res, 404, "not_found", "No such person.");
@@ -809,10 +809,23 @@ function mountEmailAuth(app, ctx) {
     methods,
     captchaOn: () => Boolean(cap), // the sign-in page shows the security check only when this is on
     toggles: () => toggles(store),
-    sendInvite: (req, id, by) => sendLink(req, id, { invite: true, by }),
-    isLocked: (id) => lockLeft(canonicalEmail(id.email), id) > 0,
+    sendInvite: (/** @type {Req} */ req, /** @type {string} */ id, /** @type {string} */ by) => sendLink(req, id, { invite: true, by }),
+    isLocked: (/** @type {{ email: string }} */ id) => lockLeft(canonicalEmail(id.email), id) > 0,
     maskEmail,
   };
 }
 
 module.exports = { mountEmailAuth, toggles, message };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./mailer").Mailer>} Mailer */
+/** @typedef {InstanceType<typeof import("./store").Store>} Store */
+/** @typedef {import("./types/http").Guard} Guard */
+/** @typedef {import("./types/http").Limiter} Limiter */
+/** @typedef {import("./types/http").Log} Log */
+/** @typedef {import("./types/http").Req} Req */
+/** @typedef {import("express").Application} Application */
+/** @typedef {import("express").Response} Response2 */
+/** @typedef {{ captcha: undefined, store: Store, mailer: Mailer, sessionKey: Buffer, limiter: Limiter, requireAdmin: Guard, requireSuper: Guard, identify: (email: string) => { email: string, role: string, owner: boolean } | null, startSession: (req: Req, res: Response2, id: { email: string, role: string, owner: boolean }, o3?: O3) => void, trustedOrigin: (req: Req, o1?: { owner: boolean }) => string, audit: (req: Req, type: string, email: string, extra?: Extra) => void, googleReady: () => boolean, encrypt: (t: unknown) => unknown, envMailReady: () => unknown, envOrigin: boolean, now: () => number, log: Log }} Ctx */
+/** @typedef {{ method: string, remember: boolean, quiet: boolean, name: string, picture: string }} O3 */
+/** @typedef {{ method?: string, by?: string, known?: boolean, what?: string }} Extra */

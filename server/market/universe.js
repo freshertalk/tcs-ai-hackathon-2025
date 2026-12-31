@@ -22,23 +22,20 @@ const I = require("./indicators");
 const { sectorOf } = require("./sectors");
 const NH = require("./nse-holidays");
 
-const num = I.isNum;
+const { num, r2, r1, istDate } = require("../figures");
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
 const KEEP = 260; // closes kept per stock: about a year
 const HISTORY_DAYS = 420; // calendar days asked for → roughly 285 sessions
 const BATCH = 400; // instruments per quote request: the API allows 500, this keeps the request line comfortably short
 const MAX_ROWS = 600;
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
 // "-BE", "-SM", "-GS", "-N1" … are other series, bonds and gilts; "BAJAJ-AUTO" is a company.
 const OTHER_SERIES = /-[A-Z0-9]{2}$/;
-const isFund = (symbol, name) => /ETF|BEES$|^LIQUID/i.test(symbol) || /\bETF\b|EXCHANGE TRADED|\bBEES\b|\bLIQUID\b/i.test(name || "");
+const isFund = (/** @type {string} */ symbol, /** @type {string} */ name) => /ETF|BEES$|^LIQUID/i.test(symbol) || /\bETF\b|EXCHANGE TRADED|\bBEES\b|\bLIQUID\b/i.test(name || "");
 
 /** Which instruments are in the screener: NSE cash equities, main series only. */
-function membersOf(instruments) {
+function membersOf(/** @type {Instrument[]} */ instruments) {
   return instruments
     .filter((it) => it.k === "EQ" && it.s && !OTHER_SERIES.test(it.s))
     .map((it) => ({ s: it.s, n: it.n || "", t: it.t, fund: isFund(it.s, it.n) }));
@@ -51,6 +48,9 @@ function membersOf(instruments) {
  *   after  true when a session after d0 has begun (so a live price is a new session's price)
  * The Nifty quote's previous close is matched to a bar by value; that is what tells
  * a pre-open morning (previous close = yesterday, nothing traded yet) from a trading day.
+ * @param {DayBar[]} candles
+ * @param {NiftyQuote | undefined} niftyQuote
+ * @param {string} today
  */
 function calendarFrom(candles, niftyQuote, today) {
   const dates = candles.map((c) => c.t);
@@ -71,11 +71,12 @@ function calendarFrom(candles, niftyQuote, today) {
 
 /**
  * Bring one stored series to "the close of d0", and say whether the live price is a new bar.
- * @param rec { d: date of the last stored close, c: [closes] }
- * @param q   { last, prevClose, time }
- * @returns { base, live, rolled } or { stale: reason }
+ * @param rec - { d: date of the last stored close, c: [closes] }
+ * @param q - { last, prevClose, time }
+ * Returns { base, live, rolled } or { stale: reason }
+ * @returns {ResolveSeriesResult}
  */
-function resolveSeries(rec, q, cal) {
+function resolveSeries(/** @type {PackOut} */ rec, /** @type {NiftyQuote} */ q, /** @type {CalendarFromOut} */ cal) {
   let base = rec.c;
   let d = rec.d;
   let rolled = false;
@@ -106,8 +107,11 @@ function resolveSeries(rec, q, cal) {
   return { base, live: Boolean(traded), rolled };
 }
 
-/** RSI now (with the live price as the newest bar) and at the previous close. */
-function rsiNow(base, last, live, period) {
+/**
+ * RSI now (with the live price as the newest bar) and at the previous close.
+ * @returns {{ now: number, prev: number | null } | null}
+ */
+function rsiNow(/** @type {number[]} */ base, /** @type {number} */ last, /** @type {boolean} */ live, /** @type {number} */ period) {
   const series = live ? [...base, last] : base;
   if (series.length <= period + 1) return null;
   const arr = I.rsi(series, period);
@@ -117,7 +121,7 @@ function rsiNow(base, last, live, period) {
 }
 
 /** The last session whose daily bar is finished: today from 4 PM on a trading day, else the trading day before. */
-function lastFinished(now) {
+function lastFinished(/** @type {number} */ now) {
   const today = istDate(now);
   const t = new Date(now + IST);
   return NH.isTradingDay(today) && t.getUTCHours() >= 16 ? today : NH.prevTradingDay(today);
@@ -125,11 +129,11 @@ function lastFinished(now) {
 
 class Universe {
   /** @param market the MarketService: instruments, quotes, history and the clock all come from it */
-  constructor({ dir, market }) {
+  constructor(/** @type {{ dir: string, market: MarketService }} */ { dir, market }) {
     this.file = path.join(dir, "universe.json");
     this.market = market;
     this.data = null;
-    this.job = { running: false, done: 0, total: 0, failed: 0, error: "", startedAt: null, finishedAt: null };
+    /** @type {JobState} */ this.job = { running: false, done: 0, total: 0, failed: 0, error: "", startedAt: null, finishedAt: null };
     this._quotes = null;
     this._healing = false;
   }
@@ -156,7 +160,7 @@ class Universe {
     const d = this._load();
     const recs = Object.values(d.symbols);
     // the date most series end on
-    const counts = new Map();
+    /** @type {Map<string, number>} */ const counts = new Map();
     recs.forEach((r) => counts.set(r.d, (counts.get(r.d) || 0) + 1));
     const through = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
     const j = this.job;
@@ -173,7 +177,7 @@ class Universe {
     };
   }
 
-  async _history(token) {
+  async _history(/** @type {number} */ token) {
     const now = this.market.now();
     // a rate-limit answer is retried after a pause; anything else is the caller's to handle
     for (let attempt = 0; ; attempt += 1) {
@@ -187,7 +191,7 @@ class Universe {
   }
 
   /** @returns what is stored of a stock; null when it has too few finished bars for an RSI */
-  _pack(all, m, today) {
+  _pack(/** @type {DayBar[]} */ all, /** @type {Shape} */ m, /** @type {string} */ today) {
     // 30 Dec 2026: only finished bars. A download made while the market traded stored today's bar as it stood (and skipped the stock
     // for the rest of that day), so the next morning a midday price was "yesterday's close".
     const upTo = lastFinished(this.market.now());
@@ -204,13 +208,13 @@ class Universe {
    * index the board offers (the Nifty 500 and the sector indices) — so the RSI search over the
    * Nifty 500 and every board row have their history.
    */
-  _scope(members) {
+  _scope(/** @type {Shape[]} */ members) {
     const set = this.market.indexList ? this.market.indexList.allSymbols() : null;
     return set ? members.filter((m) => set.has(m.s)) : members;
   }
 
   /** Start (or report) the background download. It resumes where an interrupted run stopped. */
-  start({ force = false } = {}) {
+  start(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this.job.running) return this.status();
     if (this.market.mode() !== "kite") throw Object.assign(new Error("Connect Zerodha first: the stock list and prices come from it."), { code: "not_connected", status: 409 });
     this.job = { running: true, done: 0, total: 0, failed: 0, error: "", startedAt: new Date(this.market.now()).toISOString(), finishedAt: null, stop: false };
@@ -227,7 +231,7 @@ class Universe {
     return this.status();
   }
 
-  async _run(force) {
+  async _run(/** @type {boolean} */ force) {
     const d = this._load();
     const members = this._scope(membersOf(await this.market.instruments()));
     const job = this.job;
@@ -237,7 +241,7 @@ class Universe {
     let streak = 0; // requests that failed one after another
     let unread = 0; // stocks Zerodha did not answer for
     let read = 0;
-    const note = (error = "") => (d.last = { at: new Date(this.market.now()).toISOString(), read, unread, error });
+    const note = (/** @type {string} */ error = "") => (d.last = { at: new Date(this.market.now()).toISOString(), read, unread, error });
     for (const m of members) {
       if (job.stop) break;
       const have = d.symbols[m.s];
@@ -283,14 +287,14 @@ class Universe {
   }
 
   /** Quotes for a list of stocks (plus the Nifty and any extra names), in batches, shared for 20 seconds per list. */
-  async _liveQuotes(symbols, extra = []) {
+  async _liveQuotes(/** @type {string[]} */ symbols, /** @type {unknown[]} */ extra = []) {
     const now = this.market.now();
     const keys = [...new Set(["NSE:NIFTY 50", ...extra.map((s) => `NSE:${s}`), ...symbols.map((s) => `NSE:${s}`)])];
     const id = keys.join(",");
     if (!this._quotes || typeof this._quotes.get !== "function") this._quotes = new Map();
     const hit = this._quotes.get(id);
     if (hit && now - hit.at < 20000) return hit.map;
-    const map = {};
+    /** @type {Record<string, NiftyQuote>} */ const map = {};
     for (let i = 0; i < keys.length; i += BATCH) {
       const part = await this.market._call((k) => k.quotes(keys.slice(i, i + BATCH)));
       for (const [k, v] of Object.entries(part)) map[k.replace(/^NSE:/, "")] = v;
@@ -301,7 +305,7 @@ class Universe {
   }
 
   /** Re-download a few series that no longer agree with the exchange. Runs behind the response. */
-  _heal(symbols) {
+  _heal(/** @type {string[]} */ symbols) {
     if (this._healing || this.job.running || symbols.length === 0) return;
     this._healing = true;
     (async () => {
@@ -333,11 +337,12 @@ class Universe {
    * session's figures when it is closed. Works before the history download too (RSI and the
    * 52-week range then read "—").
    * @param live  the market is open now (the caller knows the clock)
+   * @returns {Promise<BoardResult>}
    */
-  async board({ period = 14, live = false, index = "nifty50" } = {}) {
+  async board(/** @type {{ period?: number, live?: boolean, index?: string }} */ { period = 14, live = false, index = "nifty50" } = {}) {
     const d = this._load();
     const lists = this.market.indexList;
-    const names = new Map();
+    /** @type {Map<string, string>} */ const names = new Map();
     let symbols;
     let meta = null;
     if (lists) {
@@ -358,7 +363,7 @@ class Universe {
     } catch (_) {
       cal = null;
     }
-    const rows = [];
+    /** @type {Shape2[]} */ const rows = [];
     let quoted = 0;
     for (const s of symbols) {
       const q = quotes[s];
@@ -409,8 +414,8 @@ class Universe {
         sector: sectorOf(s),
       });
     }
-    const up = rows.filter((r) => r.changePct > 0).length;
-    const down = rows.filter((r) => r.changePct < 0).length;
+    const up = rows.filter((/** @type {Shape2} */ r) => r.changePct > 0).length;
+    const down = rows.filter((/** @type {Shape2} */ r) => r.changePct < 0).length;
     return {
       ready: true,
       at: new Date(this.market.now()).toISOString(),
@@ -419,7 +424,7 @@ class Universe {
       period,
       covered: symbols.length,
       quoted,
-      withRsi: rows.filter((r) => r.rsi !== null).length,
+      withRsi: rows.filter((/** @type {Shape2} */ r) => r.rsi !== null).length,
       breadth: { advances: up, declines: down, unchanged: rows.length - up - down },
       nifty: quotes["NIFTY 50"] ? { last: r2(quotes["NIFTY 50"].last), changePct: r2(quotes["NIFTY 50"].changePct) } : null,
       // the index itself, as the first row of NSE's table
@@ -432,9 +437,10 @@ class Universe {
 
   /**
    * Every stock whose RSI is inside [min, max] right now.
-   * @param opts { min, max, period, minPrice, minTurnover (₹ crore a day, 20-day average), funds }
+   * @param opts - { min, max, period, minPrice, minTurnover (₹ crore a day, 20-day average), funds }
+   * @returns {Promise<ScanResult>}
    */
-  async scan({ min = null, max = null, period = 14, minPrice = 0, minTurnover = 0, funds = false } = {}) {
+  async scan(/** @type {{ min?: number | null, max?: number | null, period?: number, minPrice?: number, minTurnover?: number, funds?: boolean }} */ { min = null, max = null, period = 14, minPrice = 0, minTurnover = 0, funds = false } = {}) {
     const d = this._load();
     const set = this.market.indexList ? this.market.indexList.symbols() : null;
     const all = Object.entries(d.symbols).filter(([s]) => !set || set.has(s));
@@ -445,9 +451,9 @@ class Universe {
     const cal = calendarFrom(nifty.candles, quotes["NIFTY 50"], istDate(this.market.now()));
     if (!cal) throw new Error("The trading calendar could not be read from the Nifty's history.");
 
-    const rows = [];
+    /** @type {Row[]} */ const rows = [];
     const skipped = { noQuote: 0, outOfDate: 0, tooShort: 0 };
-    const mend = [];
+    /** @type {string[]} */ const mend = [];
     let considered = 0;
     let rolled = 0;
     for (const [s, rec] of all) {
@@ -493,7 +499,7 @@ class Universe {
 
     // looking for low readings → lowest first; for high readings → highest first
     const high = min !== null && (max === null || min >= 50);
-    rows.sort((a, b) => (high ? b.rsi - a.rsi : a.rsi - b.rsi));
+    rows.sort((/** @type {number} */ a, b) => (high ? b.rsi - a.rsi : a.rsi - b.rsi));
     return {
       ready: true,
       at: new Date(this.market.now()).toISOString(),
@@ -514,7 +520,7 @@ class Universe {
    * The custom scanner (market/scanner.js): every stock whose daily closes — with today's live price
    * as the newest bar — pass all the conditions.
    */
-  async customScan({ conditions, minTurnover = 0, funds = false } = {}) {
+  async customScan(/** @type {{ conditions: unknown, minTurnover?: unknown, funds?: unknown }} */ { conditions, minTurnover = 0, funds = false } = {}) {
     const S = require("./scanner");
     const conds = S.validate(conditions);
     const d = this._load();
@@ -556,7 +562,7 @@ class Universe {
 }
 
 /** The index's own row: its quote under whichever name Zerodha lists it. */
-function indexRow(meta, quotes) {
+function indexRow(/** @type {unknown} */ meta, /** @type {unknown} */ quotes) {
   const q = meta.kite.map((k) => quotes[k]).find((x) => x && num(x.last) && x.last > 0);
   const base = { id: meta.id, name: meta.name };
   if (!q) return { ...base, available: false };
@@ -564,3 +570,20 @@ function indexRow(meta, quotes) {
 }
 
 module.exports = { Universe, lastFinished, membersOf, calendarFrom, resolveSeries, rsiNow, KEEP };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
+/** @typedef {import("../types/market").DayBar} DayBar */
+/** @typedef {{ s: string, n: string, t: number, k: string, z?: number }} Instrument */
+/** @typedef {{ token: number, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number | null, avgPrice: number | null, buyQty: number | null, sellQty: number | null, upperCircuit: number | null, lowerCircuit: number | null, time: string | null, oi: number | null, oiHigh: null, oiLow: null, depth: { b: number[][], a: number[][] } | null }} NiftyQuote */
+/** @typedef {NonNullable<ReturnType<Universe["_pack"]>>} PackOut */
+/** @typedef {NonNullable<ReturnType<typeof calendarFrom>>} CalendarFromOut */
+/** @typedef {{ s: string, n: string, t: number, fund: boolean }} Shape */
+/** @typedef {{ symbol: string, name: string, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number, vwap: number | null, vsVwapPct: number | null, rsi: number | null, rsiPrev: number | null, turnoverCr: number | null, relTurnover: number | null, high52: number | null, low52: number | null, fromHigh52Pct: number | null, fromLow52Pct: number | null, upperCircuit: number | null, lowerCircuit: number | null, time: string | null, sector: string }} Shape2 */
+/** @typedef {{ running: boolean, done: number, total: number, failed: number, error: string, startedAt: null, finishedAt: string | null }} JobState */
+/** @typedef {{ symbol: string, name: string, last: number, changePct: number, rsi: number, rsiPrev: number, volume: number, avgTurnoverCr: number, fund: boolean }} Row */
+/** @typedef {{ base?: number[], live?: boolean, rolled?: boolean, stale?: string }} ResolveSeriesResult */
+/** @typedef {{ ready: boolean, rows: Shape2[], status: StatusOut, at?: string, live?: boolean, session?: string, period?: number, covered?: number, quoted?: number, withRsi?: number, breadth?: { advances: number, declines: number, unchanged: number }, nifty?: Nifty | null, index?: null, indices?: string[] }} BoardResult */
+/** @typedef {NonNullable<ReturnType<Universe["status"]>>} StatusOut */
+/** @typedef {{ prevClose?: number, last?: number, changePct?: number, daily?: DayBar[], open?: number, high?: number, low?: number, fromOpenPct?: number, dayPosPct?: number }} Nifty */
+/** @typedef {{ ready: boolean, at?: string, period?: number, session?: string, live?: boolean, considered?: number, matched: number, truncated?: boolean, rows: Row[], skipped?: { noQuote: number, outOfDate: number, tooShort: number }, mending?: number, status: StatusOut }} ScanResult */

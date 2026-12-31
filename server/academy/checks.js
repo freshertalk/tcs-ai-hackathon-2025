@@ -12,7 +12,7 @@ const { moduleOf, chapterOf, slugOf } = require("./curriculum");
 
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s)\]}>"']+/gi;
 
-const cleanText = (x, max = 6000) =>
+const cleanText = (/** @type {string} */ x, /** @type {number} */ max = 6000) =>
   String(x === null || x === undefined ? "" : x)
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
@@ -26,7 +26,7 @@ const cleanText = (x, max = 6000) =>
     .trim()
     .slice(0, max);
 
-const arrayOf = (x) => (Array.isArray(x) ? x : []);
+const arrayOf = (/** @type {(string | string[] | XRow)[]} */ x) => (Array.isArray(x) ? x : []);
 
 const PLACEHOLDER = /(lorem ipsum|\bTODO\b|\bTBD\b|\bto be (?:added|written|completed)\b|\[(?:insert|your|add|example|placeholder)[^\]]{0,60}\]|\bas an ai(?: language model)?\b|\bI (?:cannot|can't|am unable to) (?:provide|help|write|generate)\b|\brest of (?:the )?(?:content|answer|sections?)\b|\band so on for the (?:other|remaining)\b|\bsame as above\b)/i;
 
@@ -38,10 +38,10 @@ const DATED = new RegExp(`\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH},?\\s+20\\d\
 const MOVED = /\b(fell|rose|crashed|jumped|gained|lost|closed at|opened at|traded at|touched|plunged|surged|dropped|rallied)\b/i;
 const LIVE = /\b(as of today|currently (?:trading|trades|stands|quotes) at|today'?s (?:price|level|close) (?:is|of)|right now (?:is|stands|trades) at|the latest (?:price|level) (?:is|of))\b/i;
 
-const sentences = (s) => String(s).split(/(?<=[.!?])\s+|\n+/);
+const sentences = (/** @type {string} */ s) => String(s).split(/(?<=[.!?])\s+|\n+/);
 
 /** The honesty rules for one piece of text. @returns a problem, or "" */
-function dishonest(value, { claims = true } = {}) {
+function dishonest(/** @type {string} */ value, /** @type {{ claims?: boolean }} */ { claims = true } = {}) {
   for (const s of sentences(value)) {
     if (claims) {
       const m = s.match(PROMISE);
@@ -57,8 +57,8 @@ const ENDS = /[.!?:;)\]"'”’%…\d]$/;
 
 /** A collector: every piece of prose goes through here and comes back cleaned. */
 function gate() {
-  const problems = [];
-  const fail = (p) => {
+  /** @type {string[]} */ const problems = [];
+  const fail = (/** @type {string} */ p) => {
     if (problems.length < 14) problems.push(p);
   };
   /**
@@ -66,7 +66,7 @@ function gate() {
    * @param whole   prose that must end like a finished sentence (catches cut-off text)
    * @param claims  false for text that is allowed to quote a wrong claim (a myth, a wrong option)
    */
-  const prose = (value, where, { min = 1, max = 6000, whole = false, claims = true } = {}) => {
+  const prose = (/** @type {string} */ value, /** @type {string} */ where, /** @type {{ min?: number, max?: number, whole?: boolean, claims?: boolean }} */ { min = 1, max = 6000, whole = false, claims = true } = {}) => {
     const t = cleanText(value, max);
     if (t.length < min) fail(`${where} is ${t.length ? "too short" : "missing"} (${t.length} characters, at least ${min} needed)`);
     else {
@@ -77,7 +77,7 @@ function gate() {
     }
     return t;
   };
-  const list = (value, where, { min = 1, max = 12, each = 15, claims = true } = {}) => {
+  const list = (/** @type {string[]} */ value, /** @type {string} */ where, /** @type {{ min?: number, max?: number, each?: number, claims?: boolean }} */ { min = 1, max = 12, each = 15, claims = true } = {}) => {
     const items = arrayOf(value).slice(0, max).map((v, i) => prose(v, `${where}[${i + 1}]`, { min: each, max: 1200, claims }));
     if (items.length < min) fail(`${where} needs at least ${min} items, got ${items.length}`);
     return items;
@@ -85,13 +85,13 @@ function gate() {
   return { problems, fail, prose, list };
 }
 
-const chapterNumbers = (moduleId) => moduleOf(moduleId).chapters.map((c) => c.number);
+const chapterNumbers = (/** @type {number} */ moduleId) => moduleOf(moduleId).chapters.map((c) => c.number);
 
 const CHECKS = {
-  lesson(unit, d, g) {
+  lesson(/** @type {UnitsOfChapterRow} */ unit, /** @type {Shape} */ d, /** @type {GateOut} */ g) {
     const c = chapterOf(unit.chapter);
     const thin = c.kind === "scenarios";
-    const out = {
+    /** @type {Shape} */ const out = {
       introduction: g.prose(d.introduction, "introduction", { min: thin ? 150 : 220, whole: true }),
       basics: g.list(d.basics, "basics", { min: 3, max: 10, each: 20 }),
       sections: [],
@@ -100,7 +100,7 @@ const CHECKS = {
     };
     const given = arrayOf(d.sections);
     c.subs.forEach((sub, i) => {
-      const bare = (x) => String((x && x.number) || "").replace(/[^\d.]/g, "").replace(/\.$/, "");
+      const bare = (/** @type {Section} */ x) => String((x && x.number) || "").replace(/[^\d.]/g, "").replace(/\.$/, "");
       const s = given.find((x) => bare(x) === sub.number) || (given.length === c.subs.length && !given.some((x) => c.subs.some((o) => bare(x) === o.number)) ? given[i] : null);
       if (!s) return g.fail(`the section for subchapter ${sub.number} "${sub.title}" is missing`);
       return out.sections.push({
@@ -124,7 +124,7 @@ const CHECKS = {
     return out;
   },
 
-  extras(unit, d, g) {
+  extras(/** @type {UnitsOfChapterRow} */ unit, /** @type {Shape2} */ d, /** @type {GateOut} */ g) {
     const tables = arrayOf(d.tables)
       .slice(0, 4)
       .map((t, i) => {
@@ -160,11 +160,11 @@ const CHECKS = {
     return out;
   },
 
-  terms(unit, d, g) {
+  terms(/** @type {UnitsOfChapterRow} */ unit, /** @type {ReadJsonOut} */ d, /** @type {GateOut} */ g) {
     const given = arrayOf(d.terms);
-    const key = (x) => slugOf(String(x || "").replace(/\([^)]*\)/g, ""));
-    const terms = [];
-    unit.terms.forEach((name) => {
+    const key = (/** @type {string} */ x) => slugOf(String(x || "").replace(/\([^)]*\)/g, ""));
+    /** @type {Term[]} */ const terms = [];
+    unit.terms.forEach((/** @type {string} */ name) => {
       const t = given.find((x) => x && slugOf(x.term || "") === slugOf(name)) || given.find((x) => x && key(x.term) === key(name));
       if (!t) return g.fail(`the card for "${name}" is missing`);
       const card = {
@@ -185,7 +185,7 @@ const CHECKS = {
     return { terms };
   },
 
-  mcq(unit, d, g) {
+  mcq(/** @type {UnitsInRow} */ unit, /** @type {{ questions: Question[] }} */ d, /** @type {GateOut} */ g) {
     const numbers = chapterNumbers(unit.module);
     const given = arrayOf(d.questions);
     if (given.length !== 10) g.fail(`exactly 10 multiple-choice questions are needed, got ${given.length}`);
@@ -205,7 +205,7 @@ const CHECKS = {
     return { questions };
   },
 
-  cases(unit, d, g) {
+  cases(/** @type {UnitsInRow} */ unit, /** @type {{ scenarios: Question[], remember: { term: string, why: string }[] }} */ d, /** @type {GateOut} */ g) {
     const numbers = chapterNumbers(unit.module);
     const given = arrayOf(d.scenarios);
     if (given.length !== 5) g.fail(`exactly 5 practical scenario questions are needed, got ${given.length}`);
@@ -227,10 +227,10 @@ const CHECKS = {
     return { scenarios, remember };
   },
 
-  scen(unit, d, g) {
+  scen(/** @type {UnitsOfChapterRow} */ unit, /** @type {{ items: Item[] }} */ d, /** @type {GateOut} */ g) {
     const given = arrayOf(d.items);
-    const items = [];
-    unit.items.forEach((want) => {
+    /** @type {Item[]} */ const items = [];
+    unit.items.forEach((/** @type {ChScenario} */ want) => {
       const x = given.find((s) => s && Number(s.n) === want.n);
       if (!x) return g.fail(`the interpretation of scenario ${want.n} is missing`);
       const at = `scenario ${want.n}`;
@@ -254,8 +254,8 @@ const CHECKS = {
   },
 };
 
-/** @returns { ok, problems: string[], data: the cleaned content } */
-function checkUnit(unit, raw) {
+/** Returns { ok, problems: string[], data: the cleaned content } */
+function checkUnit(/** @type {UnitsOfChapterRow | UnitsInRow} */ unit, /** @type {ReadJsonOut} */ raw) {
   const g = gate();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, problems: ["the answer is not a JSON object"], data: null };
   const run = CHECKS[unit.kind];
@@ -265,3 +265,17 @@ function checkUnit(unit, raw) {
 }
 
 module.exports = { checkUnit };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../ai/providers").ReadJsonOut} ReadJsonOut */
+/** @typedef {import("./curriculum").ChScenario} ChScenario */
+/** @typedef {import("./units").UnitsInRow} UnitsInRow */
+/** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
+/** @typedef {{ number?: string, explanation?: string, comparison?: string, why?: string, example?: string, title?: string, story?: string, takeaway?: string, columns?: string[], rows?: string[][], myth?: string, truth?: string, question?: string, answer?: string | number, term?: string, full_form?: string, simple_meaning?: string, how_it_works?: string, how_to_interpret?: string, bullish_bearish?: string, common_mistakes?: string, related?: string[], options?: string[], chapter?: string, situation?: string, n?: number, headline?: string, reading?: string, bullish?: string, bearish?: string, balanced?: string, confirms?: string[], invalidates?: string[], trap?: string, response?: string, lesson?: string }} XRow */
+/** @typedef {{ introduction: string, basics: string[], sections: Section[], examples: { title: string, story: string, takeaway: string }[], summary: string[] }} Shape */
+/** @typedef {{ number: string, explanation: string, comparison: string, why: string, example: string, title?: string }} Section */
+/** @typedef {NonNullable<ReturnType<typeof gate>>} GateOut */
+/** @typedef {{ tables: { title: string, columns: string[], rows: string[][] }[], bullish: string[], bearish: string[], limitations: string[], facts: string[], interpretations: string[], assumptions: string[], applications: string[], misconceptions: { myth: string, truth: string }[], questions: { question: string, answer: string }[] }} Shape2 */
+/** @typedef {{ question: string, options?: string[], answer: string | number, explanation: string, chapter: string, title?: string, situation?: string }} Question */
+/** @typedef {{ n: number, setup: string, headline: string, reading: string, bullish: string, bearish: string, balanced: string, confirms: string[], invalidates: string[], trap: string, response: string, lesson: string }} Item */
+/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Term */

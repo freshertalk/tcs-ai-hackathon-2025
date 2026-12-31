@@ -16,14 +16,12 @@
 // level learner read it; it is one more reading beside the desk's engines, not a replacement.
 
 const IST = 5.5 * 3600 * 1000;
-const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const pctOf = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
+const { num, r2, r1 } = require("../figures");
+const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const pctOf = (/** @type {number} */ a, /** @type {number} */ b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 
 /** Wilder's RSI on closes. */
-function rsi(closes, n = 14) {
+function rsi(/** @type {number[]} */ closes, /** @type {number} */ n = 14) {
   if (!Array.isArray(closes) || closes.length < n + 1) return null;
   let up = 0;
   let dn = 0;
@@ -46,9 +44,9 @@ function rsi(closes, n = 14) {
 }
 
 /** 1-minute bars folded into n-minute bars. */
-function fold(bars, minutes = 5) {
+function fold(/** @type {Bar[]} */ bars, /** @type {number} */ minutes = 5) {
   const ms = minutes * 60000;
-  const out = [];
+  /** @type {Bar[]} */ const out = [];
   for (const b of bars) {
     const k = Math.floor(b.t / ms) * ms;
     const cur = out[out.length - 1];
@@ -63,7 +61,7 @@ function fold(bars, minutes = 5) {
 }
 
 /** Bollinger bands on the last n closes: the mean and k standard deviations either side. */
-function bollinger(closes, n = 20, k = 2) {
+function bollinger(/** @type {number[]} */ closes, /** @type {number} */ n = 20, /** @type {number} */ k = 2) {
   if (!Array.isArray(closes) || closes.length < n) return null;
   const w = closes.slice(-n);
   const mid = w.reduce((a, x) => a + x, 0) / n;
@@ -72,7 +70,7 @@ function bollinger(closes, n = 20, k = 2) {
 }
 
 /** The day's VWAP from bars, with the volume-weighted deviation of price around it. */
-function vwapBands(bars) {
+function vwapBands(/** @type {Bar[]} */ bars) {
   let pv = 0;
   let v = 0;
   for (const b of bars) {
@@ -89,7 +87,7 @@ function vwapBands(bars) {
 }
 
 /** What a candle did: an engulfing bar, a long wick against the move, an inside bar. */
-function candleOf(prev, b) {
+function candleOf(/** @type {Bar} */ prev, /** @type {Bar} */ b) {
   if (!b) return "none";
   const range = b.h - b.l;
   if (!(range > 0)) return "flat";
@@ -110,10 +108,11 @@ function candleOf(prev, b) {
 
 /**
  * @param bars today's 1-minute bars [{ t (ms), o, h, l, c, v }], oldest first
- * @param opts { now, last } — the latest price when the bars lag it
+ * @param opts - { now, last } — the latest price when the bars lag it
  * @returns the readings above, or { available: false, reason }
+ * @returns {TapeReadResult}
  */
-function tapeRead(bars, opts = {}) {
+function tapeRead(/** @type {Bar[]} */ bars, /** @type {{ now: number, last: number }} */ opts = {}) {
   const now = opts.now || Date.now();
   const day = (Array.isArray(bars) ? bars : []).filter((b) => b && num(b.c) && b.t <= now).sort((a, b) => a.t - b.t);
   if (day.length < 5) return { available: false, reason: "Fewer than five 1-minute bars today: the tape is read once the session has started." };
@@ -123,8 +122,8 @@ function tapeRead(bars, opts = {}) {
   const lo = day.reduce((m, b) => Math.min(m, b.l), Infinity);
   const first15 = day.filter((b) => b.t < day[0].t + 15 * 60000);
   const five = fold(day, 5);
-  const done5 = five.filter((b) => b.t + 300000 <= now);
-  const c5 = done5.map((b) => b.c);
+  const done5 = five.filter((/** @type {Bar} */ b) => b.t + 300000 <= now);
+  const c5 = done5.map((/** @type {Bar} */ b) => b.c);
 
   /* ---- VWAP */
   const vw = vwapBands(day);
@@ -150,7 +149,7 @@ function tapeRead(bars, opts = {}) {
     const pctB = bb.upper > bb.lower ? (last - bb.lower) / (bb.upper - bb.lower) : 0.5;
     const width = ((bb.upper - bb.lower) / bb.mid) * 100;
     // a squeeze: the bands are narrower than they have been over the last 30 five-minute bars
-    const widths = [];
+    /** @type {number[]} */ const widths = [];
     for (let i = 20; i <= c5.length; i += 1) {
       const x = bollinger(c5.slice(0, i));
       if (x) widths.push(((x.upper - x.lower) / x.mid) * 100);
@@ -158,7 +157,7 @@ function tapeRead(bars, opts = {}) {
     const recent = widths.slice(-30);
     const squeeze = recent.length >= 6 && width <= Math.min(...recent) * 1.05;
     const tail = done5.slice(-3);
-    const walk = tail.length === 3 && tail.every((b) => b.c >= bb.upper - bb.sd * 0.5) ? "upper" : tail.length === 3 && tail.every((b) => b.c <= bb.lower + bb.sd * 0.5) ? "lower" : null;
+    const walk = tail.length === 3 && tail.every((/** @type {Bar} */ b) => b.c >= bb.upper - bb.sd * 0.5) ? "upper" : tail.length === 3 && tail.every((/** @type {Bar} */ b) => b.c <= bb.lower + bb.sd * 0.5) ? "lower" : null;
     band = { frame: "5-minute, 20 bars, 2 deviations", upper: r2(bb.upper), mid: r2(bb.mid), lower: r2(bb.lower), pctB: r2(pctB), widthPct: r2(width), squeeze, outside: last > bb.upper ? "above" : last < bb.lower ? "below" : null, walk };
   }
 
@@ -168,7 +167,7 @@ function tapeRead(bars, opts = {}) {
   const last5 = vols.slice(-5).reduce((a, x) => a + x, 0);
   const avg5 = day.length > 5 ? (vols.slice(0, -5).reduce((a, x) => a + x, 0) / (day.length - 5)) * 5 : null;
   const avg1 = total / day.length;
-  let big = null;
+  /** @type {{ clock: string, volume: number, price: number } | null} */ let big = null;
   day.forEach((b, i) => {
     if (!big || vols[i] > big.volume) big = { clock: clock(b.t), volume: vols[i], price: r2(b.c) };
   });
@@ -188,10 +187,10 @@ function tapeRead(bars, opts = {}) {
     : null;
 
   /* ---- momentum */
-  const back = (n) => (closes.length > n ? r2(pctOf(last, closes[closes.length - 1 - n])) : null);
+  const back = (/** @type {number} */ n) => (closes.length > n ? r2(pctOf(last, closes[closes.length - 1 - n])) : null);
 
   /* ---- price action on 5-minute bars */
-  const sw = { high: null, low: null };
+  /** @type {Sw} */ const sw = { high: null, low: null };
   for (let i = 2; i < done5.length - 2; i += 1) {
     const b = done5[i];
     const around = [done5[i - 2], done5[i - 1], done5[i + 1], done5[i + 2]];
@@ -215,7 +214,7 @@ function tapeRead(bars, opts = {}) {
   }
 
   /* ---- in words: the few things that stand out */
-  const notes = [];
+  /** @type {string[]} */ const notes = [];
   if (vw) notes.push(`${last >= vw.price ? "Above" : "Below"} VWAP ${r2(vw.price)} (${r2(pctOf(last, vw.price))}%).`);
   if (num(m1)) notes.push(`1-minute RSI ${Math.round(m1)}${m1 >= 70 ? " — overbought" : m1 <= 30 ? " — oversold" : ""}${divergence ? `, ${divergence} divergence against price` : ""}.`);
   if (band) notes.push(band.outside ? `Outside the ${band.outside === "above" ? "upper" : "lower"} Bollinger band (%B ${band.pctB}).` : band.squeeze ? "Bollinger squeeze: the bands are at their narrowest of the last 30 bars — a move is being stored." : band.walk ? `Walking the ${band.walk} Bollinger band.` : `Inside the Bollinger bands (%B ${band.pctB}).`);
@@ -247,3 +246,17 @@ function tapeRead(bars, opts = {}) {
 }
 
 module.exports = { tapeRead, rsi, fold, bollinger, vwapBands };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {import("./dailyfc").FiguresOut} FiguresOut */
+/** @typedef {{ high: { price: number, clock: string } | null, low: { price: number, clock: string } | null }} Sw */
+/** @typedef {{ available: boolean, asOf?: string, bars?: number, last?: number, session?: Session, vwap?: Vwap, rsi?: Rsi, bollinger?: Bollinger, volume?: Volume, momentum?: Momentum, priceAction?: PriceAction, notes?: string[], reason?: string }} TapeReadResult */
+/** @typedef {{ open: number, high: number, low: number, fromOpenPct: number, rangePct: number, placeInRangePct: number, openingRange: { high: number, low: number } }} Session */
+/** @typedef {{ price: number, vsPct: number, side: string, upper1: number, lower1: number }} Vwap */
+/** @typedef {{ m1: number, m5: number, state: string, divergence: null }} Rsi */
+/** @typedef {{ frame: string, upper: number, mid: number, lower: number, pctB: number, widthPct: number, squeeze: boolean, outside: null, walk: FiguresOut | null }} Bollinger */
+/** @typedef {{ total: number, last5: number, usual5: number, rel5: number, biggestMinute: BiggestMinute, risingMinutesSharePct: number, trend: string }} Volume */
+/** @typedef {{ clock: string, volume: number, price: number, timesUsual: number }} BiggestMinute */
+/** @typedef {{ m3Pct: number, m5Pct: number, m15Pct: number, m30Pct: number }} Momentum */
+/** @typedef {{ structure: string, swingHigh: { price: number, clock: string }, swingLow: { price: number, clock: string }, lastCandle5m: string, run5m: number }} PriceAction */
