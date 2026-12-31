@@ -969,3 +969,70 @@ test("1 Jan 2027: a protective stop is not refused for being worth more than one
   await assert.rejects(() => s.place({ symbol: "INFY", quantity: 100, refPrice: 1500 }), (e) => e.code === "over_limit", "an entry still is");
   s.t._reduces = reads;
 });
+
+test("31 Dec 2026: a market exit withdraws a waiting target when it needs its shares; one that can fill now is waited for", async (t) => {
+  const s = await desk(t);
+  await s.place({ quantity: 100 });
+  await s.stop(100, 790);
+  await s.exit({ type: "LIMIT", price: 808, quantity: 60 });
+  const rest = () => s.sim.live("SBIN").map((o) => `${o.order_type} ${o.pending_quantity}`).sort();
+  assert.deepEqual(rest(), ["LIMIT 60", "SL-M 40"]);
+  // the shares outside the target are enough: it stays as it is
+  await s.exit({ quantity: 30 });
+  assert.deepEqual(rest(), ["LIMIT 60", "SL-M 10"]);
+  // more than those: the target is cut by what is missing
+  const part = await s.exit({ quantity: 40 });
+  assert.equal(part.targetsWithdrawn.length, 1);
+  assert.equal(part.stopsWithdrawn, undefined, "a target is not called a stop-loss");
+  assert.deepEqual(rest(), ["LIMIT 20", "SL-M 10"]);
+  assert.equal(s.qty(), 30);
+  // refused by Zerodha: both are back
+  s.clock.t += 5000;
+  s.sim.fail({ method: "POST", path: /^\/orders\/regular/, status: 400, type: "OrderException", message: "RMS: blocked" });
+  await assert.rejects(() => s.exit({}), (e) => /stop-loss and target withdrawn for it was put back/.test(e.message));
+  assert.deepEqual(rest(), ["LIMIT 20", "SL-M 10"]);
+  s.clock.t += 5000;
+  await s.exit({});
+  assert.equal(s.qty(), 0);
+  assert.deepEqual(rest(), []);
+
+  // a closing limit at the price, half filled: it may fill any moment, and the second exit still waits for it
+  s.clock.t += 5000;
+  await s.place({ quantity: 20, again: true });
+  s.sim.liquidity.set("NSE:SBIN", 5);
+  await s.exit({ type: "LIMIT", price: 800 });
+  await assert.rejects(() => s.exit({}), (e) => /already waiting/.test(e.message));
+});
+
+test("31 Dec 2026: an exit turned away for too many requests is sent once more", async (t) => {
+  const s = await desk(t);
+  s.t.busyRetryMs = 5;
+  await s.place({ quantity: 50 });
+  s.sim.fail({ method: "POST", path: /^\/orders\/regular/, status: 429, message: "Too many requests" });
+  const r = await s.t.exitAll({ confirm: "EXIT ALL", clientRef: ref() }, "o@t");
+  assert.equal(r.ok, true);
+  assert.equal(s.qty(), 0);
+  assert.equal(s.sim.live("SBIN").length, 0);
+  // an entry is never sent again by itself: it is refused, not "uncertain", and the next press goes
+  s.clock.t += 5000;
+  s.sim.fail({ method: "POST", path: /^\/orders\/regular/, status: 429, message: "Too many requests" });
+  await assert.rejects(() => s.place({ quantity: 7 }), (e) => e.code === "kite_refused" && /Nothing was sent/.test(e.message));
+  assert.equal(s.qty(), 0);
+  await s.place({ quantity: 7 });
+  assert.equal(s.qty(), 7);
+});
+
+test("31 Dec 2026: with the Risk Guardian in Live one notice says whose stop it is, and none says that nothing limits the loss", async (t) => {
+  const s = await desk(t);
+  s.t.guardianLive = () => true;
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice.title));
+  await s.place({ quantity: 10, stop: 790, autoStop: true });
+  await until(() => said.length > 0, "the note");
+  await settle();
+  assert.deepEqual(said, ["SBIN: the stop is left to the Risk Guardian"]);
+  said.length = 0;
+  await s.place({ symbol: "TATASTEEL", quantity: 5, refPrice: 150 });
+  await until(() => said.length > 0, "the note");
+  assert.deepEqual(said, ["TATASTEEL: filled, the Risk Guardian places the stop"]);
+});

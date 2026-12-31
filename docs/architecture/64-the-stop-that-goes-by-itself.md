@@ -111,3 +111,19 @@ lost answer, and closed in `trading/service.js`:
   none.
 
 More sessions: `ORDER_SEEDS=500 node --test server/test/order-random.test.js` (a seed that fails repeats itself).
+
+### A target that waits, and the stop beside it
+
+A limit exit at a target and a stop for the same shares cannot both rest: if both filled, the position would turn the other way. So while a
+target waits for all the shares, no stop stands at the exchange. What was wrong around that, and is right now:
+
+- **Risk Guardian (Live)** asked for a stop on the shares the target closes at every look (refused each time), so the stop of the rest was never
+  moved up and shares that filled later got none. It now counts what the target closes and keeps a stop for the rest
+  (`riskguardian/plan.js`, `cover.leaving`). When the price falls through the stop it withdraws the target and closes at that look; before, it
+  gave the target the seconds an order at work is given, about 8 in all.
+- **"Exit" at the market** was refused while a target waited, until it was cancelled by hand. The target is withdrawn (or cut)
+  first now, as a stop-loss is, and put back if the exit is refused. Only a limit the price has not reached is withdrawn: one that can fill at
+  this moment is still waited for (`trading/service.js`, `_targetsFor`).
+- **"Too many requests" (429)** from Zerodha read as "may have reached the exchange". It never does: an exit is sent once more after a second,
+  and any other order says that nothing was sent.
+- With the Guardian in Live two notices contradicted each other after a fill. One remains.

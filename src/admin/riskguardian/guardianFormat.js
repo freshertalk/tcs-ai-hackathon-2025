@@ -109,11 +109,13 @@ export function coverWords(p, mode) {
     if (!o.length) return `Paper: a stop would be placed now${part}`;
     return `Paper: ${o.map((x) => `${x.type} ${x.quantity} at ${rs(x.trigger)}`).join(", ")} would be at Zerodha${part}`;
   }
-  if (!c.covered) return "No stop at Zerodha yet";
+  // an exit of the owner's own waits for these shares: no stop can rest beside it, and the engine watches the price for them
+  const leaving = c.leaving > 0 ? `${c.leaving} wait in your own exit order: no stop can rest beside it, the engine closes them itself at the stop` : "";
+  if (!c.covered) return leaving || "No stop at Zerodha yet";
   const part = c.covered < p.qty ? ` (${c.covered} of ${p.qty} covered)` : "";
   // 6 Dec 2026: while the Exit Guard closes the position (a hand-over), its closing order is the cover, not a stop
   if (c.by === "exit") return `Being closed by the Exit Guard: its order at Zerodha covers ${c.covered}${part}`;
-  return `${c.kind === "GTT" ? "GTT" : "Stop order"} at Zerodha for ${c.covered}${isNum(c.stop) ? ` at ${rs(c.stop)}` : ""}${part}`;
+  return `${c.kind === "GTT" ? "GTT" : "Stop order"} at Zerodha for ${c.covered}${isNum(c.stop) ? ` at ${rs(c.stop)}` : ""}${part}${leaving ? `; ${leaving}` : ""}`;
 }
 
 /** The calibrated profile of a stock, in one line. */

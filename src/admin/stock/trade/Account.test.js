@@ -33,6 +33,9 @@ test("with a position open: what needs attention, the position with its Exit, th
   expect(order).toEqual([...order].sort((a, b) => a - b));
   await act(async () => fireEvent.click(screen.getByLabelText("Exit SBIN")));
   expect(document.body.textContent).toContain("Yes, sell 50 to exit");
+  expect(document.body.textContent).not.toContain("no stop-loss can rest");
+  fireEvent.change(screen.getByLabelText("Order type"), { target: { value: "LIMIT" } });
+  expect(document.body.textContent).toContain("While this limit waits, no stop-loss can rest for the same 50 shares");
 });
 
 test("with nothing open: the day's money and what may still be lost lead; the stops of no position are not talked about", async () => {

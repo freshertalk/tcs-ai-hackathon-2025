@@ -78,7 +78,7 @@ test("two exits of one position at the same moment (say a chat card and an Exit 
   }
 });
 
-test("a LIMIT exit is waiting (the Exit Guard's kind): a second exit for the same shares is refused and names it; when the limit fills the position is flat, not short", async () => {
+test("a LIMIT exit is waiting (the Exit Guard's kind): a second limit for the same shares is refused and names it, a market exit takes its place; never short", async () => {
   const s = await start();
   try {
     await s.switchOn();
@@ -86,20 +86,24 @@ test("a LIMIT exit is waiting (the Exit Guard's kind): a second exit for the sam
     const lim = await s.exit("INFY", { type: "LIMIT", price: 1510 });
     assert.equal(lim.quantity, 50);
     assert.equal(s.qty("INFY"), 50, "the limit waits above the market");
-    await assert.rejects(() => s.exit("INFY"), (err) => /already waiting/i.test(err.message) && err.message.includes(lim.orderId) && err.status === 409);
-    await assert.rejects(() => s.exit("INFY", { quantity: 10 }), /already waiting/i);
+    await assert.rejects(() => s.exit("INFY", { type: "LIMIT", price: 1511 }), (err) => /already waiting/i.test(err.message) && err.message.includes(lim.orderId) && err.status === 409);
+    await assert.rejects(() => s.exit("INFY", { type: "LIMIT", price: 1511, quantity: 10 }), /already waiting/i);
     s.sim.price("NSE", "INFY", 1512);
     assert.equal(s.qty("INFY"), 0, "the limit closed it; nothing else was sold");
 
-    // part of a position covered by a waiting exit: only the rest can still be closed, and "exit" means the rest
+    // part of a position covered by a waiting exit: a second limit closes the rest at most, and "exit" means the rest
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 100 });
     await s.exit("SBIN", { type: "LIMIT", price: 805, quantity: 30 });
-    await assert.rejects(() => s.exit("SBIN", { quantity: 71 }), /already waiting/i);
-    const rest = await s.exit("SBIN");
+    await assert.rejects(() => s.exit("SBIN", { type: "LIMIT", price: 806, quantity: 71 }), /already waiting/i);
+    const rest = await s.exit("SBIN", { type: "LIMIT", price: 806 });
     assert.equal(rest.quantity, 70, "the 30 already being closed are not sold twice");
-    assert.equal(s.qty("SBIN"), 30);
-    s.sim.price("NSE", "SBIN", 806);
+    // 31 Dec 2026: at the market, "exit" means the position: the limits the price has not reached are withdrawn first
+    const now = await s.exit("SBIN");
+    assert.equal(now.quantity, 100);
+    assert.equal(now.targetsWithdrawn.length, 2);
     assert.equal(s.qty("SBIN"), 0);
+    s.sim.price("NSE", "SBIN", 807);
+    assert.equal(s.qty("SBIN"), 0, "nothing was left to fill");
   } finally {
     await s.close();
   }

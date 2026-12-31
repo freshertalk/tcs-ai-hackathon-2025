@@ -810,3 +810,57 @@ test("hand-over: outside Live it is a no-op that says so; bad input is refused; 
   await s.tick();
   assert.deepEqual(s.rg.state().handovers, []);
 });
+
+/* ------------------------------------------------------------------ 31 Dec 2026: beside the owner's own target */
+
+test("a target of the owner's waits: the stop covers the rest, moves with the price, and nothing is asked for in vain", async (t) => {
+  const s = await boot({ live: true });
+  t.after(s.close);
+  s.buy("SBIN", 100);
+  await s.tick();
+  await s.made.trading.exit({ exchange: "NSE", symbol: "SBIN", product: "MIS", type: "LIMIT", price: 812, quantity: 60, confirm: true, clientRef: "xg-indepth-0101" }, "owner@test");
+  for (let i = 0; i < 6; i += 1) await s.tick(1000);
+  assert.equal(s.stops("SBIN")[0].pending_quantity, 40);
+  assert.equal(s.audit("not-needed").length, 0, "no stop is asked for on shares the target already closes");
+  assert.equal(s.pos("SBIN").cover.leaving, 60);
+  assert.equal(s.pos("SBIN").protected, false, "the page does not call them protected");
+  // new shares fill while it waits: they get their stop
+  s.buy("SBIN", 7);
+  for (let i = 0; i < 3; i += 1) await s.tick(1000);
+  assert.equal(s.stops("SBIN").reduce((n, o) => n + o.pending_quantity, 0), 47);
+  // the target is taken back: the whole position is covered again
+  const lim = s.sim.live("SBIN").find((o) => o.order_type === "LIMIT");
+  await s.made.trading.cancel("regular", lim.order_id, { clientRef: "xg-indepth-0102" }, "owner@test");
+  for (let i = 0; i < 3; i += 1) await s.tick(1000);
+  assert.equal(s.stops("SBIN").reduce((n, o) => n + o.pending_quantity, 0), 107);
+});
+
+test("a target for the whole position: when the price falls through the stop it is withdrawn and the position closed at that look", async (t) => {
+  const s = await boot({ live: true });
+  t.after(s.close);
+  s.buy("SBIN", 100);
+  await s.tick();
+  const stop = s.pos("SBIN").stop;
+  await s.made.trading.exit({ exchange: "NSE", symbol: "SBIN", product: "MIS", type: "LIMIT", price: 812, confirm: true, clientRef: "xg-indepth-0103" }, "owner@test");
+  for (let i = 0; i < 8; i += 1) await s.tick(1000);
+  assert.equal(s.qty("SBIN"), 100, "waiting for the target is not a reason to close");
+  assert.equal(s.stops("SBIN").length, 0);
+  await s.price("SBIN", stop - 1);
+  assert.equal(s.qty("SBIN"), 0, "closed at once, not after the seconds an order at work is given");
+  assert.equal(s.sim.live("SBIN").length, 0, "and the target is not left behind");
+});
+
+test("plan: a stop is wanted for what no exit of the owner's closes", () => {
+  const pos = { exchange: "NSE", symbol: "SBIN", product: "MIS", quantity: 20 };
+  const order = (x) => ({ id: "1", exchange: "NSE", symbol: "SBIN", product: "MIS", side: "SELL", status: "OPEN", type: "LIMIT", quantity: 12, pending: 12, filled: 0, price: 812, variety: "regular", ...x });
+  const want = { side: "SELL", type: "SL-M", trigger: 790 };
+  const go = (orders) => PL.plan({ pos, orders, want, now: 1000 });
+  const some = go([order()]);
+  assert.deepEqual(some.actions.map((a) => [a.kind, a.quantity]), [["place", 8]]);
+  assert.equal(some.cover.leaving, 12);
+  const all = go([order({ quantity: 20, pending: 20 })]);
+  assert.deepEqual(all.actions, []);
+  assert.equal(all.mem.unprotectedSince, null, "no countdown to a market exit runs");
+  assert.deepEqual(go([]).actions.map((a) => [a.kind, a.quantity]), [["place", 20]]);
+  assert.equal(go([order({ side: "BUY" })]).actions[0].quantity, 20, "an entry that waits closes nothing");
+});

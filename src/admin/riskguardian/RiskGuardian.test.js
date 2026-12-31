@@ -377,6 +377,8 @@ test("the small words: money, how a position is covered, and the stock's profile
   expect(coverWords(position({ cover: { covered: 60, kind: "GTT", stop: 790 }, qty: 100 }), "live")).toBe("GTT at Zerodha for 60 at ₹790.00 (60 of 100 covered)");
   expect(coverWords(position({ cover: { covered: 100, stop: 790, by: "exit" }, qty: 100 }), "live")).toBe("Being closed by the Exit Guard: its order at Zerodha covers 100");
   expect(coverWords(position({ paper: { qty: 100, out: null, orders: [{ id: "p1", type: "SL-M", trigger: 796.4, quantity: 100 }] } }), "paper")).toBe("Paper: SL-M 100 at ₹796.40 would be at Zerodha");
+  expect(coverWords(position({ cover: { covered: 40, leaving: 60, stop: 790, by: "ours" }, qty: 100 }), "live")).toBe("Stop order at Zerodha for 40 at ₹790.00 (40 of 100 covered); 60 wait in your own exit order: no stop can rest beside it, the engine closes them itself at the stop");
+  expect(coverWords(position({ cover: { covered: 0, leaving: 100, stop: null, by: "none" }, qty: 100 }), "live")).toMatch(/^100 wait in your own exit order/);
   // a delivery position: the pretend GTT is not in the list of day orders, and is still named
   expect(coverWords(position({ product: "CNC", cover: { qty: 300, covered: 300, stop: 141.1, by: "ours", kind: "GTT" }, paper: { qty: 300, out: null, orders: [] } }), "paper")).toBe("Paper: a GTT for 300 at ₹141.10 would be at Zerodha");
   // part booked on paper, the rest still covered

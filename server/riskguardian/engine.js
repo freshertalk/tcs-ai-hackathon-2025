@@ -763,7 +763,7 @@ class RiskGuardian extends EventEmitter {
    * behind the order book is looked at again soon.
    */
   _urgent(now, s = this.settings()) {
-    return [...this.trackers.values()].some((t) => (t.cover && t.cover.covered < (s.mode === "paper" ? t.paper.qty : t.qty)) || Boolean(t.lagging && now - t.lagging < 15000));
+    return [...this.trackers.values()].some((t) => (t.cover && t.cover.covered + (t.cover.leaving || 0) < (s.mode === "paper" ? t.paper.qty : t.qty)) || Boolean(t.lagging && now - t.lagging < 15000));
   }
 
   _marketHours(now) {
@@ -1315,7 +1315,7 @@ class RiskGuardian extends EventEmitter {
         // a stop of ours that has fired and is working: the planner gives it its few seconds, then withdraws it and closes.
         // 6 Dec 2026: a cancel of a stop on the wrong side (left from before a reversal) is not a stop that fired.
         const fired = res.actions.some((a) => a.kind === "exit" || (a.kind === "cancel" && !a.wrongSide));
-        const working = mineOrders.some((o) => PL.LIVE.has(o.status) && PL.pendingOf(o) > 0 && o.side === closeSide && o.variety !== "paper" && !(o.status === "TRIGGER PENDING" && PL.isStop(o)));
+        const working = mineOrders.some((o) => PL.LIVE.has(o.status) && PL.pendingOf(o) > 0 && o.side === closeSide && o.variety !== "paper" && !(o.status === "TRIGGER PENDING" && PL.isStop(o)) && !this._restsAway(tr, o));
         const waited = now - tr.hitSince >= s.engine.stuckSecs * 1000;
         if (fired) actions.push(...res.actions);
         // otherwise the price is past the stop and nothing at the broker stands in the way (a gap, a late start, a GTT that
@@ -1469,7 +1469,13 @@ class RiskGuardian extends EventEmitter {
       }
     }
     const working = orders.filter((o) => PL.LIVE.has(o.status) && PL.pendingOf(o) > 0 && o.side === closeSide && o.variety !== "paper" && !(o.status === "TRIGGER PENDING" && PL.isStop(o)));
-    if (!paper && working.length) {
+    const urgent = a.critical || a.how === "through" || Boolean(tr.closing);
+    if (!paper && urgent && working.length && working.every((o) => this._restsAway(tr, o))) {
+      for (const o of working) {
+        const r = await this._do(tr, { kind: "cancel", id: o.id, variety: o.variety || "regular", why: "a target the price is not at: withdrawn, so that the position can be closed now" }, env);
+        if (!r.ok) return false;
+      }
+    } else if (!paper && working.length) {
       // a closing order is already in the market (ours a moment ago, a stop that fired, the owner's own): it gets a few seconds
       if (!tr.waitSince) tr.waitSince = now;
       const old = working.filter((o) => now - tr.waitSince >= this.settings().engine.stuckSecs * 1000 || (tr.mem.triggeredAt[o.id] !== undefined && now - tr.mem.triggeredAt[o.id] >= this.settings().engine.stuckSecs * 1000));
@@ -1542,6 +1548,17 @@ class RiskGuardian extends EventEmitter {
       if (a.critical || a.how === "through") this._say(tr, { level: "danger", title: `${tr.symbol}: closed by the engine`, text: `${a.why}.${paper ? " (Paper: nothing was sent.)" : ""}`, key: `exit-${a.how || "critical"}`, force: true });
     }
     return sent && left === 0;
+  }
+
+  /**
+   * 31 Dec 2026: a closing limit order resting on the far side of the price (a target) cannot fill now, so there is nothing to wait for:
+   * a long that fell through its stop with a target waiting was closed 8 seconds later, twice the few seconds an order at work is given.
+   * A stop that fired is not one of these, whatever Zerodha calls it by then.
+   */
+  _restsAway(tr, o) {
+    if (o.type !== "LIMIT" || o.status !== "OPEN" || !(o.price > 0) || !(tr.last > 0) || !tr.feed || tr.feed.stale) return false;
+    if (o.tag === tr.tag || tr.mem.ours.includes(o.id) || tr.mem.adopted.includes(o.id) || tr.mem.triggeredAt[o.id] !== undefined) return false;
+    return o.side === "SELL" ? o.price > tr.last : o.price < tr.last;
   }
 
   /** A position on its way out (square-off, lock, kill): its stops are withdrawn, then it is closed. Retried until it is flat. */

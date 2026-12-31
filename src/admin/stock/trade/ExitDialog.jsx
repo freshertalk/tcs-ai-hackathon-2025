@@ -36,7 +36,7 @@ export default function ExitDialog({ pos, last, onClose, onDone }) {
     setErr("");
     try {
       const r = await api("/api/admin/trading/exit", { method: "POST", body: { exchange: pos.exchange, symbol: pos.symbol, product: pos.product, quantity: Number(qty), type, price: type === "LIMIT" ? Number(price) : undefined, confirm: true, clientRef: ref } });
-      onDone(`Exit sent: ${r.side} ${r.quantity} ${pos.symbol} (order ${r.orderId}).`);
+      onDone(`Exit sent: ${r.side} ${r.quantity} ${pos.symbol} (order ${r.orderId}).${r.targetsWithdrawn ? " The limit that waited was withdrawn for it." : ""}`);
     } catch (e) {
       setErr(e.message);
       setBusy(false);
@@ -66,6 +66,11 @@ export default function ExitDialog({ pos, last, onClose, onDone }) {
           </label>
         )}
       </div>
+      {type === "LIMIT" && (
+        <p className="adm-hint">
+          While this limit waits, no stop-loss can rest for the same {qty >= 1 ? qty : ""} shares: if both filled, the position would turn the other way. If the price turns against you, exit at the market; that withdraws this order first.
+        </p>
+      )}
       <Alert>{err}</Alert>
       <footer className="tr-dialog__foot">
         <button type="button" className={`tr-btn tr-btn--${side === "BUY" ? "buy" : "sell"} tr-btn--lg`} disabled={busy || !(Number(qty) >= 1 && Number(qty) <= max)} onClick={go}>

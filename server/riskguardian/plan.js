@@ -80,6 +80,15 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
   }
   if (triggered.length) return done(); // triggered a moment ago: it is given its few seconds to fill
 
+  // 31 Dec 2026: what the owner's own exit already waits to close (a limit at a target, say). Zerodha's book cannot hold a stop for the same
+  // shares beside it (both filling would reverse the position), so a stop is wanted for the rest only. Asked for all of it, the stop was
+  // refused at every look, and the one that guards the rest was never moved up while the target waited.
+  const leaving = Math.min(
+    closing.filter((o) => !isStop(o)).reduce((a, o) => a + pendingOf(o), 0),
+    Math.max(0, qty - covered),
+  );
+  if (leaving > 0) cover.leaving = leaving;
+
   // 3. more stop than position
   if (covered > qty) {
     let excess = covered - qty;
@@ -99,9 +108,9 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
   }
 
   // 4. less stop than position
-  if (covered < qty) {
+  if (covered < qty - leaving) {
     if (mem.unprotectedSince === null || mem.unprotectedSince === undefined) mem.unprotectedSince = now;
-    const need = qty - covered;
+    const need = qty - leaving - covered;
     const late = now - mem.unprotectedSince >= cfg.unprotectedSecs * 1000;
     if (!want) {
       actions.push({ kind: "alert", level: "danger", title: "A position has no stop", text: `${need} of ${qty} ${pos.symbol} are not covered by a stop and no stop level could be worked out.` });
