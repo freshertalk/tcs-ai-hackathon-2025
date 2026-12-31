@@ -12,8 +12,13 @@ const WORD = { long: "LONG in play", short: "SHORT in play", "wait-long": "WAIT 
 
 /** A short label for a live call: "LONG in play" with a proven record, else "LONG · watch"; "WAIT · short side"; "Off". */
 export const callLabel = (day) => (!day || !day.available ? "Off" : !proven(day) && (day.state === "long" || day.state === "short") ? `${day.state.toUpperCase()} · watch` : WORD[day.state] || day.state);
-export const callTone = (day) => (!day || !day.available ? "off" : day.side === "long" ? "long" : day.side === "short" ? "short" : day.state === "no-trade" ? "off" : "flat");
 export const callActive = (day) => Boolean(day && day.available && (day.state === "long" || day.state === "short"));
+/** The chip's colour. 31 Dec 2026: it follows the record as the words do: a call in play that is not proven is "watch" (amber), not green or red. */
+export const callTone = (day) => (!day || !day.available ? "off" : callActive(day) && !proven(day) ? "watch" : day.side === "long" ? "long" : day.side === "short" ? "short" : day.state === "no-trade" ? "off" : "flat");
+/** The side a proven call is in play on ("BUY" | "SELL"), else "none": the Desk's order buttons are filled only for that side. */
+export const leanOf = (day) => (callActive(day) && proven(day) ? (day.state === "long" ? "BUY" : "SELL") : "none");
+/** How far to rely on the call, in two words for the head: "proven record" | "not proven", or "" when no call is in play. */
+export const relyWord = (day) => (callActive(day) && day.stand ? (day.stand.act ? "proven record" : "not proven") : "");
 
 const stored = () => {
   try {

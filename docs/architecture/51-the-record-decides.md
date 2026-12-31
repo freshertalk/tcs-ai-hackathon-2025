@@ -21,6 +21,20 @@ lost 0.04% each after charges. The figure was printed a few lines below. A label
 - **The Watchlist's column is "Levels now"**, its chips "Long now" and "Short now", and a reading older than 90 seconds shows its age.
 - **Promises rescale.** A range that said "80 in 100" and held 72 is drawn wider the next day (`server/market/promises.js` `widthOf`, at most 1.6 times), and the 15 and
   30-minute forecast carries a line when its own promise was broken last evening.
+- **The colour and the buttons too (31 Dec 2026).** The words said "watch" while the chip was filled green, the plan card had a green edge, and the filled buttons
+  were Buy and Sell. Now one rule draws them all (`src/admin/stock/analyzer/useVerdict.js` `callTone`, `leanOf`, `relyWord`; `reading.js` `liveWords`):
+
+  | Where | Call in play, not proven | Call in play, proven |
+  | --- | --- | --- |
+  | The chip in the Desk's head, the Watchlist and Home | amber | green or red, filled |
+  | Under the chip | "not proven · score +94" (the record is in the tip) | "proven record · score +94" |
+  | Buy and Sell in the Desk's head | both outlined (they still open the ticket) | the call's side filled, the other outlined |
+  | The side's box in "One clear picture" | amber top edge | green or red |
+  | The trade plan | amber edge and grade; "Take on paper" is the filled button, "Review order" the quiet one | its side's colour; "Review buy order" filled |
+  | The live call in the Desk verdict | plain frame and badge; "Size this trade" is an ordinary button | its colour; the button filled |
+
+  The call's score is said once, in the head, and no longer under the picture. Eight main buttons asked for a kind of button that had no style
+  (`adm-btn--primary`), so they looked like plain ones; they are filled now, and `src/buildScripts.test.js` fails when a page asks for a kind with no style.
 
 ## What this does not do
 

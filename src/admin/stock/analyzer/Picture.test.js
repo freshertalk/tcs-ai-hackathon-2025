@@ -11,11 +11,14 @@ const picture = { say: "All 6 readings point down. The sell is in play.", signs:
 
 test("the side in play comes first; each price has its odds; nothing is blank", () => {
   const open = jest.fn();
-  const { container } = render(<Picture picture={picture} score={-94} onVerdict={open} />);
+  const { container } = render(<Picture picture={picture} onVerdict={open} />);
   const text = container.textContent;
   expect(text.indexOf("▼ Sell")).toBeLessThan(text.indexOf("▲ Buy"));
-  ["The sell is in play.", "reached 19 in 100 from here", "15 in 100 before the stop", "₹798.93 to ₹819.42", "Call score -94", "19,001 calls, 59 sessions", "34 times in 100, 30 by chance", "Such calls lost 0.04% each after charges"].forEach((w) => expect(text).toContain(w));
+  ["The sell is in play.", "reached 19 in 100 from here", "15 in 100 before the stop", "₹798.93 to ₹819.42", "19,001 calls, 59 sessions", "34 times in 100, 30 by chance", "Such calls lost 0.04% each after charges"].forEach((w) => expect(text).toContain(w));
   expect(text).not.toMatch(/undefined|null|NaN/);
+  // 31 Dec 2026: the call's score is said once, in the head; the side in play with a proven record is marked in its colour
+  expect(text).not.toContain("Call score");
+  expect(container.querySelector(".pc__side--sell").className).toContain("is-on");
   fireEvent.click(screen.getByRole("button", { name: "Full verdict" }));
   expect(open).toHaveBeenCalled();
 });
@@ -55,6 +58,9 @@ test("the desk says each night how far off its chances were and what it correcte
 test("30 Dec 2026: an unproven call names the side and says watch only, never Buy or Sell", () => {
   const { container } = render(<Picture picture={{ ...picture, trust: { ...picture.trust, proof: "losing", act: false } }} />);
   expect(container.querySelector(".pc__side--sell h4").textContent).toBe("▼ Short Triggered: watch only");
+  // 31 Dec 2026: and its box is amber, not red
+  expect(container.querySelector(".pc__side--sell").className).toMatch(/is-watch/);
+  expect(container.querySelector(".pc__side--sell").className).not.toMatch(/is-on/);
   expect(container.textContent).toContain("Not proven: watch, or take it on paper.");
   expect(container.textContent).not.toMatch(/▼ Sell|▲ Buy|In play now/);
 });

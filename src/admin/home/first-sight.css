@@ -846,6 +846,7 @@
 .adm .hm.hm--kite .ck-phase.is-go i {
   background: var(--up);
 }
+.adm .hm.hm--kite .ipl-chip.is-watch,
 .adm .hm.hm--kite .ck-phase.is-hold {
   border-color: var(--warn-line);
   background: var(--warn-bg);

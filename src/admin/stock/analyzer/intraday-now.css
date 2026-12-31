@@ -316,7 +316,8 @@
 .tp--short.tp--B {
   border-left-color: var(--down);
 }
-.tp--C {
+.tp--C,
+.tp.tp--watch {
   border-left-color: var(--warn);
 }
 .tp__head {
@@ -350,7 +351,8 @@
   background: var(--down-bg);
   color: var(--down-ink, var(--ink));
 }
-.tp--C .tp__grade {
+.tp--C .tp__grade,
+.tp.tp--watch .tp__grade {
   border-color: var(--warn-line, var(--warn));
   background: var(--warn-bg);
   color: var(--warn-ink, var(--ink));
@@ -751,6 +753,9 @@
 }
 .pc__side--sell.is-on {
   border-top-color: var(--down);
+}
+.pc__side.is-watch {
+  border-top-color: var(--warn);
 }
 .pc__side h4 {
   display: flex;

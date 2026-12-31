@@ -163,6 +163,21 @@
   background: #b3261e;
   color: #fff;
 }
+/* 31 Dec 2026, on the Desk: a side no proven call is behind is outlined, not filled. It opens the ticket all the same */
+.adm .tr-btn.tr-btn--quiet {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  color: #0059c1;
+}
+.adm .tr-btn--sell.tr-btn--quiet {
+  color: #cf4113;
+}
+.adm[data-desk="dark"] .tr-btn--buy.tr-btn--quiet {
+  color: var(--accent);
+}
+.adm[data-desk="dark"] .tr-btn--sell.tr-btn--quiet {
+  color: var(--accent-2);
+}
 .adm .tr-btn:hover:not(:disabled) {
   filter: brightness(1.1);
 }

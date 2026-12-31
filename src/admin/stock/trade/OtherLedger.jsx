@@ -201,7 +201,7 @@ export default function OtherLedger({ other, label = "", onChanged = () => {} })
           <span>Detail (optional)</span>
           <input value={form.note} onChange={set("note")} maxLength={120} placeholder="e.g. AMC for 2026" autoComplete="off" />
         </label>
-        <button type="submit" className="adm-btn adm-btn--primary" disabled={busy === "add"}>
+        <button type="submit" className="adm-btn adm-btn--solid" disabled={busy === "add"}>
           Add entry
         </button>
       </form>

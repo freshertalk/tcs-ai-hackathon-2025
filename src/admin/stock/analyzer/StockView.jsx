@@ -13,7 +13,7 @@ import BacktestPanel from "./BacktestPanel";
 import VerdictPanel from "./VerdictPanel";
 import IntradayChart from "./IntradayChart";
 import AiPanel from "./AiPanel";
-import useVerdict, { callActive, callLabel, callTone } from "./useVerdict";
+import useVerdict, { callActive, callLabel, callTone, leanOf, relyWord } from "./useVerdict";
 import { dailyWords } from "./reading";
 import { exchangeNow } from "../../clock/exchangeClock";
 import useTripwires from "./useTripwires";
@@ -242,6 +242,8 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
   // live call (after the close, before the open), and stands under the live call while the session runs.
   const dw = daily ? dailyWords(daily.value, daily.label) : null;
   const callOn = Boolean(call && call.available);
+  // 31 Dec 2026: how far to rely on the call comes before its score: "not proven · score +94", with the record behind the words
+  const rely = relyWord(call);
   // the price reads the live stream directly: each tick lands here at once, without redrawing the page
   const tick = useTick(symbol);
   const streamed = Boolean(tick && isNum(tick.last));
@@ -279,9 +281,9 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
             {dw.chip}
           </span>
         )}
-        <small>
+        <small data-tip={rely ? `${call.session.label}. The record: ${call.stand.text}. ${call.stand.act ? "Such calls have made money after charges, clear of chance." : "Not proven: watch it, or take it on paper."} The score (±100) is how strongly the readings agree, not how often the call is right.` : undefined}>
           {callOn
-            ? `${call.weakening ? "⚠ weakening · " : ""}${call.session.label} · score ${call.score > 0 ? "+" : ""}${call.score}`
+            ? `${call.weakening ? "⚠ weakening · " : ""}${rely || call.session.label} · score ${call.score > 0 ? "+" : ""}${call.score}`
             : dw
               ? `score ${dw.score} · live call off`
               : "live call off"}
@@ -312,7 +314,8 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
           {symbol}
           <b className={`is-${tone(chg)}`}>{inr(px)}</b>
         </span>
-        <TradeButtons symbol={symbol} exchange="NSE" />
+        {/* 31 Dec 2026: the buttons follow the record: filled only for the side a proven call is in play on, outlined otherwise */}
+        <TradeButtons symbol={symbol} exchange="NSE" lean={leanOf(call)} />
       </div>
     </header>
   );

@@ -77,7 +77,7 @@ function SessionBar({ session }) {
 }
 
 /** The live call: the first thing on the panel while the market is open. */
-function LiveCall({ d, onSize, fallback }) {
+export function LiveCall({ d, onSize, fallback }) {
   if (!d.available) {
     return (
       <div className="vd-live vd-live--off">
@@ -94,10 +94,13 @@ function LiveCall({ d, onSize, fallback }) {
       </div>
     );
   }
-  const t = STATE_TONE[d.state];
   const p = d.plan;
+  // 31 Dec 2026: the frame, the badge and the button follow the record as the words do: a call in play that is not proven
+  // is drawn plain (no green or red frame), and "Size this trade" is not the filled button
+  const watch = (d.state === "long" || d.state === "short") && !proven(d);
+  const t = watch ? "watch" : STATE_TONE[d.state];
   return (
-    <div className={`vd-live vd-live--${t} ${d.state === "long" || d.state === "short" ? "is-active" : ""}`}>
+    <div className={`vd-live vd-live--${t} ${(d.state === "long" || d.state === "short") && !watch ? "is-active" : ""}`}>
       <div className="vd-live__row">
         <div>
           <p className="vd-live__k">
@@ -148,7 +151,7 @@ function LiveCall({ d, onSize, fallback }) {
       )}
       {p && p.clipped && <p className="vd-note">A target beyond the circuit limit was removed.</p>}
       {p && p.side === "long" && onSize && (
-        <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={() => onSize(p.entry, p.stop)}>
+        <button type="button" className={`adm-btn ${watch ? "" : "adm-btn--solid "}adm-btn--sm`} onClick={() => onSize(p.entry, p.stop)}>
           Size this trade
         </button>
       )}
@@ -628,7 +631,7 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
   const m = v.movement;
   const inPlay = d.available && (d.state === "long" || d.state === "short");
   const dayWord = !d.available ? "Off" : inPlay ? `${STATE_WORD[d.state]}${proven(d) ? " in play" : " · watch"}` : `${STATE_WORD[d.state]}${d.side !== "none" ? ` · ${d.side} side` : ""}`;
-  const dayTone = d.available ? STATE_TONE[d.state] : "off";
+  const dayTone = !d.available ? "off" : inPlay && !proven(d) ? "watch" : STATE_TONE[d.state];
   const ltTone = !lt.available ? "off" : lt.trend === "up" ? "long" : lt.trend === "down" ? "short" : "flat";
   const swTone = v.direction === "bullish" ? "long" : v.direction === "bearish" ? "short" : "flat";
 

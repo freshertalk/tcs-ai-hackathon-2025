@@ -20,13 +20,14 @@ export const recordOf = (live) => (live && live.stand && live.stand.text) || "";
 /** "Buy" and "Sell" are said for a proven call; an unproven one names only the side. */
 export const sideWord = (side, act) => (side === "short" ? (act ? "Sell" : "Short") : act ? "Buy" : "Long");
 
-/** The live intraday call in the Desk's words: { chip: "▲ LONG in play", tone: "bullish"|"bearish"|"wait", inPlay } or null. */
+/** The live intraday call in the Desk's words: { chip: "▲ LONG in play", tone: "bullish"|"bearish"|"watch"|"wait", inPlay } or null. */
 export function liveWords(live) {
   if (!live || !live.available || !LIVE_WORD[live.state]) return null;
   const inPlay = live.state === "long" || live.state === "short";
   const side = live.side && live.side !== "none" ? ` · ${live.side} side` : "";
   const act = proven(live);
-  return { chip: `${LIVE_MARK[live.state]} ${LIVE_WORD[live.state]}${inPlay ? (act ? " in play" : " · watch") : side}`, tone: LIVE_TONE[live.state], inPlay, act: inPlay && act };
+  // 31 Dec 2026: the colour follows the record too. A call in play that is not proven is amber ("watch"), never green or red
+  return { chip: `${LIVE_MARK[live.state]} ${LIVE_WORD[live.state]}${inPlay ? (act ? " in play" : " · watch") : side}`, tone: inPlay && !act ? "watch" : LIVE_TONE[live.state], inPlay, act: inPlay && act };
 }
 
 /** "bullish" | "bearish" | "neutral" from the daily score (±20 is where it starts to lean), or null without a score. */

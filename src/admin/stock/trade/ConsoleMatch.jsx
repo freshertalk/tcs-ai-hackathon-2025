@@ -104,7 +104,7 @@ function Statement({ st, busy, onApply, onUndo }) {
           {fixable ? "The charges are an estimate from Zerodha’s published rates; Console’s are the real ones. Correct them and every head, every trade and every page shows Console’s figures." : st.corrected ? `Charges are Console’s (${st.corrected} day${st.corrected === 1 ? "" : "s"} corrected).` : "Charges already equal Console’s."}
         </p>
         {fixable && (
-          <button type="button" className="adm-btn adm-btn--primary adm-btn--sm" disabled={Boolean(busy)} onClick={() => onApply(st)}>
+          <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy)} onClick={() => onApply(st)}>
             Correct charges to Console
           </button>
         )}
@@ -354,7 +354,7 @@ export default function ConsoleMatch({ onChanged = () => {} }) {
       >
         <input ref={input} type="file" multiple accept=".xlsx,.csv,.txt" hidden onChange={(e) => send(e.target.files || [])} />
         <p>{busy === "files" ? "Reading…" : "Drop Console files here"}</p>
-        <button type="button" className="adm-btn adm-btn--primary adm-btn--sm" disabled={Boolean(busy)} onClick={() => input.current && input.current.click()}>
+        <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy)} onClick={() => input.current && input.current.click()}>
           Choose files to upload
         </button>
       </div>
@@ -399,7 +399,7 @@ export default function ConsoleMatch({ onChanged = () => {} }) {
               {bad ? `, ${bad} to check` : ""}.
             </p>
             {fixable > 0 && (
-              <button type="button" className="adm-btn adm-btn--primary adm-btn--sm" disabled={Boolean(busy)} onClick={() => apply(null)}>
+              <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy)} onClick={() => apply(null)}>
                 Correct {fixable} day{fixable === 1 ? "" : "s"} to match
               </button>
             )}

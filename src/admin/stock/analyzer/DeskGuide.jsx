@@ -86,7 +86,7 @@ export default function DeskGuide({ place = "top" }) {
 
       {place === "top" ? (
         <p className="dkg__act">
-          <button type="button" className="adm-btn adm-btn--primary" onClick={gotIt}>
+          <button type="button" className="adm-btn adm-btn--solid" onClick={gotIt}>
             Got it
           </button>
           <small>This guide stays folded under Technicals (Details on a phone).</small>

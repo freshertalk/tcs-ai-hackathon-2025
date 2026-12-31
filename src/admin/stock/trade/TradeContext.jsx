@@ -395,19 +395,23 @@ function StopOffer({ follow, more, can, onClose, onFilled, onPlaced, onChange })
 }
 
 /** Buy and Sell buttons for one instrument. Greyed out and inert while trading is off. `plans`: { BUY, SELL }, an exit plan for that side's ticket. */
-export function TradeButtons({ symbol, exchange = "NSE", product, quantity, price, plans = {}, small = false }) {
+/** @param lean  on the Desk (31 Dec 2026): "BUY" | "SELL" = the side a proven call is in play on, "none" = no proven call. A button
+ *               not on that side is outlined, not filled: it opens the ticket all the same, but the page does not push it. */
+export function TradeButtons({ symbol, exchange = "NSE", product, quantity, price, plans = {}, small = false, lean = "" }) {
   const t = useTrade();
   if (!t) return null;
   const off = !t.enabled || !t.connected;
   const what = symbol || "any instrument";
   const why = !t.connected ? "Zerodha is not connected. Log in to Kite first." : !t.enabled ? "Trading is switched OFF. Turn it on in Positions & orders." : "";
   const open = (side) => !off && t.openTicket({ symbol, exchange, side, product, quantity, price, ...(plans[side] ? { plan: plans[side] } : {}) });
+  const quiet = (side) => (!off && lean && lean !== side ? " tr-btn--quiet" : "");
+  const unproven = (side) => (quiet(side) ? " No proven call is behind this side now, so the button is outlined: the choice is yours." : "");
   return (
     <span className={`tr-bs ${small ? "tr-bs--sm" : ""}`}>
-      <button type="button" className="tr-btn tr-btn--buy" disabled={off} aria-disabled={off} onClick={() => open("BUY")} data-tip={why || `Open an order ticket to buy ${what}. You confirm before anything is sent.`}>
+      <button type="button" className={`tr-btn tr-btn--buy${quiet("BUY")}`} disabled={off} aria-disabled={off} onClick={() => open("BUY")} data-tip={why || `Open an order ticket to buy ${what}. You confirm before anything is sent.${unproven("BUY")}`}>
         {small ? "B" : "Buy"}
       </button>
-      <button type="button" className="tr-btn tr-btn--sell" disabled={off} aria-disabled={off} onClick={() => open("SELL")} data-tip={why || `Open an order ticket to sell ${what}. You confirm before anything is sent.`}>
+      <button type="button" className={`tr-btn tr-btn--sell${quiet("SELL")}`} disabled={off} aria-disabled={off} onClick={() => open("SELL")} data-tip={why || `Open an order ticket to sell ${what}. You confirm before anything is sent.${unproven("SELL")}`}>
         {small ? "S" : "Sell"}
       </button>
     </span>

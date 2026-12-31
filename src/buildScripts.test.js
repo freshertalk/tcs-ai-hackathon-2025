@@ -85,3 +85,22 @@ test("no stylesheet hides the whole page in print: every private page loads thes
   expect(bare.test("}\n  body * {\n    visibility: hidden !important;")).toBe(true);
   expect(bare.test("}\n  body:has(.jr-report) * {\n    visibility: hidden;")).toBe(false);
 });
+
+test("31 Dec 2026: every kind of button a page asks for has a style: 'adm-btn--primary' had none, so eight main buttons looked like plain ones", () => {
+  const code = [];
+  const css = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) walk(at);
+      else if (e.name.endsWith(".css")) css.push(at);
+      else if (/\.jsx?$/.test(e.name) && !/\.test\.js$/.test(e.name)) code.push(at);
+    }
+  };
+  walk(__dirname);
+  const kinds = (files, re) => new Set(files.flatMap((f) => fs.readFileSync(f, "utf8").match(re) || []).map((k) => k.replace(/^\./, "")));
+  const asked = kinds(code, /adm-btn--[a-z0-9-]+/g);
+  const styled = kinds(css, /\.adm-btn--[a-z0-9-]+/g);
+  expect(asked.size).toBeGreaterThan(2);
+  expect([...asked].filter((k) => !styled.has(k))).toEqual([]);
+});

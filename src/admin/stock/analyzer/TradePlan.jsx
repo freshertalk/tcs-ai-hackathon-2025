@@ -124,7 +124,8 @@ export default function TradePlan({ symbol, state, extra = [] }) {
   const more = ordered.length - shown.length;
   const gateNotes = d.gate ? (d.gate.reasons || []).filter((r) => r.level !== "ok") : [];
   const canAct = grade !== "none" && d.ticket;
-  // 30 Dec 2026: nothing proven behind it → paper is the main button and the real order the quiet one
+  // 30 Dec 2026: nothing proven behind it → paper is the main button and the real order the quiet one. 31 Dec 2026: the main
+  // button is really filled now (its class had no style, so both looked alike), and the card is amber, not green or red, while watching
   const watch = d.action === "watch";
   const taken = took && took.id === d.callId ? took.text : "";
 
@@ -148,7 +149,7 @@ export default function TradePlan({ symbol, state, extra = [] }) {
   };
 
   return (
-    <section className={`tp tp--${grade}${plan ? ` tp--${long ? "long" : "short"}` : ""}`} aria-label="Trade plan">
+    <section className={`tp tp--${grade}${plan ? ` tp--${long ? "long" : "short"}` : ""}${watch && grade !== "none" ? " tp--watch" : ""}`} aria-label="Trade plan">
       <div className="tp__head">
         <span className="tp__grade" aria-hidden="true">
           {grade === "none" ? "–" : grade}
@@ -167,11 +168,11 @@ export default function TradePlan({ symbol, state, extra = [] }) {
               </button>
             )}
             {live && !watch ? (
-              <button type="button" className={`adm-btn adm-btn--primary tp__go tp__go--${long ? "buy" : "sell"}`} onClick={review} data-tip="Opens the order ticket ready-filled with this plan. Nothing is sent until you confirm it there.">
+              <button type="button" className={`adm-btn adm-btn--solid tp__go tp__go--${long ? "buy" : "sell"}`} onClick={review} data-tip="Opens the order ticket ready-filled with this plan. Nothing is sent until you confirm it there.">
                 Review {long ? "buy" : "sell"} order
               </button>
             ) : (
-              <button type="button" className="adm-btn adm-btn--primary tp__go" onClick={paper} disabled={busy || Boolean(taken)} data-tip={trade && !trade.enabled ? "Trading is switched OFF, so this takes the call on paper: no order is sent. It is followed to its stop, target or the square-off." : "No order is sent: the call is taken on paper and followed to its stop, target or the square-off."}>
+              <button type="button" className="adm-btn adm-btn--solid tp__go" onClick={paper} disabled={busy || Boolean(taken)} data-tip={trade && !trade.enabled ? "Trading is switched OFF, so this takes the call on paper: no order is sent. It is followed to its stop, target or the square-off." : "No order is sent: the call is taken on paper and followed to its stop, target or the square-off."}>
                 {taken ? "Taken on paper" : "Take on paper"}
               </button>
             )}

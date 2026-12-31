@@ -148,7 +148,7 @@ export default function AiNeed() {
             <input type="number" min="0" step="0.5" placeholder="none" defaultValue={s.limitUsd === null ? "" : s.limitUsd} disabled={busy} onBlur={(e) => (e.target.value === "" ? null : Number(e.target.value)) !== s.limitUsd && set({ limitUsd: e.target.value === "" ? null : Number(e.target.value) })} />
           </label>
           {(stopped || paused) && (
-            <button type="button" className="adm-btn adm-btn--primary" disabled={busy} onClick={() => send("/api/admin/ai/need/resume", "POST")}>
+            <button type="button" className="adm-btn adm-btn--solid" disabled={busy} onClick={() => send("/api/admin/ai/need/resume", "POST")}>
               Resume
             </button>
           )}

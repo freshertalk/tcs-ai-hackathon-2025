@@ -204,7 +204,7 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
       {morning && morning.show && <MorningStrip m={morning} day={day} />}
       {/* 29 Dec 2026: one clear picture (both sides, the readings, the odds) in place of the call's strip; the strip stays for made-up prices */}
       {morning && morning.show && morning.stage === "opening" ? null : ok && v.picture ? (
-        <Picture picture={v.picture} score={day && day.available ? day.score : null} onVerdict={onVerdict} />
+        <Picture picture={v.picture} onVerdict={onVerdict} />
       ) : (
         <CallStrip day={day} next={ok ? v.intraday : null} ready={ok} onVerdict={onVerdict} />
       )}

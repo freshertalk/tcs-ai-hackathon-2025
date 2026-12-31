@@ -1032,6 +1032,10 @@
 .adm .wb-chip.is-wait {
   background: var(--surface-2);
 }
+.adm .wb-chip.is-watch {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
 
 /* a card a stock below a laptop: the price and the range first, then the rest */
 @media (max-width: 1199.98px) {

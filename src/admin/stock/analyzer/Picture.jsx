@@ -25,7 +25,8 @@ function Plan({ p, act = true, line = false }) {
   );
   const odds = (t) => (isNum(t.first) ? `${t.first} in 100 before the stop` : "");
   const name = `${long ? "▲" : "▼"} ${sideWord(p.side, act)}`;
-  const box = { className: `pc__side pc__side--${long ? "buy" : "sell"}${p.state === "in play" ? " is-on" : ""}`, "aria-label": long ? "The buy" : "The sell" };
+  // 31 Dec 2026: the side in play is green or red only with a proven record; while it is watch only it is amber
+  const box = { className: `pc__side pc__side--${long ? "buy" : "sell"}${p.state === "in play" ? (act ? " is-on" : " is-watch") : ""}`, "aria-label": long ? "The buy" : "The sell" };
   const rows = (
       <dl>
         {row("In", inr(p.entry), p.state === "past" ? "passed, and the call does not agree: do not chase" : `${p.how}${isNum(p.chance) ? `, reached ${p.chance} in 100 from here` : ""}`)}
@@ -53,7 +54,7 @@ function Plan({ p, act = true, line = false }) {
   );
 }
 
-export default function Picture({ picture: p, score = null, onVerdict }) {
+export default function Picture({ picture: p, onVerdict }) {
   const phone = useMedia(PHONE);
   const sides = [p.buy, p.sell].filter(Boolean);
   // the side in play is read first
@@ -88,7 +89,6 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
             Today’s likely low and high: <b>{inr(p.likely.low)}</b> to <b>{inr(p.likely.high)}</b>. Each end is passed about once in 10 days.
           </span>
         ) : null}
-        {isNum(score) ? <span>Call score {score > 0 ? `+${score}` : score}</span> : null}
         <button type="button" className="dg-link" onClick={onVerdict} data-tip="Open the desk verdict: why, the order book, three horizons and every level.">
           Full verdict
         </button>

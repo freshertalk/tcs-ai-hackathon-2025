@@ -1,5 +1,5 @@
 import { dailyView, dailyWords, liveWords, recordOf, sideWord } from "./reading";
-import { callLabel } from "./useVerdict";
+import { callLabel, callTone, leanOf, relyWord } from "./useVerdict";
 
 // 11 Dec 2026, the owner: "in both these screens the highlighted score should be correct and similar". The Watchlist's cell
 // and the Desk's head take their words from here, so they cannot drift apart.
@@ -27,10 +27,29 @@ test("the live call: the Desk's words, and nothing when there is no call", () =>
 
 test("30 Dec 2026: a call whose record has not made money after charges says watch, not in play, and names no buy or sell", () => {
   const stand = { proof: "losing", act: false, text: "such calls lost 0.04% each after charges (19,001 calls, 59 sessions)" };
-  expect(liveWords({ available: true, state: "long", side: "long", stand })).toEqual({ chip: "▲ LONG · watch", tone: "bullish", inPlay: true, act: false });
+  expect(liveWords({ available: true, state: "long", side: "long", stand })).toEqual({ chip: "▲ LONG · watch", tone: "watch", inPlay: true, act: false });
   expect(liveWords({ available: true, state: "wait-long", side: "long", stand }).chip).toBe("▲ WAIT · long side");
   expect(recordOf({ stand })).toBe(stand.text);
   expect([sideWord("long", true), sideWord("short", true), sideWord("long", false), sideWord("short", false)]).toEqual(["Buy", "Sell", "Long", "Short"]);
   expect(callLabel({ available: true, state: "short", stand })).toBe("SHORT · watch");
   expect(callLabel({ available: true, state: "short", stand: { act: true } })).toBe("SHORT in play");
+});
+
+test("31 Dec 2026: the colour and the buttons follow the record as the words do", () => {
+  const losing = { proof: "losing", act: false, text: "such calls lost 0.05% each after charges (9,915 calls, 59 sessions)" };
+  const proven = { proof: "proven", act: true, text: "such calls made 0.12% each after charges (4,100 calls, 61 sessions)" };
+  const call = (state, stand) => ({ available: true, state, side: state.replace("wait-", ""), stand });
+  // in play and not proven: amber on the Desk's head, the Watchlist and the Home list; no side's button is filled
+  expect(callTone(call("long", losing))).toBe("watch");
+  expect(callTone(call("short", losing))).toBe("watch");
+  expect(liveWords(call("short", losing)).tone).toBe("watch");
+  expect([leanOf(call("long", losing)), leanOf(call("wait-long", proven)), leanOf(null), leanOf({ available: false })]).toEqual(["none", "none", "none", "none"]);
+  expect(relyWord(call("long", losing))).toBe("not proven");
+  // proven: green or red, and only that side's button is filled
+  expect([callTone(call("long", proven)), callTone(call("short", proven))]).toEqual(["long", "short"]);
+  expect([liveWords(call("long", proven)).tone, liveWords(call("short", proven)).tone]).toEqual(["bullish", "bearish"]);
+  expect([leanOf(call("long", proven)), leanOf(call("short", proven))]).toEqual(["BUY", "SELL"]);
+  expect(relyWord(call("short", proven))).toBe("proven record");
+  // a call that waits keeps its side's tint and says nothing about proof; with no call there is no colour
+  expect([callTone(call("wait-long", losing)), callTone(call("wait-short", losing)), callTone({ available: false }), relyWord(call("wait-long", losing))]).toEqual(["long", "short", "off", ""]);
 });

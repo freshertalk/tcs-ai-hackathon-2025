@@ -2163,6 +2163,12 @@
   background: var(--down);
   color: var(--on-solid);
 }
+/* 31 Dec 2026: a call in play that is not proven is amber: watch, not go */
+.callchip.is-watch {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
 .callchip.is-off {
   border-style: dashed;
   color: var(--ink-3);

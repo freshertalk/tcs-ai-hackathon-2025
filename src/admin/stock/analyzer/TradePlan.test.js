@@ -76,11 +76,33 @@ test("one main button: with Trading ON it opens the order ticket ready-filled an
   mockApi.mockResolvedValue({ call: {} });
   render(<TradePlan symbol="SBIN" state={{ data: CARD }} />);
   expect(screen.getAllByRole("button").filter((b) => b.className.includes("adm-btn"))).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Review buy order" }).className).toContain("adm-btn--solid");
   fireEvent.click(screen.getByRole("button", { name: "Review buy order" }));
   await flush();
   expect(openTicket).toHaveBeenCalledWith(CARD.ticket);
   expect(mockApi).toHaveBeenCalledTimes(1);
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/core/calls/2026-12-28%7CSBIN%7Clong%7Corb/opened", { method: "POST", body: { paper: false, qty: 120 } });
+});
+
+test("31 Dec 2026: nothing proven behind the plan: the card is amber, paper is the filled button and the real order the quiet one", async () => {
+  const openTicket = jest.fn();
+  mockTrade.current = { enabled: true, connected: true, openTicket };
+  mockApi.mockResolvedValue({ call: {} });
+  const { unmount } = render(<TradePlan symbol="SBIN" state={{ data: { ...CARD, action: "watch" } }} />);
+  expect(screen.getByRole("region", { name: "Trade plan" }).className).toContain("tp--watch");
+  const paper = screen.getByRole("button", { name: "Take on paper" });
+  const real = screen.getByRole("button", { name: "Review order" });
+  expect(paper.className).toContain("adm-btn--solid");
+  expect(real.className).toContain("adm-btn--ghost");
+  expect(real.className).not.toContain("adm-btn--solid");
+  // the quiet button still opens the ticket: the choice is the owner's
+  fireEvent.click(real);
+  await flush();
+  expect(openTicket).toHaveBeenCalledWith(CARD.ticket);
+  unmount();
+  // a plan to act on keeps its side's colour
+  render(<TradePlan symbol="SBIN" state={{ data: CARD }} />);
+  expect(screen.getByRole("region", { name: "Trade plan" }).className).not.toContain("tp--watch");
 });
 
 test("with Trading OFF, or no account here, the press takes the call on paper: no ticket, no order", async () => {
