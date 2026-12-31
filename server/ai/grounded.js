@@ -332,7 +332,7 @@ function withoutPromises(text, note = true) {
 }
 
 /** Remove from a written answer the sentences that hold a plan which failed (`bad` tells which, else every one), with one plain sentence in their place. */
-function withoutPlanLines(markdown, bad = null) {
+function withoutPlanLines(markdown, bad = null, note = PLAN_NOTE) {
   const planned = (x) => {
     if (!STOP_WORD.test(x) && !TARGET_WORD.test(x)) return false;
     const p = planInText(x);
@@ -356,7 +356,7 @@ function withoutPlanLines(markdown, bad = null) {
           .trim();
     if (rest) kept.push(rest);
   }
-  return { text: dropped ? `${kept.join("\n").trim()}\n\n${PLAN_NOTE}` : String(markdown || ""), dropped };
+  return { text: dropped ? `${kept.join("\n").trim()}\n\n${note}`.trim() : String(markdown || ""), dropped };
 }
 
 /**

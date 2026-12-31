@@ -30,7 +30,7 @@ const crypto = require("node:crypto");
 const { AsyncLocalStorage } = require("node:async_hooks");
 const { askOne, team } = require("./mixture");
 const { ChatStore } = require("./chats");
-const { classify, instantAnswer, missingAnswer, MODES, isKnowledgeQuestion, asksForNow, knowledgeAnswer } = require("./route");
+const { classify, instantAnswer, missingAnswer, plainWhy, MODES, isKnowledgeQuestion, asksForNow, knowledgeAnswer } = require("./route");
 const KB = require("../market/knowledge");
 const KC = require("../market/situation");
 const { DeskAgent } = require("./agent");
@@ -43,6 +43,7 @@ const { outsideView, spoken, PRIVATE_NOTE } = require("./private");
 const { fitText } = G;
 const { tell, trackOf } = require("./opinions");
 const { onArrival, gone, goneNote } = require("./arrival");
+const { isTradingDay } = require("../market/nse-holidays");
 const LINGO = require("./lingo"); // 11 Dec 2026: Hindi and Hinglish read for routing; names of companies read as symbols
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
@@ -160,6 +161,24 @@ const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : x);
 // every read it starts, so two people asking at the same moment never see each other's positions. A superadmin reads the site's
 // account (set by app.js below); a person with their own Zerodha account reads THEIR positions, funds and orders, nothing else.
 const scope = new AsyncLocalStorage();
+/** Can a stock be bought or sold at this moment? */
+const tradingNow = (ms) => {
+  const d = new Date(ms + 19800000);
+  const min = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return min >= 555 && min < 930 && isTradingDay(d.toISOString().slice(0, 10));
+};
+const LATE = "Zerodha did not answer in time.";
+/** What could not be read for this question, in one line over the answer; "" when all of it was. (1 Jan 2027) */
+function notReadLine(data, plan) {
+  const no = data.notRead || {};
+  const names = { positions: "your open positions", orders: "your orders", funds: "your funds", goal: "the day's goal" };
+  const stocks = (plan.named || []).filter((s) => data[`stock_${s}`] && !data[`stock_${s}`].quote);
+  const what = [...stocks.slice(0, 3).map((s) => `${s}'s live price`), ...Object.keys(names).filter((k) => no[k]).map((k) => names[k])];
+  if (!what.length) return "";
+  const why = Object.values(no)[0] || (stocks.length && data[`stock_${stocks[0]}`].liveError) || LATE;
+  const list = what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}` : what[0];
+  return `**Not read just now: ${list}.** ${plainWhy(why)} Look in Kite before you act.`;
+}
 const PROMPTS_DOC = "ai/tradeai-prompts.json"; // each person's own most-used questions (hashed owner → counts)
 // the parts of a stock's snapshot each instant answer needs: a forecast does not wait for the daily indicators it never shows
 const SNAP_PARTS = {
@@ -389,6 +408,8 @@ class TradeAI {
     const acct = this.account;
     if (!acct || typeof acct.positions !== "function") return [];
     const list = await this._memo(`positions:${this._who()}`, 2000, () => this._within(Promise.resolve().then(() => acct.positions()), 5000));
+    // 1 Jan 2027: a read that ran out of time was an empty list, and the trader was told "no open positions"
+    if (list && list.__timeout) throw new Error(LATE);
     return Array.isArray(list) ? list.filter((p) => p.quantity !== 0) : [];
   }
 
@@ -416,12 +437,14 @@ class TradeAI {
     for (const l of this._watchlists()) l.symbols.forEach((s) => known.add(s));
     const mine = owner || own;
     let positions = [];
+    let unread = "";
     if (mine && this.account) {
       try {
         positions = await this._positions();
         positions.forEach((p) => known.add(p.symbol));
-      } catch (_) {
+      } catch (err) {
         positions = [];
+        unread = (err && err.message) || LATE;
       }
     }
     const symbols = await this._symbols(question, known);
@@ -448,7 +471,7 @@ class TradeAI {
     // the Social Media page's organised news and posts (news sites, X, Reddit, NSE announcements)
     if (tools.has("news") || has(q, ["tweet", "twitter", "x post", "social", "headline", "buzz", "trending", "talked about", "rumour", "rumor", "sentiment", "reddit", "what's the news", "latest news", "market news"])) tools.add("social");
     // named: the stocks the question itself names (gathering later adds the stocks you hold to `symbols`)
-    return { symbols, named: symbols.slice(), tools: [...tools], positions };
+    return { symbols, named: symbols.slice(), tools: [...tools], positions, ...(unread ? { positionsUnread: unread } : {}) };
   }
 
   /* ------------------------------------------------------------------------- gathering */
@@ -533,6 +556,9 @@ class TradeAI {
     const mine = owner || own;
     const data = { asOf: new Date(this.ai.now()).toISOString(), plan: { symbols: plan.symbols, tools: plan.tools } };
     const used = [];
+    // what was asked of the trader's own account and could not be read, with the reason: never the same as "there is none"
+    const unread = {};
+    if (mine && plan.positionsUnread) unread.positions = plan.positionsUnread;
     const m = this.ai.market;
     const want = (t) => (only ? only.includes(t) : plan.tools.includes(t));
     const jobs = [];
@@ -558,15 +584,19 @@ class TradeAI {
           try {
             // 8 Dec 2026: the day's charges & taxes and the net P&L beside them (read-only; an estimate by Zerodha's published rates)
             const chargesRead = typeof acct.charges === "function" ? this._memo(`charges:${this._who()}`, 3000, () => this._within(Promise.resolve().then(() => acct.charges()), 5000)).catch(() => null) : Promise.resolve(null);
-            const [pos, funds, ch] = await Promise.all([plan.positions.length ? plan.positions : this._positions(), this._memo(`funds:${this._who()}`, 3000, () => Promise.resolve().then(() => acct.funds())).catch(() => null), chargesRead]);
+            const [pos, funds, ch] = await Promise.all([plan.positions.length ? plan.positions : plan.positionsUnread === LATE ? Promise.reject(new Error(LATE)) : this._positions(), this._memo(`funds:${this._who()}`, 3000, () => this._within(Promise.resolve().then(() => acct.funds()), 5000)).catch((e) => ({ error: e && e.message })), chargesRead]);
+            delete unread.positions;
             data.positions = pos.slice(0, 10).map((p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, side: p.quantity > 0 ? "long" : "short", quantity: p.quantity, average: p.average, last: p.last, pnl: r2(p.pnl), m2m: r2(p.m2m) }));
             data.funds = funds && funds.equity ? { available: funds.equity.net, used: funds.equity.used } : null;
+            if (!data.funds) unread.funds = (funds && funds.error) || LATE;
             if (ch && !ch.__timeout && Number.isFinite(ch.total)) {
               data.dayCharges = { dayPnl: r2(ch.day), chargesAndTaxes: r2(ch.total), brokerage: r2(ch.brokerage), taxesAndFees: r2(ch.taxes), onOrdersToday: ch.orders ? r2(ch.orders.total) : null, toCloseOpen: ch.close ? r2(ch.close.total) : null, netPnl: Number.isFinite(ch.net) ? r2(ch.net) : null, note: "estimate by Zerodha's published rates; net = what would be left if every open position were closed now" };
             }
             used.push("positions");
           } catch (e) {
             data.positions = { error: e.message };
+            unread.positions = e.message;
+            unread.funds = e.message;
           }
         })(),
       );
@@ -578,9 +608,11 @@ class TradeAI {
             if (g && !g.__timeout && g.available) {
               data.goal = { ...g, events: (g.events || []).slice(0, 4) };
               used.push("daily goal");
-            }
+            } else if (!g || g.__timeout) unread.goal = LATE;
           })
-          .catch(() => {}),
+          .catch((e) => {
+            unread.goal = (e && e.message) || LATE;
+          }),
       );
     }
     if (owner && want("pnl") && this.account) {
@@ -598,12 +630,15 @@ class TradeAI {
     }
     if (mine && want("orders") && this.account && this.account.orders) {
       jobs.push(
-        Promise.resolve(this.account.orders())
+        this._within(Promise.resolve().then(() => this.account.orders()), 5000)
           .then((o) => {
+            if (!Array.isArray(o)) throw new Error(LATE);
             data.orders = o;
             used.push("orders");
           })
-          .catch(() => {}),
+          .catch((e) => {
+            unread.orders = (e && e.message) || LATE;
+          }),
       );
     }
     if (want("alerts")) {
@@ -755,6 +790,7 @@ class TradeAI {
       );
     } else if (want("news")) data.news = { available: false, reason: "News needs a paid model with web search (Anthropic, OpenAI or Gemini key)." };
     await Promise.all(jobs);
+    if (Object.keys(unread).length) data.notRead = unread;
     return { data, used };
   }
 
@@ -1103,6 +1139,9 @@ class TradeAI {
       const s0i = plan.symbols[0] || "";
       const side = { data: {}, used: [] };
       const ctx = { data: side.data, used: side.used, owner, onStep };
+      // Zerodha has just kept the positions waiting for five seconds: a question about them is told so now, not after two more waits
+      const none = plan.positionsUnread === LATE && ["positions", "exit"].includes(route.intent) ? missingAnswer(route.intent, { notRead: { positions: LATE } }) : null;
+      if (none) return { ...none, related: [], meta: { used: [], symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: "Your account could not be read — no model was asked.", timing: tm, ms: Date.now() - t0 } };
       const extra = [];
       if (route.intent === "exit") extra.push(this.agent.seed(plan, side.data, side.used, { owner, onStep, exit: true }));
       if (s0i && ["forecast", "levels", "call", "outlook", "size"].includes(route.intent)) extra.push(this.agent.read("callcard", { symbol: s0i }, ctx));
@@ -1197,6 +1236,7 @@ class TradeAI {
     const user = `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
     // what this answer is about, for the shared research: the first stock of the question — or nothing
     const s0 = (plan.named || plan.symbols)[0] || "";
+    const notRead = notReadLine(data, plan);
     const lastOf = s0 ? (data[`position_${s0}`] && data[`position_${s0}`].numbers ? data[`position_${s0}`].numbers.last : data[`stock_${s0}`] && data[`stock_${s0}`].quote ? data[`stock_${s0}`].quote.last : null) : null;
     // 30 Dec 2026 (server/ai/grounded.js): the prices of a plan must be ones that were read, and in order; a plan that fails is
     // asked for once more with the reasons, then taken out of the answer
@@ -1231,6 +1271,11 @@ class TradeAI {
       const p = G.planInText(ai.answer);
       const past = held || !p.entry || !p.stop ? "" : gone({ side: p.stop < p.entry ? "long" : "short", entry: p.entry, stop: p.stop }, lastOf, late.last);
       ai.answer = `${late.note}${past ? ` ${goneNote(past)}` : ""}\n\n${past ? G.withoutPlanLines(ai.answer).text : ai.answer}`;
+    }
+    // 1 Jan 2027: what could not be read is said first, and without a live price no trade to enter now is given
+    if (notRead) {
+      const blind = r.data && !anyHeld && (plan.named || []).length === 1 && !lastOf && !images.length && tradingNow(this.ai.now());
+      ai.answer = `${notRead}\n\n${blind ? G.withoutPlanLines(ai.answer, null, "No entry, stop or target is given without the live price.").text : ai.answer}`;
     }
     // 30 Dec 2026: a lean on one stock is written down and followed after costs every evening (server/ai/opinions.js)
     const way = r.data && s0 && (plan.named || plan.symbols).length === 1 ? { up: "long", down: "short" }[ai.forecast.lean] : null;

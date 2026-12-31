@@ -206,7 +206,7 @@ function briefAnswer(d, { person = null, now = Date.now() } = {}) {
   }
   const g = d.goal && d.goal.available && d.goal.enabled ? d.goal : null;
   const pos = Array.isArray(d.positions) ? d.positions : null;
-  if (g || pos) {
+  if (g || pos || (d.notRead && d.notRead.positions && d.market && d.market.available !== false)) {
     lines.push("", "### Your day");
     if (g) {
       lines.push(goalLine(g));
@@ -214,6 +214,7 @@ function briefAnswer(d, { person = null, now = Date.now() } = {}) {
       points.push({ label: "Today", value: signed(g.pnl) });
     }
     if (pos && !pos.length) lines.push("You have **no open positions**.");
+    if (d.notRead && d.notRead.positions) lines.push(`**Your open positions could not be read just now.** ${plainWhy(d.notRead.positions)}`);
     if (chargesLine(d.dayCharges)) lines.push("", chargesLine(d.dayCharges));
     if (pos && pos.length) {
       const tot = pos.reduce((a, p) => a + (p.pnl || 0), 0);
@@ -503,11 +504,21 @@ function marketFocus(mk, question) {
 /* ---- a pure data question whose data could not be read (6 Dec 2026): say so at once. A model has no live prices of its own,
    so asking one would cost tokens to say the same. */
 const DATA_ONLY = new Set(["market", "quote", "scan", "delivery", "session", "daypicks", "ten", "brief"]);
+// 1 Jan 2027: the trader's own account the same way. "You have no open positions" is only said of an account that was read
+/** Why a read of Zerodha failed, as a sentence: the desk's own words are kept, a line of the network's is not. */
+const plainWhy = (why) => (/^[A-Z][^:]{8,200}[.!]$/.test(String(why || "")) ? String(why) : "Zerodha did not answer.");
+const ACCOUNT = { positions: ["positions", "your open positions"], exit: ["positions", "your open positions"], orders: ["orders", "your orders"], funds: ["funds", "your funds"], goal: ["goal", "today's result and the day's goal"] };
 function missingAnswer(intent, d, { symbol = "" } = {}) {
+  const own = ACCOUNT[intent];
+  if (own && d.notRead && d.notRead[own[0]]) {
+    const none = own[0] === "positions" || own[0] === "orders" ? "This does not mean that there are none. " : "";
+    return reply(`**TradeAI could not read ${own[1]} just now.** ${plainWhy(d.notRead[own[0]])}\n\n${none}Look in Kite, and ask again in a moment.`, { confidence: "high", followups: ["Show my positions", "What does the market look like?"] });
+  }
   if (!DATA_ONLY.has(intent)) return null;
   const what = { market: "the market's indices and sectors", quote: `${symbol || "the stock"}'s live price`, scan: "your watchlists' live prices", delivery: `NSE's delivery figures for ${symbol || "the stock"}`, session: "the trading calendar", daypicks: "Stocks of the Day", ten: "the Ten at 8 AM", brief: "the market and your account" }[intent];
   const st = symbol ? d[`stock_${symbol}`] : null;
-  const why = (d.market && d.market.reason) || (st && st.liveError) || (intent === "delivery" ? "NSE publishes them after the close, and none is on file for this stock yet." : "Zerodha did not answer in time, or it is not connected.");
+  const said = (d.market && d.market.reason) || (st && st.liveError);
+  const why = (said && plainWhy(said)) || (intent === "delivery" ? "NSE publishes them after the close, and none is on file for this stock yet." : "Zerodha did not answer in time, or it is not connected.");
   return reply(`TradeAI could not read ${what} just now: ${why}\n\nThis is a question the data answers, so no AI model was asked — a model has no live prices of its own. Check the Zerodha connection and ask again.`, { confidence: "high", followups: ["Is the market open tomorrow?", "Show my positions", "Brief me"] });
 }
 
@@ -866,6 +877,7 @@ function knowledgeAnswer(hits) {
 }
 
 module.exports = {
+  plainWhy,
   marketFocus,
   missingAnswer,
   DATA_ONLY, classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, asksForNow, knowledgeAnswer, dayPicksAnswer, tenAnswer, sessionAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };

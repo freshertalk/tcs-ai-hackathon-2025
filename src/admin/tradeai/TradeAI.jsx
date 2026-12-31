@@ -1752,6 +1752,11 @@ export default function TradeAI() {
         next = { ...base, id: d.conv, ...(d.title && !base.id ? { title: d.title } : {}), ...(d.trade ? { trade: d.trade } : {}) };
         setConv((c) => (c ? { ...c, id: next.id, title: next.title, ...(d.trade ? { trade: d.trade } : {}) } : c));
         if (!base.id) loadList();
+      } else if (d && d.trade) {
+        // the conversation's record could not be read or written just now: the card is shown all the same
+        const trade = { ...d.trade, chats: [...new Set([...((base.trade && base.trade.chats) || []), ...(d.trade.chats || [])])] };
+        next = { ...base, trade };
+        setConv((c) => (c ? { ...c, trade } : c));
       }
       setAtBottom(true);
       const back = d && d.reply && d.reply.handoff;

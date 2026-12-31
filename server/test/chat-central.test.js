@@ -500,3 +500,53 @@ test("1 Jan 2027: a plain question with a trading verb goes straight to the anal
   assert.ok(orders.length > 300);
   assert.deepEqual(orders.filter((c) => desk(c.text).to !== "trade").map((c) => c.text), []);
 });
+
+test("1 Jan 2027: an order typed in the chat is never refused for the number of questions asked before it", async () => {
+  const s = await boot();
+  try {
+    const ask = (text) => s.request("POST", "/api/admin/tradeai/ask", { cookie: s.admin, body: { text, temp: true } });
+    let refused = 0;
+    for (let i = 0; i < 75; i += 1) if ((await ask("what is VWAP")).json.error === "rate_limited") refused += 1;
+    assert.ok(refused > 0, "questions are still counted");
+    const r = await ask("exit all");
+    assert.equal(r.status, 200);
+    assert.equal(r.json.handoff, "trade");
+  } finally {
+    await s.close();
+  }
+});
+
+test("1 Jan 2027: an exit does not wait for the conversation's record: deleted, failing or hanging, its card is made", async () => {
+  const s = await boot();
+  try {
+    await s.switchOn();
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    const press = (conv) => s.request("POST", `${s.CT}/message`, { cookie: s.admin, body: { conv, action: "exit_all" } });
+    const ai = s.made.ai.tradeai;
+    // deleted in another window: a new conversation takes the card
+    let r = await press("abcdef123456");
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.reply.cards.length, 1);
+    assert.match(r.json.conv, /^[a-f0-9]+$/);
+    const put = ai.chats.put;
+    const get = ai.chats.get;
+    ai.chats.get = async () => {
+      throw new Error("the database is away");
+    };
+    ai.chats.put = ai.chats.get;
+    r = await press("abcdef123456");
+    assert.equal(r.json.reply.cards.length, 1);
+    assert.equal(r.json.conv, null);
+    assert.deepEqual(r.json.trade, { chat: r.json.chat.id, chats: [r.json.chat.id] });
+    ai.chats.get = () => new Promise(() => {});
+    ai.chats.put = ai.chats.get;
+    const t0 = Date.now();
+    r = await press("abcdef123456");
+    assert.equal(r.json.reply.cards.length, 1);
+    assert.ok(Date.now() - t0 < 4000, "it did not wait for the database");
+    ai.chats.get = get;
+    ai.chats.put = put;
+  } finally {
+    await s.close();
+  }
+});

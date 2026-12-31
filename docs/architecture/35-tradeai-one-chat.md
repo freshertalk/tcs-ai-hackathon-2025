@@ -134,3 +134,12 @@ connection).
 - **After the press** the card shows its result at once, from the press's own answer. A sent card keeps the order and what became of it, not
   the checks from before; a cancelled, edited or run-out card is one line; "sent", "filled", "stop placed" are a line each with the time.
   Messages over the box come only when something did not go as meant.
+- **What could not be read is said, and is never "none"** (`test/tradeai-notread.test.js`). With Zerodha slow, down or logged out, "my
+  positions" said "You have no open positions" when the read ran out of time, and an entry was given on a stock whose live price had
+  not come. Now the answer starts with what was not read and why; positions, orders, funds and the day's goal are answered "could not
+  be read" without a model; and while the market trades, no entry, stop or target is given without the live price.
+- **An order is never refused for the questions asked before it.** Every message of the box passes `POST /tradeai/ask`, which took 30 in
+  ten minutes: the next one was refused, "exit now" too. An order now goes on to the order desk before questions are counted (60 in ten minutes).
+- **An order does not wait for the conversation's record.** The conversation is read and written in the database before and after the
+  order desk is asked. With the database away an "Exit all" hung with it, and in a chat deleted in another window it was refused. The
+  record now gets 1.5 seconds; without it the card is made in a chat of its own and shown on the same screen.
