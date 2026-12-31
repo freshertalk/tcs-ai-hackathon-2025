@@ -21,6 +21,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { performance, PerformanceObserver } = require("node:perf_hooks");
 
 const stats = {
   startedAt: new Date().toISOString(),
@@ -203,6 +204,50 @@ function makeShutdown({ server = null, closers = [], log = console, exit = (c) =
 }
 
 /**
+ * What a stall was made of (31 Dec 2026). Two stalls after the scanner had been cut into slices named functions that take a few
+ * milliseconds: they only happened to run when the whole process stood still. So each stall also says how much of it went to
+ * clearing memory, and how much processor time the process was given at all; when that is little, something else on the
+ * machine had the processor.
+ * @returns { mark (), made (lateMs) → words, stop () }
+ */
+function stallCause({ perf = performance, cpu = () => process.cpuUsage(), Observer = PerformanceObserver } = {}) {
+  let cleared = []; // [{ from, ms }] the long memory clearings of the last minute
+  let watch = null;
+  try {
+    watch = new Observer((list) => {
+      for (const e of list.getEntries()) if (e.duration >= 20) cleared.push({ from: e.startTime, ms: e.duration });
+      if (cleared.length > 200) cleared = cleared.slice(-100);
+    });
+    watch.observe({ entryTypes: ["gc"] });
+  } catch (_) {
+    watch = null; // a Node without it: the processor time alone is said
+  }
+  let last = { at: perf.now(), cpu: cpu() };
+  let span = null;
+  return {
+    /** Call at every beat: remembers the time and the processor time since the one before. */
+    mark() {
+      const now = { at: perf.now(), cpu: cpu() };
+      span = { from: last.at, to: now.at, cpuMs: (now.cpu.user - last.cpu.user + now.cpu.system - last.cpu.system) / 1000 };
+      last = now;
+      return span;
+    },
+    made(s) {
+      if (!s) return "";
+      const gc = cleared.reduce((a, c) => a + Math.max(0, Math.min(s.to, c.from + c.ms) - Math.max(s.from, c.from)), 0);
+      const whole = s.to - s.from;
+      const say = [];
+      if (gc >= 100) say.push(`${(gc / 1000).toFixed(1)} s of it clearing memory`);
+      if (whole > 0 && s.cpuMs < whole * 0.6) say.push(`only ${(s.cpuMs / 1000).toFixed(1)} s of processor time in ${(whole / 1000).toFixed(1)} s: the machine was busy with something else`);
+      return say.join("; ");
+    },
+    stop() {
+      if (watch) watch.disconnect();
+    },
+  };
+}
+
+/**
  * Notice a blocked event loop: a timer that should fire every `everyMs` arriving much later means
  * something held the loop (a huge synchronous job). Logged, and kept for the health check; a true
  * hang is the watchdog's job.
@@ -210,25 +255,28 @@ function makeShutdown({ server = null, closers = [], log = console, exit = (c) =
  *               written one beat later.
  * @returns stop()
  */
-function watchStalls({ everyMs = 500, warnMs = 1500, log = console, now = () => Date.now(), during = () => "", namer = null } = {}) {
+function watchStalls({ everyMs = 500, warnMs = 1500, log = console, now = () => Date.now(), during = () => "", namer = null, cause = null } = {}) {
   let expected = now() + everyMs;
   let held = null; // the stall just seen, waiting for its name
   const say = () => {
     const by = namer ? namer.take() : "";
-    const { late, job } = held;
+    const { late, job, span } = held;
+    const made = cause ? cause.made(span) : "";
     held = null;
     if (by && late >= stats.stalls.maxMs) stats.stalls.maxIn = job ? `${job}, ${by}` : by;
-    log.error(`[lifecycle] the event loop was blocked for ${(late / 1000).toFixed(1)} s${job ? ` while ${job} ran` : ""}${by ? `, held by ${by}` : ""}`);
+    log.error(`[lifecycle] the event loop was blocked for ${(late / 1000).toFixed(1)} s${job ? ` while ${job} ran` : ""}${by ? `, held by ${by}` : ""}${made ? ` (${made})` : ""}`);
+    if (made && late >= stats.stalls.maxMs) stats.stalls.maxMade = made;
   };
   const t = setInterval(() => {
     const at = now();
     const late = at - expected;
     expected = at + everyMs;
+    const span = cause ? cause.mark() : null;
     if (namer) namer.beat();
     if (held) say();
     if (late < warnMs) return;
     const day = istDate(at);
-    if (stats.stalls.date !== day) Object.assign(stats.stalls, { count: 0, maxMs: 0, maxAt: null, maxIn: "", date: day });
+    if (stats.stalls.date !== day) Object.assign(stats.stalls, { count: 0, maxMs: 0, maxAt: null, maxIn: "", maxMade: "", date: day });
     stats.stalls.count += 1;
     let job = ""; // the background job that was running (30 Dec 2026): without it nobody could say what to mend
     try {
@@ -236,12 +284,15 @@ function watchStalls({ everyMs = 500, warnMs = 1500, log = console, now = () => 
     } catch (_) {
       job = "";
     }
-    if (late > stats.stalls.maxMs) Object.assign(stats.stalls, { maxMs: late, maxAt: new Date(at).toISOString(), maxIn: job });
-    held = { late, job };
-    if (!namer) say();
+    if (late > stats.stalls.maxMs) Object.assign(stats.stalls, { maxMs: late, maxAt: new Date(at).toISOString(), maxIn: job, maxMade: "" });
+    held = { late, job, span };
+    if (!namer && !cause) say();
   }, everyMs);
   if (t.unref) t.unref();
-  return () => clearInterval(t);
+  return () => {
+    clearInterval(t);
+    if (cause) cause.stop();
+  };
 }
 
 /** pm2's process facts, when pm2 runs this process (it passes them in the environment). */
@@ -251,4 +302,4 @@ function pm2Facts(env = process.env) {
   return { id: env.pm_id, name: env.name || null, restarts: Number.isFinite(n) ? n : null };
 }
 
-module.exports = { stats, installCrashHandlers, makeShutdown, watchStalls, recordCrash, lastCrash, pm2Facts, recordStop, lastStop, plainStop, memoryLimitMB };
+module.exports = { stats, installCrashHandlers, makeShutdown, watchStalls, stallCause, recordCrash, lastCrash, pm2Facts, recordStop, lastStop, plainStop, memoryLimitMB };

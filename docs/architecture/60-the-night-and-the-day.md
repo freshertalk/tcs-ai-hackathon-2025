@@ -69,3 +69,10 @@ words now give both figures: how often the lean was right, and how often any of 
 - The NIFTY's own next move obeys the rule every stock's lean obeys: a strength that has been right less than half the
   time is not shown.
 - The live report has it under `advice.scanner.trust` and `advice.scanner.by`.
+
+## A stall says what it was made of (`stallCause` in `server/lifecycle.js`)
+
+After the scanner was cut into slices of 15 ms two stalls remained that afternoon (1.8 s and 1.6 s). The functions they named
+take a few milliseconds: 30,000 fills are paired into trades in 0.2 s. They only happened to run while the whole process stood
+still. The line in the log now adds how much of the stall went to clearing memory, and how much processor time the process
+was given; when that is little, something else on the machine had the processor.

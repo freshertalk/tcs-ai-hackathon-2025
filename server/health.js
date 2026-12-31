@@ -82,7 +82,7 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     }
     const st = lifecycle.stats;
     if (st.stalls.count && st.stalls.date === istDate(now)) {
-      parts.push(`event loop blocked ${st.stalls.count}× today, longest ${(st.stalls.maxMs / 1000).toFixed(1)} s${st.stalls.maxIn ? ` while ${st.stalls.maxIn} ran` : ""}`);
+      parts.push(`event loop blocked ${st.stalls.count}× today, longest ${(st.stalls.maxMs / 1000).toFixed(1)} s${st.stalls.maxIn ? ` while ${st.stalls.maxIn} ran` : ""}${st.stalls.maxMade ? ` (${st.stalls.maxMade})` : ""}`);
       if (st.stalls.maxMs >= 10000) status = "warn";
     }
     if (st.rejections.count) parts.push(`${st.rejections.count} unhandled promise rejection${st.rejections.count === 1 ? "" : "s"} logged since the start`);

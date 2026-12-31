@@ -15,7 +15,7 @@ require("./env").loadEnv();
 const { createApp } = require("./app");
 const { openDocs } = require("./docs");
 const { SUPERADMIN_EMAIL, ADMIN_BASE } = require("./config");
-const { installCrashHandlers, makeShutdown, watchStalls } = require("./lifecycle");
+const { installCrashHandlers, makeShutdown, watchStalls, stallCause } = require("./lifecycle");
 const { hardenServer } = require("./shield");
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -34,6 +34,7 @@ let supervisor = null; // set below: names the background job a blocked moment f
 watchStalls({
   during: () => (supervisor && supervisor.running ? supervisor.running.id : ""),
   namer: process.env.STALL_WATCH === "0" ? null : require("./stall-watch").nameStalls(),
+  cause: stallCause(),
 });
 
 async function main() {

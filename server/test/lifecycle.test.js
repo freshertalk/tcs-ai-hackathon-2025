@@ -11,7 +11,7 @@ const path = require("node:path");
 const http = require("node:http");
 const { EventEmitter } = require("node:events");
 
-const { stats, installCrashHandlers, makeShutdown, watchStalls, lastCrash, pm2Facts } = require("../lifecycle");
+const { stats, installCrashHandlers, makeShutdown, watchStalls, stallCause, lastCrash, pm2Facts } = require("../lifecycle");
 
 const quiet = { log() {}, error() {} };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vpt-life-"));
@@ -107,6 +107,46 @@ test("a blocked event loop is noticed and kept for the health check", async () =
   assert.ok(stats.stalls.maxMs >= 100);
   assert.match(said[0], /blocked for \d+\.\d s while bench ran/);
   assert.equal(stats.stalls.maxIn, "bench");
+});
+
+test("31 Dec 2026: a stall says what it was made of: memory clearing, or a machine busy with something else", async () => {
+  let at = 0;
+  let used = 0;
+  let tell = null;
+  class Observer {
+    constructor(fn) {
+      tell = (entries) => fn({ getEntries: () => entries });
+    }
+    observe() {}
+    disconnect() {}
+  }
+  const c = stallCause({ perf: { now: () => at }, cpu: () => ({ user: used * 1000, system: 0 }), Observer });
+  const beat = (ms, cpuMs) => ((at += ms), (used += cpuMs), c.mark());
+  // it worked all the while, and 0.9 s of the 2 s went to clearing memory; one clearing half inside counts for its half
+  tell([{ startTime: 500, duration: 800 }, { startTime: 1900, duration: 200 }, { startTime: 100, duration: 5 }]);
+  assert.equal(c.made(beat(2000, 1950)), "0.9 s of it clearing memory");
+  // it was given 0.3 s of processor time in 2 s
+  tell([]);
+  assert.match(c.made(beat(2000, 300)), /^0\.1 s of it clearing memory; only 0\.3 s of processor time in 2\.0 s: the machine was busy with something else$/);
+  // its own long work: nothing to add, the function that held it is the answer
+  assert.equal(c.made(beat(2000, 2000)), "");
+  assert.equal(c.made(null), "");
+  // in the log line, with the real clock: held by its own work
+  const said = [];
+  const stop = watchStalls({ everyMs: 20, warnMs: 100, log: { error: (m) => said.push(m) }, cause: { mark: () => 1, made: () => "why", stop: () => said.push("stopped") } });
+  await wait(40);
+  const until = Date.now() + 200;
+  while (Date.now() < until) {
+    /* hold the loop */
+  }
+  await wait(60);
+  stop();
+  assert.match(said[0], /blocked for \d+\.\d s \(why\)$/);
+  assert.equal(said[said.length - 1], "stopped");
+  const real = stallCause();
+  real.mark();
+  assert.equal(typeof real.made(real.mark()), "string");
+  real.stop();
 });
 
 test("pm2's facts come from its environment; none outside pm2", () => {
