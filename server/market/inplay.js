@@ -1,5 +1,6 @@
 "use strict";
-// In play tomorrow, version 1 ("inplay-v1", 4 December 2026, the owner: "learn from the NIFTY 500's history … a nightly job …
+// In play tomorrow, version 2 ("inplay-v2", 31 December 2026: the direction is learned against the other stocks of the day,
+// see WHICH WAY below; version 1 was made on 4 December 2026, the owner: "learn from the NIFTY 500's history … a nightly job …
 // at 8 AM ten stocks for the day, their levels, the trend and the reasons"). A NEW layer beside Stocks of the Day (which
 // names stocks from 9:30, live, and is unchanged) and beside the Top 10: this one answers, BEFORE the open and from what
 // was known at the last close, two questions an intraday trader asks about every NIFTY 500 stock:
@@ -11,6 +12,11 @@
 //   WHICH WAY?        from the open to the close of the next session. A far weaker effect (short-term reversal and
 //                     continuation: Lehmann 1990, Jegadeesh 1990), so a lean is named only for the third of stocks where
 //                     the model leans hardest, and it counts as proven only where the bench says so.
+//                     Version 2 learns this in two parts. How every stock moves together on a day cannot be read from one
+//                     stock's bars, so only its long average (the usual drift) is used; what is learned is which stocks do
+//                     better or worse than the others that day. New readings: how a stock usually opens and how it usually
+//                     moves from the open to the close (Lou, Polk and Skouras 2019: what earns at night gives back by day),
+//                     and its swing, week, night and day against the other stocks'.
 //
 // HOW IT LEARNS       up to five years of daily bars of every NIFTY 500 stock, pooled. A ridge regression (shrunk towards
 //                     "no effect") for each question; "nothing but the usual" is always one of the choices, so the model
@@ -32,7 +38,7 @@
 const ST = require("./fcstats");
 const { holm } = require("./bench");
 
-const VERSION = "inplay-v1";
+const VERSION = "inplay-v2";
 const WARM = 60; // sessions of history every reading needs
 const MIN_TRAIN = 250; // sessions fitted on before the first score
 const FOLD = 21; // refitted, and scored, every 21 sessions
@@ -45,6 +51,8 @@ const MIN_TURNOVER = 25e7; // rupees a day, the 20-session average (₹25 crore)
 const COSTS = require("./costs"); // roundTripPct(): a round trip, the figure every engine uses (0.08 before 30 Dec 2026)
 const LAMBDAS = [1000, 100, 10, 1, 0.1];
 const PASS = { dates: 60, t: 2 };
+const WEAK = 5;
+const LEAN_T = 2; // a lean is named only while its calls beat the average stock of the same day, over every scored session
 const SHAPE_MIN_DATES = 60; // sessions of 5-minute shapes before the correction is first fitted
 const SHAPE_MIN_ROWS = 20000; // rows scored out of sample before the correction may be used
 const SHAPE_GAIN = 0.002; // it must cut the squared miss by 0.2%
@@ -56,7 +64,7 @@ const HELPS = "cuts the miss";
 const SAMPLE = 40000;
 
 // what each stock's own bars give (columns of its reading block)
-const OWN = ["lr1", "lr5", "lr20", "lv1", "lv5", "ab1", "gp", "nr7", "ins", "brk", "r1", "clv", "gs", "r5", "m1", "d20", "tr", "rv"];
+const OWN = ["lr1", "lr5", "lr20", "lv1", "lv5", "ab1", "gp", "nr7", "ins", "brk", "r1", "clv", "gs", "r5", "m1", "d20", "tr", "rv", "on60", "oc60"];
 const Q = OWN.length;
 const O = Object.fromEntries(OWN.map((id, j) => [id, j]));
 // the inputs of each question, in order ("one" is the constant; x* and m* come from all the stocks of that session)
@@ -91,6 +99,13 @@ const D_FEATURES = [
   ["lv1", "the last session's volume against its usual"],
   ["mr1", "the whole market's move"],
   ["xr1", "its move against the other stocks'"],
+  // 31 Dec 2026 (docs/architecture/60-the-night-and-the-day.md): the night and the day are two different markets
+  ["on60", "how it usually opens against the close before"],
+  ["oc60", "how it usually moves from the open to the close"],
+  ["xon", "its usual opening jump against the other stocks'"],
+  ["xoc", "its usual move in the day against the other stocks'"],
+  ["xs", "how much it swings against the other stocks"],
+  ["x5", "its week against the other stocks'"],
 ];
 const B_FEATURES = [
   ["one", "the usual"],
@@ -149,8 +164,12 @@ function readings(days0) {
   const Slr = new Float64Array(n + 1);
   const Slr2 = new Float64Array(n + 1);
   const Sc = new Float64Array(n + 1);
+  const Son = new Float64Array(n + 1); // the night: the close before to the open
+  const Soc = new Float64Array(n + 1); // the day: the open to the close
   for (let i = 0; i < n; i += 1) {
     const d = days[i];
+    Son[i + 1] = Son[i] + (i ? clip(Math.log(d.o / days[i - 1].c), 0.08) : 0);
+    Soc[i + 1] = Soc[i] + clip(Math.log(d.c / d.o), 0.08);
     rp[i] = Math.max(1e-4, (d.h - d.l) / d.o);
     lc[i] = Math.log(d.c);
     const lr = i ? lc[i] - lc[i - 1] : 0;
@@ -206,6 +225,8 @@ function readings(days0) {
     R.f[o + O.d20] = top > bot ? ((d.c - bot) / (top - bot)) * 2 - 1 : 0;
     R.f[o + O.tr] = clip(Math.log(d.c / sma50) / (s * Math.sqrt(50)));
     R.f[o + O.rv] = rr * Math.max(0, Math.min(2, lv1));
+    R.f[o + O.on60] = clip(sum(Son, i - 59, i) / (s * Math.sqrt(60)));
+    R.f[o + O.oc60] = clip(sum(Soc, i - 59, i) / (s * Math.sqrt(60)));
     R.ar20[i] = ar20;
     R.sig[i] = s;
     R.ok[i] = 1;
@@ -257,6 +278,23 @@ function shapeOf(bars) {
   if (!(c > 0) || !(o > 0) || !(hi > lo)) return null;
   const vwap = vol > 0 ? pv / vol : (hi + lo + c) / 3;
   return [Math.log(c / bars[cut - 1].c), Math.log(c / vwap), vol > 0 ? late / vol : 0.16, (h1 - l1) / (hi - lo), path > 0 ? Math.abs(c - o) / path : 0];
+}
+
+const FIRST_BAR = 9 * 60 + 15; // minutes of the day, India
+const LAST_BAR = 15 * 60 + 15; // the 5-minute bar that ends at 3:20 PM
+const minuteOf = (t) => Math.floor(t / 60000 + 330) % 1440;
+/**
+ * What an order could have had that session: from the first price after the opening five minutes (9:20) to 3:20 PM, in
+ * percent. The official open is not a price an order can count on, and a rule that looked good on it failed on this one
+ * (docs/architecture/60). null for a session without its first or its late bars.
+ */
+function dayMove(bars) {
+  const n = bars ? bars.length : 0;
+  if (n < 60 || minuteOf(bars[0].t) !== FIRST_BAR) return null;
+  let k = n - 1;
+  while (k > 0 && minuteOf(bars[k].t) > LAST_BAR) k -= 1;
+  const from = bars[0].c;
+  return k > 0 && minuteOf(bars[k].t) >= LAST_BAR - 15 && from > 0 && bars[k].c > 0 ? (bars[k].c / from - 1) * 100 : null;
 }
 
 /* ============================================================ fitting, from sums alone */
@@ -384,6 +422,10 @@ function crossSection(at) {
   const lr1 = new Float64Array(n);
   const lv1 = new Float64Array(n);
   const rr = new Float64Array(n);
+  const on = new Float64Array(n);
+  const oc = new Float64Array(n);
+  const sw = new Float64Array(n);
+  const wk = new Float64Array(n);
   let mk = 0;
   let mka = 0;
   let mr1 = 0;
@@ -393,6 +435,10 @@ function crossSection(at) {
     lr1[k] = R.f[o + O.lr1];
     lv1[k] = R.f[o + O.lv1];
     rr[k] = R.f[o + O.r1];
+    on[k] = R.f[o + O.on60] * R.sig[i];
+    oc[k] = R.f[o + O.oc60] * R.sig[i];
+    sw[k] = R.sig[i];
+    wk[k] = R.f[o + O.r5];
     mk += lr1[k];
     mka += R.f[o + O.ab1];
     mr1 += rr[k];
@@ -403,6 +449,7 @@ function crossSection(at) {
   const xr = ranks(lr1);
   const xv = ranks(lv1);
   const xr1 = ranks(rr);
+  const night = [ranks(on), ranks(oc), ranks(sw), ranks(wk)];
   const xa = new Float64Array(n * PA);
   const xd = new Float64Array(n * PD);
   for (let k = 0; k < n; k += 1) {
@@ -422,6 +469,9 @@ function crossSection(at) {
     xd[d + 10] = lv1[k];
     xd[d + 11] = mr1;
     xd[d + 12] = xr1[k];
+    xd[d + 13] = R.f[o + O.on60];
+    xd[d + 14] = R.f[o + O.oc60];
+    for (let j = 0; j < 4; j += 1) xd[d + 15 + j] = night[j][k];
   }
   return { xa, xd, market: { mk, mka, mr1 } };
 }
@@ -464,6 +514,7 @@ function sampler(cap = SAMPLE) {
 
 /**
  * Fit and score. @param stocks [{ symbol, days: [{ date, o, h, l, c, v }], shapes?: Map(date → shapeOf(...)) }]
+ *   moves?: Map(date → dayMove(...)): the leans are also counted at the prices an order could have had
  * @param opts.pause  awaited now and then, so a long run never holds the server
  * @returns { version, available, reason?, sessions, from, to, firstScored, scored, stocks, rules, rows, model }
  */
@@ -471,7 +522,7 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
   const use = [];
   for (const s of stocks || []) {
     const R = readings(s.days);
-    if (R.n >= WARM + 30) use.push({ symbol: s.symbol, R, shapes: s.shapes instanceof Map ? s.shapes : null });
+    if (R.n >= WARM + 30) use.push({ symbol: s.symbol, R, shapes: s.shapes instanceof Map ? s.shapes : null, moves: s.moves instanceof Map ? s.moves : null });
     if (use.length % 25 === 0) await pause();
   }
   if (use.length < MIN_STOCKS) return { version: VERSION, available: false, reason: `It needs the daily history of at least ${MIN_STOCKS} stocks; ${use.length} could be read.`, rows: [], model: null };
@@ -509,9 +560,17 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
   let mBd = null;
   let firstScored = -1;
   let shapeDates = 0;
+  // the whole market's average move from the open, one figure a session, kept by the session it became known
+  const together = new Float64Array(G).fill(NaN);
+  const driftTo = (g) => {
+    let a = 0;
+    let n = 0;
+    for (let k = 0; k < g; k += 1) if (num(together[k])) (a += together[k]), (n += 1);
+    return n ? a / n : 0;
+  };
   const first = WARM + MIN_TRAIN;
-  const seen = { tenR: [], ruleR: [], allR: [], dTen: [], dSe: [], dHit: [], dNet: [], dBa: [], dBd: [] };
-  const tot = { seA: 0, seA0: 0, rows: 0, calls: 0, hits: 0, driftHits: 0, tenCalls: 0, tenHits: 0, tenNet: 0, bRows: 0, baE0: 0, baE1: 0, bdE0: 0, bdE1: 0 };
+  const seen = { tenR: [], ruleR: [], allR: [], dTen: [], dSe: [], dHit: [], dNet: [], dSel: [], fNet: [], fWeak: [], dBa: [], dBd: [] };
+  const tot = { seA: 0, seA0: 0, rows: 0, calls: 0, hits: 0, driftHits: 0, tenCalls: 0, tenHits: 0, tenNet: 0, fCalls: 0, fHits: 0, wCalls: 0, wHits: 0, bRows: 0, baE0: 0, baE1: 0, bdE0: 0, bdE1: 0 };
   const resA = sampler();
   const conf = sampler(); // [|lean|, right 1/0]
   const chosen = { a: { none: 0, drift: 0, ridge: 0 }, d: { none: 0, drift: 0, ridge: 0 } };
@@ -519,7 +578,7 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
   for (let g = WARM; g < G; g += 1) {
     if (g >= first && (g - first) % FOLD === 0) {
       mA = fitAt(sA, g, PA);
-      mD = fitAt(sD, g, PD);
+      mD = { ...fitAt(sD, g, PD), drift: driftTo(g) };
       chosen.a[mA.kind] += 1;
       chosen.d[mD.kind] += 1;
       mBa = shapeDates >= SHAPE_MIN_DATES ? fitAt(sBa, g, PB, { minInner: 3000, minVal: 800 }) : null;
@@ -538,6 +597,19 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
     let shapesHere = 0;
     const accBa = { e0: 0, e1: 0, n: 0 };
     const accBd = { e0: 0, e1: 0, n: 0 };
+    // what the day did to every stock alike (each against its own usual swing)
+    let ySum = 0;
+    let yN = 0;
+    let gNext = -1;
+    for (const { R, i } of at) {
+      if (!num(R.yD[i])) continue;
+      ySum += R.yD[i];
+      yN += 1;
+      const q = gOf.get(R.days[i + 1].date);
+      if (q !== undefined && (gNext < 0 || q < gNext)) gNext = q;
+    }
+    const yDay = yN ? ySum / yN : 0;
+    if (yN >= MIN_STOCKS && gNext >= 0) together[gNext] = yDay;
     for (let k = 0; k < at.length; k += 1) {
       const { u, R, i } = at[k];
       const yA = R.yA[i];
@@ -546,7 +618,7 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
       if (gOut === undefined) continue;
       const xa = cs.xa.subarray(k * PA, k * PA + PA);
       const xd = cs.xd.subarray(k * PD, k * PD + PD);
-      const yD = R.yD[i];
+      const yD = R.yD[i] - yDay; // against the other stocks of that day
       addRow(sA[gOut] || (sA[gOut] = newStat(PA)), xa, yA);
       addRow(sD[gOut] || (sD[gOut] = newStat(PD)), xd, yD);
       if (!mA) continue;
@@ -573,7 +645,7 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
         }
       }
       // the scoring picks its ten where the real list does: among the stocks that counted that day (31 Dec 2026)
-      if (R.elig[i] && (!member || member(u.symbol, R.days[i + 1].date))) el.push({ pa, pd, yA, yD, ar: R.ar20[i], rpN: R.rpN[i], ocN: R.ocN[i] });
+      if (R.elig[i] && (!member || member(u.symbol, R.days[i + 1].date))) el.push({ pa, pd: mD.drift + pd, yA, ar: R.ar20[i], rpN: R.rpN[i], ocN: R.ocN[i], move: u.moves ? u.moves.get(R.days[i + 1].date) : null });
     }
     if (shapesHere >= MIN_STOCKS) shapeDates += 1;
     if (accBa.n >= MIN_STOCKS) {
@@ -609,13 +681,16 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
     tot.rows += el.length;
     seen.dSe.push((se0 - se) / el.length);
     // ---- which way: the third the model leans hardest on, against always calling the usual direction
-    const usual = mD.base >= 0 ? 1 : -1;
+    if (mD.kind !== "ridge") continue; // it has found nothing about a single stock, so the list names no lean either
+    const usual = mD.drift >= 0 ? 1 : -1;
+    const dayMean = mean(el, (x) => x.ocN);
     const lean = [...el].sort((a, b) => Math.abs(b.pd) - Math.abs(a.pd));
     const third = Math.ceil(lean.length / 3);
     let calls = 0;
     let hits = 0;
     let drift = 0;
     let net = 0;
+    let over = 0; // its calls against the average stock of that day, so a day on which everything fell proves nothing
     const leaning = new Set();
     for (let k = 0; k < lean.length; k += 1) {
       const x = lean[k];
@@ -629,13 +704,32 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
       if (side === went) hits += 1;
       if (usual === went) drift += 1;
       net += side * x.ocN * 100 - COSTS.roundTripPct();
+      over += side * (x.ocN - dayMean) * 100;
     }
     if (calls >= 5) {
       seen.dHit.push(((hits - drift) / calls) * 100);
       seen.dNet.push(net / calls);
+      seen.dSel.push(over / calls);
       tot.calls += calls;
       tot.hits += hits;
       tot.driftHits += drift;
+    }
+    // the same calls at the prices an order could have had, and the WEAK the model finds weakest, sold short
+    const atFill = (rows, side) => {
+      const got = rows.filter((x) => num(x.move) && side(x) !== 0).map((x) => side(x) * x.move - COSTS.roundTripPct());
+      return { n: got.length, hits: got.filter((v) => v > 0).length, mean: got.length ? got.reduce((a, v) => a + v, 0) / got.length : null };
+    };
+    const filled = atFill([...leaning], (x) => sgn(x.pd));
+    if (filled.n >= 5) {
+      seen.fNet.push(filled.mean);
+      tot.fCalls += filled.n;
+      tot.fHits += filled.hits;
+    }
+    const weak = atFill([...el].sort((a, b) => a.pd - b.pd).slice(0, WEAK), () => -1);
+    if (weak.n >= WEAK - 1) {
+      seen.fWeak.push(weak.mean);
+      tot.wCalls += weak.n;
+      tot.wHits += weak.hits;
     }
     for (const x of byModel) {
       if (!leaning.has(x) || sgn(x.ocN) === 0) continue;
@@ -675,6 +769,10 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
         : `Its ten moved ${rowA.tenRangePct}% on the day, the average-range rule's ten ${rowA.ruleRangePct}% (t ${rowA.t}): not a clear difference.`;
   const Dh = tOf(seen.dHit);
   const Dn = tOf(seen.dNet);
+  const Ds = tOf(seen.dSel);
+  const fillOf = (xs, n, hits) => (xs.length ? { dates: xs.length, calls: n, wonPct: r1((hits / n) * 100), netPct: r3(tOf(xs).mean), t: r2(tOf(xs).t) } : null);
+  const fill = fillOf(seen.fNet, tot.fCalls, tot.fHits);
+  const weakest = fillOf(seen.fWeak, tot.wCalls, tot.wHits);
   const rowD = {
     id: "inplay:direction",
     name: "Which way from the open: the third it leans hardest on",
@@ -686,15 +784,20 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
     dHitPct: r2(Dh.mean),
     netPct: r3(Dn.mean),
     tNet: r2(Dn.t),
+    overPct: r3(Ds.mean),
+    tOver: r2(Ds.t),
+    picks: seen.dSel.length >= PASS.dates && num(Ds.t) && Ds.t >= LEAN_T,
     ten: { calls: tot.tenCalls, hitPct: tot.tenCalls ? r1((tot.tenHits / tot.tenCalls) * 100) : null, netPct: tot.tenCalls ? r3(tot.tenNet / tot.tenCalls) : null },
+    fill, // the same calls from 9:20 to 3:20 PM on the sessions whose 5-minute bars are kept
+    weakest, // the five it finds weakest, sold short over the same hours
     chosen: chosen.d,
   };
   rowD.verdict = rowD.dates >= PASS.dates && Dh.t >= PASS.t && Dh.mean > 0 ? BEATS_DRIFT : rowD.dates >= PASS.dates && Dh.t <= -PASS.t ? WORSE_DRIFT : "not proven";
-  rowD.pays = rowD.verdict === BEATS_DRIFT && Dn.mean > 0 && Dn.t >= PASS.t; // after an estimated round-trip cost, open to close
+  rowD.pays = rowD.verdict === BEATS_DRIFT && Dn.mean > 0 && Dn.t >= PASS.t && (!fill || fill.dates < PASS.dates || fill.netPct > 0); // after an estimated round-trip cost, open to close, and not lost again at real prices
   rowD.why =
     rowD.dates < PASS.dates
       ? `Only ${rowD.dates} sessions could be scored; a verdict needs ${PASS.dates}.`
-      : `Right on ${rowD.hitPct}% of ${rowD.calls} calls; always calling the usual direction was right on ${rowD.driftHitPct}% of them (t ${rowD.t}). Open to close after costs: ${rowD.netPct}% a call${rowD.pays ? "" : ", which is not a proven profit"}.`;
+      : `Right on ${rowD.hitPct}% of ${rowD.calls} calls; always calling the usual direction was right on ${rowD.driftHitPct}% of them (t ${rowD.t}). Its calls did ${rowD.overPct}% better than the average stock of the same day, before costs (t ${rowD.tOver}). Open to close after costs: ${rowD.netPct}% a call${rowD.pays ? "" : ", which is not a proven profit"}.${fill ? ` At prices an order could have had (9:20 to 3:20 PM, ${fill.dates} sessions): ${fill.netPct}% a call after costs (t ${fill.t}).` : ""}${weakest ? ` The five it finds weakest, sold short: ${weakest.netPct}% (t ${weakest.t}).` : ""}`;
   const shapeRowOf = (id, name, e0, e1, ds) => {
     const T = tOf(ds);
     const cut = e0 > 0 ? 1 - e1 / e0 : null;
@@ -720,7 +823,7 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
 
   /* ---- the model kept for the list: fitted on every session */
   const fA = fitAt(sA, G, PA);
-  const fD = fitAt(sD, G, PD);
+  const fD = { ...fitAt(sD, G, PD), drift: driftTo(G) };
   const fBa = shapeDates >= SHAPE_MIN_DATES ? fitAt(sBa, G, PB, { minInner: 3000, minVal: 800 }) : null;
   const fBd = shapeDates >= SHAPE_MIN_DATES ? fitAt(sBd, G, PB, { minInner: 3000, minVal: 800 }) : null;
   const res = resA.values().sort((a, b) => a - b);
@@ -735,7 +838,7 @@ async function bench(stocks, { pause = async () => {}, member = null } = {}) {
     version: VERSION,
     trainedTo: dates[G - 1],
     a: { beta: arr(fA.beta), kind: fA.kind, lambda: fA.lambda, base: r3(fA.base), leads: rowA.leads },
-    d: { beta: arr(fD.beta), kind: fD.kind, lambda: fD.lambda, base: r3(fD.base), leads: rowD.leads, pays: Boolean(rowD.pays && rowD.leads) },
+    d: { beta: arr(fD.beta), kind: fD.kind, lambda: fD.lambda, drift: r3(fD.drift), picks: rowD.picks, leads: rowD.leads, pays: Boolean(rowD.pays && rowD.leads) },
     band: res.length >= 200 ? { q05: r3(ST.quantile(res, 0.05)), q16: r3(ST.quantile(res, 0.16)), q84: r3(ST.quantile(res, 0.84)), q95: r3(ST.quantile(res, 0.95)) } : null,
     conf: buckets,
     shape: { a: fBa ? { beta: arr(fBa.beta), on: rowBa.leads } : null, d: fBd ? { beta: arr(fBd.beta), on: rowBd.leads } : null },
@@ -775,7 +878,7 @@ function pushes(features, beta, x) {
  *            expRangePct, low68Pct, high68Pct, rangeX, lean, pUp, leanHitPct, facts, pushesA, pushesD, shapeUsed }] }
  */
 function rankNow(stocks, model) {
-  if (!model || !model.a || !Array.isArray(model.a.beta) || model.a.beta.length !== PA || !Array.isArray(model.d.beta) || model.d.beta.length !== PD) return { available: false, reason: "Not learned yet: the nightly run fits the model once the daily history is in.", list: [] };
+  if (!model || model.version !== VERSION || !model.a || !Array.isArray(model.a.beta) || model.a.beta.length !== PA || !Array.isArray(model.d.beta) || model.d.beta.length !== PD) return { available: false, reason: "Not learned yet: the nightly run fits the model once the daily history is in.", list: [] };
   const all = [];
   for (const s of stocks || []) {
     const R = readings(s.days);
@@ -796,7 +899,7 @@ function rankNow(stocks, model) {
     const xa = cs.xa.subarray(k * PA, k * PA + PA);
     const xd = cs.xd.subarray(k * PD, k * PD + PD);
     let pa = dot(model.a.beta, xa);
-    let pd = dot(model.d.beta, xd);
+    let pd = (num(model.d.drift) ? model.d.drift : 0) + dot(model.d.beta, xd);
     let shapeUsed = false;
     if (shape) {
       const xb = shapeRow(shape, R.sig[i]);
@@ -853,9 +956,9 @@ function rankNow(stocks, model) {
     });
   }
   // a lean only for the third the model leans hardest on, as on the bench; and none at all while the model has found
-  // nothing about a single stock (it chose "no effect" or "only the usual drift")
+  // nothing about a single stock: it chose "no effect", or its past calls did no better than the average stock of the day
   const byLean = [...list].sort((a, b) => Math.abs(b._pd) - Math.abs(a._pd));
-  const third = model.d.kind === "ridge" ? Math.ceil(byLean.length / 3) : 0;
+  const third = model.d.kind === "ridge" && model.d.picks ? Math.ceil(byLean.length / 3) : 0;
   const conf = Array.isArray(model.conf) ? model.conf : [];
   byLean.forEach((x, k) => {
     const side = sgn(x._pd);
@@ -873,4 +976,4 @@ function rankNow(stocks, model) {
   return { available: true, version: VERSION, date, stocks: at.length, eligible: list.length, market: { rangeX: r2(Math.exp(cs.market.mk)), move: r2(cs.market.mr1) }, list };
 }
 
-module.exports = { VERSION, WARM, MIN_TRAIN, FOLD, MAX_SESSIONS, MIN_STOCKS, TOP, MIN_PRICE, MIN_TURNOVER, PASS, BEATS_RULE, WORSE_RULE, BEATS_DRIFT, WORSE_DRIFT, HELPS, A_FEATURES, D_FEATURES, B_FEATURES, clean, readings, shapeOf, shapeRow, ranks, crossSection, chooseFit, bench, rankNow };
+module.exports = { VERSION, WARM, MIN_TRAIN, FOLD, MAX_SESSIONS, MIN_STOCKS, TOP, MIN_PRICE, MIN_TURNOVER, PASS, BEATS_RULE, WORSE_RULE, BEATS_DRIFT, WORSE_DRIFT, HELPS, A_FEATURES, D_FEATURES, B_FEATURES, clean, readings, shapeOf, dayMove, shapeRow, ranks, crossSection, chooseFit, bench, rankNow };

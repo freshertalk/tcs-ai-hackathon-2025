@@ -44,7 +44,7 @@ function adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots, knowle
       return { at: v.at, sessions: v.sessions, trades: v.trades, checks: v.checks, trial: v.trial, setups: v.setups };
     }),
     dayPicks: quietly(() => daypicks.record()),
-    ten: quietly(() => morningTen.summary()),
+    ten: quietly(() => ({ ...morningTen.summary(), ...(typeof morningTen.measured === "function" ? { model: morningTen.measured() } : {}) })),
     sniper: quietly(() => sniper.record().all), // the shots it offered, not which were taken
     shots: quietly(() => shotsOf(shots())),
     autopilot: quietly(() => autopilot.record()), // every trigger that fired, proposed or refused, followed to its end

@@ -374,6 +374,7 @@ function Record({ r }) {
         <Reading k="Sessions the ten moved more" v={r.compared ? `${r.wider} of ${r.compared}` : "—"} />
         <Reading k="Inside the expected band" v={isNum(r.inBandPct) ? `${r.inBandPct}%` : "—"} tip="The band is meant to hold two sessions in three (68%)." />
         <Reading k="Leans that were right" v={r.leanCalls ? `${r.leanRightPct}% of ${r.leanCalls}` : "no lean yet"} />
+        {r.leanCalls && isNum(r.leanAnyPct) ? <Reading k="Any of the ten, the same way" v={`${r.leanAnyPct}%`} tip="How often any stock of that day's list went the way the lean said. Only what is above this comes from the lean itself." /> : null}
       </dl>
       <div className="mt-table">
         <table>

@@ -46,6 +46,15 @@ often. So the page still says **not proven**: the lean says which stock is weake
 
 A model kept by version 1 is not used: the evening run (or the 8 AM one) learns it again by itself.
 
+### Counted at prices an order could have had
+
+The test that sank the strategy now runs by itself every evening. The server keeps a year of 5-minute bars of the NIFTY 500,
+so every lean of the walk-forward is also counted from 9:20 to 3:20 PM (`dayMove`), and so are the five stocks it finds
+weakest, sold short. Both figures stand in the Method card of the Ten's page and in `advice.ten.model` of the live report
+(`fill`, `weakest`). A direction that pays only open to close can no longer be called one that pays.
+On the 60 sessions kept while this was written: the leans −0.06% a call after costs (t −0.6), the five weakest −0.16%
+(t −1.0).
+
 ## "Leans right 64%" beside its yardstick
 
 All 56 leans published so far said "down", on days on which 59% of all ten picks fell. The page, the home panel and the AI's

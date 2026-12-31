@@ -109,7 +109,7 @@ export default function TenPanel({ ten: base, error, deskOf, allHref }) {
         {r ? (
           <>
             Published lists so far: <b>{r.sessions}</b> session{r.sessions === 1 ? "" : "s"} scored; the ten moved <b>{wide(r.rangePct)}</b> on the day{num(r.allRangePct) ? <>, every liquid stock <b>{wide(r.allRangePct)}</b></> : null}
-            {r.leanCalls ? <>; leans right <b>{r.leanRightPct}%</b> of {r.leanCalls}</> : null}.
+            {r.leanCalls ? <>; leans right <b>{r.leanRightPct}%</b> of {r.leanCalls}{num(r.leanAnyPct) ? <> (any of the ten went that way {r.leanAnyPct}% of the time)</> : null}</> : null}.
           </>
         ) : (
           "No published list has been scored yet: the record grows with each session."

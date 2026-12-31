@@ -1,5 +1,5 @@
 "use strict";
-// In play tomorrow (inplay-v1): the readings use nothing from the future, nothing is "proven" on prices with nothing in them,
+// In play tomorrow (inplay-v2): the readings use nothing from the future, nothing is "proven" on prices with nothing in them,
 // a planted effect is found (and only that one), and the list names a lean only where the model has one. Made-up prices
 // check the mechanics only.
 
@@ -67,6 +67,24 @@ test("the shape of a session from its 5-minute bars; ranks with ties", () => {
   assert.deepEqual(Array.from(IP.ranks([3, 1, 2, 2])).map((x) => Math.round(x * 1000) / 1000), [1.732, -1.732, 0, 0]);
 });
 
+test("31 Dec 2026: the leans are counted again at prices an order could have had, 9:20 to 3:20 PM", async () => {
+  const day = Date.parse("2026-12-30T03:45:00Z"); // 9:15 AM in India
+  const bars = Array.from({ length: 75 }, (_, i) => ({ t: day + i * 300000, o: 100, h: 111, l: 99, c: i === 0 ? 102 : i === 72 ? 104.04 : i > 72 ? 110 : 103, v: 1000 }));
+  assert.ok(Math.abs(IP.dayMove(bars) - 2) < 1e-9, "from the close of the 9:15 bar to the close of the 3:15 bar; the last ten minutes are left out");
+  assert.equal(IP.dayMove(bars.slice(1)), null, "the opening bar is missing");
+  assert.equal(IP.dayMove(bars.slice(0, 62)), null, "the session stops early");
+  // the planted direction is there open to close, and gone by 9:20: the page must say so, and it cannot be called paid
+  const stocks = world(40, 700, "dir");
+  const moves = (k) => stocks.map((s) => ({ ...s, moves: new Map(s.days.slice(-200).map((d) => [d.date, (d.c / d.o - 1) * 100 * k])) }));
+  const got = row(await IP.bench(moves(1)), "direction");
+  assert.ok(got.fill.dates > 150 && got.fill.netPct > 0 && got.weakest.netPct > 0 && got.pays, JSON.stringify(got));
+  const gone = row(await IP.bench(moves(-0.1)), "direction");
+  assert.equal(gone.netPct, got.netPct, "the open-to-close figure is what it was");
+  assert.ok(gone.fill.netPct < 0 && gone.pays === false, JSON.stringify(gone.fill));
+  assert.match(gone.why, /At prices an order could have had \(9:20 to 3:20 PM, \d+ sessions\): -/);
+  assert.equal(row(await IP.bench(stocks), "direction").fill, null, "no 5-minute bars, no such figure");
+});
+
 test("prices with nothing in them: nothing is proven, and no lean is invented", async () => {
   const stocks = world(40, 700, "none");
   const rep = await IP.bench(stocks);
@@ -131,6 +149,33 @@ test("a planted direction: the lean beats the usual drift, and the list names it
   assert.ok(leaning.every((x) => x.leanHitPct > 50 && x.pUp > 0 && x.pUp < 1));
   // the lean follows where the stock closed in its range, as planted
   assert.ok(leaning.filter((x) => (x.lean === "up") === (x.facts.closeAt > 0.5)).length >= leaning.length * 0.8);
+});
+
+test("31 Dec 2026: the direction is learned against the other stocks of the day; a market that falls on all of them alike proves nothing", async () => {
+  // the whole market moves by up to 2% a day from the open, the same for every stock; one stock in two gives a little of it
+  // back each day after a night that lifted it
+  const lift = (stocks, own) =>
+    stocks.map((s, j) => ({
+      ...s,
+      days: s.days.map((d, i) => {
+        const all = Math.sin(i * 12.9898) * 0.02 - 0.004;
+        const k = 1 + all + (own && j % 2 ? -0.004 : 0);
+        return { ...d, h: Math.max(d.o, d.h * k, d.c * k), l: Math.min(d.o, d.l * k, d.c * k), c: d.c * k };
+      }),
+    }));
+  const alike = await IP.bench(lift(world(40, 700, "none"), false));
+  const a = row(alike, "direction");
+  assert.ok(alike.model.d.drift < -0.05, "the usual drift is down");
+  assert.equal(a.picks, false, JSON.stringify(a));
+  assert.ok(IP.rankNow(lift(world(40, 700, "none"), false), alike.model).list.every((x) => x.lean === null), "every stock falls alike: no stock is named");
+  const some = await IP.bench(lift(world(40, 700, "none"), true));
+  const b = row(some, "direction");
+  assert.equal(b.picks, true, JSON.stringify(b));
+  assert.ok(b.overPct > 0.1 && b.tOver > 4, JSON.stringify(b));
+  const down = IP.rankNow(lift(world(40, 700, "none"), true), some.model).list.filter((x) => x.lean === "down");
+  assert.ok(down.length >= 5 && down.filter((x) => Number(x.symbol.slice(1)) % 2 === 1).length >= down.length * 0.8, "the falling half");
+  // a model that read the history in another way is not used
+  assert.match(IP.rankNow(world(40, 700, "none"), { ...some.model, version: "inplay-v1" }).reason, /Not learned yet/);
 });
 
 test("the shape of the session is used only once it has cut the miss on enough rows it was not fitted on", async () => {

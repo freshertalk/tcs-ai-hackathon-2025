@@ -1,7 +1,7 @@
 "use strict";
 // Ten at 8 AM (4 December 2026, the owner: "a nightly job which analyses all the data and the other inputs like GIFT Nifty
 // and open interest … and at 8 AM on each trading day gives 10 stocks for the day with their trading levels, the trend and
-// the reason"). The arithmetic of "which stocks" is server/market/inplay.js ("inplay-v1"); this runs it. It is a NEW list
+// the reason"). The arithmetic of "which stocks" is server/market/inplay.js ("inplay-v2"); this runs it. It is a NEW list
 // beside Stocks of the Day (live, from 9:30) and the Top 10, which are both unchanged.
 //
 //   EVENING   once the day's histories are in (the NIFTY 500's daily bars and 5-minute bars, filled by their own duties):
@@ -284,9 +284,12 @@ class MorningTen {
             const bars = await this.wide.bars(symbol);
             if (bars && bars.length >= 60) {
               const map = new Map();
+              s.moves = new Map();
               for (const [date, list] of H.sessions(sound(bars))) {
                 const sh = IP.shapeOf(list);
                 if (sh) map.set(date, sh);
+                const move = IP.dayMove(list);
+                if (move !== null) s.moves.set(date, move);
               }
               if (map.size) {
                 s.shapes = map;
@@ -728,6 +731,7 @@ class MorningTen {
     if (!have) return "";
     const m = this.record();
     if (!m || !m.available) return m && m.dataTo === have ? "" : "the model has not been learned yet";
+    if (m.model && m.model.version !== IP.VERSION) return "the model reads the history in a new way and has to be learned again";
     if (!m.to || m.to < have) return `the bars to ${have} have not been learned from`;
     const next = this.target();
     const rec = this.list(next);
@@ -833,7 +837,7 @@ class MorningTen {
       if (!rec) {
         this.job.step = "preparing (the evening run was missed)";
         const loaded = await this._load({ shapes: true });
-        if (!this.record() || !this.record().available) await this.learn({ trigger, loaded });
+        if (!this.record() || !this.record().available || !this.record().model || this.record().model.version !== IP.VERSION) await this.learn({ trigger, loaded });
         rec = await this.prepare({ trigger, loaded, forSession: today });
       } else if (rec.stage === "draft") rec = await this._withoutFlagged(rec, trigger, today);
       const cues = await this._cues();
@@ -914,6 +918,14 @@ class MorningTen {
     const calls = done.reduce((a, r) => a + r.outcome.leanCalls, 0);
     const right = done.reduce((a, r) => a + r.outcome.leanRight, 0);
     const withAll = done.filter((r) => num(r.outcome.allRangePct));
+    // the yardstick of the leans (31 Dec 2026): how often ANY of that day's ten went the way a lean said. On a day on which
+    // most stocks fell, "down" was right without knowing anything
+    let any = 0;
+    for (const r of done) {
+      const moved = r.picks.filter((p) => p.outcome && num(p.outcome.ocPct) && p.outcome.ocPct !== 0);
+      const up = moved.filter((p) => p.outcome.ocPct > 0).length / (moved.length || 1);
+      for (const p of moved) if (p.lean && p.outcome.leanRight !== null && p.outcome.leanRight !== undefined) any += p.lean === "up" ? up : 1 - up;
+    }
     return {
       sessions: done.length,
       from: done[done.length - 1].session,
@@ -925,9 +937,18 @@ class MorningTen {
       inBandPct: picks ? r1((done.reduce((a, r) => a + r.outcome.inBand, 0) / picks) * 100) : null,
       leanCalls: calls,
       leanRightPct: calls ? r1((right / calls) * 100) : null,
+      leanAnyPct: calls ? r1((any / calls) * 100) : null,
       days: done.slice(0, 20).map((r) => ({ session: r.session, rangePct: r.outcome.rangePct, allRangePct: r.outcome.allRangePct, leanCalls: r.outcome.leanCalls, leanRight: r.outcome.leanRight, picks: r.picks.map((p) => ({ symbol: p.symbol, lean: p.lean, rangePct: p.outcome ? p.outcome.rangePct : null, ocPct: p.outcome ? p.outcome.ocPct : null, leanRight: p.outcome ? p.outcome.leanRight : null })) })),
       note: "A live record: lists as they were published, scored on the session's own prices. A few sessions prove nothing.",
     };
+  }
+
+  /** What the direction model has measured of itself, for the read-only report. */
+  measured() {
+    const m = this.record();
+    const d = ((m && m.rows) || []).find((r) => r.id === "inplay:direction");
+    if (!d) return null;
+    return { version: m.version, at: m.at, dates: d.dates, hitPct: d.hitPct, driftHitPct: d.driftHitPct, netPct: d.netPct, tNet: d.tNet, overPct: d.overPct ?? null, tOver: d.tOver ?? null, picks: Boolean(d.picks), verdict: d.verdict, fill: d.fill || null, weakest: d.weakest || null };
   }
 
   /** This list and the record of its leans for the one list (server/onelist.js): only a pick with a lean says a side. */
@@ -1014,7 +1035,7 @@ class MorningTen {
         ? rec.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, sector: p.sector, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, lean: p.lean, leanProven: Boolean(p.leanProven), ...(p.agree ? { agree: { status: p.agree.status, text: p.agree.text } } : {}), trend: p.trend ? p.trend.state : null, upAbove: p.plan ? p.plan.upAbove : null, downBelow: p.plan ? p.plan.downBelow : null, expOpen: p.expOpen ? p.expOpen.price : null }))
         : [],
       why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
-      record: s.sessions ? { sessions: s.sessions, rangePct: s.rangePct, allRangePct: s.allRangePct, leanCalls: s.leanCalls, leanRightPct: s.leanRightPct } : null,
+      record: s.sessions ? { sessions: s.sessions, rangePct: s.rangePct, allRangePct: s.allRangePct, leanCalls: s.leanCalls, leanRightPct: s.leanRightPct, leanAnyPct: s.leanAnyPct } : null,
       note: NOTE,
     };
   }

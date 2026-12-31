@@ -643,7 +643,7 @@ In order of what is likely to add most. None of it is built; each would come as 
 Four things were built, all beside what exists:
 
 1. **The NIFTY 500's history is downloaded by itself** every evening while Zerodha is connected: daily bars and 5-minute bars.
-2. **A new learner** (`inplay-v1`) is fitted on that history every night. It asks two questions about every liquid stock: how far will it move tomorrow against its usual, and which way from the open.
+2. **A new learner** (`inplay-v1`; since 31 Dec 2026 `inplay-v2`, see 60-the-night-and-the-day.md) is fitted on that history every night. It asks two questions about every liquid stock: how far will it move tomorrow against its usual, and which way from the open.
 3. **A nightly job** scores the morning's list, learns again and prepares the next list.
 4. **At 8:00 AM on every trading day** the list of ten is published with the morning's cues: each stock's expected move, lean, trend, every level and the reasons in words.
 

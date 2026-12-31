@@ -306,9 +306,24 @@ test("the evening after: the published list is scored against every liquid stock
   assert.equal(s.wider, 1);
   assert.equal(s.days[0].picks.length, 10);
   assert.match(s.note, /A few sessions prove nothing/);
+  assert.equal(s.leanAnyPct, null, "no lean, nothing to compare");
+  // a lean is told beside its yardstick: how often any stock of that day's list went the same way (31 Dec 2026)
+  const said = b.ten.list(MON);
+  const moved = said.picks.filter((p) => p.outcome.ocPct !== 0);
+  const fell = moved.filter((p) => p.outcome.ocPct < 0);
+  const one = moved.find((p) => p.outcome.ocPct < 0) || moved[0];
+  one.lean = "down";
+  one.outcome.leanRight = one.outcome.ocPct < 0;
+  Object.assign(said.outcome, { leanCalls: 1, leanRight: one.outcome.leanRight ? 1 : 0 });
+  b.ten._save(said);
+  assert.equal(b.ten.summary().leanAnyPct, Math.round((fell.length / moved.length) * 1000) / 10);
   assert.equal(b.ten.list(TUE).stage, "draft");
   assert.equal(b.ten.behind(), "");
   assert.equal(b.docs.read(MODEL).to, MON);
+  // a model learned by an earlier version is learned again, although no new bar has come in
+  const kept = b.docs.read(MODEL);
+  b.docs.write(MODEL, { ...kept, model: { ...kept.model, version: "inplay-v1" } });
+  assert.match(b.ten.behind(), /has to be learned again/);
 });
 
 test("a missed evening is caught up at 8:00 AM from what is stored, and old bars are said to be old", async () => {

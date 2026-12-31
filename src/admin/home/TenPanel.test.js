@@ -30,7 +30,7 @@ const TEN = {
   proven: { activity: true, direction: false, pays: false },
   picks: [pick(1, "ALPHA"), pick(2, "BETA", { lean: "down", leanProven: true, trend: "down" }), pick(3, "GAMMA", { lean: null, trend: "sideways", expOpen: null })],
   why: "",
-  record: { sessions: 3, rangePct: 3.9, allRangePct: 2.6, leanCalls: 8, leanRightPct: 50 },
+  record: { sessions: 3, rangePct: 3.9, allRangePct: 2.6, leanCalls: 8, leanRightPct: 50, leanAnyPct: 45 },
   note: "A ranking of evidence.",
 };
 const mockTen = TEN;
@@ -51,7 +51,7 @@ test("the published ten in brief: expected move, lean (and whether it is proven)
   const g = within(box).getByRole("listitem", { name: "3. GAMMA" });
   expect(g.textContent).toMatch(/no lean · sideways/);
   expect(g.textContent).toMatch(/Last close500\.00/);
-  expect(box.textContent).toMatch(/3 sessions scored; the ten moved 3\.9% on the day, every liquid stock 2\.6%; leans right 50% of 8\./);
+  expect(box.textContent).toMatch(/3 sessions scored; the ten moved 3\.9% on the day, every liquid stock 2\.6%; leans right 50% of 8 \(any of the ten went that way 45% of the time\)\./);
   expect(within(box).getByRole("link", { name: "All levels & reasons" }).getAttribute("href")).toMatch(/part=ten$/);
   // reads only
   expect(screen.queryByRole("button")).toBeNull();

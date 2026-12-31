@@ -160,7 +160,7 @@ function tenAnswer(b) {
   lines.push("| # | Stock | Expected range | Lean | Up above · Down below | Expected open |", "|---:|---|---:|---|---|---:|");
   for (const p of picks.slice(0, 10)) lines.push(`| ${p.rank} | **${p.symbol}**${p.sector ? ` · ${p.sector}` : ""} | ${num(p.expRangePct) ? `${p.expRangePct.toFixed(2)}%` : "—"}${num(p.usualRangePct) ? ` (usual ${p.usualRangePct.toFixed(2)}%)` : ""} | ${p.lean || "—"}${p.leanProven ? " ✓" : ""} | ${rs(p.upAbove)} · ${rs(p.downBelow)} | ${rs(p.expOpen)} |`);
   const r = b.record;
-  if (r && r.sessions) lines.push("", `_Record: ${r.sessions} sessions; the ten's range beat the rest ${num(r.rangePct) && num(r.allRangePct) ? `(${r.rangePct.toFixed(2)}% vs ${r.allRangePct.toFixed(2)}%)` : ""}${r.leanCalls ? `; leans right ${num(r.leanRightPct) ? `${Math.round(r.leanRightPct)}%` : "—"} of ${r.leanCalls}` : ""}._`);
+  if (r && r.sessions) lines.push("", `_Record: ${r.sessions} sessions; the ten's range beat the rest ${num(r.rangePct) && num(r.allRangePct) ? `(${r.rangePct.toFixed(2)}% vs ${r.allRangePct.toFixed(2)}%)` : ""}${r.leanCalls ? `; leans right ${num(r.leanRightPct) ? `${Math.round(r.leanRightPct)}%` : "—"} of ${r.leanCalls}${num(r.leanAnyPct) ? ` (any of the ten went that way ${Math.round(r.leanAnyPct)}% of the time)` : ""}` : ""}._`);
   lines.push("", "_DrishtiAI's Ten at 8 AM (NIFTY 100 stocks, ranked by a model learned each evening from the NIFTY 500's history) — no AI model. The stocks likeliest to move, not a promise._");
   return reply(lines.join("\n"), { followups: [`Forecast for ${picks[0].symbol} today`, "Stocks of the Day", "How will the market open tomorrow?"] });
 }
