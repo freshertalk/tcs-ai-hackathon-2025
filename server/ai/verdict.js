@@ -75,8 +75,8 @@ function ladderOf(p) {
   const lv = p.card && p.card.levels && p.card.levels.available ? p.card.levels : null;
   const out = [];
   if (lv) {
-    for (const z of (lv.resistances || []).slice(0, 3)) out.push({ side: "resistance", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Resistance", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, tests: z.tests || 0 });
-    for (const z of (lv.supports || []).slice(0, 3)) out.push({ side: "support", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Support", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, tests: z.tests || 0 });
+    for (const z of (lv.resistances || []).slice(0, 3)) out.push({ side: "resistance", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Resistance", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, mirrorPct: z.proven ? z.mirrorPct ?? null : null, tests: z.tests || 0 });
+    for (const z of (lv.supports || []).slice(0, 3)) out.push({ side: "support", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Support", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, mirrorPct: z.proven ? z.mirrorPct ?? null : null, tests: z.tests || 0 });
   } else if (p.st && Array.isArray(p.st.levels)) {
     // no level map: the snapshot's ladder (prior highs and lows, VWAP, pivots, moving averages)
     const last = p.st.quote && p.st.quote.last;
@@ -143,7 +143,7 @@ function deskVerdict(symbol, d, { ask = "forecast" } = {}) {
         lines.push(`| **Price now** | **${rs(price)}** | | |`);
         placed = true;
       }
-      lines.push(`| ${l.side === "resistance" ? "▲" : "▼"} ${l.label} | ${rs(l.price)} | ${pc(l.awayPct)} | ${num(l.holdPct) ? `${Math.round(l.holdPct)}% of ${l.tests}` : "not measured"} |`);
+      lines.push(`| ${l.side === "resistance" ? "▲" : "▼"} ${l.label} | ${rs(l.price)} | ${pc(l.awayPct)} | ${num(l.holdPct) ? `${Math.round(l.holdPct)}% of ${l.tests}${num(l.mirrorPct) ? `, any price ${Math.round(l.mirrorPct)}%` : ""}` : "not proven"} |`);
     }
     if (!placed && num(price)) lines.push(`| **Price now** | **${rs(price)}** | | |`);
   }

@@ -378,7 +378,7 @@ const READING = {
   symbol: "SBIN", exchange: "NSE", product: "MIS", side: "long", qty: 40, avg: 800, enteredAt: "09:40",
   coach: { word: "HOLD", state: "hold", pressure: 12, headline: "HOLD — stop ₹803.10, next target ₹809.40.", exit: { price: 809.4, qty: 40, how: "limit", limit: 809.4, note: "The next place to take profit is ₹809.40 (R1); the stop is ₹803.10." }, stop: 803.1, stopKind: "trailing stop", target: 809.4, whyLeave: [], whyStay: ["Above VWAP ₹803.20 (+0.35%)."] },
   numbers: { last: 806, pnl: 240, gainPct: 0.75, best: { price: 807.2, clock: "10:20", pnl: 288, gainPct: 0.9 }, givenBackPct: 17, minutesIn: 62, minutesToSquareOff: 250, vwap: 803.2, vsVwapPct: 0.35, rsi1min: 58, orderBook: { buyersPct: 61, label: "Buyers pressing", pressure: 34, lean: "up", wall: null } },
-  aiLevels: { at: "10:22", by: "Claude Sonnet 5.5", passed: "2 of 3", summary: "Take profit into R1.", targets: [{ n: 1, level: 809.4, limit: 809.2, label: "R1 + Previous day's high", r: 1.2, reachPct: 48, status: "open", held: { pct: 64, n: 22 } }], stop: { price: 803.1, label: "the coach's stop" }, turn: { price: 809.4, label: "R1", sign: "Sellers above 60% of the book." } },
+  aiLevels: { at: "10:22", by: "Claude Sonnet 5.5", passed: "2 of 3", summary: "Take profit into R1.", targets: [{ n: 1, level: 809.4, limit: 809.2, label: "R1 + Previous day's high", r: 1.2, reachPct: 48, status: "open", held: { pct: 64, n: 22, money: { n: 40, sessions: 9, net: -0.07, proof: "not proven", text: "trades from it lost 0.07% each after charges (40 trades, 9 sessions): not proven yet" } } }], stop: { price: 803.1, label: "the coach's stop" }, turn: { price: 809.4, label: "R1", sign: "Sellers above 60% of the book." } },
   aiOpinion: null,
 };
 function desk(seen = []) {
@@ -493,7 +493,7 @@ test("an open position: \"when should I exit?\" is answered at once from the exi
   assert.match(r.answer, /Now \*\*₹806\.00\*\*: \*\*\+₹240\*\* \(\+0\.75%\), best \+₹288 at 10:20, 17% given back · 62 min in, 250 to the square-off\./);
   assert.match(r.answer, /\| \*\*Take profit at\*\* \| \*\*₹809\.40\*\* \|/);
   assert.match(r.answer, /\| \*\*Stop\*\* \| \*\*₹803\.10\*\* \| trailing stop — only ever moved towards the price \|/);
-  assert.match(r.answer, /\| AI target 1 \| ₹809\.40 \| R1 \+ Previous day's high · limit ₹809\.20 · 1\.2R · reach 48% · levels like it held 64% of 22 tests \|/);
+  assert.match(r.answer, /\| AI target 1 \| ₹809\.40 \| R1 \+ Previous day's high · limit ₹809\.20 · 1\.2R · reach 48% · trades from it lost 0\.07% each after charges \(40 trades, 9 sessions\): not proven yet \|/);
   assert.match(r.answer, /\*\*Why stay:\*\* Above VWAP/);
   assert.match(r.answer, /\*\*Order book:\*\* buyers 61% of the five best levels · Buyers pressing · next 30 seconds leans UP\./);
   assert.match(r.answer, /not a promise; nothing is traded by itself/);

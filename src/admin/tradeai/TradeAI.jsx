@@ -924,14 +924,16 @@ function DeskCard({ desk, onAsk, busy }) {
                 <li className={`is-${l.side}`}>
                   <span className="tai-desk__lbl">{l.label}</span>
                   <b>{inr2(l.price)}</b>
-                  <span className="tai-desk__hold" title={typeof l.holdPct === "number" ? `Held ${Math.round(l.holdPct)}% of ${l.tests} tests` : "Not measured"}>
+                  <span className="tai-desk__hold" title={typeof l.holdPct === "number" ? `The price stopped here on ${Math.round(l.holdPct)}% of ${l.tests} tests${typeof l.mirrorPct === "number" ? `; at any price as far away, ${Math.round(l.mirrorPct)}%` : ""}. It says where a move may pause, not that a trade pays.` : "Not proven better than any other price"}>
                     {typeof l.holdPct === "number" ? (
                       <>
                         <i style={{ width: `${Math.max(4, Math.min(100, l.holdPct))}%` }} />
-                        <small>{Math.round(l.holdPct)}% held</small>
+                        <small>
+                          {Math.round(l.holdPct)}% held{typeof l.mirrorPct === "number" ? ` · ${Math.round(l.mirrorPct)}% by chance` : ""}
+                        </small>
                       </>
                     ) : (
-                      <small>not measured</small>
+                      <small>not proven</small>
                     )}
                   </span>
                 </li>

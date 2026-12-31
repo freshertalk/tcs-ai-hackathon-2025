@@ -59,7 +59,7 @@ test("the desk verdict: calls by horizon with the bench's word, the next 15 minu
   assert.match(v.answer, /\| Next session \| ◆ no clear lean \|/);
   assert.match(v.answer, /\*\*15 min:\*\* ₹808\.50 \(band ₹804\.90 – ₹811\.60\), chance of a rise 64%/);
   assert.match(v.answer, /\| ▲ Day high · R1 \| ₹812\.00 \| \+0\.74% \| 61% of 140 \|/);
-  assert.match(v.answer, /\| ▼ VWAP \| ₹803\.20 \| −?-?0\.35% \| not measured \|/);
+  assert.match(v.answer, /\| ▼ VWAP \| ₹803\.20 \| −?-?0\.35% \| not proven \|/);
   assert.match(v.answer, /\| \*\*Price now\*\* \| \*\*₹806\.00\*\* \|/);
   assert.match(v.answer, /high ₹814\.00 \(68%\)/);
   assert.match(v.answer, /no AI model/);

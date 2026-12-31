@@ -186,7 +186,8 @@ const hello = (person, now) => {
   return person && person.first ? `${part}, ${person.first}` : part;
 };
 const leanCell = (h) => (!h ? "—" : h.direction ? `${h.direction === "up" ? "▲ up" : "▼ down"}${num(h.probability) ? ` ${Math.round(h.probability * 100)}%` : ""}${h.proven ? " ✓" : ""}` : "◆ none");
-const levelCell = (l) => (l && num(l.price) ? `${rs(l.price)}${num(l.holdPct) && l.tests ? ` (held ${Math.round(l.holdPct)}%)` : ""}` : "—");
+// 31 Dec 2026: a hold rate only for a level that beat its mirror price, and always beside that price's own rate
+const levelCell = (l) => (l && num(l.price) ? `${rs(l.price)}${l.proven && num(l.holdPct) && num(l.mirrorPct) && l.tests ? ` (held ${Math.round(l.holdPct)}%, any price ${Math.round(l.mirrorPct)}%)` : ""}` : "—");
 
 /** "Brief me": the session, the market, your day, your positions, your watchlists and the day's lists in one screen. */
 function briefAnswer(d, { person = null, now = Date.now() } = {}) {
@@ -553,7 +554,7 @@ function instantAnswer(intent, d, { symbol = "", symbols = [], question = "", pe
       if (c.state !== "exit-now") lines.push(`| Next target | ${rs(c.target)} | ${pc(((c.target - n.last) / n.last) * 100)} from here |`);
       const lv = p.aiLevels;
       for (const t of (lv && lv.targets) || []) {
-        const rec = t.held ? ` · levels like it held ${t.held.pct}% of ${t.held.n} tests` : "";
+        const rec = t.held && t.held.money ? ` · ${t.held.money.text}` : ""; // the money, not how often the price stopped there
         lines.push(`| AI target ${t.n} | ${rs(t.level)} | ${t.label}${t.status === "reached" ? " — **reached**" : ` · limit ${rs(t.limit)}${num(t.r) ? ` · ${t.r}R` : ""}${num(t.reachPct) ? ` · reach ${t.reachPct}%` : ""}`}${rec} |`);
       }
       lines.push("");

@@ -264,7 +264,7 @@ test("an answer with the engines' verdict draws the desk card: calls by horizon,
   expect(card.textContent).toMatch(/✓ proven/);
   expect(card.textContent).toMatch(/15 min₹808\.50/);
   expect(card.textContent).toMatch(/61% held/);
-  expect(card.textContent).toMatch(/not measured/);
+  expect(card.textContent).toMatch(/not proven/);
   expect(card.textContent).toMatch(/Price now₹806\.00/);
 });
 

@@ -83,13 +83,13 @@ test("the scan and the side-by-side are tables of the engines' own readings, mar
     total: 3,
     read: 2,
     rows: [
-      { symbol: "SBIN", list: "Watchlist", last: 806, changePct: 1.2, today: { direction: "up", probability: 0.58, proven: true, tradeable: true }, next: { direction: null }, support: { price: 803, holdPct: 58, tests: 90 }, resistance: { price: 812, holdPct: 61, tests: 140 } },
+      { symbol: "SBIN", list: "Watchlist", last: 806, changePct: 1.2, today: { direction: "up", probability: 0.58, proven: true, tradeable: true }, next: { direction: null }, support: { price: 803, holdPct: 58, mirrorPct: 47, tests: 90, proven: true }, resistance: { price: 812, holdPct: 61, tests: 140 } },
       { symbol: "INFY", list: "Watchlist", last: 1502, changePct: -1.4, today: { direction: "down", probability: 0.55, proven: false, tradeable: false }, next: null, support: null, resistance: null },
       { symbol: "TCS", list: "Watchlist", last: 3900, changePct: 0.1 },
     ],
   });
   assert.match(sc.answer, /\*\*SBIN\*\* lean up today, \*\*INFY\*\* lean down/);
-  assert.match(sc.answer, /\| \*\*SBIN\*\* \| ₹806\.00 \| \+1\.20% \| ▲ up 58% ✓ · set-up \| ◆ none \| ₹803\.00 \(held 58%\) \| ₹812\.00 \(held 61%\) \|/);
+  assert.match(sc.answer, /\| \*\*SBIN\*\* \| ₹806\.00 \| \+1\.20% \| ▲ up 58% ✓ · set-up \| ◆ none \| ₹803\.00 \(held 58%, any price 47%\) \| ₹812\.00 \|/, "a hold rate only for a level that beat its mirror price, beside that price's own");
   assert.match(sc.answer, /\| TCS \| ₹3,900\.00 \| \+0\.10% \|/);
   assert.match(sc.answer, /not a promise/);
   assert.match(scanAnswer({ available: false, reason: "Your watchlists are empty." }).answer, /empty/);

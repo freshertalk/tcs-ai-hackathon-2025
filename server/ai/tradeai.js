@@ -1034,8 +1034,9 @@ class TradeAI {
           const lv = card.levels && card.levels.available !== false ? card.levels : null;
           row.today = hz("intraday");
           row.next = hz("next");
-          row.support = lv && near(lv.supports) ? { price: near(lv.supports).price, holdPct: near(lv.supports).holdPct, tests: near(lv.supports).tests } : null;
-          row.resistance = lv && near(lv.resistances) ? { price: near(lv.resistances).price, holdPct: near(lv.resistances).holdPct, tests: near(lv.resistances).tests } : null;
+          const zone = (l) => (l ? { price: l.price, holdPct: l.holdPct, mirrorPct: l.mirrorPct, tests: l.tests, proven: Boolean(l.proven) } : null);
+          row.support = lv ? zone(near(lv.supports)) : null;
+          row.resistance = lv ? zone(near(lv.resistances)) : null;
         }),
       );
     }
