@@ -345,7 +345,7 @@ function sizeAnswer(symbol, d, { question = "", person = null } = {}) {
   let risk = null;
   let riskWhy = "";
   const rp = /risk(?:ing)?(?: of| is| =|:)?\s*(\d+(?:\.\d+)?)\s*(?:%|percent)/.exec(q) || /(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:risk|of (?:my )?(?:capital|margin|funds|account))/.exec(q);
-  const ra = /risk(?:ing)?(?: of| is| =|:)?\s*(?:rs\.?|₹|inr)?\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?|cr|crores?)?)\b(?!\s*%)/.exec(q) || /(?:rs\.?|₹|inr)\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?)?)\s*(?:risk|loss|max loss)/.exec(q);
+  const ra = /(?:risk(?:ing)?|(?:max(?:imum)?|zyada se zyada) loss)(?: of| is| =|:)?\s*(?:rs\.?|₹|inr)?\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?|cr|crores?)?)\b(?!\s*%)/.exec(q) || /(?:rs\.?|₹|inr)\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?)?)\s*(?:risk|loss|max loss)/.exec(q);
   const capM = /(?:with|capital(?: of| is)?|using|have)\s*(?:rs\.?|₹|inr)?\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?|cr|crores?)?)\b(?!\s*%)/.exec(q);
   // 1 Jan 2027: "50000 me SBIN kitna lu", "100 rupay risk par kitna lu": an amount that was not understood was left out, and the size came
   // from the whole margin (645 shares for someone who said ₹50,000). A bare amount beside "risk" is the risk; one many times the price is
@@ -405,7 +405,8 @@ function sizeAnswer(symbol, d, { question = "", person = null } = {}) {
     return m && Number(m[1]) > 0 ? Number(m[1]) : null;
   };
   const stopSaid = said(/(?:stop.?loss|stop|sl)(?: at| is| of| =|:| price)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?)/);
-  const entrySaid = said(/(?:entry|enter|buy|sell|short|long)(?: at| is| of| =|:| price| near| around)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?)(?!\s*(?:shares?|qty|%))/);
+  const near = (x) => (num(x) && Math.abs(x / last - 1) <= 0.3 ? x : null); // "buy ₹500 risk" names no entry
+  const entrySaid = near(said(/(?:entry|enter|buy|sell|short|long)(?: at| is| of| =|:| price| near| around)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?)(?!\s*(?:shares?|qty|%))/));
   const wantShort = /\b(short|sell)\b/.test(q) && !/\b(buy|long)\b/.test(q);
   const wantLong = /\b(buy|long)\b/.test(q) && !/\b(short|sell)\b/.test(q);
   const mid = (z) => (z && num(z.low) && num(z.high) ? (z.low + z.high) / 2 : null);

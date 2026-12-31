@@ -236,7 +236,9 @@ const HINGLISH = /\b(le lena|le lo|aaye|aaya|uthao|utha lo|buying karo|bhai|wala
 /** A message in Hindi or Hinglish → the rough English line the router reads. English is returned as it is. */
 function gloss(text) {
   const raw = String(text || "");
-  const before = ` ${latin(raw).replace(/[?!.,;:()"“”‘’]+/g, " ").replace(/\s+/g, " ").trim()} `;
+  // 1 Jan 2027: the point and the commas inside a number are part of it: "stop 807.85" reached the desk as "807 85", "20,000" as "20 000"
+  const whole = latin(raw).replace(/(?<![\d.,])\d{1,2}(?:,\d{2,3})+(?![\d])|(?<![\d.,])\d{3}(?:,000)+(?![\d])/g, (x) => x.replace(/,/g, ""));
+  const before = ` ${whole.replace(/(?<=\d)\.(?=\d)|[?!.,;:()"“”‘’]+/g, (x, i, all) => (x === "." && /\d/.test(all[i - 1] || "") && /\d/.test(all[i + 1] || "") ? x : " ")).replace(/\s+/g, " ").trim()} `;
   let t = before.toLowerCase();
   // nothing Hindi about it: an English question is left exactly as it was typed
   if (!DEVANAGARI.test(raw) && !HINGLISH.test(t)) return raw;

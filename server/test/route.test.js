@@ -152,6 +152,9 @@ test("1 Jan 2027: a size uses the money and the risk that were named, and never 
   assert.match(size("50 hazar me SBIN kitna lu").answer, /1% of ₹50,000/);
   assert.match(size("how many shares of SBIN can I buy for 25000").answer, /1% of ₹25,000/);
   assert.match(size("100 rupay risk par SBIN kitna lu").answer, /11 shares long[\s\S]*the risk you named/);
+  assert.match(size("SBIN kitna lu 20,000 me stop 811.35").answer, /₹811\.35[\s\S]*your stop/, "the point inside a number is kept");
+  assert.match(size("SBIN kitna lu 20,000 me stop 811.35").answer, /1% of ₹20,000/);
+  assert.match(size("SBIN kitna lu max loss 2000").answer, /₹2,000 \(the risk you named/);
   assert.match(size("SBIN 816 par kitna lu").answer, /your available margin/, "the price itself is not money");
   assert.equal(size("SBIN kitna lu 3 lot"), null, "a number that is not understood goes to the model");
   // a very near stop: no more than five times the money can be bought

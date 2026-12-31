@@ -152,3 +152,5 @@ connection).
   the capital or the risk; a number that is not understood sends the question to the model. The quantity is held to five times the money, the
   target is the first level at least as far as the stop, and the nearer levels are named. "Hold it overnight?" is first told that an
   intraday position is closed the same day (`route.js`, `lingo.js`).
+- **A number is read whole.** The point and the commas inside a number were taken out of a Hinglish question ("stop 807.85" reached the desk
+  as "807 85", "20,000" as "20 000"); they stay now, and "max loss 2000" is the risk, not the capital.
