@@ -26,7 +26,7 @@ const shortDate = (s) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-IN", 
  * Seasonal and Indian: winter, Vasant, Holi, spring, mango summer, monsoon, rains, Independence purple, harvest, Navratri,
  * Diwali gold, the year's ruby close.
  */
-export const MONTH_TONES = [
+const MONTH_TONES = [
   ["#3f6fd8", "#2a52a8", "#eef3fc"],
   ["#c2417a", "#9b2c5d", "#fbeef4"],
   ["#d4691f", "#a34e12", "#fdf1e8"],

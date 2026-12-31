@@ -26,7 +26,7 @@ const NOVEL = { new: "New", "priced-in": "Already in the price", unclear: "" };
 const usd = (x) => (typeof x === "number" ? `$${x < 0.01 && x > 0 ? x.toFixed(4) : x.toFixed(2)}` : "");
 
 /** The panel's data for one stock, kept fresh: every 30 seconds in market hours, every 2 minutes otherwise, and on a change. */
-export function useNews(symbol, marketOpen = true) {
+function useNews(symbol, marketOpen = true) {
   const url = symbol ? `/api/admin/market/news/${enc(symbol)}` : "";
   const [state, setState] = useState(() => ({ loading: true, data: url ? peek(url, 60000) : null, error: "" }));
   const read = useCallback(() => {

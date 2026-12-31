@@ -6,7 +6,7 @@ import { readTogether } from "../api";
 const enc = encodeURIComponent;
 const firstBars = () => (typeof window !== "undefined" && window.innerWidth < 700 ? 130 : 260);
 
-export const stockReads = (symbol) => {
+const stockReads = (symbol) => {
   const s = enc(symbol);
   const m = "/api/admin/market";
   return [`${m}/verdict/${s}`, `${m}/core/${s}`, `${m}/bestcast/${s}`, `${m}/morning/${s}`, `${m}/analysis/${s}?bars=${firstBars()}`, `${m}/intraday/${s}`, `${m}/ahead/${s}`, `${m}/news/${s}`, `${m}/edge/${s}`, `/api/admin/research/stock/${s}`];

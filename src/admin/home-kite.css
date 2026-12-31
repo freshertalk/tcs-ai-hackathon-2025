@@ -15,7 +15,6 @@
 
 .adm .hm.hm--kite {
   --hk-top: 65px; /* under the page's own sticky header */
-  --hk-gap: clamp(32px, 4vw, 48px); /* the room above and under a section */
   --hk-r: 6px;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;

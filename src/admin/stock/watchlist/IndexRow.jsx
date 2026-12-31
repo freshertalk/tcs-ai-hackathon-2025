@@ -45,7 +45,7 @@ export function indexFigures(row, tick, nifty, figuresOf) {
 }
 
 /** Where the expected swing stands, in words. */
-export const fearWord = (vix) => (!isNum(vix) ? "" : vix < 13 ? "Calm" : vix < 18 ? "Normal" : "Nervous");
+const fearWord = (vix) => (!isNum(vix) ? "" : vix < 13 ? "Calm" : vix < 18 ? "Normal" : "Nervous");
 
 const Cell = ({ label, className = "", children }) => (
   <td data-label={label} className={className}>

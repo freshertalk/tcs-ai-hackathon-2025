@@ -313,7 +313,7 @@
   .adm .tm--bnav .tm-top > .tm-cmd .tm-cmd__text {
     display: block;
   }
-  .adm .tm--bnav .tm-status > :is(.tm-pill--btn, .tm-pnl, .dg-pill, .tp-btn) {
+  .adm .tm--bnav .tm-status > :is(.tm-pill--btn, .tm-pnl, .dg-pill) {
     order: 7;
   }
   /* the subtitle a little tighter on a phone (same readable size), so the first row keeps the brand, status and photo */

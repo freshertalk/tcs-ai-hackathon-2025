@@ -12,7 +12,7 @@ import "./shubh.css";
  * as long as half the cross so the eight strokes are equal and the figure fills its square; a bindu in the middle of each
  * of the four quarters; every stroke of the same weight, with square ends. Drawn, so it is crisp at every size.
  */
-export function Swastik({ size = 22 }) {
+function Swastik({ size = 22 }) {
   // the square runs from 3 to 21 (18 units); each of the eight strokes is 9
   return (
     <svg className="sl__swastik" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">

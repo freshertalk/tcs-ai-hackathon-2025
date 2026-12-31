@@ -31,17 +31,3 @@ export function radarScore(q, nifty) {
 
 /** "strong" (a place to look for longs), "weak" (for shorts), or "" when it is neither. */
 export const radarLabel = (r) => (!r ? "" : r.score >= 50 ? "strong" : r.score <= -50 ? "weak" : "");
-
-/** Symbols ordered strongest-first or weakest-first; those without a reading go last. */
-export function radarOrder(symbols, scores, order) {
-  if (order !== "strong" && order !== "weak") return symbols;
-  const val = (s) => (scores[s] ? scores[s].score : null);
-  return [...symbols].sort((a, b) => {
-    const x = val(a);
-    const y = val(b);
-    if (x === null && y === null) return 0;
-    if (x === null) return 1;
-    if (y === null) return -1;
-    return order === "strong" ? y - x : x - y;
-  });
-}

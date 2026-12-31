@@ -7,7 +7,7 @@
 import { useEffect } from "react";
 
 /** First match wins: [pattern on the button's words, icon]. Pure, for the tests. */
-export const RULES = [
+const RULES = [
   [/^(sign out|log ?out)/i, "logout"],
   [/^(sign in|log ?in|connect|log in to kite)/i, "login"],
   [/\b(with ai|ai\b|ask the|write the|review|coach|analy[sz]e|debrief|generate|what do they mean)/i, "sparkle"],

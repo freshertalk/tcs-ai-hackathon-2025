@@ -38,7 +38,7 @@ export function isOpen(card, now) {
 export const editable = (card) => Boolean(card && card.legs && card.legs.length === 1 && ["entry", "exit", "modify"].includes(card.kind));
 
 /** An expired card can be made again from what was asked, for half an hour (the server's own rule: engine.js edit). */
-export const remakable = (card, now) => Boolean(card && !card.control && now - Date.parse(card.createdAt || card.expiresAt) < 30 * 60000);
+const remakable = (card, now) => Boolean(card && !card.control && now - Date.parse(card.createdAt || card.expiresAt) < 30 * 60000);
 
 /** How a pressed card ended, in one word and its colour: only a card whose every leg went is a plain "Sent". */
 export function outcomeOf(card) {
@@ -355,7 +355,7 @@ export function OrderCard({ card: given, now, onDone }) {
 const CONTROL_KIND = { switch: "Trading switch", trailing: "Risk Guardian · trailing stop", alert: "Price alert", watchlist: "Watchlist", goal: "Daily goal" };
 const CONTROL_FINAL = { done: "Done", failed: "Not done", cancelled: "Cancelled — nothing was changed", expired: "Expired — nothing was changed", withdrawn: "Withdrawn — nothing was changed", replaced: "Replaced by a new card — nothing was changed", sending: "Doing it…", checking: "Checking…" };
 
-export function ControlCard({ card, now, onDone }) {
+function ControlCard({ card, now, onDone }) {
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const open = isOpen(card, now);

@@ -1,4 +1,4 @@
-import { radarLabel, radarOrder, radarScore } from "./radar";
+import { radarLabel, radarScore } from "./radar";
 
 const nifty = { last: 24000, open: 24000 };
 
@@ -34,12 +34,4 @@ test("no reading before the stock has opened, and nothing in between is labelled
   expect(Math.abs(mid.score)).toBeLessThan(50);
   expect(radarLabel(mid)).toBe("");
   expect(radarLabel(null)).toBe("");
-});
-
-test("ordering: strongest or weakest first, unknowns always last, the user's own order otherwise", () => {
-  const scores = { A: { score: 10 }, B: { score: 80 }, C: null, D: { score: -60 } };
-  const list = ["A", "B", "C", "D"];
-  expect(radarOrder(list, scores, "strong")).toEqual(["B", "A", "D", "C"]);
-  expect(radarOrder(list, scores, "weak")).toEqual(["D", "A", "B", "C"]);
-  expect(radarOrder(list, scores, "mine")).toBe(list);
 });

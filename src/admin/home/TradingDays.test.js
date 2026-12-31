@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import TradingDays, { countDays, fyList, fyOf, holidayMap, levelOf, monthStart, monthsBetween, monthsOf, rangeOf } from "./TradingDays";
+import TradingDays, { countDays, fyList, fyOf, holidayMap, levelOf, monthStart, monthsBetween, rangeOf } from "./TradingDays";
 import { cellAmount, daysPrintHtml, daysPrintName, periodWords } from "./tradingDaysPrint";
 
 const mockCalls = [];
@@ -40,10 +40,6 @@ test("the arithmetic: months back, NSE sessions without weekends and holidays, g
   expect(c.sessions).toBe(20 - hol.size); // 20 weekdays from 1 to 27 Nov 2026, less the holidays on weekdays
   expect([c.best.date, c.worst.date]).toEqual(["2026-11-02", "2026-11-03"]);
   expect([levelOf(1500, [1500, -800, 300]), levelOf(300, [1500, -800, 300]), levelOf(0, [1]), levelOf(5, [])]).toEqual([4, 1, 0, 0]);
-  const [nov] = monthsOf("2026-11-27", 1);
-  expect(nov.label).toBe("November 2026");
-  expect(nov.cells.filter(Boolean)).toHaveLength(30);
-  expect(nov.cells[0]).toBe("2026-11-01"); // 1 Nov 2026 is a Sunday: no blank before it
 });
 
 test("shows the counts and a numbered grid; hovering a date shows that day's profit or loss", async () => {

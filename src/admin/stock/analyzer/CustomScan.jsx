@@ -21,7 +21,7 @@ const NEW = {
 };
 const LABEL = { rsi: "RSI", ma: "Price vs average", cross: "Average crossing", change: "Change over days", high52: "Near 52-week high", low52: "Near 52-week low", streak: "Up/down streak", today: "Today’s change" };
 
-export const PRESETS = [
+const PRESETS = [
   { name: "Golden cross this week", conditions: [NEW.cross] },
   { name: "Pullback in an uptrend", conditions: [{ ...NEW.ma, period: 200, op: "above" }, { type: "ma", kind: "ema", period: 20, op: "below" }, { type: "rsi", period: 14, op: "below", a: 45 }] },
   { name: "Strong near the 52-week high", conditions: [{ type: "high52", within: 3 }, { type: "rsi", period: 14, op: "above", a: 60 }] },

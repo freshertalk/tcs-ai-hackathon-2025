@@ -13,7 +13,7 @@ const HOW = { target: "reached target 1", stop: "hit the stop", time: "closed ou
 const WOULD = { target: "would have reached target 1", stop: "would have hit the stop", time: "would have been closed at the square-off" };
 const signed = (r) => `${r > 0 ? "+" : r < 0 ? "−" : ""}${Math.abs(r).toFixed(2)}`;
 
-export function outcomeText(p) {
+function outcomeText(p) {
   if (!p.outcome) return "";
   return `${HOW[p.outcome.how] || p.outcome.how}: ${signed(p.outcome.r)}R after costs`;
 }

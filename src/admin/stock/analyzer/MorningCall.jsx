@@ -107,7 +107,7 @@ function Record({ m, onLearn, learning, learnMsg, isOwner }) {
 const skill = (s) => (isNum(s) ? (s > 0 ? `${Math.round(s * 100)}% closer than the usual range` : "no better than the usual range") : "—");
 
 /** The daily check's morning answer (server/dailycheck.js): ready to trade, or what is missing, and what is special today. */
-export function ReadyLine({ r }) {
+function ReadyLine({ r }) {
   if (!r) return null;
   const at = new Date(r.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
   return (

@@ -14,8 +14,8 @@ import { hideAmounts, privacyOn } from "../../privacy";
 import { PAPER_MM, fitOnSheet, printPage } from "../../ux/print";
 import "./day-print.css";
 
-export const SHEET_W = 1123; // A4 landscape at 96 dpi
-export const SHEET_H = 794;
+const SHEET_W = 1123; // A4 landscape at 96 dpi
+const SHEET_H = 794;
 // 6 Dec 2026 (the owner: a landscape PDF lost its right edge on Letter paper): the sheets are laid out for A4 as before and
 // put on the part A4 and Letter share (ux/print.js), scaled to 0.89 inside these margins (day-print.css), so the PDF and the
 // printout come out whole at "Actual size" on either paper.

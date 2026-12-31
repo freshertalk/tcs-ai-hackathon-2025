@@ -31,7 +31,7 @@ const remembered = () => {
   }
 };
 
-export const STATUS = {
+const STATUS = {
   match: { label: "Matches", tone: "ok", tip: "The journal's day equals Zerodha's ledger (within ₹1)." },
   corrected: { label: "Corrected to match", tone: "ok", tip: "The day's charges were set so its net equals Zerodha's ledger. Undo puts the estimate back." },
   off: { label: "Differs a little", tone: "warn", tip: "Within ₹50: the estimated charges differ from what Zerodha charged. Correct it to take the ledger's figure." },

@@ -1,45 +1,5 @@
-/* The Mandir: the header's ॐ button (Temple.jsx) and its card on the dashboard (TempleCard.jsx);
+/* The Mandir's card on the dashboard (TempleCard.jsx);
    also the WhatsApp, Telegram and Site health cards under Settings. */
-
-/* ---------------------------------------------------------------- the ॐ button in the headers */
-.tp-btn {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, #d9a93a 55%, var(--line));
-  border-radius: 50%;
-  background: color-mix(in srgb, #d9a93a 10%, transparent);
-  color: #d9a93a;
-  font-size: 1.05rem;
-  line-height: 1;
-  cursor: pointer;
-}
-.tp-btn.is-on {
-  background: color-mix(in srgb, #d9a93a 26%, transparent);
-  color: #f0c35a;
-  animation: tp-glow 2.4s ease-in-out 4;
-}
-.tp-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.tp-btn:focus-visible {
-  outline: 2px solid #f0c35a;
-  outline-offset: 2px;
-}
-@keyframes tp-glow {
-  50% {
-    box-shadow: 0 0 12px rgba(240, 195, 90, 0.65);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tp-btn.is-on {
-    animation: none;
-  }
-}
 
 /* ---------------------------------------------------------------- the dashboard card */
 .mdr {

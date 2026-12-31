@@ -8,7 +8,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
-export const SECTIONS = "section.an-card, details.an-card, section.ta-card, details.rs-ai, [data-jump]";
+const SECTIONS = "section.an-card, details.an-card, section.ta-card, details.rs-ai, [data-jump]";
 const MAX_NAME = 24;
 
 /** A section's short name: the one given for its title, else the words before the first " · ", " — ", ":" or "(". An empty given name means "no jump". */

@@ -31,7 +31,7 @@ const tone = (x) => (!isNum(x) || x === 0 ? "" : x > 0 ? "is-up" : "is-down");
 const pct = (x) => (isNum(x) ? `${x < 10 ? x.toFixed(1) : Math.round(x)}%` : "—");
 
 /** The charges, in the order their colours were checked for colour-blind separation (the Expenses page's palette). */
-export const PARTS = [
+const PARTS = [
   { id: "brokerage", label: "Brokerage", kind: "fee", what: "Zerodha's brokerage: ₹20 or 0.03% an executed intraday order, whichever is lower; free for delivery" },
   { id: "stt", label: "STT", kind: "tax", what: "Securities Transaction Tax: 0.025% on the sell side intraday, 0.1% on both sides for delivery" },
   { id: "exchange", label: "Exchange txn charges", kind: "fee", what: "The exchange's transaction charge on turnover (NSE 0.00307%, BSE 0.00375%)" },

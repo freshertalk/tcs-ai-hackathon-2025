@@ -36,13 +36,6 @@ export function mergeThread(ta = [], ct = []) {
   return all.map(({ src, m, ti }) => ({ src, m, ti }));
 }
 
-/** Is the order desk waiting for the owner in this thread: a question it asked, or a card not yet pressed? */
-export function deskWaiting(thread, now = Date.now()) {
-  const last = [...thread].reverse().find((x) => !(x.src === "ct" && x.m.role === "server"));
-  if (!last || last.src !== "ct" || last.m.role !== "assistant") return { question: false, card: false };
-  return { question: Boolean(last.m.question), card: (last.m.cards || []).some((c) => c.status === "waiting" && Date.parse(c.expiresAt) > now) };
-}
-
 /** A card that is still open for the owner's press. */
 export const cardOpen = (card, now) => Boolean(card && card.status === "waiting" && Date.parse(card.expiresAt) > now);
 

@@ -7,7 +7,7 @@ import { BookmarkButton, CheckTag, NoteBox, OfficialCard, WriteButtons, WrittenB
 import { TermCard } from "./Reader";
 import useRead from "../useRead";
 
-export const letterOf = (term) => (/^[a-z]/i.test(term) ? term[0].toUpperCase() : "#");
+const letterOf = (term) => (/^[a-z]/i.test(term) ? term[0].toUpperCase() : "#");
 
 /** @param ai, job  the writer's standing, from the course's own read (a term's answer does not carry it) */
 export function TermPage({ slug, nav, ai = null, job = null }) {

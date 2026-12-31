@@ -26,7 +26,7 @@ import { holdHeight } from "../motion/flow";
  * "make all updates realtime … NSE sync time"). The dot is green while the live channel is connected (pages then refresh
  * the moment their data changes on the server), grey while it reconnects.
  */
-export function LiveClock({ at = null }) {
+function LiveClock({ at = null }) {
   const now = useExchangeNow(1000);
   const live = useLive();
   const on = live && (live.status === "live" || live === "live");

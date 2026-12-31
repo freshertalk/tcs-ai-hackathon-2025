@@ -34,7 +34,7 @@ const LIVE_GROUPS = ["Order book", "Futures & options", "NSE market", "BSE", "Wo
  * The evidence board for a stock, re-read every 30 seconds while the page is visible. With `announce` (the Desk) the
  * server is told once that the stock was opened: it may then ask the AI about it, when its own test says the AI is needed.
  */
-export function useEvidence(symbol, enabled = true, { announce = false } = {}) {
+function useEvidence(symbol, enabled = true, { announce = false } = {}) {
   const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const url = `/api/admin/market/evidence/${enc(symbol || "")}`;
   const [s, setS] = useState(() => {

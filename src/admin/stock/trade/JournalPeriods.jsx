@@ -13,14 +13,14 @@ import { DateField, DateRangeField } from "../../DatePicker";
 import { isNum, num } from "../analyzer/format";
 
 const sPctText = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%` : "—");
-export const sMoney = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
-export const tone = (x) => (!isNum(x) || x === 0 ? "" : x > 0 ? "is-up" : "is-down");
+const sMoney = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
+const tone = (x) => (!isNum(x) || x === 0 ? "" : x > 0 ? "is-up" : "is-down");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const dayLabel = (k) => (k ? `${Number(k.slice(8))} ${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` : "");
 export const monthLabel = (k) => `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
 const pf = (x) => (x === null ? "∞" : isNum(x) ? num(x) : "—");
 /** ₹ in thousands, lakhs and crores, signed: +₹12.3k, −₹1.25L, +₹2.1Cr */
-export function compact(x) {
+function compact(x) {
   if (!isNum(x)) return "";
   const a = Math.abs(x);
   const s = x > 0 ? "+" : x < 0 ? "−" : "";
@@ -47,11 +47,11 @@ export function downloadCsv(name, head, rows) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-export const PERIOD_HEAD = ["Period", "From", "To", "Trades", "Won", "Win rate %", "Realised P&L", "Brokerage", "Taxes", "Charges & taxes", "Net realised P&L", "Profit factor", "Expectancy", "Avg win", "Avg loss", "Max drawdown", "Days traded", "Green days", "Best day", "Best day net", "Worst day", "Worst day net", "Charges & taxes % of realised P&L"];
-export const periodCsvRow = (r) => [r.label, r.fromDay || "", r.toDay, r.trades, r.wins, r.winRate, r.gross, r.brokerage, r.taxes, r.charges, r.net, r.profitFactor === null ? "inf" : r.profitFactor, r.expectancy, r.avgWin, r.avgLoss, r.maxDrawdown, r.days, r.greenDays, r.bestDay ? r.bestDay.day : "", r.bestDay ? r.bestDay.net : "", r.worstDay ? r.worstDay.day : "", r.worstDay ? r.worstDay.net : "", r.chargesPct === null ? "" : r.chargesPct];
+const PERIOD_HEAD = ["Period", "From", "To", "Trades", "Won", "Win rate %", "Realised P&L", "Brokerage", "Taxes", "Charges & taxes", "Net realised P&L", "Profit factor", "Expectancy", "Avg win", "Avg loss", "Max drawdown", "Days traded", "Green days", "Best day", "Best day net", "Worst day", "Worst day net", "Charges & taxes % of realised P&L"];
+const periodCsvRow = (r) => [r.label, r.fromDay || "", r.toDay, r.trades, r.wins, r.winRate, r.gross, r.brokerage, r.taxes, r.charges, r.net, r.profitFactor === null ? "inf" : r.profitFactor, r.expectancy, r.avgWin, r.avgLoss, r.maxDrawdown, r.days, r.greenDays, r.bestDay ? r.bestDay.day : "", r.bestDay ? r.bestDay.net : "", r.worstDay ? r.worstDay.day : "", r.worstDay ? r.worstDay.net : "", r.chargesPct === null ? "" : r.chargesPct];
 
 /* ------------------------------------------------------------------------------ the picker */
-export const QUICK = [
+const QUICK = [
   ["today", "Today"],
   ["yesterday", "Yesterday"],
   ["week", "This week"],
@@ -573,7 +573,7 @@ export function DayTable({ days, label }) {
 const SIZE = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const STATE = { waiting: "Waiting", uploading: "Uploading", reading: "Reading the trades", done: "Done", error: "Not imported" };
 
-export function UploadPanel({ onDone }) {
+function UploadPanel({ onDone }) {
   const ask = useDialog();
   const [queue, setQueue] = useState([]);
   const [files, setFiles] = useState(null);

@@ -10,7 +10,7 @@ const PHOTO_KEPT = 3.8 * 1024 * 1024; // a photo is kept as taken, unless it is 
 const PICTURE_MAX = 130 * 1024; // the free vision models take small pictures
 
 /** A picture made small enough, kept as readable as that allows. */
-export async function shrinkPicture(file, limit = PICTURE_MAX) {
+async function shrinkPicture(file, limit = PICTURE_MAX) {
   if (file.size <= limit || typeof createImageBitmap !== "function") return file;
   try {
     const bmp = await createImageBitmap(file);

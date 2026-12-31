@@ -29,9 +29,9 @@ const shortDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", {
 const longDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 /** The outcomes' colours, in a fixed order (validated for colour-blind readers, light and dark; see retrospective.css). */
-export const OUTCOME_ORDER = ["near-best", "never-paid", "gave-back", "loss-cut", "winner-to-loser", "kept-most", "scratch", "unmeasured"];
+const OUTCOME_ORDER = ["near-best", "never-paid", "gave-back", "loss-cut", "winner-to-loser", "kept-most", "scratch", "unmeasured"];
 
-export const RANGES = [
+const RANGES = [
   { id: "30", label: "Last 30 days" },
   { id: "90", label: "90 days" },
   { id: "fy", label: "This FY" },

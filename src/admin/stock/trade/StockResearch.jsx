@@ -65,7 +65,7 @@ const write = (k, v) => {
 };
 
 /* ------------------------------------------------------------------ the picker: Zerodha's list, your watchlist, recent */
-export function StockPicker({ value, onPick, watchlist = [] }) {
+function StockPicker({ value, onPick, watchlist = [] }) {
   const [q, setQ] = useState("");
   const [list, setList] = useState([]);
   const [open, setOpen] = useState(false);

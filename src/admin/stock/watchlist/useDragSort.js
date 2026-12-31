@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 
 /** `id` taken to where `over` stands. */
-export function movedTo(list, id, over) {
+function movedTo(list, id, over) {
   const from = list.indexOf(id);
   const to = list.indexOf(over);
   if (from < 0 || to < 0 || from === to) return list;
@@ -13,7 +13,7 @@ export function movedTo(list, id, over) {
 }
 
 /** `id` one step back (−1) or on (+1). */
-export function nudged(list, id, by) {
+function nudged(list, id, by) {
   const i = list.indexOf(id);
   const j = i + by;
   return i < 0 || j < 0 || j >= list.length ? list : movedTo(list, id, list[j]);

@@ -13,7 +13,7 @@ export const dayLabel = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDat
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The width of a box, followed as it changes. */
-export function useWidth(fallback = 640) {
+function useWidth(fallback = 640) {
   const ref = useRef(null);
   const [w, setW] = useState(fallback);
   useEffect(() => {

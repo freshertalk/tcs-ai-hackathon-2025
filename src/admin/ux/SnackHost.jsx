@@ -18,10 +18,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { SNACK_CLOSE, SNACK_EVENT, closeSnack, snack } from "./snack";
 
 /** How long a popup stays unless it is closed by hand (24 Nov 2026, the owner: 30 seconds, or close it with the ×). */
-export const SNACK_MS = 30000;
+const SNACK_MS = 30000;
 
 /** A plain "Saved." for something you just pressed: seen at a glance, then gone (28 Dec 2026). */
-export const DONE_MS = 6000;
+const DONE_MS = 6000;
 
 const MAX = 3;
 const ICON = {

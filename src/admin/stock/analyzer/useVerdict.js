@@ -66,7 +66,7 @@ export function notify(title, body, tag = "vpt-desk") {
 }
 
 /** How long a new call must stand before it is worth a sound (28 Dec 2026: a call that flips back in seconds is not one). */
-export const CALL_HOLD_MS = 10000;
+const CALL_HOLD_MS = 10000;
 const inPlay = (s) => s === "long" || s === "short";
 /**
  * Is this change of the live call worth an alert? Only a trade coming into play or ending, once it has stood for CALL_HOLD_MS.
@@ -85,7 +85,7 @@ export function callAlert(m, state, now) {
  * 29 Dec 2026: a verdict the page could not read again for a minute while the market is open (your connection, or the site). The
  * daily part stands; the live call goes, with its entry, stop and targets: "in play" about a price of minutes ago is not true.
  */
-export const VERDICT_KEPT_MS = 60000;
+const VERDICT_KEPT_MS = 60000;
 export function agedVerdict(d) {
   if (!d || !d.available) return d;
   const say = "No fresh reading for over a minute, so no trade from here. This fills in by itself when the connection returns.";

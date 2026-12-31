@@ -11,7 +11,7 @@ import { compact, dayName, money, monthName } from "./ledger";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const ordinal = (n) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
-export function Card({ id, title, sub, action, className = "", children }) {
+function Card({ id, title, sub, action, className = "", children }) {
   return (
     <section className={`adm-card ex-card ex-ins ${className}`.trim()} aria-labelledby={id}>
       <header className="ex-card__head ex-card__head--row">

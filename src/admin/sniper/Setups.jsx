@@ -12,7 +12,7 @@ const n = (x) => Number(x || 0).toLocaleString("en-IN");
 const pct = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%` : "—");
 
 /** The overnight pair (server/market/nightpair.js): one stock bought, one sold short, paper until it has proved itself. */
-export function Pair({ p, trade }) {
+function Pair({ p, trade }) {
   if (!p) return null;
   const w = p.wide;
   const proven = p.stage === "proven" || Boolean(w && w.stage === "proven" && w.on);
@@ -58,7 +58,7 @@ export function Pair({ p, trade }) {
 }
 
 /** The opening trades (server/market/openjump.js): what opened far from the others outside the NIFTY 100, either side, on paper until proven. */
-export function Jump({ p, trade }) {
+function Jump({ p, trade }) {
   if (!p) return null;
   return (
     <div className="sn-pair" role="group" aria-label="Opening trades">
@@ -100,7 +100,7 @@ export function Jump({ p, trade }) {
 }
 
 /** The learned ranking (server/market/dayrank.js): the stock that should do best and the one that should do worst until the square-off. */
-export function Rank({ p, trade }) {
+function Rank({ p, trade }) {
   if (!p) return null;
   const has = (k) => p.forms.some((f) => f.stage === k);
   const say = (x) => (isNum(x) ? (Math.abs(x) < 0.005 ? "nothing" : x < 0.02 ? "very little" : "a little") : "nothing");

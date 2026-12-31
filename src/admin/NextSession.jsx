@@ -73,7 +73,7 @@ export function useNextSession() {
 }
 
 /** Today's state from the answer's times and NSE's clock — the same rules as the server, worked out to the second. */
-export function todayNow(today, now) {
+function todayNow(today, now) {
   if (!today || !today.trading || !Number.isFinite(today.opensAt)) return today;
   if (now < today.preOpenAt) return { ...today, status: "before-open", text: `Opens today at ${today.openClock} (pre-open ${today.preOpenClock})` };
   if (now < today.opensAt) return { ...today, status: "pre-open", text: `Pre-open now · opens at ${today.openClock}` };
@@ -255,21 +255,4 @@ export default function NextSession({ ns, place = "main", calendarHref, children
       </p>
     </section>
   );
-}
-
-/**
- * The status row's "NSE session" card from the same answer: the state now and when it opens next by NSE's calendar.
- * Returns null without an answer (the row keeps its clock-only reading then).
- */
-export function sessionCard(ns, now = exchangeNow()) {
-  const d = ns && ns.data;
-  if (!d) return null;
-  const t = now + (ns.skew || 0);
-  const today = todayNow(d.today, t);
-  const { next } = d;
-  if (today.status === "open") return { id: "open", label: "Open", sub: `closes in ${countdown(today.closesAt - t)} · ${today.closeClock} IST` };
-  if (today.status === "pre-open") return { id: "pre", label: "Pre-open", sub: `opens in ${countdown(today.opensAt - t)} · ${today.openClock} IST` };
-  if (today.status === "before-open") return { id: "closed", label: "Closed", sub: `opens today at ${today.openClock} IST` };
-  const when = next.daysAway === 1 ? "tomorrow" : next.short;
-  return { id: "closed", label: today.status === "holiday" ? "Holiday" : "Closed", sub: `opens ${when} at ${next.openClock} IST` };
 }

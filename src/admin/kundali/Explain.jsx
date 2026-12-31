@@ -42,7 +42,7 @@ function useMeaning(key) {
   return state.name === name ? state : { name, data: null, error: "" };
 }
 
-export function Blocks({ blocks }) {
+function Blocks({ blocks }) {
   return (blocks || []).map((b) => (
     <section className="kd-mean__b" key={b.h}>
       <h4>{b.h}</h4>

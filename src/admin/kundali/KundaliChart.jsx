@@ -28,7 +28,7 @@ const SHAPES = [
   [[0, H], [Q, 3 * Q], [0, S]], [[0, S], [Q, 3 * Q], [H, S]], [[H, S], [Q, 3 * Q], [H, H], [3 * Q, 3 * Q]], [[H, S], [3 * Q, 3 * Q], [S, S]],
   [[S, S], [3 * Q, 3 * Q], [S, H]], [[S, H], [3 * Q, 3 * Q], [H, H], [3 * Q, Q]], [[S, H], [3 * Q, Q], [S, 0]], [[S, 0], [3 * Q, Q], [H, 0]],
 ];
-export { SHAPES as HOUSE_SHAPES, HOUSES as HOUSE_SPOTS, S as CHART_SIDE };
+export { HOUSES as HOUSE_SPOTS, S as CHART_SIDE };
 // the corner houses are small triangles: two planets to a line there, three in the diamonds
 const perLine = (house) => ([1, 4, 7, 10].includes(house) ? 3 : 2);
 

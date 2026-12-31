@@ -16,14 +16,14 @@ import { dateFormat } from "../fastIntl";
 
 /* ------------------------------------------------------------ date helpers */
 const pad = (n) => String(n).padStart(2, "0");
-export const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
 const parts = (s) => s.split("-").map(Number);
 const utcMs = (s) => {
   const [y, m, d] = parts(s);
   return Date.UTC(y, m - 1, d);
 };
 
-export const weekdayOf = (s) => new Date(utcMs(s)).getUTCDay(); // 0 = Sunday
+const weekdayOf = (s) => new Date(utcMs(s)).getUTCDay(); // 0 = Sunday
 export const isWeekend = (s) => [0, 6].includes(weekdayOf(s));
 
 export function addDays(s, n) {
@@ -86,7 +86,7 @@ const observed = (s) => {
 };
 
 /** One-off closures no rule can predict. Add new ones as they are announced. */
-export const US_SPECIAL_CLOSURES = {
+const US_SPECIAL_CLOSURES = {
   "2025-01-09": "National Day of Mourning (former President Jimmy Carter)",
 };
 

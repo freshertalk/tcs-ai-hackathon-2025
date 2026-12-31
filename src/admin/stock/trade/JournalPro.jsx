@@ -14,13 +14,13 @@ import "./journal-pro.css";
 const IST = 5.5 * 3600 * 1000;
 const todayIst = () => new Date(Date.now() + IST).toISOString().slice(0, 10);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const monthName = (k) => `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
-export const dayName = (k) => (k ? `${Number(k.slice(8))} ${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` : "—");
-export const sMoney = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
+const monthName = (k) => `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+const dayName = (k) => (k ? `${Number(k.slice(8))} ${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` : "—");
+const sMoney = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
 /** Principal figures: whole rupees. */
-export const rupees = (x) => (isNum(x) ? `₹${num(Math.abs(x), 0)}` : "—");
-export const pctText = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%` : "—");
-export const toneOf = (x) => (!isNum(x) || x === 0 ? "" : x > 0 ? "is-up" : "is-down");
+const rupees = (x) => (isNum(x) ? `₹${num(Math.abs(x), 0)}` : "—");
+const pctText = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%` : "—");
+const toneOf = (x) => (!isNum(x) || x === 0 ? "" : x > 0 ? "is-up" : "is-down");
 
 /** Save any object as a JSON file. */
 export function downloadJson(name, obj) {

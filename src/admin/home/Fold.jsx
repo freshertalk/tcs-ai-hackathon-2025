@@ -24,7 +24,7 @@ const readClosed = () => {
  * `startClosed` (13 Dec 2026, the compact /vdesk): a section that is folded until the person opens it. Only a choice that
  * differs from the section's own start is saved, so an untouched section follows the page's design.
  */
-export function useFold(id, startClosed = false) {
+function useFold(id, startClosed = false) {
   const read = () => {
     const v = readClosed()[id];
     return v === undefined ? Boolean(startClosed) : Boolean(v);

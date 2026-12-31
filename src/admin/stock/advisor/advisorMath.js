@@ -6,10 +6,10 @@ import { onBand as onTick } from "../ticks";
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
 
-export const GRADE_RANK = { A: 3, B: 2, C: 1 };
+const GRADE_RANK = { A: 3, B: 2, C: 1 };
 export const GRADE_WORD = { A: "Proven", B: "Promising", C: "Unproven" };
-export const KIND_LABEL = { swing: "Swing", day: "Day" };
-export const SIDE_LABEL = { long: "long", short: "short" };
+const KIND_LABEL = { swing: "Swing", day: "Day" };
+const SIDE_LABEL = { long: "long", short: "short" };
 
 export const callLabel = (kind, side) => `${KIND_LABEL[kind] || kind} ${SIDE_LABEL[side] || side}`;
 export const signedR = (x, d = 2) => (fin(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}R` : "—");

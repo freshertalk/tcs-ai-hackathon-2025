@@ -81,15 +81,3 @@ export function modelName(status, id) {
   if (!id) return "";
   return (status && status.names && status.names[id]) || id;
 }
-
-/** "the OpenAI API key" style wording for messages. */
-export function keyWords(status) {
-  return status && status.providerName ? `${status.providerName} API key` : "AI API key";
-}
-
-/** Only for tests: forget the shared copy. */
-export function _resetAiStatus() {
-  state = null;
-  loadedAt = 0;
-  inflight = null;
-}

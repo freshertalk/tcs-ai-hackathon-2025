@@ -61,12 +61,6 @@ export function onTopics(topics, fn) {
   return () => subs.delete(s);
 }
 
-/** Make a change known to every tab at once (used after this tab's own action, before the server's event comes back). */
-export function announce(topic) {
-  dispatch(topic, { via: "local" });
-  if (channel) channel.postMessage({ t: "change", topic, via: "local" });
-}
-
 /* ------------------------------------------------------------------------------------- the connection (leader only) */
 function connect() {
   if (typeof EventSource === "undefined") return;

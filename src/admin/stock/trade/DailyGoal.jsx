@@ -130,7 +130,7 @@ export function useDailyGoal(enabled, onEvent, every = 60000) {
 }
 
 /** −stop … 0 … +target on one line: today's P&L, the day's best and the amount to keep. */
-export function GoalBar({ g, compact = false }) {
+function GoalBar({ g, compact = false }) {
   const lo = -g.stop;
   const hi = g.target;
   const at = (x) => `${Math.max(0, Math.min(100, ((x - lo) / (hi - lo)) * 100))}%`;

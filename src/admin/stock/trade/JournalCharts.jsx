@@ -16,13 +16,13 @@ import { snack } from "../../ux/snack";
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 const pct = (x) => (isNum(x) ? `${Math.round(x)}%` : "—");
 /** A return as a signed percentage, two decimals: +1.23% */
-export const sPct = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%` : "—");
+const sPct = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%` : "—");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayText = (k) => (k ? `${Number(k.slice(8))} ${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` : "");
 const toneOf = (x) => (!isNum(x) || x === 0 ? "" : x > 0 ? "is-up" : "is-down");
 
 /* ------------------------------------------------------------------------------ building blocks */
-export function Card({ title, info, children, className = "", action = null, icon = null }) {
+function Card({ title, info, children, className = "", action = null, icon = null }) {
   return (
     <section className={`jc-card ${className}`}>
       <header className="jc-card__h">

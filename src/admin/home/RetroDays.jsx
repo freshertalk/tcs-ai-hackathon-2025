@@ -70,7 +70,7 @@ const readSel = () => {
   }
   return { kind: "last", id: "3m" };
 };
-export function rangeOf(sel, today) {
+function rangeOf(sel, today) {
   if (sel.kind === "custom" && sel.from && sel.to) return { from: sel.from, to: sel.to };
   if (sel.kind === "fy") return { from: `${sel.y}-04-01`, to: `${sel.y + 1}-03-31` < today ? `${sel.y + 1}-03-31` : today };
   if (sel.kind === "month") {
@@ -204,7 +204,7 @@ function Cost({ left, extra, least = null }) {
 }
 
 /** Booked (11 Dec 2026): the P&L before charges in front, the net that reached the account under it, then the charges. */
-export function Booked({ gross, net, charges, last = "" }) {
+function Booked({ gross, net, charges, last = "" }) {
   const g = fin(gross) ? gross : net;
   const c = fin(charges) && Math.abs(charges) >= 0.5 ? charges : null;
   return (
@@ -236,7 +236,7 @@ const COLS = [
 
 /** Six figures over the days chosen (11 Dec 2026), the table's first sight: the best on offer, what was booked before charges,
  *  the charges, the net, the share kept and what late exits cost. */
-export function Strip({ s }) {
+function Strip({ s }) {
   const items = [
     ["Best possible", s.replayed ? signed(s.peak) : "—", s.replayed ? "is-up" : "", s.replayed < s.days ? `${s.replayed} of ${s.days} days replayed` : "at each trade’s peak"],
     ["Booked P&L", signed(s.gross), tone(s.gross), "before charges and taxes"],

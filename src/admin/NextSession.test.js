@@ -1,6 +1,6 @@
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import NextSession, { countdown, sessionCard } from "./NextSession";
+import NextSession, { countdown } from "./NextSession";
 
 const IST = 5.5 * 3600 * 1000;
 const ist = (s) => Date.parse(`${s}:00Z`) - IST;
@@ -103,16 +103,6 @@ test("nothing is drawn when the server cannot answer; a placeholder while it is 
   expect(container.innerHTML).toBe("");
   rerender(<NextSession ns={{ status: "loading", data: null, skew: 0 }} />);
   expect(container.querySelector("[aria-busy='true']")).toBeTruthy();
-});
-
-test("the status row's NSE card reads the same answer (a holiday tomorrow names the day after)", () => {
-  const now = ist("2026-11-23T19:35");
-  expect(sessionCard({ data: answer(), skew: 0 }, now)).toEqual({ id: "closed", label: "Closed", sub: "opens Wed 25 Nov at 9:15 AM IST" });
-  const open = answer({ today: { ...answer().today, status: "open" } });
-  expect(sessionCard({ data: open, skew: 0 }, ist("2026-11-23T13:00")).sub).toBe("closes in 2 h 30 min · 3:30 PM IST");
-  const hol = answer({ today: { date: "2026-11-24", short: "Tue 24 Nov", trading: false, status: "holiday", holiday: "Prakash Gurpurb Sri Guru Nanak Dev", text: "Market holiday · Prakash Gurpurb Sri Guru Nanak Dev" }, next: { ...answer().next, daysAway: 1 } });
-  expect(sessionCard({ data: hol, skew: 0 }, now)).toEqual({ id: "closed", label: "Holiday", sub: "opens tomorrow at 9:15 AM IST" });
-  expect(sessionCard({ data: null }, now)).toBeNull();
 });
 
 test("today's state flips on the clock without asking the server again", () => {

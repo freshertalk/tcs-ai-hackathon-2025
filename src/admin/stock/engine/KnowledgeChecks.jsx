@@ -12,7 +12,7 @@ import "./knowledge.css";
 const OPP = { long: "short", short: "long" };
 
 /** The notes sorted for one side (or for none: by their own stance). */
-export function groupChecks(notes, side) {
+function groupChecks(notes, side) {
   const g = { agree: [], against: [], care: [], info: [] };
   for (const n of notes || []) {
     if (n.stance === "caution") g.care.push(n);

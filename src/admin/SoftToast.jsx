@@ -14,7 +14,7 @@ let seq = 0;
 const hostThere = () => typeof document !== "undefined" && Boolean(document.querySelector(".ux-snacks"));
 
 /** Stay mounted for `ms` after `show` turns false, so an exit animation can play. */
-export function useExit(show, ms = 300) {
+function useExit(show, ms = 300) {
   const [mounted, setMounted] = useState(Boolean(show));
   useEffect(() => {
     if (show) {

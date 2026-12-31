@@ -58,8 +58,8 @@ export const houseOf = (sign, lagna) => (((sign - lagna) % 12) + 12) % 12 + 1;
    [year, month, day] on that calendar, and a part of a day at the end of a sub-sub-period counts as a whole day. A
    30th that the real month does not have (30 February) runs on into the next month when it is shown or compared with
    a real day, as the printed tables show it. This reproduces the printed tables to the day. */
-export const DASHA_ORDER = ["ke", "ve", "su", "mo", "ma", "ra", "ju", "sa", "me"];
-export const DASHA_YEARS = { ke: 7, ve: 20, su: 6, mo: 10, ma: 7, ra: 18, ju: 16, sa: 19, me: 17 };
+const DASHA_ORDER = ["ke", "ve", "su", "mo", "ma", "ra", "ju", "sa", "me"];
+const DASHA_YEARS = { ke: 7, ve: 20, su: 6, mo: 10, ma: 7, ra: 18, ju: 16, sa: 19, me: 17 };
 
 const toN = ([y, m, d]) => y * 360 + (m - 1) * 30 + (Math.min(30, Math.max(1, d)) - 1);
 const fromN = (n) => [Math.floor(n / 360), Math.floor((((n % 360) + 360) % 360) / 30) + 1, (((n % 30) + 30) % 30) + 1];

@@ -61,7 +61,7 @@ function Areas({ areas, onOpen, analysis }) {
 }
 
 /** One topic's reading. */
-export function Reading({ a }) {
+function Reading({ a }) {
   return (
     <article className={`kd-card kd-prose${a.id === "trading" ? " kd-prose--key" : ""}`} id={`kd-a-${a.id}`}>
       <h3>

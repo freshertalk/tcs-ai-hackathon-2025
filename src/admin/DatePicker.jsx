@@ -457,5 +457,3 @@ export function TimeField({ value, onChange, label, id }) {
     </div>
   );
 }
-
-export default DateField;

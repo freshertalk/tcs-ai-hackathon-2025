@@ -77,7 +77,7 @@ export function DataTable({ title, columns, rows, note }) {
   );
 }
 
-export function Outside({ href, children }) {
+function Outside({ href, children }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}

@@ -22,7 +22,7 @@ import "./trading-days.css";
 const DAY = 86400000;
 const WD = ["S", "M", "T", "W", "T", "F", "S"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-export const RANGES = [
+const RANGES = [
   { id: 1, label: "This month" },
   { id: 3, label: "3 months" },
   { id: 6, label: "6 months" },
@@ -35,7 +35,7 @@ const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const rupees = (x) => (fin(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
 const amount = (x) => (fin(x) ? `₹${Math.abs(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
 const tone = (x) => (fin(x) && x !== 0 ? (x > 0 ? "is-up" : "is-down") : "");
-export const longDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const longDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 /** The first day of the month `back` months before the month of `today` (back 0 = this month). */
 export function monthStart(today, back) {
@@ -88,25 +88,9 @@ export function levelOf(v, all) {
   return r <= 0.25 ? 1 : r <= 0.5 ? 2 : r <= 0.75 ? 3 : 4;
 }
 
-/** The months of the range, newest first, each with its dates placed in a Sunday-first week grid. */
-export function monthsOf(today, count) {
-  const out = [];
-  for (let back = 0; back < count; back += 1) {
-    const first = monthStart(today, back);
-    const y = Number(first.slice(0, 4));
-    const m = Number(first.slice(5, 7));
-    const len = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const cells = [];
-    for (let i = 0; i < dow(first); i += 1) cells.push(null);
-    for (let d = 1; d <= len; d += 1) cells.push(`${first.slice(0, 8)}${String(d).padStart(2, "0")}`);
-    out.push({ key: first.slice(0, 7), label: `${MONTHS[m - 1]} ${y}`, cells });
-  }
-  return out;
-}
-
 /* ------------------------------------------------------------------ the range: last months, a financial year, or custom */
-export const FIRST_FY = 2014; // the oldest financial year offered: FY 2014-15
-export const istToday = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+const FIRST_FY = 2014; // the oldest financial year offered: FY 2014-15
+const istToday = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
 /** The financial year a day falls in, by its first calendar year: 2026-11-28 → 2026 (FY 2026-27), 2026-02-10 → 2025. */
 export const fyOf = (day) => (Number(day.slice(5, 7)) >= 4 ? Number(day.slice(0, 4)) : Number(day.slice(0, 4)) - 1);
 export const fyLabel = (y) => `FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`;

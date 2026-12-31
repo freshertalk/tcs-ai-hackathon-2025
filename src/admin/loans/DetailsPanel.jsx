@@ -18,7 +18,7 @@ export function showDetail(def, value) {
 }
 
 /** A box that grows with its words, so nothing in it is ever cut off. */
-export function GrowText({ value, onChange, ...rest }) {
+function GrowText({ value, onChange, ...rest }) {
   const box = useRef(null);
   useLayoutEffect(() => {
     const el = box.current;

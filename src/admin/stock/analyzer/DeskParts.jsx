@@ -10,7 +10,7 @@ import React, { createContext, useCallback, useContext, useMemo, useRef } from "
 import { PagePart, usePageTab } from "../../ux/PageKit";
 import { PHONE, useMedia } from "../terminal/useMedia";
 
-export const DESK_PARTS = [
+const DESK_PARTS = [
   { id: "plan", label: "Plan" },
   { id: "chart", label: "Chart" },
   { id: "levels", label: "Levels" },
@@ -18,7 +18,7 @@ export const DESK_PARTS = [
   { id: "more", label: "Details" },
   { id: "market", label: "Market" },
 ];
-export const LOW_PARTS = [
+const LOW_PARTS = [
   { id: "levels", label: "Verdict & news" },
   { id: "news", label: "AI" },
   { id: "more", label: "Technicals" },

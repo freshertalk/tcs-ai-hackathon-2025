@@ -145,7 +145,7 @@ function Agenda({ data, month }) {
 
 // The name of the printout and of the saved files (6 Dec 2026, the owner: "the file name should be appropriate with the date
 // range"): "DrishtiAI - NSE calendar - March 2026 (1 Mar 2026 to 31 Mar 2026)", "… - 2026 at a glance (1 Jan 2026 to 31 Dec 2026)".
-export const fileBase = (data, scope, month) => {
+const fileBase = (data, scope, month) => {
   const y = data.year;
   if (scope === "glance" || scope === "year12") return printName("NSE calendar", periodPart(`${y}${scope === "glance" ? " at a glance" : ", all 12 months"}`, `${y}-01-01`, `${y}-12-31`));
   const mm = String(month).padStart(2, "0");

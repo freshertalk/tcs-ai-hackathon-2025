@@ -444,18 +444,3 @@ export function TempleProvider({ children }) {
   );
   return <TempleContext.Provider value={value}>{children}</TempleContext.Provider>;
 }
-
-/** The small ॐ button in the header of every private page: play or pause, nothing more. */
-export function TempleButton({ className = "" }) {
-  const t = useTemple();
-  if (!t || !t.ready) return null;
-  const on = t.state === "playing";
-  const label = (t.current && t.current.label) || (t.settings && t.settings.source && t.settings.source.label) || "Shri Hanuman Chalisa";
-  const count = t.items.length > 1 ? ` (${t.index + 1} of ${t.items.length}${t.auto ? ", Auto" : ""})` : "";
-  const tip = t.playable ? `${label}${count} · ${stateText(t.state)} · volume ${pct(t.volume)}. Press to ${on ? "pause" : "play"}; more in the Mandir card on the dashboard.` : "Upload the Chalisa audio in the Mandir card on the dashboard to hear it softly on every page.";
-  return (
-    <button type="button" className={`tp-btn ${on ? "is-on" : ""} ${className}`} onClick={t.playable ? t.toggle : undefined} aria-pressed={on} aria-label={on ? "Pause the Mandir audio" : "Play the Mandir audio"} data-tip={tip} disabled={!t.playable}>
-      <span aria-hidden="true">ॐ</span>
-    </button>
-  );
-}

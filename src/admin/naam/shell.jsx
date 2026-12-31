@@ -13,7 +13,7 @@ import { MONTH_NAMES, todayYmd } from "../kundali/jyotish";
 import "../kundali/kundali.css";
 import "./naam.css";
 
-export const PAGES = [
+const PAGES = [
   ["kundali", "कुंडली", "/kundali"],
   ["naamkaran", "नामकरण", "/naamkaran"],
   ["ank", "अंक ज्योतिष", "/ank-jyotish"],

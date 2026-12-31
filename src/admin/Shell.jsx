@@ -83,7 +83,7 @@ export default function Shell({ crumb, notice, children, narrow, wide, fluid, sh
                   (full name, My profile, Sign out), as in the terminal. */}
               <LiveBadge />
               {/* 5 Dec 2026: the ॐ (Mandir) button is no longer in the header (owner's call); the Mandir card under Settings
-                  still plays and pauses it. TempleButton stays in temple/Temple.jsx. */}
+                  still plays and pauses it. */}
               <button type="button" className="tm-icon" onClick={toggleTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} data-tip="Switch between dark and light, here and in the trading terminal.">
                 {theme === "dark" ? "☀" : "☾"}
               </button>

@@ -20,7 +20,7 @@ const TIER = { strong: "strong", clear: "clear", slight: "slight", none: "no cle
 const INPUT = { forecaster: "15-minute forecaster", evidence: "Evidence desk", early: "Early calls", book: "Order book", bias: "Its own bias" };
 
 /** The consensus forecast for a stock, re-read every 30 seconds while the page is visible (and when the forecasters move). */
-export function useConsensus(symbol, enabled = true) {
+function useConsensus(symbol, enabled = true) {
   const url = `/api/admin/market/consensus/${enc(symbol || "")}`;
   const [s, setS] = useState(() => {
     const seen = enabled && symbol ? peek(url, 60000) : null;

@@ -37,7 +37,7 @@ export const STUDIES = [
   { id: "obv", label: "On-balance volume", group: "Volume", kind: "pane", color: "#5e35b1" },
 ];
 export const studyOf = (id) => STUDIES.find((s) => s.id === id);
-export const DEFAULT_STUDIES = ["vol", "ema20", "ema50"];
+const DEFAULT_STUDIES = ["vol", "ema20", "ema50"];
 
 export const TOOLS = [
   { id: "cursor", label: "Cursor", icon: "↖", tip: "Point and read: the crosshair shows the bar under it." },

@@ -4,7 +4,7 @@ import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { AuthContext } from "../auth";
 import TradeAI from "./TradeAI";
-import { QUICK, TRADE_PROMPTS, deskLine, deskWaiting, mergeThread } from "./thread";
+import { QUICK, TRADE_PROMPTS, deskLine, mergeThread } from "./thread";
 
 const mockCalls = [];
 const mockState = { ask: null, message: null, chat: null, status: null, confirm: null, conv: null };
@@ -136,16 +136,7 @@ test("the analyst's messages and the order desk's turns are one thread, in the o
   expect(mergeThread([], done).map((x) => x.m.id)).toEqual(["a", "s2"]);
 });
 
-test("the order desk is waiting only while its question or its open card is the last word", () => {
-  const now = Date.parse("2026-12-07T05:01:10.000Z");
-  const card = { id: "c1", status: "waiting", expiresAt: "2026-12-07T05:02:03.000Z" };
-  const asked = mergeThread([], [{ id: "o", role: "owner", text: "buy sbin", at: "2026-12-07T05:01:00.000Z" }, { id: "a", role: "assistant", at: "2026-12-07T05:01:03.000Z", question: { text: "How many?" }, cards: [] }]);
-  expect(deskWaiting(asked, now)).toEqual({ question: true, card: false });
-  const carded = mergeThread([], [{ id: "a", role: "assistant", at: "2026-12-07T05:01:03.000Z", cards: [card] }]);
-  expect(deskWaiting(carded, now)).toEqual({ question: false, card: true });
-  expect(deskWaiting(carded, Date.parse("2026-12-07T05:03:00.000Z"))).toEqual({ question: false, card: false });
-  const after = mergeThread([{ id: "q", role: "user", text: "why?", at: "2026-12-07T05:01:20.000Z" }], [{ id: "a", role: "assistant", at: "2026-12-07T05:01:03.000Z", question: { text: "How many?" }, cards: [] }]);
-  expect(deskWaiting(after, now)).toEqual({ question: false, card: false });
+test("a turn of the order desk is exported with its card, a simulated one said so", () => {
   expect(deskLine({ text: "Card ready.", cards: [{ kind: "entry", simulated: true, title: "BUY 10 SBIN", status: "waiting" }], links: [{ label: "Positions", href: "/vdesk/stock-report?view=account" }] })).toMatch(/SIMULATED order: BUY 10 SBIN/);
 });
 

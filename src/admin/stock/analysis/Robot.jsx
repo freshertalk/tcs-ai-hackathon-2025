@@ -556,7 +556,7 @@ function Graduation({ g }) {
   );
 }
 
-export function Learning() {
+function Learning() {
   const [st, load] = useLoad("/api/admin/robot/learning", [], 8000);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -733,7 +733,7 @@ export function Learning() {
 
 /* -------------------------------------------------------------------------------- level book */
 
-export function LevelBook() {
+function LevelBook() {
   const [symbol, setSymbol] = useState("");
   const [st] = useLoad(`/api/admin/robot/levels${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`, [symbol], 0);
   const d = st.data;

@@ -168,18 +168,6 @@ export function useExchangeNow(every = 1000) {
   return now;
 }
 
-/** The clock's state, re-rendered when it is re-measured. */
-export function useClockStatus() {
-  const [st, setSt] = useState(clockStatus);
-  useEffect(() => {
-    startExchangeClock();
-    const on = () => setSt(clockStatus());
-    listeners.add(on);
-    return () => listeners.delete(on);
-  }, []);
-  return st;
-}
-
 const IST = 5.5 * 3600 * 1000;
 /** { date: "2026-11-23", hh, mm, ss, minute: minutes after midnight, dow: 0 = Sunday } in IST for a moment. */
 export function istParts(ms = exchangeNow()) {

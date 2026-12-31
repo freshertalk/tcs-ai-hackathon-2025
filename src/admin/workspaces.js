@@ -3,7 +3,7 @@
 //   superOnly  the owner's alone
 //   traderOk   …except for a person who has their own Zerodha account here: they get this one too (it shows THEIR account)
 
-export const WORKSPACE_LIST = [
+const WORKSPACE_LIST = [
   // the same order as the terminal's row of tabs (stock/StockReport.jsx, by use since 27 Dec 2026)
   { id: "watchlist", label: "Watchlist" },
   { id: "analyzer", label: "Desk" },

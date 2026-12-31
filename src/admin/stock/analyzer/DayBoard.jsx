@@ -23,8 +23,8 @@ export function istParts(ms = exchangeNow()) {
 }
 
 // The trading day, in zones. Words are about how sessions usually behave, not a promise.
-export const OPEN = 9 * 60 + 15;
-export const CLOSE = 15 * 60 + 30;
+const OPEN = 9 * 60 + 15;
+const CLOSE = 15 * 60 + 30;
 export const ZONES = [
   { id: "open", from: OPEN, to: 9 * 60 + 30, title: "Opening noise", tone: "warn", tip: "Wide spreads and fast reversals. Many traders wait for the first 15 minutes’ range before entering." },
   { id: "prime", from: 9 * 60 + 30, to: 11 * 60 + 30, title: "Prime window", tone: "up", tip: "Volume is deepest and trends tend to form. The cleanest place for planned entries." },

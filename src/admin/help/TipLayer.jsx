@@ -21,7 +21,7 @@ const EVENT = "vpt-tips-changed";
 const TIP_ID = "adm-tip";
 const SHOW_AFTER = 320; // ms the pointer must rest before the bubble appears
 
-export const tipsEnabled = () => {
+const tipsEnabled = () => {
   try {
     return window.localStorage.getItem(PREF_KEY) !== "0";
   } catch (_) {

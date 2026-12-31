@@ -26,7 +26,7 @@ const signed = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${num(Math
 /** Console's way: 8,105.50 for a profit, −2,840.00 for a loss (a true minus sign) */
 const plain = (x) => (isNum(x) ? `${x < 0 ? "−" : ""}${num(Math.abs(x))}` : "0");
 const rupees = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
-export const longDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const longDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const consoleDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const clock = (ms) => new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(11, 16);
 

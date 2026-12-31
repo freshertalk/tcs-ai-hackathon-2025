@@ -302,7 +302,7 @@ export function drawPdf(JsPDF, set, { stamp = [], summary = [] } = {}) {
 }
 
 /* ------------------------------------------------------------------ saving to the device */
-export function saveFile(name, data, type) {
+function saveFile(name, data, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement("a");
   a.href = url;

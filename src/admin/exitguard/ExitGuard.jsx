@@ -52,7 +52,7 @@ const FEES = [
 ];
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 /** A Loss Shield proposal: closing a losing position. */
-export const isProtect = (p) => Boolean(p && p.kind === "protect");
+const isProtect = (p) => Boolean(p && p.kind === "protect");
 const nameOf = (p) => (isProtect(p) ? "Loss Shield" : "Exit Guard");
 const WHY = { stop: "Your stop is reached", cap: "Your limit for one trade is reached", day: "Your loss limit is reached", coach: "The desk reads: exit now" };
 
@@ -96,7 +96,7 @@ const Row = ({ k, v, tone = "", money = false }) => (
 );
 
 /** One proposal. `left` is the seconds left to answer; `armMs` and `armKey` are the just-appeared guard (see the top). */
-export function ExitCard({ p, left, busy, onApprove, onNotNow, onClose, onFold, armMs = ARM_MS, armKey = 0 }) {
+function ExitCard({ p, left, busy, onApprove, onNotNow, onClose, onFold, armMs = ARM_MS, armKey = 0 }) {
   const wait = armKey ? armMs * 2 : armMs;
   const [armedFor, setArmedFor] = useState(wait > 0 ? -1 : armKey);
   useEffect(() => {
