@@ -27,7 +27,7 @@ const { istDate } = require("./figures");
 const nseOpen = isOpenAt;
 
 const rs = (/** @type {number} */ x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-const reached = (/** @type {Shape} */ a, /** @type {number} */ price) => price > 0 && (a.dir === "above" ? price >= a.price : price <= a.price);
+const reached = (/** @type {PriceAlert} */ a, /** @type {number} */ price) => price > 0 && (a.dir === "above" ? price >= a.price : price <= a.price);
 
 class AlertWatch {
   constructor(/** @type {ConstructorArgs} */ { market, notifier, docs = null, now = () => Date.now(), log = console, every = EVERY_MS }) {
@@ -42,14 +42,15 @@ class AlertWatch {
     this.busy = false;
     /** @type {LastState} */ this.last = { at: null, checked: 0, fired: 0, error: "" };
     /** @type {Map<string, { day: string, edge: number }>} */ this.edges = new Map(); // alert id → { day, edge }: the day's high (or low) at the last look
-    /** @type {Map<string, unknown>} */ this.byToken = new Map(); // stream token → the alerts waiting on it
+    /** @type {Map<number, PriceAlert[]>} */ this.byToken = new Map(); // stream token → the alerts waiting on it
+    /** @type {Unsent[]} */
     this.unsent = (docs && docs.read(UNSENT, [])) || []; // [{ id, text, tries, next }]
     this.sending = false;
-    this._onTick = (/** @type {Shape2} */ t) => this._heard(t);
+    this._onTick = (/** @type {Tick} */ t) => this._heard(t);
     this._mine = ""; // the alert this watch is marking as reached just now
     this._onAlerts = (/** @type {{ what: string, id?: string }} */ ev) => {
       if (!ev) return;
-      if (ev.what === "fired") this._seenElsewhere(ev.id);
+      if (ev.what === "fired") this._seenElsewhere(/** @type {string} */ (ev.id));
       else this.tick().catch(() => {}); // set or removed: looked at now
     };
   }
@@ -84,10 +85,10 @@ class AlertWatch {
   }
 
   /** Ask the stream for the stocks of the waiting alerts, and let go of those no alert waits on. */
-  _follow(/** @type {Shape[]} */ waiting) {
+  _follow(/** @type {PriceAlert[]} */ waiting) {
     const { ticker } = this.market;
     if (!ticker || typeof this.market._token !== "function") return;
-    /** @type {Map<number, Shape[]>} */ const next = new Map();
+    /** @type {Map<number, PriceAlert[]>} */ const next = new Map();
     for (const a of waiting) {
       const t = this.market._token(a.symbol);
       if (t) next.set(t, [...(next.get(t) || []), a]);
@@ -100,14 +101,14 @@ class AlertWatch {
   }
 
   /** One price from the stream. */
-  _heard(/** @type {Shape2} */ t) {
+  _heard(/** @type {Tick} */ t) {
     const list = this.byToken.get(t.token);
     if (!list) return;
-    const hit = list.filter((/** @type {Shape} */ a) => !a.firedAt && reached(a, t.last));
+    const hit = list.filter((/** @type {PriceAlert} */ a) => !a.firedAt && reached(a, t.last));
     if (!hit.length || !nseOpen(this.now())) return;
     this.byToken.set(
       t.token,
-      list.filter((/** @type {Shape} */ a) => !hit.includes(a))
+      list.filter((/** @type {PriceAlert} */ a) => !hit.includes(a))
     );
     for (const a of hit) {
       try {
@@ -120,7 +121,7 @@ class AlertWatch {
   }
 
   /** Did the day's high (or low) reach the alert since the last look? Then that high (or low), else 0. */
-  _touched(/** @type {Shape} */ a, /** @type {Shape3} */ q, /** @type {number} */ now) {
+  _touched(/** @type {PriceAlert} */ a, /** @type {DayRange} */ q, /** @type {number} */ now) {
     const today = istDate(now);
     // before a stock's first trade of the day its quote may still carry the last session's high and low
     if (!q || !String(q.time || "").startsWith(today)) return 0;
@@ -139,7 +140,7 @@ class AlertWatch {
    */
   _seenElsewhere(/** @type {string} */ id) {
     if (!id || id === this._mine || !this.notifier || this.unsent.some((m) => m.id === id)) return;
-    const a = (this.market.alerts().alerts || []).find((/** @type {Shape} */ x) => x.id === id);
+    const a = (this.market.alerts().alerts || []).find((/** @type {PriceAlert} */ x) => x.id === id);
     if (!a || !a.firedAt) return;
     const at = Number(a.firedPrice) > 0 ? a.firedPrice : a.price;
     this._word(a, at, at);
@@ -147,7 +148,7 @@ class AlertWatch {
   }
 
   /** Recorded once; the message waits in `unsent` until it is taken. @returns the alert, or null when a page saw it first */
-  _fire(/** @type {Shape} */ a, /** @type {number} */ price, /** @type {number} */ last) {
+  _fire(/** @type {PriceAlert} */ a, /** @type {number} */ price, /** @type {number} */ last) {
     this._mine = a.id;
     let r;
     try {
@@ -160,7 +161,7 @@ class AlertWatch {
     return r.alert;
   }
 
-  _word(/** @type {Shape} */ a, /** @type {number} */ price, /** @type {number} */ last) {
+  _word(/** @type {PriceAlert} */ a, /** @type {number} */ price, /** @type {number} */ last) {
     if (this.notifier) {
       const side = `${a.dir === "above" ? "at or above" : "at or below"} ${rs(a.price)}`;
       const what = price === last ? `is at ${rs(last)} — ${side}` : `touched ${rs(price)} — ${side} (now ${rs(last)})`;
@@ -179,13 +180,13 @@ class AlertWatch {
     this.sending = true;
     try {
       let due;
-      while ((due = this.unsent.find((/** @type {Shape4} */ m) => m.next <= this.now()))) {
+      while ((due = this.unsent.find((/** @type {Unsent} */ m) => m.next <= this.now()))) {
         const m = due;
-        const r = await this.notifier.send(m.text, "alerts", { again: m.tries > 0 }).catch((err) => ({ sent: false, reason: err.message }));
+        const r = /** @type {{ sent: boolean, reason?: string }} */ (await /** @type {Pick<Notifier, "send">} */ (this.notifier).send(m.text, "alerts", { again: m.tries > 0 }).catch((err) => ({ sent: false, reason: err.message })));
         m.tries += 1;
         const nobody = !r.sent && (r.reason === "not_configured" || r.reason === "switched_off");
         if (r.sent || nobody || m.tries >= TRIES) {
-          this.unsent = this.unsent.filter((/** @type {Shape4} */ x) => x !== m);
+          this.unsent = this.unsent.filter((/** @type {Unsent} */ x) => x !== m);
           if (!nobody && typeof this.market.alertSent === "function") this.market.alertSent(m.id, r.sent ? "" : r.reason);
           if (!r.sent && !nobody) this.log.error(`[alerts] a price alert's message was not taken after ${m.tries} tries: ${r.reason}`);
         } else m.next = this.now() + EVERY_MS * 2 ** (m.tries - 1);
@@ -199,16 +200,16 @@ class AlertWatch {
   /** One look: returns the alerts that fired now. */
   async tick() {
     if (this.busy) return [];
-    /** @type {Shape[]} */ const fired = [];
+    /** @type {PriceAlert[]} */ const fired = [];
     const now = this.now();
-    const waiting = nseOpen(now) && this.market.mode() === "kite" ? this.market.alerts().alerts.filter((/** @type {Shape} */ a) => !a.firedAt) : [];
+    const waiting = nseOpen(now) && this.market.mode() === "kite" ? this.market.alerts().alerts.filter((/** @type {PriceAlert} */ a) => !a.firedAt) : [];
     if (this.timer || !waiting.length) this._follow(waiting);
     if (waiting.length) {
       this.busy = true;
       try {
-        const ids = new Set(waiting.map((/** @type {Shape} */ a) => a.id));
+        const ids = new Set(waiting.map((/** @type {PriceAlert} */ a) => a.id));
         for (const id of this.edges.keys()) if (!ids.has(id)) this.edges.delete(id);
-        const symbols = [...new Set(waiting.map((/** @type {Shape} */ a) => a.symbol))].slice(0, 100);
+        const symbols = [...new Set(waiting.map((/** @type {PriceAlert} */ a) => a.symbol))].slice(0, 100);
         const q = (await this.market.quotes(symbols)).quotes || {};
         for (const a of waiting) {
           const last = q[a.symbol] && Number(q[a.symbol].last);
@@ -238,9 +239,9 @@ module.exports = { AlertWatch, nseOpen };
 /** @typedef {InstanceType<typeof import("./notify").Notifier>} Notifier */
 /** @typedef {import("./market/ticker").BookOfDepth} BookOfDepth */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ id: string, symbol: string, dir: string, price: number, note?: string, firedAt: string | null, createdAt: string, firedPrice?: number }} Shape */
-/** @typedef {{ market: MarketService, notifier: { send: (text: string, kind: string) => Promise<number> } | Notifier, docs?: FileDocs | null, now?: () => number, log?: Log, every?: number }} ConstructorArgs */
-/** @typedef {{ token: number, last: number, lastQty?: number, avgPrice?: number, volume?: number, buyQty?: number, sellQty?: number, open?: number, high?: number, low?: number, prevClose?: number, lastTradeTime?: number, exchangeTime?: number, bid?: number | null, bidQty?: number | null, ask?: number | null, askQty?: number | null, depth?: BookOfDepth | null, at?: number, polled?: boolean, index?: boolean }} Shape2 */
-/** @typedef {{ last: number, high?: number, low?: number, time?: string }} Shape3 */
-/** @typedef {{ id: string, text: string, tries: number, next: number }} Shape4 */
-/** @typedef {{ at: null, checked: number, fired: number, error: string }} LastState */
+/** @typedef {{ id: string, symbol: string, dir: string, price: number, note?: string, firedAt: string | null, createdAt: string, firedPrice?: number }} PriceAlert */
+/** @typedef {{ market: MarketService, notifier: Pick<Notifier, "send">, docs?: FileDocs | null, now?: () => number, log?: Log, every?: number }} ConstructorArgs */
+/** @typedef {{ token: number, last: number, lastQty?: number, avgPrice?: number, volume?: number, buyQty?: number, sellQty?: number, open?: number, high?: number, low?: number, prevClose?: number, lastTradeTime?: number, exchangeTime?: number, bid?: number | null, bidQty?: number | null, ask?: number | null, askQty?: number | null, depth?: BookOfDepth | null, at?: number, polled?: boolean, index?: boolean }} Tick */
+/** @typedef {{ last: number, high?: number, low?: number, time?: string | null }} DayRange */
+/** @typedef {{ id: string, text: string, tries: number, next: number }} Unsent */
+/** @typedef {{ at: string | null, checked: number, fired: number, error: string }} LastState */

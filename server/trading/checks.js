@@ -118,6 +118,25 @@ function orders(/** @type {unknown} */ d) {
   return { rows, whole };
 }
 
+/**
+ * One order update from the stream: how many are filled, or null when that cannot be said. The other counts give it where they are there
+ * (filled = ordered − still waiting − cancelled), and a complete order is filled whole.
+ * @returns {number | null}
+ */
+function filledOf(/** @type {any} */ o) {
+  const v = read(o.filled_quantity);
+  if (v !== null) return v;
+  const of = read(o.quantity);
+  if (o.status === "COMPLETE" && of !== null) return of;
+  const waiting = read(o.pending_quantity);
+  const cancelled = read(o.cancelled_quantity);
+  if (of !== null && waiting !== null && cancelled !== null) return Math.max(0, of - waiting - cancelled);
+  // left out while the order only waits: nothing is filled yet
+  if ((o.filled_quantity === undefined || o.filled_quantity === null) && o.status !== "CANCELLED" && o.status !== "UPDATE") return 0;
+  tell("order update", "filled_quantity", o.filled_quantity);
+  return null;
+}
+
 /** The day's fills. A fill whose number or price cannot be read would go into the journal wrong for good: it waits for a later read. @returns {KiteTrade[]} */
 function trades(/** @type {unknown} */ d) {
   return listOf(d, "trades").filter((t) => {
@@ -168,7 +187,7 @@ function _reset(to = console) {
   log = to;
 }
 
-module.exports = { read, positions, orders, trades, holdings, segment, margin, charges, unread, _reset };
+module.exports = { read, positions, orders, filledOf, trades, holdings, segment, margin, charges, unread, _reset };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/kite").KitePosition} KitePosition */

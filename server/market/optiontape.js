@@ -65,12 +65,12 @@ function keysOf(/** @type {Plan} */ plan) {
 /** One reading of one chain from raw quotes: the compact row and the summary. */
 function reading(/** @type {Plan} */ plan, /** @type {number} */ spotLast, /** @type {QuotesOut} */ raw, /** @type {number} */ now) {
   const leg = (/** @type {string} */ s) => {
-    const q = s ? raw[`NFO:${s}`] : null;
+    const q = s ? /** @type {Record<string, FnoQuote>} */ (raw)[`NFO:${s}`] : null;
     return q ? [num(q.last) ? q.last : null, num(q.oi) ? q.oi : null, num(q.volume) ? q.volume : null] : null;
   };
   const ce = plan.strikes.map((k) => leg(plan.ce[k]));
   const pe = plan.strikes.map((k) => leg(plan.pe[k]));
-  const fq = plan.fut ? raw[`NFO:${plan.fut}`] : null;
+  const fq = plan.fut ? /** @type {Record<string, FnoQuote>} */ (raw)[`NFO:${plan.fut}`] : null;
   const rows = plan.strikes.map((k, j) => ({
     strike: k,
     ce: ce[j] ? { last: ce[j][0], oi: ce[j][1], volume: ce[j][2], prevClose: null, prevOi: null } : null,
@@ -101,7 +101,7 @@ function reading(/** @type {Plan} */ plan, /** @type {number} */ spotLast, /** @
 }
 
 /** A new session record. */
-const emptyDay = (/** @type {string} */ date) => ({ version: VERSION, date, taken: 0, first: null, last: null, chains: {} });
+const emptyDay = (/** @type {string} */ date) => ({ version: VERSION, date, taken: 0, first: /** @type {string | null} */ (null), last: /** @type {string | null} */ (null), chains: /** @type {Record<string, ChainDay>} */ ({}) });
 
 /** Put one reading into the session: chains[name] holds its plan once per expiry and strike set, and rows by minute slot. */
 function put(/** @type {EmptyDayOut | UnpackOut} */ day, /** @type {Plan} */ plan, /** @type {number} */ slot, /** @type {ReadingOut} */ r, /** @type {string} */ atIso) {
@@ -121,7 +121,7 @@ function put(/** @type {EmptyDayOut | UnpackOut} */ day, /** @type {Plan} */ pla
   return true;
 }
 
-function pack(/** @type {string} */ day) {
+function pack(/** @type {EmptyDayOut | UnpackOut} */ day) {
   return { version: VERSION, date: day.date, taken: day.taken, first: day.first, last: day.last, chains: Object.keys(day.chains).length, z: zlib.gzipSync(Buffer.from(JSON.stringify(day))).toString("base64") };
 }
 /** The same record, compressed off the main thread (the five-minute save must not pause the server). */
@@ -192,3 +192,6 @@ module.exports = { VERSION, INDEX_SPOT, planOne, offCentre, keysOf, reading, emp
 /** @typedef {{ version: number, date: string, taken: number, first: string, last: string, chains: number, z: string }} Rec */
 /** @typedef {{ date: string, spot: number, atmIv: number, pcr: number, maxPain: number, straddle: number, skew: number, foi: number }} Close */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof reading>>["sum"]>} ReadingSum */
+/** @typedef {{ last: number, oi: number, volume: number, prevClose: number }} FnoQuote */
+/** @typedef {{ sets: Shape[], rows: ChainRow[] }} ChainDay */
+/** @typedef {{ slot: number, set: number, sp: number | null, fu: number | null, foi: number | null, ce: any[], pe: any[], sum: any }} ChainRow */

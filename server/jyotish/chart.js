@@ -70,8 +70,8 @@ function panchangOf(/** @type {number} */ ms, /** @type {PositionsOut} */ pos, /
   // the lunar month: named by the Sun's sign at the new moon that began it (amanta); north India's month turns at the full moon
   const nm = astro.newMoons(ms);
   const sunAt = (/** @type {number} */ x) => signOf(astro.longitude("su", astro.timeOf(x)));
-  const amanta = sunAt(nm.last) % 12; // the Sun in Meena → Chaitra (0)
-  const adhika = sunAt(nm.last) === sunAt(nm.next);
+  const amanta = sunAt(/** @type {number} */ (nm.last)) % 12; // the Sun in Meena → Chaitra (0)
+  const adhika = sunAt(/** @type {number} */ (nm.last)) === sunAt(/** @type {number} */ (nm.next));
   const purnimanta = paksha === "कृष्ण" && !adhika ? (amanta + 1) % 12 : amanta;
   const w = wall(ms, offset);
   const vikram = w.ymd[0] + (w.ymd[1] <= 4 && amanta >= 8 ? 56 : 57);
@@ -120,7 +120,7 @@ function sadesati(/** @type {number} */ moonSign, /** @type {number} */ bornMs, 
   const running = rows.find((r) => status(r) === "चल रही है");
   let note = "अभी न साढ़े साती चल रही है, न ढैया।";
   if (running && running.kind === "sade") {
-    const now = running.phases.find((p) => nowMs >= p.from && nowMs < p.to);
+    const now = /** @type {NonNullable<Shape["phases"]>} */ (running.phases).find((p) => nowMs >= p.from && nowMs < p.to);
     note = `अभी साढ़े साती का ${now ? PHASE[now.h] : "बीच का समय"} चल रहा है, ${monthYear(running.to)} तक।`;
   } else if (running) note = `अभी शनि की ढैया चल रही है, ${monthYear(running.to)} तक।`;
   const next = rows.find((r) => r.kind === "sade" && r.from > nowMs);
@@ -134,7 +134,7 @@ function gocharOf(/** @type {{ lagna: number, signs: Signs, av: AshtakavargaOut 
   for (const id of ["sa", "ju", "ra", "ke"]) {
     // the passage running now is shown from its true beginning
     const spans = astro.signSpans(id, nowMs - 3 * 365.25 * DAY, until);
-    /** @type {Map<number, { first: number, spans: ((string | number)[])[] }>} */ const bySign = new Map();
+    /** @type {Map<number, { first: number, spans: [string, string, number][] }>} */ const bySign = new Map();
     for (const s of spans) {
       if (s.to < nowMs) continue;
       const near = bySign.get(s.sign);
@@ -199,7 +199,7 @@ function remediesOf(/** @type {Shape2} */ c) {
   mark(lordOf(6), 1, "षष्ठेश — ऋण और रोग के भाव का स्वामी");
   if (dosha.some((d) => d.key === "mangal" && d.tone === "warn")) mark("ma", 1, "मंगल दोष");
   if (dosha.some((d) => d.key === "kaalsarp" && d.tone === "warn")) mark("ra", 2, "कालसर्प योग");
-  for (const [k, id] of [["jura", "ra"], ["mara", "ra"], ["mora", "mo"], ["moke", "mo"], ["sura", "su"], ["suke", "su"], ["mosa", "mo"]]) if (dosha.some((d) => d.key === k)) mark(id, 1, dosha.find((d) => d.key === k).name);
+  for (const [k, id] of /** @type {[string, string][]} */ ([["jura", "ra"], ["mara", "ra"], ["mora", "mo"], ["moke", "mo"], ["sura", "su"], ["suke", "su"], ["mosa", "mo"]])) if (dosha.some((d) => d.key === k)) mark(id, 1, /** @type {DoshaRow} */ (dosha.find((d) => d.key === k)).name);
   const ids = Object.keys(score).sort((a, b) => score[b] - score[a] || T.NINE.indexOf(a) - T.NINE.indexOf(b)).slice(0, 6);
   for (const id of ids) {
     const r = T.REMEDY[id];
@@ -237,6 +237,7 @@ function arudha(/** @type {number} */ h, /** @type {number} */ lagna, /** @type 
 }
 
 /* ------------------------------------------------------------------ how well each side of life is supported */
+/** @type {[string, string, number[], string[]][]} */
 const AREAS = [
   ["swasthya", "स्वास्थ्य", [1], ["su"]], ["dhan", "धन", [2, 11], ["ju"]], ["karma", "कर्म और पद", [10], ["sa", "su"]], ["bhagya", "भाग्य", [9], ["ju"]],
   ["shiksha", "शिक्षा", [4, 5], ["me", "ju"]], ["vivah", "दांपत्य", [7], ["ve"]], ["santan", "संतान", [5], ["ju"]], ["sampatti", "भूमि और वाहन", [4], ["ma", "ve"]],
@@ -247,7 +248,7 @@ const AREAS = [
  * strength of their lords and of the graha that stands for it, and where the lords sit. A comparison within one Kundali, not a mark
  * against other people, and not a chance of anything happening: the page says so.
  */
-function areasOf(/** @type {{ lagna: number, houses: Signs, av: AshtakavargaOut, shad: ShadbalaOut, dig: Signs, combust: Signs }} */ { lagna, houses, av, shad, dig, combust }) {
+function areasOf(/** @type {{ lagna: number, houses: Signs, av: AshtakavargaOut, shad: ShadbalaOut | null, dig: Record<string, DignityOut>, combust: Record<string, boolean> }} */ { lagna, houses, av, shad, dig, combust }) {
   const cap = (/** @type {number} */ v) => Math.max(0, Math.min(1, v));
   return AREAS.map(([id, title, hs, stands]) => {
     const lords = hs.map((/** @type {number} */ h) => T.LORD_OF[(lagna - 1 + h - 1) % 12]);
@@ -284,7 +285,7 @@ function buildChart(/** @type {Shape3} */ b, /** @type {number} */ nowMs) {
   const owns = (/** @type {string} */ id) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((h) => T.SEVEN.includes(id) && lordOf(h) === id);
 
   const sun = dayOf(ms, lat, lon);
-  const pan = panchangOf(ms, pos, sun, offset);
+  const pan = panchangOf(ms, pos, /** @type {DayOfOut} */ (sun), offset);
   const nak = nakOf(lons.mo);
   const pada = padaOf(lons.mo);
   const local = wall(ms, offset);
@@ -325,8 +326,8 @@ function buildChart(/** @type {Shape3} */ b, /** @type {number} */ nowMs) {
       else mids[h] = norm(ang.mc + q * (h - 10));
     }
     const edge = (/** @type {number} */ h) => {
-      const a = mids[h];
-      const n = mids[(h % 12) + 1];
+      const a = /** @type {number} */ (mids[h]);
+      const n = /** @type {number} */ (mids[(h % 12) + 1]);
       return norm(a + norm(n - a) / 2);
     };
     for (const id of astro.IDS) for (let h = 1; h <= 12; h += 1) {
@@ -401,10 +402,10 @@ function buildChart(/** @type {Shape3} */ b, /** @type {number} */ nowMs) {
   /** @type {{ title: string, text: string }[]} */ const cautions = [];
   if (!timeKnown) cautions.push({ title: "जन्म समय ज्ञात नहीं", text: "यह कुंडली दोपहर 12 बजे की ग्रह स्थिति और चंद्र राशि से बनी है। लग्न, भाव, नवांश और षड्बल सही समय के बिना नहीं बताए जा सकते, इसलिए नहीं दिखाए गए।" });
   else {
-    const near = margin.lagna.filter((v) => v !== null && v <= 10);
-    if (near.length) cautions.push({ title: "लग्न की सीमा के पास", text: `जन्म समय में केवल ${Math.min(...near)} मिनट का अंतर हो तो लग्न बदल जाएगा और सभी भाव बदल जाएँगे। समय जन्म प्रमाणपत्र या अस्पताल के रिकॉर्ड से मिला लें।` });
-    else cautions.push({ title: "लग्न पक्का है", text: `लग्न ${sign(lagna)} तब तक यही रहेगा जब तक समय में ${margin.lagna[0] || "180 से अधिक"} मिनट पहले या ${margin.lagna[1] || "180 से अधिक"} मिनट बाद का अंतर न हो।` });
-    const n = margin.navamsa.filter((v) => v !== null);
+    const near = /** @type {NonNullable<typeof margin>} */ (margin).lagna.filter((v) => v !== null && v <= 10);
+    if (near.length) cautions.push({ title: "लग्न की सीमा के पास", text: `जन्म समय में केवल ${Math.min(.../** @type {number[]} */ (near))} मिनट का अंतर हो तो लग्न बदल जाएगा और सभी भाव बदल जाएँगे। समय जन्म प्रमाणपत्र या अस्पताल के रिकॉर्ड से मिला लें।` });
+    else cautions.push({ title: "लग्न पक्का है", text: `लग्न ${sign(lagna)} तब तक यही रहेगा जब तक समय में ${/** @type {NonNullable<typeof margin>} */ (margin).lagna[0] || "180 से अधिक"} मिनट पहले या ${/** @type {NonNullable<typeof margin>} */ (margin).lagna[1] || "180 से अधिक"} मिनट बाद का अंतर न हो।` });
+    const n = /** @type {NonNullable<typeof margin>} */ (margin).navamsa.filter((v) => v !== null);
     if (n.length) cautions.push({ title: "नवांश लग्न", text: `नवांश लग्न हर 10–15 मिनट में बदलता है; यहाँ ${Math.min(...n)} मिनट का अंतर उसे बदल देगा। विवाह के सूक्ष्म फल इसी सीमा के साथ पढ़ें।` });
   }
   if (b.timeSure === false && timeKnown) cautions.push({ title: "समय अनुमानित है", text: "आपने बताया है कि जन्म समय अनुमानित है। भाव और दशा की सूक्ष्म तिथियाँ आगे-पीछे हो सकती हैं।" });
@@ -483,11 +484,11 @@ module.exports = { buildChart, arudha, dateWords, iso, istDate, monthYear, nakOf
 /** @typedef {import("./varga").ShadbalaOut} ShadbalaOut */
 /** @typedef {NonNullable<ReturnType<typeof wall>>} WallOut */
 /** @typedef {NonNullable<ReturnType<typeof dayOf>>} DayOfOut */
-/** @typedef {{ kind: string, from: number, to: number, phases: { h: number, from: number, to: number }[] }} Shape */
-/** @typedef {{ su: number | boolean | DignityOut, mo: number | boolean | DignityOut, ma: number | boolean | DignityOut, me: number | boolean | DignityOut, ju: number | boolean | DignityOut, ve: number | boolean | DignityOut, sa: number | boolean | DignityOut, ra: number | boolean | DignityOut, ke: number | boolean | DignityOut }} Signs */
-/** @typedef {{ lagna: number, dig: Signs, houses: Signs, combust: Signs, shad: ShadbalaOut | null, running: RunningOnOut, dosha: DoshaRow[] }} Shape2 */
+/** @typedef {{ kind: string, from: number, to: number, phases?: { h: number, from: number, to: number }[] }} Shape */
+/** @typedef {Record<string, number>} Signs */
+/** @typedef {{ lagna: number, dig: Record<string, DignityOut>, houses: Signs, combust: Record<string, boolean>, shad: ShadbalaOut | null, running: RunningOnOut, dosha: DoshaRow[] }} Shape2 */
 /** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string, remedy?: string }} DoshaRow */
 /** @typedef {{ name: string, gender: string, ymd: number[], time: string, place: Place, timeKnown?: boolean, timeSure?: boolean, marital?: string, work?: string, concerns?: string[], questions?: string[] }} Shape3 */
-/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */
+/** @typedef {import("./lens").Place} Place */
 /** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number }} Row */
 /** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string }} OutRow */

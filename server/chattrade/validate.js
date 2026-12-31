@@ -41,8 +41,8 @@ const DEFAULT_SETTINGS = {
   modelTimeoutSec: 30,
 };
 
-const rs = (/** @type {number} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-const rs0 = (/** @type {number} */ x) => `₹${Math.round(Number(x)).toLocaleString("en-IN")}`;
+const rs = (/** @type {number | null | undefined} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const rs0 = (/** @type {number | null | undefined} */ x) => `₹${Math.round(Number(x)).toLocaleString("en-IN")}`;
 const sh = (/** @type {number} */ n) => `${n} share${n === 1 ? "" : "s"}`;
 const { num: isNum } = require("../figures");
 const paise = (/** @type {number} */ x) => Math.round(Number(x) * 100);
@@ -55,13 +55,15 @@ function onTick(/** @type {number} */ price, /** @type {number} */ tick, /** @ty
   return (k * t) / 100;
 }
 
-const tickOf = (/** @type {Entry | null} */ entry, /** @type {number} */ price) => (entry && Number(entry.z) > 0 ? { tick: Number(entry.z), assumed: false } : { tick: bandTick(price), assumed: true });
+const tickOf = (/** @type {Entry | null | undefined} */ entry, /** @type {number} */ price) => (entry && Number(entry.z) > 0 ? { tick: Number(entry.z), assumed: false } : { tick: bandTick(price), assumed: true });
 
 /** A short tag for every order of one card (Kite: letters and digits, 20 at most). Never the Risk Guardian's "RG" form. */
 const newTag = () => `CT${crypto.randomBytes(5).toString("hex").toUpperCase().slice(0, 8)}`;
 const newId = () => `c${crypto.randomBytes(6).toString("hex")}`;
 
+/** @returns {import("../types/chat").NoAnswer} */
 const refusal = (/** @type {string} */ code, /** @type {string} */ text, /** @type {{ candidates?: Candidate[] }} */ extra = {}) => ({ type: "refusal", code, text, ...extra });
+/** @returns {import("../types/chat").AskAnswer} */
 const question = (/** @type {string} */ about, /** @type {string} */ text, /** @type {string[]} */ options) => ({ type: "question", about, text, options: options.slice(0, 4) });
 
 /** Open NSE intraday positions only. */
@@ -75,6 +77,7 @@ const unrealised = (/** @type {MisPosition | CopyNetRow} */ p) => (Number(p.last
  * @param call  the place_order arguments
  * @param f - { resolved, quote, positions, orders, clock, settings, mode: "live"|"paper", rgLive, usualValue, message }
  */
+/** @returns {import("../types/chat").Prepared} */
 function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   const symbol = String(call.symbol || "").trim().toUpperCase();
@@ -91,7 +94,7 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
   if (!entry) entry = resolved.entry || { s: symbol, n: symbol, z: null, lev: null };
 
   // 2. what this order does to the real position
-  const side = call.side;
+  const side = String(call.side);
   const wantsOpen = call.purpose === "open_or_add";
   let role; // "long" | "add_long" | "short" | "add_short" | "exit_long" | "cover"
   /** @type {{ level: string, text: string }[]} */ const flags = [];
@@ -148,36 +151,36 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
   if (!last && !needPrice) return refusal("no_price", `There is no live price for ${symbol} just now, so a ${type} order cannot be checked. Try again in a moment or give a limit price.`);
 
   const ref = last || call.price;
-  const { tick, assumed } = tickOf(entry, ref);
+  const { tick, assumed } = tickOf(entry, Number(ref));
   let price = null;
   let trigger = null;
   /** @type {string[]} */ const notes = [];
   if (needPrice) {
-    price = onTick(call.price, tick, side === "BUY" ? "down" : "up");
+    price = onTick(Number(call.price), tick, side === "BUY" ? "down" : "up");
     if (price !== call.price) notes.push(`Limit price put on the ${rs(tick)} tick: ${rs(call.price)} → ${rs(price)}.`);
   }
   if (needTrigger) {
-    trigger = onTick(call.trigger_price, tick, "near");
+    trigger = onTick(Number(call.trigger_price), tick, "near");
     if (trigger !== call.trigger_price) notes.push(`Trigger put on the ${rs(tick)} tick: ${rs(call.trigger_price)} → ${rs(trigger)}.`);
   }
   if (assumed) notes.push(`Tick size ${rs(tick)} assumed from NSE's price bands (Kite's list gave none for this stock today).`);
   // 6 Dec 2026 (the in-depth review): a price under one tick was put on the tick as ₹0 and still got a card
-  if (needPrice && !(price > 0)) return refusal("bad_price", `The limit price ${call.price} is below one tick (${rs(tick)}) of ${symbol}, so no order can carry it. Ask the trader for the price.`);
-  if (needTrigger && !(trigger > 0)) return refusal("bad_price", `The trigger ${call.trigger_price} is below one tick (${rs(tick)}) of ${symbol}, so no order can carry it. Ask the trader for the trigger.`);
-  const band = q && q.lowerCircuit > 0 && q.upperCircuit > 0 ? [q.lowerCircuit, q.upperCircuit] : null;
-  for (const [label, v] of [["Limit price", price], ["Trigger", trigger]]) {
+  if (needPrice && !(Number(price) > 0)) return refusal("bad_price", `The limit price ${call.price} is below one tick (${rs(tick)}) of ${symbol}, so no order can carry it. Ask the trader for the price.`);
+  if (needTrigger && !(Number(trigger) > 0)) return refusal("bad_price", `The trigger ${call.trigger_price} is below one tick (${rs(tick)}) of ${symbol}, so no order can carry it. Ask the trader for the trigger.`);
+  const band = q && Number(q.lowerCircuit) > 0 && Number(q.upperCircuit) > 0 ? [Number(q.lowerCircuit), Number(q.upperCircuit)] : null;
+  for (const [label, v] of /** @type {[string, number | null][]} */ ([["Limit price", price], ["Trigger", trigger]])) {
     if (v !== null && band && (v < band[0] || v > band[1])) return refusal("outside_circuit", `${label} ${rs(v)} is outside today's circuit band for ${symbol} (${rs(band[0])} – ${rs(band[1])}). Zerodha would reject it.`);
   }
   if (type === "SL") {
-    if (side === "BUY" && trigger > price) return refusal("bad_stop", `For a stop-loss BUY the trigger (${rs(trigger)}) must be at or below the limit price (${rs(price)}).`);
-    if (side === "SELL" && trigger < price) return refusal("bad_stop", `For a stop-loss SELL the trigger (${rs(trigger)}) must be at or above the limit price (${rs(price)}).`);
+    if (side === "BUY" && Number(trigger) > Number(price)) return refusal("bad_stop", `For a stop-loss BUY the trigger (${rs(trigger)}) must be at or below the limit price (${rs(price)}).`);
+    if (side === "SELL" && Number(trigger) < Number(price)) return refusal("bad_stop", `For a stop-loss SELL the trigger (${rs(trigger)}) must be at or above the limit price (${rs(price)}).`);
   }
   if (needTrigger && last) {
-    if (side === "BUY" && !(trigger > last)) return refusal("bad_stop", `A stop BUY fires when the price RISES to its trigger, so the trigger must be above the last price (${rs(last)}); ${rs(trigger)} is not. For a buy below the market, use a LIMIT order.`);
-    if (side === "SELL" && !(trigger < last)) return refusal("bad_stop", `A stop SELL fires when the price FALLS to its trigger, so the trigger must be below the last price (${rs(last)}); ${rs(trigger)} is not. For a sell above the market, use a LIMIT order.`);
+    if (side === "BUY" && !(Number(trigger) > last)) return refusal("bad_stop", `A stop BUY fires when the price RISES to its trigger, so the trigger must be above the last price (${rs(last)}); ${rs(trigger)} is not. For a buy below the market, use a LIMIT order.`);
+    if (side === "SELL" && !(Number(trigger) < last)) return refusal("bad_stop", `A stop SELL fires when the price FALLS to its trigger, so the trigger must be below the last price (${rs(last)}); ${rs(trigger)} is not. For a sell above the market, use a LIMIT order.`);
   }
-  if (type === "LIMIT" && last && (Math.abs(price - last) / last) * 100 > s.limitFarPct) flags.push({ level: "warn", text: `The limit ${rs(price)} is ${((Math.abs(price - last) / last) * 100).toFixed(1)}% from the last price (${rs(last)}). Check it is the price you meant.` });
-  if (type === "LIMIT" && last && ((side === "BUY" && price > last * 1.005) || (side === "SELL" && price < last * 0.995))) flags.push({ level: "info", text: `A ${side === "BUY" ? "buy" : "sell"} limit on the far side of the market fills at once, like a market order.` });
+  if (type === "LIMIT" && last && (Math.abs(Number(price) - last) / last) * 100 > s.limitFarPct) flags.push({ level: "warn", text: `The limit ${rs(price)} is ${((Math.abs(Number(price) - last) / last) * 100).toFixed(1)}% from the last price (${rs(last)}). Check it is the price you meant.` });
+  if (type === "LIMIT" && last && ((side === "BUY" && Number(price) > last * 1.005) || (side === "SELL" && Number(price) < last * 0.995))) flags.push({ level: "info", text: `A ${side === "BUY" ? "buy" : "sell"} limit on the far side of the market fills at once, like a market order.` });
   // 6 Dec 2026 (the in-depth review): with no live price, neither the circuit band nor the distance from the market could be
   // checked, and a limit ten times the price still got a one-press card. The full check now says so.
   if (opening && needPrice && !(q && q.last > 0)) flags.push({ level: "warn", text: `There is no live price for ${symbol} just now, so the ${type === "SL" ? "limit" : "limit"} ${rs(price)} could not be checked against the market or today's circuit band. Check it is the price you meant.` });
@@ -193,12 +196,12 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
     qty = v;
     how = `${sh(qty)}`;
   } else if (call.quantity_mode === "rupees") {
-    qty = Math.floor(v / basis);
+    qty = Math.floor(v / Number(basis));
     how = `${rs0(v)} ÷ ${rs(basis)} = ${qty} (rounded down)`;
     if (qty < 1) return refusal("too_small", `${rs0(v)} does not buy one share of ${symbol} at ${rs(basis)}.`);
   } else if (call.quantity_mode === "margin_rupees") {
-    if (!(entry.lev >= 1)) return refusal("no_leverage", `Zerodha's intraday leverage for ${symbol} is not known today, so a margin amount cannot be turned into shares. Ask for shares or an order value instead.`);
-    qty = Math.floor((v * entry.lev) / basis);
+    if (!(Number(entry.lev) >= 1)) return refusal("no_leverage", `Zerodha's intraday leverage for ${symbol} is not known today, so a margin amount cannot be turned into shares. Ask for shares or an order value instead.`);
+    qty = Math.floor((v * Number(entry.lev)) / Number(basis));
     how = `${rs0(v)} margin × ${entry.lev}x intraday leverage ÷ ${rs(basis)} = ${qty} (rounded down)`;
     if (qty < 1) return refusal("too_small", `${rs0(v)} of margin does not cover one share of ${symbol}.`);
   } else {
@@ -224,9 +227,9 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
     // of one. The exit itself withdraws the stop, or makes it smaller, for the shares it closes (trading.exit; the paper book does
     // the same), and puts it back if it could not go. A market exit also takes the place of a target the price is not at.
     const isStop = (/** @type {Order} */ o) => String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M");
-    const farTarget = (/** @type {Order} */ o) => type === "MARKET" && o.type === "LIMIT" && last > 0 && Number(o.price) > 0 && !(Number(o.filled) > 0) && (side === "SELL" ? o.price > last : o.price < last);
+    const farTarget = (/** @type {Order} */ o) => type === "MARKET" && o.type === "LIMIT" && Number(last) > 0 && Number(o.price) > 0 && !(Number(o.filled) > 0) && (side === "SELL" ? Number(o.price) > Number(last) : Number(o.price) < Number(last));
     // a limit that fills at once is such an exit too; a target further away is not: it would leave the shares with no stop while it waits
-    const plain = type === "MARKET" || (type === "LIMIT" && last > 0 && (side === "SELL" ? price <= last : price >= last));
+    const plain = type === "MARKET" || (type === "LIMIT" && Number(last) > 0 && (side === "SELL" ? Number(price) <= Number(last) : Number(price) >= Number(last)));
     const yields = plain ? sameSide.filter((o) => !guardStops.includes(o) && (isStop(o) || (!o.uncertain && farTarget(o)))) : [];
     const waiting = sameSide
       .filter((o) => !guardStops.includes(o) && !yields.includes(o))
@@ -254,7 +257,7 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
     const legs = call.iceberg_legs;
     if (!(Number.isInteger(legs) && legs >= 2 && legs <= 50)) return refusal("iceberg_legs", "An iceberg order has 2 to 50 legs.");
     if (qty < legs) return refusal("iceberg_legs", `${sh(qty)} cannot be split into ${legs} legs.`);
-    if (qty * price < 100000) return refusal("iceberg_value", `Zerodha takes iceberg orders worth ₹1,00,000 or more; this one is about ${rs0(qty * price)}.`);
+    if (qty * Number(price) < 100000) return refusal("iceberg_value", `Zerodha takes iceberg orders worth ₹1,00,000 or more; this one is about ${rs0(qty * Number(price))}.`);
     iceberg = { legs, legQty: Math.ceil(qty / legs) };
   }
 
@@ -266,10 +269,10 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
     const longSide = !short;
     // 1 Jan 2027: where the position will really begin. A limit on the far side of the market fills at the market's price (short at 800
     // with SBIN at 810 fills at 810, and a stop at 806 was behind it from the first second); a stop-entry begins at its trigger
-    const fill = needTrigger ? trigger : type === "LIMIT" && last ? (longSide ? Math.min(price, last) : Math.max(price, last)) : basis;
+    const fill = needTrigger ? trigger : type === "LIMIT" && last ? (longSide ? Math.min(Number(price), last) : Math.max(Number(price), last)) : basis;
     const at = `${rs(fill)}${type === "LIMIT" && fill !== price ? ", the price now: this limit fills at once" : ""}`;
-    if (longSide && !(st < fill)) return refusal("bad_stop", `The stop for a long position must be below the entry (${at}); ${rs(st)} is not.`);
-    if (!longSide && !(st > fill)) return refusal("bad_stop", `The stop for a short position must be above the entry (${at}); ${rs(st)} is not.`);
+    if (longSide && !(st < Number(fill))) return refusal("bad_stop", `The stop for a long position must be below the entry (${at}); ${rs(st)} is not.`);
+    if (!longSide && !(st > Number(fill))) return refusal("bad_stop", `The stop for a short position must be above the entry (${at}); ${rs(st)} is not.`);
     if (band && (st < band[0] || st > band[1])) return refusal("outside_circuit", `The stop ${rs(st)} is outside today's circuit band (${rs(band[0])} – ${rs(band[1])}).`);
     stop = f.rgLive
       ? { trigger: st, by: "guardian", text: `Your stop ${rs(st)} is NOT placed: the Risk Guardian is Live and places its own stop the moment the order fills (two stops could open a reverse position).` }
@@ -281,7 +284,7 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
   if (!Number.isFinite(value) || !(value > 0)) return refusal("no_price", `The value of this order in ${symbol} could not be worked out (no usable price). Nothing was prepared; try again in a moment or give a limit price.`);
   if (opening) {
     if (value > s.largeValue) flags.push({ level: "warn", text: `Large order: about ${rs0(value)}, above your ${rs0(s.largeValue)} line for a full check.` });
-    else if (f.usualValue > 0 && value > f.usualValue * s.largeTimesUsual) flags.push({ level: "warn", text: `About ${rs0(value)}: ${Math.round(value / f.usualValue)} times your usual chat order (${rs0(f.usualValue)}). Check the quantity.` });
+    else if (Number(f.usualValue) > 0 && value > Number(f.usualValue) * s.largeTimesUsual) flags.push({ level: "warn", text: `About ${rs0(value)}: ${Math.round(value / Number(f.usualValue))} times your usual chat order (${rs0(f.usualValue)}). Check the quantity.` });
     if (band && last) {
       if (side === "BUY" && (band[1] - last) / last < 0.005) flags.push({ level: "warn", text: `${symbol} is at its upper circuit (${rs(band[1])}): a buy may not fill, and an exit may be hard later.` });
       if (side === "SELL" && (last - band[0]) / last < 0.005) flags.push({ level: "warn", text: `${symbol} is at its lower circuit (${rs(band[0])}): a sell may not fill, and covering may be hard later.` });
@@ -332,6 +335,7 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
 
 /* ============================================================================================ modify_order */
 
+/** @returns {import("../types/chat").Prepared} */
 function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   const id = String(call.order_id || "");
@@ -350,12 +354,12 @@ function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
   const q = f.quote || null;
   const last = q && q.last > 0 ? q.last : null;
   const entry = f.resolved && f.resolved.entry ? f.resolved.entry : null;
-  const { tick, assumed } = tickOf(entry, last || call.new_price || o.price || o.trigger);
+  const { tick, assumed } = tickOf(entry, Number(last || call.new_price || o.price || o.trigger));
   /** @type {string[]} */ const notes = [];
-  let price = needPrice ? (isNum(call.new_price) ? call.new_price : o.price > 0 ? o.price : null) : null;
-  let trigger = needTrigger ? (isNum(call.new_trigger_price) ? call.new_trigger_price : o.trigger > 0 ? o.trigger : null) : null;
-  if (needPrice && !(price > 0)) return question("price", `A ${type} order needs a limit price. What price for order ${id} (${o.side} ${o.symbol})?`, ["Cancel"]);
-  if (needTrigger && !(trigger > 0)) return question("price", `A ${type} order needs a trigger price. What trigger for order ${id} (${o.side} ${o.symbol})?`, ["Cancel"]);
+  let price = needPrice ? (isNum(call.new_price) ? call.new_price : Number(o.price) > 0 ? o.price : null) : null;
+  let trigger = needTrigger ? (isNum(call.new_trigger_price) ? call.new_trigger_price : Number(o.trigger) > 0 ? o.trigger : null) : null;
+  if (needPrice && !(Number(price) > 0)) return question("price", `A ${type} order needs a limit price. What price for order ${id} (${o.side} ${o.symbol})?`, ["Cancel"]);
+  if (needTrigger && !(Number(trigger) > 0)) return question("price", `A ${type} order needs a trigger price. What trigger for order ${id} (${o.side} ${o.symbol})?`, ["Cancel"]);
   if (!needPrice && isNum(call.new_price)) return refusal("inconsistent", `A ${type} order takes no limit price.`);
   if (price !== null) {
     const p2 = onTick(price, tick, o.side === "BUY" ? "down" : "up");
@@ -370,10 +374,10 @@ function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
   if (assumed) notes.push(`Tick size ${rs(tick)} assumed from NSE's price bands.`);
   if (price !== null && !(price > 0)) return refusal("bad_price", `The new price is below one tick (${rs(tick)}) of ${o.symbol}, so no order can carry it.`);
   if (trigger !== null && !(trigger > 0)) return refusal("bad_price", `The new trigger is below one tick (${rs(tick)}) of ${o.symbol}, so no order can carry it.`);
-  const band = q && q.lowerCircuit > 0 && q.upperCircuit > 0 ? [q.lowerCircuit, q.upperCircuit] : null;
-  for (const [label, v] of [["Price", price], ["Trigger", trigger]]) if (v !== null && band && (v < band[0] || v > band[1])) return refusal("outside_circuit", `${label} ${rs(v)} is outside today's circuit band (${rs(band[0])} – ${rs(band[1])}).`);
-  if (type === "SL" && ((o.side === "BUY" && trigger > price) || (o.side === "SELL" && trigger < price))) return refusal("bad_stop", `For a stop-loss ${o.side} the trigger must be ${o.side === "BUY" ? "at or below" : "at or above"} the limit price.`);
-  if (needTrigger && last && ((o.side === "BUY" && !(trigger > last)) || (o.side === "SELL" && !(trigger < last)))) return refusal("bad_stop", `A stop ${o.side} needs its trigger ${o.side === "BUY" ? "above" : "below"} the last price (${rs(last)}).`);
+  const band = q && Number(q.lowerCircuit) > 0 && Number(q.upperCircuit) > 0 ? [Number(q.lowerCircuit), Number(q.upperCircuit)] : null;
+  for (const [label, v] of /** @type {[string, number | null][]} */ ([["Price", price], ["Trigger", trigger]])) if (v !== null && band && (v < band[0] || v > band[1])) return refusal("outside_circuit", `${label} ${rs(v)} is outside today's circuit band (${rs(band[0])} – ${rs(band[1])}).`);
+  if (type === "SL" && ((o.side === "BUY" && Number(trigger) > Number(price)) || (o.side === "SELL" && Number(trigger) < Number(price)))) return refusal("bad_stop", `For a stop-loss ${o.side} the trigger must be ${o.side === "BUY" ? "at or below" : "at or above"} the limit price.`);
+  if (needTrigger && last && ((o.side === "BUY" && !(Number(trigger) > last)) || (o.side === "SELL" && !(Number(trigger) < last)))) return refusal("bad_stop", `A stop ${o.side} needs its trigger ${o.side === "BUY" ? "above" : "below"} the last price (${rs(last)}).`);
   let quantity = o.quantity;
   if (call.new_quantity !== null && call.new_quantity !== undefined) {
     if (!(Number.isInteger(call.new_quantity) && call.new_quantity > Number(o.filled || 0))) return refusal("bad_quantity", `The new quantity must be a whole number above the ${o.filled || 0} already filled.`);
@@ -398,8 +402,8 @@ function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
   const opens = !reduces && quantity > o.quantity; // makes larger an order that opens (or adds to) a position
   /** @type {FinishCardFlag[]} */ const flags = [];
   if (opens) flags.push({ level: "warn", text: `This makes larger (${o.quantity} → ${quantity}) an order that opens ${o.side === "SELL" ? "or adds to a SHORT position" : "or adds to a position"} in ${o.symbol}.` });
-  if (type === "LIMIT" && last && (Math.abs(price - last) / last) * 100 > s.limitFarPct) flags.push({ level: "warn", text: `The new limit ${rs(price)} is ${((Math.abs(price - last) / last) * 100).toFixed(1)}% from the last price (${rs(last)}).` });
-  const before = { type: o.type, quantity: o.quantity, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null };
+  if (type === "LIMIT" && last && (Math.abs(Number(price) - last) / last) * 100 > s.limitFarPct) flags.push({ level: "warn", text: `The new limit ${rs(price)} is ${((Math.abs(Number(price) - last) / last) * 100).toFixed(1)}% from the last price (${rs(last)}).` });
+  const before = { type: o.type, quantity: o.quantity, price: Number(o.price) > 0 ? o.price : null, trigger: Number(o.trigger) > 0 ? o.trigger : null };
   const after = { type, quantity, price, trigger };
   if (JSON.stringify(before) === JSON.stringify(after)) return refusal("nothing", `Order ${id} already is ${o.type} ${o.quantity}${o.price ? ` at ${rs(o.price)}` : ""}${o.trigger ? `, trigger ${rs(o.trigger)}` : ""}: nothing would change.`);
   const leg = { n: 1, action: "modify", exchange: EXCHANGE, product: PRODUCT, orderId: id, variety: o.variety || "regular", symbol: o.symbol, name: entry ? entry.n : "", side: o.side, role: "modify", roleText: "CHANGE", before, after, quantity, type, price, trigger, last, value: Math.round(quantity * (price || trigger || last || 0) * 100) / 100, tag: o.tag || "" };
@@ -409,7 +413,8 @@ function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
 
 /* ============================================================================================ cancel_orders */
 
-function prepareCancel(/** @type {{ scope: string, order_id: string | null, symbol: string | null }} */ call, /** @type {Shape} */ f) {
+/** @returns {import("../types/chat").Prepared} */
+function prepareCancel(/** @type {Call} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   const pend = pendingMis(f.orders);
   let pick;
@@ -439,12 +444,13 @@ function prepareCancel(/** @type {{ scope: string, order_id: string | null, symb
   const flags = guarded.length ? [{ level: "info", text: `${sh(guarded.length).replace("share", "order")} of the Risk Guardian left alone (it manages its own stops).${f.rgUnmanaged === true && f.rgLive !== true ? " The Guardian is not Live, so nobody manages them now: cancel one by its order id if you mean to." : ""}` }] : [];
   const leftOver = unmanagedOne ? mine.filter((o) => RG_TAG.test(String(o.tag || ""))) : [];
   if (leftOver.length) flags.push({ level: "danger", text: `Order ${leftOver[0].id} is a stop the Risk Guardian left at Zerodha when it stopped being Live; nobody manages it now. Cancelling it leaves its ${leftOver[0].symbol} position without that stop.` });
-  const legs = mine.map((o, i) => ({ n: i + 1, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: RG_TAG.test(String(o.tag || "")) ? "CANCEL (the Guardian's left-over stop)" : "CANCEL", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" }));
+  const legs = mine.map((o, i) => ({ n: i + 1, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: RG_TAG.test(String(o.tag || "")) ? "CANCEL (the Guardian's left-over stop)" : "CANCEL", quantity: Number(o.pending) || o.quantity, type: o.type, price: Number(o.price) > 0 ? o.price : null, trigger: Number(o.trigger) > 0 ? o.trigger : null, value: 0, tag: o.tag || "" }));
   return finish({ kind: "cancel", legs, short: false, flags, notes: [], defaults: [], inferred: [], title: legs.length === 1 ? `CANCEL ${legs[0].side} ${legs[0].quantity} ${legs[0].symbol} (order ${legs[0].orderId})` : `CANCEL ${legs.length} pending orders` }, f, s);
 }
 
 /* ============================================================================================ square_off */
 
+/** @returns {import("../types/chat").Prepared} */
 function prepareSquareOff(/** @type {Call3} */ call, /** @type {Shape} */ f) {
   const s = { ...DEFAULT_SETTINGS, ...(f.settings || {}) };
   if (!f.clock.exitsOpen) return refusal("market_closed", f.clock.message);
@@ -487,7 +493,7 @@ function prepareSquareOff(/** @type {Call3} */ call, /** @type {Shape} */ f) {
     if (pct < 100 && own.some(guards)) notes.push(`${p.symbol}: your resting stop stays for the shares that are left (made smaller by this exit).`);
     for (const o of pct === 100 ? own : own.filter((x) => x.side === side && !guards(x))) {
       n += 1;
-      legs.push({ n, action: "cancel", ...(guards(o) ? { guard: true } : {}), exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: guards(o) ? "WITHDRAW with the exit" : "CANCEL first", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
+      legs.push({ n, action: "cancel", ...(guards(o) ? { guard: true } : {}), exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: guards(o) ? "WITHDRAW with the exit" : "CANCEL first", quantity: Number(o.pending) || o.quantity, type: o.type, price: Number(o.price) > 0 ? o.price : null, trigger: Number(o.trigger) > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
     }
     // 6 Dec 2026 (the in-depth review): the Guardian withdraws its stop itself only while it is Live. When the engine says it is
     // not (f.rgUnmanaged), its stop stays at Zerodha after the exit and would fire into a position the other way: it is
@@ -495,15 +501,15 @@ function prepareSquareOff(/** @type {Call3} */ call, /** @type {Shape} */ f) {
     const unmanaged = f.rgUnmanaged === true && f.rgLive !== true ? (pct === 100 ? rg : rg.filter((x) => x.side === side)) : [];
     for (const o of unmanaged) {
       n += 1;
-      legs.push({ n, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: "CANCEL first (the Guardian's left-over stop)", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
+      legs.push({ n, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: "CANCEL first (the Guardian's left-over stop)", quantity: Number(o.pending) || o.quantity, type: o.type, price: Number(o.price) > 0 ? o.price : null, trigger: Number(o.trigger) > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
     }
     if (unmanaged.length) flags.push({ level: "danger", text: `${p.symbol}: the Risk Guardian is not Live, so the stop it left at Zerodha (order ${unmanaged.map((o) => o.id).join(", ")}) is managed by nobody. Left in place it would fire after this exit and open a position the other way, so it is cancelled first, on this card.` });
     else if (rg.length) notes.push(`${p.symbol}: the Risk Guardian's stop is withdrawn by the Guardian itself once the position is closed.`);
     let price = null;
     if (type === "LIMIT") {
       const entry = f.entries && f.entries.get ? f.entries.get(p.symbol) : null;
-      const { tick } = tickOf(entry, call.price);
-      price = onTick(call.price, tick, side === "BUY" ? "down" : "up");
+      const { tick } = tickOf(entry, Number(call.price));
+      price = onTick(Number(call.price), tick, side === "BUY" ? "down" : "up");
       if (!(price > 0)) return refusal("bad_price", `The limit price ${call.price} is below one tick (${rs(tick)}) of ${p.symbol}, so no order can carry it.`);
       if (price !== call.price) notes.push(`Limit price put on the ${rs(tick)} tick: ${rs(call.price)} → ${rs(price)}.`);
     }
@@ -519,6 +525,7 @@ function prepareSquareOff(/** @type {Call3} */ call, /** @type {Shape} */ f) {
 /* ============================================================================================ the card */
 
 /** Fills in what every card has, and decides how it is confirmed. */
+/** @returns {import("../types/chat").CardAnswer} */
 function finish(/** @type {Card} */ card, /** @type {Shape} */ f, /** @type {Settings} */ s) {
   const simulated = f.mode !== "live";
   const exits = card.legs.filter((l) => l.action === "exit" || l.action === "place");
@@ -572,26 +579,21 @@ module.exports = { preparePlace, prepareModify, prepareCancel, prepareSquareOff,
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
 /** @typedef {import("./clock").ClockForOut} ClockForOut */
-/** @typedef {import("./engine").SettingsOut} SettingsOut */
-/** @typedef {import("./tools").NullableOut} NullableOut */
-/** @typedef {NonNullable<ReturnType<typeof misPositions>>[number]} MisPosition */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof finish>>["card"]>} FinishCard */
-/** @typedef {{ orderId: string, quantity: number, rest?: number, held?: number, price: number, stopTo?: number, at: number, status: string, filled: number, average?: number, message?: string, done?: string, moved?: boolean, n?: number, why?: string }} Half */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["card"]>["legs"]>[number] & { trying?: boolean, ok?: boolean, status?: string, filled?: number, average?: number, note?: string, error?: string, uncertain?: boolean, uncertainSince?: string, lostAnswer?: string, half?: Half, close: Half, withdrawn?: string, message?: string }} FinishCardLeg */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof finish>>["card"]>["flags"]>[number]} FinishCardFlag */
-/** @typedef {{ symbol: string, name: string, leverage?: number, marginPct?: number, how?: string }} Candidate */
-/** @typedef {NonNullable<ReturnType<typeof finish>> & { about?: string, text: string, options?: string[], code: string, candidates?: Candidate[] }} FinishOut */
-/** @typedef {{ s: string, n: string, t?: number, z: number, lev: number, marginPct?: number, fund?: boolean, tradable?: boolean, reason?: string, why?: string }} Entry */
-/** @typedef {{ exchange: string, symbol: string, token?: number, product: string, quantity: number, overnight?: number, multiplier?: number, average: number, last: number, close?: number, pnl?: number, m2m?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number, simulated?: boolean }} Position */
-/** @typedef {{ id: string, parentId?: null, exchangeId?: null, status: string, message?: string, variety?: string, exchange: string, symbol: string, token?: number, side: string, type: string, product: string, validity?: string, quantity: number, pending?: number, filled: number, cancelled?: number, price: number | null, trigger: number | null, average?: number, tag: string, placedAt?: string | null, exchangeAt?: null, placedBy?: string, uncertain?: boolean, simulated?: boolean }} Order */
-/** @typedef {{ symbol: string, side: string, purpose: string, quantity_mode: string, quantity_value: number, order_type: string | null, price: number | null, trigger_price: number | null, iceberg_legs: number | null, stop_loss_trigger: number | null, inferred_fields: string[] }} Call */
-/** @typedef {{ positions: Position[], orders: Order[], clock: ClockForOut, settings: SettingsOut, mode: string, rgLive: boolean, rgUnmanaged?: boolean, usualValue: number, now: number, resolved?: Resolved, quote?: Quote | null, entries?: Map<string, Entry> }} Shape */
-/** @typedef {{ ok: boolean, entry: Entry, mis?: Mis, code?: string, message?: string }} Resolved */
-/** @typedef {{ day: string, stale: boolean, tooOld?: boolean, age?: number, count?: number }} Mis */
-/** @typedef {{ token?: number, last: number, prevClose?: number, change?: number, changePct?: number, open?: number, high?: number, low?: number, volume?: number, avgPrice?: number, buyQty?: number, sellQty?: number, upperCircuit: number, lowerCircuit: number, time?: string, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] }, asOf?: string }} Quote */
-/** @typedef {{ order_id: string, new_price: number | null, new_trigger_price: number | null, new_quantity: number | null, new_order_type: NullableOut | null }} Call2 */
-/** @typedef {{ scope: string, symbol: string | null, percent: number | null, order_type: string | null, price: number | null }} Call3 */
-/** @typedef {{ kind: string, legs: Leg[], short: boolean, flags: { level: string, text: string }[], notes: string[], defaults: string[], inferred: string[], leverage?: number, title: string, scope?: string, opens?: boolean }} Card */
-/** @typedef {{ n: number, action: string, exchange: string, product: string, symbol: string, name?: string, side: string, role: string, roleText: string, quantity: number, how?: string, type: string, price: number | null, trigger: number | null, variety: string, iceberg?: { legs: number, legQty: number } | null, last?: number | null, value: number, position?: number, stop?: { trigger: number, by: string, text: string } | null, pnl?: number, orderId?: string, before?: Before, after?: Before, tag?: string, guard?: boolean }} Leg */
-/** @typedef {{ type: string, quantity: number, price: number, trigger: number | null }} Before */
-/** @typedef {{ provider?: string, model?: string, effort?: string, etfs?: boolean, entryType?: string, exitType?: string, fastConfirm?: boolean, fastMax: number, largeValue?: number, largeTimesUsual?: number, limitFarPct?: number, entryCutoffMin?: number, warnMin?: number, squareOffMin?: number, autoSquareOff?: boolean, paperCapital?: number, cardSeconds?: number, modelTimeoutSec?: number }} Settings */
+/** @typedef {import("../types/chat").Held} MisPosition */
+/** @typedef {import("../types/chat").Card} FinishCard */
+/** @typedef {import("../types/chat").Leg} FinishCardLeg */
+/** @typedef {import("../types/chat").Flag} FinishCardFlag */
+/** @typedef {import("../types/chat").Candidate} Candidate */
+/** @typedef {{ s: string, n: string, t?: number, z: number | null, lev: number | null, marginPct?: number | null, fund?: boolean, tradable?: boolean, reason?: string, why?: string }} Entry */
+/** @typedef {import("../types/chat").Held} Position */
+/** @typedef {import("../types/chat").Waiting} Order */
+/** @typedef {import("../types/chat").Input} Call */
+/** @typedef {{ positions: Position[], orders: Order[], clock: ClockForOut, settings?: Partial<Settings>, mode: string, rgLive?: boolean, rgUnmanaged?: boolean, usualValue?: number, now?: number, resolved?: Resolved | null, quote?: Quote | null, entries?: Map<string, Entry> }} Shape */
+/** @typedef {{ ok: boolean, entry?: Entry | null, mis?: Mis | null, code?: string, message?: string, candidates?: Candidate[] }} Resolved */
+/** @typedef {{ day: string | null, stale: boolean, tooOld?: boolean, age?: number | null, count?: number }} Mis */
+/** @typedef {{ last: number, upperCircuit?: number | null, lowerCircuit?: number | null }} Quote */
+/** @typedef {import("../types/chat").Input} Call2 */
+/** @typedef {import("../types/chat").Input} Call3 */
+/** @typedef {Partial<import("../types/chat").Card> & Pick<import("../types/chat").Card, "kind" | "legs" | "flags" | "notes" | "title">} Card */
+/** @typedef {import("../types/chat").Leg} Leg */
+/** @typedef {typeof DEFAULT_SETTINGS} Settings */

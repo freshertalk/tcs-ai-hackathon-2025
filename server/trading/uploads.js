@@ -32,16 +32,16 @@ class UploadError extends Error {
 const typeOf = (/** @type {string} */ name, /** @type {Buffer} */ buf) => (buf && buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50 ? "xlsx" : /\.xlsx$/i.test(name || "") ? "xlsx" : "csv");
 
 class JournalFiles {
-  constructor(/** @type {FileDocs | null} */ docs, /** @type {{ now?: () => number }} */ { now = () => Date.now() } = {}) {
+  constructor(/** @type {Docs} */ docs, /** @type {{ now?: () => number }} */ { now = () => Date.now() } = {}) {
     this.docs = docs;
     this.now = now;
     this.col = docs && docs.kind === "mongodb" && docs.db ? docs.db.collection("journal_files") : null;
     this.dir = docs && docs.dir ? path.join(docs.dir, "journal-files") : null;
-    /** @type {Map<string, unknown>} */ this.pending = new Map(); // upload id → { name, size, parts: [Buffer], got, at }
+    /** @type {Map<string, Pending>} */ this.pending = new Map(); // upload id → { name, size, parts: [Buffer], got, at }
   }
 
   /* ------------------------------------------------------------------ chunked upload */
-  start(/** @type {{ name: string, size: number }} */ { name, size } = {}) {
+  start(/** @type {{ name?: string, size?: number }} */ { name, size } = {}) {
     const n = String(name || "").replace(/[\\/\r\n\t]/g, " ").trim().slice(0, 120);
     const bytes = Number(size);
     if (!n) throw new UploadError("The file needs a name.");
@@ -77,6 +77,7 @@ class JournalFiles {
   }
 
   /* --------------------------------------------------------------------- the files */
+  /** @returns {FileMeta[]} */
   _index() {
     const d = this.docs.read(INDEX, null);
     return Array.isArray(d && d.files) ? d.files : [];
@@ -85,7 +86,7 @@ class JournalFiles {
   /** Keep a file. Returns { id, duplicate, meta } — duplicate when the same bytes are already kept. */
   async keep(/** @type {{ name: string, buf: Buffer, result?: Result | null }} */ { name, buf, result = null }) {
     const id = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
-    const meta = { id, name: String(name || "tradebook").slice(0, 120), type: typeOf(name, buf), size: buf.length, at: new Date(this.now()).toISOString(), result };
+    /** @type {FileMeta} */ const meta = { id, name: String(name || "tradebook").slice(0, 120), type: typeOf(name, buf), size: buf.length, at: new Date(this.now()).toISOString(), result };
     const existing = (await this.list()).find((f) => f.id === id);
     if (existing) {
       await this._setResult(id, { ...existing, lastImportAt: meta.at, result: result || existing.result });
@@ -101,15 +102,16 @@ class JournalFiles {
     return { id, duplicate: false, meta };
   }
 
-  async _setResult(/** @type {string} */ id, /** @type {unknown} */ meta) {
+  async _setResult(/** @type {string} */ id, /** @type {FileMeta} */ meta) {
     if (this.col) await this.col.updateOne({ _id: id }, { $set: { lastImportAt: meta.lastImportAt, result: meta.result } });
     else this.docs.write(INDEX, { files: this._index().map((f) => (f.id === id ? { ...f, lastImportAt: meta.lastImportAt, result: meta.result } : f)) });
   }
 
+  /** @returns {Promise<FileMeta[]>} */
   async list() {
     if (this.col) {
       const rows = await this.col.find({}, { projection: { data: 0 } }).sort({ at: -1 }).limit(500).toArray();
-      return rows.map((/** @type {{ _id: unknown, data: unknown }} */ { _id, data, ...m }) => ({ ...m, id: m.id || _id }));
+      return rows.map((/** @type {Stored} */ { _id, data, ...m }) => ({ ...m, id: m.id || _id }));
     }
     return this._index();
   }
@@ -154,5 +156,8 @@ class JournalFiles {
 module.exports = { JournalFiles, UploadError, MAX_FILE, PART };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
-/** @typedef {{ added: number, read: number, skipped: number, kind: string, segments: string[], fromDay: string, toDay: string }} Result */
+/** @typedef {import("./journal").ImportFileResult | import("./journal").ImportLedgerResult | import("./journal").ImportPnlResult} Result */
+/** @typedef {{ kind?: string, db?: import("../types/records").Db, dir?: string, read: (name: string, fallback: Stored) => Stored, write: (name: string, value: Stored) => unknown }} Docs */
+/** @typedef {import("../types/records").Stored} Stored */
+/** @typedef {{ id: string, name: string, type: string, size: number, at: string, result: Result | null, lastImportAt?: string }} FileMeta */
+/** @typedef {{ name: string, size: number, parts: Buffer[], got: number, at: number }} Pending */

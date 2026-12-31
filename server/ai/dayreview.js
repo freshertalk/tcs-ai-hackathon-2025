@@ -11,7 +11,7 @@ const { AiError } = require("./client");
 const { unitOf, masked, withRupees, unitNote, PRIVATE_NOTE } = require("./private");
 
 const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
-const list = (/** @type {unknown[]} */ x, /** @type {number} */ max, /** @type {number} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const list = (/** @type {any} */ x, /** @type {number} */ max, /** @type {number} */ n) => (Array.isArray(x) ? x : []).map((/** @type {any} */ v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const SYSTEM = `You review ONE trader's single trading day (Indian markets, mostly NSE equities, intraday). The trader reads it after the close to learn from it.
 
@@ -92,7 +92,7 @@ module.exports = { DayReview, SCHEMA, SYSTEM };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {{ date: string, summary: Summary, margin: { available: number, opening: number }, trades: Trade[], practices: Practices, why: string[] }} Day */
+/** @typedef {{ date: string, weekday?: string, summary: Summary, margin: { available: number, opening: number }, market?: unknown, trades: Trade[], hours?: unknown, symbols?: unknown[], practices: Practices, score?: unknown, why: string[], edited?: unknown }} Day */
 /** @typedef {{ net: number, avgLoss: number, avgWin: number, winRatePct: number }} Summary */
 /** @typedef {{ key: string, symbol: string, qty: number, entryAvg: number, exitAvg: number, pnl: number, charges: number, net: number }} Trade */
 /** @typedef {{ good: { id: string, title: string, detail: string }[], bad: { title: string, detail: string, impact: number }[] }} Practices */

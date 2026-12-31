@@ -132,7 +132,7 @@ function parseFeed(/** @type {Feed} */ feed, /** @type {string} */ xml) {
         day = nseDay(m[2]);
       }
       title = field(desc, "PURPOSE") || "Corporate action";
-      text = day ? `Ex-date ${m[2]}` : "";
+      text = day ? `Ex-date ${/** @type {RegExpExecArray} */ (m)[2]}` : "";
     } else if (feed.id === "board") {
       day = nseDay(field(desc, "Meeting Date"));
       title = desc.split("|")[0].trim() || "Board meeting";
@@ -221,6 +221,7 @@ class Filings {
     this._timer = null;
     this._rev = 0;
     this._ledger = null;
+    /** @type {((symbol: string) => import("./types/market").DayBar[] | null) | null} */
     this.daysOf = null; // (symbol) => the stock's whole daily sessions, or null: set by the server for the stocks it keeps bars of
   }
 
@@ -242,12 +243,12 @@ class Filings {
   /** New filings into the ledger; and once an evening, with the day's bars in, the measurement. */
   _results(/** @type {Item[]} */ items, /** @type {number} */ now) {
     const led = this.resultsLedger();
-    let changed = RB.note(led, items, now) > 0;
+    let changed = RB.note(led, /** @type {Parameters<typeof RB.note>[1]} */ (items), now) > 0;
     const t = new Date(now + IST);
     const today = t.toISOString().slice(0, 10);
     if (typeof this.daysOf === "function" && t.getUTCHours() * 60 + t.getUTCMinutes() >= MEASURE_FROM && led.measuredOn !== today) {
       try {
-        led.measured = RB.measure(led, this.daysOf);
+        led.measured = RB.measure(led, /** @type {Parameters<typeof RB.measure>[1]} */ (this.daysOf));
         led.measuredOn = today;
         changed = true;
       } catch (err) {
@@ -295,7 +296,7 @@ class Filings {
       held = "";
     }
     if (held) return false;
-    const res = await this.fetch(NAMES_URL, { headers: { "User-Agent": UA, Accept: "text/csv, */*" }, signal: AbortSignal.timeout(20000) });
+    const res = await /** @type {Function} */ (this.fetch)(NAMES_URL, { headers: { "User-Agent": UA, Accept: "text/csv, */*" }, signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     if (text.length > 4 * 1024 * 1024) throw new Error("The file is larger than expected.");
@@ -308,10 +309,10 @@ class Filings {
 
   /** @returns {Promise<{ text: string | null, etag?: string | null, lastModified?: null }>} */
   async _read(/** @type {Feed} */ feed, /** @type {St} */ st) {
-    const headers = { "User-Agent": UA, Accept: "application/rss+xml, application/xml, text/xml, text/csv, */*" };
+    /** @type {Record<string, string>} */ const headers = { "User-Agent": UA, Accept: "application/rss+xml, application/xml, text/xml, text/csv, */*" };
     if (st.etag) headers["If-None-Match"] = st.etag;
     if (st.lastModified) headers["If-Modified-Since"] = st.lastModified;
-    const res = await this.fetch(feed.url, { headers, signal: AbortSignal.timeout(15000) });
+    const res = await /** @type {Function} */ (this.fetch)(feed.url, { headers, signal: AbortSignal.timeout(15000) });
     const head = (/** @type {string} */ k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
     if (res.status === 304) return { text: null };
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -431,10 +432,11 @@ class Filings {
       if (i.kind === "board" && i.day >= today) {
         const k = `${i.sym}|${i.day}`;
         const m = by.get(k) || by.set(k, { symbol: i.sym, date: i.day, title: i.title, results: false, outAt: null }).get(k);
-        if (/result/i.test(i.title)) Object.assign(m, { results: true, title: i.title });
+        if (/result/i.test(i.title)) Object.assign(/** @type {Meeting} */ (m), { results: true, title: i.title });
       } else if (istDate(i.at) === today && (i.kind === "result" || (i.kind === "announcement" && /outcome of board meeting|financial results?\b.*update/i.test(i.title)))) out.set(i.sym, Math.min(i.at, out.get(i.sym) || Infinity));
     }
     for (const m of by.values()) if (m.date === today && m.results) m.outAt = out.get(m.symbol) || null;
+    /** @type {{ key: string, list: Meeting[] }} */
     this._meet = { key, list: [...by.values()] };
     return this._meet.list;
   }
@@ -479,4 +481,4 @@ module.exports = { Filings, dividendIn, FEEDS, DEALS, parseFeed, parseDeals, par
 /** @typedef {{ id: string, label: string, url: string, page: string }} Feed */
 /** @typedef {{ key: string, kind: string, company: string, sym: string, title: string, text: string, link: string, at: number, day: string, seenAt?: number, side?: string, value?: number }} Item */
 /** @typedef {{ at: number, error?: string, etag?: string, lastModified?: undefined, items?: number, good?: number }} St */
-/** @typedef {NonNullable<ReturnType<Filings["meetings"]>>[number]} Meeting */
+/** @typedef {{ symbol: string, date: string, title: string, results: boolean, outAt: number | null }} Meeting */

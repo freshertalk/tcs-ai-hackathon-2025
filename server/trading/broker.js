@@ -107,6 +107,7 @@ function shapeHolding(/** @type {KiteHolding} */ h) {
   };
 }
 
+/** The fields every order must carry are checked before this (checks.js). @returns {import("../types/trading").Order} */
 function shapeOrder(/** @type {KiteOrder} */ o) {
   return {
     id: String(o.order_id || ""),
@@ -115,12 +116,12 @@ function shapeOrder(/** @type {KiteOrder} */ o) {
     status: String(o.status || ""),
     message: o.status_message || o.status_message_raw || "",
     variety: o.variety || "regular",
-    exchange: o.exchange,
-    symbol: o.tradingsymbol,
+    exchange: /** @type {string} */ (o.exchange),
+    symbol: /** @type {string} */ (o.tradingsymbol),
     token: o.instrument_token,
-    side: o.transaction_type,
-    type: o.order_type,
-    product: o.product,
+    side: /** @type {import("../types/trading").Side} */ (o.transaction_type),
+    type: /** @type {import("../types/trading").OrderType} */ (o.order_type),
+    product: /** @type {string} */ (o.product),
     validity: o.validity,
     quantity: n(o.quantity),
     pending: n(o.pending_quantity),
@@ -433,6 +434,5 @@ module.exports = { KiteBroker, shapePosition, shapeTrade };
 /** @typedef {{ igst: number, cgst: number, sgst: number, total: number }} Gst */
 /** @typedef {{ price?: string, quantity?: string, order_type?: string, trigger_price?: string }} Form */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof shapeCharges>>["parts"]>} ChargesParts */
-/** @typedef {NonNullable<Awaited<ReturnType<KiteBroker["place"]>>> & { gttId?: number }} PlaceOut */
 /** @typedef {import("../market/kite").Res} Res */
 /** @typedef {InstanceType<typeof import("../kite-governor").KiteGovernor>} Governor */

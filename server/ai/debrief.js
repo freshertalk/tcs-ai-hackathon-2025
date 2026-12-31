@@ -69,12 +69,13 @@ class Debrief {
     this._busy = null; // the request in flight: a second press does not pay twice
   }
 
+  /** @returns {Kept[]} */
   _all() {
     const all = this.ai.docs.read(this.name, []);
     return Array.isArray(all) ? all : [];
   }
 
-  _save(/** @type {AllRow[]} */ all) {
+  _save(/** @type {Kept[]} */ all) {
     this.ai.docs.write(this.name, all.slice(-KEEP));
   }
 
@@ -92,14 +93,14 @@ class Debrief {
     const market = this.ai.market;
     if (typeof market.scorecard !== "function") throw new AiError("The day's scorecard is not available on this server.", "no_data", 409);
     // the same cost assumption as the scorecard on screen, so the two always agree
-    const sc = await market.scorecard({ costPct });
+    const sc = /** @type {Scorecard} */ (/** @type {unknown} */ (await market.scorecard(/** @type {{ costPct: number }} */ ({ costPct })))); // no cost given: the market's own
     if (!sc.available) throw new AiError(sc.reason || "There is no session to debrief yet.", "no_data", 409);
     const date = sc.date;
     const rows = sc.rows.slice(0, MAX_STOCKS);
 
     const stocks = rows
-      .filter((/** @type {Shape} */ r) => r.available)
-      .map((/** @type {Shape} */ r) => ({
+      .filter((r) => r.available)
+      .map((r) => ({
         symbol: r.symbol,
         day: {
           changePct: r.day.changePct,
@@ -162,7 +163,7 @@ class Debrief {
     let india = null;
     if (sc.today && typeof market.context === "function") {
       try {
-        const c = await market.context();
+        const c = /** @type {any} */ (await market.context());
         if (c.available) india = { tide: c.tide, nifty: c.nifty, indiaVix: c.vix };
       } catch (_) {
         india = null;
@@ -176,9 +177,9 @@ class Debrief {
         `At each 5-minute close the rule engine is asked for its call with only what was known then (daily picture as of the previous close; no market-direction, tick or order-book inputs). A change to 'in play' opens one simulated trade at that close: the stop is checked first, then the 1R target; the opposite call closes it; otherwise it is closed at ${clockOf(exitMinFor(date))}, just before the broker's square-off. One trade at a time per stock.`,
       assumedCostPctPerRoundTrip: sc.costPct,
       totals: sc.totals,
-      everyFinishedCallInOrder: sc.curve.map((/** @type {CombineCurveRow} */ p) => ({ endedAt: p.t, symbol: p.symbol, side: p.side, how: p.why, netR: p.netR, runningTotalR: p.total })),
+      everyFinishedCallInOrder: sc.curve.map((p) => ({ endedAt: p.t, symbol: p.symbol, side: p.side, how: p.why, netR: p.netR, runningTotalR: p.total })),
       stocks,
-      notReplayed: rows.filter((/** @type {Shape} */ r) => !r.available).map((/** @type {{ symbol: string, available: boolean, reason: string }} */ r) => ({ symbol: r.symbol, why: r.reason })),
+      notReplayed: rows.filter((r) => !r.available).map((r) => ({ symbol: r.symbol, why: r.reason })),
       copilot: cp,
       strategistPlans: plans,
       marketAtTheTimeOfWriting: india,
@@ -200,7 +201,7 @@ class Debrief {
    * @param {AiClient} client
    * @param {boolean} refresh
    * @param {number} [costPct]
-   * @returns {Promise<AllRow>}
+   * @returns {Promise<Kept>}
    */
   async _build(client, refresh, costPct) {
     const { facts, scorecard } = await this.facts(costPct);
@@ -218,7 +219,7 @@ class Debrief {
       fresh: refresh, // "write a new one": never the answer the engine already has for the same facts
     });
     const d = answer.data;
-    const known = new Set(facts.stocks.map((/** @type {FactsFactsStock} */ s) => s.symbol));
+    const known = new Set(facts.stocks.map((s) => s.symbol));
     const out = {
       id: crypto.randomBytes(6).toString("hex"),
       at: new Date(now).toISOString(),
@@ -244,7 +245,7 @@ class Debrief {
       stocks: facts.stocks.length,
       sawCopilot: Boolean(facts.copilot),
       sawPlans: facts.strategistPlans.length,
-      usage: answer.usage,
+      usage: /** @type {import("./client").Usage} */ (answer.usage),
     };
     // one debrief per session: a newer one replaces the older
     const all = this._all().filter((x) => x.day !== out.day);
@@ -278,18 +279,14 @@ module.exports = { Debrief };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./client").AiClient>} AiClient */
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {import("../types/records").Stored} ReadRowTotals */
-/** @typedef {import("../types/records").Stored} ReadRowUsage */
 /** @typedef {import("../market/replay").CombineCurveRow} CombineCurveRow */
-/** @typedef {import("../market/replay").CombineTotals} CombineTotals */
-/** @typedef {import("./client").AskDataBy_stockRow} AskDataBy_stockRow */
-/** @typedef {import("./client").UsageOfOut} UsageOfOut */
 /** @typedef {import("./journal").AddPlan} AddPlan */
-/** @typedef {{ id: string, at: string, day: string, complete: boolean, model: string, headline: string, summary: string, worked: string[], didNot: string[], byStock: { symbol: string, note: string }[], copilotNote: string, lessons: { text: string, added: boolean }[], tomorrow: string[], caveat: string, totals: CombineTotals | ReadRowTotals, costPct: number, stocks: number, sawCopilot: boolean, sawPlans: number, usage: UsageOfOut | ReadRowUsage, repeated?: boolean }} AllRow */
-/** @typedef {{ symbol: string, source?: string, stale?: boolean, today?: boolean, available: boolean, date?: string, costPct?: number, day: Day, steps?: Step[], changes: Change[], trades: Trade[], summary: Summary, reason?: string }} Shape */
+/** @typedef {any} AskDataBy_stockRow */
+/** A debrief as kept. @typedef {{ id: string, at: string, day: string, complete: boolean, model: string | undefined, headline: string, summary: string, worked: string[], didNot: string[], byStock: { symbol: string, note: string }[], copilotNote: string, lessons: { text: string, added: boolean }[], tomorrow: string[], caveat: string, totals: any, costPct: number, stocks: number, sawCopilot: boolean, sawPlans: number, usage: import("./client").Usage, repeated?: boolean }} Kept */
+/** market.scorecard: the whole replay when `available`. @typedef {{ available: boolean, reason?: string, date: string, complete: boolean, costPct: number, rows: Shape[], totals: any, curve: CombineCurveRow[], today?: boolean }} Scorecard */
+/** @typedef {{ symbol: string, available: boolean, day: Day, changes: Change[], trades: Trade[], summary: Summary, reason?: string }} Shape */
 /** @typedef {{ date: string, bars: number, complete: boolean, open: number, high: number, low: number, close: number, prevClose: number, changePct: number, gapPct: number, fromOpenPct: number, rangePct: number, rangeVsAtr: number, atr: number, vwap: number, closeVsVwapPct: number, orHigh: number, orLow: number, closedVsOpeningRange: string, volume: number }} Day */
 /** @typedef {{ t: string, state: string, score: number | null, price: number }} Step */
 /** @typedef {{ t: string, from: string, to: string, price: number }} Change */
 /** @typedef {{ side: string, at: string, entry: number, stop: number, target: number, riskPerShare: number, riskPct: number, score: number, withDaily: string, phase: string, costR: number, exitAt: string, exit: number, why: string, r: number, netR: number }} Trade */
 /** @typedef {{ calls: number, finished: number, target: number, stop: number, squareOff: number, flip: number, open: number, wins: number, losses: number, grossR: number, costR: number, netR: number, bestR: number, worstR: number, callChanges: number }} Summary */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Debrief["facts"]>>>["facts"]>["stocks"]>[number]} FactsFactsStock */

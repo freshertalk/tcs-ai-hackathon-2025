@@ -16,19 +16,21 @@
 
 const crypto = require("node:crypto");
 
-/** @type {{ tighter: number, standard: null, looser: number }} */ const TIGHT = { tighter: 0.7, standard: null, looser: 1.4 }; // × the Guardian's usual trailing distance for the stock
+/** @type {Record<string, number | null>} */ const TIGHT = { tighter: 0.7, standard: null, looser: 1.4 }; // × the Guardian's usual trailing distance for the stock
 const MULT_RANGE = [0.5, 2.5]; // riskguardian/trail.js LIMITS.mult
 const GOAL_RANGE = [0.25, 20]; // trading/discipline.js
 
 const newId = () => `c${crypto.randomBytes(6).toString("hex")}`;
 const rs = (/** @type {number} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const { num: isNum } = require("../figures");
+/** @returns {import("../types/chat").NoAnswer} */
 const refusal = (/** @type {string} */ code, /** @type {string} */ text) => ({ type: "refusal", code, text });
 const clamp = (/** @type {number} */ x, /** @type {number[]} */ [lo, hi]) => Math.min(hi, Math.max(lo, x));
-const pctText = (/** @type {number} */ x) => `${Math.round(x * 100) / 100}%`;
+const pctText = (/** @type {number | undefined} */ x) => `${Math.round(Number(x) * 100) / 100}%`;
 const list = (/** @type {string[]} */ xs, /** @type {number} */ max = 6) => (xs.length > max ? `${xs.slice(0, max).join(", ")} and ${xs.length - max} more` : xs.join(", "));
 
 /** A control card, in the shape the order cards have (so the store, the audit log and the page treat it the same way). */
+/** @returns {import("../types/chat").CardAnswer} */
 function card(/** @type {CardArgs} */ { control, title, lines = [], flags = [], notes = [], full = false, why = [], confirmText, link = null }, /** @type {Shape} */ f) {
   const now = f.now || Date.now();
   /** @type {Partial<NonNullable<typeof f.settings>>} */ const s = f.settings || {};
@@ -65,7 +67,8 @@ function card(/** @type {CardArgs} */ { control, title, lines = [], flags = [], 
 }
 
 /* ───────────────────────────────────────────────────────────────── the Trading switch ───────────────────────────────── */
-function prepareSwitch(/** @type {{ on: boolean }} */ input, /** @type {Shape} */ f) {
+/** @returns {PrepareAlertResult} */
+function prepareSwitch(/** @type {Input} */ input, /** @type {Shape} */ f) {
   const want = input.on === true;
   /** @type {Partial<NonNullable<typeof f.trading>>} */ const t = f.trading || {};
   if (Boolean(t.enabled) === want) return refusal("no_change", `The Trading switch is already ${want ? "ON" : "OFF"}${t.changedBy ? ` (set by ${t.changedBy})` : ""}. Nothing to change.`);
@@ -76,7 +79,7 @@ function prepareSwitch(/** @type {{ on: boolean }} */ input, /** @type {Shape} *
     flags.push({ level: "danger", text: "From this press, an order card you confirm goes to Zerodha with real money. Chat orders stop being SIMULATED." });
     if (!t.connected) flags.push({ level: "warn", text: "Zerodha is not connected: log in to Kite first. Until then no order can be sent, whatever the switch says." });
     if (f.clock && f.clock.tradingDay === false) flags.push({ level: "warn", text: `The market is closed today${f.clock.holiday ? ` (${f.clock.holiday})` : ""}.` });
-    if (auto) notes.push(`The automatic schedule turns it OFF at ${auto.offClock || auto.off || "3:15 PM"}; a change made by hand wins for today.`);
+    if (auto) notes.push(`The automatic schedule turns it OFF at ${auto.off || "3:15 PM"}; a change made by hand wins for today.`);
     notes.push("The Risk Guardian's mode does not change with this switch: Live is switched on by you, on Positions.");
     return card({ control: { type: "switch", on: true }, title: "TURN TRADING ON", lines: ["Confirmed order cards will go to Zerodha (NSE, intraday)."], flags, notes, full: true, why: ["it lets real orders out"], confirmText: "I confirm: turn the Trading switch ON. Orders I confirm will go to Zerodha with real money." }, f);
   }
@@ -85,15 +88,16 @@ function prepareSwitch(/** @type {{ on: boolean }} */ input, /** @type {Shape} *
   if (open.length) flags.push({ level: "danger", text: `You have ${open.length} open position${open.length === 1 ? "" : "s"} (${list(open.map((p) => p.symbol))}). With Trading OFF the site refuses every order, exits and cancels included: close them first, or close them in Kite.` });
   if (pending.length) flags.push({ level: "warn", text: `${pending.length} order${pending.length === 1 ? " is" : "s are"} still waiting at Zerodha (${list([...new Set(pending.map((o) => o.symbol))])}). They stay there; the site cannot cancel them while Trading is OFF.` });
   if (f.guardian && f.guardian.mode === "live") flags.push({ level: "warn", text: "The Risk Guardian is Live: with Trading OFF it cannot place or move its stops." });
-  if (auto) notes.push(`The automatic schedule turns it ON at ${auto.onClock || auto.on || "9:15 AM"} on the next trading day; a change made by hand wins for today.`);
+  if (auto) notes.push(`The automatic schedule turns it ON at ${auto.on || "9:15 AM"} on the next trading day; a change made by hand wins for today.`);
   notes.push("After this, chat orders are SIMULATED (a paper book) until the switch is ON again.");
   return card({ control: { type: "switch", on: false }, title: "TURN TRADING OFF", lines: ["No order can leave the site. Chat orders become SIMULATED."], flags, notes, confirmText: "I confirm: turn the Trading switch OFF. The site will send no order, exits included." }, f);
 }
 
 /* ───────────────────────────────────────────────────────────────── the Guardian's trailing stop ─────────────────────── */
-function prepareTrailing(/** @type {{ symbol: string | null, tightness: string }} */ input, /** @type {Shape} */ f) {
+/** @returns {PrepareAlertResult} */
+function prepareTrailing(/** @type {Input} */ input, /** @type {Shape} */ f) {
   const g = f.guardian;
-  const tight = input.tightness;
+  const tight = String(input.tightness);
   if (!(tight in TIGHT)) return refusal("bad_setting", "Choose tighter, standard or looser.");
   if (!g) return refusal("guardian_missing", "The Risk Guardian is not available here, so nothing trails a stop by itself. I can place a fixed stop-loss order, or move one: say the price.");
   if (g.mode === "off") return refusal("guardian_off", "Nothing trails stops right now: the Risk Guardian is Off. It is switched to Paper or Live by you, on Positions → Risk → Risk Guardian. From here I can place a fixed stop-loss order or move an existing stop: say the price.");
@@ -111,10 +115,13 @@ function prepareTrailing(/** @type {{ symbol: string | null, tightness: string }
   /** @type {Record<string, number | null>} */ const set = {};
   /** @type {string[]} */ const lines = [];
   let changes = 0;
+  const baseOf = f.baseMult || {};
+  const ownOf = f.ownMult || {};
   for (const sym of symbols) {
-    const base = isNum((f.baseMult || {})[sym]) ? f.baseMult[sym] : 1;
-    const now = isNum((f.ownMult || {})[sym]) ? f.ownMult[sym] : null;
-    const next = TIGHT[tight] === null ? null : Math.round(clamp(base * TIGHT[tight], MULT_RANGE) * 100) / 100;
+    const base = isNum(baseOf[sym]) ? baseOf[sym] : 1;
+    const now = isNum(ownOf[sym]) ? ownOf[sym] : null;
+    const by = TIGHT[tight];
+    const next = by === null ? null : Math.round(clamp(base * by, MULT_RANGE) * 100) / 100;
     if (next !== now) changes += 1;
     set[sym] = next;
     const p = tracked.find((x) => x.symbol === sym);
@@ -132,7 +139,7 @@ function prepareTrailing(/** @type {{ symbol: string | null, tightness: string }
 
 /* ───────────────────────────────────────────────────────────────── a price alert ────────────────────────────────────── */
 /** @returns {PrepareAlertResult} */
-function prepareAlert(/** @type {{ symbol: string, price: number, direction: string | null }} */ input, /** @type {Shape} */ f) {
+function prepareAlert(/** @type {Input} */ input, /** @type {Shape} */ f) {
   const e = f.resolved && f.resolved.entry;
   if (!e) return refusal("unknown_symbol", (f.resolved && f.resolved.message) || `"${String(input.symbol).slice(0, 40)}" is not an NSE symbol.`);
   const price = Number(input.price);
@@ -154,7 +161,8 @@ function prepareAlert(/** @type {{ symbol: string, price: number, direction: str
 }
 
 /* ───────────────────────────────────────────────────────────────── the watchlist ────────────────────────────────────── */
-function prepareWatchlist(/** @type {{ action: string, symbol: string }} */ input, /** @type {Shape} */ f) {
+/** @returns {PrepareAlertResult} */
+function prepareWatchlist(/** @type {Input} */ input, /** @type {Shape} */ f) {
   const e = f.resolved && f.resolved.entry;
   if (!e) return refusal("unknown_symbol", (f.resolved && f.resolved.message) || `"${String(input.symbol).slice(0, 40)}" is not an NSE symbol.`);
   const have = (f.watchlist || []).includes(e.s);
@@ -172,35 +180,37 @@ function prepareWatchlist(/** @type {{ action: string, symbol: string }} */ inpu
 }
 
 /* ───────────────────────────────────────────────────────────────── the day's goal ───────────────────────────────────── */
-function prepareGoal(/** @type {{ target_percent: number | null, stop_percent: number | null }} */ input, /** @type {Shape} */ f) {
+/** @returns {PrepareAlertResult} */
+function prepareGoal(/** @type {Input} */ input, /** @type {Shape} */ f) {
   /** @type {Partial<NonNullable<typeof f.goal>>} */ const cur = f.goal || {};
   const t = input.target_percent;
   const st = input.stop_percent;
   if (t === null && st === null) return refusal("nothing", "Say the target, the stop, or both, as a percent of the morning's margin.");
-  for (const [name, v] of [["target", t], ["stop", st]]) {
+  for (const [name, v] of /** @type {[string, number | null | undefined][]} */ ([["target", t], ["stop", st]])) {
     if (v === null) continue;
     if (!isNum(v) || v < GOAL_RANGE[0] || v > GOAL_RANGE[1]) return refusal("out_of_range", `The day's ${name} is a percent of the morning's margin between ${GOAL_RANGE[0]} and ${GOAL_RANGE[1]}. ${isNum(v) && v > GOAL_RANGE[1] ? "If you meant rupees, say the percent instead." : ""}`.trim());
   }
-  const next = { targetPct: t === null ? cur.targetPct : Math.round(t * 100) / 100, stopPct: st === null ? cur.stopPct : Math.round(st * 100) / 100 };
+  const next = { targetPct: t === null || t === undefined ? cur.targetPct : Math.round(t * 100) / 100, stopPct: st === null || st === undefined ? cur.stopPct : Math.round(st * 100) / 100 };
   if (next.targetPct === cur.targetPct && next.stopPct === cur.stopPct) return refusal("no_change", `The day's goal is already a target of ${pctText(cur.targetPct)} and a stop of ${pctText(cur.stopPct)}.`);
   /** @type {string[]} */ const parts = [];
   /** @type {string[]} */ const lines = [];
   if (next.targetPct !== cur.targetPct) {
     parts.push(`TARGET ${pctText(next.targetPct)}`);
-    lines.push(`Profit target: ${pctText(next.targetPct)} of the morning's margin (it was ${pctText(cur.targetPct)})${isNum(f.capital) && f.capital > 0 ? `, about ${rs(Math.round((f.capital * next.targetPct) / 100))}` : ""}.`);
+    lines.push(`Profit target: ${pctText(next.targetPct)} of the morning's margin (it was ${pctText(cur.targetPct)})${isNum(f.capital) && f.capital > 0 ? `, about ${rs(Math.round((f.capital * Number(next.targetPct)) / 100))}` : ""}.`);
   }
   if (next.stopPct !== cur.stopPct) {
     parts.push(`STOP ${pctText(next.stopPct)}`);
-    lines.push(`Loss stop: ${pctText(next.stopPct)} of the morning's margin (it was ${pctText(cur.stopPct)})${isNum(f.capital) && f.capital > 0 ? `, about ${rs(Math.round((f.capital * next.stopPct) / 100))}` : ""}.`);
+    lines.push(`Loss stop: ${pctText(next.stopPct)} of the morning's margin (it was ${pctText(cur.stopPct)})${isNum(f.capital) && f.capital > 0 ? `, about ${rs(Math.round((f.capital * Number(next.stopPct)) / 100))}` : ""}.`);
   }
   /** @type {CardCardFlag[]} */ const flags = [];
-  const looser = isNum(cur.stopPct) && next.stopPct > cur.stopPct;
+  const looser = isNum(cur.stopPct) && Number(next.stopPct) > cur.stopPct;
   if (looser && f.marketOpen) flags.push({ level: "warn", text: "This lets today's loss run further than you had set, in the middle of the session." });
   if (cur.enabled === false) flags.push({ level: "warn", text: "The daily goal is switched off on the Positions page: the figures are saved, but no reminder is raised until it is on." });
   return card({ control: { type: "goal", targetPct: next.targetPct, stopPct: next.stopPct }, title: `SET THE DAY'S GOAL: ${parts.join(", ")}`, lines, flags, notes: ["The goal raises reminders; it places no order by itself."], full: looser && Boolean(f.marketOpen), why: looser && f.marketOpen ? ["it loosens today's loss stop while the market is open"] : [] }, f);
 }
 
 /** One control request → { type: "card", card } | { type: "refusal", code, text } | { type: "question", … } */
+/** @returns {PrepareAlertResult} */
 function prepareControl(/** @type {string} */ name, /** @type {Input} */ input, /** @type {ControlFactsOut} */ f) {
   if (name === "set_trading_switch") return prepareSwitch(input, f);
   if (name === "set_trailing_stop") return prepareTrailing(input, f);
@@ -215,7 +225,7 @@ const essence = (/** @type {CardCard} */ c) => JSON.stringify([c.control, c.conf
 
 /* ───────────────────────────────────────────────────────────────── the screens a button can open ────────────────────── */
 const DESK = "/vdesk/stock-report";
-const SCREEN_LINKS = {
+/** @type {Record<string, (sym: string) => { label: string, href: string }>} */ const SCREEN_LINKS = {
   desk: (/** @type {string} */ sym) => ({ label: sym ? `${sym} on the Desk` : "the Desk", href: sym ? `${DESK}?s=${encodeURIComponent(sym)}` : DESK }),
   watchlist: () => ({ label: "the Watchlist", href: `${DESK}?view=watchlist` }),
   positions: () => ({ label: "Positions", href: `${DESK}?view=account` }),
@@ -230,8 +240,8 @@ const SCREEN_LINKS = {
   home: () => ({ label: "the home page", href: "/vdesk" }),
 };
 /** { screen, symbol } → { label, href } | null. The symbol is used only when it is a plain NSE symbol. */
-function screenLink(/** @type {{ screen: string, symbol: string }} */ input) {
-  const make = SCREEN_LINKS[input && input.screen];
+function screenLink(/** @type {Input} */ input) {
+  const make = SCREEN_LINKS[String(input && input.screen)];
   if (!make) return null;
   const sym = input.symbol && /^[A-Z0-9][A-Z0-9&_.-]{0,24}$/.test(String(input.symbol).toUpperCase()) ? String(input.symbol).toUpperCase() : "";
   return make(sym);
@@ -247,21 +257,14 @@ module.exports = { prepareControl, essence, screenLink, TIGHT };
 /** @typedef {import("../riskguardian/engine").StatePresets} StatePresets */
 /** @typedef {import("../riskguardian/engine").StateRanges} StateRanges */
 /** @typedef {import("../riskguardian/engine").StateSegments} StateSegments */
-/** @typedef {import("./clock").ClockForEntryCutoff} ClockForEntryCutoff */
-/** @typedef {import("./clock").ClockForMarketClose} ClockForMarketClose */
-/** @typedef {import("./clock").ClockForOpen} ClockForOpen */
-/** @typedef {import("./clock").ClockForOurSquareOff} ClockForOurSquareOff */
-/** @typedef {import("./clock").ClockForWarn} ClockForWarn */
-/** @typedef {import("./clock").ClockForZerodhaSquareOff} ClockForZerodhaSquareOff */
 /** @typedef {import("./engine").ControlFactsOut} ControlFactsOut */
-/** @typedef {import("./master").EntriesMis} EntriesMis */
 /** @typedef {NonNullable<ReturnType<typeof screenLink>>} ScreenLinkOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof card>>["card"]> & { calls?: { name: string, input: object }[], chatId?: string, message?: string, by?: string, confirmedAt?: string, confirmedBy?: string, result?: string, failure?: string, leverage?: number, exchange?: string, product?: string, margin?: { needed: number, available: number, source: string }, stopHint?: { price: number, from: string, risk: number } }} CardCard */
-/** @typedef {{ type: string, on?: boolean, tightness?: string, set?: Record<string, number | null>, symbol?: string, price?: number, dir?: string, action?: string, targetPct?: number, stopPct?: number }} Control */
+/** @typedef {import("../types/chat").Card} CardCard */
+/** @typedef {import("../types/chat").Control} Control */
 /** @typedef {{ control: Control, title: string, lines?: string[], flags?: { level: string, text: string }[], notes?: string[], full?: boolean, why?: string[], confirmText?: string, link?: { label: string, href: string } | null }} CardArgs */
-/** @typedef {{ now: number, settings: Settings, clock: Clock, trading: TradingService, guardian: Guardian, positions?: Position2[], pending?: PendingRow[], resolved?: Resolved, baseMult: Record<string, number>, ownMult: Record<string, number | null>, quote?: Quote | null, alerts?: { symbol: string, price: number, dir: string }[], watchlist?: string[], watchlistMax?: number, goal?: Goal, capital?: number, marketOpen?: boolean, mode?: string, watchlistName?: string }} Shape */
-/** @typedef {{ cardSeconds: number, provider?: string, model?: string, effort?: string, etfs?: boolean, entryType?: string, exitType?: string, fastConfirm?: boolean, fastMax?: number, largeValue?: number, largeTimesUsual?: number, limitFarPct?: number, entryCutoffMin?: number, warnMin?: number, squareOffMin?: number, autoSquareOff?: boolean, paperCapital?: number, modelTimeoutSec?: number }} Settings */
-/** @typedef {{ tradingDay: boolean, exitsOpen: boolean, date?: string, holiday?: string, nowClock?: string, open?: ClockForOpen, entryCutoff?: ClockForEntryCutoff, warn?: ClockForWarn, ourSquareOff?: ClockForOurSquareOff, zerodhaSquareOff?: ClockForZerodhaSquareOff, marketClose?: ClockForMarketClose, phase?: string, entriesOpen?: boolean, message?: string }} Clock */
+/** @typedef {{ now: number, settings: Settings, clock: Clock, trading?: Partial<import("../trading/service").StatusOut> | null, guardian?: ReturnType<InstanceType<typeof import("../riskguardian/engine").RiskGuardian>["state"]> | null, positions?: Position2[], pending?: PendingRow[], resolved?: Resolved, baseMult?: Record<string, number>, ownMult?: Record<string, number | null>, quote?: Quote | null, alerts?: { symbol: string, price: number, dir: string, firedAt?: string | null }[], watchlist?: string[], watchlistMax?: number, goal?: Goal, capital?: number | null, marketOpen?: boolean, mode?: string, watchlistName?: string, unread?: boolean }} Shape */
+/** @typedef {import("./engine").SettingsOut} Settings */
+/** @typedef {import("./clock").ClockForOut} Clock */
 /** @typedef {{ mode: string, positions: Position[], tradingOn?: boolean, at?: string, now?: number, version?: string, liveWords?: string, why?: string, connected?: boolean, settings?: Settings2, presets?: StatePresets, segments?: StateSegments, ranges?: StateRanges, defaults?: StateDefaults, health?: StateHealth, day?: null, periods?: null, halt?: null, left?: number | null, alerts?: unknown[], standby?: null, offline?: null, capitalFrom?: string | null, handovers?: unknown[] }} Guardian */
 /** @typedef {{ symbol: string, exchange: string, stop: number, last: number, distance: { rs: number } }} Position */
 /** @typedef {{ v: string, mode: string, preset: string, limits: Limits, trail: Trail, segments: Record<string, never>, symbols: Record<string, CleanOverrideOut>, engine: Engine, alerts: { app: boolean, telegram: boolean, email: boolean }, shadow: Shadow, halt: null, left?: number | null }} Settings2 */
@@ -269,14 +272,11 @@ module.exports = { prepareControl, essence, screenLink, TIGHT };
 /** @typedef {{ pct: number, mult: number, buffer: number, snap: number, beAt: number, tightenFrom: number, tightenFull: number, tightenTo: number, fade: number, lastMin: number, lastMult: number, minTicks: number, spreadMult: number, slipTicks: number, minK: number, bookAt: number, bookFraction: number }} Trail */
 /** @typedef {{ unprotectedSecs: number, stuckSecs: number, minImproveTicks: number, minImprovePct: number, minGapSecs: number, squareOffLeadMin: number, oversize: string, limitBufferPct: number, optionBufferPct: number, gttBufferPct: number, maxOrdersPerSecond: number, fallbackPct: number }} Engine */
 /** @typedef {{ on: boolean, autoPromote: boolean, variant: string, since: null }} Shadow */
-/** @typedef {{ symbol: string, quantity: number, exchange?: string, token?: number, product?: string, overnight?: number, multiplier?: number, average?: number, last?: number, close?: number, pnl?: number, m2m?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number }} Position2 */
-/** @typedef {{ symbol: string, id?: string, parentId?: null, exchangeId?: null, status?: string, message?: string, variety?: string, exchange?: string, token?: number, side?: string, type?: string, product?: string, validity?: string, quantity?: number, pending?: number, filled?: number, cancelled?: number, price?: number, trigger?: number, average?: number, tag?: string, placedAt?: string, exchangeAt?: null, placedBy?: string }} PendingRow */
-/** @typedef {{ entry: Entry | null, message?: string, ok?: boolean, mis?: EntriesMis }} Resolved */
-/** @typedef {{ s: string, n: string, t?: number, z?: number, lev?: number, marginPct?: number, fund?: boolean, tradable?: boolean, reason?: string, why?: string }} Entry */
-/** @typedef {{ last: number, token?: number, prevClose?: number, change?: number, changePct?: number, open?: number, high?: number, low?: number, volume?: number, avgPrice?: number, buyQty?: number, sellQty?: number, upperCircuit?: number, lowerCircuit?: number, time?: string, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] }, asOf?: string }} Quote */
-/** @typedef {{ targetPct: number, stopPct: number, enabled: boolean, protectFromPct?: number, keepPct?: number, posGivebackPct?: number, posMinGain?: number, repeatMin?: number, notify?: boolean, applyToGuard?: boolean, collectPct?: number, note?: string }} Goal */
-/** @typedef {{ on?: boolean, symbol?: string, price?: number, direction?: string | null, action?: string, target_percent?: number | null, stop_percent?: number | null, tightness?: string }} Input */
-/** @typedef {NonNullable<NonNullable<NonNullable<NonNullable<ReturnType<typeof card>>["card"]>["control"]>["set"]> & { RELIANCE?: number, TCS?: number, ITC?: number }} CardCardControlSet */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof card>>["card"]>["control"]>} CardCardControl */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof card>>["card"]>["flags"]>[number]} CardCardFlag */
-/** @typedef {{ type: string, card?: CardCard, about?: string, text?: string, options?: string[], code?: string }} PrepareAlertResult */
+/** @typedef {import("../types/chat").Held} Position2 */
+/** @typedef {import("../types/chat").Waiting} PendingRow */
+/** @typedef {import("./validate").Resolved} Resolved */
+/** @typedef {import("./validate").Quote} Quote */
+/** @typedef {Partial<ReturnType<InstanceType<typeof import("../trading/service").TradingService>["_discipline"]>>} Goal */
+/** @typedef {import("../types/chat").Input} Input */
+/** @typedef {import("../types/chat").Flag} CardCardFlag */
+/** @typedef {import("../types/chat").Prepared} PrepareAlertResult */

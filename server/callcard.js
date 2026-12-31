@@ -21,7 +21,7 @@ const COLLECTION = "callcard_calls";
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
 const { istDate, num, r2, r3 } = require("./figures");
-const msOf = (/** @type {unknown} */ t) => (num(t) ? t : typeof t === "string" || t instanceof Date ? Date.parse(t) : NaN);
+const msOf = (/** @type {unknown} */ t) => (num(t) ? t : typeof t === "string" || t instanceof Date ? Date.parse(/** @type {string} */ (t)) : NaN);
 
 class CallCards {
   /**
@@ -36,9 +36,10 @@ class CallCards {
     this.bench = bench;
     this.now = now;
     this.log = log;
-    /** @type {Map<string, { at: number, card: ComposeOut }>} */ this._cache = new Map(); // symbol → { at, card }
+    /** @type {Map<string, { at: number, card: Card }>} */ this._cache = new Map(); // symbol → { at, card }
     this._ids = null; // the kept ids, read once (4 Dec 2026: a card view no longer scans the whole collection)
     this._scored = 0; // bumps when calls are scored, so the due list is worked out again only when something changed
+    /** @type {{ key: string, list: ListRow[] } | null} */
     this._due = null; // { key, list }
   }
 
@@ -63,7 +64,7 @@ class CallCards {
     try {
       if (h && (typeof h.record !== "function" || h.record(symbol))) {
         const keep = wholeSessions(h.bars(symbol) || []);
-        for (const d of keep.keys()) for (const b of keep.get(d)) by.set(b.t, b);
+        for (const d of keep.keys()) for (const b of /** @type {Bar[]} */ (keep.get(d))) by.set(b.t, b);
         stored = keep.size;
       }
     } catch (_) {
@@ -71,7 +72,7 @@ class CallCards {
     }
     if (this.market && typeof this.market.candles === "function") {
       try {
-        const c = await this.market.candles(symbol, "5minute", { days: stored >= 40 ? 10 : 60 });
+        const c = /** @type {Candles} */ (await this.market.candles(symbol, "5minute", { days: stored >= 40 ? 10 : 60 }));
         for (const b of (c && c.candles) || []) {
           const t = msOf(b.t);
           if (num(t)) by.set(t, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: num(b.v) ? b.v : 0 });
@@ -89,9 +90,9 @@ class CallCards {
    */
   async long(/** @type {string} */ symbol, /** @type {Bar[]} */ bars) {
     if (!this.market || typeof this.market.candles !== "function") return null;
-    /** @type {Shape[]} */ let days = [];
+    /** @type {DayRow[]} */ let days = [];
     try {
-      const c = await this.market.candles(symbol, "day");
+      const c = /** @type {Candles} */ (await this.market.candles(symbol, "day"));
       let prev = "";
       for (const b of (c && c.candles) || []) {
         const date = typeof b.t === "string" && /^\d{4}-\d{2}-\d{2}/.test(b.t) ? b.t.slice(0, 10) : num(msOf(b.t)) ? istDate(msOf(b.t)) : "";
@@ -116,7 +117,7 @@ class CallCards {
   async card(/** @type {string} */ symbol) {
     const sym = String(symbol || "").toUpperCase().trim();
     if (!/^[A-Z0-9&_.-]{1,30}$/.test(sym)) {
-      const e = new Error("Unknown stock.");
+      const e = /** @type {Error & { status?: number, code?: string }} */ (new Error("Unknown stock."));
       e.status = 400;
       e.code = "bad_symbol";
       throw e;
@@ -127,7 +128,8 @@ class CallCards {
     const bars = await this.bars(sym);
     const bench = this.bench();
     const days = bench && bench.trend && bench.trend.available ? await this.long(sym, bars) : null;
-    const card = CC.compose({ symbol: sym, bars, days, bench, now, wider: this.wider ? this.wider() : 1 });
+    const own = /** @type {CallCards & { wider?: () => number }} */ (this); // the app may set how much wider the ranges are
+    const card = /** @type {Card} */ (/** @type {unknown} */ (CC.compose({ symbol: sym, bars, days, bench, now, wider: own.wider ? own.wider() : 1 })));
     if (this._cache.size > 200) this._cache.clear();
     this._cache.set(sym, { at: now, card });
     try {
@@ -139,7 +141,7 @@ class CallCards {
   }
 
   /** Keep the first card of the session for each horizon (the next day, week and month only: today's is a view). */
-  keep(/** @type {ComposeOut} */ card, /** @type {Bar[]} */ bars) {
+  keep(/** @type {Card} */ card, /** @type {Bar[]} */ bars) {
     if (!card || !card.available || !bars.length || !this.docs || typeof this.docs.putItems !== "function") return 0;
     const date = istDate(bars[bars.length - 1].t);
     const have = this._idSet();
@@ -175,7 +177,7 @@ class CallCards {
     for (const f of (card.trend && card.trend.available && card.trend.ahead) || []) {
       const id = `${card.symbol}|${date}|T${f.h}`;
       if (have.has(id) || !num(f.from)) continue;
-      out.push({ id, trend: true, symbol: card.symbol, date, h: f.h, horizon: `trend:${f.id}`, at: card.at, from: f.from, direction: f.direction, pUp: f.pUp, predPct: num(f.mid) ? r3((f.mid / f.from - 1) * 100) : null, low68: f.range68 && f.range68.low, high68: f.range68 && f.range68.high, low90: f.range90 && f.range90.low, high90: f.range90 && f.range90.high, stop: null, targets: [], tradeable: false, layer: card.trend.layer, proven: Boolean(f.proven) });
+      out.push({ id, trend: true, symbol: card.symbol, date, h: f.h, horizon: `trend:${f.id}`, at: card.at, from: f.from, direction: f.direction, pUp: f.pUp, predPct: num(f.mid) ? r3((f.mid / f.from - 1) * 100) : null, low68: f.range68 && f.range68.low, high68: f.range68 && f.range68.high, low90: f.range90 && f.range90.low, high90: f.range90 && f.range90.high, stop: null, targets: [], tradeable: false, layer: /** @type {NonNullable<Card["trend"]>} */ (card.trend).layer, proven: Boolean(f.proven) });
     }
     if (out.length) {
       this.docs.putItems(COLLECTION, out);
@@ -205,7 +207,7 @@ class CallCards {
         for (let i = 0; i < h; i += 1) d = nextTradingDay(d);
         ends.set(k, d);
       }
-      return ends.get(k);
+      return /** @type {string} */ (ends.get(k));
     };
     return (this.docs.items(COLLECTION) || []).filter((r) => !r.actual && r.date < today && endOf(r.date, r.h) < today);
   }
@@ -213,22 +215,22 @@ class CallCards {
   /** Score the due calls from daily closes (stored history first, then the market's daily candles). */
   async score() {
     const due = this.due();
-    /** @type {Map<string, DueNowRow[]>} */ const by = new Map();
+    /** @type {Map<string, ListRow[]>} */ const by = new Map();
     for (const r of due) {
       if (!by.has(r.symbol)) by.set(r.symbol, []);
-      by.get(r.symbol).push(r);
+      /** @type {ListRow[]} */ (by.get(r.symbol)).push(r);
     }
     /** @type {ListRow[]} */ const done = [];
     for (const [symbol, list] of by) {
-      let closes = [];
+      /** @type {DayRow[]} */ let closes = [];
       try {
         closes = await this._closes(symbol, list);
       } catch (_) {
         continue;
       }
       for (const r of list) {
-        const at = closes.findIndex((/** @type {Shape} */ d) => d.date === r.date);
-        const k = at < 0 ? closes.findIndex((/** @type {string} */ d) => d.date > r.date) - 1 : at;
+        const at = closes.findIndex((d) => d.date === r.date);
+        const k = at < 0 ? closes.findIndex((d) => d.date > r.date) - 1 : at;
         if (k < 0 || k + r.h >= closes.length) continue;
         const path = closes.slice(k + 1, k + r.h + 1);
         const end = path[path.length - 1];
@@ -238,10 +240,10 @@ class CallCards {
           date: end.date,
           close: end.c,
           movePct: r3((end.c / r.from - 1) * 100),
-          in68: num(r.low68) ? end.c >= r.low68 && end.c <= r.high68 : null,
-          in90: num(r.low90) ? end.c >= r.low90 && end.c <= r.high90 : null,
-          hitStop: r.direction && num(r.stop) ? path.some((/** @type {string} */ d) => (up ? d.l <= r.stop : d.h >= r.stop)) : null,
-          hitT1: r.direction && num(t1) ? path.some((/** @type {string} */ d) => (up ? d.h >= t1 : d.l <= t1)) : null,
+          in68: num(r.low68) ? end.c >= r.low68 && end.c <= Number(r.high68) : null,
+          in90: num(r.low90) ? end.c >= r.low90 && end.c <= Number(r.high90) : null,
+          hitStop: r.direction && num(r.stop) ? path.some((d) => (up ? d.l <= /** @type {number} */ (r.stop) : d.h >= /** @type {number} */ (r.stop))) : null,
+          hitT1: r.direction && num(t1) ? path.some((d) => (up ? d.h >= t1 : d.l <= t1)) : null,
         };
         done.push({ ...r, actual });
       }
@@ -253,15 +255,15 @@ class CallCards {
     return { scored: done.length, waiting: due.length - done.length };
   }
 
-  async _closes(/** @type {string} */ symbol, /** @type {DueNowRow[]} */ list) {
+  async _closes(/** @type {string} */ symbol, /** @type {ListRow[]} */ list) {
     const h = this._store();
     const DF = require("./market/dailyfc");
-    let days = [];
+    /** @type {DayRow[]} */ let days = [];
     try {
       if (h && (typeof h.record !== "function" || h.record(symbol))) {
         const keep = wholeSessions(h.bars(symbol) || []);
         /** @type {Bar[]} */ const all = [];
-        for (const d of [...keep.keys()].sort()) all.push(...keep.get(d));
+        for (const d of [...keep.keys()].sort()) all.push(.../** @type {Bar[]} */ (keep.get(d)));
         days = DF.dailyOf(all);
       }
     } catch (_) {
@@ -269,25 +271,25 @@ class CallCards {
     }
     const oldest = list.reduce((a, r) => (r.date < a ? r.date : a), "9999");
     const need = Math.max(...list.map((r) => r.h));
-    const enough = days.length && days[0].date <= oldest && days.filter((/** @type {Shape} */ d) => d.date > oldest).length >= need;
+    const enough = days.length && days[0].date <= oldest && days.filter((d) => d.date > oldest).length >= need;
     if (!enough && this.market && typeof this.market.candles === "function") {
       const span = Math.ceil((this.now() - Date.parse(`${oldest}T00:00:00+05:30`)) / DAY) + 5;
-      const c = await this.market.candles(symbol, "day", { days: Math.min(400, Math.max(10, span)) });
+      const c = /** @type {Candles} */ (await this.market.candles(symbol, "day", { days: Math.min(400, Math.max(10, span)) }));
       days = ((c && c.candles) || [])
         .map((b) => ({ date: istDate(msOf(b.t)), o: b.o, h: b.h, l: b.l, c: b.c }))
-        .filter((/** @type {string} */ d) => num(d.c))
-        .sort((/** @type {number} */ a, /** @type {number} */ z) => (a.date < z.date ? -1 : 1));
+        .filter((d) => num(d.c))
+        .sort((a, z) => (a.date < z.date ? -1 : 1));
     }
     // a session still being written today is not a close
     const today = istDate(this.now());
-    return days.filter((/** @type {Shape} */ d) => d.date < today);
+    return days.filter((d) => d.date < today);
   }
 
   /** The live record: scored calls per horizon (the forecast bench gives the full figures). */
   live() {
     const all = this.docs.items(COLLECTION) || [];
     const row = (/** @type {ListRow[]} */ list, /** @type {number} */ h) => {
-      const s = list.filter((r) => r.h === h && r.actual);
+      const s = /** @type {(ListRow & { actual: Actual })[]} */ (list.filter((r) => r.h === h && r.actual));
       const lean = s.filter((r) => r.direction && Math.abs(r.actual.movePct) >= 0.05);
       const hits = lean.filter((r) => (r.direction === "up") === r.actual.movePct > 0).length;
       const b68 = s.filter((r) => r.actual.in68 !== null);
@@ -305,13 +307,13 @@ module.exports = { CallCards, COLLECTION };
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
 /** @typedef {InstanceType<typeof import("./robot/history").HistoryStore>} HistoryStore */
-/** @typedef {import("./market/callcard").ComposeOut} ComposeOut */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {NonNullable<NonNullable<ReturnType<CallCards["live"]>>["rows"]>[number]} LiveRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<CallCards["live"]>>["trend"]>[number]} LiveTrendRow */
-/** @typedef {{ docs: FileDocs, market?: MarketService | null, history?: () => HistoryStore, bench?: () => unknown, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number, t?: number, last?: number }} Shape */
-/** @typedef {NonNullable<ReturnType<CallCards["_dueNow"]>>[number]} DueNowRow */
-/** @typedef {{ id: string, symbol: string, date: string, h: number, horizon: string, at: string, from: number, direction: string | null, pUp: number, predPct: number, low68: number, high68: number, low90: number, high90: number, stop: number | null, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual: Actual, trend: boolean }} ListRow */
-/** @typedef {{ date: string, close: number, movePct: number, in68: boolean, in90: boolean, hitStop: null, hitT1: null }} Actual */
+/** @typedef {{ docs: FileDocs, market?: MarketService | null, history?: () => HistoryStore | null, bench?: () => Parameters<typeof CC.compose>[0]["bench"], now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v?: number, t?: number, last?: number }} DayRow */
+/** @typedef {{ id: string, symbol: string, date: string, h: number, horizon: string, at: string, from: number, direction: string | null, pUp: number, predPct: number | null, low68: number | null | undefined, high68: number | null | undefined, low90: number | null | undefined, high90: number | null | undefined, stop: number | null | undefined, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual?: Actual, trend?: boolean }} ListRow */
+/** @typedef {{ date: string, close: number, movePct: number, in68: boolean | null, in90: boolean | null, hitStop: boolean | null, hitT1: boolean | null }} Actual */
+/** @typedef {{ candles?: { t: unknown, o: number, h: number, l: number, c: number, v: number }[] } | null} Candles */
+/** @typedef {{ low: number | null, high: number | null }} Range */
+/** @typedef {{ id: string, h: number, from: number, direction: string | null, pUp: number, mid?: number, range68?: Range | null, range90?: Range | null, stop?: number | null, targets?: { price: number }[], tradeable?: boolean, layer: string, proven?: boolean }} CardHorizon */
+/** @typedef {{ symbol: string, available: boolean, at: string, horizons: CardHorizon[], trend?: { available: boolean, layer: string, ahead?: CardHorizon[] } }} Card what market/callcard composes, as far as it is kept here */

@@ -7,7 +7,7 @@
 const { AnalysisError } = require("./service");
 
 function mountAnalysis(/** @type {Application} */ app, /** @type {{ analysis: DayAnalysis, requireSuper: Guard, limiter: Limiter }} */ { analysis, requireSuper, limiter }) {
-  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+  const wrap = (/** @type {(req: Req) => unknown} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -64,7 +64,6 @@ module.exports = { mountAnalysis };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").DayAnalysis>} DayAnalysis */
 /** @typedef {import("../types/http").Guard} Guard */
-/** @typedef {import("../types/http").Handler} Handler */
 /** @typedef {import("../types/http").Limiter} Limiter */
 /** @typedef {import("../types/http").Req} Req */
 /** @typedef {import("express").Application} Application */

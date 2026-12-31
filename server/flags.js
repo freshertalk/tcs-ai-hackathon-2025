@@ -24,11 +24,11 @@ const falsy = (/** @type {string} */ v) => /^(0|false|off|no)$/i.test(String(v).
 const envName = (/** @type {string} */ k) => `FLAG_${k.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`;
 
 class Flags {
-  constructor(/** @type {{ docs?: FileDocs | null, env?: Record<string, string> | object, onChange?: ((name: string) => unknown) | null }} */ { docs = null, env = process.env, onChange = null } = {}) {
+  constructor(/** @type {{ docs?: FileDocs | null, env?: Record<string, string | undefined>, onChange?: Listener | null }} */ { docs = null, env = process.env, onChange = null } = {}) {
     this.docs = docs;
     this.env = env || {};
     this.onChange = onChange;
-    /** @type {Set<(name: string) => unknown>} */ this.listeners = new Set();
+    /** @type {Set<Listener>} */ this.listeners = new Set();
   }
 
   _saved() {
@@ -80,7 +80,7 @@ class Flags {
     return this.list();
   }
 
-  watch(/** @type {(name: string) => unknown} */ fn) {
+  watch(/** @type {Listener} */ fn) {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
@@ -100,3 +100,4 @@ module.exports = { Flags, FLAGS, setCurrent, getCurrent };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
+/** @typedef {(name: string, on: boolean, by: string) => unknown} Listener */

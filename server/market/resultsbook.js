@@ -24,7 +24,7 @@ const median = (/** @type {number[]} */ list) => {
   const a = [...list].sort((x, y) => x - y);
   return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
 };
-const empty = () => ({ v: VERSION, days: {} });
+const empty = () => ({ v: VERSION, days: /** @type {Record<string, Record<string, number>>} */ ({}) });
 
 /**
  * Add the exchange's "Financial results" filings to the ledger (in place).
@@ -68,7 +68,7 @@ function sessionAt(/** @type {Bar[]} */ bars, /** @type {string} */ day, /** @ty
  * Returns { events, stocks, sessions, rangeX, gapX, withGap: { n, pct }, word: "too early" | "measured", text }
  * @returns {Measured}
  */
-function measure(/** @type {EmptyOut} */ ledger, /** @type {() => unknown} */ daysOf) {
+function measure(/** @type {EmptyOut} */ ledger, /** @type {(sym: string) => unknown} */ daysOf) {
   /** @type {({ rangeX: number, gapX: number | null, with: boolean | null })[]} */ const rows = [];
   /** @type {Set<string>} */ const stocks = new Set();
   /** @type {Set<string>} */ const dates = new Set();
@@ -114,7 +114,6 @@ function measure(/** @type {EmptyOut} */ ledger, /** @type {() => unknown} */ da
 module.exports = { VERSION, LAST_MIN, empty, note, sessionAt, measure };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {NonNullable<ReturnType<typeof measure>>} MeasureOut */
 /** @typedef {{ events: number, needed: number, stocks: number, sessions: number, rangeX: number | null, gapX: number | null, withGap: { n: number, pct: number } | null, word: string, text: string }} Measured */
 /** @typedef {NonNullable<ReturnType<typeof empty>> & { measured?: Measured, measuredOn?: string }} EmptyOut */
 /** @typedef {{ key: string, kind: string, company: string, sym: string, title: string, text: string, link: string, at: number, day: string, seenAt: number, side?: string, value?: number }} Item */

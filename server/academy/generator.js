@@ -45,21 +45,22 @@ class Generator {
     this.gapMs = gapMs;
     this.onChange = onChange;
     this._sleep = sleep;
-    this._wake = null;
-    this._running = null; // the loop's promise while one is going
+    /** @type {(() => void) | null} */ this._wake = null;
+    /** @type {Promise<unknown> | null} */ this._running = null; // the loop's promise while one is going
     this._stop = false;
-    this._saved = null;
+    /** @type {Job | null} */ this._saved = null;
   }
 
   /* ------------------------------------------------------------------------------------------------ state */
+  /** @returns {Job} */
   state() {
     if (!this._saved) {
       const s = this.docs.read(NAME, null);
-      this._saved = s && typeof s === "object" ? s : { status: "idle", failed: {}, log: [] };
+      this._saved = /** @type {Job} */ (s && typeof s === "object" ? s : { status: "idle", failed: {}, log: [] });
       if (!this._saved.failed) this._saved.failed = {};
       if (!this._saved.log) this._saved.log = [];
     }
-    return this._saved;
+    return /** @type {Job} */ (this._saved);
   }
   _save(/** @type {Patch} */ patch = {}) {
     this._saved = { ...this.state(), ...patch, updatedAt: new Date(this.now()).toISOString() };
@@ -94,7 +95,7 @@ class Generator {
       remaining: queue.length,
       failed: Object.entries(s.failed)
         .filter(([id]) => unitOf(id))
-        .map(([id, f]) => ({ id, label: unitOf(id).label, ...f })),
+        .map(([id, f]) => ({ id, label: /** @type {Unit} */ (unitOf(id)).label, ...f })),
       log: s.log,
     };
   }
@@ -102,7 +103,7 @@ class Generator {
   /** The units still to write for a job, in course order. A rewrite is done once this job has written (or failed) them. */
   _queue(/** @type {Patch} */ s) {
     const done = new Set(s.done || []);
-    return unitsIn(s.scope).filter((u) => {
+    return unitsIn(/** @type {NonNullable<Patch["scope"]>} */ (s.scope)).filter((u) => {
       if (done.has(u.id)) return false;
       if (s.rewrite) return true;
       return !this.content.has(u.id);
@@ -126,7 +127,7 @@ class Generator {
    * Begin writing. @param scope - { type, id }  mode "free" | "paid"
    * Paid writing is bounded: one chapter, one module test or one unit at a time — never a whole module or the course.
    */
-  start(/** @type {{ scope?: { type: string, id: string }, mode?: string, provider?: string, rewrite?: boolean, by?: string }} */ { scope = { type: "all" }, mode = "free", provider = "", rewrite = false, by = "" } = {}) {
+  start(/** @type {{ scope?: { type: string, id?: string | number }, mode?: string, provider?: string, rewrite?: boolean, by?: string }} */ { scope = { type: "all" }, mode = "free", provider = "", rewrite = false, by = "" } = {}) {
     if (this.busy()) throw fail("The writer is already working. Pause it first.", 409, "busy");
     if (!["free", "paid"].includes(mode)) throw fail("Unknown way of writing.");
     const units = unitsIn(scope);
@@ -163,7 +164,7 @@ class Generator {
     if (this.busy()) throw fail("The writer is still finishing a request. Try again in a moment.", 409, "busy");
     const s = this.state();
     if (!s.scope) return this.start({ by });
-    const specs = this._plan(s.mode, s.provider);
+    const specs = this._plan(/** @type {string} */ (s.mode), s.provider);
     this._stop = false;
     this._save({ status: "running", failed: {}, done: (s.done || []).filter((/** @type {string} */ id) => !s.failed[id]), why: "", company: specs[0].company });
     if (!this._queue(this.state()).length) {
@@ -183,7 +184,7 @@ class Generator {
       this._save({ status: "paused", why: "The server restarted. Paid writing does not restart by itself.", current: null });
       return false;
     }
-    if (!freeModels(this.ai).length || (this.ai.freeAutoOn && !this.ai.freeAutoOn())) {
+    if (!freeModels(this.ai).length || (/** @type {AiService} */ (this.ai).freeAutoOn && !/** @type {AiService} */ (this.ai).freeAutoOn())) {
       this._save({ status: "paused", why: "The server restarted. Press Resume to carry on.", current: null });
       return false;
     }
@@ -203,7 +204,7 @@ class Generator {
     const run = () => this._loop();
     // A free job runs as "not a click" whenever the owner lets free requests run on their own: even a mistake here could then
     // never spend paid credit (the guard refuses it). A paid job keeps the click that asked for it.
-    const guard = this.ai.guard;
+    const guard = /** @type {AiService} */ (this.ai).guard;
     const asNobody = this.state().mode === "free" && guard && guard.freeOk && guard.freeOk();
     const p = (asNobody ? guard.run({ click: false, route: "market academy writer" }, run) : run())
       .catch((err) => {
@@ -219,7 +220,7 @@ class Generator {
 
   _wait(/** @type {number} */ ms) {
     if (this._sleep) return this._sleep(ms);
-    return new Promise((resolve) => {
+    return new Promise((/** @type {(value?: unknown) => void} */ resolve) => {
       const t = setTimeout(done, ms);
       if (t.unref) t.unref();
       const self = this;
@@ -244,30 +245,30 @@ class Generator {
       const unit = this._queue(s)[0];
       if (!unit) break;
       const paid = s.mode === "paid";
-      const specs = this._plan(s.mode, s.provider).filter((m) => !dropped.has(m.model));
+      const specs = this._plan(/** @type {string} */ (s.mode), s.provider).filter((m) => !dropped.has(m.model));
       if (!specs.length) return this._halt("None of the free models can be used with this key. Refresh the model list on the AI page.");
       const tries = paid ? PAID_TRIES : MAX_TRIES;
       let attempt = 0;
       let busyModels = 0;
-      let feedback = [];
+      /** @type {string[]} */ let feedback = [];
       let saved = false;
       let lastWhy = "";
       while (attempt < tries && !saved && !this._stop) {
         const spec = specs[turn % specs.length];
         this._save({ status: "running", waitUntil: null, current: { id: unit.id, label: unit.label, model: spec.name, company: spec.company, free: spec.free, attempt: attempt + 1 } });
         try {
-          const r = await writeUnit(this.ai, unit, { spec, ctx: this.context(unit), feedback, by: s.by, now: this.now() });
+          const r = await writeUnit(/** @type {AiService} */ (this.ai), unit, { spec, ctx: this.context(unit), feedback, by: s.by, now: this.now() });
           busyModels = 0;
           waits = 0;
           if (r.ok) {
             // a paused job still keeps what has already been written and paid for
-            this.content.save(unit.id, r.version);
+            this.content.save(unit.id, /** @type {Version} */ (r.version));
             saved = true;
           } else {
             attempt += 1;
-            feedback = r.problems;
-            lastWhy = `Rejected by the quality check: ${r.problems.slice(0, 3).join("; ")}`;
-            this._note(`${unit.label}: ${spec.name} was rejected (${r.problems[0]}).`, "warn");
+            feedback = /** @type {string[]} */ (r.problems);
+            lastWhy = `Rejected by the quality check: ${feedback.slice(0, 3).join("; ")}`;
+            this._note(`${unit.label}: ${spec.name} was rejected (${feedback[0]}).`, "warn");
             turn += 1;
           }
         } catch (err) {
@@ -281,7 +282,7 @@ class Generator {
             if (specs.length <= 1) return this._halt(lastWhy);
             specs.splice(specs.indexOf(spec), 1);
           } else if (TRANSIENT.has(code)) {
-            if (this.ai.noteFailure) this.ai.noteFailure(spec, err);
+            if (/** @type {AiService} */ (this.ai).noteFailure) /** @type {AiService} */ (this.ai).noteFailure(spec, err);
             turn += 1;
             busyModels += 1;
             if (busyModels >= specs.length) {
@@ -340,15 +341,12 @@ module.exports = { Generator, NAME, MAX_TRIES, WAITS_MS };
 /** @typedef {InstanceType<typeof import("../ai/service").AiService>} AiService */
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("./store").ContentStore>} ContentStore */
-/** @typedef {import("../market/indices").SeasonalPathCurrentPathRow} SeasonalPathCurrentPathRow */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("./service").ContextForOut} ContextForOut */
 /** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
-/** @typedef {{ ai: AiService, docs: FileDocs, content: ContentStore, context?: (u: UnitsOfChapterRow) => ContextForOut, now?: () => number, log?: Log, gapMs?: number, sleep?: ((ms: number) => Promise<unknown>) | null, onChange?: ((name: string) => unknown) | null }} ConstructorArgs */
-/** @typedef {{ status?: string, scope?: { type: string, id: string | number }, mode?: string, provider?: string, company?: string, rewrite?: boolean, by?: string, startedAt?: string, written?: number, done?: string[], failed?: Record<string, { why: string, at: string, kept: boolean }>, current?: Current | null, why?: string, log?: { at: string, text: string, tone: string }[], waitUntil?: string | null, updatedAt?: string }} Patch */
-/** @typedef {{ id?: string, label?: string, model?: string, company?: string, free?: boolean, attempt?: number, at?: string, provider?: string, by?: string, data?: Data, note?: string, verified?: { by: string, disputed: number }, y?: number, path?: SeasonalPathCurrentPathRow[] }} Current */
-/** @typedef {{ introduction?: string, basics?: string[], sections?: Section[], examples?: { title: string, story: string, takeaway: string }[], summary?: string[], terms?: Term[], tables?: { title: string, columns: string[], rows: unknown[][] }[], bullish?: string[], bearish?: string[], limitations?: string[], facts?: string[], interpretations?: string[], assumptions?: string[], applications?: string[], misconceptions?: { myth: string, truth: string }[], questions?: Question[], scenarios?: Scenario[], remember?: { term: string, why: string }[] }} Data */
-/** @typedef {{ number: string, title: string, explanation: string, comparison: string, why: string, example: string }} Section */
-/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Term */
-/** @typedef {{ question: string, answer: string | number, options?: string[], explanation?: string, chapter?: string }} Question */
-/** @typedef {{ title: string, situation: string, question: string, answer: string, explanation: string, chapter: string }} Scenario */
+/** @typedef {UnitsOfChapterRow} Unit */
+/** @typedef {import("./writer").Version} Version */
+/** @typedef {{ ai: AiService | null, docs: FileDocs, content: ContentStore, context?: (u: UnitsOfChapterRow) => ContextForOut, now?: () => number, log?: Log, gapMs?: number, sleep?: ((ms: number) => Promise<unknown>) | null, onChange?: (() => unknown) | null }} ConstructorArgs */
+/** @typedef {{ status?: string, scope?: { type: string, id?: string | number }, mode?: string, provider?: string, company?: string, rewrite?: boolean, by?: string, startedAt?: string, written?: number, done?: string[], failed?: Record<string, { why: string, at: string, kept: boolean }>, current?: Current | null, why?: string, log?: { at: string, text: string, tone: string }[], waitUntil?: string | null, updatedAt?: string }} Patch */
+/** The job as it is kept. @typedef {Patch & { status: string, failed: Record<string, { why: string, at: string, kept: boolean }>, log: { at: string, text: string, tone: string }[] }} Job */
+/** @typedef {{ id: string, label: string, model: string, company: string, free: boolean, attempt: number }} Current */

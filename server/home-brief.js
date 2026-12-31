@@ -8,7 +8,8 @@ const { num, r2 } = require("./figures");
 const NOT_READY = "The briefing comes once the market can be read: log in to Zerodha on the Desk.";
 
 /** One part, or null with its name noted. */
-async function part(/** @type {string[]} */ missing, /** @type {string} */ name, /** @type {() => Promise<Result | null>} */ read) {
+/** @template T @param {string[]} missing @param {string} name @param {() => Promise<T | null>} read */
+async function part(missing, name, read) {
   try {
     const v = await read();
     if (v === null || v === undefined) missing.push(name);
@@ -19,17 +20,18 @@ async function part(/** @type {string[]} */ missing, /** @type {string} */ name,
   }
 }
 
-const row = (/** @type {Shape} */ r) => `${r.symbol} ${r.changePct >= 0 ? "+" : ""}${r2(r.changePct)}%${num(r.rsi) ? ` RSI ${Math.round(r.rsi)}` : ""}${num(r.relTurnover) ? ` turnover ${r2(r.relTurnover)}x usual` : ""}${num(r.vsVwapPct) ? ` ${r.vsVwapPct >= 0 ? "above" : "below"} VWAP` : ""}`;
+const row = (/** @type {BoardRow} */ r) => `${r.symbol} ${r.changePct >= 0 ? "+" : ""}${r2(r.changePct)}%${num(r.rsi) ? ` RSI ${Math.round(r.rsi)}` : ""}${num(r.relTurnover) ? ` turnover ${r2(r.relTurnover)}x usual` : ""}${num(r.vsVwapPct) ? ` ${r.vsVwapPct >= 0 ? "above" : "below"} VWAP` : ""}`;
 
-function breadthOf(/** @type {{ live: boolean, breadth: { advances: number, declines: number }, rows: Shape[] } | null} */ board) {
+function breadthOf(/** @type {Board | null} */ board) {
   const rows = ((board && board.rows) || []).filter((r) => num(r.changePct));
   if (!rows.length) return null;
   const byMove = [...rows].sort((a, b) => b.changePct - a.changePct);
   const withVwap = rows.filter((r) => num(r.vsVwapPct));
+  const b = /** @type {Board} */ (board); // it has rows
   return {
-    live: Boolean(board.live),
-    advances: board.breadth ? board.breadth.advances : null,
-    declines: board.breadth ? board.breadth.declines : null,
+    live: Boolean(b.live),
+    advances: b.breadth ? b.breadth.advances : null,
+    declines: b.breadth ? b.breadth.declines : null,
     aboveVwap: withVwap.length ? withVwap.filter((r) => r.vsVwapPct > 0).length : null,
     ofWithVwap: withVwap.length || null,
     overbought: rows.filter((r) => r.rsi >= 70).length,
@@ -44,13 +46,13 @@ function breadthOf(/** @type {{ live: boolean, breadth: { advances: number, decl
  * @param sources - { market, setup, daypicks, social, expiries: () => view }
  * Returns { symbols, figures } for the reviewer
  */
-async function homeBrief(/** @type {HomeBriefArgs} */ { market, setup = null, daypicks = null, social = null, expiries = null } = {}) {
+async function homeBrief(/** @type {HomeBriefArgs} */ { market, setup = null, daypicks = null, social = null, expiries = null } = /** @type {HomeBriefArgs} */ ({})) {
   /** @type {string[]} */ const missing = [];
   const context = await part(missing, "the market's tide and sectors", async () => {
     const c = market && typeof market.context === "function" ? await market.context() : null;
-    return c && c.available ? c : null;
+    return c && /** @type {Context} */ (c).available ? /** @type {Context} */ (c) : null;
   });
-  const board = await part(missing, "the NIFTY 500's breadth", async () => breadthOf(await market.screenerBoard({ index: "nifty500" })));
+  const board = await part(missing, "the NIFTY 500's breadth", async () => breadthOf(/** @type {Board} */ (/** @type {object} */ (await market.screenerBoard(/** @type {Parameters<MarketService["screenerBoard"]>[0]} */ (/** @type {object} */ ({ index: "nifty500" })))))));
   const picks = await part(missing, "Stocks of the Day", async () => (daypicks ? daypicks.brief() : null));
   // without the market itself there is nothing to brief on
   if (!context && !board) throw Object.assign(new Error(NOT_READY), { status: 409, code: "not_ready" });
@@ -62,7 +64,10 @@ async function homeBrief(/** @type {HomeBriefArgs} */ { market, setup = null, da
   });
   const next = await part(missing, "the expiry calendar", async () => {
     const v = typeof expiries === "function" ? expiries() : null;
-    const list = ((v && v.exchanges) || []).filter((e) => e.next).map((e) => ({ exchange: e.id, date: e.next.date, daysLeft: e.next.daysLeft, kind: e.next.kind }));
+    const list = ((v && v.exchanges) || []).filter((e) => e.next).map((e) => {
+      const x = /** @type {NonNullable<typeof e.next>} */ (e.next);
+      return { exchange: e.id, date: x.date, daysLeft: x.daysLeft, kind: x.kind };
+    });
     return list.length ? list : null;
   });
 
@@ -92,7 +97,9 @@ module.exports = { homeBrief };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
-/** @typedef {{ available: boolean, session: { open: boolean }, tide: { score: number, label: string }, nifty: { last: number }, vix: { last: number }, sectors: { name: string, changePct: number }[], items: { name: string, group: string, available: boolean, changePct: number }[], notes: string[] }} Result */
-/** @typedef {{ symbol: string, changePct: number, rsi: number, vsVwapPct: number }} Shape */
-/** @typedef {{ items: number, mood: { label: string }, radar: { symbol: string, mentions: number, tone: string }[], events: string[] }} Digest */
-/** @typedef {{ market: MarketService, setup?: { brief: () => void } | null, daypicks?: { brief: () => { picks: object[], watchBeforeOpen: string[] }, stage: () => string } | null, social?: { digest: () => Digest } | null, expiries?: (() => { exchanges: object[] }) | null }} HomeBriefArgs */
+/** @typedef {{ available: boolean, session: { open: boolean }, tide: { score: number, label: string }, nifty: { last: number }, vix: { last: number }, sectors: { name: string, changePct: number }[], items: { name: string, group: string, available: boolean, changePct: number }[], notes: string[] }} Context */
+/** @typedef {{ symbol: string, changePct: number, rsi: number, vsVwapPct: number, relTurnover?: number }} BoardRow */
+/** @typedef {{ items: number, mood: { label: string }, radar: { symbol: string, mentions: number, tone: string }[], events: { impact: string, title: string }[] }} Digest */
+/** @typedef {{ market: MarketService, setup?: { brief: () => unknown } | null, daypicks?: Pick<DayPicks, "brief"> | null, social?: { digest: (o: { hours: number }) => Digest } | null, expiries?: (() => import("./expiry").View) | null }} HomeBriefArgs */
+/** @typedef {InstanceType<typeof import("./daypicks").DayPicks>} DayPicks */
+/** @typedef {{ live: boolean, breadth: { advances: number, declines: number }, rows: BoardRow[] }} Board */

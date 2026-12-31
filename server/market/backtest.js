@@ -27,8 +27,8 @@ function yearsBetween(/** @type {string} */ a, /** @type {string} */ b) {
  * @param strategy  an entry from STRATEGIES
  * @param opts - { costPct = 0.3, ctx? }
  */
-function runBacktest(/** @type {DayBar[]} */ candles, /** @type {Strategy} */ strategy, /** @type {{ costPct: number, ctx?: ContextOut }} */ opts = {}) {
-  const costPct = Number.isFinite(opts.costPct) ? opts.costPct : 0.3;
+function runBacktest(/** @type {DayBar[]} */ candles, /** @type {Strategy} */ strategy, /** @type {{ costPct?: number, ctx?: ContextOut }} */ opts = {}) {
+  const costPct = Number.isFinite(opts.costPct) ? /** @type {number} */ (opts.costPct) : 0.3;
   const ctx = opts.ctx || buildContext(candles);
   const n = candles.length;
   const start = Math.min(WARMUP, n);
@@ -40,25 +40,26 @@ function runBacktest(/** @type {DayBar[]} */ candles, /** @type {Strategy} */ st
   let barsInMarket = 0;
 
   const close = (/** @type {number} */ i, /** @type {number} */ price, /** @type {string} */ reason) => {
-    const gross = price / pos.entry - 1;
+    const p = /** @type {Pos} */ (pos); // only called while a position is open
+    const gross = price / p.entry - 1;
     const net = (1 + gross) * (1 - costPct / 100) - 1;
-    cash = pos.cashAtEntry * (1 + net);
+    cash = p.cashAtEntry * (1 + net);
     trades.push({
-      entryDate: candles[pos.entryI].t,
-      entry: round(pos.entry),
-      stop: round(pos.stop),
+      entryDate: candles[p.entryI].t,
+      entry: round(p.entry),
+      stop: round(p.stop),
       exitDate: candles[i].t,
       exit: round(price),
       reason,
-      bars: i - pos.entryI + 1,
+      bars: i - p.entryI + 1,
       returnPct: round(net * 100),
-      r: pos.entry > pos.stop ? round((price - pos.entry) / (pos.entry - pos.stop)) : null,
+      r: p.entry > p.stop ? round((price - p.entry) / (p.entry - p.stop)) : null,
     });
     pos = null;
   };
 
-  let pendingEntry = null; // { stop } — decided on the previous bar's close
-  let pendingExit = null; // reason — decided on the previous bar's close
+  /** @type {{ stop: number } | null} */ let pendingEntry = null; // { stop } — decided on the previous bar's close
+  /** @type {string | null} */ let pendingExit = null; // reason — decided on the previous bar's close
 
   for (let i = start; i < n; i += 1) {
     const bar = candles[i];
@@ -92,7 +93,7 @@ function runBacktest(/** @type {DayBar[]} */ candles, /** @type {Strategy} */ st
     equity.push({ t: bar.t, v: pos ? pos.cashAtEntry * (bar.c / pos.entry) : cash });
 
     // 5. a new signal on this close becomes an order for the next open
-    if (!pos && i + 1 < n && triggered(strategy, ctx, i)) {
+    if (!pos && i + 1 < n && triggered(/** @type {Parameters<typeof triggered>[0]} */ (/** @type {unknown} */ (strategy)), ctx, i)) {
       const stop = strategy.stop(ctx, i);
       if (Number.isFinite(stop) && stop > 0) pendingEntry = { stop };
     }
@@ -120,11 +121,11 @@ function summarise(/** @type {DayBar[]} */ candles, /** @type {number} */ start,
   const tested = n - start;
   if (tested <= 0) return { enoughData: false, trades: 0 };
 
-  const wins = trades.filter((t) => t.returnPct > 0);
-  const losses = trades.filter((t) => t.returnPct <= 0);
+  const wins = trades.filter((t) => Number(t.returnPct) > 0);
+  const losses = trades.filter((t) => Number(t.returnPct) <= 0);
   const sum = (/** @type {number[]} */ a) => a.reduce((s, x) => s + x, 0);
-  const grossWin = sum(wins.map((t) => t.returnPct));
-  const grossLoss = Math.abs(sum(losses.map((t) => t.returnPct)));
+  const grossWin = sum(/** @type {number[]} */ (wins.map((t) => t.returnPct)));
+  const grossLoss = Math.abs(sum(/** @type {number[]} */ (losses.map((t) => t.returnPct))));
 
   const first = equity[0];
   const last = equity[equity.length - 1];
@@ -154,7 +155,7 @@ function summarise(/** @type {DayBar[]} */ candles, /** @type {number} */ start,
   let streak = 0;
   let worstStreak = 0;
   for (const t of trades) {
-    streak = t.returnPct <= 0 ? streak + 1 : 0;
+    streak = Number(t.returnPct) <= 0 ? streak + 1 : 0;
     if (streak > worstStreak) worstStreak = streak;
   }
 
@@ -170,7 +171,7 @@ function summarise(/** @type {DayBar[]} */ candles, /** @type {number} */ start,
     avgWinPct: wins.length ? round(grossWin / wins.length) : null,
     avgLossPct: losses.length ? round(-grossLoss / losses.length) : null,
     payoffRatio: wins.length && losses.length && grossLoss > 0 ? round(grossWin / wins.length / (grossLoss / losses.length)) : null,
-    expectancyPct: trades.length ? round(sum(trades.map((t) => t.returnPct)) / trades.length) : null,
+    expectancyPct: trades.length ? round(sum(/** @type {number[]} */ (trades.map((t) => t.returnPct))) / trades.length) : null,
     profitFactor: grossLoss > 0 ? round(grossWin / grossLoss) : null,
     avgBars: trades.length ? round(sum(trades.map((t) => t.bars)) / trades.length, 1) : null,
     worstLosingStreak: worstStreak,
@@ -191,7 +192,7 @@ module.exports = { runBacktest };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").DayBar} DayBar */
 /** @typedef {import("./strategies").ContextOut} ContextOut */
-/** @typedef {{ id: string, exitText: string, name: string, style: string, idea: string, conditions: Function, stop: Function, exit: Function, maxHold?: number }} Strategy */
-/** @typedef {{ entryDate: string, entry: number, stop: number, exitDate: string, exit: number, reason: string, bars: number, returnPct: number, r: number }} Trade */
+/** @typedef {{ id: string, exitText: string, name: string, style: string, idea: string, conditions: Function, stop: (ctx: ContextOut, i: number) => number, exit: (ctx: ContextOut, i: number, pos: Pos) => string | null, maxHold?: number }} Strategy */
+/** @typedef {{ entryDate: string, entry: number | null, stop: number | null, exitDate: string, exit: number | null, reason: string, bars: number, returnPct: number | null, r: number | null }} Trade */
 /** @typedef {{ entryI: number, entry: number, stop: number, cashAtEntry: number }} Pos */
-/** @typedef {{ enoughData: boolean, from?: string, to?: string, years?: number, trades: number, wins?: number, losses?: number, winRatePct?: number | null, avgWinPct?: number | null, avgLossPct?: number | null, payoffRatio?: number | null, expectancyPct?: number | null, profitFactor?: number | null, avgBars?: number | null, worstLosingStreak?: number, totalReturnPct?: number, cagrPct?: number, maxDrawdownPct?: number, exposurePct?: number, buyHoldReturnPct?: number, buyHoldCagrPct?: number, buyHoldMaxDrawdownPct?: number, reliability?: string }} SummariseResult */
+/** @typedef {{ enoughData: boolean, from?: string, to?: string, years?: number | null, trades: number, wins?: number, losses?: number, winRatePct?: number | null, avgWinPct?: number | null, avgLossPct?: number | null, payoffRatio?: number | null, expectancyPct?: number | null, profitFactor?: number | null, avgBars?: number | null, worstLosingStreak?: number, totalReturnPct?: number | null, cagrPct?: number | null, maxDrawdownPct?: number | null, exposurePct?: number | null, buyHoldReturnPct?: number | null, buyHoldCagrPct?: number | null, buyHoldMaxDrawdownPct?: number | null, reliability?: string }} SummariseResult */

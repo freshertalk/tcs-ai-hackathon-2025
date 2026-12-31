@@ -58,11 +58,15 @@ class SpendGuard {
     this.enforce = enforce;
     this.als = new AsyncLocalStorage();
     this._rec = null;
+    /** @type {(() => boolean) | null} */
     this.openAllowed = null; // () => boolean: is the AI read on opening a stock switched on? (set by the app, server/evidence.js)
+    /** @type {(() => boolean) | null} */
     this.morningAllowed = null; // () => boolean: may the 7:30 AM analysis make its one paid request now? (server/morning-ai.js)
+    /** @type {(() => boolean) | null} */
     this.needAllowed = null; // () => boolean: is the need-based gate holding a request open right now? (ai/need.js NeedGate.open)
     /** @type {Map<string, Desc>} */ this._asks = new Map(); // key → { key, feature, why, page, first, last, n, run }
     /** @type {Map<string, number>} */ this._snooze = new Map(); // key → until (ms)
+    /** @type {(() => void) | null} */
     this.onAsk = null; // () => void: a new or changed ask (the app tells every open page)
     this.freeOk = () => false; // () => boolean: may free-model requests run on their own? (set by AiService from the owner's switch)
     this.leadFree = () => false; // () => boolean: is the default model a free one, with its key saved? (set by AiService)
@@ -78,7 +82,7 @@ class SpendGuard {
     this.ask({ key, feature, why, page, run: later });
     return null;
   }
-  ask(/** @type {{ key: string, feature: string, why?: string, page?: string, run: () => Promise<void> }} */ { key, feature, why = "", page = "", run }) {
+  ask(/** @type {{ key: string, feature: string, why?: string, page?: string, run: () => unknown }} */ { key, feature, why = "", page = "", run }) {
     if (!key || typeof run !== "function") return false;
     const now = this.now();
     const until = this._snooze.get(key);
@@ -86,7 +90,7 @@ class SpendGuard {
     const old = this._asks.get(key);
     const at = new Date(now).toISOString();
     this._asks.set(key, { key: String(key).slice(0, 80), feature: String(feature || key).slice(0, 120), why: String(why || "").slice(0, 300), page: String(page || "").slice(0, 40), first: old ? old.first : at, last: at, n: old ? old.n + 1 : 1, run });
-    while (this._asks.size > 12) this._asks.delete(this._asks.keys().next().value);
+    while (this._asks.size > 12) this._asks.delete(/** @type {string} */ (this._asks.keys().next().value));
     if (!old && typeof this.onAsk === "function") {
       try {
         this.onAsk();
@@ -114,7 +118,7 @@ class SpendGuard {
   dismissAsk(/** @type {string} */ key, /** @type {number} */ ms = 2 * 3600000) {
     const had = this._asks.delete(key);
     this._snooze.set(key, this.now() + ms);
-    if (this._snooze.size > 100) this._snooze.delete(this._snooze.keys().next().value);
+    if (this._snooze.size > 100) this._snooze.delete(/** @type {string} */ (this._snooze.keys().next().value));
     if (had && typeof this.onAsk === "function") this.onAsk();
     return had;
   }
@@ -232,7 +236,7 @@ class SpendGuard {
    */
   wrapFetch(inner) {
     const self = this;
-    return async function guardedFetch(/** @type {string} */ url, /** @type {Init} */ init) {
+    return async function guardedFetch(/** @type {any} */ url, /** @type {Init} */ init) {
       const method = String((init && init.method) || (url && url.method) || "GET").toUpperCase();
       if (method !== "GET" && method !== "HEAD") {
         let host = "";
@@ -271,4 +275,4 @@ module.exports = { SpendGuard, wantAi };
 /** @typedef {{ click?: boolean, route: string, by?: string, need?: boolean, morning?: boolean }} Ctx */
 /** @typedef {{ what: string, n: number, first: string, last: string }} Shape2 */
 /** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ key: string, feature: string, why: string, page: string, first?: string, last?: string, n?: number, run?: () => Promise<string> }} Desc */
+/** @typedef {{ key: string, feature: string, why: string, page: string, first: string, last: string, n: number, run: () => unknown }} Desc */

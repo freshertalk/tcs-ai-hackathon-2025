@@ -128,7 +128,7 @@ function growTree(/** @type {Uint8Array} */ Bn, /** @type {number} */ f, /** @ty
   const sumG = new Float64Array(N_BINS + 1);
   const cnt = new Float64Array(N_BINS + 1);
   while (nodes.length) {
-    const node = nodes.shift();
+    const node = /** @type {{ i: number, rows: number[], depth: number }} */ (nodes.shift());
     let G = 0;
     for (const r of node.rows) G += g[r];
     const n = node.rows.length;
@@ -209,7 +209,7 @@ async function trainBooster(/** @type {TrainBoosterArgs} */ { trainRows, pickRow
     const addP = new Float64Array(pickRows.length);
     let se0 = 0;
     pickRows.forEach((row, i) => {
-      se0 += (row.y[k] - Pp[i][k]) ** 2;
+      se0 += (/** @type {number[]} */ (row.y)[k] - Pp[i][k]) ** 2;
     });
     let bestSe = se0;
     let bestN = 0;
@@ -225,7 +225,7 @@ async function trainBooster(/** @type {TrainBoosterArgs} */ { trainRows, pickRow
       let se = 0;
       for (let i = 0; i < pickRows.length; i += 1) {
         addP[i] += treeAt(tree, Fp[i]);
-        se += (pickRows[i].y[k] - Pp[i][k] - addP[i]) ** 2;
+        se += (/** @type {number[]} */ (pickRows[i].y)[k] - Pp[i][k] - addP[i]) ** 2;
       }
       if (se < bestSe) {
         bestSe = se;
@@ -239,7 +239,7 @@ async function trainBooster(/** @type {TrainBoosterArgs} */ { trainRows, pickRow
     let sj0 = 0;
     let sj1 = 0;
     judgeRows.forEach((row, i) => {
-      const e0 = row.y[k] - Pj[i][k];
+      const e0 = /** @type {number[]} */ (row.y)[k] - Pj[i][k];
       let add = 0;
       for (const tr of kept) add += treeAt(tr, Fj[i]);
       sj0 += e0 * e0;
@@ -308,7 +308,7 @@ function guardAdd(/** @type {{ n: number, se0: number[], se1: number[] } | null}
  * Fade the guard's old evidence (once per session learned).
  * @returns {{ n: number, se0: number[], se1: number[] } | null}
  */
-function guardFade(/** @type {number | null} */ acc) {
+function guardFade(/** @type {{ n: number, se0: number[], se1: number[] } | null} */ acc) {
   if (!acc) return acc;
   return { n: Math.round(acc.n * GUARD_FADE), se0: acc.se0.map((/** @type {number} */ v) => v * GUARD_FADE), se1: acc.se1.map((/** @type {number} */ v) => v * GUARD_FADE) };
 }

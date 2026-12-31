@@ -53,11 +53,11 @@ function phi(/** @type {number} */ x) {
 
 /** A fresh model: the ridge sums for each horizon start at the prior (the forecaster alone). */
 function emptyModel() {
-  const per = () => ({ A: Array.from({ length: DIM }, (_, i) => Array.from({ length: DIM }, (__, j) => (i === j ? LAMBDA : 0))), b: W0.map((w) => w * LAMBDA), w: W0.slice(), n: 0, stats: emptyStats() });
+  const per = () => ({ A: Array.from({ length: DIM }, (_, i) => Array.from({ length: DIM }, (__, j) => /** @type {number} */ (i === j ? LAMBDA : 0))), b: W0.map((w) => w * LAMBDA), w: W0.slice(), n: 0, stats: emptyStats() });
   return { version: 1, h: Object.fromEntries(HZ.map((h) => [h, per()])) };
 }
 function emptyStats() {
-  return { n: 0, days: [], byDay: [], blend: { abs: 0, sq: 0, dirN: 0, dirOk: 0 }, solo: { abs: 0, sq: 0, dirN: 0, dirOk: 0 } };
+  return { n: 0, days: /** @type {string[]} */ ([]), byDay: /** @type {ByDayRow[]} */ ([]), blend: { abs: 0, sq: 0, dirN: 0, dirOk: 0 }, solo: { abs: 0, sq: 0, dirN: 0, dirOk: 0 } };
 }
 
 /** Solve A w = b (Gaussian elimination with pivoting). Returns null when A is singular. */
@@ -109,10 +109,10 @@ const dot = (/** @type {number[]} */ w, /** @type {number[]} */ x) => w.reduce((
  * @param byDay - [{ d, n, b, s, f }]: the session, its checks, and the summed misses of the blend, the forecaster and "no change"
  * Returns { days, n, gain: the share of the other's miss that was saved, t: how many errors the sessions' average stands above 0 }
  */
-/** @param {ByDayRow[] | undefined} byDay @param {string} mine @param {string} other */
+/** @param {ByDayRow[] | undefined} byDay @param {"b" | "s" | "f"} mine @param {"b" | "s" | "f"} other */
 function gainOver(byDay, mine, other) {
   const rows = (byDay || []).filter((r) => r.n > 0);
-  const sum = (/** @type {string} */ k) => rows.reduce((a, r) => a + r[k], 0);
+  const sum = (/** @type {"n" | "b" | "s" | "f"} */ k) => rows.reduce((a, r) => a + r[k], 0);
   const n = sum("n");
   if (!rows.length || !(sum(other) > 0)) return { days: rows.length, n, gain: null, t: null };
   const xs = rows.map((r) => (r[other] - r[mine]) / r.n);
@@ -131,7 +131,7 @@ function addDay(/** @type {ByDayRow[]} */ byDay, /** @type {{ zb: number, zs: nu
 }
 
 /** The sessions' rows from checked forecasts that were kept: [{ zb, zs, y, date }]. For a model saved before the rows existed. */
-const rowsFrom = (/** @type {Check[]} */ checks) => checks.filter((c) => num(c.zb) && num(c.zs) && num(c.y) && c.date).reduce((rows, c) => addDay(rows, { ...c, y: clip(c.y, 8) }), []);
+const rowsFrom = (/** @type {Check[]} */ checks) => checks.filter((c) => num(c.zb) && num(c.zs) && num(c.y) && c.date).reduce((rows, c) => addDay(rows, { ...c, y: clip(c.y, 8) }), /** @type {ByDayRow[]} */ ([]));
 
 /** Has the blend earned the lead at this horizon? */
 function provenOf(/** @type {EmptyStatsOut} */ st) {
@@ -246,5 +246,5 @@ module.exports = { HZ, KEYS, DIM, FEATURES, W0, LAMBDA, FADE, MIN_CHECKS, MIN_DA
 /** @typedef {NonNullable<ReturnType<typeof emptyModel>> & { refine?: EmptyModelOut2 }} EmptyModelOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyStats>>["blend"]>} EmptyStatsBlend */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyStats>>["solo"]>} EmptyStatsSolo */
-/** @typedef {{ checks: number, days: number, proven: boolean, blend?: { missAvg: number, dirAcc: number, dirCalls: number }, forecaster?: { missAvg: number, dirAcc: number, dirCalls: number }, gain?: number, vsForecaster?: GainOverOut, vsNoChange?: GainOverOut, forecasterVsNoChange?: Shape, need?: { checks: number, days: number } }} SummaryOfResult */
+/** @typedef {{ checks: number, days: number, proven: boolean, blend?: { missAvg: number | null, dirAcc: number | null, dirCalls: number }, forecaster?: { missAvg: number | null, dirAcc: number | null, dirCalls: number }, gain?: number | null, vsForecaster?: GainOverOut, vsNoChange?: GainOverOut, forecasterVsNoChange?: Shape, need?: { checks: number, days: number } }} SummaryOfResult */
 /** @typedef {NonNullable<ReturnType<typeof gainOver>>} GainOverOut */

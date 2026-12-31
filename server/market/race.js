@@ -45,7 +45,7 @@ function addWild(/** @type {Map<string, number[]>} */ map, /** @type {Session[]}
     const b = WALL.baseOf(sessions, k);
     const r = Math.log(sessions[k].h / sessions[k].l);
     if (!b || !num(r)) continue;
-    const c = map.get(sessions[k].date) || map.set(sessions[k].date, [0, 0]).get(sessions[k].date);
+    const c = /** @type {number[]} */ (map.get(sessions[k].date) || map.set(sessions[k].date, [0, 0]).get(sessions[k].date));
     c[0] += r / b.adr;
     c[1] += 1;
   }
@@ -63,7 +63,7 @@ function tally(/** @type {Map<string, { n: number, w: number[], l: number[] }>} 
     const d = sessions[k];
     if (!d.bars || d.bars.length < 60 || Math.abs(Math.log(d.o / sessions[k - 1].c)) > 0.2) continue;
     const bars = d.bars.filter((b) => minOf(b.t) < END);
-    const day = acc.get(d.date) || acc.set(d.date, { n: 0, w: new Array(g * g).fill(0), l: new Array(g * g).fill(0) }).get(d.date);
+    const day = /** @type {Day} */ (acc.get(d.date) || acc.set(d.date, { n: 0, w: new Array(g * g).fill(0), l: new Array(g * g).fill(0) }).get(d.date));
     for (const t of TIMES) {
       const j = bars.findIndex((b) => minOf(b.t) === t);
       if (j < 0) continue;
@@ -73,7 +73,7 @@ function tally(/** @type {Map<string, { n: number, w: number[], l: number[] }>} 
         high = Math.max(high, bars[i].h);
         low = Math.min(low, bars[i].l);
       }
-      const reach = WALL.reachOf(sessions, k, d.o, t, { wild: wildOn(wild, sessions[k - 1].date), date: d.date, high, low });
+      const reach = /** @type {number} */ (WALL.reachOf(sessions, k, d.o, t, { wild: wildOn(/** @type {Map<string, number[]>} */ (wild), sessions[k - 1].date), date: d.date, high, low }));
       if (!(reach > 0)) continue;
       const e = bars[j].o;
       const up = new Array(g).fill(Infinity); // the bar that first went that far up, and down
@@ -99,18 +99,18 @@ function tally(/** @type {Map<string, { n: number, w: number[], l: number[] }>} 
   return acc;
 }
 
-const tableOf = (/** @type {number} */ days) => {
+const tableOf = (/** @type {Day[]} */ days) => {
   const g = GRID.length;
-  const n = days.reduce((s, /** @type {string} */ d) => s + d.n, 0);
-  return GRID.map((_, s) => GRID.map((__, q) => ["w", "l"].map((k) => r1((days.reduce((x, /** @type {string} */ d) => x + d[k][s * g + q], 0) / n) * 100))));
+  const n = days.reduce((s, d) => s + d.n, 0);
+  return GRID.map((_, s) => GRID.map((__, q) => ["w", "l"].map((k) => r1((days.reduce((x, d) => x + d[/** @type {"w" | "l"} */ (k)][s * g + q], 0) / n) * 100))));
 };
 /**
  * Tonight's table, and how the table in use met the newest 20 sessions. @param used the table in use until now
  * @returns {ScoreResult}
  */
 function score(/** @type {Map<string, { n: number, w: number[], l: number[] }>} */ acc, /** @type {number[][][]} */ used = TABLE) {
-  const dates = [...acc.keys()].filter((d) => acc.get(d).n > 0).sort().slice(-KEEP);
-  const days = dates.map((d) => acc.get(d));
+  const dates = [...acc.keys()].filter((d) => /** @type {Day} */ (acc.get(d)).n > 0).sort().slice(-KEEP);
+  const days = /** @type {Day[]} */ (dates.map((d) => acc.get(d)));
   const n = days.reduce((s, d) => s + d.n, 0);
   if (dates.length < MIN_DAYS || n < MIN_N) return { version: VERSION, available: false, days: dates.length, n, reason: `${dates.length} sessions are stored; ${MIN_DAYS} are needed.` };
   const late = tableOf(days.slice(-20));
@@ -129,7 +129,7 @@ const place = (/** @type {number} */ x) => {
  * The odds of a plan with no edge. @param p - { entry, stop, target } prices @param reach wall.js reachOf at the entry's time
  * Returns { target, stop, neither } in %, or null. A target beyond the table is read at its edge: `edge` says so
  */
-function odds(/** @type {{ entry: number, stop: number, target: number }} */ { entry, stop, target } = {}, /** @type {number} */ reach, /** @type {number[][][]} */ table = TABLE) {
+function odds(/** @type {{ entry: number, stop: number, target: number }} */ { entry, stop, target } = /** @type {{ entry: number, stop: number, target: number }} */ ({}), /** @type {number} */ reach, /** @type {number[][][]} */ table = TABLE) {
   if (![entry, stop, target].every((x) => num(x) && x > 0) || !(reach > 0) || !((target - entry) * (entry - stop) > 0)) return null;
   const S = Math.abs(Math.log(stop / entry)) / reach;
   const T = Math.abs(Math.log(target / entry)) / reach;
@@ -162,7 +162,7 @@ module.exports = { VERSION, GRID, TIMES, TABLE, addWild, wildOn, tally, score, o
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {NonNullable<ReturnType<typeof score>>} ScoreOut */
 /** @typedef {{ date: string, wk: string, mo: string, bars: Bar[], o: number, h: number, l: number, c: number, v: number }} Session */
 /** @typedef {NonNullable<ReturnType<typeof odds>>} OddsOut */
-/** @typedef {{ version: string, available: boolean, days: number, n: number, reason: string, from?: undefined, to?: undefined, table?: undefined, offBy?: undefined, offMost?: undefined }} ScoreResult */
+/** @typedef {{ version: string, available: boolean, days: number, n: number, reason?: string, from?: string, to?: string, table?: number[][][], offBy?: number | null, offMost?: number | null }} ScoreResult */
+/** @typedef {{ n: number, w: number[], l: number[] }} Day */

@@ -31,19 +31,19 @@ function weekStart(/** @type {string} */ iso) {
 
 /** Daily bars → weekly bars (open of the first day, close of the last, high/low extremes). */
 function toWeekly(/** @type {DayBar[]} */ candles) {
-  /** @type {DayBar[]} */ const out = [];
+  /** @type {(DayBar & { v: number })[]} */ const out = [];
   let key = null;
   for (const c of candles) {
     const k = weekStart(c.t);
     if (k !== key) {
-      out.push({ t: k, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v });
+      out.push({ t: k, o: c.o, h: c.h, l: c.l, c: c.c, v: /** @type {number} */ (c.v) });
       key = k;
     } else {
       const w = out[out.length - 1];
       if (c.h > w.h) w.h = c.h;
       if (c.l < w.l) w.l = c.l;
       w.c = c.c;
-      w.v += c.v;
+      w.v += Number(c.v);
     }
   }
   return out;
@@ -93,7 +93,7 @@ function longTermView(/** @type {DayBar[]} */ candles, /** @type {Shape} */ a, /
 
   const wk52 = a.levels.week52;
   const y1 = a.returns ? a.returns.y1 : null;
-  const rel = a.relative && num(a.relative.y1) ? a.relative : null;
+  const rel = /** @type {(RelativeStrengthOut & { y1: number }) | null} */ (a.relative && num(a.relative.y1) ? a.relative : null);
 
   /** @type {{ name: string, ok: boolean, reading: string }[]} */ const checks = [];
   const check = (/** @type {string} */ name, /** @type {boolean} */ ok, /** @type {string} */ reading) => checks.push({ name, ok: Boolean(ok), reading });
@@ -198,6 +198,6 @@ module.exports = { longTermView, toWeekly, weekStart, cagr };
 /** @typedef {{ rsi14: number, rsi2: number, macd: number, macdSignal: number, macdHist: number, adx: number, plusDI: number, minusDI: number, stochK: number, stochD: number, atr14: number, atrPct: number, bbUpper: number, bbMid: number, bbLower: number, bbWidthPct: number, bbPctB: number, supertrend: number, supertrendDir: number, roc20: number, relVolume: number, avgVolume20: number, high20: number, low20: number, high55: number }} Indicators */
 /** @typedef {{ name: string, detail: string, date: string, barsAgo: number }} BearishRow */
 /** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
-/** @typedef {{ available: boolean, trend?: string, stance?: string, met?: number, total?: number, checks?: { name: string, ok: boolean, reading: string }[], rule?: string, notes?: string[], levels?: Levels, returns?: Returns, risk?: { maxDrawdownPct: number, currentDrawdownPct: number, volatilityPct: number }, caveat?: string, reason?: string }} LongTermViewResult */
-/** @typedef {{ ema200: number, ema50: number, week30: number, week40: number | null, line: number, lineName: string, zoneLow: number, zoneHigh: number, week52High: number, week52Low: number, peak: number, peakDate: string, fromPeakPct: number, stretchPct: number }} Levels */
-/** @typedef {{ y1: number, cagr3: number | null, cagr5: number | null, cagrAll: number | null, years: number, since: string, vsIndex1y: number | null, indexName: string | null }} Returns */
+/** @typedef {{ available: boolean, trend?: string, stance?: string, met?: number, total?: number, checks?: { name: string, ok: boolean, reading: string }[], rule?: string, notes?: string[], levels?: Levels, returns?: Returns, risk?: { maxDrawdownPct: number | null, currentDrawdownPct: number | null, volatilityPct: number }, caveat?: string, reason?: string }} LongTermViewResult */
+/** @typedef {{ ema200: number | null, ema50: number | null, week30: number | null, week40: number | null, line: number | null, lineName: string, zoneLow: number | null, zoneHigh: number | null, week52High: number | null, week52Low: number | null, peak: number | null, peakDate: string | null, fromPeakPct: number | null, stretchPct: number | null }} Levels */
+/** @typedef {{ y1: number | null, cagr3: number | null, cagr5: number | null, cagrAll: number | null, years: number, since: string, vsIndex1y: number | null, indexName: string | null }} Returns */

@@ -30,11 +30,12 @@ function vargaSign(/** @type {number} */ n, /** @type {number} */ lon) {
   else if (n === 27) r = [0, 3, 6, 9][s % 4] + part;
   else if (n === 30) {
     const steps = odd ? [[5, 0], [10, 10], [18, 8], [25, 2], [30, 6]] : [[5, 1], [12, 5], [20, 11], [25, 9], [30, 7]];
-    r = steps.find(([to]) => d < to)[1];
+    r = /** @type {number[]} */ (steps.find(([to]) => d < to))[1];
   } else if (n === 40) r = (odd ? 0 : 6) + part;
   else throw new Error(`no varga D${n}`);
   return wrap(r) + 1;
 }
+/** @type {[number, string][]} */
 const VARGAS = [[1, "राशि"], [2, "होरा"], [3, "द्रेष्काण"], [4, "चतुर्थांश"], [7, "सप्तांश"], [9, "नवांश"], [10, "दशमांश"], [12, "द्वादशांश"], [16, "षोडशांश"], [20, "विंशांश"], [24, "चतुर्विंशांश"], [27, "सप्तविंशांश"], [30, "त्रिंशांश"], [40, "खवेदांश"], [45, "अक्षवेदांश"], [60, "षष्ट्यंश"]];
 
 /* ------------------------------------------------------------------ dignity */
@@ -112,7 +113,7 @@ function shadbala(/** @type {Shape} */ x) {
   /** @type {Record<string, Out>} */ const out = {};
   const elong = arc(x.lons.mo, x.lons.su);
   // the waxing Moon helps, the waning one does not; Mercury takes the nature of those he sits with
-  const benefic = { ju: true, ve: true, mo: norm(x.lons.mo - x.lons.su) < 180 };
+  /** @type {Record<string, boolean>} */ const benefic = { ju: true, ve: true, mo: norm(x.lons.mo - x.lons.su) < 180 };
   const beside = (/** @type {string} */ id) => x.signs[id] === x.signs.me;
   benefic.me = !["su", "ma", "sa"].some(beside) || ["ju", "ve"].some(beside);
   const vsign = (/** @type {string} */ id, /** @type {number} */ n) => vargaSign(n, x.lons[id]);
@@ -134,7 +135,7 @@ function shadbala(/** @type {Shape} */ x) {
       const lord = T.LORD_OF[s - 1];
       if (n === 1 && T.MOOLA[id][0] === s && degOf(lon) >= T.MOOLA[id][1] && degOf(lon) < T.MOOLA[id][2]) sapta += 45;
       else if (lord === id) sapta += 30;
-      else sapta += { 2: 22.5, 1: 15, 0: 7.5, "-1": 3.75, "-2": 1.875 }[compound(id, lord, x.signs)];
+      else sapta += /** @type {Record<string, number>} */ ({ 2: 22.5, 1: 15, 0: 7.5, "-1": 3.75, "-2": 1.875 })[compound(id, lord, x.signs)];
     }
     const wantEven = id === "mo" || id === "ve";
     const oja = [x.signs[id], vsign(id, 9)].reduce((a, s) => a + ((s % 2 === 0) === wantEven ? 15 : 0), 0);
@@ -144,7 +145,7 @@ function shadbala(/** @type {Shape} */ x) {
     const drek = (["su", "ju", "ma"].includes(id) && decan === 0) || (["me", "sa"].includes(id) && decan === 1) || (["mo", "ve"].includes(id) && decan === 2) ? 15 : 0;
     const sthana = uchcha + sapta + oja + kendra + drek;
 
-    const weak = { su: x.mc + 180, ma: x.mc + 180, mo: x.mc, ve: x.mc, me: x.lagnaLon + 180, ju: x.lagnaLon + 180, sa: x.lagnaLon }[id];
+    const weak = /** @type {Record<string, number>} */ ({ su: x.mc + 180, ma: x.mc + 180, mo: x.mc, ve: x.mc, me: x.lagnaLon + 180, ju: x.lagnaLon + 180, sa: x.lagnaLon })[id];
     const dig = arc(lon, weak) / 3;
 
     const noon = (12 - x.noonGap) * 5; // 60 at midday
@@ -180,6 +181,6 @@ module.exports = { signOf, degOf, houseFrom, vargaSign, VARGAS, compound, dignit
 /** @typedef {NonNullable<ReturnType<typeof dignity>>} DignityOut */
 /** @typedef {NonNullable<ReturnType<typeof ashtakavarga>>} AshtakavargaOut */
 /** @typedef {NonNullable<ReturnType<typeof shadbala>>} ShadbalaOut */
-/** @typedef {{ su: number, mo: number, ma: number, me: number, ju: number, ve: number, sa: number, ra?: number, ke?: number }} Signs */
+/** @typedef {Record<string, number>} Signs */
 /** @typedef {{ lons: Signs, signs: Signs, lagnaLon: number, mc: number, day: boolean, dayPart: number, nightPart: number, noonGap: number, vara: string, hora: string, year: string, month: string, T: number, ayan: number }} Shape */
 /** @typedef {{ sthana: number, dig: number, kaala: number, cheshta: number, naisargika: number, drik: number, rupa: number, need: number, ratio: number }} Out */

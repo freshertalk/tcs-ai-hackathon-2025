@@ -117,7 +117,7 @@ function mountAi(/** @type {Application} */ app, /** @type {MountAiArgs} */ { ai
      started only by these buttons, for the stock that is open. */
   // the site's own account (cash, this stock's position) only for a superadmin: a plain admin gets the reading without it
   const isSuper = (/** @type {Req} */ req) => Boolean(req.user && req.user.role === "superadmin");
-  const hideAccount = (/** @type {Req} */ req, /** @type {unknown} */ v) => (v && v.withAccount && !isSuper(req) ? { hidden: true, reason: "This run read the owner's account, so it is shown only to a superadmin. Start your own run." } : v);
+  const hideAccount = (/** @type {Req} */ req, /** @type {{ withAccount?: boolean } | null | undefined} */ v) => (v && v.withAccount && !isSuper(req) ? { hidden: true, reason: "This run read the owner's account, so it is shown only to a superadmin. Start your own run." } : v);
   app.get("/api/admin/ai/pulse/:symbol", requireAdmin, limiter(300, 60 * 1000), wrap(async (/** @type {Req} */ req) => ai.ensemble.pulse(symbolOf(req), { withAccount: isSuper(req) })));
 
   app.get("/api/admin/ai/outlook/:symbol", requireAdmin, limiter(90, 60 * 1000), wrap(async (/** @type {Req} */ req) => {

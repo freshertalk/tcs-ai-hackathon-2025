@@ -56,7 +56,7 @@ function gradeStock(/** @type {{ symbol: string, daily: DayBar[] }} */ { symbol,
     if (!o || !o.available) continue;
     const next = daily[i + 1];
     const cc = (next.c / daily[i].c - 1) * 100; // the next close against this close
-    rows.push({ symbol, date: String(next.t).slice(0, 10), score: o.score, comps: o.components.map((/** @type {Shape} */ c) => ({ id: c.id, vote: c.vote })), cc });
+    rows.push({ symbol, date: String(next.t).slice(0, 10), score: /** @type {number} */ (o.score), comps: /** @type {Shape[]} */ (o.components).map((/** @type {Shape} */ c) => ({ id: c.id, vote: c.vote })), cc });
   }
   return rows;
 }
@@ -94,15 +94,15 @@ function summarise(/** @type {Row[]} */ rows) {
   const ids = [...new Set(rows.flatMap((r) => r.comps.map((c) => c.id)))];
   const voices = ids.map((id) => {
     const act = rows.filter((r) => r.comps.some((c) => c.id === id && Math.abs(c.vote) >= 0.3));
-    const signed = act.map((r) => Math.sign(r.comps.find((c) => c.id === id).vote) * r.cc);
-    const hitN = act.filter((r) => Math.sign(r.comps.find((c) => c.id === id).vote) === Math.sign(r.cc) && r.cc !== 0).length;
+    const signed = act.map((r) => Math.sign(/** @type {{ vote: number }} */ (r.comps.find((c) => c.id === id)).vote) * r.cc);
+    const hitN = act.filter((r) => Math.sign(/** @type {{ vote: number }} */ (r.comps.find((c) => c.id === id)).vote) === Math.sign(r.cc) && r.cc !== 0).length;
     const m = mean(signed);
     const s = sd(signed);
     const t = act.length > 5 && s > 0 ? m / (s / Math.sqrt(act.length)) : null;
     // a weight multiplier from the measured edge, pulled toward 1 while the sample is thin
     const shrink = act.length / (act.length + 60);
     const raw = num(t) ? Math.min(1.5, Math.max(0.5, 1 + 0.25 * t)) : 1;
-    return { id, weight: W[id] ?? null, n: act.length, hitPct: act.length ? Math.round((hitN / act.length) * 100) : null, avgPct: act.length ? r2(m) : null, t: r2(t), multiplier: r2(1 + (raw - 1) * shrink), verdict: act.length < 30 ? "too few to judge" : num(t) && t >= 2 ? "has paid" : num(t) && t <= -2 ? "has been wrong" : "noise so far" };
+    return { id, weight: /** @type {Record<string, number>} */ (W)[id] ?? null, n: act.length, hitPct: act.length ? Math.round((hitN / act.length) * 100) : null, avgPct: act.length ? r2(m) : null, t: r2(t), multiplier: r2(1 + (raw - 1) * shrink), verdict: act.length < 30 ? "too few to judge" : num(t) && t >= 2 ? "has paid" : num(t) && t <= -2 ? "has been wrong" : "noise so far" };
   }).sort((a, b) => (b.n === a.n ? 0 : b.n - a.n));
 
   const from = rows.map((r) => r.date).sort()[0];
@@ -111,11 +111,11 @@ function summarise(/** @type {Row[]} */ rows) {
 }
 
 /** What the record says about one lean, in a sentence — "when the lean was this strong, ...". */
-function sentenceFor(/** @type {null} */ cal, /** @type {number} */ score) {
+function sentenceFor(/** @type {SummariseResult | null | undefined} */ cal, /** @type {number} */ score) {
   if (!cal || !cal.available || !num(score)) return "";
-  const b = cal.buckets.find((/** @type {SummariseBucket} */ x) => x.id === bucketOf(score));
+  const b = /** @type {Bucket[]} */ (cal.buckets).find((/** @type {SummariseBucket} */ x) => x.id === bucketOf(score));
   if (!b || b.n < 15 || !num(b.upPct)) return "";
-  return `When the outlook's lean was ${b.label} (${b.n} past sessions across ${cal.overall.stocks} stocks), the next session closed higher ${b.upPct}% of the time, ${b.avgPct >= 0 ? "+" : ""}${b.avgPct}% on average; any next session closes higher ${cal.overall.baseUpPct}% of the time.`;
+  return `When the outlook's lean was ${b.label} (${b.n} past sessions across ${/** @type {Overall} */ (cal.overall).stocks} stocks), the next session closed higher ${b.upPct}% of the time, ${Number(b.avgPct) >= 0 ? "+" : ""}${b.avgPct}% on average; any next session closes higher ${/** @type {Overall} */ (cal.overall).baseUpPct}% of the time.`;
 }
 
 module.exports = { calibrate, gradeStock, summarise, sentenceFor, bucketOf, BUCKETS };
@@ -126,6 +126,6 @@ module.exports = { calibrate, gradeStock, summarise, sentenceFor, bucketOf, BUCK
 /** @typedef {{ symbol: string, date: string, score: number, comps: { id: string, vote: number }[], cc: number }} Row */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof summarise>>["buckets"]>[number]} SummariseBucket */
 /** @typedef {{ available: boolean, from?: string, to?: string, buckets?: Bucket[], overall?: Overall, voices?: Voice[], rule?: string, reason?: string, n?: number }} SummariseResult */
-/** @typedef {{ id: string, label: string, n: number, upPct: number, avgPct: number }} Bucket */
-/** @typedef {{ n: number, stocks: number, sessions: number, called: number, hitPct: number, baseUpPct: number, avgCalledPct: number, t: number }} Overall */
-/** @typedef {{ id: string, weight: number, n: number, hitPct: number, avgPct: number, t: number, multiplier: number, verdict: string }} Voice */
+/** @typedef {{ id: string, label: string, n: number, upPct: number | null, avgPct: number | null }} Bucket */
+/** @typedef {{ n: number, stocks: number, sessions: number, called: number, hitPct: number | null, baseUpPct: number, avgCalledPct: number | null, t: number | null }} Overall */
+/** @typedef {{ id: string, weight: number | null, n: number, hitPct: number | null, avgPct: number | null, t: number | null, multiplier: number, verdict: string }} Voice */

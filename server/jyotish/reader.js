@@ -180,9 +180,9 @@ const WORD = "(?<![\\u0900-\\u097f])";
 const END = "(?![\\u0900-\\u097f])";
 const FILL = "(?:\\s+(?:ग्रह|भी|स्वयं|यहाँ|यहां|वक्री|अस्त|उच्च|नीच|(?:आपकी|आपके|इस)\\s+(?:जन्म\\s+)?कुंडली\\s+(?:में|के)|आपके|आपकी|लग्न\\s+से))*\\s+";
 const IN_HOUSE = new RegExp(`${WORD}(${alt([...WHO.keys()])})${FILL}(${alt([...T.ORDINALS, "पहले", "दूसरे", "तीसरे", "चौथे", "पाँचवें", "पांचवें", "छठे", "छठवें", "सातवें", "आठवें", "नौवें", "नवें", "दसवें", "ग्यारहवें", "बारहवें"])})\\s+(?:भाव|घर|स्थान)\\s+में${END}`, "g");
-const ORD = new Map([...T.ORDINALS.map((n, i) => [n, i + 1]), ["पहले", 1], ["दूसरे", 2], ["तीसरे", 3], ["चौथे", 4], ["पाँचवें", 5], ["पांचवें", 5], ["छठे", 6], ["छठवें", 6], ["सातवें", 7], ["आठवें", 8], ["नौवें", 9], ["नवें", 9], ["दसवें", 10], ["ग्यारहवें", 11], ["बारहवें", 12]]);
+const ORD = new Map(/** @type {[string, number][]} */ ([...T.ORDINALS.map((n, i) => [n, i + 1]), ["पहले", 1], ["दूसरे", 2], ["तीसरे", 3], ["चौथे", 4], ["पाँचवें", 5], ["पांचवें", 5], ["छठे", 6], ["छठवें", 6], ["सातवें", 7], ["आठवें", 8], ["नौवें", 9], ["नवें", 9], ["दसवें", 10], ["ग्यारहवें", 11], ["बारहवें", 12]]));
 const IN_SIGN = new RegExp(`${WORD}(${alt([...WHO.keys()])})${FILL}(${alt([...T.SIGNS, "वृषभ", "कुम्भ", "सिंह"])})\\s+(?:राशि\\s+)?में${END}`, "g");
-const SIGN = new Map([...T.SIGNS.map((n, i) => [n, i + 1]), ["वृषभ", 2], ["कुम्भ", 11]]);
+const SIGN = new Map(/** @type {[string, number][]} */ ([...T.SIGNS.map((n, i) => [n, i + 1]), ["वृषभ", 2], ["कुम्भ", 11]]));
 // sentences about something other than the birth chart itself: another chart, a transit, a count from another graha
 const ELSEWHERE = /गोचर|नवांश|नवमांश|दशमांश|सप्तांश|होरा|वर्ग|चंद्र(?:मा)? से|चन्द्र(?:मा)? से|शुक्र से|सूर्य से|चलित|वर्ष|महीन|प्रवेश|रहेगा|रहेंगे|आएगा|आएँगे|होंगे|होगा|दृष्टि|यदि|जब/;
 const sentences = (/** @type {string} */ t) => String(t).split(/(?<=[।!?])\s*/).filter(Boolean);
@@ -194,12 +194,12 @@ function wrongClaims(/** @type {string} */ text, /** @type {Chart} */ chart) {
   for (const s of sentences(text)) {
     if (ELSEWHERE.test(s)) continue;
     for (const m of s.matchAll(IN_HOUSE)) {
-      const p = by[WHO.get(m[1])];
+      const p = by[/** @type {string} */ (WHO.get(m[1]))];
       const h = ORD.get(m[2]);
       if (p && h !== p.house && h !== p.chalit) out.push({ text: s.trim(), right: `${P[p.id]} ${H(p.house)} भाव में है` });
     }
     for (const m of s.matchAll(IN_SIGN)) {
-      const p = by[WHO.get(m[1])];
+      const p = by[/** @type {string} */ (WHO.get(m[1]))];
       if (p && SIGN.get(m[2]) !== p.sign) out.push({ text: s.trim(), right: `${P[p.id]} ${S(p.sign)} राशि में है` });
     }
   }
@@ -217,13 +217,14 @@ function tidy(/** @type {string} */ text, /** @type {unknown[]} */ dropped) {
   }).join(" ").trim();
 }
 /** Every text of an answer through `fn`, its shape held to the schema (what a model adds or leaves out never reaches the page). */
+/** @returns {any} the parsed JSON of the AI's answer */
 function walk(/** @type {string | string[] | Value} */ value, /** @type {Propertie} */ schema, /** @type {(t: string) => string} */ fn) {
   if (schema.type === "string") return fn(typeof value === "string" ? value : "");
-  if (schema.type === "array") return (Array.isArray(value) ? value : []).slice(0, 24).map((v) => walk(v, schema.items, fn)).filter((v) => (typeof v === "string" ? v : true));
+  if (schema.type === "array") return (Array.isArray(value) ? value : []).slice(0, 24).map((v) => walk(v, /** @type {Propertie} */ (schema.items), fn)).filter((v) => (typeof v === "string" ? v : true));
   const v = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  return Object.fromEntries(Object.entries(schema.properties).map(([k, s]) => [k, walk(v[k], s, fn)]));
+  return Object.fromEntries(Object.entries(/** @type {Record<string, Propertie>} */ (schema.properties)).map(([k, s]) => [k, walk(/** @type {Record<string, any>} */ (v)[k], s, fn)]));
 }
-const textsOf = (/** @type {string | string[] | Value} */ value) => (typeof value === "string" ? [value] : value && typeof value === "object" ? Object.entries(value).flatMap(([k, v]) => (k === "key" ? [] : textsOf(v))) : []);
+const textsOf = /** @returns {string[]} */ (/** @type {string | string[] | Value} */ value) => (typeof value === "string" ? [value] : value && typeof value === "object" ? Object.entries(value).flatMap(([k, v]) => (k === "key" ? [] : textsOf(v))) : []);
 /** How much of the letters are Hindi: 0 … 1. */
 function hindiShare(/** @type {string} */ text) {
   const hi = (text.match(/[\u0900-\u097f]/g) || []).length;
@@ -261,7 +262,7 @@ async function readPart(/** @type {{ ai: Ai, provider: string, model: string, ch
     return r.data;
   };
   const read = (/** @type {Raw} */ raw) => {
-    const removed = [];
+    /** @type {string[]} */ const removed = [];
     const data = walk(raw, schema, (t) => tidy(t, removed));
     const all = textsOf(data);
     return { data, removed, all, words: all.join(" ").split(/\s+/).length, share: hindiShare(all.join(" ")), wrong: all.flatMap((/** @type {string} */ t) => wrongClaims(t, chart)) };
@@ -293,9 +294,8 @@ module.exports = { PARTS, TOPICS, SYSTEM, topicsOf, taskOf, factsOf, readPart, w
 /** @typedef {import("../ai/engine").AskInTurnRUsage} AskInTurnRUsage */
 /** @typedef {import("../types/http").Req} Req2 */
 /** @typedef {import("./dasha").Mahadasha} Mahadasha */
-/** @typedef {{ type: string, items?: ListItems2 | ObjOut, additionalProperties?: boolean, required?: string[], properties?: ObjProperties }} Propertie */
+/** @typedef {{ type: string, items?: Propertie, additionalProperties?: boolean, required?: string[], properties?: Record<string, Propertie> }} Propertie */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof list>>["items"]>} ListItems */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof list>>["items"]> & { items: ListItems }} ListItems2 */
 /** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>} ObjProperties */
 /** @typedef {{ age: number, timeKnown: boolean, aaj?: string, ling?: string, vaivahik_sthiti?: string, karya?: string, chinta?: string[], prashna?: FactsOfPrashnaRow[], samay_ki_nishchitata?: string, lagna?: FactsOfLagna, grah?: FactsOfGrahRow[], bhav?: FactsOfBhavRow[], navansh?: FactsOfNavansh, dashansh?: FactsOfDashansh, saptansh?: FactsOfSaptansh, hora?: FactsOfHora, shadbal?: FactsOfShadbal, karak?: FactsOfKarak, arudh?: FactsOfArudh, chandra_se?: FactsOfChandra_se, yog?: FactsOfYogRow[], dosh?: FactsOfDoshRow[], mahadasha?: FactsOfMahadasha, aagami_antardasha?: FactsOfAagami_antardashaRow[], aage_ki_mahadasha?: string[], agle_barah_mahine?: FactsOfAgle_barah_mahineRow[], gochar?: FactsOfGocharRow[], shani?: string, upay_ke_grah?: FactsOfUpay_ke_grahRow[], shubh_grah?: string }} Facts */
@@ -320,23 +320,23 @@ module.exports = { PARTS, TOPICS, SYSTEM, topicsOf, taskOf, factsOf, readPart, w
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof factsOf>>["upay_ke_grah"]>[number]} FactsOfUpay_ke_grahRow */
 /** @typedef {NonNullable<ReturnType<typeof factsOf>>} FactsOfOut */
 /** @typedef {{ lord: string, from: number[], to: number[], start?: number[], years?: number, days?: number }} Shape */
-/** @typedef {{ version: number, made: { by: string, at: string, asOf: string }, person: { name: string, gender: string }, source: Source, birth: Birth, panchang: string[][], avakhada: string[][], lagna: Lagna, planets: Planet[], charts: Chart2[], vargas: { cols: string[], rows: ((string | number)[])[], note: string }, summary: { k: string, v: string, d: string }[], keyPoints: unknown[], areas: Area[], karakas: { role: string, id: string }[], arudha: { lagna: number, upapada: number }, houses: House[], housesNote: string, shadbala: { rows: Row[], note: string }, ashtakavarga: { rows: { id: string, by: number[], sum: number }[], total: number[] }, yogas: Yoga[], doshas: Dosha[], doshasNote: string, dasha: Dasha, sadesati: { rows: string[][], note: string }, gochar: { intro: string, rows: Row2[], notes: Note[] }, analysis: unknown[], remedies: Remedy[], remediesNote: string, favourable: string[][], numerology: { rows: string[][], note: string }, cautions: { title: string, text: string }[] }} Chart */
-/** @typedef {{ name: string, pages: string, printed: string, ayanamsa: string, note: string }} Source */
-/** @typedef {{ ymd: number[], time: string, place: Place, utc: string, timeKnown: boolean, rows: string[][] }} Birth */
-/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */
-/** @typedef {{ sign: number, deg: string, nak: string, pada: number, lord: string, lon: number }} Lagna */
-/** @typedef {{ id: string, sign: number, deg: string, lon: number, nak: string, pada: number, house: number, state: string, dignity: string, retro: boolean, combust: boolean, lords: string, navamsa: number, aspects: number[], chalit: number, note: string }} Planet */
-/** @typedef {{ id: string, title: string, sub: string, lagna: number, at: At, note: string }} Chart2 */
-/** @typedef {{ su: number, mo: number, ma: number, me: number, ju: number, ve: number, sa: number, ra: number, ke: number }} At */
-/** @typedef {{ id: string, title: string, houses: number[], value: number }} Area */
-/** @typedef {{ n: number, sign: number, lord: string, lordId: string, lordIn: string, has: string, sees: string, sav: number, bala: number, rank: number, text: string }} House */
-/** @typedef {{ id: string, rupa: number, need: number, ratio: number }} Row */
+/** @typedef {import("./lens").Chart} Chart */
+/** @typedef {import("./lens").Source} Source */
+/** @typedef {import("./lens").Birth} Birth */
+/** @typedef {import("./lens").Place} Place */
+/** @typedef {import("./lens").Lagna} Lagna */
+/** @typedef {import("./lens").Planet} Planet */
+/** @typedef {import("./lens").Chart2} Chart2 */
+/** @typedef {import("./lens").At} At */
+/** @typedef {import("./lens").Area} Area */
+/** @typedef {import("./lens").House} House */
+/** @typedef {import("./lens").Row} Row */
 /** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string }} Yoga */
-/** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string, remedy?: string }} Dosha */
-/** @typedef {{ system: string, first: string, balance: number[], birth: number[] }} Dasha */
-/** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number }} Row2 */
-/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
-/** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string }} Remedy */
+/** @typedef {import("./lens").Dosha} Dosha */
+/** @typedef {import("./lens").Dasha} Dasha */
+/** @typedef {import("./lens").Row2} Row2 */
+/** @typedef {import("./lens").Note} Note */
+/** @typedef {import("./lens").Remedy} Remedy */
 /** @typedef {{ name: string, gender: string, ymd: number[], time: string, timeKnown: boolean, timeSure: boolean, place: Place, marital: string, work: string, concerns: string[], questions: string[] }} About */
 /** @typedef {{ saar?: string[], sandesh?: string, bhav?: Value, swabhav?: Swabhav, mann?: Swabhav, b1?: string, b2?: string, b3?: string, b4?: string, b5?: string, b6?: string, b7?: string, b8?: string, b9?: string, b10?: string, b11?: string, b12?: string, paras?: string[], points?: string[], when?: string, basis?: string, dhan?: Swabhav, rin?: Swabhav, karma?: Swabhav, vyapar?: Swabhav, sampatti?: Swabhav, key?: string, text?: string }} Value */
 /** @typedef {{ paras: string[], points: string[], when: string, basis: string }} Swabhav */

@@ -69,7 +69,7 @@ const AI_MODES = ["change", "ask", "off"];
 
 const { num, r2, istDate } = require("./figures");
 const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const rs = (/** @type {number} */ x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+const rs = (/** @type {number | null | undefined} */ x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
 const signed = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 
 class FlightError extends Error {
@@ -103,19 +103,23 @@ class FlightDeck extends EventEmitter {
     this.goal = goal;
     this._fno = null; // the stocks that have futures or options: these have a closing auction and are squared off earlier
     this._fnoDay = "";
+    /** @type {EvidenceDesk | null} */
     this.evidence = null; // set by app.js: the evidence desk (server/evidence.js) — the next 15 minutes for each position
+    /** @type {Learner | null} */
     this.learn = null; // set by app.js: the level learner (server/learn.js) — how often each kind of level has held
     this.now = now;
     this.log = log;
     /** @type {Map<string, Slot>} */ this.slots = new Map(); // key → the open position being flown
+    /** @type {OtherRow[]} */
     this.other = []; // open positions the coach does not fly (derivatives)
     /** @type {MktState} */ this.mkt = { at: 0, tide: null, forecast: null, mood: null };
+    /** @type {DayRecord | null} */
     this.rec = null; // today's record
     this.dirty = false;
     /** @type {NodeJS.Timeout[]} */ this.timers = [];
     this._syncing = null;
-    /** @type {{ at: null, error: string, positions: number }} */ this.last = { at: null, error: "", positions: 0 };
-    this._onTick = (/** @type {unknown} */ t) => {
+    /** @type {{ at: string | null, error: string, positions: number }} */ this.last = { at: null, error: "", positions: 0 };
+    this._onTick = (/** @type {Quote} */ t) => {
       for (const slot of this.slots.values()) if (slot.token === t.token) this._look(slot, t);
     };
   }
@@ -134,8 +138,8 @@ class FlightDeck extends EventEmitter {
       model: this._model(),
     };
   }
-  setSettings(/** @type {{ aiDailyCap?: number, aiMode?: string }} */ patch = {}) {
-    const d = this.docs.read(SETTINGS, null) || {};
+  setSettings(/** @type {{ aiDailyCap?: number, aiMode?: string, notify?: boolean }} */ patch = {}) {
+    const d = /** @type {Stored} */ (this.docs.read(SETTINGS, null) || {});
     if (patch.aiMode !== undefined) {
       if (!AI_MODES.includes(patch.aiMode)) throw new FlightError("The AI mode is change, ask or off.");
       d.aiMode = patch.aiMode;
@@ -166,7 +170,7 @@ class FlightDeck extends EventEmitter {
       const d = this.docs.read(dayName(date), null);
       this.rec = d && d.date === date && d.flights ? d : { date, cols: COLS, flights: {} };
     }
-    return this.rec;
+    return /** @type {DayRecord} */ (this.rec);
   }
   _save() {
     if (!this.rec) return;
@@ -184,7 +188,7 @@ class FlightDeck extends EventEmitter {
       this.log.error(`[flight] could not save the record: ${err.message}`);
     }
   }
-  _event(/** @type {Slot} */ slot, /** @type {string} */ kind, /** @type {EventT} */ extra = {}, /** @type {number} */ at = this.now()) {
+  _event(/** @type {Slot} */ slot, /** @type {string} */ kind, /** @type {EventT} */ extra = /** @type {EventT} */ ({}), /** @type {number} */ at = this.now()) {
     const f = slot.flight;
     const ev = { at, clock: clock(at), kind, ...extra };
     f.events.push(ev);
@@ -259,7 +263,7 @@ class FlightDeck extends EventEmitter {
       this.last = { at: new Date(this.now()).toISOString(), error: err.message, positions: this.slots.size };
       return this.board();
     }
-    const net = (p && p.net) || [];
+    const net = /** @type {Shape[]} */ (/** @type {unknown} */ ((p && p.net) || []));
     const keyOf = (/** @type {Shape} */ x) => `${x.exchange}:${x.symbol}:${x.product}`;
     const open = net.filter((/** @type {Shape} */ x) => Number(x.quantity) !== 0);
     const cash = open.filter((/** @type {Shape} */ x) => x.exchange === "NSE" || x.exchange === "BSE");
@@ -270,7 +274,7 @@ class FlightDeck extends EventEmitter {
       const key = keyOf(row);
       seen.add(key);
       const side = row.quantity > 0 ? "long" : "short";
-      let slot = this.slots.get(key);
+      /** @type {Slot | null | undefined} */ let slot = this.slots.get(key);
       if (slot && slot.side !== side) {
         this._land(slot, null); // the position was reversed: one flight ends, another begins
         slot = null;
@@ -300,7 +304,7 @@ class FlightDeck extends EventEmitter {
     let entryAt = now;
     try {
       // the entry time is the first fill of the open round trip in the journal (today's trades are read first)
-      this.trading.journal.ingestKite(await this.trading.trades());
+      this.trading.journal.ingestKite(/** @type {Parameters<TradingService["journal"]["ingestKite"]>[0]} */ (/** @type {unknown} */ (await this.trading.trades())));
       const trip = this.trading.journal
         .trips({})
         .filter((t) => t.open && t.symbol === row.symbol && t.exchange === row.exchange)
@@ -315,7 +319,7 @@ class FlightDeck extends EventEmitter {
     if (!Array.isArray(flight.levels)) flight.levels = [];
     rec.flights[id] = flight;
     const pos = { symbol: row.symbol, side, qty: Math.abs(row.quantity), avg: row.average, entryAt, product: row.product };
-    const slot = { key, id, token: row.token || null, exchange: row.exchange, ...pos, memory: newMemory(pos), ctx: { at: 0, bars: [], levels: [], pulse: null, news: null, liveCall: null }, tick: null, advice: null, lookAt: 0, snapAt: 0, ai: flight.ai.length ? flight.ai[flight.ai.length - 1] : null, aiAt: 0, notifiedAt: 0, flight, release: null, daily: [], dailyAt: 0, map: null, levels: flight.levels.length ? flight.levels[flight.levels.length - 1] : null, levelsAt: flight.levels.length ? flight.levels[flight.levels.length - 1].at : 0, levelsBusy: false };
+    /** @type {Slot} */ const slot = { key, id, token: row.token || null, exchange: row.exchange, ...pos, memory: /** @type {Memory} */ (/** @type {unknown} */ (newMemory(pos))), ctx: { at: 0, bars: [], levels: [], pulse: null, news: null, liveCall: null }, tick: null, advice: null, lookAt: 0, snapAt: 0, ai: flight.ai.length ? flight.ai[flight.ai.length - 1] : null, aiAt: 0, notifiedAt: 0, flight, release: null, daily: [], dailyAt: 0, map: null, levels: flight.levels.length ? flight.levels[flight.levels.length - 1] : null, levelsAt: flight.levels.length ? flight.levels[flight.levels.length - 1].at : 0, levelsBusy: false };
     if (!slot.token && typeof this.market._token === "function") slot.token = this.market._token(row.symbol);
     if (slot.token && typeof this.market.followBook === "function") slot.release = this.market.followBook(slot.token);
     this.slots.set(key, slot);
@@ -326,7 +330,7 @@ class FlightDeck extends EventEmitter {
     this.log.log(`[flight] ${row.symbol} ${side} ${slot.qty} @ ${slot.avg}: on the board`);
   }
 
-  _land(/** @type {Slot} */ slot, /** @type {Shape} */ row) {
+  _land(/** @type {Slot} */ slot, /** @type {Shape | null} */ row) {
     const now = this.now();
     const s = slot.side === "long" ? 1 : -1;
     const f = slot.flight;
@@ -348,7 +352,7 @@ class FlightDeck extends EventEmitter {
   /* ----------------------------------------------------------------------- the slow inputs */
   async _context(/** @type {Slot} */ slot) {
     const now = this.now();
-    const m = this.market;
+    const m = /** @type {Feeds} */ (this.market);
     const day = istDate(now);
     const open = Date.parse(`${day}T03:45:00Z`);
     const ctx = { ...slot.ctx, at: now };
@@ -364,7 +368,7 @@ class FlightDeck extends EventEmitter {
         // the knowledge base's checks on the stock now (market/situation.js), for the AI's exit opinion
         try {
           const tide = this.mkt && this.mkt.tide && num(this.mkt.tide.score) ? this.mkt.tide.score : null;
-          const r = KC.check(KC.fromVerdict(v, { market: tide }));
+          const r = KC.check(KC.fromVerdict(/** @type {Parameters<typeof KC.fromVerdict>[0]} */ (/** @type {unknown} */ (v)), { market: tide }));
           ctx.knowledge = r.notes.length ? r.notes.slice(0, 6).map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) : null;
         } catch (_) {
           ctx.knowledge = null;
@@ -399,7 +403,7 @@ class FlightDeck extends EventEmitter {
     const a = slot.advice;
     const pos = { symbol: slot.symbol, side: slot.side, qty: slot.qty, avg: slot.avg, entryAt: slot.entryAt };
     try {
-      return levelMap(pos, slot.ctx.bars, {
+      return levelMap(pos, slot.ctx.bars, /** @type {Parameters<typeof levelMap>[2]} */ (/** @type {unknown} */ ({
         now: this.now(),
         cas: this._cas(slot.symbol),
         last: slot.tick && num(slot.tick.last) ? slot.tick.last : a ? a.metrics.last : undefined,
@@ -409,8 +413,8 @@ class FlightDeck extends EventEmitter {
         wall: a && a.metrics.book ? a.metrics.book.wall : null,
         pulse: slot.ctx.pulse,
         peak: slot.memory ? slot.memory.peak : null,
-        learned: this.learn ? (sources) => this.learn.holdOf(slot.symbol, sources, { at: this.now() }) : undefined,
-      });
+        learned: this.learn ? (/** @type {string[]} */ sources) => /** @type {Learner} */ (this.learn).holdOf(slot.symbol, sources, { at: this.now() }) : undefined,
+      })));
     } catch (_) {
       return null;
     }
@@ -418,17 +422,17 @@ class FlightDeck extends EventEmitter {
 
   async _market() {
     const now = this.now();
-    const m = this.market;
-    const out = { at: now, tide: this.mkt.tide, forecast: this.mkt.forecast, mood: this.mkt.mood };
+    const m = /** @type {Feeds} */ (this.market);
+    const out = /** @type {MktState} */ ({ at: now, tide: this.mkt.tide, forecast: this.mkt.forecast, mood: this.mkt.mood });
     await Promise.all([
       m
         .context()
-        .then((c) => {
+        .then((/** @type {Stored} */ c) => {
           out.tide = c && c.available && c.tide ? { score: c.tide.score, label: c.tide.label, summary: c.tide.summary } : null;
         })
         .catch(() => {}),
       (typeof m.marketForecast === "function" ? m.marketForecast() : Promise.resolve(null))
-        .then((f) => {
+        .then((/** @type {Stored | null} */ f) => {
           out.forecast = f && f.available ? { score: f.lean.score, word: f.lean.word, firm: f.lean.firm, headline: f.headline } : null;
         })
         .catch(() => {}),
@@ -443,7 +447,7 @@ class FlightDeck extends EventEmitter {
   }
 
   /* ---------------------------------------------------------------------------- one look */
-  _look(/** @type {Slot} */ slot, /** @type {{ last: number }} */ tick, /** @type {{ force?: boolean }} */ { force = false } = {}) {
+  _look(/** @type {Slot} */ slot, /** @type {Quote} */ tick, /** @type {{ force?: boolean }} */ { force = false } = {}) {
     const now = this.now();
     if (!force && now - slot.lookAt < LOOK_MS) return null;
     if (!tick || !num(tick.last)) return null;
@@ -451,7 +455,7 @@ class FlightDeck extends EventEmitter {
     slot.tick = { last: tick.last, bid: num(tick.bid) ? tick.bid : null, ask: num(tick.ask) ? tick.ask : null, vwap: num(tick.avgPrice) ? tick.avgPrice : null, volume: num(tick.volume) ? tick.volume : null };
     let flow = null;
     try {
-      flow = bookNow(this.market, slot.token, now); // 30 Dec 2026: with the stream down the last book kept arguing for an exit
+      flow = bookNow(this.market, /** @type {number} */ (slot.token), now); // 30 Dec 2026: with the stream down the last book kept arguing for an exit
     } catch (_) {
       flow = null;
     }
@@ -473,13 +477,13 @@ class FlightDeck extends EventEmitter {
     } catch (_) {
       ownStop = null;
     }
-    const a = coach(pos, slot.ctx.bars, slot.tick, { now, ownStop, cas: this._cas(slot.symbol), memory: slot.memory, flow, levels: aiLevels.length ? [...slot.ctx.levels, ...aiLevels] : slot.ctx.levels, pulse: slot.ctx.pulse, tide: this.mkt.tide, forecast: this.mkt.forecast, news: slot.ctx.news, goal: goal ? { state: goal } : null, liveCall: slot.ctx.liveCall });
+    const a = coach(pos, slot.ctx.bars, slot.tick, /** @type {Parameters<typeof coach>[3]} */ (/** @type {unknown} */ ({ now, ownStop, cas: this._cas(slot.symbol), memory: slot.memory, flow, levels: aiLevels.length ? [...slot.ctx.levels, ...aiLevels] : slot.ctx.levels, pulse: slot.ctx.pulse, tide: this.mkt.tide, forecast: this.mkt.forecast, news: slot.ctx.news, goal: goal ? { state: goal } : null, liveCall: slot.ctx.liveCall })));
     // the evidence desk's proven lean for the next 15 minutes is one more reason on the side it supports (it never changes the signal)
     if (this.evidence && now - (slot.evAt || 0) > 60000) {
       slot.evAt = now;
       this.evidence
         .forPositions([{ symbol: slot.symbol, side: slot.side }])
-        .then((list) => {
+        .then((/** @type {EvRow[]} */ list) => {
           slot.ev = list && list[0] && list[0].available ? { ...list[0], got: this.now() } : null;
         })
         .catch(() => {});
@@ -491,24 +495,25 @@ class FlightDeck extends EventEmitter {
     const { memory, parts, ...advice } = a;
     void memory;
     void parts;
-    slot.advice = advice;
+    slot.advice = /** @type {Advice} */ (/** @type {unknown} */ (advice));
+    const read = /** @type {Advice} */ (/** @type {unknown} */ (a));
     if (a.state !== prev) {
       this._event(slot, "signal", { state: a.state, pressure: a.pressure, price: a.metrics.last, text: a.headline });
       // a position whose FIRST reading is already EXIT NOW is told like any other: it used to count as "no step up", so after a
       // restart below the stop the board said EXIT NOW and neither the popup nor the phone did
-      if (RANK[a.state] > RANK[prev || "hold"]) this._escalated(slot, a);
+      if (RANK[a.state] > RANK[prev || "hold"]) this._escalated(slot, read);
     }
     let levelMoved = false;
     if (set) {
-      for (const ch of track(set, pos, { last: tick.last, now })) {
+      for (const ch of /** @type {Ch[]} */ (/** @type {unknown} */ (track(/** @type {Parameters<typeof track>[0]} */ (/** @type {unknown} */ (set)), pos, /** @type {Parameters<typeof track>[2]} */ (/** @type {unknown} */ ({ last: tick.last, now })))))) {
         levelMoved = true;
-        this._levelReached(slot, set, ch, a);
+        this._levelReached(slot, set, ch, read);
       }
     }
     if (now - slot.snapAt >= SNAP_MS) {
       slot.snapAt = now;
       const snaps = slot.flight.snaps;
-      snaps.push([now, a.metrics.last, a.metrics.bid, a.metrics.ask, a.metrics.book ? a.metrics.book.buyersPct : null, a.metrics.book ? a.metrics.book.pressure : null, a.pressure, RANK[a.state], a.metrics.pnl]);
+      snaps.push([now, a.metrics.last, a.metrics.bid, a.metrics.ask, a.metrics.book ? a.metrics.book.buyersPct : null, a.metrics.book ? /** @type {number | null} */ (a.metrics.book.pressure) : null, a.pressure, RANK[a.state], a.metrics.pnl]);
       if (snaps.length > MAX_SNAPS) snaps.splice(0, snaps.length - MAX_SNAPS);
       this.dirty = true;
     }
@@ -523,7 +528,7 @@ class FlightDeck extends EventEmitter {
     const t = ch.kind === "target" ? set.targets.find((/** @type {Target} */ x) => x.n === ch.n) : null;
     const text =
       ch.kind === "stop"
-        ? `The AI's stop ${rs(set.stop.price)} is broken (${set.stop.label}).`
+        ? `The AI's stop ${rs(/** @type {Stop} */ (set.stop).price)} is broken (${/** @type {Stop} */ (set.stop).label}).`
         : ch.after
           ? `The AI's target ${ch.n} ${rs(ch.price)} was reached, but only after its stop.`
           : `The AI's target ${ch.n} ${rs(ch.price)} is reached (${t ? t.label : "level"}): the plan was to take profit here.`;
@@ -531,7 +536,7 @@ class FlightDeck extends EventEmitter {
     if (ch.kind === "target" && !ch.after && st.notify && this.notifier) {
       const msg = `🎯 AI target ${ch.n} reached — ${slot.symbol} ${slot.side} ${slot.qty} @ ${rs(slot.avg)}, now ${rs(a.metrics.last)} (${signed(a.metrics.pnl)})\n${t ? t.label : ""} ${rs(ch.price)}: the plan was to take profit here. The coach says ${a.word}; stop ${rs(a.stop)}.\n(${BRAND.name} · a reminder — nothing was traded)`;
       Promise.resolve()
-        .then(() => this.notifier.send(msg, "risk"))
+        .then(() => /** @type {Sender} */ (this.notifier).send(msg, "risk"))
         .catch(() => {});
     }
   }
@@ -550,7 +555,7 @@ class FlightDeck extends EventEmitter {
       slot.notifiedAt = now;
       const text = `🚪 EXIT NOW — ${slot.symbol} ${slot.side} ${slot.qty} @ ${rs(slot.avg)}, now ${rs(a.metrics.last)} (${signed(a.metrics.pnl)})\n${a.reasons.exit[0] || ""}\nExit: ${a.exit.note} Stop ${rs(a.stop)}.\n(${BRAND.name} · the exit coach's reading — nothing was traded)`;
       Promise.resolve()
-        .then(() => this.notifier.send(text, "risk"))
+        .then(() => /** @type {Sender} */ (this.notifier).send(text, "risk"))
         .catch(() => {});
       this._event(slot, "alert", { text: "Sent to your phone: EXIT NOW." });
     }
@@ -620,7 +625,7 @@ class FlightDeck extends EventEmitter {
   }
 
   /** The evidence desk's reading of the next 15 minutes for a position (server/evidence.js), when the app has given the desk one. */
-  async _withEvidence(/** @type {SnapshotOut} */ snapshot, /** @type {Slot} */ slot) {
+  async _withEvidence(/** @type {SnapshotOut & { deskEvidenceNext15min?: object }} */ snapshot, /** @type {Slot} */ slot) {
     if (!this.evidence) return snapshot;
     try {
       const list = await Promise.race([this.evidence.forPositions([{ symbol: slot.symbol, side: slot.side }]), new Promise((r) => setTimeout(() => r(null), 5000))]);
@@ -635,7 +640,7 @@ class FlightDeck extends EventEmitter {
   /** What the AI Engine is told about one position: only what the desk itself holds at this moment. */
   _snapshot(/** @type {Slot} */ slot) {
     const now = this.now();
-    const a = slot.advice;
+    const a = /** @type {Advice} */ (slot.advice); // asked only for a position the coach has read
     return {
       timeIST: clock(now),
       position: { symbol: slot.symbol, side: slot.side, quantity: slot.qty, average: slot.avg, product: slot.product, enteredAt: clock(slot.entryAt), last: a.metrics.last, pnl: a.metrics.pnl, gainPct: a.metrics.gainPct, best: a.metrics.peak, worst: a.metrics.trough, givenBackPct: a.metrics.givebackPct, minutesIn: a.metrics.minutesIn, minutesToSquareOff: a.metrics.minutesToSquareOff },
@@ -712,20 +717,20 @@ class FlightDeck extends EventEmitter {
     try {
       const pos = { symbol: slot.symbol, side: slot.side, qty: slot.qty, avg: slot.avg, entryAt: slot.entryAt };
       const rec = this.levelsRecord();
-      const snapshot = {
+      const snapshot = /** @type {Stored} */ ({
         ...(await this._withEvidence(this._snapshot(slot), slot)),
         minutesLeftToSquareOff: map.minutesLeft,
         oneMinuteMoveRupees: map.sigma1,
-        levelMap: map.anchors.map((x) => ({ id: x.id, price: x.price, what: x.label, strength: x.strength, touchesToday: x.touches, awayPct: x.awayPct, touchOddsPct: x.touchPct, ...(x.held ? { heldPct: x.held.pct, heldOfTests: x.held.n, ...(x.held.money ? { afterCharges: x.held.money.text } : {}) } : {}) })),
+        levelMap: map.anchors.map((/** @type {Stored} */ x) => ({ id: x.id, price: x.price, what: x.label, strength: x.strength, touchesToday: x.touches, awayPct: x.awayPct, touchOddsPct: x.touchPct, ...(x.held ? { heldPct: x.held.pct, heldOfTests: x.held.n, ...(x.held.money ? { afterCharges: x.held.money.text } : {}) } : {}) })),
         // what the desk's other AI features have already found on this stock (paid for once, read by all)
         sessionIn5MinuteBars: { columns: ["time", "open", "high", "low", "close", "volume"], rows: fiveMinute(slot.ctx.bars).slice(-75).map((/** @type {Bar} */ b) => [clock(b.t), b.o, b.h, b.l, b.c, b.v]) },
         previousDays: { columns: ["date", "open", "high", "low", "close"], rows: slot.daily.filter((c) => c.t < istDate(now)).slice(-5).map((c) => [c.t, c.o, c.h, c.l, c.c]) },
         yourRecordOnThisDesk: rec.judged >= 5 ? { setsScored: rec.judged, firstTargetBeforeStopPct: rec.t1Pct, secondTargetPct: rec.t2Pct, stopCameFirst: rec.stoppedFirst } : null,
-      };
+      });
       delete snapshot.levels; // the map holds them, with ids
-      let r;
+      /** @type {Stored} */ let r;
       try {
-        r = await this.ai.exitAdvisor.research(snapshot);
+        r = /** @type {Stored} */ (await this.ai.exitAdvisor.research(/** @type {Parameters<typeof this.ai.exitAdvisor.research>[0]} */ (snapshot)));
       } catch (err) {
         throw new FlightError(err && err.message ? err.message : "The AI did not answer.", "ai_failed", 502);
       }
@@ -734,7 +739,7 @@ class FlightDeck extends EventEmitter {
       // the price has moved while the model was thinking: the check is made against the price now
       const a = slot.advice;
       const lastNow = slot.tick && num(slot.tick.last) ? slot.tick.last : a.metrics.last;
-      const v = verify(r, map, pos, { last: lastNow, coachStop: a.stop, unit: a.metrics.unit, costPct: breakEvenPct({ ...pos, exchange: slot.exchange, product: slot.product }) });
+      const v = /** @type {Verified} */ (/** @type {unknown} */ (verify(/** @type {Parameters<typeof verify>[0]} */ (r), /** @type {Parameters<typeof verify>[1]} */ (/** @type {unknown} */ (map)), pos, { last: lastNow, coachStop: a.stop, unit: a.metrics.unit, costPct: breakEvenPct({ ...pos, exchange: slot.exchange, product: slot.product }) })));
       const at = this.now();
       /** @type {Level} */ const set = { id: `${slot.id}-L${at}`, at, clock: clock(at), by: r.by, auto, why, last: r2(lastNow), confidence: r.confidence, outlook: r.outlook, summary: r.summary, targets: v.targets, stop: v.stop, reversal: v.reversal, rejected: v.rejected, checks: v.checks, failed: !v.targets.length, outcome: null };
       if (!this.slots.has(slot.key)) return set; // it was closed while the AI was thinking
@@ -752,7 +757,7 @@ class FlightDeck extends EventEmitter {
       // only levels that passed the desk's check are shared with the rest of the desk
       if (this.ai && this.ai.shared && !set.failed) {
         try {
-          this.ai.shared.publish({ feature: "exit-levels", symbol: slot.symbol, by: r.by, last: lastNow, summary: `${slot.side === "long" ? "Long" : "Short"} from ${rs(slot.avg)}: ${said}${v.stop ? `, stop ${rs(v.stop.price)}` : ""}. ${r.summary}`, tags: { outlook: r.outlook, confidence: r.confidence }, facts: { ...(v.targets[0] ? { target1: v.targets[0].level } : {}), ...(v.targets[1] ? { target2: v.targets[1].level } : {}), ...(v.stop ? { stop: v.stop.price } : {}) }, detail: { checked: `${v.checks.passed} of ${v.checks.asked} choices passed the desk's check`, turn: v.reversal ? { price: v.reversal.price, sign: v.reversal.sign } : null } });
+          this.ai.shared.publish(/** @type {Parameters<typeof this.ai.shared.publish>[0]} */ (/** @type {unknown} */ ({ feature: "exit-levels", symbol: slot.symbol, by: r.by, last: lastNow, summary: `${slot.side === "long" ? "Long" : "Short"} from ${rs(slot.avg)}: ${said}${v.stop ? `, stop ${rs(v.stop.price)}` : ""}. ${r.summary}`, tags: { outlook: r.outlook, confidence: r.confidence }, facts: { ...(v.targets[0] ? { target1: v.targets[0].level } : {}), ...(v.targets[1] ? { target2: v.targets[1].level } : {}), ...(v.stop ? { stop: v.stop.price } : {}) }, detail: { checked: `${v.checks.passed} of ${v.checks.asked} choices passed the desk's check`, turn: v.reversal ? { price: v.reversal.price, sign: v.reversal.sign } : null } })));
         } catch (_) {
           /* sharing never fails the research */
         }
@@ -790,7 +795,7 @@ class FlightDeck extends EventEmitter {
       }
       if (!Array.isArray(bars) || !bars.length) continue;
       for (const set of sets) {
-        const out = settle(set, { side: f.side, avg: f.avg }, bars);
+        const out = settle(/** @type {Parameters<typeof settle>[0]} */ (/** @type {unknown} */ (set)), { side: f.side, avg: f.avg }, bars);
         set.outcome = { ...out, t1Clock: out.t1At ? clock(out.t1At) : null, t2Clock: out.t2At ? clock(out.t2At) : null, stopClock: out.stopAt ? clock(out.stopAt) : null, settledAt: now };
         if (!known.has(set.id)) doc.rows.push({ id: set.id, date, symbol: f.symbol, side: f.side, by: set.by, t1: out.t1, t2: out.t2, stop: out.stop });
         done += 1;
@@ -847,7 +852,7 @@ class FlightDeck extends EventEmitter {
       other: this.other,
       landed: Object.values(rec.flights)
         .filter((f) => f.exitAt)
-        .sort((a, b) => b.exitAt - a.exitAt)
+        .sort((a, b) => /** @type {number} */ (b.exitAt) - /** @type {number} */ (a.exitAt))
         .map((f) => ({ id: f.id, symbol: f.symbol, side: f.side, qty: f.qty, avg: f.avg, exitAvg: f.exitAvg, pnl: f.pnl, entryClock: f.entryClock, exitClock: f.exitClock, peak: f.final ? f.final.peak : null, givebackPct: f.final ? f.final.givebackPct : null, finalState: f.final ? f.final.state : null, coachExit: (f.events.find((/** @type {EventT} */ e) => e.kind === "signal" && e.state === "exit-now") || null) })),
       market: { tide: this.mkt.tide, forecast: this.mkt.forecast, mood: this.mkt.mood, goal: typeof this.goal === "function" ? this.goal() : null },
       settings: this.settings(),
@@ -868,7 +873,7 @@ class FlightDeck extends EventEmitter {
       }
       if (this.dirty) this._save();
       // once the day is over, the day's sets of AI levels are scored on its 1-minute bars
-      if (now - (this._settleAt || 0) >= 10 * 60000 && this.rec && Object.values(this.rec.flights).some((f) => (f.levels || []).some((x) => !x.failed && !x.outcome))) {
+      if (now - (this._settleAt || 0) >= 10 * 60000 && this.rec && Object.values(this.rec.flights).some((f) => (f.levels || []).some((/** @type {Level} */ x) => !x.failed && !x.outcome))) {
         this._settleAt = now;
         await this.settleLevels(this.rec.date).catch(() => {});
       }
@@ -889,7 +894,7 @@ class FlightDeck extends EventEmitter {
       // no streamed tick lately (the stream is down, or the stock is quiet): look with a quote
       if (!live || now - slot.lookAt > 4000) {
         try {
-          const q = (await this.market.quotes([slot.symbol])).quotes[slot.symbol];
+          const q = /** @type {Quote | undefined} */ (/** @type {unknown} */ ((await this.market.quotes([slot.symbol])).quotes[slot.symbol]));
           if (q && num(q.last)) this._look(slot, q, { force: true });
         } catch (_) {
           /* the next round tries again */
@@ -946,21 +951,21 @@ module.exports = { FlightDeck, FlightError, COLS };
 /** @typedef {import("./types/market").DayBar} DayBar */
 /** @typedef {NonNullable<ReturnType<FlightDeck["_event"]>>} EventOut */
 /** @typedef {{ id: string, symbol: string, exchange: string, product: string, side: string, qty: number, avg: number, entryAt: number, entryClock: string, exitAt: number | null, exitClock: string | null, exitAvg: number | null, pnl: number | null, snaps: ((number | null)[])[], events: EventT[], ai: Ai[], levels: Level[], final: Final | null }} Flight */
-/** @typedef {{ at?: number, clock?: string, kind?: string, text: string, price?: number, state?: string, pressure?: number, level?: string }} EventT */
-/** @typedef {{ at: number, clock: string, action: string, exitPrice: number, stop: number, confidence: string, reason: string, watch: string, by: string, agrees: boolean, deskSaid: string, auto: boolean }} Ai */
-/** @typedef {{ id: string, at: number, clock: string, by: string, auto: boolean, why: string, last: number, confidence: string, outlook: string, summary: string, targets: Target[], stop: Stop, reversal: Reversal | null, rejected: { what: string, price: number, why: string }[], checks: { asked: number, passed: number, corrected: number }, failed: boolean, outcome: Outcome | null }} Level */
+/** @typedef {{ at?: number, clock?: string, kind?: string, text: string, price?: number | null, state?: string, pressure?: number, level?: string, qty?: number, avg?: number }} EventT */
+/** @typedef {{ at: number, clock: string, action: string, exitPrice: number | null, stop: number | null, confidence: string, reason: string, watch: string, by: string, agrees: boolean, deskSaid: string, auto: boolean }} Ai */
+/** @typedef {{ id: string, at: number, clock: string, by: string, auto: boolean, why: string, last: number, confidence: string, outlook: string, summary: string, targets: Target[], stop: Stop | null, reversal: Reversal | null, rejected: { what: string, price: number, why: string }[], checks: { asked: number, passed: number, corrected: number }, failed: boolean, outcome: Outcome | null }} Level */
 /** @typedef {{ anchor: string, label: string, level: number, price: number, strength: number, touches: number, held: LevelMapAnchorHeld | null, awayPct: number, gainPct: number, touchPct: number, reach: string, r: number, firstPct: number, why: string, status: string, reachedAt: number | null, n: number }} Target */
 /** @typedef {{ anchor: string, label: string, level: number, price: number, clamped: boolean, note: string, why: string, awayPct: number, touchPct: number, tight: boolean, status: string, hitAt: null }} Stop */
 /** @typedef {{ anchor?: string, label?: string, price?: number, sign?: string, p?: number, usual?: number }} Reversal */
 /** @typedef {{ t1: string, t1At: number, t2: number | null, t2At: null, stop: string, stopAt: number, judged: boolean, t1Clock: string, t2Clock: null, stopClock: string, settledAt: number }} Outcome */
-/** @typedef {{ state: string, pressure: number, peak: Peak, trough: Peak, givebackPct: number, minutesIn: number }} Final */
+/** @typedef {{ state: string | null, pressure: number | null, peak: Peak | null, trough: Peak | null, givebackPct: number | null, minutesIn: number }} Final */
 /** @typedef {{ price: number, at: number, clock: string, gainPct: number, pnl: number }} Peak */
-/** @typedef {{ trading: TradingService, market: MarketService, ai?: AiService | null, docs: FileDocs, notifier?: ({ send: (text: string, kind: string) => Promise<number> } | Notifier) | null, goal?: (() => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ key: string, id: string, token: number, exchange: string, symbol: string, side: string, qty: number, avg: number, entryAt: number, product: string, memory: Memory, ctx: Ctx, tick: Tick | null, advice: Advice | null, lookAt: number, snapAt: number, ai: Ai | null, aiAt: number, notifiedAt: number, flight: Flight, release: () => number, daily: DayBar[], dailyAt: number, map: LevelMapOut | null, levels: Level | null, levelsAt: number, levelsBusy: boolean, saidAt?: Record<string, number>, levelsTryAt?: number }} Slot */
+/** @typedef {{ trading: TradingService, market: MarketService, ai?: AiService | null, docs: FileDocs, notifier?: Sender | null, goal?: (() => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ key: string, id: string, token: number | null, exchange: string, symbol: string, side: string, qty: number, avg: number, entryAt: number, product: string, memory: Memory, ctx: Ctx, tick: Tick | null, advice: Advice | null, lookAt: number, snapAt: number, ai: Ai | null, aiAt: number, notifiedAt: number, flight: Flight, release: (() => void) | null, daily: DayBar[], dailyAt: number, map: LevelMapOut | null, levels: Level | null, levelsAt: number, levelsBusy: boolean, saidAt?: Record<string, number>, levelsTryAt?: number, evAt?: number, ev?: (EvRow & { got: number }) | null }} Slot */
 /** @typedef {{ peak: number, peakAt: number, trough: number, troughAt: number, trail: number | null, state: string, stateAt: number, seeded: boolean, trailKind?: string, why?: string }} Memory */
-/** @typedef {{ at: number, bars: Bar[], levels: { label: string, price: number }[], pulse: Pulse | null, news: null, liveCall: LiveCall | null, knowledge: Knowledge | null }} Ctx */
-/** @typedef {{ score?: number, lean?: string, call?: string, headline?: string, window?: { low: number, high: number }, low?: number, high?: number, available?: boolean }} Pulse */
-/** @typedef {{ side: string, active: boolean, headline: string, score: number }} LiveCall */
+/** @typedef {{ at: number, bars: Bar[], levels: { label: string, price: number }[], pulse: Pulse | null, news: News | null, liveCall: LiveCall | null, knowledge?: string[] | null }} Ctx */
+/** @typedef {{ score?: number, lean?: string, call?: string, headline?: string, window?: { low: number, high: number } | null, low?: number, high?: number, available?: boolean }} Pulse */
+/** @typedef {{ side: string | null, active: boolean, headline?: string, score?: number }} LiveCall */
 /** @typedef {{ vote?: number | null, cautions?: number, notes?: { id: string, topic: string, title: string, stance: string, side: string, text: string }[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx2, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge */
 /** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
 /** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
@@ -974,7 +979,18 @@ module.exports = { FlightDeck, FlightError, COLS };
 /** @typedef {{ exchange: string, symbol: string, product: string, token: number, quantity: number, average: number, last: number, pnl: number, sellPrice?: number, buyPrice?: number }} Shape */
 /** @typedef {{ kind: string, n: number, price: number, after: boolean }} Ch */
 /** @typedef {NonNullable<ReturnType<FlightDeck["_snapshot"]>>} SnapshotOut */
-/** @typedef {{ at: number, tide: Tide | null, forecast: ReplyForecast | DeskVerdictForecast | null, mood: null }} MktState */
+/** @typedef {{ at: number, tide: Tide | null, forecast: Stored | null, mood: Stored | null }} MktState */
 /** @typedef {{ score: number, label?: string, summary?: string, factors?: { name: string, reading: string, pts: number, max: number }[], live?: boolean }} Tide */
 /** @typedef {{ available: boolean, date: string, cols?: string[], flights?: Flight[], levelsRecord?: RecordOut, reason?: string }} DayResult */
-/** @typedef {{ key: string, symbol: string, exchange: string, product: string, side: string, qty: number, avg: number, entryAt: number, entryClock: string, advice: Advice, ai: Ai | null, at: number, path?: number[][], frames?: number[][], events?: EventOut[], levels?: Level | null, levelsBusy?: boolean, map?: { at: number, last: number, anchors: LevelMapAnchor[] }, news?: null, pulse?: Pulse | null, liveCall?: LiveCall | null }} ViewResult */
+/** @typedef {{ key: string, symbol: string, exchange: string, product: string, side: string, qty: number, avg: number, entryAt: number, entryClock: string, advice: Advice | null, ai: Ai | null, at: number, path?: number[][], frames?: (number | null)[][], events?: EventT[], levels?: Level | null, levelsBusy?: boolean, map?: { at: number, last: number, anchors: unknown[] } | null, news?: News | null, pulse?: Pulse | null, liveCall?: LiveCall | null }} ViewResult */
+/** @typedef {import("./types/records").Stored} Stored */
+/** @typedef {{ send: (text: string, kind: string) => Promise<unknown> }} Sender the phone (server/notify.js) */
+/** @typedef {{ against: boolean, text: string, lean: string, proven: boolean, available: boolean, tier?: string, p?: number, up?: number, down?: number }} EvRow */
+/** @typedef {{ forPositions: (list: { symbol: string, side: string }[]) => Promise<EvRow[]> }} EvidenceDesk server/evidence.js */
+/** @typedef {{ holdOf: (symbol: string, sources: string[], o: { at: number }) => unknown }} Learner server/learn.js */
+/** @typedef {{ symbol: string, exchange: string, product: string, quantity: number, average: number, last: number, pnl: number | null }} OtherRow */
+/** @typedef {{ date: string, cols?: string[], flights: Record<string, Flight> }} DayRecord */
+/** @typedef {{ token?: number, last: number, bid?: number | null, ask?: number | null, avgPrice?: number, volume?: number }} Quote a streamed tick or a quote */
+/** @typedef {MarketService & { social?: { forSymbol: (symbol: string, o: { hours: number }) => Stored | null, signal: () => Stored | null } | null }} Feeds */
+/** @typedef {{ sentiment: unknown, tone: unknown, high: unknown, mentions: unknown, title: unknown, at: unknown }} News */
+/** @typedef {{ targets: Target[], stop: Stop | null, reversal: Reversal | null, rejected: { what: string, price: number, why: string }[], checks: { asked: number, passed: number, corrected: number } }} Verified what trading/exitlevels.js verify() keeps of the AI's choices */

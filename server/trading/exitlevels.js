@@ -40,7 +40,7 @@ const { stepOf, onStep: onTick } = require("../market/ticks"); // a price that i
 const { num, r2, r1, istDate } = require("../figures");
 const finest = (/** @type {number} */ price, /** @type {Pos} */ pos) => Math.max(TICK, stepOf(price, pos)); // room beside a level: never under a real step, nor under 5 paise
 const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const str = (/** @type {string | null} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const str = (/** @type {string | null | undefined} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 
 // how much one source counts when levels are merged, and how it is named
 /** @type {Record<string, number>} */ const WEIGHT = { "day-high": 3, "day-low": 3, "prev-high": 3, "prev-low": 3, "prev-close": 2, vwap: 3, "n-day": 3, swing: 2, "opening-range": 2, pivot: 2, volume: 2, wall: 2, ladder: 2, open: 1, round: 1, pulse: 1, entry: 1, peak: 1, bollinger: 1 };
@@ -79,9 +79,9 @@ function touchOdds(/** @type {number} */ dist, /** @type {number} */ sigma1, /**
 }
 
 /** The chance of a touch before the square-off, %. @param m - { last, reach, sigma1, minutesLeft } */
-function oddsOf(/** @type {Shape} */ m, /** @type {number} */ price) {
+function oddsOf(/** @type {OddsInput} */ m, /** @type {number} */ price) {
   if (!(m.minutesLeft > 0)) return null;
-  return num(m.reach) ? WALL.touchPct(m.last, price, m.reach) : touchOdds(Math.abs(price - m.last), m.sigma1, m.minutesLeft);
+  return num(m.reach) ? WALL.touchPct(m.last, price, m.reach) : touchOdds(Math.abs(price - m.last), Number(m.sigma1 ?? NaN), m.minutesLeft);
 }
 
 /** A round-number step for a price: the "nice" number nearest to half a percent of it. */
@@ -100,7 +100,7 @@ function fiveMinute(/** @type {Bar[]} */ bars) {
       cur.h = Math.max(cur.h, b.h);
       cur.l = Math.min(cur.l, b.l);
       cur.c = b.c;
-      cur.v += num(b.v) ? b.v : 0;
+      cur.v = Number(cur.v) + (num(b.v) ? b.v : 0);
     } else out.push({ t: k, o: b.o, h: b.h, l: b.l, c: b.c, v: num(b.v) ? b.v : 0 });
   }
   return out;
@@ -240,7 +240,7 @@ function levelMap(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {
   const min = Math.floor(((now + IST) % 86400000) / 60000);
   const reach = today.length ? WALL.reachOf(daily, daily.length, today[0].o, min, { left: minutesLeft, date: new Date(now + IST).toISOString().slice(0, 10), high: Math.max(...today.map((b) => b.h)), low: Math.min(...today.map((b) => b.l)) }) : null;
   const odds = { last, reach, sigma1, minutesLeft };
-  let merged = groups.map((g) => {
+  /** @type {Anchor[]} */ let merged = groups.map((g) => {
     const best = g.items.slice().sort((a, b) => (WEIGHT[b.source] || 1) - (WEIGHT[a.source] || 1))[0];
     const sources = [...new Set(g.items.map((i) => i.source))];
     /** @type {string[]} */ const labels = [];
@@ -253,6 +253,7 @@ function levelMap(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {
     }
     const price = onTick(best.price, pos);
     return {
+      id: "", // given below, once the levels are in order
       price,
       label: labels.slice(0, 3).join(" + "),
       sources,
@@ -281,7 +282,7 @@ function levelMap(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {
  * @param opts - { last (now), coachStop, unit (the stock's own step, ₹), costPct = a round trip on ₹1 lakh (market/costs.js) }
  * Returns { targets, stop, reversal, rejected: [{ what, price, why }], checks: { asked, passed, corrected } }
  */
-function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /** @type {Pos} */ pos, /** @type {Opts2} */ opts = {}) {
+function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /** @type {Pos} */ pos, /** @type {VerifyOpts} */ opts = {}) {
   const s = pos.side === "short" ? -1 : 1;
   const last = num(opts.last) ? opts.last : map.last;
   const unit = num(opts.unit) && opts.unit > 0 ? opts.unit : last * 0.004;
@@ -290,11 +291,11 @@ function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /*
   /** @type {({ what: string, price: number | null, why: string })[]} */ const rejected = [];
   let asked = 0;
   let corrected = 0;
-  const find = (/** @type {{ anchor: string, price: number, why: string } | null} */ x, /** @type {string} */ what) => {
+  const find = (/** @type {Named | null | undefined} */ x, /** @type {string} */ what) => {
     asked += 1;
     const id = str(x && x.anchor, 8).toUpperCase();
     const a = byId.get(id);
-    const said = num(x && x.price) ? r2(x.price) : null;
+    const said = x && num(x.price) ? r2(x.price) : null;
     if (!a) {
       rejected.push({ what, price: said, why: id ? `“${id}” is not a level on the desk's map.` : "No level from the desk's map was named." });
       return null;
@@ -308,7 +309,7 @@ function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /*
   };
 
   /* ---- the stop first: the reward of a target is measured against it */
-  let stop = null;
+  /** @type {Stop | null} */ let stop = null;
   const coachStop = num(opts.coachStop) ? opts.coachStop : null;
   const wantsCoach = /^coach/i.test(str(answer && answer.stop && answer.stop.anchor, 12));
   const sa = wantsCoach ? null : find(answer && answer.stop, "stop");
@@ -336,9 +337,9 @@ function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /*
   }
 
   /* ---- the targets */
-  /** @type {Shape2[]} */ const targets = [];
+  /** @type {Target[]} */ const targets = [];
   /** @type {Set<string>} */ const seen = new Set();
-  for (const x of Array.isArray(answer && answer.targets) ? answer.targets.slice(0, 4) : []) {
+  for (const x of answer && Array.isArray(answer.targets) ? answer.targets.slice(0, 4) : []) {
     const a = find(x, "target");
     if (!a) continue;
     if (seen.has(a.id)) continue;
@@ -377,16 +378,16 @@ function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /*
       reachedAt: null,
     });
   }
-  targets.sort((/** @type {number} */ a, b) => s * (a.level - b.level));
+  targets.sort((a, b) => s * (a.level - b.level));
   targets.splice(2);
-  targets.forEach((/** @type {Shape2} */ t, /** @type {number} */ i) => (t.n = i + 1));
+  targets.forEach((t, i) => (t.n = i + 1));
 
   /* ---- where a turn is most likely before the target */
   let reversal = null;
   const ra = byId.get(str(answer && answer.reversal && answer.reversal.anchor, 8).toUpperCase());
-  if (ra) reversal = { anchor: ra.id, label: ra.label, price: ra.price, sign: str(answer.reversal.sign, 240) };
+  if (ra && answer.reversal) reversal = { anchor: ra.id, label: ra.label, price: ra.price, sign: str(answer.reversal.sign, 240) };
 
-  const stopPassed = Boolean(stop) && (stop.anchor === "coach" ? wantsCoach : !stop.clamped);
+  const stopPassed = stop && (stop.anchor === "coach" ? wantsCoach : !stop.clamped);
   const passed = targets.length + (stopPassed ? 1 : 0);
   return { targets, stop, reversal, rejected, checks: { asked, passed, corrected } };
 }
@@ -396,14 +397,13 @@ function verify(/** @type {Answer} */ answer, /** @type {LevelMapOut} */ map, /*
  * and low in a replay). Marks the set in place and returns what changed just now.
  * Returns [{ kind: "target" | "stop", n, price }]
  */
-function track(/** @type {{ targets: Shape2[], stop: Stop }} */ set, /** @type {Pos} */ pos, /** @type {{ last: number, high: number, low: number, now: number }} */ { last, high, low, now }) {
+function track(/** @type {{ targets: Target[], stop: Stop | null } | null} */ set, /** @type {Pos} */ pos, /** @type {{ last: number, high: number, low: number, now: number }} */ { last, high, low, now }) {
   if (!set) return [];
   const s = pos.side === "short" ? -1 : 1;
   const best = s > 0 ? (num(high) ? high : last) : num(low) ? low : last;
   const worst = s > 0 ? (num(low) ? low : last) : num(high) ? high : last;
   /** @type {OutRow[]} */ const out = [];
-  const stopLive = set.stop && set.stop.status === "open";
-  if (stopLive && num(worst) && s * (worst - set.stop.price) <= 0) {
+  if (set.stop && set.stop.status === "open" && num(worst) && s * (worst - set.stop.price) <= 0) {
     Object.assign(set.stop, { status: "hit", hitAt: now });
     out.push({ kind: "stop", n: 0, price: set.stop.price });
   }
@@ -413,7 +413,7 @@ function track(/** @type {{ targets: Shape2[], stop: Stop }} */ set, /** @type {
     // a target that comes after the stop (or in the same bar as it) does not count: the unkind reading
     const after = Boolean(set.stop && set.stop.status === "hit");
     Object.assign(t, { status: after ? "after-stop" : "reached", reachedAt: now });
-    out.push({ kind: "target", n: t.n, price: t.level, after });
+    out.push({ kind: "target", n: Number(t.n), price: t.level, after });
   }
   return out;
 }
@@ -424,9 +424,9 @@ function track(/** @type {{ targets: Shape2[], stop: Stop }} */ set, /** @type {
  * Returns { t1, t2, stop, judged } where t1 / t2 are "reached" | "stopped" | "neither" | null
  */
 function settle(/** @type {SetT} */ set, /** @type {{ side: string, avg: number }} */ pos, /** @type {Bar[]} */ bars) {
-  const copy = { targets: (set.targets || []).map((/** @type {Shape2} */ t) => ({ ...t })), stop: set.stop ? { ...set.stop } : null };
+  const copy = { targets: (set.targets || []).map((/** @type {Target} */ t) => ({ ...t })), stop: set.stop ? { ...set.stop } : null };
   for (const b of barsSince(bars, set.at)) track(copy, pos, { last: b.c, high: b.h, low: b.l, now: b.t + 60000 });
-  const word = (/** @type {Shape2 | null} */ t) => (!t ? null : t.status === "reached" ? "reached" : t.status === "after-stop" || (copy.stop && copy.stop.status === "hit") ? "stopped" : "neither");
+  const word = (/** @type {Target | null} */ t) => (!t ? null : t.status === "reached" ? "reached" : t.status === "after-stop" || (copy.stop && copy.stop.status === "hit") ? "stopped" : "neither");
   const t1 = copy.targets[0] || null;
   const t2 = copy.targets[1] || null;
   return {
@@ -473,16 +473,18 @@ module.exports = { levelMap, verify, track, settle, record, touchOdds, fiveMinut
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof levelMap>>["anchors"]>[number]} LevelMapAnchor */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof levelMap>>["anchors"]>[number]["held"]>} LevelMapAnchorHeld */
 /** @typedef {NonNullable<ReturnType<typeof levelMap>>} LevelMapOut */
-/** @typedef {{ symbol?: string, side: string, qty?: number, avg: number, entryAt?: number, product?: string }} Pos */
-/** @typedef {{ last: number, reach: number | null, sigma1: number, minutesLeft: number }} Shape */
-/** @typedef {{ now: number, cas?: boolean, last?: number, daily: DayBar[], ladder: { label: string, price: number }[], vwap: number | null, wall?: null, pulse: Pulse | null, peak?: number, learned?: (sources: string[]) => Result | null }} Opts */
+/** @typedef {{ symbol?: string, side: string, qty?: number, avg: number, entryAt?: number, product?: string, exchange?: string, index?: boolean }} Pos */
+/** @typedef {{ last: number, reach: number | null, sigma1: number | null, minutesLeft: number }} OddsInput */
+/** @typedef {{ now?: number, cas?: boolean, last?: number, daily?: DayBar[], ladder?: { label: string, price: number }[], vwap?: number | null, wall?: { price: number, side?: string, qty?: number } | null, pulse?: Pulse | null, peak?: number, learned?: (sources: string[]) => Result | null, squareOffAt?: number }} Opts */
 /** @typedef {{ score: number, lean: string, call: string, headline: string, window: { low: number, high: number } }} Pulse */
 /** @typedef {{ pct: number, n: number, scope: string, name: string, hour: null }} Result */
-/** @typedef {{ targets: { anchor: string, price: number, why: string }[], stop: { anchor: string, price: number, why: string }, reversal: { anchor: string, sign: string } | null, outlook: string, confidence: string, summary: string, by: string, cached: boolean }} Answer */
-/** @typedef {{ last: number, coachStop: number, unit: number, costPct: number }} Opts2 */
-/** @typedef {{ anchor?: string, label?: string, level: number, price?: number, strength?: number, touches?: number, held?: LevelMapAnchorHeld | null, awayPct?: number, gainPct?: number, touchPct?: number, reach?: string, r?: number, firstPct?: number, why?: string, status: string, reachedAt?: number | null, n?: number }} Shape2 */
-/** @typedef {{ price: number, status: string, hitAt?: number | null, anchor?: string, label?: string, level?: number, clamped?: boolean, note?: string, why?: string, awayPct?: number, touchPct?: number, tight?: boolean }} Stop */
-/** @typedef {{ id: string, at: number, clock: string, by: string, auto: boolean, why: string, last: number, confidence: string, outlook: string, summary: string, targets: Shape2[], stop: Stop, reversal: Reversal, rejected: { what: string, price: number, why: string }[], checks: { asked: number, passed: number, corrected: number }, failed: boolean, outcome: null }} SetT */
+/** @typedef {{ targets?: Named[], stop?: Named | null, reversal?: { anchor: string, sign: string } | null, outlook?: string, confidence?: string, summary?: string, by?: string, cached?: boolean }} Answer */
+/** @typedef {{ last?: number | null, coachStop?: number | null, unit?: number | null, costPct?: number | null }} VerifyOpts */
+/** @typedef {{ anchor?: string, label?: string, level: number, price?: number, strength?: number, touches?: number, held?: LevelMapAnchorHeld | null, awayPct?: number, gainPct?: number, touchPct?: number | null, reach?: string | null, r?: number | null, firstPct?: number | null, why?: string, status: string, reachedAt?: number | null, n?: number }} Target */
+/** @typedef {{ price: number, status?: string, hitAt?: number | null, anchor?: string, label?: string, level?: number, clamped?: boolean, note?: string, why?: string, awayPct?: number, touchPct?: number | null, tight?: boolean }} Stop */
+/** @typedef {{ id: string, at: number, clock: string, by: string, auto: boolean, why: string, last: number, confidence: string, outlook: string, summary: string, targets: Target[], stop: Stop | null, reversal: Reversal | null, rejected: { what: string, price: number | null, why: string }[], checks: { asked: number, passed: number, corrected: number }, failed: boolean, outcome: null }} SetT */
 /** @typedef {{ anchor: string, label: string, price: number, sign: string }} Reversal */
 /** @typedef {{ kind: string, n: number, price: number, after?: boolean }} OutRow */
 /** @typedef {NonNullable<ReturnType<typeof record>>} RecordOut */
+/** @typedef {{ id: string, price: number, label: string, sources: string[], strength: number, side: string, awayPct: number, touches: number, touchPct: number | null, held: Result | null }} Anchor */
+/** @typedef {{ anchor: string, price?: number | null, why?: string }} Named */

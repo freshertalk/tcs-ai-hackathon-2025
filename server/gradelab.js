@@ -100,7 +100,7 @@ class GradeLab {
   }
   /**
    * The record in short, for a page: nothing of an account is in it.
-   * @returns {Rec}
+   * @returns {ViewOut}
    */
   view() {
     const r = this._rec();
@@ -115,7 +115,7 @@ class GradeLab {
       trial: r.trial,
       race: r.race ? { available: r.race.available, days: r.race.days, offBy: r.race.offBy } : null,
       setups: r.setups || [],
-      ideas: r.ideas.map((/** @type {NightIdea | RecIdea} */ i) => ({ id: i.id, text: G.sayIdea(i), expect: i.expect, by: i.by, from: i.from, state: i.state, days: i.days || 0, need: G.RULE.ideaDays, effect: i.effect === undefined ? null : i.effect, t: i.t === undefined ? null : i.t, why: i.why, note: i.note || "" })),
+      ideas: r.ideas.map((/** @type {Idea} */ i) => ({ id: i.id, text: G.sayIdea(i), expect: i.expect, by: i.by, from: i.from, state: i.state, days: i.days || 0, need: G.RULE.ideaDays, effect: i.effect === undefined ? null : i.effect, t: i.t === undefined ? null : i.t, why: i.why, note: i.note || "" })),
       log: (r.log || []).slice(0, 12),
       askedAt: r.askedAt || null,
     };
@@ -128,7 +128,7 @@ class GradeLab {
   }
 
   /** The night's work. @param rows gradelearn rowsOf over every stock  @param race race.js score(…) or null */
-  async night(/** @type {{ rows: Bands[], race?: ScoreOut | null }} */ { rows, race = null }) {
+  async night(/** @type {{ rows: Rows, race?: Score | null }} */ { rows, race = null }) {
     const was = this._rec();
     const dates = [...new Set(rows.map((r) => r.date))].sort();
     const at = new Date(this.now()).toISOString();
@@ -197,33 +197,34 @@ class GradeLab {
       measured: { sessions: r.sessions, trades: r.trades, averageByBand: r.bands },
       checks: r.checks,
       setups: (r.setups || []).map((/** @type {SetupsOfRow} */ s) => ({ name: s.name, trades: s.n, targetReachedPct: s.hitPct, byChancePct: s.usualPct, avgPct: s.netPct })),
-      onTrial: r.ideas.filter((/** @type {JudgeIdeaOut | NightIdea} */ i) => i.state !== "dropped").map((/** @type {JudgeIdeaOut | NightIdea} */ i) => G.sayIdea(i)),
-      failed: r.ideas.filter((/** @type {JudgeIdeaOut | NightIdea} */ i) => i.state === "dropped").map((/** @type {number} */ i) => G.sayIdea(i)),
+      onTrial: r.ideas.filter((/** @type {Idea} */ i) => i.state !== "dropped").map((/** @type {Idea} */ i) => G.sayIdea(i)),
+      failed: r.ideas.filter((/** @type {Idea} */ i) => i.state === "dropped").map((/** @type {Idea} */ i) => G.sayIdea(i)),
     };
     const t0 = this.now();
+    /** @type {Answer | null} */
     let a = null;
     try {
       const ask = this.askWith || require("./ai/mixture").askOne;
-      const run = () => ask(this.ai, models, { system: SYSTEM, user: `The desk's measurements, as JSON:\n${JSON.stringify(brief)}\n\nWhich ideas are worth a test?`, schema: SCHEMA, maxTokens: 1500, effort: "medium", timeoutSec: 90, fresh: true });
-      a = await (this.ai.guard ? this.ai.guard.run({ need: true, route: "the nightly research" }, run) : run());
+      const run = () => ask(/** @type {AiService} */ (this.ai), models, /** @type {Parameters<typeof ask>[2]} */ (/** @type {unknown} */ ({ system: SYSTEM, user: `The desk's measurements, as JSON:\n${JSON.stringify(brief)}\n\nWhich ideas are worth a test?`, schema: SCHEMA, maxTokens: 1500, effort: "medium", timeoutSec: 90, fresh: true })));
+      a = /** @type {Answer} */ (await (this.ai.guard ? this.ai.guard.run({ need: true, route: "the nightly research" }, run) : run()));
     } catch (err) {
       this.log.error(`[gradelab] the AI could not be asked: ${err && err.message ? err.message : err}`);
     } finally {
       this.gate.end();
     }
-    const spec = (a && a.spec) || {};
+    const spec = /** @type {NonNullable<Answer["spec"]>} */ ((a && a.spec) || {});
     const ok = Boolean(a && a.data && Array.isArray(a.data.ideas));
-    this.gate.note({ kind: "research", symbol: "", why: need.why, auto: true, provider: spec.provider, model: spec.model, name: spec.name, usage: (a && a.usage) || {}, ms: this.now() - t0, ok, error: ok ? "" : "no usable answer" });
+    this.gate.note({ kind: "research", symbol: "", why: need.why, auto: true, provider: /** @type {string} */ (spec.provider), model: /** @type {string} */ (spec.model), name: spec.name, usage: /** @type {Answer["usage"]} */ ((a && a.usage) || {}), ms: this.now() - t0, ok, error: ok ? "" : "no usable answer" });
     const now = this._rec(); // read again: the answer took its time
     /** @type {Idea[]} */ const kept = [];
-    for (const x of ok ? a.data.ideas : []) {
+    for (const x of ok ? /** @type {Answer} */ (a).data.ideas : []) {
       const i = G.cleanIdea(x);
-      if (!i || kept.length >= need.free || [...now.ideas, ...kept].some((o) => o.id === i.id)) continue;
+      if (!i || kept.length >= /** @type {number} */ (need.free) || [...now.ideas, ...kept].some((o) => o.id === i.id)) continue;
       kept.push({ ...i, by: "AI", state: "trial", from: now.night > dateOf(this.now()) ? now.night : dateOf(this.now()), days: 0 });
     }
     const at = new Date(this.now()).toISOString();
     this._write({ ...now, askedAt: at, askedNight: now.night, ideas: [...now.ideas, ...kept], log: [...kept.map((/** @type {Idea} */ i) => ({ at, night: now.night, text: `New on trial, from the AI: ${G.sayIdea(i)}.` })), ...(now.log || [])].slice(0, KEEP_LOG) });
-    if (ok) this.log.log(`[gradelab] the AI proposed ${a.data.ideas.length} idea(s); ${kept.length} on trial from tomorrow`);
+    if (ok) this.log.log(`[gradelab] the AI proposed ${/** @type {Answer} */ (a).data.ideas.length} idea(s); ${kept.length} on trial from tomorrow`);
     return kept;
   }
 }
@@ -234,23 +235,14 @@ module.exports = { GradeLab, DOC, SCHEMA };
 /** @typedef {InstanceType<typeof import("./ai/need").NeedGate>} NeedGate */
 /** @typedef {InstanceType<typeof import("./ai/service").AiService>} AiService */
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
-/** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
 /** @typedef {import("./market/gradelearn").JudgeIdeaOut} JudgeIdeaOut */
 /** @typedef {import("./market/gradelearn").SetupsOfRow} SetupsOfRow */
-/** @typedef {import("./market/race").ScoreOut} ScoreOut */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs: FileDocs, ai?: AiService | null, gate?: NeedGate | null, ask?: number | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ version?: string, at?: string, ideas?: Idea[], log?: { at: string, night: string, text: string }[], night?: string, sessions?: number, trades?: number, checks?: Check[] | Checks, trial?: Trial, race?: Race | null, setups?: Setup[], bands?: Bands, askedAt?: string | null, askedNight?: string, available?: boolean }} Rec */
-/** @typedef {{ id: string, fact?: string, op?: string, value?: number, side?: string | null, expect: string, why: string, by: string, state: string, from: string, days: number, effect?: number | null, t?: number | null, met?: number, text?: string, need?: number, note?: string }} Idea */
-/** @typedef {{ id: string, name: string, effect: number | null, t: number | null, mult: number, word: string }} Check */
-/** @typedef {{ market: MarketService, daily: Market, volume: Market, room: Market, time: Market }} Checks */
-/** @typedef {{ slope: number | null, t: number | null, n: number, days: number, mult: number }} Market */
-/** @typedef {{ use: boolean, days: number, need: number, chosen: number, learned: number, lead: number, t: number }} Trial */
-/** @typedef {{ version: string, available: boolean, days: number, n: number, reason: string }} Race */
-/** @typedef {{ id: string, name: string, n: number, days: number, hitPct: number, usualPct: number, t: number, netPct: number, word: string }} Setup */
-/** @typedef {{ pace: number | PaceRow[], used: number | PaceRow[], min: number | PaceRow[], gap: number | PaceRow[], own: number | PaceRow[], vwap: number | PaceRow[], width: number | PaceRow[], range: number | PaceRow[], date?: string, id?: string, side?: string, net?: number, hit?: number, said?: number | null, mkt?: number | null, daily?: number }} Bands */
-/** @typedef {{ from: number | null, to: number | null, trades: number, avgPct: number | null }} PaceRow */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<GradeLab["night"]>>>["ideas"]>[number]} NightIdea */
-/** @typedef {NonNullable<NonNullable<ReturnType<GradeLab["_rec"]>>["ideas"]>[number]} RecIdea */
+/** @typedef {{ docs: FileDocs, ai?: AiService | null, gate?: NeedGate | null, ask?: typeof import("./ai/mixture").askOne | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ version?: string, at?: string | null, ideas: Idea[], log: { at: string, night: string, text: string }[], night?: string, sessions?: number, trades?: number, checks?: ReturnType<typeof G.learnWeights>, trial?: ReturnType<typeof G.trial>, race?: Score | null, setups?: ReturnType<typeof G.setupsOf>, bands?: ReturnType<typeof G.bandsOf>, askedAt?: string | null, askedNight?: string }} Rec */
+/** @typedef {Parameters<typeof G.judgeIdea>[0] & { id: string, expect: string, why: string, by: string, state: string, from: string, days: number }} Idea */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<GradeLab["night"]>>>["log"]>[number]} NightLogRow */
-/** @typedef {NonNullable<ReturnType<GradeLab["view"]>>} ViewOut */
+/** @typedef {{ available: boolean, at?: string, sessions?: number, trades?: number, checks?: object[], trial?: Rec["trial"], race?: object | null, setups?: Rec["setups"], ideas?: object[], log?: Rec["log"], askedAt?: string | null }} ViewOut */
+/** @typedef {Parameters<typeof G.learnWeights>[0]} Rows */
+/** @typedef {NonNullable<ReturnType<typeof RACE.score>>} Score */
+/** @typedef {{ data?: any, spec?: { provider?: string, model?: string, name?: string }, usage?: { input: number, output: number, cacheRead: number } }} Answer `data`: the AI's own JSON */

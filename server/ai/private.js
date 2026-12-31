@@ -34,12 +34,12 @@ function unitOf(/** @type {{ avgLoss?: number | null, capital?: number | null, a
   return null;
 }
 /** One amount in the unit, as text that says what it is: "-2.4R", "1.3% of capital". Without a unit only its direction is said. */
-const inUnit = (/** @type {number} */ x, /** @type {UnitOfOut} */ unit) => (unit ? `${r2(x / unit.per)}${unit.as}` : x > 0 ? "a gain" : x < 0 ? "a loss" : "nothing");
+const inUnit = (/** @type {number} */ x, /** @type {Unit | null | undefined} */ unit) => (unit ? `${r2(x / unit.per)}${unit.as}` : x > 0 ? "a gain" : x < 0 ? "a loss" : "nothing");
 
 /**
  * A sentence with its rupee amounts in the unit. A figure close to one of `prices` is a price of the market and stays.
  * @param {string | undefined} text
- * @param {UnitOfOut | null} unit
+ * @param {Unit | null} unit
  * @param {(number | undefined)[]} [prices]
  */
 function words(text, unit, prices = []) {
@@ -47,7 +47,7 @@ function words(text, unit, prices = []) {
     .replace(/([+\-−]?)(?:₹|\bRs\.?)\s?([\-−]?[\d,]*\d(?:\.\d+)?)(\s?(?:lakh|crore|cr|k)\b)?/gi, (all, sign, digits, big) => {
       const x =
         Number(digits.replace(/,/g, "").replace("−", "-")) *
-        ({ k: 1e3, lakh: 1e5, cr: 1e7, crore: 1e7 }[
+        (/** @type {Record<string, number>} */ ({ k: 1e3, lakh: 1e5, cr: 1e7, crore: 1e7 })[
           String(big || "")
             .trim()
             .toLowerCase()
@@ -67,16 +67,17 @@ function words(text, unit, prices = []) {
  *               all: every plain number in it is an amount, keep: Set of keys that are prices here although their name is in the list }
  */
 /**
- * @param {string | boolean | (string | XRow)[] | Record<string, string | number | boolean | (string | XRow)[] | Record<string, string | number | XRow[] | Shape> | null | undefined> | null} [data]
+ * @param {any} [data]
  * @param {Opts} [opts]
  * @param {string} [key]
+ * @returns {any}
  */
 function masked(data, opts = {}, key = "") {
   const { unit = null, prices = [], all = false, keep = null } = opts;
   if (typeof data === "string") return words(data, unit, prices);
   if (Array.isArray(data)) return data.map((x) => masked(x, opts, key));
   if (!data || typeof data !== "object") return data;
-  /** @type {Record<string, string | number | boolean | XRow[] | Record<string, string | number | object[] | Shape>>} */ const out = {};
+  /** @type {Record<string, unknown>} */ const out = {};
   for (const [k, v] of Object.entries(data)) {
     // the market's own order book is not the trader's money
     if (k === "orderBook") {
@@ -92,7 +93,7 @@ function masked(data, opts = {}, key = "") {
 }
 
 /** The capital an account works with: what is free and what is in use. @param equity Zerodha's equity segment ({ net, used }) */
-function capitalOf(/** @type {{ net: number, used: { debits: number } | null }} */ equity) {
+function capitalOf(/** @type {{ net?: unknown, used?: any } | null | undefined} */ equity) {
   if (!equity || !num(equity.net)) return null;
   const used = equity.used && num(equity.used.debits) ? equity.used.debits : num(equity.used) ? equity.used : 0;
   const c = equity.net + Math.max(0, used);
@@ -101,10 +102,10 @@ function capitalOf(/** @type {{ net: number, used: { debits: number } | null }} 
 const shareOf = (/** @type {number | null} */ x, /** @type {number | null} */ capital) => (num(x) && num(capital) && capital > 0 ? `${Math.round((x / capital) * 100)}% of capital` : undefined);
 
 /** A position (or a holding) as an AI company sees it. @param p - { quantity|qty, average|avg, last, side?, multiplier? } */
-function positionView(/** @type {Shape2} */ p, /** @type {{ capital?: number | null }} */ { capital = null } = {}) {
+function positionView(/** @type {Held} */ p, /** @type {{ capital?: number | null }} */ { capital = null } = {}) {
   const qty = num(p.quantity) ? p.quantity : p.qty;
   const average = num(p.average) ? p.average : p.avg;
-  const short = p.side ? p.side === "short" : qty < 0;
+  const short = p.side ? p.side === "short" : /** @type {number} */ (qty) < 0;
   const size = num(qty) && num(p.last) ? Math.abs(qty) * p.last * (p.multiplier || 1) : null;
   return {
     side: qty === 0 ? "closed" : short ? "short" : "long",
@@ -117,9 +118,9 @@ function positionView(/** @type {Shape2} */ p, /** @type {{ capital?: number | n
 
 /**
  * The daily goal (trading/discipline.js) in shares of the morning's margin.
- * @returns {GoalViewResult}
+ * @returns {any}
  */
-function goalView(/** @type {Shape3} */ g) {
+function goalView(/** @type {any} */ g) {
   if (!g || !g.available || !num(g.base)) return g ? { enabled: g.enabled, available: false, reason: g.reason } : g;
   const unit = { per: g.base / 100, as: "% of capital" };
   const pct = /** @param {number} [x] */ (x) => (num(x) ? r2(x / unit.per) : null);
@@ -139,14 +140,14 @@ function goalView(/** @type {Shape3} */ g) {
     gaveBackPct: g.gaveBackPct,
     progressPct: g.progressPct,
     openPositions: g.open,
-    givingBack: (g.positions || []).map((p) => ({ symbol: p.symbol, side: p.side, keepPrice: p.keepPrice })),
-    events: (g.events || []).slice(0, 4).map((e) => ({
+    givingBack: (g.positions || []).map((/** @type {Kept} */ p) => ({ symbol: p.symbol, side: p.side, keepPrice: p.keepPrice })),
+    events: (g.events || []).slice(0, 4).map((/** @type {{ at: unknown, title: unknown, text: string }} */ e) => ({
       at: e.at,
       title: e.title,
       text: words(
         e.text,
         unit,
-        (g.positions || []).map((p) => p.keepPrice)
+        (g.positions || []).map((/** @type {Kept} */ p) => p.keepPrice)
       ),
     })),
   };
@@ -154,9 +155,9 @@ function goalView(/** @type {Shape3} */ g) {
 
 /**
  * What the flight deck says about one position (flight.js _snapshot): the position and the coach's sentences without rupees of gain.
- * @returns {SnapshotViewResult}
+ * @returns {any}
  */
-function snapshotView(/** @type {Shape4} */ s) {
+function snapshotView(/** @type {any} */ s) {
   if (!s || !s.position) return s;
   const p = s.position;
   const unit = num(p.quantity) && num(p.average) && p.quantity !== 0 ? { per: (Math.abs(p.quantity) * p.average) / 100, as: "% of the position" } : null;
@@ -166,9 +167,9 @@ function snapshotView(/** @type {Shape4} */ s) {
 
 /**
  * One position with the exit coach's reading (desk-readers.js readingOf, or the flight deck's snapshot.position).
- * @returns {Shape2}
+ * @returns {any}
  */
-function readingView(/** @type {Shape2} */ r, /** @type {{ capital?: number }} */ opts = {}) {
+function readingView(/** @type {any} */ r, /** @type {{ capital?: number }} */ opts = {}) {
   if (!r || typeof r !== "object") return r;
   const n = r.numbers || r;
   const average = num(r.average) ? r.average : r.avg;
@@ -190,18 +191,18 @@ const spoken = (/** @type {string} */ text) =>
     .replace(/\b\d[\d,]*\s+(shares?|qty)\b/gi, "a number of shares");
 
 /** Everything TradeAI has read, with the trader's own parts as shares: what is sent to the model. The desk's own answers keep the rupees. */
-function outsideView(/** @type {Data} */ data) {
+function outsideView(/** @type {any} */ data) {
   const g = data.goal && num(data.goal.base) ? data.goal.base : null;
   const f = data.funds && num(data.funds.available) ? capitalOf({ net: data.funds.available, used: data.funds.used }) : null;
   const capital = f || g;
   const unit = unitOf({ capital });
-  /** @type {Record<string, string | OutRow[] | Record<string, string | number | boolean | (string | SnapshotLevel)[] | Record<string, string | number | boolean | object[] | object | null | undefined> | null | undefined>>} */ const out = {};
+  /** @type {Record<string, unknown>} */ const out = {};
   for (const [k, v] of Object.entries(data)) {
-    if (k === "positions" && Array.isArray(v)) out[k] = v.map((p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, ...positionView(p, { capital }) }));
-    else if (k === "orders" && Array.isArray(v)) out[k] = v.map((o) => masked(o, { unit }));
+    if (k === "positions" && Array.isArray(v)) out[k] = v.map((/** @type {Held} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, ...positionView(p, { capital }) }));
+    else if (k === "orders" && Array.isArray(v)) out[k] = v.map((/** @type {unknown} */ o) => masked(o, { unit }));
     else if (k === "goal") out[k] = goalView(v);
     else if (k === "funds" || k === "dayCharges" || k === "pnl") out[k] = masked(v, { unit, all: k !== "pnl" });
-    else if (/^position(_|$)/.test(k)) out[k] = Array.isArray(v) ? v.map((x) => readingView(x, { capital })) : readingView(v, { capital });
+    else if (/^position(_|$)/.test(k)) out[k] = Array.isArray(v) ? v.map((/** @type {unknown} */ x) => readingView(x, { capital })) : readingView(v, { capital });
     else if (/^(lab|autopilot)/.test(k)) out[k] = masked(v, { unit });
     else out[k] = v;
   }
@@ -209,11 +210,11 @@ function outsideView(/** @type {Data} */ data) {
 }
 
 /** The figures of a page for its AI review (page-review.js). Only two pages hold the trader's own money: Positions and the Calendar. */
-function accountView(/** @type {string} */ page, /** @type {FiguresOut | FiguresOfOut} */ f) {
+function accountView(/** @type {string} */ page, /** @type {any} */ f) {
   if (page === "positions") {
     const free = f.funds && num(f.funds.available) ? f.funds.available : null;
     const capital = free === null ? null : capitalOf({ net: free, used: f.funds.used });
-    const row = (/** @type {AccountFiguresPosition} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, close: p.close, dayChangePct: p.dayChangePct, ...positionView(p, { capital }) });
+    const row = (/** @type {Held} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, close: p.close, dayChangePct: p.dayChangePct, ...positionView(p, { capital }) });
     return {
       ...f,
       positions: (f.positions || []).map(row),
@@ -225,7 +226,7 @@ function accountView(/** @type {string} */ page, /** @type {FiguresOut | Figures
   }
   if (page === "calendar" && f.yourResultsByKindOfDay) {
     const s = f.yourResultsByKindOfDay;
-    const rows = Object.values(s.byType || {}).filter((g) => g && g.trades > 0);
+    const rows = Object.values(/** @type {Record<string, { trades: number, net?: number }>} */ (s.byType || {})).filter((g) => g && g.trades > 0);
     const trades = rows.reduce((a, g) => a + g.trades, 0);
     const unit = unitOf({ avgResult: trades ? rows.reduce((a, g) => a + Math.abs(g.net || 0), 0) / trades : null });
     return { ...f, moneyUnit: unit ? unit.what : "not known", yourResultsByKindOfDay: masked(s, { unit }) };
@@ -234,7 +235,8 @@ function accountView(/** @type {string} */ page, /** @type {FiguresOut | Figures
 }
 
 /** An answer's R (or W) figures with their rupees beside them, for the trader's own page: "lost 2.4R" → "lost 2.4R (₹2,400)". */
-function withRupees(/** @type {string | number | string[] | Answer} */ answer, /** @type {UnitOfOut} */ unit) {
+/** @returns {any} */
+function withRupees(/** @type {any} */ answer, /** @type {UnitOfOut | null} */ unit) {
   if (!unit || !/^[RW]$/.test(unit.as)) return answer;
   const re = new RegExp(`([+\\-−]?)(\\d+(?:\\.\\d+)?)\\s?${unit.as}\\b`, "g");
   const one = (/** @type {string} */ s) => s.replace(re, (all, sign, n) => `${all} (${sign}₹${Math.round(Number(n) * unit.per).toLocaleString("en-IN")})`);
@@ -245,42 +247,15 @@ function withRupees(/** @type {string | number | string[] | Answer} */ answer, /
 }
 
 /** For the trader's page: what the R of a review stands for, when the review uses it. */
-const unitNote = (/** @type {UnitOfOut} */ unit, /** @type {Answer} */ answer) => (unit && /^[RW]$/.test(unit.as) && new RegExp(`\\d${unit.as}\\b`).test(JSON.stringify(answer || "")) ? `1${unit.as} here is ${unit.what.replace(/^1[RW] is /, "").replace("the trader's", "your")} (₹${Math.round(unit.per).toLocaleString("en-IN")}).` : "");
+const unitNote = (/** @type {UnitOfOut | null} */ unit, /** @type {any} */ answer) => (unit && /^[RW]$/.test(unit.as) && new RegExp(`\\d${unit.as}\\b`).test(JSON.stringify(answer || "")) ? `1${unit.as} here is ${unit.what.replace(/^1[RW] is /, "").replace("the trader's", "your")} (₹${Math.round(unit.per).toLocaleString("en-IN")}).` : "");
 
 const PRIVATE_NOTE = "The trader's own money is given as shares of capital, percentages or R, never in rupees or numbers of shares. Speak of it in the same way, and never guess a rupee amount or a quantity.";
 
 module.exports = { unitOf, words, masked, capitalOf, positionView, snapshotView, outsideView, accountView, spoken, withRupees, unitNote, PRIVATE_NOTE };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
-/** @typedef {import("../academy/curriculum").ChScenario} ChScenario */
-/** @typedef {import("../callcard").LiveRow} LiveRow */
-/** @typedef {import("../callcard").LiveTrendRow} LiveTrendRow */
-/** @typedef {import("../chattrade/validate").MisPosition} MisPosition */
-/** @typedef {import("../expense-review").FiguresOfOut} FiguresOfOut */
-/** @typedef {import("../page-review").AccountFiguresPosition} AccountFiguresPosition */
-/** @typedef {import("../page-review").FiguresOut} FiguresOut */
-/** @typedef {import("../setup").BriefOut} BriefOut */
-/** @typedef {import("../trading/livebook").PricedRow} PricedRow */
-/** @typedef {import("./tradeai").GatherDataPlan} GatherDataPlan */
-/** @typedef {import("./tradeai").SnapshotLevel} SnapshotLevel */
-/** @typedef {import("./tradeai").SnapshotOut} SnapshotOut */
-/** @typedef {{ day?: string, trades?: number, wins?: number, days?: number, net?: string | number, perTrade?: string | number, winPct?: number, hour?: number, qty?: number, t?: number | null, key?: string, winRate?: number, avg?: string | number, left?: string | number, symbol?: string, entryAvg?: number, exitAvg?: number, pnl?: number, charges?: number, title?: string, detail?: string, atStake?: number, habit?: string, inRange?: number, everInRecord?: number, lastDate?: string, netOfThoseTrades?: string | number, cost?: string | number, repeating?: boolean, rule?: string, outcome?: string, capture?: number, kind?: string, date?: string, weekday?: string, events?: string[], booked?: string | number, peakOnOffer?: string | number, leftOnTable?: string | number, leastLossOnOffer?: string | number | null, lossBeyondLeast?: string | number, capturePct?: number | null, bestTrade?: { peak: string | number, peakAt: string, booked: string | number, bookedAt: string } | null, habits?: string[] }} XRow */
-/** @typedef {{ trades?: number, wins?: number, days?: number, net?: string | number, perTrade?: string | number, winPct?: number, price?: number, pnl?: string | number, gainPct?: number, winRate?: number, greenDays?: number, dayWinRate?: number, avgWin?: string | number, avgLoss?: string | number, profitFactor?: number, expectancy?: string | number, tradesPerDay?: number, holdWin?: number, holdLoss?: number, bestStreak?: number, worstStreak?: number, drawdown?: string | number }} Shape */
 /** @typedef {NonNullable<ReturnType<typeof unitOf>>} UnitOfOut */
-/** @typedef {{ unit?: UnitOfOut | null, prices?: (number | undefined)[], keep?: Set<string>, all?: boolean }} Opts */
-/** @typedef {{ symbol: string, side?: string, last?: number, exchange?: string, product?: string, quantity?: number, average?: number, close?: null, pnl?: string | number, m2m?: number | null, open?: boolean, squareOff?: number | null, qty?: number, avg?: number, coach?: { headline: string }, numbers?: Numbers, gainPct?: number, best?: string | number, worst?: string | number, size?: string }} Shape2 */
-/** @typedef {{ last: number, pnl: string | number, best: { price: number, pnl: string | number, gainPct: number } }} Numbers */
-/** @typedef {{ enabled: boolean, available: boolean, base: number, pnl: number, peak: number, target: number, stop: number, text: string, positions: (PricedRow | MisPosition)[], events: string[] }} Shape3 */
-/** @typedef {{ position: { symbol: string, side: string, last: number }, deskExitCoach: { stop: number }, levels: unknown[] }} Shape4 */
-/** @typedef {{ asOf: string, plan: GatherDataPlan, setup?: BriefOut, market?: MarketService, card_SBIN?: { card: Card, live: Live }, stock_SBIN?: SnapshotOut, knowledge?: string, autopilot_SBIN?: Autopilot_SBIN }} Data */
-/** @typedef {{ symbol: string, version?: string, available: boolean, reason?: string, horizons: Horizon[], price?: number, trend?: { available: boolean }, levels?: Levels, range?: { available: boolean } }} Card */
-/** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string }} Horizon */
-/** @typedef {{ available: boolean, price: number, resistances: Resistance[], supports: Resistance[] }} Levels */
-/** @typedef {{ price: number, names: string[], awayPct: number, proven: boolean, holdPct: number, tests: number }} Resistance */
-/** @typedef {{ rows: LiveRow[], trend?: LiveTrendRow[], from?: string | null }} Live */
-/** @typedef {{ available: boolean, symbol: string, lean: { call: string }, scenarios: ChScenario[] }} Autopilot_SBIN */
-/** @typedef {{ positions?: (PricedRow | MisPosition)[], overall?: string, headline?: string, why_today?: string, what_worked?: unknown[], what_hurt?: unknown[], advice?: unknown[], tomorrow?: string[], caveat?: string, summary?: string, repeating?: unknown[], keep?: unknown[], rules?: unknown[], events?: string, timing?: string, next?: unknown[] }} Answer */
-/** @typedef {{ symbol: string, exchange: string, product: string, side: string, average: number, last: number, gainPct: number, size: string }} OutRow */
-/** @typedef {{ enabled: boolean, available: boolean, state: undefined, title: undefined, text: string, action: string, todayPct: number, bestPct: number, worstPct: number | null, targetPct: number, stopPct: number, keepAtLeastPct: null, gaveBackPct: undefined, progressPct: undefined, openPositions: undefined, givingBack: unknown[], events: string[], reason?: undefined }} GoalViewResult */
-/** @typedef {{ position: Shape2, deskExitCoach?: { stop: number }, levels?: unknown[], tape?: { vwap: number } }} SnapshotViewResult */
+/** The same where nothing says what the unit stands for. @typedef {{ per: number, as: string, what?: string }} Unit */
+/** @typedef {{ unit?: Unit | null, prices?: (number | undefined)[], keep?: Set<string> | null, all?: boolean }} Opts */
+/** A position or a holding, by either of the names the desk uses. @typedef {{ symbol?: string, exchange?: string, product?: string, side?: string, close?: unknown, dayChangePct?: unknown, quantity?: number, qty?: number, average?: number, avg?: number, last?: number, multiplier?: number }} Held */
+/** A position the daily goal watches. @typedef {{ symbol: string, side: string, keepPrice?: number }} Kept */

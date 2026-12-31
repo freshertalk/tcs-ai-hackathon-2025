@@ -68,7 +68,7 @@ function rowsOf(/** @type {Day[]} */ days, /** @type {(entry: number, exit: numb
 function habitBefore(/** @type {Row[]} */ rows, /** @type {number} */ i) {
   if (i < RULE.look + 1) return null;
   let sum = 0;
-  for (let k = i - RULE.look; k < i; k += 1) sum += nightOf(rows[k - 1].c, rows[k].o) || 0;
+  for (let k = i - RULE.look; k < i; k += 1) sum += nightOf(/** @type {number} */ (rows[k - 1].c), rows[k].o) || 0;
   return sum;
 }
 
@@ -78,8 +78,8 @@ function spreadOf(/** @type {number[]} */ gaps) {
   if (all.length < RULE.minStocks) return null;
   const mid = median(all);
   const near = all.filter((x) => Math.abs(x - mid) < 8);
-  const m = mean(near);
-  return r3(Math.sqrt(mean(near.map((x) => (x - m) ** 2)))); // rounded here: the morning and the evening compare the same figure
+  const m = /** @type {number} */ (mean(near));
+  return r3(Math.sqrt(/** @type {number} */ (mean(near.map((x) => (x - m) ** 2))))); // rounded here: the morning and the evening compare the same figure
 }
 /** This morning's spread against the usual one. @param before the spreads of the mornings before, oldest first @returns 1 = as usual, or null */
 function wideOf(/** @type {number} */ spread, /** @type {number[]} */ before) {
@@ -89,8 +89,8 @@ function wideOf(/** @type {number} */ spread, /** @type {number[]} */ before) {
 /** Every stored morning's spread. Returns [{ date, s }] oldest first */
 function spreadsOf(/** @type {Record<string, Row[]>} */ rows) {
   /** @type {Map<string, number[]>} */ const by = new Map();
-  for (const list of Object.values(rows)) for (let i = 1; i < list.length; i += 1) (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(nightOf(list[i - 1].c, list[i].o));
-  return [...by.keys()].sort().map((date) => ({ date, s: spreadOf(by.get(date)) })).filter((x) => x.s !== null);
+  for (const list of Object.values(rows)) for (let i = 1; i < list.length; i += 1) /** @type {number[]} */ (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(/** @type {number} */ (nightOf(/** @type {number} */ (list[i - 1].c), list[i].o)));
+  return [...by.keys()].sort().map((date) => ({ date, s: spreadOf(/** @type {number[]} */ (by.get(date))) })).filter((x) => x.s !== null);
 }
 
 /**
@@ -100,8 +100,8 @@ function spreadsOf(/** @type {Record<string, Row[]>} */ rows) {
 function pick(/** @type {ListRow[]} */ list) {
   const all = list.filter((x) => num(x.habit) && num(x.gap));
   if (all.length < RULE.minStocks) return null;
-  const m = mean(all.map((x) => x.habit));
-  const sd = Math.sqrt(mean(all.map((x) => (x.habit - m) ** 2)));
+  const m = /** @type {number} */ (mean(all.map((x) => x.habit)));
+  const sd = Math.sqrt(/** @type {number} */ (mean(all.map((x) => (x.habit - m) ** 2))));
   if (!(sd > 0)) return null;
   const mid = median(all.map((x) => x.gap));
   const seen = all.map((x) => ({ ...x, z: (x.habit - m) / sd, rel: x.gap - mid })).filter((x) => Math.abs(x.z) >= RULE.habit && Math.abs(x.rel) >= RULE.gap && Math.sign(x.z) === Math.sign(x.rel));
@@ -117,18 +117,18 @@ function replay(/** @type {Record<string, Row[]>} */ rows, /** @type {ExDatesOut
   for (const [symbol, list] of Object.entries(rows))
     for (let i = RULE.look + 1; i < list.length; i += 1) {
       if (ex[list[i].date] && ex[list[i].date].includes(symbol)) continue;
-      const x = { symbol, habit: habitBefore(list, i), gap: nightOf(list[i - 1].c, list[i].o), row: list[i] };
-      (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(x);
+      const x = { symbol, habit: habitBefore(list, i), gap: nightOf(/** @type {number} */ (list[i - 1].c), list[i].o), row: list[i] };
+      /** @type {ListRow[]} */ (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(/** @type {ListRow} */ (x));
     }
   /** @type {Day2[]} */ const out = [];
   const spreads = spreadsOf(rows);
   const at = new Map(spreads.map((x, i) => [x.date, i]));
-  const wide = (/** @type {string} */ date) => (at.has(date) ? wideOf(spreads[at.get(date)].s, spreads.slice(Math.max(0, at.get(date) - RULE.usual), at.get(date)).map((x) => x.s)) : null);
+  const wide = (/** @type {string} */ date) => (at.has(date) ? wideOf(/** @type {number} */ (spreads[/** @type {number} */ (at.get(date))].s), /** @type {number[]} */ (spreads.slice(Math.max(0, /** @type {number} */ (at.get(date)) - RULE.usual), at.get(date)).map((x) => x.s))) : null);
   for (const date of [...by.keys()].sort()) {
-    const p = pick(by.get(date));
+    const p = pick(/** @type {ListRow[]} */ (by.get(date)));
     if (!p || !p.long.row.up || !p.short.row.down) continue;
     const legs = [p.long.row.up, p.short.row.down];
-    const of = (/** @type {string} */ k) => mean(legs.map((l) => l[k]));
+    const of = (/** @type {string} */ k) => /** @type {number} */ (mean(legs.map((l) => /** @type {Record<string, number>} */ (/** @type {unknown} */ (l))[k])));
     out.push({ date, n: 2, R: r3(of("net") / RULE.stop), stress: r3(of("stress") / RULE.stop), gross: r3(of("gross")), net: r3(of("net")), long: p.long.symbol, short: p.short.symbol, wide: wide(date) });
   }
   return out;
@@ -139,8 +139,8 @@ function tailOf(/** @type {Record<string, Row[]>} */ rows, /** @type {string} */
   /** @type {Record<string, { habit: number, c: number }>} */ const out = {};
   for (const [symbol, list] of Object.entries(rows)) {
     const last = list[list.length - 1];
-    const habit = last && last.date === to ? habitBefore([...list, { o: last.c }], list.length) : null;
-    if (habit !== null) out[symbol] = { habit: r3(habit), c: last.c };
+    const habit = last && last.date === to ? habitBefore(/** @type {Row[]} */ ([...list, { o: last.c }]), list.length) : null;
+    if (habit !== null) out[symbol] = { habit: /** @type {number} */ (r3(habit)), c: /** @type {number} */ (last.c) };
   }
   return out;
 }
@@ -153,7 +153,7 @@ function sum(/** @type {Day2[]} */ days) {
   const n = days.length;
   if (!n) return { days: 0, gross: null, net: null, t: null, won: null, worst: null };
   const net = days.map((d) => d.net);
-  const m = mean(net);
+  const m = /** @type {number} */ (mean(net));
   const sd = n > 1 ? Math.sqrt(net.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1)) : 0;
   return { days: n, from: days[0].date, to: days[n - 1].date, gross: r3(mean(days.map((d) => d.gross))), net: r3(m), t: sd > 1e-9 ? r3((m / sd) * Math.sqrt(n)) : null, won: Math.round((net.filter((x) => x > 0).length / n) * 100), worst: r3(Math.min(...net)) };
 }
@@ -168,7 +168,7 @@ module.exports = { RULE, nightOf, leg, rowsOf, spreadOf, wideOf, spreadsOf, pick
 /** @typedef {{ date: string, o: number, c?: number, up?: Up, down?: Up }} Row */
 /** @typedef {{ gross: number, net: number, stress: number, how: string }} Up */
 /** @typedef {{ symbol: string, habit: number, gap: number, row: Row, z?: number, rel?: number }} ListRow */
-/** @typedef {{ date: string, n: number, R: number, stress: number, gross: number, net: number, long?: string, short?: string, wide?: number, worst?: number }} Day2 */
+/** @typedef {{ date: string, n: number, R: number, stress: number, gross: number, net: number, long?: string, short?: string, wide?: number | null, worst?: number }} Day2 */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof pick>>["long"]> & { last: number }} PickLong */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof pick>>["short"]> & { last: number }} PickShort */
 /** @typedef {NonNullable<ReturnType<typeof tailOf>>} TailOfOut */

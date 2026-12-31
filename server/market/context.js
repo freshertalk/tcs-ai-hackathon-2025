@@ -38,7 +38,7 @@ function contextKeys(/** @type {number} */ nowMs) {
     return `${String(m.getUTCFullYear()).slice(2)}${MONTHS[m.getUTCMonth()]}`;
   };
   const fut = (/** @type {string} */ exchange, /** @type {string} */ root) => [0, 1].map((a) => `${exchange}:${root}${code(a)}FUT`);
-  const plan = {
+  const plan = /** @type {Plan} */ ({
     nifty: "NSE:NIFTY 50",
     sensex: "BSE:SENSEX",
     bank: "NSE:NIFTY BANK",
@@ -48,7 +48,7 @@ function contextKeys(/** @type {number} */ nowMs) {
     crude: fut("MCX", "CRUDEOIL"),
     gold: fut("MCX", "GOLDM"),
     sectors: SECTORS,
-  };
+  });
   plan.keys = [plan.nifty, plan.sensex, plan.bank, plan.vix, plan.gift, ...plan.usdinr, ...plan.crude, ...plan.gold, ...SECTORS.map((s) => s[0])];
   // the indices that also arrive on the live stream, by their NSE symbol
   plan.streamable = [
@@ -60,7 +60,7 @@ function contextKeys(/** @type {number} */ nowMs) {
   return plan;
 }
 
-const usable = /** @param {Shape | null} [q] */ (q) => q && num(q.last) && q.last > 0;
+const usable = /** @type {(q?: Shape | null) => q is Shape} */ ((q) => q && num(q.last) && q.last > 0);
 /** Of this month's and next month's contract, the one that is actually trading (more volume wins). */
 function front(/** @type {Record<string, Shape>} */ quotes, /** @type {string[]} */ keys) {
   const live = keys.map((k) => ({ k, q: quotes[k] })).filter((x) => usable(x.q));
@@ -77,7 +77,7 @@ function front(/** @type {Record<string, Shape>} */ quotes, /** @type {string[]}
  * @returns {ItemResult}
  */
 function item(id, name, q, extra = {}) {
-  if (!usable(q)) return { id, name, available: false, ...extra };
+  if (!usable(q)) return /** @type {ItemResult} */ ({ id, name, available: false, ...extra });
   return {
     id,
     name,
@@ -117,6 +117,7 @@ function buildContext(/** @type {{ quotes?: Record<string, Shape>, plan: Context
   const nifty = { last: r2(last), open: r2(open), high: r2(high), low: r2(low), prevClose: r2(nq.prevClose), changePct: r2(changePct), fromOpenPct: r2(fromOpenPct), dayPosPct: Math.round(dayPos * 100) };
 
   /* ------------------------------------------------------------ sectors */
+  // @ts-expect-error name is written again by item(), with the same value
   const sectors = plan.sectors.map(([key, name]) => ({ name, ...item(key, name, quotes[key]) })).filter((s) => s.available);
   const up = sectors.filter((s) => s.changePct > 0.1).length;
   const down = sectors.filter((s) => s.changePct < -0.1).length;
@@ -128,7 +129,7 @@ function buildContext(/** @type {{ quotes?: Record<string, Shape>, plan: Context
   /** @type {Shape2[]} */ const factors = [];
   const add = (/** @type {string} */ name, /** @type {string} */ reading, /** @type {number} */ pts, /** @type {number} */ max) => factors.push({ name, reading, pts: Math.round(pts), max });
   add("Nifty vs yesterday's close", sign(changePct), num(changePct) ? clamp(changePct / 0.6, -1, 1) * 25 : 0, 25);
-  add("Nifty since today's open", open ? sign(fromOpenPct) : "no open yet", num(fromOpenPct) ? clamp(fromOpenPct / 0.4, -1, 1) * 25 : 0, 25);
+  add("Nifty since today's open", open ? sign(/** @type {number} */ (fromOpenPct)) : "no open yet", num(fromOpenPct) ? clamp(fromOpenPct / 0.4, -1, 1) * 25 : 0, 25);
   add("Nifty's place in today's range", span > 0 ? `${Math.round(dayPos * 100)}% of the way from the low to the high` : "no range yet", span > 0 ? (dayPos - 0.5) * 2 * 15 : 0, 15);
 
   const closes = [...priorBars, ...niftyBars].map((b) => b.c);
@@ -151,7 +152,7 @@ function buildContext(/** @type {{ quotes?: Record<string, Shape>, plan: Context
   const tide = {
     score,
     label,
-    summary: `${label} tide (${score > 0 ? "+" : ""}${score}): Nifty ${sign(changePct)} on the day, ${sign(fromOpenPct)} since the open.`,
+    summary: `${label} tide (${score > 0 ? "+" : ""}${score}): Nifty ${sign(changePct)} on the day, ${sign(/** @type {number} */ (fromOpenPct))} since the open.`,
     factors,
     live: session.open,
   };
@@ -183,8 +184,9 @@ function buildContext(/** @type {{ quotes?: Record<string, Shape>, plan: Context
   if (breadth.total >= 6 && up >= breadth.total - 1) notes.push("Almost every sector is up: a broad move, which favours longs in strong stocks.");
   if (breadth.total >= 6 && down >= breadth.total - 1) notes.push("Almost every sector is down: a broad sell-off, which favours shorts in weak stocks and argues against bottom-fishing.");
   const giftItem = items.find((x) => x.id === "gift");
-  if (!session.open && giftItem.available && num(giftItem.changePct) && Math.abs(giftItem.changePct) >= 0.3) {
-    notes.push(`GIFT Nifty is ${sign(giftItem.changePct)} from its previous close — an early hint of a ${giftItem.changePct > 0 ? "firmer" : "weaker"} open. It is a future, so its level is not the Nifty's.`);
+  const gift = /** @type {ItemResult} */ (giftItem); // the list above always holds it
+  if (!session.open && gift.available && num(gift.changePct) && Math.abs(gift.changePct) >= 0.3) {
+    notes.push(`GIFT Nifty is ${sign(gift.changePct)} from its previous close — an early hint of a ${gift.changePct > 0 ? "firmer" : "weaker"} open. It is a future, so its level is not the Nifty's.`);
   }
   if (crude && num(crude.changePct) && Math.abs(crude.changePct) >= 2) notes.push(`Crude oil is ${sign(crude.changePct)} today — it matters for oil marketers, paints, tyres and airlines.`);
   if (usd && num(usd.changePct) && Math.abs(usd.changePct) >= 0.3) notes.push(`The rupee is ${usd.changePct > 0 ? "weaker" : "stronger"} (USD/INR ${sign(usd.changePct)}) — watch IT and pharma exporters${usd.changePct > 0 ? ", and foreign selling" : ""}.`);
@@ -206,8 +208,9 @@ module.exports = { buildContext, contextKeys, SECTORS, front };
 /** @typedef {NonNullable<ReturnType<typeof contextKeys>>} ContextKeysOut */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Shape2 */
 /** @typedef {NonNullable<ReturnType<typeof item>>} ItemOut */
-/** @typedef {{ id: string, name: string, available: boolean, last: number, changePct: number, fromOpenPct?: number | null, prevClose: number, group?: string, symbol?: string, inverse?: boolean, note?: string }} ItemResult */
-/** @typedef {{ available: boolean, reason?: string, session: SessionAtOut, items: ItemOut[], sectors: ItemResult[], notes: string[], at?: string, tide?: Tide, nifty?: Nifty, sensex?: { last: number, prevClose: number, changePct: number } | null, vix?: { last: number, changePct: number, level: string } | null, breadth?: Breadth, world?: null, streaming?: boolean, stale?: boolean }} BuildContextResult */
+/** @typedef {{ id: string, name: string, available: boolean, last: number, changePct: number, fromOpenPct?: number | null, prevClose: number | null, group?: string, symbol?: string, inverse?: boolean, note?: string }} ItemResult */
+/** @typedef {{ available: boolean, reason?: string, session: SessionAtOut, items: ItemOut[], sectors: ItemResult[], notes: string[], at?: string, tide?: Tide, nifty?: Nifty, sensex?: { last: number, prevClose: number, changePct: number } | null, vix?: { last: number, changePct: number | null, level: string } | null, breadth?: Breadth, world?: null, streaming?: boolean, stale?: boolean }} BuildContextResult */
 /** @typedef {{ score: number, label: string, summary: string, factors: Shape2[], live: boolean }} Tide */
-/** @typedef {{ last: number, open: number, high: number, low: number, prevClose: number, changePct: number, fromOpenPct: number, dayPosPct: number }} Nifty */
+/** @typedef {{ last: number, open: number | null, high: number, low: number, prevClose: number, changePct: number, fromOpenPct: number | null, dayPosPct: number }} Nifty */
 /** @typedef {{ up: number, down: number, flat: number, total: number }} Breadth */
+/** @typedef {{ nifty: string, sensex: string, bank: string, vix: string, gift: string, usdinr: string[], crude: string[], gold: string[], sectors: [string, string][], keys: string[], streamable: { key: string, symbol: string }[] }} Plan */

@@ -36,7 +36,7 @@ function byDay(/** @type {{ date: string, ok: boolean }[]} */ rows) {
   /** @type {Map<string, number[]>} */ const m = new Map();
   for (const r of rows) {
     if (!r.date || typeof r.ok !== "boolean") continue;
-    const a = m.get(r.date) || m.set(r.date, [0, 0]).get(r.date);
+    const a = /** @type {number[]} */ (m.get(r.date) || m.set(r.date, [0, 0]).get(r.date));
     a[0] += 1;
     if (r.ok) a[1] += 1;
   }
@@ -52,13 +52,11 @@ function widthOf(/** @type {number} */ p) {
 }
 
 /** By how much a range that broke its promise is widened until it keeps it again: 1 for the rest, never over 1.6. @param row judge(…) */
-const stretchOf = (/** @type {CopyNetRow | HolmRow | null} */ row) => (row && row.verdict === "broken" && num(row.held) ? Math.round(Math.min(1.6, Math.max(1, widthOf(row.promise) / widthOf(row.held))) * 100) / 100 : 1);
+const stretchOf = (/** @type {{ verdict?: string, held?: number | null, promise?: number } | null | undefined} */ row) => (row && row.verdict === "broken" && num(row.held) ? Math.round(Math.min(1.6, Math.max(1, widthOf(/** @type {number} */ (row.promise)) / widthOf(row.held))) * 100) / 100 : 1);
 
 module.exports = { RULE, judge, byDay, widthOf, stretchOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
-/** @typedef {import("./bench").HolmRow} HolmRow */
 /** @typedef {NonNullable<ReturnType<typeof judge>>} JudgeOut */
 /** @typedef {{ id: string, name: string, promise: number, days: { date: string, n: number, held: number }[] }} Shape */
-/** @typedef {{ id: string, name: string, promise: number, days: number, to: string, last: number, held: number, verdict: string, text: string }} JudgeResult */
+/** @typedef {{ id: string, name: string, promise: number, days: number, to: string | null, last: number | null, held: number | null, verdict: string, text: string }} JudgeResult */

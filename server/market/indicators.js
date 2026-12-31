@@ -81,7 +81,7 @@ function macd(/** @type {number[]} */ closes, /** @type {number} */ fast = 12, /
   const first = line.findIndex(isNum);
   const signal = new Array(closes.length).fill(null);
   if (first >= 0) {
-    const sig = ema(line.slice(first), signalN);
+    const sig = ema(/** @type {number[]} */ (line.slice(first)), signalN);
     sig.forEach((v, j) => {
       signal[first + j] = v;
     });
@@ -183,7 +183,7 @@ function stochastic(/** @type {DayBar[]} */ candles, /** @type {number} */ n = 1
     const first = arr.findIndex(isNum);
     const out = new Array(arr.length).fill(null);
     if (first < 0) return out;
-    sma(arr.slice(first), m).forEach((v, j) => {
+    sma(/** @type {number[]} */ (arr.slice(first)), m).forEach((v, j) => {
       out[first + j] = v;
     });
     return out;
@@ -224,8 +224,8 @@ function obv(/** @type {DayBar[]} */ candles) {
   let v = 0;
   candles.forEach((c, i) => {
     if (i > 0) {
-      if (c.c > candles[i - 1].c) v += c.v;
-      else if (c.c < candles[i - 1].c) v -= c.v;
+      if (c.c > candles[i - 1].c) v += /** @type {number} */ (c.v);
+      else if (c.c < candles[i - 1].c) v -= /** @type {number} */ (c.v);
     }
     out.push(v);
   });
@@ -242,8 +242,8 @@ function vwap(/** @type {Candle[]} */ candles) {
   let pv = 0;
   let vol = 0;
   return candles.map((c) => {
-    pv += ((c.h + c.l + c.c) / 3) * c.v;
-    vol += c.v;
+    pv += ((c.h + c.l + c.c) / 3) * /** @type {number} */ (c.v);
+    vol += /** @type {number} */ (c.v);
     return vol ? pv / vol : null;
   });
 }

@@ -30,8 +30,8 @@ function isMonthlyExpiry(/** @type {string} */ date) {
   return cache.get(month) === date;
 }
 /** The exchange's own monthly dates take the place of the rule. */
-function learn(/** @type {unknown[]} */ dates) {
-  for (const d of dates || []) if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) listed.set(d.slice(0, 7), d);
+function learn(/** @type {(string | null | undefined)[]} */ dates) {
+  for (const d of dates || []) if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) listed.set(/** @type {string} */ (d).slice(0, 7), /** @type {string} */ (d));
 }
 
 /** The dates learned so far, for a process that works beside the server (bench-job.js). */

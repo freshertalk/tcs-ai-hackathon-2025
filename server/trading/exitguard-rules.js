@@ -33,7 +33,7 @@ const clock = (/** @type {number} */ ms) => new Date(ms).toLocaleTimeString("en-
   balanced: { label: "Balanced", armR: 4, armPct: 0.4, ticks: 3, pullR: 1.0, pullRun: 0.075, confirm: 2, giveback: 1 / 3 },
   patient: { label: "Patient", armR: 6, armPct: 0.6, ticks: 4, pullR: 1.5, pullRun: 0.12, confirm: 3, giveback: 0.45 },
 };
-/** @type {Record<string, boolean | string | number>} */ const DEFAULTS = { enabled: true, sensitivity: "balanced", minProfit: 250, approveSecs: 90, snoozeMins: 3, sound: true };
+/** @type {Settings} */ const DEFAULTS = { enabled: true, sensitivity: "balanced", minProfit: 250, approveSecs: 90, snoozeMins: 3, sound: true };
 const SPIKE = { r: 3, pct: 0.35, windowMs: 180000, ease: 0.6 }; // a sudden jump: the last leg into the best, and how much tighter the pullback is
 const HOLD = { looks: 3, ms: 2000 }; // a pullback counts once it has held this long (one stray print is not a turn)
 const RSI = { hot: 68, cold: 32, turn: 4 };
@@ -41,12 +41,12 @@ const TAPE_MS = 5 * 60000;
 const TAPE_MAX = 400;
 
 /** Settings as they may be saved: unknown keys dropped, figures inside their limits. */
-function cleanSettings(/** @type {Patch} */ patch = {}, /** @type {Patch} */ current = DEFAULTS) {
-  const out = { ...DEFAULTS, ...current };
+function cleanSettings(/** @type {Patch} */ patch = {}, /** @type {Partial<Settings>} */ current = DEFAULTS) {
+  /** @type {Settings} */ const out = { ...DEFAULTS, ...current };
   if (typeof patch.enabled === "boolean") out.enabled = patch.enabled;
   if (typeof patch.sound === "boolean") out.sound = patch.sound;
   if (typeof patch.sensitivity === "string" && PROFILES[patch.sensitivity]) out.sensitivity = patch.sensitivity;
-  const n = (/** @type {string | number} */ v, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ was) => (num(Number(v)) && v !== "" && v !== null ? clamp(Math.round(Number(v)), lo, hi) : was);
+  const n = (/** @type {string | number | boolean | null} */ v, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ was) => (num(Number(v)) && v !== "" && v !== null ? clamp(Math.round(Number(v)), lo, hi) : was);
   if (patch.minProfit !== undefined) out.minProfit = n(patch.minProfit, 0, 1000000, out.minProfit);
   if (patch.approveSecs !== undefined) out.approveSecs = n(patch.approveSecs, 30, 180, out.approveSecs);
   if (patch.snoozeMins !== undefined) out.snoozeMins = n(patch.snoozeMins, 1, 30, out.snoozeMins);
@@ -70,7 +70,7 @@ function money(/** @type {Pos} */ pos, /** @type {number} */ price) {
   // brokerage is per executed order: a position built in three orders has paid it three times (28 Dec 2026, finding N4)
   const orderBrokerage = num(pos.entryBrokerage) ? pos.entryBrokerage + Math.min(20, price * qty * 0.0003) : undefined;
   const p = chargeParts({ exchange: pos.exchange || "NSE", turnoverBuy: buy, turnoverSell: sell, intraday, orderBrokerage });
-  const total = p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + p.dp;
+  const total = p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + Number(p.dp);
   const gross = (long ? price - pos.avg : pos.avg - price) * qty;
   return {
     price: r2(price),
@@ -106,7 +106,7 @@ function breakEvenPct(/** @type {Pos} */ pos) {
 /* --------------------------------------------------------------------------------- the stock's own noise */
 
 /** R: the average high-to-low of the last ten finished one-minute bars. Without bars: the coach's trail unit, else 0.1% of the price. */
-function rangeOf(/** @type {Bar[]} */ bars, /** @type {number} */ now, /** @type {{ unit?: number | null, avg?: number | null }} */ { unit = null, avg = null } = {}) {
+function rangeOf(/** @type {Bar[] | null | undefined} */ bars, /** @type {number} */ now, /** @type {{ unit?: number | null, avg?: number | null }} */ { unit = null, avg = null } = {}) {
   const done = (bars || []).filter((b) => b && num(b.h) && num(b.l) && b.t + 60000 <= now).slice(-10);
   let R = done.length >= 3 ? done.reduce((a, b) => a + (b.h - b.l), 0) / done.length : num(unit) && unit > 0 ? unit / 2.5 : num(avg) ? avg * 0.001 : TICK * 4;
   if (num(avg) && avg > 0) R = Math.min(R, avg * 0.005); // one wild minute does not make the whole stock wild
@@ -139,7 +139,7 @@ function driftOf(/** @type {number} */ band, /** @type {number} */ price) {
  * Returns { ok: true, limit, touch, anchor, worst, swept } | { ok: false, reason: "no_quote" | "below_floor" | "out_of_band" }
  * @returns {PriceForResult}
  */
-function priceFor(/** @type {Pos} */ pos, /** @type {Quote} */ quote, /** @type {{ floor: number, band: number, anchor?: number | null, depth?: { b: number[][], a: number[][] } | null }} */ { floor, band, anchor = null, depth = null } = {}) {
+function priceFor(/** @type {Pos} */ pos, /** @type {Quote} */ quote, /** @type {{ floor: number | null, band: number, anchor?: number | null, depth?: { b: number[][], a: number[][] } | null }} */ { floor, band, anchor = null, depth = null }) {
   const long = pos.side !== "short";
   const s = long ? 1 : -1;
   const touch = quote ? (long ? quote.bid : quote.ask) : null;
@@ -190,7 +190,7 @@ const newProtect = () => ({ rule: "", holdN: 0, holdSince: 0, mutedUntil: 0, okN
  * @param state   how the proposal ended: "dismissed" | "expired" | "withdrawn" | …
  * Returns { ms, nos, unanswered }
  */
-function protectQuiet(/** @type {Mem} */ mem, /** @type {string} */ state, /** @type {number} */ snoozeMins) {
+function protectQuiet(/** @type {Mem | null | undefined} */ mem, /** @type {string} */ state, /** @type {number} */ snoozeMins) {
   const m = { ...newProtect(), ...(mem || {}) };
   if (state === "dismissed") return { ms: Math.min(PROTECT.maxSnoozeMs, Math.max(1, snoozeMins) * 60000 * 2 ** m.nos), nos: m.nos + 1, unanswered: m.unanswered };
   if (state === "expired") return { ms: Math.min(PROTECT.maxUnansweredMs, 60000 * 2 ** m.unanswered), nos: m.nos, unanswered: m.unanswered + 1 };
@@ -286,8 +286,8 @@ function prints(/** @type {number[][]} */ tape, /** @type {number} */ n) {
  * @param settings - { sensitivity, minProfit }
  * Returns { memory, armed, fire, mode, best, bestAt, run, pull, need, R, spike, givebackPct, score, wanted, checks, hard, reasons, exit, blocked }
  */
-function detect(/** @type {Pos} */ pos, /** @type {Reading} */ reading, /** @type {MemIn | null} */ memIn, /** @type {Patch} */ settings = DEFAULTS) {
-  const P = PROFILES[settings.sensitivity] || PROFILES.balanced;
+function detect(/** @type {Pos} */ pos, /** @type {Reading} */ reading, /** @type {MemIn | null} */ memIn, /** @type {{ sensitivity?: string, minProfit?: number }} */ settings = DEFAULTS) {
+  const P = PROFILES[String(settings.sensitivity)] || PROFILES.balanced;
   const long = pos.side !== "short";
   const s = long ? 1 : -1;
   const now = reading.now;
@@ -386,7 +386,7 @@ function detect(/** @type {Pos} */ pos, /** @type {Reading} */ reading, /** @typ
   const peakBar = bars.find((b) => b.t <= mem.bestAt && mem.bestAt < b.t + 60000 && b.t + 60000 <= now);
   if (peakBar && num(peakBar.v)) {
     const prior = bars.filter((b) => b.t < peakBar.t && num(b.v)).slice(-20);
-    const usual = prior.length >= 5 ? prior.reduce((a, b) => a + b.v, 0) / prior.length : null;
+    const usual = prior.length >= 5 ? prior.reduce((a, b) => a + Number(b.v), 0) / prior.length : null;
     const range = peakBar.h - peakBar.l;
     const back = long ? peakBar.h - peakBar.c : peakBar.c - peakBar.l;
     if (usual && peakBar.v >= 2 * usual && range > 0 && back >= 0.4 * range) checks.push({ key: "climax", text: `The minute that made the ${side} had ${(peakBar.v / usual).toFixed(1)} times the usual volume and closed well back from it.` });
@@ -417,7 +417,7 @@ function detect(/** @type {Pos} */ pos, /** @type {Reading} */ reading, /** @typ
   mem.firedAt = now;
   const lead = `It ran ${rs(run)} a share in your favour to ${rs(mem.best)}${mem.bestAt ? ` at ${clock(mem.bestAt)}` : ""} and has come back ${rs(pull)} to ${rs(last)}.`;
   out.reasons = [lead];
-  if (out.spike) out.reasons.push(`The last leg was a sudden ${long ? "jump" : "fall"} (${rs(leg)} in under three minutes): moves like this come back fastest.`);
+  if (out.spike) out.reasons.push(`The last leg was a sudden ${long ? "jump" : "fall"} (${rs(Number(leg))} in under three minutes): moves like this come back fastest.`);
   if (out.hard) out.reasons.push(`${out.givebackPct}% of the best profit has been given back.`);
   for (const k of checks) out.reasons.push(k.text);
   return out;
@@ -433,13 +433,13 @@ function detect(/** @type {Pos} */ pos, /** @type {Reading} */ reading, /** @typ
  * @param isLive  (status) => is this order still waiting?
  * Returns { reuse: order | null, blocked: string | null, notes: string[] }
  */
-function planFor(/** @type {Pos} */ pos, /** @type {Order2[]} */ orders, /** @type {(s: string) => boolean} */ isLive) {
+function planFor(/** @type {Pos} */ pos, /** @type {Order[]} */ orders, /** @type {(s: string) => boolean} */ isLive) {
   const long = pos.side !== "short";
   const closeSide = long ? "SELL" : "BUY";
   const mine = (orders || []).filter((o) => o && isLive(o.status) && o.symbol === pos.symbol && o.exchange === pos.exchange && o.product === pos.product);
   const closing = mine.filter((o) => o.side === closeSide);
   const adding = mine.filter((o) => o.side !== closeSide);
-  const word = (/** @type {Order2} */ o) => `${o.side} ${o.pending || o.quantity} ${o.type}${o.trigger > 0 ? `, trigger ${rs(o.trigger)}` : ""}${o.price > 0 ? `, price ${rs(o.price)}` : ""}`;
+  const word = (/** @type {Order} */ o) => `${o.side} ${o.pending || o.quantity} ${o.type}${o.trigger > 0 ? `, trigger ${rs(o.trigger)}` : ""}${o.price > 0 ? `, price ${rs(o.price)}` : ""}`;
   const notes = adding.map((o) => `A ${o.side} order is also waiting in ${pos.symbol} (${word(o)}). The Exit Guard leaves it alone: cancel it yourself if you no longer want it.`);
   if (!closing.length) return { reuse: null, blocked: null, notes };
   if (closing.some((o) => o.variety !== "regular" || o.parentId)) return { reuse: null, blocked: `A cover or after-market order is waiting for this position (${word(closing[0])}). Close this one from Kite.`, notes };
@@ -459,7 +459,7 @@ function planFor(/** @type {Pos} */ pos, /** @type {Order2[]} */ orders, /** @ty
  * Was exiting at `ref` better than waiting? `bars` are the one-minute bars after the proposal ended.
  * saved > 0: the price went on against the position, so the exit kept that much; saved < 0: it went on in favour.
  */
-function outcomeOf(/** @type {ProposeOut} */ pos, /** @type {number} */ ref, /** @type {number} */ endAt, /** @type {Bar[]} */ bars) {
+function outcomeOf(/** @type {Pos} */ pos, /** @type {number} */ ref, /** @type {number} */ endAt, /** @type {Bar[]} */ bars) {
   const long = pos.side !== "short";
   const s = long ? 1 : -1;
   const qty = Math.abs(pos.qty);
@@ -478,7 +478,7 @@ function outcomeOf(/** @type {ProposeOut} */ pos, /** @type {number} */ ref, /**
 }
 
 /** What is still waiting of an order (Zerodha's pending, else quantity − filled − cancelled). */
-const pendingOf = (/** @type {Order2} */ o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : Math.max(0, (Number(o.quantity) || 0) - (Number(o.filled) || 0) - (Number(o.cancelled) || 0)));
+const pendingOf = (/** @type {Order} */ o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : Math.max(0, (Number(o.quantity) || 0) - (Number(o.filled) || 0) - (Number(o.cancelled) || 0)));
 
 /** The Risk Guardian's order tags (riskguardian/venue.js isOurs). */
 const RG_TAG_RE = /^RG[0-9A-Z]{7}$/;
@@ -486,34 +486,20 @@ const RG_TAG_RE = /^RG[0-9A-Z]{7}$/;
 module.exports = { PROTECT, protect, protectFloor, protectBand, newProtect, protectQuiet, protectStep, pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, HOLD, cleanSettings, money, floorOf, breakEvenPct, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, rs, clock };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../horizon").FlowForRead} FlowForRead */
-/** @typedef {import("../market/flow").BookNowLean} BookNowLean */
 /** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {import("./exitguard").ProposeOut} ProposeOut */
-/** @typedef {import("./exitguard").ViewEvent} ViewEvent */
-/** @typedef {import("./exitguard").ViewPrice} ViewPrice */
-/** @typedef {import("./exitguard").ViewSending} ViewSending */
-/** @typedef {import("./exitguard").ViewTrigger} ViewTrigger */
-/** @typedef {{ no: number, date: string, emi: number, principal: number, interest: number, closing: number, rate: null }} Row */
-/** @typedef {NonNullable<ReturnType<typeof planFor>> & { rows?: Row[], how?: string, amount?: number, rate?: number, docId?: string, uploadedAt?: string }} PlanForOut */
-/** @typedef {{ minProfit?: number, sensitivity?: string, approveSecs?: number, nonsense?: boolean, enabled?: boolean, snoozeMins?: number, sound?: boolean }} Patch */
-/** @typedef {{ symbol?: string, side: string, qty: number, avg: number, entryAt?: number, product?: string, key?: string, exchange?: string, overnight?: number, id?: string, action?: string, state?: string, kind?: string, protect?: Protect | null, createdAt?: number, expiresAt?: number, endAt?: number | null, mode?: string, sensitivity?: string, trigger?: ViewTrigger, reasons?: string[], price?: ViewPrice, money?: Money, plan?: PlanForOut | null, approval?: Approval | null, order?: Order | null, result?: null, outcome?: null, why?: string, alert?: string, events?: ViewEvent[], entryBrokerage?: number, sending?: ViewSending, scoreTries?: number }} Pos */
-/** @typedef {{ rule: string, loss: number, cap: number, stop: number | null }} Protect */
-/** @typedef {{ price: number, qty: number, gross: number, charges: MoneyCharges, net: number, perShare: number, bestNet: number, givenBack: number }} Money */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof money>>["charges"]>} MoneyCharges */
-/** @typedef {{ by: string, at: number, ref?: string, answer: string, seen?: number, touch?: number }} Approval */
-/** @typedef {{ id: string, variety: string, reused: PlanForReuse | null, placedAt: number, price: number, anchor: number, worst: number, floor: number, qty: number, filled: number, average: number | null, status: string, message: string, moves: { at: number, from: number, to: number }[], steps: number, misses: number, nextAt: number, asked: string, unconfirmed?: boolean, checks?: number, limbo: number, blind: number, short: number }} Order */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof planFor>>["reuse"]>} PlanForReuse */
-/** @typedef {{ last: number, bid: number, ask: number, at: number }} Quote */
+/** @typedef {{ [K in keyof Settings]?: Settings[K] | string | null }} Patch */
+/** @typedef {{ symbol?: string, side: string, qty: number, avg: number, entryAt?: number, exchange?: string, product?: string, overnight?: number, entryBrokerage?: number }} Pos */
+/** @typedef {{ last?: number | null, bid?: number | null, ask?: number | null, at?: number }} Quote */
 /** @typedef {{ rule: string, holdN: number, holdSince: number, mutedUntil: number, okN: number, nos: number, unanswered: number, lossAtMute: number }} Mem */
-/** @typedef {{ now: number, last: number, bid: number, ask: number, coach: { state: string, reasons?: string[], word?: string, pressure?: number }, bars: unknown[], unit?: number, rsi?: number, flow?: Flow | null, peak?: null }} Reading */
-/** @typedef {{ read?: FlowForRead, on?: boolean, tilts?: number[] | null, gain?: number | null, evidence?: number, at?: string, buyShare?: number, imb?: number, oi15Pct?: number, position?: string, inUse?: boolean, tilt?: number, gain15?: number | null, scored?: number, available?: boolean, pressure?: number, label?: string, buyTotal?: number, sellTotal?: number, deltaRatio60Pct?: number, volume60?: number, lean?: BookNowLean, wall?: null, spread?: number, bid?: number, ask?: number, spreadTicks?: number, snapshot?: () => unknown }} Flow */
-/** @typedef {{ on: boolean, tradeCap: number | null, lock: Lock | null, stop: number | null, stopSide: null, leave: null }} Shield */
+/** @typedef {{ now: number, last: number | null, bid?: number | null, ask?: number | null, coach?: { state: string, reasons?: string[], word?: string, pressure?: number } | null, bars?: Bar[] | null, unit?: number | null, rsi?: number | null, flow?: Flow | null, peak?: { price: number, at?: number } | null }} Reading */
+/** @typedef {{ pressure?: number | null, deltaRatio60Pct?: number | null }} Flow */
+/** @typedef {{ on: boolean, tradeCap: number | null, lock: Lock | null, stop: number | null, stopSide: string | null, leave: { text?: string } | null }} Shield */
 /** @typedef {{ kind?: string, day?: string, week?: string, reason?: string, at?: string | number, net?: number, level?: number }} Lock */
 /** @typedef {{ best: number, bestAt: number, rsiBest: number | null, rsiAt: number, tape: number[][], holdN: number, holdSince: number, mutedUntil: number, mutedBest: number | null, firedAt: number }} MemIn */
-/** @typedef {{ id: string, status: string, variety: string, exchange: string, symbol: string, side: string, type: string, product: string, quantity: number, pending: number, filled: number, cancelled: number, price: number, trigger: number, average: number, tag: string, parentId?: null, exchangeId?: null, message?: string, token?: undefined, validity?: string, placedAt?: string | null, exchangeAt?: null, placedBy?: string }} Order2 */
+/** @typedef {Pick<import("../types/trading").Order, "id" | "status" | "variety" | "exchange" | "symbol" | "side" | "type" | "product" | "quantity" | "pending" | "filled" | "cancelled" | "price" | "trigger" | "tag" | "parentId">} Order */
 /** @typedef {NonNullable<ReturnType<typeof money>>} MoneyOut */
-/** @typedef {{ memory: MemIn, armed: boolean, fire: boolean, mode: string, best: number, bestAt: number, run: number, pull: number, need: number, R: number, spike: boolean, givebackPct: number, score: number, wanted: number, checks: { key: string, text: string }[], hard: boolean, reasons: string[], exit: MoneyOut | null, blocked: null, armRun?: number, leg?: number | null, held?: boolean }} Out */
+/** @typedef {{ memory: MemIn, armed: boolean, fire: boolean, mode: string, best: number, bestAt: number, run: number, pull: number, need: number, R: number, spike: boolean, givebackPct: number, score: number, wanted: number, checks: { key: string, text: string }[], hard: boolean, reasons: string[], exit: MoneyOut | null, blocked: string | null, armRun?: number, leg?: number | null, held?: boolean }} Out */
 /** @typedef {{ label: string, armR: number, armPct: number, ticks: number, pullR: number, pullRun: number, confirm: number, giveback: number }} ProfilesRow */
-/** @typedef {{ ok: boolean, limit?: number, touch?: number, anchor?: number, worst?: number, swept?: boolean, reason?: string }} PriceForResult */
+/** @typedef {{ ok: true, limit: number, touch: number, anchor: number, worst: number, swept: boolean } | { ok: false, reason: string, touch?: number, worst?: number }} PriceForResult */
 /** @typedef {{ fire: boolean, breach: boolean, rule: string, loss: number, reasons: string[], memory: Mem }} ProtectResult */
+/** @typedef {{ enabled: boolean, sensitivity: string, minProfit: number, approveSecs: number, snoozeMins: number, sound: boolean }} Settings */

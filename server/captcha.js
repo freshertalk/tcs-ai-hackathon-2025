@@ -187,8 +187,8 @@ class Captcha {
   _prune() {
     const t = this.now();
     if (this.used.size > 4000) for (const [k, exp] of this.used) if (exp < t) this.used.delete(k);
-    while (this.used.size > 20000) this.used.delete(this.used.keys().next().value);
-    while (this.passes.size > 20000) this.passes.delete(this.passes.keys().next().value);
+    while (this.used.size > 20000) this.used.delete(/** @type {string} */ (this.used.keys().next().value));
+    while (this.passes.size > 20000) this.passes.delete(/** @type {string} */ (this.passes.keys().next().value));
   }
 
   /** The traffic's difficulty: how many zero bits the proof of work asks for now. */

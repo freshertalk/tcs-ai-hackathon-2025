@@ -160,13 +160,13 @@ function leanOf(/** @type {Item[]} */ items) {
  * @param sources  the search's pages [{ url, title, age }]
  * Returns { summary, nothing, eventRisk, eventWhy, items, upcoming, caveats, dropped, lean }
  */
-function checkRead(/** @type {Shape} */ d, /** @type {({ url: string, title: string, age: string | null })[]} */ sources) {
+function checkRead(/** @type {Draft} */ d, /** @type {({ url: string, title: string, age: string | null })[]} */ sources) {
   const pages = Array.isArray(sources) ? sources : [];
   const raw = d && Array.isArray(d.items) ? d.items : [];
   /** @type {Item[]} */ const items = [];
   let dropped = 0;
   for (const x of raw.slice(0, 12)) {
-    const page = x && Number.isInteger(x.source) ? pages[x.source - 1] : null;
+    const page = x && Number.isInteger(x.source) ? pages[/** @type {number} */ (x.source) - 1] : null;
     const place = page ? placeOf(page.url) : null;
     const headline = str(x && x.headline, 200);
     if (!place || !headline) {
@@ -176,12 +176,12 @@ function checkRead(/** @type {Shape} */ d, /** @type {({ url: string, title: str
     const social = place.tier === "social";
     items.push({
       headline,
-      url: page.url,
+      url: /** @type {{ url: string }} */ (page).url,
       source: place.source,
       tier: place.tier,
       tierLabel: TIER_LABEL[place.tier],
       when: str(x.when, 60),
-      age: str(page.age, 40),
+      age: str(/** @type {{ age: string | null }} */ (page).age, 40),
       why: str(x.why, 240),
       direction: ["up", "down", "unclear"].includes(x.direction) ? x.direction : "unclear",
       strength: ["low", "medium", "high"].includes(x.strength) ? x.strength : "low",
@@ -265,7 +265,7 @@ class DeskNews {
     this.docs = docs;
     this.now = now;
     this.log = log;
-    /** @type {Map<string, { at: number, items: Shape2[], error: string }>} */ this._press = new Map(); // symbol -> { at, items, error }
+    /** @type {Map<string, { at: number, items: Headline[], error: string }>} */ this._press = new Map(); // symbol -> { at, items, error }
     /** @type {Map<string, unknown>} */ this._pressBusy = new Map();
     /** @type {Map<string, unknown>} */ this._busy = new Map(); // symbol -> promise of the AI read in flight
     this._rev = 0;
@@ -339,15 +339,15 @@ class DeskNews {
     if (hit && this.now() - hit.at < PRESS_MS) return hit;
     if (this._pressBusy.has(symbol)) return hit || { at: 0, items: [], error: "", loading: true };
     const run = (async () => {
-      /** @type {{ at: number, items: Shape2[], error: string }} */ const out = { at: this.now(), items: [], error: "" };
+      /** @type {{ at: number, items: Headline[], error: string }} */ const out = { at: this.now(), items: [], error: "" };
       const who = name && name.toUpperCase() !== symbol ? name : "";
       if (who && this.fetch) {
-        const r = await readSource({ type: "google", value: `"${who}"` }, { fetchImpl: this.fetch });
+        const r = await readSource({ type: "google", value: `"${who}"` }, { fetchImpl: /** @type {NonNullable<Parameters<typeof readSource>[1]>["fetchImpl"]} */ (/** @type {unknown} */ (this.fetch)) });
         out.error = r.error || "";
         out.items = (r.items || []).slice(0, 8).map((/** @type {TidyGoogleOut} */ i) => ({ title: str(i.title, 220), source: str(i.author, 60) || "Google News", link: i.link, at: i.at, tier: tierOfPublisher(i.author), via: "Google News" }));
       }
       this._press.set(symbol, out);
-      if (this._press.size > 80) this._press.delete(this._press.keys().next().value);
+      if (this._press.size > 80) this._press.delete(/** @type {string} */ (this._press.keys().next().value));
       this._rev += 1;
       return out;
     })().finally(() => this._pressBusy.delete(symbol));
@@ -362,7 +362,7 @@ class DeskNews {
   _feedsFor(/** @type {string} */ symbol) {
     try {
       const f = this.social && typeof this.social.forSymbol === "function" ? this.social.forSymbol(symbol, { hours: 24 }) : null;
-      return f ? f.items.map((/** @type {Shape2} */ i) => ({ title: str(i.title, 220), source: str(i.source, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.source), via: "Your feeds" })) : [];
+      return f ? f.items.map((/** @type {Headline} */ i) => ({ title: str(i.title, 220), source: str(i.source, 60), link: i.link, at: i.at, tier: tierOfPublisher(i.source), via: "Your feeds" })) : [];
     } catch (_) {
       return [];
     }
@@ -511,7 +511,8 @@ class DeskNews {
 
   async _run(/** @type {string} */ symbol, /** @type {string[]} */ why, /** @type {boolean} */ auto) {
     const guard = this.ai.guard;
-    const inNeed = (/** @type {() => Promise<unknown>} */ fn) => (auto && guard ? guard.run({ need: true, route: "News & events" }, fn) : fn());
+    /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+    const inNeed = (fn) => (auto && guard ? /** @type {Promise<T>} */ (guard.run({ need: true, route: "News & events" }, fn)) : fn());
     const name = await this._name(symbol);
     let move = null;
     try {
@@ -528,7 +529,7 @@ class DeskNews {
 
     // 1. the search (a company with web search in its API; the spend guard sees a press, or the "need" context)
     const t0 = this.now();
-    let found;
+    /** @type {Found} */ let found;
     const searchSpec = { provider: this.ai._searchProvider(), model: "", name: "" };
     try {
       const searcher = this.ai._searchClient();
@@ -549,20 +550,21 @@ class DeskNews {
     const paid = chain.filter((m) => !m.free);
     const freeOk = free.length && (!auto || (guard && typeof guard.freeOk === "function" && guard.freeOk()));
     const request = { system: SHAPE_SYSTEM, user: `The brief:\n\n${outsideText(found.text)}\n\nThe pages the search returned:\n${list ? outsideText(list, 6000) : "(none)"}`, schema: SHAPE_SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh: true, cache: true, subject: { symbol, last: move ? move.last : null } };
+    /** @type {Shaped | null} */
     let shaped = null;
     let usd = sNote.usd;
     const t1 = this.now();
-    for (const [models, isFree] of [[freeOk ? free.slice(0, 2) : [], true], [paid.slice(0, 2), false]]) {
+    for (const [models, isFree] of /** @type {[typeof chain, boolean][]} */ ([[freeOk ? free.slice(0, 2) : [], true], [paid.slice(0, 2), false]])) {
       if (shaped || !models.length) continue;
-      const r = await (isFree ? askOne(this.ai, models, request) : inNeed(() => askOne(this.ai, models, request))).catch(() => null);
-      const n = this.gate.note({ kind: "news", symbol, why: "Putting the search into a fixed shape.", auto, provider: r && r.spec ? r.spec.provider : "", model: r && r.spec ? r.spec.model : "", name: r && r.spec ? r.spec.name : "", usage: (r && r.usage) || {}, ms: this.now() - t1, ok: Boolean(r && r.data), error: r && r.data ? "" : "no usable answer" });
+      const r = /** @type {Shaped | null} */ (await (isFree ? askOne(this.ai, models, /** @type {Ask} */ (/** @type {unknown} */ (request))) : inNeed(() => askOne(this.ai, models, /** @type {Ask} */ (/** @type {unknown} */ (request))))).catch(() => null));
+      const n = this.gate.note({ kind: "news", symbol, why: "Putting the search into a fixed shape.", auto, provider: r && r.spec ? /** @type {string} */ (r.spec.provider) : "", model: r && r.spec ? /** @type {string} */ (r.spec.model) : "", name: r && r.spec ? r.spec.name : "", usage: /** @type {NonNullable<Shaped["usage"]>} */ ((r && r.usage) || {}), ms: this.now() - t1, ok: Boolean(r && r.data), error: r && r.data ? "" : "no usable answer" });
       if (r && r.data) {
         shaped = r;
         usd = num(usd) && num(n.usd) ? Math.round((usd + n.usd) * 10000) / 10000 : null;
       }
     }
     if (!shaped) {
-      const e = new Error("The search ran, but no model could put it into shape. Try again.");
+      const e = /** @type {Error & { status?: number, code?: string }} */ (new Error("The search ran, but no model could put it into shape. Try again."));
       e.status = 502;
       e.code = "no_answer";
       throw e;
@@ -578,11 +580,11 @@ class DeskNews {
       why,
       ...checked,
       last: move ? move.last : null,
-      usage: { input: sUsage.input + (shaped.usage.input || 0), output: sUsage.output + (shaped.usage.output || 0), searches: sUsage.searches },
+      usage: { input: sUsage.input + (/** @type {NonNullable<Shaped["usage"]>} */ (shaped.usage).input || 0), output: sUsage.output + (/** @type {NonNullable<Shaped["usage"]>} */ (shaped.usage).output || 0), searches: sUsage.searches },
       usd,
       sec: Math.round((this.now() - t0) / 100) / 10,
     };
-    this._keep(read);
+    this._keep(/** @type {Read} */ (/** @type {unknown} */ (read)));
     this.log.log(`[news] ${symbol}: ${read.items.length} item${read.items.length === 1 ? "" : "s"}${read.dropped ? `, ${read.dropped} dropped` : ""}, event risk ${read.eventRisk}, ${sUsage.searches} searches, by ${read.model}${auto ? ", by itself" : ", on a press"}`);
     return { ...read, ageMin: 0 };
   }
@@ -661,9 +663,12 @@ module.exports = { DeskNews, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf,
 /** @typedef {import("./social/feeds").TidyGoogleOut} TidyGoogleOut */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ headline: string, url?: string, source: string | number, tier: string, tierLabel: string, when: string, age?: string, why: string, direction: string, strength: string, novelty: string, confidence: string }} Item */
-/** @typedef {{ summary: string, nothing_found: boolean, event_risk: string, event_risk_why: string, items: Item[], upcoming: string[], caveats: string[] }} Shape */
+/** @typedef {{ summary: string, nothing_found: boolean, event_risk: string, event_risk_why: string, items: Item[], upcoming: string[], caveats: string[] }} Draft */
 /** @typedef {{ symbol: string, name: string, at: string, model: string, shapedBy: string, auto: boolean, why: string[], summary: string, nothing: boolean, eventRisk: string, eventWhy: string, items: Item[], upcoming: string[], caveats: string[], dropped: number, lean: string, last: number, usage: { input: number, output: number, searches: number }, usd: number, sec: number, ageMin?: number, repeated?: boolean }} Read */
 /** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
-/** @typedef {{ ai: AiService, gate: NeedGate, filings: Filings, social?: SocialService | null, market: MarketService, factsOf?: ((symbol: string) => unknown) | null, marketOpen?: () => unknown, onRead?: ((legacy: unknown) => unknown) | null, background?: (fn: unknown) => unknown, fetchImpl?: Function | null, docs: FileDocs, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ title: string, source: string, at: string, link: string, tier: string, via?: string }} Shape2 */
+/** @typedef {{ ai: AiService, gate: NeedGate, filings: Filings, social?: SocialService | null, market: MarketService, factsOf?: ((symbol: string) => unknown) | null, marketOpen?: () => unknown, onRead?: ((legacy: unknown) => unknown) | null, background?: <T>(fn: () => Promise<T>) => Promise<T>, fetchImpl?: typeof globalThis.fetch | null, docs: FileDocs, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ title: string, source: string, at: string, link: string, tier: string, via?: string }} Headline */
 /** @typedef {{ id: string, label: string, on: boolean, note: string }} OutRow */
+/** @typedef {{ text: string, model: string, usage: { inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, searches?: number }, sources?: { url: string, title: string, age: string | null }[] }} Found what the web search gave */
+/** @typedef {{ data?: any, spec?: { provider?: string, model?: string, name?: string }, usage?: { input: number, output: number, cacheRead: number } }} Shaped `data`: the AI's own JSON */
+/** @typedef {Parameters<typeof askOne>[2]} Ask */

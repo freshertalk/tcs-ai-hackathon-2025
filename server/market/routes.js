@@ -63,14 +63,14 @@ function mountMarket(/** @type {Application} */ app, /** @type {Deps} */ deps) {
   app.put("/api/admin/market/kite", requireOwner, wrap(async (req) => {
     /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     market.setKiteCredentials(b.apiKey, b.apiSecret);
-    console.log(`[market] Kite API credentials updated by ${req.user.email}`);
+    console.log(`[market] Kite API credentials updated by ${/** @type {NonNullable<typeof req.user>} */ (req.user).email}`);
     return market.status();
   }));
 
   // Step 1 of the daily login: send the browser to Zerodha's own login page.
   // (The password and 2FA are typed on kite.zerodha.com — never on this site.)
   // the site's own Zerodha account: only a superadmin may log it in (a plain admin used to be able to replace its session)
-  const mayLogin = (/** @type {CurrentUser} */ u) => Boolean(u && (u.role === "superadmin" || u.owner));
+  const mayLogin = (/** @type {CurrentUser | null} */ u) => Boolean(u && (u.role === "superadmin" || u.owner));
   app.get(`${STATE_PATH}/login`, limiter(20, 15 * 60 * 1000), (req, res) => {
     if (!currentUser(req)) return res.redirect(adminBase);
     const from = req.query.from === "home" ? "home" : "";
@@ -88,7 +88,7 @@ function mountMarket(/** @type {Application} */ app, /** @type {Deps} */ deps) {
   app.get(`${STATE_PATH}/callback`, async (req, res) => {
     const clear = cookie(STATE_COOKIE, "", { maxAge: 0, path: STATE_PATH, secure: isSecure(req) });
     // where this login began: read from the signed cookie this site set (never from the address Zerodha sends back)
-    const pending = verify(parseCookies(req.headers.cookie)[STATE_COOKIE], sessionKey);
+    const pending = verify(/** @type {string} */ (parseCookies(req.headers.cookie)[STATE_COOKIE]), sessionKey);
     const back = backTo(pending && pending.from);
     const fail = (/** @type {string} */ reason) => {
       res.append("Set-Cookie", clear);
@@ -103,7 +103,7 @@ function mountMarket(/** @type {Application} */ app, /** @type {Deps} */ deps) {
     if (req.query.status && req.query.status !== "success") return fail("The Kite login was cancelled.");
     try {
       // a login for ANOTHER Zerodha account than the site's is refused unless the owner made it (switching accounts is theirs)
-      await market.completeLogin(req.query.request_token, { allowOtherUser: Boolean(currentUser(req).owner) });
+      await market.completeLogin(/** @type {string} */ (req.query.request_token), { allowOtherUser: Boolean(/** @type {CurrentUser} */ (currentUser(req)).owner) });
       res.append("Set-Cookie", clear);
       res.redirect(`${back}?kite=connected`);
     } catch (err) {
@@ -197,15 +197,15 @@ function mountMarket(/** @type {Application} */ app, /** @type {Deps} */ deps) {
     };
     const pipe = tickPipe((list) => write("tick", list));
     const send = (/** @type {Ev} */ ev) => {
-      if (ev.type === "tick") pipe.push(ev.symbol, ev.tick);
+      if (ev.type === "tick") pipe.push(/** @type {string} */ (ev.symbol), /** @type {TickQuoteOut} */ (ev.tick));
       else write("status", [{ state: ev.state, reason: ev.reason || "" }]);
     };
     const beat = setInterval(() => open && res.write(": keep-alive\n\n"), 15000);
     // the same connection carries what changes for everyone: a price alert set, fired or removed …
-    const onAlerts = (/** @type {unknown} */ ev) => write("alert", [ev]);
+    const onAlerts = (/** @type {ListRow} */ ev) => write("alert", [ev]);
     if (market.events) market.events.on("alerts", onAlerts);
     // … and, for a page that asks (?scan=1), the live NIFTY 100 scanner on every change
-    const offScan = req.query.scan === "1" && market.scanner ? market.scanner.watch((v) => write("scan", [v])) : () => {};
+    const offScan = req.query.scan === "1" && market.scanner ? market.scanner.watch((/** @type {any} */ v) => write("scan", [v])) : () => {};
     req.on("close", () => {
       open = false;
       clearInterval(beat);
@@ -246,24 +246,24 @@ function mountMarket(/** @type {Application} */ app, /** @type {Deps} */ deps) {
     const d = await market.daily(symbolOf(req));
     return { ...require("./seasonality").seasonality(d.candles), stale: Boolean(d.stale), source: d.source };
   }));
-  app.get("/api/admin/market/analysis/:symbol", requireAdmin, wrap(async (req) => market.analysis(symbolOf(req), { chartBars: req.query.bars })));
+  app.get("/api/admin/market/analysis/:symbol", requireAdmin, wrap(async (req) => market.analysis(symbolOf(req), { chartBars: /** @type {string | undefined} */ (req.query.bars) })));
 
   app.get("/api/admin/market/verdict/:symbol", requireAdmin, wrap(async (req) => market.deskVerdict(symbolOf(req))));
 
   // the day replayed through the live call, for the whole watchlist as a scorecard
-  app.get("/api/admin/market/scorecard", requireAdmin, wrap(async (req) => market.scorecard({ costPct: req.query.cost })));
+  app.get("/api/admin/market/scorecard", requireAdmin, wrap(async (req) => market.scorecard({ costPct: /** @type {any} */ (req.query.cost) })));
 
   // the intraday tape for the chart: ?interval=1 (1-minute, with a quick read of it) or 5
   // the chart: candles at any Kite interval (day, minute … 60minute)
-  app.get("/api/admin/market/candles/:symbol", requireAdmin, limiter(240, 60 * 1000), wrap(async (req) => market.candles(symbolOf(req), String(req.query.interval || "day"), { days: req.query.days })));
+  app.get("/api/admin/market/candles/:symbol", requireAdmin, limiter(240, 60 * 1000), wrap(async (req) => market.candles(symbolOf(req), String(req.query.interval || "day"), { days: /** @type {any} */ (req.query.days) })));
 
-  app.get("/api/admin/market/tape/:symbol", requireAdmin, wrap(async (req) => market.tape(symbolOf(req), req.query.interval)));
+  app.get("/api/admin/market/tape/:symbol", requireAdmin, wrap(async (req) => market.tape(symbolOf(req), /** @type {string | undefined} */ (req.query.interval))));
 
   app.get("/api/admin/market/intraday/:symbol", requireAdmin, wrap(async (req) => market.intraday(symbolOf(req))));
 
   app.get("/api/admin/market/backtest/:symbol", requireAdmin, limiter(120, 60 * 1000), wrap(async (req) => {
     const symbol = symbolOf(req);
-    const cost = req.query.cost;
+    const cost = /** @type {any} */ (req.query.cost);
     return req.query.strategy ? market.backtest(symbol, String(req.query.strategy), { costPct: cost }) : market.backtestAll(symbol, { costPct: cost });
   }));
 }
@@ -286,5 +286,5 @@ module.exports = { mountMarket };
 /** @typedef {{ dir: string, upPct: number, horizonSec: number, trained: boolean, samples: number, needed: number, calls: number, hits: number, hitRatePct: null, recentRatePct: null, reliable: boolean }} Lean */
 /** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} CurrentUser */
 /** @typedef {{ cookie: (name: string, value: string, o2: { maxAge: number, path: string, secure: boolean }) => string, parseCookies: (header?: string) => { vpt_oauth?: string, vpt_session?: string, vpt_kite?: string }, sign: (payload: Payload, key: Buffer, ttlSeconds: number) => string, verify: (token: string, key: Buffer) => Payload | null, safeEqual: (a: string, b: string) => boolean, randomToken: (bytes?: number) => string, sessionKey: Buffer, isSecure: (req: Req) => boolean }} Helpers */
-/** @typedef {{ state: string, nonce?: string, email?: string, name?: string, picture?: string, v?: number, typ?: string, j?: string, a?: string, s?: string, b?: number, p?: string, exp?: number }} Payload */
-/** @typedef {{ type: string, state: string, reason?: string, symbol: string, tick: TickQuoteOut }} Ev */
+/** @typedef {{ state: string, nonce?: string, email?: string, name?: string, picture?: string, v?: number, typ?: string, j?: string, a?: string, s?: string, b?: number, p?: string, exp?: number, from?: string }} Payload */
+/** @typedef {{ type: string, state?: string, reason?: string, symbol?: string, tick?: TickQuoteOut }} Ev */

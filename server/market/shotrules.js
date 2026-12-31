@@ -57,9 +57,9 @@ function says(/** @type {Shape} */ v, /** @type {Shape2} */ c) {
   if (v.id === "level") return losing && num(c.level) && (c.close - c.level) * c.sg < 0;
   if (v.id === "vwap") return losing && Boolean(c.right) && num(c.vwap) && num(c.atr) && (c.close - c.vwap) * c.sg <= -0.1 * c.atr;
   if (v.id === "index") return losing && num(c.m0) && num(c.m) && (c.m - c.m0) * c.sg <= -0.25;
-  if (v.family === "still") return losing && c.age >= v.bars && c.mfe < 0.3;
-  if (v.family === "pain") return c.age <= 6 && c.now <= -v.line;
-  if (v.family === "giveback") return Boolean(c.armed) && c.mfe > 0 && c.now <= c.mfe * (1 - v.pct / 100);
+  if (v.family === "still") return losing && c.age >= /** @type {number} */ (v.bars) && c.mfe < 0.3;
+  if (v.family === "pain") return c.age <= 6 && c.now <= -(/** @type {number} */ (v.line));
+  if (v.family === "giveback") return Boolean(c.armed) && c.mfe > 0 && c.now <= c.mfe * (1 - /** @type {number} */ (v.pct) / 100);
   if (v.id === "trail-vwap") return Boolean(c.armed) && num(c.vwap) && (c.close - c.vwap) * c.sg < 0;
   return false;
 }
@@ -72,7 +72,7 @@ function says(/** @type {Shape} */ v, /** @type {Shape2} */ c) {
  * @param marketOf (bar index) → the market's move from the open in %, or null
  * Returns { R, how, mfeR, bars } or null (no trade)
  */
-function manage(/** @type {FrameOut} */ F, /** @type {PrepOut} */ P, /** @type {Shape3} */ s, /** @type {Shape | null} */ v, /** @type {{ cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, notional?: number, marketOf?: ((i: number) => number) | null }} */ { cost = B.roughCost, slipPct = B.RULES.slipPct, notional = B.RULES.notional, marketOf = null } = {}) {
+function manage(/** @type {FrameOut} */ F, /** @type {PrepOut} */ P, /** @type {Shape3} */ s, /** @type {Shape | null} */ v, /** @type {{ cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number, notional?: number, marketOf?: ((i: number) => number | null) | null }} */ { cost = B.roughCost, slipPct = B.RULES.slipPct, notional = B.RULES.notional, marketOf = null } = {}) {
   const j0 = s.i + 1;
   if (!(j0 < F.n) || F.day[j0] !== F.day[s.i]) return null;
   const date = F.day[s.i];
@@ -194,7 +194,7 @@ function put(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>} */
  * Every way of leaving, for one stock's shots, added to `acc`.
  * @param cut  the date at which the latest part begins (nothing is chosen on or after it)
  */
-function addStock(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>} */ acc, /** @type {Bar[]} */ bars, /** @type {AddStockArgs} */ { P, F = null, signals, groups = null, cut, cost = B.roughCost, slipPct = B.RULES.slipPct } = {}) {
+function addStock(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>} */ acc, /** @type {Bar[]} */ bars, /** @type {AddStockArgs} */ { P, F = null, signals, groups = null, cut, cost = B.roughCost, slipPct = B.RULES.slipPct } = /** @type {AddStockArgs} */ ({})) {
   const frame = F || B.frame(bars);
   const marketOf = groups
     ? (/** @type {number} */ i) => {
@@ -239,14 +239,14 @@ function judge(/** @type {{ early: NewSumsOut, late: NewSumsOut }} */ x, /** @ty
   const n = e.n + l.n;
   const days = (e.days || 0) + (l.days || 0);
   let why = "";
-  const gain = (/** @type {PartOut} */ p) => (p.n ? p.ruleR - p.baseR : 0);
+  const gain = (/** @type {PartOut} */ p) => (p.n ? /** @type {number} */ (p.ruleR) - /** @type {number} */ (p.baseR) : 0);
   const need = v.kind === "early" ? SHIP.t : SHIP.tHold;
   const changed = (e.changed || 0) + (l.changed || 0);
   if (n < SHIP.trades || days < SHIP.days) why = `Too few: ${n} trades over ${days} days (needs ${SHIP.trades} over ${SHIP.days}).`;
   else if (changed < SHIP.changed || (l.changed || 0) < SHIP.changedLate) why = `It changed only ${changed} of ${n} trades (${l.changed || 0} in the latest part): too few to tell a rule from luck (needs ${SHIP.changed}, ${SHIP.changedLate} of them in the latest part).`;
   else if (!(gain(e) > 0 && gain(l) > 0)) why = `It does not pay in both parts: ${sgn(gain(e))}R a trade earlier, ${sgn(gain(l))}R in the latest part.`;
   else if (!(num(t) && t >= need)) why = `${sgn((x.early.rule + x.late.rule - x.early.base - x.late.base) / n)}R a trade, but its t (${t ?? "none"}) is within what luck explains.`;
-  else if (v.kind === "early" && !(l.saved > l.cost && Math.abs(l.avgLossRule || 0) < Math.abs(l.avgLoss || 0))) why = "It does not make the average loss smaller by more than it takes from winners.";
+  else if (v.kind === "early" && !(/** @type {number} */ (l.saved) > /** @type {number} */ (l.cost) && Math.abs(l.avgLossRule || 0) < Math.abs(l.avgLoss || 0))) why = "It does not make the average loss smaller by more than it takes from winners.";
   return { id: v.id, family: v.family, kind: v.kind, name: v.name, text: v.text, n, days, t, earlier: e, latest: l, keep: !why, why: why || `Kept: ${sgn(gain(e))}R a trade earlier and ${sgn(gain(l))}R in the latest part, t ${t}.` };
 }
 const sgn = (/** @type {number} */ x) => `${x >= 0 ? "+" : "−"}${Math.abs(r3(x))}`;
@@ -264,7 +264,7 @@ function report(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>}
       const x = acc.get(`${v.id}|${su}`);
       if (!x) continue;
       const e = x.early.n ? (x.early.rule - x.early.base) / x.early.n : -Infinity;
-      if (!best.has(v.family) || e > best.get(v.family).e) best.set(v.family, { v, x, e });
+      if (!best.has(v.family) || e > /** @type {{ e: number }} */ (best.get(v.family)).e) best.set(v.family, { v, x, e });
     }
     const judged = [...best.values()].map(({ v, x }) => judge(x, v));
     const early = judged.filter((r) => r.kind === "early");
@@ -278,8 +278,8 @@ function report(/** @type {Map<string, { early: NewSumsOut, late: NewSumsOut }>}
  * What applies to one set-up now: its own kept rules, else those that hold over every set-up. @param rec report() or null
  * @returns {RulesForResult}
  */
-function rulesFor(/** @type {null} */ rec, /** @type {string} */ setup) {
-  /** @type {{ measured: boolean, early: unknown[], hold: null }} */ const none = { measured: false, early: [], hold: null };
+function rulesFor(/** @type {ReportOut | null} */ rec, /** @type {string} */ setup) {
+  /** @type {RulesForResult} */ const none = { measured: false, early: [], hold: null };
   if (!rec || !rec.rows) return none;
   const own = rec.rows[setup] || null;
   const all = rec.rows["*"] || null;
@@ -287,7 +287,7 @@ function rulesFor(/** @type {null} */ rec, /** @type {string} */ setup) {
   const enough = own && own.early.length && own.early[0].n >= SHIP.trades;
   const src = enough ? own : all;
   if (!src) return none;
-  return { measured: true, from: src.id, early: src.keepEarly.map(byId).filter(Boolean), hold: own && own.ship ? byId(own.ship) : null };
+  return { measured: true, from: src.id, early: /** @type {Shape[]} */ (src.keepEarly.map(byId).filter(Boolean)), hold: own && own.ship ? byId(own.ship) : null };
 }
 
 module.exports = { VERSION, VARIANTS, SHIP, says, manage, newAcc, addStock, report, rulesFor, judge };
@@ -299,7 +299,7 @@ module.exports = { VERSION, VARIANTS, SHIP, says, manage, newAcc, addStock, repo
 /** @typedef {import("./shotodds").NewGroupsOut} NewGroupsOut */
 /** @typedef {{ id: string, family: string, kind: string, name: string, text: string, bars?: number, line?: number, pct?: number }} Shape */
 /** @typedef {{ sg: number, now: number, age: number, mfe: number, armed: boolean, close: number, level: number, right: boolean, vwap: number, atr: number, m0: number | null, m: number | null }} Shape2 */
-/** @typedef {{ i: number, side: string, stop: number, rr: number, hold: number | null, key: string, id: string, quality: number }} Shape3 */
+/** @typedef {{ i: number, side: string, stop: number, rr: number, hold: number | null, key: string, id: string, quality: number, stretched?: boolean }} Shape3 */
 /** @typedef {NonNullable<ReturnType<typeof newSums>>} NewSumsOut */
 /** @typedef {{ P: PrepOut, F?: FrameOut | null, signals: Shape3[], groups?: NewGroupsOut | null, cut: string, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number }} AddStockArgs */
 /** @typedef {NonNullable<ReturnType<typeof part>>} PartOut */

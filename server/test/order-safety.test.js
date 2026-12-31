@@ -1057,3 +1057,25 @@ test("1 Jan 2027: the stop put back whose own answer was lost is looked for, and
     assert.match(text, after ? /has been put back/ : /could NOT be put back/);
   }
 });
+
+test("1 Jan 2027: a part-filled entry, cancelled for the rest, still gets its stop when the update's count cannot be read", async (t) => {
+  const s = await desk(t);
+  const { ticker } = s.made.market;
+  const emit = ticker.emit.bind(ticker);
+  let cancelled = 0;
+  ticker.emit = (what, m) => {
+    if (what !== "text" || !m || m.type !== "order") return emit(what, m);
+    if (m.data.status !== "CANCELLED") return false; // the news of the part is lost
+    cancelled += 1;
+    return emit(what, { ...m, data: { ...m.data, filled_quantity: "n/a", pending_quantity: undefined } });
+  };
+  s.sim.liquidity.set("NSE:SBIN", 30);
+  const r = await s.place({ type: "LIMIT", price: 800, quantity: 100, stop: 790, autoStop: true });
+  await settle(80);
+  assert.equal(s.qty(), 30);
+  assert.equal(s.resting().length, 0, "the part was not heard of");
+  await s.t.cancel("regular", r.orderId, { clientRef: ref() }, "o@t");
+  await until(() => s.resting().length === 1, "the stop for the part");
+  assert.ok(cancelled > 0);
+  assert.deepEqual(s.resting().map((o) => [o.transaction_type, o.quantity, o.trigger_price]), [["SELL", 30, 790]]);
+});

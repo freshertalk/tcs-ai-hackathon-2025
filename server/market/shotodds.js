@@ -35,7 +35,7 @@ const { num, z1: r1, z2: r2, z3: r3 } = require("../figures");
 /* ------------------------------------------------------------------------------------------- what makes shots alike */
 
 const bucketOf = (/** @type {number} */ min) => (BUCKETS.find((b) => min >= b.from && min < b.to) || BUCKETS[BUCKETS.length - 1]).id;
-const bandOf = (/** @type {number} */ quality) => (num(quality) && quality >= STRONG ? "strong" : "usual");
+const bandOf = (/** @type {number | undefined} */ quality) => (num(quality) && quality >= STRONG ? "strong" : "usual");
 /** +1 rising, −1 falling, 0 flat, null unknown: a group's mean move from today's open, in percent. */
 const leanOf = (/** @type {number | null} */ pct, /** @type {number} */ dead = DEAD) => (!num(pct) ? null : pct >= dead ? 1 : pct <= -dead ? -1 : 0);
 
@@ -43,7 +43,7 @@ const leanOf = (/** @type {number | null} */ pct, /** @type {number} */ dead = D
  * The backdrop of a shot: "with" when the market moves its way (and the sector, when it is known, does not stand against it),
  * "against" when the market or the sector moves the other way, "flat" otherwise.
  */
-function backdropOf(/** @type {string} */ side, /** @type {number} */ marketPct, /** @type {number | null} */ sectorPct = null, /** @type {number} */ dead = DEAD) {
+function backdropOf(/** @type {string} */ side, /** @type {number | null} */ marketPct, /** @type {number | null} */ sectorPct = null, /** @type {number} */ dead = DEAD) {
   const s = side === "long" ? 1 : -1;
   const m = leanOf(marketPct, dead);
   const g = leanOf(sectorPct, dead);
@@ -82,7 +82,7 @@ const moveAt = (/** @type {Map<string, MapT> | null} */ map, /** @type {string} 
  * @param prep   bench.prepare(bars) (its frame and set-up signals), or null to work it out here
  * @returns shots [{ date, min, symbol, setup, side, backdrop, bucket, band, rr, how, R, costR, i }] — i is the signal's bar
  */
-function shotsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {{ groups: NewGroupsOut, prep?: PrepareOut | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number }} */ { groups, prep = null, cost = B.roughCost, slipPct = B.RULES.slipPct } = {}) {
+function shotsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {{ groups?: NewGroupsOut, prep?: PrepareOut | null, cost?: (entry: number, exit: number, qty: number, long: boolean) => number, slipPct?: number }} */ { groups, prep = null, cost = B.roughCost, slipPct = B.RULES.slipPct } = {}) {
   const F = prep ? prep.F : B.frame(bars);
   if (F.n < 200) return [];
   const list = prep && prep.su ? prep.su : B.setupSignals(F.b).signals;
@@ -93,7 +93,7 @@ function shotsOf(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @t
     const backdrop = backdropOf(s.side, groups ? moveAt(groups.market, date, slot) : null, moveAt(sectorMap, date, slot));
     return { ...s, tag: { setup: s.id, backdrop, bucket: bucketOf(F.min[s.i] + 5), band: bandOf(s.quality), rr: s.rr, i: s.i, stop: s.stop, hold: s.hold || null } };
   });
-  return B.simulate(F, signals, { symbol, engine: "shots", cost, slipPct }).trades.map((t) => ({ date: t.date, min: t.min, symbol, side: t.side, how: t.how, R: t.R, costR: t.costR, mfeR: t.mfeR, ...t.tag }));
+  return B.simulate(F, /** @type {Parameters<typeof B.simulate>[1]} */ (/** @type {unknown} */ (signals)), { symbol, engine: "shots", cost, slipPct }).trades.map((t) => ({ date: t.date, min: t.min, symbol, side: t.side, how: t.how, R: t.R, costR: t.costR, mfeR: t.mfeR, ...t.tag }));
 }
 
 /* ------------------------------------------------------------------------------------------- counting */
@@ -155,14 +155,14 @@ function byDate(/** @type {Shot[]} */ shots) {
   /** @type {Map<string, Shot[]>} */ const m = new Map();
   for (const s of shots) {
     if (!m.has(s.date)) m.set(s.date, []);
-    m.get(s.date).push(s);
+    /** @type {Shot[]} */ (m.get(s.date)).push(s);
   }
   return [...m.entries()].sort((a, z) => (a[0] < z[0] ? -1 : 1));
 }
 function addShots(/** @type {Map<string, NewCellOut>} */ cells, /** @type {Shot[]} */ shots) {
   for (const [key, d] of dayCells(shots)) {
     if (!cells.has(key)) cells.set(key, newCell());
-    addDay(cells.get(key), d);
+    addDay(/** @type {NewCellOut} */ (cells.get(key)), d);
   }
   return cells;
 }
@@ -195,7 +195,7 @@ function families(/** @type {Map<string, NewCellOut>} */ cells, /** @type {{ bar
     if (key.split("|").length !== 3) continue;
     if (c.n < bar.minShots || c.days < bar.minDays) continue;
     const t = tOf(c);
-    if (num(t)) rows.push({ key, t, p: B.pOfT(t, c.days - 1), avg: c.sum / c.n });
+    if (num(t)) rows.push({ key, t, p: /** @type {number} */ (B.pOfT(t, c.days - 1)), avg: c.sum / c.n });
   }
   rows.sort((a, z) => a.p - z.p);
   /** @type {Map<string, Familie>} */ const out = new Map();
@@ -270,15 +270,15 @@ function odds(/** @type {Table | null} */ table, /** @type {Shot} */ shot, /** @
     breakEven: num(need) ? r1(need * 100) : null,
     family: { key: fam, n: f.n, days: f.days, avgR: r2(f.sum / f.n), t: seen ? seen.t : r2(tOf(f)), tried: seen ? seen.tried : null, pass: Boolean(seen && seen.pass) },
     words: `Of the last ${like.n.toLocaleString("en-IN")} shots like this one, ${like.k.toLocaleString("en-IN")} reached the target before the stop (${Math.round((like.k / like.n) * 100)}%).`,
-    range: `Allowing for the sample, ${Math.round(lo)} to ${Math.round(hi)} in 100; average ${x.avg >= 0 ? "+" : "−"}${Math.abs(r2(x.avg))}R after costs.`,
+    range: `Allowing for the sample, ${Math.round(/** @type {number} */ (lo))} to ${Math.round(/** @type {number} */ (hi))} in 100; average ${x.avg >= 0 ? "+" : "−"}${Math.abs(r2(x.avg))}R after costs.`,
     why: "",
   };
   if (!enough) return { ...out, words: "Not enough history", why: `Only ${f.n} shots of this kind over ${f.days} days; the bar needs ${bar.minShots} over ${bar.minDays}.` };
   if (demoted) return { ...out, why: demoted.why || "Its live record fell below its measured range." };
   if (!(seen && seen.pass)) return { ...out, why: f.sum <= 0 ? `Shots of this kind lost ${Math.abs(r2(f.sum / f.n))}R each after costs.` : `Its profit is within what luck explains, with ${seen ? seen.tried : "many"} kinds of shot tried.` };
-  if (!(num(need) && lo / 100 > need)) return { ...out, why: `The low end, ${Math.round(lo)} in 100, does not beat the ${num(need) ? r1(need * 100) : "—"} in 100 this plan needs to come out even.` };
+  if (!(num(need) && Number(lo) / 100 > need)) return { ...out, why: `The low end, ${Math.round(/** @type {number} */ (lo))} in 100, does not beat the ${num(need) ? r1(need * 100) : "—"} in 100 this plan needs to come out even.` };
   if (!(x.avg > 0)) return { ...out, why: "Shots most like this one have not made money after costs." };
-  return { ...out, clears: true, why: `The low end, ${Math.round(lo)} in 100, beats the ${r1(need * 100)} in 100 this plan needs to come out even.` };
+  return { ...out, clears: true, why: `The low end, ${Math.round(/** @type {number} */ (lo))} in 100, beats the ${r1(need * 100)} in 100 this plan needs to come out even.` };
 }
 
 /* ------------------------------------------------------------------------------------------- walk forward */
@@ -296,7 +296,7 @@ async function walk(/** @type {Shot[]} */ shots, /** @type {{ warm?: number, bar
   /** @type {Shot[]} */ const picked = [];
   let rest = { n: 0, sum: 0, k: 0 };
   const days = byDate(shots);
-  /** @type {Map<string, unknown>} */ let fam = new Map();
+  /** @type {Map<string, Familie>} */ let fam = new Map();
   for (let d = 0; d < days.length; d += 1) {
     const [date, list] = days[d];
     if (d >= warm) {
@@ -305,12 +305,12 @@ async function walk(/** @type {Shot[]} */ shots, /** @type {{ warm?: number, bar
       for (const s of list) {
         const o = odds(table, s, { bar });
         if (!o.known) continue;
-        const b = bins.find((x) => o.p >= x.from && o.p < x.to) || bins[bins.length - 1];
+        const b = bins.find((x) => Number(o.p) >= x.from && Number(o.p) < x.to) || bins[bins.length - 1];
         b.n += 1;
-        b.sumP += o.p;
+        b.sumP += /** @type {number} */ (o.p);
         b.days.add(date);
         if (s.how === "target") b.k += 1;
-        if (o.clears && s.backdrop === "with") picked.push({ ...s, p: o.p });
+        if (o.clears && s.backdrop === "with") picked.push({ ...s, p: /** @type {number} */ (o.p) });
         else {
           rest.n += 1;
           rest.sum += s.R;
@@ -327,9 +327,9 @@ async function walk(/** @type {Shot[]} */ shots, /** @type {{ warm?: number, bar
       const eff = Math.max(1, Math.min(b.n, b.days.size * 3)); // three independent shots a day at most: stocks move together
       const [lo, hi] = B.wilson((b.k / b.n) * eff, eff);
       const said = r1(b.sumP / b.n);
-      return { from: b.from, to: b.to, n: b.n, days: b.days.size, said, happened: r1((b.k / b.n) * 100), lo, hi, ok: said >= lo && said <= hi };
+      return { from: b.from, to: b.to, n: b.n, days: b.days.size, said, happened: r1((b.k / b.n) * 100), lo, hi, ok: said >= Number(lo) && said <= Number(hi) };
     });
-  const acc = B.accOf(picked.map((s) => ({ symbol: s.symbol, date: s.date, R: s.R, how: s.how, mfeR: s.mfeR })));
+  const acc = B.accOf(/** @type {Parameters<typeof B.accOf>[0]} */ (/** @type {unknown} */ (picked.map((s) => ({ symbol: s.symbol, date: s.date, R: s.R, how: s.how, mfeR: s.mfeR })))));
   const c = picked.length ? B.core(acc) : null;
   return {
     warm,
@@ -354,7 +354,7 @@ function demote(/** @type {{ cells: Map<string, NewCellOut> }} */ table, /** @ty
     if (!s || !num(s.R) || !s.setup) continue;
     const key = familyOf(s);
     if (!by.has(key)) by.set(key, []);
-    by.get(key).push(s);
+    /** @type {LiveRow[]} */ (by.get(key)).push(s);
   }
   for (const [key, list] of by) {
     const c = table && table.cells ? table.cells.get(key) : null;
@@ -363,7 +363,7 @@ function demote(/** @type {{ cells: Map<string, NewCellOut> }} */ table, /** @ty
     const avg = list.reduce((a, s) => a + s.R, 0) / list.length;
     const [, hi] = B.wilson(k, list.length);
     const said = (c.k / c.n) * 100;
-    if (hi < said) out[key] = { n: list.length, hitPct: r1((k / list.length) * 100), measuredPct: r1(said), avgR: r2(avg), why: `Live it hit its target ${k} times in ${list.length}, below the ${r1(said)} in 100 it was measured at: not called ready until it is measured again.` };
+    if (Number(hi) < said) out[key] = { n: list.length, hitPct: r1((k / list.length) * 100), measuredPct: r1(said), avgR: r2(avg), why: `Live it hit its target ${k} times in ${list.length}, below the ${r1(said)} in 100 it was measured at: not called ready until it is measured again.` };
     else if (avg < -0.1) out[key] = { n: list.length, hitPct: r1((k / list.length) * 100), measuredPct: r1(said), avgR: r2(avg), why: `Its last ${list.length} live shots lost ${Math.abs(r2(avg))}R each after costs: not called ready until it is measured again.` };
   }
   return out;
@@ -375,7 +375,7 @@ const FIELDS = Object.keys(newCell());
 /** The table as plain JSON (each bucket a short row of numbers). */
 function pack(/** @type {Map<string, NewCellOut>} */ cells) {
   /** @type {Record<string, number[]>} */ const rows = {};
-  for (const [key, c] of cells) rows[key] = FIELDS.map((f) => (Number.isInteger(c[f]) ? c[f] : Math.round(c[f] * 1000) / 1000));
+  for (const [key, c] of cells) rows[key] = FIELDS.map((f) => (Number.isInteger(/** @type {Record<string, number>} */ (c)[f]) ? /** @type {Record<string, number>} */ (c)[f] : Math.round(/** @type {Record<string, number>} */ (c)[f] * 1000) / 1000));
   return { fields: FIELDS, rows };
 }
 /** …and back, ready for odds(). @param rec - { table, demoted? } */
@@ -386,7 +386,7 @@ function load(/** @type {Rec} */ rec) {
   for (const [key, row] of Object.entries(t.rows)) {
     const c = newCell();
     t.fields.forEach((/** @type {string} */ f, /** @type {number} */ i) => {
-      if (f in c && num(row[i])) c[f] = row[i];
+      if (f in c && num(row[i])) /** @type {Record<string, number>} */ (c)[f] = row[i];
     });
     cells.set(key, c);
   }
@@ -408,7 +408,7 @@ module.exports = { VERSION, DEAD, STRONG, BAR, bucketOf, bandOf, leanOf, backdro
 /** @typedef {{ t: number, p: number, tried: number, pass: boolean }} Familie */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof load>>["demoted"]>} LoadDemoted */
 /** @typedef {{ setup: string, side: string, backdrop: string, R: number, how: string }} LiveRow */
-/** @typedef {{ at: string, where: string, sessions: number, shots: number, table: ReadTable, demoted: Record<string, never> }} Rec */
+/** @typedef {{ at: string, where: string, sessions: number, shots: number, table: ReadTable, demoted: Record<string, Out> }} Rec */
 /** @typedef {NonNullable<ReturnType<typeof odds>>} OddsOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof odds>>["family"]>} OddsFamily */
 /** @typedef {{ key: string, t: number, p: number, avg: number }} Row */

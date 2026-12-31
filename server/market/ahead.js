@@ -251,7 +251,7 @@ const binOf = (/** @type {number} */ raw) => Math.max(0, Math.min(NB - 1, Math.f
 const emptyCal = (/** @type {number} */ T) => ({ n: Array.from({ length: T }, () => new Array(NB).fill(0)), hit: Array.from({ length: T }, () => new Array(NB).fill(0)) });
 
 /** Add unseen rows to the calibration counts. @param W the weights as they stood when the rows were unseen */
-function calAdd(/** @type {EmptyCalOut} */ cal, /** @type {number[][]} */ W, /** @type {Item[]} */ items, /** @type {(it: { date: string, z: Float32Array, y: Uint8Array }) => Uint8Array} */ pick, /** @type {number} */ w = 1) {
+function calAdd(/** @type {EmptyCalOut} */ cal, /** @type {number[][]} */ W, /** @type {Item[]} */ items, /** @type {(it: Item) => Uint8Array | Float64Array | null | undefined} */ pick, /** @type {number} */ w = 1) {
   for (const it of items) {
     const y = pick(it);
     if (!y) continue;
@@ -285,7 +285,7 @@ function calCurve(/** @type {number[]} */ n, /** @type {number[]} */ hit, /** @t
     if (n[b] <= 0) continue;
     blocks.push({ w: n[b] + CAL_PRIOR, v: (hit[b] + base * CAL_PRIOR) / (n[b] + CAL_PRIOR), from: b });
     while (blocks.length > 1 && blocks[blocks.length - 2].v > blocks[blocks.length - 1].v) {
-      const hi = blocks.pop();
+      const hi = /** @type {{ w: number, v: number, from: number }} */ (blocks.pop());
       const lo = blocks[blocks.length - 1];
       lo.v = (lo.v * lo.w + hi.v * hi.w) / (lo.w + hi.w);
       lo.w += hi.w;
@@ -337,7 +337,7 @@ const emptyEv = (/** @type {number} */ T) => ({ sn: new Array(T).fill(0), sd: ne
  * times it was called unlikely.
  * @param model - { W, base, curves }
  */
-function evAdd(/** @type {EmptyEvOut} */ ev, /** @type {{ W: number[][], base: number[], curves: Float64Array[] }} */ model, /** @type {{ date: string, z: Float32Array, y: Uint8Array }[]} */ items, /** @type {(it: { date: string, z: Float32Array, y: Uint8Array }) => Uint8Array} */ pick) {
+function evAdd(/** @type {EmptyEvOut} */ ev, /** @type {{ W: number[][], base: number[], curves: Float64Array[] }} */ model, /** @type {{ date: string, z: Float32Array, y: Uint8Array }[]} */ items, /** @type {(it: Item) => Uint8Array | Float64Array | null | undefined} */ pick) {
   const { W, base, curves } = model;
   for (const it of items) {
     const y = pick(it);
@@ -383,14 +383,14 @@ function evClose(/** @type {EmptyEvOut} */ ev) {
 
 function evScale(/** @type {EmptyEvOut} */ ev, /** @type {number} */ f) {
   evClose(ev);
-  for (const key of Object.keys(ev)) for (let k = 0; k < ev[key].length; k += 1) ev[key][k] *= key === "qb" || key === "sq" ? f * f : key === "days" ? 1 : f;
+  for (const key of Object.keys(ev)) for (let k = 0; k < /** @type {Record<string, number[]>} */ (ev)[key].length; k += 1) /** @type {Record<string, number[]>} */ (ev)[key][k] *= key === "qb" || key === "sq" ? f * f : key === "days" ? 1 : f;
   return ev;
 }
 
 function evMerge(/** @type {EmptyEvOut} */ a, /** @type {EmptyEvOut} */ b) {
   evClose(a);
   evClose(b);
-  for (const key of Object.keys(a)) for (let k = 0; k < a[key].length; k += 1) a[key][k] += (b[key] && b[key][k]) || 0;
+  for (const key of Object.keys(a)) for (let k = 0; k < /** @type {Record<string, number[]>} */ (a)[key].length; k += 1) /** @type {Record<string, number[]>} */ (a)[key][k] += (/** @type {Record<string, number[]>} */ (b)[key] && /** @type {Record<string, number[]>} */ (b)[key][k]) || 0;
   return a;
 }
 

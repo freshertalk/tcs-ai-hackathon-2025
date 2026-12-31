@@ -43,16 +43,16 @@ const empty = () => ({
   sourceUrl: NSE_PAGE_URL,
   apiUrl: NSE_API_URL,
   segment: "CM",
-  years: {}, // "2026" -> { entries, fetchedAt, changedAt }
+  years: /** @type {Record<string, Year>} */ ({}), // "2026" -> { entries, fetchedAt, changedAt }
   derivatives: null,
-  lastAttemptAt: null,
-  lastSuccessAt: null,
+  lastAttemptAt: /** @type {string | null} */ (null),
+  lastSuccessAt: /** @type {string | null} */ (null),
   lastError: "",
   changes: [], // newest first: { at, year, text }
 });
 
 class NseHolidayService {
-  constructor(/** @type {ConstructorArgs} */ { dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, calendar = calendarModule, onChange = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, calendar = calendarModule, onChange = null } = /** @type {{ dir: string }} */ ({})) {
     this.file = path.join(dir, "nse-holidays.json");
     this.fetch = fetchImpl;
     this.now = now;
@@ -112,7 +112,7 @@ class NseHolidayService {
         holidays: nse.size,
         status: !local.size ? "nse-only" : onlyNse.length || onlyTable.length ? "differs" : "match",
         onlyNse: onlyNse.map((d) => ({ date: d, name: v.entries.find((/** @type {ReadSegmentRow} */ e) => e.date === d)?.name || "" })),
-        onlyTable: onlyTable.map((d) => ({ date: d, name: table[d] })),
+        onlyTable: onlyTable.map((d) => ({ date: d, name: /** @type {Record<string, string>} */ (table)[d] })),
       });
     }
     return out;
@@ -268,21 +268,20 @@ function describe(/** @type {ReadSegmentRow[]} */ before, /** @type {ReadSegment
   const b = new Map(after.map((e) => [e.date, e]));
   const added = after.filter((e) => !a.has(e.date)).map((e) => `${e.date} ${e.name}`);
   const removed = before.filter((e) => !b.has(e.date)).map((e) => `${e.date} ${e.name}`);
-  const renamed = after.filter((e) => a.has(e.date) && (a.get(e.date).name !== e.name || a.get(e.date).kind !== e.kind)).map((e) => `${e.date} now "${e.name}"`);
+  const renamed = after.filter((e) => a.has(e.date) && (/** @type {Shape} */ (a.get(e.date)).name !== e.name || /** @type {Shape} */ (a.get(e.date)).kind !== e.kind)).map((e) => `${e.date} now "${e.name}"`);
   return [added.length && `added ${added.join(", ")}`, removed.length && `removed ${removed.join(", ")}`, renamed.length && `renamed ${renamed.join(", ")}`].filter(Boolean).join("; ") || "details changed";
 }
 
 module.exports = { NseHolidayService, NSE_API_URL };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../live").PublishOut} PublishOut */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("./nse").ReadSegmentRow} ReadSegmentRow */
-/** @typedef {{ HOURS: Record<string, { from: number, to: number }>, hoursOf: (date: string) => { from: number, to: number, squareOff?: number } | null, isOpenAt: (ms: number) => boolean, muhuratWithoutHours: (from: string, days?: number) => string, certainClosures: (year: number) => Record<string, string>, isTradingDay: (date: string) => boolean, nextTradingDay: (date: string) => string, prevTradingDay: (date: string) => string, holidayName: (date: string) => string, closuresBetween: (from: string, days: number) => object[], lastTradingDayOfMonth: (date: string) => string, known: (date: string) => boolean, isWeekend: (date: string) => boolean, SPECIAL: Record<string, string>, setOfficial: (years: Record<string, object[]>) => number[], officialLists: () => Record<string, object[]>, isOfficial: (date: string) => boolean, sourceOf: (year: number) => string, localClosed: (year: number) => Record<string, string> }} Calendar */
-/** @typedef {{ dir: string, fetchImpl?: () => Promise<void>, now?: () => number, log?: Log, calendar?: Calendar, onChange?: (() => PublishOut) | null }} ConstructorArgs */
+/** @typedef {{ dir: string, fetchImpl?: typeof fetch, now?: () => number, log?: Log, calendar?: typeof import("../market/nse-holidays"), onChange?: ((s: SnapshotOut) => unknown) | null }} ConstructorArgs */
 /** @typedef {{ date: string, weekday: string, name: string, kind: string, note: string }} Shape */
 /** @typedef {NonNullable<ReturnType<NseHolidayService["snapshot"]>>} SnapshotOut */
 /** @typedef {{ year: number, holidays: number, status: string, onlyNse: unknown[], onlyTable: unknown[] }} OutRow */
 /** @typedef {{ sourceName: string, sourceUrl: string, apiUrl: string, segment: string, years: EmptyYears, derivatives: { same: boolean, onlyEquity: unknown[], onlyDerivatives: unknown[] } | null, lastAttemptAt: string | null, lastSuccessAt: string | null, lastError: string, changes: { at: string, year: number, text: string }[], daily?: Daily }} LoadResult */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["years"]>} EmptyYears */
 /** @typedef {{ day: string, tries: number, done: boolean, lastTry: number }} Daily */
+/** @typedef {{ entries: ReadSegmentRow[], fetchedAt: string, changedAt: string }} Year */

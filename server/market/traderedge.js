@@ -91,7 +91,7 @@ function profile(/** @type {Bar[]} */ bars, /** @type {number} */ bins = RULES.b
  * Every reading, bar by bar. @returns arrays the length of the bars, plus per-bar objects for the set-ups.
  * Each value at index i is known at the close of bar i.
  */
-function readings(/** @type {Bar[]} */ rawBars) {
+function readings(/** @type {Bar[] | null} */ rawBars) {
   const b = (rawBars || []).filter((x) => x && num(x.t) && num(x.o) && num(x.h) && num(x.l) && num(x.c) && x.c > 0).sort((p, q) => p.t - q.t);
   const n = b.length;
   const R = RULES;
@@ -117,13 +117,13 @@ function readings(/** @type {Bar[]} */ rawBars) {
   let start = 0;
   /** @type {number[]} */ const closes = []; // previous sessions' closes
   /** @type {number[]} */ const ranges = []; // previous sessions' high-low as % of close
-  let prevSession = [];
+  /** @type {Bar[]} */ let prevSession = [];
   let curProf = null;
   let dTrendNow = 0;
   let volNow = "normal";
   /** @type {number[]} */ const highs = []; // confirmed swing highs (values)
   /** @type {number[]} */ const lows = [];
-  let live = []; // zones: { kind: "demand"|"supply", lo, hi, at }
+  /** @type {Shape[]} */ let live = []; // zones: { kind: "demand"|"supply", lo, hi, at }
   let oh = -Infinity;
   let ol = Infinity;
   for (let i = 0; i < n; i += 1) {
@@ -310,7 +310,7 @@ function signals(/** @type {Bar[] | null} */ rawBars, /** @type {{ only?: null, 
 }
 
 /** What the layer reads about a stock right now (the last bar), in words a trader checks. */
-function snapshot(/** @type {null} */ rawBars, /** @type {{ X?: ReadingsOut | null }} */ { X: given = null } = {}) {
+function snapshot(/** @type {Bar[] | null} */ rawBars, /** @type {{ X?: ReadingsOut | null }} */ { X: given = null } = {}) {
   const X = given || readings(rawBars);
   if (X.n < 80) return null;
   const i = X.n - 1;

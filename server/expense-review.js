@@ -29,8 +29,9 @@ function figuresOf(/** @type {FiguresOfArgs} */ { items = [], groups = [], categ
   const methodName = new Map(methods.map((m) => [m.id, m.label]));
   const label = (/** @type {string} */ id) => (cat.get(id) || { label: "Other" }).label;
   const sum = (/** @type {Item[]} */ list) => r0(list.reduce((a, x) => a + x.amount, 0));
-  const grouped = (/** @type {Item[]} */ list, /** @type {(x: Item) => string} */ key, /** @type {(g: string) => string} */ name, /** @type {number} */ top = 99) => {
-    /** @type {Map<string | number, number>} */ const m = new Map();
+  /** @template {string | number} K @param {Item[]} list @param {(x: Item) => K} key @param {(g: K) => string} name */
+  const grouped = (list, key, name, top = 99) => {
+    /** @type {Map<K, number>} */ const m = new Map();
     for (const x of list) m.set(key(x), (m.get(key(x)) || 0) + x.amount);
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, top).map(([k, v]) => `${name(k)}: ${r0(v)}`);
   };

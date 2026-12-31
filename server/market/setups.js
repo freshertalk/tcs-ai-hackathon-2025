@@ -54,7 +54,7 @@ const { exitMinFor } = require("./session");
 /** @type {Map<string, number>} */ const exitMemo = new Map();
 const exitOf = (/** @type {string} */ date) => {
   if (!exitMemo.has(date)) exitMemo.set(date, exitMinFor(date));
-  return exitMemo.get(date);
+  return /** @type {number} */ (exitMemo.get(date));
 };
 const { num, z2: r2, z3: r3, clamp } = require("../figures");
 const { istDate, istMin } = require("./istclock");
@@ -246,7 +246,7 @@ function prep(/** @type {Bar[]} */ bars) {
     P.below[i] = dn;
     void cnt;
   }
-  P.sessions = sessions;
+  /** @type {typeof P & { sessions?: Session[] }} */ (P).sessions = sessions;
   return P;
 }
 
@@ -485,6 +485,7 @@ function backtest(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, notio
   return trades;
 }
 
+/** @type {[string, number, number][]} */
 const HOURS = [
   ["9:30–11:00", 570, 660],
   ["11:00–1:30", 660, 810],
@@ -497,14 +498,14 @@ function summarize(/** @type {Trade[]} */ trades) {
   for (const t of trades) {
     const k = `${t.id}:${t.side}`;
     if (!by.has(k)) by.set(k, []);
-    by.get(k).push(t);
+    /** @type {Trade[]} */ (by.get(k)).push(t);
   }
   /** @returns {StatResult} */
   const stat = (/** @type {Trade[]} */ list) => {
     const n = list.length;
     if (!n) return { n: 0 };
     const won = list.filter((t) => t.R > 0).length;
-    const sum = (/** @type {string} */ f) => list.reduce((a, t) => a + (t[f] || 0), 0);
+    const sum = (/** @type {string} */ f) => list.reduce((a, t) => a + (/** @type {Record<string, any>} */ (t)[f] || 0), 0);
     return { n, winPct: Math.round((won / n) * 100), avgR: r3(sum("R") / n), avgGrossR: r3(sum("grossR") / n), avgCostR: r3(sum("costR") / n), totalR: r2(sum("R")), targets: list.filter((t) => t.how === "target").length, stops: list.filter((t) => t.how === "stop").length, timed: list.filter((t) => t.how === "time").length };
   };
   const rows = [...by.entries()].map(([k, list]) => {

@@ -461,7 +461,7 @@ module.exports = { Copilot, LIVE_SYSTEM, LIVE_SCHEMA, REASONS, FLAT_PCT, DEFAULT
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
 /** @typedef {import("../types/records").Stored} ReadReadsSBINRow */
 /** @typedef {import("../market/intraday").TapeOut} TapeOut */
-/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {import("./client").Usage} UsageOfOut */
 /** @typedef {{ minGapSec?: number, dailyCap?: number, model?: string, refreshMin?: number }} Patch */
 /** @typedef {NonNullable<ReturnType<Copilot["_load"]>>} LoadOut */
 /** @typedef {NonNullable<ReturnType<Copilot["settings"]>>} SettingsOut */

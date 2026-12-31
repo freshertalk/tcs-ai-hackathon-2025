@@ -20,7 +20,7 @@ function oneSector(/** @type {Shape} */ g) {
 /** @param {IndexList} [indexList] */
 function groupsOf(indexList) {
   if (!indexList || typeof indexList.catalog !== "function") return [];
-  let cat = [];
+  /** @type {{ id: string, name: string, group: string }[]} */ let cat = [];
   try {
     cat = indexList.catalog() || [];
   } catch (_) {

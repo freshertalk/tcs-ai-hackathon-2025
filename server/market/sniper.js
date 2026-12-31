@@ -43,17 +43,17 @@ const RANGE = { maxShots: [1, 10], fromMin: [9 * 60 + 15, 13 * 60], toMin: [10 *
 const MAX_STOCKS = 15;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&-]{0,24}$/;
 
-function clean(/** @type {Input} */ input = {}, /** @type {Input} */ cur = DEFAULTS) {
-  const src = input && typeof input === "object" ? input : {};
+function clean(/** @type {Partial<Input>} */ input = {}, /** @type {Input} */ cur = DEFAULTS) {
+  const src = /** @type {Record<string, any>} */ (input && typeof input === "object" ? input : {});
   const out = { ...DEFAULTS, ...cur };
-  for (const k of ["enabled", "practice", "phone", "half"]) if (typeof src[k] === "boolean") out[k] = src[k];
+  for (const k of ["enabled", "practice", "phone", "half"]) if (typeof src[k] === "boolean") /** @type {Record<string, any>} */ (out)[k] = src[k];
   for (const [k, [lo, hi]] of Object.entries(RANGE)) {
     if (src[k] === undefined || src[k] === null || src[k] === "") continue;
     const v = Number(src[k]);
-    if (Number.isFinite(v)) out[k] = Math.min(hi, Math.max(lo, k === "chaseR" || k === "spreadR" || k === "room" ? r2(v) : Math.round(v)));
+    if (Number.isFinite(v)) /** @type {Record<string, any>} */ (out)[k] = Math.min(hi, Math.max(lo, k === "chaseR" || k === "spreadR" || k === "room" ? r2(v) : Math.round(v)));
   }
   if (src.grade === "A" || src.grade === "B") out.grade = src.grade;
-  if (Array.isArray(src.stocks)) out.stocks = [...new Set(src.stocks.map((s) => String(s || "").trim().toUpperCase()).filter((s) => SYMBOL_RE.test(s)))].slice(0, MAX_STOCKS);
+  if (Array.isArray(src.stocks)) out.stocks = [...new Set(src.stocks.map((/** @type {unknown} */ s) => String(s || "").trim().toUpperCase()).filter((/** @type {string} */ s) => SYMBOL_RE.test(s)))].slice(0, MAX_STOCKS);
   if (typeof src.group === "string") out.group = src.group.slice(0, 60);
   if (out.toMin <= out.fromMin) out.toMin = Math.min(RANGE.toMin[1], out.fromMin + 60);
   return out;
@@ -94,11 +94,11 @@ function planAt(/** @type {Plan} */ plan, /** @type {number} */ price) {
 
 const LEVEL_NAMES = { pdh: "yesterday's high", pdl: "yesterday's low", orh: "the opening range's high", orl: "the opening range's low", dayHigh: "today's high", dayLow: "today's low" };
 /** The levels the price can stall at, from the scanner's readings. */
-function levelsOf(/** @type {Shape} */ f, /** @type {SettledRangeOut} */ own = undefined) {
+function levelsOf(/** @type {Shape} */ f, /** @type {SettledRangeOut | undefined} */ own = undefined) {
   if (!f) return [];
   /** @type {{ name: string, price: number }[]} */ const out = [];
   const of = own ? { ...f, dayHigh: own.high, dayLow: own.low } : f;
-  for (const [k, name] of Object.entries(LEVEL_NAMES)) if (num(of[k])) out.push({ name, price: of[k] });
+  for (const [k, name] of Object.entries(LEVEL_NAMES)) if (num(/** @type {Record<string, unknown>} */ (of)[k])) out.push({ name, price: /** @type {Record<string, number>} */ (/** @type {unknown} */ (of))[k] });
   /** @type {Partial<NonNullable<typeof f.pivots>>} */ const p = f.pivots || {};
   for (const k of ["p", "r1", "r2", "r3", "s1", "s2", "s3"]) if (num(p[k])) out.push({ name: k === "p" ? "the pivot" : k.toUpperCase(), price: p[k] });
   return out;
@@ -173,8 +173,8 @@ function check(/** @type {Shape2} */ x, /** @type {CleanOut} */ cfg = DEFAULTS) 
   add("limit", "Shots left", left > 0 && !x.stoppedOut && !x.open, x.open ? "You already hold this stock." : x.stoppedOut ? "This stock was stopped out today: no second shot in it." : left > 0 ? `${left} of ${cfg.maxShots} left today.` : `All ${cfg.maxShots} shots of today are used.`, "ground", true);
 
   const hasSetup = Boolean(x.setup && x.triggered);
-  add("setup", "Set-up", hasSetup, hasSetup ? `${x.setup.name || x.setup.id} has triggered.` : x.again ? `${x.again} fired again, but it already fired here earlier today: its odds count only the first one of a day, so this one is not a shot.` : `No proven ${word} set-up has triggered yet.`, "trigger");
-  add("grade", "Grade", Boolean(x.plan) && rank(x.grade) >= rank(cfg.grade), x.plan ? `The trade plan is graded ${x.grade === "none" || !x.grade ? "below C" : x.grade}; ${cfg.grade} is needed.` : `The live call does not say ${word}, so there is no plan to grade.`, "trigger");
+  add("setup", "Set-up", hasSetup, hasSetup ? `${/** @type {{ name: string }} */ (x.setup).name || /** @type {{ id: string }} */ (x.setup).id} has triggered.` : x.again ? `${x.again} fired again, but it already fired here earlier today: its odds count only the first one of a day, so this one is not a shot.` : `No proven ${word} set-up has triggered yet.`, "trigger");
+  add("grade", "Grade", Boolean(x.plan) && rank(/** @type {string} */ (x.grade)) >= rank(/** @type {string} */ (cfg.grade)), x.plan ? `The trade plan is graded ${x.grade === "none" || !x.grade ? "below C" : x.grade}; ${cfg.grade} is needed.` : `The live call does not say ${word}, so there is no plan to grade.`, "trigger");
 
   const at = x.at;
   const chased = at && at.chase > cfg.chaseR;
@@ -211,7 +211,7 @@ const newMemory = () => ({ state: "idle", since: 0, okN: 0, badN: 0, until: 0, k
  */
 function step(/** @type {Mem} */ mem, /** @type {Shape2} */ x, /** @type {number} */ now, /** @type {CleanOut} */ cfg = DEFAULTS) {
   const m = { ...newMemory(), ...(mem || {}) };
-  const bad = x.checks.filter((/** @type {Check} */ c) => !c.ok);
+  const bad = /** @type {Check[]} */ (x.checks).filter((/** @type {Check} */ c) => !c.ok);
   const ground = bad.filter((/** @type {Check} */ c) => c.kind === "ground");
   const all = bad.length === 0;
   const was = m.state;
@@ -262,7 +262,7 @@ function answered(/** @type {Mem} */ mem, /** @type {number} */ now, /** @type {
 /** One plain line: what is still missing. */
 function missingOf(/** @type {Shape2} */ x, /** @type {string} */ state) {
   if (state === "ready") return "Everything lines up.";
-  const bad = x.checks.filter((c) => !c.ok);
+  const bad = /** @type {Check[]} */ (x.checks).filter((c) => !c.ok);
   if (!x.lean) return "Nothing is building here.";
   if (!bad.length) return "Everything lines up; one more reading confirms it.";
   const first = bad.find((c) => c.kind === "ground") || bad[0];
@@ -290,9 +290,9 @@ module.exports = { DEFAULTS, RANGE, MAX_STOCKS, SYMBOL_RE, DEAD, RANK, clean, pr
 /** @typedef {import("../sniper").TriggerOut} TriggerOut */
 /** @typedef {import("../types/market").Bar} Bar */
 /** @typedef {import("./shotodds").OddsFamily} OddsFamily */
-/** @typedef {{ stocks?: string[], enabled?: boolean, group?: string, maxShots?: number, grade?: string, fromMin?: number, toMin: number, leftMin: number, chaseR: number, spreadR: number, room?: number, countdownSec: number, fillSec?: number, practice?: boolean, phone?: boolean, half?: boolean }} Input */
+/** @typedef {{ stocks?: string[], enabled?: boolean, group?: string, maxShots: number, grade?: string, fromMin: number, toMin: number, leftMin: number, chaseR: number, spreadR: number, room: number, countdownSec: number, fillSec?: number, practice?: boolean, phone?: boolean, half?: boolean }} Input */
 /** @typedef {{ side: string, entry: number, stop: number, target: number, riskPerShare: number, rr: number, tickSize: number, source: string, holdMin: number | null }} Plan */
-/** @typedef {{ last: number, dayOpen: number, vwap: number, tickAge: number, chgPct: number, orh: number, orl: number, pdh: number, pdl: number, dayHigh: number, dayLow: number, pivots: Record<string, never>, setups: Setup[] }} Shape */
+/** @typedef {{ last: number, dayOpen: number, vwap: number, tickAge: number, chgPct: number, orh: number, orl: number, pdh: number, pdl: number, dayHigh: number, dayLow: number, pivots: Record<string, number>, setups: Setup[] }} Shape */
 /** @typedef {{ id: string, name: string, side: string, entry: number, stop: number, target: number, quality: number }} Setup */
 /** @typedef {NonNullable<ReturnType<typeof settledRange>>} SettledRangeOut */
 /** @typedef {{ symbol?: string, side: string, lean: boolean, key: string, setup: { id: string, name: string, why?: string } | null, triggered: boolean, again?: null, grade: string | null, plan: Plan | null, atPlan?: PlanAtOut | null, at: PriceOfOut | null, last?: number, chgPct?: number, qty: number, sizeWhy?: string, riskRs?: number, spreadR: number | null, depth: number, marketPct: number, sectorPct: number, sector: string, levels: { name: string, price: number }[], event: { text: string } | null, min: number, minsLeft: number, shield: Shield | null, odds: Odds | null, shot?: Shot | null, quoteAgeSec: number, taken: number, stoppedOut: boolean, open: boolean, trigger?: TriggerOut | null, card?: Card, checks?: Check[] }} Shape2 */

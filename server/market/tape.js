@@ -54,7 +54,7 @@ function fold(/** @type {Bar[]} */ bars, /** @type {number} */ minutes = 5) {
       cur.h = Math.max(cur.h, b.h);
       cur.l = Math.min(cur.l, b.l);
       cur.c = b.c;
-      cur.v += num(b.v) ? b.v : 0;
+      cur.v = /** @type {number} */ (cur.v) + (num(b.v) ? b.v : 0);
     } else out.push({ t: k, o: b.o, h: b.h, l: b.l, c: b.c, v: num(b.v) ? b.v : 0 });
   }
   return out;
@@ -109,10 +109,10 @@ function candleOf(/** @type {Bar} */ prev, /** @type {Bar} */ b) {
 /**
  * @param bars today's 1-minute bars [{ t (ms), o, h, l, c, v }], oldest first
  * @param opts - { now, last } — the latest price when the bars lag it
- * @returns the readings above, or { available: false, reason }
+ * The readings above, or { available: false, reason }.
  * @returns {TapeReadResult}
  */
-function tapeRead(/** @type {Bar[]} */ bars, /** @type {{ now: number, last: number }} */ opts = {}) {
+function tapeRead(/** @type {Bar[]} */ bars, /** @type {{ now?: number, last?: number }} */ opts = {}) {
   const now = opts.now || Date.now();
   const day = (Array.isArray(bars) ? bars : []).filter((b) => b && num(b.c) && b.t <= now).sort((a, b) => a.t - b.t);
   if (day.length < 5) return { available: false, reason: "Fewer than five 1-minute bars today: the tape is read once the session has started." };
@@ -167,7 +167,7 @@ function tapeRead(/** @type {Bar[]} */ bars, /** @type {{ now: number, last: num
   const last5 = vols.slice(-5).reduce((a, x) => a + x, 0);
   const avg5 = day.length > 5 ? (vols.slice(0, -5).reduce((a, x) => a + x, 0) / (day.length - 5)) * 5 : null;
   const avg1 = total / day.length;
-  /** @type {{ clock: string, volume: number, price: number } | null} */ let big = null;
+  /** @type {{ clock: string, volume: number, price: number } | null} */ let big = /** @type {BiggestMinute | null} */ (null);
   day.forEach((b, i) => {
     if (!big || vols[i] > big.volume) big = { clock: clock(b.t), volume: vols[i], price: r2(b.c) };
   });
@@ -249,14 +249,13 @@ module.exports = { tapeRead, rsi, fold, bollinger, vwapBands };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {import("./dailyfc").FiguresOut} FiguresOut */
 /** @typedef {{ high: { price: number, clock: string } | null, low: { price: number, clock: string } | null }} Sw */
-/** @typedef {{ available: boolean, asOf?: string, bars?: number, last?: number, session?: Session, vwap?: Vwap, rsi?: Rsi, bollinger?: Bollinger, volume?: Volume, momentum?: Momentum, priceAction?: PriceAction, notes?: string[], reason?: string }} TapeReadResult */
-/** @typedef {{ open: number, high: number, low: number, fromOpenPct: number, rangePct: number, placeInRangePct: number, openingRange: { high: number, low: number } }} Session */
-/** @typedef {{ price: number, vsPct: number, side: string, upper1: number, lower1: number }} Vwap */
-/** @typedef {{ m1: number, m5: number, state: string, divergence: null }} Rsi */
-/** @typedef {{ frame: string, upper: number, mid: number, lower: number, pctB: number, widthPct: number, squeeze: boolean, outside: null, walk: FiguresOut | null }} Bollinger */
-/** @typedef {{ total: number, last5: number, usual5: number, rel5: number, biggestMinute: BiggestMinute, risingMinutesSharePct: number, trend: string }} Volume */
-/** @typedef {{ clock: string, volume: number, price: number, timesUsual: number }} BiggestMinute */
-/** @typedef {{ m3Pct: number, m5Pct: number, m15Pct: number, m30Pct: number }} Momentum */
-/** @typedef {{ structure: string, swingHigh: { price: number, clock: string }, swingLow: { price: number, clock: string }, lastCandle5m: string, run5m: number }} PriceAction */
+/** @typedef {{ available: boolean, asOf?: string, bars?: number, last?: number, session?: Session, vwap?: Vwap | null, rsi?: Rsi, bollinger?: Bollinger | null, volume?: Volume | null, momentum?: Momentum, priceAction?: PriceAction, notes?: string[], reason?: string }} TapeReadResult */
+/** @typedef {{ open: number, high: number, low: number, fromOpenPct: number | null, rangePct: number | null, placeInRangePct: number, openingRange: { high: number, low: number } | null }} Session */
+/** @typedef {{ price: number, vsPct: number | null, side: string, upper1: number, lower1: number }} Vwap */
+/** @typedef {{ m1: number | null, m5: number | null, state: string | null, divergence: string | null }} Rsi */
+/** @typedef {{ frame: string, upper: number, mid: number, lower: number, pctB: number, widthPct: number, squeeze: boolean, outside: string | null, walk: string | null }} Bollinger */
+/** @typedef {{ total: number, last5: number, usual5: number | null, rel5: number | null, biggestMinute: BiggestMinute | null, risingMinutesSharePct: number, trend: string | null }} Volume */
+/** @typedef {{ clock: string, volume: number, price: number, timesUsual: number | null }} BiggestMinute */
+/** @typedef {{ m3Pct: number | null, m5Pct: number | null, m15Pct: number | null, m30Pct: number | null }} Momentum */
+/** @typedef {{ structure: string, swingHigh: { price: number, clock: string } | null, swingLow: { price: number, clock: string } | null, lastCandle5m: string, run5m: number }} PriceAction */

@@ -44,7 +44,7 @@ const SCHEMA = {
   },
 };
 
-const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const str = (/** @type {unknown} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 const price = (/** @type {unknown} */ x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null);
 
 class IndexForecaster {
@@ -60,7 +60,7 @@ class IndexForecaster {
    * @param snapshot what the index-history service gathered
    * Returns { lean, close, low, high, probUp, reasons, risks, confidence, by, cached } or null when no model answered
    */
-  async project(/** @type {unknown} */ snapshot, /** @type {{ fresh?: unknown }} */ { fresh = false } = {}) {
+  async project(/** @type {{ index?: string, period?: string, [field: string]: unknown }} */ snapshot, /** @type {{ fresh?: boolean }} */ { fresh = false } = {}) {
     const r = await askDefault(this.ai, { system: SYSTEM, user: `The snapshot:\n${JSON.stringify(snapshot)}\n\nWhere will ${snapshot.index} close at the end of ${snapshot.period}?`, schema: SCHEMA, maxTokens: 4000, effort: "medium", timeoutSec: 90, fresh });
     if (!r.data) return null;
     const d = r.data;
@@ -71,8 +71,8 @@ class IndexForecaster {
       low: price(d.low),
       high: price(d.high),
       probUp: Number.isFinite(p) ? Math.max(0, Math.min(100, Math.round(p))) : null,
-      reasons: (Array.isArray(d.reasons) ? d.reasons : []).map((x) => str(x, 300)).filter(Boolean).slice(0, 4),
-      risks: (Array.isArray(d.risks) ? d.risks : []).map((x) => str(x, 240)).filter(Boolean).slice(0, 3),
+      reasons: (Array.isArray(d.reasons) ? d.reasons : []).map((/** @type {unknown} */ x) => str(x, 300)).filter(Boolean).slice(0, 4),
+      risks: (Array.isArray(d.risks) ? d.risks : []).map((/** @type {unknown} */ x) => str(x, 240)).filter(Boolean).slice(0, 3),
       confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
       by: r.by[0] || "AI",
       cached: (r.tried || []).some((t) => t.ok && t.cached),

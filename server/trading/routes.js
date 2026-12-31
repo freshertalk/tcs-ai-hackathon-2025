@@ -29,7 +29,7 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
       });
   }
   /** The trading service of whoever is signed in (set by requireTrader). */
-  const T = (/** @type {Req2} */ req) => req.trading;
+  const T = (/** @type {Req2} */ req) => /** @type {TradingService} */ (req.trading);
   const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req2} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req, res));
@@ -48,7 +48,7 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
       res.status(502).json({ error: "upstream", message: timeout ? "Zerodha did not answer in time. Check the order book before trying again." : "Could not reach Zerodha." });
     }
   };
-  const by = (/** @type {Req2} */ req) => req.user.email;
+  const by = (/** @type {Req2} */ req) => (req.user ? req.user.email : "");
 
   app.get("/api/admin/trading/status", requireTrader, wrap(async (req) => T(req).status()));
   app.get("/api/admin/trading/summary", requireTrader, wrap(async (req) => T(req).summary()));
@@ -90,7 +90,7 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
     // 27 Dec 2026: the Loss Shield rides on the same read (one poll for the Positions screen, not two)
     if (!st.connected) return { config: st.risk, lock: st.riskLock, standing: null, shield: { config: st.shield, lock: st.shieldLock, standing: null } };
     const s = await T(req).riskStatus();
-    let shield = { config: st.shield, lock: st.shieldLock, standing: null };
+    /** @type {{ config: unknown, lock: unknown, standing: object | null }} */ let shield = { config: st.shield, lock: st.shieldLock, standing: null };
     try {
       const { net, config, ...standing } = await T(req).shieldStatus();
       shield = { config, lock: standing.lock, standing };
@@ -118,7 +118,10 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   const DAY = 86400000;
   /** @type {Record<string, number>} */ const OLD = { "1w": 7, "1m": 31, "3m": 92, "6m": 183, "1y": 366 }; // the earlier page's ranges, still understood
   const nowMs = () => (typeof trading.now === "function" ? trading.now() : Date.now()); // the server's clock, like the capture
+  /** What the address asks for, each as text (a name given twice, or as an object, is no answer to anything here). */
+  const asked = (/** @type {Req2} */ req) => /** @type {Shape} */ (Object.fromEntries(Object.entries(req.query || {}).filter(([, v]) => typeof v === "string")));
   const filtersOf = (/** @type {Shape} */ q) => {
+    const range = String(q.range || ""), side = String(q.side || ""), kind = String(q.kind || "");
     const now = nowMs();
     let from = null;
     let to = null;
@@ -128,8 +131,8 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
       from = p.from;
       to = p.to;
       period = { id: p.id, label: p.label, fromDay: p.fromDay, toDay: p.toDay };
-    } else if (OLD[q.range]) from = now - OLD[q.range] * DAY;
-    else if (q.range === "ytd") from = Date.parse(`${new Date(now + 5.5 * 3600000).toISOString().slice(0, 4)}-01-01T00:00:00+05:30`);
+    } else if (OLD[range]) from = now - OLD[range] * DAY;
+    else if (range === "ytd") from = Date.parse(`${new Date(now + 5.5 * 3600000).toISOString().slice(0, 4)}-01-01T00:00:00+05:30`);
     else if (q.period === "custom") throw new TradingError("Pick a valid date range: the first day on or before the last.");
     const sym = String(q.symbol || "").toUpperCase();
     return {
@@ -137,28 +140,28 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
       to,
       period,
       symbol: /^[A-Z0-9&._-]{1,40}$/.test(sym) ? sym : "",
-      side: ["long", "short"].includes(q.side) ? q.side : "",
-      kind: ["intraday", "delivery"].includes(q.kind) ? q.kind : "",
+      side: ["long", "short"].includes(side) ? side : "",
+      kind: ["intraday", "delivery"].includes(kind) ? kind : "",
       setup: String(q.setup || "").slice(0, 60),
     };
   };
   // the journal for one period (today, yesterday, week … a financial year, all, or a custom range), with its deeper figures
   app.get("/api/admin/trading/journal", requireSuper, wrap(async (req) => {
-    const f = filtersOf(req.query || {});
+    const f = filtersOf(asked(req));
     const view = await trading.journalView(f);
     return { ...view, analytics: trading.journal.analytics(f), returns: trading.journal.returns(f, nowMs()), capital: trading.journal.capital() };
   }));
   // Trading 2.0 (6 Dec 2026): every trade before the day it began (1 Nov 2026 unless another day is asked for) against every
   // trade since, measured the same way; all trades, or intraday / delivery only
   app.get("/api/admin/trading/journal/eras", requireSuper, wrap(async (req) => {
-    /** @type {Partial<NonNullable<typeof req.query>>} */ const q = req.query || {};
+    const q = asked(req);
     const okDay = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(q.split || "")) && !Number.isNaN(Date.parse(`${q.split}T00:00:00Z`));
-    const kind = ["intraday", "delivery"].includes(q.kind) ? q.kind : "";
+    const kind = ["intraday", "delivery"].includes(String(q.kind)) ? String(q.kind) : "";
     return trading.journal.eras({ split: okDay ? String(q.split) : "", kind }, nowMs());
   }));
   // day by day for the P&L grid (Zerodha Console's green/red days): the last 12 months by default, each day with its trades
   app.get("/api/admin/trading/journal/days", requireSuper, wrap(async (req) => {
-    /** @type {Partial<NonNullable<typeof req.query>>} */ const q = req.query || {};
+    const q = asked(req);
     const today = new Date(nowMs() + 5.5 * 3600000).toISOString().slice(0, 10);
     const okDay = /** @param {string} [x] */ (x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || "")) && !Number.isNaN(Date.parse(`${x}T00:00:00Z`));
     const [ty, tm] = today.split("-").map(Number);
@@ -194,8 +197,8 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   }));
   // other credits & debits (24 Nov 2026): DP charges billed separately, AMC, interest, dividends… — by hand or from the Console ledger file
   app.get("/api/admin/trading/journal/other", requireSuper, wrap(async (req) => {
-    /** @type {Partial<NonNullable<typeof req.query>>} */ const q = req.query || {};
-    const ok = (/** @type {string} */ d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? String(d) : "");
+    const q = asked(req);
+    const ok = (/** @type {string | undefined} */ d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? String(d) : "");
     return trading.journal.others({ fromDay: ok(q.fromDay), toDay: ok(q.toDay) });
   }));
   app.post("/api/admin/trading/journal/other", requireSuper, limiter(120, 10 * 60 * 1000), wrap(async (req) => {
@@ -250,9 +253,9 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   app.post("/api/admin/trading/journal/upload", requireSuper, limiter(60, 10 * 60 * 1000), wrap(async (req) => files.start(req.body || {})));
   app.put("/api/admin/trading/journal/upload/:id/:index", requireSuper, limiter(400, 10 * 60 * 1000), express.raw({ type: () => true, limit: "3mb" }), wrap(async (req) => files.part(String(req.params.id), Number(req.params.index), req.body)));
   // the Day book re-reads the days whose figures a change touched (a correction, other credits & debits)
-  const recapture = (/** @type {number} */ days) => {
+  const recapture = (/** @type {string[]} */ days) => {
     const list = [...new Set(days)].filter(Boolean);
-    if (list.length && typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch(list)).catch(() => {});
+    if (list.length && typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch && trading.onJournalMatch(list)).catch(() => {});
   };
   // one tradebook, read and kept (shared by the plain upload and the smart one)
   const finishTradebook = async (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {Buffer} */ buf) => {
@@ -261,31 +264,31 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
     if (r.error) throw new TradingError(`${name}: ${r.error}`);
     const kept = await files.keep({ name, buf, result: { added: r.added, read: r.read, skipped: r.skipped, kind: r.kind, segments: r.segments, fromDay: r.fromDay, toDay: r.toDay } });
     trading.journal.snapshot(nowMs());
-    console.log(`[trading] journal upload by ${req.user.email}: ${name} (${r.kind}) — ${r.added} new of ${r.read}${kept.duplicate ? ", file already kept" : ""}`);
+    console.log(`[trading] journal upload by ${by(req)}: ${name} (${r.kind}) — ${r.added} new of ${r.read}${kept.duplicate ? ", file already kept" : ""}`);
     // LISTENER: new trades in the journal — the Day book saves their days and the lab replays them at once
-    if (r.added && typeof trading.onJournalImport === "function") Promise.resolve().then(() => trading.onJournalImport(r)).catch(() => {});
+    if (r.added && typeof trading.onJournalImport === "function") Promise.resolve().then(() => trading.onJournalImport && trading.onJournalImport(r)).catch(() => {});
     return { ...r, name, file: kept.meta, duplicate: kept.duplicate };
   };
   // a ledger, read, and every day that differs a little made to match it; the Day book re-reads the days that changed
-  const finishLedger = (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {unknown} */ buf) => {
+  const finishLedger = (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {Buffer} */ buf) => {
     const r = trading.journal.importLedger(buf, { name }, nowMs());
     if (r.error) throw new TradingError(`${name}: ${r.error}`);
     const m = trading.journal.applyMatch({}, nowMs());
     recapture([...m.corrected, ...trading.journal.otherDays()]);
     trading.journal.snapshot(nowMs());
-    console.log(`[trading] ledger upload by ${req.user.email}: ${name} (${r.kind}) — ${r.added} new of ${r.read} other credits & debits, ${r.settledDays} days, ${m.corrected.length} corrected`);
+    console.log(`[trading] ledger upload by ${by(req)}: ${name} (${r.kind}) — ${r.added} new of ${r.read} other credits & debits, ${r.settledDays} days, ${m.corrected.length} corrected`);
     return { ...r, name, matched: m.corrected, counts: m.reconcile.counts };
   };
   // Console's P&L statement: kept as the reference for its period, and compared with the journal's period
-  const finishPnl = (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {unknown} */ buf) => {
+  const finishPnl = (/** @type {Req2} */ req, /** @type {string} */ name, /** @type {Buffer} */ buf) => {
     const r = trading.journal.importPnl(buf, { name }, nowMs());
     if (r.error) throw new TradingError(`${name}: ${r.error}`);
     // Console's statement is the truth for its period: the charges are set to its figures at once (undo is one press)
-    const m = trading.journal.applyPnlMatch(r.key, nowMs());
+    const m = trading.journal.applyPnlMatch(String(r.key), nowMs());
     trading.journal.snapshot(nowMs());
-    console.log(`[trading] P&L statement upload by ${req.user.email}: ${name} (${r.from} to ${r.to}) — ${r.added} other entries, ${m.error ? "no correction (" + m.error + ")" : m.days.length + " days corrected"}`);
+    console.log(`[trading] P&L statement upload by ${by(req)}: ${name} (${r.from} to ${r.to}) — ${r.added} other entries, ${m.error || !m.days ? "no correction (" + m.error + ")" : m.days.length + " days corrected"}`);
     recapture([...(m.days || []), ...trading.journal.otherDays()]);
-    return { name, ...r, corrected: m.error ? 0 : m.days.length, compare: trading.journal.pnlCompare().find((c) => c.key === r.key) || null };
+    return { name, ...r, corrected: m.error || !m.days ? 0 : m.days.length, compare: trading.journal.pnlCompare().find((c) => c.key === r.key) || null };
   };
   app.post("/api/admin/trading/journal/upload/:id/finish", requireSuper, limiter(60, 10 * 60 * 1000), wrap(async (req) => {
     const { name, buf } = files.take(String(req.params.id));
@@ -318,14 +321,14 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
     const r = trading.journal.applyPnlMatch(String(req.params.key || "").slice(0, 30), nowMs());
     if (r.error) throw new TradingError(r.error);
     trading.journal.snapshot(nowMs());
-    if (typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch(r.days)).catch(() => {});
+    if (typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch && trading.onJournalMatch(r.days || [])).catch(() => {});
     return { statements: r.compare, days: r.days };
   }));
   app.delete("/api/admin/trading/journal/pnl/:key/apply", requireSuper, limiter(60, 10 * 60 * 1000), wrap(async (req) => {
     const r = trading.journal.removePnlMatch(String(req.params.key || "").slice(0, 30));
     if (r.error) throw new TradingError(r.error);
     trading.journal.snapshot(nowMs());
-    if (typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch(r.days)).catch(() => {});
+    if (typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch && trading.onJournalMatch(r.days || [])).catch(() => {});
     return { statements: r.compare, days: r.days };
   }));
   // the ledger against the journal, day by day, and the corrections
@@ -334,7 +337,7 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
     /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
     const m = trading.journal.applyMatch({ days: Array.isArray(b.days) ? b.days.slice(0, 400).map((x) => String(x).slice(0, 10)) : null }, nowMs());
     trading.journal.snapshot(nowMs());
-    if (m.corrected.length && typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch(m.corrected)).catch(() => {});
+    if (m.corrected.length && typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch && trading.onJournalMatch(m.corrected)).catch(() => {});
     return m;
   }));
   app.delete("/api/admin/trading/journal/reconcile/:date", requireSuper, limiter(60, 10 * 60 * 1000), wrap(async (req) => {
@@ -342,7 +345,7 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
     const r = trading.journal.removeMatch(day);
     if (r.error) throw new TradingError(r.error);
     trading.journal.snapshot(nowMs());
-    if (typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch([day])).catch(() => {});
+    if (typeof trading.onJournalMatch === "function") Promise.resolve().then(() => trading.onJournalMatch && trading.onJournalMatch([day])).catch(() => {});
     return r;
   }));
   app.get("/api/admin/trading/journal/files", requireSuper, wrap(async () => ({ files: await files.list(), store: files.col ? "MongoDB (collection journal_files)" : "server files (data/journal-files)" })));
@@ -405,20 +408,20 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
       return catchup && seq ? `id: ${trading.eventId(seq)}\n` : "";
     };
     if (catchup) {
-      const c = trading.catchUp(req.headers["last-event-id"] || req.query.last || "");
+      const c = trading.catchUp(String(req.headers["last-event-id"] || req.query.last || ""));
       if (c.resync) line.send(`event: resync\ndata: ${JSON.stringify({ reason: c.resync })}\n\n`);
       else for (const e of c.events || []) {
-        const ev = e.type === "order" ? { type: "order", update: e.payload, replay: true } : { type: "notice", notice: e.payload, replay: true };
+        const ev = e.type === "order" ? { type: "order", update: /** @type {Update} */ (e.payload), replay: true } : { type: "notice", notice: /** @type {Notice} */ (e.payload), replay: true };
         line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
       }
     }
-    const off = trading.stream((/** @type {{ type: string, status?: StatusOut, update?: Update }} */ ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
+    const off = trading.stream((/** @type {Ev} */ ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
     // the same connection carries the live book (positions at streamed prices) and the daily goal's
     // standing as they change: one stream per page for everything about the account
     const offBook = trading.liveBook ? trading.liveBook.watch((/** @type {ViewOut} */ v) => line.send(`event: book\ndata: ${JSON.stringify(v)}\n\n`)) : () => {};
-    const offGoal = typeof trading.watchGoal === "function" ? trading.watchGoal((g) => line.send(`event: goal\ndata: ${JSON.stringify(g)}\n\n`)) : () => {};
+    const offGoal = typeof trading.watchGoal === "function" ? trading.watchGoal((/** @type {unknown} */ g) => line.send(`event: goal\ndata: ${JSON.stringify(g)}\n\n`)) : () => {};
     // status changes (the switch, the Zerodha session, the guard) and notices (the exit coach's warnings)
-    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((/** @type {{ type: string, notice: Notice }} */ ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
+    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((/** @type {Ev} */ ev) => line.send(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
     stop = () => {
       off();
       offBook();
@@ -446,7 +449,7 @@ module.exports = { mountTrading };
 /** @typedef {import("express").Response} Response2 */
 /** @typedef {{ trading: TradingService, ai: AiService, requireSuper: Guard, limiter: Limiter, capture?: JournalCapture | null, requireTrader?: Guard | null }} MountTradingArgs */
 /** @typedef {{ method: string, trading: TradingService, user: { email: string }, body: Record<string, never>, query: Record<string, never>, params: Record<string, never> }} Req */
-/** @typedef {{ period?: string, side?: undefined, kind?: undefined, setup?: undefined, symbol?: undefined }} Shape */
+/** @typedef {Record<string, string | undefined>} Shape */
 /** @typedef {{ type: string, status?: StatusOut, update?: Update, notice?: Notice, replay?: boolean }} Ev */
-/** @typedef {{ at: string, id: string, status: string, symbol: string, side: string, filled: number, quantity: number, average: number, message: string, exchange: string, product: string, seq: number }} Update */
-/** @typedef {{ level: string, title: string, text: string, symbol: string, at: string, seq: number }} Notice */
+/** @typedef {import("./service").Update} Update */
+/** @typedef {import("./service").Notice} Notice */

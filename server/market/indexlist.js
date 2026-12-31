@@ -103,13 +103,13 @@ function changesOf(/** @type {DatedRow[]} */ dated) {
 
 class IndexList {
   /** @param fetchImpl  null: never read from NSE (tests, simulators) — the copies are used */
-  constructor(/** @type {{ dir: string, fetchImpl?: Function | null, now?: () => number, log?: Log, docs?: () => unknown }} */ { dir, fetchImpl = null, now = () => Date.now(), log = console, docs = () => null }) {
+  constructor(/** @type {{ dir: string, fetchImpl?: typeof fetch | null, now?: () => number, log?: Log, docs?: () => FileDocs | null }} */ { dir, fetchImpl = null, now = () => Date.now(), log = console, docs = () => null }) {
     this.docs = docs; // () → the records' store (server/docs.js), or null
     this.dir = path.join(dir, "indices");
     this.fetch = fetchImpl;
     this.now = now;
     this.log = log;
-    /** @type {Map<string, unknown>} */ this._busy = new Map();
+    /** @type {Map<string, Promise<unknown>>} */ this._busy = new Map();
     /** @type {Map<string, number>} */ this._triedAt = new Map();
   }
 
@@ -177,7 +177,7 @@ class IndexList {
     if (last && was.size === symbols.length && symbols.every((s) => was.has(s))) return;
     const next = last && date <= last.from ? [...all.slice(0, -1), { from: last.from, symbols }] : [...all, { from: date, symbols }]; // read twice on one day: the later one
     this._write(`${id}-dated.json`, next);
-    this._dated.set(id, next);
+    /** @type {Map<string, unknown>} */ (this._dated).set(id, next);
   }
 
   _write(/** @type {string} */ name, /** @type {{ from: string, symbols: string[] }[] | { fetchedAt: string, source: string, symbols: string[] }} */ v) {
@@ -230,8 +230,8 @@ class IndexList {
     if (!BY_ID.has(id)) return [];
     const d = this._read(id);
     const age = d ? this.now() - Date.parse(d.fetchedAt) : Infinity;
-    if (age > WEEK) this.refresh(id).catch(() => {});
-    return d ? d.symbols : SNAP.indices[id] || [];
+    if (age > WEEK) /** @type {Promise<unknown>} */ (this.refresh(id)).catch(() => {});
+    return d ? d.symbols : /** @type {Record<string, string[]>} */ (SNAP.indices)[id] || [];
   }
 
   /** The stocks the RSI search covers (the Nifty 500), as a Set. */
@@ -248,9 +248,9 @@ class IndexList {
 
   /** @returns {StatusResult} */
   status(/** @type {string} */ id = RSI_INDEX) {
-    const c = BY_ID.get(id);
+    const c = /** @type {{ name: string }} */ (BY_ID.get(id));
     const d = this._read(id);
-    return d ? { index: c.name, id, count: d.symbols.length, source: "NSE", fetchedAt: d.fetchedAt } : { index: c.name, id, count: (SNAP.indices[id] || []).length, source: "snapshot", fetchedAt: null, asOf: SNAP.asOf };
+    return d ? { index: c.name, id, count: d.symbols.length, source: "NSE", fetchedAt: d.fetchedAt } : { index: c.name, id, count: (/** @type {Record<string, string[]>} */ (SNAP.indices)[id] || []).length, source: "snapshot", fetchedAt: null, asOf: SNAP.asOf };
   }
 
   /** Read one list from NSE now (at most one attempt every six hours per list). */
@@ -263,10 +263,10 @@ class IndexList {
     const job = (async () => {
       try {
         const url = BASE + c.file;
-        const res = await this.fetch(url, { headers: { "User-Agent": AGENT, Accept: "text/csv" }, signal: AbortSignal.timeout(15000) });
+        const res = await /** @type {typeof fetch} */ (this.fetch)(url, { headers: { "User-Agent": AGENT, Accept: "text/csv" }, signal: AbortSignal.timeout(15000) });
         if (!res.ok) throw new Error(`NSE answered ${res.status}`);
         const old = this._read(id);
-        const known = (old || { symbols: SNAP.indices[id] || [] }).symbols.length || null;
+        const known = (old || { symbols: /** @type {Record<string, string[]>} */ (SNAP.indices)[id] || [] }).symbols.length || null;
         const symbols = parseIndexCsv(await res.text(), known);
         if (old && !this.dated(id).length) this._keep(id, old.symbols, istDate(Date.parse(old.fetchedAt))); // the last one read before lists were dated
         this._write(`${id}.json`, { fetchedAt: new Date(this.now()).toISOString(), source: url, symbols });
@@ -286,6 +286,7 @@ module.exports = { IndexList, parseIndexCsv, CATALOG, EXTRA, RSI_INDEX, BASE, SN
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/http").Log} Log */
+/** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {NonNullable<ReturnType<IndexList["catalog"]>>[number]} CatalogRow */
 /** @typedef {NonNullable<ReturnType<IndexList["status"]>>} StatusOut */
 /** @typedef {NonNullable<ReturnType<IndexList["dated"]>>[number]} DatedRow */

@@ -6,7 +6,7 @@
 const MAX_CONDITIONS = 6;
 const TYPES = ["rsi", "ma", "cross", "change", "high52", "low52", "streak", "today"];
 const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, x));
-const num = /** @param {number} [x] */ (x) => (x === "" || x === null || x === undefined ? NaN : Number(x));
+const num = /** @param {unknown} [x] */ (x) => (x === "" || x === null || x === undefined ? NaN : Number(x));
 
 function sma(/** @type {number[]} */ c, /** @type {number} */ n, /** @type {number} */ end = c.length) {
   if (end < n) return null;
@@ -16,7 +16,7 @@ function sma(/** @type {number[]} */ c, /** @type {number} */ n, /** @type {numb
 }
 function ema(/** @type {number[]} */ c, /** @type {number} */ n, /** @type {number} */ end = c.length) {
   if (end < n) return null;
-  let e = sma(c, n, n);
+  let e = /** @type {number} */ (sma(c, n, n));
   const k = 2 / (n + 1);
   for (let i = n; i < end; i += 1) e = c[i] * k + e * (1 - k);
   return e;
@@ -46,7 +46,7 @@ function rsi(/** @type {number[]} */ c, /** @type {number} */ n) {
 function validate(/** @type {ListRow[]} */ list) {
   if (!Array.isArray(list) || !list.length) throw new Error("Add at least one condition.");
   if (list.length > MAX_CONDITIONS) throw new Error(`At most ${MAX_CONDITIONS} conditions.`);
-  return list.map((c) => {
+  return /** @type {ValidateRow[]} */ (/** @type {unknown} */ (list.map((c) => {
     const type = String((c && c.type) || "");
     if (!TYPES.includes(type)) throw new Error("Unknown condition.");
     const op = c.op === "below" ? "below" : c.op === "between" ? "between" : "above";
@@ -78,7 +78,7 @@ function validate(/** @type {ListRow[]} */ list) {
     const v = num(c.value);
     if (!Number.isFinite(v) || Math.abs(v) > 30) throw new Error("Today's change is a percentage.");
     return { type: "today", op: op === "below" ? "below" : "above", value: v };
-  });
+  })));
 }
 
 /**
@@ -109,11 +109,11 @@ function passes(/** @type {number[]} */ c, /** @type {number} */ todayPct, /** @
         const f0 = ma(k.kind, c, k.fast, end - 1);
         const s0 = ma(k.kind, c, k.slow, end - 1);
         if ([f1, s1, f0, s0].some((x) => x === null)) return false;
-        hit = k.dir === "above" ? f0 <= s0 && f1 > s1 : f0 >= s0 && f1 < s1;
+        hit = k.dir === "above" ? Number(f0) <= Number(s0) && Number(f1) > Number(s1) : Number(f0) >= Number(s0) && Number(f1) < Number(s1);
       }
       const fn = ma(k.kind, c, k.fast);
       const sn = ma(k.kind, c, k.slow);
-      if (!hit || (k.dir === "above" ? !(fn > sn) : !(fn < sn))) return false;
+      if (!hit || (k.dir === "above" ? !(Number(fn) > Number(sn)) : !(Number(fn) < Number(sn)))) return false;
     } else if (k.type === "change") {
       if (c.length <= k.days) return false;
       const ch = ((last - c[c.length - 1 - k.days]) / c[c.length - 1 - k.days]) * 100;
@@ -158,5 +158,5 @@ function describe(/** @type {ValidateRow} */ k) {
 module.exports = { validate, passes, describe, rsi, sma, ema, TYPES };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ type: string, a: number, fast?: number, slow?: number, kind: string, period: number, op?: string, within: number, dir?: string, days: number, value: number }} ListRow */
-/** @typedef {NonNullable<ReturnType<typeof validate>>[number]} ValidateRow */
+/** @typedef {{ type: string, a: number, fast?: number, slow?: number, kind: string, period: number, op?: string, within: number, dir?: string, days: number, value: number, b?: number }} ListRow */
+/** @typedef {{ type: string, period: number, op: string, a: number, b: number, kind: string, fast: number, slow: number, within: number, dir: string, days: number, value: number }} ValidateRow  one cleaned condition; which fields are there goes by its type */

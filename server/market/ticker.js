@@ -430,6 +430,7 @@ class KiteTicker extends EventEmitter {
   }
 
   /** Recent prices for a token, oldest first — only while the stream is live. */
+  /** @returns {[number, number][]} [time, price] */
   recent(/** @type {number} */ token) {
     return this.state === "live" ? this.trail.get(token) || [] : [];
   }

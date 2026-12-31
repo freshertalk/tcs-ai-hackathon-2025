@@ -17,6 +17,7 @@
 
 const VERSION = "daily-v1";
 const { holm } = require("./bench");
+/** @type {[number, string, string][]} */
 const H = [
   [1, "day", "Next session"],
   [5, "week", "Next week (5 sessions)"],
@@ -83,7 +84,7 @@ function statesOf(/** @type {Day[]} */ days) {
     const sigma = Math.sqrt(v);
     sigs.push(sigma);
     sorted.splice(at(sigma), 0, sigma);
-    if (sigs.length > 250) sorted.splice(at(sigs.shift()), 1);
+    if (sigs.length > 250) sorted.splice(at(/** @type {number} */ (sigs.shift())), 1);
     const mom = Math.log(days[i].c / days[i - 20].c) / 20;
     let path = 0;
     for (let k = i - 19; k <= i; k += 1) path += Math.abs(lr[k]);
@@ -152,13 +153,13 @@ function forecastAt(/** @type {Day[]} */ days, /** @type {(SRow | null)[]} */ S,
   const sd = s.sigma * Math.sqrt(h);
   const Z = model.z[h] || [];
   const c = days[i].c;
-  const at = (/** @type {number} */ q) => c * Math.exp(mu + (Z.length > 30 ? quant(Z, q) : normQ(q)) * sd);
+  const at = (/** @type {number} */ q) => c * Math.exp(mu + (Z.length > 30 ? Number(quant(Z, q)) : normQ(q)) * sd);
   const pUp = Z.length > 30 ? 1 - cdf(Z, -mu / sd) : 0.5 + 0.5 * Math.sign(mu) * Math.min(1, Math.abs(mu / sd));
   return { h, from: c, mid: c * Math.exp(mu), low68: at(0.16), high68: at(0.84), low90: at(0.05), high90: at(0.95), pUp, predPct: (Math.exp(mu) - 1) * 100, regime: `${s.trend}·${s.vol}` };
 }
 /** Normal quantiles for the few levels used (the random walk, and a model with too little history). */
-function normQ(/** @type {unknown} */ q) {
-  return { 0.05: -1.645, 0.16: -0.994, 0.5: 0, 0.84: 0.994, 0.95: 1.645 }[q] ?? 0;
+function normQ(/** @type {number} */ q) {
+  return /** @type {Record<number, number>} */ ({ 0.05: -1.645, 0.16: -0.994, 0.5: 0, 0.84: 0.994, 0.95: 1.645 })[q] ?? 0;
 }
 
 /** The random walk's forecast: no drift, the last 20 sessions' standard deviation, normal bands. */
@@ -211,7 +212,7 @@ function add(/** @type {EmptyBoxOut} */ box, /** @type {Shape} */ f, /** @type {
  * @returns {FiguresResult}
  */
 function figures(/** @type {EmptyBoxOut} */ box, /** @type {EmptyBoxOut} */ rw, /** @type {Set<string> | null} */ steps = null) {
-  if (!box.n) return { n: 0 };
+  if (!box.n) return /** @type {FiguresResult} */ ({ n: 0 }); // with no forecasts only n is there; readers check it first
   /** @type {number[]} */ const x = [];
   for (const [date, [hit, n]] of box.byDate) if (n && (!steps || steps.has(date))) x.push(hit / n);
   const mean = x.length ? x.reduce((a, v) => a + v, 0) / x.length : 0;
@@ -237,10 +238,10 @@ function figures(/** @type {EmptyBoxOut} */ box, /** @type {EmptyBoxOut} */ rw, 
 
 /** The verdict in words, on the latest part: the model must beat the walk on the size of the miss and on direction. */
 function verdictOf(/** @type {FiguresOut} */ m, /** @type {FiguresOut} */ w) {
-  if (!m.n || m.tSample < 30) return { verdict: "not proven", why: `Too few: ${m.tSample || 0} separate ${m.tSample === 1 ? "date" : "dates"} one window apart in the latest part (needs 30; a longer stored history gives more).` };
+  if (!m.n || /** @type {number} */ (m.tSample) < 30) return { verdict: "not proven", why: `Too few: ${m.tSample || 0} separate ${m.tSample === 1 ? "date" : "dates"} one window apart in the latest part (needs 30; a longer stored history gives more).` };
   const better = m.rmseSkill !== null && m.rmseSkill > 0;
   const dir = m.hitPct !== null && m.hitPct > 50 && m.t !== null && m.t >= 2;
-  const bandOk = m.band68Pct >= 60 && m.band68Pct <= 76;
+  const bandOk = Number(m.band68Pct) >= 60 && Number(m.band68Pct) <= 76;
   if (better && dir) return { verdict: "beats the random walk", why: `${m.hitPct}% right on direction (t ${m.t}), a smaller miss than the random walk (skill ${m.rmseSkill}); the 68% band held ${m.band68Pct}%. A measured past, not a promise.` };
   if (m.rmseSkill !== null && m.rmseSkill < -0.02) return { verdict: "worse than the random walk", why: `It misses by more than saying "no move" (skill ${m.rmseSkill}).` };
   return { verdict: "not proven", why: `${m.hitPct ?? "—"}% on direction (t ${m.t ?? "—"}), miss skill ${m.rmseSkill ?? "—"}${bandOk ? "" : `, 68% band held ${m.band68Pct}%`}: no better than the random walk yet.` };
@@ -279,7 +280,7 @@ function bench(/** @type {{ symbol: string, days: Day[] }[]} */ stocks, /** @typ
     rows.push({ id: `daily:${id}`, h, name, k: model.k[h], model: m, walk: w, ...verdictOf(m, w) });
   }
   // three horizons tried at once: the stricter reading counts that (bench.js holm), the plain verdict stays as it is
-  holm(rows, { passWord: "beats the random walk", tOf: (/** @type {Shape2} */ r) => r.model.t, dfOf: (/** @type {Shape2} */ r) => (r.model.tSample || 0) - 1 });
+  holm(/** @type {Shape2[]} */ (/** @type {unknown} */ (rows)), { passWord: "beats the random walk", tOf: (/** @type {Shape2} */ r) => r.model.t, dfOf: (/** @type {Shape2} */ r) => (r.model.tSample || 0) - 1 });
   // the model used for today's forecasts is fitted on every session (the figures above are from the held-out part only)
   return { version: VERSION, available: true, sessions: dates.length, from: dates[0], to: dates[dates.length - 1], trainedTo: cut, stocks: stocks.length, ...(fitStocks !== stocks ? { fittedOn: fitStocks.length } : {}), rows, model: compact(fit(fitStocks, "9999-12-31")) };
 }
@@ -289,7 +290,7 @@ function compact(/** @type {Model} */ model) {
   /** @type {Record<string, number[]>} */ const z = {};
   for (const [h] of H) {
     const all = (model.z && model.z[h]) || [];
-    z[h] = all.length > 201 ? Array.from({ length: 201 }, (_, j) => r3(quant(all, j / 200))) : all.map(r3);
+    z[h] = all.length > 201 ? /** @type {number[]} */ (Array.from({ length: 201 }, (_, j) => r3(quant(all, j / 200)))) : /** @type {number[]} */ (all.map(r3));
   }
   return { version: VERSION, k: { ...model.k }, z, trainedTo: model.trainedTo === "9999-12-31" ? "every session" : model.trainedTo };
 }
@@ -327,6 +328,6 @@ module.exports = { VERSION, H, dailyOf, states, fit, compact, forecastAt, walkAt
 /** @typedef {NonNullable<ReturnType<typeof emptyBox>>} EmptyBoxOut */
 /** @typedef {{ from: number, mid: number, low68: number, high68: number, low90: number, high90: number, pUp: number, predPct: number, h?: number, regime?: string, pushes?: Pushe[] }} Shape */
 /** @typedef {{ id: string, h: number, name: string, k: number, model: FiguresOut, walk: FiguresOut, verdict: string, why: string }} Shape2 */
-/** @typedef {{ n: number, leaning?: number, hitPct?: number | null, t: number | null, tSample?: number, maePct?: number, rmsePct?: number, rmseSkill: number, band68Pct: number, band90Pct?: number, brier?: number, brierSkill?: number, calibration?: CalibrationRow[] }} FiguresResult */
-/** @typedef {{ from: number, to: number, n: number, hitPct: number }} CalibrationRow */
+/** @typedef {{ n: number, leaning?: number, hitPct: number | null, t: number | null, tSample?: number, maePct: number, rmsePct: number, rmseSkill: number | null, band68Pct: number | null, band90Pct: number, brier?: number, brierSkill?: number | null, calibration?: CalibrationRow[] }} FiguresResult */
+/** @typedef {{ from: number, to: number, n: number, hitPct: number | null }} CalibrationRow */
 /** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, trainedTo?: string, stocks?: number, rows: HolmRow[], model?: CompactOut, fittedOn?: number, reason?: string }} BenchResult */

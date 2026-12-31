@@ -14,7 +14,8 @@ const KEEP = { trades: 20, days: 10, t: 2 };
 const AVOID = { trades: 10, days: 5, t: -1.5 };
 const { num, r2 } = require("../figures");
 const pct = (/** @type {number} */ a, /** @type {number} */ b) => (b ? Math.round((a / b) * 100) : null);
-const total = (/** @type {ListRow[]} */ list, /** @type {(t: ListRow) => number} */ f) => list.reduce((a, x) => a + (num(f(x)) ? f(x) : 0), 0);
+/** @template T @param {T[]} list @param {(t: T) => number | null | undefined} f @returns {number} */
+const total = (list, f) => list.reduce((a, x) => a + (num(f(x)) ? Number(f(x)) : 0), 0);
 
 const HOLD = [
   ["under 15 min", (/** @type {number} */ m) => m < 15],
@@ -30,7 +31,7 @@ const ENTRY = [
   ["13:30 onwards", "99:99"],
 ];
 
-function group(/** @type {ListRow[]} */ trades, /** @type {(t: ListRow) => string} */ key, /** @type {string[] | null} */ order = null) {
+function group(/** @type {ListRow[]} */ trades, /** @type {(t: ListRow) => string | null} */ key, /** @type {string[] | null} */ order = null) {
   /** @type {Map<string, ListRow[]>} */ const m = new Map();
   for (const t of trades) {
     const k = key(t);
@@ -41,7 +42,7 @@ function group(/** @type {ListRow[]} */ trades, /** @type {(t: ListRow) => strin
   }
   const rows = [...m.entries()].map(([k, list]) => {
     const wins = list.filter((t) => t.booked > 0).length;
-    const st = stats(list.map((t) => t.booked), list.map((t) => t.date));
+    const st = stats(list.map((t) => t.booked), list.map((t) => /** @type {string} */ (t.date)));
     return { days: st.days, t: st.t, key: k, trades: list.length, wins, winRate: pct(wins, list.length), net: r2(total(list, (t) => t.booked)), avg: r2(total(list, (t) => t.booked) / list.length), left: r2(total(list, (t) => t.left)) };
   });
   return order ? rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) : rows.sort((a, b) => b.net - a.net);
@@ -95,20 +96,20 @@ function insights(/** @type {RetroDaysDay[]} */ days = []) {
   };
   const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const groups = {
-    entry: group(trades, (t) => (t.entryClock ? ENTRY.find((e) => t.entryClock < e[1])[0] : null), ENTRY.map((e) => e[0])),
+    entry: group(trades, (t) => (t.entryClock ? /** @type {string[]} */ (ENTRY.find((e) => /** @type {string} */ (t.entryClock) < e[1]))[0] : null), ENTRY.map((e) => e[0])),
     side: group(trades, (t) => (t.side === "short" ? "Short" : t.side === "long" ? "Long" : null), ["Long", "Short"]),
-    hold: group(trades, (t) => (num(t.holdMin) ? HOLD.find((h) => h[1](t.holdMin))[0] : null), HOLD.map((h) => h[0])),
+    hold: group(trades, (t) => (num(t.holdMin) ? /** @type {string} */ (/** @type {Held} */ (HOLD.find((h) => /** @type {Held} */ (h)[1](Number(t.holdMin))))[0]) : null), HOLD.map((h) => /** @type {string} */ (h[0]))),
     weekday: group(trades, (t) => t.weekday || null, WEEK),
     symbol: group(trades, (t) => t.symbol || null),
     perDay: group(trades, (t) => {
       const n = byDate.find((d) => d.date === t.date)?.trades;
-      return n >= 4 ? "4 or more a day" : n >= 2 ? "2–3 a day" : "1 a day";
+      return Number(n) >= 4 ? "4 or more a day" : Number(n) >= 2 ? "2–3 a day" : "1 a day";
     }, ["1 a day", "2–3 a day", "4 or more a day"]),
   };
-  const WORDS = { entry: (/** @type {string} */ k) => `Entries ${k}`, side: (/** @type {string} */ k) => `${k} trades`, hold: (/** @type {string} */ k) => `Trades held ${k}`, weekday: (/** @type {string} */ k) => `${k} trades`, symbol: (/** @type {string} */ k) => `Trading ${k}`, perDay: (/** @type {string} */ k) => `Days with ${k.replace(" a day", " trade(s)")}` };
+  const WORDS = /** @type {Record<string, (k: string) => string>} */ ({ entry: (/** @type {string} */ k) => `Entries ${k}`, side: (/** @type {string} */ k) => `${k} trades`, hold: (/** @type {string} */ k) => `Trades held ${k}`, weekday: (/** @type {string} */ k) => `${k} trades`, symbol: (/** @type {string} */ k) => `Trading ${k}`, perDay: (/** @type {string} */ k) => `Days with ${k.replace(" a day", " trade(s)")}` });
   const found = Object.entries(groups).flatMap(([g, rows]) => rows.map((r) => ({ days: r.days, t: r.t, group: g, what: WORDS[g](r.key), trades: r.trades, winRate: r.winRate, net: r.net })));
-  const keep = found.filter((r) => r.net > 0 && r.trades >= KEEP.trades && r.days >= KEEP.days && num(r.t) && r.t >= KEEP.t).sort((a, b) => b.net - a.net).slice(0, 5);
-  const avoid = found.filter((r) => r.net < 0 && r.trades >= AVOID.trades && r.days >= AVOID.days && num(r.t) && r.t <= AVOID.t).sort((a, b) => a.net - b.net).slice(0, 5);
+  const keep = found.filter((r) => r.net > 0 && r.trades >= KEEP.trades && Number(r.days) >= KEEP.days && num(r.t) && r.t >= KEEP.t).sort((a, b) => b.net - a.net).slice(0, 5);
+  const avoid = found.filter((r) => r.net < 0 && r.trades >= AVOID.trades && Number(r.days) >= AVOID.days && num(r.t) && r.t <= AVOID.t).sort((a, b) => a.net - b.net).slice(0, 5);
   /** @type {string[]} */ const notes = [];
   if (kpis.avgWin !== null && kpis.avgLoss !== null && -kpis.avgLoss > kpis.avgWin) notes.push("Your average loss is bigger than your average win: cut losses sooner or let a winner pay for more than one loser.");
   if (kpis.holdWin !== null && kpis.holdLoss !== null && kpis.holdLoss > kpis.holdWin * 1.3) notes.push(`You hold losers longer (${kpis.holdLoss} min) than winners (${kpis.holdWin} min).`);
@@ -124,6 +125,6 @@ module.exports = { insights, KEEP, AVOID };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./retro-days").RetroDaysDayBestTrade} RetroDaysDayBestTrade */
 /** @typedef {import("./retro-days").RetroDaysDay} RetroDaysDay */
-/** @typedef {{ booked: number, symbol?: string, side?: string, entryClock?: string, holdMin?: number, outcome?: string, date?: string, weekday?: string, trades?: number, left: number | null, tradesList?: ListRow[], id?: string, qty?: number, exitClock?: string, gross?: number, best?: { pnl: number, clock: string, kind: string } | null, extraLoss?: number | null, outcomeName?: string, tone?: string, text?: string, habits?: Habit[], events?: string[], replayed?: number, charges?: number, bookedProfit?: number, keptProfit?: number, bookedLoss?: number, peak?: number | null, bestTrade?: RetroDaysDayBestTrade | null, leastLoss?: number | null, capture?: number | null, firstExit?: string | null, lastExit?: string | null }} ListRow */
-/** @typedef {{ id: string, title: string, nth?: number, repeat: boolean, count?: number, upTo?: number }} Habit */
+/** A trade of a day, as grouped here. @typedef {{ booked: number, symbol?: string, side?: string, entryClock?: string | null, holdMin?: number | null, outcome?: string | null, date?: string, weekday?: string, left?: number | null }} ListRow */
+/** @typedef {[string, (m: number) => boolean]} Held */
 /** @typedef {NonNullable<ReturnType<typeof insights>>} InsightsOut */

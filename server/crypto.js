@@ -28,7 +28,7 @@ const randomToken = (/** @type {number} */ bytes = 24) => crypto.randomBytes(byt
  * created in the data folder on first run and reused afterwards.
  * @param {string} dir
  * @param {string} fileName
- * @param {unknown} [fromEnv]
+ * @param {string} [fromEnv]
  */
 function loadKey(dir, fileName, fromEnv) {
   if (fromEnv) {

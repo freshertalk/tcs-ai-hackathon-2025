@@ -31,7 +31,7 @@ const INDEXES = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"];
  * The expiry dates of the index and stock derivatives, from the NFO contract list ({ n: name, y: "FUT"|"CE"|"PE", e: "YYYY-MM-DD" }).
  * Returns [{ name, date, kind: "weekly"|"monthly", index: boolean }]
  */
-function expiriesFrom(/** @type {ListRow[]} */ list, /** @type {{ today: string, days?: number, symbols?: string[] }} */ { today, days = 45, symbols = [] } = {}) {
+function expiriesFrom(/** @type {ListRow[]} */ list, /** @type {{ today: string, days?: number, symbols?: string[] }} */ { today, days = 45, symbols = [] } = /** @type {{ today: string }} */ ({})) {
   const last = iso(utc(today) + days * DAY);
   /** @type {Map<string, Set<string>>} */ const byName = new Map();
   for (const x of Array.isArray(list) ? list : []) {
@@ -39,7 +39,7 @@ function expiriesFrom(/** @type {ListRow[]} */ list, /** @type {{ today: string,
     const index = INDEXES.includes(x.n);
     if (!index && !symbols.includes(x.n)) continue;
     if (!byName.has(x.n)) byName.set(x.n, new Set());
-    byName.get(x.n).add(x.e);
+    /** @type {Set<string>} */ (byName.get(x.n)).add(x.e);
   }
   /** @type {Shape[]} */ const out = [];
   for (const [name, set] of byName) {
@@ -58,7 +58,7 @@ function expiriesFrom(/** @type {ListRow[]} */ list, /** @type {{ today: string,
 const ev = (/** @type {string} */ date, /** @type {string} */ kind, /** @type {string} */ title, /** @type {Over} */ over) => ({ id: `${kind}|${date}|${title}`, date, kind, title, impact: "low", scope: { market: true }, sizeFactor: 1, noOvernight: false, avoidNew: false, advice: "", source: "auto", ...over });
 
 /** The automatic events from today for `days` days. @param typed the owner's own events: a policy day typed there is not said twice */
-function autoEvents(/** @type {{ today: string, days?: number, expiries?: Shape[], typed?: ReadItem[] }} */ { today, days = 30, expiries = [], typed = [] } = {}) {
+function autoEvents(/** @type {{ today: string, days?: number, expiries?: Shape[], typed?: ReadItem[] }} */ { today, days = 30, expiries = [], typed = [] } = /** @type {{ today: string }} */ ({})) {
   /** @type {EvOut[]} */ const out = [];
   const end = iso(utc(today) + days * DAY);
   // exchange closures, and the session before each
@@ -94,18 +94,18 @@ function autoEvents(/** @type {{ today: string, days?: number, expiries?: Shape[
 /** @type {Record<string, string>} */ const CUSTOM_KINDS = { results: "Results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Policy / data release", other: "Other" };
 
 /**
- * Clean a custom event from the owner. @returns the event, or { error }
+ * Clean a custom event from the owner: the event, or { error }
  * @returns {Input}
  */
 function cleanCustom(/** @type {Input} */ input = {}) {
   const date = String(input.date || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(utc(date))) return { error: "Enter the date as YYYY-MM-DD." };
-  const kind = Object.keys(CUSTOM_KINDS).includes(input.kind) ? input.kind : "other";
+  const kind = Object.keys(CUSTOM_KINDS).includes(/** @type {string} */ (input.kind)) ? /** @type {string} */ (input.kind) : "other";
   const title = clean(input.title, 100) || CUSTOM_KINDS[kind];
   const symbols = [...new Set((Array.isArray(input.symbols) ? input.symbols : String(input.symbols || "").split(/[\s,]+/)).map((s) => String(s).toUpperCase().trim()).filter((s) => /^[A-Z0-9][A-Z0-9&._-]{0,24}$/.test(s)))].slice(0, 20);
   if (kind === "results" && !symbols.length) return { error: "Results belong to a stock: enter its symbol." };
   const time = /^\d{1,2}:\d{2}$/.test(String(input.time || "").trim()) ? String(input.time).trim().padStart(5, "0") : "";
-  const impact = Object.keys(IMPACT).includes(input.impact) ? input.impact : kind === "results" ? "high" : kind === "other" ? "medium" : "high";
+  const impact = Object.keys(IMPACT).includes(/** @type {string} */ (input.impact)) ? input.impact : kind === "results" ? "high" : kind === "other" ? "medium" : "high";
   return { date, kind, title, symbols, time, impact, note: clean(input.note, 240) };
 }
 
@@ -127,7 +127,7 @@ function filedEvents(/** @type {Meeting[]} */ meetings, /** @type {{ typed?: Rea
  * A custom event turned into a calendar event with its advice.
  * @param measured what a results session has been like on this desk (market/resultsbook.js measure), said beside the advice once measured
  */
-function fromCustom(/** @type {FiledEvent | ReadItem} */ c, /** @type {string} */ today, /** @type {null} */ measured = null) {
+function fromCustom(/** @type {FiledEvent | ReadItem} */ c, /** @type {string} */ today, /** @type {{ word: string, text: string } | null} */ measured = null) {
   const stock = c.symbols.length > 0;
   const away = daysBetween(today, c.date);
   const at = c.time ? ` at ${c.time} IST` : "";
@@ -194,7 +194,7 @@ module.exports = { expiriesFrom, autoEvents, cleanCustom, filedEvents, fromCusto
 /** @typedef {NonNullable<ReturnType<typeof upcoming>>[number]} UpcomingRow */
 /** @typedef {{ n: string, y: string, e: string, s?: string, t?: number, k?: number, l?: number }} ListRow */
 /** @typedef {{ name: string, date: string, kind: string, index: boolean }} Shape */
-/** @typedef {{ impact: string, advice: string, sizeFactor?: number, noOvernight?: boolean, avoidNew?: boolean, sub?: string, time?: string, id?: string, scope?: { symbols?: string[], market?: boolean }, source?: string, note?: string }} Over */
+/** @typedef {{ impact?: string, advice?: string, sizeFactor?: number, noOvernight?: boolean, avoidNew?: boolean, sub?: string, time?: string, id?: string, scope?: { symbols?: string[], market?: boolean }, source?: string, note?: string }} Over */
 /** @typedef {{ date?: string, kind?: string, symbols?: string[], time?: string, error?: string, title?: string, impact?: string, note?: string }} Input */
 /** @typedef {{ symbol: string, date: string, title: string, results: boolean, outAt: number | null }} Meeting */
 /** @typedef {NonNullable<ReturnType<typeof filedEvents>>[number] & { by?: string, addedAt?: string }} FiledEvent */

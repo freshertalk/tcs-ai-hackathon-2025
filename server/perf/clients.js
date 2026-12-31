@@ -5,15 +5,15 @@
 
 const { sse } = require("./harness");
 
-const tabs = [];
-let batch = [];
+/** @type {ReturnType<typeof sse>[]} */ const tabs = [];
+/** @type {unknown[][]} */ let batch = [];
 const flush = () => {
   if (batch.length && process.send) process.send({ type: "events", events: batch });
   batch = [];
 };
 setInterval(flush, 250);
 
-process.on("message", (m) => {
+process.on("message", (/** @type {{ type: string, port: number, cookie: string, streams: { path: string, tab: number }[] }} */ m) => {
   if (m.type === "open") {
     const { port, cookie, streams } = m;
     for (const s of streams) {
@@ -32,11 +32,11 @@ process.on("message", (m) => {
       });
       tabs.push(conn);
     }
-    process.send({ type: "opened", count: streams.length });
+    /** @type {NonNullable<typeof process.send>} */ (process.send)({ type: "opened", count: streams.length });
   } else if (m.type === "close") {
     for (const c of tabs) c.close();
     flush();
-    process.send({ type: "closed" });
+    /** @type {NonNullable<typeof process.send>} */ (process.send)({ type: "closed" });
     setTimeout(() => process.exit(0), 50);
   }
 });

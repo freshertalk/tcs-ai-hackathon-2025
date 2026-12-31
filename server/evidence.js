@@ -139,6 +139,7 @@ class Evidence {
     this._curves = null;
     this._liveDoc = null;
     this._map = null;
+    /** @type {Prog | null} */
     this._job = null;
     this._rev = 0;
     /** @type {Map<string, number>} */ this._anchor = new Map();
@@ -150,8 +151,10 @@ class Evidence {
     this._tryAt = 0;
     /** @type {Set<string>} */ this._aiBusy = new Set();
     this._ledNow = null;
+    /** @type {Record<string, ReturnType<typeof E.emptyDay>> | null} */
     this._late = null;
     this._nowHit = null; // the command screen's last board { key, at (begun), doneAt, v }
+    /** @type {Job | null} */
     this._nowJob = null; // …and the one being built
     this.nowWaitMs = NOW_WAIT_MS;
     this.lastError = "";
@@ -217,7 +220,7 @@ class Evidence {
     /** @type {Record<string, Shape12>} */ const v = {};
     for (const h of E.KEYS) {
       const x = m.hz[h];
-      v[h] = { full: { W: x.W, base: x.base, curves: E.curvesOf(x.cal, x.base) }, alone: { W: x.W0, base: x.base, curves: E.curvesOf(x.cal0, x.base) }, on: E.techniquesOn(x.ev) };
+      v[h] = { full: { W: x.W, base: x.base, curves: /** @type {number[][]} */ (E.curvesOf(x.cal, x.base)) }, alone: { W: x.W0, base: x.base, curves: /** @type {number[][]} */ (E.curvesOf(x.cal0, x.base)) }, on: E.techniquesOn(x.ev) };
     }
     this._curves = { m, v };
     return v;
@@ -236,26 +239,26 @@ class Evidence {
   _run(/** @type {() => Promise<unknown>} */ fn) {
     return fn()
       .catch((err) => {
-        this._job.error = err.message || String(err);
-        this.lastError = this._job.error;
-        this.log.error(`[evidence] ${this._job.kind} failed: ${this._job.error}`);
+        /** @type {Prog} */ (this._job).error = err.message || String(err);
+        this.lastError = /** @type {Prog} */ (this._job).error;
+        this.log.error(`[evidence] ${/** @type {Prog} */ (this._job).kind} failed: ${/** @type {Prog} */ (this._job).error}`);
         throw err;
       })
       .finally(() => {
-        this._job.finishedAt = iso(this.now());
+        /** @type {Prog} */ (this._job).finishedAt = iso(this.now());
         this._rev += 1;
       });
   }
 
   async _train() {
-    const job = this._job;
+    const job = /** @type {Prog} */ (this._job);
     const dates = await this.horizon.storedDates();
     if (dates.length < 40) throw new EvidenceError(`Only ${dates.length} stored sessions: the evidence desk needs at least 40 to learn from.`, "short_history", 409);
     const cut = dates[Math.floor(dates.length * 0.75)];
     const newest = dates[dates.length - 1];
     const train = E.KEYS.map(() => new E.Sums());
     const val = E.KEYS.map(() => new E.Sums());
-    const held = E.KEYS.map(() => []);
+    const held = E.KEYS.map(() => /** @type {Held[]} */ ([]));
     const seen = E.KEYS.map(() => 0);
     const ledger = E.emptyLedger();
     const dayLed = new Map(dates.map((d) => [d, E.emptyDay()])); // each technique's tally session by session (the stocks of a session move together)
@@ -267,7 +270,7 @@ class Evidence {
     job.phase = "learning";
     await this.horizon.replay(
       dates,
-      (/** @type {string} */ sym, /** @type {string} */ date, /** @type {Row2[]} */ rows, /** @type {Bar2[]} */ raw, /** @type {Ctx} */ ctx) => {
+      /** @type {Each} */ (/** @type {unknown} */ ((/** @type {string} */ sym, /** @type {string} */ date, /** @type {Row2[]} */ rows, /** @type {Bar2[]} */ raw, /** @type {Ctx} */ ctx) => {
         if (!raw || !ctx) return;
         const wr = E.witnessRows(raw, ctx);
         const fOf = new Map(rows.map((/** @type {Row2} */ r) => [r.s, r.p]));
@@ -275,7 +278,7 @@ class Evidence {
         const unseen = date > cut;
         for (const r of wr) {
           if (!fOf.has(r.s)) continue;
-          const f = E.forecasterOf(fOf.get(r.s));
+          const f = E.forecasterOf(/** @type {Float64Array} */ (fOf.get(r.s)));
           for (let k = 0; k < E.KEYS.length; k += 1) {
             const o = E.outcomeAt(r, k);
             if (!o) continue;
@@ -283,7 +286,7 @@ class Evidence {
             // "which comes first" reads the forecaster's 15-minute call; every question reads each technique in the bar's regime
             const z = E.inputsOf(f[Math.min(k, 1)], r.w, r.tr);
             (unseen ? val : train)[k].add(z, y, w);
-            if (k < E.HZ.length) this._ledgerRow(dayLed.get(date), r, k);
+            if (k < E.HZ.length) this._ledgerRow(/** @type {EmptyDayOut} */ (dayLed.get(date)), r, k);
             if (unseen) {
               seen[k] += 1;
               if (seen[k] % STRIDE === 0 && held[k].length < HELD_MAX) held[k].push({ z: Float32Array.from(z), y, yv: o.yv, d: date });
@@ -291,10 +294,10 @@ class Evidence {
           }
         }
         job.rows += wr.length;
-      },
+      })),
       { needAll: false }
     );
-    for (const d of dates) E.ledgerFold(ledger, dayLed.get(d));
+    for (const d of dates) E.ledgerFold(ledger, /** @type {EmptyDayOut} */ (dayLed.get(d)));
     job.phase = "measuring it on sessions it has not seen";
     /** @type {Record<string, Hz>} */ const hz = {};
     /** @type {Record<string, SummariseOut>} */ const shown = {};
@@ -313,8 +316,8 @@ class Evidence {
         E.calAdd(cal, Wt, it.z, it.y);
         E.calAdd(cal0, W0t, it.z, it.y);
       }
-      const full = { W: Wt, base: base0, curves: E.curvesOf(cal, base0) };
-      const alone = { W: W0t, base: base0, curves: E.curvesOf(cal0, base0) };
+      const full = { W: Wt, base: base0, curves: /** @type {number[][]} */ (E.curvesOf(cal, base0)) };
+      const alone = { W: W0t, base: base0, curves: /** @type {number[][]} */ (E.curvesOf(cal0, base0)) };
       const ev = E.emptyEv();
       let day = "";
       for (const it of judge) {
@@ -332,7 +335,7 @@ class Evidence {
         E.calAdd(cal0, W0t, it.z, it.y);
       }
       train[k].merge(val[k]);
-      hz[h] = { stats: train[k].toJSON(), W: E.fit(train[k]) || Wt, W0: E.fit(train[k], 2) || W0t, base: train[k].base().map(r4), cal, cal0, ev, rows: train[k].n };
+      hz[h] = { stats: train[k].toJSON(), W: E.fit(train[k]) || Wt, W0: E.fit(train[k], 2) || W0t, base: /** @type {number[]} */ (train[k].base().map(r4)), cal, cal0, ev, rows: train[k].n };
       await tick();
     }
     job.phase = "saving";
@@ -378,7 +381,7 @@ class Evidence {
 
   /** @returns {Promise<{ days: number, last?: string }>} */
   async _learnDays(/** @type {ModelOut} */ m) {
-    const job = this._job;
+    const job = /** @type {Prog} */ (this._job);
     // 8 Dec 2026: never past the session nine stocks in ten hold (the forecaster's storedTo), so a half-downloaded evening is not marked learned
     const capTo = typeof this.horizon.learnCap === "function" ? this.horizon.learnCap() || "" : "";
     const dates = (await this.horizon.storedDates(m.lastDate)).filter((d) => !capTo || d <= capTo);
@@ -397,14 +400,14 @@ class Evidence {
     job.phase = "calling, checking and learning the new sessions";
     await this.horizon.replay(
       dates,
-      (/** @type {string} */ sym, /** @type {string} */ date, /** @type {Row2[]} */ rows, /** @type {Bar2[]} */ raw, /** @type {Ctx} */ ctx) => {
+      /** @type {Each} */ (/** @type {unknown} */ ((/** @type {string} */ sym, /** @type {string} */ date, /** @type {Row2[]} */ rows, /** @type {Bar2[]} */ raw, /** @type {Ctx} */ ctx) => {
         if (!raw || !ctx) return;
         const wr = E.witnessRows(raw, ctx);
         const fOf = new Map(rows.map((/** @type {Row2} */ r) => [r.s, r.p]));
         const w = E.DECAY_DAY ** H.daysBetween(date, newest);
         for (const r of wr) {
           if (!fOf.has(r.s)) continue;
-          const f = E.forecasterOf(fOf.get(r.s));
+          const f = E.forecasterOf(/** @type {Float64Array} */ (fOf.get(r.s)));
           for (let k = 0; k < E.KEYS.length; k += 1) {
             const o = E.outcomeAt(r, k);
             if (!o) continue;
@@ -412,29 +415,29 @@ class Evidence {
             const z = E.inputsOf(f[Math.min(k, 1)], r.w, r.tr);
             const a = asStood[E.KEYS[k]];
             // first the call, with the model as it stood; then the lesson
-            E.evAdd(st[k].day.get(date), a.full, a.alone, z, y, o.yv);
+            E.evAdd(/** @type {EmptyEvOut} */ (st[k].day.get(date)), a.full, a.alone, z, y, o.yv);
             E.calAdd(st[k].cal, a.full.W, z, y);
             E.calAdd(st[k].cal0, a.alone.W, z, y);
             st[k].sums.add(z, y, w);
-            if (k < E.HZ.length) this._ledgerRow(dayLed.get(date), r, k);
+            if (k < E.HZ.length) this._ledgerRow(/** @type {EmptyDayOut} */ (dayLed.get(date)), r, k);
           }
         }
-        counts.set(date, counts.get(date) + wr.length);
+        counts.set(date, /** @type {number} */ (counts.get(date)) + wr.length);
         job.rows += wr.length;
-      },
+      })),
       { needAll: false }
     );
     job.phase = "saving";
-    for (const d of dates) E.ledgerFold(ledger, dayLed.get(d));
+    for (const d of dates) E.ledgerFold(ledger, /** @type {EmptyDayOut} */ (dayLed.get(d)));
     for (const x of st) for (const ev of x.day.values()) E.evClose(ev); // each new session is one trial
     /** @type {DayRecord[]} */ const dayRecords = [];
     for (const date of dates) {
       if (!counts.get(date)) continue;
-      dayRecords.push({ id: date, date, at: iso(this.now()), rows: counts.get(date), shown: Object.fromEntries(E.KEYS.map((h, k) => [h, E.summarise(st[k].day.get(date))])) });
+      dayRecords.push({ id: date, date, at: iso(this.now()), rows: /** @type {number} */ (counts.get(date)), shown: Object.fromEntries(E.KEYS.map((h, k) => [h, E.summarise(/** @type {EmptyEvOut} */ (st[k].day.get(date)))])) });
     }
     E.KEYS.forEach((h, k) => {
       for (const ev of st[k].day.values()) E.evMerge(st[k].ev, ev);
-      m.hz[h] = { stats: st[k].sums.toJSON(), W: E.fit(st[k].sums) || m.hz[h].W, W0: E.fit(st[k].sums, 2) || m.hz[h].W0, base: st[k].sums.base().map(r4), cal: st[k].cal, cal0: st[k].cal0, ev: st[k].ev, rows: st[k].sums.n };
+      m.hz[h] = { stats: st[k].sums.toJSON(), W: E.fit(st[k].sums) || m.hz[h].W, W0: E.fit(st[k].sums, 2) || m.hz[h].W0, base: /** @type {number[]} */ (st[k].sums.base().map(r4)), cal: st[k].cal, cal0: st[k].cal0, ev: st[k].ev, rows: st[k].sums.n };
     });
     m.ledger = ledger;
     this.docs.putItems(DAYS, dayRecords);
@@ -485,12 +488,12 @@ class Evidence {
   async _liveFor(/** @type {string} */ symbol, /** @type {ComputeOut2} */ inp, /** @type {{ full?: boolean, pre?: QuotesOut | null }} */ { full = false, pre = null } = {}) {
     const now = this.now();
     /** @type {{ name: string, ok: boolean, note: string }[]} */ const sources = [];
-    const src = (/** @type {string} */ name, /** @type {boolean | OkRow[] | Ok | null} */ ok, /** @type {string} */ note = "") => sources.push({ name, ok: Boolean(ok), note });
+    const src = (/** @type {string} */ name, /** @type {unknown} */ ok, /** @type {string} */ note = "") => sources.push({ name, ok: Boolean(ok), note });
     const keys = [`NSE:${symbol}`];
     if (full) keys.push(`BSE:${symbol}`, "BSE:SENSEX");
     const q = pre && pre[`NSE:${symbol}`] && !full ? pre : await this._quotes(keys);
     const nse = q[`NSE:${symbol}`] || null;
-    const L = { minute: minuteOfDay(now), last: nse && num(nse.last) ? nse.last : inp.fc.anchor.price, seen: Boolean(nse && num(nse.last)), nseVolume: nse ? nse.volume : null };
+    /** @type {Shape13} */ const L = { minute: minuteOfDay(now), last: nse && num(nse.last) ? nse.last : /** @type {NonNullable<ComputeOut2["fc"]>} */ (inp.fc).anchor.price, seen: Boolean(nse && num(nse.last)), nseVolume: nse ? nse.volume : null };
     L.book = this._bookOf(nse);
     src("Order book on NSE (5 best bids and offers, all pending orders)", L.book, L.book ? "" : "Zerodha sent no order book for this stock just now.");
     try {
@@ -501,14 +504,14 @@ class Evidence {
     L.tape = inp.flow && inp.flow.read ? inp.flow.read : null;
     src("Futures open interest, minute by minute", L.tape && num(L.tape.oi15Pct), L.tape && num(L.tape.oi15Pct) ? "" : "Recorded only for stocks with futures, once the market recorder has run today.");
     try {
-      L.market = this.market && typeof this.market.context === "function" ? await this.market.context() : null;
+      L.market = this.market && typeof this.market.context === "function" ? /** @type {Context | null} */ (await this.market.context()) : null;
     } catch (_) {
       L.market = null;
     }
     src("NIFTY, sectors, India VIX, GIFT NIFTY", L.market && L.market.available, L.market && L.market.available ? "" : (L.market && L.market.reason) || "The market context could not be read.");
     if (L.market && L.market.available) {
       const name = PSU_BANKS.has(symbol) ? "PSU banks" : SECTOR_INDEX[sectorOf(symbol)];
-      const s = name ? (L.market.sectors || []).find((x) => x.name === name) : null;
+      const s = name ? (L.market.sectors || []).find((/** @type {{ name: string }} */ x) => x.name === name) : null;
       if (s && num(s.changePct)) L.sector = { name: `NIFTY ${name}`, changePct: s.changePct };
     }
     if (full) {
@@ -524,7 +527,8 @@ class Evidence {
       }
       src("Option chain (put-call ratio, walls, max pain)", L.chain && L.chain.available, L.chain && L.chain.available ? "" : "This stock has no options, or the chain could not be read.");
       try {
-        const g = this.market && this.market.global ? await this.market.global.quotes() : null;
+        const market = /** @type {(MarketService & { global?: { quotes: () => Promise<{ available?: boolean, markets?: unknown, reason?: string } | null> } | null }) | null} */ (this.market);
+        const g = market && market.global ? await market.global.quotes() : null;
         L.world = g && g.available ? g.markets : null;
         src("Wall Street and Asia", L.world, L.world ? "" : (g && g.reason) || "The overseas feed is not set up.");
       } catch (_) {
@@ -541,30 +545,30 @@ class Evidence {
     const rec = E.recordOf(cell, LIVE_MIN, LIVE_DAYS);
     if (!state || (rec.verdict !== "works" && rec.verdict !== "backwards")) return { rec, tilt: 0 };
     const shrink = rec.n / (rec.n + 200);
-    return { rec, tilt: state * clip(TILT_PER_MOVE * rec.edge * shrink, TILT_MAX) };
+    return { rec, tilt: state * clip(TILT_PER_MOVE * Number(rec.edge) * shrink, TILT_MAX) };
   }
 
   /* --------------------------------------------------------------------------- the call for a stock, now */
   /** @returns {Promise<ComputeResult>} */
   async _compute(/** @type {string} */ symbol, /** @type {{ full?: boolean, pre?: QuotesOut | null }} */ { full = false, pre = null } = {}) {
     const inp = await this.horizon.inputs(symbol, { background: !full });
-    if (!inp || !inp.fc || !inp.bars || !inp.ctx) return { reason: (inp && inp.reason) || "The evidence desk reads through the 15-minute forecaster, which has nothing for this stock yet.", closed: Boolean(inp && inp.closed) };
+    if (!inp || !inp.fc || !inp.bars || !inp.ctx) return /** @type {ComputeResult} */ (/** @type {unknown} */ ({ reason: (inp && inp.reason) || "The evidence desk reads through the 15-minute forecaster, which has nothing for this stock yet.", closed: Boolean(inp && inp.closed) }));
     const read = E.readNow(inp.bars, inp.ctx);
-    if (!read) return { reason: "No finished 5-minute bar yet today." };
+    if (!read) return /** @type {ComputeResult} */ (/** @type {unknown} */ ({ reason: "No finished 5-minute bar yet today." }));
     const m = this._usable();
     const fc = inp.fc;
     const left = H.closeOf(inp.ctx) - 1 - fc.anchor.slot; // bars of continuous trading left (it ends at 3:15 PM in a closing-auction stock)
-    const { L, sources, quote } = await this._liveFor(symbol, inp, { full, pre });
-    const live = E.liveWitnesses(L);
-    /** @type {Record<string, Shape4>} */ const calls = {};
+    const { L, sources, quote } = await this._liveFor(symbol, /** @type {ComputeOut2} */ (/** @type {unknown} */ (inp)), { full, pre });
+    const live = E.liveWitnesses(/** @type {Parameters<typeof E.liveWitnesses>[0]} */ (/** @type {unknown} */ (L)));
+    /** @type {Record<string, Calc>} */ const calls = {};
     /** @type {number[]} */ const f = [];
     E.KEYS.forEach((h, k) => {
-      const hb = k < E.HZ.length ? h : 3; // "which comes first" reads the forecaster's 15-minute call
+      const hb = /** @type {number} */ (k < E.HZ.length ? h : 3); // "which comes first" reads the forecaster's 15-minute call
       const fh = fc.horizons[hb];
       if (k < E.HZ.length) f[k] = fh && fc.sigma > 0 ? clip(fh.pct / fc.sigma / Math.sqrt(hb), 2.5) : 0;
-      if (!m || (k < E.HZ.length ? h : E.TB_BARS) > left || !fh) return;
+      if (!m || /** @type {number} */ (k < E.HZ.length ? h : E.TB_BARS) > left || !fh) return;
       const cv = this._curvesOf(m)[h];
-      const z = E.inputsOf(f[Math.min(k, 1)], read.states, read.trend);
+      const z = E.inputsOf(f[Math.min(k, 1)], read.states, /** @type {number} */ (/** @type {unknown} */ (read.trend)));
       const mdl = cv.on ? cv.full : cv.alone;
       const raw = E.callOf(mdl, z);
       // a live reading moves the call only once its own record has proven it
@@ -597,10 +601,10 @@ class Evidence {
       const pair = lean.side && !tilt ? (cv.on ? ev.tiers : ev.alone)[lean.tier] : null;
       calls[h] = { h, pUp: r4(pUp), pDown: r4(pDown), usualUp: mdl.base[0], usualDown: mdl.base[1], side: lean.side, tier: lean.tier, on: cv.on, adds: r4(E.addsOf(ev)), proven: pair ? E.provenOf(pair) : false, right: pair && pair[0] > 0 ? r4(pair[1] / pair[0]) : null, n: pair ? Math.round(pair[0]) : 0, why: why.slice(0, 5), live: moved, forecaster: { pUp: fh.pUp, pct: fh.pct, price: fh.price, low: fh.low, high: fh.high } };
     });
-    return { inp, read, live, L, sources, quote, calls, f, left, m, now: inp.now };
+    return /** @type {ComputeResult} */ (/** @type {unknown} */ ({ inp, read, live, L, sources, quote, calls, f, left, m, now: inp.now }));
   }
 
-  _sentence(/** @type {Shape4} */ c, /** @type {number} */ minutesAhead, /** @type {string} */ atClock) {
+  _sentence(/** @type {Calc} */ c, /** @type {number} */ minutesAhead, /** @type {string} */ atClock) {
     const when = `by ${atClock}${num(minutesAhead) ? ` (${Math.max(1, Math.round(minutesAhead))} min)` : ""}`;
     if (!c.side) return `No clear lean ${when}: a rise is ${pc(c.pUp)} likely (usual ${pc(c.usualUp)}), a fall ${pc(c.pDown)} (usual ${pc(c.usualDown)}).`;
     const p = c.side > 0 ? c.pUp : c.pDown;
@@ -622,7 +626,7 @@ class Evidence {
     const led = this._liveLedger();
     return c.live.rows.map((/** @type {Shape5} */ s) => ({ ...s, what: E.LIVE[E.LIVE_IX[s.id]].what, record: { 5: E.recordOf((led[s.id] || [])[0], LIVE_MIN, LIVE_DAYS), 15: E.recordOf((led[s.id] || [])[1], LIVE_MIN, LIVE_DAYS) } }));
   }
-  _ladder(/** @type {BookOfOut2} */ book, /** @type {BookStatsOut} */ stats) {
+  _ladder(/** @type {BookOfOut | null | undefined} */ book, /** @type {BookStatsOut} */ stats) {
     if (!book || !stats) return null;
     const rows = (/** @type {number[][]} */ list) => (list || []).filter((l) => l[0] > 0).slice(0, 5).map((l) => ({ price: l[0], qty: l[1], orders: l[2] || 0 }));
     return { bids: rows(book.b), asks: rows(book.a), bidQty: stats.bidQty, askQty: stats.askQty, buyTotal: stats.buyTotal, sellTotal: stats.sellTotal, spread: r2(stats.spread), spreadPct: r4(stats.spreadPct), imbalance: r4(stats.imbalance), wall: stats.wall };
@@ -640,10 +644,10 @@ class Evidence {
     const key = `${symbol}|${full ? 1 : 0}`;
     const hit = this._cache.get(key);
     if (hit && now - hit.at < 10000 && sameBar(hit.at, now)) return { ...base, ...hit.part };
-    let part;
+    /** @type {Part} */ let part;
     try {
       const c = await this._compute(symbol, { full });
-      if (!c.read) part = { available: false, reason: c.reason, closed: Boolean(c.closed) };
+      if (!c.read) part = /** @type {Part} */ (/** @type {unknown} */ ({ available: false, reason: c.reason, closed: Boolean(c.closed) }));
       else {
         this._keep(symbol, c);
         this._flush();
@@ -671,13 +675,13 @@ class Evidence {
               right: tb.right,
               n: tb.n,
               uses: tb.on ? "techniques" : "forecaster",
-              read: `Within ${E.TB_BARS * 5} minutes, a move of ${(unit * 100).toFixed(2)}% up (to ${(onBand(last0 * (1 + unit))).toFixed(2)}) comes first ${pc(tb.pUp)} of the time (usual ${pc(tb.usualUp)}); the same move down (to ${(onBand(last0 * (1 - unit))).toFixed(2)}) comes first ${pc(tb.pDown)} (usual ${pc(tb.usualDown)}); otherwise neither.`,
+              read: `Within ${E.TB_BARS * 5} minutes, a move of ${(unit * 100).toFixed(2)}% up (to ${(/** @type {number} */ (onBand(last0 * (1 + unit)))).toFixed(2)}) comes first ${pc(tb.pUp)} of the time (usual ${pc(tb.usualUp)}); the same move down (to ${(/** @type {number} */ (onBand(last0 * (1 - unit)))).toFixed(2)}) comes first ${pc(tb.pDown)} (usual ${pc(tb.usualDown)}); otherwise neither.`,
             }
           : null;
         const firing = [...witnesses, ...liveRows.filter((/** @type {LiveRow} */ r) => r.state)];
         const good = (/** @type {LiveRow | WitnessRow} */ r) => r.record[15].verdict === "works" || r.record[15].verdict === "backwards";
-        const sideOf = (/** @type {WitnessRow} */ r) => (r.record[15].verdict === "backwards" ? -r.state : r.state);
-        part = {
+        const sideOf = (/** @type {LiveRow | WitnessRow} */ r) => (r.record[15].verdict === "backwards" ? -r.state : r.state);
+        part = /** @type {Part} */ (/** @type {unknown} */ ({
           available: true,
           reason: m ? "" : "The evidence desk has not learned yet: it trains by itself once the 15-minute forecaster is ready. The readings below are live; the call and the records come with the first training.",
           closed: false,
@@ -690,15 +694,15 @@ class Evidence {
           count: { up: firing.filter((r) => r.state > 0).length, down: firing.filter((r) => r.state < 0).length, silent: E.W - witnesses.length, provenUp: firing.filter((r) => good(r) && sideOf(r) > 0).length, provenDown: firing.filter((r) => good(r) && sideOf(r) < 0).length },
           witnesses,
           live: liveRows,
-          book: { nse: this._ladder(c.L.book, c.live.book), bse: c.L.bse ? { ...this._ladder(c.L.bse.book, c.live.bseBook), last: c.L.bse.last, changePct: r2(c.L.bse.changePct), volume: c.L.bse.volume } : null },
+          book: { nse: this._ladder(c.L.book, c.live.book), bse: c.L.bse ? { ...this._ladder(c.L.bse.book, /** @type {BookStatsOut} */ (c.live.bseBook)), last: c.L.bse.last, changePct: r2(c.L.bse.changePct), volume: c.L.bse.volume } : null },
           volume: c.quote ? { today: c.quote.volume, vwap: c.quote.avgPrice, buyQty: c.quote.buyQty, sellQty: c.quote.sellQty } : null,
-          indicators: E.indicatorsOf(c.read.P),
-          levels: this._nearLevels(c.read.P),
+          indicators: E.indicatorsOf(/** @type {Parameters<typeof E.indicatorsOf>[0]} */ (/** @type {unknown} */ (c.read.P))),
+          levels: this._nearLevels(/** @type {Shape6} */ (/** @type {unknown} */ (c.read.P))),
           sources: c.sources,
-        };
+        }));
       }
     } catch (err) {
-      part = { available: false, reason: err.message || "The evidence could not be read." };
+      part = /** @type {Part} */ (/** @type {unknown} */ ({ available: false, reason: err.message || "The evidence could not be read." }));
     }
     this._cache.set(key, { at: now, part });
     if (this._cache.size > 120) this._cache.clear();
@@ -864,7 +868,7 @@ class Evidence {
     for (const h of E.KEYS) {
       const t = calls[h] || {};
       const all = E.TIERS.reduce((a, x) => [a[0] + ((t[x] || [0, 0])[0]), a[1] + ((t[x] || [0, 0])[1])], [0, 0]);
-      out[h] = { n: all[0], ok: all[1], tiers: Object.fromEntries(E.TIERS.map((x) => [x, { n: (t[x] || [0, 0])[0], ok: (t[x] || [0, 0])[1] }])) };
+      out[h] = /** @type {(typeof out)[string]} */ ({ n: all[0], ok: all[1], tiers: Object.fromEntries(E.TIERS.map((x) => [x, { n: (t[x] || [0, 0])[0], ok: (t[x] || [0, 0])[1] }])) });
     }
     return out;
   }
@@ -903,11 +907,11 @@ class Evidence {
     for (const p of (list || []).slice(0, 30)) {
       const symbol = String(p.symbol || "").toUpperCase();
       if (!SYMBOL_RE.test(symbol)) continue;
-      let v = null;
+      let v = /** @type {Part} */ (/** @type {unknown} */ (null));
       try {
-        v = await this.view(symbol, { full: false });
+        v = /** @type {Part} */ (await this.view(symbol, { full: false }));
       } catch (_) {
-        v = null;
+        v = /** @type {Part} */ (/** @type {unknown} */ (null));
       }
       const c = v && v.available ? v.calls.find((/** @type {Shape4} */ x) => x.key === "15") || v.calls[0] : null;
       if (!c) {
@@ -918,7 +922,7 @@ class Evidence {
       const against = c.lean !== "none" && (c.lean === "down") === long;
       const withIt = c.lean !== "none" && !against;
       const p15 = c.lean === "up" ? c.pUp : c.lean === "down" ? c.pDown : null;
-      const text = c.lean === "none" ? `No clear lean for the next ${c.minutes} minutes.` : `The evidence ${c.tier === "slight" ? "leans slightly" : c.tier === "strong" ? "points" : "leans"} ${c.lean.toUpperCase()} for the next ${c.minutes} minutes (${pc(p15)} against a usual ${pc(c.lean === "up" ? c.usualUp : c.usualDown)}): ${against ? `AGAINST your ${long ? "long" : "short"}` : `with your ${long ? "long" : "short"}`}${c.proven ? "" : " — a lean of this firmness is not yet proven"}.`;
+      const text = c.lean === "none" ? `No clear lean for the next ${c.minutes} minutes.` : `The evidence ${c.tier === "slight" ? "leans slightly" : c.tier === "strong" ? "points" : "leans"} ${c.lean.toUpperCase()} for the next ${c.minutes} minutes (${pc(/** @type {number} */ (p15))} against a usual ${pc(c.lean === "up" ? c.usualUp : c.usualDown)}): ${against ? `AGAINST your ${long ? "long" : "short"}` : `with your ${long ? "long" : "short"}`}${c.proven ? "" : " — a lean of this firmness is not yet proven"}.`;
       // which comes first for THIS position: the move in its favour, or the same move against it
       const fst = v.first ? { minutes: v.first.minutes, movePct: v.first.movePct, favour: long ? v.first.up : v.first.down, against: long ? v.first.down : v.first.up, proven: v.first.proven } : null;
       const firstText = fst ? ` Within ${fst.minutes} minutes a move of ${fst.movePct.toFixed(2)}% in your favour (to ${fst.favour.price.toFixed(2)}) comes first ${pc(fst.favour.p)} of the time; the same move against you (to ${fst.against.price.toFixed(2)}) ${pc(fst.against.p)}.` : "";
@@ -954,13 +958,13 @@ class Evidence {
       this._nowJob = job;
     }
     try {
-      return this._nowLive(await deadline(job.promise, this.nowWaitMs, "the command screen's board"));
+      return this._nowLive(await deadline(/** @type {Promise<Shape8>} */ (job.promise), this.nowWaitMs, "the command screen's board"));
     } catch (err) {
       if (err.code !== "deadline") throw err; // the read itself failed: said as before
     }
     job.early = true;
     const rows = list.map((s, i) => job.rows[i] || { symbol: s, last: null, changePct: null, available: false, pending: true, reason: "Being read now: this row fills in by itself in a few seconds." });
-    return this._nowLive({ ...this._nowFrame(job.at, rows), partial: true });
+    return this._nowLive({ ...this._nowFrame(job.at, /** @type {Row3[]} */ (rows)), partial: true });
   }
 
   /** What stands around the rows. */
@@ -971,7 +975,7 @@ class Evidence {
   /** Read every row of the board, NOW_AT_ONCE at a time, into job.rows (in the list's order). */
   async _buildNow(/** @type {string[]} */ list, /** @type {Job} */ job) {
     const pre = await this._quotes(list.map((s) => `NSE:${s}`));
-    const brief = (/** @type {Shape4} */ x, /** @type {number} */ end) => (x ? { lean: x.side > 0 ? "up" : x.side < 0 ? "down" : "none", tier: x.tier || "none", p: x.side > 0 ? x.pUp : x.side < 0 ? x.pDown : null, pUp: x.pUp, pDown: x.pDown, usualUp: x.usualUp, usualDown: x.usualDown, proven: x.proven, at: iso(end + x.h * E.BAR) } : null);
+    const brief = (/** @type {Calc | undefined} */ x, /** @type {number} */ end) => (x ? { lean: x.side > 0 ? "up" : x.side < 0 ? "down" : "none", tier: x.tier || "none", p: x.side > 0 ? x.pUp : x.side < 0 ? x.pDown : null, pUp: x.pUp, pDown: x.pDown, usualUp: x.usualUp, usualDown: x.usualDown, proven: x.proven, at: iso(end + /** @type {number} */ (x.h) * E.BAR) } : null);
     /** @returns {Promise<Row3>} */
     const rowOf = async (/** @type {string} */ s) => {
       const q = pre[`NSE:${s}`] || null;
@@ -985,7 +989,7 @@ class Evidence {
         let early = null;
         try {
           const a = this.ahead ? await this.ahead.view(s, { background: true }) : null;
-          const h = a && a.available ? a.horizons.find((x) => x.key === "15") || a.horizons[0] : null;
+          const h = a && a.available ? /** @type {NonNullable<typeof a.horizons>} */ (a.horizons).find((x) => x.key === "15") || /** @type {NonNullable<typeof a.horizons>} */ (a.horizons)[0] : null;
           if (h) early = { tone: h.tone, read: h.read, reversal: h.reversal && h.reversal.sided !== false ? h.reversal.tier : null, momentum: h.momentum ? h.momentum.state : null };
         } catch (_) {
           early = null;
@@ -1020,7 +1024,7 @@ class Evidence {
     };
     await Promise.all(Array.from({ length: Math.min(NOW_AT_ONCE, list.length) }, worker));
     this._flush();
-    const v = this._nowFrame(job.at, job.rows);
+    const v = this._nowFrame(job.at, /** @type {Row3[]} */ (job.rows));
     // a board begun before the bar's end may finish after the next bar's: it never takes that one's place
     if (!this._nowHit || this._nowHit.at <= job.at) this._nowHit = { key: job.key, at: job.at, doneAt: this.now(), v };
     if (job.early) this._rev += 1; // a page was shown a part of it: the live hub tells it the rest is there
@@ -1034,7 +1038,7 @@ class Evidence {
   _nowLive(/** @type {Shape8} */ v) {
     if (!this.market || typeof this.market._liveQuote !== "function") return v;
     const rows = v.rows.map((r) => {
-      const q = this.market._liveQuote(r.symbol);
+      const q = /** @type {{ last: number, changePct?: number } | null} */ (/** @type {MarketService} */ (this.market)._liveQuote(r.symbol));
       return q && num(q.last) ? { ...r, last: q.last, changePct: num(q.changePct) ? r2(q.changePct) : r.changePct } : r;
     });
     return { ...v, rows };
@@ -1052,7 +1056,7 @@ class Evidence {
     let early = null;
     try {
       const a = this.ahead ? await this.ahead.view(symbol) : null;
-      early = a && a.available ? a.horizons.map((x) => ({ minutes: x.minutesAhead, read: x.read })) : null;
+      early = a && a.available ? /** @type {NonNullable<typeof a.horizons>} */ (a.horizons).map((x) => ({ minutes: x.minutesAhead, read: x.read })) : null;
     } catch (_) {
       early = null;
     }
@@ -1073,8 +1077,8 @@ class Evidence {
       readingsLeaning: v.count,
       techniquesSpeaking: v.witnesses.map((/** @type {WitnessRow} */ w) => ({ name: w.name, leans: w.state > 0 ? "up" : "down", what: w.text, record15min: rec(w.record[15]), ...(w.regime && w.regime[15].n ? { [`record15minInA${w.regime.name === "trend" ? "Trend" : "Range"}`]: rec(w.regime[15]) } : {}) })),
       liveReadings: v.live.map((/** @type {LiveRow} */ w) => ({ group: w.fam, name: w.name, leans: w.state > 0 ? "up" : w.state < 0 ? "down" : "neither", what: w.text, liveRecord15min: rec(w.record[15]) })),
-      orderBookNSE: lad(v.book.nse),
-      orderBookBSE: v.book.bse ? { ...lad(v.book.bse), last: v.book.bse.last, volume: v.book.bse.volume } : null,
+      orderBookNSE: lad(/** @type {Shape9} */ (/** @type {unknown} */ (v.book.nse))),
+      orderBookBSE: v.book.bse ? /** @type {OrderBookNSE} */ (/** @type {unknown} */ ({ ...lad(v.book.bse), last: v.book.bse.last, volume: v.book.bse.volume })) : null,
       volume: v.volume,
       indicators: v.indicators,
       levels: v.levels.map((/** @type {LevelsOfRow} */ l) => ({ name: l.name, price: l.price, awayPct: l.awayPct })),
@@ -1088,10 +1092,10 @@ class Evidence {
   aiSettings() {
     return { ...this._live().ai };
   }
-  setAi(/** @type {{ mode: string, perDay: number }} */ patch = {}, /** @type {string} */ by = "") {
+  setAi(/** @type {{ mode?: string, perDay?: number, gapMin?: number, everyone?: boolean }} */ patch = {}, /** @type {string} */ by = "") {
     const live = this._live();
     const s = { ...live.ai };
-    if (["need", "always", "off"].includes(patch.mode)) s.mode = patch.mode;
+    if (["need", "always", "off"].includes(/** @type {string} */ (patch.mode))) s.mode = /** @type {string} */ (patch.mode);
     if (num(Number(patch.perDay))) s.perDay = Math.max(0, Math.min(300, Math.round(Number(patch.perDay))));
     if (num(Number(patch.gapMin))) s.gapMin = Math.max(5, Math.min(120, Math.round(Number(patch.gapMin))));
     if (typeof patch.everyone === "boolean") s.everyone = patch.everyone;
@@ -1139,7 +1143,7 @@ class Evidence {
    * when the day is unusual, or when the trader holds the stock.
    * @returns {Promise<{ need: boolean, why: string, reasons?: string[] }>}
    */
-  async _aiNeed(/** @type {string} */ symbol, /** @type {Shape11} */ v, /** @type {boolean} */ isOwner = false) {
+  async _aiNeed(/** @type {string} */ symbol, /** @type {Part} */ v, /** @type {boolean} */ isOwner = false) {
     if (!v || !v.available) return { need: false, why: (v && v.reason) || "There is no board for this stock now." };
     const c15 = v.calls.find((c) => c.key === "15") || v.calls[0] || null;
     /** @type {string[]} */ const reasons = [];
@@ -1149,7 +1153,7 @@ class Evidence {
     if (v.count.up >= 3 && v.count.down >= 3) reasons.push(`the readings disagree (${v.count.up} lean up, ${v.count.down} lean down)`);
     try {
       const a = this.ahead ? await this.ahead.view(symbol) : null;
-      const h = a && a.available ? a.horizons.find((x) => x.key === "15") : null;
+      const h = a && a.available ? /** @type {NonNullable<typeof a.horizons>} */ (a.horizons).find((x) => x.key === "15") : null;
       if (h && h.reversal && h.reversal.sided !== false && (h.reversal.tier === "raised" || h.reversal.tier === "likely")) reasons.push("a reversal is warned within 15 minutes");
     } catch (_) {
       /* the early calls are optional here */
@@ -1184,7 +1188,7 @@ class Evidence {
     if (this._aiCount().count >= s.perDay) return { asked: false, why: `Today's limit of ${s.perDay} automatic AI reads is used up.` };
     const v = await this.view(symbol, { full: true });
     if (v.available && v.trained && !v.calls.some((/** @type {Shape4} */ c) => c.key === "15")) return { asked: false, why: "Too close to the end of continuous trading in this stock for a 15-minute read." };
-    const need = s.mode === "always" ? { need: v.available, why: v.available ? "it was opened (the AI is set to read every opened stock)" : v.reason } : await this._aiNeed(symbol, v, isOwner);
+    const need = s.mode === "always" ? { need: v.available, why: v.available ? "it was opened (the AI is set to read every opened stock)" : v.reason } : await this._aiNeed(symbol, /** @type {Part} */ (v), isOwner);
     if (!need.need) return { asked: false, why: need.why };
     this._aiRead(symbol, need.why, { auto: true, isOwner }).catch((err) => this.log.error(`[evidence] the AI read of ${symbol} failed: ${err.message}`));
     return { asked: true, why: need.why };
@@ -1209,13 +1213,13 @@ class Evidence {
     try {
       const board = await this.brief(symbol, { full: true, withPosition: isOwner });
       if (!board.available) throw new EvidenceError(board.reason || "There is no board for this stock now.", "unavailable", 409);
-      const r = await this.ask({ system: AI_SYSTEM, user: `The evidence board for ${symbol} now (${board.timeIST} IST). The AI was asked because ${trigger}.\n${JSON.stringify(markOutside(board))}\n\nWhich way for the next 15 minutes?`, schema: AI_SCHEMA, maxTokens: 3000, effort: "medium", timeoutSec: 60, fresh: true, subject: { symbol, last: board.last } });
+      const r = await /** @type {NonNullable<ConstructorArgs["ask"]>} */ (this.ask)({ system: AI_SYSTEM, user: `The evidence board for ${symbol} now (${board.timeIST} IST). The AI was asked because ${trigger}.\n${JSON.stringify(markOutside(board))}\n\nWhich way for the next 15 minutes?`, schema: AI_SCHEMA, maxTokens: 3000, effort: "medium", timeoutSec: 60, fresh: true, subject: { symbol, last: board.last } });
       if (!r || !r.data) throw new EvidenceError("No AI model answered.", "no_answer", 502);
       const d = r.data;
       const now = this.now();
       const v = await this.view(symbol, { full: false }).catch(() => null);
       const prices = new Set([...(board.levels || []).map((/** @type {BriefLevel} */ l) => l.price), ...((board.orderBookNSE && board.orderBookNSE.bids) || []).map((/** @type {number[]} */ l) => l[0]), ...((board.orderBookNSE && board.orderBookNSE.offers) || []).map((/** @type {number[]} */ l) => l[0])]);
-      const invalid = num(d.invalid) && d.invalid > 0 ? [...prices].reduce((best, p) => (best === null || Math.abs(p - d.invalid) < Math.abs(best - d.invalid) ? p : best), null) : null;
+      const invalid = num(d.invalid) && d.invalid > 0 ? [...prices].reduce((best, p) => (best === null || Math.abs(/** @type {number} */ (p) - d.invalid) < Math.abs(best - d.invalid) ? p : best), /** @type {number | null} */ (null)) : null;
       const read = {
         symbol,
         date: istDate(now),
@@ -1347,10 +1351,10 @@ module.exports = { Evidence, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ available: boolean, step?: number, tape?: TapeOut, fast?: FastReadOut, reason?: string }} Tape2 */
 /** @typedef {{ read: FlowForRead, on?: boolean, tilts?: number[] | null, gain?: number | null, evidence?: number, at: string, buyShare?: number, imb?: number, oi15Pct?: number, position?: string, inUse?: boolean, tilt?: number, gain15?: number | null, scored?: number, available?: boolean, pressure?: number, label?: string, buyTotal?: number, sellTotal?: number, deltaRatio60Pct?: number, volume60?: number, lean: BookNowLean, wall?: null, spread?: number, bid?: number, ask?: number, spreadTicks?: number, snapshot?: () => unknown }} Flow */
-/** @typedef {{ horizon: Horizon2, market?: MarketService | null, docs: FileDocs, ahead?: Ahead | null, ask?: ((req: Req) => unknown) | null, aiReady?: (() => boolean) | null, holding?: (() => unknown) | null, guard?: boolean | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ horizon: Horizon2, market?: MarketService | null, docs: FileDocs, ahead?: Ahead | null, ask?: ((req: object) => Promise<Answer | null>) | null, aiReady?: (() => boolean) | null, holding?: (() => OpenPosition[] | null) | null, guard?: TrainGuard | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ version: number, forecaster: number, trainedAt: string, lastDate: string, hz: Record<string, Hz>, ledger: EmptyLedgerOut, validation: Validation, learned: { days: number, lastAt: string | null, last: string | null } }} Shape */
 /** @typedef {{ stats: ToJSONOut, W: number[][], W0: number[][], base: number[], cal: EmptyCalOut, cal0: EmptyCalOut, ev: EmptyEvOut, rows: number }} Hz */
-/** @typedef {{ from: string, to: string, trainTo: string, sessions: number, examples: number[], shown: Record<string, SummariseOut> }} Validation */
+/** @typedef {{ from: string | null, to: string, trainTo: string, sessions: number, examples: number[], shown: Record<string, SummariseOut> }} Validation */
 /** @typedef {NonNullable<ReturnType<Evidence["model"]>>} ModelOut */
 /** @typedef {{ s: number, t: number, price: number, sigma: number, x: Float64Array, y: Float64Array, bucket: number, hi: number, lo: number, vwap: number, p: Float64Array }} Row2 */
 /** @typedef {{ sigma: number, day: number, beta: number, vol: number[], prevClose: number, prevDayRet: number | null, trend: number, mkt: Float64Array, prevHigh: number, prevLow: number, noise: Float64Array, tod: Float64Array, closeSlot: number }} Ctx */
@@ -1358,11 +1362,11 @@ module.exports = { Evidence, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };
 /** @typedef {{ last: number, changePct: number, volume: number, avgPrice: number, buyQty: number, sellQty: number, depth: { b: number[][], a: number[][] } }} Shape3 */
 /** @typedef {NonNullable<Awaited<ReturnType<Evidence["_quotes"]>>>} QuotesOut */
 /** @typedef {{ id: string, name: string, changePct: number, available: boolean }} OkRow */
-/** @typedef {{ b?: number[][], a?: number[][], buyQty?: number, sellQty?: number, last?: number, changePct?: number, volume?: number, book: BookOfOut2 }} Ok */
+/** @typedef {{ b?: number[][], a?: number[][], buyQty?: number, sellQty?: number, last?: number, changePct?: number, volume?: number, book: BookOfOut | null }} Ok */
 /** @typedef {NonNullable<ReturnType<Evidence["_bookOf"]>>} BookOfOut */
 /** @typedef {NonNullable<ReturnType<Evidence["_bookOf"]>> & { last?: number, changePct?: number, volume?: number, book: BookOfOut }} BookOfOut2 */
-/** @typedef {{ h: string | number, pUp: number, pDown: number, usualUp: number, usualDown: number, side: number, tier: string, on?: boolean, adds: number, proven: boolean, right: number | null, n: number, why: unknown[], live: { id: string, name: string, points: number }[], forecaster: Forecaster, key?: string, minutes?: number, at: string, lean: string, uses?: string, read: string }} Shape4 */
-/** @typedef {{ pUp: number, pct: number, price?: number, low: number, high: number }} Forecaster */
+/** @typedef {{ h: string | number, pUp: number, pDown: number, usualUp: number, usualDown: number, side: number, tier: string, on?: boolean, adds: number, proven: boolean, right: number | null, n: number, why: unknown[], live: { id: string, name: string, points: number }[], forecaster: Forecaster, key?: string, minutes: number, at: string, lean: string, uses?: string, read: string }} Shape4 */
+/** @typedef {{ pUp?: number, pct: number, price?: number, low: number, high: number }} Forecaster */
 /** @typedef {NonNullable<Awaited<ReturnType<Evidence["_compute"]>>>} ComputeOut */
 /** @typedef {{ id: string, name: string, fam: string, state: number, text: string }} Shape5 */
 /** @typedef {NonNullable<NonNullable<ReturnType<Evidence["_witnessRows"]>>[number]["regime"]>} WitnessRowRegime */
@@ -1374,9 +1378,9 @@ module.exports = { Evidence, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };
 /** @typedef {{ p: number, top: number, bottom: number, r1: number, s1: number }} Piv */
 /** @typedef {{ h3: number, l3: number, h4: number, l4: number }} Cam */
 /** @typedef {{ symbol: string, date: string, at: string, anchorEnd: number, price: number, sigma: number, lean: string, confidence?: string, why?: string, watch?: string, invalid?: null, risk?: string, by?: string, trigger?: string, auto?: boolean, settled: boolean, owner?: boolean }} Shape7 */
-/** @typedef {{ symbol: string, last: number | null, changePct: number | null, available: boolean, asOf?: string, calls: Record<string, Call>, forecaster?: Forecaster, up?: number, down?: number, speaking?: number, top?: { name: string, state: number }[], vsVwapPct?: number, volumeX?: number, early?: null, reason?: string, pending?: boolean }} Row3 */
+/** @typedef {{ symbol: string, last: number | null, changePct: number | null, available: boolean, asOf?: string, calls?: Record<string, Call | null>, forecaster?: Forecaster | null, up?: number, down?: number, speaking?: number, top?: { name: string, state: number }[], vsVwapPct?: number, volumeX?: number | null, early?: { tone: string, read: string, reversal: string | null, momentum: string | null } | null, reason?: string, pending?: boolean }} Row3 */
 /** @typedef {{ lean: string, tier: string, p: number | null, pUp: number, pDown: number, usualUp: number, usualDown: number, proven: boolean, at: string }} Call */
-/** @typedef {{ key: string, at: number, rows: (CopyNetRow | HolmRow | null)[], early: boolean }} Job */
+/** @typedef {{ key: string, at: number, rows: (Row3 | null)[], early: boolean, promise?: Promise<Shape8> }} Job */
 /** @typedef {{ at: string, trained: boolean, rows: NowFrameRow[], liveCalls: LiveTallyOut, checked: number, ai: AiStatusOut, partial?: boolean }} Shape8 */
 /** @typedef {NonNullable<NonNullable<ReturnType<Evidence["_nowFrame"]>>["rows"]>[number]} NowFrameRow */
 /** @typedef {NonNullable<ReturnType<Evidence["_liveTally"]>>} LiveTallyOut */
@@ -1393,27 +1397,34 @@ module.exports = { Evidence, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };
 /** @typedef {{ available: boolean, calls: { key: string, lean: string, proven: boolean }[], count: { up: number, down: number }, indicators?: { volumeTimesUsual: number }, reason?: string }} Shape11 */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Evidence["brief"]>>>["levels"]>[number]} BriefLevel */
 /** @typedef {NonNullable<NonNullable<ReturnType<Evidence["_live"]>>["ledger"]> & { book5?: number[][] }} LiveLedger */
-/** @typedef {{ available: boolean, reason: string, closed: boolean, asOf?: string, anchor?: { at: string, price: number }, last?: number, calls: Shape4[], first?: First | null, regime?: { name: string, er: number }, count: Count, witnesses?: WitnessRow[], live: LiveRow[], book: { nse: LadderOut, bse: Shape9 | null }, volume?: Volume, indicators?: IndicatorsOfOut, levels: LevelsOfRow[], sources: { name: string, ok: boolean, note: string }[], symbol?: string, trained?: boolean, learning?: LearningOut, rule?: string, checkRule?: string, ai?: AiViewOut, techniques?: number }} Part */
+/** @typedef {{ available: boolean, reason: string, closed: boolean, asOf?: string, anchor?: { at: string, price: number }, last?: number, calls: Shape4[], first?: First | null, regime?: { name: string, er: number }, count: Count, witnesses: WitnessRow[], live: LiveRow[], book: { nse: LadderOut, bse: Shape9 | null }, volume?: Volume, indicators?: IndicatorsOfOut, levels: LevelsOfRow[], sources: { name: string, ok: boolean, note: string }[], symbol?: string, trained?: boolean, learning?: LearningOut, rule?: string, checkRule?: string, ai?: AiViewOut, techniques?: number }} Part */
 /** @typedef {{ minutes: number, by: string, movePct: number, up: { price: number, p: number, usual: number }, down: { price: number, p: number, usual: number }, lean: string, tier: string, proven: boolean, right: number | null, n: number, uses: string, read: string }} First */
 /** @typedef {{ up: number, down: number, silent: number, provenUp: number, provenDown: number }} Count */
 /** @typedef {{ today: number, vwap: number, buyQty: number, sellQty: number }} Volume */
 /** @typedef {NonNullable<ReturnType<Evidence["_aiView"]>>} AiViewOut */
-/** @typedef {{ id: string, date: string, symbol: string, anchorEnd: number, madeAt: string, price: number, lp: number, sigma: number, sl: number, c: Record<string, number[]>, lw: Lw, settled: boolean, actual: SettleOut | null }} PendingRow */
+/** @typedef {{ id: string, date: string, symbol: string, anchorEnd: number, madeAt: string, price: number, lp: number | null, sigma: number, sl: number, c: Record<string, number[]>, lw: Lw, settled: boolean, actual: SettleOut | null }} PendingRow */
 /** @typedef {{ book5?: number, bookAll?: number, micro?: number, optBias?: number, tide?: number, breadth?: number, vix?: number, gift?: number, bseBook?: number, asia?: number }} Lw */
 /** @typedef {{ full: { W: number[][], base: number[], curves: number[][] }, alone: { W: number[][], base: number[], curves: number[][] }, on: boolean }} Shape12 */
 /** @typedef {{ id: string, date: string, at: string, rows: number, shown: Record<string, SummariseOut> }} DayRecord */
-/** @typedef {{ symbol: string, side: string, available: boolean, minutes?: number, lean?: string, tier?: string, p?: number | null, pUp?: number, pDown?: number, proven?: boolean, against?: boolean, with?: boolean, text?: string, first?: First2, up?: number, down?: number, at?: string, reason?: string }} OutRow */
+/** @typedef {{ symbol: string, side: string, available: boolean, minutes?: number, lean?: string, tier?: string, p?: number | null, pUp?: number, pDown?: number, proven?: boolean, against?: boolean, with?: boolean, text?: string, first?: First2 | null, up?: number, down?: number, at?: string, reason?: string }} OutRow */
 /** @typedef {{ minutes: number, movePct: number, favour: { price: number, p: number, usual: number }, against: { price: number, p: number, usual: number }, proven: boolean }} First2 */
-/** @typedef {{ reason?: string, closed?: boolean, inp: ComputeOut2, read: Read, live: Live, L: Shape13, sources: { name: string, ok: boolean, note: string }[], quote?: Shape3, calls: Record<string, Shape4>, f?: number[], left?: number, m?: ModelOut | null, now?: number }} ComputeResult */
-/** @typedef {{ P: Shape6, states: Int8Array, said: Shape5[], trend: boolean, er: number, sloc: number }} Read */
+/** @typedef {{ reason?: string, closed?: boolean, inp: ComputeOut2 & { fc: NonNullable<ComputeOut2['fc']> }, read: Read, live: Live, L: Shape13, sources: { name: string, ok: boolean, note: string }[], quote?: Shape3 | null, calls: Record<string, Calc>, f?: number[], left?: number, m?: ModelOut | null, now?: number }} ComputeResult */
+/** @typedef {NonNullable<ReturnType<typeof E.readNow>>} Read */
 /** @typedef {{ rows: Shape5[], book: BookStatsOut, bseBook: BookStatsOut | null }} Live */
-/** @typedef {{ minute: number, last: number, seen: boolean, nseVolume: number, book: BookOfOut2, flow: Flow | null, tape: (symbol: string, interval: number) => Promise<Tape2> | null, market: MarketService, bse?: Ok, sensex?: { last: number, changePct: number }, chain?: Chain, world?: OkRow[] }} Shape13 */
+/** @typedef {{ minute: number, last: number, seen: boolean, nseVolume: number | null, book?: BookOfOut | null, flow?: unknown, tape?: { oi15Pct?: number | null } | null, market?: Context | null, sector?: { name: string, changePct: number }, bse?: Ok, sensex?: { last: number, changePct: number }, chain?: Chain | null, world?: unknown }} Shape13 */
 /** @typedef {{ available: boolean, spot: number, pcr: number, maxPain: number, resistance: { strike: number }, support: { strike: number }, bias: { score: number, label: string } }} Chain */
 /** @typedef {{ trainedAt: string | null, rows: number, sessions: number, lastDate: string | null, validation: Validation | null, days: number, lastLearnedAt?: string | null, now?: Record<string, SummariseOut> }} LearningResult */
-/** @typedef {{ symbol: string, available: boolean, reason?: string, timeIST?: string, last?: number, deskCall?: DeskCallRow[], whichComesFirst?: WhichComesFirst, regimeNow?: string, readingsLeaning?: Count, techniquesSpeaking?: TechniquesSpeakingRow[], liveReadings?: LiveReading[], orderBookNSE?: OrderBookNSE, orderBookBSE?: OrderBookNSE, volume?: Volume, indicators?: IndicatorsOfOut, levels?: { name: string, price: number, awayPct: number }[], earlyCalls?: null, notRead?: string[], openPosition?: string | OpenPosition }} BriefResult */
+/** @typedef {{ symbol: string, available: boolean, reason?: string, timeIST?: string, last?: number, deskCall?: DeskCallRow[], whichComesFirst?: WhichComesFirst | null, regimeNow?: string | null, readingsLeaning?: Count, techniquesSpeaking?: TechniquesSpeakingRow[], liveReadings?: LiveReading[], orderBookNSE?: OrderBookNSE | null, orderBookBSE?: OrderBookNSE | null, volume?: Volume, indicators?: IndicatorsOfOut, levels?: { name: string | number | null, price: number | null, awayPct: number }[], earlyCalls?: { minutes: number, read: string }[] | null, notRead?: string[], openPosition?: string | OpenPosition }} BriefResult */
 /** @typedef {{ minutes: number, by: string, lean: string, firmness: string, chanceUp: number, chanceDown: number, usualUp: number, usualDown: number, proven: boolean, read: string, forecasterAlone: Forecaster }} DeskCallRow */
 /** @typedef {{ withinMinutes: number, movePct: number, upFirst: { toPrice: number, chance: number, usual: number }, downFirst: { toPrice: number, chance: number, usual: number }, proven: boolean }} WhichComesFirst */
 /** @typedef {{ name: string, leans: string, what: string, record15min: string, record15minInARange?: string, record15minInATrend?: string }} TechniquesSpeakingRow */
 /** @typedef {{ group: string, name: string, leans: string, what: string, liveRecord15min: string }} LiveReading */
 /** @typedef {{ bids: number[][], offers: number[][], columns: string[], sharesBidAt5: number, sharesOfferedAt5: number, allPendingBuy: number, allPendingSell: number, spread: number, wall: null, last?: number, volume?: number }} OrderBookNSE */
 /** @typedef {{ symbol: string, side: string, quantity: number, average: number }} OpenPosition */
+/** @typedef {{ available?: boolean, reason?: string, sectors?: { name: string, changePct: number }[] }} Context */
+/** @typedef {{ kind: string, trigger: string, phase: string, rows: number, startedAt: string, finishedAt: string | null, error: string }} Prog */
+/** @typedef {{ wait: (name: string, trigger: string) => string, track: <T>(name: string, trigger: string, run: Promise<T>) => Promise<T> }} TrainGuard server/train-guard.js */
+/** @typedef {{ data?: any, by?: string[] }} Answer the AI Engine's reply: parsed JSON of an outside service */
+/** @typedef {{ z: Float32Array, y: number[], yv: number, d: string }} Held one unseen row kept for measuring */
+/** @typedef {Parameters<Horizon2["replay"]>[1]} Each */
+/** @typedef {Omit<Shape4, "key" | "minutes" | "at" | "lean" | "uses" | "read">} Calc one question's call as worked out; view() words it as a Shape4 */

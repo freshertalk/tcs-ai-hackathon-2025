@@ -25,6 +25,7 @@ const { sessionFor } = require("../market/session");
 const { FileDocs } = require("../docs");
 const { KiteError } = require("../market/kite");
 const { KiteBroker } = require("./broker");
+const { filledOf } = require("./checks"); // 1 Jan 2027
 const { ReadCache } = require("./readcache"); // 6 Dec 2026: shared account reads (switch "brokerCache")
 const { getCurrent: currentFlags } = require("../flags");
 const { deadline } = require("../heal");
@@ -57,12 +58,12 @@ const TAG = "vptdesk";
 const TAG_RE = /^[A-Za-z0-9]{1,20}$/;
 const REF_MS = 2 * 60000;
 /** What was withdrawn for an exit, in words: a stop-loss, a target (a waiting limit exit), or both. */
-const withdrawnWord = (/** @type {ListRow[]} */ list) => {
-  const o = list.map((c) => c.o || c);
+const withdrawnWord = (/** @type {(KiteOrder | Withdrawn)[]} */ list) => {
+  const o = list.map((c) => ("o" in c ? c.o : c));
   const targets = o.filter((x) => x.type === "LIMIT").length;
   return !targets ? "stop-loss" : targets === o.length ? "target" : "stop-loss and target";
 };
-const withdrawnIds = (/** @type {({ o: CopyRow | PictureBookRow, kind: string, quantity: number })[]} */ changed) => {
+const withdrawnIds = (/** @type {Withdrawn[]} */ changed) => {
   const of = (/** @type {boolean} */ limit) => changed.filter((c) => (c.o.type === "LIMIT") === limit).map((c) => c.o.id);
   return { ...(of(false).length ? { stopsWithdrawn: of(false) } : {}), ...(of(true).length ? { targetsWithdrawn: of(true) } : {}) };
 };
@@ -72,7 +73,7 @@ const istMs = (/** @type {string} */ t) => {
   const x = String(t || "").replace(" ", "T");
   return Date.parse(/[+-]\d{2}:?\d{2}$|Z$/.test(x) ? x : `${x}+05:30`);
 };
-/** @type {Record<string, number>} */ const DEFAULTS = { maxQty: 5000, maxValue: 500000, protection: -1 };
+const DEFAULTS = { maxQty: 5000, maxValue: 500000, protection: -1 };
 
 // 9 Dec 2026, the owner: "make Trading ON automatically at 9:15 AM on each trading day and make it turn Off by 3:15 PM on each
 // trading day automatically. let user decide to manual turn on / off as per its own choice. on all weekends, market holidays keep
@@ -127,33 +128,61 @@ class TradingService {
     this.now = now;
     this.log = log;
     this.gapMs = gapMs;
-    this._broker = null;
+    /** @type {KiteBroker2 | null} */ this._broker = null;
     this._brokerKey = "";
-    /** @type {Map<string, { at: number, promise: Promise<unknown> }>} */ this._refs = new Map(); // clientRef → { at, result | promise }
-    /** @type {Map<string, unknown>} */ this._exitQueue = new Map(); // "NSE:SBIN:MIS" → the tail of that position's exits, so they run one at a time (6 Dec 2026)
-    /** @type {Map<string, ExitsSentRow[]>} */ this._exitsSent = new Map(); // "NSE:SBIN:MIS" → [{ at, orderId, quantity, held }] for the last few seconds (6 Dec 2026)
+    /** @type {Map<string, { at: number, promise: Promise<object> }>} */ this._refs = new Map(); // clientRef → { at, result | promise }
+    /** @type {Map<string, Promise<void>>} */ this._exitQueue = new Map(); // "NSE:SBIN:MIS" → the tail of that position's exits, so they run one at a time (6 Dec 2026)
+    /** @type {Map<string, ExitSent[]>} */ this._exitsSent = new Map(); // "NSE:SBIN:MIS" → [{ at, orderId, quantity, held }] for the last few seconds (6 Dec 2026)
     // 6 Dec 2026, the closing rule: the closing orders sent from here (exits, protective stops), so that once their position is
     // closed another way they are withdrawn before they can fire (sweep()); and how long to wait for Zerodha to show a change
     /** @type {Map<string, { key: string, side: string, at: number }>} */ this._closers = new Map(); // order id → { key, side, at }
     // 28 Dec 2026 (the order audit): exits whose stop-losses were withdrawn, until the exchange has taken them (order id → …); writes
     // whose answer never came back; orders this server knows; entries sent a moment ago with what they can lose
-    /** @type {Map<string, Shape3>} */ this._exitBacks = new Map();
-    this._lost = [];
+    /** @type {Map<string, ExitBack>} */ this._exitBacks = new Map();
+    /** @type {Lost[]} */ this._lost = []; // sent, and the answer never came back
     /** @type {Set<string>} */ this._sentIds = new Set();
-    this._entries = [];
-    this._entryGate = Promise.resolve();
+    /** @type {{ at: number, key: string, id: string, side: string, risk: number }[]} */ this._entries = [];
+    /** @type {Promise<unknown>} */ this._entryGate = Promise.resolve();
     this._confirmWaits = gapMs === 0 ? [0, 0, 0] : [0, 250, 600, 1200];
+    /** @type {((days: string[]) => unknown) | null} */ this.onJournalMatch = null; // set by the app: the Day book re-reads these days
+    /** @type {((r: unknown) => unknown) | null} */ this.onJournalImport = null; // set by the app: new trades came in
+    /** @type {InstanceType<typeof import("./livebook").LiveBook> | null} */ this.liveBook = null; // set by the app: the positions at streamed prices
     this.sweepAuto = false; // set by startSweeper(): sweep a moment after each fill or cancel Zerodha reports
-    this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
-    /** @type {Payload[]} */ this._updates = []; // the latest order updates from Zerodha's stream
-    /** @type {Map<string, Entry>} */ this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
-    /** @type {Map<string, unknown>} */ this._stopChain = new Map(); // order id → true while a stop is being placed for it (see _autoStop)
-    /** @type {Map<string, unknown>} */ this._stopping = new Map(); // order id → an entry whose stop is being placed just now (kept for a restart: see _recall)
-    /** @type {Map<string, unknown>} */ this._resume = new Map(); // the same, read back after a restart: their stops are looked after at the next sweep
-    this._lostStops = []; // closing orders whose answer never came back: the sweeper looks for them in the order book
-    /** @type {LostSentRow[]} */ this._lostSent = []; // the same for entries and exits: what follows a sent order is done when it is found (see _findLostSent)
-    this._seenNet = null; // the last positions read: { net, from, at } (see _heldAsSeen)
+    /** @type {InstanceType<typeof import("./lease").TradingLease> | null} */ this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
+    /** @type {Update[]} */ this._updates = []; // the latest order updates from Zerodha's stream
+    /** @type {Map<string, Opened>} */ this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
+    /** @type {Map<string, boolean>} */ this._stopChain = new Map(); // order id → true while a stop is being placed for it (see _autoStop)
+    /** @type {Map<string, Opened>} */ this._stopping = new Map(); // order id → an entry whose stop is being placed just now (kept for a restart: see _recall)
+    /** @type {Map<string, Opened>} */ this._resume = new Map(); // the same, read back after a restart: their stops are looked after at the next sweep
+    /** @type {LostStop[]} */ this._lostStops = []; // closing orders whose answer never came back: the sweeper looks for them in the order book
+    /** @type {LostSent[]} */ this._lostSent = []; // the same for entries and exits: what follows a sent order is done when it is found (see _findLostSent)
+    /** @type {{ net: Position[], from: number, at: number } | null} */ this._seenNet = null; // the last positions read: { net, from, at } (see _heldAsSeen)
     /** @type {Map<string, AutoStop>} */ this._autoStops = new Map(); // a stop's own order id → the entry it protects, until it is known to rest (see _stopRejected)
+    // set by the app, each one only where the part of the desk behind it is there
+    /** @type {((date: string) => unknown) | null} */ this.isTradingDay = null;
+    /** @type {(() => Promise<Positions>) | null} */ this.livePositions = null;
+    /** @type {((lock: Lock) => unknown) | null} */ this.onLock = null;
+    /** @type {((lock: Lock) => unknown) | null} */ this.onShield = null;
+    /** @type {((e: import("./discipline").EventT) => unknown) | null} */ this.onDiscipline = null;
+    /** @type {((n: Notice) => unknown) | null} */ this.onNotice = null;
+    /** @type {((o: Sent) => unknown) | null} */ this.onSent = null;
+    /** @type {((symbol: string, side: string) => number | string | null | undefined) | null} */ this.planStop = null;
+    /** @type {(() => boolean) | null} */ this.guardianLive = null;
+    /** @type {((symbol: string) => { text?: string }[] | null) | null} */ this.dayFlags = null;
+    /** @type {((symbol: string) => string) | null} */ this.ownLine = null;
+    /** @type {((order: PreTrade, by: string) => unknown) | null} */ this.preTrade = null;
+    /** @type {Promise<ReturnType<typeof discipline.assess>["standing"]> | null} */ this._goalBusy = null;
+    /** @type {{ at: number, out: ReturnType<typeof discipline.assess>["standing"] } | null} */ this._goalAt = null;
+    /** @type {Set<(g: unknown) => unknown> | null} */ this._goalListeners = null;
+    /** @type {Set<(ev: PushEvent) => unknown> | null} */ this._pushers = null;
+    this._statusSoon = false;
+    this._shieldFedAt = 0;
+    /** @type {{ day: string, trades: KiteTrade[] } | null} */ this._shieldTrades = null;
+    /** @type {string} */ this._fnoDay = "";
+    /** @type {Set<string> | null} */ this._fno = null; // the stocks with futures: their square-off is earlier
+    /** @type {Promise<Swept> | null} */ this._sweepRun = null;
+    /** @type {NodeJS.Timeout | null} */ this._sweepTimer = null;
+    /** @type {NodeJS.Timeout | null} */ this._sweepEvery = null;
     this.stopRetryMs = 1200;
     this.cancelLooks = [300, 900]; // a cancel whose answer was lost: the order book is read after these waits (ms)
     this.busyRetryMs = 1100;
@@ -161,12 +190,12 @@ class TradingService {
     this._recall();
     // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
     this.readCache = new ReadCache({ now: this.now });
-    /** @type {Set<(u: Payload) => unknown>} */ this._listeners = new Set();
+    /** @type {Set<(u: Update) => unknown>} */ this._listeners = new Set();
     // 6 Dec 2026 (real-time rebuild, switch "streamCatchup"): order updates and notices are numbered and the last EV_KEEP kept, so
     // a page that reconnects (a tab that slept, a network that dropped) is sent exactly what it missed — see catchUp()
     this._evBoot = crypto.randomBytes(4).toString("hex");
     this._evSeq = 0;
-    /** @type {{ type: string, seq: number, payload: Payload }[]} */ this._evRing = [];
+    /** @type {{ type: string, seq: number, payload: Update | Notice }[]} */ this._evRing = [];
     if (!this.store.data.trading) this.store.update((d) => (d.trading = { enabled: false, changedAt: null, changedBy: "", ...DEFAULTS }));
     // order updates arrive on the market-data socket as text frames
     if (market && market.ticker) {
@@ -174,17 +203,34 @@ class TradingService {
         if (!m || m.type !== "order" || !m.data) return;
         const o = m.data;
         if (this.readCache) this.readCache.invalidate("order-update");
-        const u = { at: new Date(this.now()).toISOString(), id: String(o.order_id || ""), status: String(o.status || ""), symbol: o.tradingsymbol || "", side: o.transaction_type || "", filled: Number(o.filled_quantity) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average_price) || 0, message: o.status_message || "", exchange: o.exchange || "", product: o.product || "" };
-        this._number("order", u);
-        this._updates.unshift(u);
-        this._updates.length = Math.min(this._updates.length, 50);
-        for (const fn of this._listeners) fn(u);
-        if (u.status === "REJECTED" && !(u.filled > 0)) this._shieldRejected(u.id);
-        this._stopRejected(u);
-        this._tellOpened(u);
-        if (u.filled > 0 || u.status === "COMPLETE" || u.status === "CANCELLED" || u.status === "REJECTED") this._sweepSoon();
+        const filled = filledOf(o);
+        const u = { at: new Date(this.now()).toISOString(), id: String(o.order_id || ""), status: String(o.status || ""), symbol: o.tradingsymbol || "", side: o.transaction_type || "", filled: filled || 0, quantity: Number(o.quantity) || 0, average: Number(o.average_price) || 0, message: o.status_message || "", exchange: o.exchange || "", product: o.product || "" };
+        if (filled === null) this._readUpdate(u).catch(() => {});
+        else this._heard(u);
       });
     }
+  }
+
+  /** An order's news, to the pages, the journal and the stops. */
+  _heard(/** @type {Update} */ u) {
+    this._number("order", u);
+    this._updates.unshift(u);
+    this._updates.length = Math.min(this._updates.length, 50);
+    for (const fn of this._listeners) fn(u);
+    if (u.status === "REJECTED" && !(Number(u.filled) > 0)) this._shieldRejected(u.id);
+    this._stopRejected(u);
+    this._tellOpened(u);
+    if (Number(u.filled) > 0 || u.status === "COMPLETE" || u.status === "CANCELLED" || u.status === "REJECTED") this._sweepSoon();
+  }
+
+  /**
+   * 1 Jan 2027: an update whose filled count could not be read. Taken as 0 it said that a part-filled entry, cancelled for the rest, had
+   * bought nothing: its stop never went and nobody was told. The order book has the count; until it answers, nothing is said of the fill.
+   */
+  async _readUpdate(/** @type {Update} */ u) {
+    this._sweepSoon();
+    const o = (await this.orders()).find((/** @type {{ id?: string | number }} */ x) => String(x.id) === u.id);
+    if (o) this._heard({ ...u, status: String(o.status || u.status), filled: Number(o.filled) || 0, quantity: Number(o.quantity) || Number(u.quantity), average: Number(o.average) || Number(u.average) });
   }
 
   /* --------------------------------------------------------------- state */
@@ -365,9 +411,9 @@ class TradingService {
   async riskStatus() {
     const cfg = this._risk();
     const [{ net }, orders] = await Promise.all([this.positions(), this.orders()]);
-    const dayPnl = net.reduce((/** @type {number} */ a, /** @type {CopyNetRow} */ p) => a + (Number.isFinite(p.m2m) ? p.m2m : p.pnl), 0);
-    const openSymbols = new Set(net.filter((/** @type {CopyNetRow} */ p) => p.quantity !== 0).map((p) => `${p.exchange}:${p.symbol}`));
-    const ordersToday = orders.filter((/** @type {CopyRow} */ o) => o.status === "COMPLETE").length;
+    const dayPnl = net.reduce((/** @type {number} */ a, /** @type {Position} */ p) => a + (Number.isFinite(p.m2m) ? p.m2m : p.pnl), 0);
+    const openSymbols = new Set(net.filter((/** @type {Position} */ p) => p.quantity !== 0).map((p) => `${p.exchange}:${p.symbol}`));
+    const ordersToday = orders.filter((/** @type {KiteOrder} */ o) => o.status === "COMPLETE").length;
     const st = risk.standing({ cfg, lock: this._riskLock(), now: this.now(), dayPnl, ordersToday, openSymbols });
     if (cfg.enabled && st.breach && !st.lock) {
       const lock = { day: risk.istDay(this.now()), kind: st.breach.kind, reason: st.breach.reason, at: new Date(this.now()).toISOString() };
@@ -378,12 +424,12 @@ class TradingService {
       this.log.log(`[trading] risk guard locked the day: ${lock.reason}`);
       st.lock = lock;
       // a message to the owner's phone, when notifications are set up (server/notify.js); never blocks
-      if (typeof this.onLock === "function") Promise.resolve().then(() => this.onLock(lock)).catch(() => {});
+      if (typeof this.onLock === "function") Promise.resolve().then(() => this.onLock && this.onLock(lock)).catch(() => {});
     }
     return { ...st, config: cfg, openSymbols: [...openSymbols] };
   }
 
-  setRisk(/** @type {{ enabled: boolean }} */ input, /** @type {string} */ by) {
+  setRisk(/** @type {import("./risk").RiskRules} */ input, /** @type {string} */ by) {
     const next = risk.cleanConfig(input || {});
     const cur = this._risk();
     if (this._riskLock() && risk.loosens(cur, next)) {
@@ -402,7 +448,7 @@ class TradingService {
     return discipline.cleanDiscipline(this._state().discipline || {});
   }
 
-  setDiscipline(/** @type {{ targetPct: number, stopPct: number }} */ input, /** @type {string} */ by) {
+  setDiscipline(/** @type {import("./discipline").Settings} */ input, /** @type {string} */ by) {
     const next = discipline.cleanDiscipline({ ...this._discipline(), ...(input || {}) });
     this.store.update((d) => {
       d.trading = { ...this._state(), discipline: next };
@@ -464,7 +510,7 @@ class TradingService {
     Object.assign(out.standing, { pledge: mine && mine.pledge > 0 ? mine.pledge : null, done: Boolean(lock && lock.kind === "done") });
     if (out.fresh.length) {
       for (const e of out.fresh) this.log.log(`[trading] daily goal: ${e.title}`);
-      if (cfg.notify && typeof this.onDiscipline === "function") for (const e of out.fresh) Promise.resolve().then(() => this.onDiscipline(e)).catch(() => {});
+      if (cfg.notify && typeof this.onDiscipline === "function") for (const e of out.fresh) Promise.resolve().then(() => this.onDiscipline && this.onDiscipline(e)).catch(() => {});
     }
     // every open page gets the new standing at once (its reminders included), without waiting to poll
     if (this._goalListeners) for (const fn of this._goalListeners) Promise.resolve().then(() => fn(out.standing)).catch(() => {});
@@ -482,7 +528,7 @@ class TradingService {
     return this._dayHistory().find((r) => r.day === day) || null;
   }
 
-  _putDay(/** @type {string} */ day, /** @type {Change} */ change) {
+  _putDay(/** @type {string} */ day, /** @type {Partial<DayBest>} */ change) {
     const old = this._dayRecord(day) || { day, peak: 0, peakAt: null, pnl: 0, at: 0, choices: [] };
     const next = { ...old, ...change };
     const list = [...this._dayHistory().filter((r) => r.day !== day), next].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-1500);
@@ -493,13 +539,13 @@ class TradingService {
   }
 
   /** Keep the day's best and where it stands: at once on a new best, otherwise at most once a minute. */
-  _keepDay(/** @type {{ standing: Standing, day: Day2, fresh: EventT[] }} */ out) {
+  _keepDay(/** @type {ReturnType<typeof discipline.assess>} */ out) {
     const s = out.standing;
     if (!s.available) return;
     const old = this._dayRecord(out.day.day);
     if (!old && !s.pnl && !s.peak) return; // nothing traded
     const now = this.now();
-    if (old && s.peak <= old.peak && (now - old.at < 60000 || s.pnl === old.pnl)) return;
+    if (old && Number(s.peak) <= old.peak && (now - old.at < 60000 || s.pnl === old.pnl)) return;
     this._putDay(out.day.day, { peak: s.peak, peakAt: s.peakAt, pnl: s.pnl, at: now, base: s.base });
   }
 
@@ -518,7 +564,7 @@ class TradingService {
    * the risk guard locks NEW orders from this app until tomorrow; exits, cancels and stop changes always go through).
    * Nothing is bought or sold here.
    */
-  async collectChoice(/** @type {{ choice: string, pledge?: number }} */ input, /** @type {string} */ by) {
+  async collectChoice(/** @type {{ choice?: string, pledge?: number | string }} */ input, /** @type {string} */ by) {
     const choice = input && input.choice === "done" ? "done" : input && input.choice === "continue" ? "continue" : null;
     if (!choice) throw new TradingError("Choose to stop for the day or to carry on.");
     const s = await this.disciplineStatus();
@@ -542,13 +588,13 @@ class TradingService {
 
   /** `send(standing)` whenever the daily goal is worked out again, until the returned function is called. */
   watchGoal(/** @type {(g: unknown) => unknown} */ send) {
-    if (!this._goalListeners) this._goalListeners = new Set();
-    this._goalListeners.add(send);
-    return () => this._goalListeners.delete(send);
+    const all = this._goalListeners || (this._goalListeners = new Set());
+    all.add(send);
+    return () => all.delete(send);
   }
 
   /** With "lock at the target and the stop" on: the risk guard gets today's two figures. */
-  _goalToGuard(/** @type {unknown} */ st) {
+  _goalToGuard(/** @type {{ stop?: number, target?: number }} */ st) {
     const cur = this._risk();
     if (cur.enabled && cur.dailyLoss === st.stop && cur.profitLock === st.target) return;
     try {
@@ -559,7 +605,7 @@ class TradingService {
   }
 
   /** Throws when the guard refuses an order that would add risk. */
-  async _guard(/** @type {FormOut} */ order) {
+  async _guard(/** @type {Weighed} */ order) {
     const cfg = this._risk();
     if (!cfg.enabled) return;
     if (await this._reduces(order)) return; // getting out is never blocked
@@ -578,7 +624,7 @@ class TradingService {
     return this.status();
   }
 
-  setLimits(/** @type {{ maxQty: number, maxValue: number }} */ { maxQty, maxValue }, /** @type {string} */ by) {
+  setLimits(/** @type {{ maxQty: number | string, maxValue: number | string }} */ { maxQty, maxValue }, /** @type {string} */ by) {
     const q = Math.floor(num(maxQty));
     const v = Math.floor(num(maxValue));
     if (!(q >= 1 && q <= 1000000)) throw new TradingError("The quantity limit must be between 1 and 10,00,000.");
@@ -624,7 +670,7 @@ class TradingService {
     const have = this._shieldCapital();
     if (have) return have;
     const base = discipline.baseOf(await this.funds());
-    if (!(base > 0)) return null;
+    if (!(Number(base) > 0)) return null;
     this.store.update((d) => {
       d.trading = { ...this._state(), lossShieldDay: { day: shield.istDay(this.now()), base } };
     });
@@ -640,12 +686,12 @@ class TradingService {
     this._audit("loss shield", "shield-lock", { kind: lock.kind }, { ok: true, reason: lock.reason });
     this.log.log(`[trading] loss shield: ${lock.reason}`);
     // a message to the owner's phone and a critical alert on every open page, when the app has wired them; never blocks
-    if (typeof this.onShield === "function") Promise.resolve().then(() => this.onShield(lock)).catch(() => {});
+    if (typeof this.onShield === "function") Promise.resolve().then(() => this.onShield && this.onShield(lock)).catch(() => {});
     return lock;
   }
 
   /** The daily goal's live reading (the P&L of this second) also keeps the day's lock. */
-  _shieldWatch(/** @type {Standing} */ s) {
+  _shieldWatch(/** @type {ReturnType<typeof discipline.assess>["standing"]} */ s) {
     try {
       const cfg = this._shield();
       if (!cfg.enabled || !(cfg.dayLossPct > 0) || !s || !s.available || !Number.isFinite(s.pnl) || this._shieldLock()) return;
@@ -688,24 +734,24 @@ class TradingService {
       charges = chargesOf(this._shieldTrades.trades).total || 0;
       dayPnl -= charges;
     }
-    let trips = [];
+    /** @type {import("./journal").ClosedTrip[]} */ let trips = [];
     let weekPnl = null;
     try {
       // 31 Dec 2026: a holding of months sold this week is no day trade: its profit hid the week's losses from the limit, its loss
       // locked the week, and three such sales were "three losing trades in a row". F&O carried overnight still counts.
-      trips = this.journal.trips({ from: Date.parse(`${shield.weekStart(now)}T00:00:00+05:30`) }).filter((t) => !t.open && (t.intraday || !CASH.has(t.exchange)));
-      const earlier = trips.filter((t) => shield.istDay(t.exitAt) !== today).reduce((a, t) => a + (Number.isFinite(t.net) ? t.net : Number.isFinite(t.pnl) ? t.pnl : 0), 0);
+      trips = /** @type {import("./journal").ClosedTrip[]} */ (this.journal.trips({ from: Date.parse(`${shield.weekStart(now)}T00:00:00+05:30`) }).filter((t) => !t.open && (t.intraday || !CASH.has(t.exchange))));
+      const earlier = trips.filter((t) => shield.istDay(Number(t.exitAt)) !== today).reduce((a, t) => a + (Number.isFinite(t.net) ? t.net : Number.isFinite(t.pnl) ? t.pnl : 0), 0);
       weekPnl = dayPnl + earlier;
     } catch (_) {
       trips = [];
     }
-    const st = shield.standing({ cfg, capital, dayPnl, weekPnl, trips, openNow: (net || []).filter((/** @type {PricedRow} */ p) => p.product === "MIS" && p.quantity !== 0).length, now, lock: this._shieldLock() });
+    const st = shield.standing({ cfg, capital, dayPnl, weekPnl, trips, openNow: (net || []).filter((/** @type {Position} */ p) => p.product === "MIS" && p.quantity !== 0).length, now, lock: this._shieldLock() });
     if (cfg.enabled && st.breach && !st.lock) st.lock = this._shieldLockNow(st.breach);
     return { ...st, charges, config: cfg, net };
   }
 
   /** New limits. While new positions are locked or cooling off they can be tightened, never loosened. */
-  async setShield(/** @type {{ capital: number, exits?: boolean }} */ input, /** @type {string} */ by) {
+  async setShield(/** @type {import("./lossshield").Input} */ input, /** @type {string} */ by) {
     const cur = this._shield();
     const next = shield.clean(input || {}, cur);
     if (shield.loosens(cur, next)) {
@@ -727,19 +773,19 @@ class TradingService {
     return m && m.day === shield.istDay(this.now()) && m.stops ? m.stops : {};
   }
 
-  _shieldKeep(/** @type {Record<string, Stop>} */ stops) {
+  _shieldKeep(/** @type {Record<string, NamedStop>} */ stops) {
     this.store.update((d) => {
       d.trading = { ...this._state(), lossShieldStops: { day: shield.istDay(this.now()), stops } };
     });
   }
 
   /** 28 Dec 2026: a named stop belongs to one trade. Once its position has been seen open and is flat again, it is forgotten. */
-  _shieldSeen(/** @type {CopyOut} */ p) {
+  _shieldSeen(/** @type {Positions} */ p) {
     try {
       const stops = this._shieldStops();
       const keys = Object.keys(stops);
       if (!keys.length || !p || !Array.isArray(p.net)) return;
-      const held = new Map(p.net.map((/** @type {CopyNetRow} */ x) => [`${x.exchange}:${x.symbol}:${x.product}`, Number(x.quantity) || 0]));
+      const held = new Map(p.net.map((/** @type {Position} */ x) => [`${x.exchange}:${x.symbol}:${x.product}`, Number(x.quantity) || 0]));
       let changed = false;
       const next = { ...stops };
       for (const k of keys) {
@@ -785,7 +831,7 @@ class TradingService {
       by.set(key, (by.get(key) || 0) + Math.max(0, x));
       sides.set(key, side);
     };
-    const live = (book || []).filter((/** @type {ListRow} */ o) => LIVE.has(o.status) && o.product !== "CNC" && this._pendingOf(o) > 0);
+    const live = (book || []).filter((/** @type {KiteOrder} */ o) => LIVE.has(o.status) && o.product !== "CNC" && this._pendingOf(o) > 0);
     /** @type {Map<string, number>} */ const held = new Map();
     for (const p of (pos && pos.net) || []) {
       if (!p.quantity || p.product === "CNC") continue;
@@ -799,8 +845,8 @@ class TradingService {
       // each resting stop covers its own shares at its own trigger, the nearest first (31 Dec 2026: a stop for ten shares of a hundred
       // used to count for all of them)
       let bare = Math.abs(p.quantity);
-      const rests = live.filter((/** @type {CopyRow} */ o) => `${o.exchange}:${o.symbol}:${o.product}` === key && this._isStop(o) && o.side === (long ? "SELL" : "BUY") && o.trigger > 0);
-      for (const o of rests.sort((/** @type {ListRow} */ a, /** @type {ListRow} */ b) => (long ? b.trigger - a.trigger : a.trigger - b.trigger))) {
+      const rests = live.filter((/** @type {KiteOrder} */ o) => `${o.exchange}:${o.symbol}:${o.product}` === key && this._isStop(o) && o.side === (long ? "SELL" : "BUY") && o.trigger > 0);
+      for (const o of rests.sort((/** @type {KiteOrder} */ a, /** @type {KiteOrder} */ b) => (long ? b.trigger - a.trigger : a.trigger - b.trigger))) {
         const n = Math.min(bare, this._pendingOf(o));
         add(key, (long ? last - o.trigger : o.trigger - last) * n * mult, side);
         bare -= n;
@@ -810,7 +856,7 @@ class TradingService {
       else if (size > 0) {
         // no stop at all: the assumed distance, but no more than one trade's cap, where the closing popup comes anyway
         none.add(p.symbol);
-        add(key, Math.min((last * cfg.assumedStopPct * size) / 100, cap > 0 ? cap : Infinity), side);
+        add(key, Math.min((last * cfg.assumedStopPct * size) / 100, Number(cap) > 0 ? Number(cap) : Infinity), side);
       }
     }
     for (const o of live) {
@@ -837,9 +883,9 @@ class TradingService {
     return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none], waiting, legs: [...by].map(([key, x]) => ({ key, symbol: key.split(":")[1], side: sides.get(key), loss: round2(x) })) };
   }
 
-  _shieldRemember(/** @type {FormOut} */ order, /** @type {number} */ stop, /** @type {string} */ orderId = "") {
+  _shieldRemember(/** @type {Weighed} */ order, /** @type {number} */ stop, /** @type {string} */ orderId = "") {
     // the exchange's "rejected" can arrive before Zerodha's own answer to the order
-    if (orderId && this._updates.some((u) => u.id === String(orderId) && u.status === "REJECTED" && !(u.filled > 0))) return;
+    if (orderId && this._updates.some((u) => u.id === String(orderId) && u.status === "REJECTED" && !(Number(u.filled) > 0))) return;
     const key = `${order.exchange}:${order.symbol}:${order.product}`;
     const cur = this._shieldStops()[key] || null;
     // `prev`: an order the exchange then rejects gives the position back the stop it had; `seen`: the position has been seen open
@@ -873,7 +919,7 @@ class TradingService {
    * The shield's verdict on one order, or null when it is off or the account could not be read just now (an order is never
    * refused on a failed read: it might be the way out of a position).
    */
-  async _shieldJudge(/** @type {FormOut} */ order, /** @type {Input} */ input, /** @type {number | null} */ refPrice, /** @type {string} */ except = "") {
+  async _shieldJudge(/** @type {Weighed} */ order, /** @type {Input} */ input, /** @type {number | null} */ refPrice, /** @type {string} */ except = "") {
     const cfg = this._shield();
     if (!cfg.enabled) return null;
     const view = { side: order.side, quantity: order.quantity, exchange: order.exchange, symbol: order.symbol, product: order.product, price: order.price || null, stop: num(input?.stop) > 0 ? num(input.stop) : null };
@@ -893,9 +939,9 @@ class TradingService {
         return shield.unread(`Your positions could not be read from Zerodha${why ? ` (${why})` : ""}.`);
       }
     }
-    if (shield.needsCapital(cfg) && !(st.capital > 0) && !st.lock && !st.breach) return shield.unread("Your capital could not be read from Zerodha, and none is set in the Loss Shield's settings.");
+    if (shield.needsCapital(cfg) && !(Number(st.capital) > 0) && !st.lock && !st.breach) return shield.unread("Your capital could not be read from Zerodha, and none is set in the Loss Shield's settings.");
     // a stop order fills from its trigger on: the last price would read a sell-stop's own stop as "on the wrong side"
-    if (!view.price && order.trigger > 0) view.price = order.trigger;
+    if (!view.price && Number(order.trigger) > 0) view.price = order.trigger || null;
     if (!view.price) view.price = await this._pxFor(order, refPrice).catch(() => null);
     const counts = cfg.countOpen && st.day && st.day.limit;
     const alone = !(cfg.sectorMax > 0 || cfg.sectorLossPct > 0 || cfg.corrMax > 0) || order.product === "CNC";
@@ -903,8 +949,8 @@ class TradingService {
     const open = read && (counts ? read : { waiting: read.waiting, legs: read.legs });
     const alike = alone || !read ? null : await this._alike(cfg, view, read.legs);
     // the round trip's charges, out at the named stop: an intraday share order only (28 Dec 2026)
-    const charges = order.product === "MIS" && (order.exchange === "NSE" || order.exchange === "BSE") && view.price > 0 && view.stop > 0 ? roundTrip(order.exchange, view.price, view.stop, order.quantity, order.side === "BUY") : null;
-    const held = (st.net || []).find((/** @type {PricedRow} */ p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product && p.quantity !== 0) || null;
+    const charges = order.product === "MIS" && (order.exchange === "NSE" || order.exchange === "BSE") && Number(view.price) > 0 && Number(view.stop) > 0 ? roundTrip(order.exchange, Number(view.price), Number(view.stop), order.quantity, order.side === "BUY") : null;
+    const held = (st.net || []).find((/** @type {Position} */ p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product && p.quantity !== 0) || null;
     let quote = null;
     if ((order.exchange === "NSE" || order.exchange === "BSE") && this.market && this.market.quotes) {
       try {
@@ -921,11 +967,11 @@ class TradingService {
    * How far this stock's daily returns move with those of the positions open the same way: { symbol: correlation }. Asked only from
    * the third position on, from the stored daily candles, and never for long: what cannot be read in time is not judged.
    */
-  async _alike(/** @type {CleanOut} */ cfg, /** @type {Order2} */ order, /** @type {OpenRiskLeg[]} */ legs) {
+  async _alike(/** @type {CleanOut} */ cfg, /** @type {Sized} */ order, /** @type {OpenRiskOut["legs"]} */ legs) {
     const others = [...new Set(legs.filter((l) => l.side === order.side && l.symbol !== order.symbol).map((l) => l.symbol))];
     if (!(cfg.corrMax > 0) || others.length < shield.ALIKE_FROM || !this.market || typeof this.market.daily !== "function") return null;
     const closes = async (/** @type {string} */ s) => new Map(((await this.market.daily(s))?.candles || []).slice(-90).map((/** @type {{ t: string, c: number }} */ c) => [String(c.t).slice(0, 10), c.c]));
-    /** @type {Record<string, number>} */ const out = {};
+    /** @type {AlikeOut} */ const out = {};
     try {
       await deadline(
         (async () => {
@@ -933,7 +979,7 @@ class TradingService {
           for (const s of others) {
             const its = await closes(s);
             const days = [...mine.keys()].filter((d) => its.has(d)); // the same sessions of both, whatever either is missing
-            out[s] = correlation(days.map((d) => mine.get(d)), days.map((d) => its.get(d)));
+            out[s] = correlation(days.map((d) => Number(mine.get(d))), days.map((d) => Number(its.get(d))));
           }
         })(),
         2500,
@@ -950,21 +996,21 @@ class TradingService {
    * and for a simulated one alike, and sends nothing. Returns { ok, qty, text, standing } — standing: it refuses every size now
    */
   async shieldFit(/** @type {{ symbol: string, side: string, quantity: number, price: number, stop: number }} */ { symbol, side, quantity, price, stop }) {
-    const order = { exchange: "NSE", symbol, product: "MIS", side, quantity, price, trigger: 0 };
+    const order = { exchange: "NSE", symbol, product: "MIS", side, quantity, price, trigger: 0, form: {} };
     const ask = (/** @type {number} */ q) => this._shieldJudge({ ...order, quantity: q }, { stop }, price);
     let res = await ask(quantity);
     if (!res) return this._shield().enabled ? { ok: false, qty: quantity, text: "The Loss Shield could not read the account just now.", standing: false } : { ok: true, qty: quantity, text: "The Loss Shield is off.", standing: false };
     let qty = quantity;
     if (!res.ok && res.code === "shield_loss" && res.risk && res.risk.maxQty >= 1 && res.risk.maxQty < quantity) {
       qty = res.risk.maxQty;
-      res = await ask(qty);
+      res = (await ask(qty)) || res;
     }
     const last = res.checks.length ? res.checks[res.checks.length - 1].text : "";
     return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool", "shield_trades", "shield_sector", "shield_alike"].includes(res.code) };
   }
 
   /** Throws when the Loss Shield refuses an order that would add risk. */
-  async _shieldGuard(/** @type {FormOut} */ order, /** @type {Input} */ input, /** @type {number | null} */ refPrice, /** @type {string} */ by, /** @type {string} */ except = "") {
+  async _shieldGuard(/** @type {Weighed} */ order, /** @type {Input} */ input, /** @type {number | null} */ refPrice, /** @type {string} */ by, /** @type {string} */ except = "") {
     const res = await this._shieldJudge(order, input, refPrice, except);
     if (res && !res.ok) {
       this._audit(by, "shield-refused", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, product: order.product }, { ok: false, code: res.code, error: res.message });
@@ -975,7 +1021,7 @@ class TradingService {
 
   /* ----------------------------------------------------------- audit log */
 
-  _audit(/** @type {string} */ by, /** @type {string} */ action, /** @type {Record<string, string | number | boolean | null>} */ input, /** @type {Result} */ result) {
+  _audit(/** @type {string} */ by, /** @type {string} */ action, /** @type {object} */ input, /** @type {object} */ result) {
     try {
       this.docs.append("trading/audit", { at: new Date(this.now()).toISOString(), by, action, input, result });
     } catch (err) {
@@ -989,13 +1035,13 @@ class TradingService {
   /* --------------------------------------------------- what the open pages are told */
 
   /** `send({ type: "status" | "notice", … })` for every change, until the returned function is called. */
-  watchPush(/** @type {(ev: { type: string, notice: object }) => boolean} */ send) {
-    if (!this._pushers) this._pushers = new Set();
-    this._pushers.add(send);
-    return () => this._pushers.delete(send);
+  watchPush(/** @type {(ev: PushEvent) => unknown} */ send) {
+    const all = this._pushers || (this._pushers = new Set());
+    all.add(send);
+    return () => all.delete(send);
   }
 
-  _pushOut(/** @type {{ type: string, notice?: Notice, status?: StatusOut }} */ ev) {
+  _pushOut(/** @type {PushEvent} */ ev) {
     if (!this._pushers || !this._pushers.size) return;
     for (const fn of this._pushers) {
       try {
@@ -1027,7 +1073,7 @@ class TradingService {
     const title = String(n.title || "").slice(0, 120);
     const text = String(n.text || "").slice(0, 400);
     if (!title && !text) return;
-    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString(), ...(n.entry ? { kind: n.kind, entry: n.entry } : {}), ...(n.placed ? { kind: n.kind, placed: n.placed } : {}) };
+    const notice = { level: ["info", "warn", "danger", "ok"].includes(String(n.level)) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString(), ...(n.entry ? { kind: n.kind, entry: n.entry } : {}), ...(n.placed ? { kind: n.kind, placed: n.placed } : {}) };
     this._number("notice", notice);
     this._pushOut({ type: "notice", notice });
     if (typeof this.onNotice === "function") {
@@ -1040,7 +1086,7 @@ class TradingService {
   }
 
   /** Give an order update or a notice its number and keep it for pages that reconnect (6 Dec 2026). */
-  _number(/** @type {string} */ type, /** @type {Payload} */ payload) {
+  _number(/** @type {string} */ type, /** @type {Update | Notice} */ payload) {
     payload.seq = ++this._evSeq;
     this._evRing.push({ type, seq: payload.seq, payload });
     if (this._evRing.length > 300) this._evRing.splice(0, this._evRing.length - 300);
@@ -1055,7 +1101,7 @@ class TradingService {
   /**
    * What a page that reconnects with `lastId` missed: { events: [{ type, payload }] } in order, or { resync: reason } when that
    * is unknowable (the server restarted, or more was missed than is kept) — the page then reads everything again.
-   * @returns {{ events: { type: string, payload: Payload }[], resync?: undefined }}
+   * @returns {{ events?: { type: string, payload: Update | Notice }[], resync?: string }}
    */
   catchUp(/** @type {string} */ lastId) {
     const m = /^([0-9a-f]{8})\.(\d+)$/.exec(String(lastId || ""));
@@ -1076,7 +1122,7 @@ class TradingService {
    * One line in the audit log from a part of the desk that acts THROUGH this service (the Exit Guard's proposals, approvals and
    * outcomes — 5 Dec 2026). It writes a line and nothing else: no order is sent by this.
    */
-  note(/** @type {string} */ by, /** @type {string} */ action, /** @type {Input2} */ input, /** @type {Result} */ result) {
+  note(/** @type {string} */ by, /** @type {string} */ action, /** @type {object} */ input, /** @type {object} */ result) {
     this._audit(String(by || "desk").slice(0, 120), String(action || "note").slice(0, 80), input, result);
   }
 
@@ -1141,9 +1187,10 @@ class TradingService {
   holdings() {
     return this._read("holdings", (b) => b.holdings());
   }
+  /** @returns {Promise<Positions>} */
   positions() {
     const from = this.now();
-    return this._read("positions", (b) => b.positions()).then((/** @type {CopyOut} */ p) => {
+    return this._read("positions", (b) => b.positions()).then((/** @type {Positions} */ p) => {
       if (p && Array.isArray(p.net)) this._seenNet = { net: p.net, from, at: this.now() };
       this._shieldSeen(p);
       return p;
@@ -1166,15 +1213,17 @@ class TradingService {
     for (const key of known.lost) {
       const [exchange, symbol, product] = key.split(":");
       const quantity = this._heldAsSeen({ exchange, symbol, product });
-      const row = quantity ? this._seenNet.net.find((x) => x.exchange === exchange && x.symbol === symbol && x.product === product) : null;
+      const row = quantity && this._seenNet ? this._seenNet.net.find((x) => x.exchange === exchange && x.symbol === symbol && x.product === product) : null;
       if (row) net.push({ ...row, quantity });
       else lost.push(key);
     }
     return { net, lost };
   }
+  /** @returns {Promise<KiteOrder[]>} */
   orders() {
     return this._read("orders", (b) => b.orders());
   }
+  /** @returns {Promise<KiteTrade[]>} */
   trades() {
     return this._read("trades", (b) => b.trades());
   }
@@ -1187,14 +1236,15 @@ class TradingService {
   async summary() {
     this._client(); // not connected → one clear error instead of five
     const parts = { funds: () => this.funds(), positions: () => this.positions(), holdings: () => this.holdings(), orders: () => this.orders(), trades: () => this.trades() };
-    const out = { at: new Date(this.now()).toISOString(), errors: {} };
+    /** @type {Summary} */ const out = { at: new Date(this.now()).toISOString(), errors: {} };
+    const put = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (out)); // each part under its own name
     await Promise.all(
       Object.entries(parts).map(async ([k, fn]) => {
         try {
-          out[k] = await fn();
+          put[k] = await fn();
         } catch (err) {
           if (err instanceof TradingError && err.code === "not_connected") throw err;
-          out[k] = (err && err.known) || null; // the lines that could be read, with the reason beside them
+          put[k] = (err && err.known) || null; // the lines that could be read, with the reason beside them
           out.errors[k] = err && err.message ? err.message : "failed";
         }
       })
@@ -1228,7 +1278,7 @@ class TradingService {
    * is known, a stock counts as being in it — the earlier time: early is safe, late is the broker's market order.
    * Returns { SYMBOL: { clock, min, cas, note } } — empty with no open MIS position on NSE or BSE
    */
-  _squareOffs(/** @type {NetRow[]} */ net) {
+  _squareOffs(/** @type {Position[]} */ net) {
     const mis = net.filter((p) => p.product === "MIS" && p.quantity !== 0 && CASH.has(p.exchange));
     if (!mis.length) return {};
     const today = risk.istDay(this.now());
@@ -1273,7 +1323,7 @@ class TradingService {
       try {
         const rows = await this._call((b) => b.orderCharges(batch.map((q) => q.order)));
         if (!Array.isArray(rows) || rows.length !== batch.length) throw new Error("Zerodha's charge calculator answered with a different number of orders.");
-        done += this.journal.setKiteCharges(batch.map((q, j) => ({ key: q.key, sig: q.sig, parts: rows[j].parts, total: rows[j].total })), this.now());
+        done += this.journal.setKiteCharges(batch.map((q, j) => ({ key: q.key, sig: String(q.sig), parts: rows[j].parts, total: rows[j].total })), this.now());
         for (const q of batch) days.add(q.day);
       } catch (err) {
         error = err && err.message ? err.message : String(err);
@@ -1281,11 +1331,11 @@ class TradingService {
       }
     }
     // the Day book reads the days whose charges changed
-    if (done && typeof this.onJournalMatch === "function") Promise.resolve().then(() => this.onJournalMatch([...days])).catch(() => {});
+    if (done && typeof this.onJournalMatch === "function") Promise.resolve().then(() => this.onJournalMatch && this.onJournalMatch([...days])).catch(() => {});
     return { done, left: this.journal.chargeQueue(100000).length, error };
   }
 
-  async journalView(/** @type {Filters} */ filters) {
+  async journalView(/** @type {import("./journal").Filters} */ filters) {
     if (this.market.kiteAuth()) {
       try {
         const trades = await this.trades();
@@ -1310,7 +1360,7 @@ class TradingService {
     const failed = [];
     for (const t of todo) {
       try {
-        const bars = await this.market.minuteBarsBetween(t.symbol, t.entryAt - 60000, t.exitAt + 60000);
+        const bars = await this.market.minuteBarsBetween(t.symbol, t.entryAt - 60000, Number(t.exitAt) + 60000);
         const e = excursion(t, bars);
         this.journal.setExcursion(t.key, e || { none: true });
         done += 1;
@@ -1335,6 +1385,7 @@ class TradingService {
   }
 
   /** Checks an order and turns it into Kite's parameters. Throws on anything doubtful. */
+  /** @returns {FormOut} */
   _form(/** @type {Input} */ o) {
     const exchange = String(o.exchange || "").toUpperCase();
     const symbol = String(o.symbol || "").trim().toUpperCase();
@@ -1357,7 +1408,7 @@ class TradingService {
     // 5 Dec 2026: a caller inside the server may mark its orders with a tag of its own (letters and digits, 20 at most — Kite's
     // rule), so it can find them again in the order book. Anything else, and every order from a page, carries the desk's tag.
     const tag = TAG_RE.test(String(o.tag || "")) ? String(o.tag) : TAG;
-    const form = { exchange, tradingsymbol: symbol, transaction_type: side, order_type: type, product, quantity: String(quantity), validity, tag };
+    /** @type {KiteForm} */ const form = { exchange, tradingsymbol: symbol, transaction_type: side, order_type: type, product, quantity: String(quantity), validity, tag };
     if (type === "LIMIT" || type === "SL") {
       if (!(price > 0)) throw new TradingError("A LIMIT or SL order needs a price above zero.");
       form.price = String(round2(price));
@@ -1401,15 +1452,15 @@ class TradingService {
   _heldAsSeen(/** @type {{ exchange: string, symbol: string, product: string }} */ { exchange, symbol, product }) {
     const s = this._seenNet;
     if (!s || shield.istDay(s.at) !== shield.istDay(this.now())) return 0;
-    const row = s.net.find((/** @type {CopyNetRow} */ x) => x.exchange === exchange && x.symbol === symbol && x.product === product);
+    const row = s.net.find((/** @type {Position} */ x) => x.exchange === exchange && x.symbol === symbol && x.product === product);
     const q = row ? Number(row.quantity) || 0 : 0;
     const since = (/** @type {(t: number) => boolean} */ known) => {
-      /** @type {Map<string, unknown>} */ const by = new Map();
+      /** @type {Map<string, { side?: string, all: number, old: number }>} */ const by = new Map();
       for (const u of this._updates) {
         if (u.exchange !== exchange || u.symbol !== symbol || u.product !== product) continue;
         const o = by.get(u.id) || { side: u.side, all: 0, old: 0 };
-        o.all = Math.max(o.all, u.filled);
-        if (known(Date.parse(u.at))) o.old = Math.max(o.old, u.filled);
+        o.all = Math.max(o.all, Number(u.filled));
+        if (known(Date.parse(String(u.at)))) o.old = Math.max(o.old, Number(u.filled));
         by.set(u.id, o);
       }
       return [...by.values()].reduce((n, o) => n + (o.side === "BUY" ? 1 : -1) * (o.all - o.old), q);
@@ -1422,10 +1473,10 @@ class TradingService {
   async _reduces(/** @type {{ exchange: string, symbol: string, product: string, side: string, quantity: number }} */ { exchange, symbol, product, side, quantity }) {
     try {
       const { net } = await this.positions();
-      const p = net.find((/** @type {Shape} */ x) => x.exchange === exchange && x.symbol === symbol && x.product === product && x.quantity !== 0);
+      const p = net.find((/** @type {Position} */ x) => x.exchange === exchange && x.symbol === symbol && x.product === product && x.quantity !== 0);
       if (p && ((p.quantity > 0 && side === "SELL") || (p.quantity < 0 && side === "BUY")) && quantity <= Math.abs(p.quantity)) return true;
       if (product === "CNC" && side === "SELL") {
-        const h = (await this.holdings()).find((/** @type {CopyRow} */ x) => x.exchange === exchange && x.symbol === symbol);
+        const h = (await this.holdings()).find((x) => x.exchange === exchange && x.symbol === symbol);
         if (h && quantity <= h.quantity + h.t1) return true;
       }
     } catch (_) {
@@ -1444,10 +1495,10 @@ class TradingService {
    * last price. The page's figure still counts, and the HIGHEST of what is known is used. Reads only.
    * @returns a price, or null when none could be found
    */
-  async _pxFor(/** @type {Order2} */ order, /** @type {number | null} */ refPrice) {
+  async _pxFor(/** @type {Sized} */ order, /** @type {number | null} */ refPrice) {
     /** @type {number[]} */ const known = [];
-    if (order.trigger > 0) known.push(order.trigger);
-    if (refPrice > 0) known.push(refPrice);
+    if (order.trigger && order.trigger > 0) known.push(order.trigger);
+    if (refPrice && refPrice > 0) known.push(refPrice);
     let last = null;
     try {
       const q = order.exchange === "NSE" && this.market && typeof this.market._liveQuote === "function" ? this.market._liveQuote(order.symbol) : null;
@@ -1455,7 +1506,7 @@ class TradingService {
     } catch (_) {
       last = null;
     }
-    if (!last && !(order.trigger > 0)) {
+    if (!last && !(Number(order.trigger) > 0)) {
       try {
         const key = `${order.exchange}:${order.symbol}`;
         const got = await this._call((b) => b.ltp([key]));
@@ -1464,11 +1515,11 @@ class TradingService {
         if (err instanceof TradingError && err.code === "not_connected") throw err; // said as it is, not as "no price"
       }
     }
-    if (last > 0) known.push(last);
+    if (last && last > 0) known.push(last);
     return known.length ? Math.max(...known) : null;
   }
 
-  async _limits(/** @type {Order2} */ order, /** @type {number | null} */ refPrice) {
+  async _limits(/** @type {Sized} */ order, /** @type {number | null} */ refPrice) {
     const s = this._state();
     if (order.quantity > s.maxQty) {
       if (!(await this._reduces(order))) throw new TradingError(`The quantity ${order.quantity} is above your limit of ${s.maxQty} per order. Raise the limit on the page if this is intended.`, "over_limit", 422);
@@ -1488,14 +1539,18 @@ class TradingService {
 
   /**
    * Runs one write once per clientRef; a repeat within two minutes gets the first answer.
-   * @returns {Promise<Result2>}
+   * @template {object} T
+   * @param {string | undefined} ref
+   * @param {() => Promise<T>} fn
+   * @param {{ keepUncertain?: boolean }} [opts]
+   * @returns {Promise<T & { repeated?: boolean }>}
    */
-  async _once(/** @type {string} */ ref, /** @type {() => Promise<unknown>} */ fn, /** @type {{ keepUncertain?: boolean }} */ { keepUncertain = false } = {}) {
-    if (!REF_RE.test(String(ref || ""))) throw new TradingError("Missing request reference. Reload the page and try again.");
+  async _once(ref, fn, { keepUncertain = false } = {}) {
+    if (!ref || !REF_RE.test(String(ref))) throw new TradingError("Missing request reference. Reload the page and try again.");
     const now = this.now();
     for (const [k, v] of this._refs) if (now - v.at > REF_MS) this._refs.delete(k);
     const hit = this._refs.get(ref);
-    if (hit) return { ...(await hit.promise), repeated: true };
+    if (hit) return { .../** @type {T} */ (await hit.promise), repeated: true };
     const promise = fn();
     this._refs.set(ref, { at: now, promise });
     try {
@@ -1524,18 +1579,19 @@ class TradingService {
       throw new TradingError(`Your last ${order.side} ${order.quantity} ${order.symbol} got no answer from Zerodha, and the order book cannot be read just now. Nothing was sent: look in Kite first.`, "uncertain", 409);
     }
     // one the sweeper has found already is known by its number
-    const hit = same.orderId ? book.find((/** @type {CopyRow} */ o) => String(o.id) === same.orderId) || { id: same.orderId, status: "sent" } : book.find((/** @type {ListRow} */ o) => !this._sentIds.has(String(o.id)) && o.exchange === order.exchange && o.symbol === order.symbol && o.product === order.product && o.side === order.side && o.quantity === order.quantity && !(istMs(o.placedAt) < same.at - 15000));
+    const hit = same.orderId ? book.find((/** @type {KiteOrder} */ o) => String(o.id) === same.orderId) || { id: same.orderId, status: "sent" } : book.find((/** @type {KiteOrder} */ o) => !this._sentIds.has(String(o.id)) && o.exchange === order.exchange && o.symbol === order.symbol && o.product === order.product && o.side === order.side && o.quantity === order.quantity && !(istMs(String(o.placedAt)) < same.at - 15000));
     if (!hit) return;
     throw new TradingError(`Your last ${order.side} ${order.quantity} ${order.symbol} did reach Zerodha: order ${hit.id}, ${hit.status}. Nothing more was sent. To buy or sell the same again, wait two minutes or change the quantity.`, "already_sent", 409);
   }
 
-  async _send(/** @type {string} */ by, /** @type {string} */ action, /** @type {Order} */ order, /** @type {() => Promise<unknown>} */ fn) {
+  /** @template {{ orderId?: string, gttId?: number }} T @param {string} by @param {string} action @param {{ transaction_type?: string, quantity?: string | number, tradingsymbol?: string, id?: string | number, variety?: string, why?: string }} order @param {() => Promise<T>} fn @returns {Promise<T>} */
+  async _send(by, action, order, fn) {
     const used = this._login();
     try {
       const r = await fn();
       if (r && r.orderId) {
         this._sentIds.add(String(r.orderId));
-        if (this._sentIds.size > 2000) this._sentIds.delete(this._sentIds.values().next().value);
+        if (this._sentIds.size > 2000) this._sentIds.delete(String(this._sentIds.values().next().value));
       }
       this._audit(by, action, order, { ok: true, ...r });
       this.log.log(`[trading] ${action} by ${by}: ${[order.transaction_type, order.quantity, order.tradingsymbol || order.id].filter(Boolean).join(" ")} → ${r.orderId || "ok"}`);
@@ -1555,14 +1611,14 @@ class TradingService {
       // sat at Zerodha; asking again doubled the position. Such an answer is now UNCERTAIN (code "uncertain"), and callers
       // look the order up by its tag before saying anything. A definite refusal (Input, Order, Margin…) reads as before.
       if (this._uncertain(err)) {
-        const e = new TradingError(`Zerodha did not confirm it (${err && err.message ? err.message : err}). The order may or may not have reached the exchange: check the order book before sending it again.`, "uncertain", 504);
+        /** @type {TradingError & { uncertain?: boolean, busy?: boolean, kiteType?: string, kiteStatus?: number }} */ const e = new TradingError(`Zerodha did not confirm it (${err && err.message ? err.message : err}). The order may or may not have reached the exchange: check the order book before sending it again.`, "uncertain", 504);
         e.uncertain = true;
         e.kiteType = err instanceof KiteError ? err.type : err && err.name ? err.name : "";
         e.kiteStatus = err instanceof KiteError ? err.status : 0;
         throw e;
       }
       if (err instanceof KiteError) {
-        const e = new TradingError(err.status === 429 ? "Zerodha turned it away: too many requests in one second. Nothing was sent; press again." : `Zerodha refused it: ${err.message}`, "kite_refused", 422);
+        /** @type {TradingError & { uncertain?: boolean, busy?: boolean, kiteType?: string, kiteStatus?: number }} */ const e = new TradingError(err.status === 429 ? "Zerodha turned it away: too many requests in one second. Nothing was sent; press again." : `Zerodha refused it: ${err.message}`, "kite_refused", 422);
         if (err.status === 429) e.busy = true;
         throw e;
       }
@@ -1585,7 +1641,7 @@ class TradingService {
    * the press and the last price on the stream. What its fill gave away is measured against them later. It only takes a note: a
    * fault in it never reaches the order.
    */
-  _tellSent(/** @type {{ orderId: string }} */ r, /** @type {ListRow} */ order, /** @type {{ at: number, last: number | null, shown?: number | null, opens?: boolean, mixed?: boolean }} */ { at, last, shown = null, opens = false, mixed = false } = {}) {
+  _tellSent(/** @type {{ orderId?: string } | null | undefined} */ r, /** @type {FormOut} */ order, /** @type {{ at: number, last: number | null, shown?: number | string | null, opens?: boolean, mixed?: boolean }} */ { at, last, shown = null, opens = false, mixed = false }) {
     if (typeof this.onSent !== "function" || !r || !r.orderId || order.variety === "amo") return; // an after-market order fills tomorrow
     const f = order.form;
     try {
@@ -1600,12 +1656,12 @@ class TradingService {
    * (`planStop`, hung by the app), else as far from the price as the Loss Shield assumes when no stop is named. It is an offer on the
    * page: nothing is sent with it. Returns { price, from } | null
    */
-  stopHint(/** @type {NetRow} */ order, /** @type {number} */ px) {
+  stopHint(/** @type {Omit<Sized, "quantity">} */ order, /** @type {number} */ px) {
     return this._stopHint(order, px);
   }
 
-  async _stopHint(/** @type {Order2} */ order, /** @type {number | null} */ px) {
-    if (order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE") || !(px > 0)) return null;
+  async _stopHint(/** @type {Omit<Sized, "quantity">} */ order, /** @type {number | null} */ px) {
+    if (order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE") || !px || !(px > 0)) return null;
     const away = (/** @type {number} */ x) => ((order.side === "BUY" ? px - x : x - px) / px) * 100;
     const pct = this._shield().assumedStopPct;
     let plan = null;
@@ -1614,8 +1670,8 @@ class TradingService {
     } catch (_) {
       plan = null;
     }
-    const own = plan > 0 && away(plan) >= 0.2 && away(plan) <= 5;
-    const form = { trigger_price: String(round2(own ? plan : px * (1 + ((order.side === "BUY" ? -1 : 1) * pct) / 100))) };
+    const own = plan !== null && plan > 0 && away(plan) >= 0.2 && away(plan) <= 5;
+    const form = { trigger_price: String(round2(own && plan ? plan : px * (1 + ((order.side === "BUY" ? -1 : 1) * pct) / 100))) };
     await this._onStep({ exchange: order.exchange, symbol: order.symbol, side: order.side === "BUY" ? "SELL" : "BUY" }, form);
     return { price: num(form.trigger_price), from: own ? "the desk's plan for this stock" : `${pct}% from the price, the distance the Loss Shield assumes` };
   }
@@ -1626,7 +1682,7 @@ class TradingService {
    * no stop named is said plainly and kept as a critical alert. Chat Trade places the stop it was given itself, and is left out.
    * @returns {Promise<{ stop: StopHintOut | null } | null>}
    */
-  async _noteOpened(/** @type {PlaceOut} */ r, /** @type {FormOut} */ order, /** @type {Input} */ input, /** @type {number | null} */ px, /** @type {string} */ by = "") {
+  async _noteOpened(/** @type {{ orderId?: string } | null | undefined} */ r, /** @type {FormOut} */ order, /** @type {Input} */ input, /** @type {number | null} */ px, /** @type {string} */ by = "") {
     if (!r || !r.orderId || order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE")) return null;
     const named = num(input.stop) > 0;
     if (named && input[INTERNAL] === true) return null;
@@ -1634,22 +1690,22 @@ class TradingService {
     const id = String(r.orderId);
     // the stop goes by itself at the fill only when the ticket asked for it with a stop on the losing side of the price (see _autoStop)
     // an after-market entry fills on another day, and BSE takes no stop-market order: there the stop waits for a press
-    const auto = named && input.autoStop === true && order.variety !== "amo" && order.exchange === "NSE" && !(px > 0 && (order.side === "BUY" ? hint.price >= px : hint.price <= px));
+    const auto = named && input.autoStop === true && order.variety !== "amo" && order.exchange === "NSE" && !(hint && px && px > 0 && (order.side === "BUY" ? hint.price >= px : hint.price <= px));
     this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint, ...(order.variety === "amo" ? { amo: true, at: this.now() } : {}), ...(auto ? { auto: true, by: String(by || ""), at: this.now() } : {}) });
-    if (this._opened.size > 50) this._opened.delete(this._opened.keys().next().value);
+    if (this._opened.size > 50) this._opened.delete(String(this._opened.keys().next().value));
     this._keepFollowing();
-    const u = this._updates.find((x) => x.id === id && (OVER.has(x.status) || x.filled > 0)); // told before Zerodha's own answer
+    const u = this._updates.find((x) => x.id === id && (OVER.has(x.status) || Number(x.filled) > 0)); // told before Zerodha's own answer
     if (u) this._tellOpened(u);
     return named ? null : { stop: hint };
   }
 
   /** Said at the first shares that fill (31 Dec 2026: an entry that filled in part and then waited was open with nothing said), and once
    *  more when the order is over, if more had filled by then. */
-  _tellOpened(/** @type {Payload} */ u) {
+  _tellOpened(/** @type {Update} */ u) {
     const e = this._opened.get(u.id);
     const over = OVER.has(u.status);
-    if (!e || !(over || u.filled > 0)) return;
-    const quantity = u.filled > 0 ? u.filled : u.status === "COMPLETE" ? u.quantity : 0;
+    if (!e || !(over || Number(u.filled) > 0)) return;
+    const quantity = Number(u.filled) > 0 ? Number(u.filled) : u.status === "COMPLETE" ? Number(u.quantity) : 0;
     if (e.auto) this._autoStop(u.id, e, quantity); // first: whatever ends the server now, the entry is on record in one place or the other
     if (over) this._opened.delete(u.id);
     const told = e.told || 0;
@@ -1657,7 +1713,8 @@ class TradingService {
     e.told = quantity;
     this._keepFollowing();
     if (!(quantity > told)) return;
-    const at = u.average > 0 ? ` at ₹${u.average}` : "";
+    const at = Number(u.average) > 0 ? ` at ₹${u.average}` : "";
+    const at0 = e.stop ? e.stop.price : null;
     const entry = { orderId: u.id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: e.stop ? e.stop.price : null, from: e.stop ? e.stop.from : "", named: e.named, ...(e.auto ? { auto: true } : {}) };
     // 31 Dec 2026: with the Risk Guardian in Live the stop is its to place. "Your stop is on its way" and "nothing limits the loss" stood beside
     // "the stop is left to the Risk Guardian"
@@ -1665,8 +1722,8 @@ class TradingService {
       if (!e.auto) this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: filled, the Risk Guardian places the stop`, text: `${quantity} filled${at}. The Risk Guardian (Live) works out a stop for them and sends it now; its page shows where it rests.` });
       return;
     }
-    if (e.auto) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, your stop is being placed`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is on its way to the exchange: you are told the moment it rests there, or if it could not be placed.` });
-    else if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is not at the exchange yet: “Place the stop” sends it.` });
+    if (e.auto) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, your stop is being placed`, text: `${quantity} filled${at}. Your stop at ₹${at0} is on its way to the exchange: you are told the moment it rests there, or if it could not be placed.` });
+    else if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${at0} is not at the exchange yet: “Place the stop” sends it.` });
     else this.notice({ kind: "no-stop", entry, level: "warn", symbol: e.symbol, title: `${e.symbol} is open with no stop-loss`, text: `${quantity} filled${at}, and no stop was named with the entry: nothing limits the loss at the exchange.${e.stop ? ` A stop at ₹${e.stop.price} is ${e.stop.from}.` : ""} “Place the stop” on the page sends one, or use Positions.` });
   }
 
@@ -1679,7 +1736,7 @@ class TradingService {
    * Guardian, which places its own (two stops can both fire and open a position the other way). Whatever stops it is said as a
    * warning, kept as a critical alert, with “Place the stop” still one press away. Nothing is tried a second time by itself.
    */
-  _autoStop(/** @type {string} */ id, /** @type {Shape2} */ e, /** @type {number} */ quantity) {
+  _autoStop(/** @type {string} */ id, /** @type {Opened} */ e, /** @type {number} */ quantity) {
     if (!(quantity > (e.want || 0)) || !e.stop || !(e.stop.price > 0)) return;
     e.want = quantity; // all that has filled so far
     this._stopLoop(id, e);
@@ -1695,7 +1752,7 @@ class TradingService {
   }
 
   /** Places what is still wanted of an entry's stop, one order at a time. */
-  _stopLoop(/** @type {string} */ id, /** @type {Shape2} */ e) {
+  _stopLoop(/** @type {string} */ id, /** @type {Opened} */ e) {
     this._stopping.set(id, e); // kept until it is done, and `done` counts what was answered: a restart in between takes it up again
     this._keepFollowing();
     if (this._stopChain.has(id)) return; // the one being sent picks the new shares up when it is done: one order for them, not one a fill
@@ -1703,7 +1760,7 @@ class TradingService {
     (async () => {
       try {
         while ((e.want || 0) > (e.sent || 0)) {
-          const upto = e.want;
+          const upto = Number(e.want);
           const more = upto - (e.sent || 0);
           e.sent = upto; // counted before it goes: a second update for the same shares sends nothing
           await withPriority("trade", () => this._sendStop(id, e, more, upto));
@@ -1720,15 +1777,16 @@ class TradingService {
     })();
   }
 
-  async _sendStop(/** @type {string} */ id, /** @type {Shape2} */ e, /** @type {number} */ more, /** @type {number} */ quantity) {
+  async _sendStop(/** @type {string} */ id, /** @type {Opened} */ e, /** @type {number} */ more, /** @type {number} */ quantity) {
+    const stop = /** @type {StopHintOut} */ (e.stop); // _autoStop lets nothing through without one
     const side = e.side === "BUY" ? "SELL" : "BUY";
     // the page counts the shares a resting stop covers itself: it is told all that has filled, and in words how many are bare
     let send = more; // fewer when fewer are bare (below)
-    const entry = { orderId: id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: e.stop.price, from: e.stop.from, named: true };
+    const entry = { orderId: id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: stop.price, from: stop.from, named: true };
     // all that has filled by now, less the shares of this order that need no stop
     const failed = (/** @type {string} */ why) => this.notice({ kind: "stop-due", entry: { ...entry, quantity: Math.max(e.want || 0, quantity) - (more - send) }, level: "warn", symbol: e.symbol, title: `${e.symbol}: the stop was NOT placed`, text: `${send} ${e.symbol} ${send === 1 ? "has" : "have"} no stop at the exchange: ${why} “Place the stop” sends it, or close the position.` });
     const quiet = (/** @type {string} */ title, /** @type {string} */ text) => this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: ${title}`, text });
-    const order = (/** @type {number} */ n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: send, trigger: e.stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, [OWN_STOP]: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
+    const order = (/** @type {number} */ n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: send, trigger: stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, [OWN_STOP]: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
     if (this._guardianHolds()) return quiet("the stop is left to the Risk Guardian", `The Risk Guardian (Live) places its own stop for the ${more} that filled. A second one beside it could fire as well and open a position the other way.`);
     // the exchange refuses a stop the price has already passed, and says so only after accepting it: said here, before it is sent
     // 1 Jan 2027: the price on the stream, else Zerodha's within 0.7 s: a stop is never held up for a quote that does not come
@@ -1739,9 +1797,9 @@ class TradingService {
         .catch(() => null);
       last = q && q.last > 0 ? q.last : null;
     }
-    if (last && (side === "SELL" ? last <= e.stop.price : last >= e.stop.price)) return failed(`the price (₹${last}) is already beyond your stop (₹${e.stop.price}). Decide now:`);
+    if (last && (side === "SELL" ? last <= stop.price : last >= stop.price)) return failed(`the price (₹${last}) is already beyond your stop (₹${stop.price}). Decide now:`);
     try {
-      /** @type {OnceOut | undefined} */ let r;
+      /** @type {OrderAnswer | undefined} */ let r;
       try {
         r = await order(0);
       } catch (err) {
@@ -1754,14 +1812,14 @@ class TradingService {
           // 1 Jan 2027: fewer are open than this entry filled (it closed a position the other way first, or some were sold meanwhile):
           // the stop goes for those that are, where it was refused outright and none had one
           const bare = e2 && e2.code === "would_open" ? await this._bareOf(e, side).catch(() => null) : null;
-          if (!(bare > 0 && bare < more)) throw e2;
+          if (bare === null || !(bare > 0 && bare < more)) throw e2;
           send = bare;
           r = await order(2);
         }
       }
       if (r && r.orderId) {
         this._autoStops.set(String(r.orderId), { entry: { ...entry, quantity: Math.max(e.want || 0, quantity) - (more - send) }, more: send, symbol: e.symbol, at: this.now() });
-        if (this._autoStops.size > 50) this._autoStops.delete(this._autoStops.keys().next().value);
+        if (this._autoStops.size > 50) this._autoStops.delete(String(this._autoStops.keys().next().value));
         // the exchange's refusal can be heard before Zerodha's answer to the order itself: then it was never at rest
         const refused = this._updates.find((x) => x.id === String(r.orderId) && x.status === "REJECTED");
         if (refused) return this._stopRejected(refused);
@@ -1769,7 +1827,7 @@ class TradingService {
       const moved = r && r.stepped ? (r.stepped.moved || []).find((m) => m.field === "trigger") : null; // onto the stock's own price step
       // `placed` lets a page take its "Place the stop" strip away at once, also when Zerodha's own word of the order is lost. It counts
       // every share this order settled, those that needed no stop too
-      return this.notice({ kind: "stop-placed", placed: { orderId: String((r && r.orderId) || ""), entryId: id, quantity: more }, level: "ok", symbol: e.symbol, title: `${e.symbol}: stop-loss placed`, text: `A stop-market ${side === "SELL" ? "sell" : "buy"} of ${send} at ₹${moved ? moved.to : e.stop.price} rests at the exchange (order ${r && r.orderId}), for today only.` });
+      return this.notice({ kind: "stop-placed", placed: { orderId: String((r && r.orderId) || ""), entryId: id, quantity: more }, level: "ok", symbol: e.symbol, title: `${e.symbol}: stop-loss placed`, text: `A stop-market ${side === "SELL" ? "sell" : "buy"} of ${send} at ₹${moved ? moved.to : stop.price} rests at the exchange (order ${r && r.orderId}), for today only.` });
     } catch (err) {
       const msg = String((err && err.message) || err).replace(/\s+/g, " ").trim();
       if (err && err.code === "would_open") {
@@ -1778,13 +1836,13 @@ class TradingService {
         if (bare === 0) return quiet("no second stop was placed", msg);
       }
       // it may be at the exchange: the sweeper looks for it, and says so when it is there
-      if (err && err.uncertain && this._lostStops.length) this._lostStops[this._lostStops.length - 1].placed = { entryId: id, quantity: more, price: e.stop.price };
+      if (err && err.uncertain && this._lostStops.length) this._lostStops[this._lostStops.length - 1].placed = { entryId: id, quantity: more, price: stop.price };
       return failed(err && err.uncertain ? "the answer never came back, so it may be there. Look in the Orders tab before pressing." : /[.!?]$/.test(msg) ? msg : `${msg}.`);
     }
   }
 
   /** How many held shares of this entry no resting closing order covers (0 when it is closed). */
-  async _bareOf(/** @type {Shape2} */ e, /** @type {string} */ side) {
+  async _bareOf(/** @type {Opened} */ e, /** @type {string} */ side) {
     const pic = await this._picture(e);
     const closes = (pic.adjusted > 0 && side === "SELL") || (pic.adjusted < 0 && side === "BUY");
     if (!closes) return 0;
@@ -1792,7 +1850,7 @@ class TradingService {
   }
 
   /** The exchange refused a stop placed here after accepting it (a trigger the price had passed, a frozen stock): said as a warning. */
-  _stopRejected(/** @type {Payload} */ u) {
+  _stopRejected(/** @type {Update} */ u) {
     const a = this._autoStops.get(String(u.id));
     if (!a || u.status !== "REJECTED") return;
     this._autoStops.delete(String(u.id));
@@ -1801,7 +1859,7 @@ class TradingService {
   }
 
   /** An exit; sent once more after a second when Zerodha turned it away unread, for too many requests in one second (31 Dec 2026). */
-  async _sendExit(/** @type {string} */ by, /** @type {string} */ action, /** @type {string} */ variety, /** @type {FormForm} */ form) {
+  async _sendExit(/** @type {string} */ by, /** @type {string} */ action, /** @type {string} */ variety, /** @type {KiteForm} */ form) {
     const go = () => this._send(by, action, { variety, ...form }, () => this._client().place(variety, form));
     try {
       return await go();
@@ -1813,7 +1871,7 @@ class TradingService {
   }
 
   /** Did this write fail without a definite answer from Zerodha? (then it may have gone through) */
-  _uncertain(/** @type {Error | KiteError2} */ err) {
+  _uncertain(/** @type {Caught} */ err) {
     if (!err || err instanceof TradingError) return false;
     if (err instanceof KiteError && err.status === 429) return false; // too many requests: turned away at the door, never at the exchange
     if (err instanceof KiteError) return err.type === "NetworkException" || err.status === 0 || err.status >= 500;
@@ -1828,11 +1886,11 @@ class TradingService {
    * per-order limits, the risk guard — would let it through. Nothing is sent or reserved,
    * and it works with the trading switch OFF. Each part that cannot be read says so.
    */
-  async preview(/** @type {NetRow} */ input) {
+  async preview(/** @type {Input} */ input) {
     const order = this._form(input || {});
     const f = order.form;
     const stepped = await this._onStep(order, f);
-    for (const m of (stepped && stepped.moved) || []) order[m.field] = m.to;
+    this._stepped(order, stepped);
     const refPrice = num(input?.refPrice) > 0 ? num(input.refPrice) : null;
     /** @type {Out} */ const out = { order: { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, type: f.order_type, quantity: order.quantity, variety: order.variety }, margin: null, charges: null, available: null, enough: null, value: null, reduces: false, checks: [] };
     const px = order.price || refPrice;
@@ -1900,7 +1958,7 @@ class TradingService {
     } catch (_) {
       /* not judged: said by its absence */
     }
-    out.ok = out.checks.every((/** @type {{ id: string, ok: boolean, text: string }} */ c) => c.ok);
+    out.ok = out.checks.every((c) => c.ok);
     out.nudges = await this._nudges(order, out, refPrice).catch(() => []);
     // 30 Dec 2026: the stop-loss the ticket offers with an entry
     if (!out.reduces) out.stopHint = await this._stopHint(order, order.price || order.trigger || refPrice).catch(() => null);
@@ -1913,7 +1971,7 @@ class TradingService {
    * price, an intraday entry outside the 9:30 AM – 2:45 PM window, an order against the desk's
    * live call, and a re-entry soon after a loss in the same stock.
    */
-  async _nudges(/** @type {FormOut} */ order, /** @type {Out} */ out, /** @type {number} */ refPrice) {
+  async _nudges(/** @type {FormOut} */ order, /** @type {Out} */ out, /** @type {number | null} */ refPrice) {
     /** @type {{ level: string, text: string }[]} */ const n = [];
     const say = (/** @type {string} */ level, /** @type {string} */ text) => n.push({ level, text });
     const f = order.form;
@@ -1934,8 +1992,8 @@ class TradingService {
     }
     const last = q && q.last > 0 ? q.last : refPrice;
     if (q && last) {
-      if (q.upperCircuit > 0 && (q.upperCircuit - last) / last < 0.02) say("warn", `${order.symbol} is within 2% of its upper circuit (₹${q.upperCircuit}). Orders can stop filling there.`);
-      if (q.lowerCircuit > 0 && (last - q.lowerCircuit) / last < 0.02) say("warn", `${order.symbol} is within 2% of its lower circuit (₹${q.lowerCircuit}). Orders can stop filling there.`);
+      if (q.upperCircuit && q.upperCircuit > 0 && (q.upperCircuit - last) / last < 0.02) say("warn", `${order.symbol} is within 2% of its upper circuit (₹${q.upperCircuit}). Orders can stop filling there.`);
+      if (q.lowerCircuit && q.lowerCircuit > 0 && (last - q.lowerCircuit) / last < 0.02) say("warn", `${order.symbol} is within 2% of its lower circuit (₹${q.lowerCircuit}). Orders can stop filling there.`);
     }
     // 31 Dec 2026: what makes today different for this stock, on the ticket itself (it stood only on the Desk's plan): the
     // exchange's surveillance list, a board meeting (results above all) or an ex-date today
@@ -1992,9 +2050,9 @@ class TradingService {
       const day = new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10);
       const lastLoss = this.journal
         .trips({})
-        .filter((t) => !t.open && t.symbol === order.symbol && t.net < 0 && new Date(t.exitAt + 5.5 * 3600000).toISOString().slice(0, 10) === day)
-        .sort((a, b) => b.exitAt - a.exitAt)[0];
-      if (lastLoss && this.now() - lastLoss.exitAt < 15 * 60000) say("warn", `You closed ${order.symbol} at a loss ${Math.round((this.now() - lastLoss.exitAt) / 60000)} minutes ago. A quick re-entry after a loss is the classic revenge trade — is this in your plan?`);
+        .filter((t) => !t.open && t.symbol === order.symbol && t.net < 0 && new Date(Number(t.exitAt) + 5.5 * 3600000).toISOString().slice(0, 10) === day)
+        .sort((a, b) => Number(b.exitAt) - Number(a.exitAt))[0];
+      if (lastLoss && this.now() - Number(lastLoss.exitAt) < 15 * 60000) say("warn", `You closed ${order.symbol} at a loss ${Math.round((this.now() - Number(lastLoss.exitAt)) / 60000)} minutes ago. A quick re-entry after a loss is the classic revenge trade — is this in your plan?`);
     } catch (_) {
       /* the journal could not be read: no nudge */
     }
@@ -2007,7 +2065,7 @@ class TradingService {
     if (!input || input.confirm !== true) throw new TradingError("The order was not confirmed.", "unconfirmed");
     const order = this._form(input);
     const stepped = await this._onStep(order, order.form);
-    for (const m of (stepped && stepped.moved) || []) order[m.field] = m.to;
+    this._stepped(order, stepped);
     // 28 Dec 2026: entries are checked and sent one after another across the whole account, so two sent at the same moment cannot
     // both use the room that is left (audit L8). A way out never waits behind them.
     const opens = input.reduceOnly !== true && !(await this._reduces(order));
@@ -2043,15 +2101,15 @@ class TradingService {
         const startedAt = this.now();
         const last = this._lastNow(order);
         // what follows an order that went: also done when its answer was lost and the order book shows it a moment later
-        const went = async (/** @type {PlaceOut} */ r) => {
+        const went = async (/** @type {{ orderId?: string } | null | undefined} */ r) => {
           this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
           if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
           // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
           // (31 Dec 2026: also when the shield could not measure the order, the funds unread say: the stop is the owner's all the same)
           const at = order.price || order.trigger || num(input.refPrice) || last;
           const stop = num(input.stop);
-          const right = shielded && shielded.risk ? shielded.risk.named : opens && at > 0 && (order.side === "BUY" ? stop < at : stop > at);
-          if (stop > 0 && right) this._shieldRemember(order, stop, r && r.orderId);
+          const right = shielded && shielded.risk ? shielded.risk.named : opens && Number(at) > 0 && (order.side === "BUY" ? stop < Number(at) : stop > Number(at));
+          if (stop > 0 && right) this._shieldRemember(order, stop, (r && r.orderId) || undefined);
           if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
           return opens ? this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last, by).catch(() => null) : null;
         };
@@ -2060,7 +2118,7 @@ class TradingService {
           r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
         } catch (err) {
           if (err && err.uncertain) {
-            const lost = { at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity };
+            /** @type {Lost} */ const lost = { at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity };
             this._lost.push(lost);
             // 31 Dec 2026: an entry that did arrive was open with no stop, although the ticket had sent one with it, and nothing was said
             if (input.reduceOnly !== true) {
@@ -2068,7 +2126,7 @@ class TradingService {
                 ...lost,
                 since: this.now(),
                 tag: order.form.tag,
-                found: async (/** @type {ListRow} */ o) => {
+                found: async (/** @type {KiteOrder} */ o) => {
                   lost.orderId = String(o.id);
                   this.notice({ level: "info", symbol: order.symbol, title: `${order.symbol}: the order did reach Zerodha`, text: `The answer to your ${order.side} ${order.quantity} was lost, and the order book shows it: order ${o.id}, ${String(o.status).toLowerCase()}. It is followed like any other from here.` });
                   await went({ orderId: String(o.id) });
@@ -2091,13 +2149,13 @@ class TradingService {
   }
 
   /** A stop named with an entry lies where the trade loses: below a buy, above a sell. One on the other side was left out without a word (1 Jan 2027). */
-  _stopOnItsSide(order, input) {
+  _stopOnItsSide(/** @type {FormOut} */ order, /** @type {Input} */ input) {
     if (input.stop === undefined || input.stop === null || input.stop === "" || input.stop === 0) return;
     const stop = num(input.stop);
     if (!(Number.isFinite(stop) && stop > 0)) throw new TradingError("Nothing was sent: the stop-loss must be a price above zero.", "bad_stop");
     const at = order.price || order.trigger || num(input.refPrice) || this._lastNow(order);
-    if (!(at > 0) || (order.side === "BUY" ? stop < at : stop > at)) return;
-    const rs = (x) => `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (!at || !(at > 0) || (order.side === "BUY" ? stop < at : stop > at)) return;
+    const rs = (/** @type {number} */ x) => `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     throw new TradingError(`Nothing was sent: a stop-loss for this ${order.side} belongs ${order.side === "BUY" ? "below" : "above"} the price (${rs(at)}), and ${rs(stop)} is not.`, "bad_stop");
   }
 
@@ -2126,8 +2184,8 @@ class TradingService {
    * Returns { step, moved: [{ field, from, to }] } when a price was moved, else null
    * @returns {Promise<{ step: number, moved: { field: string, from: number, to: number }[] } | null>}
    */
-  async _onStep(/** @type {{ exchange: string, symbol: string, side: string }} */ { exchange, symbol, side }, /** @type {Order} */ form) {
-    const fields = ["price", "trigger_price"].filter((k) => form[k] !== undefined && num(form[k]) > 0);
+  async _onStep(/** @type {{ exchange: string, symbol: string, side: string }} */ { exchange, symbol, side }, /** @type {KiteForm} */ form) {
+    const fields = /** @type {const} */ (["price", "trigger_price"]).filter((k) => form[k] !== undefined && num(form[k]) > 0);
     if (!fields.length || String(exchange).toUpperCase() !== "NSE" || !this.market || typeof this.market.tickOf !== "function") return null;
     // an order never waits long for it: the list is in memory all day, and is read anew only once a morning
     const step = await deadline((async () => this.market.tickOf(symbol))(), 1500, "the price step").catch(() => null);
@@ -2146,7 +2204,8 @@ class TradingService {
   }
 
   /** One entry at a time over the whole account: its checks and its sending together. */
-  _inTurn(/** @type {() => Promise<Promise<unknown>>} */ fn) {
+  /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+  _inTurn(fn) {
     const run = this._entryGate.then(fn, fn);
     this._entryGate = run.then(
       () => undefined,
@@ -2156,7 +2215,7 @@ class TradingService {
   }
 
   /** An order that closes, beside one already waiting to close the same shares: once both fill, a position the other way is open. */
-  async _noSecondClose(/** @type {FormOut} */ order) {
+  async _noSecondClose(/** @type {Weighed} */ order) {
     let pic;
     try {
       pic = await this._picture(order);
@@ -2173,7 +2232,7 @@ class TradingService {
 
   /** reduceOnly: the order goes only if, with the orders already waiting to close the position, it closes no more than is held.
    *  @returns true when both of Zerodha's books say so; false when they could not be read (it goes all the same) */
-  async _mustClose(/** @type {FormOut} */ order) {
+  async _mustClose(/** @type {Weighed} */ order) {
     let pic;
     try {
       pic = await this._picture(order);
@@ -2204,7 +2263,7 @@ class TradingService {
     if (input.quantity !== undefined && input.quantity !== "") {
       const q = num(input.quantity);
       // an order already larger than the limit (a stop for a big position) may keep its size or be made smaller (audit L16)
-      const most = q > this._state().maxQty ? Math.max(this._state().maxQty, Number((await this.orders().catch(() => [])).find((/** @type {CopyRow} */ x) => x.id === String(id))?.quantity) || 0) : this._state().maxQty;
+      const most = q > this._state().maxQty ? Math.max(this._state().maxQty, Number((await this.orders().catch(() => [])).find((/** @type {KiteOrder} */ x) => x.id === String(id))?.quantity) || 0) : this._state().maxQty;
       if (!(Number.isInteger(q) && q >= 1 && q <= most)) throw new TradingError(`The quantity must be a whole number from 1 to your limit of ${this._state().maxQty}.`);
       form.quantity = String(q);
     }
@@ -2219,7 +2278,7 @@ class TradingService {
     if (type === "MARKET" || type === "SL-M") form.market_protection = String(this._state().protection);
     if (!Object.keys(form).length) throw new TradingError("Nothing to change.");
     if (form.price !== undefined || form.trigger_price !== undefined) {
-      const was = ((await this.orders().catch(() => [])) || []).find((/** @type {CopyRow} */ x) => x.id === String(id)); // which stock, and which side of it
+      const was = ((await this.orders().catch(() => [])) || []).find((/** @type {KiteOrder} */ x) => x.id === String(id)); // which stock, and which side of it
       if (was) await this._onStep(was, form);
     }
     // 3 Dec 2026 (safety review): the per-order value limit holds for a changed order as for a new one. The order as it stands
@@ -2234,9 +2293,9 @@ class TradingService {
     // 6 Dec 2026, the closing rule: a change to an order that closes a position (a stop-loss moved, a stop turned into an exit,
     // an exit's price followed) is checked against the position as both Zerodha views show it, one position at a time with
     // its exits — so a stop or an exit is never moved, enlarged or made executable on a position that is already closed.
-    /** @type {CopyRow | null} */ let o0 = null;
+    /** @type {KiteOrder | null} */ let o0 = null;
     try {
-      o0 = (await this.orders()).find((/** @type {CopyRow} */ x) => x.id === String(id)) || null;
+      o0 = (await this.orders()).find((/** @type {KiteOrder} */ x) => x.id === String(id)) || null;
     } catch (_) {
       /* unreadable: as before */
     }
@@ -2247,12 +2306,20 @@ class TradingService {
       const known = o0 ? { at: this.now(), last: this._lastNow(o0), shown: input.refPrice, mixed: Number(o0.filled) > 0 } : null; // part filled at the old price: not measured
       const r = await this._send(by, "modify", { id, variety, ...form }, () => this._client().modify(variety, id, form));
       // a new price or type is measured from here on (one made smaller keeps the price it was sent with)
-      if (o0 && (form.order_type || form.price !== undefined || form.trigger_price !== undefined)) this._tellSent({ orderId: id }, { ...o0, variety, form: { order_type: o0.type, quantity: o0.quantity, price: o0.price, trigger_price: o0.trigger, ...form } }, known);
+      if (o0 && known && (form.order_type || form.price !== undefined || form.trigger_price !== undefined)) {
+        /** @type {KiteForm} */ const was = { order_type: o0.type, quantity: String(o0.quantity), price: String(o0.price), trigger_price: String(o0.trigger) };
+        this._tellSent({ orderId: id }, { ...o0, variety, form: { ...was, ...form } }, known);
+      }
       if (closing) this._closer(String(id), closing);
       return r;
     };
     const mine = () => (o0 ? this._oneAtATime(`${o0.exchange}:${o0.symbol}:${o0.product}`, send) : send());
     return this._once(input.clientRef, mine);
+  }
+
+  /** What _onStep moved, on the checked order too. */
+  _stepped(/** @type {FormOut} */ order, /** @type {Stepped | null} */ stepped) {
+    for (const m of (stepped && stepped.moved) || []) order[m.field === "price" ? "price" : "trigger"] = m.to;
   }
 
   /**
@@ -2261,7 +2328,7 @@ class TradingService {
    * waiting to close the position, it closes no more than is held. Making it smaller is always allowed.
    * Returns { key, side } when the order closes (to remember it), else null
    */
-  async _mayChange(/** @type {CopyRow} */ o0, /** @type {Form} */ form) {
+  async _mayChange(/** @type {KiteOrder} */ o0, /** @type {KiteForm} */ form) {
     let pic;
     try {
       pic = await this._picture(o0);
@@ -2292,7 +2359,7 @@ class TradingService {
    * 28 Dec 2026 (audit L4): a waiting ENTRY made larger, or moved to a price where it may fill, passes the same three checks as a
    * new order — the risk guard, the Loss Shield, the Risk Guardian. Only making it smaller is free.
    */
-  async _guardChange(/** @type {ListRow} */ o0, /** @type {Form} */ form, /** @type {Input} */ input, /** @type {string} */ by) {
+  async _guardChange(/** @type {KiteOrder} */ o0, /** @type {KiteForm} */ form, /** @type {Input} */ input, /** @type {string} */ by) {
     const pend = this._pendingOf(o0);
     const quantity = form.quantity !== undefined ? Math.max(0, Number(form.quantity) - (Number(o0.filled) || 0)) : pend;
     const type = form.order_type || o0.type;
@@ -2311,8 +2378,8 @@ class TradingService {
   }
 
   /** The value limit for a change to a waiting order. A change that leaves the order no larger is always allowed. */
-  async _limitsOnChange(/** @type {string} */ id, /** @type {Form} */ form, /** @type {number | null} */ refPrice) {
-    const o = (await this.orders()).find((/** @type {CopyRow} */ x) => x.id === id);
+  async _limitsOnChange(/** @type {string} */ id, /** @type {KiteForm} */ form, /** @type {number | null} */ refPrice) {
+    const o = (await this.orders()).find((/** @type {KiteOrder} */ x) => x.id === id);
     if (!o) return; // not one of today's orders: Zerodha itself refuses the change
     const priced = (/** @type {string} */ t) => t === "LIMIT" || t === "SL";
     const typeNew = form.order_type || o.type;
@@ -2325,7 +2392,7 @@ class TradingService {
     await this._limits({ quantity: qtyNew, price: priceNew > 0 ? priceNew : null, trigger: trigNew > 0 ? trigNew : null, side: o.side, exchange: o.exchange, symbol: o.symbol, product: o.product }, refPrice);
   }
 
-  async cancel(/** @type {string} */ variety, /** @type {string} */ id, /** @type {{ clientRef: string }} */ input, /** @type {string} */ by) {
+  async cancel(/** @type {string} */ variety, /** @type {string} */ id, /** @type {{ clientRef?: string } | undefined} */ input, /** @type {string} */ by) {
     this._requireOn();
     if (!VARIETIES.includes(variety) && variety !== ICEBERG) throw new TradingError("The variety must be regular or amo.");
     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
@@ -2338,7 +2405,7 @@ class TradingService {
         // waits there is cancelled once more: "not certain" left a square-off stopped half way, with the stop gone and the shares open
         if (!(err && err.uncertain)) throw err;
         const look = async () => {
-          const o = (await this.orders().catch(() => [])).find((/** @type {CopyRow} */ x) => String(x.id) === String(id));
+          const o = (await this.orders().catch(() => [])).find((/** @type {KiteOrder} */ x) => String(x.id) === String(id));
           return o ? String(o.status) : "";
         };
         for (const ms of this.cancelLooks) {
@@ -2366,7 +2433,8 @@ class TradingService {
    * working (LIMIT or MARKET, or a stop that has fired) are counted before another is sent. A stop still resting is NOT
    * counted: it protects, it does not close, and an exit must never be blocked by one.
    */
-  _oneAtATime(/** @type {string} */ key, /** @type {() => Promise<Result2>} */ fn) {
+  /** @template T @param {string} key @param {() => Promise<T>} fn @returns {Promise<T>} */
+  _oneAtATime(key, fn) {
     const before = this._exitQueue.get(key) || Promise.resolve();
     const run = before.then(fn, fn);
     const tail = run.then(
@@ -2389,7 +2457,7 @@ class TradingService {
       this.log.warn(`[trading] the order book could not be read before an exit of ${symbol} (${err && err.message ? err.message : err}): sent without counting waiting exits`);
       return { orders: [], quantity: 0 };
     }
-    const pendingOf = (/** @type {unknown} */ o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
+    const pendingOf = (/** @type {KiteOrder} */ o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
     const live = book.filter((o) => LIVE.has(o.status) && o.exchange === exchange && o.symbol === symbol && o.product === product && o.side === side && pendingOf(o) > 0);
     const ids = new Set(live.map((o) => o.id));
     const working = live.filter((o) => !(o.status === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M")) && !(o.parentId && ids.has(String(o.parentId))));
@@ -2414,7 +2482,7 @@ class TradingService {
       return 0;
     }
     return stale.reduce((n, x) => {
-      const o = book.find((/** @type {ListRow} */ b) => b.id === x.orderId);
+      const o = book.find((/** @type {KiteOrder} */ b) => b.id === x.orderId);
       return n + (o ? Math.min(x.quantity, Number(o.filled) || 0) : 0);
     }, 0);
   }
@@ -2432,11 +2500,11 @@ class TradingService {
   //   4. closing orders sent from here that close more than is held after the position was closed another way are withdrawn
   //      at once (sweep()), before they can fire.
 
-  _pendingOf(/** @type {CopyRow} */ o) {
+  _pendingOf(/** @type {KiteOrder} */ o) {
     return o.pending > 0 ? o.pending : Math.max(0, (Number(o.quantity) || 0) - (Number(o.filled) || 0) - (Number(o.cancelled) || 0));
   }
 
-  _isStop(/** @type {CopyRow} */ o) {
+  _isStop(/** @type {KiteOrder} */ o) {
     return (o.status === "TRIGGER PENDING" || o.status === "CANCEL PENDING") && (o.type === "SL" || o.type === "SL-M");
   }
 
@@ -2449,14 +2517,14 @@ class TradingService {
   async _picture(/** @type {{ exchange: string, symbol: string, product: string }} */ { exchange, symbol, product }, { exit = false } = {}) {
     const [pr, br] = await Promise.allSettled([exit ? this._heldNow() : this.positions(), this.orders()]);
     if (pr.status === "rejected") throw pr.reason;
-    const same = (/** @type {CopyRow | CopyNetRow} */ x) => x.exchange === exchange && x.symbol === symbol && x.product === product;
+    const same = (/** @type {KiteOrder | Position} */ x) => x.exchange === exchange && x.symbol === symbol && x.product === product;
     const rows = (pr.value.net || []).filter(same);
-    const row = rows.find((/** @type {CopyNetRow} */ x) => x.quantity !== 0) || rows[0] || null;
+    const row = rows.find((/** @type {Position} */ x) => x.quantity !== 0) || rows[0] || null;
     const q = row ? Number(row.quantity) || 0 : 0;
     const book = br.status === "fulfilled" && Array.isArray(br.value) ? br.value : null;
-    if (!book) this.log.warn(`[trading] the order book could not be read for ${symbol} (${br.reason && br.reason.message ? br.reason.message : br.reason}): its positions alone are used`);
+    if (!book) this.log.warn(`[trading] the order book could not be read for ${symbol} (${br.status === "rejected" ? (br.reason && br.reason.message ? br.reason.message : br.reason) : "no list"}): its positions alone are used`);
     let adjusted = q;
-    let live = [];
+    /** @type {KiteOrder[]} */ let live = [];
     if (book) {
       const all = book.filter(same);
       const ids = new Set(book.map((o) => String(o.id)));
@@ -2529,14 +2597,14 @@ class TradingService {
    * The waiting exits that a market exit withdraws first: limits on the far side of the price, when what they leave free is too little for
    * it (or it is for the whole position). Once withdrawn for this exit an order stays on the list (`ctx.away`), wherever the price goes.
    */
-  _targetsFor(/** @type {Ctx} */ ctx, /** @type {CopyNetRow | PictureRow} */ p, /** @type {CopyRow[]} */ working, /** @type {number} */ open, /** @type {string} */ side) {
+  _targetsFor(/** @type {Ctx} */ ctx, /** @type {Position} */ p, /** @type {KiteOrder[]} */ working, /** @type {number} */ open, /** @type {string} */ side) {
     if (!ctx.market || !working.length) return [];
     const free = open - working.reduce((n, o) => n + this._pendingOf(o), 0);
     if (ctx.asked !== null && ctx.asked <= free) return [];
     const last = this._lastNow(ctx) || Number(p.last) || 0;
-    if (!ctx.away) ctx.away = new Set();
-    for (const o of working) if (last > 0 && o.type === "LIMIT" && o.price > 0 && (side === "SELL" ? o.price > last : o.price < last)) ctx.away.add(String(o.id));
-    return working.filter((o) => ctx.away.has(String(o.id)));
+    const away = ctx.away || (ctx.away = new Set());
+    for (const o of working) if (last > 0 && o.type === "LIMIT" && o.price > 0 && (side === "SELL" ? o.price > last : o.price < last)) away.add(String(o.id));
+    return working.filter((o) => away.has(String(o.id)));
   }
 
   /**
@@ -2547,10 +2615,10 @@ class TradingService {
    * Returns { plan, changed: [{ o, kind: "cancel"|"cut", quantity }] }
    */
   async _clearStops(/** @type {string} */ by, /** @type {Ctx} */ ctx, /** @type {ExitPlanOut} */ plan) {
-    /** @type {{ o: CopyRow, kind: string, quantity: number }[]} */ const changed = [];
+    /** @type {Withdrawn[]} */ const changed = [];
     // one line for each stop, as it was before the first change to it: put back twice, it would close more than is held
-    const note = (/** @type {{ o: CopyRow | PictureBookRow, kind: string, quantity: number }} */ c) => {
-      const had = changed.find((/** @type {{ o: PictureBookRow | CopyRow, kind: string, quantity: number }} */ x) => String(x.o.id) === String(c.o.id));
+    const note = (/** @type {Withdrawn} */ c) => {
+      const had = changed.find((/** @type {Withdrawn} */ x) => String(x.o.id) === String(c.o.id));
       if (had) Object.assign(had, { kind: c.kind, quantity: c.quantity });
       else changed.push(c);
     };
@@ -2615,8 +2683,8 @@ class TradingService {
   }
 
   /** The stop-losses withdrawn for an exit that was then not sent, put back as they were (only those Zerodha shows as withdrawn). */
-  async _restoreStops(/** @type {string} */ by, /** @type {{ o: ListRow, kind: string, quantity: number }[]} */ changed, /** @type {CopyRow[]} */ book) {
-    /** @type {Shape4[]} */ const out = [];
+  async _restoreStops(/** @type {string} */ by, /** @type {Withdrawn[]} */ changed, /** @type {KiteOrder[] | null} */ book) {
+    /** @type {PutBack[]} */ const out = [];
     for (const c of changed) {
       const now = book ? book.find((x) => String(x.id) === String(c.o.id)) : null;
       if (!now) {
@@ -2654,7 +2722,7 @@ class TradingService {
         const lost = Boolean(err && (err.uncertain || err.code === "uncertain"));
         if (lost) await sleep(this.stopRetryMs);
         const again = lost ? await this.orders().catch(() => null) : null;
-        const there = (again || []).find((/** @type {CopyRow} */ x) => (c.kind === "cancel" ? !book.some((y) => String(y.id) === String(x.id)) && x.symbol === c.o.symbol && x.side === c.o.side && x.type === c.o.type && Number(x.quantity) === left : String(x.id) === String(c.o.id) && Number(x.quantity) === Number(c.o.quantity)) && MAY_FILL.has(x.status));
+        const there = (again || []).find((/** @type {KiteOrder} */ x) => (c.kind === "cancel" ? !(book || []).some((y) => String(y.id) === String(x.id)) && x.symbol === c.o.symbol && x.side === c.o.side && x.type === c.o.type && Number(x.quantity) === left : String(x.id) === String(c.o.id) && Number(x.quantity) === Number(c.o.quantity)) && MAY_FILL.has(x.status));
         if (there && c.kind === "cancel") this._closer(there.id, { key: `${c.o.exchange}:${c.o.symbol}:${c.o.product}`, side: c.o.side });
         out.push(there ? { id: c.o.id, ok: true, orderId: there.id } : { id: c.o.id, ok: false, why: err && err.message ? err.message : String(err) });
       }
@@ -2663,7 +2731,7 @@ class TradingService {
   }
 
   /** An exit that failed after stop-losses were withdrawn for it: put them back if it surely did not go, else say so. */
-  async _afterFailedExit(/** @type {string} */ by, /** @type {TradingError} */ err, /** @type {Ctx} */ ctx, /** @type {({ o: CopyRow | PictureBookRow, kind: string, quantity: number })[]} */ changed) {
+  async _afterFailedExit(/** @type {string} */ by, /** @type {Caught} */ err, /** @type {Ctx} */ ctx, /** @type {Withdrawn[]} */ changed) {
     if (err && (err.uncertain || err.code === "uncertain")) {
       err.message += ` The ${withdrawnWord(changed)} order${changed.length > 1 ? "s" : ""} ${changed.map((c) => c.o.id).join(", ")} ${changed.length > 1 ? "were" : "was"} withdrawn before it. The order book is read for the exit now: if it never arrived, what was withdrawn goes back by itself and you are told.`;
       return;
@@ -2675,7 +2743,7 @@ class TradingService {
       /* unknown: nothing put back blind */
     }
     const back = await this._restoreStops(by, changed, book);
-    const failed = back.filter((/** @type {{ id: string, ok: boolean, orderId: string }} */ b) => !b.ok);
+    const failed = back.filter((/** @type {PutBack} */ b) => !b.ok);
     if (err && typeof err.message === "string") err.message += failed.length ? ` The ${withdrawnWord(changed)} ${failed.map((b) => b.id).join(", ")} withdrawn for it could NOT be put back: place it again in Kite now.` : ` The ${withdrawnWord(changed)} withdrawn for it was put back as it was.`;
   }
 
@@ -2689,7 +2757,7 @@ class TradingService {
     this._exitBacks.set(String(orderId), { ...back, at: this.now() });
   }
 
-  async _settleBacks(/** @type {CopyRow[]} */ book) {
+  async _settleBacks(/** @type {KiteOrder[]} */ book) {
     for (const [id, b] of [...this._exitBacks]) {
       const o = book.find((x) => String(x.id) === id);
       if (!o || MAY_FILL.has(o.status)) continue;
@@ -2703,8 +2771,8 @@ class TradingService {
    * What was withdrawn for an exit, fitted to the shares that stand with no closing order now (`bare`): put back whole after an exit that
    * filled in part, it would close more than is held.
    */
-  _fitStops(/** @type {{ o: CopyRow, kind: string, quantity: number }[]} */ changed, /** @type {number} */ bare) {
-    /** @type {{ o: ListRow, kind: string, quantity: number }[]} */ const out = [];
+  _fitStops(/** @type {Withdrawn[]} */ changed, /** @type {number} */ bare) {
+    /** @type {Withdrawn[]} */ const out = [];
     let left = bare;
     for (const c of changed) {
       const cancelled = c.kind === "cancel";
@@ -2721,7 +2789,7 @@ class TradingService {
    * One exit that did not close what it was sent for: rejected, cancelled (whole, or after a part of it had filled: 1 Jan 2027, until then
    * nothing was put back and nothing said) or never arrived ("GONE"). Its stop-losses go back for the shares still open, and the owner is told.
    */
-  async _settleBack(/** @type {Shape3} */ b, /** @type {ListRow} */ o) {
+  async _settleBack(/** @type {Back} */ b, /** @type {{ id: string, status: string, message?: string, filled?: number }} */ o) {
     const id = o.id;
     const { ctx } = b;
     await this._oneAtATime(ctx.key, async () => {
@@ -2742,9 +2810,9 @@ class TradingService {
       const bare = pic && pic.book ? Math.abs(pic.adjusted) - covered : 0;
       if (pic && pic.book && !(bare > 0) && o.status !== "REJECTED") return; // other orders close all that is open
       const fit = bare > 0 ? this._fitStops(b.changed, bare) : [];
-      if (fit.length) {
+      if (pic && fit.length) {
         const back = await this._restoreStops(b.by, fit, pic.book);
-        const failed = back.filter((/** @type {Shape4} */ x) => !x.ok);
+        const failed = back.filter((/** @type {PutBack} */ x) => !x.ok);
         const part = Number(o.filled) > 0 ? ` after ${o.filled} had filled` : "";
         const cancelled = o.status === "CANCELLED";
         return this.notice({ level: failed.length || !cancelled ? "danger" : "info", symbol: ctx.symbol, title: gone ? `${ctx.symbol}: the exit never reached Zerodha` : cancelled ? `${ctx.symbol}: the exit was cancelled${part ? " part way" : ""}` : `${ctx.symbol}: the exit was rejected`, text: `${gone ? "The order book does not show it" : cancelled ? `Order ${id} was cancelled${part}` : `The exchange rejected order ${id}${why ? ` (${why})` : ""}`}. ${part ? `${Math.abs(pic.adjusted)} are` : "The position is"} still open. ${failed.length ? `Its ${withdrawnWord(b.changed)} could NOT be put back: place it again now.` : `Its ${withdrawnWord(b.changed)} has been put back.`}` });
@@ -2767,12 +2835,12 @@ class TradingService {
         const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
         const ctx = { exchange, symbol, product, key, asked, market: type === "MARKET" };
         let plan = await this._exitPlan(await this._picture(ctx, { exit: true }), ctx);
-        let changed = [];
+        /** @type {Withdrawn[]} */ let changed = [];
         if (plan.stopsQty > plan.remaining) ({ plan, changed } = await this._clearStops(by, ctx, plan));
         const order = this._form({ exchange, symbol, product, side: plan.side, type, quantity: plan.want, price: input.price, protection: input.protection, tag: input.tag });
         await this._onStep(order, order.form);
         const known = { at: this.now(), last: this._lastNow(order), shown: input.refPrice };
-        const went = (/** @type {PlaceOut} */ r) => {
+        const went = (/** @type {{ orderId?: string } | null | undefined} */ r) => {
           this._tellSent(r, order, known);
           if (!r || !r.orderId) return;
           this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: plan.want, held: plan.held }]);
@@ -2794,22 +2862,22 @@ class TradingService {
   }
 
   /** Emergency: optionally cancel every pending order, then exit every open position at market. */
-  async exitAll(/** @type {{ confirm: string, cancelOpen: boolean, clientRef: string }} */ input, /** @type {string} */ by) {
+  async exitAll(/** @type {{ confirm?: string, cancelOpen?: boolean, clientRef?: string }} */ input, /** @type {string} */ by) {
     this._requireOn();
     if (!input || input.confirm !== "EXIT ALL") throw new TradingError('Type EXIT ALL to confirm.', "unconfirmed");
     return this._once(input.clientRef, async () => {
-      /** @type {OnceResult[]} */ const results = [];
+      /** @type {ExitLine[]} */ const results = [];
       if (input.cancelOpen) {
         // a stop-loss that protects an open position is left to that position's own exit below: withdrawn here, it was lost for good
         // when Zerodha then refused the exit (28 Dec 2026, audit L2)
         const open = new Map((await this._heldNow()).net.filter((x) => x.quantity !== 0).map((x) => [`${x.exchange}:${x.symbol}:${x.product}`, x.quantity]));
-        const guards = (o) => {
+        const guards = (/** @type {KiteOrder} */ o) => {
           const q = open.get(`${o.exchange}:${o.symbol}:${o.product}`) || 0;
           return this._isStop(o) && ((q > 0 && o.side === "SELL") || (q < 0 && o.side === "BUY"));
         };
         // 1 Jan 2027: an order book that could not be read stopped "Exit all" before the first exit. The positions are closed all the same;
         // each exit looks at the book again for itself
-        const book = await this.orders().catch((err) => {
+        /** @type {KiteOrder[]} */ const book = await this.orders().catch((err) => {
           results.push({ kind: "cancel", symbol: "", ok: false, error: `The waiting orders could not be read (${err && err.message ? err.message : err}): look in Kite for any that are left.` });
           return (err && Array.isArray(err.known) && err.known) || [];
         });
@@ -2828,7 +2896,7 @@ class TradingService {
         // closing the position, so nothing was sent for it (audit L12)
         for (const ms of asked.size ? this._confirmWaits : []) {
           if (ms) await sleep(ms);
-          const left = (await this.orders().catch(() => [])).filter((/** @type {CopyRow} */ o) => asked.has(String(o.id)) && MAY_FILL.has(o.status));
+          const left = (await this.orders().catch(() => [])).filter((/** @type {KiteOrder} */ o) => asked.has(String(o.id)) && MAY_FILL.has(o.status));
           if (!left.length) break;
         }
       }
@@ -2849,7 +2917,7 @@ class TradingService {
             if (err && err.code === "no_position") return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: 0, side, ok: true, waiting: true, note: "just closed by an earlier exit or its stop-loss" });
             return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: Math.abs(p.quantity), ok: false, error: err && err.message ? err.message : String(err) });
           }
-          let changed = [];
+          /** @type {Withdrawn[]} */ let changed = [];
           try {
             if (plan.stopsQty > plan.remaining) ({ plan, changed } = await this._clearStops(by, ctx, plan));
           } catch (err) {
@@ -2860,7 +2928,7 @@ class TradingService {
           try {
             const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side, type: "MARKET", quantity: qty });
             const known = { at: this.now(), last: this._lastNow(order) };
-            const went = (/** @type {PlaceOut} */ r) => {
+            const went = (/** @type {{ orderId?: string } | null | undefined} */ r) => {
               this._tellSent(r, order, known);
               if (!r || !r.orderId) return;
               this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
@@ -2902,9 +2970,9 @@ class TradingService {
     return this._sweepRun;
   }
 
-  /** @returns {Promise<{ cut: Shape5[], failed: unknown[], skipped: string }>} */
+  /** @returns {Promise<Swept>} */
   async _sweep(/** @type {string} */ by) {
-    /** @type {{ cut: Shape5[], failed: unknown[], skipped: string }} */ const out = { cut: [], failed: [], skipped: "" };
+    /** @type {Swept} */ const out = { cut: [], failed: [], skipped: "" };
     // turned off by the schedule (3:15 PM), what this server itself still has at the exchange is looked after until it is over
     if (!this._state().enabled && !(this._state().changedBy === AUTO_BY && this._looksAfter())) return { ...out, skipped: "the Trading switch is OFF" };
     if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return { ...out, skipped: "another DrishtiAI server holds the trading lease" };
@@ -2925,19 +2993,19 @@ class TradingService {
     }
     const had = this._closers.size;
     for (const [id, c] of this._closers) {
-      const o = book.find((/** @type {CopyRow} */ x) => String(x.id) === id);
+      const o = book.find((/** @type {KiteOrder} */ x) => String(x.id) === id);
       // one sent while this book was being read is not in it yet: it is kept, not forgotten (28 Dec 2026, audit L10)
       if (o ? !MAY_FILL.has(o.status) : this.now() - c.at > 10000) this._closers.delete(id);
     }
     if (this._closers.size !== had) this._keepFollowing();
     // an entry whose fill was never heard here (a restart, a dropped stream): the order book says it
     for (const id of [...this._opened.keys()]) {
-      const o = book.find((/** @type {ListRow} */ x) => String(x.id) === id);
+      const o = book.find((/** @type {KiteOrder} */ x) => String(x.id) === id);
       if (o) this._tellOpened({ id, status: o.status, filled: Number(o.filled) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average) || 0 });
     }
     // a stop placed here that was refused while nobody was listening
     for (const id of [...this._autoStops.keys()]) {
-      const o = book.find((/** @type {ListRow} */ x) => String(x.id) === id);
+      const o = book.find((/** @type {KiteOrder} */ x) => String(x.id) === id);
       if (o && o.status === "REJECTED") this._stopRejected({ id, status: o.status, message: o.message || "" });
       else if (o && !MAY_FILL.has(o.status)) this._autoStops.delete(id);
     }
@@ -2984,7 +3052,7 @@ class TradingService {
         }
       });
     }
-    if (out.cut.length) this.log.warn(`[trading] closing rule: ${out.cut.map((/** @type {Shape5} */ c) => `${c.symbol} ${c.kind === "cancel" ? "cancelled" : `cut to ${c.quantity}`} ${c.id}`).join("; ")}`);
+    if (out.cut.length) this.log.warn(`[trading] closing rule: ${out.cut.map((/** @type {Cut} */ c) => `${c.symbol} ${c.kind === "cancel" ? "cancelled" : `cut to ${c.quantity}`} ${c.id}`).join("; ")}`);
     if (out.failed.length) this.log.error(`[trading] closing rule: could not withdraw ${out.failed.map((f) => `${f.symbol} ${f.id} (${f.error})`).join("; ")} — check Kite`);
     return out;
   }
@@ -2995,10 +3063,10 @@ class TradingService {
   }
 
   /** Closing orders whose answer never came back, found in the order book: from here on they are withdrawn like the others. */
-  _findLostStops(/** @type {CopyRow[]} */ book) {
+  _findLostStops(/** @type {KiteOrder[]} */ book) {
     if (!this._lostStops.length) return;
     this._lostStops = this._lostStops.filter((x) => {
-      const o = book.find((b) => !this._sentIds.has(String(b.id)) && !this._closers.has(String(b.id)) && b.tag === x.tag && `${b.exchange}:${b.symbol}:${b.product}` === x.key && b.side === x.side && b.quantity === x.quantity && !(istMs(b.placedAt) < x.at - 15000));
+      const o = book.find((b) => !this._sentIds.has(String(b.id)) && !this._closers.has(String(b.id)) && b.tag === x.tag && `${b.exchange}:${b.symbol}:${b.product}` === x.key && b.side === x.side && b.quantity === x.quantity && !(istMs(String(b.placedAt)) < x.at - 15000));
       if (!o) return this.now() - x.at < REF_MS; // looked for as long as a lost answer is remembered
       this._sentIds.add(String(o.id));
       if (MAY_FILL.has(o.status)) this._closer(o.id, { key: x.key, side: x.side });
@@ -3013,9 +3081,9 @@ class TradingService {
    * after the answer was given up: it never arrived, and that is said, with the stop-loss withdrawn for an exit put back. It is looked
    * for a while longer all the same.
    */
-  async _findLostSent(/** @type {CopyRow[]} */ book, /** @type {number} */ readAt) {
+  async _findLostSent(/** @type {KiteOrder[]} */ book, /** @type {number} */ readAt) {
     for (const x of [...this._lostSent]) {
-      const o = book.find((b) => !this._sentIds.has(String(b.id)) && b.tag === x.tag && b.exchange === x.exchange && b.symbol === x.symbol && b.product === x.product && b.side === x.side && b.quantity === x.quantity && !(istMs(b.placedAt) < x.at - 15000));
+      const o = book.find((b) => !this._sentIds.has(String(b.id)) && b.tag === x.tag && b.exchange === x.exchange && b.symbol === x.symbol && b.product === x.product && b.side === x.side && b.quantity === x.quantity && !(istMs(String(b.placedAt)) < x.at - 15000));
       const drop = () => (this._lostSent = this._lostSent.filter((y) => y !== x));
       try {
         if (o) {
@@ -3036,7 +3104,7 @@ class TradingService {
   }
 
   /** An exit whose answer was lost: see _findLostSent. */
-  _lostExit(/** @type {TradingError} */ err, /** @type {FormOut} */ order, /** @type {Ctx} */ ctx, /** @type {LostExitArgs} */ { at, by, changed, went }) {
+  _lostExit(/** @type {Caught} */ err, /** @type {FormOut} */ order, /** @type {Ctx} */ ctx, /** @type {LostExit} */ { at, by, changed, went }) {
     if (!err || !err.uncertain) return;
     this._lostSent.push({
       at,
@@ -3047,7 +3115,7 @@ class TradingService {
       side: order.side,
       quantity: order.quantity,
       tag: order.form.tag,
-      found: async (/** @type {ListRow} */ o) => went({ orderId: String(o.id) }),
+      found: async (/** @type {KiteOrder} */ o) => went({ orderId: String(o.id) }),
       gone: async () => {
         if (changed.length) return this._settleBack({ by, ctx, changed }, { id: "", status: "GONE", message: "" });
         return this.notice({ level: "warn", symbol: ctx.symbol, title: `${ctx.symbol}: the exit never reached Zerodha`, text: `The answer to ${order.side} ${order.quantity} was lost, and the order book does not show it. If the position is still open, press the exit again.` });
@@ -3130,7 +3198,7 @@ class TradingService {
     this._requireOn();
     if (!input || input.confirm !== true) throw new TradingError("The GTT was not confirmed.", "unconfirmed");
     const g = await this._gttForm(input);
-    return this._once(input.clientRef, () => this._send(by, "gtt place", { tradingsymbol: g.symbol, transaction_type: g.side, quantity: g.quantity, ...g }, () => this._client().placeGtt(g)));
+    return this._once(input.clientRef, () => this._send(by, "gtt place", { tradingsymbol: g.symbol, transaction_type: g.side, ...g }, () => this._client().placeGtt(g)));
   }
 
   async modifyGtt(/** @type {number} */ id, /** @type {Input} */ input, /** @type {string} */ by) {
@@ -3138,10 +3206,10 @@ class TradingService {
     if (!(Number.isInteger(Number(id)) && Number(id) > 0)) throw new TradingError("That is not a GTT id.");
     if (!input || input.confirm !== true) throw new TradingError("The change was not confirmed.", "unconfirmed");
     const g = await this._gttForm(input);
-    return this._once(input.clientRef, () => this._send(by, "gtt modify", { id: Number(id), tradingsymbol: g.symbol, transaction_type: g.side, quantity: g.quantity, ...g }, () => this._client().modifyGtt(Number(id), g)));
+    return this._once(input.clientRef, () => this._send(by, "gtt modify", { id: Number(id), tradingsymbol: g.symbol, transaction_type: g.side, ...g }, () => this._client().modifyGtt(Number(id), g)));
   }
 
-  async deleteGtt(/** @type {number} */ id, /** @type {{ clientRef: string }} */ input, /** @type {string} */ by) {
+  async deleteGtt(/** @type {number} */ id, /** @type {{ clientRef?: string } | undefined} */ input, /** @type {string} */ by) {
     this._requireOn();
     if (!(Number.isInteger(Number(id)) && Number(id) > 0)) throw new TradingError("That is not a GTT id.");
     return this._once((input && input.clientRef) || "", () => this._send(by, "gtt delete", { id: Number(id) }, () => this._client().deleteGtt(Number(id))));
@@ -3149,8 +3217,8 @@ class TradingService {
 
   /* ------------------------------------------------------- live updates */
 
-  stream(/** @type {(ev: { type: string, status?: StatusOut, update?: object }) => boolean | undefined} */ send) {
-    const fn = (/** @type {Payload} */ u) => send({ type: "order", update: u });
+  stream(/** @type {(ev: { type: string, status?: StatusOut, update?: Update }) => unknown} */ send) {
+    const fn = (/** @type {Update} */ u) => send({ type: "order", update: u });
     this._listeners.add(fn);
     send({ type: "hello", status: this.status() });
     return () => this._listeners.delete(fn);
@@ -3161,81 +3229,82 @@ module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, is
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs2 */
-/** @typedef {InstanceType<typeof import("../market/kite").KiteError>} KiteError2 */
 /** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
 /** @typedef {InstanceType<typeof import("../store").Store>} Store */
 /** @typedef {InstanceType<typeof import("./broker").KiteBroker>} KiteBroker2 */
-/** @typedef {import("../chattrade/validate").MisPosition} MisPosition */
 /** @typedef {import("../types/http").Log} Log */
-/** @typedef {import("./broker").PlaceOut} PlaceOut */
-/** @typedef {import("./discipline").CleanDisciplineOut} CleanDisciplineOut */
-/** @typedef {import("./livebook").PricedRow} PricedRow */
+/** @typedef {import("../types/trading").Position} Position */
+/** @typedef {import("../types/trading").Positions} Positions */
+/** @typedef {import("../types/trading").Order} KiteOrder */
+/** @typedef {import("../types/trading").Trade} KiteTrade */
 /** @typedef {import("./lossshield").CleanOut} CleanOut */
 /** @typedef {import("./lossshield").StandingBreach} StandingBreach */
-/** @typedef {import("./readcache").CopyNetRow} CopyNetRow */
-/** @typedef {import("./readcache").CopyOut} CopyOut */
-/** @typedef {import("./readcache").CopyRow} CopyRow */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_stopHint"]>>>} StopHintOut */
-/** @typedef {NonNullable<ReturnType<TradingService["_shieldLockNow"]>>} ShieldLockNowOut */
-/** @typedef {NonNullable<ReturnType<TradingService["status"]>>} StatusOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<TradingService["status"]>>["limits"]> & { at: string, id: string, status: string, symbol?: string, side?: string, filled: number, quantity: number, average: number, message?: string, exchange?: string, product?: string, seq?: number }} StatusLimits */
-/** @typedef {{ orderId?: string, exchange: string, symbol: string, side: string, product: string, quantity: number, of?: number, stop: number | StopHintOut | null, from?: string, named: boolean, auto?: boolean }} Entry */
-/** @typedef {NonNullable<NonNullable<ReturnType<TradingService["status"]>>["updates"]>[number] & { level?: string, title?: string, text?: string, kind?: string, entry?: Entry, placed?: { orderId: string, entryId: string, quantity: number } }} StatusUpdate */
-/** @typedef {NonNullable<ReturnType<TradingService["_shieldLimits"]>>} ShieldLimitsOut */
-/** @typedef {NonNullable<ReturnType<TradingService["autoSwitch"]>>} AutoSwitchOut */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["shieldFit"]>>>} ShieldFitOut */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["riskStatus"]>>>} RiskStatusOut */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradingService["_once"]>>>["results"]>[number]} OnceResult */
-/** @typedef {NonNullable<NonNullable<ReturnType<TradingService["_form"]>>["form"]>} FormForm */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_gttForm"]>>>} GttFormOut */
-/** @typedef {NonNullable<ReturnType<TradingService["_putDay"]>>} PutDayOut */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["shieldStatus"]>>>} ShieldStatusOut */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_openRisk"]>>>} OpenRiskOut */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_alike"]>>>} AlikeOut */
-/** @typedef {{ id?: string, parentId?: null, exchangeId?: null, status?: string, message?: string, variety?: string, exchange?: string, symbol?: string, token?: number, side?: string, type?: string, product?: string, validity?: string, quantity: number, pending?: number, filled?: number, cancelled?: number, price?: number | null, trigger: number | null, average?: number, tag?: string, placedAt: string | null, exchangeAt?: null, placedBy?: string, o: ListRow, kind?: string, form?: Order }} ListRow */
-/** @typedef {{ variety?: string, exchange?: string, tradingsymbol?: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string | number, validity?: string, tag?: string, price?: string | number, market_protection?: string, id?: string | number, iceberg_legs?: string, iceberg_quantity?: string, trigger_price?: string | number, why?: string, symbol?: string, side?: string, trigger?: number, last?: number }} Order */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradingService["_picture"]>>>["book"]>[number]} PictureBookRow */
-/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
-/** @typedef {{ dir: string, store: Store, market: MarketService, fetchImpl?: (url: string, init?: Init) => Promise<FetchImpl>, now?: () => number, log?: Log, gapMs?: number, docs: FileDocs2 }} ConstructorArgs */
-/** @typedef {{ peak: number, peakAt: number, pnl: number, at: number, base: number, pledge?: number, choices?: Choice[] }} Change */
+/** @typedef {import("./lossshield").Lock} Lock */
+/** What was thrown, whoever threw it. @typedef {Error & { code?: string, status?: number, type?: string, uncertain?: boolean, busy?: boolean, tokenExpired?: boolean, cause?: any }} Caught */
+
+/* What is kept of trading in the site's store */
+/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, autoSwitch?: { enabled?: boolean, on?: string, off?: string }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
+/** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop> }} Following */
+/** One day's best and what was kept of it. @typedef {{ day: string, peak: number, peakAt: number | null, pnl: number, at: number, base?: number | null, pledge?: number, choices?: Choice[] }} DayBest */
 /** @typedef {{ at: string, choice: string, pnl: number, pledge?: number }} Choice */
-/** @typedef {{ enabled: boolean, available: boolean, day: string, base: number, target: number, stop: number, pnl: number, peak: number, trough: number, floor: number | null, collectFrom: number, peakAt: number | null, path: number[][], protectFrom: number, protecting: boolean, gaveBackPct: number, progressPct: number, open: number, state: string, level: string, title: string, text: string, action: string, positions: (PricedRow | MisPosition)[], events: EventT[], config: CleanDisciplineOut }} Standing */
-/** @typedef {{ id: string, at: string, repeat: boolean, kind: string, level: string, title: string, text: string }} EventT */
-/** @typedef {{ day: string, base: number, peak: number, trough: number, pos: Record<string, { peak: number, at: string }>, events: EventT[], last: { collect?: string }, baseAt: number, path: number[][], peakAt?: number }} Day2 */
-/** @typedef {NonNullable<ReturnType<TradingService["_form"]>>} FormOut */
-/** @typedef {{ stop: number, side: string, at: number, orderId: string, seen: boolean, prev: { stop: number, side: string, at: number } | null }} Stop */
-/** @typedef {{ exchange?: string, symbol?: string, side?: string, type?: string, product?: string, quantity?: number, price?: number, confirm?: boolean, clientRef?: string, trigger?: number, variety?: string, icebergLegs?: number, refPrice?: number, stop?: number | null, validity?: string, tag?: string, reduceOnly?: boolean, autoStop?: boolean, again?: boolean, protection?: undefined, last?: number }} Input */
-/** @typedef {{ variety?: string, form?: FormForm, quantity: number, price?: number | null, trigger: number | null, side: string, exchange: string, symbol: string, product: string }} Order2 */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradingService["_openRisk"]>>>["legs"]>[number]} OpenRiskLeg */
-/** @typedef {{ ok: boolean, orderId?: string, error?: string, enabled?: boolean, sensitivity?: string, minProfit?: number, approveSecs?: number, snoozeMins?: number, sound?: boolean, net?: number, mode?: string, reasons?: string[], why?: string, filled?: number, average?: number | null, drift?: number, reason?: string, code?: string, gttId?: number }} Result */
-/** @typedef {{ level: string, title: string, text: string, symbol?: string, at?: string, seq?: number, kind?: string, entry?: Entry, placed?: { orderId: string, entryId: string, quantity: number } }} Notice */
-/** @typedef {{ level?: string, title?: string, text?: string, symbol?: string, at?: string, id: string, status: string, side?: string, filled: number, quantity: number, average?: number, message?: string, exchange?: string, product?: string, kind?: string, entry?: Entry, placed?: { orderId: string, entryId: string, quantity: number }, seq?: number }} Payload */
-/** @typedef {{ sensitivity?: string, minProfit?: number, approveSecs?: number, nonsense?: boolean, id: string, symbol?: string, side?: string, quantity: number, limit?: number, floor?: number | null, band?: number, seen?: number, worst?: number, reused?: string | null, now?: number, enabled?: boolean }} Input2 */
-/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, side?: string, type?: string, variety?: string }} NetRow */
-/** @typedef {{ from: string | null, to: number, period: Period, symbol: string, side: string, kind: string, setup: string }} Filters */
-/** @typedef {{ id: string, label: string, fromDay: string | null, toDay: string }} Period */
-/** @typedef {{ exchange: string, symbol: string, token?: number, product: string, quantity: number, overnight: number, multiplier: number, average: number, last: number, close: number, pnl: number, m2m: number, realised: number, unrealised: number, buyQty: number, buyPrice: number, buyValue: number, sellQty: number, sellPrice: number, sellValue: number, dayBuyQty: number, daySellQty: number, soldHolding?: number }} Shape */
-/** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, named: boolean, stop: { price: number, from: string }, auto: boolean, by?: string, at: number, want?: number, sent?: number, told?: number, done?: number }} Shape2 */
-/** @typedef {{ order: NetRow, margin: number | null, charges: Charges | null, available: number | null, enough: boolean | null, value: number | null, reduces: boolean, checks: { id: string, ok: boolean, text: string }[], leverage?: number, shield?: { ok: boolean, code: string, risk: Risk | null }, ok?: boolean, marginNote?: string, nudges?: { level: string, text: string }[], stopHint?: StopHintOut }} Out */
-/** @typedef {{ total: number, brokerage: number, tax: number, taxType: string, exchange: number, sebi: number, stampDuty: number, gst: number }} Charges */
-/** @typedef {{ loss: number, distance: number, named: boolean, allowed: number, maxQty: number }} Risk */
-/** @typedef {{ price: string, quantity: string, order_type: string, trigger_price?: string }} Form */
-/** @typedef {{ orderId?: string, variety?: string, side?: string, quantity?: number, targetsWithdrawn?: string[], stopsWithdrawn?: string[], bare?: NoteOpenedOut, lostAnswer?: boolean, results?: Result3[], ok?: boolean, repeated?: boolean, gttId?: number, simulated?: boolean }} Result2 */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_noteOpened"]>>>} NoteOpenedOut */
-/** @typedef {{ kind: string, symbol: string, product?: string, quantity?: number, side?: string, orderId?: string, ok: boolean, stopsWithdrawn?: string[], waiting?: boolean, note?: string, error?: string }} Result3 */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_picture"]>>>} PictureOut */
-/** @typedef {{ exchange: string, symbol: string, product: string, key: string, asked: number | null, market?: boolean, away?: Set<string> }} Ctx */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<TradingService["_picture"]>>>["row"]>} PictureRow */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_exitPlan"]>>>} ExitPlanOut */
-/** @typedef {{ by: string, ctx: Ctx, changed: ({ o: CopyRow | PictureBookRow, kind: string, quantity: number })[] }} Back */
-/** @typedef {{ by: string, ctx: Ctx, changed: { o: CopyRow, kind: string, quantity: number }[], at: number }} Shape3 */
-/** @typedef {{ id: string, ok: boolean, orderId?: string, why?: string }} Shape4 */
-/** @typedef {{ id: string, symbol: string, kind: string, why: string }} Shape5 */
-/** @typedef {{ at: number, by: string, changed: ({ o: CopyRow | PictureBookRow, kind: string, quantity: number })[], went: (r: PlaceOut) => void }} LostExitArgs */
-/** @typedef {{ at: number, orderId: string, quantity: number, held: number }} ExitsSentRow */
-/** @typedef {{ at: number, exchange: string, symbol: string, product: string, side: string, quantity: number, since: number, tag: string, found: (o: ListRow) => Promise<void>, gone: () => Promise<unknown>, told?: boolean }} LostSentRow */
+/** The stop named with an entry. @typedef {{ stop: number, side: string, at: number, orderId: string, seen: boolean, prev: { stop: number, side: string, at: number } | null }} NamedStop */
+
+/* What comes in */
+/** What a page or another part of the desk sends for an order; every field is read and checked (_form). The marks are symbols no page can send. @typedef {{ exchange?: string, symbol?: string, side?: string, type?: string, product?: string, quantity?: number | string | null, price?: number | string | null, confirm?: boolean, clientRef?: string, trigger?: number | string | null, variety?: string, icebergLegs?: number | string, refPrice?: number | string | null, stop?: number | string | null, validity?: string, tag?: string, reduceOnly?: boolean, autoStop?: boolean, again?: boolean, protection?: number | string | null, last?: number | string | null, [mark: symbol]: boolean | undefined }} Input */
+/** @typedef {{ dir: string, store: Store, market: MarketService, fetchImpl?: (url: string, init?: any) => Promise<import("../market/kite").Res>, now?: () => number, log?: Log, gapMs?: number, docs?: FileDocs2 }} ConstructorArgs */
+
+/* An order on its way */
+/** Kite's own form of an order: all text. @typedef {{ exchange?: string, tradingsymbol?: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string, validity?: string, tag?: string, price?: string, trigger_price?: string, market_protection?: string, iceberg_legs?: string, iceberg_quantity?: string }} KiteForm */
+/** What one order is, as far as its size and its price go. @typedef {{ exchange: string, symbol: string, product: string, side: string, quantity: number, price?: number | null, trigger?: number | null }} Sized */
+/** An order to be weighed: a checked one, or one worked out. @typedef {Sized & { variety?: string, form: KiteForm }} Weighed */
+/** A checked order. @typedef {Sized & { variety: string, form: KiteForm, price: number | null, trigger: number | null }} FormOut */
+/** @typedef {{ step: number, moved: { field: string, from: number, to: number }[] }} Stepped */
+/** What the answer to an order says. @typedef {{ orderId: string, variety?: string, side?: string, quantity?: number, stepped?: Stepped, bare?: { stop: StopHintOut | null }, stopsWithdrawn?: string[], targetsWithdrawn?: string[], repeated?: boolean, lostAnswer?: boolean }} OrderAnswer */
+/** What the feedback on real fills is told of a sent order. @typedef {{ id: string, at: number, exchange: string, symbol: string, side: string, product: string, type?: string, qty: number, limit: number | null, trigger: number | null, last: number | null, shown: number | null, opens?: boolean, mixed?: boolean }} Sent */
+/** What the Risk Guardian is asked before an entry. @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, type?: string, price?: number | null, trigger?: number | null, refPrice?: number | null }} PreTrade */
+/** @typedef {{ at: number, exchange: string, symbol: string, product: string, side: string, quantity: number, orderId?: string }} Lost */
+/** @typedef {Lost & { since: number, tag?: string, found: (o: KiteOrder) => Promise<unknown>, gone: () => Promise<unknown>, told?: boolean }} LostSent */
+/** @typedef {{ at: number, key: string, side: string, quantity: number, tag?: string, placed?: { entryId: string, quantity: number, price: number } }} LostStop */
+
+/* An open entry and its stop */
+/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_stopHint"]>>>} StopHintOut */
+/** An intraday entry whose stop is not at the exchange yet. @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, named: boolean, stop: StopHintOut | null, auto?: boolean, amo?: boolean, by?: string, at?: number, want?: number, sent?: number, told?: number, done?: number }} Opened */
+/** The same as a page is told of it. @typedef {{ orderId?: string, exchange: string, symbol: string, side: string, product: string, quantity: number, of?: number, stop: number | null, from?: string, named: boolean, auto?: boolean }} Entry */
 /** @typedef {{ entry: Entry, more: number, symbol: string, at: number }} AutoStop */
-/** @typedef {NonNullable<Awaited<ReturnType<TradingService["_once"]>>> & { simulated?: boolean }} OnceOut */
-/** @typedef {{ on: boolean, tradeCap: number | null, lock: Lock | null, stop: number | null, stopSide: string | null }} ShieldForResult */
-/** @typedef {{ kind?: string, day?: string, week?: string, reason?: string, at: string | number, net?: number, level?: number }} Lock */
+
+/* An exit */
+/** A waiting order taken away (or cut) for an exit, as it was. @typedef {{ o: KiteOrder, kind: string, quantity: number }} Withdrawn */
+/** @typedef {{ exchange: string, symbol: string, product: string, key: string, asked: number | null, market?: boolean, away?: Set<string> }} Ctx */
+/** @typedef {Awaited<ReturnType<TradingService["_picture"]>>} PictureOut */
+/** @typedef {Awaited<ReturnType<TradingService["_exitPlan"]>>} ExitPlanOut */
+/** @typedef {{ by: string, ctx: Ctx, changed: Withdrawn[] }} Back */
+/** @typedef {Back & { at: number }} ExitBack */
+/** @typedef {{ at: number, by: string, changed: Withdrawn[], went: (r: { orderId?: string }) => unknown }} LostExit */
+/** @typedef {{ at: number, orderId: string, quantity: number, held: number }} ExitSent */
+/** @typedef {{ id: string, ok: boolean, orderId?: string, why?: string }} PutBack */
+/** @typedef {{ id: string, symbol: string, kind: string, quantity?: number, why: string }} Cut */
+/** @typedef {{ cut: Cut[], failed: { id: string, symbol: string, error: string }[], skipped: string }} Swept */
+/** One line of "Exit all". @typedef {{ kind: string, symbol: string, product?: string, quantity?: number, side?: string, orderId?: string, ok: boolean, stopsWithdrawn?: string[], targetsWithdrawn?: string[], waiting?: boolean | number, note?: string, error?: string }} ExitLine */
+
+/* What the pages are told */
+/** An order update from Zerodha's stream. @typedef {{ at?: string, id: string, status: string, symbol?: string, side?: string, filled?: number, quantity?: number, average?: number, message?: string, exchange?: string, product?: string, seq?: number }} Update */
+/** @typedef {{ level?: string, title?: string, text?: string, symbol?: string, at?: string, seq?: number, kind?: string, entry?: Entry, placed?: { orderId: string, entryId: string, quantity: number } }} Notice */
+/** @typedef {{ type: string, notice?: Notice, status?: StatusOut }} PushEvent */
+/** @typedef {{ id: string, ok: boolean | null, text: string }} Check */
+/** The check before an order is sent. @typedef {{ order: { exchange: string, symbol: string, side: string, product: string, type?: string, quantity: number, variety?: string }, margin: number | null, charges: import("./broker").ChargesParts & { total: number } | null, available: number | null, enough: boolean | null, value: number | null, reduces: boolean, checks: Check[], leverage?: number | null, shield?: { ok: boolean, code: string, risk: import("./lossshield").Risk | null }, ok?: boolean, marginNote?: string, nudges?: { level: string, text: string }[], stopHint?: StopHintOut | null }} Out */
+/** @typedef {{ on: false } | { on: true, tradeCap: number | null, lock: Lock | null, stop: number | null, stopSide: string | null }} ShieldForResult */
+/** @typedef {ReturnType<TradingService["status"]>} StatusOut */
+/** @typedef {ReturnType<TradingService["autoSwitch"]>} AutoSwitchOut */
+/** @typedef {ReturnType<TradingService["_shieldLimits"]>} ShieldLimitsOut */
+/** @typedef {ReturnType<TradingService["_shieldLockNow"]>} ShieldLockNowOut */
+/** @typedef {Awaited<ReturnType<TradingService["shieldFit"]>>} ShieldFitOut */
+/** @typedef {Awaited<ReturnType<TradingService["riskStatus"]>>} RiskStatusOut */
+/** @typedef {Awaited<ReturnType<TradingService["_openRisk"]>>} OpenRiskOut */
+/** @typedef {Record<string, number | null>} AlikeOut */
+/** @typedef {Awaited<ReturnType<TradingService["_gttForm"]>>} GttFormOut */
+/** @typedef {ReturnType<TradingService["_putDay"]>} PutDayOut */
+/** @typedef {KiteForm} FormForm */
+/** @typedef {ExitLine} OnceResult */
+/** @typedef {Update} StatusLimits */
+/** @typedef {Update} StatusUpdate */
+/** @typedef {{ at: string, errors: Record<string, string>, funds?: import("../types/trading").Funds | null, positions?: Positions | null, holdings?: import("../types/trading").Holding[] | null, orders?: KiteOrder[] | null, trades?: KiteTrade[] | null, status?: StatusOut, squareOff?: ReturnType<TradingService["_squareOffs"]>, charges?: ReturnType<typeof dayCharges> | null }} Summary */

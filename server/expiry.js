@@ -48,6 +48,7 @@ class ExpiryCalendar {
     this._rec = null;
     this._rev = 0;
     this._busy = null;
+    /** @type {{ today: string, rev: number, v: View } | null} */
     this._view = null;
   }
 
@@ -74,7 +75,7 @@ class ExpiryCalendar {
     const ctl = typeof AbortController === "function" ? new AbortController() : null;
     const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
     try {
-      const res = await this.fetch(`${this.base}/${file}`, { method: "GET", headers: { Accept: "text/csv" }, signal: ctl ? ctl.signal : undefined });
+      const res = await /** @type {Fetch} */ (this.fetch)(`${this.base}/${file}`, { method: "GET", headers: { Accept: "text/csv" }, signal: ctl ? ctl.signal : undefined });
       if (!res || !res.ok) throw new Error(`the list of ${file} contracts answered HTTP ${res ? res.status : "nothing"}`);
       const parsed = X.parseList(await res.text());
       if (!parsed) throw new Error(`the list of ${file} contracts was not in the expected form`);
@@ -133,7 +134,7 @@ class ExpiryCalendar {
       }
       // the weekday itself: read from the list, so a change of rule shows as one
       if (b.fromList) {
-        if (r.weekday[ex] !== undefined && r.weekday[ex] !== b.dow) found.push({ at: iso(this.now()), exchange: ex, kind: "weekday", was: X.DOW[r.weekday[ex]], now: X.DOW[b.dow], text: `${ex} expiries moved from ${X.DOW[r.weekday[ex]]} to ${X.DOW[b.dow]}: every date below follows the exchange's new day.` });
+        if (r.weekday[ex] !== undefined && r.weekday[ex] !== b.dow) found.push({ at: iso(this.now()), exchange: ex, kind: "weekday", was: X.DOW[r.weekday[ex]], now: X.DOW[/** @type {number} */ (b.dow)], text: `${ex} expiries moved from ${X.DOW[r.weekday[ex]]} to ${X.DOW[/** @type {number} */ (b.dow)]}: every date below follows the exchange's new day.` });
         r.weekday[ex] = b.dow;
       }
       for (const key of Object.keys(seen)) if (key < `${Number(today.slice(0, 4)) - 1}-01-01`) delete seen[key];
@@ -226,6 +227,7 @@ class ExpiryCalendar {
     // with no read due, a new day still moves "today": yesterday's expiry becomes a passed one
     const today = istDate(now);
     if (this._day !== today) {
+      /** @type {string} */
       this._day = today;
       this._rev += 1;
       this._view = null;
@@ -253,5 +255,10 @@ module.exports = { ExpiryCalendar, NAME, BASE };
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ isTradingDay: (date: string) => boolean, holidayName: (date: string) => string, known: (date: string) => boolean }} Cal */
-/** @typedef {{ docs: FileDocs, cal: Cal, fetchImpl?: ((url: string, init: { method: string, headers: Record<string, string>, signal: AbortSignal }) => Promise<{ ok: boolean, status: number, text: Function }>) | null, now?: () => number, log?: Log, base?: string }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, cal: Cal, fetchImpl?: Fetch | null, now?: () => number, log?: Log, base?: string }} ConstructorArgs */
 /** @typedef {{ at: string, exchange: string, kind: string, nominal?: string, was: string, now: string, text: string }} FoundRow */
+/** @typedef {(url: string, init: { method: string, headers: Record<string, string>, signal?: AbortSignal }) => Promise<{ ok: boolean, status: number, text: Function }>} Fetch */
+/** @typedef {import("./market/expiry").Row & { daysLeft: number }} ViewRow */
+/** @typedef {{ id: string, main: string, weekday: string, fromList: boolean, listedTo: string | null, next: ViewRow | null, nextMonthly: ViewRow | null, rows: ViewRow[] }} ViewExchange */
+/** @typedef {{ name: string, url: string, on: boolean, checkedAt: string | null, triedAt: string | null, error: string, busy: boolean }} ViewSource */
+/** @typedef {{ today: string, from: string, until: string, nextYear: boolean, source: ViewSource, exchanges: ViewExchange[], ahead: object[], changes: FoundRow[], holidaysKnown: boolean, note: string, rule: string }} View */

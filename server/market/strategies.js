@@ -51,7 +51,7 @@ function buildContext(/** @type {DayBar[]} */ candles) {
     stLine: st.line,
     stDir: st.dir,
     obv: I.obv(candles),
-    volAvg20: I.sma(vols, 20),
+    volAvg20: I.sma(/** @type {number[]} */ (vols), 20),
     hh20: I.highest(highs, 20),
     ll20: I.lowest(lows, 20),
     hh55: I.highest(highs, 55),
@@ -61,7 +61,7 @@ function buildContext(/** @type {DayBar[]} */ candles) {
   };
 }
 
-const f2 = (/** @type {number} */ x) => (num(x) ? x.toFixed(2) : "—");
+const f2 = (/** @type {unknown} */ x) => (num(x) ? x.toFixed(2) : "—");
 const cond = (/** @type {string} */ label, /** @type {boolean} */ ok, /** @type {string} */ detail = "") => ({ label, ok: Boolean(ok), detail });
 
 /**
@@ -112,7 +112,7 @@ const STRATEGIES = [
       const va = ctx.volAvg20[i - 1];
       return [
         cond("Close above the highest high of the previous 55 bars", num(prevHigh) && c.c > prevHigh, `close ${f2(c.c)} vs ${f2(prevHigh)}`),
-        cond("Volume at least 1.5× its 20-day average", num(va) && va > 0 && c.v >= 1.5 * va, num(va) && va > 0 ? `${(c.v / va).toFixed(2)}× average` : ""),
+        cond("Volume at least 1.5× its 20-day average", num(va) && va > 0 && /** @type {number} */ (c.v) >= 1.5 * va, num(va) && va > 0 ? `${(/** @type {number} */ (c.v) / va).toFixed(2)}× average` : ""),
         cond("Price above the 200 EMA", num(ctx.ema200[i]) && c.c > ctx.ema200[i], `200 EMA ${f2(ctx.ema200[i])}`),
         cond("Closed in the top half of the day's range", c.h > c.l && (c.c - c.l) / (c.h - c.l) >= 0.5, ""),
       ];
@@ -120,7 +120,7 @@ const STRATEGIES = [
     stop(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       return ctx.candles[i].c - 2 * ctx.atr14[i];
     },
-    exit(/** @type {unknown} */ ctx, /** @type {number} */ i) {
+    exit(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
       const prevLow = ctx.ll20[i - 1];
       return num(prevLow) && ctx.candles[i].c < prevLow ? "Closed below the 20-day low" : null;
     },
@@ -229,7 +229,7 @@ const STRATEGIES = [
       return [
         cond("Bands were at a ~6-month narrow within the last 5 bars", squeezed, `width ${num(ctx.bb.width[i]) ? (ctx.bb.width[i] * 100).toFixed(1) + "%" : "—"}`),
         cond("Close above the upper Bollinger Band", num(ctx.bb.upper[i]) && c.c > ctx.bb.upper[i], `upper band ${f2(ctx.bb.upper[i])}`),
-        cond("Volume above its 20-day average", num(va) && c.v > va, num(va) && va > 0 ? `${(c.v / va).toFixed(2)}× average` : ""),
+        cond("Volume above its 20-day average", num(va) && /** @type {number} */ (c.v) > va, num(va) && va > 0 ? `${(/** @type {number} */ (c.v) / va).toFixed(2)}× average` : ""),
         cond("Price above the 50 EMA", num(ctx.ema50[i]) && c.c > ctx.ema50[i], ""),
       ];
     },
@@ -272,19 +272,19 @@ function bearishEvents(/** @type {ContextOut} */ ctx, /** @type {number} */ i) {
     add("Death cross", "the 50 DMA crossed below the 200 DMA today");
   }
   if (ctx.stDir[i] === -1 && ctx.stDir[i - 1] === 1) add("Supertrend flipped bearish", `line now ${f2(ctx.stLine[i])}`);
-  if (num(ctx.macdHist[i]) && num(ctx.macdHist[i - 1]) && ctx.macdHist[i - 1] >= 0 && ctx.macdHist[i] < 0) {
+  if (num(ctx.macdHist[i]) && num(ctx.macdHist[i - 1]) && /** @type {number} */ (ctx.macdHist[i - 1]) >= 0 && /** @type {number} */ (ctx.macdHist[i]) < 0) {
     add("MACD crossed below its signal line", "momentum turned down today");
   }
   const prevLow = ctx.ll20[i - 1];
   const va = ctx.volAvg20[i - 1];
   if (num(prevLow) && c.c < prevLow) {
-    add("20-day low breakdown", `close ${f2(c.c)} below ${f2(prevLow)}${num(va) && va > 0 ? ` on ${(c.v / va).toFixed(2)}× average volume` : ""}`);
+    add("20-day low breakdown", `close ${f2(c.c)} below ${f2(prevLow)}${num(va) && va > 0 ? ` on ${(/** @type {number} */ (c.v) / va).toFixed(2)}× average volume` : ""}`);
   }
   if (num(ctx.rsi14[i]) && num(ctx.rsi14[i - 1]) && ctx.rsi14[i - 1] >= 70 && ctx.rsi14[i] < 70) {
     add("RSI fell out of overbought", `RSI ${f2(ctx.rsi14[i - 1])} → ${f2(ctx.rsi14[i])}`);
   }
-  if (num(va) && va > 0 && c.c < p.c && c.v >= 2 * va && (p.c - c.c) / p.c >= 0.03) {
-    add("Heavy-volume sell-off", `down ${(((p.c - c.c) / p.c) * 100).toFixed(1)}% on ${(c.v / va).toFixed(2)}× average volume`);
+  if (num(va) && va > 0 && c.c < p.c && /** @type {number} */ (c.v) >= 2 * va && (p.c - c.c) / p.c >= 0.03) {
+    add("Heavy-volume sell-off", `down ${(((p.c - c.c) / p.c) * 100).toFixed(1)}% on ${(/** @type {number} */ (c.v) / va).toFixed(2)}× average volume`);
   }
   return out;
 }
@@ -294,4 +294,4 @@ module.exports = { STRATEGIES, WARMUP, buildContext, triggered, bearishEvents, b
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/market").DayBar} DayBar */
 /** @typedef {NonNullable<ReturnType<typeof buildContext>>} ContextOut */
-/** @typedef {{ id: string, exitText?: string, name?: string, style?: string, idea?: string, conditions: (ctx: ContextOut, i: number) => object[], stop: () => number, exit: (ctx: ContextOut, i: number) => string | null, maxHold?: number }} Strategy */
+/** @typedef {{ id: string, exitText?: string, name?: string, style?: string, idea?: string, conditions: (ctx: ContextOut, i: number) => { label: string, ok: boolean, detail: string }[], stop: (ctx: ContextOut, i: number) => number, exit: (ctx: ContextOut, i: number) => string | null, maxHold?: number }} Strategy */

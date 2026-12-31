@@ -40,7 +40,7 @@ function scaleOf(/** @type {Bar[]} */ old, /** @type {Bar[]} */ fresh) {
   /** @type {{ t: number, q: number }[]} */ const pairs = [];
   for (const b of fresh) {
     const c = was.get(b.t);
-    if (c > 0 && b.c > 0) pairs.push({ t: b.t, q: b.c / c });
+    if (/** @type {number} */ (c) > 0 && b.c > 0) pairs.push({ t: b.t, q: b.c / /** @type {number} */ (c) });
   }
   const none = { pairs: pairs.length, ratio: 1, until: 0, unsure: false };
   if (pairs.length < MIN_PAIRS) return none;
@@ -74,14 +74,14 @@ function onScaleOf(/** @type {Bar[]} */ older, /** @type {Bar[]} */ newer) {
  * @param dayClose  async (date) → the exchange's close of that day as Zerodha gives it NOW; asked only when the two share no bars
  * Returns { bars, ratio, again } again: why the stock should be read from the start again, or ""
  */
-async function align(/** @type {Bar[]} */ old, /** @type {Bar[]} */ fresh, /** @type {{ dayClose?: ((date: string) => unknown) | null }} */ { dayClose = null } = {}) {
+async function align(/** @type {Bar[]} */ old, /** @type {Bar[]} */ fresh, /** @type {{ dayClose?: ((date: string) => number | null | undefined | Promise<number | null | undefined>) | null }} */ { dayClose = null } = {}) {
   if (!old.length || !fresh.length) return { bars: old, ratio: 1, again: "" };
   const s = scaleOf(old, fresh);
   if (s.unsure) return { bars: old, ratio: 1, again: "the stored bars and a fresh copy of them differ" };
   if (s.ratio !== 1) return { bars: rescale(old, s.ratio, s.until), ratio: s.ratio, again: "a split, bonus or other adjustment" };
   const last = old[old.length - 1];
   if (s.pairs >= MIN_PAIRS || !dayClose || fresh[0].t <= last.t) return { bars: old, ratio: 1, again: "" };
-  const close = await dayClose(dateOfNo(dayNo(last.t)));
+  const close = /** @type {number} */ (await dayClose(dateOfNo(dayNo(last.t)))); // nothing read fails the test below
   const whole = ((last.t + IST) % DAY) / 60000 >= 15 * 60 + 15; // the stored day reaches its last quarter of an hour
   if (!(close > 0) || Math.abs(close / last.c - 1) <= CLOSE_OFF) return { bars: old, ratio: 1, again: "" };
   if (!whole) return { bars: old, ratio: 1, again: "the stored bars and the daily close differ" };
@@ -161,6 +161,7 @@ function noteOf(/** @type {Prev | null} */ prev, /** @type {Bar[]} */ bars, /** 
   const seen = new Set(((prev && prev.jumps) || []).filter((/** @type {{ date: string, pct: number, read: boolean }} */ j) => j.read).map((/** @type {{ date: string, pct: number, read: boolean }} */ j) => j.date));
   const jumps = jumpsOf(bars).map((/** @type {{ date: string, pct: number }} */ j) => ({ ...j, read: full || seen.has(j.date) }));
   const why = again && !full ? again : jumps.some((/** @type {{ date: string, pct: number, read: boolean }} */ j) => !j.read) ? "a jump over 25% in one night" : full ? "" : (prev && prev.again) || "";
+  /** @type {{ jumps: typeof jumps, again?: string, adjusted?: { on: string, ratio: number }, fullOn?: string }} */
   const out = { jumps };
   if (why) out.again = why;
   if (ratio !== 1) out.adjusted = { on: today, ratio: Math.round(ratio * 1e5) / 1e5 };

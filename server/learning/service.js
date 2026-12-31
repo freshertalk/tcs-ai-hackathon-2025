@@ -97,6 +97,7 @@ const READ_BY_ID = new Map(READING.map((r) => [r.id, r]));
  * Plain keyword rules that file an update under the areas it touches (no AI). An update that touches only "Investing and
  * portfolio" (or nothing) is kept but marked as not about intraday trading, and the page tucks it away.
  */
+/** @type {[string, RegExp][]} */
 const AREA_RULES = [
   ["India: market and rules", /\b(circular|regulation|sebi|price band|circuit|trade for trade|t2t|asm|gsm|surveillance|listing|delist|ipo|ofs|rights issue|bonus|split|corporate action|insider|settlement|t\+1|t\+0|trading hours|market timing|segment)\b/i],
   ["Order types and execution", /\b(order types?|stop[- ]loss|sl-m|gtt|amo|iceberg|bracket order|cover order|market order|limit order|order cancellation|algo|api|execution)\b/i],
@@ -132,7 +133,7 @@ function classify(/** @type {string} */ title, /** @type {string} */ text = "", 
   return { areas, intraday };
 }
 
-const clean = (/** @type {string | null} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+const clean = (/** @type {string | null | undefined} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 const cleanBody = (/** @type {string} */ x, /** @type {number} */ n) =>
   String(x == null ? "" : x)
     .replace(/\r\n?/g, "\n")
@@ -158,7 +159,7 @@ class LearningService {
    * @param fetchImpl  how the feeds are read (null = never: tests and previews without network)
    * @param ai         the AI service (lessons and the digest), optional
    */
-  constructor(/** @type {ConstructorArgs} */ { docs, fetchImpl = null, ai = null, knowledge = knowledgeModule, now = () => Date.now(), log = console, onChange = null } = {}) {
+  constructor(/** @type {ConstructorArgs} */ { docs, fetchImpl = null, ai = null, knowledge = knowledgeModule, now = () => Date.now(), log = console, onChange = null } = /** @type {{ docs: FileDocs }} */ ({})) {
     this.docs = docs;
     this.fetch = fetchImpl;
     this.ai = ai;
@@ -173,7 +174,8 @@ class LearningService {
   }
 
   /* ------------------------------------------------------------------------------------------- records */
-  _read(/** @type {string} */ name, /** @type {() => { items: unknown[], sources: Record<string, never> }} */ fallback) {
+  /** @returns {import("../types/records").Stored} */
+  _read(/** @type {string} */ name, /** @type {() => unknown} */ fallback) {
     const d = this.docs ? this.docs.read(name, null) : null;
     return d && typeof d === "object" ? d : fallback();
   }
@@ -187,10 +189,12 @@ class LearningService {
       }
     }
   }
+  /** @returns {Item[]} */
   _notes() {
     const d = this._read(NOTES, () => ({ items: [] }));
     return Array.isArray(d.items) ? d.items : [];
   }
+  /** @returns {{ items: import("../types/records").Stored[], sources: import("../types/records").Stored, digestAskDay: string }} */
   _updates() {
     const d = this._read(UPDATES, () => ({ items: [], sources: {} }));
     return { items: Array.isArray(d.items) ? d.items : [], sources: d.sources && typeof d.sources === "object" ? d.sources : {}, digestAskDay: d.digestAskDay || "" };
@@ -371,7 +375,7 @@ class LearningService {
     return this._writer;
   }
   readingFor(/** @type {string} */ area) {
-    return (AREA_READING[area] || ["varsity-intro"]).map((/** @type {string} */ id) => READ_BY_ID.get(id)).filter(Boolean);
+    return (AREA_READING[area] || ["varsity-intro"]).map((/** @type {string} */ id) => /** @type {{ id: string, name: string, url: string }} */ (READ_BY_ID.get(id))).filter(Boolean);
   }
   /** The AI writes (or rewrites) the lesson of one area. */
   async writeLesson(/** @type {string} */ area, /** @type {{ by?: string }} */ { by = "" } = {}) {
@@ -385,7 +389,7 @@ class LearningService {
         pages: this.knowledge.ALL.filter((t) => t.area === area),
         updates: this._updates().items.filter((x) => x.areas.includes(area)).slice(0, 10),
         notes: this._notes().filter((n) => n.area === area).slice(0, 12),
-        reading: this.readingFor(area),
+        reading: /** @type {any} */ (this.readingFor(area)), // ai/learnai.js types it as text; it is handed the list
       });
       const all = this._lessons();
       const rec = { ...lesson, by: clean(by, 120) };
@@ -463,15 +467,9 @@ module.exports = { LearningService, SOURCES, READING, AREA_READING, classify, KI
 /** @typedef {import("../types/records").Stored} ReadItem */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {NonNullable<NonNullable<ReturnType<LearningService["status"]>>["sources"]>[number]} StatusSource */
-/** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ TOPICS: TOPICSRow[], SETUP_NOTES: Record<string, { name: string, rules: string, avoid: string }>, ALL: TOPICSRow[], AREAS: string[], PACKS: PACKS, relevant: (ctx?: Ctx, maxChars?: number) => string, all: () => All, search: (query: string, o1?: { limit: number }) => object[], searchText: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor: (feature: string | null) => string }} Knowledge */
-/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area?: string, keys?: string }} TOPICSRow */
-/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
-/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
-/** @typedef {{ topics: { id: string, title: string, rules: string[] }[], setups: { id: string, name: string, rules: string, avoid: string }[], areas: { area: string, topics: object[] }[], count: number }} All */
-/** @typedef {{ docs: FileDocs, fetchImpl?: (url: string, init: Init) => Promise<Promise<unknown>> | null, ai?: AiService | null, knowledge?: Knowledge, now?: () => number, log?: Log, onChange?: ((name: string) => unknown) | null }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, fetchImpl?: typeof fetch | null, ai?: AiService | null, knowledge?: typeof import("../market/knowledge"), now?: () => number, log?: Log, onChange?: ((name: string) => unknown) | null }} ConstructorArgs */
 /** @typedef {{ id: string, title: string, body: string, area: string, kind: string, tags: unknown[], link: string, pinned: boolean, by: string, name: string, createdAt: string, updatedAt: string | null }} Item */
 /** @typedef {NonNullable<NonNullable<ReturnType<LearningService["_read"]>>["sources"]>} ReadSources */
-/** @typedef {{ title?: string, area?: string, kind?: string, body?: string, pinned?: boolean }} Input */
-/** @typedef {{ email: string, name: string, picture: string, role: string, owner: boolean }} User */
+/** @typedef {{ title?: string, area?: string, kind?: string, body?: string, pinned?: boolean, tags?: string | string[], link?: string }} Input */
+/** @typedef {{ email?: string, name?: string, picture?: string, role?: string, owner?: boolean }} User */
 /** @typedef {NonNullable<ReturnType<LearningService["readingFor"]>>[number]} ReadingForRow */

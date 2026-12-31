@@ -28,7 +28,7 @@ const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {num
 const FULL_WEIGHT = 6.3; // every reading in: pivot 1.2 + options 1.5 + breadth 1.3 + flows 0.9 + VIX 0.8 + BANKNIFTY 0.6
 
 /** Classic floor-trader pivots from one session's high, low and close. */
-function pivots(/** @type {{ h: number, l: number, c: number }} */ { h, l, c } = {}) {
+function pivots(/** @type {{ h: number, l: number, c: number }} */ { h, l, c } = /** @type {{ h: number, l: number, c: number }} */ ({})) {
   if (![h, l, c].every(num) || h < l || h <= 0) return null;
   const p = (h + l + c) / 3;
   return { pivot: r2(p), r1: r2(2 * p - l), r2: r2(p + (h - l)), r3: r2(h + 2 * (p - l)), s1: r2(2 * p - h), s2: r2(p - (h - l)), s3: r2(l - 2 * (h - p)), prevHigh: r2(h), prevLow: r2(l), prevClose: r2(c) };
@@ -41,11 +41,11 @@ function pivots(/** @type {{ h: number, l: number, c: number }} */ { h, l, c } =
  */
 function keyLevels(/** @type {{ name: string, prev: { h: number, l: number, c: number }, spot?: number, chain?: Chain | null }} */ { name, prev, spot, chain = null }) {
   const pv = pivots(prev);
-  if (!pv) return { name, available: false, reason: "No finished session to work the pivots from." };
+  if (!pv) return /** @type {KeyLevelsResult} */ ({ name, available: false, reason: "No finished session to work the pivots from." });
   const px = num(spot) && spot > 0 ? spot : pv.prevClose;
-  const lv = [
+  const lv = /** @type {[string, number][]} */ ([
     ["S3", pv.s3], ["S2", pv.s2], ["S1", pv.s1], ["Pivot", pv.pivot], ["R1", pv.r1], ["R2", pv.r2], ["R3", pv.r3],
-  ];
+  ]);
   const supports = lv.filter(([, v]) => v < px).reverse().slice(0, 3).map(([k, v]) => ({ name: k, price: v }));
   const resistances = lv.filter(([, v]) => v > px).slice(0, 3).map(([k, v]) => ({ name: k, price: v }));
   const walls = chain && chain.available ? { put: chain.support ? chain.support.strike : null, call: chain.resistance ? chain.resistance.strike : null, maxPain: chain.maxPain ?? null } : null;
@@ -56,8 +56,8 @@ function keyLevels(/** @type {{ name: string, prev: { h: number, l: number, c: n
 
 /**
  * Options data for one side ("ce" calls, "pe" puts) of a chain: most OI, most OI added, most OI shed.
- * @param {Chain | undefined} chain
- * @param {string} side
+ * @param {Chain | null | undefined} chain
+ * @param {"ce" | "pe"} side
  */
 function optionSide(chain, side) {
   if (!chain || !chain.available || !Array.isArray(chain.rows)) return null;
@@ -65,8 +65,8 @@ function optionSide(chain, side) {
   if (!legs.length) return null;
   const byOi = [...legs].sort((a, b) => b.oi - a.oi).slice(0, 3);
   const withChg = legs.filter((x) => num(x.oiChange));
-  const added = [...withChg].filter((x) => x.oiChange > 0).sort((a, b) => b.oiChange - a.oiChange).slice(0, 3);
-  const shed = [...withChg].filter((x) => x.oiChange < 0).sort((a, b) => a.oiChange - b.oiChange).slice(0, 3);
+  const added = [...withChg].filter((x) => Number(x.oiChange) > 0).sort((a, b) => Number(b.oiChange) - Number(a.oiChange)).slice(0, 3);
+  const shed = [...withChg].filter((x) => Number(x.oiChange) < 0).sort((a, b) => Number(a.oiChange) - Number(b.oiChange)).slice(0, 3);
   const total = legs.reduce((s, x) => s + x.oi, 0);
   const lots = (/** @type {number} */ n) => (num(chain.lot) && chain.lot > 0 ? Math.round(n / chain.lot) : null);
   const kind = side === "ce" ? "call" : "put";
@@ -84,7 +84,7 @@ function optionSide(chain, side) {
  */
 function buildups(/** @type {Row2[]} */ rows, /** @type {{ top?: number }} */ { top = 15 } = {}) {
   const KINDS = ["long build-up", "long unwinding", "short build-up", "short covering"];
-  const lists = Object.fromEntries(KINDS.map((k) => [k, []]));
+  /** @type {Record<string, BuildRow[]>} */ const lists = Object.fromEntries(KINDS.map((k) => [k, []]));
   let known = 0;
   for (const r of rows || []) {
     if (!r || !num(r.last) || !num(r.prevClose) || r.prevClose <= 0 || !num(r.oi) || !num(r.prevOi) || r.prevOi <= 0) continue;
@@ -110,7 +110,7 @@ function flowsOf(/** @type {ListRow[]} */ list) {
   const pick = (/** @type {RegExp} */ re) => list.find((x) => x && re.test(String(x.category || "")));
   const f = pick(/FII|FPI/i);
   const d = pick(/DII/i);
-  const n = (/** @type {ListRow} */ x, /** @type {string} */ k) => (x && x[k] != null && Number.isFinite(Number(String(x[k]).replace(/,/g, ""))) ? Number(String(x[k]).replace(/,/g, "")) : null);
+  const n = (/** @type {Record<string, unknown> | undefined} */ x, /** @type {string} */ k) => (x && x[k] != null && Number.isFinite(Number(String(x[k]).replace(/,/g, ""))) ? Number(String(x[k]).replace(/,/g, "")) : null);
   if (!f && !d) return null;
   return {
     date: (f && f.date) || (d && d.date) || null,
@@ -129,7 +129,7 @@ function banOf(/** @type {string} */ text) {
     .split(/\r?\n/)
     .map((l) => /^\s*\d+\s*,\s*([A-Z0-9&_.-]+)\s*$/i.exec(l))
     .filter(Boolean)
-    .map((x) => x[1].toUpperCase());
+    .map((x) => /** @type {RegExpExecArray} */ (x)[1].toUpperCase());
   if (!date) return null;
   return { date, symbols };
 }
@@ -199,7 +199,7 @@ function linesOf(/** @type {ViewOut} */ v) {
   if (v.lean) out.push(`Setup lean: ${v.lean.label} (${v.lean.score}, ${Math.round((v.lean.agreement || 0) * 100)}% of the weight agrees) — ${v.lean.votes.map((/** @type {Shape} */ x) => x.why).join("; ")}.`);
   if (v.nifty && v.nifty.available) out.push(v.nifty.read);
   if (v.bank && v.bank.available) out.push(v.bank.read);
-  for (const k of ["niftyCalls", "niftyPuts", "bankCalls", "bankPuts"]) if (v.options && v.options[k]) out.push(`${k.startsWith("nifty") ? "NIFTY" : "BANKNIFTY"}: ${v.options[k].read}`);
+  for (const k of ["niftyCalls", "niftyPuts", "bankCalls", "bankPuts"]) if (v.options && v.options[/** @type {"niftyCalls"} */ (k)]) out.push(`${k.startsWith("nifty") ? "NIFTY" : "BANKNIFTY"}: ${/** @type {NonNullable<NonNullable<typeof v.options>["niftyCalls"]>} */ (v.options[/** @type {"niftyCalls"} */ (k)]).read}`);
   if (v.pcr) out.push(`PCR (OI): NIFTY ${v.pcr.nifty ?? "—"}, BANKNIFTY ${v.pcr.bank ?? "—"}.`);
   if (v.vix && num(v.vix.last)) out.push(`India VIX ${r2(v.vix.last)} (${num(v.vix.changePct) ? `${v.vix.changePct >= 0 ? "+" : ""}${r2(v.vix.changePct)}%` : "—"}).`);
   if (v.flows && v.flows.fii) out.push(`Funds flow ${v.flows.date || ""}: FII ${num(v.flows.fii.net) ? `₹${Math.round(v.flows.fii.net).toLocaleString("en-IN")} cr` : "—"}, DII ${v.flows.dii && num(v.flows.dii.net) ? `₹${Math.round(v.flows.dii.net).toLocaleString("en-IN")} cr` : "—"}.`);
@@ -231,4 +231,5 @@ module.exports = { pivots, keyLevels, optionSide, buildups, flowsOf, banOf, setu
 /** @typedef {{ symbol: string, delivPct: number, avgDelivPct: number, vsAvg: number, changePct: number }} DeliveryRow */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof flowsOf>>["fii"]>} FlowsOfFii */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof flowsOf>>["dii"]>} FlowsOfDii */
-/** @typedef {{ name: string, available: boolean, spot: number, pivot: number, r1: number, r2: number, r3: number, s1: number, s2: number, s3: number, prevHigh: number, prevLow: number, prevClose: number, side: string, supports: { name: string, price: number }[], resistances: { name: string, price: number }[], walls: { put: number, call: number, maxPain: number } | null, read: string, reason?: undefined, basedOn?: string }} KeyLevelsResult */
+/** @typedef {{ name: string, available: boolean, spot: number, pivot: number, r1: number, r2: number, r3: number, s1: number, s2: number, s3: number, prevHigh: number, prevLow: number, prevClose: number, side: string, supports: { name: string, price: number }[], resistances: { name: string, price: number }[], walls: { put: number | null, call: number | null, maxPain: number | null } | null, read: string, reason?: string, basedOn?: string }} KeyLevelsResult */
+/** @typedef {{ symbol: string, last: number, changePct: number, oi: number, oiChangePct: number }} BuildRow */

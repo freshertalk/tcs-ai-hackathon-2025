@@ -24,9 +24,9 @@ HONESTY (these rules override everything else)
 - Do not write any web address; the page adds checked official links itself.
 - Write finished text only: no placeholders, no "to be added", no remarks about yourself.`;
 
-const obj = (/** @type {Record<string, TextOut | ArrOut>} */ properties, /** @type {string[]} */ required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
+const obj = (/** @type {Record<string, Schema>} */ properties, /** @type {string[]} */ required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
 const text = (/** @type {string} */ description) => ({ type: "string", description });
-const arr = (/** @type {Items} */ items, /** @type {string} */ description) => ({ type: "array", items, description });
+const arr = (/** @type {Schema} */ items, /** @type {string} */ description) => ({ type: "array", items, description });
 const strings = (/** @type {string} */ description) => arr({ type: "string" }, description);
 
 const SCHEMAS = {
@@ -138,8 +138,8 @@ const SOLVE_SYSTEM = `You answer multiple-choice questions about Indian stock ma
  * @param ctx - { taughtTerms: [names taught earlier], previous: { number, title, summary: [..] } | null, lessons: { chapterId: summary[] } }
  */
 function userFor(/** @type {UnitsOfChapterRow} */ unit, /** @type {ContextForOut} */ ctx = {}) {
-  const m = moduleOf(unit.module);
-  const c = unit.chapter ? chapterOf(unit.chapter) : null;
+  const m = /** @type {ModuleRow} */ (moduleOf(unit.module)); // a unit is made from its module
+  const c = /** @type {Chapter} */ (unit.chapter ? chapterOf(unit.chapter) : null); // null only on a module test, which reads no chapter
   const head = [`Course: "From zero to professional: the Indian stock market" (${MODULES.length} modules).`, `Module ${m.id}: ${m.title}. Goal: ${m.goal}`];
   if (m.note) head.push(`Rules for this module: ${m.note}`);
   const lines = [...head];
@@ -152,15 +152,15 @@ function userFor(/** @type {UnitsOfChapterRow} */ unit, /** @type {ContextForOut
     if (ctx.previous) lines.push(`The chapter before this one was ${ctx.previous.number} "${ctx.previous.title}"${ctx.previous.summary && ctx.previous.summary.length ? `, which concluded: ${ctx.previous.summary.slice(0, 4).join(" ")}` : ""} Continue from there; do not teach it again.`);
     lines.push(`Subchapters to cover, one section each, in this order:\n${c.subs.map((s) => `${s.number} ${s.title}`).join("\n")}`);
     if (c.terms.length) lines.push(`Terms this chapter teaches (use them and explain them simply): ${c.terms.join(", ")}.`);
-    if (c.kind === "scenarios") lines.push(`The chapter's worked scenarios are written separately. Teach the method of working through them and what they test. The setups:\n${c.scenarios.map((/** @type {ChScenario} */ s) => `${s.n}. ${s.setup}`).join("\n")}`);
+    if (c.kind === "scenarios") lines.push(`The chapter's worked scenarios are written separately. Teach the method of working through them and what they test. The setups:\n${/** @type {ChScenario[]} */ (c.scenarios).map((/** @type {ChScenario} */ s) => `${s.n}. ${s.setup}`).join("\n")}`);
   }
   if (unit.kind === "extras") {
     lines.push(`Subchapters: ${c.subs.map((s) => s.title).join("; ")}.`);
     if (c.terms.length) lines.push(`Terms: ${c.terms.join(", ")}.`);
     if (c.scenarios) lines.push(`The chapter's scenarios:\n${c.scenarios.map((s) => `${s.n}. ${s.setup}`).join("\n")}`);
   }
-  if (unit.kind === "terms") lines.push(`Write one card for each of these terms, in this order:\n${unit.terms.map((/** @type {string} */ t, /** @type {number} */ i) => `${i + 1}. ${t}`).join("\n")}`);
-  if (unit.kind === "scen") lines.push(`Interpret each of these HYPOTHETICAL scenarios, keeping its number:\n${unit.items.map((/** @type {ChScenario} */ s) => `Scenario ${s.n}: ${s.setup}`).join("\n")}`);
+  if (unit.kind === "terms") lines.push(`Write one card for each of these terms, in this order:\n${/** @type {string[]} */ (unit.terms).map((/** @type {string} */ t, /** @type {number} */ i) => `${i + 1}. ${t}`).join("\n")}`);
+  if (unit.kind === "scen") lines.push(`Interpret each of these HYPOTHETICAL scenarios, keeping its number:\n${/** @type {ChScenario[]} */ (unit.items).map((/** @type {ChScenario} */ s) => `Scenario ${s.n}: ${s.setup}`).join("\n")}`);
   if (unit.kind === "mcq" || unit.kind === "cases") {
     lines.push(`The module's chapters and what each taught:\n${m.chapters.map((x) => `${x.number} ${x.title}: ${(x.subs || []).map((s) => s.title).join("; ")}${ctx.lessons && ctx.lessons[x.id] ? ` | Summary: ${ctx.lessons[x.id].slice(0, 3).join(" ")}` : ""}`).join("\n")}`);
     const terms = m.chapters.flatMap((x) => x.terms);
@@ -179,12 +179,9 @@ require("../ai/brains").register("academy", SOLVE_SYSTEM, "Market Academy: answe
 module.exports = { SYSTEMS, SOLVE_SYSTEM, SCHEMAS, MAX_TOKENS, userFor };
 
 // ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {import("../ai/client").Schema} Schema */
+/** @typedef {import("./curriculum").Chapter} Chapter */
+/** @typedef {import("./curriculum").ModuleRow} ModuleRow */
 /** @typedef {import("./curriculum").ChScenario} ChScenario */
 /** @typedef {import("./service").ContextForOut} ContextForOut */
 /** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof arr>>["items"]>} ArrItems */
-/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
-/** @typedef {NonNullable<ReturnType<typeof text>> & { items: ArrItems | ObjOut }} TextOut */
-/** @typedef {NonNullable<ReturnType<typeof arr>>} ArrOut */
-/** @typedef {{ type: string, additionalProperties?: boolean, required?: string[], properties?: ObjProperties, items?: { type: string } }} Items */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>} ObjProperties */

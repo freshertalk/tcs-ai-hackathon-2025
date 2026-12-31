@@ -35,7 +35,7 @@ const FOUR_CASES = {
   note: "Every futures contract has one buyer and one seller, so OI never says on its own who started the trade. These names are the usual interpretation of price and OI together, not a proven fact about any trader. Expiry-week rollover, spreads and hedges can make OI move with no view on direction.",
 };
 
-const MODULES = [
+const MODULES = /** @type {ModuleRow[]} */ (/** @type {unknown} */ ([
   {
     id: 1,
     title: "Stock Market Fundamentals",
@@ -252,7 +252,7 @@ const MODULES = [
     goal: "Put everything together: how signals confirm or conflict, and at least fifty worked situations.",
     chapters: [], // filled below from RELATIONSHIPS and SCENARIOS
   },
-];
+]));
 
 /* ------------------------------------------------------------------- module 16: how signals relate */
 
@@ -368,7 +368,7 @@ const SCENARIOS_PER_UNIT = 4;
 function buildModule16() {
   const m = MODULES[15];
   let n = 0;
-  m.chapters = [
+  m.chapters = /** @type {Chapter[]} */ (/** @type {unknown} */ ([
     ...RELATIONSHIPS,
     ...SCENARIOS.map((g) =>
       ch(`Scenarios: ${g.title}`, "How to work through these scenarios|What these situations test", "", {
@@ -379,14 +379,14 @@ function buildModule16() {
         }),
       })
     ),
-  ];
+  ]));
 }
 buildModule16();
 
 /* ------------------------------------------------------------------- numbering and lookups */
 
 for (const m of MODULES) {
-  m.chapters = m.chapters.map((c, i) => ({
+  m.chapters = /** @type {Written[]} */ (/** @type {unknown} */ (m.chapters)).map((c, i) => ({
     ...c,
     kind: c.kind || "lesson",
     fixed: c.fixed || [],
@@ -418,8 +418,10 @@ const ALL_TERMS = CHAPTERS.flatMap((c) => c.terms.map((term) => ({ term, slug: s
 module.exports = { MODULES, CHAPTERS, ALL_TERMS, SCENARIOS, SCENARIO_COUNT, SCENARIOS_PER_UNIT, FOUR_CASES, moduleOf, chapterOf, slugOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof ch>>["scenarios"]>[number]} ChScenario */
-/** @typedef {{ rules?: string[], note?: string, figures?: string[], fixed?: FixedRow[], kind?: string }} Extra */
-/** @typedef {{ title: string, columns: string[], rows: string[][], note: string }} FixedRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof ch>>["fixed"]>[number]} ChFixedRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof moduleOf>>["chapters"]>[number]} ModuleOfChapter */
+/** A chapter's hand-written scenario. @typedef {{ n: number, setup: string }} ChScenario */
+/** A hand-written table. @typedef {{ title: string, columns: string[], rows: string[][], note: string }} FixedRow */
+/** @typedef {{ rules?: string[], note?: string, figures?: string[], fixed?: FixedRow[], kind?: string, scenarios?: ChScenario[] }} Extra */
+/** A chapter as ch() writes it, before it is numbered. @typedef {{ title: string, subs: string[], terms: string[], rules: string[], figures: string[], note: string, fixed?: FixedRow[], kind?: string, scenarios?: ChScenario[] }} Written */
+/** A numbered chapter, as everything outside this file sees it. @typedef {{ title: string, subs: { number: string, title: string }[], terms: string[], rules: string[], figures: string[], note: string, kind: string, fixed: FixedRow[], module: number, id: string, number: string, scenarios?: ChScenario[] }} Chapter */
+/** @typedef {Chapter} ModuleOfChapter */
+/** @typedef {{ id: number, title: string, goal: string, note?: string, chapters: Chapter[] }} ModuleRow */

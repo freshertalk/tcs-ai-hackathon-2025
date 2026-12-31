@@ -401,10 +401,10 @@ module.exports = { BrokerSim };
 /** @typedef {{ buy: { price: number, quantity: number, orders: number }[], sell: { price: number, quantity: number, orders: number }[] }} Depth */
 /** @typedef {{ cash: number, opening_balance: number, live_balance: number, collateral: number, intraday_payin: number, adhoc_margin: number }} Available */
 /** @typedef {{ debits: number, exposure: number, span: number, option_premium: number, holding_sales: number, delivery: number, m2m_realised: number, m2m_unrealised: number, payout: number }} Utilised */
-/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
+/** @typedef {{ method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal }} Init */
 /** @typedef {{ symbol: string, side: string, quantity: number, type?: string, price?: number }} Shape */
 /** @typedef {{ exchange: string, symbol: string, token: number, last: number, close: number, tick: number, upper: number, lower: number, lot: number, spread: number, name: string, high: number, low: number, open: number }} It */
-/** @typedef {{ exchange?: string, tradingsymbol?: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string | number, validity?: string, market_protection?: string, tag?: string, price: string | number, trigger_price: string | number, iceberg_legs?: string, iceberg_quantity?: string, variety?: string, api_key?: string, request_token?: string, checksum?: string, type?: string, condition?: string, orders?: string }} Form */
+/** @typedef {{ exchange?: string, tradingsymbol?: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string | number, validity?: string, market_protection?: string, tag?: string, price?: string | number, trigger_price?: string | number, iceberg_legs?: string, iceberg_quantity?: string, variety?: string, api_key?: string, request_token?: string, checksum?: string, type?: string, condition?: string, orders?: string }} Form */
 /** @typedef {{ id: number, status: string, type: string, condition: ParseRowCondition, orders: ParseRowOrder[], created_at: string, updated_at: string }} GttRow */
 /** @typedef {{ method: string, path: string, form: Form[] | Form | null, at: number }} LogRow */
 /** @typedef {{ method: string, path: RegExp, left: number, status: number, message: string, type: string, after: boolean, thrown: boolean }} Fault */

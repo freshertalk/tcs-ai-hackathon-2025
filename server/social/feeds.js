@@ -162,7 +162,7 @@ async function bodyText(/** @type {Res} */ res) {
   return Buffer.concat(parts).toString("utf8");
 }
 
-async function getText(/** @type {(url: string, opts?: { headers: Record<string, string>, redirect?: string, signal: AbortSignal }) => Promise<Res>} */ fetchImpl, /** @type {string} */ url, /** @type {Record<string, string>} */ headers = {}) {
+async function getText(/** @type {(url: string, opts?: { headers: Record<string, string>, redirect?: RequestInit["redirect"], signal: AbortSignal }) => Promise<Res>} */ fetchImpl, /** @type {string} */ url, /** @type {Record<string, string>} */ headers = {}) {
   // real network reads check every hop: the address and each redirect must be public (tests hand a fake fetch and skip this)
   const real = fetchImpl === globalThis.fetch;
   let target = url;
@@ -199,7 +199,7 @@ function tidyGoogle(/** @type {Shape} */ it) {
  * `state` is what the source remembers between reads (an X account's id and the newest post seen).
  * @returns {Promise<ReadSourceResult>}
  */
-async function readSource(/** @type {ReadSource | RawSource} */ source, /** @type {{ fetchImpl?: (url: string, opts?: { headers: Record<string, string>, redirect?: string, signal: AbortSignal }) => Promise<Res>, xToken?: string }} */ { fetchImpl = globalThis.fetch, xToken = "" } = {}) {
+async function readSource(/** @type {ReadSource | RawSource} */ source, /** @type {{ fetchImpl?: (url: string, opts?: { headers: Record<string, string>, redirect?: RequestInit["redirect"], signal: AbortSignal }) => Promise<Res>, xToken?: string }} */ { fetchImpl = globalThis.fetch, xToken = "" } = {}) {
   const state = { ...(source.state || {}) };
   try {
     if (source.type === "x") {
@@ -230,7 +230,7 @@ async function readSource(/** @type {ReadSource | RawSource} */ source, /** @typ
     const cond = {};
     if (state.etag) cond["If-None-Match"] = state.etag;
     if (state.lastModified) cond["If-Modified-Since"] = state.lastModified;
-    const r = await getText(fetchImpl, url, cond);
+    const r = await getText(fetchImpl, /** @type {string} */ (url), cond);
     if (r.status === 304) return { items: [], state, error: "", notModified: true };
     if (!r.ok) return { items: [], state, error: `The feed answered HTTP ${r.status}.` };
     let items = parseFeed(r.text);
@@ -252,8 +252,8 @@ module.exports = { privateAddress, parseFeed, readSource, cleanValue, feedUrl, p
 /** @typedef {import("../types/records").Stored} ReadSource */
 /** @typedef {import("./service").RawSource} RawSource */
 /** @typedef {NonNullable<ReturnType<typeof tidyGoogle>>} TidyGoogleOut */
-/** @typedef {{ key: string, title: string, link: string, at: string, text: string, author: string, metrics?: { likes: number, reposts: number, replies: number } | null }} Shape */
-/** @typedef {{ ok: boolean, status: number, text: () => Promise<string>, json?: () => Promise<Record<string, never>>, headers?: { get: () => unknown } | Map<string, string> }} Res */
+/** @typedef {{ key: string, title: string, link: string, at: string | null, text: string, author: string, metrics?: { likes: number, reposts: number, replies: number } | null }} Shape */
+/** @typedef {{ ok: boolean, status: number, text: () => Promise<string>, json: () => Promise<any>, headers?: { get: (k: string) => string | null }, body?: any }} Res */
 /** @typedef {{ id: string, text: string, created_at: string, public_metrics?: { like_count: number, retweet_count: number, reply_count: number } }} Shape2 */
-/** @typedef {{ items: Shape[], state: State, error: string, notModified?: undefined }} ReadSourceResult */
+/** @typedef {{ items: Shape[], state: State, error: string, notModified?: boolean }} ReadSourceResult */
 /** @typedef {{ error?: string, userId?: string, sinceId?: string, lastAt?: string, lastOk?: string | null, count?: number }} State */

@@ -56,6 +56,7 @@ const PROOF = { A: { trades: 40, t: 2.5, expR: 0.05 }, B: { trades: 25, t: 1.5 }
     usesGap: true,
   },
 };
+/** @type {("long" | "short")[]} */
 const SIDES = ["long", "short"];
 
 const r2 = (/** @type {number} */ x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
@@ -339,7 +340,7 @@ function record(/** @type {PrepareOut} */ P, /** @type {Kind} */ kind, /** @type
     baseN += 1;
     baseSum += r;
     if (r > 0) baseWins += 1;
-    const b = buckets.find((x) => p >= x.lo && p < x.hi);
+    const b = /** @type {(typeof buckets)[number]} */ (buckets.find((x) => p >= x.lo && p < x.hi));
     b.n += 1;
     b.pred += p;
     if (r > 0) b.wins += 1;
@@ -452,14 +453,14 @@ function driftNote(/** @type {RecordOut} */ oos) {
 
 function gradeOf(/** @type {Live | null} */ live, /** @type {RecordOut} */ oos) {
   if (!live || !live.fires) return { grade: null, why: live ? "Today's analog days do not show a positive result after costs with enough certainty." : "Not enough similar days to say." };
-  const recentOk = oos.recent.trades < 8 || oos.recent.expR > 0;
-  if (oos.trades >= PROOF.A.trades && oos.t !== null && oos.t >= PROOF.A.t && oos.expR > PROOF.A.expR && recentOk) {
-    return { grade: "A", why: `Favourable today, and the method held up on this stock when tested forward: ${oos.trades} trades, ${oos.winPct}% won, ${oos.expR > 0 ? "+" : ""}${oos.expR}R each after costs (t ${oos.t}).${driftNote(oos)}` };
+  const recentOk = oos.recent.trades < 8 || Number(oos.recent.expR) > 0;
+  if (oos.trades >= PROOF.A.trades && oos.t !== null && oos.t >= PROOF.A.t && Number(oos.expR) > PROOF.A.expR && recentOk) {
+    return { grade: "A", why: `Favourable today, and the method held up on this stock when tested forward: ${oos.trades} trades, ${oos.winPct}% won, ${Number(oos.expR) > 0 ? "+" : ""}${oos.expR}R each after costs (t ${oos.t}).${driftNote(oos)}` };
   }
-  if (oos.trades >= PROOF.B.trades && oos.t !== null && oos.t >= PROOF.B.t && oos.expR > 0 && recentOk) {
-    return { grade: "B", why: `Favourable today; the forward test is positive but not conclusive: ${oos.trades} trades, ${oos.winPct}% won, ${oos.expR > 0 ? "+" : ""}${oos.expR}R each (t ${oos.t}).${driftNote(oos)}` };
+  if (oos.trades >= PROOF.B.trades && oos.t !== null && oos.t >= PROOF.B.t && Number(oos.expR) > 0 && recentOk) {
+    return { grade: "B", why: `Favourable today; the forward test is positive but not conclusive: ${oos.trades} trades, ${oos.winPct}% won, ${Number(oos.expR) > 0 ? "+" : ""}${oos.expR}R each (t ${oos.t}).${driftNote(oos)}` };
   }
-  const tested = oos.trades ? `${oos.trades} trades, ${oos.expR > 0 ? "+" : ""}${oos.expR}R each${oos.t !== null ? ` (t ${oos.t})` : ""}` : "too few trades";
+  const tested = oos.trades ? `${oos.trades} trades, ${Number(oos.expR) > 0 ? "+" : ""}${oos.expR}R each${oos.t !== null ? ` (t ${oos.t})` : ""}` : "too few trades";
   return { grade: "C", why: `Favourable today, but the method has NOT proved itself on this stock when tested forward (${tested})${recentOk ? "" : "; the last two years were negative"}. Treat it as unproven.` };
 }
 
@@ -472,19 +473,19 @@ function gradeOf(/** @type {Live | null} */ live, /** @type {RecordOut} */ oos) 
 function read(/** @type {ModelAsyncOut} */ model, /** @type {{ open?: number | null, last?: number | null }} */ { open = null, last = null } = {}) {
   const { P, kinds, heap } = model;
   const L = P.n - 1;
-  if (!P.valid[L]) return { available: false, reason: "The latest bar cannot be described yet (not enough history before it)." };
+  if (!P.valid[L]) return /** @type {Rec} */ ({ available: false, reason: "The latest bar cannot be described yet (not enough history before it)." });
   const A = P.atr[L];
   const q = new Float64Array(NF);
   for (let f = 0; f < NF; f += 1) q[f] = P.F[L * NF + f];
-  const gapKnown = Number.isFinite(open) && open > 0;
-  if (gapKnown) q[GAP] = clip((open - P.c[L]) / A / 0.5);
-  /** @type {Rec} */ const out = { available: true, asOf: P.dates[L], bars: P.n, atr: r2(A), close: r2(P.c[L]), open: gapKnown ? r2(open) : null, gapAtr: gapKnown ? r2((open - P.c[L]) / A) : null, kinds: {} };
+  const gapKnown = Number.isFinite(open) && Number(open) > 0;
+  if (gapKnown) q[GAP] = clip((/** @type {number} */ (open) - P.c[L]) / A / 0.5);
+  /** @type {Rec} */ const out = { available: true, asOf: P.dates[L], bars: P.n, atr: r2(A), close: r2(P.c[L]), open: gapKnown ? r2(/** @type {number} */ (open)) : null, gapAtr: gapKnown ? r2((/** @type {number} */ (open) - P.c[L]) / A) : null, kinds: /** @type {Rec["kinds"]} */ ({}) };
 
   for (const kind of Object.values(KINDS)) {
     const km = kinds[kind.id];
     const useGap = kind.usesGap && gapKnown;
     const picked = nearest(P, q, useGap, L - kind.horizon, kind.spread, heap);
-    const kout = { horizon: kind.horizon, stopAtr: kind.stopAtr, targetAtr: kind.targetAtr, costPct: kind.costPct, preOpen: kind.usesGap && !gapKnown };
+    const kout = /** @type {Swing} */ ({ horizon: kind.horizon, stopAtr: kind.stopAtr, targetAtr: kind.targetAtr, costPct: kind.costPct, preOpen: kind.usesGap && !gapKnown });
     for (const side of SIDES) {
       const lab = km.lab[side];
       const x = odds(picked, lab.R);
@@ -501,7 +502,7 @@ function read(/** @type {ModelAsyncOut} */ model, /** @type {{ open?: number | n
       }
       const g = gradeOf(live, oos);
       // the plan, in prices: from the open once it is known (a day trade), else from the latest price
-      const ref = kind.usesGap ? (gapKnown ? open : null) : Number.isFinite(last) && last > 0 ? last : P.c[L];
+      const ref = kind.usesGap ? (gapKnown ? open : null) : Number.isFinite(last) && /** @type {number} */ (last) > 0 ? last : P.c[L];
       const plan = ref
         ? {
             ...levelsFrom(kind, side, ref, A),
@@ -510,12 +511,12 @@ function read(/** @type {ModelAsyncOut} */ model, /** @type {{ open?: number | n
           }
         : null;
       const { wins, sum, sq, ...oosOut } = oos; // sums are for pooling across stocks, not for display
-      kout[side] = { live, grade: g.grade, why: g.why, plan, oos: oosOut, pool: { n: oos.trades, wins, sum: r2(sum), sq: r2(sq) } };
+      /** @type {Record<string, unknown>} */ (kout)[side] = { live, grade: g.grade, why: g.why, plan, oos: oosOut, pool: { n: oos.trades, wins, sum: r2(sum), sq: r2(sq) } };
     }
     // the days it most resembles, and what the stock did after them
     kout.analogs = picked.slice(0, 6).map(([dist, j]) => ({ date: P.dates[j], distance: r2(Math.sqrt(dist)), longR: r2(km.lab.long.R[j]) }));
     if (kind.id === "swing" && picked.length >= MIN_ANALOGS) {
-      /** @type {Record<string, { avgPct: number, upPct: number }>} */ const fwd = {};
+      /** @type {Record<string, { avgPct: number | null, upPct: number | null }>} */ const fwd = {};
       for (const d of [1, 3, 5, 10]) {
         let s = 0;
         let up = 0;
@@ -529,9 +530,9 @@ function read(/** @type {ModelAsyncOut} */ model, /** @type {{ open?: number | n
         }
         if (m) fwd[`d${d}`] = { avgPct: r2((s / m) * 100), upPct: r1((up / m) * 100) };
       }
-      kout.forward = fwd;
+      kout.forward = /** @type {Forward} */ (fwd);
     }
-    out.kinds[kind.id] = kout;
+    /** @type {Record<string, Swing>} */ (out.kinds)[kind.id] = kout;
   }
 
   // the headline: the best graded, tradeable reading (a swing short cannot be held in the cash market).
@@ -543,10 +544,10 @@ function read(/** @type {ModelAsyncOut} */ model, /** @type {{ open?: number | n
     ["day", "short"],
     ["swing", "long"],
   ]
-    .map(([k, s]) => ({ kind: k, side: s, ...out.kinds[k][s] }))
+    .map(([k, s]) => ({ kind: k, side: s, .../** @type {Record<string, Record<string, Long>>} */ (/** @type {unknown} */ (out.kinds))[k][s] }))
     .filter((x) => x.grade);
-  cands.sort((a, b) => (a.kind === "day" ? 0 : 1) - (b.kind === "day" ? 0 : 1) || rank[b.grade] - rank[a.grade] || b.live.expRLo - a.live.expRLo);
-  out.best = cands[0] ? { kind: cands[0].kind, side: cands[0].side, grade: cands[0].grade, winPct: cands[0].live.winPct, expR: cands[0].live.expR, n: cands[0].live.n } : null;
+  cands.sort((a, b) => (a.kind === "day" ? 0 : 1) - (b.kind === "day" ? 0 : 1) || rank[/** @type {string} */ (b.grade)] - rank[/** @type {string} */ (a.grade)] || Number(/** @type {Live} */ (b.live).expRLo) - Number(/** @type {Live} */ (a.live).expRLo));
+  out.best = cands[0] ? { kind: cands[0].kind, side: cands[0].side, grade: /** @type {string} */ (cands[0].grade), winPct: /** @type {Live} */ (cands[0].live).winPct, expR: /** @type {Live} */ (cands[0].live).expR, n: /** @type {Live} */ (cands[0].live).n } : null;
   const down = out.kinds.swing.short;
   out.warning = down.grade === "A" || down.grade === "B" ? `Downside edge over the next sessions (grade ${down.grade}): similar days fell more often than not. A reason to avoid new longs and to tighten stops.` : null;
   return out;
@@ -559,15 +560,15 @@ function read(/** @type {ModelAsyncOut} */ model, /** @type {{ open?: number | n
  * @returns {Rec}
  */
 function atPrice(/** @type {Rec} */ rec, /** @type {number | null} */ last) {
-  if (!rec || !rec.available || !rec.kinds || !(Number.isFinite(last) && last > 0)) return rec;
+  if (!rec || !rec.available || !rec.kinds || !(Number.isFinite(last) && /** @type {number} */ (last) > 0)) return rec;
   const kinds = { ...rec.kinds };
   for (const kind of Object.values(KINDS)) {
-    if (kind.usesGap || !kinds[kind.id]) continue;
-    const k = { ...kinds[kind.id] };
-    for (const side of SIDES) if (k[side] && k[side].plan) k[side] = { ...k[side], plan: { ...k[side].plan, ...levelsFrom(kind, side, last, rec.atr) } };
-    kinds[kind.id] = k;
+    if (kind.usesGap || !(/** @type {Record<string, Swing>} */ (kinds))[kind.id]) continue;
+    const k = { .../** @type {Record<string, Swing>} */ (kinds)[kind.id] };
+    for (const side of SIDES) if (k[side] && k[side].plan) k[side] = { ...k[side], plan: { ...k[side].plan, ...levelsFrom(kind, side, /** @type {number} */ (last), /** @type {number} */ (rec.atr)) } };
+    /** @type {Record<string, Swing>} */ (kinds)[kind.id] = k;
   }
-  return { ...rec, last: r2(last), kinds };
+  return { ...rec, last: r2(/** @type {number} */ (last)), kinds };
 }
 
 /** A plan's three prices, from a reference price and the stock's usual daily range. */
@@ -593,15 +594,15 @@ module.exports = { atPrice, KINDS, SIDES, PROOF, outcome, prepare, buildModel, b
 /** @typedef {NonNullable<ReturnType<typeof prepare>>} PrepareOut */
 /** @typedef {NonNullable<ReturnType<typeof makeHeap>>} HeapOut */
 /** @typedef {NonNullable<ReturnType<typeof record>>} RecordOut */
-/** @typedef {{ n: number, winPct: number, winLoPct: number, expR: number, expRLo: number, targetPct: number, stopPct: number, fires: boolean }} Live */
+/** @typedef {{ n: number, winPct: number | null, winLoPct: number | null, expR: number | null, expRLo: number | null, targetPct: number | null, stopPct: number | null, fires: boolean }} Live */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof buildModelAsync>>>} ModelAsyncOut */
-/** @typedef {{ symbol?: string, source?: string, stale?: boolean, phase?: string, builtAt?: string, available: boolean, asOf?: string, bars?: number, atr?: number, close?: number, open?: number | null, gapAtr?: number | null, kinds: { swing: Swing, day?: Swing }, best?: Best | null, warning?: BenchWarning | TrendBlockWarning | null, last?: number | null, knowledge?: { vote: number | null, cautions: number, notes: Note[] }, reason?: string }} Rec */
-/** @typedef {{ horizon: number, stopAtr: number, targetAtr: number | null, costPct: number, preOpen: boolean, long: Long, short: Long, analogs: { date: string, distance: number, longR: number }[], forward?: Forward }} Swing */
+/** @typedef {{ symbol?: string, source?: string, stale?: boolean, phase?: string, builtAt?: string, available: boolean, asOf?: string, bars?: number, atr?: number | null, close?: number | null, open?: number | null, gapAtr?: number | null, kinds: { swing: Swing, day?: Swing }, best?: Best | null, warning?: string | null, last?: number | null, knowledge?: { vote: number | null, cautions: number, notes: Note[] }, reason?: string }} Rec */
+/** @typedef {{ horizon: number, stopAtr: number, targetAtr: number | null, costPct: number, preOpen: boolean, long: Long, short: Long, analogs: { date: string, distance: number | null, longR: number | null }[], forward?: Forward }} Swing */
 /** @typedef {{ live: Live | null, grade: string | null, why: string, plan: Plan | null, oos: Oos, pool: Pool }} Long */
-/** @typedef {{ entryRef: number, stop: number, target: number | null, riskPerShare: number, rr: number | null }} Plan */
+/** @typedef {{ entryRef: number | null, stop: number | null, target: number | null, riskPerShare: number | null, rr: number | null }} Plan */
 /** @typedef {{ days: number, signals: number, trades: number, winPct: number | null, expR: number | null, t: number | null, pf: number | null, maxDdR: number | null, recent: { trades: number, winPct: number | null, expR: number | null }, base: { n: number, winPct: number | null, expR: number | null }, calibration: object[], from: string | null }} Oos */
 /** @typedef {{ n: number, wins: number, sum: number, sq: number }} Pool */
-/** @typedef {{ d1: { avgPct: number, upPct: number }, d3: { avgPct: number, upPct: number }, d5: { avgPct: number, upPct: number }, d10: { avgPct: number, upPct: number } }} Forward */
-/** @typedef {{ kind: string, side: string, grade: string, winPct: number, expR: number, n: number }} Best */
+/** @typedef {{ d1: { avgPct: number | null, upPct: number | null }, d3: { avgPct: number | null, upPct: number | null }, d5: { avgPct: number | null, upPct: number | null }, d10: { avgPct: number | null, upPct: number | null } }} Forward */
+/** @typedef {{ kind: string, side: string, grade: string, winPct: number | null, expR: number | null, n: number }} Best */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string }} Note */
-/** @typedef {{ lab: { long: object, short: object }, wf: { long: object, short: object }, oos: { long: RecordOut, short: RecordOut } }} Kind2 */
+/** @typedef {{ lab: ReturnType<typeof labels>, wf: Record<string, { p: Float32Array, e: Float32Array, fire: Uint8Array }>, oos: Record<string, RecordOut> }} Kind2 */

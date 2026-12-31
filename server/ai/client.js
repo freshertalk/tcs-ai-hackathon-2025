@@ -33,7 +33,7 @@ class AiError extends Error {
 }
 
 /** Turn an SDK exception into something a person can act on. Most specific first. */
-function explain(/** @type {object} */ err) {
+function explain(/** @type {any} */ err) {
   if (err instanceof AiError) return err;
   // AI credit protection (ai/spend.js) refused the request inside fetch: the SDK wraps that as a connection error, but it was no outage
   if (err && err.cause instanceof AiError) return err.cause;
@@ -52,12 +52,12 @@ function explain(/** @type {object} */ err) {
   return new AiError(err && err.message ? err.message : "The AI request failed.", "ai_error", 502);
 }
 
-const usageOf = (/** @type {Shape} */ m) => {
-  const u = (m && m.usage) || {};
+const usageOf = (/** @type {Message} */ m) => {
+  /** @type {Partial<SdkUsage>} */ const u = (m && m.usage) || {};
   return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0 };
 };
 /** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
-const paid = (/** @type {UsageOfOut} */ usage, /** @type {(string | number)[]} */ ...a) => Object.assign(new AiError(...a), { usage });
+const paid = (/** @type {Usage} */ usage, /** @type {[message: string, code?: string, status?: number]} */ ...a) => Object.assign(new AiError(...a), { usage });
 
 // Preserved thinking (turn() below): an old thinking block whose conversation prefix no longer matches is dropped, not refused.
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
@@ -68,7 +68,7 @@ const BINDING_BETA = "thinking-binding-controls-2026-08-01";
  * and calls. All the answers to one round's calls travel in one user message, as the API asks.
  */
 function toAnthropic(/** @type {TranscriptRow[]} */ transcript) {
-  /** @type {{ role: string, content: ContentRow[] }[]} */ const out = [];
+  /** @type {{ role: string, content: unknown[] }[]} */ const out = [];
   for (const e of transcript || []) {
     if (!e) continue;
     if (e.role === "user") out.push({ role: "user", content: [{ type: "text", text: String(e.text || "") }] });
@@ -84,7 +84,7 @@ function toAnthropic(/** @type {TranscriptRow[]} */ transcript) {
 }
 
 class AiClient {
-  constructor(/** @type {{ apiKey: string, model?: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number }} */ { apiKey, model = DEFAULT_MODEL, fetchImpl, timeoutMs }) {
+  constructor(/** @type {{ apiKey: string, model?: string, fetchImpl?: FetchImpl, timeoutMs?: number }} */ { apiKey, model = DEFAULT_MODEL, fetchImpl, timeoutMs }) {
     if (!apiKey) throw new AiError("No Anthropic API key is set.", "not_configured", 409);
     // the service checks the model against the list (the catalogue, or the live one read from Anthropic)
     this.model = typeof model === "string" && model ? model : DEFAULT_MODEL;
@@ -101,15 +101,16 @@ class AiClient {
    *                  another model (the Kundali: the model the owner picked writes it, or nothing does).
    * Returns { data, usage, model, servedBy }
    */
+  /** @returns {Promise<Answer>} */
   async ask(/** @type {AskArgs} */ { system, user, schema, maxTokens = 16000, effort = "high", images, cache = false, stream = false, limitMs = 0, fallback: mayHand = true }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const fallback = mayHand && WITH_FALLBACK.has(this.model);
-    let message;
+    /** @type {Message} */ let message;
     try {
       // Thinking is adaptive by default on every model offered here; effort sets its depth.
       // create() rather than parse(): a refusal or a cut-off answer is not valid JSON, and the
       // stop reason has to be read BEFORE anything tries to parse the text.
-      const body = {
+      /** @type {any} */ const body = {
         model: this.model,
         max_tokens: maxTokens,
         // `cache`: the instructions are the same on every request of the feature, so one cache breakpoint after them lets each
@@ -120,7 +121,7 @@ class AiClient {
         ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
       };
       // the SDK gathers a stream's events into the same message create() returns
-      message = stream ? await this.client.beta.messages.stream(body, limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : undefined).finalMessage() : await this.client.beta.messages.create(body, { signal: AbortSignal.timeout(this.limitMs) }); // the limit is for the whole wait: the SDK tries a timed-out request again, which doubled it
+      message = /** @type {Message} */ (/** @type {unknown} */ (stream ? await this.client.beta.messages.stream(body, limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : undefined).finalMessage() : await this.client.beta.messages.create(body, { signal: AbortSignal.timeout(this.limitMs) }))); // the limit is for the whole wait: the SDK tries a timed-out request again, which doubled it
     } catch (err) {
       throw explain(err);
     }
@@ -159,11 +160,11 @@ class AiClient {
     const messages = [{ role: "user", content: user }];
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, searches: 0 };
     /** @type {ContentRow[]} */ const blocks = [];
-    let message;
+    /** @type {Message | undefined} */ let message;
     try {
       // a long search turn can pause; sending the assistant turn back lets the server resume it
       for (let turn = 0; turn < 4; turn += 1) {
-        message = await this.client.messages.create({ model: this.model, max_tokens: maxTokens, system, messages, tools: [tool], output_config: { effort } });
+        message = /** @type {Message} */ (/** @type {unknown} */ (await this.client.messages.create(/** @type {any} */ ({ model: this.model, max_tokens: maxTokens, system, messages, tools: [tool], output_config: { effort } }))));
         const u = usageOf(message);
         usage.inputTokens += u.inputTokens;
         usage.outputTokens += u.outputTokens;
@@ -171,13 +172,13 @@ class AiClient {
         usage.searches += (message.usage && message.usage.server_tool_use && message.usage.server_tool_use.web_search_requests) || 0;
         blocks.push(...(message.content || []));
         if (message.stop_reason !== "pause_turn") break;
-        messages.push({ role: "assistant", content: message.content });
+        messages.push({ role: "assistant", content: /** @type {any} */ (message.content) });
       }
     } catch (err) {
       throw explain(err);
     }
-    if (message.stop_reason === "refusal") throw paid(usage, "The model declined this request. Nothing was produced.", "refused", 422);
-    if (message.stop_reason === "pause_turn") throw paid(usage, "The search did not finish in time. Try again.", "truncated", 504);
+    if (/** @type {Message} */ (message).stop_reason === "refusal") throw paid(usage, "The model declined this request. Nothing was produced.", "refused", 422);
+    if (/** @type {Message} */ (message).stop_reason === "pause_turn") throw paid(usage, "The search did not finish in time. Try again.", "truncated", 504);
 
     const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
     /** @type {Map<string, Source>} */ const sources = new Map();
@@ -189,7 +190,7 @@ class AiClient {
         // a successful search is a list of results; a failed one is a single error object
         if (Array.isArray(b.content)) {
           for (const r of b.content) if (r && r.url && !sources.has(r.url)) sources.set(r.url, { url: r.url, title: r.title || r.url, age: r.page_age || null, cited: false });
-        } else if (b.content && b.content.error_code) errors.push(b.content.error_code);
+        } else if (b.content && /** @type {SearchFailure} */ (b.content).error_code) errors.push(/** @type {SearchFailure} */ (b.content).error_code);
       }
     }
     if (!text) {
@@ -229,14 +230,14 @@ class AiClient {
       tool_choice: { type: "auto" },
       output_config: { effort },
     };
-    let message;
+    /** @type {Message} */ let message;
     try {
-      message = await this.client.beta.messages.create({ ...body, thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }, betas: [BINDING_BETA] });
+      message = /** @type {Message} */ (/** @type {unknown} */ (await this.client.beta.messages.create(/** @type {any} */ ({ ...body, thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }, betas: [BINDING_BETA] }))));
     } catch (err) {
       // a model or account without the binding control: the same round with plain adaptive thinking
       if (!(err instanceof sdk.BadRequestError) || !/block_binding|binding|beta/i.test(String(err.message || ""))) throw explain(err);
       try {
-        message = await this.client.messages.create({ ...body, thinking: { type: "adaptive" } });
+        message = /** @type {Message} */ (/** @type {unknown} */ (await this.client.messages.create(/** @type {any} */ ({ ...body, thinking: { type: "adaptive" } }))));
       } catch (err2) {
         throw explain(err2);
       }
@@ -255,13 +256,14 @@ class AiClient {
   /** The cheapest possible request, to prove the key and the model work. */
   async ping() {
     try {
-      const m = await this.client.messages.create({
+      const m = await this.client.messages.create(/** @type {any} */ ({
         model: this.model,
         max_tokens: 16,
         output_config: { effort: "low" },
         messages: [{ role: "user", content: "Reply with the single word: ok" }],
-      });
-      return { ok: true, model: m.model || this.model, usage: usageOf(m) };
+      }));
+      const said = /** @type {Message} */ (/** @type {unknown} */ (m));
+      return { ok: true, model: said.model || this.model, usage: usageOf(said) };
     } catch (err) {
       throw explain(err);
     }
@@ -271,27 +273,23 @@ class AiClient {
 module.exports = { AiClient, AiError, MODELS, DEFAULT_MODEL, explain };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../chattrade/tools").ObjOut} ObjOut */
-/** @typedef {{ id: string, type: string, role: string, model: string, content: ContentRow[], stop_reason: string, stop_sequence?: null, usage: Usage, stop_details?: undefined, parsed_output?: null }} Shape */
-/** @typedef {{ type: string, text?: string, id?: string, name?: string, input?: Input, tool_use_id?: string, content?: string | ContentRow2[] | { type: string, error_code: string }, citations?: Citation[], thinking?: string, signature?: string, is_error?: boolean }} ContentRow */
-/** @typedef {{ query?: string, symbol?: string, side?: string, purpose?: string, quantity_mode?: string, quantity_value?: number, order_type?: string, price?: number | null, trigger_price?: null, iceberg_legs?: null, stop_loss_trigger?: number | null, inferred_fields?: string[] }} Input */
+/** A JSON schema, as sent to the companies (and checked by contract.js). @typedef {{ type?: any, additionalProperties?: boolean | object, required?: string[], properties?: Record<string, any>, items?: any, enum?: unknown[], anyOf?: any[], description?: string }} Schema */
+/** @typedef {{ mediaType: string, data: string }} Image */
+/** What one request to a model carries, whichever company answers. @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, effort?: string, images?: Image[] | null, maxUses?: number, temperature?: number, cache?: boolean, stream?: boolean, limitMs?: number, fallback?: boolean, fresh?: boolean, subject?: any }} AskRequest */
+/** @typedef {AskRequest} AskArgs */
+/** Tokens as this desk counts them. A company's own names are read where an older answer still has them. @typedef {{ inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, searches?: number, input_tokens?: number, output_tokens?: number, prompt_tokens?: number, completion_tokens?: number }} Usage */
+/** A model's answer. `data` is the JSON the model wrote: parsed text of an outside service. @typedef {{ data: any, usage?: Usage, model?: string, servedBy?: string, provider?: string, askedOf?: string, contract?: string, cached?: boolean, cachedAt?: string }} Answer */
+/** @typedef {{ url: string, title: string, age?: string | null, cited: boolean }} Source */
+/** @typedef {{ text: string, sources: Source[], searchErrors: string[], usage?: Usage, model?: string, provider?: string, askedOf?: string, cached?: boolean, cachedAt?: string }} SearchAnswer */
+/** @typedef {{ id: string, name: string, input: any }} ToolCall */
+/** @typedef {{ stop: string, text: string, calls: ToolCall[], raw: any, provider: string, usage?: Usage, model?: string, servedBy?: string }} TurnAnswer */
+/** Any company's client, as the features use it. @typedef {{ ask: (a: AskRequest) => Promise<Answer>, search?: (a: any) => Promise<SearchAnswer>, turn?: (a: TurnArgs) => Promise<TurnAnswer>, ping?: () => Promise<{ ok: boolean, model: string, usage?: Usage }>, listModels?: () => Promise<{ id: string, name: string }[]>, provider?: string, model?: string, client?: any, __engine?: boolean, __brains?: boolean }} Client */
+/** How a request leaves the server: fetch, or a test's stand-in. @typedef {(url: any, init?: any) => Promise<any>} FetchImpl */
+/** @typedef {{ input_tokens: number, output_tokens: number, cache_read_input_tokens?: number, server_tool_use?: { web_search_requests: number, web_fetch_requests: number } }} SdkUsage */
+/** The part of Anthropic's answer that is read. @typedef {{ model: string, content: ContentRow[], stop_reason: string, usage: SdkUsage, stop_details?: { explanation?: string } }} Message */
+/** @typedef {{ type: string, error_code: string }} SearchFailure */
+/** @typedef {{ type: string, text?: string, id?: string, name?: string, input?: any, tool_use_id?: string, content?: string | ContentRow2[] | SearchFailure, citations?: Citation[], thinking?: string, signature?: string, is_error?: boolean }} ContentRow */
 /** @typedef {{ type: string, url: string, title: string, encrypted_content: string, page_age: string | null }} ContentRow2 */
 /** @typedef {{ type: string, url: string, title: string, cited_text: string, encrypted_index: string }} Citation */
-/** @typedef {{ input_tokens: number, output_tokens: number, server_tool_use?: { web_search_requests: number, web_fetch_requests: number } }} Usage */
-/** @typedef {NonNullable<ReturnType<typeof usageOf>> & { searches?: number, input?: number, output?: number, cacheRead?: number, input_tokens?: number, output_tokens?: number }} UsageOfOut */
-/** @typedef {{ role: string, text?: string, provider?: string, calls?: TurnCall[], raw?: TurnRawRow[], results?: { id: string, content: string, isError: boolean }[] }} TranscriptRow */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<AiClient["turn"]>>>["calls"]>[number]} TurnCall */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<AiClient["turn"]>>>["raw"]>[number]} TurnRawRow */
-/** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ type: string, additionalProperties: boolean, required: string[], properties: Record<string, Schema> }} Schema */
-/** @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, effort?: string, images: unknown, cache?: boolean, stream?: boolean, limitMs?: number, fallback?: boolean }} AskArgs */
-/** @typedef {{ system: string, transcript: TranscriptRow[], tools: { name: string, description: string, schema: ObjOut }[], maxTokens?: number, effort?: string }} TurnArgs */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["by_stock"]>[number]} AskDataBy_stockRow */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>} AskData */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["plans"]>[number] & { kind?: string, price: string, why?: string }} AskDataPlan */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["cues"]>[number]} AskDataCue */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["sectors"]>[number]} AskDataSector */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["items"]>[number]} AskDataItem */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["long"]>} AskDataLong */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<AiClient["ask"]>>>["data"]>["short"]>} AskDataShort */
-/** @typedef {{ url: string, title: string, age: string | null, cited: boolean }} Source */
+/** @typedef {{ role: string, text?: string, provider?: string, calls?: ToolCall[], raw?: any, results?: { id: string, content: string, isError?: boolean }[] }} TranscriptRow */
+/** @typedef {{ system: string, transcript: TranscriptRow[], tools: { name: string, description: string, schema: Schema }[], maxTokens?: number, effort?: string }} TurnArgs */

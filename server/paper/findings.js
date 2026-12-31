@@ -66,8 +66,8 @@ function findingsOf(/** @type {(SizeDayRow | ReadLedgerRow)[]} */ trades) {
   const slices = SLICES.map((s) => {
     const mine = done.filter(s.test);
     const st = stats(mine.map((t) => t.netR), mine.map((t) => t.date || ""));
-    const loses = num(st.t) && st.days >= 5 && st.t <= -MIN_T;
-    const works = num(st.t) && st.days >= WORKS.days && st.t >= WORKS.t;
+    const loses = num(st.t) && /** @type {number} */ (st.days) >= 5 && st.t <= -MIN_T;
+    const works = num(st.t) && /** @type {number} */ (st.days) >= WORKS.days && st.t >= WORKS.t;
     return { id: s.id, label: s.label, ...st, verdict: st.n < MIN_TRADES ? "too few" : works ? "works" : loses ? "loses" : "unclear" };
   });
   const findings = slices
@@ -77,7 +77,7 @@ function findingsOf(/** @type {(SizeDayRow | ReadLedgerRow)[]} */ trades) {
       kind: s.verdict,
       text:
         s.verdict === "works"
-          ? `${s.label} averaged ${s.avg > 0 ? "+" : ""}${s.avg}R after costs over ${s.n} paper trades of ${s.days} sessions (t ${s.t}, ${s.winPct}% won) — this is where the setup has earned; keep taking them at full planned size.`
+          ? `${s.label} averaged ${/** @type {number} */ (s.avg) > 0 ? "+" : ""}${s.avg}R after costs over ${s.n} paper trades of ${s.days} sessions (t ${s.t}, ${s.winPct}% won) — this is where the setup has earned; keep taking them at full planned size.`
           : `${s.label} averaged ${s.avg}R after costs over ${s.n} paper trades of ${s.days} sessions (t ${s.t}, ${s.winPct}% won) — they have lost money; skip them or take them at half size until a new paper test says otherwise.`,
     }));
   return { total: done.length, minTrades: MIN_TRADES, minT: MIN_T, works: WORKS, slices, findings };
@@ -89,4 +89,4 @@ module.exports = { findingsOf, stats, windowOf, MIN_TRADES, MIN_T };
 /** @typedef {import("../types/records").Stored} ReadLedgerRow */
 /** @typedef {import("./service").SizeDayRow} SizeDayRow */
 /** @typedef {{ side: string, at: string, entry: number, stop: number, target: number, riskPerShare: number, riskPct: number, score: number, withDaily: boolean, phase: string, costR: number, exitAt: string, exit: number, why: string, r: number, netR: number, date?: string, symbol?: string, setup?: string, source?: string, qty?: number, pnl?: number }} Shape */
-/** @typedef {{ n: number, avg: number | null, sd: number | null, t: number | null, winPct: number | null, sum: number, days: number }} StatsResult */
+/** @typedef {{ n: number, avg: number | null, sd: number | null, t: number | null, winPct: number | null, sum: number | null, days?: number | null }} StatsResult */

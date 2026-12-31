@@ -165,15 +165,15 @@ const PROVIDERS = [
 ];
 
 const BY_ID = new Map(PROVIDERS.map((p) => [p.id, p]));
-const providerOf = /** @param {string} [id] */ (id) => BY_ID.get(id) || null;
+const providerOf = /** @param {string} [id] */ (id) => BY_ID.get(/** @type {string} */ (id)) || null;
 /** Can this model look at a picture? Claude, GPT and Gemini can; of NVIDIA's hosted models only the vision ones (by name). */
 const VISION_NAME = /(vision|\bvl\b|-vl-|multimodal|pixtral|llava|vila|neva|paligemma|gemma-3|kosmos|fuyu|llama-3\.2-(11|90)b)/i;
 const canSee = (/** @type {string} */ providerId, /** @type {string} */ model) => ["anthropic", "openai", "gemini"].includes(providerId) || (providerId === "nvidia" && VISION_NAME.test(String(model || "")));
 
 /** A company whose models cost nothing to use (NVIDIA's hosted ones). */
-const isFree = (/** @type {string} */ id) => Boolean(providerOf(id) && providerOf(id).free);
+const isFree = (/** @type {string} */ id) => Boolean(providerOf(id)?.free);
 /** The hosts of the free companies: a request to one of them spends no credit. */
-const FREE_HOSTS = new Set(PROVIDERS.filter((p) => p.free).map((p) => new URL(p.base).host));
+const FREE_HOSTS = new Set(PROVIDERS.filter((p) => p.free).map((p) => new URL(/** @type {string} */ (p.base)).host));
 const DEFAULT_PROVIDER = "anthropic";
 const SEARCH_ORDER = ["anthropic", "openai", "gemini"];
 
@@ -184,7 +184,7 @@ function checkKey(/** @type {string} */ providerId, /** @type {string} */ key) {
   const an = (/** @type {string} */ name) => `${/^[AEIO]/.test(name) ? "an" : "a"} ${name}`; // "an OpenAI", "an Anthropic"
   if (!/^[A-Za-z0-9_\-.]{20,400}$/.test(key)) throw new AiError(`That does not look like ${an(p.name)} API key.`, "invalid", 400);
   const looks = key.startsWith("sk-ant-") ? "anthropic" : key.startsWith("AIza") ? "gemini" : key.startsWith("nvapi-") ? "nvidia" : null;
-  if (looks && looks !== p.id) throw new AiError(`That looks like ${an(providerOf(looks).name)} key, not ${an(p.name)} one. Pick ${providerOf(looks).name} as the company, or paste the ${p.name} key.`, "invalid", 400);
+  if (looks && looks !== p.id) throw new AiError(`That looks like ${an(/** @type {Provider} */ (providerOf(looks)).name)} key, not ${an(p.name)} one. Pick ${/** @type {Provider} */ (providerOf(looks)).name} as the company, or paste the ${p.name} key.`, "invalid", 400);
   if (p.id === "anthropic") {
     if (key.startsWith("sk-ant-admin")) throw new AiError("That is an Admin API key. Create a normal API key in the Anthropic Console (API keys) and use that.", "invalid", 400);
     if (!/^sk-ant-[A-Za-z0-9_-]{16,300}$/.test(key)) throw new AiError("That does not look like an Anthropic API key. It should start with \"sk-ant-\".", "invalid", 400);
@@ -220,7 +220,7 @@ function readJson(/** @type {string} */ text) {
 }
 
 /** One HTTP failure, in words a person can act on. */
-function httpError(/** @type {ProviderOfOut} */ p, /** @type {number} */ status, /** @type {string} */ detail) {
+function httpError(/** @type {Provider} */ p, /** @type {number} */ status, /** @type {string} */ detail) {
   const said = detail ? ` (${String(detail).slice(0, 200)})` : "";
   if (status === 401) return new AiError(`${p.name} rejected the API key. Check it in the AI settings.`, "bad_key", 401);
   if (status === 402) return new AiError(`${p.name} says the account has no credit left. Top it up in ${p.console}.`, "no_credit", 402);
@@ -231,7 +231,8 @@ function httpError(/** @type {ProviderOfOut} */ p, /** @type {number} */ status,
   return new AiError(`${p.name} returned an error (${status || "unknown"}). Try again shortly.`, "upstream", 502);
 }
 
-async function call(/** @type {ProviderOfOut} */ p, /** @type {(url: string, init: Init) => Promise<Promise<unknown>>} */ fetchImpl, /** @type {string} */ url, /** @type {{ method?: string, headers?: AuthOut, body?: Body, timeoutMs?: number }} */ { method = "POST", headers = {}, body, timeoutMs = 240000 } = {}) {
+/** @returns {Promise<any>} the company's JSON */
+async function call(/** @type {Provider} */ p, /** @type {FetchImpl | undefined} */ fetchImpl, /** @type {string} */ url, /** @type {{ method?: string, headers?: Record<string, string>, body?: unknown, timeoutMs?: number }} */ { method = "POST", headers = {}, body, timeoutMs = 240000 } = {}) {
   let res;
   try {
     res = await (fetchImpl || globalThis.fetch)(url, {
@@ -268,10 +269,10 @@ const effortOf = (/** @type {string} */ e) => (e === "low" ? "low" : e === "medi
 /* ------------------------------------------------ OpenAI-style chat APIs */
 
 /** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
-const paid = (/** @type {UsageOut} */ usage, /** @type {(string | number)[]} */ ...a) => Object.assign(new AiError(...a), { usage });
+const paid = (/** @type {Usage} */ usage, /** @type {[message: string, code?: string, status?: number]} */ ...a) => Object.assign(new AiError(...a), { usage });
 
 class CompatClient {
-  constructor(/** @type {{ provider: ProviderOfOut, apiKey: string, model: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number }} */ { provider, apiKey, model, fetchImpl, timeoutMs }) {
+  constructor(/** @type {ClientArgs} */ { provider, apiKey, model, fetchImpl, timeoutMs }) {
     this.p = provider;
     this.key = apiKey;
     this.model = model;
@@ -290,13 +291,13 @@ class CompatClient {
 
   async _chat(/** @type {ChatArgs} */ { system, user, maxTokens, effort, format, images, temperature }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
-    const body = {
+    /** @type {Record<string, any>} */ const body = {
       model: this.model,
       messages: [
         { role: "system", content: system },
         { role: "user", content: pics.length ? [{ type: "text", text: user }, ...pics.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] : user },
       ],
-      [this.p.tokensField || "max_tokens"]: Math.min(maxTokens, this.p.maxOut || maxTokens),
+      [this.p.tokensField || "max_tokens"]: Math.min(/** @type {number} */ (maxTokens), this.p.maxOut || /** @type {number} */ (maxTokens)),
     };
     if (format) body.response_format = format;
     if (effort && this._reasoning()) body.reasoning_effort = effortOf(effort);
@@ -314,7 +315,8 @@ class CompatClient {
     }
   }
 
-  async ask(/** @type {{ system: string, user: string, schema: Schema, maxTokens?: number, effort?: string, images?: { mediaType: string, data: string }[], temperature?: number }} */ { system, user, schema, maxTokens = 16000, effort = "high", images, temperature }) {
+  /** @returns {Promise<import("./client").Answer>} */
+  async ask(/** @type {AskRequest} */ { system, user, schema, maxTokens = 16000, effort = "high", images, temperature }) {
     let r;
     if (this.p.json === "schema") {
       try {
@@ -334,11 +336,11 @@ class CompatClient {
       }
     }
     const choice = (r.choices || [])[0] || {};
-    /** @type {Partial<NonNullable<typeof choice.message>>} */ const msg = choice.message || {};
+    /** @type {ChatMessage} */ const msg = choice.message || {};
     if (msg.refusal) throw paid(this._usage(r.usage), `The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was produced.`, "refused", 422);
     if (choice.finish_reason === "length") throw paid(this._usage(r.usage), "The answer was cut off before it finished. Try again, or pick a model with a longer answer limit.", "truncated", 502);
     if (choice.finish_reason === "content_filter") throw paid(this._usage(r.usage), "The company's content filter stopped this answer. Nothing was produced.", "refused", 422);
-    const data = readJson(typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.map((c) => c.text || "").join("") : "");
+    const data = readJson(typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.map((/** @type {{ text?: string }} */ c) => c.text || "").join("") : "");
     if (!data) throw paid(this._usage(r.usage), "The model's answer was not in the expected format. Try again, or pick a stronger model.", "bad_output", 502);
     return { data, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
   }
@@ -351,7 +353,7 @@ class CompatClient {
    */
   async turn(/** @type {TurnArgs} */ { system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
     if (this.p.id !== "openai") throw new AiError(`${this.p.name}'s models are not used for chat trading. Pick Anthropic or OpenAI for it.`, "no_tools", 409);
-    const messages = [{ role: "system", content: system }];
+    /** @type {object[]} */ const messages = [{ role: "system", content: system }];
     for (const e of transcript || []) {
       if (!e) continue;
       if (e.role === "user") messages.push({ role: "user", content: String(e.text || "") });
@@ -362,7 +364,7 @@ class CompatClient {
         for (const r of e.results || []) messages.push({ role: "tool", tool_call_id: r.id, content: String(r.content || "") });
       }
     }
-    const body = {
+    /** @type {Record<string, any>} */ const body = {
       model: this.model,
       messages,
       tools: (tools || []).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema, strict: true } })),
@@ -373,11 +375,11 @@ class CompatClient {
     if (effort && this._reasoning()) body.reasoning_effort = effortOf(effort);
     const r = await call(this.p, this.fetch, `${this.p.base}/chat/completions`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
     const choice = (r.choices || [])[0] || {};
-    /** @type {Partial<NonNullable<typeof choice.message>>} */ const msg = choice.message || {};
+    /** @type {ChatMessage} */ const msg = choice.message || {};
     if (msg.refusal) throw paid(this._usage(r.usage), `The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was done.`, "refused", 422);
     if (choice.finish_reason === "length") throw paid(this._usage(r.usage), "The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
     if (choice.finish_reason === "content_filter") throw paid(this._usage(r.usage), "The company's content filter stopped this answer. Nothing was done.", "refused", 422);
-    /** @type {{ id: string, name: string, input: Input }[]} */ const calls = [];
+    /** @type {{ id: string, name: string, input: unknown }[]} */ const calls = [];
     for (const c of msg.tool_calls || []) {
       if (!c || c.type !== "function" || !c.function) continue;
       let input;
@@ -392,7 +394,7 @@ class CompatClient {
     return { stop: calls.length ? "tools" : "text", text, calls, raw: null, provider: this.p.id, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
   }
 
-  _usage(/** @type {CallUsage} */ u = {}) {
+  _usage(/** @type {any} */ u = {}) {
     u = u || {};
     const cached = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || u.prompt_cache_hit_tokens || 0;
     return { inputTokens: u.prompt_tokens || u.input_tokens || 0, outputTokens: u.completion_tokens || u.output_tokens || 0, cacheReadTokens: cached };
@@ -401,7 +403,7 @@ class CompatClient {
   /** OpenAI only: the Responses API with its web search tool. */
   async search(/** @type {{ system: string, user: string, maxTokens?: number, effort?: string }} */ { system, user, maxTokens = 8000, effort = "medium" }) {
     if (!this.p.search) throw new AiError(`${this.p.name} has no web search in its API.`, "no_search", 409);
-    const body = { model: this.model, instructions: system, input: user, tools: [{ type: "web_search" }], max_output_tokens: Math.min(maxTokens + 8000, this.p.maxOut || 32000) };
+    /** @type {Record<string, any>} */ const body = { model: this.model, instructions: system, input: user, tools: [{ type: "web_search" }], max_output_tokens: Math.min(maxTokens + 8000, this.p.maxOut || 32000) };
     if (this._reasoning()) body.reasoning = { effort: effortOf(effort) };
     const r = await call(this.p, this.fetch, `${this.p.base}/responses`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
     /** @type {Map<string, { url: string, title: string, cited: boolean }>} */ const sources = new Map();
@@ -431,7 +433,7 @@ class CompatClient {
 
   async listModels() {
     const r = await call(this.p, this.fetch, `${this.p.base}/models`, { method: "GET", headers: this._auth(), timeoutMs: 30000 });
-    const ids = (Array.isArray(r.data) ? r.data : []).map((/** @type {CallDataRow} */ m) => m && m.id).filter((/** @type {string} */ id) => typeof id === "string");
+    const ids = (Array.isArray(r.data) ? r.data : []).map((/** @type {{ id?: unknown }} */ m) => m && m.id).filter((/** @type {string} */ id) => typeof id === "string");
     return pickChatModels(this.p.id, ids).map((id) => ({ id, name: id }));
   }
 }
@@ -453,7 +455,7 @@ function pickChatModels(/** @type {string} */ providerId, /** @type {string[]} *
 /* ------------------------------------------------------- Google Gemini */
 
 class GeminiClient {
-  constructor(/** @type {{ provider: ProviderOfOut, apiKey: string, model: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number }} */ { provider, apiKey, model, fetchImpl, timeoutMs }) {
+  constructor(/** @type {ClientArgs} */ { provider, apiKey, model, fetchImpl, timeoutMs }) {
     this.p = provider;
     this.key = apiKey;
     this.model = model;
@@ -465,11 +467,11 @@ class GeminiClient {
     return `${this.p.base}/${path}`;
   }
 
-  async _generate(/** @type {Body2} */ body) {
+  async _generate(/** @type {GeminiBody} */ body) {
     return call(this.p, this.fetch, this._url(`models/${encodeURIComponent(this.model)}:generateContent`), { headers: { "x-goog-api-key": this.key }, body, timeoutMs: this.timeoutMs });
   }
 
-  _read(/** @type {CallOut} */ r) {
+  _read(/** @type {any} */ r) {
     if (r.promptFeedback && r.promptFeedback.blockReason) throw paid(this._usage(r.usageMetadata), `Gemini blocked this request (${r.promptFeedback.blockReason}). Nothing was produced.`, "refused", 422);
     const c = (r.candidates || [])[0] || {};
     if (c.finishReason === "SAFETY" || c.finishReason === "PROHIBITED_CONTENT" || c.finishReason === "BLOCKLIST") throw paid(this._usage(r.usageMetadata), "Gemini's safety filter stopped this answer. Nothing was produced.", "refused", 422);
@@ -480,18 +482,18 @@ class GeminiClient {
     return { c, text };
   }
 
-  _usage(/** @type {{ promptTokenCount?: number, candidatesTokenCount?: number, thoughtsTokenCount?: number }} */ u = {}) {
+  _usage(/** @type {{ promptTokenCount?: number, candidatesTokenCount?: number, thoughtsTokenCount?: number, cachedContentTokenCount?: number }} */ u = {}) {
     u = u || {};
     return { inputTokens: u.promptTokenCount || 0, outputTokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), cacheReadTokens: u.cachedContentTokenCount || 0 };
   }
 
-  async ask(/** @type {{ system: string, user: string, schema: Schema, maxTokens?: number, images: unknown }} */ { system, user, schema, maxTokens = 16000, images }) {
+  async ask(/** @type {{ system: string, user: string, schema: Schema, maxTokens?: number, images?: Image[] | null }} */ { system, user, schema, maxTokens = 16000, images }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const r = await this._generate({
       systemInstruction: { parts: [{ text: system + schemaNote(schema) }] },
       contents: [{ role: "user", parts: [{ text: user }, ...pics.map((i) => ({ inlineData: { mimeType: i.mediaType, data: i.data } }))] }],
       // thinking counts against the limit on current models, so leave it room
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: Math.min(this.p.maxOut, maxTokens + 8192) },
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: Math.min(/** @type {number} */ (this.p.maxOut), maxTokens + 8192) },
     });
     const { c, text } = this._read(r);
     if (c.finishReason === "MAX_TOKENS") throw paid(this._usage(r.usageMetadata), "The answer was cut off before it finished. Try again.", "truncated", 502);
@@ -505,7 +507,7 @@ class GeminiClient {
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: user }] }],
       tools: [{ google_search: {} }],
-      generationConfig: { maxOutputTokens: Math.min(this.p.maxOut, maxTokens + 8192) },
+      generationConfig: { maxOutputTokens: Math.min(/** @type {number} */ (this.p.maxOut), maxTokens + 8192) },
     });
     const { c, text } = this._read(r);
     /** @type {Partial<NonNullable<typeof c.groundingMetadata>>} */ const g = c.groundingMetadata || {};
@@ -523,17 +525,17 @@ class GeminiClient {
   async listModels() {
     const r = await call(this.p, this.fetch, this._url("models?pageSize=1000"), { method: "GET", headers: { "x-goog-api-key": this.key }, timeoutMs: 30000 });
     return (Array.isArray(r.models) ? r.models : [])
-      .filter((m) => m && typeof m.name === "string" && (m.supportedGenerationMethods || []).includes("generateContent"))
-      .map((m) => ({ id: m.name.replace(/^models\//, ""), name: m.displayName || m.name.replace(/^models\//, "") }))
-      .filter((m) => /^gemini/i.test(m.id) && !/(embedding|image|tts|audio|live|robotics|computer-use)/i.test(m.id))
-      .sort((/** @type {number} */ a, b) => b.id.localeCompare(a.id, "en", { numeric: true }));
+      .filter((/** @type {GeminiModel} */ m) => m && typeof m.name === "string" && (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((/** @type {GeminiModel} */ m) => ({ id: m.name.replace(/^models\//, ""), name: m.displayName || m.name.replace(/^models\//, "") }))
+      .filter((/** @type {{ id: string }} */ m) => /^gemini/i.test(m.id) && !/(embedding|image|tts|audio|live|robotics|computer-use)/i.test(m.id))
+      .sort((/** @type {{ id: string }} */ a, /** @type {{ id: string }} */ b) => b.id.localeCompare(a.id, "en", { numeric: true }));
   }
 }
 
 /* ------------------------------------------------------- Anthropic list */
 
-async function anthropicModels(/** @type {unknown} */ client) {
-  const out = [];
+async function anthropicModels(/** @type {any} */ client) {
+  /** @type {{ id: string, name: string }[]} */ const out = [];
   for await (const m of client.client.models.list({ limit: 100 })) {
     if (m && m.id) out.push({ id: m.id, name: m.display_name || m.id });
     if (out.length >= 200) break;
@@ -541,13 +543,14 @@ async function anthropicModels(/** @type {unknown} */ client) {
   return out;
 }
 
-/** A client for one company, with one key and one model. */
-function makeClient(/** @type {{ providerId: string, apiKey: string, model: string, fetchImpl: (url: string, init: Init) => Promise<Promise<unknown>>, timeoutMs?: number, repair?: boolean }} */ { providerId, apiKey, model, fetchImpl, timeoutMs, repair = true }) {
+/** A client for one company, with one key and one model.
+ * @returns {Client} */
+function makeClient(/** @type {{ providerId: string, apiKey: string, model: string, fetchImpl?: FetchImpl, timeoutMs?: number, repair?: boolean }} */ { providerId, apiKey, model, fetchImpl, timeoutMs, repair = true }) {
   const p = providerOf(providerId);
   if (!p) throw new AiError("Unknown AI company.", "invalid", 400);
   if (!apiKey) throw new AiError(`No ${p.name} API key is set.`, "not_configured", 409);
   if (p.kind === "anthropic") {
-    const c = new AiClient({ apiKey, model, fetchImpl, timeoutMs });
+    const c = /** @type {Client} */ (/** @type {unknown} */ (new AiClient({ apiKey, model, fetchImpl, timeoutMs })));
     c.provider = p.id;
     c.listModels = () =>
       anthropicModels(c).catch((err) => {
@@ -555,7 +558,7 @@ function makeClient(/** @type {{ providerId: string, apiKey: string, model: stri
       });
     return c;
   }
-  const c = p.kind === "gemini" ? new GeminiClient({ provider: p, apiKey, model, fetchImpl, timeoutMs }) : new CompatClient({ provider: p, apiKey, model, fetchImpl, timeoutMs });
+  const c = /** @type {Client} */ (/** @type {unknown} */ (p.kind === "gemini" ? new GeminiClient({ provider: p, apiKey, model, fetchImpl, timeoutMs }) : new CompatClient({ provider: p, apiKey, model, fetchImpl, timeoutMs })));
   c.provider = p.id;
   // Anthropic holds answers to the schema itself; every other company's answer is checked against
   // the same schema here (contract.js), so all models meet one contract
@@ -565,37 +568,16 @@ function makeClient(/** @type {{ providerId: string, apiKey: string, model: stri
 module.exports = { PROVIDERS, COMPANY_ORDER, FREE_PREFERENCE, FREE_HOSTS, isFree, canSee, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient, readJson, pickChatModels };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../chattrade/tools").ObjOut} ObjOut */
-/** @typedef {import("./ensemble").SideOut} SideOut */
-/** @typedef {NonNullable<ReturnType<typeof readJson>>} ReadJsonOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["answers"]>[number]} ReadJsonAnswer */
-/** @typedef {NonNullable<ReturnType<CompatClient["_usage"]>> & { searches?: number, prompt_tokens?: number, completion_tokens?: number, input_tokens?: number, output_tokens?: number }} UsageOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["plans"]>[number]} ReadJsonPlan */
-/** @typedef {{ type: string, required?: string[], properties: Properties, additionalProperties?: boolean }} Schema */
-/** @typedef {{ introduction?: { type: string, description: string }, basics?: { type: string, items: { type: string }, description: string }, sections?: Sections, examples?: { type: string, items: Items, description: string }, summary?: { type: string, items?: { type: string }, description: string }, terms?: Terms, tables?: { type: string, items: Items2, description: string }, bullish?: { type: string, items: { type: string }, description: string }, bearish?: { type: string, items: { type: string }, description: string }, limitations?: { type: string, items: { type: string }, description: string }, facts?: { type: string, items: { type: string }, description: string }, interpretations?: { type: string, items: { type: string }, description: string }, assumptions?: { type: string, items: { type: string }, description: string }, misconceptions?: Misconceptions, applications?: { type: string, items: { type: string }, description: string }, questions?: Questions, mood?: { type: string, enum?: string[] }, n?: { anyOf: { type: string }[] }, list?: { type: string, items: { type: string } }, stance?: { type: string, enum: string[], description: string }, confidence?: { type: string, enum: string[], description: string }, evidence?: { type: string, items: { type: string }, description: string }, plans?: { type: string, description: string, items: Schema }, risks?: { type: string, items: { type: string }, description: string }, would_change_my_mind?: { type: string, items: { type: string }, description: string }, skills_used?: { type: string, items: { type: string }, description: string }, a?: { type: string }, title?: { type: string, description: string }, text?: { type: string, description: string }, scopes?: { type: string, items: { type: string }, description: string }, conflicts?: { type: string, items: { type: string } }, rationale?: { type: string }, bias?: { type: string, enum: string[], description: string }, expected_low?: { type: string, description: string }, expected_high?: { type: string, description: string }, long?: SideOut, short?: SideOut, key_levels?: { type: string, items: { type: string }, description: string }, reasons?: { type: string, items: { type: string }, description: string }, change_my_mind?: { type: string, items: { type: string }, description: string } }} Properties */
-/** @typedef {{ number: { type: string, description: string }, explanation: { type: string, description: string }, comparison: { type: string, description: string }, why: { type: string, description: string }, example: { type: string, description: string } }} Properties2 */
-/** @typedef {{ type: string, items: { type: string, required: string[], properties: Properties2 }, description: string }} Sections */
-/** @typedef {{ type: string, required: string[], properties: { title: object, story: object, takeaway: object } }} Items */
-/** @typedef {{ term: { type: string, description: string }, full_form: { type: string, description: string }, simple_meaning: { type: string, description: string }, how_it_works: { type: string, description: string }, example: { type: string, description: string }, how_to_interpret: { type: string, description: string }, bullish_bearish: { type: string, description: string }, common_mistakes: { type: string, description: string }, related: { type: string, items: object, description: string } }} Properties3 */
-/** @typedef {{ type: string, items: { type: string, required: string[], properties: Properties3 }, description: string }} Terms */
-/** @typedef {{ type: string, required: string[], properties: { title: object, columns: object, rows: object } }} Items2 */
-/** @typedef {{ type: string, items: { type: string, required: string[], properties: { myth: object, truth: object } }, description: string }} Misconceptions */
-/** @typedef {{ question: { type: string, description: string }, answer: { type: string, description: string }, options?: { type: string, items: object, description: string }, explanation?: { type: string, description: string }, chapter?: { type: string, description: string } }} Properties4 */
-/** @typedef {{ type: string, items: { type: string, required: string[], properties: Properties4 }, description: string }} Questions */
-/** @typedef {NonNullable<ReturnType<typeof providerOf>>} ProviderOfOut */
-/** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
-/** @typedef {NonNullable<ReturnType<CompatClient["_auth"]>>} AuthOut */
-/** @typedef {{ model?: string, messages?: Message[], max_tokens?: number, response_format?: { type: string, json_schema?: { name: string, strict: boolean, schema: Schema } }, max_completion_tokens?: number, reasoning_effort?: string, instructions?: string, input?: string, tools?: { type?: string, google_search?: Record<string, never>, function?: FunctionT }[], max_output_tokens?: number, reasoning?: { effort: string }, systemInstruction?: { parts: { text: string }[] }, contents?: { role: string, parts: object[] }[], generationConfig?: { responseMimeType?: string, maxOutputTokens: number }, temperature?: number, tool_choice?: string, parallel_tool_calls?: boolean }} Body */
-/** @typedef {{ role: string, content: string | { type: string, text?: string, image_url?: object }[] | null, tool_calls?: { id: string, type: string, function: object }[], tool_call_id?: string }} Message */
-/** @typedef {{ name: string, description: string, parameters: ObjOut, strict: boolean }} FunctionT */
-/** @typedef {{ system: string, user: string, maxTokens: number, effort: string, format?: { type: string, json_schema?: { name: string, strict: boolean, schema: Schema } }, images?: { mediaType: string, data: string }[], temperature?: number }} ChatArgs */
-/** @typedef {{ role: string, text?: string, provider?: string, calls?: { id: string, name: string, input: Record<string, never> }[], results?: { id: string, content: string }[] }} TranscriptRow */
-/** @typedef {{ system: string, transcript: TranscriptRow[], tools: { name: string, description: string, schema: ObjOut }[], maxTokens?: number, effort?: string }} TurnArgs */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof call>>>["usage"]>} CallUsage */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof call>>>["data"]>[number]} CallDataRow */
-/** @typedef {{ systemInstruction: { parts: { text: string }[] }, contents: { role: string, parts: object[] }[], generationConfig: { responseMimeType?: string, maxOutputTokens: number }, tools?: { google_search: Record<string, never> }[] }} Body2 */
-/** @typedef {NonNullable<Awaited<ReturnType<typeof call>>>} CallOut */
-/** @typedef {NonNullable<Awaited<ReturnType<CompatClient["listModels"]>>>[number]} ListModel */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["long"]>} ReadJsonLong */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof readJson>>["short"]>} ReadJsonShort */
-/** @typedef {{ symbol?: string, side?: string, purpose?: string, quantity_mode?: string, quantity_value?: number, order_type?: string, price?: number | null, trigger_price?: null, iceberg_legs?: null, stop_loss_trigger?: number | null, inferred_fields?: string[], __unreadable?: string }} Input */
+/** @typedef {import("./client").Schema} Schema */
+/** @typedef {import("./client").Client} Client */
+/** @typedef {import("./client").AskRequest} AskRequest */
+/** @typedef {import("./client").Usage} Usage */
+/** @typedef {import("./client").Image} Image */
+/** @typedef {import("./client").TurnArgs} TurnArgs */
+/** @typedef {import("./client").FetchImpl} FetchImpl */
+/** A company of the list above. @typedef {typeof PROVIDERS[number] & { free?: boolean, temperature?: boolean, base?: string, json?: string, tokensField?: string, maxOut?: number, search?: boolean }} Provider */
+/** @typedef {{ provider: Provider, apiKey: string, model: string, fetchImpl?: FetchImpl, timeoutMs?: number }} ClientArgs */
+/** @typedef {{ system: string, user: string, maxTokens?: number, effort?: string, format?: object, images?: Image[] | null, temperature?: number }} ChatArgs */
+/** @typedef {{ refusal?: unknown, content?: any, tool_calls?: any[] }} ChatMessage */
+/** @typedef {{ systemInstruction?: { parts: { text: string }[] }, contents: { role: string, parts: object[] }[], generationConfig: { responseMimeType?: string, maxOutputTokens: number }, tools?: object[] }} GeminiBody */
+/** @typedef {{ name: string, displayName?: string, supportedGenerationMethods?: string[] }} GeminiModel */

@@ -46,7 +46,7 @@ const BY_INDEX = [
 ];
 try {
   const lists = require("./index-snapshots.json").indices || {};
-  for (const [id, sector] of BY_INDEX) for (const s of lists[id] || []) if (!MAP.has(s)) MAP.set(s, sector);
+  for (const [id, sector] of BY_INDEX) for (const s of /** @type {Record<string, string[]>} */ (lists)[id] || []) if (!MAP.has(s)) MAP.set(s, sector);
 } catch (_) {
   /* the hand table alone */
 }

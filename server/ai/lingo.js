@@ -133,6 +133,7 @@ function latin(/** @type {string} */ text) {
 
 /* ─────────────────────────────────────────────────────────────── Hinglish → the router's English ────────────────────── */
 // In order. Each right-hand side is written in the words route.js and tradeai.js already look for.
+/** @type {[RegExp, string][]} */
 const PHRASES = [
   // the day and the account
   [/\b(aaj|aj) (ka|ki|ke) (p ?& ?l|pnl|pl|profit|loss|munafa|fayda|nuksan|ghata|hisaab|kamai)(?![a-z])/g, " my p&l today "],

@@ -50,7 +50,7 @@ const SCHEMA = {
   },
 };
 
-const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const str = (/** @type {unknown} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 
 class PicksReviewer {
   constructor(/** @type {AiService} */ ai) {
@@ -65,13 +65,13 @@ class PicksReviewer {
    * @param input - { phase, session, timeIST, market, deskRecord, candidates: [...] }
    * Returns { picks: [{ symbol, keep, thesis, risk, confidence }], summary, marketView, by, cached } or null
    */
-  async review(/** @type {unknown} */ input, /** @type {{ fresh?: unknown }} */ { fresh = false } = {}) {
+  async review(/** @type {{ candidates: any[] }} */ input, /** @type {{ fresh?: boolean }} */ { fresh = false } = {}) {
     const r = await askDefault(this.ai, { system: SYSTEM, user: `The desk's candidates and the market:\n${JSON.stringify(markOutside(input))}\n\nYour list?`, schema: SCHEMA, maxTokens: 5000, effort: "low", timeoutSec: 90, fresh, subject: { none: true } });
     if (!r.data) return null;
     if (r.spec) tellPicks(this.ai, "picks", r.spec.id, r.data, input); // kept or dropped: followed against the desk's own list
     const d = markPicks(r.data, input); // a price or a success rate that was not sent is marked as such (30 Dec 2026)
     return {
-      picks: (Array.isArray(d.picks) ? d.picks : []).slice(0, 20).map((p) => ({ symbol: str(p && p.symbol, 24).toUpperCase(), keep: Boolean(p && p.keep), thesis: str(p && p.thesis, 300), risk: str(p && p.risk, 240), confidence: ["low", "medium", "high"].includes(p && p.confidence) ? p.confidence : "low" })),
+      picks: (Array.isArray(d.picks) ? d.picks : []).slice(0, 20).map((/** @type {any} */ p) => ({ symbol: str(p && p.symbol, 24).toUpperCase(), keep: Boolean(p && p.keep), thesis: str(p && p.thesis, 300), risk: str(p && p.risk, 240), confidence: ["low", "medium", "high"].includes(p && p.confidence) ? p.confidence : "low" })),
       summary: str(d.summary, 400),
       marketView: str(d.marketView, 240),
       by: r.by[0] || "AI",

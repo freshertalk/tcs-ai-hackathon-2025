@@ -329,7 +329,7 @@ class FlowEngine {
 }
 
 /** The order book of this minute for a token, or null: the stream must be up and its last book fresh. */
-function bookNow(/** @type {MarketService} */ market, /** @type {number} */ token, /** @type {number} */ now) {
+function bookNow(/** @type {MarketService} */ market, /** @type {number | null | undefined} */ token, /** @type {number} */ now) {
   if (!token || !market || !market.flow) return null;
   if (market.ticker && typeof market.ticker.isLive === "function" && !market.ticker.isLive()) return null;
   if (typeof market.flow.fresh === "function") return market.flow.fresh(token, now);
@@ -344,7 +344,6 @@ module.exports = { FlowEngine, bookStats, bookNow };
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof bookNow>>["lean"]>} BookNowLean */
 /** @typedef {NonNullable<ReturnType<typeof bookStats>>} BookStatsOut */
 /** @typedef {{ last?: number, volume?: number, bid?: number, ask?: number, buyQty?: number, sellQty?: number, depth?: { b: number[][], a: number[][] }, token?: number, lastQty?: number, avgPrice?: number, open?: number, high?: number, low?: number, prevClose?: number, lastTradeTime?: number, exchangeTime?: number, bidQty?: number, askQty?: number, at?: number, polled?: boolean }} Tick */
-/** @typedef {NonNullable<ReturnType<typeof bookNow>>} BookNowOut */
 /** @typedef {{ day: string, prev: Prev, sign: number, book: { b: number[][], a: number[][] }, ofi: number[][], trades: number[][], mids: number[][], pending: PendingRow[], w: number[], samples: number, flat: number, calls: number, hits: number, recent: number[], lastSampleAt: number, snap: Snap, prevAt: number }} State */
 /** @typedef {{ last: number, volume: number, bid?: number, ask?: number }} Prev */
 /** @typedef {{ t: number, mid: number, spread: number, x: number[], p: number, trained: boolean }} PendingRow */

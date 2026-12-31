@@ -473,6 +473,7 @@ function topicsOf(/** @type {Shape} */ L, /** @type {About} */ about, /** @type 
 }
 
 /* ------------------------------------------------------------------ the whole built-in reading */
+/** @type {[RegExp, string][]} */
 const QUESTION = [
   [/ऋण|कर्ज|कर्ज़|उधार|लोन|loan|debt/i, "rin"], [/विवाह|शादी|दांपत्य|पत्नी|पति|marriage/i, "vivah"], [/नौकरी|करियर|पद|प्रमोशन|job|career|काम/i, "karma"], [/व्यापार|बिज़नेस|बिजनेस|business|दुकान/i, "vyapar"],
   [/धन|पैसा|आय|कमाई|बचत|money|income/i, "dhan"], [/संतान|बच्च|पुत्र|पुत्री/i, "santan"], [/स्वास्थ्य|बीमार|रोग|health/i, "swasthya"], [/विदेश|abroad|foreign/i, "videsh"], [/घर|मकान|ज़मीन|जमीन|भूमि|संपत्ति|वाहन|गाड़ी|property/i, "sampatti"],
@@ -505,7 +506,7 @@ function builtIn(/** @type {Chart} */ chart, /** @type {About} */ about, /** @ty
     `सबसे बली ग्रह ${P[strongest]}: ${first(GRAHA[strongest].bali)} सबसे कम बल ${P[weakest]} का: ${first(GRAHA[weakest].aacharan[0])}`,
     good.length ? `मुख्य योग: ${good.map((y) => `${y.name} (${String(y.effect).replace(/।$/, "")})`).join("; ")}।` : "",
     run.maha && run.antar ? `अभी ${P[run.maha.lord]}–${P[run.antar.lord]} की दशा ${dateWords(run.antar.to)} तक है: ${GRADE_WORD[GRADE(periodScore(L, [run.maha.lord, run.antar.lord]))]}।` : "",
-    onNow ? `${onNow[0]} ${onNow[1].split("–").pop().trim()} तक चल रही है: धैर्य, अनुशासन और नियमित दिनचर्या का समय।` : "",
+    onNow ? `${onNow[0]} ${/** @type {string} */ (onNow[1].split("–").pop()).trim()} तक चल रही है: धैर्य, अनुशासन और नियमित दिनचर्या का समय।` : "",
     `ऋण: ${rin.head}। ${first(rin.relief)}`,
   ].filter(Boolean);
   const message = `इस कुंडली की सबसे बड़ी शक्ति ${areas.length ? areas[0].title : GRAHA[strongest].tatva} है और सबसे बड़ी सीख ${P[weakest]} से जुड़ी है: ${first(GRAHA[weakest].aacharan[0])} अनुकूल दशा में आगे बढ़ें और कठिन दशा में धैर्य तथा नियम रखें: ग्रह दिशा दिखाते हैं, चलना स्वयं होता है।`;
@@ -515,7 +516,7 @@ function builtIn(/** @type {Chart} */ chart, /** @type {About} */ about, /** @ty
       `${["ध्यान चाहिए", "मिश्रित", "संतोषजनक", "बली"][x.level]} (बल ${x.score}/100)। स्वामी ${P[x.lord]} ${ord(by[x.lord].house)} भाव में है, इसलिए यह भाव ${LORD_HINT[by[x.lord].house - 1]}। ${x.here.length ? x.here.map((/** @type {string} */ id) => first(IN_BHAVA[id][x.h - 1])).join(" ") : "भाव में कोई ग्रह नहीं; फल स्वामी और दृष्टि से।"}`,
     ])
   );
-  /** @type {Record<string, { md: string[], ad: At }>} */ const dasha = {};
+  /** @type {Record<string, { md: string[], ad: Record<string, ReturnType<typeof antarText>> }>} */ const dasha = {};
   for (const m of run.list) dasha[m.lord] = { md: mahaText(L, m), ad: Object.fromEntries(D.antardashas(m).map((a) => [a.lord, antarText(L, m, a)])) };
   const gochar = ((chart.gochar && chart.gochar.rows) || []).map((r) => {
     const g = GOCHAR[r.id];
@@ -620,33 +621,33 @@ module.exports = { builtIn, SRC, TITLES, inVarga, names, mahaText, antarText, pr
 /** @typedef {import("./varsh").AdhikariOfRow} AdhikariOfRow */
 /** @typedef {import("./varsh").DaysOfRow} DaysOfRow */
 /** @typedef {import("./varsh").MaasOfRow} MaasOfRow */
-/** @typedef {{ chart: Chart, today: number[], known: boolean, lagna: number, by: At, ids: string[], signOf: (h: number) => number, lordOf: (h: number) => string, owns: (id: string) => number[], rank: (id: string) => number, ratio: (id: string) => number | null, disp: (id: string) => string, force: (id: string) => number, inHouse: (h: number) => string[], seers: (h: number) => string[], sav: (h: number) => number, natBenefic: (id: string) => boolean, func: (id: string) => number, yogakarak: string, houseScore: (h: number) => HouseScore, dist: (a: string, b: string) => number, dashaScore: (id: string) => number, run: RunningOnOut, age: number, shad: At | null, strongest: string, weakest: string }} Shape */
-/** @typedef {{ version: number, made: { by: string, at: string, asOf: string }, person: { name: string, gender: string }, source: Source, birth: Birth, panchang: string[][], avakhada: string[][], lagna: Lagna, planets: Planet[], charts: Chart2[], vargas?: { cols: string[], rows: ((string | number)[])[], note: string }, summary: { k: string, v: string, d: string }[], keyPoints: string[], areas?: Area[], karakas?: { role: string, id: string }[], arudha?: { lagna: number, upapada: number }, houses: House[], housesNote: string, shadbala?: { rows: Row[], note: string }, ashtakavarga: { rows: { id: string, by: number[], sum: number }[], total: number[] }, yogas: Yoga[], doshas: Dosha[], doshasNote: string, dasha: Dasha, sadesati: { rows: string[][], note: string, text?: string }, gochar: { intro: string, rows: Row2[], notes: Note[] }, analysis: WithReadingAnalysi[], remedies: Remedy[], remediesNote: string, favourable: string[][], numerology: { rows: string[][], note: string }, cautions: { title: string, text: string }[], message?: string, year?: { title: string, when: string[], text: string }[], steps?: { rin: string[], unnati: string[] }, answers?: WithReadingAnswer[], rin?: Rin, grahas?: At, varsh?: Varsh, sadhana?: WithReadingSadhana, wrote?: WithReadingWrote }} Chart */
-/** @typedef {{ name: string, pages: string, printed: string, ayanamsa: string, note: string }} Source */
-/** @typedef {{ ymd: number[], time: string, place: Place, utc: string, timeKnown: boolean, rows: string[][] }} Birth */
-/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */
-/** @typedef {{ sign: number, deg: string, nak: string, pada: number, lord: string, lon: number }} Lagna */
-/** @typedef {{ id: string, sign: number, deg: string, lon: number, nak: string, pada: number, house: number, state: string, dignity: string, retro: boolean, combust: boolean, lords: string, navamsa: number, aspects: number[], chalit?: number, note: string }} Planet */
-/** @typedef {{ id: string, title: string, sub?: string, lagna: number, at: At, note?: string, lons?: At, marks?: At }} Chart2 */
-/** @typedef {{ su?: string | number | string[] | Planet, mo: string | number | string[] | Planet, ma?: string | number | string[] | Planet, me: string | number | string[] | Planet, ju?: string | number | string[] | Planet, ve?: string | number | string[] | Planet, sa?: string | number | string[] | Planet, ra: string | number | string[] | Planet, ke?: string | number | string[] | Planet }} At */
-/** @typedef {{ id: string, title: string, houses: number[], value: number }} Area */
-/** @typedef {{ n: number, sign: number, lord: string, lordId: string, lordIn: string, has: string, sees: string, sav: number, bala: number | null, rank: number, text: string }} House */
-/** @typedef {{ id: string, rupa: number, need: number, ratio: number }} Row */
-/** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string, detail?: string[], when?: string, do?: string }} Yoga */
-/** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string | string[], remedy?: string }} Dosha */
-/** @typedef {{ system: string, first: string, balance: number[], birth: number[], detail?: At }} Dasha */
-/** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number, effect?: string }} Row2 */
-/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
-/** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string, aacharan?: string[] }} Remedy */
-/** @typedef {{ level: number, head: string, say: string, now: string, relief: string, signs: { tone: string, t: string, d: string }[], basis: string, rows: Row3[], plan: string[], upay: string[][], first: { text: string, months: number } | null, best: { text: string, months: number } | null, covered: string, note: string }} Rin */
-/** @typedef {{ from: string, to: string, text: string, kind: string, months: number, v: number, dasha: string, why: string[], far?: boolean }} Row3 */
-/** @typedef {{ known: boolean, src: string, now: Now | null, years: Year[], days: DaysOfRow[], note: string }} Varsh */
-/** @typedef {{ n: number, title: string, when: string, from: string, to: string, score: number, tone: string, word: string, pravesh: Pravesh, chart: Chart2, muntha: Muntha, adhikari: AdhikariOfRow[], claim: string, saar: string[], mudda: MuddaRow[], maas: MaasOfRow[] }} Now */
-/** @typedef {{ at: string, utc: string, din: boolean, place: string }} Pravesh */
-/** @typedef {{ sign: number, house: number, lord: string, tone: string, text: string }} Muntha */
-/** @typedef {{ lord: string, name: string, from: string, to: string, when: string, tone: string, text: string }} MuddaRow */
-/** @typedef {{ n: number, y: string, age: number, when: string, score: number, tone: string, word: string, line: string }} Year */
-/** @typedef {{ score: number, level: number, lord: string, here: string[], look: string[], sav: number }} HouseScore */
+/** @typedef {import("./lens").Lens} Shape */
+/** @typedef {import("./lens").Chart} Chart */
+/** @typedef {import("./lens").Source} Source */
+/** @typedef {import("./lens").Birth} Birth */
+/** @typedef {import("./lens").Place} Place */
+/** @typedef {import("./lens").Lagna} Lagna */
+/** @typedef {import("./lens").Planet} Planet */
+/** @typedef {import("./lens").Chart2} Chart2 */
+/** @typedef {import("./lens").At} At */
+/** @typedef {import("./lens").Area} Area */
+/** @typedef {import("./lens").House} House */
+/** @typedef {import("./lens").Row} Row */
+/** @typedef {import("./lens").Yoga} Yoga */
+/** @typedef {import("./lens").Dosha} Dosha */
+/** @typedef {import("./lens").Dasha} Dasha */
+/** @typedef {import("./lens").Row2} Row2 */
+/** @typedef {import("./lens").Note} Note */
+/** @typedef {import("./lens").Remedy} Remedy */
+/** @typedef {import("./lens").Rin} Rin */
+/** @typedef {import("./lens").Row3} Row3 */
+/** @typedef {import("./lens").Varsh} Varsh */
+/** @typedef {import("./lens").Now} Now */
+/** @typedef {import("./lens").Pravesh} Pravesh */
+/** @typedef {import("./lens").Muntha} Muntha */
+/** @typedef {import("./lens").MuddaRow} MuddaRow */
+/** @typedef {import("./lens").Year} Year */
+/** @typedef {import("./lens").HouseScore} HouseScore */
 /** @typedef {{ lord: string, from: number[], to: number[], days: number }} Shape2 */
 /** @typedef {{ m: Mahadasha, a: Shape2, score: number, now: boolean }} Shape3 */
 /** @typedef {{ name?: string, gender?: string, ymd?: number[], time?: string, timeKnown?: boolean, timeSure?: boolean, place?: Place, marital?: string, work?: string, concerns?: string[], questions: string[] }} About */

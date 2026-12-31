@@ -85,14 +85,14 @@ function merge(/** @type {Bar[]} */ a, /** @type {Bar[]} */ b, /** @type {{ keep
 function sessions(/** @type {Bar[]} */ bars, /** @type {{ minBars?: number }} */ { minBars = MIN_SESSION_BARS } = {}) {
   /** @type {Map<string, Bar[]>} */ const m = new Map();
   let day = NaN;
-  let list = null;
+  /** @type {Bar[]} */ let list = /** @type {any} */ (null); // set by the first bar: day starts as NaN
   for (const b of bars) {
     const n = Math.floor((b.t + IST) / 86400000);
     if (n !== day) {
       // the date is written out once a session, not once a bar (30 Dec 2026)
       day = n;
       const d = dateOf(b.t);
-      list = m.get(d) || m.set(d, []).get(d);
+      list = /** @type {Bar[]} */ (m.get(d) || m.set(d, []).get(d));
     }
     list.push(b);
   }
@@ -101,7 +101,7 @@ function sessions(/** @type {Bar[]} */ bars, /** @type {{ minBars?: number }} */
 }
 
 /** The date of the last session that should be in the record: today after 3:35 PM on a weekday, else the weekday before. */
-function expectedSession(/** @type {number} */ now, /** @type {((d: string) => boolean) | null} */ isTradingDay = null) {
+function expectedSession(/** @type {number} */ now, /** @type {((d: string) => boolean | null) | null} */ isTradingDay = null) {
   let d = new Date(now + IST);
   const afterClose = d.getUTCHours() * 60 + d.getUTCMinutes() >= 15 * 60 + 35;
   let day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -133,11 +133,11 @@ function againNow(/** @type {Rec[]} */ rows, /** @type {string} */ today) {
 }
 
 /** A day's close as Zerodha gives it now (adjusted), 0 when it has none. One request. */
-async function dayClose(/** @type {unknown} */ market, /** @type {string} */ symbol, /** @type {string} */ date) {
+async function dayClose(/** @type {MarketService} */ market, /** @type {string} */ symbol, /** @type {string} */ date) {
   const it = await market._instrument(symbol);
   const at = Date.parse(`${date}T00:00:00+05:30`);
-  const rows = await market._call((k) => k.historical(it.t, "day", new Date(at), new Date(at + 86400000 - 1000)));
-  const row = (rows || []).find((r) => (num(r.t) ? dateOf(r.t) : String(r.t).slice(0, 10)) === date);
+  const rows = await market._call((/** @type {any} */ k) => k.historical(it.t, "day", new Date(at), new Date(at + 86400000 - 1000)));
+  const row = (/** @type {any[]} */ (rows) || []).find((r) => (num(r.t) ? dateOf(r.t) : String(r.t).slice(0, 10)) === date);
   return row && num(row.c) ? row.c : 0;
 }
 
@@ -152,7 +152,7 @@ class OpenBars {
     this.maxBars = maxBars;
     this.idleMs = idleMs;
     this.now = now;
-    this.kept = new Map();
+    /** @type {Map<string, { z?: string, bars: Bar[], at: number }>} */ this.kept = new Map();
     this.size = 0; // 375,000 bars are about 60 MB
   }
   _drop(/** @type {string} */ id) {
@@ -173,7 +173,7 @@ class OpenBars {
     if (bars.length > this.maxBars) return bars;
     this.kept.set(rec.id, { z: rec.z, bars, at: this.now() });
     this.size += bars.length;
-    while (this.kept.size > this.max || this.size > this.maxBars) this._drop(this.kept.keys().next().value);
+    while (this.kept.size > this.max || this.size > this.maxBars) this._drop(/** @type {string} */ (this.kept.keys().next().value));
     return bars;
   }
 }
@@ -191,7 +191,7 @@ class HistoryStore {
     this.now = now;
     this.log = log;
     this.gapMs = gapMs;
-    this.job = null;
+    /** @type {Job | null} */ this.job = null;
     this.lastError = "";
     /** @type {Map<string, { n: number, at: number }>} */ this._tries = new Map(); // symbol → { n, at } (a stock that fails is tried again, a few times, ten minutes apart)
     this._open = new OpenBars({ now: () => this.now() });
@@ -282,7 +282,7 @@ class HistoryStore {
     /** @type {Bar[]} */ const out = [];
     for (let end = to; end > from; end -= WINDOW_DAYS * 86400000) {
       const start = Math.max(from, end - WINDOW_DAYS * 86400000);
-      const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(end)));
+      const raw = await this.market._call((/** @type {any} */ k) => k.historical(it.t, "5minute", new Date(start), new Date(end)));
       for (const b of raw || []) {
         const t = msOf(b.t);
         if (num(t) && [b.o, b.h, b.l, b.c].every((x) => num(x) && x > 0)) out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
@@ -302,7 +302,7 @@ class HistoryStore {
     const todo = this.needs().slice(0, max);
     this.job = { trigger, total: todo.length, done: 0, current: "", error: "", startedAt: new Date(this.now()).toISOString(), finishedAt: null, failed: 0 };
     return this._sync(todo).finally(() => {
-      this.job.finishedAt = new Date(this.now()).toISOString();
+      /** @type {Job} */ (this.job).finishedAt = new Date(this.now()).toISOString();
     });
   }
 
@@ -313,7 +313,7 @@ class HistoryStore {
     /** @type {{ symbol: string, error: string }[]} */ const failed = [];
     let saved = 0;
     for (const x of todo) {
-      this.job.current = x.symbol;
+      /** @type {Job} */ (this.job).current = x.symbol;
       try {
         const old = this.record(x.symbol);
         // 8 Dec 2026: a top-up reaches back to two days before the stock's last stored session (at least ten days, at most a
@@ -331,7 +331,7 @@ class HistoryStore {
         const p = pack(bars);
         // a stock that only has a short history (a recent listing) is not asked for a year again
         // (30 Dec 2026: a top-up keeps that mark; it was lost, and every new listing was read for a whole year every evening)
-        const shallow = (old && old.shallow) || (x.mode === "year" && fresh.length > 0 && p.from > dateOf(Date.parse(`${dateOf(now - YEAR_DAYS * 86400000)}T00:00:00Z`) + 20 * 86400000));
+        const shallow = (old && old.shallow) || (x.mode === "year" && fresh.length > 0 && /** @type {string} */ (p.from) > dateOf(Date.parse(`${dateOf(now - YEAR_DAYS * 86400000)}T00:00:00Z`) + 20 * 86400000));
         this.docs.putItems(TABLE, [{ id: x.symbol, symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow: Boolean(shallow), at: new Date(now).toISOString(), ...noteOf(old, bars, { again: same.again, ratio: same.ratio, full, today: dateOf(now) }) }]);
         this._tries.delete(x.symbol);
         saved += 1;
@@ -339,10 +339,10 @@ class HistoryStore {
         const t = this._tries.get(x.symbol) || { n: 0, at: 0 };
         this._tries.set(x.symbol, { n: t.n + 1, at: this.now() });
         failed.push({ symbol: x.symbol, error: String(err && err.message ? err.message : err).slice(0, 80) });
-        this.job.failed += 1;
+        /** @type {Job} */ (this.job).failed += 1;
         this.lastError = `${x.symbol}: ${err && err.message ? err.message : err}`;
       }
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
       if (this.gapMs) await sleep(this.gapMs);
     }
     if (!failed.length) this.lastError = "";
@@ -363,6 +363,7 @@ module.exports = { HistoryStore, OpenBars, againNow, dayClose, fullTo, pack, unp
 /** @typedef {NonNullable<ReturnType<typeof pack>>} PackOut */
 /** @typedef {{ symbol?: string, n: number, from: string, to: string, z?: string, sessions?: number, asOf?: string, shallow?: boolean, at?: string, jumps?: { date: string, pct: number, read: boolean }[], fullOn?: string, id: string, again?: string, adjusted?: { on: string, ratio: number }, kb?: number }} Rec */
 /** @typedef {{ t: number[], o: number[], h: number[], l: number[], c: number[], v: number[] }} Col */
-/** @typedef {{ docs: FileDocs, market: MarketService, universe: () => string[], now?: () => number, log?: Log, gapMs?: number, isTradingDay?: (date: string) => boolean | null }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, market: MarketService, universe: () => string[], now?: () => number, log?: Log, gapMs?: number, isTradingDay?: ((date: string) => boolean | null) | null }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<HistoryStore["needs"]>>[number]} Need */
 /** @typedef {NonNullable<NonNullable<ReturnType<HistoryStore["status"]>>["job"]>} StatusJob */
+/** A download run. @typedef {{ trigger: string, total: number, done: number, current: string, error: string, startedAt: string, finishedAt: string | null, failed: number }} Job */

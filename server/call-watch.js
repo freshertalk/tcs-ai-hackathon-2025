@@ -54,6 +54,7 @@ class CallWatch {
     const now = this.now();
     if (this.busy || !this.isOpen(now)) return [];
     this.busy = true;
+    /** @type {string[]} */
     this.out = [];
     const before = JSON.stringify(this.d);
     if (this.d.day !== istDate(now)) this.d = { day: istDate(now), state: {}, touched: {}, near: {}, at: {}, n: {} };
@@ -74,7 +75,8 @@ class CallWatch {
   }
 
   /** Close to the stop, or past it. Told on coming near, not while it stays there. */
-  _stop(/** @type {{ key: string, symbol: string, side: string, last: number, stop: number, risk: number }} */ { key, symbol, side, last, stop, risk }) {
+  _stop(/** @type {Watched} */ { key, symbol, side, last, stop, risk: firstRisk }) {
+    const risk = /** @type {number} */ (firstRisk);
     if (!num(last) || !num(stop) || !(risk > 0)) return;
     const room = side === "short" ? stop - last : last - stop;
     if (room > CLEAR_R * risk) delete this.d.near[key];
@@ -117,7 +119,7 @@ class CallWatch {
     this.d.at[id] = now;
     this.d.n[kind] = (this.d.n[kind] || 0) + 1;
     const full = `${text}\n(${BRAND.name} · ${clockAt(now)} · nothing was traded)`;
-    this.out.push(full);
+    /** @type {string[]} */ (this.out).push(full);
     Promise.resolve()
       .then(() => this.send(full, kind))
       .catch((err) => this.log.error(`[calls] ${err && err.message ? err.message : err}`));
@@ -129,8 +131,8 @@ module.exports = { CallWatch };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
-/** @typedef {import("./chattrade/validate").MisPosition} MisPosition */
-/** @typedef {import("./trading/livebook").PricedRow} PricedRow */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs?: FileDocs | null, calls?: () => Promise<unknown>, prices?: (s: string, since: number) => unknown, positions?: () => (PricedRow | MisPosition)[], wanted?: (kind: string) => boolean, send?: (text: string, kind: string) => unknown, callWord?: null, isOpen?: (ms: number) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs?: FileDocs | null, calls?: () => Promise<Record<string, Call> | null>, prices?: (s: string, since: number) => Px | null, positions?: () => Watched[], wanted?: (kind: string) => boolean, send?: (text: string, kind: string) => unknown, callWord?: (() => string) | null, isOpen?: (ms: number) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ available: boolean, state?: string, plan?: { entry: number, stop: number, target: number }, reason?: string, triggers?: { long: number, short: number } }} Call */
+/** @typedef {{ last: number, high: number, low: number }} Px */
+/** @typedef {{ key: string, symbol: string, side: string, last?: number | null, stop?: number | null, risk?: number | null }} Watched */

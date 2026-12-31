@@ -97,4 +97,3 @@ module.exports = { ReadCache };
 /** @typedef {import("../types/trading").Position} CopyNetRow */
 /** @typedef {import("../types/trading").Order} CopyRow */
 /** @typedef {import("../types/trading").Positions} CopyOut */
-/** @typedef {import("../types/trading").Segment["used"]} CopyEquityUsed */

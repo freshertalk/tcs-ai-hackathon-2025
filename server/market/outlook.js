@@ -33,7 +33,7 @@ const W = { direction: 2, trend: 1.5, odds: 1.5, momentum: 1, session: 1, drift:
  * @param edge       market.edge(symbol) output, or null
  * @returns {BuildOutlookResult}
  */
-function buildOutlook(/** @type {{ candles: DayBar[], forming?: boolean, direction?: string | null, edge?: Edge | null, index?: boolean }} */ { candles, forming = false, direction = null, edge = null, index = false }) {
+function buildOutlook(/** @type {{ candles: DayBar[], forming?: boolean, direction?: DirectionIn | null, edge?: EdgeIn | null, index?: boolean }} */ { candles, forming = false, direction = null, edge = null, index = false }) {
   const onTick = (/** @type {number} */ x) => onStep(x, { index });
   if (!Array.isArray(candles) || candles.length < 40) return { available: false, reason: "Fewer than 40 daily bars: not enough history for an outlook." };
   const done = forming ? candles.slice(0, -1) : candles; // the last COMPLETED session
@@ -89,7 +89,7 @@ function buildOutlook(/** @type {{ candles: DayBar[], forming?: boolean, directi
     const place = (L.c - L.l) / range; // 0 = closed on the low, 1 = on the high
     const body = (L.c - L.o) / range;
     const v20 = done.slice(-21, -1).reduce((s, c) => s + (c.v || 0), 0) / 20;
-    const volX = v20 > 0 ? L.v / v20 : null;
+    const volX = v20 > 0 ? /** @type {number} */ (L.v) / v20 : null;
     const loud = num(volX) ? clamp(volX, 0.6, 1.8) / 1.2 : 1;
     add("session", "Last session's close", W.session, (clamp((place - 0.5) * 2, -1, 1) * 0.6 + clamp(body, -1, 1) * 0.4) * loud, `closed ${Math.round(place * 100)}% of the way up its range${num(volX) ? ` on ${volX.toFixed(1)}× the usual volume` : ""}`);
   }
@@ -131,7 +131,7 @@ function buildOutlook(/** @type {{ candles: DayBar[], forming?: boolean, directi
   const call = !strong ? "neutral" : score > 0 ? "long-bias" : "short-bias";
 
   /* ------------------------------------------------------------------------------ the levels */
-  const pv = I.pivots({ h: L.h, l: L.l, c: L.c }) || null;
+  const pv = I.pivots(/** @type {Parameters<typeof I.pivots>[0]} */ ({ h: L.h, l: L.l, c: L.c })) || null;
   const lean20 = (score / 100) * 0.12 * atr; // a lean tilts the middle of the range, a little
   const range1 = { low: onTick(L.c + lean20 - 0.6 * atr), high: onTick(L.c + lean20 + 0.6 * atr), atr: r2(atr), basis: "a normal day from the last close: about 0.6 of the 14-day average range each way, tilted slightly toward the lean — how far it may travel, not which way" };
 
@@ -226,9 +226,11 @@ module.exports = { buildOutlook, W };
 /** @typedef {import("../types/market").DayBar} DayBar */
 /** @typedef {{ windows?: number, dHitPct?: number, t?: number | null, missSkill: number, tMiss?: number | null }} Edge */
 /** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */
-/** @typedef {{ available: boolean, asOf?: string, last?: number, forming?: boolean, call?: string, lean?: string, score?: number, confidence?: number, agreement?: number, headline?: string, gates?: string[], components?: Shape[], range?: RangeT, gap?: Gap, pivots?: Pivots, lastSession?: LastSession, plans?: { long: Long, short: Long }, scenarios?: { if: string, then: string }[], rule?: string, reason?: string }} BuildOutlookResult */
+/** @typedef {{ available: boolean, asOf?: string, last?: number, forming?: boolean, call?: string, lean?: string, score?: number, confidence?: number, agreement?: number, headline?: string, gates?: string[], components?: Shape[], range?: RangeT, gap?: Gap | null, pivots?: Pivots | null, lastSession?: LastSession, plans?: { long: Long, short: Long }, scenarios?: { if: string, then: string }[], rule?: string, reason?: string }} BuildOutlookResult */
 /** @typedef {{ low: number, high: number, atr: number, basis: string }} RangeT */
 /** @typedef {{ sessions: number, avgAbsPct: number, upPct: number, bigGapPct: number, filledPct: number | null, note: string }} Gap */
 /** @typedef {{ p: number, r1: number, r2: number, r3: number, s1: number, s2: number, s3: number }} Pivots */
-/** @typedef {{ date: string, open: number, high: number, low: number, close: number, prevClose: number, changePct: number }} LastSession */
+/** @typedef {{ date: string, open: number, high: number, low: number, close: number, prevClose: number | null, changePct: number | null }} LastSession */
 /** @typedef {{ side: string, trigger: string, entry: number, stop: number, targets: number[], riskPerShare: number, riskPct: number, rewardToRisk: number, invalidation: string }} Long */
+/** @typedef {{ available?: boolean, score?: number, label?: string, why?: string }} DirectionIn  what buildDirection said (market/direction.js) */
+/** @typedef {{ available?: boolean, kinds?: { swing?: { forward?: { d1?: { upPct?: number, avgPct: number } | null } | null } } }} EdgeIn  what market.edge said */

@@ -17,16 +17,16 @@ const norm = (/** @type {number} */ x) => ((x % 360) + 360) % 360;
 const DAY = 86400000;
 
 /** Julian centuries (TT) since J2000. */
-const centuries = (/** @type {object} */ time) => time.tt / 36525;
+const centuries = (/** @type {AstroTime} */ time) => time.tt / 36525;
 
 /** General precession in longitude since J2000, in degrees (IAU 2006). */
 const precession = (/** @type {number} */ T) => (5028.796195 * T + 1.1054348 * T * T + 0.00007964 * T * T * T) / 3600;
 const LAHIRI_T0 = (2435553.5 - 2451545) / 36525; // 21 March 1956, the day the Calendar Reform Committee fixed it on
 const LAHIRI_AT_T0 = 23.250182778 - 0.004658035; // its value that day without nutation
 /** The mean Lahiri ayanamsa (degrees). */
-const ayanamsa = (/** @type {object} */ time) => LAHIRI_AT_T0 + precession(centuries(time)) - precession(LAHIRI_T0);
+const ayanamsa = (/** @type {AstroTime} */ time) => LAHIRI_AT_T0 + precession(centuries(time)) - precession(LAHIRI_T0);
 
-/** @type {Record<string, string>} */ const BODIES = { su: "Sun", mo: "Moon", ma: "Mars", me: "Mercury", ju: "Jupiter", ve: "Venus", sa: "Saturn" };
+/** @type {Record<string, import("astronomy-engine").Body>} */ const BODIES = /** @type {Record<string, any>} */ ({ su: "Sun", mo: "Moon", ma: "Mars", me: "Mercury", ju: "Jupiter", ve: "Venus", sa: "Saturn" });
 const IDS = ["su", "mo", "ma", "me", "ju", "ve", "sa", "ra", "ke"];
 
 const timeOf = (/** @type {number} */ ms) => A.MakeTime(new Date(ms));
@@ -37,7 +37,7 @@ function meanNode(/** @type {number} */ T) {
 }
 
 /** One body's sidereal longitude at a moment (degrees, 0 = the start of Mesha). */
-function longitude(/** @type {string} */ id, /** @type {object} */ time) {
+function longitude(/** @type {string} */ id, /** @type {AstroTime} */ time) {
   if (id === "ra") return norm(meanNode(centuries(time)) - ayanamsa(time));
   if (id === "ke") return norm(meanNode(centuries(time)) + 180 - ayanamsa(time));
   const v = A.GeoVector(BODIES[id], time, true);
@@ -81,7 +81,7 @@ function angles(/** @type {number} */ ms, /** @type {number} */ lat, /** @type {
 
 /** Sunrise or sunset after a moment, at a place (ms), or null where the Sun does not rise that day. */
 function sunEvent(/** @type {number} */ ms, /** @type {number} */ lat, /** @type {number} */ lon, /** @type {boolean} */ up = true) {
-  const r = A.SearchRiseSet("Sun", new A.Observer(lat, lon, 0), up ? 1 : -1, timeOf(ms), 1.2);
+  const r = A.SearchRiseSet(BODIES.su, new A.Observer(lat, lon, 0), up ? 1 : -1, timeOf(ms), 1.2);
   return r ? r.date.getTime() : null;
 }
 
@@ -123,13 +123,13 @@ function signSpans(/** @type {string} */ id, /** @type {number} */ from, /** @ty
 }
 
 /* ------------------------------------------------------------------ the clock */
-/** @type {Map<string, object>} */ const formats = new Map();
+/** @type {Map<string, Intl.DateTimeFormat>} */ const formats = new Map();
 /** The zone's offset from UTC at a moment, in minutes. */
 function offsetAt(/** @type {string} */ zone, /** @type {number} */ ms) {
   if (!formats.has(zone)) {
     formats.set(zone, new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", era: "short" }));
   }
-  const p = Object.fromEntries(formats.get(zone).formatToParts(new Date(ms)).map((/** @type {{ type: string, value: string }} */ x) => [x.type, x.value]));
+  const p = Object.fromEntries(/** @type {Intl.DateTimeFormat} */ (formats.get(zone)).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   const wall = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
   return Math.round((wall - Math.floor(ms / 1000) * 1000) / 1000) / 60;
 }
@@ -152,3 +152,4 @@ module.exports = { IDS, positions, longitude, declination, angles, sunEvent, new
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof positions>>} PositionsOut */
+/** @typedef {import("astronomy-engine").AstroTime} AstroTime */

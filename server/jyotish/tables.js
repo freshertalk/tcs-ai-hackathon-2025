@@ -17,7 +17,7 @@ const DASHA_ORDER = ["ke", "ve", "su", "mo", "ma", "ra", "ju", "sa", "me"]; // a
 /** @type {Record<string, number[]>} */ const OWN = { su: [5], mo: [4], ma: [1, 8], me: [3, 6], ju: [9, 12], ve: [2, 7], sa: [10, 11] };
 /** @type {Record<string, number[]>} */ const MOOLA = { su: [5, 0, 20], mo: [2, 3, 30], ma: [1, 0, 12], me: [6, 15, 20], ju: [9, 0, 10], ve: [7, 0, 15], sa: [11, 0, 20] };
 // natural friendship: 1 friend, 0 neutral, -1 enemy
-/** @type {Record<string, { mo?: number, ma?: number, me?: number, ju?: number, ve?: number, sa?: number, su?: number }>} */ const NATURAL = {
+/** @type {Record<string, Record<string, number>>} */ const NATURAL = {
   su: { mo: 1, ma: 1, me: 0, ju: 1, ve: -1, sa: -1 },
   mo: { su: 1, ma: 0, me: 1, ju: 0, ve: 0, sa: 0 },
   ma: { su: 1, mo: 1, me: -1, ju: 1, ve: 0, sa: 0 },

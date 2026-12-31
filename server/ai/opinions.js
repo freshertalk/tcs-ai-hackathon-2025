@@ -334,7 +334,7 @@ function tellPicks(/** @type {{ opinions: Opinions }} */ ai, /** @type {string} 
 /** The record shown beside an answer, or null. */
 const trackOf = (/** @type {AiService} */ ai, /** @type {string | null} */ feature, /** @type {string | null} */ by) => (ai && ai.opinions ? ai.opinions.noteFor(feature, by) : null);
 /** A plan as this store wants it. */
-const planOf = (/** @type {AddPlan | CleanVoteLong | null} */ p) => (p ? { entry: p.entry, stop: p.stop, target: Array.isArray(p.targets) ? p.targets[0] : (p.target ?? p.t1) } : {});
+const planOf = (/** @type {{ entry?: number | null, stop?: number | null, targets?: number[], target?: number | null, t1?: number } | null} */ p) => (p ? { entry: p.entry, stop: p.stop, target: Array.isArray(p.targets) ? p.targets[0] : (p.target ?? p.t1) } : {});
 
 module.exports = { tell, tellPicks, trackOf, planOf, Opinions, follow, costPct, sessionOf, describe, ENOUGH, RECORD, dayDoc };
 
@@ -357,8 +357,8 @@ module.exports = { tell, tellPicks, trackOf, planOf, Opinions, follow, costPct, 
 /** @typedef {import("../types/market").Bar} Bar */
 /** @typedef {import("./ensemble").CleanVoteLong} CleanVoteLong */
 /** @typedef {import("./journal").AddPlan} AddPlan */
-/** @typedef {{ side: string, entry: number | null, stop?: number | null, target?: number | null, id?: string, at?: number, feature?: string, by?: string | null, symbol?: string, price?: number, minutes?: number | null, engine?: Engine | null, out?: { status: string, net?: number, desk: number } | null }} Shape */
-/** @typedef {{ side: string, entry: number | null, stop?: number | null, target?: number | null }} Engine */
+/** @typedef {{ side: string, entry?: number | null, stop?: number | null, target?: number | null, id?: string, at?: number, feature?: string, by?: string | null, symbol?: string, price?: number, minutes?: number | null, engine?: Engine | null, out?: { status: string, net?: number, desk: number } | null }} Shape */
+/** @typedef {{ side: string, entry?: number | null, stop?: number | null, target?: number | null }} Engine */
 /** @typedef {{ symbol?: string, source?: string, stale?: boolean, staleReason?: string, at?: string, quoteLive?: boolean, quoteNote?: string, tape?: Tape, available?: boolean, direction?: string, stance?: string, composite?: number, conviction?: number, convictionLabel?: string, summary?: string, live?: boolean, last?: number, asOf?: string, completedSession?: string, frames?: FrameOut[], dailyScore?: number, swing?: VerdictSwing, intraday?: VerdictIntraday, day: Day, longTerm?: LongTerm, circuit?: VerdictCircuit | null, movement?: VerdictMovement, ladder?: PictureOfLadderRow[], picture?: VerdictPicture, against?: string[], activeSetups?: string[], warnings?: unknown[] }} Shape2 */
 /** @typedef {{ date: string, bars: TapeBar[], orHigh: number, orLow: number, prevClose: number, today: boolean }} Tape */
 /** @typedef {{ available: boolean, session?: Session, state: string, side?: string, headline?: string, detail?: string, score?: number, tapeScore?: number, marketAdj?: number, marketFactors?: MarketFactor[], threshold?: number, bias?: string, withDaily?: string, factors?: MarketFactor[], early?: unknown[], weakening?: boolean, tapeSpeed?: null, fast?: Fast | null, plan: { stop: number, targets: { price: number }[] } | null, triggers?: Triggers, movement?: Movement, notes?: string[], stand?: StandingOut, reach?: number, touchReach?: number }} Day */

@@ -103,18 +103,18 @@ const istDate = (/** @type {number} */ ms) => istIso(ms).slice(0, 10);
 const { num: isNum } = require("../figures");
 
 /** A streamed tick in the same shape as a REST quote, so either can be used anywhere. */
-function tickQuote(/** @type {Shape} */ t) {
-  const q = { last: t.last, streamed: !t.polled };
+function tickQuote(/** @type {Tick} */ t) {
+  /** @type {TickQuoteOut} */ const q = { last: t.last, streamed: !t.polled };
   if (t.at) q.asOf = new Date(t.at).toISOString(); // when this price came in, not when it is shown (30 Dec 2026)
   if (isNum(t.prevClose) && t.prevClose > 0) {
     q.prevClose = t.prevClose;
     q.change = t.last - t.prevClose;
-    q.changePct = (q.change / t.prevClose) * 100;
+    q.changePct = (/** @type {number} */ (q.change) / t.prevClose) * 100;
   }
-  for (const k of ["open", "high", "low", "avgPrice", "bid", "ask"]) if (isNum(t[k]) && t[k] > 0) q[k] = t[k];
-  for (const k of ["volume", "buyQty", "sellQty", "bidQty", "askQty", "lastQty"]) if (isNum(t[k]) && !t.index) q[k] = t[k];
+  for (const k of ["open", "high", "low", "avgPrice", "bid", "ask"]) if (isNum(/** @type {Record<string, any>} */ (t)[k]) && /** @type {Record<string, any>} */ (t)[k] > 0) /** @type {Record<string, any>} */ (q)[k] = /** @type {Record<string, any>} */ (t)[k];
+  for (const k of ["volume", "buyQty", "sellQty", "bidQty", "askQty", "lastQty"]) if (isNum(/** @type {Record<string, any>} */ (t)[k]) && !t.index) /** @type {Record<string, any>} */ (q)[k] = /** @type {Record<string, any>} */ (t)[k];
   // a contract's open interest and its day's high and low (zero for a share: left out, so a polled value is not wiped)
-  for (const k of ["oi", "oiHigh", "oiLow"]) if (isNum(t[k]) && t[k] > 0) q[k] = t[k];
+  for (const k of ["oi", "oiHigh", "oiLow"]) if (isNum(/** @type {Record<string, any>} */ (t)[k]) && /** @type {Record<string, any>} */ (t)[k] > 0) /** @type {Record<string, any>} */ (q)[k] = /** @type {Record<string, any>} */ (t)[k];
   const when = t.lastTradeTime || t.exchangeTime;
   if (when) q.time = istIso(when).slice(0, 19).replace("T", " "); // the same format the REST quote uses
   return q;
@@ -125,11 +125,11 @@ function tickQuote(/** @type {Shape} */ t) {
  * up to 30 seconds old: beside a live price it priced an exit at an offer that was long gone (a sell limit at ₹799.55 with the bid
  * at ₹795.95, found 30 Dec 2026). The book is the stream's own; the polled one only while it is a few seconds old, or none.
  */
-function overlay(/** @type {{ at: number, q: Shape2 }} */ hit, /** @type {TickQuoteOut} */ tick, /** @type {Shape} */ own, /** @type {number} */ now) {
+function overlay(/** @type {{ at: number, q: Quote }} */ hit, /** @type {TickQuoteOut} */ tick, /** @type {Tick} */ own, /** @type {number} */ now) {
   const { bid, ask, bidQty, askQty, depth, ...q } = hit.q;
   void bid, ask, bidQty, askQty;
   // the poll found the same price later than the stream last spoke of it: it is as fresh as the poll
-  const asOf = hit.q.last === tick.last && own && hit.at > own.at ? new Date(hit.at).toISOString() : tick.asOf;
+  const asOf = hit.q.last === tick.last && own && hit.at > /** @type {number} */ (own.at) ? new Date(hit.at).toISOString() : tick.asOf;
   return { ...q, ...tick, asOf, depth: (own && own.depth) || (now - hit.at <= 5000 ? depth : null) || null };
 }
 
@@ -195,21 +195,21 @@ class MarketService {
     this.now = now;
     this.log = log;
     this.gaps = gaps;
-    this._client = null;
+    /** @type {KiteClient2 | null} */ this._client = null;
     this._syncTicker();
     this._clientKey = "";
-    this._instruments = null;
-    /** @type {Map<string, { at: number, q: Shape2 | null }>} */ this._quoteAt = new Map(); // symbol → { at, q }: one poll never thrashes another
+    /** @type {{ fetchedOn: string, list: ListRow[] } | null} */ this._instruments = null;
+    /** @type {Map<string, { at: number, q: Quote | null }>} */ this._quoteAt = new Map(); // symbol → { at, q }: one poll never thrashes another
     /** @type {Map<string, ReadRecentBarsOut>} */ this._barsAt = new Map(); // symbol → { at, day, today, prior }: recent 5-minute bars
-    /** @type {Map<string, { key: string, a: Shape5 }>} */ this._analysisAt = new Map(); // symbol → { key, a }: the daily analysis, reused until the bars change
+    /** @type {Map<string, { key: string, a: AnalyzeResult }>} */ this._analysisAt = new Map(); // symbol → { key, a }: the daily analysis, reused until the bars change
     // Live ticks over Zerodha's WebSocket. wsImpl === null switches streaming off (tests, simulators
     // without a socket); undefined uses the real one.
     this.ticker = wsImpl === null ? null : new KiteTicker({ WebSocketImpl: wsImpl, now, ...(tickerOptions || {}) });
     // order flow for the stock a page has in focus: fed once per tick, whoever is watching
     this.flow = new FlowEngine();
-    /** @type {Map<string, unknown>} */ this._focus = new Map(); // token → how many pages have it in focus
+    /** @type {Map<number, number>} */ this._focus = new Map(); // token → how many pages have it in focus
     /** @type {Map<string, ReadMinuteBarsOut>} */ this._minAt = new Map(); // symbol → { at, day, bars, today }: 1-minute bars
-    /** @type {Map<string, unknown>} */ this._replayAt = new Map(); // symbol|cost → { at, out }: the day replayed
+    /** @type {Map<string, { at: number, day: string, out: ReplayDayResult }>} */ this._replayAt = new Map(); // symbol|cost → { at, out }: the day replayed
     if (this.ticker) {
       this.ticker.on("tick", (t) => {
         if (this._focus.has(t.token)) this.flow.update(t.token, t, t.at);
@@ -221,8 +221,32 @@ class MarketService {
     // "all" (tests with a made-up exchange): every NSE stock and no index lists
     this.indexList = screenerIndex === "all" ? null : new IndexList({ dir: this.dir, fetchImpl: indexFetch, now: this.now, log, docs: () => this.store.docs || null });
     this.universe = new Universe({ dir: this.dir, market: this });
-    this.openHint = null; // (symbol) => the learned opening forecast for the next session, when app.js wires one
-    this.worldProvider = null; // () => the latest AI world brief in short form, when the AI service is present
+    /** @type {((symbol: string) => any) | null} */ this.openHint = null; // (symbol) => the learned opening forecast for the next session, when app.js wires one
+    /** @type {(() => any) | null} */ this.worldProvider = null; // () => the latest AI world brief in short form, when the AI service is present
+    /** @type {string} the day the exchange looks shut (server/ops-watch.js) */ this.looksClosed = "";
+    /** @type {any} the live scanner, when app.js wires one */ this.scanner = null;
+    /** @type {Map<string, SharedOut> | null} */ this._dailyBusy = null;
+    /** @type {Map<string, SharedOut> | null} */ this._edgeBusy = null;
+    /** @type {string[] | null} */ this._edgeQueue = null;
+    /** @type {string} */ this._learnedOn = "";
+    /** @type {Map<string, { slot: number, quote: Quote }> | null} */ this._scoreQ = null;
+    /** @type {{ fetchedOn: string, list: Shape4[] } | null} */ this._nfo = null;
+    /** @type {((symbol: string, day: any) => any) | null} */ this.openingPulse = null;
+    /** @type {{ key: string, at: number, out: any } | null} */ this._fcAt = null;
+    /** @type {any} the social readings, when app.js wires them */ this.social = null;
+    /** @type {InstanceType<typeof import("./global").GlobalFeed> | null} */ this.global = null;
+    /** @type {(() => any) | null} */ this.leanRecord = null;
+    /** @type {(() => any) | null} the live call's own record */ this.callTrust = null;
+    /** @type {(() => any) | null} */ this.raceTable = null;
+    /** @type {(() => number) | null} */ this.touchScale = null;
+    /** @type {Map<string, any> | null} */ this._barFlight = null;
+    /** @type {Map<string, { at: number, out: CandlesResult }> | null} */ this._candleAt = null;
+    /** @type {Map<string, SharedOut> | null} */ this._candleBusy = null;
+    /** @type {unknown} */ this._tokensFor = null;
+    /** @type {Map<string, any> | null} */ this._dailyRefresh = null;
+    /** @type {Map<string, any> | null} */ this._quoteFlight = null;
+    /** @type {Map<string, { at: number, message: string }> | null} */ this._edgeErrors = null;
+    /** @type {string} */ this._edgePhase = "";
     fs.mkdirSync(path.join(this.dir, "candles"), { recursive: true });
     if (!this.store.data.market) this.store.update((d) => (d.market = { watchlist: [], demo: false }));
   }
@@ -230,7 +254,7 @@ class MarketService {
   /* ------------------------------------------------------------ connection */
 
   _settings() {
-    return this.store.data.settings;
+    return /** @type {KiteSettings} */ (this.store.data.settings);
   }
 
   _secret(/** @type {string} */ field) {
@@ -258,7 +282,7 @@ class MarketService {
       expiresAt: connected ? new Date(expiresAt).toISOString() : null,
       lastError: s.kiteLastError || "",
       // 29 Dec 2026: logged in, but the last several requests in a row got no answer (the top bar's light stayed green through an outage)
-      answering: !(connected && this._silent(s.kiteApiKey)),
+      answering: !(connected && this._silent(/** @type {string} */ (s.kiteApiKey))),
     };
   }
 
@@ -274,13 +298,13 @@ class MarketService {
 
   mode() {
     if (this.kiteState().connected) return "kite";
-    return this.store.data.market.demo && this.allowDemo ? "demo" : "none";
+    return /** @type {MarketPrefs} */ (this.store.data.market).demo && this.allowDemo ? "demo" : "none";
   }
 
   status() {
     return {
       mode: this.mode(),
-      demo: Boolean(this.store.data.market.demo && this.allowDemo),
+      demo: Boolean(/** @type {MarketPrefs} */ (this.store.data.market).demo && this.allowDemo),
       demoAllowed: this.allowDemo,
       kite: this.kiteState(),
       marketHours: isMarketHours(this.now()),
@@ -297,15 +321,15 @@ class MarketService {
     const hadSecret = Boolean(this._secret("kiteApiSecretEnc"));
     if (secret ? !/^[a-z0-9]{6,80}$/i.test(secret) : !hadSecret) throw new MarketError("The API secret should be letters and digits only.", "invalid");
     this.store.update((d) => {
-      const changed = d.settings.kiteApiKey !== key || Boolean(secret);
-      d.settings.kiteApiKey = key;
-      if (secret) d.settings.kiteApiSecretEnc = this.secrets.encrypt(secret);
+      const changed = /** @type {KiteSettings} */ (d.settings).kiteApiKey !== key || Boolean(secret);
+      /** @type {KiteSettings} */ (d.settings).kiteApiKey = key;
+      if (secret) /** @type {KiteSettings} */ (d.settings).kiteApiSecretEnc = this.secrets.encrypt(secret);
       if (changed) {
         // a token belongs to the key that created it
-        d.settings.kiteAccessTokenEnc = "";
-        d.settings.kiteLoginAt = "";
+        /** @type {KiteSettings} */ (d.settings).kiteAccessTokenEnc = "";
+        /** @type {KiteSettings} */ (d.settings).kiteLoginAt = "";
       }
-      d.settings.kiteLastError = "";
+      /** @type {KiteSettings} */ (d.settings).kiteLastError = "";
     });
     this._client = null;
     this._syncTicker();
@@ -321,7 +345,7 @@ class MarketService {
     if (!/^[A-Za-z0-9]{6,64}$/.test(String(requestToken || ""))) throw new MarketError("Kite did not send a valid request token.", "invalid");
     const s = this._settings();
     const r = await exchangeToken({
-      apiKey: s.kiteApiKey,
+      apiKey: /** @type {string} */ (s.kiteApiKey),
       apiSecret: this._secret("kiteApiSecretEnc"),
       requestToken,
       fetchImpl: this.fetch,
@@ -332,11 +356,11 @@ class MarketService {
       throw new MarketError(`That login was for Zerodha account ${r.userId}, not the site's account ${known}. Only the owner can switch the site to another Zerodha account.`, "other_account", 403);
     }
     this.store.update((d) => {
-      d.settings.kiteAccessTokenEnc = this.secrets.encrypt(r.accessToken);
-      d.settings.kiteLoginAt = new Date(this.now()).toISOString();
-      d.settings.kiteUserId = r.userId;
-      d.settings.kiteUserName = r.userName;
-      d.settings.kiteLastError = "";
+      /** @type {KiteSettings} */ (d.settings).kiteAccessTokenEnc = this.secrets.encrypt(r.accessToken);
+      /** @type {KiteSettings} */ (d.settings).kiteLoginAt = new Date(this.now()).toISOString();
+      /** @type {KiteSettings} */ (d.settings).kiteUserId = r.userId;
+      /** @type {KiteSettings} */ (d.settings).kiteUserName = r.userName;
+      /** @type {KiteSettings} */ (d.settings).kiteLastError = "";
     });
     this._client = null;
     this._syncTicker();
@@ -347,8 +371,8 @@ class MarketService {
 
   disconnect() {
     this.store.update((d) => {
-      d.settings.kiteAccessTokenEnc = "";
-      d.settings.kiteLoginAt = "";
+      /** @type {KiteSettings} */ (d.settings).kiteAccessTokenEnc = "";
+      /** @type {KiteSettings} */ (d.settings).kiteLoginAt = "";
     });
     this._client = null;
     this._syncTicker();
@@ -358,7 +382,7 @@ class MarketService {
   setDemo(/** @type {boolean} */ on) {
     if (on && !this.allowDemo) throw new MarketError("Demo mode is off on the live site: made-up prices must never be mistaken for real ones.", "demo_off", 403);
     this.store.update((d) => {
-      d.market.demo = Boolean(on);
+      /** @type {MarketPrefs} */ (d.market).demo = Boolean(on);
     });
     this._tell("kite");
   }
@@ -378,7 +402,7 @@ class MarketService {
     const token = this._secret("kiteAccessTokenEnc");
     const key = `${s.kiteApiKey}:${token}`;
     if (!this._client || this._clientKey !== key) {
-      this._client = new KiteClient({ apiKey: s.kiteApiKey, accessToken: token, fetchImpl: this.fetch, gaps: this.gaps });
+      this._client = new KiteClient({ apiKey: /** @type {string} */ (s.kiteApiKey), accessToken: token, fetchImpl: this.fetch, gaps: this.gaps });
       this._clientKey = key;
     }
     return this._client;
@@ -389,17 +413,18 @@ class MarketService {
    * Used by the trading module in server/trading, which keeps its own client: this folder
    * itself never sends anything but market-data reads.
    */
+  /** @returns {{ apiKey: string, accessToken: string } | null} */
   kiteAuth() {
     if (!this.kiteState().connected) return null;
-    return { apiKey: this._settings().kiteApiKey, accessToken: this._secret("kiteAccessTokenEnc") };
+    return { apiKey: /** @type {string} */ (this._settings().kiteApiKey), accessToken: this._secret("kiteAccessTokenEnc") };
   }
 
   /** Zerodha refused the day's token: forget it everywhere so the page asks for a fresh login. */
   forgetSession() {
     this.store.update((d) => {
-      d.settings.kiteAccessTokenEnc = "";
-      d.settings.kiteLoginAt = "";
-      d.settings.kiteLastError = "The Kite session expired or was closed. Log in again.";
+      /** @type {KiteSettings} */ (d.settings).kiteAccessTokenEnc = "";
+      /** @type {KiteSettings} */ (d.settings).kiteLoginAt = "";
+      /** @type {KiteSettings} */ (d.settings).kiteLastError = "The Kite session expired or was closed. Log in again.";
     });
     this._client = null;
     this._syncTicker();
@@ -407,7 +432,12 @@ class MarketService {
   }
 
   /** Run a Kite call; if the day's token has died, forget it so the page asks for a fresh login. */
-  async _call(/** @type {(k: KiteClient2) => Promise<unknown>} */ fn, /** @type {boolean} */ again = true) {
+  /**
+   * @template T
+   * @param {(k: KiteClient2) => Promise<T> | T} fn
+   * @returns {Promise<T>}
+   */
+  async _call(fn, again = true) {
     let used = null;
     try {
       used = this._kite();
@@ -430,6 +460,7 @@ class MarketService {
 
   /* ----------------------------------------------------------- instruments */
 
+  /** @returns {Promise<ListRow[]>} */
   async instruments() {
     if (this.mode() === "demo") return demo.demoInstruments();
     // a day's list is out by 8:30 AM: one read just after midnight is still yesterday's (31 Dec 2026; it stood for the whole day)
@@ -480,6 +511,7 @@ class MarketService {
     return [...starts, ...contains].slice(0, 20).map((it) => ({ symbol: it.s, name: it.n, kind: it.k }));
   }
 
+  /** @returns {Promise<ListRow>} */
   async _instrument(/** @type {string} */ symbol) {
     if (symbol === "SENSEX" && this.mode() === "kite") return SENSEX;
     const list = await this.instruments();
@@ -491,7 +523,7 @@ class MarketService {
   /* -------------------------------------------------------------- watchlist */
 
   watchlist() {
-    const all = this.store.data.market.watchlist || [];
+    const all = /** @type {MarketPrefs} */ (this.store.data.market).watchlist || [];
     const demoMode = this.mode() === "demo";
     // demo symbols only make sense in demo mode, and real ones only outside it
     const mine = all.filter((/** @type {string} */ s) => demo.isDemoSymbol(s) === demoMode);
@@ -505,12 +537,12 @@ class MarketService {
     const demoMode = this.mode() === "demo";
     this.store.update((d) => {
       // keep the other mode's symbols untouched
-      const others = (d.market.watchlist || []).filter((s) => demo.isDemoSymbol(s) !== demoMode);
-      d.market.watchlist = [...others, ...clean.filter((s) => demo.isDemoSymbol(s) === demoMode)];
+      const others = (/** @type {MarketPrefs} */ (d.market).watchlist || []).filter((s) => demo.isDemoSymbol(s) !== demoMode);
+      /** @type {MarketPrefs} */ (d.market).watchlist = [...others, ...clean.filter((s) => demo.isDemoSymbol(s) === demoMode)];
       // the list that is open follows every edit
-      if (!demoMode && Array.isArray(d.market.lists)) {
-        const act = d.market.lists.find((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => l.id === d.market.activeList) || d.market.lists[0];
-        if (act) act.symbols = d.market.watchlist.filter((s) => !demo.isDemoSymbol(s));
+      if (!demoMode && Array.isArray(/** @type {MarketPrefs} */ (d.market).lists)) {
+        const act = /** @type {WatchList[]} */ (/** @type {MarketPrefs} */ (d.market).lists).find((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => l.id === /** @type {MarketPrefs} */ (d.market).activeList) || /** @type {WatchList[]} */ (/** @type {MarketPrefs} */ (d.market).lists)[0];
+        if (act) act.symbols = /** @type {MarketPrefs} */ (d.market).watchlist.filter((s) => !demo.isDemoSymbol(s));
       }
     });
     return this.watchlist();
@@ -521,20 +553,20 @@ class MarketService {
   // Advisor, Debrief, Paper, Research). Switching lists swaps which symbols that is.
 
   lists() {
-    /** @type {Partial<NonNullable<typeof this.store.data.market>>} */ const m = this.store.data.market || {};
+    /** @type {Partial<MarketPrefs>} */ const m = this.store.data.market || {};
     const real = (m.watchlist || []).filter((/** @type {string} */ s) => !demo.isDemoSymbol(s));
     const lists = Array.isArray(m.lists) && m.lists.length ? m.lists : [{ id: "main", name: "Main", symbols: real }];
     const active = lists.some((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => l.id === m.activeList) ? m.activeList : lists[0].id;
     return { lists: lists.map((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => ({ id: l.id, name: l.name, symbols: l.id === active ? real : l.symbols || [], count: (l.id === active ? real : l.symbols || []).length })), active, max: MAX_LISTS };
   }
 
-  listAction(/** @type {{ action: string, id?: string, name?: string }} */ { action, id, name } = {}) {
+  listAction(/** @type {{ action: string, id?: string, name?: string }} */ { action, id, name } = /** @type {{ action: string }} */ ({})) {
     if (this.mode() === "demo") throw new MarketError("Demo mode has one list of demo stocks.", "invalid");
     const cur = this.lists();
     const clean = String(name || "").trim().replace(/\s+/g, " ").slice(0, 30);
     const exists = (/** @type {string} */ x) => cur.lists.find((/** @type {ListsList} */ l) => l.id === x);
     this.store.update((d) => {
-      const m = d.market;
+      const m = /** @type {MarketPrefs} */ (d.market);
       const real = (m.watchlist || []).filter((s) => !demo.isDemoSymbol(s));
       const demos = (m.watchlist || []).filter((s) => demo.isDemoSymbol(s));
       let lists = cur.lists.map((/** @type {ListsList} */ l) => ({ id: l.id, name: l.name, symbols: l.id === cur.active ? real : l.symbols }));
@@ -542,7 +574,7 @@ class MarketService {
       const open = (/** @type {string} */ to) => {
         lists = lists.map((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => (l.id === active ? { ...l, symbols: real } : l));
         active = to;
-        m.watchlist = [...demos, ...(lists.find((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => l.id === to).symbols || [])];
+        m.watchlist = [...demos, ...(/** @type {WatchList} */ (lists.find((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => l.id === to)).symbols || [])];
       };
       if (action === "add") {
         // a new list of your own, without changing which list is open
@@ -558,11 +590,11 @@ class MarketService {
         lists.push({ id: nid, name: clean, symbols: [] });
         open(nid);
       } else if (action === "rename") {
-        if (!exists(id)) throw new MarketError("That list is not there any more.", "not_found", 404);
+        if (!exists(/** @type {string} */ (id))) throw new MarketError("That list is not there any more.", "not_found", 404);
         if (!clean) throw new MarketError("Give the list a name.", "invalid");
         lists = lists.map((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => (l.id === id ? { ...l, name: clean } : l));
       } else if (action === "delete") {
-        if (!exists(id)) throw new MarketError("That list is not there any more.", "not_found", 404);
+        if (!exists(/** @type {string} */ (id))) throw new MarketError("That list is not there any more.", "not_found", 404);
         if (lists.length <= 1) throw new MarketError("The last list cannot be deleted.", "invalid");
         const wasOpen = id === active;
         lists = lists.filter((/** @type {{ id: string, name: string, symbols: string[] }} */ l) => l.id !== id);
@@ -571,8 +603,8 @@ class MarketService {
           m.watchlist = [...demos, ...(lists[0].symbols || [])];
         }
       } else if (action === "open") {
-        if (!exists(id)) throw new MarketError("That list is not there any more.", "not_found", 404);
-        if (id !== active) open(id);
+        if (!exists(/** @type {string} */ (id))) throw new MarketError("That list is not there any more.", "not_found", 404);
+        if (id !== active) open(/** @type {string} */ (id));
       } else throw new MarketError("Unknown action.", "invalid");
       m.lists = lists;
       m.activeList = active;
@@ -586,14 +618,14 @@ class MarketService {
     const cur = this.lists();
     if (!cur.lists.some((l) => l.id === id)) throw new MarketError("That list is not there any more.", "not_found", 404);
     if (id === cur.active) {
-      this.setWatchlist(symbols);
+      this.setWatchlist(/** @type {string[]} */ (symbols));
       return this.lists();
     }
     if (!Array.isArray(symbols)) throw new MarketError("Send a list of symbols.", "invalid");
     const clean = [...new Set(symbols.map((s) => String(s || "").trim().toUpperCase()))].filter((s) => SYMBOL_RE.test(s) && !demo.isDemoSymbol(s));
     if (clean.length > MAX_WATCHLIST) throw new MarketError(`A watchlist can hold up to ${MAX_WATCHLIST} symbols.`, "invalid");
     this.store.update((d) => {
-      d.market.lists = d.market.lists.map((l) => (l.id === id ? { ...l, symbols: clean } : l));
+      /** @type {MarketPrefs} */ (d.market).lists = /** @type {WatchList[]} */ (/** @type {MarketPrefs} */ (d.market).lists).map((l) => (l.id === id ? { ...l, symbols: clean } : l));
     });
     return this.lists();
   }
@@ -604,7 +636,7 @@ class MarketService {
     const it = await this._instrument(symbol);
     const now = this.now();
     const rows = await this._call((k) => k.historical(it.t, "day", new Date(now - 420 * DAY), new Date(now)));
-    return rows.map((c) => ({ ...c, t: String(c.t).slice(0, 10) }));
+    return rows.map((/** @type {DayBar} */ c) => ({ ...c, t: String(c.t).slice(0, 10) }));
   }
 
   /* ---------------------------------------------------------------- candles */
@@ -633,7 +665,7 @@ class MarketService {
 
   async _download(/** @type {number} */ token, /** @type {number} */ fromMs, /** @type {number} */ toMs) {
     // the parts are asked together (28 Dec 2026): Zerodha's three a second is kept by the queue, not by waiting for each in turn
-    /** @type {Promise<unknown>[]} */ const parts = [];
+    /** @type {Promise<HistoricalRow[]>[]} */ const parts = [];
     for (let a = fromMs; a < toMs; a += CHUNK_DAYS * DAY) {
       const b = Math.min(a + CHUNK_DAYS * DAY, toMs);
       parts.push(this._call((k) => k.historical(token, "day", new Date(a), new Date(b))));
@@ -666,20 +698,20 @@ class MarketService {
   daily(/** @type {string} */ symbol) {
     if (!this._dailyBusy) this._dailyBusy = new Map();
     const hit = this._dailyBusy.get(symbol);
-    if (hit) return hit.join(); // a page that joins a background read lifts it to the page's place in Zerodha's queue
-    const job = shared(() => this._daily(symbol).finally(() => this._dailyBusy.delete(symbol)));
+    if (hit) return /** @type {Promise<DailyResult>} */ (hit.join()); // a page that joins a background read lifts it to the page's place in Zerodha's queue
+    const job = shared(() => this._daily(symbol).finally(() => /** @type {Map<string, SharedOut>} */ (this._dailyBusy).delete(symbol)));
     this._dailyBusy.set(symbol, job);
-    return job.promise;
+    return /** @type {Promise<DailyResult>} */ (job.promise);
   }
 
-  /** @returns {Promise<DailyResult | Promise<unknown>>} */
+  /** @returns {Promise<DailyResult>} */
   async _daily(/** @type {string} */ symbol) {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     const mode = this.mode();
 
     if (demo.isDemoSymbol(symbol)) {
       if (mode !== "demo") throw new MarketError("Demo symbols are only available in demo mode.", "unknown_symbol", 404);
-      return { candles: demo.demoCandles(symbol, istDate(this.now())), source: "demo", fetchedAt: new Date(this.now()).toISOString(), stale: false, staleReason: "" };
+      return { candles: /** @type {DayBar[]} */ (demo.demoCandles(symbol, istDate(this.now()))), source: "demo", fetchedAt: new Date(this.now()).toISOString(), stale: false, staleReason: "" };
     }
     if (mode === "demo") throw new MarketError("Demo mode only has the DEMO-… symbols. Connect Zerodha for real stocks.", "unknown_symbol", 404);
 
@@ -725,7 +757,7 @@ class MarketService {
     if (this._dailyRefresh.has(symbol)) return this._dailyRefresh.get(symbol);
     const p = this._fetchDaily(symbol, cache)
       .catch(() => null)
-      .finally(() => this._dailyRefresh.delete(symbol));
+      .finally(() => /** @type {Map<string, any>} */ (this._dailyRefresh).delete(symbol));
     this._dailyRefresh.set(symbol, p);
     return p;
   }
@@ -769,7 +801,7 @@ class MarketService {
    * Kite keeps it, for the Indices page. NIFTY 50's token is read from the NSE instrument list; SENSEX
    * is a BSE index (Kite token 265). Read-only. Returns [{ t: "YYYY-MM-DD", o, h, l, c }]
    */
-  async indexDaily(/** @type {string} */ id, /** @type {{ fromMs: number }} */ { fromMs } = {}) {
+  async indexDaily(/** @type {string} */ id, /** @type {{ fromMs?: number }} */ { fromMs } = {}) {
     if (this.mode() !== "kite") throw new MarketError("The index history needs the Zerodha connection.", "not_connected", 409);
     let token = INDEX_TOKENS[id];
     if (!token) throw new MarketError("Unknown index.", "invalid");
@@ -782,7 +814,7 @@ class MarketService {
       }
     }
     const from = Number.isFinite(fromMs) ? fromMs : Date.UTC(1995, 0, 1);
-    const rows = await this._download(token, from, this.now());
+    const rows = await this._download(/** @type {number} */ (token), /** @type {number} */ (from), this.now());
     return rows.map((c) => ({ t: String(c.t).slice(0, 10), o: c.o, h: c.h, l: c.l, c: c.c })).filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.t));
   }
 
@@ -804,17 +836,17 @@ class MarketService {
 
   /** @returns {Promise<QuotesResult>} */
   async quotes(/** @type {(string | undefined)[]} */ symbols) {
-    const list = [...new Set(symbols)].filter((s) => SYMBOL_RE.test(s)).slice(0, 100);
+    const list = /** @type {string[]} */ ([...new Set(symbols)].filter((s) => SYMBOL_RE.test(/** @type {string} */ (s))).slice(0, 100));
     const mode = this.mode();
     if (mode === "demo") {
-      /** @type {Record<string, Shape2>} */ const out = {};
+      /** @type {Record<string, Quote>} */ const out = {};
       for (const s of list.filter(demo.isDemoSymbol)) {
-        const c = demo.demoCandles(s, istDate(this.now()));
+        const c = /** @type {NonNullable<ReturnType<typeof demo.demoCandles>>} */ (demo.demoCandles(s, istDate(this.now())));
         const last = c[c.length - 1];
         const prev = c[c.length - 2];
         // a made-up 10% price band, so the circuit display can be explored in demo mode
         const band = (/** @type {number} */ x) => Math.round(x / 0.05) * 0.05;
-        out[s] = { last: last.c, prevClose: prev.c, change: last.c - prev.c, changePct: ((last.c - prev.c) / prev.c) * 100, open: last.o, high: last.h, low: last.l, volume: last.v, time: null, upperCircuit: band(prev.c * 1.1), lowerCircuit: band(prev.c * 0.9) };
+        out[s] = { last: last.c, prevClose: prev.c, change: last.c - prev.c, changePct: ((last.c - prev.c) / prev.c) * 100, open: last.o, high: last.h, low: last.l, volume: /** @type {number} */ (last.v), time: null, upperCircuit: band(prev.c * 1.1), lowerCircuit: band(prev.c * 0.9) };
       }
       return { quotes: out, live: false, at: new Date(this.now()).toISOString() };
     }
@@ -843,10 +875,10 @@ class MarketService {
         const job = shared(() => this._call((k) => k.quotes(ask.map(quoteKey)))
           .then((/** @type {QuotesOut} */ raw) => {
             // a symbol Kite did not answer for is remembered too, so it is not asked again at once
-            for (const s of ask) this._quoteAt.set(s, { at: now, q: raw[quoteKey(s)] || null });
+            for (const s of ask) this._quoteAt.set(s, { at: now, q: /** @type {Quote | null} */ (raw[quoteKey(s)] || null) });
           })
           .finally(() => {
-            for (const s of ask) if (this._quoteFlight.get(s) === job) this._quoteFlight.delete(s);
+            for (const s of ask) if (/** @type {Map<string, any>} */ (this._quoteFlight).get(s) === job) /** @type {Map<string, any>} */ (this._quoteFlight).delete(s);
           }));
         for (const s of ask) this._quoteFlight.set(s, job);
         waitOn.add(job.promise);
@@ -860,20 +892,20 @@ class MarketService {
         if (!need.every((s) => this._liveQuote(s))) throw err;
       }
     }
-    /** @type {Record<string, Shape2>} */ const quotes = {};
+    /** @type {Record<string, Quote>} */ const quotes = {};
     let oldest = "";
     let streamed = false;
     for (const s of list) {
       const hit = this._quoteAt.get(s);
       const tick = this._liveQuote(s);
       // a streamed tick is newer than any polled quote; the poll still supplies what the stream lacks
-      if (hit && hit.q) quotes[s] = tick ? overlay(hit, tick, this.ticker.get(this._token(s)), now) : hit.q;
-      else if (tick) quotes[s] = tick;
+      if (hit && hit.q) quotes[s] = tick ? /** @type {Quote} */ (overlay(/** @type {{ at: number, q: Quote }} */ (hit), tick, /** @type {Tick} */ (/** @type {Ticker} */ (this.ticker).get(/** @type {number} */ (this._token(s)))), now)) : hit.q;
+      else if (tick) quotes[s] = /** @type {Quote} */ (tick);
       if (!quotes[s]) continue;
       // each price carries its own age, and the answer that of its oldest price (it said "now" for all while anything streamed)
-      if (!tick) quotes[s] = { ...quotes[s], asOf: new Date(hit.at).toISOString() };
+      if (!tick) quotes[s] = { ...quotes[s], asOf: new Date(/** @type {{ at: number }} */ (hit).at).toISOString() };
       else streamed = true;
-      if (!oldest || quotes[s].asOf < oldest) oldest = quotes[s].asOf;
+      if (!oldest || /** @type {string} */ (quotes[s].asOf) < oldest) oldest = /** @type {string} */ (quotes[s].asOf);
     }
     return { quotes, live: true, streaming: streamed, at: oldest || new Date(now).toISOString() };
   }
@@ -883,7 +915,7 @@ class MarketService {
   /** Keep the live stream's session in step with the Kite session. */
   _syncTicker() {
     if (!this.ticker) return;
-    if (this.kiteState().connected) this.ticker.setCredentials(this._settings().kiteApiKey, this._secret("kiteAccessTokenEnc"));
+    if (this.kiteState().connected) this.ticker.setCredentials(/** @type {string} */ (this._settings().kiteApiKey), this._secret("kiteAccessTokenEnc"));
     else this.ticker.setCredentials(null, null);
   }
 
@@ -898,7 +930,7 @@ class MarketService {
       this._tokens = new Map(list.map((/** @type {ListRow} */ it) => [it.s, it.t]));
       this._tokensFor = list;
     }
-    return this._tokens.get(symbol) || null;
+    return /** @type {Map<string, number>} */ (this._tokens).get(symbol) || null;
   }
 
   /** How fast the price has moved over the last few minutes, read from the streamed ticks. */
@@ -916,7 +948,7 @@ class MarketService {
       }
       return p;
     };
-    const diff = (/** @type {unknown} */ p) => (p === null ? null : last - p);
+    const diff = (/** @type {number | null} */ p) => (p === null ? null : last - p);
     return { d30: diff(ago(30000)), d60: diff(ago(60000)), d180: diff(ago(180000)), seconds: Math.round((endAt - tr[0][0]) / 1000) };
   }
 
@@ -924,7 +956,7 @@ class MarketService {
    * Keep the order book and the order-flow reading running for one instrument with no page in focus
    * (the exit coach follows every open position this way). Returns a function that lets it go.
    */
-  followBook(/** @type {unknown} */ token) {
+  followBook(/** @type {number | null | undefined} */ token) {
     if (!this.ticker || !token) return () => {};
     this._focus.set(token, (this._focus.get(token) || 0) + 1);
     this._syncTicker();
@@ -934,7 +966,7 @@ class MarketService {
     return () => {
       if (done) return;
       done = true;
-      this.ticker.unsubscribe([token], { mode: "full", priority: "position" });
+      /** @type {Ticker} */ (this.ticker).unsubscribe([token], { mode: "full", priority: "position" });
       const left = (this._focus.get(token) || 1) - 1;
       if (left > 0) this._focus.set(token, left);
       else {
@@ -972,7 +1004,7 @@ class MarketService {
     return tickQuote(t);
   }
 
-  _stalled(/** @type {string} */ symbol, /** @type {Shape} */ t) {
+  _stalled(/** @type {string} */ symbol, /** @type {Tick} */ t) {
     const polled = this._quoteAt ? this._quoteAt.get(symbol) : null;
     return Boolean(polled && polled.q && isNum(polled.q.last) && polled.q.last !== t.last && isNum(t.at) && polled.at - t.at > 2000);
   }
@@ -995,12 +1027,12 @@ class MarketService {
     const list = (this._instruments && this._instruments.list) || [];
     const symbols = [...list.filter((/** @type {ListRow} */ it) => wanted.has(it.t)).map((/** @type {Instrument} */ it) => it.s), ...(wanted.has(SENSEX.t) ? [SENSEX.s] : [])].slice(0, 400);
     if (!symbols.length) return;
-    const raw = await withPriority("interactive", () => this._call((k) => k.quotes(symbols.map(quoteKey))));
+    const raw = /** @type {QuotesOut} */ (await withPriority("interactive", () => this._call((k) => k.quotes(symbols.map(quoteKey)))));
     for (const s of symbols) {
       const q = raw[quoteKey(s)];
       if (!q) continue;
-      this._quoteAt.set(s, { at: now, q });
-      this.ticker.correct(this._token(s), q, now);
+      this._quoteAt.set(s, { at: now, q: /** @type {Quote} */ (q) });
+      /** @type {Ticker} */ (this.ticker).correct(/** @type {number} */ (this._token(s)), /** @type {TickerQuote} */ (/** @type {unknown} */ (q)), now);
     }
   }
 
@@ -1011,8 +1043,8 @@ class MarketService {
       const token = this._token(s);
       const t = token ? this.ticker.get(token) : null;
       if (!t || !this._stalled(s, t)) continue;
-      const { q, at } = this._quoteAt.get(s);
-      this.ticker.correct(token, q, at);
+      const { q, at } = /** @type {{ at: number, q: Quote }} */ (this._quoteAt.get(s));
+      this.ticker.correct(/** @type {number} */ (token), /** @type {TickerQuote} */ (/** @type {unknown} */ (q)), at);
     }
   }
 
@@ -1039,13 +1071,13 @@ class MarketService {
     // the stock in focus also gets its order book and the order-flow reading with every tick
     const focusToken = focus && SYMBOL_RE.test(focus) ? this._token(focus) : null;
     if (focusToken) this._focus.set(focusToken, (this._focus.get(focusToken) || 0) + 1);
-    const onTick = (/** @type {Shape} */ t) => {
+    const onTick = (/** @type {Tick} */ t) => {
       const s = byToken.get(t.token);
       if (!s) return;
       const tick = tickQuote(t);
       if (t.token === focusToken) {
         tick.depth = t.depth || null;
-        tick.flow = this.flow.snapshot(t.token);
+        tick.flow = /** @type {Flow | null} */ (this.flow.snapshot(t.token));
       }
       send({ type: "tick", symbol: s, tick });
     };
@@ -1064,9 +1096,9 @@ class MarketService {
       close: () => {
         if (closed) return;
         closed = true;
-        this.ticker.off("tick", onTick);
-        this.ticker.off("state", onState);
-        this.ticker.unsubscribe(tokens);
+        /** @type {Ticker} */ (this.ticker).off("tick", onTick);
+        /** @type {Ticker} */ (this.ticker).off("state", onState);
+        /** @type {Ticker} */ (this.ticker).unsubscribe(tokens);
         if (focusToken) {
           const left = (this._focus.get(focusToken) || 1) - 1;
           if (left > 0) this._focus.set(focusToken, left);
@@ -1161,7 +1193,7 @@ class MarketService {
     this._barFlight.set(key, e);
     e.job = shared(() =>
       read().finally(() => {
-        if (this._barFlight.get(key) === e) this._barFlight.delete(key);
+        if (/** @type {Map<string, any>} */ (this._barFlight).get(key) === e) /** @type {Map<string, any>} */ (this._barFlight).delete(key);
       })
     );
     return e.job.promise;
@@ -1174,7 +1206,7 @@ class MarketService {
     let bars = (await this._call((k) => k.historical(it.t, "minute", new Date(dayStart), new Date(now)))).filter((/** @type {DayBar} */ b) => dateOf(b) === today);
     const isToday = bars.length > 0;
     if (!isToday) {
-      const older = await this._call((k) => k.historical(it.t, "minute", new Date(now - 5 * DAY), new Date(now)));
+      /** @type {DayBar[]} */ const older = await this._call((k) => k.historical(it.t, "minute", new Date(now - 5 * DAY), new Date(now)));
       const lastDate = older.length ? dateOf(older[older.length - 1]) : "";
       bars = older.filter((b) => dateOf(b) === lastDate);
     }
@@ -1203,7 +1235,7 @@ class MarketService {
    * The intraday tape for the chart, at 1-minute or 5-minute resolution, with a quick read of it.
    * @returns {Promise<TapeResult>}
    */
-  async tape(/** @type {string} */ symbol, /** @type {string} */ interval = 5) {
+  async tape(/** @type {string} */ symbol, /** @type {string | number} */ interval = 5) {
     if (this.mode() !== "kite") return { available: false, reason: "Intraday bars need the Zerodha connection." };
     const step = Number(interval) === 1 ? 1 : 5;
     let bars;
@@ -1216,7 +1248,7 @@ class MarketService {
       const rec = await this._recentBars(symbol);
       isToday = rec.today.length > 0;
       const lastDate = rec.prior.length ? String(rec.prior[rec.prior.length - 1].t).slice(0, 10) : "";
-      bars = isToday ? rec.today : rec.prior.filter((b) => String(b.t).slice(0, 10) === lastDate);
+      bars = isToday ? rec.today : rec.prior.filter((/** @type {DayBar} */ b) => String(b.t).slice(0, 10) === lastDate);
     }
     if (!bars.length) return { available: false, reason: "Zerodha returned no intraday bars for this symbol." };
     let quote = null;
@@ -1226,7 +1258,7 @@ class MarketService {
       quote = null; // the chart still draws from the bars
     }
     const live = isToday && quote ? quote : null;
-    const tape = buildTape(bars, { prevClose: live ? live.prevClose : null });
+    const tape = /** @type {LiveTape} */ (buildTape(bars, { prevClose: live ? live.prevClose : null }));
     tape.today = isToday;
     tape.step = step;
     tape.forming = isToday && this._forming(bars, step);
@@ -1243,7 +1275,8 @@ class MarketService {
    * Returns { symbol, interval, candles: [{ t, o, h, l, c, v }], source, stale, at }
    * @returns {Promise<CandlesResult | Promise<unknown>>}
    */
-  async candles(/** @type {string} */ symbol, /** @type {string} */ interval = "day", /** @type {{ days: number }} */ { days } = {}) {
+  /** @returns {Promise<CandlesResult>} */
+  async candles(/** @type {string} */ symbol, /** @type {string} */ interval = "day", /** @type {{ days?: number | string }} */ { days } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     const spec = CANDLE_INTERVALS[interval];
     if (!spec) throw new MarketError(`Unknown interval. Use one of: ${Object.keys(CANDLE_INTERVALS).join(", ")}.`, "invalid");
@@ -1253,19 +1286,19 @@ class MarketService {
       return { symbol, interval, candles: d.candles, source: d.source, stale: Boolean(d.stale), at: new Date(now).toISOString() };
     }
     if (this.mode() !== "kite") throw new MarketError("Intraday candles need the Zerodha connection.", "not_connected", 409);
-    const want = Math.max(1, Math.min(spec.max, Math.round(Number(days) || spec.days)));
+    const want = Math.max(1, Math.min(/** @type {number} */ (spec.max), Math.round(Number(days) || /** @type {number} */ (spec.days))));
     const key = `${symbol}|${interval}|${want}`;
     if (!this._candleAt) this._candleAt = new Map();
     const hit = this._candleAt.get(key);
     const step = interval === "minute" ? 60000 : interval === "3minute" ? 180000 : 300000;
     if (hit && (isMarketHours(now) ? now - hit.at < 15000 && sameBar(hit.at, now, step) : now - hit.at < 600000)) return hit.out;
     if (!this._candleBusy) this._candleBusy = new Map();
-    if (this._candleBusy.has(key)) return this._candleBusy.get(key).join();
+    if (this._candleBusy.has(key)) return /** @type {Promise<CandlesResult>} */ (/** @type {SharedOut} */ (this._candleBusy.get(key)).join());
     const job = shared(() => (async () => {
       const it = await this._instrument(symbol);
       /** @type {DayBar[][]} */ const parts = [];
-      for (let end = now, left = want; left > 0; left -= spec.chunk) {
-        const span = Math.min(spec.chunk, left);
+      for (let end = now, left = want; left > 0; left -= /** @type {number} */ (spec.chunk)) {
+        const span = Math.min(/** @type {number} */ (spec.chunk), left);
         const start = end - span * DAY;
         parts.unshift(await this._call((k) => k.historical(it.t, interval, new Date(start), new Date(end))));
         end = start - 60000;
@@ -1273,12 +1306,12 @@ class MarketService {
       /** @type {Set<string>} */ const seen = new Set();
       const candles = parts.flat().filter((b) => (seen.has(b.t) ? false : (seen.add(b.t), true)));
       const out = { symbol, interval, candles, source: "kite", stale: false, at: new Date(now).toISOString() };
-      if (this._candleAt.size > 120) this._candleAt.clear();
-      this._candleAt.set(key, { at: now, out });
+      if (/** @type {Map<string, any>} */ (this._candleAt).size > 120) /** @type {Map<string, any>} */ (this._candleAt).clear();
+      /** @type {Map<string, any>} */ (this._candleAt).set(key, { at: now, out });
       return out;
-    })().finally(() => this._candleBusy.delete(key)));
+    })().finally(() => /** @type {Map<string, SharedOut>} */ (this._candleBusy).delete(key)));
     this._candleBusy.set(key, job);
-    return job.promise;
+    return /** @type {Promise<CandlesResult>} */ (job.promise);
   }
 
   /* ------------------------------------------------------------- day replay */
@@ -1287,7 +1320,7 @@ class MarketService {
    * The latest session replayed through the live call, for one symbol (see replay.js):
    * every call it would have made at a 5-minute close, and how each one ended.
    */
-  async replay(/** @type {string} */ symbol, /** @type {{ costPct: number }} */ { costPct } = {}) {
+  async replay(/** @type {string} */ symbol, /** @type {{ costPct?: number | string | null }} */ { costPct } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     if (this.mode() !== "kite") return { available: false, symbol, reason: "The replay needs intraday bars, which come with the Zerodha connection." };
     const asked = Number(costPct);
@@ -1305,8 +1338,8 @@ class MarketService {
     if (!bars.length) {
       // before today's first trade: the last session there is
       const lastDate = prior.length ? dateOf(prior[prior.length - 1]) : "";
-      bars = prior.filter((b) => dateOf(b) === lastDate);
-      prior = prior.filter((b) => dateOf(b) < lastDate);
+      bars = prior.filter((/** @type {DayBar} */ b) => dateOf(b) === lastDate);
+      prior = prior.filter((/** @type {DayBar} */ b) => dateOf(b) < lastDate);
     }
     if (!bars.length) return { available: false, symbol, reason: "Zerodha returned no 5-minute bars for this symbol." };
     const date = dateOf(bars[0]);
@@ -1327,7 +1360,7 @@ class MarketService {
         circuit = null;
       }
     }
-    const out = { symbol, source: d.source, stale: d.stale, today: isToday, ...(await replayDayAsync({ analysis, candles: before, bars, prior, circuit, costPct: cost })) };
+    const out = { symbol, source: d.source, stale: d.stale, today: isToday, ...(await replayDayAsync({ analysis: /** @type {ReplayAnalysis} */ (/** @type {unknown} */ (analysis)), candles: before, bars, prior, circuit, costPct: cost })) };
     if (this._replayAt.size > 80) this._replayAt.clear();
     this._replayAt.set(key, { at: now, day: istDate(now), out });
     return out;
@@ -1339,7 +1372,7 @@ class MarketService {
    * Used by paper trading on history. Finished sessions only (today joins once it has closed).
    * Returns { symbol, available, sessions: [{ date, trades, summary }] }
    */
-  async replayHistory(/** @type {string} */ symbol, /** @type {{ sessions?: number, costPct: number }} */ { sessions = 20, costPct } = {}) {
+  async replayHistory(/** @type {string} */ symbol, /** @type {{ sessions?: number, costPct?: number | string | null }} */ { sessions = 20, costPct } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     if (this.mode() !== "kite") return { available: false, symbol, reason: "Paper trading on history replays 5-minute bars, which come with the Zerodha connection." };
     const want = Math.max(1, Math.min(60, Math.round(Number(sessions) || 20)));
@@ -1366,7 +1399,7 @@ class MarketService {
       const before = daily.candles.filter((c) => c.t < date);
       if (before.length < 30) continue;
       const analysis = analyze(before, { index: index ? { ...index, candles: index.candles.filter((c) => c.t < date) } : null, inProgress: false, chartBars: 1 });
-      const r = await replayDayAsync({ analysis, candles: before, bars: byDate.get(date), prior, circuit: null, costPct: cost });
+      const r = await replayDayAsync({ analysis: /** @type {ReplayAnalysis} */ (/** @type {unknown} */ (analysis)), candles: before, bars: byDate.get(date), prior, circuit: null, costPct: cost });
       if (r.available) out.push({ date, trades: r.trades, summary: r.summary });
     }
     return { symbol, available: out.length > 0, reason: out.length ? "" : "No finished session could be replayed.", costPct: cost, sessions: out };
@@ -1376,7 +1409,7 @@ class MarketService {
    * The watchlist's day in one table: each stock replayed, and every call as one running total.
    * @returns {Promise<ScorecardResult>}
    */
-  async scorecard(/** @type {{ costPct: number }} */ { costPct } = {}) {
+  async scorecard(/** @type {{ costPct?: number | string | null }} */ { costPct } = {}) {
     if (this.mode() !== "kite") return { available: false, reason: "The day's scorecard replays intraday bars, which come with the Zerodha connection." };
     const all = this.watchlist();
     const symbols = all.slice(0, 15);
@@ -1384,7 +1417,7 @@ class MarketService {
     /** @type {Shape3[]} */ const rows = [];
     for (const s of symbols) {
       try {
-        rows.push(await this.replay(s, { costPct }));
+        rows.push(/** @type {Shape3} */ (await this.replay(s, { costPct })));
       } catch (err) {
         // one stock that cannot be replayed does not sink the rest
         rows.push({ symbol: s, available: false, reason: err instanceof KiteError ? `Zerodha said: ${err.message}` : err.message });
@@ -1395,15 +1428,15 @@ class MarketService {
     // the session most of the list traded in (a stock that did not trade today shows an older one, and is left out of the totals)
     const date = ok.map((/** @type {ReplayOut} */ r) => r.date).sort().pop();
     const same = rows.map((/** @type {Shape3} */ r) => (r.available && r.date !== date ? { ...r, available: false, reason: `No trades on ${date}; its last session was ${r.date}.` } : r));
-    const { totals, curve } = combine(same);
+    const { totals, curve } = combine(/** @type {Parameters<typeof combine>[0]} */ (same));
     const first = ok.find((/** @type {ReplayOut} */ r) => r.date === date);
     return {
       available: true,
       at: new Date(this.now()).toISOString(),
       date,
       today: date === istDate(this.now()),
-      complete: same.filter((/** @type {Shape3} */ r) => r.available).every((/** @type {ReplayOut} */ r) => r.day.complete),
-      costPct: first.costPct,
+      complete: same.filter((/** @type {Shape3} */ r) => r.available).every((/** @type {ReplayOut} */ r) => /** @type {ReplayDayAsyncDay} */ (r.day).complete),
+      costPct: /** @type {ReplayOut} */ (first).costPct,
       rows: same,
       totals,
       curve,
@@ -1437,7 +1470,7 @@ class MarketService {
    * position and margin for this stock, read-only, when the caller has them.
    * @returns {Promise<PulseResult>}
    */
-  async pulse(/** @type {string} */ symbol, /** @type {{ account?: null, riskPct: unknown }} */ { account = null, riskPct } = {}) {
+  async pulse(/** @type {string} */ symbol, /** @type {{ account?: null, riskPct?: unknown }} */ { account = null, riskPct } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     if (this.mode() !== "kite") return { available: false, symbol, reason: "The live pulse needs the Zerodha connection and the market open." };
     const v = await this.verdict(symbol);
@@ -1455,7 +1488,7 @@ class MarketService {
     } catch (_) {
       t1 = null;
     }
-    const bars5 = t5 && t5.available && t5.tape.today ? t5.tape.bars : [];
+    const bars5 = t5 && t5.available && /** @type {LiveTape} */ (t5.tape).today ? /** @type {LiveTape} */ (t5.tape).bars : [];
     const fast = day.fast || (t1 && t1.fast && t1.fast.available ? t1.fast : null);
     let flow = null;
     try {
@@ -1474,7 +1507,7 @@ class MarketService {
       }
       if (early && early.available) return { ...early, symbol, source: v.source, circuit: v.circuit || null, session: day.session || null, at: new Date(this.now()).toISOString(), lastBar: day.movement ? day.movement.lastBarAt : null };
     }
-    const p = buildPulse({ day, bars5, fast, flow, account, riskPct, circuit: v.circuit || null });
+    const p = buildPulse(/** @type {Parameters<typeof buildPulse>[0]} */ (/** @type {unknown} */ ({ day, bars5, fast, flow, account, riskPct, circuit: v.circuit || null })));
     return { ...p, symbol, source: v.source, circuit: v.circuit || null, session: day.session || null, at: new Date(this.now()).toISOString(), lastBar: day.movement ? day.movement.lastBarAt : null };
   }
 
@@ -1485,7 +1518,7 @@ class MarketService {
    * `outlook` is the Next-Session Outlook with the research direction and odds when the caller has
    * it (the AI service passes it); without it the outlook is drawn here from the chart and the odds.
    */
-  async intradayPlan(/** @type {string} */ symbol, /** @type {{ outlook?: null, world?: null }} */ { outlook = null, world = null } = {}) {
+  async intradayPlan(/** @type {string} */ symbol, /** @type {{ outlook?: any, world?: any }} */ { outlook = null, world = null } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const phase = sessionPhase(now);
@@ -1497,7 +1530,7 @@ class MarketService {
     if (hit && now - hit.at < (marketOpen ? 5 : 15) * 60000) return hit.out;
     const d = await this.daily(symbol);
     const forming = this._inProgress(d);
-    let bars5 = [];
+    /** @type {DayBar[]} */ let bars5 = [];
     if (this.mode() === "kite") {
       try {
         bars5 = (await this.candles(symbol, "5minute", { days: 150 })).candles;
@@ -1523,7 +1556,7 @@ class MarketService {
       } catch (_) {
         edge = null;
       }
-      out = buildOutlook({ candles: d.candles, forming, edge, index: symbol === INDEX_SYMBOL || symbol in INDEX_TOKENS });
+      out = buildOutlook({ candles: d.candles, forming, edge: /** @type {any} */ (edge), index: symbol === INDEX_SYMBOL || symbol in INDEX_TOKENS });
     }
     let options = null;
     if (this.mode() === "kite") {
@@ -1601,8 +1634,8 @@ class MarketService {
       const near = gapTo(keys[0]);
       const r = (/** @type {number} */ x) => Math.round(x * 100) / 100;
       const a = this.store.docs ? this.store.docs.read(ANCHOR_DOC, null) : null;
-      if (a && close > 0 && a.date === closeDate && a.gift > 0 && a.nifty > 0) {
-        const pct = ((a.nifty * (gift.last / a.gift)) / close - 1) * 100;
+      if (a && Number(close) > 0 && a.date === closeDate && a.gift > 0 && a.nifty > 0) {
+        const pct = ((a.nifty * (gift.last / a.gift)) / Number(close) - 1) * 100;
         // a contract expired that day: GIFT may have moved to the next one overnight, and the new near future then tells
         const rolled = near !== null && Math.abs(pct - near) > 0.2 && Date.parse(futs[0].e) - Date.parse(a.date) > 21 * 86400000;
         if (!rolled) return { pct: r(pct), giftLast: gift.last, futLast: q[keys[0]] ? q[keys[0]].last : null, futName: futs[0].s, expiry: futs[0].e, how: "anchor", vs: `since ${new Date(Date.parse(a.at) + 5.5 * 3600000).toISOString().slice(11, 16)} on ${a.date}, when it stood at ${Number(a.gift).toLocaleString("en-IN")} with the Nifty at ${Number(a.nifty).toLocaleString("en-IN")}, so its premium does not count` };
@@ -1622,6 +1655,7 @@ class MarketService {
   }
 
   /** The NFO contract list (futures and options), once a day: several megabytes, one download for everyone. */
+  /** @returns {Promise<Shape4[]>} */
   async derivatives() {
     if (this.mode() !== "kite") return [];
     const today = istDate(this.now());
@@ -1637,7 +1671,7 @@ class MarketService {
     if (this._nfoBusy) return this._nfoBusy;
     this._nfoBusy = (async () => {
       try {
-        const list = await this._call((k) => k.derivatives());
+        const list = /** @type {Shape4[]} */ (/** @type {unknown} */ (await this._call((k) => k.derivatives())));
         if (list.length < 20) throw new Error("the NFO list looks incomplete");
         this._nfo = { fetchedOn: today, list };
         fs.writeFileSync(file, JSON.stringify(this._nfo));
@@ -1691,11 +1725,11 @@ class MarketService {
     }
     if (!spot) return { available: false, symbol, reason: `No price for ${spotSym} right now.` };
     const ofExp = opts.filter((x) => x.e === exp);
-    const ks = [...new Set(ofExp.map((x) => x.k))].sort((a, b) => a - b);
+    const ks = /** @type {number[]} */ ([...new Set(ofExp.map((x) => x.k))]).sort((a, b) => a - b);
     const ai = ks.reduce((b, k, /** @type {number} */ i) => (Math.abs(k - spot) < Math.abs(ks[b] - spot) ? i : b), 0);
     const pick = new Set(ks.slice(Math.max(0, ai - strikes), ai + strikes + 1));
     const legs = ofExp.filter((x) => pick.has(x.k));
-    const futs = mine.filter((x) => x.y === "FUT" && x.e >= today).sort((/** @type {number} */ a, b) => (a.e < b.e ? -1 : 1));
+    const futs = mine.filter((x) => x.y === "FUT" && x.e >= today).sort((a, b) => (a.e < b.e ? -1 : 1));
     const fut = futs.find((x) => x.e === exp) || futs[0] || null;
     const keys = [...legs.map((x) => `NFO:${x.s}`), ...(fut ? [`NFO:${fut.s}`] : [])];
     const raw = await this._call((k) => k.quotes(keys));
@@ -1705,7 +1739,7 @@ class MarketService {
     const all = (this.store.docs && this.store.docs.read(OI_DOC, {})) || {};
     let snap = all[`${name}|${exp}`];
     if (!snap || snap.day !== day) snap = { day, at: null, oi: {}, prevDay: snap ? snap.day : null, prevAt: snap ? snap.at : null, prev: snap ? snap.oi : null };
-    const prevOi = (/** @type {unknown} */ ts) => (snap.prev && Number.isFinite(snap.prev[ts]) ? snap.prev[ts] : null);
+    const prevOi = (/** @type {string} */ ts) => (snap.prev && Number.isFinite(snap.prev[ts]) ? snap.prev[ts] : null);
     /** @type {Record<string, unknown>} */ const nowOi = {};
     for (const x of [...legs, ...(fut ? [fut] : [])]) {
       const q = raw[`NFO:${x.s}`];
@@ -1718,7 +1752,7 @@ class MarketService {
       for (const k of Object.keys(all)) if (String(k.split("|")[1] || "") < today) delete all[k];
       if (this.store.docs) this.store.docs.write(OI_DOC, all);
     }
-    const leg = (/** @type {unknown} */ x) => {
+    const leg = (/** @type {Shape4 | undefined} */ x) => {
       if (!x) return null;
       const q = raw[`NFO:${x.s}`];
       return q ? { last: q.last, prevClose: q.prevClose, oi: q.oi, volume: q.volume, prevOi: prevOi(x.s) } : null;
@@ -1747,7 +1781,7 @@ class MarketService {
    * @returns {Promise<FuturesBoardResult>}
    */
   async futuresBoard() {
-    if (this.mode() !== "kite") return { available: false, reason: "The futures board needs the Zerodha connection.", rows: [] };
+    if (this.mode() !== "kite") return /** @type {FuturesBoardResult} */ (/** @type {unknown} */ ({ available: false, reason: "The futures board needs the Zerodha connection.", rows: [] }));
     const now = this.now();
     const today = istDate(now);
     const list = await this.derivatives();
@@ -1758,8 +1792,8 @@ class MarketService {
       if (!cur || x.e < cur.e) near.set(x.n, x);
     }
     const futs = [...near.values()].sort((a, b) => (a.n < b.n ? -1 : 1));
-    if (!futs.length) return { available: false, reason: "No stock futures were found in the NFO list.", rows: [] };
-    /** @type {Record<string, Shape2>} */ const raw = {};
+    if (!futs.length) return /** @type {FuturesBoardResult} */ (/** @type {unknown} */ ({ available: false, reason: "No stock futures were found in the NFO list.", rows: [] }));
+    /** @type {Record<string, Quote>} */ const raw = {};
     for (let i = 0; i < futs.length; i += 450) Object.assign(raw, await this._call((k) => k.quotes(futs.slice(i, i + 450).map((x) => `NFO:${x.s}`))));
     const rows = futs.map((x) => {
       const q = raw[`NFO:${x.s}`] || {};
@@ -1776,10 +1810,10 @@ class MarketService {
     return this._call((k) => k.historical(token, "day", from, to, { oi: true, ...(continuous ? { continuous: true } : {}) }));
   }
   /** One live contract's 5-minute candles WITH open interest, the last `days` calendar days. Read-only. */
-  async futureMinutes(/** @type {unknown} */ token, /** @type {{ days?: number }} */ { days = 30 } = {}) {
+  async futureMinutes(/** @type {number} */ token, /** @type {{ days?: number }} */ { days = 30 } = {}) {
     if (this.mode() !== "kite") return [];
     const rows = await this._call((k) => k.historical(token, "5minute", new Date(this.now() - days * 86400000), new Date(this.now()), { oi: true }));
-    return rows.map((b) => ({ ...b, t: String(b.t).replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2") }));
+    return rows.map((/** @type {HistoricalRow} */ b) => ({ ...b, t: String(b.t).replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2") }));
   }
 
   /**
@@ -1789,7 +1823,7 @@ class MarketService {
    * for the rest of the day. `world` is the AI service's world brief when the caller has a fresh one.
    * Overseas indices come from the owner's FMP key when one is saved (`this.global`, global.js).
    */
-  async marketForecast(/** @type {{ world?: null }} */ { world = null } = {}) {
+  async marketForecast(/** @type {{ world?: any }} */ { world = null } = {}) {
     const now = this.now();
     const phase = sessionPhase(now).split("|")[1];
     // a new world brief, a Zerodha login or a new overseas key each start a fresh reading
@@ -1809,11 +1843,11 @@ class MarketService {
         const plan = contextKeys(now);
         const raw = await this._call((k) => k.quotes([plan.gift, plan.vix, ...plan.usdinr, ...plan.crude, ...plan.gold]));
         const pick = (/** @type {unknown} */ keys, /** @type {string} */ id, /** @type {string} */ name) => {
-          for (const k of [].concat(keys)) {
+          for (const k of /** @type {string[]} */ (/** @type {any[]} */ ([]).concat(keys))) {
             const q = raw[k];
             if (q && q.last > 0) {
               const chg = Number.isFinite(q.changePct) ? q.changePct : q.prevClose ? ((q.last - q.prevClose) / q.prevClose) * 100 : null;
-              items[id] = { id, name, available: true, last: q.last, changePct: chg === null ? null : Math.round(chg * 100) / 100 };
+              items[id] = /** @type {ItemOut} */ (/** @type {unknown} */ ({ id, name, available: true, last: q.last, changePct: chg === null ? null : Math.round(chg * 100) / 100 }));
               return;
             }
           }
@@ -1854,7 +1888,7 @@ class MarketService {
     const giftGap = phase !== "open" ? await this._giftGap(kite.gift, { close: nifty ? nifty.prevClose : null, closeDate: lastBar ? String(lastBar.t).slice(0, 10) : "" }) : null;
     let global = null;
     let history = null;
-    let feed = null;
+    /** @type {any} what global.js read */ let feed = null;
     if (this.global && this.global.configured()) {
       try {
         feed = await this.global.quotes();
@@ -1880,14 +1914,14 @@ class MarketService {
     } catch (_) {
       social = null;
     }
-    const f = buildMarketForecast({ phase, nifty, kite, tide: ctx && ctx.tide, global, world, options, history, nextSession, social, giftGap, record: this.leanRecord ? this.leanRecord() : null });
+    const f = buildMarketForecast(/** @type {Parameters<typeof buildMarketForecast>[0]} */ (/** @type {unknown} */ ({ phase, nifty, kite, tide: ctx && ctx.tide, global, world, options, history, nextSession, social, giftGap, record: this.leanRecord ? this.leanRecord() : null })));
     const out = { ...f, at: new Date(now).toISOString(), feed: this.global ? { configured: this.global.configured(), stale: Boolean(feed && feed.stale), error: feed && (feed.error || (!feed.available && feed.reason)) ? feed.error || feed.reason : "" } : { configured: false } };
     this._fcAt = { key, at: now, out };
     return out;
   }
 
   /** The market board: top gainers and losers, RSI, VWAP and more for any NSE index (universe.js). */
-  async screenerBoard(/** @type {{ period?: string }} */ params = {}) {
+  async screenerBoard(/** @type {{ period?: string, index?: string }} */ params = {}) {
     if (this.mode() !== "kite") throw new MarketError("The market board needs the Zerodha connection: every price comes from it.", "not_connected", 409);
     const p = Math.round(Number(params.period) || 14);
     if (!(p >= 2 && p <= 50)) throw new MarketError("The RSI period must be between 2 and 50.", "invalid");
@@ -1925,7 +1959,7 @@ class MarketService {
   }
 
   /** The custom scanner over the Nifty 500 (market/scanner.js). */
-  async screenerCustom(/** @type {string} */ body = {}) {
+  async screenerCustom(/** @type {{ conditions?: unknown, minTurnover?: unknown, funds?: unknown }} */ body = {}) {
     if (this.mode() !== "kite") throw new MarketError("The scanner needs the Zerodha connection: every stock's price comes from it.", "not_connected", 409);
     try {
       const to = Number(body.minTurnover);
@@ -1942,13 +1976,13 @@ class MarketService {
     return { scans: Array.isArray(list) ? list : [] };
   }
 
-  saveScan(/** @type {{ name: string, conditions: unknown }} */ { name, conditions } = {}) {
+  saveScan(/** @type {{ name?: string, conditions?: unknown }} */ { name, conditions } = {}) {
     const S = require("./scanner");
     const clean = String(name || "").trim().slice(0, 60);
     if (!clean) throw new MarketError("Give the scan a name.", "invalid");
     let conds;
     try {
-      conds = S.validate(conditions);
+      conds = S.validate(/** @type {Parameters<typeof S.validate>[0]} */ (conditions));
     } catch (err) {
       throw new MarketError(err.message, "invalid");
     }
@@ -1967,28 +2001,29 @@ class MarketService {
   /* --------------------------------------------------------- market context */
 
   /** The market around every stock: Nifty's tide, India VIX, sectors, GIFT Nifty, the rupee, crude, gold. */
+  /** @returns {Promise<ContextResult>} */
   context() {
     // pages asking at the same moment share one reading (28 Dec 2026: before, each took its own turn at Zerodha)
-    if (this._ctxBusy) return this._ctxBusy.join();
+    if (this._ctxBusy) return /** @type {Promise<ContextResult>} */ (this._ctxBusy.join());
     const job = shared(() => this._context().finally(() => (this._ctxBusy = null)));
     this._ctxBusy = job;
-    return job.promise;
+    return /** @type {Promise<ContextResult>} */ (job.promise);
   }
 
   /** @returns {Promise<ContextResult>} */
   async _context() {
     const mode = this.mode();
-    if (mode !== "kite") return { available: false, reason: mode === "demo" ? "Demo mode has no market feed." : "Zerodha is not connected.", items: [], sectors: [], notes: [] };
+    if (mode !== "kite") return /** @type {ContextResult} */ (/** @type {unknown} */ ({ available: false, reason: mode === "demo" ? "Demo mode has no market feed." : "Zerodha is not connected.", items: [], sectors: [], notes: [] }));
     const now = this.now();
     const streaming = Boolean(this.ticker && this.ticker.isLive());
     // one request covers every instrument; while ticks stream, the indices stay fresh without it
     const ttl = streaming ? 15000 : 6000;
     let stale = false;
     if (!this._ctx || now - this._ctx.at >= ttl) {
-      const plan = contextKeys(now);
+      const plan = /** @type {ContextPlan} */ (contextKeys(now));
       try {
         const raw = await this._call((k) => k.quotes(plan.keys));
-        /** @type {{ today: unknown[], prior: unknown[] }} */ let bars = { today: [], prior: [] };
+        /** @type {{ today: DayBar[], prior: DayBar[] }} */ let bars = { today: [], prior: [] };
         if (isMarketHours(now)) {
           try {
             bars = await this._recentBars(INDEX_SYMBOL);
@@ -2004,17 +2039,17 @@ class MarketService {
       }
     }
     const { plan, raw, bars } = this._ctx;
-    const quotes = { ...raw };
+    const quotes = /** @type {Record<string, any>} */ ({ ...raw });
     for (const it of plan.streamable) {
       const t = this._liveQuote(it.symbol);
-      if (t) quotes[it.key] = { ...(quotes[it.key] || {}), ...t };
+      if (t) quotes[it.key] = /** @type {Quote} */ ({ ...(quotes[it.key] || {}), ...t });
     }
     // 28 Nov 2026 (the owner: "live, in sync with Kite, without any delay"): GIFT Nifty, USD/INR, crude and gold stream too.
     // Their contracts are read by exchange key; the quote carries each one's token, which the live stream follows under a short
     // name ("GIFT NIFTY", "USDINR FUT", "CRUDE FUT", "GOLD FUT"). The page's chips then move tick by tick like the indices.
-    /** @type {Record<string, unknown>} */ const world = {};
+    /** @type {Record<string, { token: number, key: string }>} */ const world = {};
     const pick = (/** @type {string} */ alias, /** @type {string[]} */ keys) => {
-      const f = keys.length === 1 ? (raw[keys[0]] ? { key: keys[0], ...raw[keys[0]] } : null) : contextFront(raw, keys);
+      const f = keys.length === 1 ? (raw[keys[0]] ? { key: keys[0], ...raw[keys[0]] } : null) : contextFront(/** @type {Parameters<typeof contextFront>[0]} */ (raw), keys);
       if (f && f.token) world[alias] = { token: f.token, key: f.key };
     };
     pick("GIFT NIFTY", plan.gift ? [plan.gift] : []);
@@ -2024,9 +2059,9 @@ class MarketService {
     this._worldTokens = new Map(Object.entries(world).map(([a, w]) => [a, w.token]));
     for (const [alias, w] of Object.entries(world)) {
       const t = this._liveQuote(alias);
-      if (t) quotes[w.key] = { ...(quotes[w.key] || {}), ...t };
+      if (t) quotes[w.key] = /** @type {Quote} */ ({ ...(quotes[w.key] || {}), ...t });
     }
-    const data = buildMarketContext({ quotes, plan, niftyBars: bars.today, priorBars: bars.prior, nowMs: now });
+    const data = /** @type {ContextResult} */ (buildMarketContext(/** @type {Parameters<typeof buildMarketContext>[0]} */ (/** @type {unknown} */ ({ quotes, plan, niftyBars: bars.today, priorBars: bars.prior, nowMs: now }))));
     /** @type {Record<string, string>} */ const aliasOf = { gift: "GIFT NIFTY", usdinr: "USDINR FUT", crude: "CRUDE FUT", gold: "GOLD FUT" };
     for (const it of data.items || []) if (aliasOf[it.id] && world[aliasOf[it.id]] && !it.symbol) it.symbol = aliasOf[it.id];
     data.world = this.worldProvider ? this.worldProvider() : null;
@@ -2045,7 +2080,7 @@ class MarketService {
    * price. `quote` may be given (the Watchlist has one already); otherwise the streamed tick and the last polled quote are
    * used, both already in memory, so this asks Zerodha for nothing beyond daily().
    * @param {string} symbol
-   * @param {unknown} [quote]
+   * @param {Quote | null} [quote]
    * @returns {Promise<DailyResult>}
    */
   async dailyScored(symbol, quote) {
@@ -2053,8 +2088,8 @@ class MarketService {
     if (d.source !== "kite") return d;
     // one bar to score per stock per minute (scoreQuote below): asked for only when this minute's is not yet kept
     const kept = this._scoreKept(symbol);
-    const q = kept || this.scoreQuote(symbol, quote === undefined ? await this._quoteNow(symbol) : quote);
-    return { ...d, candles: withToday(d.candles, q, istDate(this.now())) };
+    const q = kept || this.scoreQuote(symbol, quote === undefined ? /** @type {Quote | null} */ (await this._quoteNow(symbol)) : quote);
+    return { ...d, candles: /** @type {DayBar[]} */ (withToday(d.candles, q, istDate(this.now()))) };
   }
 
   /**
@@ -2066,7 +2101,7 @@ class MarketService {
    * the live call's daily context all score that same bar until the next minute begins. The live price, the live call's own
    * tape and every order path are untouched: they keep reading each tick.
    */
-  scoreQuote(/** @type {string} */ symbol, /** @type {Shape2 | null} */ quote) {
+  scoreQuote(/** @type {string} */ symbol, /** @type {Quote | null} */ quote) {
     const kept = this._scoreKept(symbol);
     if (kept) return kept;
     if (!quote) return null;
@@ -2122,7 +2157,7 @@ class MarketService {
    * index, 3 months" part (15 of its 100 points) is only counted when the index has a bar for the stock's last day: with the
    * stock's bar moved to today and the index's saved bars a few minutes or hours behind, that part dropped out on one page
    * and not on another. Never fatal: without the index the factor is dropped, as before.
-   * @returns {Promise<{ name: string, candles: DayBar[] }>}
+   * @returns {Promise<{ name: string, candles: DayBar[] } | null>}
    */
   async indexScored() {
     try {
@@ -2182,7 +2217,7 @@ class MarketService {
 
   async _readRecentBars(/** @type {string} */ symbol, /** @type {number} */ now, /** @type {string} */ today) {
     const it = await this._instrument(symbol);
-    const bars = await this._call((k) => k.historical(it.t, "5minute", new Date(now - 6 * DAY), new Date(now)));
+    /** @type {DayBar[]} */ const bars = await this._call((k) => k.historical(it.t, "5minute", new Date(now - 6 * DAY), new Date(now)));
     const rec = { at: now, day: today, today: bars.filter((/** @type {HistoricalRow} */ b) => String(b.t).slice(0, 10) === today), prior: bars.filter((/** @type {HistoricalRow} */ b) => String(b.t).slice(0, 10) < today).slice(-150) };
     if (this._barsAt.size > 200) this._barsAt.clear();
     this._barsAt.set(symbol, rec);
@@ -2257,9 +2292,9 @@ class MarketService {
     } else quoteNote = "Zerodha is not connected, so there is no live quote.";
 
     let bars = null;
-    let prior = [];
+    /** @type {DayBar[]} */ let prior = [];
     let barsNote = "";
-    let tape = null;
+    /** @type {LiveTape | null} */ let tape = null;
     if (mode === "kite") {
       try {
         const rec = await this._recentBars(symbol);
@@ -2268,8 +2303,8 @@ class MarketService {
         if (isMarketHours(this.now())) bars = rec.today;
         // …but the intraday chart shows the latest session at any hour
         const lastDate = rec.prior.length ? String(rec.prior[rec.prior.length - 1].t).slice(0, 10) : "";
-        const shown = rec.today.length ? rec.today : rec.prior.filter((b) => String(b.t).slice(0, 10) === lastDate);
-        tape = buildTape(shown, { prevClose: rec.today.length && quote ? quote.prevClose : null });
+        const shown = rec.today.length ? rec.today : rec.prior.filter((/** @type {DayBar} */ b) => String(b.t).slice(0, 10) === lastDate);
+        tape = /** @type {LiveTape | null} */ (buildTape(shown, { prevClose: rec.today.length && quote ? quote.prevClose : null }));
         if (tape) {
           tape.today = rec.today.length > 0;
           tape.step = 5;
@@ -2281,7 +2316,7 @@ class MarketService {
     }
 
     // the market around it: Nifty's tide, India VIX, and the latest world brief if there is one
-    let market = null;
+    /** @type {{ tide?: any, nifty?: any, vix?: any, world?: any } | null} */ let market = null;
     if (mode === "kite" && symbol !== INDEX_SYMBOL) {
       try {
         const c = await this.context();
@@ -2302,10 +2337,10 @@ class MarketService {
       }
     }
 
-    const v = buildVerdict({ trust: this.callTrust ? this.callTrust() : undefined, touchScale: this.touchScale ? this.touchScale() : 1, raceTable: this.raceTable ? this.raceTable() : undefined, analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast });
+    const v = /** @type {BuiltVerdict} */ (buildVerdict(/** @type {Parameters<typeof buildVerdict>[0]} */ (/** @type {unknown} */ ({ trust: this.callTrust ? this.callTrust() : undefined, touchScale: this.touchScale ? this.touchScale() : 1, raceTable: this.raceTable ? this.raceTable() : undefined, analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast }))));
     if (v.available && mode !== "kite") {
-      v.picture = null; // a picture of made-up prices would say nothing
-      v.ladder = v.ladder.map(({ chance, ...r }) => r);
+      v.picture = /** @type {any} */ (null); // a picture of made-up prices would say nothing
+      v.ladder = /** @type {NonNullable<typeof v.ladder>} */ (v.ladder).map(({ chance, ...r }) => r);
     }
     if (v.available && mode !== "kite") v.day = { available: false, reason: mode === "demo" ? "Demo prices have no live tape. Connect Zerodha for the live intraday call." : "Zerodha is not connected, so there is no live tape to read.", session: v.day.session };
     else if (v.available && !v.day.available && barsNote) v.day.reason = barsNote;
@@ -2345,7 +2380,7 @@ class MarketService {
   }
 
   /** Every strategy on one symbol, side by side. */
-  async backtestAll(/** @type {string} */ symbol, /** @type {{ costPct: number }} */ { costPct } = {}) {
+  async backtestAll(/** @type {string} */ symbol, /** @type {{ costPct?: number | string | null }} */ { costPct } = {}) {
     const d = await this.daily(symbol);
     const cost = Number.isFinite(Number(costPct)) ? Math.max(0, Math.min(5, Number(costPct))) : 0.3;
     const ctx = buildContext(d.candles);
@@ -2378,7 +2413,7 @@ class MarketService {
     const d = await this.daily(symbol);
     const forming = isMarketHours(this.now()) && d.candles.length && d.candles[d.candles.length - 1].t === today;
     const bars = forming ? d.candles.slice(0, -1) : d.candles; // habits are measured on finished sessions
-    const p = buildProfile(symbol, bars.slice(-520));
+    const p = /** @type {Required<ReturnType<typeof buildProfile>>} */ (buildProfile(symbol, bars.slice(-520)));
     const history = (hit && Array.isArray(hit.history) ? hit.history : []).filter((/** @type {HistoryRow} */ h) => h.d !== today);
     if (p.available) {
       history.push({ d: today, asOf: p.asOf, c: p.price.last, trend: p.trend.now, pos52Pct: p.price.pos52Pct, atrPct: p.volatility.atrPct, volRatio: p.volume.ratioNow, structure: p.structure.pattern });
@@ -2470,7 +2505,7 @@ class MarketService {
     if (!this._edgeBusy) this._edgeBusy = new Map();
     const hit = this._edgeBusy.get(symbol);
     if (hit) return hit.join();
-    const job = shared(() => this._edge(symbol, refresh).finally(() => this._edgeBusy.delete(symbol)));
+    const job = shared(() => this._edge(symbol, refresh).finally(() => /** @type {Map<string, SharedOut>} */ (this._edgeBusy).delete(symbol)));
     this._edgeBusy.set(symbol, job);
     return job.promise;
   }
@@ -2505,8 +2540,8 @@ class MarketService {
       rec = { ...head, ...report, last: isNum(last) ? Math.round(last * 100) / 100 : null };
       // the knowledge base's checks on the same stock's completed sessions (market/situation.js): context
       // shown beside the measured odds, never part of them
-      rec.knowledge = this._edgeKnowledge(bars);
-      if (d.source === "kite") this._trackSignals(symbol, model, rec);
+      rec.knowledge = /** @type {typeof rec.knowledge} */ (/** @type {unknown} */ (this._edgeKnowledge(bars)));
+      if (d.source === "kite") this._trackSignals(symbol, model, /** @type {Parameters<MarketService["_trackSignals"]>[2]} */ (/** @type {unknown} */ (rec)));
     }
     if (docs) {
       const all = docs.read(EDGE_DOC, {}) || {}; // read again: other stocks were written while this one was computed
@@ -2524,7 +2559,7 @@ class MarketService {
       const df = require("./picks").dailyFeatures(bars);
       if (!df) return null;
       const KC = require("./situation");
-      return KC.brief(KC.check(KC.fromPick(df, null, { live: false })), { limit: 6 });
+      return KC.brief(KC.check(/** @type {Parameters<typeof KC.check>[0]} */ (/** @type {unknown} */ (KC.fromPick(df, null, { live: false })))), { limit: 6 });
     } catch (_) {
       return null; // the knowledge base never stops a reading of the odds
     }
@@ -2566,22 +2601,22 @@ class MarketService {
       if (s.symbol !== symbol || isNum(s.r)) continue;
       const i = P.dates.lastIndexOf(s.asOf);
       if (i < 0) continue;
-      const x = E.outcome(E.KINDS[s.kind], s.side, P.o, P.h, P.l, P.c, P.n, i, P.atr[i]);
+      const x = E.outcome(E.KINDS[/** @type {"swing" | "day"} */ (s.kind)], s.side, P.o, P.h, P.l, P.c, P.n, i, P.atr[i]);
       if (!isNum(x.r)) continue;
       Object.assign(s, { r: Math.round(x.r * 100) / 100, exitDate: P.dates[x.exit], how: HOW[x.how], scoredAt: nowIso });
       changed = true;
     }
     if (rec.available) {
       for (const kind of Object.keys(E.KINDS)) {
-        const k = rec.kinds[kind];
-        if (E.KINDS[kind].usesGap && k.preOpen) continue; // the day reading is logged once its open is known
+        const k = rec.kinds[/** @type {"swing" | "day"} */ (kind)];
+        if (E.KINDS[/** @type {"swing" | "day"} */ (kind)].usesGap && k.preOpen) continue; // the day reading is logged once its open is known
         for (const side of E.SIDES) {
-          const x = k[side];
+          const x = k[/** @type {"long" | "short"} */ (side)];
           if (!x.grade) continue;
           const id = `${symbol}|${kind}|${side}|${rec.asOf}`;
           if (list.some((s) => s.id === id)) continue;
           if (kind === "swing" && list.some((s) => s.symbol === symbol && s.kind === kind && s.side === side && !isNum(s.r))) continue;
-          list.unshift({ id, at: nowIso, symbol, kind, side, asOf: rec.asOf, grade: x.grade, n: x.live.n, winPct: x.live.winPct, expR: x.live.expR, entryRef: x.plan ? x.plan.entryRef : null, stop: x.plan ? x.plan.stop : null, target: x.plan ? x.plan.target : null });
+          list.unshift({ id, at: nowIso, symbol, kind, side, asOf: rec.asOf, grade: x.grade, n: /** @type {Live} */ (x.live).n, winPct: /** @type {Live} */ (x.live).winPct, expR: /** @type {Live} */ (x.live).expR, entryRef: x.plan ? x.plan.entryRef : null, stop: x.plan ? x.plan.stop : null, target: x.plan ? x.plan.target : null });
           changed = true;
         }
       }
@@ -2613,8 +2648,8 @@ class MarketService {
     }
     const summary = Object.values(groups).map((g) => {
       const mean = g.scored ? g.sum / g.scored : null;
-      const sd = g.scored > 1 ? Math.sqrt(Math.max(0, g.sq / g.scored - mean * mean) * (g.scored / (g.scored - 1))) : 0;
-      return { key: g.key, calls: g.calls, open: g.open, scored: g.scored, winPct: g.scored ? Math.round((g.wins / g.scored) * 1000) / 10 : null, expR: g.scored ? Math.round(mean * 100) / 100 : null, t: sd > 0 ? Math.round((mean / (sd / Math.sqrt(g.scored))) * 100) / 100 : null };
+      const sd = g.scored > 1 ? Math.sqrt(Math.max(0, g.sq / g.scored - Number(mean) * Number(mean)) * (g.scored / (g.scored - 1))) : 0;
+      return { key: g.key, calls: g.calls, open: g.open, scored: g.scored, winPct: g.scored ? Math.round((g.wins / g.scored) * 1000) / 10 : null, expR: g.scored ? Math.round(Number(mean) * 100) / 100 : null, t: sd > 0 ? Math.round((Number(mean) / (sd / Math.sqrt(g.scored))) * 100) / 100 : null };
     });
     return { since: mine.length ? mine[mine.length - 1].at : null, summary, signals: mine.slice(0, 200) };
   }
@@ -2633,12 +2668,12 @@ class MarketService {
     if (!this._edgeErrors) this._edgeErrors = new Map();
     const rows = list.map((/** @type {string} */ symbol) => {
       const r = all[symbol];
-      const err = this._edgeErrors.get(symbol);
+      const err = /** @type {Map<string, { at: number, message: string }>} */ (this._edgeErrors).get(symbol);
       if (!r) return { symbol, pending: !err, error: err ? err.message : undefined };
       return { ...E.atPrice(r, this._priceNow(symbol)), fresh: r.phase === phase, error: err ? err.message : undefined };
     });
     const stale = list.filter((/** @type {string} */ s) => {
-      const err = this._edgeErrors.get(s);
+      const err = /** @type {Map<string, { at: number, message: string }>} */ (this._edgeErrors).get(s);
       if (err && now - err.at < 5 * 60 * 1000) return false;
       return !all[s] || all[s].phase !== phase;
     });
@@ -2648,7 +2683,8 @@ class MarketService {
       for (const side of E.SIDES) {
         const g = { stocks: 0, trades: 0, wins: 0, sum: 0, sq: 0 };
         for (const r of rows) {
-          const p = r.available ? r.kinds[kind][side].pool : null;
+          const seen = /** @type {EdgeSeen} */ (/** @type {unknown} */ (r));
+          const p = seen.available ? seen.kinds[kind][side].pool : null;
           if (!p || !p.n) continue;
           g.stocks += 1;
           g.trades += p.n;
@@ -2657,8 +2693,8 @@ class MarketService {
           g.sq += p.sq;
         }
         const mean = g.trades ? g.sum / g.trades : null;
-        const sd = g.trades > 1 ? Math.sqrt(Math.max(0, g.sq / g.trades - mean * mean) * (g.trades / (g.trades - 1))) : 0;
-        pooled[`${kind}.${side}`] = { kind, side, stocks: g.stocks, trades: g.trades, winPct: g.trades ? Math.round((g.wins / g.trades) * 1000) / 10 : null, expR: g.trades ? Math.round(mean * 100) / 100 : null, t: sd > 0 ? Math.round((mean / (sd / Math.sqrt(g.trades))) * 100) / 100 : null };
+        const sd = g.trades > 1 ? Math.sqrt(Math.max(0, g.sq / g.trades - Number(mean) * Number(mean)) * (g.trades / (g.trades - 1))) : 0;
+        pooled[`${kind}.${side}`] = { kind, side, stocks: g.stocks, trades: g.trades, winPct: g.trades ? Math.round((g.wins / g.trades) * 1000) / 10 : null, expR: g.trades ? Math.round(Number(mean) * 100) / 100 : null, t: sd > 0 ? Math.round((Number(mean) / (sd / Math.sqrt(g.trades))) * 100) / 100 : null };
       }
     }
     const queue = this._edgeQueue ? this._edgeQueue.length : 0;
@@ -2705,7 +2741,7 @@ class MarketService {
     const list = this._alertList();
     if (list.filter((a) => !a.firedAt).length >= ALERT_MAX) throw new MarketError(`You have ${ALERT_MAX} alerts waiting. Remove one first.`, "too_many", 409);
     if (list.some((a) => !a.firedAt && a.symbol === symbol && a.dir === dir && a.price === price)) throw new MarketError("That alert is already set.", "duplicate", 409);
-    /** @type {ListRow2} */ const alert = { id: `${this.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, symbol, dir, price: Math.round(price * 100) / 100, note: String((input && input.note) || "").trim().slice(0, 120), from: from === null ? null : Math.round(from * 100) / 100, createdAt: new Date(this.now()).toISOString(), by, firedAt: null, firedPrice: null };
+    /** @type {ListRow2} */ const alert = { id: `${this.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, symbol, dir, price: Math.round(price * 100) / 100, note: String((input && /** @type {{ note?: string }} */ (input).note) || "").trim().slice(0, 120), from: from === null ? null : Math.round(from * 100) / 100, createdAt: new Date(this.now()).toISOString(), by, firedAt: null, firedPrice: null };
     this._saveAlerts([alert, ...list]);
     this._tell("alerts", { id: alert.id, symbol: alert.symbol, what: "added" });
     return { alert, alerts: this._alertList() };
@@ -2713,7 +2749,7 @@ class MarketService {
 
   _saveAlerts(/** @type {ListRow2[]} */ list) {
     const waiting = list.filter((a) => !a.firedAt);
-    const fired = list.filter((a) => a.firedAt).sort((a, b) => (a.firedAt < b.firedAt ? 1 : -1)).slice(0, ALERT_KEEP);
+    const fired = list.filter((a) => a.firedAt).sort((a, b) => (/** @type {string} */ (a.firedAt) < /** @type {string} */ (b.firedAt) ? 1 : -1)).slice(0, ALERT_KEEP);
     this.store.docs.write(ALERT_DOC, [...waiting, ...fired]);
   }
 
@@ -2759,14 +2795,14 @@ class MarketService {
     for (const s of symbols) if (s !== this._edgeNow && !this._edgeQueue.includes(s)) this._edgeQueue.push(s);
     if (this._edgeRunning) return this._edgeRunning;
     this._edgeRunning = (async () => {
-      while (this._edgeQueue.length) {
-        const s = this._edgeQueue.shift();
+      while (/** @type {string[]} */ (this._edgeQueue).length) {
+        const s = /** @type {string} */ (/** @type {string[]} */ (this._edgeQueue).shift());
         this._edgeNow = s;
         try {
           await this.edge(s);
-          this._edgeErrors.delete(s);
+          /** @type {Map<string, any>} */ (this._edgeErrors).delete(s);
         } catch (err) {
-          this._edgeErrors.set(s, { at: this.now(), message: err.message });
+          /** @type {Map<string, any>} */ (this._edgeErrors).set(s, { at: this.now(), message: err.message });
         }
       }
     })().finally(() => {
@@ -2809,7 +2845,7 @@ class MarketService {
         const d = await this.dailyScored(symbol);
         rows.push({ symbol, source: d.source, stale: d.stale, ...summarize(d.candles, { index }) });
       } catch (err) {
-        rows.push({ symbol, enoughData: false, error: err.message });
+        rows.push(/** @type {Row} */ ({ symbol, enoughData: false, error: err.message }));
       }
     }
     return { rows, at: new Date(this.now()).toISOString() };
@@ -2820,10 +2856,10 @@ class MarketService {
    * @returns {Promise<IntradayResult>}
    */
   async intraday(/** @type {string} */ symbol) {
-    if (this.mode() !== "kite") return { available: false, reason: "Intraday levels need a live Zerodha connection." };
+    if (this.mode() !== "kite") return /** @type {IntradayResult} */ ({ available: false, reason: "Intraday levels need a live Zerodha connection." });
     const now = this.now();
     const bars = await this._todayBars(symbol);
-    if (bars.length === 0) return { available: false, reason: "No trades yet today." };
+    if (bars.length === 0) return /** @type {IntradayResult} */ ({ available: false, reason: "No trades yet today." });
     const v = I.vwap(bars);
     const opened = openingRange(bars); // 9:15 to 9:30 by the clock; a level only once that quarter-hour is over
     const last = bars[bars.length - 1];
@@ -2833,8 +2869,8 @@ class MarketService {
       date: istDate(now),
       bars: bars.length,
       last: last.c,
-      vwap: r2(v[v.length - 1]),
-      aboveVwap: last.c > v[v.length - 1],
+      vwap: r2(/** @type {number} */ (v[v.length - 1])),
+      aboveVwap: last.c > /** @type {number} */ (v[v.length - 1]),
       openingRange: opened.set ? { high: opened.high, low: opened.low } : null,
       dayHigh: Math.max(...bars.map((/** @type {HistoricalRow} */ b) => b.h)),
       dayLow: Math.min(...bars.map((/** @type {HistoricalRow} */ b) => b.l)),
@@ -2849,7 +2885,7 @@ class MarketService {
     const it = await this._instrument(symbol);
     const start = Date.parse(`${date}T00:00:00Z`) - IST;
     const bars = await this._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(start + DAY - 1000)));
-    return bars.filter((b) => String(b.t).slice(0, 10) === date);
+    return bars.filter((/** @type {DayBar} */ b) => String(b.t).slice(0, 10) === date);
   }
 }
 
@@ -2902,9 +2938,8 @@ module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQ
 /** @typedef {NonNullable<Awaited<ReturnType<MarketService["verdict"]>>>} VerdictOut */
 /** @typedef {{ available: boolean, at: number, bid: number, ask: number, spread: number, spreadTicks: number, spreadPct: number, mid: number, micro: number, bidQty: number, askQty: number, buyTotal: number, sellTotal: number, imbalancePct: number, imbalanceTotalPct: number, avgBid: number, avgAsk: number, wall: null, oneSided: null, pressure: number, label: string, delta30: number, delta60: number, delta300: number, volume60: number, deltaRatio60Pct: number, ofi60: null, ofi300: null, lean: Lean }} Flow */
 /** @typedef {{ dir: string, upPct: number, horizonSec: number, trained: boolean, samples: number, needed: number, calls: number, hits: number, hitRatePct: null, recentRatePct: null, reliable: boolean }} Lean */
-/** @typedef {NonNullable<ReturnType<typeof tickQuote>> & { depth?: BookOfDepth, flow?: Flow }} TickQuoteOut */
-/** @typedef {{ token: number, last: number, lastQty?: number, avgPrice?: number, volume: number, buyQty?: number, sellQty?: number, open?: number, high?: number, low?: number, prevClose: number, lastTradeTime?: number, exchangeTime?: number, bid?: number | null, bidQty?: number | null, ask?: number | null, askQty?: number | null, depth?: { b: number[][], a: number[][] } | null, at: number, polled?: boolean, index?: boolean }} Shape */
-/** @typedef {{ token?: number | null, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number | null, avgPrice?: number | null, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, time?: string | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] } | null, asOf: string, streamed?: boolean }} Shape2 */
+/** @typedef {{ last: number, streamed?: boolean, asOf?: string, prevClose?: number, change?: number, changePct?: number, open?: number, high?: number, low?: number, avgPrice?: number, bid?: number, ask?: number, volume?: number, buyQty?: number, sellQty?: number, bidQty?: number, askQty?: number, lastQty?: number, time?: string, oi?: number, oiHigh?: number, oiLow?: number, depth?: BookOfDepth | null, flow?: Flow | null }} TickQuoteOut */
+/** @typedef {{ token?: number | null, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number | null, avgPrice?: number | null, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, time?: string | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] } | null, asOf?: string, streamed?: boolean, bid?: number | null, ask?: number | null, bidQty?: number | null, askQty?: number | null, lastQty?: number }} Quote */
 /** @typedef {{ available: boolean, symbol: string, asOf: string, days: number, from: string, price: Price, trend: Trend, structure: Structure, volatility: Volatility, gaps: Gaps, returns: Returns, breakouts: { n: number, followThroughPct: number | null, avg5dPct: number | null }, breakdowns: { n: number, followThroughPct: number | null, avg5dPct: number | null }, ema50Tests: { n: number, heldPct: number | null }, levels: Levels, weekday: WeekdayRow[], volume: Volume, drawdown: { maxPct: number, currentPct: number }, facts: string[], log: LogRow[], source: string, builtAt: string, builtOn: string, history: HistoryRow[] }} Rec */
 /** @typedef {{ last: number, high52: number, low52: number, pos52Pct: number, changePct: ChangePct }} Price */
 /** @typedef {{ d1: number, w1: number, m1: number, m3: number, m6: number, y1: number }} ChangePct */
@@ -2920,21 +2955,19 @@ module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQ
 /** @typedef {{ avg20: number, avg1y: number, ratioNow: number, upVsDown: number | null, spikes: unknown[] }} Volume */
 /** @typedef {{ t: string, c: number, retPct: number, events: string[] }} LogRow */
 /** @typedef {{ d: string, asOf: string, c: number, trend: string, pos52Pct: number, atrPct: number, volRatio: number, structure: string }} HistoryRow */
-/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
-/** @typedef {{ dir: string, store: Store, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, fetchImpl?: (url: string, init?: Init) => Promise<FetchImpl>, now?: () => number, log?: Log, gaps?: { quote: number, historical: number, other: number }, wsImpl?: Function | null, tickerOptions?: { retryMs: number, idleMs: number }, screenerIndex?: string, indexFetch?: Function | null, allowDemo?: boolean }} ConstructorArgs */
+/** @typedef {{ dir: string, store: Store, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, fetchImpl?: (url: any, init?: any) => Promise<any>, now?: () => number, log?: Log, gaps?: { quote: number, historical: number, other: number }, wsImpl?: Function | null, tickerOptions?: { retryMs: number, idleMs: number }, screenerIndex?: string, indexFetch?: typeof fetch | null, allowDemo?: boolean }} ConstructorArgs */
 /** @typedef {{ id?: string, symbol?: string, what?: string, price?: number }} Detail */
-/** @typedef {{ s: string, n: string, t: number, k: string, z?: number }} ListRow */
+/** @typedef {{ s: string, n: string, t: number, k: string | number, z?: number, e?: string, y?: string, l?: number }} ListRow */
 /** @typedef {NonNullable<ReturnType<MarketService["_readCache"]>>} ReadCacheOut */
 /** @typedef {NonNullable<ReturnType<MarketService["_writeCache"]>>} WriteCacheOut */
 /** @typedef {{ type: string, state?: string, reason?: string, symbol?: string, tick?: TickQuoteOut }} Ev */
 /** @typedef {NonNullable<Awaited<ReturnType<MarketService["_readRecentBars"]>>> & { bars?: DayBar[] }} ReadRecentBarsOut */
 /** @typedef {NonNullable<Awaited<ReturnType<MarketService["_readMinuteBars"]>>>} ReadMinuteBarsOut */
-/** @typedef {{ symbol: string, source?: string, stale?: boolean, today?: boolean, available: boolean, date?: string, costPct?: number, day: ReplayDayAsyncDay, steps?: ReplayDayAsyncStep[], changes?: Change[], trades?: unknown[], summary?: ReplayDayAsyncSummary, reason?: string }} Shape3 */
+/** @typedef {{ symbol: string, source?: string, stale?: boolean, today?: boolean, available: boolean, date?: string, costPct?: number, day?: ReplayDayAsyncDay, steps?: ReplayDayAsyncStep[], changes?: Change[], trades?: unknown[], summary?: ReplayDayAsyncSummary, reason?: string }} Shape3 */
 /** @typedef {{ t: string, from: string, to: string, price: number }} Change */
 /** @typedef {NonNullable<Awaited<ReturnType<MarketService["replay"]>>>} ReplayOut */
-/** @typedef {{ n: string, y: string, s: string, e: string, t?: number, k?: number, l?: number }} Shape4 */
-/** @typedef {{ max?: string, min?: string, minPrice?: string, minTurnover?: string, period?: string }} Params */
+/** @typedef {{ n: string, y: string, s: string, e: string, t: number, k: number, l?: number }} Shape4 */
+/** @typedef {{ max?: string, min?: string, minPrice?: string, minTurnover?: string, period?: string, index?: string, funds?: string | boolean }} Params */
 /** @typedef {NonNullable<Awaited<ReturnType<MarketService["dailyScored"]>>>} DailyScoredOut */
 /** @typedef {NonNullable<Awaited<ReturnType<MarketService["_daily"]>>>} DailyOut */
 /** @typedef {{ symbol: string, source: string, stale: boolean, phase: string, builtAt: string, available: boolean, asOf: string, bars: number, atr: number, close: number, open: number | null, gapAtr: number | null, kinds: { swing: Swing, day: Swing }, best: Best | null, warning: BenchWarning | TrendBlockWarning | null, last: number | null, knowledge: BriefOut }} Rec2 */
@@ -2948,7 +2981,6 @@ module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQ
 /** @typedef {{ kind: string, side: string, grade: string, winPct: number, expR: number, n: number }} Best */
 /** @typedef {{ id: string, symbol: string, dir: string, price: number, note: string, from: number | null, createdAt: string, by: string, firedAt: string | null, firedPrice: number | null }} ListRow2 */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<MarketService["quotes"]>>>["quotes"]>["SBIN"]>} QuotesQuotesSBIN */
-/** @typedef {{ enoughData: boolean, bars: number, fullHistory: boolean, asOf: string, firstBar: string, price: Shape2, score: Score, cautions: string[], indicators: Indicators, levels: LevelsOut, setups: SetupsTodayRow[], bearish: BearishRow[], patterns: { name: string, bias: string, note: string }[], returns: ReturnsTableOut, yearly: { year: number, returnPct: number, partial: boolean }[], drawdown: DrawdownOut, volatilityPct: number, liquidity: { avgTurnoverCr: number, avgVolume20: number }, relative: RelativeStrengthOut, chart: Chart }} Shape5 */
 /** @typedef {{ value: number, label: string, points: number, max: number, factors: Factor[] }} Score */
 /** @typedef {{ group: string, name: string, value: string | number, reading: string, points: number, max: number }} Factor */
 /** @typedef {{ rsi14: number, rsi2: number, macd: number, macdSignal: number, macdHist: number, adx: number, plusDI: number, minusDI: number, stochK: number, stochD: number, atr14: number, atrPct: number, bbUpper: number, bbMid: number, bbLower: number, bbWidthPct: number, bbPctB: number, supertrend: number, supertrendDir: number, roc20: number, relVolume: number, avgVolume20: number, high20: number, low20: number, high55: number }} Indicators */
@@ -2958,18 +2990,31 @@ module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQ
 /** @typedef {{ kind: string, side: string, stocks: number, trades: number, winPct: number | null, expR: number | null, t: number | null }} Pooled */
 /** @typedef {{ symbol: string, source?: string, stale?: boolean, enoughData: boolean, asOf: string, last: number, changePct?: number, score?: number, label?: string, rsi14?: number, triggered?: unknown[], bearishToday?: unknown[], fromHighPct?: number, error?: string }} Row */
 /** @typedef {{ candles: DayBar[], source: string, fetchedAt: string, stale?: boolean, staleReason?: string }} DailyResult */
-/** @typedef {{ quotes: Record<string, Shape2>, live: boolean, at: string | null, streaming?: boolean }} QuotesResult */
+/** @typedef {{ quotes: Record<string, Quote>, live: boolean, at: string | null, streaming?: boolean }} QuotesResult */
 /** @typedef {{ available: boolean, reason?: string, at?: string, step?: number, tape?: TapeOut, fast?: FastReadOut | null }} TapeResult */
 /** @typedef {{ symbol: string, interval: string, candles: DayBar[], source: string, stale: boolean, at: string }} CandlesResult */
-/** @typedef {{ available: boolean, reason?: string, at?: string, date?: string, today?: boolean, complete?: boolean, costPct?: number, rows?: Shape3[], totals?: CombineTotals, curve?: number[][], skipped?: number }} ScorecardResult */
-/** @typedef {{ available: boolean, symbol: string, reason: string, source?: undefined, circuit?: undefined, session?: undefined, at?: undefined, lastBar?: undefined }} PulseResult */
-/** @typedef {{ pct: number, giftLast: number, futLast: number, futName: string, expiry: string, how: string, vs?: string }} GiftGapResult */
-/** @typedef {{ available: boolean, at: string, expiry: string, rows: Row2[], reason?: undefined }} FuturesBoardResult */
-/** @typedef {{ symbol: string, future: string, token: number, expiry: string, lot: number, last: number, prevClose: number, oi: number, volume: number }} Row2 */
-/** @typedef {{ available: boolean, reason?: string, session?: SessionAtOut, items: ItemOut[], sectors: Sector[], notes: string[], world?: null, streaming?: boolean, at?: string, tide?: Tide, nifty?: Nifty, sensex?: { last: number, changePct: number } | null, vix?: { last: number, changePct: number, level: string } | null, breadth?: Breadth, stale?: boolean }} ContextResult */
+/** @typedef {{ available: boolean, reason?: string, at?: string, date?: string, today?: boolean, complete?: boolean, costPct?: number, rows?: Shape3[], totals?: CombineTotals, curve?: any[], skipped?: number }} ScorecardResult */
+/** @typedef {{ available: boolean, symbol: string, reason?: string, source?: string, circuit?: any, session?: any, at?: string, lastBar?: string | null }} PulseResult */
+/** @typedef {{ pct: number, giftLast: number, futLast: number | null, futName: string, expiry: string, how: string, vs?: string }} GiftGapResult */
+/** @typedef {{ available: boolean, at: string, expiry: string, rows: Row2[], reason?: string }} FuturesBoardResult */
+/** @typedef {{ symbol: string, future: string, token: number, expiry: string, lot?: number, last: number | null, prevClose: number | null, oi: number | null, volume: number | null }} Row2 */
+/** @typedef {import("./context").BuildContextResult & { reason?: string, streaming?: boolean, stale?: boolean, at?: string, world?: any }} ContextResult */
 /** @typedef {{ name: string, id: string, available: boolean, last: number, changePct: number, fromOpenPct: number, prevClose: number }} Sector */
 /** @typedef {{ score: number, label: string, summary: string, factors: Factor2[], live: boolean }} Tide */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Factor2 */
 /** @typedef {{ last: number, open: number, high: number, low: number, prevClose: number, changePct: number, fromOpenPct: number, dayPosPct: number }} Nifty */
 /** @typedef {{ up: number, down: number, flat: number, total: number }} Breadth */
-/** @typedef {{ available: boolean, date: string, bars: number, last: number, vwap: number, aboveVwap: boolean, openingRange: { high: number, low: number }, dayHigh: number, dayLow: number, volume: number, reason?: undefined }} IntradayResult */
+/** @typedef {{ available: boolean, date: string, bars: number, last: number, vwap: number | null, aboveVwap: boolean, openingRange: { high: number | null, low: number | null } | null, dayHigh: number, dayLow: number, volume: number, reason?: string }} IntradayResult */
+/** @typedef {{ kiteApiKey?: string, kiteApiSecretEnc?: string, kiteAccessTokenEnc?: string, kiteLoginAt?: string, kiteLastError?: string, kiteUserId?: string, kiteUserName?: string, [field: string]: any }} KiteSettings */
+/** @typedef {{ watchlist: string[], demo: boolean, lists?: WatchList[], activeList?: string }} MarketPrefs */
+/** @typedef {{ id: string, name: string, symbols: string[] }} WatchList */
+/** @typedef {import("./ticker").Tick} Tick */
+/** @typedef {InstanceType<typeof import("./ticker").KiteTicker>} Ticker */
+/** @typedef {import("./ticker").Quote} TickerQuote */
+/** @typedef {any} ReplayDayResult */
+/** @typedef {NonNullable<ReturnType<typeof buildTape>> & { today?: boolean, step?: number, forming?: any }} LiveTape */
+/** @typedef {ReturnType<typeof contextKeys> & { keys: string[], streamable: { key: string, symbol: string }[] }} ContextPlan */
+/** @typedef {import("./analyze").AnalyzeResult} AnalyzeResult */
+/** @typedef {Parameters<typeof replayDayAsync>[0]["analysis"]} ReplayAnalysis */
+/** @typedef {ReturnType<typeof buildVerdict> & { ladder?: any[], day?: any }} BuiltVerdict */
+/** @typedef {{ available?: boolean, kinds: Record<string, Record<string, { pool: Pool | null }>> }} EdgeSeen */

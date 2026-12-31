@@ -18,17 +18,17 @@ const pause = () => new Promise((r) => setImmediate(r));
  * In the server: run `file` beside it.
  * @param file    a script that calls serve()        @param parts  an (async) iterator of the messages to hand over
  * @param on - { kind: (message) → void } for the job's own messages      @param label  "the bench": names it in errors
- * @returns what the work returned
+ * @returns {Promise<any>} what the work returned (its own JSON)
  */
-async function runBeside(/** @type {{ file: string, parts: object, on?: On, log?: Log, label?: string, heapMB?: number, maxMs?: number }} */ { file, parts, on = {}, log = console, label = "the job", heapMB = 1536, maxMs = 15 * 60000 }) {
+async function runBeside(/** @type {{ file: string, parts: Iterable<unknown> | AsyncIterable<unknown>, on?: On, log?: Log, label?: string, heapMB?: number, maxMs?: number }} */ { file, parts, on = {}, log = console, label = "the job", heapMB = 1536, maxMs = 15 * 60000 }) {
   const slip = COSTS.slipSource(); // the costs there are the costs here (30 Dec 2026)
   const p = spawn(process.execPath, [`--max-old-space-size=${heapMB}`, file], { stdio: ["pipe", "ignore", "pipe", "ipc"], windowsHide: true, env: { ...process.env, DESK_SLIP_PCT: slip.measured ? String(slip.pct) : "", DESK_SPREADS: JSON.stringify(COSTS.spreadBook()) } });
   let said = "";
   let over = false;
-  p.stderr.on("data", (x) => (said = (said + x).slice(-2000)));
-  p.stdin.on("error", () => {}); // it ended while it was being written to: "close" below says so
+  /** @type {import("stream").Readable} */ (p.stderr).on("data", (x) => (said = (said + x).slice(-2000)));
+  /** @type {import("stream").Writable} */ (p.stdin).on("error", () => {}); // it ended while it was being written to: "close" below says so
   const done = new Promise((resolve, reject) => {
-    p.on("message", (m) => {
+    p.on("message", (/** @type {Msg} */ m) => {
       try {
         if (m.k === "log") log[m.level === "error" ? "error" : "log"](m.text);
         else if (m.k === "failed") reject(new Error(m.message));
@@ -48,10 +48,11 @@ async function runBeside(/** @type {{ file: string, parts: object, on?: On, log?
   const feed = async () => {
     for await (const m of parts) {
       if (over) return;
-      if (!p.stdin.write(`${JSON.stringify(m)}\n`)) await Promise.race([new Promise((r) => p.stdin.once("drain", r)), done]);
+      const to = /** @type {import("stream").Writable} */ (p.stdin);
+      if (!to.write(`${JSON.stringify(m)}\n`)) await Promise.race([new Promise((r) => to.once("drain", r)), done]);
       await pause(); // whoever waits goes first
     }
-    p.stdin.end();
+    /** @type {import("stream").Writable} */ (p.stdin).end();
   };
   try {
     const [, v] = await deadline(Promise.all([feed(), done]), maxMs, label);
@@ -62,7 +63,7 @@ async function runBeside(/** @type {{ file: string, parts: object, on?: On, log?
 }
 
 /** In the process: `work(messages, send, log)` gets what the server hands over; what it returns goes back. */
-function serve(/** @type {unknown} */ work) {
+function serve(/** @type {Work} */ work) {
   if (process.env.DESK_SLIP_PCT) COSTS.useSlip(Number(process.env.DESK_SLIP_PCT));
   try {
     if (process.env.DESK_SPREADS) COSTS.useSpreads(JSON.parse(process.env.DESK_SPREADS)); // each stock's own spread, as in the server
@@ -76,10 +77,10 @@ function serve(/** @type {unknown} */ work) {
   }
   let ending = false;
   process.on("disconnect", () => process.exit(ending ? 0 : 1)); // the server is gone: nobody waits for this any more
-  const send = (/** @type {unknown} */ m) => process.connected && process.send(m);
+  const send = (/** @type {unknown} */ m) => process.connected && /** @type {NonNullable<typeof process.send>} */ (process.send)(m);
   const finish = (/** @type {unknown} */ m) => {
     ending = true;
-    if (process.connected) process.send(m, () => process.disconnect());
+    if (process.connected) /** @type {NonNullable<typeof process.send>} */ (process.send)(m, () => process.disconnect());
   };
   const log = { log: (/** @type {string} */ text) => send({ k: "log", level: "log", text }), error: (/** @type {string} */ text) => send({ k: "log", level: "error", text }) };
   async function* messages() {
@@ -103,17 +104,18 @@ function barsPart(/** @type {Store} */ store, /** @type {string} */ s) {
 /** The history store made of such messages, on the other side. */
 class HandedStore {
   constructor() {
+    /** @type {Map<string, BarsPartResult>} */
     this.got = new Map();
   }
-  take(/** @type {unknown} */ m) {
+  take(/** @type {BarsPartResult} */ m) {
     this.got.set(m.s, m);
   }
-  record(/** @type {unknown} */ s) {
+  record(/** @type {string} */ s) {
     return this.got.get(s) || null;
   }
-  bars(/** @type {unknown} */ s) {
+  bars(/** @type {string} */ s) {
     const m = this.got.get(s);
-    return !m ? [] : m.z ? require("./robot/history").unpack(m) : m.bars;
+    return !m ? [] : m.z ? require("./robot/history").unpack(/** @type {Parameters<typeof import("./robot/history").unpack>[0]} */ (/** @type {unknown} */ (m))) : m.bars;
   }
 }
 
@@ -122,9 +124,9 @@ module.exports = { runBeside, serve, barsPart, HandedStore };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ at: string, trigger: string, pass: number, total: number, done: number, current: string, error: string, finishedAt: string | null }} Job */
-/** @typedef {{ job?: (m: { k: string, job: object }) => Job, write?: (m: { k: string, name: string, v: object }) => boolean | undefined }} On */
+/** @typedef {Record<string, (m: any) => unknown>} On */
 /** @typedef {{ id: string, n: number, from: string, to: string, z: string }} Result */
 /** @typedef {{ record: (s: string) => Result, bars: (s: string) => Bar[], status: () => { stocks: number, running: boolean, fullTo: string } }} Store */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof runBeside>>>["m"]>} RunBesideM */
-/** @typedef {{ k: string, s: string, z: string, bars?: undefined }} BarsPartResult */
+/** @typedef {{ k: string, s: string, z?: string, bars?: Bar[] }} BarsPartResult */
+/** @typedef {{ k: string, level?: string, text?: string, message?: string, v?: unknown }} Msg */
+/** @typedef {(messages: AsyncGenerator<any>, send: (m: unknown) => unknown, log: Pick<Log, "log" | "error">) => Promise<unknown>} Work what comes over the pipe is each job's own JSON */

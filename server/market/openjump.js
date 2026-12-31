@@ -98,12 +98,12 @@ function rowsOf(/** @type {Bar[]} */ bars, /** @type {(entry: number, exit: numb
 function before(/** @type {Row[]} */ rows, /** @type {number} */ i) {
   if (i < RULE.look) return null;
   const past = rows.slice(i - RULE.look, i);
-  return { c: past[past.length - 1].c, range: mean(past.map((r) => r.range)), cr: median(past.map((r) => r.cr)) };
+  return { c: past[past.length - 1].c, range: /** @type {number} */ (mean(past.map((r) => r.range))), cr: median(past.map((r) => r.cr)) };
 }
 
 /** The list. @param list - [{ symbol, gap, first, range, cr }] every stock this morning @returns at most ten { …, over, size }, or null: too few stocks to say what is usual */
 function pick(/** @type {ListRow[]} */ list, /** @type {Shape} */ form) {
-  const of = (/** @type {ListRow} */ x) => (form.five ? x.gap + x.first : x.gap);
+  const of = (/** @type {ListRow} */ x) => (form.five ? /** @type {number} */ (x.gap) + x.first : /** @type {number} */ (x.gap));
   const all = list.filter((x) => num(x.gap) && x.range > 0 && x.cr >= RULE.minCr && num(of(x)));
   if (all.length < RULE.minStocks) return null;
   const mid = median(all.map(of));
@@ -118,9 +118,9 @@ function pick(/** @type {ListRow[]} */ list, /** @type {Shape} */ form) {
 /** One stock's part of every morning. @param by Map(date → [{ symbol, gap, range, cr, first, legs }]) */
 function add(/** @type {Map<string, ListRow[]>} */ by, /** @type {string} */ symbol, /** @type {Row[]} */ rows) {
   for (let i = RULE.look; i < rows.length; i += 1) {
-    const p = before(rows, i);
+    const p = /** @type {NonNullable<ReturnType<typeof before>>} */ (before(rows, i));
     const x = { symbol, gap: gapOf(p.c, rows[i].o), range: p.range, cr: p.cr, first: rows[i].first, legs: rows[i].legs };
-    (by.get(rows[i].date) || by.set(rows[i].date, []).get(rows[i].date)).push(x);
+    /** @type {ListRow[]} */ (by.get(rows[i].date) || by.set(rows[i].date, []).get(rows[i].date)).push(x);
   }
   return by;
 }
@@ -128,16 +128,16 @@ function add(/** @type {Map<string, ListRow[]>} */ by, /** @type {string} */ sym
 function replay(/** @type {Map<string, ListRow[]>} */ by, /** @type {Shape} */ form) {
   /** @type {OutRow[]} */ const out = [];
   for (const date of [...by.keys()].sort()) {
-    const legs = (pick(by.get(date), form) || []).map((x) => legAt(x.legs, form)).filter(Boolean);
+    const legs = /** @type {NonNullable<ReturnType<typeof legAt>>[]} */ ((pick(/** @type {ListRow[]} */ (by.get(date)), form) || []).map((x) => legAt(x.legs, form)).filter(Boolean));
     if (!legs.length) continue;
-    const of = (/** @type {string} */ k) => mean(legs.map((l) => l[k]));
+    const of = (/** @type {"net" | "stress" | "gross"} */ k) => /** @type {number} */ (mean(legs.map((l) => l[k])));
     out.push({ date, n: legs.length, R: r3(of("net") / RULE.stop), stress: r3(of("stress") / RULE.stop), gross: r3(of("gross")), net: r3(of("net")), worst: r3(Math.min(...legs.map((l) => l.net))) });
   }
   return out;
 }
 
 const tOf = (/** @type {number[]} */ v) => {
-  const m = mean(v);
+  const m = /** @type {number} */ (mean(v));
   const sd = v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) : 0;
   return sd > 1e-9 ? (m / sd) * Math.sqrt(v.length) : 0;
 };
@@ -153,10 +153,10 @@ async function search(/** @type {Map<string, ListRow[]>} */ by, /** @type {() =>
     const a = days.filter((d) => d.date < cut).map((d) => d.net);
     const b = days.filter((d) => d.date >= cut).map((d) => d.net);
     if (!a.length || !b.length) continue;
-    const pass = days.length >= SEARCH.minDays && mean(a) > 0 && mean(b) > 0 && tOf(a) >= SEARCH.tOlder && tOf(b) >= SEARCH.tNewer && mean(days.map((d) => d.stress)) > 0;
-    out.push({ id: f.id, days: days.length, older: r3(mean(a)), newer: r3(mean(b)), t: r3(tOf(days.map((d) => d.net))), pass });
+    const pass = days.length >= SEARCH.minDays && /** @type {number} */ (mean(a)) > 0 && /** @type {number} */ (mean(b)) > 0 && tOf(a) >= SEARCH.tOlder && tOf(b) >= SEARCH.tNewer && /** @type {number} */ (mean(days.map((d) => d.stress))) > 0;
+    out.push({ id: f.id, days: days.length, older: r3(/** @type {number} */ (mean(a))), newer: r3(/** @type {number} */ (mean(b))), t: r3(tOf(days.map((d) => d.net))), pass });
   }
-  return out.sort((/** @type {Shape2} */ x, /** @type {Shape2} */ z) => z.pass - x.pass || z.t - x.t);
+  return out.sort((/** @type {Shape2} */ x, /** @type {Shape2} */ z) => Number(z.pass) - Number(x.pass) || z.t - x.t);
 }
 
 module.exports = { RULE, EXITS, FORMS, BASE, SEARCH, formOf, gapOf, leg, legAt, rowsOf, before, pick, add, replay, search };
@@ -165,6 +165,6 @@ module.exports = { RULE, EXITS, FORMS, BASE, SEARCH, formOf, gapOf, leg, legAt, 
 /** @typedef {import("../types/market").Bar} Bar */
 /** @typedef {{ id: string, side: string, five: boolean, over: number, exit: number }} Shape */
 /** @typedef {{ date: string, o: number, c: number, range: number, cr: number, first: number, legs: Float32Array }} Row */
-/** @typedef {{ symbol: string, gap: number, range: number, cr: number, first: number, legs: Float32Array }} ListRow */
+/** @typedef {{ symbol: string, gap: number | null, range: number, cr: number, first: number, legs: Float32Array }} ListRow */
 /** @typedef {{ id: string, days: number, older: number, newer: number, t: number, pass: boolean }} Shape2 */
 /** @typedef {{ date: string, n: number, R: number, stress: number, gross: number, net: number, worst: number }} OutRow */

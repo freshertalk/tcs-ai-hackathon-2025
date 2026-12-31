@@ -17,7 +17,7 @@ const SIZE = 100;
 const BACK = 20; // sessions of turnover behind a month's ranking
 const LIQUID = "the most traded stocks of each month, as known then";
 const { num } = require("../figures");
-const dateOf = (/** @type {{ date: string, c: number, v: number }} */ b) => b.date || new Date((num(b.t) ? b.t : 0) + 19800000).toISOString().slice(0, 10);
+const dateOf = (/** @type {{ date?: string, t?: number, c: number, v: number }} */ b) => b.date || new Date((num(b.t) ? b.t : 0) + 19800000).toISOString().slice(0, 10);
 
 /** The month after a date: "2026-11-20" → "2026-12". */
 function monthAfter(/** @type {string} */ date) {
@@ -30,7 +30,7 @@ function monthAfter(/** @type {string} */ date) {
  * @param days - [{ date | t, c, v }] oldest first   @param from the first month wanted ("2025-01")
  * Returns { "2025-01": 412.5, … }: a month is left out when fewer than 20 sessions came before it
  */
-function turnoverBefore(/** @type {{ date: string, c: number, v: number }[] | null} */ days, /** @type {string} */ from = "") {
+function turnoverBefore(/** @type {{ date?: string, t?: number, c: number, v: number }[] | null} */ days, /** @type {string} */ from = "") {
   /** @type {Record<string, number>} */ const out = {};
   /** @type {number[]} */ const last = []; // the turnover of the last 20 sessions
   let sum = 0;
@@ -45,7 +45,7 @@ function turnoverBefore(/** @type {{ date: string, c: number, v: number }[] | nu
     const cr = num(b.c) && num(b.v) ? (b.c * b.v) / 1e7 : 0;
     last.push(cr);
     sum += cr;
-    if (last.length > BACK) sum -= last.shift();
+    if (last.length > BACK) sum -= /** @type {number} */ (last.shift());
   }
   // the month after the newest bar: what is known today for it
   if (was && last.length === BACK) out[monthAfter(`${was}-01`)] = Math.round((sum / BACK) * 10) / 10;
@@ -58,11 +58,11 @@ function turnoverBefore(/** @type {{ date: string, c: number, v: number }[] | nu
  * ranking of a handful picks nothing
  */
 function mostTraded(/** @type {Record<string, TurnoverBeforeOut>} */ by, /** @type {number} */ size = SIZE) {
-  /** @type {Map<string, ((string | number)[])[]>} */ const months = new Map();
-  for (const [symbol, m] of Object.entries(by)) for (const [month, cr] of Object.entries(m)) (months.get(month) || months.set(month, []).get(month)).push([symbol, cr]);
+  /** @type {Map<string, [string, number][]>} */ const months = new Map();
+  for (const [symbol, m] of Object.entries(by)) for (const [month, cr] of Object.entries(m)) /** @type {[string, number][]} */ (months.get(month) || months.set(month, []).get(month)).push([symbol, cr]);
   /** @type {Record<string, string[]>} */ const out = {};
   for (const month of [...months.keys()].sort()) {
-    const list = months.get(month);
+    const list = /** @type {[string, number][]} */ (months.get(month));
     if (list.length < size * 2) continue;
     out[month] = list
       .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))

@@ -88,7 +88,7 @@ const clockOf = (/** @type {number} */ slot) => {
 
 function emptyDay(/** @type {string} */ date, /** @type {string[]} */ symbols, /** @type {Record<string, string>} */ fut = {}) {
   /** @type {Record<string, Col>} */ const cols = {};
-  for (const s of symbols) cols[s] = Object.fromEntries(FIELDS.map((f) => [f, new Array(SLOTS).fill(null)]));
+  for (const s of symbols) cols[s] = /** @type {Col} */ (/** @type {unknown} */ (Object.fromEntries(FIELDS.map((f) => [f, new Array(SLOTS).fill(null)]))));
   return {
     date,
     symbols: [...symbols],
@@ -123,7 +123,7 @@ function bookOf(/** @type {{ b: number[][], a: number[][] }} */ depth) {
 /** The order book's readings at or just before a slot: { spreadBps, imb1, imb5, midBps } (null where it was not read or not recorded). */
 function bookAt(/** @type {Col} */ col, /** @type {number} */ slot, /** @type {number} */ back = 2) {
   const v = (/** @type {string} */ f) => {
-    const x = col && col[f] ? at(col[f], slot, back) : null;
+    const x = col && /** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (col))[f] ? at(/** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (col))[f], slot, back) : null;
     return x === null ? null : x / BOOK[f];
   };
   return { spreadBps: v("sp"), imb1: v("i1"), imb5: v("i5"), midBps: v("wm") };
@@ -133,7 +133,7 @@ function bookAt(/** @type {Col} */ col, /** @type {number} */ slot, /** @type {n
 function addSymbol(/** @type {Day} */ day, /** @type {string} */ symbol) {
   if (day.cols[symbol]) return;
   day.symbols.push(symbol);
-  day.cols[symbol] = Object.fromEntries(FIELDS.map((f) => [f, new Array(SLOTS).fill(null)]));
+  day.cols[symbol] = /** @type {Col} */ (/** @type {unknown} */ (Object.fromEntries(FIELDS.map((f) => [f, new Array(SLOTS).fill(null)]))));
 }
 
 /**
@@ -151,13 +151,13 @@ function putSnapshot(/** @type {Day} */ day, /** @type {number} */ slot, /** @ty
     if (q && pos(q.last)) {
       c.p[slot] = r2(q.last);
       c.v[slot] = num(q.volume) ? Math.round(q.volume) : null;
-      c.a[slot] = pos(q.avgPrice) ? r2(q.avgPrice) : null;
+      /** @type {(number | null)[]} */ (c.a)[slot] = pos(q.avgPrice) ? r2(q.avgPrice) : null;
       c.b[slot] = num(q.buyQty) ? Math.round(q.buyQty) : null;
       c.s[slot] = num(q.sellQty) ? Math.round(q.sellQty) : null;
       const k = q.depth ? bookOf(q.depth) : null;
       for (const f of k ? Object.keys(BOOK) : []) {
-        if (!c[f]) c[f] = new Array(SLOTS).fill(null);
-        c[f][slot] = num(k[f]) ? Math.round(clip(k[f], 999) * BOOK[f]) || 0 : null;
+        if (!/** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (c))[f]) /** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (c))[f] = new Array(SLOTS).fill(null);
+        /** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (c))[f][slot] = num(/** @type {Record<string, number>} */ (/** @type {unknown} */ (k))[f]) ? Math.round(clip(/** @type {Record<string, number>} */ (/** @type {unknown} */ (k))[f], 999) * BOOK[f]) || 0 : null;
       }
       n += 1;
     }
@@ -190,8 +190,8 @@ function putAuction(/** @type {Day} */ day, /** @type {number} */ min, /** @type
     if (!q || !num(q.last) || q.last <= 0) continue;
     const c = x.cols[sym] || (x.cols[sym] = { p: [], v: [], b: [], s: [] });
     const put = (/** @type {string} */ f, /** @type {number} */ v) => {
-      while (c[f].length < k) c[f].push(null);
-      c[f][k] = num(v) ? v : null;
+      while (/** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (c))[f].length < k) /** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (c))[f].push(null);
+      /** @type {Record<string, (number | null)[]>} */ (/** @type {unknown} */ (c))[f][k] = num(v) ? v : null;
     };
     put("p", r2(q.last));
     put("v", q.volume);
@@ -210,7 +210,7 @@ function putAuction(/** @type {Day} */ day, /** @type {number} */ min, /** @type
 function auctionOf(/** @type {Day} */ day, /** @type {string} */ symbol, /** @type {string} */ part = "pre") {
   const c = day && day.extra ? day.extra.cols[symbol] : null;
   if (!c) return [];
-  return day.extra.at.map((/** @type {number} */ min, /** @type {number} */ k) => ({ min, p: c.p[k] ?? null, v: c.v[k] ?? null, b: c.b[k] ?? null, s: c.s[k] ?? null })).filter((/** @type {Shape} */ x) => x.p !== null && (part === "pre") === x.min < OPEN_MIN);
+  return /** @type {NonNullable<Day["extra"]>} */ (day.extra).at.map((/** @type {number} */ min, /** @type {number} */ k) => ({ min, p: c.p[k] ?? null, v: c.v[k] ?? null, b: c.b[k] ?? null, s: c.s[k] ?? null })).filter((x) => x.p !== null && (part === "pre") === x.min < OPEN_MIN);
 }
 
 /** The minutes from 9:15 to `upTo` (a slot) that were not read: { n, of, spans: [["10:42", "10:44"]] }. */
@@ -292,7 +292,7 @@ function dayCsv(/** @type {Day} */ day) {
     for (let i = 0; i < SLOTS; i += 1) {
       if (c.p[i] === null && c.fp[i] === null) continue;
       const k = bookAt(c, i, 0);
-      out.push([day.date, clockOf(i), name, cell(c.p[i]), cell(c.v[i]), cell(c.a[i]), cell(c.b[i]), cell(c.s[i]), day.fut[sym] || "", cell(c.fp[i]), cell(c.fv[i]), cell(c.oi[i]), cell(k.spreadBps), cell(k.imb1), cell(k.imb5), cell(k.midBps)].join(","));
+      out.push([day.date, clockOf(i), name, cell(c.p[i]), cell(c.v[i]), cell(/** @type {(number | null)[]} */ (c.a)[i]), cell(c.b[i]), cell(c.s[i]), day.fut[sym] || "", cell(c.fp[i]), cell(c.fv[i]), cell(c.oi[i]), cell(k.spreadBps), cell(k.imb1), cell(k.imb5), cell(k.midBps)].join(","));
     }
     auction("post");
   }
@@ -402,7 +402,7 @@ function describe(/** @type {Day} */ day, /** @type {string} */ symbol, /** @typ
   // 30 Dec 2026: the screen and the record get the change that happened. They were given the model's inputs, which are clipped
   // (15 minutes at ±3%, the day at ±9%): in expiry week every stock whose near-month open interest fell 10–30% read "−9%".
   const oi0 = hasOi && slot >= 15 ? at(col.oi, slot - 15) : null;
-  const oi15 = oi0 ? r2(((oi - oi0) / oi0) * 100) : null;
+  const oi15 = oi0 ? r2(((Number(oi) - oi0) / oi0) * 100) : null;
   let first = null;
   for (let i = 0; hasOi && i <= slot && first === null; i += 1) if (num(col.oi[i])) first = col.oi[i];
   let position = "";
@@ -417,7 +417,7 @@ function describe(/** @type {Day} */ day, /** @type {string} */ symbol, /** @typ
     marketImb: mkt && num(mkt[slot]) ? r4(mkt[slot]) : null,
     oi: oi,
     oi15Pct: oi15,
-    oiDayPct: first ? r2(((oi - first) / first) * 100) : null,
+    oiDayPct: first ? r2(((Number(oi) - first) / first) * 100) : null,
     position,
     future: day.fut[symbol] || "",
   };
@@ -558,13 +558,13 @@ module.exports = {
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("../types/records").Stored} ColdGetFut */
-/** @typedef {{ date: string, symbols: string[], fut: ColdGetFut | EmptyDayFut, cols: SteppedOut | EmptyDayCols, taken: number, first: string | null, last: string | null, slotsTaken: number[], sec: (number | null)[], failed: number, extra: { at: number[], cols: Record<string, Shape> } | null }} Day */
+/** @typedef {{ date: string, symbols: string[], fut: ColdGetFut | EmptyDayFut, cols: Record<string, Col>, taken: number, first: string | null, last: string | null, slotsTaken: number[], sec: (number | null)[], failed: number, extra: { at: number[], cols: Record<string, Shape> } | null }} Day */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyDay>>["fut"]>} EmptyDayFut */
 /** @typedef {NonNullable<ReturnType<typeof stepped>>} SteppedOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof emptyDay>>["cols"]>} EmptyDayCols */
-/** @typedef {{ min?: number, p: number | number[], v: number | number[], b: number | number[], s: number | number[] }} Shape */
+/** @typedef {{ p: (number | null)[], v: (number | null)[], b: (number | null)[], s: (number | null)[] }} Shape */
 /** @typedef {{ p: (number | null)[], v: (number | null)[], a?: (number | null)[], b: (number | null)[], s: (number | null)[], fp: (number | null)[], fv: (number | null)[], oi: (number | null)[], sp?: (number | null)[], i1?: (number | null)[], i5?: (number | null)[], wm?: (number | null)[] }} Col */
-/** @typedef {{ last: number, volume: number, avgPrice: number, buyQty: number, sellQty: number }} Eq */
+/** @typedef {{ last: number, volume: number, avgPrice: number, buyQty: number, sellQty: number, depth?: any }} Eq */
 /** @typedef {{ gaps: Gaps, id: string, date: string, version: number, slots: number, symbols: string[], fut: ColdGetFut | EmptyDayFut, taken: number, first: string | null, last: string | null, z: string }} Rec */
 /** @typedef {{ n: number, of: number, spans: string[][], failed: number }} Gaps */
 /** @typedef {{ K: number, n: number, w: number, ztz: number[], zty: number[] }} Shape2 */

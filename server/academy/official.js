@@ -73,7 +73,10 @@ const LINKS = {
 /** The Tools module's own links, beside its chapters. */
 /** @type {Record<string, string[]>} */ const TOOL_LINKS = { m15c1: ["nse", "bse", "sebi", "sebi-investor"], m15c2: ["tradingview", "kite"], m15c3: ["sensibull", "opstra"], m15c4: ["chartink", "moneycontrol", "screener", "tijori"] };
 
-const link = (/** @type {string} */ id) => (LINKS[id] ? { id, ...LINKS[id] } : null);
+const link = (/** @type {string} */ id) => {
+  const known = /** @type {Record<string, typeof LINKS.nse>} */ (LINKS)[id];
+  return known ? { id, ...known } : null;
+};
 
 /** The cards a chapter carries. */
 function cardsFor(/** @type {Chapter} */ chapter) {
@@ -98,6 +101,4 @@ function needsCheck(/** @type {string} */ text) {
 module.exports = { AS_OF, LINKS, RULES, cardsFor, needsCheck, link };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("./curriculum").ChFixedRow} ChFixedRow */
-/** @typedef {NonNullable<ReturnType<typeof link>>} LinkOut */
-/** @typedef {{ title: string, subs: { number: string, title: string }[], terms: string[], rules: string[], figures: string[], note: string, kind: string, fixed: ChFixedRow[], module: number, id: string, number: string }} Chapter */
+/** @typedef {import("./curriculum").Chapter} Chapter */

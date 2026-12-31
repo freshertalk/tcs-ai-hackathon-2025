@@ -27,6 +27,7 @@
 };
 
 const MARKET = ["nifty", "sensex", "nse", "bse", "stock", "shares", "share price", "market", "equity", "equities", "rbi", "repo rate", "inflation", "cpi", "wpi", "gdp", "fii", "fpi", "dii", "sebi", "ipo", "results", "earnings", "q1", "q2", "q3", "q4", "net profit", "revenue", "guidance", "order", "contract", "rating", "upgrade", "downgrade", "target price", "block deal", "bulk deal", "stake", "buyback", "dividend", "bonus", "split", "merger", "acquisition", "crude", "rupee", "fed", "rate cut", "rate hike", "tariff", "budget", "gst", "fiscal", "bond yield", "f&o", "expiry", "options", "futures", "gift nifty", "sgx nifty", "dow", "nasdaq", "s&p", "wall street", "foreign investors"];
+/** @type {[string, string[]][]} */
 const EVENTS = [
   ["results", ["results", "earnings", "net profit", "q1", "q2", "q3", "q4", "quarterly", "revenue", "ebitda", "margin"]],
   ["order", ["order", "contract", "bags", "wins", "deal", "tender", "letter of award"]],
@@ -61,7 +62,7 @@ const has = (/** @type {string} */ t, /** @type {string} */ w) => (w.endsWith(" 
  * The look-up from the NSE instrument list: symbols, and company names (without "Limited"/"Ltd").
  * @param instruments - [{ symbol|s, name|n }]
  */
-function buildIndex(/** @type {{ s: string, n: string, k: string }[]} */ instruments = []) {
+function buildIndex(/** @type {{ s?: string, n?: string, k?: string, symbol?: string, name?: string }[]} */ instruments = []) {
   /** @type {Set<string>} */ const symbols = new Set();
   /** @type {Map<string, string>} */ const names = new Map(); // "tata motors" → TATAMOTORS
   for (const it of instruments) {
@@ -78,7 +79,7 @@ function buildIndex(/** @type {{ s: string, n: string, k: string }[]} */ instrum
   let at = 0;
   for (const [n, sym] of names) {
     const w = (n.match(/[a-z0-9]+/) || [""])[0];
-    (byWord.get(w) || byWord.set(w, []).get(w)).push({ re: new RegExp(`(^|[^a-z0-9])${esc(n)}([^a-z0-9]|$)`), sym, at: at++ });
+    /** @type {{ re: RegExp, sym: string, at: number }[]} */ (byWord.get(w) || byWord.set(w, []).get(w)).push({ re: new RegExp(`(^|[^a-z0-9])${esc(n)}([^a-z0-9]|$)`), sym, at: at++ });
   }
   return { symbols, byWord };
 }
@@ -219,7 +220,7 @@ function readingOf(/** @type {ReadItem} */ it) {
 function aggregate(/** @type {ReadItem[]} */ items, /** @type {{ now?: number, hours?: number, watch?: unknown[] }} */ { now = Date.now(), hours = 24, watch = [] } = {}) {
   const since = now - hours * 3600000;
   const live = items.filter((it) => it.rules && Date.parse(it.at || it.seenAt) >= since).map((it) => ({ it, r: readingOf(it) })).filter((x) => x.r.relevant);
-  const ageW = (/** @type {Item} */ it) => Math.pow(0.5, (now - Date.parse(it.at || it.seenAt)) / (6 * 3600000));
+  const ageW = (/** @type {Item} */ it) => Math.pow(0.5, (now - Date.parse(it.at || /** @type {string} */ (it.seenAt))) / (6 * 3600000));
   let wsum = 0;
   let ssum = 0;
   /** @type {Map<string, Stock>} */ const stocks = new Map();
@@ -317,9 +318,9 @@ function deskBrief(/** @type {Agg} */ agg, /** @type {ReadItem[]} */ items, /** 
   const since = now - hours * 3600000;
   const live = items.filter((it) => it.rules && Date.parse(it.at || it.seenAt) >= since).map((it) => ({ it, r: readingOf(it) })).filter((x) => x.r.relevant);
   const dir = (/** @type {string} */ tone) => (tone === "bullish" ? "up" : tone === "bearish" ? "down" : "unclear");
-  const top = agg.radar.slice(0, 3).map((/** @type {RadarRow} */ x) => x.symbol);
+  const top = agg.radar.slice(0, 3).map((x) => x.symbol);
   const lead = agg.alerts[0];
-  /** @type {Record<string, { it: object, r: ReadingOfOut }[]>} */ const byEvent = {};
+  /** @type {Record<string, { it: Item, r: ReadingOfOut }[]>} */ const byEvent = {};
   for (const { it, r } of live) (byEvent[r.event] = byEvent[r.event] || []).push({ it, r });
   const themes = Object.entries(byEvent)
     .filter(([k]) => k !== "other")
@@ -331,16 +332,16 @@ function deskBrief(/** @type {Agg} */ agg, /** @type {ReadItem[]} */ items, /** 
       return { title: EVENT_NAME[k] || k, detail: `${list.length} item${list.length === 1 ? "" : "s"}, ${net >= 0.2 ? "mostly positive" : net <= -0.2 ? "mostly negative" : "mixed"} — latest: “${st[0].it.title}” (${st[0].it.sourceLabel}${st[0].n > 1 ? `, and ${st[0].n - 1} more source${st[0].n > 2 ? "s" : ""}` : ""}).` };
     });
   const social = live.filter(({ it, r }) => (it.type === "x" || it.type === "reddit") && r.symbols.length);
-  const badHigh = agg.alerts.filter((/** @type {Top} */ a) => a.sentiment <= -0.2).slice(0, 2);
+  const badHigh = agg.alerts.filter((a) => /** @type {number} */ (a.sentiment) <= -0.2).slice(0, 2);
   return {
     headline: `${agg.mood.label} news mood (${agg.mood.score > 0 ? "+" : ""}${agg.mood.score}) across ${agg.items} market items${top.length ? `; most talked about: ${top.join(", ")}` : ""}${lead ? `. Top item: ${lead.title}` : ""}.`,
     mood: agg.mood.score >= 20 ? "risk_on" : agg.mood.score <= -20 ? "risk_off" : "mixed",
     themes,
-    watch: agg.radar.slice(0, 6).map((/** @type {RadarRow} */ x) => ({ symbol: x.symbol, direction: dir(x.tone), why: `${x.mentions} item${x.mentions === 1 ? "" : "s"}, ${x.tone}${x.top ? ` — “${x.top.title}”` : ""}` })),
-    sectors: agg.sectors.slice(0, 6).map((/** @type {Sector} */ x) => ({ sector: x.name, bias: x.tone === "bullish" ? "tailwind" : x.tone === "bearish" ? "headwind" : "watch", why: `${x.mentions} item${x.mentions === 1 ? "" : "s"} in the news, ${x.tone}.` })),
+    watch: agg.radar.slice(0, 6).map((x) => ({ symbol: x.symbol, direction: dir(x.tone), why: `${x.mentions} item${x.mentions === 1 ? "" : "s"}, ${x.tone}${x.top ? ` — “${x.top.title}”` : ""}` })),
+    sectors: agg.sectors.slice(0, 6).map((x) => ({ sector: x.name, bias: x.tone === "bullish" ? "tailwind" : x.tone === "bearish" ? "headwind" : "watch", why: `${x.mentions} item${x.mentions === 1 ? "" : "s"} in the news, ${x.tone}.` })),
     risks: [
       ...(social.length ? [`${social.length} social post${social.length === 1 ? "" : "s"} name stocks (${[...new Set(social.flatMap((x) => x.r.symbols))].slice(0, 4).join(", ")}) — unverified until a company or exchange confirms.`] : []),
-      ...badHigh.map((/** @type {Top} */ a) => `High-impact negative item: ${a.title} (${a.source}).`),
+      ...badHigh.map((a) => `High-impact negative item: ${a.title} (${a.source}).`),
     ],
     checklist: [
       ...top.slice(0, 2).map((/** @type {string} */ s) => `Read the latest on ${s} before trading it, and check its opening range.`),
@@ -368,9 +369,6 @@ module.exports = { SECTORS, buildIndex, symbolsIn, enrich, aggregate, readingOf,
 /** @typedef {{ relevant: boolean, summary: string, symbols: string[], sectors: string[], event: string, sentiment: string, impact: string, horizon?: string, by?: string, at: string }} Ai */
 /** @typedef {NonNullable<ReturnType<typeof readingOf>>} ReadingOfOut */
 /** @typedef {{ it: Item, r: ReadingOfOut, w: Set<string>, n: number }} Shape */
-/** @typedef {{ hours: number, items: number, total: number, byKind: { google: number, rss: number }, aiRead: number, mood: { score: number, label: string }, radar: RadarRow[], sectors: Sector[], events: Top[], alerts: Top[] }} Agg */
-/** @typedef {{ symbol: string, mentions: number, sentiment: number, tone: string, weight: number, watched: boolean, top: Top, last: string }} RadarRow */
-/** @typedef {{ title: string, link?: string, source: string, at: string, summary: string, id?: string, sources?: number, event?: string, impact?: string, sentiment?: number, symbols?: string[], why?: string }} Top */
-/** @typedef {{ id: string, name: string, mentions: number, sentiment: number, tone: string }} Sector */
-/** @typedef {{ symbol: string, mentions: number, w: number, net: number, top: Top, topW: number, last: string }} Stock */
+/** @typedef {ReturnType<typeof aggregate>} Agg */
+/** @typedef {{ symbol: string, mentions: number, w: number, net: number, top: { title: string, link?: string, source: string, at: string, summary: string } | null, topW: number, last: string | null }} Stock */
 /** @typedef {{ id: string, name: string, mentions: number, w: number, net: number }} Sector2 */

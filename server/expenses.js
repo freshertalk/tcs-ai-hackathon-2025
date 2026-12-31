@@ -125,7 +125,7 @@ const text = /** @param {string | undefined} v @param {number} max */ (v, max) =
 
 /** What was typed, as an entry's fields — or an ExpenseError saying, in words, what is wrong. */
 function clean(/** @type {Input} */ input, /** @type {number} */ now = Date.now()) {
-  const b = input && typeof input === "object" ? input : {};
+  const b = /** @type {Input} */ (input && typeof input === "object" ? input : {});
   const date = String(b.date || "");
   if (!realDate(date)) throw new ExpenseError("Choose the day it was spent.");
   if (date < FIRST_DAY) throw new ExpenseError("That date is too far back.");
@@ -139,7 +139,7 @@ function clean(/** @type {Input} */ input, /** @type {number} */ now = Date.now(
   if (!CAT.has(category)) throw new ExpenseError("Choose a category.");
   const method = b.method === undefined || b.method === "" ? "upi" : String(b.method);
   if (!METHOD.has(method)) throw new ExpenseError("Choose how it was paid.");
-  return { date, amount, category, title: text(b.title, 120) || CAT.get(category).label, method, note: text(b.note, 500) };
+  return { date, amount, category, title: text(b.title, 120) || /** @type {{ label: string }} */ (CAT.get(category)).label, method, note: text(b.note, 500) };
 }
 
 /** Newest day first; on one day, the latest entry first. */
@@ -187,7 +187,7 @@ class Expenses {
 
 /** The routes. Superadmins only: it is the owner's own ledger, not an admin's page. */
 function mountExpenses(/** @type {Application} */ app, /** @type {MountExpensesArgs} */ { expenses, review = null, requireSuper, limiter }) {
-  const wrap = (/** @type {Handler} */ fn, /** @type {number} */ status = 200) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+  const wrap = (/** @type {Answer} */ fn, /** @type {number} */ status = 200) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.status(status).json(await fn(req));
     } catch (err) {
@@ -200,7 +200,7 @@ function mountExpenses(/** @type {Application} */ app, /** @type {MountExpensesA
   app.get("/api/admin/expenses", requireSuper, wrap(async () => ({ items: expenses.list(), ...expenses.meta() })));
   if (review) {
     // the AI's reading of the totals: superadmins only, like the ledger itself
-    const reviewWrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+    const reviewWrap = (/** @type {Answer} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
       try {
         res.json(await fn(req));
       } catch (err) {
@@ -224,10 +224,10 @@ module.exports = { Expenses, ExpenseError, mountExpenses, clean, GROUPS, CATEGOR
 /** @typedef {import("./types/records").Stored} ReadE9db525d0b97fc956 */
 /** @typedef {import("./types/records").Stored} ReadEf5ea11b17a04f11d */
 /** @typedef {import("./types/http").Guard} Guard */
-/** @typedef {import("./types/http").Handler} Handler */
+/** @typedef {(req: Req) => unknown} Answer */
 /** @typedef {import("./types/http").Limiter} Limiter */
 /** @typedef {import("./types/http").Req} Req */
 /** @typedef {import("express").Application} Application */
 /** @typedef {import("express").Response} Response2 */
-/** @typedef {{ date: string, amount: number, category: string, title?: string, method?: string, note?: string }} Input */
+/** @typedef {{ date: string, amount: number | string, category: string, title?: string, method?: string, note?: string }} Input */
 /** @typedef {{ expenses: Expenses, review?: ExpenseReview | null, requireSuper: Guard, limiter: Limiter }} MountExpensesArgs */

@@ -18,12 +18,13 @@ const CACHE = "market/global-cache.json";
 const IST = 5.5 * 3600 * 1000;
 const istDay = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const { num } = require("../figures");
-const n = /** @param {number} [x] */ (x) => {
+const n = /** @param {unknown} [x] */ (x) => {
   const v = Number(x);
   return Number.isFinite(v) ? v : null;
 };
 
 /** The overseas indices the desk follows, with their exchange's hours in its own time zone. */
+/** @type {Shape[]} */
 const MARKETS = [
   { id: "spx", name: "S&P 500", region: "US", fmp: "^GSPC", tz: "America/New_York", open: "09:30", close: "16:00" },
   { id: "ixic", name: "Nasdaq Composite", region: "US", fmp: "^IXIC", tz: "America/New_York", open: "09:30", close: "16:00" },
@@ -196,7 +197,7 @@ class GlobalFeed {
     const cache = (this.docs && this.docs.read(CACHE, null)) || {};
     const anyLive = MARKETS.some((m) => sessionOf(m, now) === "live");
     const ttl = (anyLive ? 10 : 30) * 60000;
-    const restamp = (/** @type {ReadMarket2[]} */ list) => list.map((q) => ({ ...q, session: sessionOf(MARKETS.find((m) => m.id === q.id), now) }));
+    const restamp = (/** @type {ReadMarket2[]} */ list) => list.map((q) => ({ ...q, session: sessionOf(/** @type {Shape} */ (MARKETS.find((m) => m.id === q.id)), now) }));
     if (!refresh && cache.at && now - Date.parse(cache.at) < ttl && Array.isArray(cache.markets)) return { available: true, at: cache.at, markets: restamp(cache.markets), stale: false };
     if (this._busy) return this._busy;
     this._busy = (async () => {
@@ -239,13 +240,13 @@ class GlobalFeed {
     const from = new Date(this.now() - 400 * 86400000).toISOString().slice(0, 10);
     /** @type {Record<string, { d: string, c: number }[]>} */ const out = {};
     for (const id of HISTORY) {
-      const m = MARKETS.find((x) => x.id === id);
+      const m = /** @type {Shape} */ (MARKETS.find((x) => x.id === id));
       try {
         const rows = await this._get(`/historical-price-eod/light?symbol=${encodeURIComponent(m.fmp)}&from=${from}`);
-        out[id] = rows
+        out[id] = /** @type {{ d: string, c: number }[]} */ (rows
           .map((r) => ({ d: String(r.date || "").slice(0, 10), c: n(r.close ?? r.price) }))
           .filter((r) => r.d && num(r.c))
-          .sort((a, b) => (a.d < b.d ? -1 : 1));
+          .sort((a, b) => (a.d < b.d ? -1 : 1)));
       } catch (err) {
         if (err.code === "quota") break;
       }
@@ -259,11 +260,10 @@ module.exports = { GlobalFeed, MARKETS, sessionOf, local };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
-/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
 /** @typedef {import("../types/records").Stored} ReadMarket2 */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {{ id: string, name: string, region: string, fmp: string, tz: string, open: string, close: string, inverse?: boolean }} Shape */
 /** @typedef {NonNullable<Awaited<ReturnType<GlobalFeed["_get"]>>>[number]} GetRow */
-/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => unknown }, fetchImpl?: Function, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ id: string, name: string, region: string, available: boolean, last?: number, change?: number | null, changePct?: number, prevClose?: number, open?: null, high?: number | null, low?: number | null, volume?: number | null, asOf?: string, session?: string, inverse?: boolean, source?: string }} ShapeQuoteResult */
-/** @typedef {{ available: boolean, reason?: string, markets: MarketService[], at?: string, stale?: boolean }} QuotesResult */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: unknown) => unknown, decrypt: (b: unknown) => string }, fetchImpl?: Function, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, region: string, available: boolean, last?: number | null, change?: number | null, changePct?: number | null, prevClose?: number | null, open?: number | null, high?: number | null, low?: number | null, volume?: number | null, asOf?: string, session?: string, inverse?: boolean, source?: string }} ShapeQuoteResult */
+/** @typedef {{ available: boolean, reason?: string, markets: ShapeQuoteResult[], at?: string, stale?: boolean }} QuotesResult */

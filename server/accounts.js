@@ -308,9 +308,9 @@ class Accounts {
         self._save();
       },
       // prices and bars for the ticket's checks: the site's own data, read-only
-      quotes: (/** @type {string[][]} */ ...a) => (typeof m.quotes === "function" ? m.quotes(...a) : Promise.resolve({ quotes: {}, live: false, at: null })),
-      verdict: (/** @type {unknown[]} */ ...a) => (typeof m.verdict === "function" ? m.verdict(...a) : Promise.resolve({ available: false })),
-      minuteBarsBetween: (/** @type {unknown[]} */ ...a) => (typeof m.minuteBarsBetween === "function" ? m.minuteBarsBetween(...a) : Promise.resolve([])),
+      quotes: (/** @type {unknown[]} */ ...a) => (typeof m.quotes === "function" ? /** @type {Function} */ (m.quotes)(...a) : Promise.resolve({ quotes: {}, live: false, at: null })),
+      verdict: (/** @type {unknown[]} */ ...a) => (typeof m.verdict === "function" ? /** @type {Function} */ (m.verdict)(...a) : Promise.resolve({ available: false })),
+      minuteBarsBetween: (/** @type {unknown[]} */ ...a) => (typeof m.minuteBarsBetween === "function" ? /** @type {Function} */ (m.minuteBarsBetween)(...a) : Promise.resolve([])),
     };
   }
 
@@ -330,7 +330,7 @@ class Accounts {
           },
         };
       },
-      update(/** @type {(d: EMPTYOut) => Shape} */ fn) {
+      update(/** @type {(d: { trading: Shape | null }) => unknown} */ fn) {
         fn(store.data);
         self._save();
       },
@@ -344,9 +344,10 @@ class Accounts {
     let t = this._services.get(email);
     if (!t) {
       const docs = new AccountDocs(this.docs, slugOf(email));
-      const args = { dir: this.dataDir, store: this._storeFor(email, docs), market: this._marketFor(email), docs, fetchImpl: this.fetch, now: this.now, log: this.log, gapMs: this.gapMs };
-      t = this.makeTrading ? this.makeTrading(args) : new TradingService(args);
-      t.account = email;
+      const asDocs = /** @type {FileDocs} */ (/** @type {unknown} */ (docs)); // the same calls, under the account's own names
+      const args = { dir: this.dataDir, store: this._storeFor(email, asDocs), market: this._marketFor(email), docs: asDocs, fetchImpl: this.fetch, now: this.now, log: this.log, gapMs: this.gapMs };
+      t = this.makeTrading ? this.makeTrading(args) : new TradingService(/** @type {ConstructorParameters<typeof TradingService>[0]} */ (/** @type {unknown} */ (args))); // the store and the market stand in for the site's own, with only what it asks of them
+      /** @type {TradingService2 & { account?: string }} */ (t).account = email;
       this._services.set(email, t);
     }
     return t;
@@ -366,7 +367,7 @@ class Accounts {
       const rows = ((p && p.net) || []).map((/** @type {CopyNetRow} */ x) => ({ ...x, live: false }));
       const sums = totals(rows);
       const charges = Array.isArray(trades) ? dayCharges({ trades, positions: rows, day: sums.day }) : null;
-      return { at, available: true, connected: true, baseAt: at, error: "", streaming: false, ...sums, live: false, charges, chargesAt: charges ? at : null, positions: rows.map((/** @type {Shape2} */ x) => ({ key: keyOf(x), ...x })) };
+      return { at, available: true, connected: true, baseAt: at, error: "", streaming: false, ...sums, live: false, charges, chargesAt: charges ? at : null, positions: rows.map((/** @type {CopyNetRow & { live: boolean }} */ x) => ({ key: keyOf(x), ...x })) };
     } catch (err) {
       return { at, available: false, connected: true, error: err && err.message ? err.message : "Could not read the positions.", streaming: false };
     }
@@ -379,18 +380,15 @@ module.exports = { Accounts, AccountError, slugOf, DOC, KiteError };
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("./market/service").MarketService>} MarketService */
 /** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService2 */
-/** @typedef {import("./store").EMPTYOut} EMPTYOut */
 /** @typedef {import("./trading/daycharges").DayChargesOut} DayChargesOut */
 /** @typedef {import("./trading/readcache").CopyNetRow} CopyNetRow */
 /** @typedef {import("./trading/service").StopHintOut} StopHintOut */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {{ at: string, by: string, action: string, input: Input, result: { ok: boolean, orderId?: string } }} Entry */
 /** @typedef {{ variety?: string, exchange?: string, tradingsymbol?: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string, validity?: string, tag?: string, price?: string, maxQty?: number, maxValue?: number }} Input */
-/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
-/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, market: MarketService, dataDir: string, isAdmin?: (email: string) => boolean, fetchImpl?: (url: string, init?: Init) => Promise<FetchImpl>, now?: () => number, log?: Log, gapMs?: number, makeTrading?: null }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, market: MarketService, dataDir: string, isAdmin?: (email: string) => boolean, fetchImpl?: typeof globalThis.fetch, now?: () => number, log?: Log, gapMs?: number, makeTrading?: ((args: object) => TradingService2) | null }} ConstructorArgs */
 /** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, lossShieldDay?: { day: string, base: number }, following?: Following }} Shape */
 /** @typedef {{ day: string, closers: Record<string, never>, opened: Record<string, Opened>, stopping: Record<string, never>, autoStops: Record<string, never> }} Following */
 /** @typedef {{ exchange: string, symbol: string, side: string, product: string, quantity: number, named: boolean, stop: StopHintOut }} Opened */
-/** @typedef {{ exchange: string, symbol: string, token: number, product: string, quantity: number, overnight: number, multiplier: number, average: number, last: number, close: number, pnl: number, m2m: number, realised: number, unrealised: number, buyQty: number, buyPrice: number, buyValue: number, sellQty: number, sellPrice: number, sellValue: number, dayBuyQty: number, daySellQty: number, live: boolean, key?: string }} Shape2 */
-/** @typedef {{ at: string, available: boolean, connected: boolean, baseAt: string, error: string, streaming: boolean, day: number, pnl: number, realised: number, unrealisedKite: number, unrealised: number, booked: number, open: number, closed: number, live: boolean, charges: DayChargesOut, chargesAt: string, positions: Shape2[] }} BookResult */
+/** @typedef {{ at: string, available: boolean, connected: boolean, baseAt?: string, error: string, streaming: boolean, day?: number, pnl?: number, realised?: number, unrealisedKite?: number, unrealised?: number, booked?: number, open?: number, closed?: number, live?: boolean, charges?: DayChargesOut | null, chargesAt?: string | null, positions?: BookRow[] }} BookResult */
+/** @typedef {CopyNetRow & { key: string, live: boolean }} BookRow */

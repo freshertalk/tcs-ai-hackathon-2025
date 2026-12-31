@@ -7,7 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 
-function loadEnv(/** @type {string} */ file = path.join(__dirname, ".env"), /** @type {unknown} */ env = process.env) {
+function loadEnv(/** @type {string} */ file = path.join(__dirname, ".env"), /** @type {Record<string, string | undefined>} */ env = process.env) {
   let text;
   try {
     text = fs.readFileSync(file, "utf8");
@@ -31,13 +31,14 @@ function loadEnv(/** @type {string} */ file = path.join(__dirname, ".env"), /** 
 }
 
 // what each setting may be; one that is something else is said at the start, by name only, and its default is used (1 January 2027)
-const number = (lo, hi) => (v) => {
+const number = (/** @type {number} */ lo, /** @type {number} */ hi) => (/** @type {string} */ v) => {
   const x = Number(v);
   return Number.isFinite(x) && x >= lo && x <= hi ? "" : `must be a number from ${lo} to ${hi}`;
 };
-const oneOf = (...list) => (v) => (list.includes(v.toLowerCase()) ? "" : `must be ${list.map((x) => `"${x}"`).join(" or ")}`);
-const matches = (re, words) => (v) => (re.test(v) ? "" : words);
+const oneOf = (/** @type {string[]} */ ...list) => (/** @type {string} */ v) => (list.includes(v.toLowerCase()) ? "" : `must be ${list.map((x) => `"${x}"`).join(" or ")}`);
+const matches = (/** @type {RegExp} */ re, /** @type {string} */ words) => (/** @type {string} */ v) => (re.test(v) ? "" : words);
 // The two encryption keys are not judged: every form of them works (server/crypto.js), and changing SETTINGS_KEY loses what it encrypted.
+/** @type {Record<string, (v: string) => string>} */
 const RULES = {
   PORT: number(1, 65535),
   MEMORY_LIMIT_MB: number(128, 65536),

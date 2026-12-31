@@ -12,13 +12,13 @@ const CAP = 1048576;
  * @param beat  the text sent every `beatMs` (0: no heartbeat of its own)
  * Returns { send(text) → boolean, end(), get open }
  */
-function openSse(/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {{ cap?: number, beatMs?: number, beat?: string, onClose?: (() => boolean) | null }} */ { cap = CAP, beatMs = 15000, beat = ": keep-alive\n\n", onClose = null } = {}) {
+function openSse(/** @type {Req} */ req, /** @type {Response2} */ res, /** @type {{ cap?: number, beatMs?: number, beat?: string, onClose?: (() => unknown) | null }} */ { cap = CAP, beatMs = 15000, beat = ": keep-alive\n\n", onClose = null } = {}) {
   let open = true;
   /** @type {NodeJS.Timeout | null} */ let timer = null;
   const done = () => {
     if (!open) return;
     open = false;
-    clearInterval(timer);
+    if (timer) clearInterval(timer);
     if (onClose) onClose();
   };
   const end = () => {

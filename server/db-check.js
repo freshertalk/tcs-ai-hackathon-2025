@@ -18,9 +18,10 @@ async function main() {
     await client.connect();
     const db = client.db(dbName);
     const at = new Date();
-    await db.collection("docs").updateOne({ _id: "_check" }, { $set: { v: { ok: true }, at } }, { upsert: true });
-    const back = await db.collection("docs").findOne({ _id: "_check" });
-    await db.collection("docs").deleteOne({ _id: "_check" });
+    const docs = /** @type {import("mongodb").Collection<{ _id: string, v?: { ok?: boolean }, at?: Date }>} */ (/** @type {unknown} */ (db.collection("docs")));
+    await docs.updateOne({ _id: "_check" }, { $set: { v: { ok: true }, at } }, { upsert: true });
+    const back = await docs.findOne({ _id: "_check" });
+    await docs.deleteOne({ _id: "_check" });
     const names = (await db.collection("docs").find({}, { projection: { _id: 1 } }).toArray()).map((d) => d._id);
     const logs = await db.collection("logs").countDocuments({});
     console.log(`Connected to database "${dbName}". Write and read back: ${back && back.v && back.v.ok ? "OK" : "FAILED"}.`);

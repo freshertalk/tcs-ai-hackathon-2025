@@ -72,7 +72,9 @@ class Bestcast {
     this.log = log;
     this.isTradingDay = isTradingDay;
     this._model = null;
+    /** @type {Map<string, Call> | null} */
     this._map = null;
+    /** @type {Call[]} */
     this._pending = [];
     /** @type {Map<string, { at: number, view: Hv }>} */ this._cache = new Map();
     /** @type {Map<string, Hv>} */ this._latest = new Map(); // symbol → the newest view made (the Desk's table)
@@ -87,7 +89,7 @@ class Bestcast {
     if (!this._model) {
       const m = this.docs.read(MODEL, null);
       this._model = m && m.version === 1 && m.h && m.h["5"] && m.h["15"] ? m : B.emptyModel();
-      const shares = B.seedShares(this._model, [...this._recs().values()]); // once: the sessions of the kept forecasts
+      const shares = B.seedShares(this._model, /** @type {Parameters<typeof B.seedShares>[1]} */ (/** @type {unknown} */ ([...this._recs().values()]))); // once: the sessions of the kept forecasts
       const help = Object.values(this._model.h).every((x) => x.help && x.help.seeded) ? 0 : B.seedHelp(this._model, typeof this.docs.items === "function" ? this.docs.items("evidence_calls") || [] : [], istDate(this.now())); // once: the evidence desk's
       if (shares || help) this._saveModel();
     }
@@ -111,7 +113,8 @@ class Bestcast {
 
   /* --------------------------------------------------------------------------- one stock now */
   async _read(/** @type {string} */ symbol) {
-    const safe = async (/** @type {() => Promise<unknown>} */ fn) => {
+    /** @template T @param {() => T} fn @returns {Promise<Awaited<T> | null>} */
+    const safe = async (fn) => {
       try {
         return await fn();
       } catch (_) {
@@ -119,9 +122,9 @@ class Bestcast {
       }
     };
     // the consensus reads the forecaster's view itself (cached for 15 s), so the two calls share one reading of Zerodha
-    const cv = this.consensus ? await safe(() => this.consensus.view(symbol)) : null;
+    const cv = this.consensus ? await safe(() => /** @type {Consensus} */ (this.consensus).view(symbol)) : null;
     const hv = await safe(() => this.horizon.view(symbol));
-    return { hv, cv };
+    return { hv: /** @type {Hv | null} */ (/** @type {unknown} */ (hv)), cv: /** @type {Cons | null} */ (/** @type {unknown} */ (cv)) };
   }
 
   /** The combined forecast for one stock now. `keep`: record it for checking (once per stock per 5-minute bar). */
@@ -142,25 +145,25 @@ class Bestcast {
     if (this._cache.size > 80) this._cache.clear();
     if (out.available) {
       this._latest.set(symbol, out);
-      if (this._latest.size > 120) this._latest.delete(this._latest.keys().next().value);
+      if (this._latest.size > 120) this._latest.delete(/** @type {string} */ (this._latest.keys().next().value));
     }
     return out;
   }
 
   /** @returns {Hv} */
-  _build(/** @type {string} */ symbol, /** @type {Hv} */ hv, /** @type {{ available: boolean, horizons: Horizon2[] }} */ cv, /** @type {number} */ now, /** @type {boolean} */ keep) {
+  _build(/** @type {string} */ symbol, /** @type {Hv} */ hv, /** @type {Cons | null} */ cv, /** @type {number} */ now, /** @type {boolean} */ keep) {
     const model = this.model();
     const circuit = null; // the forecasts combined already stay inside the day's price band (the forecaster's live update keeps them there)
     /** @type {Shown[]} */ const horizons = [];
     for (const key of B.KEYS) {
-      const c = B.candidatesOf({ hv, cv, key, now });
+      const c = B.candidatesOf(/** @type {Parameters<typeof B.candidatesOf>[0]} */ (/** @type {unknown} */ ({ hv, cv, key, now })));
       if (!c) continue;
       const w = B.weightsOf(model, key, c.cands, c.updateLeads);
       const scale = B.scaleOf(model, key, Math.min(2, Math.floor((now % BAR) / 100000)));
       // 15 Dec 2026: `raw` is the combination as weighed; `shown` is the same with the size of its move calibrated on the record
-      const raw = B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit });
+      const raw = B.combine(c.cands, /** @type {Weights} */ (w.used), { scale, nowPrice: c.nowPrice, circuit });
       // 30 Dec 2026: …and stated: a lean the record speaks against is held back (`held` says on what record)
-      const shown = B.withHelp(model, key, B.stated(model, key, B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit, beta: w.beta })), c.help);
+      const shown = /** @type {Stated | null} */ (/** @type {unknown} */ (B.withHelp(model, key, /** @type {Parameters<typeof B.withHelp>[2]} */ (B.stated(model, key, /** @type {Parameters<typeof B.stated>[2]} */ (/** @type {unknown} */ (B.combine(c.cands, /** @type {Weights} */ (w.used), { scale, nowPrice: c.nowPrice, circuit, beta: w.beta }))))), c.help)));
       if (!shown) continue;
       const prior = B.combine(c.cands, w.prior, { scale, nowPrice: c.nowPrice });
       const lead = B.combine(c.cands, w.lead, { scale, nowPrice: c.nowPrice });
@@ -170,13 +173,13 @@ class Bestcast {
       horizons.push({
         key,
         minutes: c.minutes,
-        minutesAhead: Math.max(1, Math.round((Date.parse(c.at) - now) / 60000)),
-        at: c.at,
+        minutesAhead: Math.max(1, Math.round((Date.parse(/** @type {string} */ (c.at)) - now) / 60000)),
+        at: /** @type {string} */ (c.at),
         h: c.h,
         from: c.nowPrice,
         ...shown,
         help: c.help,
-        weights: Object.entries(w.used)
+        weights: Object.entries(/** @type {Record<string, number>} */ (w.used))
           .filter(([, v]) => v > 0.005)
           .sort((a, b) => b[1] - a[1])
           .map(([k, v]) => ({ key: k, name: B.NAMES[k], weight: r4(v) })),
@@ -207,7 +210,7 @@ class Bestcast {
     };
   }
 
-  _keep(/** @type {string} */ symbol, /** @type {number} */ now, /** @type {CandidatesOfOut} */ c, /** @type {Shown} */ shown, /** @type {CombineOut} */ prior, /** @type {{ days: number, lastAt: string | null, last?: string | null } | null} */ learned, /** @type {CombineOut | null} */ lead = null, /** @type {CombineOut | null} */ raw = null) {
+  _keep(/** @type {string} */ symbol, /** @type {number} */ now, /** @type {CandidatesOfOut} */ c, /** @type {Stated} */ shown, /** @type {CombineOut | null} */ prior, /** @type {CombineOut | null} */ learned, /** @type {CombineOut | null} */ lead = null, /** @type {CombineOut | null} */ raw = null) {
     const slot = Math.floor(now / BAR);
     // 15 Dec 2026: once per THIRD of the bar, not once per bar — a stock watched on the Desk is checked in the middle and at
     // the end of the bar too (the sweep still makes one forecast per bar, in the first third)
@@ -221,7 +224,7 @@ class Bestcast {
       key: c.key,
       date: istDate(now),
       at: iso(now),
-      targetAt: Date.parse(c.at),
+      targetAt: Date.parse(/** @type {string} */ (c.at)),
       h: c.h,
       nowPrice: c.nowPrice,
       sigmaPct: c.sigmaPct,
@@ -247,7 +250,7 @@ class Bestcast {
     const due = [...this._recs().values()].filter((r) => !r.settled && !r.void && num(r.targetAt) && now >= r.targetAt + 20000);
     if (!due.length) return 0;
     const today = istDate(now);
-    /** @type {Map<string, CleanBar[]>} */ const barsOf = new Map();
+    /** @type {Map<string, CleanBar[] | null>} */ const barsOf = new Map();
     const model = this.model();
     let done = 0;
     for (const r of due) {
@@ -271,7 +274,7 @@ class Bestcast {
         }
         continue;
       }
-      B.learn(model, r, bar.c, r.date);
+      B.learn(model, /** @type {Parameters<typeof B.learn>[1]} */ (/** @type {unknown} */ (r)), bar.c, r.date);
       r.actual = bar.c;
       r.settled = true;
       this._pending.push(r);
@@ -335,10 +338,10 @@ class Bestcast {
       // 15 Dec 2026: a row's forecast was made up to five minutes ago; with the price traded NOW at hand it is carried onto it
       // (the share of its move that the time left stands for), so the table never shows a forecast "from" a price that has gone
       const v = this._carried(v0, prices ? prices[s] : null, now);
-      const age = now - Date.parse(v0.asOf);
-      const h5 = v.horizons.find((/** @type {Shown} */ x) => x.key === "5") || null;
-      const h15 = v.horizons.find((/** @type {Shown} */ x) => x.key === "15") || null;
-      const cut = (/** @type {Shown} */ x) => (x ? { minutesAhead: Math.max(0, Math.round((Date.parse(x.at) - now) / 60000)), at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, from: x.from, passed: Date.parse(x.at) <= now } : null);
+      const age = now - Date.parse(/** @type {string} */ (v0.asOf));
+      const h5 = /** @type {Shown[]} */ (v.horizons).find((x) => x.key === "5") || null;
+      const h15 = /** @type {Shown[]} */ (v.horizons).find((x) => x.key === "15") || null;
+      const cut = (/** @type {Shown | null} */ x) => (x ? { minutesAhead: Math.max(0, Math.round((Date.parse(x.at) - now) / 60000)), at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, from: x.from, passed: Date.parse(x.at) <= now } : null);
       return { symbol: s, available: true, asOf: v.asOf, ageMin: Math.round(age / 60000), price: v.price, h5: cut(h5), h15: cut(h15) };
     });
   }
@@ -349,7 +352,7 @@ class Bestcast {
    */
   _carried(/** @type {Hv} */ v, /** @type {number | null} */ price, /** @type {number} */ now) {
     if (!num(price) || price <= 0 || !v || !Array.isArray(v.horizons)) return v;
-    const made = Date.parse(v.asOf);
+    const made = Date.parse(/** @type {string} */ (v.asOf));
     const horizons = v.horizons.map((/** @type {Shown} */ x) => {
       const at = Date.parse(x.at);
       if (!num(x.from) || !(x.from > 0) || !(at > now) || !(at > made) || Math.abs(price - x.from) < 0.025) return x;
@@ -360,11 +363,11 @@ class Bestcast {
       if (!c) return x;
       const round05 = onBand; // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
       const p = Math.max(c.pUp, 1 - c.pUp);
-      const at05 = round05(c.price);
+      const at05 = /** @type {number} */ (round05(/** @type {number} */ (c.price)));
       const against = (c.pUp >= 0.5 && at05 < price - 0.025) || (c.pUp < 0.5 && at05 > price + 0.025);
       const tier = against ? "none" : p >= 0.7 ? "strong" : p >= 0.6 ? "clear" : p >= 0.54 ? "slight" : "none";
       const { would, held, own, helped, ...rest } = x;
-      return B.withHelp(this.model(), x.key, B.stated(this.model(), x.key, { ...rest, from: price, price: at05, low: c.low === null ? null : round05(c.low), high: c.high === null ? null : round05(c.high), pct: r4(((c.price - price) / price) * 100), pUp: r4(c.pUp), lean: tier === "none" ? "none" : c.pUp >= 0.5 ? "up" : "down", tier, carried: true }), x.help);
+      return /** @type {Shown} */ (/** @type {unknown} */ (B.withHelp(this.model(), x.key, B.stated(this.model(), x.key, /** @type {Parameters<typeof B.stated>[2]} */ (/** @type {unknown} */ ({ ...rest, from: price, price: at05, low: c.low === null ? null : round05(c.low), high: c.high === null ? null : round05(c.high), pct: r4(((/** @type {number} */ (c.price) - price) / price) * 100), pUp: r4(c.pUp), lean: tier === "none" ? "none" : c.pUp >= 0.5 ? "up" : "down", tier, carried: true }))), x.help)));
     });
     return { ...v, price, horizons };
   }
@@ -386,10 +389,12 @@ class Bestcast {
         }
         await this.score();
         if (this._prunedOn !== today) {
+          /** @type {string} */
           this._prunedOn = today;
           this._prune();
         }
         if (min >= 15 * 60 + 40 && this._taughtOn !== today) {
+          /** @type {string} */
           this._taughtOn = today;
           this.teach();
         }
@@ -463,19 +468,18 @@ module.exports = { Bestcast, MODEL, CALLS, RULE, CHECK_RULE, SECTION };
 /** @typedef {import("./market/bestcast").CombineOut} CombineOut */
 /** @typedef {import("./market/bestcast").HeldOfOut} HeldOfOut */
 /** @typedef {import("./market/bestcast").StatedWould} StatedWould */
-/** @typedef {import("./market/bestcast").SummaryOfOut} SummaryOfOut */
 /** @typedef {import("./market/horizon").CleanBar} CleanBar */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
 /** @typedef {{ horizon: Horizon3, consensus?: Consensus | null, market: MarketService, docs: FileDocs, playbook?: Playbook | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
-/** @typedef {{ available: boolean, anchor?: { at: string, price: number }, sigmaPct?: number, livePrice?: { price: number, stale: boolean }, horizons?: Shown[], nowcast?: { available: boolean, leads: boolean, horizons?: Horizon2[] }, notes?: Note[], symbol?: string, asOf?: string, rule?: string, checkRule?: string, record?: RecordOut, price?: number, reason?: string, closed?: boolean }} Hv */
-/** @typedef {{ price: number, low: number, high: number, pct?: number, pUp: number, lean: string, tier: string, held?: HeldOfOut | null, would?: StatedWould, own?: { lean: string, tier: string, pUp: number }, helped?: Helped, key: string, minutes?: number, minutesAhead?: number, at: string, h?: number, from?: number, help?: string | null, weights?: { key: string, name: string, weight: number }[], learnedLeads?: boolean, basis?: string, by?: string, moveKept?: number, parts?: Parts, tierRecord?: null, record?: SummaryOfOut, carried?: boolean }} Shown */
+/** @typedef {{ available: boolean, anchor?: { at: string, price: number } | null, sigmaPct?: number | null, livePrice?: { price: number, stale: boolean } | null, horizons?: Shown[], nowcast?: { available: boolean, leads: boolean, horizons?: Horizon2[] }, notes?: (string | Note)[], symbol?: string, asOf?: string, rule?: string, checkRule?: string, record?: RecordOut, price?: number, reason?: string, closed?: boolean }} Hv */
+/** @typedef {{ price: number, low: number | null, high: number | null, pct?: number | null, pUp: number, lean: string, tier: string, held?: HeldOfOut | null, would?: StatedWould, own?: { lean: string, tier: string, pUp: number }, helped?: Helped, key: string, minutes?: number, minutesAhead?: number, at: string, h?: number, from?: number, help?: string | null, weights?: { key: string, name: string, weight: number }[], learnedLeads?: boolean, basis?: string, by?: string, moveKept?: number, parts?: Record<string, unknown>, tierRecord?: { calls: number, right: number | null } | null, record?: ReturnType<typeof B.summaryOf>, carried?: boolean }} Shown */
 /** @typedef {{ by: string, calls: number, right: number, sessions: number, t: null }} Helped */
-/** @typedef {{ still: Still, forecaster: Still, update: Still, consensus?: Still, consensusUpdated?: Still }} Parts */
-/** @typedef {{ price: number, low: number | null, high: number | null, pUp: number }} Still */
 /** @typedef {{ minutes?: number, at: string, price: number, pct?: number, low: number, high: number, pUp: number, key: string, parts?: { evidence: Evidence } }} Horizon2 */
 /** @typedef {{ lean: string, tier: string, pUp: number, pDown: number }} Evidence */
 /** @typedef {NonNullable<ReturnType<Bestcast["record"]>>} RecordOut */
 /** @typedef {NonNullable<ReturnType<Bestcast["status"]>>} StatusOut */
-/** @typedef {NonNullable<ReturnType<Bestcast["rows"]>>[number]} Row2 */
+/** @typedef {{ id: string, symbol: string, key: string, date: string, at: string, targetAt: number, h?: number, nowPrice: number, sigmaPct?: number | null, preds: Record<string, number>, prior: number | null, learned: number | null, lead: number | null, raw: number | null, ph: number, shown: { price: number, low: number | null, high: number | null, lean: string, tier: string, pUp: number }, would?: { lean: string, tier: string }, help?: string | null, helped?: boolean, settled: boolean, void?: boolean, actual?: number }} Call a kept forecast, checked later */
+/** @typedef {{ available: boolean, horizons: Horizon2[], offForm?: boolean }} Cons the consensus's view */
+/** @typedef {Parameters<typeof B.combine>[1]} Weights */
+/** @typedef {Omit<Shown, "key" | "at">} Stated a forecast as market/bestcast states it, before it gets its place */

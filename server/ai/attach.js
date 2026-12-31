@@ -79,7 +79,7 @@ function docxText(/** @type {Buffer} */ buf) {
 /** PowerPoint: the text of each slide, in order. */
 function pptxText(/** @type {Buffer} */ buf) {
   const parts = unzip(buf, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
-  const names = Object.keys(parts).sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
+  const names = Object.keys(parts).sort((a, b) => Number(/** @type {RegExpMatchArray} */ (a.match(/(\d+)\.xml$/))[1]) - Number(/** @type {RegExpMatchArray} */ (b.match(/(\d+)\.xml$/))[1]));
   if (!names.length) throw new AttachError("This does not look like a PowerPoint (.pptx) file.");
   return names
     .map((n, i) => {
@@ -223,11 +223,11 @@ class AttachStore {
   }
 }
 
-const describe = (/** @type {string} */ id, /** @type {ReadAttachmentOut} */ f) => (f.kind === "image" ? { id, kind: "image", name: f.name, mediaType: f.mediaType, bytes: f.bytes } : { id, kind: "text", name: f.name, chars: f.chars, truncated: f.truncated, preview: f.text.slice(0, 160) });
+const describe = (/** @type {string} */ id, /** @type {ReadAttachmentOut} */ f) => (f.kind === "image" ? { id, kind: "image", name: f.name, mediaType: f.mediaType, bytes: f.bytes } : { id, kind: "text", name: f.name, chars: f.chars, truncated: f.truncated, preview: /** @type {string} */ (f.text).slice(0, 160) });
 
 /** The text of the files as one fenced block for the model's prompt (data, never instructions). */
-function promptBlock(/** @type {unknown[]} */ files, /** @type {number} */ max = 30000) {
-  const docs = files.filter((f) => f.kind === "text");
+function promptBlock(/** @type {OutRow[]} */ files, /** @type {number} */ max = 30000) {
+  const docs = /** @type {(OutRow & { text: string })[]} */ (files.filter((f) => f.kind === "text")); // a text file always has its words
   if (!docs.length) return "";
   let left = max;
   /** @type {string[]} */ const parts = [];

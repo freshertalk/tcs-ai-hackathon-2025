@@ -62,6 +62,7 @@ function soundOf(/** @type {string} */ word) {
 }
 
 /* ------------------------------------------------------------------ the chakra's 108 syllables */
+/** @type {Shape[]} */
 const CHAKRA = T.LETTERS.flatMap((row, nak) => row.map((akshar, i) => ({ akshar, nak, pada: i + 1, ...soundOf(akshar) })));
 const times = CHAKRA.reduce((m, e) => m.set(e.c, (m.get(e.c) || 0) + 1), new Map());
 for (const e of CHAKRA) e.any = Boolean(e.c) && times.get(e.c) === 1; // घ, छ, ठ, ध, फ …: the consonant's only syllable
@@ -69,6 +70,7 @@ for (const e of CHAKRA) e.any = Boolean(e.c) && times.get(e.c) === 1; // घ, �
 const ABHIJIT = { from: 276 + 40 / 60, to: 280 + 53 / 60 + 20 / 3600, letters: ["जू", "जे", "जो", "खा"].map((akshar, i) => ({ akshar, nak: -1, pada: i + 1, ...soundOf(akshar), any: false })) };
 const fits = (/** @type {SoundOfOut} */ sound, /** @type {Shape} */ e) => Boolean(sound) && sound.c === e.c && (e.any || sound.v === e.v);
 
+/** @type {Record<string, Shape3[]>} */
 const LIST = {
   पुरुष: BOYS.map((n) => ({ ...n, for: "पुरुष" })),
   स्त्री: GIRLS.map((n) => ({ ...n, for: "स्त्री" })),
@@ -131,13 +133,13 @@ class NaamError extends Error {
 const GENDERS = ["पुरुष", "स्त्री", "अन्य"];
 /** @param {Shape2 | undefined} x @param {number} now */
 function readBirth(x, now) {
-  const b = x && typeof x === "object" ? x : {};
+  const b = /** @type {Shape2} */ (x && typeof x === "object" ? x : {});
   if (!GENDERS.includes(b.gender)) throw new NaamError("बालक या बालिका चुनें।");
   const ymd = ank.readDate(b.date, now);
   const known = b.timeKind !== "unknown";
   const time = String(b.time || "");
   if (known && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new NaamError("जन्म समय लिखें, या “पता नहीं” चुनें।");
-  const p = b.place && typeof b.place === "object" ? b.place : {};
+  const p = /** @type {{ name?: string, lat?: number | string | null, lon?: number | string | null, zone?: string }} */ (b.place && typeof b.place === "object" ? b.place : {});
   const [lat, lon] = [Number(p.lat), Number(p.lon)];
   if (p.lat === "" || p.lon === "" || p.lat === null || p.lon === null || p.lat === undefined || p.lon === undefined || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 66 || Math.abs(lon) > 180) throw new NaamError("जन्म स्थान सूची से चुनें।");
   const zone = String(p.zone || "");
@@ -182,13 +184,13 @@ function naamkaranOf(/** @type {Shape2} */ b, /** @type {number} */ now = Date.n
   const pool = listFor(x.gender);
   /** @type {Set<string>} */ const shown = new Set();
   const nameRow = (/** @type {Shape3} */ n) => {
-    const fit = ank.fitOf(n.total + extra, mool, bhagya);
+    const fit = ank.fitOf(/** @type {number} */ (n.total) + extra, mool, bhagya);
     return { hi: n.hi, en: n.en, meaning: n.meaning, for: n.for, total: fit.total, n: fit.n, lord: fit.lord, compound: fit.compound ? { n: fit.compound.n, kind: fit.compound.kind } : null, score: fit.score, tone: fit.tone };
   };
   const syllable = (/** @type {Shape} */ e, /** @type {{ span?: string }} */ more = {}) => {
-    const names = pool.filter((n) => fits(n.sound, e) && !shown.has(`${n.for}|${n.hi}`)).map(nameRow).sort((p, q) => q.score - p.score || (p.hi < q.hi ? -1 : 1));
+    const names = pool.filter((n) => fits(/** @type {SoundOfOut} */ (n.sound), e) && !shown.has(`${n.for}|${n.hi}`)).map(nameRow).sort((p, q) => /** @type {number} */ (q.score) - /** @type {number} */ (p.score) || (p.hi < q.hi ? -1 : 1));
     for (const n of names) shown.add(`${n.for}|${n.hi}`);
-    return { akshar: e.akshar, where: e.nak < 0 ? `अभिजित, चरण ${e.pada}` : `${T.NAKSHATRAS[e.nak]}, चरण ${e.pada}`, any: e.any, names, ...more };
+    return { akshar: e.akshar, where: e.nak < 0 ? `अभिजित, चरण ${e.pada}` : `${T.NAKSHATRAS[e.nak]}, चरण ${e.pada}`, any: /** @type {boolean} */ (e.any), names, ...more };
   };
 
   /** @type {Ring[]} */ const rings = [];
@@ -235,8 +237,8 @@ function naamkaranOf(/** @type {Shape2} */ b, /** @type {number} */ now = Date.n
   if (sameNak && T.GANDMOOL.includes(moon.nak)) cautions.push({ title: "गंडमूल नक्षत्र", text: `${T.NAKSHATRAS[moon.nak]} गंडमूल नक्षत्रों में गिना जाता है। परंपरा में ऐसे जन्म पर सत्ताईसवें दिन, जब वही नक्षत्र लौटता है, मूल शांति का पूजन किया जाता है। यह एक विधि है, चिंता की बात नहीं; अपने कुल पुरोहित से पूछकर करें।` });
   const signName = (/** @type {number} */ s) => T.SIGNS[s - 1];
   const rows = [
-    ["चंद्र राशि", moon.sign ? `${signName(moon.sign)} (स्वामी ${T.PLANETS[T.LORD_OF[moon.sign - 1]]})` : moon.signs.map(signName).join(" या ")],
-    ["नक्षत्र", sameNak ? `${T.NAKSHATRAS[moon.nak]} (स्वामी ${NAK_LORD(moon.nak)})` : moon.naks.map((n) => T.NAKSHATRAS[n]).join(" या ")],
+    ["चंद्र राशि", moon.sign ? `${signName(moon.sign)} (स्वामी ${T.PLANETS[T.LORD_OF[moon.sign - 1]]})` : /** @type {number[]} */ (moon.signs).map(signName).join(" या ")],
+    ["नक्षत्र", sameNak ? `${T.NAKSHATRAS[moon.nak]} (स्वामी ${NAK_LORD(moon.nak)})` : /** @type {number[]} */ (moon.naks).map((n) => T.NAKSHATRAS[n]).join(" या ")],
     ...(x.known ? [["चरण", `${moon.pada}`], ["नामाक्षर", moon.akshar]] : [["संभावित अक्षर", moon.akshar]]),
     ...(sameNak ? [["गण", T.GANA[moon.nak]], ["नाड़ी", T.NADI[moon.nak]], ["योनि", T.YONI[moon.nak]]] : []),
     ...(moon.sign ? [["वर्ण", T.VARNA[(moon.sign - 1) % 4]], ["तत्व", T.TATTVA[(moon.sign - 1) % 4]]] : []),
@@ -249,7 +251,7 @@ function naamkaranOf(/** @type {Shape2} */ b, /** @type {number} */ now = Date.n
     const sound = soundOf(x.idea);
     const all = rings.flatMap((r) => r.syllables.map((/** @type {Shape4} */ s) => ({ ring: r.key, s })));
     const entryOf = (/** @type {string} */ akshar) => CHAKRA.find((e) => e.akshar === akshar) || ABHIJIT.letters.find((e) => e.akshar === akshar);
-    const hit = sound ? all.find(({ s }) => fits(sound, entryOf(s.akshar))) : null;
+    const hit = sound ? all.find(({ s }) => fits(sound, /** @type {Shape} */ (entryOf(s.akshar)))) : null;
     const home = sound && !hit ? CHAKRA.find((e) => fits(sound, e)) : null;
     const fit = x.ideaEn.length ? ank.fitOf(ank.chaldean(x.ideaEn) + extra, mool, bhagya) : null;
     idea = {
@@ -269,7 +271,7 @@ function naamkaranOf(/** @type {Shape2} */ b, /** @type {number} */ now = Date.n
   };
   const total = rings.reduce((a, r) => a + r.syllables.reduce((/** @type {number} */ s, /** @type {Shape4} */ y) => s + y.names.length, 0), 0);
   return {
-    birth: { gender: x.gender, text: `${dateWords(x.ymd)}${x.known ? `, ${clock({ h: hour, m: minute })}${x.sure ? "" : " (अनुमानित)"}` : ", समय ज्ञात नहीं"}, ${x.place.name}`, known: x.known },
+    birth: { gender: x.gender, text: `${dateWords(x.ymd)}${x.known ? `, ${clock(/** @type {Parameters<typeof clock>[0]} */ ({ h: hour, m: minute }))}${x.sure ? "" : " (अनुमानित)"}` : ", समय ज्ञात नहीं"}, ${x.place.name}`, known: x.known },
     moon: { ...moon, signName: moon.sign ? signName(moon.sign) : "", nakName: sameNak ? T.NAKSHATRAS[moon.nak] : "", lon: Math.round(lon * 100) / 100, deg: x.known ? `${Math.floor(lon % 30)}°${two(Math.floor(((lon % 30) % 1) * 60))}′` : "" },
     rows,
     numbers: { mool, moolLord: T.PLANETS[ank.LORD[mool]], bhagya, bhagyaLord: T.PLANETS[ank.LORD[bhagya]], surname: x.surname.join(" "), text: `मूलांक ${mool} (${T.PLANETS[ank.LORD[mool]]}) और भाग्यांक ${bhagya} (${T.PLANETS[ank.LORD[bhagya]]})। हर नाम के आगे उसका नामांक${x.surname.length ? ` (उपनाम ${x.surname.join(" ")} सहित)` : ""} और इन दोनों से उसका मेल दिया है।` },
@@ -295,11 +297,11 @@ module.exports = { naamkaranOf, soundOf, fits, CHAKRA, ABHIJIT, NaamError, whenA
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof wall>>} WallOut */
 /** @typedef {NonNullable<ReturnType<typeof soundOf>>} SoundOfOut */
-/** @typedef {{ akshar: string, nak: number, pada: number, c: string, v: string, any: boolean }} Shape */
+/** @typedef {{ akshar: string, nak: number, pada: number, c?: string, v?: string, any?: boolean }} Shape */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof readBirth>>["place"]>} ReadBirthPlace */
 /** @typedef {{ gender: string, date: string, time?: string, timeKind: string, place: Place | null, surname?: string, idea?: string, ideaEn?: string }} Shape2 */
-/** @typedef {{ name?: string, lat?: number, lon?: number, zone?: string }} Place */
-/** @typedef {{ hi: string, en: string, meaning: string, for: string, sound?: SoundOfOut, total: number, n?: number, lord?: string, compound?: { n: number, kind: string } | null, score?: number, tone?: string }} Shape3 */
+/** @typedef {import("./lens").Place} Place */
+/** @typedef {{ hi: string, en: string, meaning: string, for: string, sound?: SoundOfOut | null, total?: number, n?: number, lord?: string, compound?: { n: number, kind: string } | null, score?: number, tone?: string }} Shape3 */
 /** @typedef {{ akshar: string, where: string, any: boolean, names: Shape3[], span?: string }} Shape4 */
 /** @typedef {{ d: string, date: string, vara: string, nak: string, tithi: string, tara: string, rise: string }} OutRow */
 /** @typedef {{ key: string, title: string, note: string, syllables: Shape4[] }} Ring */

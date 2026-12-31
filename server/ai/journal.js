@@ -79,7 +79,7 @@ function summarize(/** @type {Entry[]} */ entries) {
       if (s === "target" || s === "stop" || s === "expired") {
         out.resolved += 1;
         out[s] += 1;
-        out.sumR += p.outcome.r || 0;
+        out.sumR += /** @type {Outcome} */ (p.outcome).r || 0;
       } else if (s === "not-triggered") out.notTriggered += 1;
       else out.pending += 1;
     }
@@ -88,13 +88,13 @@ function summarize(/** @type {Entry[]} */ entries) {
     out.avgR = r2(out.sumR / out.resolved);
     out.winRatePct = Math.round(((out.target + entriesWon(entries)) / out.resolved) * 100);
   }
-  out.sumR = r2(out.sumR);
+  out.sumR = /** @type {number} */ (r2(out.sumR));
   return out;
 }
 // an expired plan closed in profit counts as a win
 function entriesWon(/** @type {Entry[]} */ entries) {
   let n = 0;
-  for (const e of entries) for (const p of e.plans || []) if (p.checkStatus !== "rejected" && p.outcome && p.outcome.status === "expired" && p.outcome.r > 0) n += 1;
+  for (const e of entries) for (const p of e.plans || []) if (p.checkStatus !== "rejected" && p.outcome && p.outcome.status === "expired" && /** @type {number} */ (p.outcome.r) > 0) n += 1;
   return n;
 }
 
@@ -136,11 +136,11 @@ class Journal {
  * every plan, whoever wrote it, is scored by the same arithmetic on the prices that followed.
  */
 function summarizeByModel(/** @type {AddOut[]} */ entries) {
-  /** @type {Map<string, unknown>} */ const groups = new Map();
+  /** @type {Map<string, AddOut[]>} */ const groups = new Map();
   for (const e of entries) {
     const k = e.model || "unknown";
     if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(e);
+    /** @type {AddOut[]} */ (groups.get(k)).push(e);
   }
   return [...groups]
     .map(([model, list]) => ({ model, provider: list[list.length - 1].provider || (/^claude/.test(model) ? "anthropic" : null), ...summarize(list) }))
@@ -158,7 +158,7 @@ module.exports = { Journal, scorePlan, summarize, summarizeByModel, SWING_MAX_BA
 /** @typedef {{ id?: string, at?: string, symbol?: string, source?: string, horizon?: string, provider?: string, model?: string, servedBy?: string, stance?: string, confidence?: string, summary?: string, evidence?: string[], risks?: string[], changeMind?: string[], skillsUsed?: string[], plans: Plan2[], lessons?: string[], context?: Context, knowledge?: { vote: number | null, cautions: number, notes: Note[] }, usage?: { inputTokens: number, outputTokens: number, cacheReadTokens: number }, learnedAt?: string | null }} Entry */
 /** @typedef {{ horizon?: string, action: string, side?: string | null, entryType?: string, entry?: number | null, stop?: number | null, targets?: number[], target?: number | null, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number, checks?: { name: string, ok: boolean, detail: string }[], checkStatus?: string, notes?: Note[], outcome?: Outcome | null }} Plan2 */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
-/** @typedef {{ status: string, r: number | null, entryAt?: string, exitAt?: string, exitPrice?: number, note?: string, scoredAt?: string }} Outcome */
+/** @typedef {{ status: string, r: number | null, entryAt?: string | number | null, exitAt?: string | number, exitPrice?: number | null, note?: string, scoredAt?: string }} Outcome */
 /** @typedef {{ last: number, atr: number, live: boolean, stale: boolean, phase: string, engineIntraday: string, engineSwing: string }} Context */
 /** @typedef {NonNullable<ReturnType<Journal["add"]>> & { repeated?: boolean }} AddOut */
 /** @typedef {NonNullable<ReturnType<typeof summarize>>} SummarizeOut */

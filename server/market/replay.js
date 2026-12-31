@@ -67,7 +67,7 @@ function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circ
   /** @type {Change[]} */ const changes = [];
   /** @type {Shape[]} */ const trades = [];
   /** @type {Shape | null} */ let open = null; // the one simulated trade in progress
-  let was = null;
+  /** @type {string | null} */ let was = null;
   let high = -Infinity;
   let low = Infinity;
   let volume = 0;
@@ -104,21 +104,21 @@ function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circ
     }
 
     /* 2. what the engine says at this bar's close, knowing only what was known then */
-    const quote = { last: b.c, open: bars[0].o, high, low, prevClose, volume, time: stamp(at) };
+    /** @type {{ last: number, open: number, high: number, low: number, prevClose: number, volume: number, time: string, upperCircuit?: number, lowerCircuit?: number }} */ const quote = { last: b.c, open: bars[0].o, high, low, prevClose, volume, time: stamp(at) };
     if (circuit && num(circuit.upper) && num(circuit.lower)) {
       quote.upperCircuit = circuit.upper;
       quote.lowerCircuit = circuit.lower;
     }
-    const v = buildVerdict({ analysis, candles, quote, intradayBars: bars.slice(0, i + 1), priorBars: prior, inProgress: false, nowMs: at });
+    const v = buildVerdict(/** @type {Parameters<typeof buildVerdict>[0]} */ (/** @type {unknown} */ ({ analysis, candles, quote, intradayBars: bars.slice(0, i + 1), priorBars: prior, inProgress: false, nowMs: at })));
     const call = v.available && v.day && v.day.available ? v.day : null;
-    const state = call ? call.state : "closed";
-    steps.push({ t: closedAt, state, score: call ? call.score : null, price: r2(b.c) });
+    const state = call ? /** @type {string} */ (call.state) : "closed";
+    steps.push({ t: closedAt, state, score: call ? /** @type {number | null} */ (call.score) : null, price: r2(b.c) });
     if (was !== null && was !== state) changes.push({ t: closedAt, from: LABEL[was], to: LABEL[state], price: r2(b.c) });
     const fresh = (state === "long" || state === "short") && was !== state;
     was = state;
 
     /* 3. a fresh "in play" call starts a trade; the opposite call closes the one that is open */
-    if (fresh && call.plan) {
+    if (fresh && call && call.plan) {
       if (open && open.side !== state) finish(open, closedAt, b.c, "flip");
       const risk = Math.abs(b.c - call.plan.stop);
       if (!open && risk > 0) {
@@ -132,9 +132,9 @@ function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circ
           risk,
           riskPerShare: r2(risk),
           riskPct: r2((risk / b.c) * 100),
-          score: call.score,
-          withDaily: call.withDaily,
-          phase: call.session.phase,
+          score: /** @type {number} */ (call.score),
+          withDaily: /** @type {string} */ (call.withDaily),
+          phase: /** @type {{ phase: string }} */ (call.session).phase,
           costR: r2(((costPct / 100) * b.c) / risk),
           exitAt: null,
           exit: null,
@@ -149,10 +149,10 @@ function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circ
   }
   // the bars ran out with a trade still open (the session is not over): mark it at the last price
   const lastBar = bars[bars.length - 1];
-  if (open) finish(open, clock(barStart(lastBar.t) + STEP_MS), lastBar.c, "open");
+  if (open) finish(open, clock(Number(barStart(lastBar.t)) + STEP_MS), lastBar.c, "open");
 
   const done = trades.filter((t) => t.why !== "open");
-  const total = (/** @type {string} */ k) => r2(done.reduce((s, t) => s + t[k], 0));
+  const total = (/** @type {string} */ k) => r2(done.reduce((s, t) => s + /** @type {Record<string, number>} */ (/** @type {unknown} */ (t))[k], 0));
   const count = (/** @type {string} */ why) => trades.filter((t) => t.why === why).length;
   const summary = {
     calls: trades.length,
@@ -162,13 +162,13 @@ function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circ
     squareOff: count("square-off"),
     flip: count("flip"),
     open: count("open"),
-    wins: done.filter((t) => t.netR > 0).length,
-    losses: done.filter((t) => t.netR < 0).length,
+    wins: done.filter((t) => Number(t.netR) > 0).length,
+    losses: done.filter((t) => Number(t.netR) < 0).length,
     grossR: total("r"),
     costR: total("costR"),
     netR: total("netR"),
-    bestR: done.length ? Math.max(...done.map((t) => t.netR)) : null,
-    worstR: done.length ? Math.min(...done.map((t) => t.netR)) : null,
+    bestR: done.length ? Math.max(...done.map((t) => /** @type {number} */ (t.netR))) : null,
+    worstR: done.length ? Math.min(...done.map((t) => /** @type {number} */ (t.netR))) : null,
     callChanges: changes.length,
   };
 
@@ -197,7 +197,7 @@ function* run(/** @type {RunArgs} */ { analysis, candles, bars, prior = [], circ
     closeVsVwapPct: r2(pct(closePx, vwap)),
     orHigh: r2(orHigh),
     orLow: r2(orLow),
-    closedVsOpeningRange: !num(orHigh) ? null : closePx > orHigh ? "above" : closePx < orLow ? "below" : "inside",
+    closedVsOpeningRange: !num(orHigh) ? null : closePx > orHigh ? "above" : closePx < Number(orLow) ? "below" : "inside",
     volume,
   };
 
@@ -248,14 +248,14 @@ async function replayDayAsync(/** @type {Args} */ args, /** @type {{ every?: num
 function combine(/** @type {Row[]} */ rows) {
   const ok = rows.filter((r) => r.available);
   const all = ok.flatMap((r) => r.trades.filter((t) => t.why !== "open").map((t) => ({ symbol: r.symbol, ...t })));
-  all.sort((a, b) => (a.exitAt < b.exitAt ? -1 : a.exitAt > b.exitAt ? 1 : a.symbol < b.symbol ? -1 : 1));
+  all.sort((a, b) => (/** @type {string} */ (a.exitAt) < /** @type {string} */ (b.exitAt) ? -1 : /** @type {string} */ (a.exitAt) > /** @type {string} */ (b.exitAt) ? 1 : a.symbol < b.symbol ? -1 : 1));
   let run = 0;
   const curve = all.map((t) => {
-    run += t.netR;
+    run += Number(t.netR);
     return { t: t.exitAt, symbol: t.symbol, side: t.side, why: t.why, netR: t.netR, total: r2(run) };
   });
-  const sum = (/** @type {string} */ k) => r2(ok.reduce((s, r) => s + (r.summary[k] || 0), 0));
-  const totals = {
+  const sum = (/** @type {string} */ k) => r2(ok.reduce((s, r) => s + (/** @type {Record<string, number>} */ (r.summary)[k] || 0), 0));
+  /** @type {Totals} */ const totals = {
     stocks: ok.length,
     calls: sum("calls"),
     finished: sum("finished"),
@@ -300,11 +300,12 @@ module.exports = { lastBarIn, replayDay, replayDayAsync, combine, defaultCostPct
 /** @typedef {{ name: string, detail: string, date: string, barsAgo: number }} BearishRow */
 /** @typedef {{ t: string[], o: number[], h: number[], l: number[], c: number[], v: number[], ema20: number[], ema50: number[], ema200: number[], bbUpper: number[], bbLower: number[], supertrend: number[], supertrendDir: number[], rsi: number[], macdHist: number[], markers: { t: string, id: string, name: string }[] }} Chart */
 /** @typedef {{ analysis: Analysis | null, candles: DayBar[], bars: DayBar[], prior?: DayBar[], circuit?: { upper: number, lower: number } | null, costPct?: number }} RunArgs */
-/** @typedef {{ side: string, at: string, entry: number, stop: number, target: number, risk: number, riskPerShare: number, riskPct: number, score: number, withDaily: string, phase: string, costR: number, exitAt: string | null, exit: number | null, why: string | null, r: number | null, netR: number | null }} Shape */
+/** @typedef {{ side: string, at: string, entry: number, stop: number, target: number | null, risk: number, riskPerShare: number, riskPct: number, score: number, withDaily: string, phase: string, costR: number, exitAt: string | null, exit: number | null, why: string | null, r: number | null, netR: number | null }} Shape */
 /** @typedef {{ analysis: Analysis | null, candles: DayBar[], bars: DayBar[], prior?: DayBar[], costPct?: number, circuit?: { upper: number, lower: number } | null }} Args */
-/** @typedef {{ symbol: string, source?: string, stale?: boolean, today?: boolean, available: boolean, date?: string, costPct?: number, day?: ReplayDayAsyncDay, steps?: ReplayDayAsyncStep[], changes?: Change[], trades: unknown[], summary: ReplayDayAsyncSummary, reason?: string }} Row */
+/** @typedef {{ symbol: string, source?: string, stale?: boolean, today?: boolean, available: boolean, date?: string, costPct?: number, day?: ReplayDayAsyncDay, steps?: ReplayDayAsyncStep[], changes?: Change[], trades: Shape[], summary: ReplayDayAsyncSummary, reason?: string }} Row */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof replayDayAsync>>>["day"]>} ReplayDayAsyncDay */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof replayDayAsync>>>["steps"]>[number]} ReplayDayAsyncStep */
 /** @typedef {{ t: string, from: string, to: string, price: number }} Change */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<typeof replayDayAsync>>>["summary"]>} ReplayDayAsyncSummary */
 /** @typedef {{ t: string, state: string, score: number | null, price: number }} Step */
+/** @typedef {Record<"calls" | "finished" | "target" | "stop" | "squareOff" | "flip" | "open" | "wins" | "losses" | "grossR" | "costR" | "netR", number | null> & { stocks: number, deepestDipR?: number | null }} Totals */

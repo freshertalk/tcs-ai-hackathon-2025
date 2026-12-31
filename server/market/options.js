@@ -43,7 +43,7 @@ function impliedVol(/** @type {string} */ type, /** @type {number} */ price, /**
   if (price <= intrinsic + 0.01) return null;
   let lo = 0.005;
   let hi = 4;
-  const at = (/** @type {number} */ s) => black76(type, F, K, T, s, r).price;
+  const at = (/** @type {number} */ s) => /** @type {NonNullable<ReturnType<typeof black76>>} */ (black76(type, F, K, T, s, r)).price;
   if (at(hi) < price) return null;
   for (let i = 0; i < 70; i += 1) {
     const mid = (lo + hi) / 2;
@@ -78,7 +78,7 @@ const buildup = (/** @type {number | null} */ dPrice, /** @type {number | null} 
  * @returns {BuildOptionChainResult}
  */
 function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = null, expiry, now, lot = 1, rows = [], dayAtrPct = null, prevOiAt = null }) {
-  if (!(spot > 0) || !rows.length) return { available: false, reason: "No option prices to read." };
+  if (!(spot > 0) || !rows.length) return /** @type {BuildOptionChainResult} */ ({ available: false, reason: "No option prices to read." });
   const F = future && future.last > 0 ? future.last : spot;
   const T = yearsTo(expiry, now);
   const daysToExpiry = Math.max(0, Math.round(((Date.parse(`${expiry}T15:30:00+05:30`) - now) / 86400000) * 10) / 10);
@@ -86,7 +86,7 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
   const atm = strikes.reduce((b, k) => (Math.abs(k - spot) < Math.abs(b - spot) ? k : b), strikes[0]);
   const hasPrev = rows.some((r) => (r.ce && num(r.ce.prevOi)) || (r.pe && num(r.pe.prevOi)));
 
-  const side = (/** @type {string} */ type, /** @type {number} */ k, /** @type {Future} */ q) => {
+  const side = (/** @type {string} */ type, /** @type {number} */ k, /** @type {Leg | null} */ q) => {
     if (!q) return null;
     const last = num(q.last) && q.last > 0 ? q.last : null;
     const iv = last ? impliedVol(type, last, F, k, T) : null;
@@ -100,7 +100,7 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
     .sort((a, b) => a.strike - b.strike)
     .map((r) => ({ strike: r.strike, ce: side("CE", r.strike, r.ce), pe: side("PE", r.strike, r.pe), atm: r.strike === atm }));
 
-  const sum = (/** @type {(r: Shape) => number} */ f) => table.reduce((s, r) => s + (f(r) || 0), 0);
+  const sum = (/** @type {(r: Shape) => number | null | undefined} */ f) => table.reduce((s, r) => s + (f(r) || 0), 0);
   const ceOi = sum((r) => r.ce && r.ce.oi);
   const peOi = sum((r) => r.pe && r.pe.oi);
   const ceVol = sum((r) => r.ce && r.ce.volume);
@@ -123,12 +123,12 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
     }
   }
 
-  const top = (/** @type {string} */ pick, /** @type {number} */ n = 3) =>
+  const top = (/** @type {"ce" | "pe"} */ pick, /** @type {number} */ n = 3) =>
     table
-      .filter((r) => r[pick] && r[pick].oi > 0)
-      .sort((a, b) => b[pick].oi - a[pick].oi)
+      .filter((r) => r[pick] && /** @type {number} */ (/** @type {Ce} */ (r[pick]).oi) > 0)
+      .sort((a, b) => /** @type {number} */ (/** @type {Ce} */ (b[pick]).oi) - /** @type {number} */ (/** @type {Ce} */ (a[pick]).oi))
       .slice(0, n)
-      .map((r) => ({ strike: r.strike, oi: r[pick].oi, oiChange: r[pick].oiChange }));
+      .map((r) => ({ strike: r.strike, oi: /** @type {number} */ (/** @type {Ce} */ (r[pick]).oi), oiChange: /** @type {Ce} */ (r[pick]).oiChange }));
   const callWalls = top("ce");
   const putWalls = top("pe");
   const resistance = callWalls.find((w) => w.strike >= spot) || callWalls[0] || null;
@@ -136,22 +136,22 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
 
   const atmRow = table.find((r) => r.atm);
   const straddle = atmRow && atmRow.ce && atmRow.pe && atmRow.ce.last && atmRow.pe.last ? r2(atmRow.ce.last + atmRow.pe.last) : null;
-  const atmIv = atmRow ? (num(atmRow.ce && atmRow.ce.iv) && num(atmRow.pe && atmRow.pe.iv) ? r1((atmRow.ce.iv + atmRow.pe.iv) / 2) : (atmRow.ce && atmRow.ce.iv) || (atmRow.pe && atmRow.pe.iv) || null) : null;
+  const atmIv = atmRow ? (num(atmRow.ce && atmRow.ce.iv) && num(atmRow.pe && atmRow.pe.iv) ? r1((/** @type {number} */ (/** @type {Ce} */ (atmRow.ce).iv) + /** @type {number} */ (/** @type {Ce} */ (atmRow.pe).iv)) / 2) : (atmRow.ce && atmRow.ce.iv) || (atmRow.pe && atmRow.pe.iv) || null) : null;
   const dayMove = num(atmIv) ? r2((atmIv / 100) * spot * Math.sqrt(1 / 252)) : null;
   // skew: puts about 4% below against calls about 4% above
-  const near = (/** @type {number} */ target, /** @type {string} */ pick) => table.filter((r) => r[pick] && num(r[pick].iv)).sort((a, b) => Math.abs(a.strike - target) - Math.abs(b.strike - target))[0];
+  const near = (/** @type {number} */ target, /** @type {"ce" | "pe"} */ pick) => table.filter((r) => r[pick] && num(/** @type {Ce} */ (r[pick]).iv)).sort((a, b) => Math.abs(a.strike - target) - Math.abs(b.strike - target))[0];
   const pOtm = near(spot * 0.96, "pe");
   const cOtm = near(spot * 1.04, "ce");
-  const skew = pOtm && cOtm ? r1(pOtm.pe.iv - cOtm.ce.iv) : null;
+  const skew = pOtm && cOtm ? r1(/** @type {number} */ (/** @type {Ce} */ (pOtm.pe).iv) - /** @type {number} */ (/** @type {Ce} */ (cOtm.ce).iv)) : null;
 
   // fresh writing near the money (ATM ± 4 strikes)
   const i0 = strikes.indexOf(atm);
   const band = new Set(strikes.slice(Math.max(0, i0 - 4), i0 + 5));
-  const added = (/** @type {string} */ pick) => (hasPrev ? table.filter((r) => band.has(r.strike) && r[pick] && num(r[pick].oiChange)).reduce((s, r) => s + r[pick].oiChange, 0) : null);
+  const added = (/** @type {"ce" | "pe"} */ pick) => (hasPrev ? table.filter((r) => band.has(r.strike) && r[pick] && num(/** @type {Ce} */ (r[pick]).oiChange)).reduce((s, r) => s + /** @type {number} */ (/** @type {Ce} */ (r[pick]).oiChange), 0) : null);
   const ceAdd = added("ce");
   const peAdd = added("pe");
 
-  const fut = future && future.last > 0 ? { last: r2(future.last), changePct: num(future.prevClose) && future.prevClose > 0 ? r2(((future.last - future.prevClose) / future.prevClose) * 100) : null, oi: num(future.oi) ? future.oi : null, oiChange: num(future.oi) && num(future.prevOi) ? future.oi - future.prevOi : null } : null;
+  const fut = /** @type {Future2 | null} */ (future && future.last > 0 ? { last: r2(future.last), changePct: num(future.prevClose) && future.prevClose > 0 ? r2(((future.last - future.prevClose) / future.prevClose) * 100) : null, oi: num(future.oi) ? future.oi : null, oiChange: num(future.oi) && num(future.prevOi) ? future.oi - future.prevOi : null } : null);
   if (fut) fut.buildup = buildup(fut.changePct, fut.oiChange);
   const basis = fut ? r2(fut.last - spot) : null;
 
@@ -170,8 +170,8 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
     add("writing", "Fresh writing near the money", 1.5, (peAdd - ceAdd) / tot, `since the last session: put OI ${peAdd >= 0 ? "+" : ""}${Math.round(peAdd).toLocaleString("en-IN")}, call OI ${ceAdd >= 0 ? "+" : ""}${Math.round(ceAdd).toLocaleString("en-IN")} around the money — ${peAdd > ceAdd ? "put writers adding (supportive)" : "call writers adding (capping)"}`);
   }
   if (fut && fut.buildup) {
-    const v = { "long build-up": 0.8, "short covering": 0.4, "long unwinding": -0.4, "short build-up": -0.8 }[fut.buildup];
-    add("futures", "Futures build-up", 1.2, v, `futures ${fut.changePct >= 0 ? "+" : ""}${fut.changePct}% with OI ${fut.oiChange >= 0 ? "up" : "down"}: ${fut.buildup}`);
+    const v = { "long build-up": 0.8, "short covering": 0.4, "long unwinding": -0.4, "short build-up": -0.8 }[/** @type {"long build-up"} */ (fut.buildup)];
+    add("futures", "Futures build-up", 1.2, v, `futures ${/** @type {number} */ (fut.changePct) >= 0 ? "+" : ""}${fut.changePct}% with OI ${/** @type {number} */ (fut.oiChange) >= 0 ? "up" : "down"}: ${fut.buildup}`);
   }
   if (resistance && support && resistance.strike > support.strike) {
     const room = (resistance.strike - spot) / (resistance.strike - support.strike); // 1 = at support, 0 = at the call wall
@@ -225,12 +225,13 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
 module.exports = { buildOptionChain, impliedVol, black76, yearsTo, buildup };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ last: number, prevClose: number | null, oi: number, prevOi: number | null, volume?: number }} Future */
-/** @typedef {{ spot: number, future?: Future | null, expiry: string, now: number, lot?: number, rows?: { strike: number, ce: Future, pe: Future }[], dayAtrPct?: null, prevOiAt?: null }} BuildOptionChainArgs */
-/** @typedef {{ strike: number, ce: Ce, pe: Ce, atm: boolean }} Shape */
-/** @typedef {{ last: number | null, change: number | null, oi: number, oiChange: number | null, volume: number, iv: number | null, delta: number | null, buildup: string | null }} Ce */
+/** @typedef {{ last: number, prevClose?: number | null, oi: number | null, prevOi: number | null, volume?: number | null }} Future */
+/** @typedef {{ spot: number, future?: Future | null, expiry: string, now: number, lot?: number, rows?: { strike: number, ce: Leg | null, pe: Leg | null }[], dayAtrPct?: number | null, prevOiAt?: string | null }} BuildOptionChainArgs */
+/** @typedef {{ strike: number, ce: Ce | null, pe: Ce | null, atm: boolean }} Shape */
+/** @typedef {{ last: number | null, change: number | null, oi: number | null, oiChange: number | null, volume: number | null, iv: number | null, delta: number | null, buildup: string | null }} Ce */
 /** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape2 */
-/** @typedef {{ available: boolean, expiry: string, daysToExpiry: number, spot: number, future: Future2 | null, basis: number | null, lot: number, atm: number, pcr: number, pcrVol: number, maxPain: number, callWalls: ({ strike: number, oi: number, oiChange: number | null })[], putWalls: ({ strike: number, oi: number, oiChange: number | null })[], resistance: { strike: number, oi: number, oiChange: number | null }, support: { strike: number, oi: number, oiChange: number | null }, nearResistance: boolean, nearSupport: boolean, straddle: number | null, expectedMove: ExpectedMove, atmIv: number | null, skew: number | null, freshWriting: { ce: number | null, pe: number | null }, oiChangeSince: null, bias: Bias, rows: Shape[], rule: string, reason?: undefined }} BuildOptionChainResult */
-/** @typedef {{ last: number, changePct: number, oi: number, oiChange: number | null, buildup: string | null }} Future2 */
+/** @typedef {{ available: boolean, expiry: string, daysToExpiry: number, spot: number, future: Future2 | null, basis: number | null, lot: number, atm: number, pcr: number | null, pcrVol: number | null, maxPain: number | null, callWalls: ({ strike: number, oi: number, oiChange: number | null })[], putWalls: ({ strike: number, oi: number, oiChange: number | null })[], resistance: { strike: number, oi: number, oiChange: number | null }, support: { strike: number, oi: number, oiChange: number | null }, nearResistance: boolean, nearSupport: boolean, straddle: number | null, expectedMove: ExpectedMove, atmIv: number | null, skew: number | null, freshWriting: { ce: number | null, pe: number | null }, oiChangeSince: string | null, bias: Bias, rows: Shape[], rule: string, reason?: string }} BuildOptionChainResult */
+/** @typedef {{ last: number, changePct: number | null, oi: number, oiChange: number | null, buildup: string | null }} Future2 */
 /** @typedef {{ toExpiry: number | null, low: number | null, high: number | null, day: number | null }} ExpectedMove */
 /** @typedef {{ score: number, label: string, votes: Shape2[], cautions: string[] }} Bias */
+/** @typedef {{ last?: number | null, oi?: number | null, volume?: number | null, prevClose?: number | null, prevOi?: number | null }} Leg */

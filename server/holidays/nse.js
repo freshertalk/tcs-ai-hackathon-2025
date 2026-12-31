@@ -81,6 +81,7 @@ const byYear = (/** @type {ReadSegmentRow[]} */ entries) => {
  * Returns { years: { "2026": [entry…] }, segment: "CM", derivatives: { same: boolean, onlyEquity: [date], onlyDerivatives: [date] } | null }
  */
 function parseNseHolidayMaster(/** @type {string} */ input, /** @type {{ segment?: string }} */ { segment = "CM" } = {}) {
+  /** @type {any} the answer of NSE, checked below */
   let data = input;
   if (typeof input === "string") {
     const text = input.trim();

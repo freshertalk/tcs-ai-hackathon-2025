@@ -22,15 +22,15 @@ const empty = () => ({
   nasdaq: {
     sourceName: "Nasdaq Trader",
     sourceUrl: NASDAQ_URL,
-    years: {}, // "2026" -> { entries, fetchedAt, changedAt }
-    lastAttemptAt: null,
-    lastSuccessAt: null,
+    years: /** @type {Record<string, Year>} */ ({}), // "2026" -> { entries, fetchedAt, changedAt }
+    lastAttemptAt: /** @type {string | null} */ (null),
+    lastSuccessAt: /** @type {string | null} */ (null),
     lastError: "",
   },
 });
 
 class HolidayService {
-  constructor(/** @type {{ dir: string, fetchImpl?: () => Promise<void>, now?: () => number, log?: Log }} */ { dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console } = {}) {
+  constructor(/** @type {{ dir: string, fetchImpl?: typeof fetch, now?: () => number, log?: Log }} */ { dir, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console } = /** @type {{ dir: string }} */ ({})) {
     this.file = path.join(dir, "holidays.json");
     this.fetch = fetchImpl;
     this.now = now;
@@ -161,3 +161,4 @@ module.exports = { HolidayService };
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("./nasdaq").ParseNasdaqTraderEntry} ParseNasdaqTraderEntry */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["nasdaq"]>} EmptyNasdaq */
+/** @typedef {{ entries: ParseNasdaqTraderEntry[], fetchedAt: string, changedAt: string }} Year */

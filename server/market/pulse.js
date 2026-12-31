@@ -67,8 +67,8 @@ function buildPulse(/** @type {{ day: Day, bars5?: Bar[], fast?: Fast | null, fl
   const closeAt = (/** @type {number} */ n) => (k - n >= 0 ? bars5[k - n].c : null);
   const m15 = num(m.m15Pct) ? m.m15Pct : pct(last, closeAt(3));
   const m30 = num(m.m30Pct) ? m.m30Pct : pct(last, closeAt(6));
-  const move15 = num(closeAt(3)) ? last - closeAt(3) : null;
-  const move30 = num(closeAt(6)) ? last - closeAt(6) : null;
+  const move15 = num(closeAt(3)) ? last - Number(closeAt(3)) : null;
+  const move30 = num(closeAt(6)) ? last - Number(closeAt(6)) : null;
 
   /* 1. the desk's own live call (every factor it already weighs) */
   const eng = num(day.score) ? clamp(day.score / 100, -1, 1) * (day.state === "wait" || day.state === "no-trade" ? 0.5 : 1) : 0;
@@ -200,10 +200,10 @@ function buildPulse(/** @type {{ day: Day, bars5?: Bar[], fast?: Fast | null, fl
   // short 0.5% above the lower circuit came with both targets below it (no trade can happen there, and a lock traps the short).
   const upRoom = circuit && num(circuit.upper) && circuit.upper > 0 ? pct(circuit.upper, last) : null;
   const downRoom = circuit && num(circuit.lower) && circuit.lower > 0 ? pct(last, circuit.lower) : null;
-  if (upRoom !== null && upRoom <= 0.15) gates.push(`Price is at its upper circuit (₹${r2(circuit.upper)}): there are no sellers to buy from, and a short cannot be covered while it stays locked.`);
-  else if (downRoom !== null && downRoom <= 0.15) gates.push(`Price is at its lower circuit (₹${r2(circuit.lower)}): there are no buyers to sell to, and a long cannot exit while it stays locked.`);
-  else if (side > 0 && upRoom !== null && upRoom < 1.5) gates.push(`Only ${upRoom.toFixed(2)}% of room to the upper circuit (₹${r2(circuit.upper)}): the reward of a long is capped.`);
-  else if (side < 0 && downRoom !== null && downRoom < 1.5) gates.push(`Only ${downRoom.toFixed(2)}% above the lower circuit (₹${r2(circuit.lower)}): the reward of a short is capped and a lock would trap it.`);
+  if (upRoom !== null && upRoom <= 0.15) gates.push(`Price is at its upper circuit (₹${r2(/** @type {{ upper: number, lower: number }} */ (circuit).upper)}): there are no sellers to buy from, and a short cannot be covered while it stays locked.`);
+  else if (downRoom !== null && downRoom <= 0.15) gates.push(`Price is at its lower circuit (₹${r2(/** @type {{ upper: number, lower: number }} */ (circuit).lower)}): there are no buyers to sell to, and a long cannot exit while it stays locked.`);
+  else if (side > 0 && upRoom !== null && upRoom < 1.5) gates.push(`Only ${upRoom.toFixed(2)}% of room to the upper circuit (₹${r2(/** @type {{ upper: number, lower: number }} */ (circuit).upper)}): the reward of a long is capped.`);
+  else if (side < 0 && downRoom !== null && downRoom < 1.5) gates.push(`Only ${downRoom.toFixed(2)}% above the lower circuit (₹${r2(/** @type {{ upper: number, lower: number }} */ (circuit).lower)}): the reward of a short is capped and a lock would trap it.`);
   if (num(m.quoteAgeSec) && m.quoteAgeSec > 90) gates.push(`The last quote is ${m.quoteAgeSec} seconds old.`);
   if (againstW > 0 && againstW >= agreeW * 0.8 && agreeW > 0) gates.push("The evidence is split: nearly as much weight points the other way.");
 
@@ -234,10 +234,10 @@ function buildPulse(/** @type {{ day: Day, bars5?: Bar[], fast?: Fast | null, fl
     dist = clamp(dist, Math.max(minStop, 1.2 * a5), maxStop);
     stop = long ? last - dist : last + dist;
     // the one rule for stops and targets (market/planner.js, 30 Dec 2026): it may move the stop out, and says whether a strong run still pays
-    const rule = PLAN.planOf({ side: sideName, entry: last, stop, atr: dailyAtr, min: Math.max(PLAN.NEXT, minNow), reach: num(day.reach) ? day.reach : null });
+    const rule = /** @type {NonNullable<ReturnType<typeof PLAN.planOf>>} */ (PLAN.planOf({ side: sideName, entry: last, stop, atr: dailyAtr, min: Math.max(PLAN.NEXT, minNow), reach: num(day.reach) ? day.reach : null }));
     dist = rule.risk;
     stop = rule.stop;
-    const [t1, t2] = rule.targets;
+    const [t1, t2] = /** @type {number[]} */ (rule.targets);
     // a target beyond the day's price band cannot trade: it is left out, and the plan says so
     const reach = (/** @type {number} */ t) => (long ? !(circuit && num(circuit.upper)) || t <= circuit.upper * 0.998 : !(circuit && num(circuit.lower)) || t >= circuit.lower * 1.002);
     const targets = [t1, t2].filter(reach).map(onTick);
@@ -246,16 +246,16 @@ function buildPulse(/** @type {{ day: Day, bars5?: Bar[], fast?: Fast | null, fl
       side: sideName,
       entry: onTick(last),
       stop: onTick(stop),
-      targets,
-      clipped: targets.length < 2 ? `${targets.length ? "The second target is" : "Both targets are"} beyond the ${long ? "upper" : "lower"} circuit (₹${r2(long ? circuit.upper : circuit.lower)}) and ${targets.length ? "was" : "were"} left out.` : "",
+      targets: /** @type {number[]} */ (targets),
+      clipped: targets.length < 2 ? `${targets.length ? "The second target is" : "Both targets are"} beyond the ${long ? "upper" : "lower"} circuit (₹${r2(long ? /** @type {{ upper: number, lower: number }} */ (circuit).upper : /** @type {{ upper: number, lower: number }} */ (circuit).lower)}) and ${targets.length ? "was" : "were"} left out.` : "",
       riskPerShare: r2(dist),
       riskPct: r2((dist / last) * 100),
       rewardToRisk: rule.rr,
       worth: rule.ok,
-      no: PLAN.whyNot(rule),
-      basis: `stop beyond the last four bars' ${long ? "low" : "high"}${(long ? swingLow : swingHigh) ? " and the 1-minute swing" : ""}, never inside a third of a normal day's range; targets where a strong run from here ends (about one day in seven gets to the first)${rule.ok ? "" : `. ${PLAN.whyNot(rule)}`}`,
+      no: PLAN.whyNot(/** @type {Parameters<typeof PLAN.whyNot>[0]} */ (/** @type {unknown} */ (rule))),
+      basis: `stop beyond the last four bars' ${long ? "low" : "high"}${(long ? swingLow : swingHigh) ? " and the 1-minute swing" : ""}, never inside a third of a normal day's range; targets where a strong run from here ends (about one day in seven gets to the first)${rule.ok ? "" : `. ${PLAN.whyNot(/** @type {Parameters<typeof PLAN.whyNot>[0]} */ (/** @type {unknown} */ (rule)))}`}`,
       matchesEngine: Boolean(engineSide),
-      engine: engineSide ? { entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((t) => t.price) } : null,
+      engine: engineSide ? { entry: /** @type {EnginePlan} */ (day.plan).entry, stop: /** @type {EnginePlan} */ (day.plan).stop, targets: /** @type {EnginePlan} */ (day.plan).targets.map((t) => t.price) } : null,
     };
   }
 
@@ -265,7 +265,7 @@ function buildPulse(/** @type {{ day: Day, bars5?: Bar[], fast?: Fast | null, fl
   }
 
   /* -------------------------------------------------- the trader's own position and margin (read only) */
-  let you = null;
+  /** @type {You | null} */ let you = null;
   if (account) {
     const pos = account.position;
     const funds = account.funds;
@@ -294,7 +294,7 @@ function buildPulse(/** @type {{ day: Day, bars5?: Bar[], fast?: Fast | null, fl
       const riskRs = (cash * riskPct) / 100;
       const byRisk = Math.floor(riskRs / plan.riskPerShare);
       const byCash = Math.floor(cash / last);
-      you.sizing = { riskPct, riskRs: r2(riskRs), qtyByRisk: byRisk, qtyByCash: byCash, qty: Math.max(0, Math.min(byRisk, byCash)), note: "Cash only (no leverage assumed). The order ticket's margin check has the final say." };
+      /** @type {You} */ (you).sizing = { riskPct, riskRs: r2(riskRs), qtyByRisk: byRisk, qtyByCash: byCash, qty: Math.max(0, Math.min(byRisk, byCash)), note: "Cash only (no leverage assumed). The order ticket's margin check has the final say." };
     }
   }
 
@@ -337,16 +337,17 @@ module.exports = { buildPulse, atr5, W };
 /** @typedef {import("../ai/stockdesk").ObjOut} ObjOut */
 /** @typedef {import("./scan").PlanOut} PlanOut */
 /** @typedef {{ t: string, o: number, h: number, l: number, c: number, v: number, w: number }} Bar */
-/** @typedef {{ available: boolean, session?: Session, state?: string, headline?: string, score?: number, plan: PlanOut | ObjOut | null, fast?: Fast, movement: Movement, reason?: string }} Day */
+/** @typedef {{ available: boolean, session?: Session, state?: string, headline?: string, score?: number, plan: EnginePlan | null, reach?: number | null, symbol?: string, fast?: Fast, movement: Movement, reason?: string }} Day */
 /** @typedef {{ ist: string, phase: string, label: string, open: boolean, entries: boolean, minutesToCutoff: number, minutesToSquareOff: number }} Session */
 /** @typedef {{ available: boolean, trend: string, structure: string, swingLow: number | null, swingHigh: number | null }} Fast */
 /** @typedef {{ last: number, vwap: number, vsVwapPct: number, m15Pct: number, m30Pct: number, rsi5: number, atr: number, orHigh: number, orLow: number, volumePace: number, quoteAgeSec: number, lastBarAt: string }} Movement */
-/** @typedef {{ available: boolean, bid: number, ask: number, spread: number, spreadTicks: number, pressure: number, label: string }} Flow */
+/** @typedef {{ available: boolean, bid: number, ask: number, spread: number, spreadTicks: number, pressure: number, label: string, delta300?: number | null }} Flow */
 /** @typedef {{ position: { quantity: number, average: number, product: string } | null, funds: { available: number } }} Account */
 /** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Shape */
-/** @typedef {{ side: string, entry: number, stop: number, targets: number[], clipped: string, riskPerShare: number, riskPct: number, rewardToRisk: number, worth: boolean, no: string, basis: string, matchesEngine: boolean, engine: null }} Plan */
-/** @typedef {{ available: boolean, symbol?: string | null, at?: string, last?: number, call?: string, lean?: string, score?: number, confidence?: number, agreement?: number, headline?: string, gates?: string[], components?: Shape[], window?: Window, plans?: { long: Plan, short: Plan }, you?: You | null, patterns?: { name: string, bias: string, note: string }[], stats?: Stats, rule?: string, reason?: string }} BuildPulseResult */
+/** @typedef {{ side: string, entry: number, stop: number, targets: number[], clipped: string, riskPerShare: number, riskPct: number, rewardToRisk: number, worth: boolean, no: string, basis: string, matchesEngine: boolean, engine: { entry: number, stop: number, targets: number[] } | null }} Plan */
+/** @typedef {{ available: boolean, symbol?: string | null, at?: string | null, last?: number | null, call?: string, lean?: string, score?: number, confidence?: number, agreement?: number, headline?: string, gates?: string[], components?: Shape[], window?: Window, plans?: Record<string, Plan>, you?: You | null, patterns?: { name: string, bias: string, at: string }[], stats?: Stats, rule?: string, reason?: string }} BuildPulseResult */
 /** @typedef {{ minutes: number, typicalMove: number, low: number, high: number, basis: string }} Window */
-/** @typedef {{ hasPosition: boolean, cash: number, side?: string, quantity?: number, average?: number, pnl?: number, product?: string, advice?: string, why?: string, sizing: Sizing }} You */
+/** @typedef {{ hasPosition: boolean, cash: number | null, side?: string, quantity?: number, average?: number, pnl?: number, product?: string | null, advice?: string, why?: string, sizing?: Sizing }} You */
 /** @typedef {{ riskPct: number, riskRs: number, qtyByRisk: number, qtyByCash: number, qty: number, note: string }} Sizing */
-/** @typedef {{ dailyAtr: number, atr5: number, m15Pct: number, m30Pct: number, rsi5: number, volumeSurge: number, vsVwapPct: number }} Stats */
+/** @typedef {{ dailyAtr: number | null, atr5: number | null, m15Pct: number | null, m30Pct: number | null, rsi5: number | null, volumeSurge: number | null, vsVwapPct: number | null }} Stats */
+/** @typedef {{ side: string, entry: number, stop: number, targets: { price: number }[] }} EnginePlan  the plan of the stock's engine, as far as it is read here */

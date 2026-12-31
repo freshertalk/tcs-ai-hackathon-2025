@@ -28,7 +28,7 @@ class KiteMock extends BrokerSim {
   }
 
   /** A stock, with its intraday leverage (null: not on Zerodha's intraday list). */
-  stock(/** @type {string} */ symbol, /** @type {number} */ last, /** @type {{ leverage?: number | null, tick?: number, name?: string, upper: unknown, lower: unknown }} */ { leverage = 5, tick = 0.05, name = symbol, upper, lower } = {}) {
+  stock(/** @type {string} */ symbol, /** @type {number} */ last, /** @type {{ leverage?: number | null, tick?: number, name?: string, upper?: number, lower?: number }} */ { leverage = 5, tick = 0.05, name = symbol, upper, lower } = {}) {
     this.instrument("NSE", symbol, { last, close: last, tick, name, ...(upper ? { upper } : {}), ...(lower ? { lower } : {}) });
     if (leverage) this.mis.set(symbol, leverage);
     else this.mis.delete(symbol);
@@ -49,17 +49,18 @@ class KiteMock extends BrokerSim {
     return r2(used);
   }
 
-  /** @param {string} variety @param {Form} form @param {{ by: string }} [meta] */
+  /** @param {string} variety @param {Form} form @param {{ by?: string }} [meta] */
   _place(variety, form, meta) {
     // Zerodha's risk system: an MIS order in a stock off the intraday list, or larger than the free margin, is rejected
     if (form.product === "MIS" && form.exchange === "NSE") {
-      const it = this.inst.get(`NSE:${form.tradingsymbol}`);
-      const lev = this.mis.get(form.tradingsymbol);
-      const pos = this.position(form.tradingsymbol);
+      const symbol = String(form.tradingsymbol);
+      const it = this.inst.get(`NSE:${symbol}`);
+      const lev = this.mis.get(symbol);
+      const pos = this.position(symbol);
       const reduces = pos && ((pos.quantity > 0 && form.transaction_type === "SELL") || (pos.quantity < 0 && form.transaction_type === "BUY")) && Number(form.quantity) <= Math.abs(pos.quantity);
       if (it && !reduces) {
         const reject = (/** @type {string} */ message) => {
-          /** @type {Shape} */ const o = { order_id: String((this.nextOrder += 1)), parent_order_id: null, status: "REJECTED", status_message: message, variety, exchange: "NSE", tradingsymbol: form.tradingsymbol, instrument_token: it.token, transaction_type: form.transaction_type, order_type: form.order_type, product: "MIS", validity: "DAY", quantity: Number(form.quantity), pending_quantity: 0, filled_quantity: 0, cancelled_quantity: 0, price: Number(form.price || 0), trigger_price: Number(form.trigger_price || 0), average_price: 0, tag: form.tag || "", order_timestamp: "", placed_by: "API", _mods: 0, _by: "api" };
+          /** @type {Shape} */ const o = { order_id: String((this.nextOrder += 1)), parent_order_id: null, status: "REJECTED", status_message: message, variety, exchange: "NSE", tradingsymbol: String(form.tradingsymbol), instrument_token: it.token, transaction_type: String(form.transaction_type), order_type: String(form.order_type), product: "MIS", validity: "DAY", quantity: Number(form.quantity), pending_quantity: 0, filled_quantity: 0, cancelled_quantity: 0, price: Number(form.price || 0), trigger_price: Number(form.trigger_price || 0), average_price: 0, tag: form.tag || "", order_timestamp: "", placed_by: "API", _mods: 0, _by: "api" };
           this.orders.push(o);
           this._emit(o);
           return { id: o.order_id };
@@ -74,6 +75,7 @@ class KiteMock extends BrokerSim {
     return super._place(variety, form, meta);
   }
 
+  /** @returns {Promise<any>} */
   async _fetch(/** @type {string} */ url, /** @type {Init} */ init = {}) {
     const u = new URL(url);
     if (u.pathname === "/margins/equity") {
@@ -88,7 +90,8 @@ class KiteMock extends BrokerSim {
     return super._fetch(url, init);
   }
 
-  async _route(/** @type {URL} */ u, /** @type {string} */ method, /** @type {Form[] | Form | null} */ form) {
+  /** @returns {Promise<any>} */
+  async _route(/** @type {URL} */ u, /** @type {string} */ method, /** @type {any} */ form) {
     const p = u.pathname;
     if (method === "POST" && p === "/margins/orders") {
       if (this.marginsDown) return bad(503, "Margin calculator unavailable", "NetworkException");
@@ -96,7 +99,7 @@ class KiteMock extends BrokerSim {
         (form || []).map((/** @type {Form} */ l) => {
           const it = this.inst.get(`${l.exchange}:${l.tradingsymbol}`);
           const px = Number(l.price) || Number(l.trigger_price) || (it ? it.last : 0);
-          const lev = l.product === "MIS" ? this.mis.get(l.tradingsymbol) || 1 : 1;
+          const lev = l.product === "MIS" ? this.mis.get(String(l.tradingsymbol)) || 1 : 1;
           const value = Number(l.quantity) * px;
           const charges = r2(Math.min(20, value * 0.0003) + value * 0.00025);
           return { type: "equity", tradingsymbol: l.tradingsymbol, exchange: l.exchange, span: 0, exposure: 0, option_premium: 0, additional: 0, bo: 0, cash: 0, var: r2(value / lev), pnl: { realised: 0, unrealised: 0 }, leverage: lev, charges: { transaction_tax: r2(value * 0.00025), transaction_tax_type: "stt", exchange_turnover_charge: 0, sebi_turnover_charge: 0, brokerage: r2(Math.min(20, value * 0.0003)), stamp_duty: 0, gst: { igst: 0, cgst: 0, sgst: 0, total: 0 }, total: charges }, total: r2(value / lev) };
@@ -129,6 +132,6 @@ module.exports = { KiteMock };
 /** @typedef {{ type: string, tradingsymbol: string, exchange: string, span: number, exposure: number, option_premium: number, additional: number, bo: number, cash: number, var: number, pnl: { realised: number, unrealised: number }, leverage: number, charges: Charges, total: number }} DataRow */
 /** @typedef {{ transaction_tax: number, transaction_tax_type: string, exchange_turnover_charge: number, sebi_turnover_charge: number, brokerage: number, stamp_duty: number, gst: Gst, total: number }} Charges */
 /** @typedef {{ igst: number, cgst: number, sgst: number, total: number }} Gst */
-/** @typedef {{ exchange?: string, tradingsymbol: string, transaction_type?: string, order_type?: string, product?: string, quantity?: string | number, validity?: string, market_protection?: string, tag?: string, price?: string | number, trigger_price?: string | number, iceberg_legs?: string, iceberg_quantity?: string, variety?: string }} Form */
-/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
+/** @typedef {import("../riskguardian/sim").Form} Form */
+/** @typedef {import("../riskguardian/sim").Init} Init */
 /** @typedef {{ order_id: string, parent_order_id: null, status: string, status_message: string, variety: string, exchange: string, tradingsymbol: string, instrument_token: number, transaction_type: string, order_type: string, product: string, validity: string, quantity: number, pending_quantity: number, filled_quantity: number, cancelled_quantity: number, price: number, trigger_price: number, average_price: number, tag: string, order_timestamp: string, placed_by: string, _mods: number, _by: string }} Shape */

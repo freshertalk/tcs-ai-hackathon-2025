@@ -77,15 +77,15 @@ function sizeTrade(/** @type {Shape} */ t, /** @type {{ capital: number, riskPct
  * calls at 10:15 on ₹10 lakh bought ₹60 lakh of stock. A trade the capital could not pay for keeps its R and has no shares.
  */
 function sizeDay(/** @type {Shape[]} */ rows, /** @type {StateSettings} */ settings) {
-  /** @type {{ exitAt: string, value: number }[]} */ const held = [];
+  /** @type {{ exitAt: string | null, value: number }[]} */ const held = [];
   /** @type {Map<Shape, SizeTradeOut>} */ const by = new Map();
   for (const t of [...rows].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
     const used = held.filter((x) => !x.exitAt || x.exitAt > t.at).reduce((a, x) => a + x.value, 0);
     const size = sizeTrade(t, { ...settings, cash: Math.max(0, settings.capital - used) });
-    if (size.qty) held.push({ exitAt: t.exitAt || null, value: size.qty * t.entry });
+    if (size.qty) held.push({ exitAt: t.exitAt || null, value: size.qty * /** @type {number} */ (t.entry) }); // a size was given, so the entry is there
     by.set(t, size);
   }
-  return rows.map((t) => ({ ...t, qty: by.get(t).qty, pnl: by.get(t).pnl }));
+  return rows.map((t) => ({ ...t, qty: /** @type {SizeTradeOut} */ (by.get(t)).qty, pnl: /** @type {SizeTradeOut} */ (by.get(t)).pnl }));
 }
 
 /** One line of totals for a list of paper trades, in the order they were taken (stock by stock, the deepest fall read half of what it was). */
@@ -150,8 +150,8 @@ class PaperService {
     this.now = now;
     this.log = log;
     this.isHoliday = isHoliday;
-    this.timer = null;
-    this.job = null; // the history run in progress
+    /** @type {ReturnType<typeof setInterval> | undefined | null} */ this.timer = null;
+    /** @type {{ by: string, total: number, done: number, symbol: string, startedAt: string, finishedAt: string | null, error?: string } | null} */ this.job = null; // the history run in progress
     this._liveAt = 0;
   }
 
@@ -224,8 +224,8 @@ class PaperService {
   setSettings(patch = {}, symbols) {
     const s = this._state();
     for (const k of Object.keys(LIMITS)) {
-      if (patch[k] === undefined || patch[k] === null || patch[k] === "") continue;
-      const v = Number(patch[k]);
+      if (/** @type {Record<string, any>} */ (patch)[k] === undefined || /** @type {Record<string, any>} */ (patch)[k] === null || /** @type {Record<string, any>} */ (patch)[k] === "") continue;
+      const v = Number(/** @type {Record<string, any>} */ (patch)[k]);
       if (!Number.isFinite(v) || v < LIMITS[k][0] || v > LIMITS[k][1]) throw new PaperError(`"${k}" must be between ${LIMITS[k][0]} and ${LIMITS[k][1]}.`);
       if (k === "costPct") {
         s.settings.costOwn = Math.abs(v - COSTS.roundTripPct()) >= 0.0005;
@@ -265,7 +265,7 @@ class PaperService {
   /**
    * Today's paper trades: the live call replayed on today's 5-minute bars so far, for every
    * stock, turned into sized paper trades. Called every few minutes in market hours.
-   * @returns {Promise<{ ran: boolean, trades: number, reason?: undefined }>}
+   * @returns {Promise<{ ran: boolean, trades?: number, reason?: string }>}
    */
   async liveStep(/** @type {{ force?: boolean }} */ { force = false } = {}) {
     if (this.market.mode() !== "kite") return { ran: false, reason: "Zerodha is not connected." };
@@ -319,19 +319,19 @@ class PaperService {
     if (!symbols.length) throw new PaperError("Add stocks to the watchlist (or list them here) first.", "invalid");
     this.job = { by, total: symbols.length, done: 0, symbol: "", startedAt: new Date(this.now()).toISOString(), finishedAt: null };
     this._runHistory(symbols, s.settings).catch((err) => {
-      this.job.error = err.message;
-      this.job.finishedAt = new Date(this.now()).toISOString();
+      /** @type {NonNullable<PaperService["job"]>} */ (this.job).error = err.message;
+      /** @type {NonNullable<PaperService["job"]>} */ (this.job).finishedAt = new Date(this.now()).toISOString();
     });
     return this.status();
   }
 
   async _runHistory(/** @type {string[]} */ symbols, /** @type {StateSettings} */ settings) {
-    const job = this.job;
+    const job = /** @type {NonNullable<PaperService["job"]>} */ (this.job); // startHistory sets it just before
     const id = setupId(costKey(settings));
     /** @type {SizeDayRow[]} */ const trades = [];
     const failures = [];
     /** @type {{ symbol: string, sessions: number }[]} */ const read = [];
-    /** @type {Map<string, SizeDayRow[]>} */ const days = new Map();
+    /** @type {Map<string, Shape[]>} */ const days = new Map();
     for (const symbol of symbols) {
       job.symbol = symbol;
       try {
@@ -339,7 +339,7 @@ class PaperService {
         if (!r.available) failures.push(`${symbol}: ${r.reason}`);
         read.push({ symbol, sessions: (r.sessions || []).length });
         for (const sess of r.sessions || []) {
-          for (const t of sess.trades) {
+          for (const t of /** @type {NonNullable<typeof sess.trades>} */ (sess.trades)) {
             if (t.why === "open") continue;
             const row = { ...t, symbol, date: sess.date, setup: id, source: "history" };
             const d = days.get(sess.date) || [];
@@ -446,7 +446,7 @@ class PaperService {
   }
 
   stop() {
-    clearInterval(this.timer);
+    clearInterval(/** @type {ReturnType<typeof setInterval>} */ (this.timer));
     this.timer = null;
   }
 
@@ -475,10 +475,8 @@ module.exports = { PaperService, PaperError, sizeTrade, sizeDay, summarize, setu
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {NonNullable<ReturnType<typeof sizeDay>>[number]} SizeDayRow */
 /** @typedef {NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["settings"]>} StateSettings */
-/** @typedef {{ side?: string, at: string, entry?: number, stop?: number, target?: number, riskPerShare?: number, exit?: number | null, exitAt?: string | null, why: string, r?: number, netR: number, withDaily?: boolean, date?: string, symbol?: string, setup?: string, source?: string, qty: number, pnl: number, riskPct?: number, score?: number, phase?: string, costR?: number }} Shape */
-/** @typedef {{ market: MarketService, playbook?: Playbook | null, docs: FileDocs, now?: () => number, log?: Log, isHoliday?: () => boolean }} ConstructorArgs */
+/** @typedef {{ side?: string, at: string, entry?: number, stop?: number, target?: number, riskPerShare?: number, exit?: number | null, exitAt?: string | null, why: string | null, r?: number, netR: number, withDaily?: boolean, date?: string, symbol?: string, setup?: string, source?: string, qty?: number, pnl?: number | null, riskPct?: number, score?: number, phase?: string, costR?: number }} Shape */
+/** @typedef {{ market: MarketService, playbook?: Playbook | null, docs: FileDocs, now?: () => number, log?: Log, isHoliday?: (date?: string) => boolean }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<PaperService["_state"]>>} StateOut */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["day"]>["trades"]>[number]} StateDayTrade */
-/** @typedef {NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["ledger"]>[number]} StateLedgerRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<PaperService["_state"]>>["lastRuns"]>} StateLastRuns */
 /** @typedef {NonNullable<ReturnType<typeof sizeTrade>>} SizeTradeOut */

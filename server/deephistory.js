@@ -42,13 +42,15 @@ class DeepHistory {
     this.now = now;
     this.log = log;
     this.gapMs = gapMs;
+    /** @type {Job | null} */
     this.job = null;
     this.lastError = "";
-    /** @type {Map<string, unknown>} */ this._tries = new Map();
+    /** @type {Map<string, { n: number, at: number }>} */ this._tries = new Map();
   }
 
   _index() {
-    if (!this._idx) this._idx = this.docs.read(INDEX, null) || { stocks: {} };
+    if (!this._idx) /** @type {{ stocks: Record<string, Kept> }} */
+      this._idx = this.docs.read(INDEX, null) || { stocks: {} };
     return this._idx;
   }
   running() {
@@ -95,8 +97,8 @@ class DeepHistory {
     const todo = this.needs();
     this.job = { trigger, total: todo.length, done: 0, current: "", startedAt: new Date(this.now()).toISOString(), finishedAt: null, failed: 0 };
     return this._sync(todo).finally(() => {
-      this.job.finishedAt = new Date(this.now()).toISOString();
-      this.job.current = "";
+      /** @type {Job} */ (this.job).finishedAt = new Date(this.now()).toISOString();
+      /** @type {Job} */ (this.job).current = "";
     });
   }
 
@@ -112,7 +114,7 @@ class DeepHistory {
     let saved = 0;
     for (const x of todo) {
       if (this.hold(this.now())) break;
-      this.job.current = x.symbol;
+      /** @type {Job} */ (this.job).current = x.symbol;
       try {
         const kept = await this.docs.coldGet(SHELF, idOf(x.symbol));
         // 30 Dec 2026: a split since the older bars were saved: they go on the scale of the one-year store first
@@ -124,19 +126,19 @@ class DeepHistory {
         saved += 1;
       } catch (err) {
         this.lastError = `${x.symbol}: ${String(err && err.message ? err.message : err).slice(0, 80)}`;
-        this.job.failed += 1;
+        /** @type {Job} */ (this.job).failed += 1;
         const t = this._tries.get(x.symbol) || { n: 0 };
         this._tries.set(x.symbol, { n: t.n + 1, at: this.now() });
         if (err && (err.code === "not_connected" || err.code === "held")) break;
       }
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
     }
     if (saved) this.log.log(`[deep-history] ${saved} stock${saved === 1 ? "" : "s"} saved`);
-    if (todo.length && !saved && this.job.failed) throw new Error(`no stock could be read: ${this.lastError}`);
+    if (todo.length && !saved && /** @type {Job} */ (this.job).failed) throw new Error(`no stock could be read: ${this.lastError}`);
     return { stocks: saved, left: this.needs().length };
   }
 
-  async _download(/** @type {string} */ symbol, /** @type {unknown} */ have) {
+  async _download(/** @type {string} */ symbol, /** @type {Bar[]} */ have) {
     const it = await this.market._instrument(symbol);
     const edge = this.now() - YEARS * 365.25 * DAY;
     let bars = have;
@@ -150,7 +152,7 @@ class DeepHistory {
       }
       const start = Math.max(edge, end - WINDOW_DAYS * DAY);
       const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(end)));
-      const got = [];
+      /** @type {Bar[]} */ const got = [];
       for (const b of raw || []) {
         const t = H.msOf(b.t);
         if (num(t) && t < end && [b.o, b.h, b.l, b.c].every((x) => num(x) && x > 0)) got.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
@@ -175,5 +177,7 @@ module.exports = { DeepHistory, SHELF, INDEX, YEARS };
 /** @typedef {InstanceType<typeof import("./robot/history").HistoryStore>} HistoryStore */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ docs: FileDocs, market: MarketService, base: () => HistoryStore, universe: () => string[], hold?: (t: unknown) => unknown, now?: () => number, log?: Log, gapMs?: number }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, market: MarketService, base: () => HistoryStore, universe: () => string[], hold?: (t: number) => string, now?: () => number, log?: Log, gapMs?: number }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<DeepHistory["status"]>>} StatusOut */
+/** @typedef {{ trigger: string, total: number, done: number, current: string, startedAt: string, finishedAt: string | null, failed: number }} Job */
+/** @typedef {{ from: string, to: string, sessions: number, done: boolean, kb: number }} Kept */

@@ -23,7 +23,7 @@ class DisciplineWatch {
     this.every = every;
     this.timer = null;
     this.busy = false;
-    /** @type {{ at: null, state: string | null, error: string }} */ this.last = { at: null, state: null, error: "" };
+    /** @type {{ at: string | null, state: string | null | undefined, error: string }} */ this.last = { at: null, state: null, error: "" };
   }
 
   start() {

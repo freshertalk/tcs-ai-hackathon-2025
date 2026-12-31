@@ -20,7 +20,8 @@ const { OUTCOMES, PATTERNS } = require("./snapshot");
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const { num, r2 } = require("../figures");
-const sum = (/** @type {ListRow[]} */ list, /** @type {(t: ListRow) => number} */ f) => list.reduce((a, x) => a + (num(f(x)) ? f(x) : 0), 0);
+/** @template T @param {T[]} list @param {(t: T) => number | null | undefined} f @returns {number} */
+const sum = (list, f) => list.reduce((a, x) => a + (num(f(x)) ? Number(f(x)) : 0), 0);
 const weekday = (/** @type {string} */ date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 const AVOID = PATTERNS.filter((p) => p.kind === "avoid");
 const order = (/** @type {Shape} */ a, /** @type {Shape} */ b) => (a.date === b.date ? (a.entryAt || 0) - (b.entryAt || 0) : a.date < b.date ? -1 : 1);
@@ -46,13 +47,13 @@ function repeatsOf(/** @type {Shape[]} */ allRows) {
 }
 
 /**
- * @param a.rows      every outcome row on record (any dates): { id, date, symbol, side, qty, entryAt, exitAt, entryClock, exitClock,
+ * a.rows      every outcome row on record (any dates): { id, date, symbol, side, qty, entryAt, exitAt, entryClock, exitClock,
  *                    net, pnl, peakClock, peakPnl, leftOnTable, avoided, missed, outcome, text, flags, holdMin }
- * @param a.days      the journal's own days in the range (what was booked, replayed or not): [{ date, net, gross, charges, trades }]
- * @param a.events - { date: [{ label, kind }] } for the range
- * @param a.from / a.to  the range (YYYY-MM-DD)
+ * a.days      the journal's own days in the range (what was booked, replayed or not): [{ date, net, gross, charges, trades }]
+ * a.events - { date: [{ label, kind }] } for the range
+ * a.from / a.to  the range (YYYY-MM-DD)
  */
-function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByDateOut, from: string, to: string, dates?: null }} */ { rows = [], days = [], events = {}, from, to, dates = null }) {
+function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByDateOut, from: string, to: string, dates?: Set<string> | null }} */ { rows = [], days = [], events = {}, from, to, dates = null }) {
   // `dates`: only these days (the page's own filter); the repeat counts still run over the whole record
   const inRange = (/** @type {string} */ d) => (!from || d >= from) && (!to || d <= to) && (!dates || dates.has(d));
   const { byRow, totals } = repeatsOf(rows);
@@ -61,7 +62,7 @@ function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByD
   for (const d of days.filter((x) => inRange(x.date))) byDate.set(d.date, { date: d.date, booked: { net: r2(d.net), gross: r2(d.gross), charges: r2(d.charges) }, tradesBooked: d.trades || 0, rows: [] });
   for (const r of mine) {
     if (!byDate.has(r.date)) byDate.set(r.date, { date: r.date, booked: null, tradesBooked: 0, rows: [] });
-    byDate.get(r.date).rows.push(r);
+    /** @type {ByDate} */ (byDate.get(r.date)).rows.push(r);
   }
 
   const out = [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).map((g) => {
@@ -79,10 +80,10 @@ function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByD
         booked: r2(r.net),
         gross: r2(r.pnl),
         // the best moment while held: a profit when the trade ever paid, otherwise the least loss it ever showed
-        best: measured ? { pnl: r2(r.peakPnl), clock: r.peakClock || null, kind: r.peakPnl > 0 ? "profit" : "least-loss" } : null,
-        left: measured && r.peakPnl > 0 ? r2(Math.max(0, r.peakPnl - (r.pnl || 0))) : null,
+        best: measured ? { pnl: r2(r.peakPnl), clock: r.peakClock || null, kind: Number(r.peakPnl) > 0 ? "profit" : "least-loss" } : null,
+        left: measured && Number(r.peakPnl) > 0 ? r2(Math.max(0, Number(r.peakPnl) - (r.pnl || 0))) : null,
         // a loss booked worse than the least loss that was on offer
-        extraLoss: measured && !won && r.peakPnl <= 0 ? r2(Math.max(0, r.peakPnl - (r.pnl || 0))) : null,
+        extraLoss: measured && !won && Number(r.peakPnl) <= 0 ? r2(Math.max(0, Number(r.peakPnl) - (r.pnl || 0))) : null,
         outcome: r.outcome || "unmeasured",
         outcomeName: (OUTCOMES[r.outcome] || OUTCOMES.unmeasured).name,
         tone: (OUTCOMES[r.outcome] || OUTCOMES.unmeasured).tone,
@@ -90,21 +91,21 @@ function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByD
         habits: byRow[r.id] || [],
       };
     });
-    const measured = trades.filter((t) => t.best);
+    const measured = /** @type {((typeof trades)[number] & { best: NonNullable<(typeof trades)[number]["best"]> })[]} */ (trades.filter((t) => t.best));
     const profitable = measured.filter((t) => t.best.kind === "profit");
     const losers = trades.filter((t) => (t.booked || 0) < 0);
-    const best = profitable.length ? profitable.reduce((a, t) => (t.best.pnl > a.best.pnl ? t : a)) : null;
+    const best = profitable.length ? profitable.reduce((a, t) => (Number(t.best.pnl) > Number(a.best.pnl) ? t : a)) : null;
     const peak = sum(profitable, (t) => t.best.pnl);
     const bookedNet = g.booked ? g.booked.net : r2(sum(trades, (t) => t.booked));
     // 11 Dec 2026 (the owner: "under Booked display P&L (not net P&L), before tax and charges … below each P&L, display actual
     // Net P&L"): the day's P&L before charges and taxes (the journal's gross; the trades' own gross when the journal has no day),
     // set against Best possible, which is a price move and so also before charges; the charges are what lies between the two.
     const bookedGross = g.booked && num(g.booked.gross) ? g.booked.gross : trades.some((t) => num(t.gross)) ? r2(sum(trades, (t) => t.gross)) : null;
-    const charges = g.booked && num(g.booked.charges) ? g.booked.charges : num(bookedGross) && num(bookedNet) ? r2(bookedGross - bookedNet) : null;
+    const charges = g.booked && num(g.booked.charges) ? g.booked.charges : num(bookedGross) && num(bookedNet) ? r2(Number(bookedGross) - Number(bookedNet)) : null;
     const bookedProfit = sum(trades.filter((t) => (t.gross || 0) > 0), (t) => t.gross);
     // set against the best possible only where that was measured (31 Dec 2026): a delivery sale nobody replayed made "kept" 153%
     const keptProfit = sum(trades.filter((t) => t.best && (t.gross || 0) > 0), (t) => t.gross);
-    /** @type {Record<string, Habit>} */ const habits = {};
+    /** @type {Record<string, DayHabit>} */ const habits = {};
     for (const t of trades) for (const h of t.habits) {
       const x = habits[h.id] || (habits[h.id] = { id: h.id, title: h.title, count: 0, upTo: 0, repeat: false });
       x.count += 1;
@@ -127,7 +128,7 @@ function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByD
       peak: measured.length ? r2(peak) : null,
       bestTrade: best ? { symbol: best.symbol, pnl: best.best.pnl, clock: best.best.clock, bookedAt: best.exitClock, booked: best.gross } : null,
       left: measured.length ? r2(sum(trades, (t) => t.left)) : null,
-      leastLoss: losers.some((t) => t.best && t.best.kind === "least-loss") ? r2(sum(losers.filter((t) => t.best && t.best.kind === "least-loss"), (t) => t.best.pnl)) : null,
+      leastLoss: losers.some((t) => t.best && t.best.kind === "least-loss") ? r2(sum(losers.filter((t) => t.best && t.best.kind === "least-loss"), (t) => /** @type {NonNullable<typeof t.best>} */ (t.best).pnl)) : null,
       extraLoss: measured.length ? r2(sum(trades, (t) => t.extraLoss)) : null,
       capture: peak > 0 ? Math.round((keptProfit / peak) * 100) : null,
       firstExit: exits[0] || null,
@@ -158,13 +159,13 @@ function retroDays(/** @type {{ rows?: Shape[], days?: Day[], events?: EventsByD
       lastDate: dates[dates.length - 1] || null,
       net: r2(sum(hits, (t) => t.booked)),
       // by the register's own rule for this habit (30 Dec 2026: a winner that became a loser counted its loss twice)
-      cost: r2(sum(hits, (t) => p.cost(rowOf.get(t.id) || {}))),
+      cost: r2(sum(hits, (t) => p.cost(rowOf.get(t.id) || /** @type {Shape} */ ({})))),
       repeating: (totals[p.id] || 0) > 1,
     };
   })
     .filter(Boolean)
-    .sort((a, b) => b.count - a.count || b.cost - a.cost);
-  const group = (/** @type {(d: ListRow) => string} */ key) => {
+    .sort((a, b) => /** @type {HabitRow} */ (b).count - /** @type {HabitRow} */ (a).count || Number(/** @type {HabitRow} */ (b).cost) - Number(/** @type {HabitRow} */ (a).cost));
+  const group = (/** @type {(d: (typeof out)[number]) => string} */ key) => {
     /** @type {Map<string, Shape3>} */ const m = new Map();
     for (const d of out) {
       const k = key(d);
@@ -248,7 +249,7 @@ function eventsByDate(/** @type {{ expiries?: Expiry[], custom?: CustomRow[], fr
   return out;
 }
 
-module.exports = { retroDays, repeatsOf, eventsByDate, WEEKDAYS };
+module.exports = { retroDays, repeatsOf, eventsByDate, WEEKDAYS, stockHistory, recordsBySymbol, dayTypeStats }; // the three below are function declarations
 
 /**
  * Your record on one stock (the Research page): every replayed trade of it, newest first, with which time each costly habit
@@ -283,7 +284,7 @@ function stockHistory(/** @type {{ rows?: Shape[], symbol: string }} */ { rows =
   const outcomes = Object.keys(OUTCOMES)
     .map((id) => ({ id, name: OUTCOMES[id].name, tone: OUTCOMES[id].tone, count: trades.filter((t) => t.outcome === id).length, net: r2(sum(trades.filter((t) => t.outcome === id), (t) => t.booked)) }))
     .filter((x) => x.count);
-  const peak = sum(trades.filter((t) => t.best && t.best.kind === "profit"), (t) => t.best.pnl);
+  const peak = sum(trades.filter((t) => t.best && t.best.kind === "profit"), (t) => /** @type {NonNullable<typeof t.best>} */ (t.best).pnl);
   const profit = sum(trades.filter((t) => t.best && (t.booked || 0) > 0), (t) => t.booked);
   return {
     symbol,
@@ -293,8 +294,6 @@ function stockHistory(/** @type {{ rows?: Shape[], symbol: string }} */ { rows =
     outcomes,
   };
 }
-
-module.exports.stockHistory = stockHistory;
 
 /**
  * Your record on many stocks at once (the Advisor's and the Screener's "your record" column): { SYMBOL: { trades, wins, net,
@@ -307,7 +306,7 @@ function recordsBySymbol(/** @type {{ rows?: Shape[], symbols?: string[] | null 
   /** @type {Record<string, Out>} */ const out = {};
   for (const r of [...rows].sort(order)) {
     if (want && !want.has(r.symbol)) continue;
-    const g = out[r.symbol] || (out[r.symbol] = { trades: 0, wins: 0, net: 0, repeats: 0, habits: {} });
+    const g = /** @type {Out & { net: number, habits: Record<string, Habit2> }} */ (out[r.symbol] || (out[r.symbol] = { trades: 0, wins: 0, net: 0, repeats: 0, habits: {} }));
     g.trades += 1;
     if ((r.net || 0) > 0) g.wins += 1;
     g.net += num(r.net) ? r.net : 0;
@@ -319,13 +318,11 @@ function recordsBySymbol(/** @type {{ rows?: Shape[], symbols?: string[] | null 
     }
   }
   for (const s of Object.keys(out)) {
-    out[s].net = r2(out[s].net);
+    out[s].net = r2(Number(out[s].net));
     out[s].habits = Object.values(out[s].habits).sort((a, b) => b.onThisStock - a.onThisStock);
   }
   return out;
 }
-
-module.exports.recordsBySymbol = recordsBySymbol;
 
 /**
  * Your results by the kind of day (28 Nov 2026, the Calendar): monthly expiry, weekly expiry or an ordinary session, and by
@@ -334,12 +331,12 @@ module.exports.recordsBySymbol = recordsBySymbol;
 function dayTypeStats(/** @type {{ rows?: Shape[], expiries?: { date: string, kind: string }[] }} */ { rows = [], expiries = [] }) {
   /** @type {Record<string, string>} */ const kindOf = {};
   for (const x of expiries) if (x && x.date) kindOf[x.date] = kindOf[x.date] === "monthly" || x.kind === "monthly" ? "monthly" : "weekly";
-  const blank = () => ({ trades: 0, wins: 0, net: 0, days: new Set() });
+  const blank = () => ({ trades: 0, wins: 0, net: 0, days: /** @type {Set<string>} */ (new Set()) });
   const types = { monthly: blank(), weekly: blank(), normal: blank() };
   /** @type {Record<string, Shape2>} */ const days = {};
   for (const r of rows) {
     if (!r || !r.date) continue;
-    const t = types[kindOf[r.date] || "normal"];
+    const t = types[/** @type {keyof typeof types} */ (kindOf[r.date] || "normal")];
     const wd = WEEKDAYS[new Date(`${r.date}T00:00:00Z`).getUTCDay()];
     const w = days[wd] || (days[wd] = blank());
     for (const g of [t, w]) {
@@ -355,19 +352,18 @@ function dayTypeStats(/** @type {{ rows?: Shape[], expiries?: { date: string, ki
     byWeekday: WEEKDAYS.filter((d) => days[d]).map((d) => ({ day: d, ...done(days[d]) })),
   };
 }
-module.exports.dayTypeStats = dayTypeStats;
-
 // ---------------------------------------------------------------- shapes, for the type check only
+/** An outcome row of one trade. @typedef {import("./snapshot").Row} Shape */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof retroDays>>["days"]>[number]["bestTrade"]>} RetroDaysDayBestTrade */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["days"]>[number]} RetroDaysDay */
-/** @typedef {{ date?: string, weekday?: string, events?: { kind: string, label: string }[], trades?: number, replayed?: number, booked: number, gross?: number | null, charges?: number | null, bookedProfit?: number, keptProfit?: number, bookedLoss?: number, peak?: number | null, bestTrade?: BestTrade | null, left?: number | null, leastLoss?: number | null, extraLoss?: number | null, capture?: number | null, firstExit?: string | null, lastExit?: string | null, habits: Habit[], tradesList?: ListRow[], id?: string, symbol?: string, side?: string, qty?: number, entryClock?: string | null, exitClock?: string | null, holdMin?: number | null, best?: { pnl: number, clock: string | null, kind: string } | null, outcome?: string, outcomeName?: string, tone?: string, text?: string }} ListRow */
 /** @typedef {{ symbol: string, pnl: number, clock: string | null, bookedAt: string | null, booked: number }} BestTrade */
-/** @typedef {{ id: string, title: string, nth: number, repeat: boolean, count?: number, upTo: number }} Habit */
-/** @typedef {{ id: string, date: string, symbol: string, side: string, qty: number, entryAt?: number, exitAt?: number, entryClock?: string, exitClock?: string, net: number, charges?: number, outcome: string, flags?: string[], pnl?: number, peakPnl: number | null, peakClock?: string | null, key?: string, holdMin?: number, leftOnTable?: number | null, text?: string, entryAvg?: number, exitAvg?: number, peakPct?: number | null, gapMin?: number | null, efficiency?: number | null, ranOn?: number | null, missed?: number, avoided?: number | null, tone?: string, vsVwapPct?: number | null, opening?: string | null, minutesIn?: number | null }} Shape */
+/** @typedef {{ id: string, title: string, nth: number, repeat: boolean }} Habit */
+/** A habit counted over a day. @typedef {{ id: string, title: string, count: number, upTo: number, repeat: boolean }} DayHabit */
+/** @typedef {{ count: number, cost: number | null }} HabitRow */
 /** @typedef {{ date: string, net: number, gross: number, charges: number, trades: number }} Day */
 /** @typedef {NonNullable<ReturnType<typeof eventsByDate>>} EventsByDateOut */
 /** @typedef {{ name?: string, date: string, kind: string, index?: boolean, exchange?: string, status?: string, what?: string }} Expiry */
-/** @typedef {{ date: string, kind: string, title: string, symbols?: string[] }} CustomRow */
+/** @typedef {{ date: string, kind?: string, type?: string, title?: string, name?: string, symbols?: string[] }} CustomRow */
 /** @typedef {{ trades: number, wins: number, net: number, days: Set<string> }} Shape2 */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["totals"]>} RetroDaysTotals */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["outcomes"]>[number]} RetroDaysOutcome */
@@ -375,8 +371,8 @@ module.exports.dayTypeStats = dayTypeStats;
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["weekdays"]>[number]} RetroDaysWeekday */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["eventKinds"]>[number]} RetroDaysEventKind */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof retroDays>>["hours"]>[number]} RetroDaysHour */
-/** @typedef {{ date: string, booked: { net: number, gross: number | null, charges: number | null } | null, tradesBooked: number, rows: Shape[] }} ByDate */
+/** @typedef {{ date: string, booked: { net: number | null, gross: number | null, charges: number | null } | null, tradesBooked: number, rows: Shape[] }} ByDate */
 /** @typedef {{ key: string, days: number, net: number, peak: number, profit: number, wins: number }} Shape3 */
 /** @typedef {{ hour: number, trades: number, net: number, left: number }} Hour */
 /** @typedef {{ id: string, title: string, onThisStock: number, ever: number }} Habit2 */
-/** @typedef {{ trades: number, wins: number, net: number, repeats: number, habits: Habit2[] }} Out */
+/** @typedef {{ trades: number, wins: number, net: number | null, repeats: number, habits: Record<string, Habit2> | Habit2[] }} Out */

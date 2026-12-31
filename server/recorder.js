@@ -857,7 +857,6 @@ module.exports = {
 /** @typedef {import("./apart").RunBesideM} RunBesideM */
 /** @typedef {import("./market/tapestudy").SpreadBookOut} SpreadBookOut */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {NonNullable<ReturnType<Recorder["study"]>>} StudyOut */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Recorder["_work"]>>>["m"]>["history"]>[number] & { short?: number, long?: number, at?: string, phase?: string, withAi?: boolean }} WorkMHistoryRow */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ VALUE: number, SLIP_PCT: number, chargesRs: (buy: number, sell: number) => number, roundTripPct: (o?: Shape) => number, perShare: (price: number, opts?: { value: number, symbol?: string | null, min?: number }) => number, useSlip: (pct: number | null, text?: string) => number, slipPct: () => number, slipSource: () => { pct: number, measured: boolean, text: string }, useSpreads: (book: SpreadBookOut) => number, spreadBook: () => Record<string, never>, partOf: (min: number) => number, spreadPct: (symbol: string | null, min?: number | null) => number | null, slipFor: (symbol: string | null, min?: number | null) => number }} Costs */

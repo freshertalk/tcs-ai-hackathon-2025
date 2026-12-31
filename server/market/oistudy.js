@@ -30,20 +30,20 @@ const kindOf = (/** @type {number} */ pricePct, /** @type {number} */ oiPct) => 
 function momentOf(/** @type {({ kind: string | null, fwd: number | null })[]} */ list) {
   const all = list.filter((x) => num(x.fwd) && Math.abs(x.fwd) < 25);
   if (all.length < RULE.minStocks) return null;
-  const mid = median(all.map((x) => x.fwd));
+  const mid = median(/** @type {number[]} */ (all.map((x) => x.fwd)));
   /** @type {Record<string, number[]>} */ const out = {};
   for (const x of all) {
     if (!x.kind) continue;
     const a = out[x.kind] || (out[x.kind] = [0, 0]);
     a[0] += 1;
-    a[1] += x.fwd - mid;
+    a[1] += /** @type {number} */ (x.fwd) - /** @type {number} */ (mid);
   }
   for (const k of Object.keys(out)) out[k][1] = r3(out[k][1] / out[k][0]);
   return out;
 }
 
 /** The dates to leave out: the first session of a new front contract, and the sessions before it. @param chg date → median ln(OI change) */
-function rollDates(/** @type {string[]} */ dates, /** @type {Map<string, number>} */ chg) {
+function rollDates(/** @type {string[]} */ dates, /** @type {Map<string, number | null>} */ chg) {
   /** @type {Set<string>} */ const bad = new Set();
   dates.forEach((d, i) => {
     if (Math.abs(chg.get(d) || 0) < RULE.roll) return;
@@ -54,17 +54,17 @@ function rollDates(/** @type {string[]} */ dates, /** @type {Map<string, number>
 
 /** Daily candles with OI of every future, front months joined. @param stocks - { symbol: [{ t: "YYYY-MM-DD", o, c, oi }] } Returns { date the label was seen: momentOf } */
 function nextDay(/** @type {Record<string, StockRow[]>} */ stocks) {
-  /** @type {Map<string, { pricePct: number, oiPct: number, fwd: number }[]>} */ const by = new Map(); // date → [{ pricePct, oiPct, fwd }]
+  /** @type {Map<string, { pricePct: number, oiPct: number, fwd: number | null }[]>} */ const by = new Map(); // date → [{ pricePct, oiPct, fwd }]
   /** @type {Set<string>} */ const all = new Set();
-  for (const list of Object.values(stocks)) for (const b of list) all.add(b.t);
+  for (const list of Object.values(stocks)) for (const b of list) all.add(/** @type {string} */ (b.t));
   const dates = [...all].sort();
   const after = new Map(dates.map((d, i) => [d, dates[i + 1]]));
   for (const list of Object.values(stocks))
     for (let i = 1; i < list.length; i += 1) {
       const [p, a, n] = [list[i - 1], list[i], list[i + 1]];
-      if (after.get(p.t) !== a.t || !(p.oi > 0) || !(a.oi > 0) || !(p.c > 0)) continue;
-      const fwd = n && after.get(a.t) === n.t && n.o > 0 ? (n.c / n.o - 1) * 100 : null;
-      (by.get(a.t) || by.set(a.t, []).get(a.t)).push({ pricePct: (a.c / p.c - 1) * 100, oiPct: (a.oi / p.oi - 1) * 100, fwd });
+      if (after.get(/** @type {string} */ (p.t)) !== a.t || !(p.oi > 0) || !(a.oi > 0) || !(p.c > 0)) continue;
+      const fwd = n && after.get(/** @type {string} */ (a.t)) === n.t && n.o > 0 ? (n.c / n.o - 1) * 100 : null;
+      /** @type {{ pricePct: number, oiPct: number, fwd: number | null }[]} */ (by.get(/** @type {string} */ (a.t)) || by.set(/** @type {string} */ (a.t), []).get(/** @type {string} */ (a.t))).push({ pricePct: (a.c / p.c - 1) * 100, oiPct: (a.oi / p.oi - 1) * 100, fwd });
     }
   const chg = new Map([...by].filter(([, l]) => l.length >= RULE.minStocks).map(([d, l]) => [d, median(l.map((x) => Math.log(1 + x.oiPct / 100)))]));
   const bad = rollDates(dates, chg);
@@ -85,17 +85,17 @@ function sameDay(/** @type {Record<string, StockRow[]>} */ stocks, /** @type {st
   const e = Date.parse(`${expiry}T00:00:00Z`);
   /** @type {Map<string, ({ kind: string | null, fwd: number })[]>} */ const by = new Map();
   for (const list of Object.values(stocks)) {
-    /** @type {StockRow | null} */ let last = null; // the session before: its last candle
+    /** @type {StockRow | null} */ let last = /** @type {StockRow | null} */ (null); // the session before: its last candle
     /** @type {Cur | null} */ let cur = null;
     const done = () => {
       if (!cur) return;
       const n = Date.parse(`${cur.date}T00:00:00Z`);
       if (last && cur.now && cur.end && last.oi > 0 && cur.now.oi > 0 && e - n <= 27 * day && e - n >= 5 * day)
-        (by.get(cur.date) || by.set(cur.date, []).get(cur.date)).push({ kind: kindOf((cur.now.c / last.c - 1) * 100, (cur.now.oi / last.oi - 1) * 100), fwd: (cur.end.o / cur.now.c - 1) * 100 });
+        /** @type {{ kind: string | null, fwd: number }[]} */ (by.get(cur.date) || by.set(cur.date, []).get(cur.date)).push({ kind: kindOf((cur.now.c / last.c - 1) * 100, (cur.now.oi / last.oi - 1) * 100), fwd: (cur.end.o / cur.now.c - 1) * 100 });
       last = cur.last;
     };
     for (const b of list) {
-      const d = new Date(b.t + IST);
+      const d = new Date(/** @type {number} */ (b.t) + IST);
       const date = d.toISOString().slice(0, 10);
       const m = d.getUTCHours() * 60 + d.getUTCMinutes();
       if (!cur || cur.date !== date) {
@@ -125,15 +125,15 @@ function judge(/** @type {Record<string, Record<string, number[]>>} */ days, /**
     const x = dates.filter((d) => days[d][kind]).map((d) => ({ d, n: days[d][kind][0], v: days[d][kind][1] * sign }));
     const n = x.length;
     const m = n ? x.reduce((a, z) => a + z.v, 0) / n : null;
-    const sd = n > 1 ? Math.sqrt(x.reduce((a, z) => a + (z.v - m) ** 2, 0) / (n - 1)) : 0;
-    const t = sd > 1e-9 ? (m / sd) * Math.sqrt(n) : null;
+    const sd = n > 1 ? Math.sqrt(x.reduce((a, z) => a + (z.v - Number(m)) ** 2, 0) / (n - 1)) : 0;
+    const t = sd > 1e-9 ? (Number(m) / sd) * Math.sqrt(n) : null;
     const late = x.filter((z) => z.d >= cut);
     const newest = late.length ? late.reduce((a, z) => a + z.v, 0) / late.length : null;
-    const verdict = n < RULE.minDays || t === null ? "unknown" : t >= RULE.t && newest > 0 ? "works" : t <= -RULE.t && newest < 0 ? "opposite" : "luck";
+    const verdict = n < RULE.minDays || t === null ? "unknown" : t >= RULE.t && Number(newest) > 0 ? "works" : t <= -RULE.t && Number(newest) < 0 ? "opposite" : "luck";
     const way = sign > 0 ? "up" : "down";
-    const seen = `Measured on ${n} days: after ${kind} the stock moved ${Math.abs(m || 0).toFixed(2)}% ${m >= 0 ? way : way === "up" ? "down" : "up"} against the others ${what}`;
+    const seen = `Measured on ${n} days: after ${kind} the stock moved ${Math.abs(m || 0).toFixed(2)}% ${Number(m) >= 0 ? way : way === "up" ? "down" : "up"} against the others ${what}`;
     const text =
-      verdict === "unknown" ? `What ${kind} is worth here is not measured yet (${n} of ${RULE.minDays} days).` : verdict === "works" ? `${seen}: a real lean${m < RULE.cost ? ", but smaller than the cost of a trade" : ""}.` : verdict === "opposite" ? `${seen}: the opposite of what the books say.` : `${seen}: no more than chance.`;
+      verdict === "unknown" ? `What ${kind} is worth here is not measured yet (${n} of ${RULE.minDays} days).` : verdict === "works" ? `${seen}: a real lean${Number(m) < RULE.cost ? ", but smaller than the cost of a trade" : ""}.` : verdict === "opposite" ? `${seen}: the opposite of what the books say.` : `${seen}: no more than chance.`;
     kinds[kind] = { days: n, stocks: x.reduce((a, z) => a + z.n, 0), movePct: r3(m), right: n ? Math.round((x.filter((z) => z.v > 0).length / n) * 100) : null, t: r3(t), newestPct: r3(newest), verdict, text };
   }
   return { days: dates.length, from: dates[0] || null, to: dates[dates.length - 1] || null, kinds };
@@ -144,5 +144,5 @@ module.exports = { RULE, KINDS, kindOf, momentOf, nextDay, sameDay, judge };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ t: string | number, o: number, c: number, oi: number }} StockRow */
 /** @typedef {NonNullable<ReturnType<typeof momentOf>>} MomentOfOut */
-/** @typedef {{ date: string, now: null, end: number | null, last: number | null }} Cur */
+/** @typedef {{ date: string, now: StockRow | null, end: StockRow | null, last: StockRow | null }} Cur */
 /** @typedef {{ days: number, stocks: number, movePct: number | null, right: number | null, t: number | null, newestPct: number | null, verdict: string, text: string }} Kind */

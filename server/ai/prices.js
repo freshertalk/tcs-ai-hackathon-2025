@@ -34,7 +34,7 @@ function costOf(/** @type {{ provider?: string, model?: string, usage?: Usage }}
   if (provider && isFree(provider)) return { usd: 0, priced: true, free: true };
   const p = priceOf(model);
   const searches = num(usage.searches) ? usage.searches : 0;
-  const perSearch = SEARCH_USD[provider];
+  const perSearch = /** @type {Record<string, number>} */ (SEARCH_USD)[provider];
   if (!p || (searches > 0 && !num(perSearch))) return { usd: null, priced: false, free: false };
   const usd = ((usage.input || 0) * p[0] + (usage.output || 0) * p[1] + (usage.cacheRead || 0) * p[2]) / 1e6 + searches * (perSearch || 0);
   return { usd: Math.round(usd * 10000) / 10000, priced: true, free: false };

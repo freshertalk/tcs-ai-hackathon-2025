@@ -11,7 +11,7 @@
  * Returns { push(symbol, tick), close() }
  */
 function tickPipe(/** @type {(list: object[]) => unknown} */ write, /** @type {{ gapMs?: number, now?: () => number, soon?: Function, later?: Function, unlater?: Function }} */ { gapMs = 100, now = () => performance.now(), soon = setImmediate, later = setTimeout, unlater = clearTimeout } = {}) {
-  /** @type {Map<string, unknown>} */ const pending = new Map(); // symbol → its newest unsent tick
+  /** @type {Map<string, TickQuoteOut>} */ const pending = new Map(); // symbol → its newest unsent tick
   /** @type {Map<string, number>} */ const sentAt = new Map(); // symbol → when its last price left
   let queued = false;
   /** @type {{ fn: () => void, at: number } | NodeJS.Timeout | null} */ let timer = null;
@@ -23,7 +23,7 @@ function tickPipe(/** @type {(list: object[]) => unknown} */ write, /** @type {{
     /** @type {OutRow[]} */ const out = [];
     let next = Infinity;
     for (const [s, tick] of pending) {
-      const wait = sentAt.has(s) ? sentAt.get(s) + gapMs - t : 0;
+      const wait = sentAt.has(s) ? /** @type {number} */ (sentAt.get(s)) + gapMs - t : 0;
       if (wait > 0) {
         next = Math.min(next, wait);
         continue;
@@ -67,6 +67,6 @@ module.exports = { tickPipe };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./service").TickQuoteOut} TickQuoteOut */
 /** @typedef {import("./ticker").BookOfDepth} BookOfDepth */
-/** @typedef {{ s: string, last: number, streamed?: boolean, asOf?: string, prevClose?: number, change?: number, changePct?: number, open?: number, high?: number, low?: number, avgPrice?: number, bid?: number, ask?: number, volume?: number, buyQty?: number, sellQty?: number, bidQty?: number, askQty?: number, lastQty?: number, time?: string, depth?: BookOfDepth, flow?: Flow }} OutRow */
+/** @typedef {import("./service").TickQuoteOut & { s: string }} OutRow */
 /** @typedef {{ available: boolean, at: number, bid: number, ask: number, spread: number, spreadTicks: number, spreadPct: number, mid: number, micro: number, bidQty: number, askQty: number, buyTotal: number, sellTotal: number, imbalancePct: number, imbalanceTotalPct: number, avgBid: number, avgAsk: number, wall: null, oneSided: null, pressure: number, label: string, delta30: number, delta60: number, delta300: number, volume60: number, deltaRatio60Pct: number, ofi60: null, ofi300: null, lean: Lean }} Flow */
 /** @typedef {{ dir: string, upPct: number, horizonSec: number, trained: boolean, samples: number, needed: number, calls: number, hits: number, hitRatePct: null, recentRatePct: null, reliable: boolean }} Lean */

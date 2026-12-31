@@ -127,7 +127,7 @@ function cleanBars(/** @type {Bar[]} */ bars) {
  * @param days - [[date, bars]] oldest first, whole sessions
  * @param mkt   Map date → Float64Array(75) of the market's 5-minute returns (NaN where unknown), or null
  */
-function buildProfile(/** @type {((string | Bar[])[])[]} */ days, /** @type {Map<string, Float64Array> | null} */ mkt = null) {
+function buildProfile(/** @type {[string, Bar[]][]} */ days, /** @type {Map<string, Float64Array> | null} */ mkt = null) {
   const recent = days.slice(-40);
   /** @type {number[]} */ const rets = [];
   /** @type {number[][]} */ const pairs = [];
@@ -193,7 +193,7 @@ function buildProfile(/** @type {((string | Bar[])[])[]} */ days, /** @type {Map
  * PIT_EVERY sessions; null while too little history comes before (those sessions are not learned from).
  * @param cache a Map kept by the caller for one stock
  */
-function profileAt(/** @type {((string | Bar[])[])[]} */ days, /** @type {number} */ d, /** @type {Map<string, Float64Array> | null} */ mkt = null, /** @type {Map<number, ProfileOut> | null} */ cache = null) {
+function profileAt(/** @type {[string, Bar[]][]} */ days, /** @type {number} */ d, /** @type {Map<string, Float64Array> | null} */ mkt = null, /** @type {Map<number, ProfileOut | null> | null} */ cache = null) {
   const end = d - (d % PIT_EVERY);
   if (end <= 0) return null;
   if (cache && cache.has(end)) return cache.get(end);
@@ -203,7 +203,7 @@ function profileAt(/** @type {((string | Bar[])[])[]} */ days, /** @type {number
 }
 
 /** The market's 5-minute returns by date, as the average of many stocks' (a proxy for the index). Map date → Float64Array(75). */
-function marketFromStocks(/** @type {(((string | Bar[])[])[])[]} */ perStock) {
+function marketFromStocks(/** @type {[string, Bar[]][][]} */ perStock) {
   /** @type {Map<string, { s: Float64Array, c: Float64Array }>} */ const sum = new Map();
   for (const days of perStock) {
     for (const [date, raw] of days) {
@@ -634,7 +634,7 @@ function arenaEvidence(/** @type {{ n: number, se: number[][] } | null} */ acc, 
       const W = Ws[c];
       if (!W) continue;
       for (let k = 0; k < HORIZONS.length; k += 1) {
-        const e = row.y[k] - dot(W[k], row.x);
+        const e = /** @type {Float64Array} */ (row.y)[k] - dot(W[k], row.x);
         a.se[c][k] += e * e;
       }
     }
@@ -689,7 +689,7 @@ function touchAdd(/** @type {number[][][][]} */ touch, /** @type {Float64Array} 
         const c = touch[k][side][Math.min(TOUCH_BINS - 1, Math.floor(said * TOUCH_BINS))];
         c[0] += 1;
         c[1] += said;
-        c[2] += (side ? row.y[i] <= z : row.y[i] >= z) ? 1 : 0;
+        c[2] += (side ? /** @type {Float64Array} */ (row.y)[i] <= z : /** @type {Float64Array} */ (row.y)[i] >= z) ? 1 : 0;
       }
     }
   }
@@ -743,8 +743,8 @@ const emptyEval = () => ({
   cover: new Float64Array(HORIZONS.length),
   bin: HORIZONS.map(() => BINS.slice(0, -1).map(() => [0, 0])), // [calls, right] by stated probability
   res: Array.from({ length: T }, () => Array.from({ length: BUCKETS }, () => [0, 0])), // [n, sum of squares] by regime
-  zs: Array.from({ length: T }, () => []), // |residual| / sd, for the band width (sampled)
-  zp: HORIZONS.map(() => PARTS.map(() => [])), // the same by part of the day
+  zs: Array.from({ length: T }, () => /** @type {number[]} */ ([])), // |residual| / sd, for the band width (sampled)
+  zp: HORIZONS.map(() => PARTS.map(() => /** @type {number[]} */ ([]))), // the same by part of the day
   held: HORIZONS.map(() => PARTS.map(() => [0, 0])), // [n, inside the band] by part of the day
   pp: new Float64Array(T),
   pa: new Float64Array(T),
@@ -769,7 +769,7 @@ const SEGMENTS = ["open", "mid", "close"];
 const PARTS = [1, 3, 6, 12, 36, 63, SESSION_BARS]; // the bar after which each part ends: 9:20, 9:30, 9:45, 10:15, 12:15, 2:30, the close
 const partOf = (/** @type {number} */ slot) => Math.max(0, PARTS.findIndex((end) => slot < end));
 /** The factor on the spread of horizon k at this bar: 1 without a table, or for a model of an older recipe. */
-const partScale = /** @param {number[][] | null | undefined} bandT @param {number} k @param {number} [slot] */ (bandT, k, slot) => (Array.isArray(bandT) && bandT[k] && num(bandT[k][partOf(slot)]) ? bandT[k][partOf(slot)] : 1);
+const partScale = /** @param {number[][] | null | undefined} bandT @param {number} k @param {number} [slot] */ (bandT, k, slot) => (Array.isArray(bandT) && bandT[k] && num(bandT[k][partOf(/** @type {number} */ (slot))]) ? bandT[k][partOf(/** @type {number} */ (slot))] : 1);
 /** The factors, [horizon][part], from an evaluation's |miss| ÷ spread by part (ev.zp). */
 function bandTOf(/** @type {EmptyEvalOut} */ ev, /** @type {number[]} */ z70) {
   return HORIZONS.map((_, k) =>
@@ -846,7 +846,7 @@ function alphaEvidence(/** @type {{ n: number, se: number[][] } | null} */ acc, 
       const p = dot(W[k], row.x);
       const d = ws ? dot(ws[k], row.x) - p : 0;
       for (let i = 0; i < ALPHAS.length; i += 1) {
-        const e = row.y[k] - (p + ALPHAS[i] * d);
+        const e = /** @type {Float64Array} */ (row.y)[k] - (p + ALPHAS[i] * d);
         a.se[k][i] += e * e;
       }
     }
@@ -877,7 +877,7 @@ function scoreRows(/** @type {EmptyEvalOut} */ ev, /** @type {number[][]} */ W, 
     if (every > 1 && c % every !== 0) continue;
     const p = predictRow(W, row.x, slope, segFor(segs, row.s), scales && row.sym ? scales[row.sym] || 1 : 1);
     for (let k = 0; k < T; k += 1) {
-      const y = row.y[k];
+      const y = /** @type {Float64Array} */ (row.y)[k];
       const e = y - p[k];
       const cell = ev.res[k][row.bucket];
       cell[0] += 1;
@@ -952,14 +952,14 @@ function z70Of(/** @type {EmptyEvalOut} */ ev) {
    (a temperature below 1 makes the calls humbler; above 1, bolder). 1 stays unless another is clearly better, and the
    evidence is added to every evening, fading slowly. */
 /** Add to the evidence: each temperature's log loss per return horizon on `rows`, with the spread the live forecast uses. */
-function tempEvidence(/** @type {{ n: number, ll: number[][] } | null} */ acc, /** @type {number[][]} */ W, /** @type {Row[]} */ rows, /** @type {TempEvidenceArgs} */ { resSd, bandK = null, bandT = null, bandScale = 1, slope = null, segs = null, scales = null } = {}) {
+function tempEvidence(/** @type {{ n: number, ll: number[][] } | null} */ acc, /** @type {number[][]} */ W, /** @type {Row[]} */ rows, /** @type {TempEvidenceArgs} */ { resSd, bandK = null, bandT = null, bandScale = 1, slope = null, segs = null, scales = null } = /** @type {TempEvidenceArgs} */ ({})) {
   const a = acc || { n: 0, ll: HORIZONS.map(() => TEMPS.map(() => 0)) };
   if (!resSd) return a;
   for (const row of rows) {
     const p = predictRow(W, row.x, slope, segFor(segs, row.s), scales && row.sym ? scales[row.sym] || 1 : 1);
     let used = false;
     for (let k = 0; k < HORIZONS.length; k += 1) {
-      const y = row.y[k];
+      const y = /** @type {Float64Array} */ (row.y)[k];
       if (!num(y) || y === 0) continue;
       const bs = (bandK && num(bandK[k]) ? bandK[k] : bandScale) * partScale(bandT, k, row.s);
       const sd = resSd[k][row.bucket] * bs;
@@ -1010,7 +1010,7 @@ function summariseEval(/** @type {EmptyEvalOut} */ ev) {
  * @param opts - { bias (σ units, per stock), tilt (σ units added to the moves), tilts (σ units, one per horizon), levels: [{ name, price }] }
  * Returns { anchor: { t, end, price }, sigma, horizons: { [h]: {...} }, reach, levels } or null
  */
-function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type {ModelOut} */ model, /** @type {{ bias?: number[], tilt?: number, tilts?: number[] | null, levels?: { name: string, price: number }[], stockScale?: number }} */ { bias = 0, tilt = 0, tilts = null, levels = [], stockScale = 1 } = {}) {
+function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx} */ ctx, /** @type {ModelOut} */ model, /** @type {{ bias?: number | number[], tilt?: number, tilts?: number[] | null, levels?: { name: string, price: number }[], stockScale?: number }} */ { bias = 0, tilt = 0, tilts = null, levels = [], stockScale = 1 } = {}) {
   // `bias` may be one number for every horizon, or one per horizon (the stock's own correction is learned for 5 and 15 minutes apart)
   const biasAt = (/** @type {number} */ k) => (Array.isArray(bias) ? (num(bias[k]) ? bias[k] : 0) : bias);
   if (!model || !model.W) return null;
@@ -1046,9 +1046,9 @@ function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx
       // 30 Dec 2026: on the step the stock trades in (market/ticks). Every forecast price was put on a 5-paise grid: on a share
       // under ₹250 (one-paisa steps) a forecast of −0.003% came out one paisa ABOVE the close, and the live miss was charged
       // for the rounding (about 0.06% of the price on such shares, against "no change", which is never rounded).
-      price: onBand(price * (1 + move)),
-      low: onBand(price * (1 + (mu - z) * sg)),
-      high: onBand(price * (1 + (mu + z) * sg)),
+      price: /** @type {number} */ (onBand(price * (1 + move))),
+      low: /** @type {number} */ (onBand(price * (1 + (mu - z) * sg))),
+      high: /** @type {number} */ (onBand(price * (1 + (mu + z) * sg))),
       pUp: r4(pUp),
       sd: r4(sd * sg * 100),
       z: r4(zk), // the band's half-width in spreads (the live-price update, market/nowcast.js, keeps the band's coverage)
@@ -1067,8 +1067,8 @@ function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx
     reach[h] = {
       h,
       minutes: h * 5,
-      up: { pct: r4(up * sg * 100), price: onBand(price * (1 + up * sg)), sd: su },
-      down: { pct: r4(dn * sg * 100), price: onBand(price * (1 + dn * sg)), sd: sdn },
+      up: { pct: r4(up * sg * 100), price: /** @type {number} */ (onBand(price * (1 + up * sg))), sd: su },
+      down: { pct: r4(dn * sg * 100), price: /** @type {number} */ (onBand(price * (1 + dn * sg))), sd: sdn },
     };
   }
   // the chance of touching a level within 15 and 30 minutes: the high reaches it, or the low does
@@ -1076,15 +1076,15 @@ function forecastFrom(/** @type {TodayBarsTodayRow[]} */ rawBars, /** @type {Ctx
   for (const lv of levels) {
     if (!lv || !num(lv.price) || lv.price <= 0) continue;
     const z = (lv.price / price - 1) / sg;
-    const out = { name: lv.name, price: lv.price, side: z >= 0 ? "above" : "below", distPct: r4((lv.price / price - 1) * 100) };
+    /** @type {Level} */ const out = /** @type {Level} */ ({ name: lv.name, price: lv.price, side: z >= 0 ? "above" : "below", distPct: r4((lv.price / price - 1) * 100) });
     for (const h of [3, 6]) {
       const r = reach[h];
       if (!r) continue;
-      if (Math.abs(z) < 1e-9) out[`p${h * 5}`] = 1;
+      if (Math.abs(z) < 1e-9) /** @type {Record<string, any>} */ (out)[`p${h * 5}`] = 1;
       else {
         const k = REACH.indexOf(h);
         const side = z > 0 ? 0 : 1;
-        out[`p${h * 5}`] = r4(Math.max(0, Math.min(1, touchReal(model.touch, k, side, touchP(p, k, side, z, side ? r.down.sd : r.up.sd)))));
+        /** @type {Record<string, any>} */ (out)[`p${h * 5}`] = r4(Math.max(0, Math.min(1, touchReal(model.touch, k, side, touchP(p, k, side, z, side ? r.down.sd : r.up.sd)))));
       }
     }
     touch.push(out);
@@ -1114,11 +1114,11 @@ function headline(/** @type {Fc} */ fc, /** @type {number} */ nowMs, /** @type {
   for (const h of HORIZONS) {
     const x = fc.horizons[h];
     if (!x) continue;
-    if (x.at >= need - 1000 && !pick) pick = x;
+    if (/** @type {number} */ (x.at) >= need - 1000 && !pick) pick = x;
   }
   if (!pick) return null;
   const reachH = Object.values(fc.reach).find((r) => r.h === pick.h) || null; // the high and the low are forecast for 15, 20 and 30 minutes only
-  return { ...pick, reach: reachH, minutesAhead: Math.round((pick.at - nowMs) / 60000) };
+  return { ...pick, reach: reachH, minutesAhead: Math.round((/** @type {number} */ (pick.at) - nowMs) / 60000) };
 }
 
 /** How sure the call is, as a word and a probability of the side it favours. */
@@ -1217,16 +1217,16 @@ module.exports = {
 /** @typedef {NonNullable<ReturnType<typeof touchSteps>>[number]} TouchStep */
 /** @typedef {{ W: (number[][] | null)[], alpha: number[], stats?: ToJSONOut[], evidence?: ModelSegEvidence }} Segs */
 /** @typedef {{ resSd?: number[][] | null, z70?: number[] | null, slope?: number[] | Float64Array | null, bandScale?: number, keepZ?: boolean, every?: number, segs?: { W: (number[][] | null)[], alpha: number[] } | null, scales?: Record<string, number> | null, bandK?: number[] | null, bandT?: number[][] | null, temp?: number[] | null, liveP?: boolean }} ScoreRowsArgs */
-/** @typedef {{ resSd: number[][], bandK?: number[] | null, bandT?: number[][] | null, bandScale?: number, slope?: number[] | Float64Array | null, segs?: { W: (number[][] | null)[], alpha: number[] } | null, scales?: string | null }} TempEvidenceArgs */
+/** @typedef {{ resSd: number[][], bandK?: number[] | null, bandT?: number[][] | null, bandScale?: number, slope?: number[] | Float64Array | null, segs?: { W: (number[][] | null)[], alpha: number[] } | null, scales?: Record<string, number> | null }} TempEvidenceArgs */
 /** @typedef {{ anchor?: Anchor, sigma?: number, bucket?: number, x?: Shape, horizons: Record<string, Horizon>, reach: Record<string, Reach>, levels?: Level[], day?: { high: number, low: number, vwap: number }, at: number, price?: number, anchorAt?: number, anchorPrice?: number, elapsedMin?: number, moveSincePct?: number }} Fc */
 /** @typedef {{ t: number, end: number, price: number, slot: number }} Anchor */
 /** @typedef {{ r1: number, r3: number, r6: number, r12: number, fromOpen: number, gap: number, vwap: number, pos: number, rsi: number, vol: number, volDir: number, vnow: number, tOpen: number, tClose: number, m3: number, m6: number, prevDay: number, trend: number, clv: number, clv3: number, wick: number, z20: number, orb: number, r1sq: number, rsiX: number, dHigh: number, dLow: number, orb5: number, noise: number, mom30: number, tod1: number, tod3: number, rs: number, ema: number, er: number, pivot: number, pdx: number, cpr: number, gapGo: number, vwSide: number, sqz: number }} Shape */
-/** @typedef {{ h?: number, minutes?: number, at?: number, pct: number, price: number, low: number, high: number, pUp: number, sd?: number, z?: number, fromClosePct?: number, share?: number, coef?: { a: number, b: number, v: number }, notes?: Note[] }} Horizon */
+/** @typedef {{ h?: number, minutes?: number, at?: number, pct: number, price: number, low: number, high: number, pUp: number, sd?: number, z?: number | null, fromClosePct?: number, share?: number, coef?: { a: number, b: number, v: number }, notes?: Note[] }} Horizon */
 /** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
 /** @typedef {{ h: number, minutes: number, up: { pct: number, price: number, sd: number }, down: { pct: number, price: number, sd: number } }} Reach */
-/** @typedef {{ name: string, price: number, side: string, distPct: number, p15: number, p30: number }} Level */
+/** @typedef {{ name: string, price: number, side: string, distPct: number, p15?: number, p30?: number }} Level */
 /** @typedef {{ id: string, date: string, symbol: string, anchorEnd: number, madeAt?: string, price: number, sigma?: number, bucket?: number, horizons: Record<string, Horizon>, reach?: Record<string, { up: number, down: number }>, evidence?: EvidenceOut, tilt?: number, bias?: number, bias1?: number, flowTilt?: number, flowTilt1?: number, flow?: Flow | null, settled?: boolean, actual?: null, kind?: string }} Rec */
 /** @typedef {{ read?: FlowForRead, on?: boolean, tilts?: number[] | null, gain?: number | null, evidence?: number, at: string, buyShare?: number, imb?: number, oi15Pct?: number, position?: string, inUse?: boolean, tilt?: number, gain15?: number | null, scored?: number, available?: boolean, pressure?: number, label?: string, buyTotal?: number, sellTotal?: number, deltaRatio60Pct?: number, volume60?: number, lean?: BookNowLean, wall?: null, spread?: number, bid?: number, ask?: number, spreadTicks?: number, snapshot?: () => unknown }} Flow */
-/** @typedef {{ price: number, pct: number, high: number, low: number, miss: number, inBand: boolean, right: boolean }} Shape2 */
+/** @typedef {{ price: number, pct: number, high: number, low: number, miss: number | null, inBand: boolean, right: boolean | null }} Shape2 */
 /** @typedef {NonNullable<ReturnType<typeof dayStat>>} DayStatOut */
 /** @typedef {{ t: number, o: number, h: number, l: number, c: number, v: number, s: number }} OutRow */

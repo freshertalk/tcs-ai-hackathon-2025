@@ -12,23 +12,24 @@ const MIN_CALLS = 100; // a forecast with fewer judged calls than this is not ju
 /** @type {Record<string, number>} */ const ORDER = { proven: 0, "not proven": 1, losing: 2 };
 
 /** One line. @param r - { n, sessions, net, unit: "%" | "R", t } */
-function line(/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ where, /** @type {unknown} */ r) {
-  if (!r || !(r.n > 0) || !num(r.net)) return { id, name, where, n: (r && r.n) || 0, sessions: (r && r.sessions) || 0, net: null, unit: (r && r.unit) || "%", proof: "not proven" };
+/** @returns {LineRow} */
+function line(/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ where, /** @type {Rec | null | undefined} */ r) {
+  if (!r || !(/** @type {number} */ (r.n) > 0) || !num(r.net)) return { id, name, where, n: (r && r.n) || 0, sessions: (r && r.sessions) || 0, net: null, unit: (r && r.unit) || "%", proof: "not proven" };
   const sessions = r.sessions || 0;
-  if (r.least && r.n < r.least) return { id, name, where, n: r.n, sessions, net: r.net, unit: r.unit, proof: "not proven", few: true, note: "too few to judge" };
-  return { id, name, where, n: r.n, sessions, net: r.net, unit: r.unit, proof: standOf({ net: r.net, sessions, t: r.t }) };
+  if (r.least && /** @type {number} */ (r.n) < r.least) return { id, name, where, n: /** @type {number} */ (r.n), sessions, net: r.net, unit: /** @type {string} */ (r.unit), proof: "not proven", few: true, note: "too few to judge" };
+  return { id, name, where, n: /** @type {number} */ (r.n), sessions, net: /** @type {number | null} */ (r.net), unit: /** @type {string} */ (r.unit), proof: standOf({ net: /** @type {number} */ (r.net), sessions, t: /** @type {number | null} */ (r.t) }) };
 }
 
 /** Returns { rows, proven: n, of: n, text } — proven first, then not proven, then losing; the better result first in each */
-function trustBoard(/** @type {{ call: unknown, bench: unknown, daypicks: unknown, ten: unknown, autopilot: unknown }} */ { call, bench, daypicks, ten, autopilot } = {}) {
-  const read = (/** @type {unknown} */ fn) => {
+function trustBoard(/** @type {Sources} */ { call, bench, daypicks, ten, autopilot } = {}) {
+  const read = (/** @type {(() => any) | undefined} */ fn) => {
     try {
-      return fn() || null;
+      return /** @type {() => any} */ (fn)() || null;
     } catch (_) {
       return null;
     }
   };
-  const rows = [];
+  /** @type {LineRow[]} */ const rows = [];
   const b = read(bench) || {};
   const c = read(call);
   if (c) rows.push(line("call", "Live call on a stock", "Desk, Watchlist, Now", { n: c.calls, sessions: c.sessions, net: c.net, unit: "%", t: c.t }));
@@ -38,7 +39,7 @@ function trustBoard(/** @type {{ call: unknown, bench: unknown, daypicks: unknow
   if (f) rows.push(line("ten", "Ten at 8 AM, its side", "Research, home", { n: f.calls, sessions: f.dates, net: f.netPct, unit: "%", t: f.t }));
   const a = read(autopilot);
   if (a && a.overall) rows.push(line("autopilot", "Autopilot's triggers", "Desk", { n: a.overall.n, sessions: a.overall.sessions, net: a.overall.net, unit: "R", t: a.overall.t }));
-  const engines = Array.isArray(b.rows) ? b.rows : [];
+  /** @type {any[]} */ const engines = Array.isArray(b.rows) ? b.rows : [];
   const setups = engines.filter((r) => String(r.id).startsWith("setup:")).map((r) => line(r.id, String(r.name).replace(/^Set-up: /, ""), "scanner", { n: r.n, sessions: r.sessions, net: r.avgR, unit: "R", t: r.t }));
   for (const s of setups) if (s.proof === "proven") rows.push({ ...s, name: `Set-up: ${s.name}` });
   const all = engines.find((r) => r.id === "setups");
@@ -46,7 +47,7 @@ function trustBoard(/** @type {{ call: unknown, bench: unknown, daypicks: unknow
   /** @type {Record<string, string>} */ const NAMES = { "best:5": "Forecast, next 5 minutes", "best:15": "Forecast, next 15 minutes", "morning:opening": "Morning call after the open", open: "Opening-price forecast" };
   /** @type {Record<string, string>} */ const WHERE = { "best:5": "Desk", "best:15": "Desk", "morning:opening": "Desk", open: "Desk, before 9:15" };
   for (const r of (b.forecasts && b.forecasts.rows) || []) if (NAMES[r.id]) rows.push({ ...line(r.id, NAMES[r.id], WHERE[r.id], { n: r.judged, sessions: r.sessions, net: r.netPct, unit: "%", t: r.netT, least: MIN_CALLS }), ...(num(r.hitPct) && r.judged >= MIN_CALLS ? { note: `right ${Math.round(r.hitPct)}% of the time` } : {}) });
-  const thin = (/** @type {unknown} */ r) => Number(Boolean(r.few) || !r.n); // a handful of calls says nothing: under those with a record, whatever it made
+  const thin = (/** @type {LineRow} */ r) => Number(Boolean(r.few) || !r.n); // a handful of calls says nothing: under those with a record, whatever it made
   rows.sort((x, y) => ORDER[x.proof] - ORDER[y.proof] || thin(x) - thin(y) || (num(y.net) ? y.net : -99) / (y.unit === "R" ? 3 : 1) - (num(x.net) ? x.net : -99) / (x.unit === "R" ? 3 : 1));
   const good = rows.filter((r) => r.proof === "proven");
   const bad = rows.filter((r) => r.proof === "losing").length;
@@ -59,3 +60,8 @@ function trustBoard(/** @type {{ call: unknown, bench: unknown, daypicks: unknow
 }
 
 module.exports = { trustBoard };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ n?: number, sessions?: number, net?: number | null, unit?: string, t?: number | null, least?: number }} Rec */
+/** @typedef {{ call?: () => any, bench?: () => any, daypicks?: () => any, ten?: () => any, autopilot?: () => any }} Sources */
+/** @typedef {{ id: string, name: string, where: string, n: number, sessions: number, net: number | null, unit: string, proof: string, note?: string, few?: boolean }} LineRow */

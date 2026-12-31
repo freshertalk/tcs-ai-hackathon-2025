@@ -58,23 +58,23 @@ const { istDate } = require("../figures");
 class Engine {
   constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
-    /** @type {Map<string, unknown>} */ this.running = new Map(); // id → { feature, model, provider, kind, queuedAt, startedAt }
-    /** @type {Map<string, { busy: number, queue: AnswersForRow[] }>} */ this.lanes = new Map(); // key group → { busy, queue: [resolve] }
+    /** @type {Map<number, Entry>} */ this.running = new Map(); // id → { feature, model, provider, kind, queuedAt, startedAt }
+    /** @type {Map<string, { busy: number, queue: ((value?: unknown) => void)[] }>} */ this.lanes = new Map(); // key group → { busy, queue: [resolve] }
     this.seq = 0;
     const saved = ai.docs ? ai.docs.read(NAME, null) : null;
     this.day = saved && saved.day && saved.day.date ? saved.day : { date: "", by: {} };
     this.recent = Array.isArray(saved && saved.recent) ? saved.recent.slice(0, RECENT) : [];
     this.startedAt = new Date(ai.now ? ai.now() : Date.now()).toISOString();
-    /** @type {Map<string, { at: number, r: Shape3 }>} */ this.cache = new Map(); // request key → { at, r }
-    /** @type {Map<string, unknown>} */ this.inflight = new Map(); // request key → promise (identical requests at the same moment share one call)
+    /** @type {Map<string, { at: number, r: Answer }>} */ this.cache = new Map(); // request key → { at, r }
+    /** @type {Map<string, Promise<any>>} */ this.inflight = new Map(); // request key → promise (identical requests at the same moment share one call)
   }
 
-  _key(/** @type {(string | string[] | Part | null)[]} */ parts) {
+  _key(/** @type {unknown[]} */ parts) {
     return crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex");
   }
 
   /** An answer served from the cache: counted on the board as a call (and its tokens) saved. */
-  _saved(/** @type {string} */ feature, /** @type {Usage} */ usage) {
+  _saved(/** @type {string} */ feature, /** @type {Usage | undefined} */ usage) {
     const now = this.ai.now ? this.ai.now() : Date.now();
     const date = istDate(now);
     if (this.day.date !== date) this.day = { date, by: {} };
@@ -121,8 +121,9 @@ class Engine {
    * @param spec - { providerId, apiKey, model, timeoutMs, repair } (fetch comes from the AI service)
    * @param opts - { feature: the board's name for requests whose instructions are not registered,
    *                brains: false for the requests that write brains themselves }
+   * @returns {Client}
    */
-  client(/** @type {Spec} */ spec, /** @type {{ feature?: string, brains?: boolean }} */ opts = {}) {
+  client(/** @type {Spec} */ spec, /** @type {EngineOpts} */ opts = {}) {
     // no limit given: a minute on screen while the market trades, two otherwise (AiService.screenLimitMs)
     const limit = !spec.timeoutMs && typeof this.ai.screenLimitMs === "function" ? { timeoutMs: this.ai.screenLimitMs() } : {};
     const raw = makeClient({ fetchImpl: this.ai.fetch, ...spec, ...limit });
@@ -137,12 +138,13 @@ class Engine {
    * @param models  model ids, in order
    * Returns {Promise<{ r, model }>} the answer and the model asked; throws the last failure when none answered
    */
-  askInTurn(/** @type {unknown} */ spec, /** @type {unknown} */ models, /** @type {unknown} */ request, /** @type {unknown} */ opts = {}) {
+  askInTurn(/** @type {TurnSpec} */ spec, /** @type {string[]} */ models, /** @type {AskRequest} */ request, /** @type {EngineOpts} */ opts = {}) {
     return askInTurn(this, spec, models, request, opts);
   }
 
-  /** Any client, sent through the engine: brains on the way out, a lane, and the board. */
-  wrap(/** @type {object | AiClient} */ client, /** @type {{ feature?: string | null, brains?: boolean, providerId?: string | null, model?: string | null, apiKey?: string | null }} */ { feature = null, brains = true, providerId = null, model = null, apiKey = null } = {}) {
+  /** Any client, sent through the engine: brains on the way out, a lane, and the board.
+   * @returns {Client} */
+  wrap(/** @type {Client} */ client, /** @type {{ feature?: string | null, brains?: boolean, providerId?: string | null, model?: string | null, apiKey?: string | null }} */ { feature = null, brains = true, providerId = null, model = null, apiKey = null } = {}) {
     if (!client || client.__engine) return client;
     const w = Object.create(client);
     const compose = brains && !client.__brains;
@@ -150,7 +152,7 @@ class Engine {
     const clock = () => (typeof this.ai.now === "function" ? this.ai.now() : Date.now());
     w.__brains = Boolean(client.__brains || brains);
     const pid = providerId || client.provider || "anthropic";
-    const run = async (/** @type {string} */ kind, /** @type {Args} */ args, /** @type {(a: Shape) => Promise<unknown>} */ fn) => {
+    const run = async (/** @type {string} */ kind, /** @type {any} */ args, /** @type {(a: any) => Promise<any>} */ fn) => {
       const system = (args && args.system) || "";
       const extra = EXTRA.get(system);
       const feat = featureOf(system) || (extra && extra.id) || feature || "other";
@@ -177,18 +179,18 @@ class Engine {
         this.running.delete(id);
       }
     };
-    w.ask = async (/** @type {Args} */ args = {}) => {
+    w.ask = async (/** @type {AskRequest} */ args = /** @type {AskRequest} */ ({})) => {
       // subject: { symbol, last, by } — what the request is about, for the shared research (never sent to the model)
-      /** @type {Partial<NonNullable<typeof args>>} */ const { fresh = false, subject = null, ...a } = args || {};
+      /** @type {AskRequest} */ const { fresh = false, subject = null, ...a } = args || {};
       // the owner's brains and the desk's knowledge base for this feature go with every request
       const sent = compose && this.ai.brains ? { ...a, system: this.ai.brains.compose(a.system || "") + (typeof this.ai.brains.knowledgeFor === "function" ? this.ai.brains.knowledgeFor(a.system || "") : "") } : { ...a };
       // text written by others is marked where the prompt is built; the sentence that says what it is goes with it from here
-      sent.system = withOutsideRule(sent.system, sent.user);
+      sent.system = /** @type {string} */ (withOutsideRule(sent.system, sent.user));
       // the square-off time of the day, from the desk's table (ai/hours.js)
       sent.system = withHours(sent.system, clock());
       sent.user = withHours(sent.user, clock());
       const kind = featureOf(a.system || "") || EXTRA.get(a.system || "")?.id || feature;
-      if (STEADY.has(kind) && sent.temperature === undefined) sent.temperature = LOW;
+      if (STEADY.has(/** @type {string} */ (kind)) && sent.temperature === undefined) sent.temperature = LOW;
       const key = this._key([pid, model || client.model || "", sent.system || "", sent.user || "", sent.schema || null, (sent.images || []).map((i) => crypto.createHash("sha256").update(String(i.data || "")).digest("hex"))]);
       const now = Date.now();
       const hit = this.cache.get(key);
@@ -211,7 +213,7 @@ class Engine {
           }
         }
         this.cache.set(key, { at: Date.now(), r });
-        if (this.cache.size > CACHE_MAX) this.cache.delete(this.cache.keys().next().value);
+        if (this.cache.size > CACHE_MAX) this.cache.delete(/** @type {string} */ (this.cache.keys().next().value));
         return r;
       });
       this.inflight.set(key, p);
@@ -221,11 +223,11 @@ class Engine {
         this.inflight.delete(key);
       }
     };
-    if (typeof client.search === "function") w.search = (/** @type {Shape} */ args = {}) => run("search", args, (/** @type {Shape} */ a) => client.search({ ...a, system: `${withHours(a.system || "", clock())}\n\n${WEB_RULE}` }));
+    if (typeof client.search === "function") w.search = (/** @type {SearchArgs} */ args = /** @type {SearchArgs} */ ({})) => run("search", args, (/** @type {SearchArgs} */ a) => /** @type {NonNullable<Client["search"]>} */ (client.search)({ ...a, system: `${withHours(a.system || "", clock())}\n\n${WEB_RULE}` }));
     // 5 Dec 2026, Chat Trade: one round of a tool-using conversation. Through the same guard, lane and board as every request,
     // but never cached or shared (each round answers a live conversation) and never given brains (its instructions are frozen
     // for the whole conversation).
-    if (typeof client.turn === "function") w.turn = (/** @type {unknown} */ args = {}) => run("turn", args, (/** @type {number} */ a) => client.turn(a));
+    if (typeof client.turn === "function") w.turn = (/** @type {unknown} */ args = {}) => run("turn", args, (/** @type {any} */ a) => /** @type {NonNullable<Client["turn"]>} */ (client.turn)(a));
     return w;
   }
 
@@ -239,9 +241,9 @@ class Engine {
   /** Throws when today's limit is reached. The answers already held are still served: they cost nothing. */
   _withinLimit(/** @type {string} */ feature) {
     const limit = typeof this.ai.paidLimit === "function" ? this.ai.paidLimit() : null;
-    if (!(limit > 0) || !forTrading(feature)) return;
+    if (!(/** @type {number} */ (limit) > 0) || !forTrading(feature)) return;
     const used = this.paidToday().usd;
-    if (used < limit) return;
+    if (used < /** @type {number} */ (limit)) return;
     throw new AiError(`Today's limit for paid AI is reached: about $${used.toFixed(2)} of $${limit} used. The desk's own reading needs no AI and still stands, and a free model can still be asked. The limit can be changed on the AI page.`, "daily_limit", 429);
   }
 
@@ -299,7 +301,7 @@ class Engine {
           return { id, name: nameOf(id), trigger: f ? f.trigger : "", brains: brains.filter((/** @type {ReadBrain} */ b) => b.enabled !== false && (b.scopes.includes("all") || b.scopes.includes(id))).length, calls: g ? g.calls : 0, ok: g ? g.ok : 0, failed: g ? g.failed : 0, input: g ? g.input : 0, output: g ? g.output : 0, avgSec: g && g.calls ? Math.round(g.ms / g.calls / 100) / 10 : null, avgWaitSec: g && g.calls ? Math.round(g.waitMs / g.calls / 100) / 10 : null, models: g ? g.models : {}, last: g ? g.last : null };
         }),
       },
-      recent: this.recent.map((/** @type {Shape2} */ r) => ({ ...r, name: nameOf(r.feature) })),
+      recent: this.recent.map((/** @type {Recent} */ r) => ({ ...r, name: nameOf(r.feature) })),
       // answers reused instead of paid for again today (identical requests within 15 minutes)
       saved: this.day.saved ? { calls: this.day.saved.calls, input: this.day.saved.input, output: this.day.saved.output, by: Object.entries(this.day.saved.by || {}).map(([id, n]) => ({ id, name: nameOf(id), calls: n })) } : { calls: 0, input: 0, output: 0, by: [] },
       core: { brainsOn: brains.filter((/** @type {ReadBrain} */ b) => b.enabled !== false).length, brains: brains.length, skillsChars: this.ai.playbook ? this.ai.playbook.read().length : 0, lanes: { anthropic: LANES.anthropic, other: DEFAULT_LANE } },
@@ -308,7 +310,8 @@ class Engine {
 }
 
 /** The ask-in-turn loop on any engine-like object with client() (Engine.askInTurn; tests may pass a stand-in). */
-async function askInTurn(/** @type {{ client: (cfg: Spec, meta: { feature: string, brains: boolean }) => { ask: Function } }} */ engine, /** @type {{ providerId: string, apiKey: string, timeoutMs: number }} */ spec, /** @type {string[]} */ models, /** @type {RequestT} */ request, /** @type {{ feature: string, brains: boolean }} */ opts = {}) {
+/** @returns {Promise<{ r: Answer, model: string }>} */
+async function askInTurn(/** @type {{ client: (cfg: Spec, meta?: EngineOpts) => Client }} */ engine, /** @type {TurnSpec} */ spec, /** @type {string[]} */ models, /** @type {AskRequest} */ request, /** @type {EngineOpts} */ opts = {}) {
   let last = null;
   for (const m of [...new Set((models || []).filter(Boolean))]) {
     try {
@@ -325,36 +328,20 @@ async function askInTurn(/** @type {{ client: (cfg: Spec, meta: { feature: strin
 module.exports = { Engine, tag, LANES, askInTurn };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("./client").AiClient>} AiClient */
+/** @typedef {import("./client").Client} Client */
+/** @typedef {import("./client").AskRequest} AskRequest */
+/** @typedef {import("./client").Answer} Answer */
+/** @typedef {import("./client").Usage} Usage */
+/** @typedef {import("./client").FetchImpl} FetchImpl */
 /** @typedef {InstanceType<typeof import("./client").AiError>} AiError2 */
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {import("../chattrade/eval/run").AnswersForRow} AnswersForRow */
 /** @typedef {import("../types/records").Stored} ReadBrain */
-/** @typedef {import("../types/records").Stored} ReadValidationTarget */
-/** @typedef {import("../market/ahead").SummariseRow} SummariseRow */
-/** @typedef {import("../market/bench").HolmRowChosen} HolmRowChosen */
-/** @typedef {import("../market/bench").HolmRowDrift} HolmRowDrift */
-/** @typedef {import("../market/bench").HolmRowLin} HolmRowLin */
-/** @typedef {import("../market/bench").HolmRowRule} HolmRowRule */
-/** @typedef {import("../market/bench").HolmRowStrict} HolmRowStrict */
-/** @typedef {import("../market/bench").HolmRowTrees} HolmRowTrees */
-/** @typedef {import("../market/bench").HolmRowV1} HolmRowV1 */
-/** @typedef {import("../market/bench").HolmRowV2} HolmRowV2 */
-/** @typedef {import("../market/dailyfc").FiguresOut} FiguresOut */
-/** @typedef {import("./client").UsageOfOut} UsageOfOut */
-/** @typedef {import("./providers").UsageOut} UsageOut */
-/** @typedef {{ type?: string, required?: string[], properties?: Record<string, Part>, additionalProperties?: boolean, description?: string, items?: Part, enum?: string[], anyOf?: { type: string }[] }} Part */
-/** @typedef {{ inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, input_tokens?: number, output_tokens?: number, searches?: number, prompt_tokens?: number, completion_tokens?: number }} Usage */
-/** @typedef {{ providerId: string, apiKey: string, model: string, timeoutMs: number, repair?: boolean }} Spec */
-/** @typedef {{ system: string, user?: string, schema?: Part, maxTokens?: number, effort?: string, maxUses?: number, images?: { mediaType: string, data: string }[], fresh?: boolean, subject?: { symbol: string, last: number, own: boolean } }} Args */
-/** @typedef {{ system: string, user: string, maxTokens?: number, maxUses?: number }} Shape */
+/** @typedef {{ providerId: string, apiKey: string, model: string, timeoutMs?: number, repair?: boolean, fetchImpl?: FetchImpl }} Spec */
+/** The same without the model: askInTurn names one after the other. @typedef {{ providerId: string, apiKey: string, timeoutMs?: number, repair?: boolean }} TurnSpec */
+/** @typedef {{ feature?: string | null, brains?: boolean }} EngineOpts */
+/** @typedef {{ system: string, user: string, maxTokens?: number, maxUses?: number, effort?: string }} SearchArgs */
 /** @typedef {{ id: number, feature: string, model: string, provider: string, kind: string, queuedAt: number, startedAt: number | null }} Entry */
-/** @typedef {{ at: string, feature: string, model: string, provider: string, kind: string, ok: boolean, ms: number, waitMs: number, error?: string }} Shape2 */
-/** @typedef {{ system: string, user: string, schema: Part, maxTokens: number, effort: string, fresh?: boolean, fallback?: boolean, stream?: boolean, limitMs?: number, images?: { mediaType: string, data: string }[] }} RequestT */
+/** @typedef {{ at: string, feature: string, model: string, provider: string, kind: string, ok: boolean, ms: number, waitMs: number, error?: string }} Recent */
 /** @typedef {NonNullable<ReturnType<Engine["paidToday"]>>} PaidTodayOut */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<typeof askInTurn>>>["r"]>["data"]>} AskInTurnRData */
-/** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<typeof askInTurn>>>["r"]>["usage"]>} AskInTurnRUsage */
-/** @typedef {{ data: Record<string, string | number | boolean | (string | number | Properties)[] | Data>, usage?: UsageOut | UsageOfOut, model?: string, servedBy?: string, contract?: string, provider: string, askedOf: string }} Shape3 */
-/** @typedef {{ number?: string | object, explanation?: string | object, comparison?: string | object, why?: string | object, example?: string | object, title?: string | object, story?: string | object, takeaway?: string | object, term?: string | object, full_form?: string | object, simple_meaning?: string | object, how_it_works?: string | object, how_to_interpret?: string | object, bullish_bearish?: string | object, common_mistakes?: string | object, related?: string[] | object, columns?: unknown[] | object, rows?: (string[] | Row)[] | object, myth?: string | object, truth?: string | object, question?: string | object, answer?: string | object, options?: object, chapter?: object, horizon?: string | object, action?: string | object, entry_type?: string | object, entry?: number | object | null, stop?: number | object | null, targets?: (number | SummariseRow | ReadValidationTarget)[] | object, rationale?: string | object, invalidation?: string | object, name?: object, value?: object, change?: object, as_of?: object, read?: object, sector?: object, bias?: object, date?: object, what?: object, symbol?: object, note?: object }} Properties */
-/** @typedef {{ id?: string, h: number, name: string, model?: FiguresOut, edge: { windows?: number, dHitPct?: number, t?: number, missSkill: number, tMiss?: number }, walk?: FiguresOut, drift?: HolmRowDrift, lin?: HolmRowLin, v1?: HolmRowV1 | null, v2?: HolmRowV2 | null, rule?: HolmRowRule, chosen?: HolmRowChosen, trees?: HolmRowTrees, verdict: string, why?: string, strict?: HolmRowStrict, calibrated?: boolean, leads: boolean, lead?: string }} Row */
-/** @typedef {{ take: boolean, entry: number, stop: number, target: number }} Data */
+/** @typedef {any} AskInTurnRData */
+/** @typedef {Usage} AskInTurnRUsage */

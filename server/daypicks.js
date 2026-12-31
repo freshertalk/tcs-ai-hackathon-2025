@@ -83,7 +83,8 @@ class DayPicksError extends Error {
   }
 }
 
-async function pool(/** @type {(string | Item)[]} */ items, /** @type {number} */ n, /** @type {(s: string) => Promise<void>} */ fn) {
+/** @template T */
+async function pool(/** @type {T[]} */ items, /** @type {number} */ n, /** @type {(s: T, k: number) => unknown} */ fn) {
   let i = 0;
   const run = async () => {
     while (i < items.length) {
@@ -110,22 +111,29 @@ class DayPicks {
   constructor(/** @type {ConstructorArgs} */ { market, docs, history = () => null, historySymbols = () => [], universe = null, setup = null, consensus = null, guard = null, playbook = null, isTradingDay = null, now = () => Date.now(), log = console, gapMs = 360, wide = null, wideMax = WIDE_MAX, groups = null, storedDaily = null }) {
     // 8 Dec 2026 (additive): (symbol) → the stock's stored daily bars [{ date, o, h, l, c, v }] (the NIFTY 500 daily store,
     // filled each evening): the morning step reads them instead of asking Zerodha again in market hours, when they are current
+    /** @type {((symbol: string) => DailyRow[] | null) | null} */
     this.storedDaily = storedDaily;
     // 8 Dec 2026 (additive): () → [{ id, name, group, symbols }] (market/groups.js), for the "pick from" dropdown
     this.groups = groups;
     // 8 Dec 2026 (additive): () → the NIFTY 500 5-minute shelf (widehistory.js: own() and async bars()), or null
     this.wide = typeof wide === "function" ? wide : () => wide;
     this.wideMax = wideMax;
+    /** @type {(() => Promise<Bar[] | null>) | null} */
     this.indexBars = null; // async () → NIFTY 50's stored 5-minute bars (server/index-history.js), set by app.js
     this.market = market;
     this.docs = docs;
     this.history = history;
     this.historySymbols = historySymbols;
+    /** @type {(() => string[] | null) | null} */
     this.universeFn = universe;
+    /** @type {{ ready: () => Promise<AsOfOut | null> } | null} */
     this.members = null; // server/members.js, set by the app: which stocks counted on which day
     this.setup = setup;
+    /** @type {Parameters<typeof markWith>[0]} */
     this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
+    /** @type {((label: string) => unknown) | null} */
     this.oiWorth = null; // (label) → what it has been worth for the rest of the day (server/oistudy.js), set by app.js
+    /** @type {((symbol: string) => { text: string } | null) | null} */
     this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.consensus = consensus;
     this.guard = guard;
@@ -135,9 +143,10 @@ class DayPicks {
     this.log = log;
     this.gapMs = gapMs;
     /** @type {Map<string, { t: number, last: number, vol: number }[]>} */ this.tape = new Map();
-    this.quotes = {};
+    /** @type {Record<string, Shape>} */ this.quotes = {};
     this.quotesAt = 0;
     this.scanAt = 0;
+    /** @type {Job | null} */
     this.job = null; // { kind, step, done, total, startedAt, finishedAt, error }
     /** @type {Set<string>} */ this._busy = new Set();
     this.timer = null;
@@ -183,7 +192,7 @@ class DayPicks {
     return typeof this.docs.items === "function" ? this.docs.items(CALLS) : [];
   }
   _saveCalls(/** @type {Item[]} */ rows) {
-    if (rows.length && typeof this.docs.putItems === "function") this.docs.putItems(CALLS, rows);
+    if (rows.length && typeof this.docs.putItems === "function") this.docs.putItems(CALLS, /** @type {Parameters<FileDocs["putItems"]>[1]} */ (rows));
   }
 
   _job(/** @type {string} */ kind, /** @type {string} */ step, /** @type {number} */ total = 0) {
@@ -239,7 +248,7 @@ class DayPicks {
     /** @type {Record<string, St>} */ const map = {};
     for (let i = 0; i < uni.length; i += 1) {
       const days = this.storedDaily(uni[i]) || [];
-      if (days.length >= 15 && days[days.length - 1].date === last) map[uni[i]] = D.dayStats(days.slice(-(DAILY_DAYS + 5)).map((/** @type {Shape2} */ d) => ({ t: d.date, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v })));
+      if (days.length >= 15 && days[days.length - 1].date === last) map[uni[i]] = /** @type {St} */ (D.dayStats(days.slice(-(DAILY_DAYS + 5)).map((/** @type {Shape2} */ d) => ({ t: d.date, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }))));
       if (i % 25 === 24) await new Promise((r) => setImmediate(r));
     }
     const n = Object.keys(map).length;
@@ -260,7 +269,7 @@ class DayPicks {
     const it = await this.market._instrument(symbol);
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.market._call((/** @type {Shape3} */ k) => k.historical(it.t, "day", new Date(now - DAILY_DAYS * DAY), new Date(now)));
+        return /** @type {DayBar[]} */ (await this.market._call(/** @type {Call} */ (/** @type {unknown} */ ((/** @type {Kite} */ k) => k.historical(it.t, "day", new Date(now - DAILY_DAYS * DAY), new Date(now))))));
       } catch (err) {
         if (err && err.status === 429 && attempt < 2) await sleep(2500);
         else throw err;
@@ -372,7 +381,7 @@ class DayPicks {
     const now = this.now();
     /** @type {Record<string, Shape>} */ const out = {};
     for (let i = 0; i < keys.length; i += 400) {
-      const part = await this.market._call((/** @type {Shape3} */ k) => k.quotes(keys.slice(i, i + 400)));
+      const part = /** @type {Record<string, Shape>} */ (await this.market._call(/** @type {Call} */ (/** @type {unknown} */ ((/** @type {Kite} */ k) => k.quotes(keys.slice(i, i + 400))))));
       for (const [k, v] of Object.entries(part || {})) out[k.replace(/^(NSE|BSE):/, "")] = v;
     }
     this.quotes = out;
@@ -446,7 +455,7 @@ class DayPicks {
 
   async _bars(/** @type {string} */ symbol, /** @type {number} */ now) {
     const it = await this.market._instrument(symbol);
-    const raw = await this.market._call((/** @type {Shape3} */ k) => k.historical(it.t, "5minute", new Date(now - 9 * DAY), new Date(now)));
+    const raw = /** @type {DayBar[]} */ (await this.market._call(/** @type {Call} */ (/** @type {unknown} */ ((/** @type {Kite} */ k) => k.historical(it.t, "5minute", new Date(now - 9 * DAY), new Date(now))))));
     return (raw || []).map((/** @type {DayBar} */ b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((/** @type {Bar} */ b) => Number.isFinite(b.t) && b.t + BAR <= now);
   }
 
@@ -459,7 +468,8 @@ class DayPicks {
     }
     let news = null;
     try {
-      const n = this.market.social ? this.market.social.forSymbol(symbol, { hours: 18 }) : null;
+      const market = /** @type {Feeds} */ (this.market);
+      const n = market.social ? market.social.forSymbol(symbol, { hours: 18 }) : null;
       if (n && n.mentions) news = { sentiment: n.sentiment, high: n.high, title: n.items && n.items[0] ? n.items[0].title : "" };
     } catch (_) {
       news = null;
@@ -492,31 +502,33 @@ class DayPicks {
       while (z + 1 < bars.length && A.start[z + 1] === k) z += 1;
       earlier.push(D.cumBySlot(A, k, z));
     }
-    const r = D.readAt(A, i, st, { mkt, usual: D.usualCumOf(earlier, A.slot[i]), price: q.last, cumNow: q.volume, earlier });
+    const r = D.readAt(A, i, st, /** @type {Parameters<typeof D.readAt>[3]} */ (/** @type {unknown} */ ({ mkt, usual: D.usualCumOf(earlier, A.slot[i]), price: q.last, cumNow: q.volume, earlier })));
     return r;
   }
 
-  _item(/** @type {string} */ symbol, /** @type {ReadAtOut | ReadOut} */ r, /** @type {Shape} */ q, /** @type {string | null} */ model) {
+  _item(/** @type {string} */ symbol, /** @type {ReadOut} */ r, /** @type {Shape} */ q, /** @type {Stored | null} */ model) {
     const live = this._liveContext(symbol, q);
     const circuit = (num(q.upperCircuit) && q.upperCircuit > 0 && q.last >= q.upperCircuit * 0.995) || (num(q.lowerCircuit) && q.lowerCircuit > 0 && q.last <= q.lowerCircuit * 1.005);
     const flag = this.flagOf ? this.flagOf(symbol) : null; // one with a call earlier today is still read
-    const el = flag ? { ok: false, why: flag.text } : D.eligible(r, { circuit });
-    const best = D.bestSide(r, live);
+    const got = /** @type {Got} */ (/** @type {unknown} */ (r));
+    const el = flag ? { ok: false, why: flag.text } : D.eligible(got, { circuit });
+    const best = D.bestSide(got, /** @type {Parameters<typeof D.bestSide>[1]} */ (/** @type {unknown} */ (live)));
     const levels = D.levelsFor(r);
-    const plan = D.planFor(r, best.side, levels, symbol);
+    const plan = /** @type {Plan} */ (/** @type {unknown} */ (D.planFor(got, best.side, levels, symbol)));
     // 29 Dec 2026: how often a target that far comes before a stop that near, for a call with no edge (market/race.js)
     const at = this.now();
     const usual = r.stats.atrPct / 100;
-    const reach = WALL.reachFrom(usual, num(r.rangeAtr) ? r.rangeAtr * usual : null, Math.floor(((at + 5.5 * 3600000) % 86400000) / 60000), istDate(at));
-    const table = this.raceTable ? this.raceTable() : undefined;
-    const first = reach ? RACE.odds(plan, reach, table) : null;
-    const second = reach ? RACE.odds({ ...plan, target: plan.target2 }, reach, table) : null;
+    const reach = WALL.reachFrom(usual, /** @type {number} */ (num(r.rangeAtr) ? r.rangeAtr * usual : null), Math.floor(((at + 5.5 * 3600000) % 86400000) / 60000), istDate(at));
+    const own = /** @type {DayPicks & { raceTable?: () => Parameters<typeof RACE.odds>[2] }} */ (this); // the app gives it raceTable
+    const table = own.raceTable ? own.raceTable() : undefined;
+    const first = reach ? RACE.odds(/** @type {Parameters<typeof RACE.odds>[0]} */ (/** @type {unknown} */ (plan)), reach, table) : null;
+    const second = reach ? RACE.odds(/** @type {Parameters<typeof RACE.odds>[0]} */ (/** @type {unknown} */ ({ ...plan, target: plan.target2 })), reach, table) : null;
     if (first && second) plan.odds = { target: first.target, stop: first.stop, target2: second.target };
-    const x = D.vector(r, best.side);
+    const x = D.vector(got, best.side);
     const p = model && model.model ? D.predict(model.model, x) : null;
     const proven = Boolean(model && model.proven && p !== null);
     const band = D.bandOf(best.score);
-    const past = model && model.bands ? model.bands.find((b) => b.id === band.id) : null;
+    const past = model && model.bands ? model.bands.find((/** @type {Stored} */ b) => b.id === band.id) : null;
     return {
       symbol,
       side: sideWord(best.side),
@@ -525,7 +537,7 @@ class DayPicks {
       eligible: el.ok && plan.ok !== false,
       why: el.ok && plan.ok === false ? "even a strong run from here would earn less than 1.5 times what it risks" : el.why,
       rank: 0,
-      rankScore: proven ? 0.5 * best.score + 50 * p : best.score,
+      rankScore: proven ? 0.5 * best.score + 50 * /** @type {number} */ (p) : best.score,
       chance: p === null ? null : Math.round(p * 100),
       chanceProven: proven,
       band: { id: band.id, label: band.label, past: past && past.n ? { n: past.n, winPct: past.winPct, avgR: past.avgR, up5Pct: past.up5Pct, up15Pct: past.up15Pct } : null },
@@ -563,7 +575,7 @@ class DayPicks {
       tags: best.reasons.map((/** @type {{ id: string, pts: number, text: string }} */ x2) => x2.id),
       x: x.map((v) => r3(v)),
       sideNum: best.side,
-      forecast: null,
+      forecast: /** @type {Item["forecast"]} */ (null),
     };
   }
 
@@ -666,14 +678,15 @@ class DayPicks {
       // 8 Dec 2026: the same ranking cut to each stock group (no extra rules: the qualified stocks of the group, in order)
       if (groupList.length) {
         /** @type {Record<string, unknown>} */ const extra = {};
-        snap.groups = {};
+        const cut = /** @type {Cut} */ (/** @type {unknown} */ (snap));
+        cut.groups = {};
         for (const g of groupList) {
           const mem = new Set(g.symbols);
           const mine = qualify.filter((x) => mem.has(x.symbol)).slice(0, TOP);
-          snap.groups[g.id] = { name: g.name, members: mem.size, read: items.filter((x) => mem.has(x.symbol)).length, list: mine.map((x) => x.symbol) };
+          cut.groups[g.id] = { name: g.name, members: mem.size, read: items.filter((x) => mem.has(x.symbol)).length, list: mine.map((x) => x.symbol) };
           for (const x of mine) if (!listed.has(x.symbol) && !extra[x.symbol]) extra[x.symbol] = strip(x);
         }
-        snap.extra = extra;
+        cut.extra = extra;
       }
       this.docs.write(LATEST, snap);
       this.scanAt = now;
@@ -694,11 +707,11 @@ class DayPicks {
       if (room <= 0) break;
       const id = `${today}|${x.symbol}|${x.side}`;
       if (ids.has(id)) continue;
-      made.push({
+      made.push(/** @type {Item} */ (/** @type {unknown} */ ({
         id,
         date: today,
         symbol: x.symbol,
-        side: x.sideNum,
+        side: /** @type {number} */ (x.sideNum),
         at: now,
         clock: istClock(now),
         entry: x.plan.entry,
@@ -711,8 +724,8 @@ class DayPicks {
         tags: x.tags,
         forecast: x.forecast ? { h5: x.forecast.h5 ? { lean: x.forecast.h5.lean, pUp: x.forecast.h5.pUp, price: x.forecast.h5.price } : null, h15: x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp, price: x.forecast.h15.price } : null } : null,
         outcome: null,
-        live: { last: x.price, r: 0, hit: null },
-      });
+        live: { last: /** @type {number} */ (x.price), r: 0, hit: null },
+      })));
       room -= 1;
     }
     this._saveCalls(made);
@@ -756,7 +769,7 @@ class DayPicks {
         const bars = await this.market.minuteBarsBetween(c.symbol, c.at - 60000, endOfDay);
         if (bars && bars.length) {
           const o = D.outcome(bars, { side: c.side, entry: c.entry, stop: c.stop, target: c.target, at: c.at }, { len: 60000, costPct: COSTS.roundTripPct({ symbol: c.symbol, min: minuteOfDay(c.at) }) }); // at the stock's own cost, as it was planned (1 Jan 2027)
-          const fc = (/** @type {{ lean: string, pUp: number, price: number }} */ h, /** @type {number} */ ret) => (h && h.lean && h.lean !== "none" && num(ret) ? (h.lean === "up") === ret * c.side > 0 : null);
+          const fc = (/** @type {H5 | null} */ h, /** @type {number | null | undefined} */ ret) => (h && h.lean && h.lean !== "none" && num(ret) ? (h.lean === "up") === ret * c.side > 0 : null);
           done.push({ ...c, outcome: { ...o, fc5: c.forecast ? fc(c.forecast.h5, o.ret5) : null, fc15: c.forecast ? fc(c.forecast.h15, o.ret15) : null, checkedAt: iso(this.now()) } });
         } else if (c.date < istDate(now - 6 * DAY)) done.push({ ...c, outcome: { result: "unchecked", netR: null, win: null } });
         job.done += 1;
@@ -803,7 +816,7 @@ class DayPicks {
     const list = this._settled();
     if (list.length < 40) return this._learning().factors;
     const avg = list.reduce((a, c) => a + c.outcome.netR, 0) / list.length;
-    /** @type {Record<string, { date: string, tags: string[], outcome: object }[]>} */ const by = {};
+    /** @type {Record<string, Stored[]>} */ const by = {};
     for (const c of list) for (const t of new Set(c.tags || [])) (by[t] || (by[t] = [])).push(c);
     /** @type {Record<string, number>} */ const factors = {};
     for (const [t, xs] of Object.entries(by)) {
@@ -870,9 +883,9 @@ class DayPicks {
     // 31 Dec 2026: a past day counts only the stocks that counted that day (server/members.js), not today's list of winners
     const view = this.members ? await this.members.ready() : null;
     const counts = (/** @type {string} */ s) => (/** @type {Shape5} */ x) => !view || view.member(s, x.date);
-    let samples = [];
+    /** @type {Shape5[]} */ let samples = [];
     for (const s of stocks) {
-      samples = samples.concat(D.replayStock(s, levelled(store.bars(s)), proxy).filter(counts(s)));
+      samples = samples.concat(/** @type {Shape5[]} */ (/** @type {unknown} */ (D.replayStock(s, levelled(store.bars(s)), proxy))).filter(counts(s)));
       job.done += 1;
       await tick();
     }
@@ -887,14 +900,14 @@ class DayPicks {
     const train = samples.filter((s) => s.date < cut);
     const test = samples.filter((s) => s.date >= cut);
     // the desk's own live calls count for more
-    const live = this._settled(240)
+    const live = /** @type {Shape5[]} */ (/** @type {unknown} */ (this._settled(240)
       .filter((c) => Array.isArray(c.x) && c.x.length === D.FEATURES.length)
-      .map((c) => ({ date: c.date, slot: D.slotOf(c.at), x: c.x, win: c.outcome.win ? 1 : 0, netR: c.outcome.netR, score: c.score, weight: CALL_WEIGHT }));
+      .map((c) => ({ date: c.date, slot: D.slotOf(c.at), x: c.x, win: c.outcome.win ? 1 : 0, netR: c.outcome.netR, score: c.score, weight: CALL_WEIGHT }))));
     const fit = async (/** @type {Shape5[]} */ rows, /** @type {string} */ label) => {
       job.step = label;
       job.done = 0;
       job.total = EPOCHS;
-      const st = D.fitStart(rows);
+      const st = D.fitStart(/** @type {Parameters<typeof D.fitStart>[0]} */ (/** @type {unknown} */ (rows)));
       for (let e = 0; e < EPOCHS; e += 1) {
         D.fitEpoch(st);
         if (e % 4 === 3) {
@@ -905,32 +918,32 @@ class DayPicks {
       return D.fitModel(st);
     };
     const held = await fit([...train, ...live.filter((s) => s.date < cut)], "Learning from the older sessions");
-    const evaluation = D.evaluate(held, test);
+    const evaluation = D.evaluate(held, /** @type {Unseen} */ (/** @type {unknown} */ (test)));
     const final = await fit([...samples, ...live], "Learning from every session");
     // 8 Dec 2026 (additive): a challenger that also learns from the rest of the NIFTY 500 (the stocks the scan reads); it
     // replaces the NIFTY 100 model only when it does at least as well on the same unseen sessions of all 500
-    const wide = await this._wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit, past }).catch((err) => {
+    const wide = /** @type {WideChallengerResult | null} */ (await this._wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit, past }).catch((err) => {
       this.log.error(`[daypicks] the NIFTY 500 challenger failed: ${err && err.message ? err.message : err}`);
       return { used: false, why: `it could not be built (${err && err.message ? err.message : err})` };
-    });
+    }));
     if (wide && wide.used) {
       const doc = {
         trainedAt: iso(this.now()),
         trigger,
-        stocks: stocks.length + wide.stocks,
+        stocks: stocks.length + /** @type {number} */ (wide.stocks),
         peopled,
         sessions: dates.length,
         from: dates[0],
         to: dates[dates.length - 1],
         testFrom: cut,
-        samples: samples.length + wide.samples,
+        samples: samples.length + /** @type {number} */ (wide.samples),
         liveCalls: live.length,
         model: wide.model,
-        proven: wide.evaluation.proven,
+        proven: /** @type {Evaluation} */ (wide.evaluation).proven,
         proof: D.PROOF,
         evaluation: wide.evaluation,
-        bands: D.byBand(wide.test),
-        all: D.stats(wide.test),
+        bands: D.byBand(/** @type {Parameters<typeof D.byBand>[0]} */ (/** @type {unknown} */ (wide.test))),
+        all: D.stats(/** @type {Parameters<typeof D.stats>[0]} */ (/** @type {unknown} */ (wide.test))),
         wide: { used: true, why: wide.why, stocks: wide.stocks, samples: wide.samples, thin: wide.thin, narrow: wide.narrow },
       };
       this.docs.write(MODEL, doc);
@@ -952,8 +965,8 @@ class DayPicks {
       proven: evaluation.proven,
       proof: D.PROOF,
       evaluation,
-      bands: D.byBand(test),
-      all: D.stats(test),
+      bands: D.byBand(/** @type {Parameters<typeof D.byBand>[0]} */ (/** @type {unknown} */ (test))),
+      all: D.stats(/** @type {Parameters<typeof D.stats>[0]} */ (/** @type {unknown} */ (test))),
       ...(wide ? { wide: { used: false, why: wide.why, stocks: wide.stocks || 0, samples: wide.samples || 0, ...(wide.challenger ? { challenger: wide.challenger } : {}) } } : {}),
     };
     this.docs.write(MODEL, doc);
@@ -985,7 +998,7 @@ class DayPicks {
     for (const s of more) {
       const bars = levelled((await shelf.bars(s)) || []);
       if (bars.length > 75 * 20) {
-        const all = D.replayStock(s, bars, proxy);
+        const all = /** @type {Shape5[]} */ (/** @type {unknown} */ (D.replayStock(s, bars, proxy)));
         const mine = all.filter((/** @type {Shape5} */ x) => view.member(s, x.date));
         for (const x of mine) out.samples.push(x);
         out.stocks += mine.length ? 1 : 0;
@@ -1028,8 +1041,8 @@ class DayPicks {
     for (const s of own) {
       const read = past && past.rest.get(s); // replayed already: only its days outside the list are new here
       const bars = read ? null : levelled((await shelf.bars(s)) || []);
-      if (read || bars.length > 75 * 20) {
-        const xs = (read || D.replayStock(s, bars, proxy)).filter(keep);
+      if (read || /** @type {Bar[]} */ (bars).length > 75 * 20) {
+        const xs = (read || /** @type {Shape5[]} */ (/** @type {unknown} */ (D.replayStock(s, /** @type {Bar[]} */ (bars), proxy)))).filter(keep);
         if (xs.length) {
           for (const x of xs) extra.push(x);
           used += 1;
@@ -1042,11 +1055,11 @@ class DayPicks {
     const testNarrow = samples.filter((x) => x.date >= cut);
     const testAll = testNarrow.concat(extra.filter((x) => x.date >= cut));
     const heldWide = await fit([...samples.filter((x) => x.date < cut), ...extra.filter((x) => x.date < cut), ...live.filter((x) => x.date < cut)], "Learning the older sessions of all 500");
-    const evNarrow = D.evaluate(held, testAll);
-    const evWide = D.evaluate(heldWide, testAll);
+    const evNarrow = D.evaluate(held, /** @type {Unseen} */ (/** @type {unknown} */ (testAll)));
+    const evWide = D.evaluate(heldWide, /** @type {Unseen} */ (/** @type {unknown} */ (testAll)));
     const a = evNarrow.topModel;
     const b = evWide.topModel;
-    const fig = (/** @type {{ n: number, avgR: number }} */ m) => `${m.n} picks, ${m.avgR === null || m.avgR === undefined ? "–" : m.avgR} R a trade`;
+    const fig = (/** @type {{ n: number, avgR: number | null }} */ m) => `${m.n} picks, ${m.avgR === null || m.avgR === undefined ? "–" : m.avgR} R a trade`;
     const challenger = { stocks: used, samples: extra.length, topModel: b, narrowTopModel: a };
     const better = b && a && b.n >= 100 && typeof b.avgR === "number" && typeof a.avgR === "number" && b.avgR >= a.avgR;
     if (!better) return { used: false, why: `the model that also learned the rest of the NIFTY 500 did not do as well on the unseen sessions (${fig(b)} against ${fig(a)} for the NIFTY 100 model)`, stocks: used, samples: extra.length, challenger };
@@ -1098,7 +1111,7 @@ class DayPicks {
     const rows = (scanned ? l.list : this.candidates()).map((/** @type {ReadListRow} */ x, /** @type {number} */ i) => ({ symbol: x.symbol, side: x.side, rank: i + 1 }));
     if (scanned) for (const x of Object.values(l.extra || {})) rows.push({ symbol: x.symbol, side: x.side, more: true });
     const settled = this._settled().map((c) => ({ date: c.date, net: c.outcome.netR, side: c.side }));
-    const of = (/** @type {(c: unknown) => unknown} */ f) => O.recordOf(settled.filter(f), "R");
+    const of = (/** @type {(c: { side: number }) => unknown} */ f) => O.recordOf(settled.filter(f), "R");
     return { id: "day", name: "Stocks of the Day", rows, record: { all: of(() => true), long: of((c) => c.side > 0), short: of((c) => c.side < 0) } };
   }
 
@@ -1110,13 +1123,13 @@ class DayPicks {
       const g = out[c.symbol] || (out[c.symbol] = { n: 0, wins: 0, totalR: 0 });
       g.n += 1;
       g.wins += c.outcome.win ? 1 : 0;
-      g.totalR = r2(g.totalR + c.outcome.netR);
+      g.totalR = /** @type {number} */ (r2(g.totalR + c.outcome.netR));
     }
     return out;
   }
 
   /** Before the open and after the close: what to watch, from the daily candles alone. */
-  candidates(/** @type {number | null} */ members = null) {
+  candidates(/** @type {Set<string> | null} */ members = null) {
     const p = this.phase();
     const last = this.lastDone();
     let doc = this._statsDoc();
@@ -1139,7 +1152,7 @@ class DayPicks {
       const score = Math.min(3, Math.abs(st.ret5 || 0) / st.atrPct) * 2 + Math.max(0, 2 - near) + Math.min(2, range) + (up ? pos : 1 - pos) + (st.nr7 ? 0.5 : 0);
       rows.push({ symbol, side: up ? "long" : "short", score: r2(score), close: st.prevClose, atrPct: st.atrPct, ret5: st.ret5, nearPct: r2(near), rsi14: st.rsi14, turnoverCr: st.turnoverCr, nr7: st.nr7, hi20: st.hi20, lo20: st.lo20, asOf: st.date });
     }
-    rows.sort((/** @type {number} */ a, b) => b.score - a.score);
+    rows.sort((a, b) => b.score - a.score);
     return rows.slice(0, 12);
   }
 
@@ -1150,7 +1163,8 @@ class DayPicks {
     return rest;
   }
 
-  /** 8 Dec 2026: the stock groups on offer, or []. */
+  /** 8 Dec 2026: the stock groups on offer, or [].
+   * @returns {Group[]} */
   _groupList() {
     try {
       return typeof this.groups === "function" ? this.groups() || [] : [];
@@ -1163,7 +1177,7 @@ class DayPicks {
   groupChoices(/** @type {ReadOut2 | null} */ latest = this._latest()) {
     const held = (latest && latest.groups) || {};
     const list = this._groupList().map((g) => ({ id: g.id, name: g.name, group: g.group, members: g.symbols.length, ready: g.id === "nifty500" || Boolean(held[g.id]), default: g.id === "nifty500" }));
-    if (list.length && !list.some((g) => g.default)) list.unshift({ id: "nifty500", name: "NIFTY 500", group: "Broad market indices", members: null, ready: true, default: true });
+    if (list.length && !list.some((g) => g.default)) list.unshift(/** @type {(typeof list)[number]} */ (/** @type {unknown} */ ({ id: "nifty500", name: "NIFTY 500", group: "Broad market indices", members: null, ready: true, default: true })));
     return list;
   }
 
@@ -1195,7 +1209,7 @@ class DayPicks {
     // watch only; its calls are still recorded, so it comes back by itself when its record does
     const record = this.record();
     const loses = { long: record.longs.word === "loses", short: record.shorts.word === "loses" };
-    const ranked = (latest ? latest.list : []).map((/** @type {ReadListRow | GroupSnapListRow} */ x) => ({ ...x, watch: loses[x.side] })).sort((/** @type {Item} */ a, /** @type {Item} */ b) => a.watch - b.watch);
+    const ranked = (latest ? latest.list : []).map((/** @type {ReadListRow | GroupSnapListRow} */ x) => ({ ...x, watch: loses[/** @type {"long" | "short"} */ (x.side)] })).sort((/** @type {Item} */ a, /** @type {Item} */ b) => Number(a.watch) - Number(b.watch));
     // the one list (30 Dec 2026): each stock with what the other two lists say; where they disagree it loses its rank
     const marked = markWith(this.oneList, ranked, latest ? latest.date : null);
     const listOf = marked.rows.map((x, i) => ({ ...x, rank: this.oneList ? x.rank : i + 1, record: records[x.symbol] || null, call: today.find((c) => c.symbol === x.symbol && (c.side > 0 ? "long" : "short") === x.side) || null }));
@@ -1208,7 +1222,7 @@ class DayPicks {
       job: this.job && !this.job.finishedAt ? this.job : null,
       lastError: this.lastError,
       stale: Boolean(latest && latest.date !== p.date),
-      snap: latest ? { ...latest, list: listOf.map(({ x, ...rest }) => rest) } : null,
+      snap: latest ? { ...latest, list: listOf.map((/** @type {Stored} */ { x, ...rest }) => rest) } : null,
       calls: today.map((c) => ({ id: c.id, symbol: c.symbol, side: sideWord(c.side), clock: c.clock, at: c.at, entry: c.entry, stop: c.stop, target: c.target, score: c.score, chance: c.chance, forecast: c.forecast, live: c.live, outcome: c.outcome, record: records[c.symbol] || null })),
       candidates: p.id === "open" && fresh ? [] : markWith(this.oneList, this.candidates(gDef ? new Set(gDef.symbols) : null)).rows,
       oneList: marked.one,
@@ -1277,7 +1291,7 @@ class DayPicks {
       const waits = Boolean(st && (st.running || (st.fullTo && st.fullTo < p.date)));
       if (!waits && store && symbols.length && store.record && store.record(symbols[0])) {
         await safe(
-          this.train().catch((err) => {
+          this.train().catch((/** @type {Error & { code?: string }} */ err) => {
             if (err.code !== "deferred") this._trainFailedAt = now;
           })
         );
@@ -1292,7 +1306,7 @@ class DayPicks {
       if (running) return;
       running = true;
       this.tickOnce()
-        .catch((err) => this.log.error(`[daypicks] ${err.message}`))
+        .catch((/** @type {Error} */ err) => this.log.error(`[daypicks] ${err.message}`))
         .finally(() => {
           running = false;
         });
@@ -1328,17 +1342,16 @@ module.exports = { DayPicks, DayPicksError, CALLS };
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").Bar} Bar */
 /** @typedef {import("./types/market").DayBar} DayBar */
-/** @typedef {{ symbol: string, side: string | number, score: number, margin?: number, eligible?: boolean, why?: string, rank?: number, rankScore?: number, chance?: null, chanceProven?: boolean, band?: ItemBand | ReadListRowBand, price?: number, changePct?: number, data?: ItemData | ReadListRowData, plan: Plan, levels?: LevelsForOut | ReadListRowLevels, reasons?: { id: string, pts: number, text: string }[], against?: { id: string, pts: number, text: string }[], tags?: string[], x?: number[], sideNum?: number, forecast?: { h5: H5, h15: H5, offForm?: boolean } | null, id?: string, date?: string, at?: number, clock?: string, entry?: number, stop?: number, target?: number, target2?: number, outcome?: Outcome | null, live?: { last: number, r: number, hit: null }, watch?: boolean }} Item */
+/** @typedef {{ symbol: string, side: string | number, score: number, margin?: number, eligible?: boolean, why?: string, rank?: number, rankScore?: number, chance?: number | null, chanceProven?: boolean, band?: ItemBand | ReadListRowBand, price?: number, changePct?: number, data?: ItemData | ReadListRowData, plan: Plan, levels?: LevelsForOut | ReadListRowLevels, reasons?: { id: string, pts: number, text: string }[], against?: { id: string, pts: number, text: string }[], tags?: string[], x?: number[], sideNum?: number, forecast?: { h5: H5 | null, h15: H5 | null, offForm?: boolean } | null, id?: string, date?: string, at?: number, clock?: string, entry?: number, stop?: number, target?: number, target2?: number, outcome?: Outcome | null, live?: { last: number, r: number | null, hit: string | null, at?: number }, watch?: boolean }} Item */
 /** @typedef {NonNullable<NonNullable<ReturnType<DayPicks["_item"]>>["band"]>} ItemBand */
 /** @typedef {NonNullable<NonNullable<ReturnType<DayPicks["_item"]>>["data"]>} ItemData */
 /** @typedef {{ entry?: number, stop?: number, target?: number, target2?: number, riskPct?: number, rr?: number, ok?: boolean, wall?: { price: number, names: string[] } | null, exitBy?: string, odds?: { target: number, stop: number, target2: number } }} Plan */
-/** @typedef {{ lean: string, pUp: number, price: number, minutes?: number, low?: undefined, high?: undefined, pct?: undefined, tier?: string }} H5 */
+/** @typedef {{ lean: string, pUp: number, price: number, minutes?: number, low?: number, high?: number, pct?: number, tier?: string }} H5 */
 /** @typedef {{ result: string, exit: number, grossR?: number, netR: number, win: boolean, ret5?: number, ret15?: number, ret30?: number, mfeR?: number, maeR?: number, minutes: number, fc5?: boolean, fc15?: boolean, checkedAt?: string, market?: number }} Outcome */
 /** @typedef {{ last: number, open: number, high: number, low: number, prevClose: number, volume: number, avgPrice: number, buyQty: number, sellQty: number, changePct: number, upperCircuit: number, lowerCircuit: number }} Shape */
-/** @typedef {{ market: MarketService, docs: FileDocs, history?: () => HistoryStore, historySymbols?: () => string[], universe?: null, setup?: TradeSetup | null, consensus?: Consensus | null, guard?: boolean | null, playbook?: Playbook | null, isTradingDay?: ((d: string) => boolean) | null, now?: () => number, log?: Log, gapMs?: number, wide?: (() => unknown) | null, wideMax?: number, groups?: (() => unknown) | null, storedDaily?: null }} ConstructorArgs */
+/** @typedef {{ market: MarketService, docs: FileDocs, history?: () => HistoryStore | null, historySymbols?: () => string[], universe?: (() => string[] | null) | null, setup?: TradeSetup | null, consensus?: Consensus | null, guard?: TrainGuard | null, playbook?: Playbook | null, isTradingDay?: ((d: string) => boolean) | null, now?: () => number, log?: Log, gapMs?: number, wide?: Shelf | (() => Shelf | null) | null, wideMax?: number, groups?: (() => Group[]) | null, storedDaily?: ((symbol: string) => DailyRow[] | null) | null }} ConstructorArgs */
 /** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number }} Shape2 */
-/** @typedef {{ quotes: (keys: string[]) => Promise<Record<string, object>>, historical: (token: string, interval: string) => Promise<DayBar[]> }} Shape3 */
-/** @typedef {{ date: string, prevOpen: number, prevHigh: number, prevLow: number, prevClose: number, atr: number, atrPct: number, avgVol: number, turnoverCr: number, ema20: number, hi20: number, lo20: number, hi52: number, lo52: number, rsi14: number, ret5: number, nr7: boolean }} St */
+/** @typedef {NonNullable<ReturnType<typeof D.dayStats>>} St */
 /** @typedef {NonNullable<ReturnType<DayPicks["_market"]>>} MarketOut */
 /** @typedef {NonNullable<Awaited<ReturnType<DayPicks["_read"]>>>} ReadOut */
 /** @typedef {{ key: string, minutesAhead: number, price: number, pUp: number, lean: string, tier: string }} Shape4 */
@@ -1346,7 +1359,7 @@ module.exports = { DayPicks, DayPicksError, CALLS };
 /** @typedef {{ r15: number, n15: number, fromOpen: number, n: number }} Proxy */
 /** @typedef {NonNullable<ReturnType<DayPicks["_job"]>>} JobOut */
 /** @typedef {NonNullable<Awaited<ReturnType<DayPicks["_pastMembers"]>>>} PastMembersOut */
-/** @typedef {{ job: JobOut, proxy: Map<string, Proxy>, samples: Shape5[], stocks: string[], cut: string, held: FitModelOut, live: unknown[], fit: (rows: object[], label: string) => Promise<FitModelOut>, past: PastMembersOut }} WideChallengerArgs */
+/** @typedef {{ job: JobOut, proxy: Map<string, Proxy>, samples: Shape5[], stocks: string[], cut: string, held: FitModelOut, live: Shape5[], fit: (rows: Shape5[], label: string) => Promise<FitModelOut>, past: PastMembersOut }} WideChallengerArgs */
 /** @typedef {NonNullable<NonNullable<ReturnType<DayPicks["_groupSnap"]>>["list"]>[number]} GroupSnapListRow */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<DayPicks["view"]>>["snap"]>["list"]>[number]} ViewSnapListRow */
 /** @typedef {NonNullable<NonNullable<ReturnType<DayPicks["_learning"]>>["factors"]> & { steady?: number, plain?: number }} LearningFactors */
@@ -1355,6 +1368,18 @@ module.exports = { DayPicks, DayPicksError, CALLS };
 /** @typedef {NonNullable<ReturnType<DayPicks["_item"]>>} ItemOut */
 /** @typedef {{ symbol: string, side: string, score: number, close: number, atrPct: number, ret5: number, nearPct: number, rsi14: number, turnoverCr: number, nr7: boolean, hi20: number, lo20: number, asOf: string }} Row2 */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<DayPicks["_item"]>>["data"]>["build"]>} ItemDataBuild */
-/** @typedef {{ used: boolean, why: string, stocks: number, samples: number, challenger?: Challenger, thin?: number, model?: FitModelOut, evaluation?: Evaluation, test?: Shape5[], narrow?: { topModel: { n: number, avgR: number }, proven: boolean } }} WideChallengerResult */
-/** @typedef {{ stocks: number, samples: number, topModel: { n: number, avgR: number }, narrowTopModel: { n: number, avgR: number } }} Challenger */
-/** @typedef {{ topModel: { n: number, avgR: number }, topRules: { n: number, avgR: number }, all: { n: number }, calibration: FiguresCalibrationRow[], proven: boolean }} Evaluation */
+/** @typedef {{ used: boolean, why: string, stocks?: number, samples?: number, challenger?: Challenger, thin?: number, model?: FitModelOut, evaluation?: Evaluation, test?: Shape5[], narrow?: { topModel: { n: number, avgR: number | null }, proven: boolean } }} WideChallengerResult */
+/** @typedef {{ stocks: number, samples: number, topModel: { n: number, avgR: number | null }, narrowTopModel: { n: number, avgR: number | null } }} Challenger */
+/** @typedef {{ topModel: { n: number, avgR: number | null }, proven: boolean }} Evaluation */
+/** @typedef {import("./types/records").Stored} Stored */
+/** @typedef {{ quotes: (keys: string[]) => Promise<Record<string, object>>, historical: (token: string, interval: string, from: Date, to: Date) => Promise<DayBar[]> }} Kite the two calls used of the client */
+/** @typedef {Parameters<MarketService["_call"]>[0]} Call */
+/** @typedef {MarketService & { social?: { forSymbol: (symbol: string, o: { hours: number }) => Stored | null } | null }} Feeds */
+/** @typedef {{ date: string, o: number, h: number, l: number, c: number, v: number }} DailyRow */
+/** @typedef {{ own: () => string[], bars: (symbol: string) => Promise<Bar[] | null> | Bar[] | null }} Shelf the NIFTY 500 5-minute store (server/widehistory.js) */
+/** @typedef {{ id: string, name: string, group: string, symbols: string[] }} Group */
+/** @typedef {{ wait?: (name: string, trigger: string) => string, track?: <T>(name: string, trigger: string, run: Promise<T>) => Promise<T> }} TrainGuard server/train-guard.js */
+/** @typedef {{ kind: string, step: string, done: number, total: number, startedAt: string, finishedAt: string | null, error: string }} Job */
+/** @typedef {Parameters<typeof D.eligible>[0]} Got what D.readAt gives, as the scoring functions take it */
+/** @typedef {Parameters<typeof D.evaluate>[1]} Unseen */
+/** @typedef {{ groups: Record<string, unknown>, extra?: Record<string, unknown> }} Cut the snapshot, with each group's cut of it */

@@ -54,7 +54,7 @@ const DISCIPLINE_DEFAULTS = {
   note: "", // your own words to yourself, shown when you are asked to collect
 };
 
-function cleanDiscipline(/** @type {Shape} */ c = {}) {
+function cleanDiscipline(/** @type {Settings} */ c = {}) {
   const f = /** @param {number | undefined} x @param {number} lo @param {number} hi @param {number} d */ (x, lo, hi, d) => {
     const v = Number(x);
     return Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : d;
@@ -80,7 +80,7 @@ function cleanDiscipline(/** @type {Shape} */ c = {}) {
  * The morning's available margin: Zerodha's opening balance plus collateral (steady through the
  * day), or the live available margin when the opening balance is not reported.
  */
-function baseOf(/** @type {{ equity: Equity, commodity?: null } | null} */ funds) {
+function baseOf(/** @type {Funds | null} */ funds) {
   const e = funds && funds.equity;
   if (!e) return null;
   /** @type {Partial<NonNullable<typeof e.available>>} */ const a = e.available || {};
@@ -92,8 +92,8 @@ function baseOf(/** @type {{ equity: Equity, commodity?: null } | null} */ funds
 const PATH_FROM = 9 * 60 + 15;
 const PATH_TO = 15 * 60 + 30;
 const PATH_EVERY = 3;
-const posKey = (/** @type {Shape2} */ p) => `${p.exchange}:${p.symbol}:${p.product}`;
-const dayPnlOf = (/** @type {Shape2[]} */ net) => net.reduce((a, p) => a + (num(p.m2m) ? p.m2m : num(p.pnl) ? p.pnl : 0), 0);
+const posKey = (/** @type {PositionRow} */ p) => `${p.exchange}:${p.symbol}:${p.product}`;
+const dayPnlOf = (/** @type {PositionRow[]} */ net) => net.reduce((a, p) => a + (num(p.m2m) ? p.m2m : num(p.pnl) ? p.pnl : 0), 0);
 
 /**
  * Today's standing and the reminders it raises.
@@ -102,7 +102,7 @@ const dayPnlOf = (/** @type {Shape2[]} */ net) => net.reduce((a, p) => a + (num(
  */
 function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, session }) {
   const today = istDay(now);
-  const rec = day && day.day === today ? { ...day, pos: { ...(day.pos || {}) }, events: [...(day.events || [])], last: { ...(day.last || {}) } } : { day: today, base: null, peak: 0, trough: 0, pos: {}, events: [], last: {} };
+  /** @type {Day} */ const rec = day && day.day === today ? { ...day, pos: { ...(day.pos || {}) }, events: [...(day.events || [])], last: { ...(day.last || {}) } } : { day: today, base: null, peak: 0, trough: 0, pos: {}, events: [], last: {} };
   // 9 Dec 2026: today counts only from 9:00 AM IST on a trading day (`session`: the caller's NSE calendar says; else weekdays)
   const start = sessionStart(today);
   const inSession = (typeof session === "boolean" ? session : weekday(today)) && now >= start;
@@ -117,7 +117,7 @@ function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, ses
     rec.trough = 0;
     rec.pos = {};
     rec.last = {};
-    rec.events = rec.events.filter((/** @type {{ id: string, at: string, kind: string }} */ e) => e && Date.parse(e.at) >= start);
+    rec.events = rec.events.filter((e) => e && Date.parse(String(e.at)) >= start);
     rec.cleared = new Date(now).toISOString();
   }
   // the morning margin read before the session may be the last session's: read once more in the session
@@ -137,7 +137,7 @@ function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, ses
   rec.trough = Math.min(rec.trough || 0, pnl);
   // 28 Dec 2026: the way the day went, one point every three minutes from the first trade on (about 125 a day). A point is
   // never rewritten, so the record is saved no more often than that; the page adds the P&L of this second at the end.
-  rec.path = Array.isArray(rec.path) ? rec.path.filter((/** @type {number[]} */ [m]) => m >= PATH_FROM) : [];
+  rec.path = Array.isArray(rec.path) ? rec.path.filter(([m]) => m >= PATH_FROM) : [];
   const minute = Math.floor((now - Date.parse(`${today}T00:00:00+05:30`)) / 60000);
   const lastPoint = rec.path[rec.path.length - 1];
   if (net.length && minute >= PATH_FROM && minute <= PATH_TO && (!lastPoint || minute - lastPoint[0] >= PATH_EVERY)) rec.path = [...rec.path, [minute, r0(pnl)]];
@@ -175,11 +175,11 @@ function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, ses
     title = "A green day has turned red";
     text = `You were up ${rs(rec.peak)} today and are now ${signed(pnl)}.`;
     action = "Stop now. Do not try to win it back today — that is how the principal goes.";
-  } else if (protecting && pnl < floor) {
+  } else if (protecting && pnl < Number(floor)) {
     state = "giveback";
     level = "warning";
     title = `You have given back ${gaveBackPct}% of today's best`;
-    text = `Today's best was ${signed(rec.peak)}; now ${signed(pnl)}. Keep at least ${rs(floor)} (${cfg.keepPct}% of the best).`;
+    text = `Today's best was ${signed(rec.peak)}; now ${signed(pnl)}. Keep at least ${rs(Number(floor))} (${cfg.keepPct}% of the best).`;
     action = open.length ? "Book profits or tighten every stop now. Waiting for more is the habit that costs you." : "No more new trades today: keep what is left.";
   } else if (pnl >= 0.8 * target) {
     state = "near-target";
@@ -198,8 +198,8 @@ function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, ses
     state = "protect";
     level = "info";
     title = "Protect mode";
-    text = `Today's best is ${signed(rec.peak)}. From here, keep at least ${rs(floor)}.`;
-    action = `If the day falls to ${rs(floor)}, stop.`;
+    text = `Today's best is ${signed(rec.peak)}. From here, keep at least ${rs(Number(floor))}.`;
+    action = `If the day falls to ${rs(Number(floor))}, stop.`;
   }
 
   // in profit and still open: ask to collect it
@@ -304,12 +304,10 @@ function assess(/** @type {AssessArgs} */ { cfg, day, now, funds, positions, ses
 module.exports = { DISCIPLINE_DEFAULTS, cleanDiscipline, baseOf, assess, istDay, dayPnlOf, sessionStart };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("./readcache").CopyEquityUsed} CopyEquityUsed */
 /** @typedef {NonNullable<ReturnType<typeof cleanDiscipline>>} CleanDisciplineOut */
-/** @typedef {{ enabled?: boolean, targetPct?: number, stopPct?: number, protectFromPct?: number, keepPct?: number, posGivebackPct?: number, posMinGain?: number, repeatMin?: number, notify?: boolean, applyToGuard?: boolean, collectPct?: number, note?: string }} Shape */
-/** @typedef {{ enabled?: boolean, net: number, available: Available, used?: CopyEquityUsed }} Equity */
-/** @typedef {{ cash?: number, opening: number, live?: number, payin?: number, collateral?: number, adhoc?: number }} Available */
-/** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, average: number, pnl: number, m2m: number, multiplier: number, last: number, token?: number, overnight?: number, close?: number, realised?: number, unrealised?: number, buyQty?: number, buyPrice?: number, buyValue?: number, sellQty?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number, live?: boolean }} Shape2 */
-/** @typedef {{ day: string, base: number, peak: number, trough: number, pos: Record<string, { peak: number, at: string }>, events: EventT[], last: { collect?: string }, baseAt: number, path: number[][], peakAt?: number }} Day */
+/** @typedef {{ enabled?: boolean, targetPct?: number, stopPct?: number, protectFromPct?: number, keepPct?: number, posGivebackPct?: number, posMinGain?: number, repeatMin?: number, notify?: boolean, applyToGuard?: boolean, collectPct?: number, note?: string }} Settings */
+/** @typedef {import("../types/trading").Position} PositionRow */
+/** @typedef {{ day: string, base: number | null, peak: number, trough: number, pos: Record<string, { peak: number, at: string }>, events: EventT[], last: Record<string, string>, baseAt?: number, path?: number[][], peakAt?: number | null, cleared?: string }} Day */
 /** @typedef {{ id?: string, at?: string, repeat?: boolean, kind: string, level: string, title: string, text: string, symbol?: string }} EventT */
-/** @typedef {{ cfg: CleanDisciplineOut, day: Day | null, now: number, funds: { equity: Equity, commodity?: null } | null, positions: { net: Shape2[], day?: unknown[] }, session?: boolean }} AssessArgs */
+/** @typedef {{ cfg: CleanDisciplineOut, day: Day | null, now: number, funds: Funds | null, positions: { net: PositionRow[], day?: unknown[] } | null, session?: boolean }} AssessArgs */
+/** @typedef {import("../types/trading").Funds} Funds */

@@ -970,8 +970,8 @@ module.exports = { Ensemble, combine, weigh, cleanVote, consensusPlan, sanePlan,
 /** @typedef {import("../types/records").Stored} ReadDays */
 /** @typedef {import("../types/records").Stored} ReadPred */
 /** @typedef {import("../robot/compare").NormOutcome} NormOutcome */
-/** @typedef {import("./client").AskData} AskData */
-/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {any} AskData */
+/** @typedef {import("./client").Usage} UsageOfOut */
 /** @typedef {import("./grounded").ContextOfOut} ContextOfOut */
 /** @typedef {import("./providers").ReadJsonOut} ReadJsonOut */
 /** @typedef {import("./providers").UsageOut} UsageOut */
@@ -1005,4 +1005,3 @@ module.exports = { Ensemble, combine, weigh, cleanVote, consensusPlan, sanePlan,
 /** @typedef {{ tone?: string, headline: string, repeated?: boolean, error?: string }} News */
 /** @typedef {{ mood?: string, headline: string, repeated?: boolean, error?: string }} World */
 /** @typedef {{ t: string, o?: number, h?: number, l?: number, c: number, v?: number, w?: number }} Shape3 */
-/** @typedef {NonNullable<ReturnType<typeof side>>} SideOut */

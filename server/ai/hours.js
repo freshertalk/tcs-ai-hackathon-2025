@@ -41,13 +41,15 @@ function ruleWords(/** @type {string} */ date) {
 
 /**
  * An instruction with its marks filled in for the moment `ms`.
- * @param {string | undefined} text
+ * @template {string | undefined} T
+ * @param {T} text
  * @param {number} ms
+ * @returns {T}
  */
 function withHours(text, ms) {
   if (typeof text !== "string" || !text.includes("{{square-off")) return text;
   const date = tradingDate(ms);
-  return text.split("{{square-off rule}}").join(ruleWords(date)).split("{{square-off}}").join(sessionFor(date).squareOffClock);
+  return /** @type {T} */ (text.split("{{square-off rule}}").join(ruleWords(date)).split("{{square-off}}").join(sessionFor(date).squareOffClock));
 }
 
 module.exports = { withHours, squareOffWords, tradingDate };

@@ -12,12 +12,12 @@ const KEEP_OLD = 4;
 class ContentStore {
   constructor(/** @type {{ docs: FileDocs }} */ { docs }) {
     this.docs = docs;
-    this._map = null;
+    /** @type {Map<string, Rec> | null} */ this._map = null;
     this.stamp = 0; // goes up with every change: views and the search cache know when to rebuild
   }
 
   _load() {
-    if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, r]));
+    if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, /** @type {Rec} */ (r)]));
     return this._map;
   }
 
@@ -59,7 +59,7 @@ class ContentStore {
     const rec = this.record(unitId);
     const pick = rec && (rec.history || []).find((/** @type {WriteUnitVersion} */ v) => v.at === at);
     if (!pick) return null;
-    const history = [rec.current, ...rec.history.filter((/** @type {WriteUnitVersion} */ v) => v !== pick)].filter(Boolean).slice(0, KEEP_OLD);
+    const history = [/** @type {Rec} */ (rec).current, .../** @type {Rec} */ (rec).history.filter((/** @type {WriteUnitVersion} */ v) => v !== pick)].filter(Boolean).slice(0, KEEP_OLD);
     return this._put({ id: unitId, current: pick, history });
   }
 

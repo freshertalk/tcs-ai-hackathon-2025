@@ -231,7 +231,7 @@ class PaperBook {
     return { orderId: ord.id, simulated: true };
   }
 
-  async modify(/** @type {string} */ id, /** @type {{ type: string, quantity: number, price: number | null, trigger: number }} */ { type, quantity, price, trigger }) {
+  async modify(/** @type {string} */ id, /** @type {{ type: string, quantity: number, price: number | null, trigger: number | null }} */ { type, quantity, price, trigger }) {
     const s = await this._day();
     const o = s.orders.find((/** @type {PaperOrder} */ x) => x.id === id);
     if (!o) throw new PaperError("There is no such simulated order.", "unknown_order", 404);
@@ -328,12 +328,10 @@ module.exports = { PaperBook, PaperError };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
-/** @typedef {NonNullable<ReturnType<PaperBook["_shape"]>> & { exchangeId?: null, token?: number, exchangeAt?: null, placedBy?: string }} ShapeOut */
 /** @typedef {{ at: string, id: string, status: string, symbol: string, side: string, filled: number, quantity: number, average: number, message: string, simulated: boolean }} Update */
 /** @typedef {{ docs: FileDocs, quotes: (symbols: string[]) => Promise<Record<string, Quote>>, leverage?: (symbol: string) => Promise<number | null>, capital?: () => number, now?: () => number, onUpdate?: (u: Update) => unknown }} ConstructorArgs */
 /** @typedef {{ id: string, symbol: string, side: string, type: string, quantity: number, price: number, trigger: number, variety?: string, tag: string, filled: number, average: number, status: string, message?: string, placedAt?: string, closes?: boolean, triggered?: boolean, icebergLegs?: number | null, opening?: boolean, reduceOnly?: boolean }} PaperOrder */
-/** @typedef {{ token?: number | null, last: number, prevClose?: number | null, change?: number | null, changePct?: number | null, open?: number | null, high?: number | null, low?: number | null, volume?: number | null, avgPrice?: number | null, buyQty?: number | null, sellQty?: number | null, upperCircuit?: number | null, lowerCircuit?: number | null, time?: string | null, oi?: number | null, oiHigh?: null, oiLow?: null, depth?: { b: number[][], a: number[][] }, asOf?: string }} Quote */
-/** @typedef {NonNullable<Awaited<ReturnType<PaperBook["positions"]>>>[number] & { token?: number, overnight?: number, multiplier?: number, close?: number, m2m?: number, buyPrice?: number, buyValue?: number, sellPrice?: number, sellValue?: number, dayBuyQty?: number, daySellQty?: number }} Position */
+/** @typedef {import("../market/service").Quote} Quote */
 /** @typedef {{ kind: string, symbol: string, orderId?: string, ok: boolean, error?: string }} OutRow */
 /** @typedef {{ symbol: string, side: string, type: string, quantity: number, price?: number | null, trigger?: number | null, variety?: string, tag?: string, closes?: boolean, opening?: boolean, reduceOnly?: boolean, icebergLegs?: number | null }} Ask */
 /** @typedef {{ day: string, seq: number, orders: PaperOrder[], pos: Record<string, PaperPosition>, realised: number, closedOvernight?: { symbol: string, qty: number, at: number }[] }} Book */

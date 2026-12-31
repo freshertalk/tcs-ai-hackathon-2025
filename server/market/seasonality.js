@@ -21,10 +21,10 @@ function seasonality(/** @type {{ t: string, c: number }[]} */ bars, /** @type {
   /** @type {Map<number, (number | null)[]>} */ const byYear = new Map();
   for (let i = 1; i < keys.length; i += 1) {
     const [y, m] = keys[i].split("-").map(Number);
-    const prev = lastOf.get(keys[i - 1]);
-    const pct = ((lastOf.get(keys[i]) - prev) / prev) * 100;
+    const prev = /** @type {number} */ (lastOf.get(keys[i - 1]));
+    const pct = ((/** @type {number} */ (lastOf.get(keys[i])) - prev) / prev) * 100;
     if (!byYear.has(y)) byYear.set(y, Array(12).fill(null));
-    byYear.get(y)[m - 1] = r2(pct);
+    /** @type {(number | null)[]} */ (byYear.get(y))[m - 1] = r2(pct);
   }
   // the month still running is marked, so it is not mistaken for a finished one
   const lastKey = keys[keys.length - 1];
@@ -32,11 +32,11 @@ function seasonality(/** @type {{ t: string, c: number }[]} */ bars, /** @type {
     .sort((a, b) => a[0] - b[0])
     .map(([year, months]) => {
       const got = months.filter((x) => x !== null);
-      const total = got.length ? r2((got.reduce((p, x) => p * (1 + x / 100), 1) - 1) * 100) : null;
+      const total = got.length ? r2((got.reduce((p, x) => p * (1 + /** @type {number} */ (x) / 100), 1) - 1) * 100) : null;
       return { year, months, total };
     });
   const months = MONTHS.map((name, m) => {
-    const vals = years.map((y) => y.months[m]).filter((x, i) => x !== null && `${years[i].year}-${String(m + 1).padStart(2, "0")}` !== lastKey);
+    const vals = /** @type {number[]} */ (years.map((y) => y.months[m]).filter((x, i) => x !== null && `${years[i].year}-${String(m + 1).padStart(2, "0")}` !== lastKey));
     const sorted = [...vals].sort((a, b) => a - b);
     return {
       name,
@@ -48,7 +48,7 @@ function seasonality(/** @type {{ t: string, c: number }[]} */ bars, /** @type {
   });
   // weekdays over the last few years: the day's close against the day before
   const since = `${Number(clean[clean.length - 1].t.slice(0, 4)) - weekdayYears}${clean[clean.length - 1].t.slice(4)}`;
-  const wd = WEEKDAYS.map(() => []);
+  const wd = WEEKDAYS.map(() => /** @type {number[]} */ ([]));
   for (let i = 1; i < clean.length; i += 1) {
     if (clean[i].t < since) continue;
     const dow = new Date(`${clean[i].t}T00:00:00Z`).getUTCDay();
@@ -66,5 +66,5 @@ function seasonality(/** @type {{ t: string, c: number }[]} */ bars, /** @type {
 module.exports = { seasonality, MONTHS, WEEKDAYS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ available: boolean, from?: string, to?: string, running?: string, years?: ({ year: number, months: (number | null)[], total: number })[], months?: Month[], weekdays?: Month[], weekdaySince?: string, reason?: string }} SeasonalityResult */
-/** @typedef {{ name: string, n: number, avg: number, median?: number, up: number }} Month */
+/** @typedef {{ available: boolean, from?: string, to?: string, running?: string, years?: ({ year: number, months: (number | null)[], total: number | null })[], months?: Month[], weekdays?: Month[], weekdaySince?: string, reason?: string }} SeasonalityResult */
+/** @typedef {{ name: string, n: number, avg: number | null, median?: number | null, up: number | null }} Month */

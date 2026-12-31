@@ -43,11 +43,13 @@ function msToNtp(/** @type {Buffer} */ buf, /** @type {number} */ off, /** @type
  */
 function sntpQuery(/** @type {string} */ server, /** @type {Opts} */ opts = {}) {
   // the name is looked up FIRST, so the timed round trip is the network's alone (a lookup inside it skews the offset)
-  const lookup = opts.lookup || ((/** @type {string} */ name) => new Promise((res, rej) => dns.lookup(name, { family: 4 }, (err, address) => (err ? rej(err) : res(address)))));
+  /** @type {Lookup} */
+  const lookup = opts.lookup || ((name) => new Promise((res, rej) => dns.lookup(name, { family: 4 }, (err, address) => (err ? rej(err) : res(address)))));
   return Promise.resolve(lookup(server)).then((address) => sntpAsk(server, address, opts));
 }
 
-function sntpAsk(/** @type {string} */ server, /** @type {string} */ address, /** @type {{ now?: () => number, timeoutMs?: number, socketFactory?: () => EventEmitter }} */ { now = () => Date.now(), timeoutMs = 2500, socketFactory = () => dgram.createSocket("udp4") } = {}) {
+/** @returns {Promise<Val>} */
+function sntpAsk(/** @type {string} */ server, /** @type {string} */ address, /** @type {Opts} */ { now = () => Date.now(), timeoutMs = 2500, socketFactory = () => dgram.createSocket("udp4") } = {}) {
   return new Promise((resolve, reject) => {
     const sock = socketFactory();
     const req = Buffer.alloc(48);
@@ -61,7 +63,7 @@ function sntpAsk(/** @type {string} */ server, /** @type {string} */ address, /*
         /* already closed */
       }
       if (err) reject(err);
-      else resolve(val);
+      else resolve(/** @type {Val} */ (val));
     };
     const timer = setTimeout(() => done(new Error(`${server}: no answer`)), timeoutMs);
     if (timer.unref) timer.unref();
@@ -83,7 +85,7 @@ function sntpAsk(/** @type {string} */ server, /** @type {string} */ address, /*
     });
     t0 = now();
     msToNtp(req, 40, t0); // transmit timestamp: the server echoes it as "origin"
-    sock.send(req, 0, 48, 123, address, (/** @type {null} */ err) => {
+    sock.send(req, 0, 48, 123, address, (/** @type {Error | null} */ err) => {
       if (err) done(err);
     });
   });
@@ -102,10 +104,13 @@ class ExchangeClock {
     this.query = query;
     this.log = log;
     this.offsetMs = 0; // true time − this server's clock
+    /** @type {number | null} */
     this.accuracyMs = null; // half the best round trip among the answers used
     this.source = "system"; // "ntp" | "system"
+    /** @type {string | null} */
     this.syncedAt = null;
     this.lastError = "";
+    /** @type {Sample[]} */
     this.samples = [];
     this._timer = null;
     this._inflight = null;
@@ -121,7 +126,7 @@ class ExchangeClock {
     if (this._inflight) return this._inflight;
     this._inflight = (async () => {
       const results = await Promise.allSettled(this.servers.map((s) => this.query(s, { now: this.now })));
-      const good = results.filter((r) => r.status === "fulfilled" && r.value.rttMs <= MAX_RTT_MS).map((r) => r.value);
+      const good = /** @type {PromiseFulfilledResult<Val>[]} */ (results.filter((r) => r.status === "fulfilled" && r.value.rttMs <= MAX_RTT_MS)).map((r) => r.value);
       this.samples = results.map((r, i) => (r.status === "fulfilled" ? { server: r.value.server, offsetMs: Math.round(r.value.offsetMs * 10) / 10, rttMs: Math.round(r.value.rttMs), stratum: r.value.stratum } : { server: this.servers[i], error: String((r.reason && r.reason.message) || r.reason).slice(0, 120) }));
       if (good.length) {
         const before = this.offsetMs;
@@ -171,7 +176,9 @@ module.exports = { ExchangeClock, sntpQuery, ntpToMs, msToNtp, median };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {import("node:events").EventEmitter} EventEmitter */
-/** @typedef {{ now: () => number, lookup: () => Promise<string>, socketFactory: () => EventEmitter }} Opts */
+/** @typedef {{ now?: () => number, lookup?: Lookup, socketFactory?: () => Socket, timeoutMs?: number }} Opts */
 /** @typedef {{ server: string, offsetMs: number, rttMs: number, stratum: number }} Val */
-/** @typedef {{ servers?: string[], now?: () => number, query?: (server: string, opts?: { now: Function, lookup: Function, socketFactory: Function }) => Promise<unknown>, log?: Log }} ConstructorArgs */
+/** @typedef {{ servers?: string[], now?: () => number, query?: (server: string, opts?: Opts) => Promise<Val>, log?: Log }} ConstructorArgs */
+/** @typedef {(name: string) => string | Promise<string>} Lookup */
+/** @typedef {Pick<import("node:dgram").Socket, "on" | "close" | "send">} Socket */
+/** @typedef {{ server: string, offsetMs: number, rttMs: number, stratum: number } | { server: string, error: string }} Sample */

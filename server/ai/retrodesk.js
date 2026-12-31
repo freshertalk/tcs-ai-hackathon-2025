@@ -18,10 +18,10 @@ const { unitOf, masked, withRupees, unitNote, PRIVATE_NOTE } = require("./privat
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
-const limitOf = (/** @type {Ai} */ ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
+const limitOf = (/** @type {AiService} */ ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
-const obj = (/** @type {Properties} */ properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
-const list = (/** @type {ObjOut | ObjPropertiesWhat} */ items) => ({ type: "array", items });
+const obj = (/** @type {Record<string, object>} */ properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+const list = (/** @type {object} */ items) => ({ type: "array", items });
 
 const SYSTEM = `You are a trading coach doing a retrospective of one intraday trader's OWN record (Indian stock market, NSE), for a private journal. You are given figures the journal has already worked out: day by day, the best moment each trade reached while it was held (its peak profit, or its least loss when it never paid) with the time, against what was booked and when; the event of the day (weekly or monthly expiry, results, the trader's own events); the costly habits found on each trade and how many times each has happened in the whole record (a habit seen before is a REPEAT). Use only these figures: never invent or recalculate numbers, and quote the figures you rely on. ${PRIVATE_NOTE} "moneyUnit" says what the amounts are counted in.
 The figures also carry "analytics" (win rate, results by entry time, side, holding time, trades a day and stock): use them.
@@ -50,8 +50,9 @@ const SCHEMA = obj({
 tag(SYSTEM, "retro", "Journal retrospective");
 
 class RetroDesk {
-  constructor(/** @type {{ ai: Ai | null }} */ { ai }) {
-    this.ai = ai;
+  constructor(/** @type {{ ai: AiService | null }} */ { ai }) {
+    // may be null: every use first asks _has
+    this.ai = /** @type {AiService} */ (ai);
   }
 
   _has(/** @type {string} */ pid) {
@@ -86,7 +87,7 @@ class RetroDesk {
    */
   async review(/** @type {RetroFiguresOut} */ figures, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const pid = provider || FREE;
-    if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
+    if (!this._has(pid)) throw new AiError(pid === FREE ? /** @type {string} */ (this.choices().setup) : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
     /** @type {string[]} */ const models = [];
     if (model && this.ai.validModel(pid, model)) models.push(model);
     else {
@@ -95,7 +96,7 @@ class RetroDesk {
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
     // 30 Dec 2026: amounts go out in R, never in rupees; the page gets the rupees back beside them (private.js)
-    const kpis = (figures.analytics && figures.analytics.kpis) || {};
+    const kpis = /** @type {{ avgLoss?: number, avgWin?: number }} */ ((figures.analytics && figures.analytics.kpis) || {});
     const unit = unitOf({ avgLoss: kpis.avgLoss, avgWin: kpis.avgWin });
     const sent = { moneyUnit: unit ? unit.what : "not known", ...masked(figures, { unit }) };
     const request = { system: SYSTEM, user: `THE RETROSPECTIVE'S FIGURES (worked out by the journal):\n${fitText(sent, 60000)}`, schema: SCHEMA, maxTokens: 4500, effort: "high" };
@@ -105,25 +106,20 @@ class RetroDesk {
       const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: limitOf(this.ai) }, models, request, { feature: "retro", brains: false });
       const data = withRupees(r.data, unit);
       if (data && typeof data.summary === "string") data.summary = `${data.summary} ${unitNote(unit, data)}`.trim();
-      return { data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      return { data, provider: pid, company: /** @type {Provider} */ (providerOf(pid)).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {
       last = err;
     }
-    throw new AiError(`${providerOf(pid).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The figures above are the journal's own and still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
+    throw new AiError(`${/** @type {Provider} */ (providerOf(pid)).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The figures above are the journal's own and still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
   }
 }
 
 module.exports = { RetroDesk, SYSTEM, SCHEMA };
 
 // ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
 /** @typedef {import("../analysis/service").RetroFiguresOut} RetroFiguresOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>} ObjProperties */
-/** @typedef {{ _key: (pid: string) => string, modelsFor: (pid: string) => object[], _modelOf: (pid: string) => string, validModel: (pid: string, id: string) => boolean, _settings: () => { aiFreeBackup: string }, engine: { client: (cfg: Cfg) => { ask: Function } } }} Ai */
-/** @typedef {{ providerId: string, apiKey: string, timeoutMs: number, model: string }} Cfg */
-/** @typedef {{ what?: { type: string }, why?: { type: string }, habit?: ObjPropertiesWhat, times?: ObjPropertiesWhat, cost?: ObjPropertiesWhat, title?: ObjPropertiesWhat, evidence?: ObjPropertiesWhat, rule?: ObjPropertiesWhat, summary?: ObjPropertiesWhat, behaviour?: ObjPropertiesWhat, avoid?: ListOut, repeating?: ListOut, keep?: ListOut, rules?: ListOut, events?: ObjPropertiesWhat, timing?: ObjPropertiesWhat, next?: ListOut }} Properties */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof obj>>["properties"]>["what"]>} ObjPropertiesWhat */
-/** @typedef {NonNullable<ReturnType<typeof list>>} ListOut */
-/** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */
+/** @typedef {NonNullable<ReturnType<typeof providerOf>>} Provider */
 /** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Shape */
 /** @typedef {NonNullable<Awaited<ReturnType<RetroDesk["review"]>>>} ReviewOut */
 /** @typedef {{ ready: boolean, free: { id: string, name: string, model: string } | null, companies: Shape[], setup?: string }} ChoicesResult */

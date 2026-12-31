@@ -65,7 +65,7 @@ const DECISION_SCHEMA = {
 
 /**
  * The profile cut to what the model needs (the full log is long).
- * @returns {SlimProfileResult}
+ * @returns {any}
  */
 function slimProfile(/** @type {ProfileOut} */ p) {
   if (!p || !p.available) return { available: false, reason: p ? p.reason : "no profile" };
@@ -74,7 +74,7 @@ function slimProfile(/** @type {ProfileOut} */ p) {
     asOf: p.asOf,
     days: p.days,
     price: p.price,
-    trend: { ...p.trend, phases: p.trend.phases.slice(-6) },
+    trend: { ...p.trend, phases: /** @type {NonNullable<ProfileOut["trend"]>} */ (p.trend).phases.slice(-6) },
     structure: p.structure,
     volatility: p.volatility,
     gaps: p.gaps,
@@ -87,14 +87,14 @@ function slimProfile(/** @type {ProfileOut} */ p) {
     volume: p.volume,
     drawdown: p.drawdown,
     habits: p.facts,
-    recentNotableDays: p.log.slice(-15),
-    snapshots: (p.history || []).slice(-10),
+    recentNotableDays: /** @type {NonNullable<ProfileOut["log"]>} */ (p.log).slice(-15),
+    snapshots: (/** @type {{ history?: unknown[] }} */ (p).history || []).slice(-10),
   };
 }
 
 /**
  * The measured odds cut to what the model needs.
- * @returns {SlimEdgeResult}
+ * @returns {any}
  */
 function slimEdge(/** @type {Shape | null} */ e) {
   if (!e || !e.available) return { available: false, reason: e && e.reason ? e.reason : "not measured for this stock" };
@@ -136,7 +136,7 @@ class Decision {
       const askedAt = this.ai.now();
       const user = `Trading-skills file:\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
       /** @type {Partial<NonNullable<typeof verdict.day>>} */ const day = verdict.day || {};
-      const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
+      const ctx = { last: /** @type {number} */ (verdict.last), atr: /** @type {NonNullable<typeof verdict.movement>} */ (verdict.movement).atr, circuit: verdict.circuit, session: day.session || null };
       // the model names no kind of entry: beyond the price it is a break, back from it a pullback (a break used to fail as "not at market")
       const kindOf = (/** @type {Shape2} */ x) => (Math.abs(x.entry - ctx.last) <= 0.15 * ctx.atr ? "at_market" : x.entry > ctx.last === (x.decision === "buy") ? "breakout" : "pullback");
       const checked = (/** @type {Shape2} */ x) =>
@@ -153,7 +153,7 @@ class Decision {
       const c = checked(answer.data);
       // a slow answer is held against the price as it is now (server/ai/arrival.js)
       const late = await onArrival(this.ai, { symbol, askedAt, last: verdict.last });
-      const past = c && late && !problems.length ? gone(c.plan, verdict.last, late.last) : "";
+      const past = c && late && !problems.length ? gone(c.plan, /** @type {number} */ (verdict.last), late.last) : "";
       const plan = c && !problems.length && !past ? { side: c.plan.side, entry: c.plan.entry, stop: c.plan.stop, targets: c.plan.targets, checks: c.checks, checkStatus: c.status, notes: c.notes } : null;
       const out = {
         id: crypto.randomBytes(6).toString("hex"),
@@ -227,7 +227,7 @@ module.exports = { Decision, DECISION_SYSTEM, slimProfile, slimEdge };
 /** @typedef {import("../market/profile").ProfileVolume} ProfileVolume */
 /** @typedef {import("../market/profile").ProfileWeekdayRow} ProfileWeekdayRow */
 /** @typedef {import("../market/trendfc").BenchWarning} BenchWarning */
-/** @typedef {{ available: boolean, asOf: string, bars: number, atr: number, close: number, open: null, gapAtr: number | null, kinds: { swing: Swing, day: Swing }, best: Best, warning: BenchWarning | TrendBlockWarning | null }} Shape */
+/** @typedef {{ available: boolean, reason?: string, asOf: string, bars: number, atr: number, close: number, open: null, gapAtr: number | null, kinds: { swing: Swing, day: Swing }, best: Best, warning: BenchWarning | TrendBlockWarning | null }} Shape */
 /** @typedef {{ horizon: number, stopAtr: number, targetAtr: number | null, costPct: number, preOpen: boolean, long: Long, short: Long, analogs: { date: string, distance: number, longR: number }[], forward?: Forward }} Swing */
 /** @typedef {{ live: Live, grade: string | null, why: string, plan: Plan | null, oos: Oos, pool: Pool }} Long */
 /** @typedef {{ n: number, winPct: number, winLoPct: number, expR: number, expRLo: number, targetPct: number, stopPct: number, fires: boolean }} Live */
@@ -237,10 +237,10 @@ module.exports = { Decision, DECISION_SYSTEM, slimProfile, slimEdge };
 /** @typedef {{ d1: { avgPct: number, upPct: number }, d3: { avgPct: number, upPct: number }, d5: { avgPct: number, upPct: number }, d10: { avgPct: number, upPct: number } }} Forward */
 /** @typedef {{ kind: string, side: string, grade: string, winPct: number, expR: number, n: number }} Best */
 /** @typedef {{ horizon: string, action: string, entry_type: string, entry: number | null, stop: number | null, targets: number[], rationale: string, invalidation: string }} Raw */
-/** @typedef {{ last: number, atr: number, circuit: Circuit | null, session: Session | null }} Ctx */
+/** @typedef {{ last: number, atr: number, circuit?: Circuit | null, session: any }} Ctx */
 /** @typedef {{ upper: number, lower: number, toUpperPct?: number, toLowerPct?: number, positionPct?: number }} Circuit */
 /** @typedef {{ ist: string, phase: string, label: string, note?: string, open: boolean, entries: boolean, elapsedPct?: number, minutesToCutoff: number, minutesToSquareOff: number, squareOffClock?: string, minutesToClose?: number }} Session */
-/** @typedef {{ plan: Raw, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: string[] }} CheckPlan */
+/** @typedef {{ plan: { side: string, entry: number | null, stop: number | null, targets: number[] }, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: any[] }} CheckPlan */
 /** @typedef {{ horizon: string, heading: string, confidence: string, thesis: string, live_evidence: string[], habit_evidence: string[], conflicts: unknown[], level_notes: string, invalidation: string, watch: string[], decision: string, entry: number, stop: number, targets: number[], odds_evidence?: string[] }} Shape2 */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof slimProfile>>["recentNotableDays"]>[number]["events"]>} SlimProfileRecentNotableDayEvents */
 /** @typedef {{ available: boolean, asOf?: string, days?: number, price?: ProfilePrice, trend?: Trend, structure?: ProfileStructure, volatility?: ProfileVolatility, gaps?: ProfileGaps, returns?: ProfileReturns, breakouts?: ProfileBreakouts, breakdowns?: ProfileBreakdowns, ema50Tests?: ProfileEma50Tests, levels?: ProfileLevels, weekday?: ProfileWeekdayRow[], volume?: ProfileVolume, drawdown?: ProfileDrawdown, habits?: string[], recentNotableDays?: RecentNotableDay[], snapshots?: unknown[], reason?: string }} SlimProfileResult */

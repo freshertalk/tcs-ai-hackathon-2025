@@ -95,7 +95,7 @@ const VERSION_SCHEMA = {
   },
 };
 
-const str = (/** @type {string} */ x, /** @type {number} */ n) => String(x === undefined || x === null ? "" : x).replace(/\r\n/g, "\n").trim().slice(0, n);
+const str = (/** @type {unknown} */ x, /** @type {number} */ n) => String(x === undefined || x === null ? "" : x).replace(/\r\n/g, "\n").trim().slice(0, n);
 const cleanScopes = /** @param {string[]} [list] */ (list) => {
   const s = [...new Set((Array.isArray(list) ? list : []).map((x) => String(x).trim().toLowerCase()))].filter((x) => x === "all" || FEATURE_IDS.includes(x));
   return s.includes("all") || !s.length ? ["all"] : s;
@@ -109,6 +109,7 @@ class Brains {
     this.now = now;
   }
 
+  /** @returns {{ brains: ReadBrain[] }} */
   _load() {
     const d = this.docs.read(NAME, null);
     return { brains: Array.isArray(d && d.brains) ? d.brains : [] };
@@ -177,7 +178,7 @@ class Brains {
     if (!client || client.__brains) return client;
     const w = Object.create(client);
     w.__brains = true;
-    w.ask = (/** @type {{ system: string, user: string }} */ args = {}) => client.ask({ ...args, system: this.compose(args.system || "") });
+    w.ask = (/** @type {AskRequest} */ args = /** @type {AskRequest} */ ({})) => client.ask({ ...args, system: this.compose(args.system || "") });
     return w;
   }
 
@@ -270,7 +271,7 @@ class Brains {
    * The default model writes the final version; when it fails, the fallback models are tried in turn.
    * Each refine counts as one of today's AI runs (the same daily cap as AI Live / AI Research).
    */
-  async refine(/** @type {CleanOut} */ draft, /** @type {null} */ skipId = null) {
+  async refine(/** @type {CleanOut} */ draft, /** @type {string | null} */ skipId = null) {
     const ai = this.ai;
     const ens = ai.ensemble;
     if (!ens) throw new AiError("The AI is not available on this server.", "not_configured", 409);
@@ -305,8 +306,8 @@ Write your version.`;
         const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs: Math.max(sec, 90) * 1000, repair: false };
         const client = ai.engine ? ai.engine.client(spec, { feature: "brains-team", brains: false }) : makeClient({ ...spec, fetchImpl: ai.fetch });
         const r = await client.ask({ system: REFINE_SYSTEM, user, schema: VERSION_SCHEMA, maxTokens: 6000, effort: "low" });
-        /** @type {Partial<NonNullable<typeof r.data>>} */ const v = r.data || {};
-        const out = { id: a.id, name: a.name, company: a.company, lead: true, ok: true, title: str(v.title, MAX_TITLE), text: str(v.text, MAX_TEXT), scopes: cleanScopes(v.scopes), conflicts: (v.conflicts || []).map((x) => str(x, 300)).slice(0, 6), rationale: str(v.rationale, 400), ms: Date.now() - t0, usage: r.usage, cached: Boolean(r.cached) };
+        /** @type {any} */ const v = r.data || {};
+        const out = { id: a.id, name: a.name, company: a.company, lead: true, ok: true, title: str(v.title, MAX_TITLE), text: str(v.text, MAX_TEXT), scopes: cleanScopes(v.scopes), conflicts: (v.conflicts || []).map((/** @type {string} */ x) => str(x, 300)).slice(0, 6), rationale: str(v.rationale, 400), ms: Date.now() - t0, usage: r.usage, cached: Boolean(r.cached) };
         versions.push(out);
         if (out.title && out.text.length >= 10) {
           pick = out;
@@ -339,10 +340,9 @@ module.exports = { Brains, FEATURES, FEATURE_IDS, register, featureOf, cleanScop
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
 /** @typedef {import("../types/records").Stored} ReadBrain */
-/** @typedef {import("./client").UsageOfOut} UsageOfOut */
-/** @typedef {import("./providers").UsageOut} UsageOut */
+/** @typedef {import("./client").Client} Client */
+/** @typedef {import("./client").AskRequest} AskRequest */
 /** @typedef {NonNullable<ReturnType<Brains["_load"]>>} LoadOut */
-/** @typedef {{ ask: (a: { system: string, user: string }) => Promise<{ data: Record<string, never> }>, other: () => string }} Client */
-/** @typedef {{ title: string, text: string, scopes?: string[], id?: string, refine?: boolean }} Input */
+/** A brain as the page sends it. @typedef {{ title?: string, text?: string, scopes?: string[], id?: string, refine?: boolean, keepScopes?: boolean, enabled?: boolean }} Input */
 /** @typedef {NonNullable<ReturnType<Brains["_clean"]>>} CleanOut */
-/** @typedef {{ id: string, name: string, company: string, lead: boolean, ok: boolean, title?: string, text?: string, scopes?: string[], conflicts?: unknown[], rationale?: string, ms: number, usage?: UsageOfOut | UsageOut, cached?: boolean, error?: string }} Version */
+/** @typedef {{ id: string, name: string, company?: string, lead: boolean, ok: boolean, title?: string, text?: string, scopes?: string[], conflicts?: string[], rationale?: string, ms: number, usage?: import("./client").Usage, cached?: boolean, error?: string }} Version */

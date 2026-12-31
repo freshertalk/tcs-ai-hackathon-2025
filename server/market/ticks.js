@@ -12,7 +12,14 @@ function bandTick(/** @type {number} */ price) {
   return 5;
 }
 /** A price put on its band's step (the nearest one), without floating dust. */
-function onBand(/** @type {number | null} */ x) {
+/**
+ * @overload @param {number} x @returns {number}
+ */
+/**
+ * @overload @param {unknown} x @returns {number | null}
+ */
+/** @param {unknown} x */
+function onBand(x) {
   if (typeof x !== "number" || !Number.isFinite(x)) return null;
   const t = bandTick(x);
   return Math.round(Math.round(x / t) * t * 100) / 100;
@@ -21,11 +28,11 @@ function onBand(/** @type {number | null} */ x) {
 function stepOf(/** @type {number} */ price, /** @type {{ exchange?: string, index?: boolean }} */ { exchange = "NSE", index = false } = {}) {
   return index || !/^(NSE|BSE)$/i.test(exchange || "NSE") ? 0.05 : bandTick(price);
 }
-const onStep = (/** @type {number} */ x, /** @type {What} */ what) => {
+const onStep = /** @type {{ (x: number, what: What): number, (x: unknown, what: What): number | null }} */ ((/** @type {unknown} */ x, /** @type {What} */ what) => {
   if (typeof x !== "number" || !Number.isFinite(x)) return null;
   const t = stepOf(x, what);
   return Math.round(Math.round(x / t) * t * 100) / 100;
-};
+});
 module.exports = { bandTick, onBand, stepOf, onStep };
 
 // ---------------------------------------------------------------- shapes, for the type check only

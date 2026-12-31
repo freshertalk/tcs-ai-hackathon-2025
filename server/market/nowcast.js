@@ -87,7 +87,7 @@ function fromJSON(/** @type {Shape | null} */ o) {
 const bridgeOf = (/** @type {number} */ fl) => ({ a: 1, b: fl, v: Math.max(0.02, fl) });
 
 /** The measured coefficients of one cell (shrunk to the bridge's until the record is long), or the bridge's when too few rows. */
-function fitCell(/** @type {CellRow} */ c) {
+function fitCell(/** @type {CellRow | null} */ c) {
   if (!c || c.n < 50) return null;
   const fl = c.fl / c.n;
   const k0 = PRIOR;
@@ -116,7 +116,7 @@ function varRatio(/** @type {CellRow} */ c, /** @type {number} */ a, /** @type {
 function fittedOf(/** @type {Shape} */ model, /** @type {number} */ k, /** @type {number} */ mi, /** @type {number} */ fl) {
   const c = model && model.cells && model.cells[k] ? model.cells[k][mi] : null;
   const f = fitCell(c);
-  return f ? { ...f, b: f.b + (fl - c.fl / c.n) } : null; // the live share left differs a little from the cell's average
+  return f ? { ...f, b: f.b + (fl - /** @type {CellRow} */ (c).fl / /** @type {CellRow} */ (c).n) } : null; // the live share left differs a little from the cell's average
 }
 
 /** The coefficients to use in one cell for a share left `fl`: the measured ones in "fit" mode, else the bridge's (with a measured v). */
@@ -133,8 +133,8 @@ function coefOf(/** @type {Shape | null} */ model, /** @type {number} */ k, /** 
 
 /** The probability temperature of a group: the best on the record, or 1 unless it clearly beats 1. */
 function tempOf(/** @type {Shape | null} */ model, /** @type {string} */ group) {
-  const ll = model && model.ll ? model.ll[group] : null;
-  if (!ll || (model.llN && model.llN[group] < 2000)) return 1;
+  const ll = model && model.ll ? /** @type {Record<string, number[]>} */ (model.ll)[group] : null;
+  if (!ll || (/** @type {Shape} */ (model).llN && /** @type {Record<string, number>} */ (/** @type {Shape} */ (model).llN)[group] < 2000)) return 1;
   let best = TEMPS.indexOf(1);
   const one = best;
   for (let i = 0; i < TEMPS.length; i += 1) if (ll[i] < ll[best]) best = i;
@@ -232,16 +232,16 @@ function merge(/** @type {Shape} */ model, /** @type {Sess} */ sess, /** @type {
     for (let i = 0; i < M; i += 1) {
       const c = m.cells[k][i];
       const s = sess.cells[k][i];
-      for (const f of Object.keys(c)) c[f] = c[f] * FADE + s[f];
+      for (const f of Object.keys(c)) /** @type {Record<string, number>} */ (c)[f] = /** @type {Record<string, number>} */ (c)[f] * FADE + /** @type {Record<string, number>} */ (s)[f];
       const e = m.evidence[k][i];
       const se = sess.ev[k][i];
-      for (const f of Object.keys(e)) e[f] = e[f] * FADE + se[f];
+      for (const f of Object.keys(e)) /** @type {Record<string, number>} */ (e)[f] = /** @type {Record<string, number>} */ (e)[f] * FADE + /** @type {Record<string, number>} */ (se)[f];
     }
   }
   for (const g of Object.keys(GROUPS)) {
-    m.ll[g] = m.ll[g].map((/** @type {number} */ v, /** @type {number} */ i) => v * FADE + sess.ll[g][i]);
-    m.llN[g] = m.llN[g] * FADE + sess.llN[g];
-    m.bins[g] = m.bins[g].map((/** @type {number[]} */ [n, r], /** @type {number} */ b) => [n * FADE + sess.bins[g][b][0], r * FADE + sess.bins[g][b][1]]);
+    /** @type {Record<string, number[]>} */ (m.ll)[g] = /** @type {Record<string, number[]>} */ (m.ll)[g].map((/** @type {number} */ v, /** @type {number} */ i) => v * FADE + /** @type {Record<string, number[]>} */ (sess.ll)[g][i]);
+    /** @type {Record<string, number>} */ (m.llN)[g] = /** @type {Record<string, number>} */ (m.llN)[g] * FADE + /** @type {Record<string, number>} */ (sess.llN)[g];
+    /** @type {Record<string, number[][]>} */ (m.bins)[g] = /** @type {Record<string, number[][]>} */ (m.bins)[g].map((/** @type {number[]} */ [n, r], /** @type {number} */ b) => [n * FADE + /** @type {Record<string, number[][]>} */ (sess.bins)[g][b][0], r * FADE + /** @type {Record<string, number[][]>} */ (sess.bins)[g][b][1]]);
   }
   m.days += 1;
   m.rows += sess.rows;
@@ -351,7 +351,7 @@ function update(/** @type {Fc} */ fc, /** @type {LivePriceOut} */ live, /** @typ
     let price = pA * (1 + y * sg);
     let low = pA * (1 + (y - z * s) * sg);
     let high = pA * (1 + (y + z * s) * sg);
-    const notes = [];
+    /** @type {Note[]} */ const notes = [];
     if (circuit && num(circuit.upper) && circuit.upper > 0) {
       if (high > circuit.upper) high = circuit.upper;
       if (price > circuit.upper) price = circuit.upper;
@@ -396,7 +396,7 @@ function summary(/** @type {Shape | null} */ model) {
   const g = gains(m);
   const tidy = (/** @type {Shape3} */ x) => ({ n: x.n, gainPct: num(x.gain) ? r4(x.gain * 100) : null, dirNow: r4(x.dirNow), dirBar: r4(x.dirBar), coverBar: r4(x.coverBar), coverNow: r4(x.coverNow) });
   const binsOf = (/** @type {string} */ gname) => H.BINS.slice(0, -1).map((lo, b) => {
-    const [n, r] = m.bins[gname][b];
+    const [n, r] = /** @type {Record<string, number[][]>} */ (m.bins)[gname][b];
     return { lo, hi: H.BINS[b + 1] > 1 ? 1 : H.BINS[b + 1], calls: Math.round(n), right: Math.round(r), acc: n >= 1 ? r4(r / n) : null };
   });
   return {
@@ -426,7 +426,7 @@ module.exports = { VERSION, MINUTES, PRIOR, FADE, MIN_EVIDENCE, MIN_DAYS, MIN_GA
 /** @typedef {{ n: number, fl: number, oo: number, om: number, mm: number, oy: number, my: number, yy: number }} CellRow */
 /** @typedef {NonNullable<ReturnType<typeof emptyEv>>} EmptyEvOut */
 /** @typedef {{ n: number, bar: number, bridge: number, fit: number, hitNow: number, hitBar: number, nd: number, coverBar: number, coverNow: number, nc: number }} EvidenceRowRow */
-/** @typedef {{ date: string, rows: number, short: number, long: number }} HistoryRow */
+/** @typedef {{ date: string, rows: number, short: number | null, long: number | null }} HistoryRow */
 /** @typedef {{ model: Shape, cells: EmptyCellOut[][], ev: EmptyEvOut[][], ll: { short: number[], long: number[] }, llN: { short: number, long: number }, bins: { short: number[][], long: number[][] }, rows: number }} Sess */
 /** @typedef {{ anchor: Anchor, sigma: number, bucket: number, x: Shape2, horizons: Record<string, Horizon>, reach: Record<string, Reach>, levels: Level[], day: { high: number, low: number, vwap: number } }} Fc */
 /** @typedef {{ t: number, end: number, price: number, slot: number }} Anchor */

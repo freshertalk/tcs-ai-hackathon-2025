@@ -47,7 +47,7 @@ const weekday = (/** @type {string} */ date) => {
   return d !== 0 && d !== 6;
 };
 const pc = (/** @type {number} */ p) => `${Math.round(p * 100)}%`;
-const missWords = (/** @type {number} */ g) => (num(g) ? `${Math.abs(Math.round(g * 1000) / 10)}% ${g >= 0 ? "less" : "more"}` : "about the same");
+const missWords = (/** @type {number | null} */ g) => (num(g) ? `${Math.abs(Math.round(g * 1000) / 10)}% ${g >= 0 ? "less" : "more"}` : "about the same");
 const tick = () => new Promise((r) => setImmediate(r));
 
 const RULE =
@@ -129,7 +129,7 @@ class Consensus {
       }
       await tick();
     }
-    const m = V.fitVolModel(sums);
+    const m = /** @type {VolModel | null} */ (V.fitVolModel(sums));
     if (!m) return null;
     m.fittedAt = iso(this.now());
     m.fittedOn = istDate(this.now());
@@ -156,18 +156,19 @@ class Consensus {
   /* --------------------------------------------------------------------------- one stock now */
   /** @returns {Promise<ReadResult>} */
   async _read(/** @type {string} */ symbol) {
-    const safe = async (/** @type {() => Promise<unknown>} */ fn) => {
+    /** @template T @param {() => T} fn @returns {Promise<Awaited<T> | null>} */
+    const safe = async (fn) => {
       try {
         return await fn();
       } catch (_) {
         return null;
       }
     };
-    const hv = await safe(() => this.horizon.view(symbol));
+    const hv = /** @type {Hv | null} */ (/** @type {unknown} */ (await safe(() => this.horizon.view(symbol))));
     if (!hv || !hv.available) return { hv, reason: (hv && hv.reason) || "The 15-minute forecaster has no reading for this stock now." };
     const [ev, av, q, bars] = await Promise.all([
-      this.evidence ? safe(() => this.evidence.view(symbol, { full: false })) : null,
-      this.ahead ? safe(() => this.ahead.view(symbol)) : null,
+      this.evidence ? safe(() => /** @type {Evidence3} */ (this.evidence).view(symbol, { full: false })) : null,
+      this.ahead ? safe(() => /** @type {Ahead} */ (this.ahead).view(symbol)) : null,
       safe(async () => {
         const r = await this.market.quotes([symbol]);
         return (r && r.quotes && r.quotes[symbol]) || null;
@@ -175,7 +176,7 @@ class Consensus {
       // today's finished 5-minute bars (the forecaster keeps them): the refiner's measure of today's volatility
       typeof this.horizon.barsFor === "function" ? safe(async () => H.cleanBars(await this.horizon.barsFor(symbol, istDate(this.now())))) : null,
     ]);
-    return { hv, ev: ev && ev.available ? ev : null, av: av && av.available ? av : null, q, bars };
+    return /** @type {ReadResult} */ (/** @type {unknown} */ ({ hv, ev: ev && ev.available ? ev : null, av: av && av.available ? av : null, q, bars }));
   }
 
   /** The forecast for one stock now (and keep it). */
@@ -191,7 +192,7 @@ class Consensus {
     let out;
     try {
       const r = await this._read(symbol);
-      out = r.hv && r.hv.available ? { ...base, ...this._build(symbol, r, now) } : { ...base, available: false, reason: r.reason, closed: Boolean(r.hv && r.hv.closed) };
+      out = r.hv && r.hv.available ? { ...base, ...this._build(symbol, /** @type {ReadResult & Built} */ (r), now) } : { ...base, available: false, reason: r.reason, closed: Boolean(r.hv && r.hv.closed) };
     } catch (err) {
       out = { ...base, available: false, reason: err.message || "The consensus forecast could not be made." };
     }
@@ -201,12 +202,12 @@ class Consensus {
   }
 
   /** @returns {View} */
-  _build(/** @type {string} */ symbol, /** @type {{ hv: ReadHv, ev: ReadEv, av: ReadAv, q: ReadQ, bars?: CleanBar[] | null }} */ { hv, ev, av, q, bars = null }, /** @type {number} */ now) {
+  _build(/** @type {string} */ symbol, /** @type {Built} */ { hv, ev, av, q, bars = null }, /** @type {number} */ now) {
     const model = this.model();
     const today = istDate(now);
     const anchorEnd = Date.parse(hv.anchor.at);
     const price = hv.anchor.price;
-    const sigmaPct = hv.sigmaPct;
+    const sigmaPct = /** @type {number} */ (hv.sigmaPct);
     const evCall = (/** @type {number} */ minutes) => (ev && Array.isArray(ev.calls) ? ev.calls.find((/** @type {ReadEvCall} */ c) => c.minutes === minutes) || ev.calls.find((/** @type {ReadEvCall} */ c) => c.minutes === (minutes <= 5 ? 5 : 15)) || null : null);
     const earlyFor = (/** @type {string} */ key) => {
       if (!av || !Array.isArray(av.horizons)) return null;
@@ -233,17 +234,18 @@ class Consensus {
     // the trade setup (server/setup.js): this stock's futures build-up now and the market's setup lean — refiner inputs
     let tags = null;
     let leanNow = 0;
-    if (this.setup) {
+    const own = /** @type {Consensus & { setup?: Setups | null }} */ (this); // the app gives it the trade setup
+    if (own.setup) {
       try {
-        tags = this.setup.forStock(symbol);
-        leanNow = this.setup.leanNow();
+        tags = own.setup.forStock(symbol);
+        leanNow = own.setup.leanNow();
       } catch (_) {
         tags = null;
       }
     }
     const round05 = onBand; // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
     let topOfBook = null;
-    for (const [key, lead] of [["5", 2.5], ["15", 15]]) {
+    for (const [key, lead] of /** @type {[string, number][]} */ ([["5", 2.5], ["15", 15]])) {
       // the same choice of bar as the forecaster's own headline: the first bar end at least `lead` minutes from now
       const pick = (hv.horizons || []).find((/** @type {ReadHvHorizon} */ x) => Date.parse(x.at) >= now + lead * 60000 - 1000);
       if (!pick) continue;
@@ -263,12 +265,12 @@ class Consensus {
       const mv = multiFor(h);
       if (mv && h === 3) multiNow = mv;
       if (mv && !multiNow) multiNow = mv;
-      const rf = ri ? R.forecastOf(model.refine, mh, { x: ri.x, zl, ho, scale, scale2: mv ? mv.scale : null, date: today }) : null;
+      const rf = ri ? R.forecastOf(model.refine, mh, /** @type {Parameters<typeof R.forecastOf>[2]} */ (/** @type {unknown} */ ({ x: ri.x, zl, ho, scale, scale2: mv ? mv.scale : null, date: today }))) : null;
       if (ri && ri.top) topOfBook = ri.top;
       let shown = { price: lead_.price, low: lead_.low, high: lead_.high, pct: lead_.pct, pUp: lead_.pUp };
       if (rf && (rf.leads.mean || rf.leads.band)) {
         const pc_ = rf.zShown * sH;
-        const half = rf.half * sH;
+        const half = Number(rf.half) * sH;
         // 30 Dec 2026: a new band does not make the direction surer. The chance of a rise was worked out again from the refiner's
         // band alone (its half-width as the spread), which dropped the forecaster's own calibration (its temperature, its spread
         // by time of day): at 9:20 a forecast the forecaster called 54% (no lean) came out 60% ("clear") from the same centre.
@@ -334,7 +336,7 @@ class Consensus {
     this._keep(symbol, { anchorEnd, price, lp: seen, sigmaPct, x: keepX, z: keepZ, rf: keepR, s: keepS });
     // the levels: the forecaster's chances of touching each within 15 and 30 minutes; the likeliest above and below
     const levels = (hv.levels || []).filter((/** @type {ReadHvLevel} */ l) => num(l.price)).map((/** @type {ReadHvLevel} */ l) => ({ name: l.name, price: l.price, side: l.side, distPct: l.distPct, p15: l.p15 ?? null, p30: l.p30 ?? null }));
-    const firstOf = (/** @type {string} */ side) => levels.filter((/** @type {Shape} */ l) => l.side === side && num(l.p15)).sort((/** @type {number} */ a, b) => b.p15 - a.p15)[0] || null;
+    const firstOf = (/** @type {string} */ side) => levels.filter((l) => l.side === side && num(l.p15)).sort((a, b) => b.p15 - a.p15)[0] || null;
     const h15 = horizons.find((/** @type {Shape2} */ x) => x.key === "15") || horizons[horizons.length - 1];
     return {
       available: true,
@@ -381,7 +383,7 @@ class Consensus {
     const id = `${symbol}|${anchorEnd}`;
     const recs = this._recs();
     if (recs.has(id)) return;
-    const r = { id, symbol, date: istDate(anchorEnd), anchorEnd, price, ...(lp ? { lp } : {}), sigma: sigmaPct, x, z, settled: false, at: iso(this.now()) };
+    /** @type {PendingRow} */ const r = { id, symbol, date: istDate(anchorEnd), anchorEnd, price, ...(lp ? { lp } : {}), sigma: sigmaPct, x, z, settled: false, at: iso(this.now()) };
     if (rf && Object.keys(rf).length) r.rf = rf;
     if (s && Object.keys(s).length) r.s = s;
     recs.set(id, r);
@@ -394,7 +396,7 @@ class Consensus {
     const due = [...this._recs().values()].filter((r) => !r.settled && !r.void && now >= r.anchorEnd + Math.max(...Object.keys(r.x || {}).map(Number), 0) * BAR + 20000);
     if (!due.length) return 0;
     const today = istDate(now);
-    /** @type {Map<string, CleanBar[]>} */ const barsOf = new Map();
+    /** @type {Map<string, CleanBar[] | null>} */ const barsOf = new Map();
     const model = this.model();
     let done = 0;
     for (const r of due) {
@@ -486,11 +488,13 @@ class Consensus {
       }
       await this.score();
       if (min === 16 * 60 || !this._prunedOn || this._prunedOn !== today) {
+        /** @type {string} */
         this._prunedOn = today;
         this._prune();
       }
       // after the close, once a day: the rules and the measured record go into the trading-skills file
       if (min >= 15 * 60 + 40 && this._taughtOn !== today) {
+        /** @type {string} */
         this._taughtOn = today;
         this.teach();
       }
@@ -503,6 +507,7 @@ class Consensus {
       const behind = held === null ? vm && vm.fittedOn !== today && min >= 15 * 60 + 45 : vm && held > (vm.to || (vm.judge && vm.judge.to) || "");
       const turn = held || today;
       if (outside && this._volTried !== turn && (!vm || behind)) {
+        /** @type {string} */
         this._volTried = turn;
         await this.refreshVol();
       }
@@ -523,13 +528,13 @@ class Consensus {
     if (!this.playbook || typeof this.playbook.setSection !== "function") return false;
     const r = this.record();
     const line = (/** @type {string} */ key) => {
-      const x = r[key];
+      const x = /** @type {Required<NonNullable<(typeof r)[string]>>} */ (r[key]);
       if (!x || !x.checks) return `- ${key} minutes: no forecast checked yet.`;
       const pct = (/** @type {number} */ v) => (num(v) ? `${Math.round(v * 100)}%` : "—");
       return `- ${key} minutes: ${x.checks} checks over ${x.days} sessions — direction right ${pct(x.blend.dirAcc)} for the blend, ${pct(x.forecaster.dirAcc)} for the forecaster alone; average miss ${x.blend.missAvg} against ${x.forecaster.missAvg} usual moves; ${x.proven ? "the blend LEADS (proven better)" : "the forecaster leads while the blend proves itself"}${x.vsNoChange && num(x.vsNoChange.gain) ? `; against "no change" the blend misses ${missWords(x.vsNoChange.gain)}, the forecaster ${missWords(x.forecasterVsNoChange.gain)}` : ""}. Weights now: forecaster ${x.weights.forecaster}, evidence desk ${x.weights.evidence}, early calls ${x.weights.early}, order book ${x.weights.book}.`;
     };
     const refineLine = (/** @type {string} */ key) => {
-      const x = r[key] && r[key].refine;
+      const x = /** @type {import("./types/records").Stored} */ (r[key] && r[key].refine);
       if (!x || !x.checks) return `- Refiner, ${key} minutes: nothing checked yet.`;
       const pct = (/** @type {number | null} */ v) => (num(v) ? `${Math.round(v * 100)}%` : "—");
       return `- Refiner, ${key} minutes: ${x.checks} checks over ${x.days} sessions — centre ${x.mean.proven ? "LEADS" : "in trial"} (miss ${x.mean.missRefined} against ${x.mean.missLead}); conformal band ${x.band.proven ? "LEADS" : "in trial"}, held ${pct(x.band.coverage)} against the old band's ${pct(x.band.oldCoverage)} (stated 70%)${x.band2 && x.band2.checks ? `; the multi-day band (misses scaled by the volatility the last days forecast) held ${pct(x.band2.coverage)}, ${x.bandBy === "multi" ? "and LEADS" : "in trial"}` : ""}${x.offForm ? "; TODAY IS OFF-FORM: the forecasts are missing clearly more than usual" : ""}.`;
@@ -600,7 +605,6 @@ module.exports = { Consensus, MODEL, CALLS, RULE, CHECK_RULE, SECTION };
 /** @typedef {import("./market/horizon").CleanBar} CleanBar */
 /** @typedef {import("./market/refine").ForecastOfLeads} ForecastOfLeads */
 /** @typedef {import("./market/refine").InputsOfTop} InputsOfTop */
-/** @typedef {import("./market/refine").SummaryOfOut} SummaryOfOut2 */
 /** @typedef {import("./market/volmodel").SummarizeStockOut} SummarizeStockOut */
 /** @typedef {import("./recorder").WorkMHistoryRow} WorkMHistoryRow */
 /** @typedef {import("./types/http").Log} Log */
@@ -617,21 +621,24 @@ module.exports = { Consensus, MODEL, CALLS, RULE, CHECK_RULE, SECTION };
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Consensus["_read"]>>>["hv"]>["horizons"]>[number]} ReadHvHorizon */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Consensus["_read"]>>>["hv"]>["levels"]>[number]} ReadHvLevel */
 /** @typedef {{ name: string, price: number, side: string, distPct: number, p15: number, p30: number }} Shape */
-/** @typedef {{ key?: string, minutes: number, minutesAhead?: number, at: string, h?: number, price: number, low: number, high: number, pct: number, pUp: number, lean?: string, tier?: string, leads?: string, blend: ForecastOfBlend, forecaster: ForecastOfSolo, parts?: Parts, contributions?: ForecastOfContribution[], record?: SummaryOfOut, refined?: boolean, refine?: Refine }} Shape2 */
+/** @typedef {{ key?: string, minutes: number, minutesAhead?: number, at: string, h?: number, price: number | null, low: number | null, high: number | null, pct: number, pUp: number, lean?: string, tier?: string, leads?: string, blend: ForecastOfBlend, forecaster: ForecastOfSolo, parts?: Parts, contributions?: ForecastOfContribution[], record?: SummaryOfOut, refined?: boolean, refine?: Refine | null }} Shape2 */
 /** @typedef {{ lean: string, tier: string, pUp: number, pDown: number, minutes?: number }} Evidence2 */
 /** @typedef {{ evidence: Evidence2 | null, early: { read: string, tone: string } | null, book: { buyQty: number, sellQty: number, buyShare: number } | null }} Parts */
-/** @typedef {{ leads: ForecastOfLeads, offForm: boolean, price: number, pct: number, conformal: { low: number, high: number, by: string } | null, contributions: Contribution[], record: SummaryOfOut2 }} Refine */
-/** @typedef {{ input: string, value: number, weight: number, adds: number }} Contribution */
-/** @typedef {{ x: number[], zl: number, zr: number, zs: number, scale: number, hc: number | null, ho: number }} Rf */
-/** @typedef {{ pUp: number, lean: string, tier: string, low: number, high: number }} Shape3 */
+/** @typedef {{ leads: ForecastOfLeads, offForm: boolean, price: number | null, pct: number, conformal: { low: number | null, high: number | null, by: string } | null, contributions: Contribution[], record: ReturnType<typeof R.summaryOf> }} Refine */
+/** @typedef {{ input: string, value: number, weight: number | null, adds: number }} Contribution */
+/** @typedef {{ x: number[], zl: number, zr: number, zs: number, scale: number, hc: number | null, ho: number | null }} Rf */
+/** @typedef {{ pUp: number, lean: string, tier: string, low: number | null, high: number | null }} Shape3 */
 /** @typedef {{ anchorEnd: number, price: number, lp?: number | null, sigmaPct: number, x: Record<string, number[]>, z: Record<string, number[]>, rf?: Record<string, Rf> | null, s?: Record<string, Shape3> | null }} KeepArgs */
 /** @typedef {NonNullable<ReturnType<Consensus["volModel"]>>} VolModelOut */
-/** @typedef {{ id: string, symbol: string, date: string, anchorEnd: number, price: number, sigma: number, x: Record<string, number[]>, z: Record<string, number[]>, settled: boolean, at: string, rf: Record<string, Rf>, s: Record<string, Shape3>, lp?: number }} PendingRow */
-/** @typedef {{ symbol?: string, rule?: string, checkRule?: string, record?: RecordOut, asOf?: string, available: boolean, reason?: string, closed?: boolean, anchor?: ReadHvAnchor, sigmaPct?: number, horizons?: Shape2[], levels?: Shape[], firstUp?: Shape | null, firstDown?: Shape | null, headline?: string, volatility?: Volatility | null, topOfBook?: InputsOfTop | null, setup?: string | null, offForm?: boolean, parts?: Parts2 }} View */
+/** @typedef {{ id: string, symbol: string, date: string, anchorEnd: number, price: number, sigma: number, x: Record<string, number[]>, z: Record<string, number[]>, settled: boolean, at: string, rf?: Record<string, Rf>, s?: Record<string, Shape3>, lp?: number | null }} PendingRow */
+/** @typedef {{ symbol?: string, rule?: string, checkRule?: string, record?: RecordOut, asOf?: string, available: boolean, reason?: string, closed?: boolean, anchor?: ReadHvAnchor, sigmaPct?: number, horizons?: Shape2[], levels?: Shape[], firstUp?: Shape | null, firstDown?: Shape | null, headline?: string, volatility?: Volatility | null, topOfBook?: InputsOfTop | null, setup?: object | null, offForm?: boolean, parts?: Parts2 }} View */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Consensus["_read"]>>>["hv"]>["anchor"]>} ReadHvAnchor */
-/** @typedef {{ ratio: number, scale: number, read: string, expected: number | null, day: null, share: number | null, outlook: null }} Volatility */
+/** @typedef {{ ratio: number | null, scale: number, read: string, expected: number | null, day: number | null, share: number | null, outlook: string | null }} Volatility */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Consensus["_read"]>>>["av"]>["move"]>} ReadAvMove */
-/** @typedef {{ forecaster: { trained: boolean, live: null }, evidence: { trained: boolean } | null, early: { move: ReadAvMove } | null }} Parts2 */
-/** @typedef {{ hv: Hv, reason?: string, ev?: { available: boolean, trained: boolean, calls: Evidence2[] }, av?: { available: boolean, move: { dir: string, on: boolean }, horizons: Horizon2[] }, q?: { buyQty: number, sellQty: number }, bars?: CleanBar[] }} ReadResult */
-/** @typedef {{ symbol?: string, trained: boolean, live: LiveStatsOut | null, own?: LiveStatsOut, stock?: Record<string, number | Record<string, number[]>> | null, history?: WorkMHistoryRow[], checks?: ChecksOut, learning?: { trained: boolean }, rule?: string, available: boolean, reason?: string, closed?: boolean, anchor: { at: string, price: number }, sigmaPct?: number, horizons?: Shape2[], levels?: Shape[] }} Hv */
+/** @typedef {{ forecaster: { trained: boolean, live: LiveStatsOut | null }, evidence: { trained: boolean } | null, early: { move: ReadAvMove } | null }} Parts2 */
+/** @typedef {{ hv: Hv | null, reason?: string, ev?: { available: boolean, trained: boolean, calls: Evidence2[] }, av?: { available: boolean, move: { dir: string, on: boolean }, horizons: Horizon2[] }, q?: { buyQty: number, sellQty: number }, bars?: CleanBar[] }} ReadResult */
+/** @typedef {{ symbol?: string, trained: boolean, live: LiveStatsOut | null, own?: LiveStatsOut, stock?: Record<string, number | Record<string, number[]>> | null, history?: WorkMHistoryRow[], checks?: ChecksOut, learning?: { trained: boolean }, rule?: string, available: boolean, reason?: string, closed?: boolean, anchor: { at: string, price: number }, sigmaPct?: number, horizons?: Shape2[], levels?: Shape[], livePrice?: { price: number, stale: boolean } | null }} Hv */
 /** @typedef {{ key: string, follow: { p: number, usual: number }, reversal: { p: number, usual: number }, momentum: { state: string, big: { p: number, usual: number }, calm: { p: number, usual: number } }, read: string, tone: string }} Horizon2 */
+/** @typedef {{ forStock: (symbol: string) => any, leanNow: () => number }} Setups the trade setup (server/setup.js): its tags as they come */
+/** @typedef {Omit<NonNullable<ReturnType<typeof V.fitVolModel>>, "to" | "fittedAt" | "fittedOn"> & { fittedAt?: string, fittedOn?: string, to?: any }} VolModel */
+/** @typedef {{ hv: ReadHv, ev: ReadEv, av: ReadAv, q: ReadQ, bars?: CleanBar[] | null }} Built what _build works from, when the forecaster has a reading */

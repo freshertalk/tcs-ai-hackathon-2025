@@ -7,6 +7,7 @@
 // (phal.js, explain.js). They stay on the server: the page asks for one explanation at a time.
 
 /** Each graha: what it is, what it stands for, how it shows when strong and when weak, and the conduct that steadies it. */
+/** @type {Record<string, { tatva: string, karak: string, swabhav: string, bali: string, nirbal: string, aacharan: string[], sharir: string }>} */
 const GRAHA = {
   su: {
     tatva: "आत्मा, पिता और अधिकार का ग्रह",
@@ -127,6 +128,7 @@ const RASHI = [
 ];
 
 /** A graha's standing in a sign, in a sentence. Keys are chart.planets[].dignity. */
+/** @type {Record<string, string>} */
 const AVASTHA = {
   exalted: "उच्च राशि में है: अपना सबसे अच्छा और शुद्ध फल देने की स्थिति में",
   moola: "मूलत्रिकोण में है: उच्च के बाद सबसे बली स्थिति, अपने काम में दक्ष",

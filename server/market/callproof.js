@@ -51,7 +51,7 @@ function baseOf(/** @type {SRow[]} */ S) {
 }
 
 /** Every call of one stock in session k. Returns [{ min, side, hit: [t1, t2], odds: [%, %], net }] — net: % of the price after charges and slippage, aiming at target 1 */
-function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number, base?: (k: number) => { atr: number, vol: number, dir: string }, table?: number[][][] }} */ { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
+function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number, base?: (k: number) => { atr: number, vol: number, dir: string }, table?: number[][][] }} */ { cost, base = baseOf(S), table = RACE.TABLE } = /** @type {{ cost: (entry: number, exit: number, qty: number, long: boolean) => number }} */ ({})) {
   const d = S[k];
   const done = S[k - 1];
   if (k < NEED || !d || d.bars.length < 55 || Math.abs(Math.log(d.o / done.c)) > 0.12) return [];
@@ -81,11 +81,12 @@ function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ 
     const state = c.available ? c.state : "";
     if ((state === "long" || state === "short") && state !== was && c.plan && c.plan.targets.length) {
       const s = state === "long" ? 1 : -1;
+      const { plan } = c;
       const entry = d.bars[j].o;
-      const stop = c.plan.stop;
+      const stop = /** @type {number} */ (c.plan.stop);
       const risk = (entry - stop) * s;
-      const aims = [0, 1].map((x) => (c.plan.targets[x] || c.plan.targets[0]).price);
-      if (risk > 0 && reach > 0 && (aims[0] - entry) * s > 0) {
+      const aims = [0, 1].map((x) => /** @type {number} */ ((plan.targets[x] || plan.targets[0]).price));
+      if (risk > 0 && /** @type {number} */ (reach) > 0 && (aims[0] - entry) * s > 0) {
         const res = aims.map((target) => {
           let hit = 0;
           let px = entry;
@@ -102,16 +103,16 @@ function callsOf(/** @type {SRow[]} */ S, /** @type {number} */ k, /** @type {{ 
               break;
             }
           }
-          const o = RACE.odds({ entry, stop, target }, reach, table);
+          const o = RACE.odds({ entry, stop, target }, /** @type {number} */ (reach), table);
           // the entry, the stop and the clock are market orders; the target is a limit
           return { hit, odds: o ? o.exact : 0, px, slip: COSTS.SLIP_PCT * (hit ? 1 : 2) };
         });
         const qty = Math.max(1, Math.floor(1e5 / entry));
         const { px, slip } = res[0];
-        out.push({ min, side: state, strong: Math.abs(c.score) >= STRONG, hit: res.map((x) => x.hit), odds: res.map((x) => x.odds), net: (((px - entry) * s * qty - cost(entry, px, qty, s > 0)) / (entry * qty)) * 100 - slip });
+        out.push({ min, side: state, strong: Math.abs(/** @type {number} */ (c.score)) >= STRONG, hit: res.map((x) => x.hit), odds: res.map((x) => x.odds), net: (((px - entry) * s * qty - cost(entry, px, qty, s > 0)) / (entry * qty)) * 100 - slip });
       }
     }
-    was = state;
+    was = /** @type {string} */ (state);
   }
   return out;
 }
@@ -146,7 +147,7 @@ function tOf(/** @type {number[][]} */ rows) {
 }
 
 /**
- * The figure the Desk shows, and the words its calls may use (market/standing.js). @returns the shape of BUILT_IN
+ * The figure the Desk shows, and the words its calls may use (market/standing.js): the shape of BUILT_IN.
  * The days are kept with the assumed slippage in them. Once the desk has measured its own (costs.js useSlip), the difference is taken
  * off here, on the same legs as above: both of a call that ended at its stop or on the clock, the entry alone of one at its target.
  * @returns {TrustOfResult}

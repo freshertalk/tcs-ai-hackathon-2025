@@ -84,7 +84,7 @@ const gapOf = (/** @type {Shape[]} */ S, /** @type {number} */ k, /** @type {num
  * Returns { available, low, high, pct, from, until, … } — before the open and after the close: the next session, from the last close
  * @returns {WallNowResult}
  */
-function wallNow(/** @type {SessionsOfRow[]} */ S, /** @type {string | null} */ model, /** @type {{ today: string, min: number, price?: number | null }} */ { today, min, price = null } = {}) {
+function wallNow(/** @type {SessionsOfRow[]} */ S, /** @type {Model | null} */ model, /** @type {{ today: string, min: number, price?: number | null }} */ { today, min, price = null } = /** @type {{ today: string, min: number }} */ ({})) {
   const none = (/** @type {string} */ reason) => ({ version: VERSION, available: false, reason });
   if (!S || S.length <= NEED) return none("Too little price history for the 99% range yet.");
   const last = S[S.length - 1];
@@ -92,7 +92,7 @@ function wallNow(/** @type {SessionsOfRow[]} */ S, /** @type {string | null} */ 
   const k = live ? S.length - 1 : S.length;
   const b = baseOf(S, k);
   if (!b) return none("Too little price history for the 99% range yet.");
-  const wild = new Map((model && model.wild) || []);
+  const wild = new Map(/** @type {[string, number][]} */ ((model && model.wild) || []));
   const known = wild.has(S[k - 1].date);
   const m = Math.max(1, wild.get(S[k - 1].date) || 1);
   const stretch = model && num(model.stretch) ? Math.min(1.6, Math.max(1, model.stretch)) : 1;
@@ -118,8 +118,8 @@ function wallNow(/** @type {SessionsOfRow[]} */ S, /** @type {string | null} */ 
 
 /** How lively today is against the usual by this time, as a factor on the reach (0.6 to 1.8); 1 when today's range is not known. */
 function livelyOf(/** @type {number} */ scale, /** @type {number} */ min, /** @type {number | null} */ high, /** @type {number | null} */ low) {
-  if (!(scale > 0) || !(high >= low) || !(low > 0) || min < 565) return 1;
-  const range = Math.log(high / low);
+  if (!(scale > 0) || !(Number(high) >= Number(low)) || !(Number(low) > 0) || min < 565) return 1;
+  const range = Math.log(Number(high) / Number(low));
   return Math.min(1.8, Math.max(0.6, (range / scale / readAt(SOFAR, min)) ** LIVELY));
 }
 /** One side's usual reach in logs from `min` until `left` minutes later (the close when not given): what touchPct measures against.
@@ -160,7 +160,7 @@ function fitTouch(/** @type {Day[]} */ days) {
   return { scale, days: late.length, highBy: high(scale), wasHighBy: high(1) };
 }
 /** What tonight's check says the reach is worth now: 1 until there is one. */
-const touchScale = (/** @type {boolean | null} */ model) => (model && model.touch && num(model.touch.scale) ? Math.min(1.25, Math.max(0.75, model.touch.scale)) : 1);
+const touchScale = (/** @type {Model | null} */ model) => (model && model.touch && num(model.touch.scale) ? Math.min(1.25, Math.max(0.75, model.touch.scale)) : 1);
 
 /** One stock's part of the nightly check: what each moment's further move was, in scales. Kept small: numbers only. */
 function tally(/** @type {Map<string, { rel: number[], x: number[][], sides: number[] }>} */ acc, /** @type {Shape[]} */ sessions) {
@@ -169,7 +169,7 @@ function tally(/** @type {Map<string, { rel: number[], x: number[][], sides: num
     const d = S[k];
     const b = baseOf(S, k);
     if (!b || !d.bars || d.bars.length < 60) continue;
-    const day = acc.get(d.date) || acc.set(d.date, { rel: [], x: [], sides: [] }).get(d.date);
+    const day = /** @type {{ rel: number[], x: number[][], sides: number[] }} */ (acc.get(/** @type {string} */ (d.date)) || acc.set(/** @type {string} */ (d.date), { rel: [], x: [], sides: [] }).get(/** @type {string} */ (d.date)));
     day.rel.push(rangeOf(d) / b.adr);
     const gap = gapOf(S, k, d.o);
     if (gap > 0.2) continue; // a split or a bonus
@@ -189,7 +189,7 @@ function tally(/** @type {Map<string, { rel: number[], x: number[][], sides: num
       const p = d.bars[j].o;
       const sofar = d.bars.slice(0, j); // today's range by then
       const reach = reachOf(S, k, d.o, t, { date: d.date, high: j ? Math.max(...sofar.map((z) => z.h)) : null, low: j ? Math.min(...sofar.map((z) => z.l)) : null });
-      if (reach > 0) day.sides.push(Math.log(up[j] / p) / reach, Math.log(p / dn[j]) / reach);
+      if (Number(reach) > 0) day.sides.push(Math.log(up[j] / p) / Number(reach), Math.log(p / dn[j]) / Number(reach));
       day.x.push([t, b.base, 0.5 * gap, Math.max(Math.log(up[j] / p), Math.log(p / dn[j])), j ? Math.max(...sofar.map((z) => z.h)) : 0, j ? Math.min(...sofar.map((z) => z.l)) : 0]);
     }
   }
@@ -203,23 +203,23 @@ function tally(/** @type {Map<string, { rel: number[], x: number[][], sides: num
 function score(/** @type {Map<string, { rel: number[], x: number[][], sides: number[] }>} */ acc) {
   const dates = [...acc.keys()].sort();
   const mean = (/** @type {number[]} */ a) => a.reduce((s, x) => s + x, 0) / a.length;
-  const wild = dates.filter((d) => acc.get(d).rel.length >= MARKET_MIN).map((d) => [d, r4(mean(acc.get(d).rel))]);
-  const of = new Map(wild);
+  const wild = dates.filter((d) => /** @type {{ rel: number[] }} */ (acc.get(d)).rel.length >= MARKET_MIN).map((d) => [d, r4(mean(/** @type {{ rel: number[] }} */ (acc.get(d)).rel))]);
+  const of = new Map(/** @type {[string, number][]} */ (wild));
   /** @type {Day[]} */ const days = []; // { date, n, held, need: [ratios] }
   const time = new Map(CHECKS.map((t) => [t, [0, 0]]));
   dates.forEach((date, i) => {
-    const x = acc.get(date).x;
+    const x = /** @type {{ x: number[][] }} */ (acc.get(date)).x;
     if (!x.length) return;
     const m = Math.max(1, (i && of.get(dates[i - 1])) || 1);
     const need = x.map(([t, base, gap, move, high, low]) => {
       const scale = base * m + gap;
       const r = move / (multAt(t) * expiryAt(date, t) * scale * Math.max(1, livelyOf(scale, t, high, low)));
-      const c = time.get(t);
+      const c = /** @type {number[]} */ (time.get(t));
       c[0] += 1;
       if (r <= 1) c[1] += 1;
       return r;
     });
-    days.push({ date, sides: acc.get(date).sides, need, held: need.filter((r) => r <= 1).length / need.length });
+    days.push({ date, sides: /** @type {{ sides: number[] }} */ (acc.get(date)).sides, need, held: need.filter((r) => r <= 1).length / need.length });
   });
   if (days.length < 20) return { version: VERSION, available: false, reason: `Too few sessions to check the 99% range: ${days.length} (needs 20).`, model: { wild: wild.slice(-12), stretch: 1, held: null } };
   const share = (/** @type {Day[]} */ list) => {
@@ -243,7 +243,7 @@ module.exports = { NEED, fitTouch, touchScale, VERSION, CHECKS, TOUCH, paceAt, b
 /** @typedef {{ date?: string, wk?: string, mo?: string, bars?: Bar[], o: number, h: number, l: number, c: number, v?: number, t?: string }} Shape */
 /** @typedef {{ date: string, sides: number[], need: number[], held: number }} Day */
 /** @typedef {NonNullable<ReturnType<typeof wallNow>>} WallNowOut */
-/** @typedef {{ version: string, available: boolean, forSession?: string, from?: number, low?: number, high?: number, pct?: number, wild?: number, marketKnown?: boolean, stretch?: number, held?: ScoreModelHeld | null, reach?: number, reason?: string, expiry?: number }} WallNowResult */
+/** @typedef {{ version: string, available: boolean, forSession?: string, from?: number, low?: number, high?: number, pct?: number, wild?: number, marketKnown?: boolean, stretch?: number, held?: ScoreModelHeld | null, reach?: number | null, reason?: string, expiry?: number }} WallNowResult */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof score>>["model"]>["held"]>} ScoreModelHeld */
 /** @typedef {{ version?: string, available?: boolean, from?: string, to?: string, pct?: number, days?: number, latelyPct?: number, lately?: number, worstDay?: string, worstPct?: number, byTime?: number[][], recent?: { date: string, held: number, n: number }[], stretch?: number, touch?: FitTouchOut | null, model?: Model, reason?: string }} ScoreResult */
 /** @typedef {NonNullable<ReturnType<typeof fitTouch>>} FitTouchOut */

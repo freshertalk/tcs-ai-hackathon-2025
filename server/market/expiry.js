@@ -66,7 +66,7 @@ function parseList(/** @type {string} */ csv) {
     const date = String(r[c.expiry] || "").slice(0, 10);
     const name = String(r[c.name] || "").trim();
     if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date) || (type !== "CE" && type !== "PE" && type !== "FUT")) continue;
-    const k = by.get(name) || by.set(name, { o: new Set(), f: new Set() }).get(name);
+    const k = /** @type {{ o: Set<string>, f: Set<string> }} */ (by.get(name) || by.set(name, { o: new Set(), f: new Set() }).get(name));
     (type === "FUT" ? k.f : k.o).add(date);
   }
   if (by.size < 2) return null;
@@ -78,7 +78,7 @@ function parseList(/** @type {string} */ csv) {
 /** An underlying's monthly expiries: its futures' dates, and the last option date of each month (the far months have no future yet). */
 function monthlyOf(/** @type {{ o: string[], f: string[] }} */ u) {
   /** @type {Map<string, string>} */ const last = new Map();
-  for (const d of u.o) if (!last.has(monthOf(d)) || d > last.get(monthOf(d))) last.set(monthOf(d), d);
+  for (const d of u.o) if (!last.has(monthOf(d)) || d > /** @type {string} */ (last.get(monthOf(d)))) last.set(monthOf(d), d);
   for (const d of u.f) last.set(monthOf(d), d); // where a future is listed, its date is the month's
   return [...last.values()].sort();
 }
@@ -86,7 +86,7 @@ const mode = (/** @type {number[]} */ xs) => {
   /** @type {Map<number, number>} */ const n = new Map();
   for (const x of xs) n.set(x, (n.get(x) || 0) + 1);
   let best = null;
-  for (const [x, k] of n) if (best === null || k > n.get(best)) best = x;
+  for (const [x, k] of n) if (best === null || k > /** @type {number} */ (n.get(best))) best = x;
   return best;
 };
 
@@ -107,7 +107,7 @@ function readList(/** @type {ParseListOut | null} */ parsed, /** @type {string} 
   /** @type {Record<string, { date: string, indices: string[], stocks: number }>} */ const monthly = {};
   const others = [];
   for (const d of mMain) monthly[monthOf(d)] = { date: d, indices: [], stocks: 0 };
-  for (const [name, u] of Object.entries(parsed)) {
+  for (const [name, u] of Object.entries(/** @type {ParseListOut} */ (parsed))) {
     for (const d of monthlyOf(u)) {
       const m = monthly[monthOf(d)];
       if (m && m.date === d) {
@@ -145,7 +145,7 @@ function build(/** @type {{ exchange: string, parsed?: ParseListOut | null, toda
   const names = INDEX[exchange];
   const label = names[L.main] || L.main;
   // which week does a listed date belong to? the first expiry weekday on or after it (the exchange moves a date back, not forward)
-  const slotOf = (/** @type {string} */ d) => iso(utc(d) + ((7 - dowOf(d) + L.dow) % 7) * DAY);
+  const slotOf = (/** @type {string} */ d) => iso(utc(d) + ((7 - dowOf(d) + Number(L.dow)) % 7) * DAY);
   /** @type {Map<string, string>} */ const listed = new Map();
   for (const d of L.weekly) listed.set(slotOf(d), d);
   for (const m of Object.values(L.monthly)) listed.set(slotOf(m.date), m.date);
@@ -153,7 +153,7 @@ function build(/** @type {{ exchange: string, parsed?: ParseListOut | null, toda
   const nearest = Object.keys(L.monthly).sort()[0];
   const usual = nearest ? L.monthly[nearest] : { indices: Object.values(names), stocks: 0 };
   /** @type {Row[]} */ const rows = [];
-  let ms = utc(from) + ((7 - dowOf(from) + L.dow) % 7) * DAY;
+  let ms = utc(from) + ((7 - dowOf(from) + Number(L.dow)) % 7) * DAY;
   for (; ms <= utc(until) + 6 * DAY; ms += 7 * DAY) {
     const nominal = iso(ms);
     const isMonthly = monthOf(iso(ms + 7 * DAY)) !== monthOf(nominal); // the last such weekday of its month
@@ -170,13 +170,13 @@ function build(/** @type {{ exchange: string, parsed?: ParseListOut | null, toda
       date,
       day: DOW[dowOf(date)],
       kind: isMonthly ? "monthly" : "weekly",
-      what: isMonthly ? `Monthly: ${whatOf(who.indices, who.stocks)}` : `${label} weekly`,
-      indices: isMonthly ? who.indices : [label],
-      stocks: isMonthly ? who.stocks : 0,
+      what: isMonthly ? `Monthly: ${whatOf(/** @type {Who} */ (who).indices, /** @type {Who} */ (who).stocks)}` : `${label} weekly`,
+      indices: isMonthly ? /** @type {Who} */ (who).indices : [label],
+      stocks: isMonthly ? /** @type {Who} */ (who).stocks : 0,
       status: listed.has(nominal) ? "listed" : date < today ? "passed" : "scheduled",
       nominal,
       moved,
-      why: !moved ? "" : holiday ? `${DOW[dowOf(nominal)]} ${nominal} is a market holiday (${holiday}), so it expires on the trading day before` : listed.has(nominal) ? `the exchange lists this contract for ${DOW[dowOf(date)]}, not the usual ${DOW[L.dow]}` : `${DOW[dowOf(nominal)]} ${nominal} is not a trading day`,
+      why: !moved ? "" : holiday ? `${DOW[dowOf(nominal)]} ${nominal} is a market holiday (${holiday}), so it expires on the trading day before` : listed.has(nominal) ? `the exchange lists this contract for ${DOW[dowOf(date)]}, not the usual ${DOW[/** @type {number} */ (L.dow)]}` : `${DOW[dowOf(nominal)]} ${nominal} is not a trading day`,
       // a date worked out for a year whose holiday list the desk does not hold yet may move by a day
       uncertain: !listed.has(nominal) && !seen[nominal] && !cal.known(nominal),
       past: date < today,
@@ -185,7 +185,7 @@ function build(/** @type {{ exchange: string, parsed?: ParseListOut | null, toda
   // an index contract that expires on a day of its own (none does today; if one is ever listed, it is not lost)
   for (const o of L.others) if (o.date >= from && o.date <= until && !rows.some((r) => r.date === o.date)) rows.push({ exchange, date: o.date, day: DOW[dowOf(o.date)], kind: "monthly", what: o.what, indices: [o.what.replace(/ monthly$/, "")], stocks: 0, status: "listed", nominal: o.date, moved: false, why: "", uncertain: false, past: o.date < today });
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  return { exchange, main: label, weekday: DOW[L.dow], dow: L.dow, fromList: L.fromList, rows, listedTo: [...listed.values()].sort().filter((d) => d <= until).pop() || null };
+  return { exchange, main: label, weekday: DOW[/** @type {number} */ (L.dow)], dow: L.dow, fromList: L.fromList, rows, listedTo: [...listed.values()].sort().filter((d) => d <= until).pop() || null };
 }
 
 /** How far the calendar runs: to the end of this year — and, from 24 December, to the end of the next. */
@@ -223,4 +223,5 @@ module.exports = { DOW, INDEX, DEFAULTS, EXCHANGES, splitCsv, parseList, monthly
 /** @typedef {{ isTradingDay: (date: string) => boolean, holidayName: (date: string) => string, known: (date: string) => boolean }} Cal */
 /** @typedef {{ exchange: string, date: string, day: string, kind: string, what: string, indices: string[], stocks: number, status: string, nominal: string, moved: boolean, why: string, uncertain: boolean, past: boolean }} Row */
 /** @typedef {{ key: string, exchange: string, nominal: string, was: string, now: string }} OutRow */
-/** @typedef {{ NIFTY?: string, BANKNIFTY?: string, FINNIFTY?: string, MIDCPNIFTY?: string, NIFTYNXT50?: string, SENSEX?: string, BANKEX?: string, SENSEX50?: string, FOCIT?: string }} IndexRow */
+/** @typedef {Record<string, string>} IndexRow */
+/** @typedef {{ indices: string[], stocks: number }} Who */

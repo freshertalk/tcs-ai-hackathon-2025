@@ -26,7 +26,7 @@ function yogasOf(/** @type {Shape} */ x) {
   const strong = (/** @type {string} */ id) => dig[id].rank >= 3;
   const weak = (/** @type {string} */ id) => dig[id].rank <= -4 || x.combust[id];
   const power = (/** @type {string[]} */ ...ids) => {
-    const r = x.shad ? ids.filter((i) => x.shad[i]).map((i) => x.shad[i].ratio) : [];
+    const r = x.shad ? ids.filter((i) => /** @type {ShadbalaOut} */ (x.shad)[i]).map((i) => /** @type {ShadbalaOut} */ (x.shad)[i].ratio) : [];
     const hurt = ids.filter(weak);
     const avg = r.length ? r.reduce((a, b) => a + b, 0) / r.length : 1;
     const base = avg >= 1.2 ? "प्रबल" : avg >= 0.95 ? "मध्यम" : "साधारण";
@@ -77,7 +77,7 @@ function yogasOf(/** @type {Shape} */ x) {
     rich.add(key);
     if (rich.size <= 4) pair(a, b, "धनयोग", "आय और संचय के भावों का मेल: धन के अनेक स्रोत।");
   }
-  for (const [h, name] of [[6, "हर्ष"], [8, "सरल"], [12, "विमल"]]) {
+  for (const [h, name] of /** @type {[number, string][]} */ ([[6, "हर्ष"], [8, "सरल"], [12, "विमल"]])) {
     const l = lordOf(h);
     if (DUSTHANA.includes(houses[l])) add(`विपरीत राजयोग (${name})`, "मिश्र", `${ord(h)} भाव के स्वामी ${P[l]} ${ord(houses[l])} भाव में`, "कठिन परिस्थिति के बाद लाभ; विरोध और संकट से उबरने की शक्ति।", power(l));
   }
@@ -86,7 +86,7 @@ function yogasOf(/** @type {Shape} */ x) {
     const lord = T.LORD_OF[signs[id] - 1];
     const exalts = T.SEVEN.find((q) => T.EXALT[q][0] === signs[id]);
     /** @type {string[]} */ const why = [];
-    for (const q of new Set([lord, exalts].filter((q) => q && q !== id))) {
+    for (const q of new Set(/** @type {string[]} */ ([lord, exalts].filter((q) => q && q !== id)))) {
       if (KENDRA.includes(houses[q])) why.push(`${P[q]} लग्न से केंद्र में`);
       else if (KENDRA.includes(houseFrom(signs[q], signs.mo))) why.push(`${P[q]} चंद्र से केंद्र में`);
     }
@@ -139,7 +139,7 @@ function doshasOf(/** @type {Shape} */ x) {
 
   // मंगल दोष
   const HM = [1, 2, 4, 7, 8, 12];
-  const from = [["लग्न", lagna], ["चंद्र", signs.mo], ["शुक्र", signs.ve]].filter(([, s]) => HM.includes(houseFrom(signs.ma, s)));
+  const from = /** @type {[string, number][]} */ ([["लग्न", lagna], ["चंद्र", signs.mo], ["शुक्र", signs.ve]]).filter(([, s]) => HM.includes(houseFrom(signs.ma, s)));
   const fromLagna = from.some(([k]) => k === "लग्न");
   /** @type {string[]} */ const eased = [];
   if (dig.ma.rank >= 3) eased.push(`मंगल ${dig.ma.name} में है`);
@@ -210,7 +210,7 @@ module.exports = { yogasOf, doshasOf };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./varga").DignityOut} DignityOut */
 /** @typedef {import("./varga").ShadbalaOut} ShadbalaOut */
-/** @typedef {{ signs: Signs, lons: Signs, houses: Signs, lagna: number, dig: Signs, combust: Signs, shad: ShadbalaOut | null, nakshatra: number, pada: number }} Shape */
-/** @typedef {{ su: number | boolean | DignityOut, mo: number | boolean | DignityOut, ma: number | boolean | DignityOut, me: number | boolean | DignityOut, ju: number | boolean | DignityOut, ve: number | boolean | DignityOut, sa: number | boolean | DignityOut, ra: number | boolean | DignityOut, ke: number | boolean | DignityOut }} Signs */
+/** @typedef {{ signs: Signs, lons: Signs, houses: Signs, lagna: number, dig: Record<string, DignityOut>, combust: Record<string, boolean>, shad: ShadbalaOut | null, nakshatra: number, pada: number }} Shape */
+/** @typedef {Record<string, number>} Signs */
 /** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string }} OutRow */
 /** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string, remedy?: string }} OutRow2 */

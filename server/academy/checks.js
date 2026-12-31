@@ -26,7 +26,8 @@ const cleanText = (/** @type {string} */ x, /** @type {number} */ max = 6000) =>
     .trim()
     .slice(0, max);
 
-const arrayOf = (/** @type {(string | string[] | XRow)[]} */ x) => (Array.isArray(x) ? x : []);
+/** A list out of the model's JSON: whatever stands there, or nothing. @param {unknown} x @returns {any[]} */
+const arrayOf = (x) => (Array.isArray(x) ? x : []);
 
 const PLACEHOLDER = /(lorem ipsum|\bTODO\b|\bTBD\b|\bto be (?:added|written|completed)\b|\[(?:insert|your|add|example|placeholder)[^\]]{0,60}\]|\bas an ai(?: language model)?\b|\bI (?:cannot|can't|am unable to) (?:provide|help|write|generate)\b|\brest of (?:the )?(?:content|answer|sections?)\b|\band so on for the (?:other|remaining)\b|\bsame as above\b)/i;
 
@@ -77,7 +78,7 @@ function gate() {
     }
     return t;
   };
-  const list = (/** @type {string[]} */ value, /** @type {string} */ where, /** @type {{ min?: number, max?: number, each?: number, claims?: boolean }} */ { min = 1, max = 12, each = 15, claims = true } = {}) => {
+  const list = (/** @type {unknown} */ value, /** @type {string} */ where, /** @type {{ min?: number, max?: number, each?: number, claims?: boolean }} */ { min = 1, max = 12, each = 15, claims = true } = {}) => {
     const items = arrayOf(value).slice(0, max).map((v, i) => prose(v, `${where}[${i + 1}]`, { min: each, max: 1200, claims }));
     if (items.length < min) fail(`${where} needs at least ${min} items, got ${items.length}`);
     return items;
@@ -85,13 +86,13 @@ function gate() {
   return { problems, fail, prose, list };
 }
 
-const chapterNumbers = (/** @type {number} */ moduleId) => moduleOf(moduleId).chapters.map((c) => c.number);
+const chapterNumbers = (/** @type {number} */ moduleId) => /** @type {ModuleRow} */ (moduleOf(moduleId)).chapters.map((c) => c.number);
 
 const CHECKS = {
-  lesson(/** @type {UnitsOfChapterRow} */ unit, /** @type {Shape} */ d, /** @type {GateOut} */ g) {
-    const c = chapterOf(unit.chapter);
+  lesson(/** @type {UnitsOfChapterRow} */ unit, /** @type {any} */ d, /** @type {GateOut} */ g) {
+    const c = /** @type {Chapter} */ (chapterOf(/** @type {string} */ (unit.chapter)));
     const thin = c.kind === "scenarios";
-    /** @type {Shape} */ const out = {
+    /** @type {LessonData} */ const out = {
       introduction: g.prose(d.introduction, "introduction", { min: thin ? 150 : 220, whole: true }),
       basics: g.list(d.basics, "basics", { min: 3, max: 10, each: 20 }),
       sections: [],
@@ -100,7 +101,7 @@ const CHECKS = {
     };
     const given = arrayOf(d.sections);
     c.subs.forEach((sub, i) => {
-      const bare = (/** @type {Section} */ x) => String((x && x.number) || "").replace(/[^\d.]/g, "").replace(/\.$/, "");
+      const bare = (/** @type {any} */ x) => String((x && x.number) || "").replace(/[^\d.]/g, "").replace(/\.$/, "");
       const s = given.find((x) => bare(x) === sub.number) || (given.length === c.subs.length && !given.some((x) => c.subs.some((o) => bare(x) === o.number)) ? given[i] : null);
       if (!s) return g.fail(`the section for subchapter ${sub.number} "${sub.title}" is missing`);
       return out.sections.push({
@@ -124,7 +125,7 @@ const CHECKS = {
     return out;
   },
 
-  extras(/** @type {UnitsOfChapterRow} */ unit, /** @type {Shape2} */ d, /** @type {GateOut} */ g) {
+  extras(/** @type {UnitsOfChapterRow} */ unit, /** @type {any} */ d, /** @type {GateOut} */ g) {
     const tables = arrayOf(d.tables)
       .slice(0, 4)
       .map((t, i) => {
@@ -160,11 +161,11 @@ const CHECKS = {
     return out;
   },
 
-  terms(/** @type {UnitsOfChapterRow} */ unit, /** @type {ReadJsonOut} */ d, /** @type {GateOut} */ g) {
+  terms(/** @type {UnitsOfChapterRow} */ unit, /** @type {any} */ d, /** @type {GateOut} */ g) {
     const given = arrayOf(d.terms);
     const key = (/** @type {string} */ x) => slugOf(String(x || "").replace(/\([^)]*\)/g, ""));
     /** @type {Term[]} */ const terms = [];
-    unit.terms.forEach((/** @type {string} */ name) => {
+    /** @type {string[]} */ (unit.terms).forEach((/** @type {string} */ name) => {
       const t = given.find((x) => x && slugOf(x.term || "") === slugOf(name)) || given.find((x) => x && key(x.term) === key(name));
       if (!t) return g.fail(`the card for "${name}" is missing`);
       const card = {
@@ -185,7 +186,7 @@ const CHECKS = {
     return { terms };
   },
 
-  mcq(/** @type {UnitsInRow} */ unit, /** @type {{ questions: Question[] }} */ d, /** @type {GateOut} */ g) {
+  mcq(/** @type {UnitsInRow} */ unit, /** @type {any} */ d, /** @type {GateOut} */ g) {
     const numbers = chapterNumbers(unit.module);
     const given = arrayOf(d.questions);
     if (given.length !== 10) g.fail(`exactly 10 multiple-choice questions are needed, got ${given.length}`);
@@ -205,7 +206,7 @@ const CHECKS = {
     return { questions };
   },
 
-  cases(/** @type {UnitsInRow} */ unit, /** @type {{ scenarios: Question[], remember: { term: string, why: string }[] }} */ d, /** @type {GateOut} */ g) {
+  cases(/** @type {UnitsInRow} */ unit, /** @type {any} */ d, /** @type {GateOut} */ g) {
     const numbers = chapterNumbers(unit.module);
     const given = arrayOf(d.scenarios);
     if (given.length !== 5) g.fail(`exactly 5 practical scenario questions are needed, got ${given.length}`);
@@ -227,10 +228,10 @@ const CHECKS = {
     return { scenarios, remember };
   },
 
-  scen(/** @type {UnitsOfChapterRow} */ unit, /** @type {{ items: Item[] }} */ d, /** @type {GateOut} */ g) {
+  scen(/** @type {UnitsOfChapterRow} */ unit, /** @type {any} */ d, /** @type {GateOut} */ g) {
     const given = arrayOf(d.items);
     /** @type {Item[]} */ const items = [];
-    unit.items.forEach((/** @type {ChScenario} */ want) => {
+    /** @type {ChScenario[]} */ (unit.items).forEach((/** @type {ChScenario} */ want) => {
       const x = given.find((s) => s && Number(s.n) === want.n);
       if (!x) return g.fail(`the interpretation of scenario ${want.n} is missing`);
       const at = `scenario ${want.n}`;
@@ -255,10 +256,11 @@ const CHECKS = {
 };
 
 /** Returns { ok, problems: string[], data: the cleaned content } */
-function checkUnit(/** @type {UnitsOfChapterRow | UnitsInRow} */ unit, /** @type {ReadJsonOut} */ raw) {
+/** @returns {{ ok: boolean, problems: string[], data: any }} */
+function checkUnit(/** @type {UnitsOfChapterRow | UnitsInRow} */ unit, /** @type {any} */ raw) {
   const g = gate();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, problems: ["the answer is not a JSON object"], data: null };
-  const run = CHECKS[unit.kind];
+  const run = /** @type {Record<string, (unit: UnitsOfChapterRow, d: any, g: GateOut) => any>} */ (CHECKS)[unit.kind];
   if (!run) return { ok: false, problems: [`unknown unit kind ${unit.kind}`], data: null };
   const data = run(unit, raw, g);
   return { ok: g.problems.length === 0, problems: g.problems, data };
@@ -267,15 +269,13 @@ function checkUnit(/** @type {UnitsOfChapterRow | UnitsInRow} */ unit, /** @type
 module.exports = { checkUnit };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../ai/providers").ReadJsonOut} ReadJsonOut */
+/** @typedef {import("./curriculum").Chapter} Chapter */
+/** @typedef {import("./curriculum").ModuleRow} ModuleRow */
 /** @typedef {import("./curriculum").ChScenario} ChScenario */
 /** @typedef {import("./units").UnitsInRow} UnitsInRow */
 /** @typedef {import("./units").UnitsOfChapterRow} UnitsOfChapterRow */
-/** @typedef {{ number?: string, explanation?: string, comparison?: string, why?: string, example?: string, title?: string, story?: string, takeaway?: string, columns?: string[], rows?: string[][], myth?: string, truth?: string, question?: string, answer?: string | number, term?: string, full_form?: string, simple_meaning?: string, how_it_works?: string, how_to_interpret?: string, bullish_bearish?: string, common_mistakes?: string, related?: string[], options?: string[], chapter?: string, situation?: string, n?: number, headline?: string, reading?: string, bullish?: string, bearish?: string, balanced?: string, confirms?: string[], invalidates?: string[], trap?: string, response?: string, lesson?: string }} XRow */
-/** @typedef {{ introduction: string, basics: string[], sections: Section[], examples: { title: string, story: string, takeaway: string }[], summary: string[] }} Shape */
-/** @typedef {{ number: string, explanation: string, comparison: string, why: string, example: string, title?: string }} Section */
 /** @typedef {NonNullable<ReturnType<typeof gate>>} GateOut */
-/** @typedef {{ tables: { title: string, columns: string[], rows: string[][] }[], bullish: string[], bearish: string[], limitations: string[], facts: string[], interpretations: string[], assumptions: string[], applications: string[], misconceptions: { myth: string, truth: string }[], questions: { question: string, answer: string }[] }} Shape2 */
-/** @typedef {{ question: string, options?: string[], answer: string | number, explanation: string, chapter: string, title?: string, situation?: string }} Question */
-/** @typedef {{ n: number, setup: string, headline: string, reading: string, bullish: string, bearish: string, balanced: string, confirms: string[], invalidates: string[], trap: string, response: string, lesson: string }} Item */
+/** @typedef {{ introduction: string, basics: string[], sections: Section[], examples: { title: string, story: string, takeaway: string }[], summary: string[] }} LessonData */
+/** @typedef {{ number: string, title: string, explanation: string, comparison: string, why: string, example: string }} Section */
 /** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Term */
+/** @typedef {{ n: number, setup: string, headline: string, reading: string, bullish: string, bearish: string, balanced: string, confirms: string[], invalidates: string[], trap: string, response: string, lesson: string }} Item */

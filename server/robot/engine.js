@@ -33,7 +33,7 @@ const squareOf = (/** @type {number} */ ms) => {
   return { min: day.squareOffMin, clock: day.squareOffClock };
 };
 
-/** @type {Shape} */ const DEFAULTS = {
+/** @type {Rules} */ const DEFAULTS = {
   capital: 1000000,
   riskPct: 0.5, // of the capital, risked on one trade
   minScore: 45, // the scanner's score (either side) a pick needs
@@ -82,9 +82,10 @@ const BOUNDS = {
 const SIDE_BOUNDS = [0, 15];
 
 /** The rulebook with every number inside its bounds (an unknown key is dropped). */
-function clampRules(/** @type {Shape} */ r = {}) {
+function clampRules(/** @type {Partial<Rules>} */ r = {}) {
   const out = { ...DEFAULTS, ...r, sideBump: { ...DEFAULTS.sideBump, ...(r.sideBump || {}) }, blockHours: [...(r.blockHours || [])], blockSymbols: { ...(r.blockSymbols || {}) } };
-  for (const [k, [lo, hi]] of Object.entries(BOUNDS)) out[k] = Math.min(hi, Math.max(lo, Number(out[k])));
+  const any = /** @type {Record<string, any>} */ (out);
+  for (const [k, [lo, hi]] of Object.entries(BOUNDS)) any[k] = Math.min(hi, Math.max(lo, Number(any[k])));
   for (const s of ["long", "short"]) out.sideBump[s] = Math.min(SIDE_BOUNDS[1], Math.max(SIDE_BOUNDS[0], Number(out.sideBump[s]) || 0));
   out.blockHours = [...new Set(out.blockHours.map(Number).filter((/** @type {number} */ h) => h >= 9 && h <= 15))].sort((a, b) => a - b);
   out.capital = Math.max(10000, Number(out.capital) || DEFAULTS.capital);
@@ -97,7 +98,7 @@ function clampRules(/** @type {Shape} */ r = {}) {
 function costOf(/** @type {number} */ entry, /** @type {number} */ exit, /** @type {number} */ qty, /** @type {boolean} */ long) {
   const buy = (long ? entry : exit) * qty;
   const sell = (long ? exit : entry) * qty;
-  const p = chargeParts({ exchange: "NSE", turnoverBuy: buy, turnoverSell: sell, intraday: true });
+  const p = chargeParts(/** @type {Parameters<typeof chargeParts>[0]} */ ({ exchange: "NSE", turnoverBuy: buy, turnoverSell: sell, intraday: true }));
   return p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp;
 }
 
@@ -108,7 +109,7 @@ function costOf(/** @type {number} */ entry, /** @type {number} */ exit, /** @ty
  * Returns { ok, why }
  * @returns {{ ok: boolean, why: string }}
  */
-function gate(/** @type {PickT} */ pick, /** @type {Shape} */ rules, /** @type {CtxOut} */ ctx) {
+function gate(/** @type {PickT} */ pick, /** @type {Rules} */ rules, /** @type {GateCtx} */ ctx) {
   const no = (/** @type {string} */ why) => ({ ok: false, why });
   if (!pick || !pick.eligible || !pick.side) return no("not eligible on the scanner");
   const p = pick.plan;
@@ -142,7 +143,7 @@ function gate(/** @type {PickT} */ pick, /** @type {Shape} */ rules, /** @type {
 }
 
 /** A new position from a pick, or null when it cannot be sized. */
-function openPosition(/** @type {PickT} */ pick, /** @type {Shape} */ rules, /** @type {{ now: number, id: string, level?: LevelAtLevel | null, lean?: number | null }} */ { now, id, level = null, lean = null }) {
+function openPosition(/** @type {PickT} */ pick, /** @type {Rules} */ rules, /** @type {{ now: number, id: string, level?: LevelAtLevel | null, lean?: number | null }} */ { now, id, level = null, lean = null }) {
   const dir = pick.side === "long" ? 1 : -1;
   const p = pick.plan;
   const fill = r2(p.entry * (1 + (dir * rules.slipPct) / 100));
@@ -152,7 +153,8 @@ function openPosition(/** @type {PickT} */ pick, /** @type {Shape} */ rules, /**
   const qty = Math.min(Math.floor(riskRs / risk), Math.floor((rules.capital * rules.maxPositionPct) / 100 / fill));
   if (qty < 1) return null;
   const date = new Date(now + IST).toISOString().slice(0, 10);
-  return {
+  /** @type {Position} */
+  const pos = {
     id,
     date,
     symbol: pick.symbol,
@@ -188,13 +190,14 @@ function openPosition(/** @type {PickT} */ pick, /** @type {Shape} */ rules, /**
     events: [],
     status: "open",
   };
+  return pos;
 }
 
-const ev = (/** @type {Pos} */ pos, /** @type {number} */ now, /** @type {string} */ kind, /** @type {string} */ text, /** @type {{ price: number, qty?: number }} */ extra = {}) => pos.events.push({ at: now, clock: clockOf(now), kind, text, ...extra });
+const ev = (/** @type {Position} */ pos, /** @type {number} */ now, /** @type {string} */ kind, /** @type {string} */ text, /** @type {{ price?: number, qty?: number }} */ extra = {}) => pos.events.push({ at: now, clock: clockOf(now), kind, text, ...extra });
 const signed = (/** @type {number} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
 
 /** Book `q` shares at `price` (already including slippage). */
-function exitPart(/** @type {Pos} */ pos, /** @type {number} */ q, /** @type {number} */ price, /** @type {string} */ why, /** @type {number} */ now, /** @type {string} */ text) {
+function exitPart(/** @type {Position} */ pos, /** @type {number} */ q, /** @type {number} */ price, /** @type {string} */ why, /** @type {number} */ now, /** @type {string} */ text) {
   const dir = pos.side === "long" ? 1 : -1;
   const n = Math.min(q, pos.qty);
   if (n <= 0) return;
@@ -215,7 +218,7 @@ function exitPart(/** @type {Pos} */ pos, /** @type {number} */ q, /** @type {nu
  * One look at an open position at `price`. Mutates `pos`; closes it when everything is out.
  * @param ctx - { flip: bool (the advisor now says the other side), reason: string }
  */
-function step(/** @type {Pos} */ pos, /** @type {number} */ price, /** @type {number} */ now, /** @type {Shape} */ rules, /** @type {{ flip: boolean }} */ ctx = {}) {
+function step(/** @type {Position} */ pos, /** @type {number} */ price, /** @type {number} */ now, /** @type {Rules} */ rules, /** @type {{ flip?: boolean, reason?: string }} */ ctx = {}) {
   if (pos.status !== "open" || !num(price) || price <= 0) return pos;
   const dir = pos.side === "long" ? 1 : -1;
   const slip = rules.slipPct / 100;
@@ -289,7 +292,7 @@ function step(/** @type {Pos} */ pos, /** @type {number} */ price, /** @type {nu
 }
 
 /** The figures of a closed position: gross, charges, net, R, the best moment. Adds them to a copy. */
-function finish(/** @type {Pos} */ pos) {
+function finish(/** @type {Position} */ pos) {
   const dir = pos.side === "long" ? 1 : -1;
   const q = pos.exits.reduce((/** @type {number} */ a, /** @type {Exit} */ e) => a + e.qty, 0);
   const exitAvg = q ? r2(pos.exits.reduce((/** @type {number} */ a, /** @type {Exit} */ e) => a + e.price * e.qty, 0) / q) : pos.entryAvg;
@@ -297,7 +300,7 @@ function finish(/** @type {Pos} */ pos) {
   const charges = r2(costOf(pos.entryAvg, exitAvg, pos.qty0, dir > 0));
   const net = r2(pnl - charges);
   const peakPnl = r2(dir * (pos.peak.price - pos.entryAvg) * pos.qty0);
-  const t = {
+  const t = /** @type {Finished} */ ({
     ...pos,
     exitAvg,
     pnl,
@@ -307,18 +310,18 @@ function finish(/** @type {Pos} */ pos) {
     peakR: r2((dir * (pos.peak.price - pos.entryAvg)) / pos.risk),
     peakPnl,
     peakPct: r2((dir * (pos.peak.price - pos.entryAvg)) / pos.entryAvg * 100),
-    holdMin: Math.round((pos.exitAt - pos.entryAt) / 60000),
-  };
+    holdMin: Math.round((/** @type {number} */ (pos.exitAt) - pos.entryAt) / 60000),
+  });
   t.outcome = outcomeOf(t);
   return t;
 }
 
 /** What became of the best moment, in the Trade Analysis classes (the trader's trades use the same). */
-function outcomeOf(/** @type {Pos} */ t) {
+function outcomeOf(/** @type {Finished} */ t) {
   const dir = t.side === "long" ? 1 : -1;
   const peak = { at: t.peak.at, clock: t.peak.clock, price: t.peak.price, pnl: t.peakPnl, kind: t.peakPnl > 0 ? "profit" : "least-loss" };
   const gap = Math.round((t.exitAt - t.peak.at) / 60000);
-  const after = t.after && t.after.best ? t.after : null;
+  const after = t.after && t.after.best ? /** @type {After & { best: Mark }} */ (t.after) : null;
   const ranPnl = after ? r2(dir * (after.best.price - t.entryAvg) * t.qty0) : null;
   const read = {
     bestExit: peak,
@@ -344,22 +347,16 @@ function watchAfter(/** @type {FinishOut} */ t, /** @type {number} */ price, /**
 module.exports = { DEFAULTS, BOUNDS, clampRules, costOf, gate, openPosition, step, finish, outcomeOf, watchAfter, minOf, clockOf, squareOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
-/** @typedef {import("../market/situation").ForAiCheck} ForAiCheck */
-/** @typedef {import("./service").CtxOut} CtxOut */
+/** The rulebook. @typedef {{ capital: number, riskPct: number, minScore: number, minAgree: number, maxOpen: number, maxTradesDay: number, entryFrom: number, entryTo: number, middayExtra: number, minRoomR: number, maxCostR: number, giveBackPct: number, t1Share: number, beR: number, trailR: number, maxHoldMin: number, slipPct: number, dayStopPct: number, cooldownMin: number, maxPositionPct: number, minLevelEdge: number, respectAi: boolean, requireMarket: boolean, sideBump: Record<string, number>, blockHours: number[], blockSymbols: Record<string, string> }} Rules */
+/** A scanner row. @typedef {{ symbol: string, side: string, eligible?: boolean, score: number, agree?: number, plan: Plan, reasons?: (string | { text: string })[], ai?: { keep?: boolean } | null, knowledge?: { vote?: number | null } | null }} PickT */
+/** @typedef {{ side?: string, entry: number, stop: number, t1: number, t2: number, risk?: number, level?: { name: string, roomR: number } | null }} Plan */
+/** @typedef {{ now: number, openSymbols: Set<string>, open: number, today: number, dayNetPct?: number | null, lastClosed: Record<string, number>, date: string, lean?: number | null, levelEdge?: { ev?: number | null, pooledN?: number } | null }} GateCtx */
+/** @typedef {{ price: number, at: number, clock?: string }} Mark */
+/** @typedef {{ until: number, best: Mark | null, worst: Mark | null, done?: boolean }} After */
+/** A position, open or closed. @typedef {{ id: string, date: string, symbol: string, side: string, qty: number, qty0: number, entryAt: number, entryClock?: string, entryAvg: number, stop: number, stop0: number, t1: number, t2: number, risk: number, riskRs: number, score?: number, agree?: number, why?: any, knowledge?: number | null, aiKept?: boolean | null | undefined, lean?: number | null, level?: unknown, nextLevel?: unknown, hour?: number, midday?: boolean, realised: number, exits: Exit[], peak: Mark & { clock: string }, trough: Mark & { clock: string }, t1Hit: boolean, beDone: boolean, trailLogged: number, events: Event[], status: string, exitAt?: number, exitClock?: string, last?: number, dayPick?: any, frameAt?: number, after?: After | null, outcome?: any, exitAvg?: number, pnl?: number, charges?: number, net?: number, netR?: number | null, peakR?: number, peakPnl?: number, peakPct?: number, holdMin?: number }} Position */
+/** @typedef {{ at: number, clock: string, price: number, qty: number, why?: string }} Exit */
+/** @typedef {{ at: number, clock: string, kind: string, text: string, price?: number, qty?: number }} Event */
+/** A closed position with its figures. @typedef {Position & { exitAt: number, exitClock: string, exitAvg: number, pnl: number, charges: number, net: number, netR: number | null, peakR: number, peakPnl: number, peakPct: number, holdMin: number }} Finished */
 /** @typedef {import("./service").LevelAtLevel} LevelAtLevel */
-/** @typedef {{ capital: number, riskPct?: number, minScore?: number, minAgree?: number, maxOpen?: number, maxTradesDay?: number, entryFrom: number, entryTo: number, middayExtra?: number, minRoomR: number, maxCostR: number, giveBackPct: number, t1Share: number, beR: number, trailR: number, maxHoldMin: number, slipPct: number, dayStopPct: number, cooldownMin?: number, maxPositionPct: number, minLevelEdge: number, respectAi?: boolean, requireMarket?: boolean, sideBump: { long: number, short: number }, blockHours: number[], blockSymbols: Record<string, never> }} Shape */
-/** @typedef {{ symbol: string, side: string, eligible: boolean, score: number, agree: number, plan: Plan, reasons: { text: string }[], ai: null }} PickT */
-/** @typedef {{ side: string, entry: number, stop: number, t1: number, t2: number, risk: number, level: { name: string, roomR: number } }} Plan */
-/** @typedef {NonNullable<ReturnType<typeof openPosition>> & { last?: number, dayPick?: null, frameAt?: number, exitAt: number, exitClock?: string }} OpenPositionOut */
-/** @typedef {{ id: string, date: string, symbol: string, side: string, qty: number, qty0: number, entryAt: number, entryClock?: string, entryAvg: number, stop: number, stop0: number, t1: number, t2: number, risk: number, riskRs: number, score: number, agree?: number, why: string | string[], knowledge?: Knowledge | null, aiKept?: null, lean: number | null, level?: null, nextLevel?: { name: string, roomR: number } | null, hour: number, midday: boolean, realised: number, exits: Exit[], peak: { price: number, at: number, clock: string }, trough: { price: number, at: number, clock: string }, t1Hit: boolean, beDone: boolean, trailLogged: number, events: Exit[], status: string, exitAt: number, exitAvg: number, pnl: number, net?: number, netR?: number, peakPnl: number, peakR?: number, outcome?: null, after: null, outcomeId?: string, exitClock?: string, charges?: number, peakPct?: number, holdMin?: number }} Pos */
-/** @typedef {{ vote?: number | null, cautions?: number, notes?: { id: string, topic: string, title: string, stance: string, side: string, text: string }[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge */
-/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
-/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
-/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
-/** @typedef {{ at: number, clock: string, price: number, qty: number, why?: string, kind?: string, text?: string }} Exit */
-/** @typedef {NonNullable<ReturnType<typeof finish>> & { last?: number, dayPick?: null, frameAt?: number }} FinishOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof openPosition>>["peak"]>} OpenPositionPeak */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof finish>>["peak"]>} FinishPeak */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof finish>>["trough"]>} FinishTrough */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof openPosition>>["trough"]>} OpenPositionTrough */
+/** @typedef {Position} OpenPositionOut */
+/** @typedef {Finished} FinishOut */

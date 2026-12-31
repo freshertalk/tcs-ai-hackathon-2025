@@ -30,15 +30,16 @@ const dirOf = (/** @type {string} */ x) => {
 
 /** The parts this answer can stand on, read from the gathered data (keys as tradeai.js and agent.js fill them). */
 function partsOf(/** @type {string} */ symbol, /** @type {Shape} */ d) {
-  const cc = d[`card_${symbol}`] || null;
+  const by = /** @type {Record<string, any>} */ (d); // the keys carry the symbol
+  const cc = by[`card_${symbol}`] || null;
   return {
     card: cc && cc.card && cc.card.available ? cc.card : null,
     cardWhy: cc && cc.card && !cc.card.available ? cc.card.reason : "",
     live: cc ? cc.live || null : null,
-    fc: d[`forecast_${symbol}`] || null,
-    st: d[`stock_${symbol}`] || null,
-    morning: d[`morning_${symbol}`] || null,
-    play: d[`autopilot_${symbol}`] || null,
+    fc: by[`forecast_${symbol}`] || null,
+    st: by[`stock_${symbol}`] || null,
+    morning: by[`morning_${symbol}`] || null,
+    play: by[`autopilot_${symbol}`] || null,
   };
 }
 
@@ -50,7 +51,7 @@ function canVerdict(/** @type {string} */ symbol, /** @type {Shape} */ d) {
 
 /** Which engines lean, and which way. */
 function agreement(/** @type {PartsOfOut} */ p) {
-  /** @type {{ engine: string, dir: string }[]} */ const votes = [];
+  /** @type {{ engine: string, dir: string | null }[]} */ const votes = [];
   const today = p.card && (p.card.horizons || []).find((/** @type {Horizon} */ h) => h.id === "intraday");
   if (today && today.direction) votes.push({ engine: "Call card (today)", dir: today.direction });
   const f15 = p.fc && (p.fc.horizons || []).find((/** @type {PartsOfFcHorizon} */ h) => String(h.key) === "15");
@@ -63,8 +64,8 @@ function agreement(/** @type {PartsOfOut} */ p) {
   if (pl && dirOf(pl.call)) votes.push({ engine: "Autopilot playbook", dir: dirOf(pl.call) });
   const mc = p.morning && p.morning.morning && p.morning.morning.call;
   if (mc && (mc.side === "long" || mc.side === "short")) votes.push({ engine: "Morning call", dir: mc.side === "long" ? "up" : "down" });
-  const up = votes.filter((/** @type {{ engine: string, dir: string }} */ x) => x.dir === "up").length;
-  const down = votes.filter((/** @type {{ engine: string, dir: string }} */ x) => x.dir === "down").length;
+  const up = votes.filter((x) => x.dir === "up").length;
+  const down = votes.filter((x) => x.dir === "down").length;
   const lean = up > down && up >= 2 ? "up" : down > up && down >= 2 ? "down" : votes.length ? "mixed" : "none";
   return { votes, up, down, of: votes.length, lean };
 }
@@ -108,7 +109,7 @@ function deskVerdict(/** @type {string} */ symbol, /** @type {Shape} */ d, /** @
   /** @type {string[]} */ const lines = [];
   const leanWord = agree.lean === "up" ? "lean **up**" : agree.lean === "down" ? "lean **down**" : agree.lean === "mixed" ? "are **mixed**" : "show **no clear lean**";
   lines.push(`**${symbol}${num(price) ? ` ${rs(price)}` : ""}${num(q.changePct) ? ` (${pc(q.changePct)})` : ""}: the desk's engines ${leanWord}${agree.of ? ` (${Math.max(agree.up, agree.down)} of ${agree.of} that lean agree)` : ""}.**`);
-  if (agree.votes.length) lines.push("", agree.votes.map((/** @type {{ engine: string, dir: string }} */ v) => `${v.engine} ${v.dir === "up" ? "▲" : "▼"}`).join(" · "));
+  if (agree.votes.length) lines.push("", agree.votes.map((v) => `${v.engine} ${v.dir === "up" ? "▲" : "▼"}`).join(" · "));
 
   if (horizons.length) {
     lines.push("", "### Calls by horizon", "", "| Horizon | Lean | Likely range (68%) | Entry · Stop · Target | Bench |", "|---|---|---|---|---|");
@@ -122,7 +123,7 @@ function deskVerdict(/** @type {string} */ symbol, /** @type {Shape} */ d, /** @
   }
   const trend = p.card && p.card.trend && p.card.trend.available ? p.card.trend : null;
   if (trend && Array.isArray(trend.ahead) && trend.ahead.length) {
-    lines.push("", `**Trend:** ${trend.state || trend.label || "—"}. ${trend.ahead.map((t) => `${t.name}: ${arrow(t.direction)}${num(t.probability) ? ` ${pct0(t.probability)}` : ""}, ${zone(t.range68)}${t.proven ? " ✓" : " (not proven)"}`).join(" · ")}`);
+    lines.push("", `**Trend:** ${trend.state || trend.label || "—"}. ${trend.ahead.map((/** @type {Horizon & { name?: string }} */ t) => `${t.name}: ${arrow(t.direction)}${num(t.probability) ? ` ${pct0(t.probability)}` : ""}, ${zone(t.range68)}${t.proven ? " ✓" : " (not proven)"}`).join(" · ")}`);
   }
 
   if (next.length) {

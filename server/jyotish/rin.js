@@ -47,9 +47,9 @@ function skyOn(/** @type {Chart} */ chart, /** @type {string} */ day) {
 function skyTone(/** @type {Shape} */ L, /** @type {SkyOnOut} */ sky) {
   const moon = L.by.mo.sign;
   let s = 0;
-  /** @type {{ text: string, up: boolean }[]} */ const why = [];
-  const push = why.push.bind(why);
-  why.push = (/** @type {string} */ text) => push({ text, up: s > before });
+  /** @type {{ text: string, up: boolean }[] & { push: (text: string) => unknown }} */ const why = /** @type {any} */ ([]);
+  const push = /** @type {(w: { text: string, up: boolean }) => number} */ (why.push.bind(why));
+  why.push = /** @type {any} */ ((/** @type {string} */ text) => push({ text, up: s > before })); // push is given the words; this puts them down with their direction
   let before = 0;
   if (sky.sa) {
     const m = houseFrom(sky.sa, moon);
@@ -74,7 +74,7 @@ function skyTone(/** @type {Shape} */ L, /** @type {SkyOnOut} */ sky) {
     if ([2, 8, 12].includes(l)) (before = s), (s += 0.4), why.push(`राहु लग्न से ${ord(l)} भाव में (अचानक खर्च)`);
     else if ([3, 6, 11].includes(l)) (before = s), (s -= 0.4), why.push(`राहु लग्न से ${ord(l)} भाव में (रुकावट हटाता है)`);
   }
-  return { s, why };
+  return { s, why: /** @type {{ text: string, up: boolean }[]} */ (why) };
 }
 const KIND = (/** @type {number} */ v) => (v <= -0.55 ? "राहत" : v >= 0.55 ? "दबाव" : "मिश्रित");
 
@@ -101,16 +101,16 @@ function rinOf(/** @type {Shape} */ L, /** @type {number} */ years = 8) {
     else if (h6 === 1) (burden += 1), mark("warn", `षष्ठेश ${P[l6]} लग्न में`, "ऋण और प्रतिस्पर्धा सीधे आपसे जुड़ते हैं: दूसरों के लिए ज़मानत देना या अपने नाम पर उधार लेना सोच-समझकर करें।");
     else mark("info", `षष्ठेश ${P[l6]} ${ord(h6)} भाव में`, `ऋण का विषय ${ord(h6)} भाव के कामों (${["", "", "", "परिश्रम और भाई-बहन", "घर और संपत्ति", "संतान और निवेश", "", "विवाह और साझेदारी", "", "भाग्य और पिता", "काम और पद", "", ""][h6] || "उस भाव"}) से जुड़कर आता है।`);
     if (by[L.lordOf(1)].house === 6) (burden += 1.2), mark("warn", `लग्नेश ${P[L.lordOf(1)]} षष्ठ भाव में`, "जीवन में परिश्रम, सेवा और देनदारियों का भाग बड़ा रहता है; पर यही स्थिति नौकरी और प्रतिस्पर्धा में जीत भी देती है।");
-    for (const [h, what] of [[2, "संचित धन"], [11, "आय"]]) {
+    for (const [h, what] of /** @type {[number, string][]} */ ([[2, "संचित धन"], [11, "आय"]])) {
       const l = L.lordOf(h);
       if (DUSTHANA.includes(by[l].house)) (burden += 1.3), mark("warn", `${h === 2 ? "धनेश" : "लाभेश"} ${P[l]} ${ord(by[l].house)} भाव में`, `${what} का स्वामी दुःस्थान में है: धन आता है पर टिकने में कठिनाई रहती है। बचत को अपने आप कटने वाली (स्वचालित) बनाएँ।`);
       else if (L.force(l) >= 0.6) (burden -= 0.6), mark("ok", `${h === 2 ? "धनेश" : "लाभेश"} ${P[l]} बली`, `${what} का स्वामी ${strength(L, l)} है: चुकाने के लिए ${what} का आधार मज़बूत है।`);
     }
     const [n2, n11, n12] = [L.sav(2), L.sav(11), L.sav(12)];
     if (n11 !== null) {
-      if (n12 > n11) (burden += 1.2), mark("warn", `व्यय भाव के बिंदु (${n12}) आय भाव (${n11}) से अधिक`, "अष्टकवर्ग का नियम है कि आय भाव के बिंदु व्यय भाव से अधिक हों तो बचत होती है। यहाँ उलटा है: खर्च पर लिखित सीमा और मासिक बजट अनिवार्य है।");
+      if (Number(n12) > n11) (burden += 1.2), mark("warn", `व्यय भाव के बिंदु (${n12}) आय भाव (${n11}) से अधिक`, "अष्टकवर्ग का नियम है कि आय भाव के बिंदु व्यय भाव से अधिक हों तो बचत होती है। यहाँ उलटा है: खर्च पर लिखित सीमा और मासिक बजट अनिवार्य है।");
       else (burden -= 0.6), mark("ok", `आय भाव के बिंदु (${n11}) व्यय भाव (${n12}) से अधिक`, "अष्टकवर्ग के नियम से आय खर्च से आगे रहती है: नियम से चलें तो ऋण टिकता नहीं।");
-      if (n2 < 25) (burden += 0.6), mark("warn", `धन भाव में केवल ${n2} बिंदु`, "संचित धन का भाव औसत (28) से कम है: बड़ी बचत एक बार में नहीं, छोटी-छोटी नियमित किश्तों से बनेगी।");
+      if (Number(n2) < 25) (burden += 0.6), mark("warn", `धन भाव में केवल ${n2} बिंदु`, "संचित धन का भाव औसत (28) से कम है: बड़ी बचत एक बार में नहीं, छोटी-छोटी नियमित किश्तों से बनेगी।");
     }
   }
   const fm = L.force("ma");
@@ -132,7 +132,7 @@ function rinOf(/** @type {Shape} */ L, /** @type {number} */ years = 8) {
     const at = ads.find((x) => D.stamp(x.a.from) <= D.stamp(mid) && D.stamp(mid) < D.stamp(x.a.to)) || ads[ads.length - 1];
     if (!at) break;
     const sky = skyTone(L, skyOn(L.chart, iso(mid)));
-    months.push({ day, at, sky, v: at.t + sky.s });
+    months.push(/** @type {ListRow} */ ({ day, at, sky, v: at.t + sky.s }));
   }
   // a single odd month between two alike is not a stretch of its own: each month is read with the two on either side of it
   const W = [1, 2, 3, 2, 1];
@@ -144,7 +144,7 @@ function rinOf(/** @type {Shape} */ L, /** @type {number} */ years = 8) {
     });
     x.avg = sum / n;
   });
-  const covered = ((L.chart.gochar && L.chart.gochar.rows) || []).reduce((/** @type {string} */ a, /** @type {Row2} */ r) => (r.spans || []).reduce((/** @type {string} */ b, /** @type {(string | null)[]} */ [, to]) => (to > b ? to : b), a), "");
+  const covered = ((L.chart.gochar && L.chart.gochar.rows) || []).reduce((/** @type {string} */ a, /** @type {Row2} */ r) => (r.spans || []).reduce((/** @type {string} */ b, [, to]) => (to > b ? to : b), a), "");
   /** @type {{ kind: string, far: boolean, list: ListRow[] }[]} */ let windows = [];
   for (const x of months) {
     const kind = KIND(x.avg);
@@ -166,7 +166,7 @@ function rinOf(/** @type {Shape} */ L, /** @type {number} */ years = 8) {
       if (last && last.kind === w.kind && last.far === w.far) last.list.push(...w.list);
       else out.push(w);
       return out;
-    }, []);
+    }, /** @type {typeof windows} */ ([]));
   }
   const span = (/** @type {{ kind: string, far: boolean, list: ListRow[] }} */ w) => {
     const [from, to] = [w.list[0].day, w.list[w.list.length - 1].day];
@@ -184,8 +184,8 @@ function rinOf(/** @type {Shape} */ L, /** @type {number} */ years = 8) {
   /** @type {Run[]} */ const runs = [];
   for (const r of rows) {
     const last = runs[runs.length - 1];
-    if (r.kind === "राहत" && last && last.open) (last.to = r.to), (last.months += r.months), (last.sum += r.v * r.months), (last.end = r.text.split(" – ").pop());
-    else if (r.kind === "राहत") runs.push({ open: true, from: r.from, to: r.to, months: r.months, sum: r.v * r.months, begin: r.text.split(" – ")[0], end: r.text.split(" – ").pop() });
+    if (r.kind === "राहत" && last && last.open) (last.to = r.to), (last.months += r.months), (last.sum += r.v * r.months), (last.end = /** @type {string} */ (r.text.split(" – ").pop()));
+    else if (r.kind === "राहत") runs.push({ open: true, from: r.from, to: r.to, months: r.months, sum: r.v * r.months, begin: r.text.split(" – ")[0], end: /** @type {string} */ (r.text.split(" – ").pop()) });
     else if (last) last.open = false;
   }
   const first = runs.find((r) => r.months >= 4) || runs[0] || null;
@@ -245,25 +245,25 @@ module.exports = { rinOf, tone };
 /** @typedef {import("./dasha").Mahadasha} Mahadasha */
 /** @typedef {import("./dasha").Part} Part */
 /** @typedef {import("./dasha").RunningOnOut} RunningOnOut */
-/** @typedef {{ chart: Chart, today: number[], known: boolean, lagna: number, by: At, ids: string[], signOf: (h: number) => number, lordOf: (h: number) => string, owns: (id: string) => number[], rank: (id: string) => number, ratio: (id: string) => number | null, disp: (id: string) => string, force: (id: string) => number, inHouse: (h: number) => string[], seers: (h: number) => string[], sav: (h: number) => number, natBenefic: (id: string) => boolean, func: (id: string) => number, yogakarak: string, houseScore: (h: number) => HouseScore, dist: (a: string, b: string) => number, dashaScore: (id: string) => number, run: RunningOnOut, age: number, shad: At | null, strongest: string, weakest: string }} Shape */
-/** @typedef {{ version: number, made: { by: string, at: string, asOf: string }, person: { name: string, gender: string }, source: Source, birth: Birth, panchang: string[][], avakhada: string[][], lagna: Lagna, planets: Planet[], charts: Chart2[], vargas?: { cols: string[], rows: ((string | number)[])[], note: string }, summary: { k: string, v: string, d: string }[], keyPoints: unknown[], areas?: Area[], karakas?: { role: string, id: string }[], arudha?: { lagna: number, upapada: number }, houses: House[], housesNote: string, shadbala?: { rows: Row[], note: string }, ashtakavarga: { rows: { id: string, by: number[], sum: number }[], total: number[] }, yogas: Yoga[], doshas: Dosha[], doshasNote: string, dasha: Dasha, sadesati: { rows: string[][], note: string }, gochar: { intro: string, rows: Row2[], notes: Note[] }, analysis: unknown[], remedies: Remedy[], remediesNote: string, favourable: string[][], numerology: { rows: string[][], note: string }, cautions: { title: string, text: string }[] }} Chart */
-/** @typedef {{ name: string, pages: string, printed: string, ayanamsa: string, note: string }} Source */
-/** @typedef {{ ymd: number[], time: string, place: Place, utc: string, timeKnown: boolean, rows: string[][] }} Birth */
-/** @typedef {{ name: string, lat: number, lon: number, zone: string }} Place */
-/** @typedef {{ sign: number, deg: string, nak: string, pada: number, lord: string, lon: number }} Lagna */
-/** @typedef {{ id: string, sign: number, deg: string, lon: number, nak: string, pada: number, house: number, state: string, dignity: string, retro: boolean, combust: boolean, lords: string, navamsa: number, aspects: number[], chalit?: number, note: string }} Planet */
-/** @typedef {{ id: string, title: string, sub: string, lagna: number, at: At, note: string }} Chart2 */
-/** @typedef {{ su: number | Planet, mo: number | Planet, ma: number | Planet, me: number | Planet, ju: number | Planet, ve: number | Planet, sa: number | Planet, ra: number | Planet, ke?: number | Planet }} At */
-/** @typedef {{ id: string, title: string, houses: number[], value: number }} Area */
-/** @typedef {{ n: number, sign: number, lord: string, lordId: string, lordIn: string, has: string, sees: string, sav: number, bala: number | null, rank: number, text: string }} House */
-/** @typedef {{ id: string, rupa: number, need: number, ratio: number }} Row */
+/** @typedef {import("./lens").Lens} Shape */
+/** @typedef {import("./lens").Chart} Chart */
+/** @typedef {import("./lens").Source} Source */
+/** @typedef {import("./lens").Birth} Birth */
+/** @typedef {import("./lens").Place} Place */
+/** @typedef {import("./lens").Lagna} Lagna */
+/** @typedef {import("./lens").Planet} Planet */
+/** @typedef {import("./lens").Chart2} Chart2 */
+/** @typedef {import("./lens").At} At */
+/** @typedef {import("./lens").Area} Area */
+/** @typedef {import("./lens").House} House */
+/** @typedef {import("./lens").Row} Row */
 /** @typedef {{ name: string, kind: string, from: string, basis: string, effect: string, strength?: string }} Yoga */
-/** @typedef {{ key: string, name: string, status: string, tone: string, basis: string, detail: string, remedy?: string }} Dosha */
-/** @typedef {{ system: string, first: string, balance: number[], birth: number[] }} Dasha */
-/** @typedef {{ id: string, graha: string, sign: string, signNo: number, house: string, when: string, spans: string[][], bindu: number | null, sav: number }} Row2 */
-/** @typedef {{ id: string, topic: string, title: string, stance: string, side: string, text: string, weight?: number, counts?: boolean }} Note */
-/** @typedef {{ id: string, planet: string, why: string, items: string[], mantra: string, ratna: string, japa: string, vedic: string, gayatri: string, stotra: string, day: string, daan: string, vrat: string, uparatna: string, rudraksha: string }} Remedy */
-/** @typedef {{ score: number, level: number, lord: string, here: string[], look: string[], sav: number }} HouseScore */
+/** @typedef {import("./lens").Dosha} Dosha */
+/** @typedef {import("./lens").Dasha} Dasha */
+/** @typedef {import("./lens").Row2} Row2 */
+/** @typedef {import("./lens").Note} Note */
+/** @typedef {import("./lens").Remedy} Remedy */
+/** @typedef {import("./lens").HouseScore} HouseScore */
 /** @typedef {NonNullable<ReturnType<typeof skyOn>>} SkyOnOut */
 /** @typedef {{ day: number[], at: At2, sky: { s: number, why: { text: string, up: boolean }[] }, v: number, avg: number }} ListRow */
 /** @typedef {{ m: Mahadasha, a: Part | Antardasha, t: number }} At2 */

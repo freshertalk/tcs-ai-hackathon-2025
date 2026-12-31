@@ -142,7 +142,7 @@ const weekOf = (/** @type {string} */ date) => {
 function sessionsOf(/** @type {Bar[]} */ rawBars) {
   const bars = (rawBars || []).filter((x) => x && num(x.t) && num(x.o) && num(x.h) && num(x.l) && num(x.c) && x.c > 0).sort((a, z) => a.t - z.t);
   /** @type {SRow[]} */ const out = [];
-  let cur = null;
+  /** @type {SRow | null} */ let cur = null;
   for (const b of bars) {
     const d = istDate(b.t);
     if (!cur || cur.date !== d) {
@@ -382,8 +382,8 @@ function note(/** @type {NewAccOut} */ acc, /** @type {string} */ key, /** @type
 }
 
 /** One stock's sessions tested: every level and every zone, each beside its mirror price. */
-function benchStock(/** @type {NewAccOut} */ acc, /** @type {string} */ symbol, /** @type {null} */ rawBars, /** @type {{ sessions?: SRow[] | null }} */ { sessions = null } = {}) {
-  const S = sessions || sessionsOf(rawBars);
+function benchStock(/** @type {NewAccOut} */ acc, /** @type {string} */ symbol, /** @type {Bar[] | null} */ rawBars, /** @type {{ sessions?: SRow[] | null }} */ { sessions = null } = {}) {
+  const S = sessions || sessionsOf(/** @type {Bar[]} */ (rawBars));
   for (let k = 21; k < S.length; k += 1) {
     const day = S[k];
     if (day.bars.length < 30) continue;
@@ -433,7 +433,7 @@ function report(/** @type {NewAccOut} */ acc, /** @type {{ split?: number }} */ 
     }
     const above = c[1] ? c[0] / c[1] : null;
     const below = c[3] ? c[2] / c[3] : null;
-    sides[name] = { tests: c[1] + c[3], rate: c[1] + c[3] ? (c[0] + c[2]) / (c[1] + c[3]) : null, above, below, gap: c[1] >= 500 && c[3] >= 500 ? above - below : 0 };
+    sides[name] = { tests: c[1] + c[3], rate: c[1] + c[3] ? (c[0] + c[2]) / (c[1] + c[3]) : null, above, below, gap: c[1] >= 500 && c[3] >= 500 ? /** @type {number} */ (above) - /** @type {number} */ (below) : 0 };
   }
   // one group's sums over a part: [held, decided, decided from above, undecided]
   const sum = (/** @type {Map<string, Uint16Array>} */ m, /** @type {number} */ g, /** @type {(d: string) => boolean} */ inPart) => {
@@ -450,12 +450,12 @@ function report(/** @type {NewAccOut} */ acc, /** @type {{ split?: number }} */ 
   // the edge of a part: the level's hold rate less its mirrors', with each side's own base rate taken out
   /** @returns {Shape} */
   const figures = (/** @type {Map<string, Uint16Array>} */ m, /** @type {string} */ part) => {
-    const r = sum(m, REAL, parts[part]);
-    const x = sum(m, MIRROR, parts[part]);
-    if (!r[1] || !x[1]) return { tests: 0, levelTests: r[1], mirrorTests: x[1] };
+    const r = sum(m, REAL, /** @type {Record<string, (d: string) => boolean>} */ (parts)[part]);
+    const x = sum(m, MIRROR, /** @type {Record<string, (d: string) => boolean>} */ (parts)[part]);
+    if (!r[1] || !x[1]) return /** @type {Shape} */ ({ tests: 0, levelTests: r[1], mirrorTests: x[1] });
     const gap = sides[part].gap;
     const edge = (r[0] - gap * r[2]) / r[1] - (x[0] - gap * x[2]) / x[1];
-    return { tests: Math.min(r[1], x[1]), levelTests: r[1], mirrorTests: x[1], holdPct: r1((r[0] / r[1]) * 100), mirrorPct: r1((x[0] / x[1]) * 100), edgePct: r1(edge * 100), undecidedPct: r1((r[3] / (r[1] + r[3])) * 100) };
+    return /** @type {Shape} */ ({ tests: Math.min(r[1], x[1]), levelTests: r[1], mirrorTests: x[1], holdPct: r1((r[0] / r[1]) * 100), mirrorPct: r1((x[0] / x[1]) * 100), edgePct: r1(edge * 100), undecidedPct: r1((r[3] / (r[1] + r[3])) * 100) });
   };
   const row = (/** @type {string} */ key, /** @type {string} */ name, /** @type {string} */ family) => {
     const m = acc.keys.get(key);
@@ -483,7 +483,7 @@ function report(/** @type {NewAccOut} */ acc, /** @type {{ split?: number }} */ 
         D += 1;
       }
       const se = D > 1 ? Math.sqrt((D / (D - 1)) * ss) : null;
-      t = se > 0 ? (pr - px) / se : null;
+      t = Number(se) > 0 ? (pr - px) / Number(se) : null;
     }
     const earlier = figures(m, "earlier");
     const latest = figures(m, "latest");
@@ -500,14 +500,14 @@ function report(/** @type {NewAccOut} */ acc, /** @type {{ split?: number }} */ 
     } else why = `Held ${all.holdPct}% against ${all.mirrorPct}% for its mirror price (edge ${all.edgePct} points, t ${r2(t) ?? "—"}): chance explains it, or the two parts disagree.`;
     return { id: key, name, family, ...all, holdRange: ST.wilson(r[0], r[1]), t: r2(t), sessions: D, earlier, latest, verdict, why };
   };
-  const rows = Object.entries(KINDS)
+  const rows = /** @type {Shape[]} */ (Object.entries(KINDS)
     .map(([id, [name, fam]]) => row(id, name, FAMILIES[fam]))
-    .filter(Boolean);
-  const zones = [1, 2, 3].map((c) => row(`zone:${c}`, c === 1 ? "One source on its own" : c === 2 ? "Two independent sources agree" : "Three or more independent sources agree", "Confluence")).filter(Boolean);
+    .filter(Boolean));
+  const zones = /** @type {Shape[]} */ ([1, 2, 3].map((c) => row(`zone:${c}`, c === 1 ? "One source on its own" : c === 2 ? "Two independent sources agree" : "Three or more independent sources agree", "Confluence")).filter(Boolean));
   // sixty-odd kinds tried at once: the stricter reading counts that (bench.js holm); the plain verdict stays as it is
   holm([...rows, ...zones], { passWord: HOLDS, tOf: (/** @type {Shape} */ r) => r.t, dfOf: (/** @type {Shape} */ r) => (r.sessions || 0) - 1 });
-  for (const r of [...rows, ...zones]) r.strict.why = r.strict.why.replace("the plain bench", "the plain test").replace("engines tried", "kinds of level tried");
-  const pc = (/** @type {number} */ x) => (num(x) ? r1(x * 100) : null);
+  for (const r of [...rows, ...zones]) /** @type {Strict} */ (r.strict).why = /** @type {Strict} */ (r.strict).why.replace("the plain bench", "the plain test").replace("engines tried", "kinds of level tried");
+  const pc = (/** @type {number | null} */ x) => (num(x) ? r1(x * 100) : null);
   return {
     version: VERSION,
     available: true,
@@ -529,8 +529,8 @@ function report(/** @type {NewAccOut} */ acc, /** @type {{ split?: number }} */ 
  * @param today    the IST date now (a last session of that date is "today"; otherwise the map is for the next session)
  * @returns {MapNowResult}
  */
-function mapNow(/** @type {null} */ rawBars, /** @type {ReportOut | null} */ rec = null, /** @type {{ today?: string | null, sessions?: SessionsOfRow[] | null }} */ { today = null, sessions = null } = {}) {
-  const S = sessions || sessionsOf(rawBars);
+function mapNow(/** @type {Bar[] | null} */ rawBars, /** @type {ReportOut | null} */ rec = null, /** @type {{ today?: string | null, sessions?: SessionsOfRow[] | null }} */ { today = null, sessions = null } = {}) {
+  const S = sessions || sessionsOf(/** @type {Bar[]} */ (rawBars));
   if (S.length < 22) return { version: VERSION, available: false, reason: "Too little price history for a level map yet." };
   const last = S[S.length - 1];
   const live = today ? last.date === today : last.bars.length < 75;
@@ -550,7 +550,7 @@ function mapNow(/** @type {null} */ rawBars, /** @type {ReportOut | null} */ rec
   const ok = (/** @type {Shape | null} */ r) => Boolean(r && r.verdict === HOLDS && (!r.strict || r.strict.pass));
   const zones = cluster(all, adr).map((z) => {
     // the members, proven ones first (the strongest measured edge leading)
-    const edgeOf = (/** @type {{ id: string, name: string, row: Shape | null }} */ m) => (ok(m.row) ? 1000 + (m.row.latest.edgePct || 0) : 0);
+    const edgeOf = (/** @type {{ id: string, name: string, row: Shape | null }} */ m) => (ok(m.row) ? 1000 + (/** @type {Shape} */ (m.row).latest.edgePct || 0) : 0);
     const members = [...new Set(z.kinds)].map((id) => ({ id, name: KINDS[id][0], row: byId.get(id) || null })).sort((a, b) => edgeOf(b) - edgeOf(a));
     const best = ok(members[0].row) ? members[0] : null;
     const zr = zoneRow(z.sources);
@@ -589,7 +589,7 @@ function mapNow(/** @type {null} */ rawBars, /** @type {ReportOut | null} */ rec
     measured: Boolean(rec && rec.available),
     resistances: near("resistance"),
     supports: near("support"),
-    note: rec && rec.available ? `Hold rates are from ${rec.from} to ${rec.to} over ${rec.stocks} stocks, each set against the level's mirror price (those held ${rec.control.holdPct}%). A measured past, not a promise: holding is where the price stopped, not that a trade from there paid.` : "Not measured yet: the bench runs once a day outside market hours.",
+    note: rec && rec.available ? `Hold rates are from ${rec.from} to ${rec.to} over ${rec.stocks} stocks, each set against the level's mirror price (those held ${/** @type {Control} */ (rec.control).holdPct}%). A measured past, not a promise: holding is where the price stopped, not that a trade from there paid.` : "Not measured yet: the bench runs once a day outside market hours.",
   };
 }
 
@@ -600,16 +600,16 @@ module.exports = { VERSION, FAMILIES, KINDS, SOURCE, HOLDS, NEAR, PASS, sessions
 /** @typedef {NonNullable<ReturnType<typeof report>>} ReportOut */
 /** @typedef {{ date: string, wk: string, mo: string, bars: Bar[], o: number, h: number, l: number, c: number, v: number }} SRow */
 /** @typedef {NonNullable<ReturnType<typeof newAcc>>} NewAccOut */
-/** @typedef {{ id?: string, name?: string, family?: string, tests: number, levelTests: number, mirrorTests: number, holdPct?: number, mirrorPct?: number, edgePct: number, undecidedPct?: number, holdRange?: number[], t?: number, sessions?: number, earlier?: Shape, latest: Shape, verdict?: string, why?: string, strict?: Strict }} Shape */
+/** @typedef {{ id?: string, name?: string, family?: string, tests: number, levelTests: number, mirrorTests: number, holdPct?: number, mirrorPct?: number, edgePct: number, undecidedPct?: number, holdRange?: number[], t?: number | null, sessions?: number, earlier?: Shape, latest: Shape, verdict?: string, why?: string, strict?: Strict }} Shape */
 /** @typedef {{ pass: boolean, p: number, family: number, why: string }} Strict */
 /** @typedef {NonNullable<ReturnType<typeof sessionsOf>>[number]} SessionsOfRow */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof mapNow>>["resistances"]>[number] & { touchPct?: number }} MapNowResistance */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof mapNow>>["supports"]>[number] & { touchPct?: number }} MapNowSupport */
 /** @typedef {{ low: number, high: number, last: number, sum: number, kinds: string[] }} Zone */
-/** @typedef {{ tests: number, rate: number, above: number, below: number, gap: number }} Side */
+/** @typedef {{ tests: number, rate: number | null, above: number | null, below: number | null, gap: number }} Side */
 /** @typedef {NonNullable<ReturnType<typeof mapNow>>} MapNowOut */
 /** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, cut?: string, stocks?: number, rules?: Rules, control?: Control, rows: Shape[], zones: Shape[], reason?: string }} ReportResult */
 /** @typedef {{ unit: number, near: number, within: number, pass: { tests: number, sessions: number, t: number }, test: string }} Rules */
-/** @typedef {{ tests: number, holdPct: number, asSupportPct: number, asResistancePct: number, latestHoldPct: number }} Control */
+/** @typedef {{ tests: number, holdPct: number | null, asSupportPct: number | null, asResistancePct: number | null, latestHoldPct: number | null }} Control */
 /** @typedef {{ version: string, available: boolean, forSession?: string, price?: number, adr?: number, adrPct?: number, measured?: boolean, resistances?: Resistance[], supports?: Resistance[], note?: string, reason?: string }} MapNowResult */
-/** @typedef {{ price: number, low: number, high: number, side: string, awayPct: number, awayAdr: number, names: string[], families: number, sources: number, proven: boolean, provenBy: string | null, holdPct: number | null, mirrorPct: number | null, tests: number, breaksMore: boolean }} Resistance */
+/** @typedef {{ price: number, low: number, high: number, side: string, awayPct: number, awayAdr: number, names: string[], families: number, sources: number, proven: boolean, provenBy: string | null | undefined, holdPct: number | null | undefined, mirrorPct: number | null, tests: number, breaksMore: boolean }} Resistance */

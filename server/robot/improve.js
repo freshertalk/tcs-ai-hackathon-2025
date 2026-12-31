@@ -26,8 +26,9 @@
 const T = require("./trial");
 
 const { num, r2 } = require("../figures");
-const sum = (/** @type {(number | Shape)[]} */ xs, /** @type {(x: number) => number} */ f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
-const avg = (/** @type {number[]} */ xs) => (xs.length ? sum(xs, (x) => x) / xs.length : null);
+/** @template T @param {T[]} xs @param {(x: T) => number | null | undefined} f */
+const sum = (xs, f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
+const avg = (/** @type {(number | null | undefined)[]} */ xs) => (xs.length ? sum(xs, (x) => x) / xs.length : null);
 
 const WINDOW = 15; // sessions the register calls recent
 const COOLDOWN = 5; // sessions before the same part may be corrected again
@@ -37,7 +38,7 @@ const LIVE = new Set(["active", "kept"]); // in the rulebook
 const rs = (/** @type {number} */ x) => (num(x) ? `₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 
 const leftOf = (/** @type {Shape} */ t) => Math.max(0, (t.peakPnl || 0) - (t.pnl || 0));
-const ranOf = (/** @type {unknown} */ t) => {
+const ranOf = (/** @type {Shape} */ t) => {
   if (!t.after || !t.after.best) return 0;
   const dir = t.side === "long" ? 1 : -1;
   return Math.max(0, dir * (t.after.best.price - t.exitAvg) * t.qty0);
@@ -48,17 +49,17 @@ const PATTERNS = [
   { id: "winner-to-loser", title: "A winner turned into a loser", text: "The trade was up and closed at a loss.", match: (/** @type {Shape} */ t) => t.outcome && t.outcome.id === "winner-to-loser", cost: leftOf, side: "hold" },
   { id: "gave-back", title: "A winner held until it gave part back", text: "The trade stayed past its best moment and kept under 60% of it.", match: (/** @type {Shape} */ t) => t.outcome && t.outcome.id === "gave-back", cost: leftOf, side: "hold" },
   { id: "left-early", title: "A winner closed before the bigger move", text: "The price offered a bigger move within 45 minutes of the exit.", match: (/** @type {Shape} */ t) => t.outcome && t.outcome.id === "left-early", cost: ranOf, side: "early" },
-  { id: "never-paid", title: "A trade that never paid", text: "The price never moved meaningfully its way: the entry was not confirmed.", match: (/** @type {Shape} */ t) => t.outcome && t.outcome.id === "never-paid", cost: (/** @type {Shape2} */ t) => Math.max(0, -(t.net || 0)), side: "entry" },
+  { id: "never-paid", title: "A trade that never paid", text: "The price never moved meaningfully its way: the entry was not confirmed.", match: (/** @type {Shape} */ t) => t.outcome && t.outcome.id === "never-paid", cost: (/** @type {Shape} */ t) => Math.max(0, -(t.net || 0)), side: "entry" },
 ];
 
-const datesOf = (/** @type {Shape2[]} */ trades) => [...new Set(trades.map((t) => t.date))].sort();
+const datesOf = (/** @type {Shape[]} */ trades) => [...new Set(trades.map((t) => t.date))].sort();
 
 /** The register: every mistake with its count, cost, last day and the state of its correction. */
-function register(/** @type {Shape2[]} */ trades, /** @type {Correction[]} */ corrections = [], /** @type {string[]} */ dates = []) {
+function register(/** @type {Shape[]} */ trades, /** @type {Correction[]} */ corrections = [], /** @type {string[]} */ dates = []) {
   const days = [...new Set([...dates, ...datesOf(trades)])].sort();
   const recent = new Set(days.slice(-WINDOW));
   /** @type {Shape3[]} */ const out = [];
-  const make = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ text, /** @type {Shape2[]} */ hits, /** @type {number} */ cost, /** @type {{ avgR?: number }} */ extra = {}) => {
+  const make = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ text, /** @type {Shape[]} */ hits, /** @type {number} */ cost, /** @type {{ avgR?: number | null }} */ extra = {}) => {
     const last = hits.length ? hits[hits.length - 1] : null;
     const cors = corrections.filter((c) => c.key === id || (c.key && id.startsWith(`${c.key}:`)));
     const trial = cors.find((c) => c.status === "trial") || null;
@@ -78,11 +79,11 @@ function register(/** @type {Shape2[]} */ trades, /** @type {Correction[]} */ co
     if (hits.length) make(p.id, p.title, p.text, hits, sum(hits, p.cost));
   }
   for (const h of habits(trades)) make(h.id, h.title, h.text, h.hits, sum(h.hits, (t) => Math.max(0, -(t.net || 0))), { avgR: h.avgR });
-  return out.sort((/** @type {Shape3} */ a, /** @type {Shape3} */ b) => (b.state === "relapse") - (a.state === "relapse") || (b.recent ? 1 : 0) - (a.recent ? 1 : 0) || (b.cost || 0) - (a.cost || 0));
+  return out.sort((/** @type {Shape3} */ a, /** @type {Shape3} */ b) => Number(b.state === "relapse") - Number(a.state === "relapse") || (b.recent ? 1 : 0) - (a.recent ? 1 : 0) || (b.cost || 0) - (a.cost || 0));
 }
 
 /** The habits of a bucket of trades that lose: an hour, a side, the midday lull, thin scores, a stock, trades against the market. */
-function habits(/** @type {Shape2[]} */ trades, /** @type {{ minScore?: number }} */ { minScore = 45 } = {}) {
+function habits(/** @type {Shape[]} */ trades, /** @type {{ minScore?: number }} */ { minScore = 45 } = {}) {
   const done = trades.filter((t) => num(t.netR));
   /** @type {OutRow[]} */ const out = [];
   const bucket = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ text, /** @type {Shape[]} */ list, /** @type {{ n?: number, bad?: number }} */ { n = 4, bad = -0.25 } = {}) => {
@@ -97,16 +98,16 @@ function habits(/** @type {Shape2[]} */ trades, /** @type {{ minScore?: number }
   /** @type {Record<string, Shape[]>} */ const bySym = {};
   for (const t of done) (bySym[t.symbol] = bySym[t.symbol] || []).push(t);
   for (const [sym, list] of Object.entries(bySym)) {
-    const stops = list.filter((t) => t.net < 0 && ["stop", "break-even", "trail"].includes(t.why));
+    const stops = list.filter((t) => t.net < 0 && ["stop", "break-even", "trail"].includes(/** @type {string} */ (t.why)));
     if (stops.length >= 2) out.push({ id: `symbol:${sym}`, title: `${sym} keeps stopping it out`, text: `${stops.length} losing trades in ${sym}.`, hits: stops.sort((x, y) => (x.date === y.date ? x.entryAt - y.entryAt : x.date < y.date ? -1 : 1)), avgR: r2(avg(stops.map((t) => t.netR))) });
   }
   return out;
 }
 
-const getPath = (/** @type {Rules} */ rules, /** @type {string} */ p) => p.split(".").reduce((o, k) => (o ? o[k] : undefined), rules);
+const getPath = (/** @type {Rules} */ rules, /** @type {string} */ p) => p.split(".").reduce((o, k) => (o ? o[k] : undefined), /** @type {any} */ (rules)); // a dotted path into the rulebook
 function setPath(/** @type {Rules} */ rules, /** @type {string} */ p, /** @type {number} */ v) {
   const keys = p.split(".");
-  let o = rules;
+  let o = /** @type {any} */ (rules); // a dotted path into the rulebook
   for (const k of keys.slice(0, -1)) o = o[k] = { ...(o[k] || {}) };
   o[keys[keys.length - 1]] = v;
 }
@@ -138,20 +139,21 @@ function revertChanges(/** @type {Rules} */ rules, /** @type {Change[]} */ chang
 
 const step = (/** @type {number} */ v, /** @type {number} */ d, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, r2(v + d)));
 const clockHour = (/** @type {number} */ h) => `${h > 12 ? h - 12 : h}${h >= 12 ? " PM" : " AM"}`;
-const daysIn = (/** @type {string[]} */ dates, /** @type {Shape2[]} */ trades) => [...new Set([...dates, ...datesOf(trades)])].sort();
-const signR = (/** @type {number} */ x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(r2(x) || 0)}R`;
+const daysIn = (/** @type {string[]} */ dates, /** @type {Shape[]} */ trades) => [...new Set([...dates, ...datesOf(trades)])].sort();
+const signR = (/** @type {number | null} */ x) => `${Number(x) > 0 ? "+" : Number(x) < 0 ? "−" : ""}${Math.abs(r2(x) || 0)}R`;
 const sizeOf = (/** @type {WeighOut} */ s) => `${s.n} trade${s.n === 1 ? "" : "s"} over ${s.sessions} session${s.sessions === 1 ? "" : "s"}`;
 
 /** The ONE change each mistake of the recent trades points at, not weighed yet: [{ key, touch, title, summary, changes, why, cost }]. */
-function ideas(/** @type {Shape2[]} */ recent, /** @type {Rules} */ rules) {
-  /** @type {Correction[]} */ const out = [];
+function ideas(/** @type {Shape[]} */ recent, /** @type {Rules} */ rules) {
+  /** @type {Idea[]} */ const out = [];
   const total = recent.length;
-  const hits = (/** @type {string} */ id) => recent.filter(PATTERNS.find((p) => p.id === id).match);
-  const cost = (/** @type {string} */ id) => sum(hits(id), PATTERNS.find((p) => p.id === id).cost);
+  const hits = (/** @type {string} */ id) => recent.filter(/** @type {Pattern} */ (PATTERNS.find((p) => p.id === id)).match);
+  const cost = (/** @type {string} */ id) => sum(hits(id), /** @type {Pattern} */ (PATTERNS.find((p) => p.id === id)).cost);
   const hold = hits("winner-to-loser").length + hits("gave-back").length;
   const early = hits("left-early").length;
   const count = (/** @type {string} */ id) => hits(id).length;
-  const moved = (/** @type {((string | number)[])[]} */ list) => list.filter(([param, to]) => to !== rules[param]).map(([param, to]) => ({ param, from: rules[param], to }));
+  const value = /** @type {Record<string, number>} */ (/** @type {unknown} */ (rules));
+  const moved = (/** @type {[string, number][]} */ list) => list.filter(([param, to]) => to !== value[param]).map(([param, to]) => ({ param, from: value[param], to }));
 
   const be = moved([["beR", step(rules.beR, -0.15, 0.5, 1.5)]]);
   if (count("winner-to-loser") && hold >= early && be.length) out.push({ key: "winner-to-loser", touch: "beR", title: "Move the stop to the entry sooner", summary: `Stop to break-even at +${be[0].to}R (was +${rules.beR}R)`, changes: be, why: `${count("winner-to-loser")} of the last ${total} trades were up and closed at a loss (${rs(cost("winner-to-loser"))} of profit gone).`, cost: cost("winner-to-loser") });
@@ -176,7 +178,7 @@ function ideas(/** @type {Shape2[]} */ recent, /** @type {Rules} */ rules) {
       if (!(rules.blockHours || []).includes(hour)) on(`Stop entering in the ${clockHour(hour)} hour`, `No entries at ${hour}:00–${hour}:59`, [{ op: "add", param: "blockHours", to: hour }]);
     } else if (h.id.startsWith("side:")) {
       const side = h.id.slice(5);
-      const was = (rules.sideBump || {})[side] || 0;
+      const was = /** @type {Record<string, number>} */ (rules.sideBump || {})[side] || 0;
       const to = step(was, 5, 0, 15);
       if (to !== was) on(`Hold ${side}s to a higher bar`, `${side === "long" ? "Longs" : "Shorts"} need ${to} more points of score`, [{ param: `sideBump.${side}`, from: was, to }]);
     } else if (h.id === "midday") {
@@ -198,23 +200,23 @@ function ideas(/** @type {Shape2[]} */ recent, /** @type {Rules} */ rules) {
  * @param dates        the sessions on record
  * @param barsOf       (trade) → the 5-minute bars of its session, or null (trial.js)
  */
-function candidates(/** @type {{ trades: Shape2[], rules: Rules, corrections?: Correction[], dates?: string[], barsOf?: (t: unknown) => unknown }} */ { trades, rules, corrections = [], dates = [], barsOf }) {
+function candidates(/** @type {{ trades: Shape[], rules: Rules, corrections?: Correction[], dates?: string[], barsOf?: (t: Shape) => Bar[] | null }} */ { trades, rules, corrections = [], dates = [], barsOf }) {
   const days = daysIn(dates, trades);
   const win = new Set(days.slice(-T.RULE.window));
   const recent = trades.filter((t) => win.has(t.date) && num(t.netR));
   if (!recent.length) return [];
   const since = (/** @type {string} */ date) => days.filter((d) => d > date).length;
   // one change at a time on a part, and one that failed is not tried again on much the same trades
-  const busy = (/** @type {Correction} */ x) => corrections.some((c) => (c.key === x.key || c.touch === x.touch) && (c.status === "trial" || c.status === "active" || ((c.status === "kept" || c.status === "vetoed") && since(c.appliedOn || c.date) < COOLDOWN) || ((c.status === "dropped" || c.status === "reverted") && c.v === VERSION && since(c.checkedAt || c.date) < T.RULE.again)));
+  const busy = (/** @type {Idea} */ x) => corrections.some((c) => (c.key === x.key || c.touch === x.touch) && (c.status === "trial" || c.status === "active" || ((c.status === "kept" || c.status === "vetoed") && since(c.appliedOn || c.date) < COOLDOWN) || ((c.status === "dropped" || c.status === "reverted") && c.v === VERSION && since(c.checkedAt || c.date) < T.RULE.again)));
   const need = T.RULE.found;
   return ideas(recent, rules)
-    .filter((/** @type {Correction} */ x) => !busy(x))
-    .map((/** @type {Correction} */ x) => {
+    .filter((/** @type {Idea} */ x) => !busy(x))
+    .map((/** @type {Idea} */ x) => {
       const { rows, blind } = T.effect({ trades: recent, changes: x.changes, from: rules, to: applyChanges(rules, x.changes), barsOf });
       const s = T.weigh(rows, need);
       const kept = T.isExit(x.changes) ? null : recent.filter((t) => T.allows(t, applyChanges(rules, x.changes)));
       const out = kept && recent.filter((t) => T.allows(t, rules) && !kept.includes(t));
-      const apart = !kept || (s.gains && T.worseThan(out, kept, need));
+      const apart = !kept || (s.gains && T.worseThan(/** @type {Shape[]} */ (out), kept, need));
       const what = kept ? "keeping those trades out" : "the same trades run again with it";
       const text = !s.enough
         ? blind && !s.n
@@ -230,7 +232,7 @@ function candidates(/** @type {{ trades: Shape2[], rules: Rules, corrections?: C
 }
 
 /** The corrections to put on trial today: the weighed changes that are proven so far, dearest mistake first. */
-function propose(/** @type {{ weighed: Candidate[], today: string }} */ input) {
+function propose(/** @type {{ weighed?: Candidate[], today: string, trades: Shape[], rules: Rules, corrections?: Correction[], dates?: string[], barsOf?: (t: Shape) => Bar[] | null }} */ input) {
   const { today } = input;
   return (input.weighed || candidates(input))
     .filter((x) => x.ok)
@@ -244,7 +246,7 @@ function propose(/** @type {{ weighed: Candidate[], today: string }} */ input) {
  * @param rules the rulebook now
  * Returns { corrections (updated copies), starts: [passed the trial: put them in], reverts: [to be taken out, newest first] }
  */
-function evaluate(/** @type {{ corrections: Correction[], trades: Shape2[], today: string, dates?: string[], rules: Rules, barsOf: (t: unknown) => unknown }} */ { corrections, trades, today, dates = [], rules, barsOf }) {
+function evaluate(/** @type {{ corrections: Correction[], trades: Shape[], today: string, dates?: string[], rules: Rules, barsOf: (t: Shape) => Bar[] | null }} */ { corrections, trades, today, dates = [], rules, barsOf }) {
   const days = daysIn(dates, trades).filter((d) => d <= today);
   /** @type {Correction[]} */ const starts = [];
   /** @type {Correction[]} */ const reverts = [];
@@ -263,7 +265,7 @@ function evaluate(/** @type {{ corrections: Correction[], trades: Shape2[], toda
       const s = T.weigh(T.effect({ trades: later, changes: c.changes, from: rules, to: applyChanges(rules, c.changes), barsOf }).rows, at);
       const over = days.filter((d) => d > c.date).length >= at.max;
       if (s.gains) return { ...end(c, "active", s, `Passed its trial on later sessions: ${worth(s)}.`), appliedOn: today, shadow: [] };
-      if (over || (s.enough && s.avg <= 0)) return end(c, "dropped", s, s.enough ? `Did not hold on later sessions: ${worth(s)}. Never used.` : `${at.max} sessions gave too few trades to prove it (${sizeOf(s)}). Never used.`);
+      if (over || (s.enough && Number(s.avg) <= 0)) return end(c, "dropped", s, s.enough ? `Did not hold on later sessions: ${worth(s)}. Never used.` : `${at.max} sessions gave too few trades to prove it (${sizeOf(s)}). Never used.`);
       return { ...c, result: { n: s.n, sessions: s.sessions, avgR: r2(s.avg), text: `So far on later sessions: ${s.n ? worth(s) : "no trade it touches"}. It is not in use yet; ${at.trades} trades over ${at.sessions} sessions with a gain are needed.` } };
     }
     if (!LIVE.has(c.status)) return c;
@@ -273,7 +275,7 @@ function evaluate(/** @type {{ corrections: Correction[], trades: Shape2[], toda
     const rowsOf = () => (T.isExit(c.changes) ? T.effect({ trades: trades.filter((t) => t.date > from && t.date >= recent), changes: c.changes, from: revertChanges(rules, c.changes), to: rules, barsOf }).rows : (c.shadow || []).filter((/** @type {ShadowRow} */ x) => x.date > from && x.date >= recent && num(x.netR)).map((/** @type {ShadowRow} */ x) => ({ day: x.date, v: -x.netR })));
     const s = T.weigh(rowsOf(), { ...at, sessions: 5 });
     const since = days.filter((d) => d > from).length;
-    if (s.enough && s.avg < 0 && (since >= at.sessions || -s.avg >= s.se)) return end(c, "reverted", s, `It did not help: ${worth(s)}. Taken out.`);
+    if (s.enough && Number(s.avg) < 0 && (since >= at.sessions || -Number(s.avg) >= Number(s.se))) return end(c, "reverted", s, `It did not help: ${worth(s)}. Taken out.`);
     if (c.status === "active" && since >= at.sessions && s.gains) return end(c, "kept", s, `Still gains in use: ${worth(s)}.`);
     if (c.status === "active" && since >= at.max) return end(c, "reverted", s, `Not shown to help in ${at.max} sessions (${s.n ? worth(s) : "no trade it touched"}). Taken out.`);
     return { ...c, result: { n: s.n, sessions: s.sessions, avgR: r2(s.avg), text: `In use, not proven yet: ${s.n ? worth(s) : "no trade it touched so far"}.` } };
@@ -288,7 +290,7 @@ function unfiltered(/** @type {Rules} */ rules, /** @type {Correction[]} */ corr
 }
 
 /** The learning curve: one point per session, with a rolling five-session average of R and of mistakes. */
-function progress(/** @type {Shape2[]} */ trades) {
+function progress(/** @type {Shape[]} */ trades) {
   const dates = datesOf(trades);
   let cum = 0;
   const rows = dates.map((date) => {
@@ -298,7 +300,7 @@ function progress(/** @type {Shape2[]} */ trades) {
     cum += net;
     return { date, trades: day.length, net: r2(net), cum: r2(cum), winPct: day.length ? Math.round((day.filter((t) => t.net > 0).length / day.length) * 100) : null, avgR: r2(avg(day.filter((t) => num(t.netR)).map((t) => t.netR))), bad, badShare: day.length ? Math.round((bad / day.length) * 100) : null };
   });
-  rows.forEach((r, i) => {
+  rows.forEach((/** @type {(typeof rows)[number] & { rollR?: number | null, rollBad?: number | null }} */ r, i) => {
     const w = rows.slice(Math.max(0, i - 4), i + 1);
     const n = sum(w, (x) => x.trades);
     const days = dates.slice(Math.max(0, i - 4), i + 1);
@@ -306,34 +308,26 @@ function progress(/** @type {Shape2[]} */ trades) {
     r.rollR = ts.length ? r2(avg(ts.map((t) => t.netR))) : null;
     r.rollBad = n ? Math.round((sum(w, (x) => x.bad) / n) * 100) : null;
   });
-  return rows;
+  return /** @type {((typeof rows)[number] & { rollR?: number | null, rollBad?: number | null })[]} */ (rows);
 }
 
 module.exports = { PATTERNS, WINDOW, VERSION, register, habits, ideas, candidates, propose, evaluate, unfiltered, applyChanges, revertChanges, progress };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
-/** @typedef {import("../market/situation").ForAiCheck} ForAiCheck */
 /** @typedef {import("./trial").WeighOut} WeighOut */
-/** @typedef {{ id?: string, date: string, symbol?: string, side?: string, qty0?: number, entryAt: number, exitAt?: number, entryAvg?: number, exitAvg?: number, pnl?: number, net: number, netR?: number, peakPnl?: number, peakR?: number, hour?: number, score?: number, midday?: boolean, lean?: number, why?: string, outcome?: { id: string, name: string, tone: string }, riskRs?: number, outcomeId?: string, stop0?: number, t1?: number, t2?: number, risk?: number, trades?: number, cum?: number, winPct?: number, avgR?: number, bad?: number, badShare?: number, rollR?: number, rollBad?: number, tone?: string }} Shape */
-/** @typedef {{ id: string, date: string, symbol: string, side: string, qty?: number, qty0: number, entryAt: number, entryClock?: string, entryAvg: number, stop?: number, stop0?: number, t1?: number, t2?: number, risk?: number, riskRs: number, score: number, agree?: number, why: string, knowledge?: Knowledge | null, aiKept?: null, lean: number, level?: Level, nextLevel?: { name: string, roomR: number }, hour: number, midday: boolean, realised?: number, exits?: Exit[], peak?: { price: number, at: number, clock: string }, trough?: { price: number, at: number, clock: string }, t1Hit?: boolean, beDone?: boolean, trailLogged?: number, events?: Exit[], status?: string, last?: number, dayPick?: null, frameAt?: number, exitAt: number, exitClock?: string, exitAvg: number, pnl: number, charges?: number, net: number, netR: number, peakR: number, peakPnl: number, peakPct?: number, holdMin?: number, outcome: Outcome, after?: After, outcomeId?: string, tone?: string }} Shape2 */
-/** @typedef {{ vote?: number | null, cautions?: number, notes?: { id: string, topic: string, title: string, stance: string, side: string, text: string }[], TOPICS?: { id: string, title: string, tags: string[], rules: string[] }[], SETUP_NOTES?: Record<string, { name: string, rules: string, avoid: string }>, ALL?: ALLRow[], AREAS?: string[], PACKS?: PACKS, relevant?: (ctx?: Ctx, maxChars?: number) => string, all?: () => { topics: object[], setups: object[], areas: object[], count: number }, search?: (query: string, o1?: { limit: number }) => object[], searchText?: (query: string, o1?: { limit: number, maxChars: number }) => string, packFor?: (feature: string | null) => string, how?: string, checks?: ForAiCheck[], rules?: string[] }} Knowledge */
-/** @typedef {{ id: string, title: string, tags?: string[], rules: string[], area: string, keys: string }} ALLRow */
-/** @typedef {{ copilot: string[], "ensemble-live": string[], decision: string[], exit: string[], "exit-levels": string[], coach: string[], research: string[], "ensemble-research": string[], strategist: string[], picks: string[], review: string[], dayreview: string[], debrief: string[], learn: string[], indices: string[], social: string[], tradeai: string[], whatsapp: string[], robot: string[] }} PACKS */
-/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
-/** @typedef {{ kind: string, name: string, play: string, level: number, ev: null, hit: null, n: number | null }} Level */
-/** @typedef {{ at: number, clock: string, price: number, qty?: number, why: string, kind?: string, text?: string }} Exit */
-/** @typedef {{ id: string, name: string, tone: string, text?: string }} Outcome */
-/** @typedef {{ until: number, best: { price: number, at: number } | null, worst: { price: number, at: number } | null, done?: boolean }} After */
-/** @typedef {{ key: string, touch?: string, title?: string, summary?: string, changes: Change[], why: string, cost?: number, evidence?: CandidateEvidence, v?: number, date: string, status: string, id?: string, vetoWhy?: string, checkedAt: string, result?: Result, appliedOn: string, shadow?: ShadowRow[] }} Correction */
-/** @typedef {{ op?: string, param: string, to: number, from?: number }} Change */
+/** @typedef {import("./trial").Shape} Shape */
+/** @typedef {import("./engine").Rules} Rules */
+/** @typedef {import("../types/market").Bar} Bar */
+/** @typedef {{ id: string, title: string, text: string, match: (t: Shape) => unknown, cost: (t: Shape) => number, side?: string }} Pattern */
+/** A change the recent trades point at, not weighed yet. @typedef {{ key: string, touch: string, title: string, summary: string, changes: Change[], why: string, cost: number }} Idea */
+/** A correction: proposed, on trial, in the rulebook or out again. @typedef {{ key: string, touch?: string, title?: string, summary?: string, changes: Change[], why: string, cost?: number, evidence?: CandidateEvidence, v?: number, date: string, status: string, id?: string, vetoWhy?: string, checkedAt?: string, result?: Result, appliedOn?: string, shadow?: ShadowRow[] }} Correction */
+/** @typedef {{ op?: string, param: string, to: any, from?: any }} Change */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof candidates>>[number]["evidence"]>} CandidateEvidence */
-/** @typedef {{ n: number, sessions: number, avgR: number, text: string }} Result */
+/** @typedef {{ n: number, sessions: number, avgR: number | null, text: string }} Result */
 /** @typedef {{ date: string, symbol: string, side: string, netR: number }} ShadowRow */
-/** @typedef {{ id: string, title: string, text: string, count: number, recent: number, cost: number, firstSeen: string, lastSeen: string, daysSince: number, state: string, correction: Correction2 | null, after: number, avgR?: number }} Shape3 */
-/** @typedef {{ id: string, date: string, summary: string, status: string }} Correction2 */
-/** @typedef {{ capital: number, riskPct: number, minScore: number, minAgree: number, maxOpen: number, maxTradesDay: number, entryFrom: number, entryTo: number, middayExtra: number, minRoomR: number, maxCostR: number, giveBackPct: number, t1Share: number, beR: number, trailR: number, maxHoldMin: number, slipPct: number, dayStopPct: number, cooldownMin: number, maxPositionPct: number, minLevelEdge: number, respectAi: boolean, requireMarket: boolean, sideBump: { long: number, short: number }, blockHours: number[], blockSymbols: Record<string, never> }} Rules */
+/** @typedef {{ id: string, title: string, text: string, count: number, recent: number, cost: number | null, firstSeen: string | null, lastSeen: string | null, daysSince: number | null, state: string, correction: Correction2 | null, after: number, avgR?: number | null }} Shape3 */
+/** @typedef {{ id?: string, date: string, summary?: string, status: string } | null} Correction2 */
 /** @typedef {NonNullable<ReturnType<typeof candidates>>[number]} Candidate */
 /** @typedef {{ n: number, sessions: number, avg: number | null, se?: number | null, t?: number | null, enough?: boolean, gains?: boolean }} Shape4 */
 /** @typedef {NonNullable<ReturnType<typeof propose>>[number]} ProposeRow */
-/** @typedef {{ id: string, title: string, text: string, hits: Shape[], avgR: number }} OutRow */
+/** @typedef {{ id: string, title: string, text: string, hits: Shape[], avgR: number | null }} OutRow */

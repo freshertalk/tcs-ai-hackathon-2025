@@ -35,9 +35,9 @@ function stageOf(/** @type {string} */ text) {
 }
 
 /** Every row of the answer that names a symbol → { SYMBOL: { stage, term: "long"|"short"|"", series } }. */
-function parse(/** @type {JsonRow[] | Json} */ json) {
-  /** @type {Record<string, { stage: string, term: string, series: string }>} */ const out = {};
-  const walk = (/** @type {string | JsonRow[] | DataRow | null} */ x, /** @type {string} */ path, /** @type {number} */ depth) => {
+function parse(/** @type {any} */ json) {
+  /** @type {Record<string, { stage: string, term: string, series: string, since?: string | null }>} */ const out = {};
+  const walk = (/** @type {any} */ x, /** @type {string} */ path, /** @type {number} */ depth) => {
     if (!x || typeof x !== "object" || depth > 5) return;
     if (Array.isArray(x)) {
       for (const y of x.slice(0, 6000)) walk(y, path, depth + 1);
@@ -72,7 +72,7 @@ class Surveillance {
     this.log = log;
     this.isTradingDay = isTradingDay;
     this.state = (docs && docs.read(DOC, null)) || {}; // { asm: { at, stocks }, gsm: { at, stocks } }
-    this.errors = {};
+    /** @type {Record<string, string>} */ this.errors = {};
     this._tried = { slot: "", n: 0 };
   }
 
@@ -154,7 +154,4 @@ module.exports = { Surveillance, parse, stageOf, URLS, DOC };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {import("../types/http").Log} Log */
-/** @typedef {{ symbol?: string, companyName?: string, series?: string, gsmStage?: string, note?: string }} JsonRow */
-/** @typedef {{ srno?: number, symbol?: string, companyName?: string, series?: string, asmSurvIndicator?: string, survCode?: string, gsmStage?: string, note?: string, name?: string, longterm?: { data: DataRow[] }, shortterm?: { data: { symbol: string, series: string, asmSurvIndicator: string }[] }, data?: DataRow[], a?: { b: { c: { d: object } } }, b?: { c: { d: { e: object } } }, c?: { d: { e: { f: object[] } } }, d?: { e: { f: object[] } }, e?: { f: { symbol: string }[] }, f?: { symbol: string }[] }} DataRow */
-/** @typedef {{ longterm?: { data: DataRow[] }, shortterm?: { data: { symbol: string, series: string, asmSurvIndicator: string }[] }, data?: unknown[] }} Json */
-/** @typedef {{ docs: FileDocs, fetchImpl?: ((...rest: unknown[]) => unknown) | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, fetchImpl?: ((url: string, opts?: object) => Promise<any>) | null, now?: () => number, log?: Log, isTradingDay?: (d: string) => boolean }} ConstructorArgs */

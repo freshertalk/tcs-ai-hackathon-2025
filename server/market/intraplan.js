@@ -836,7 +836,7 @@ module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday, stat
 /** @typedef {{ id: string, label: string, weight: number, vote: number, why: string }} Vote */
 /** @typedef {{ strike: number, ce: Ce, pe: Ce, atm: boolean }} Row */
 /** @typedef {{ last: number | null, change: number | null, oi: number, oiChange: number, volume: number, iv: number | null, delta: number | null, buildup: string | null }} Ce */
-/** @typedef {{ gapPct: number, label?: string, basis?: string, score: number, word: string, firm: boolean, headline: string }} MarketCue */
+/** @typedef {{ gapPct: number, label?: string, basis?: string, score: number, word: string, firm: boolean, headline: string, agreement?: number | null }} MarketCue */
 /** @typedef {{ daily: DayBar[], forming?: boolean, bars5?: DayBar[], outlook?: null, nifty?: DayBar[] | null, gift?: { available: boolean, last: number, changePct: number } | null, marketOpen?: boolean, costPct?: number, options?: Options | null, marketCue?: MarketCue | null, news?: null, openHint?: { gapPct: number, halfPct: number } | null }} BuildIntradayPlanArgs */
 /** @typedef {{ long: number[], short: number[], first: number[], orb: number[], broke: number, held: number }} Out */
 /** @typedef {{ up: { ch: number, fromOpen: number }[], down: { ch: number, fromOpen: number }[], flat: { ch: number, fromOpen: number }[] }} Cal */

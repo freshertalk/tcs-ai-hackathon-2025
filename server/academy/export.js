@@ -6,10 +6,10 @@ const { MODULES, ALL_TERMS, chapterOf } = require("./curriculum");
 const { UNITS } = require("./units");
 const { cardsFor } = require("./official");
 
-const esc = (/** @type {string} */ s) => String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const esc = (/** @type {string} */ s) => String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => /** @type {string} */ (/** @type {Record<string, string>} */ ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]));
 const paras = (/** @type {string} */ s) => String(s || "").split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
 const ul = (/** @type {string[]} */ items) => (items && items.length ? `<ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
-const table = (/** @type {Shape} */ t) => `<div class="tw"><table><caption>${esc(t.title)}</caption><thead><tr>${t.columns.map((/** @type {string} */ c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${t.rows.map((/** @type {string[]} */ r) => `<tr>${r.map((/** @type {string} */ c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+const table = (/** @type {{ title: string, columns: string[], rows: string[][] }} */ t) => `<div class="tw"><table><caption>${esc(t.title)}</caption><thead><tr>${t.columns.map((/** @type {string} */ c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${t.rows.map((/** @type {string[]} */ r) => `<tr>${r.map((/** @type {string} */ c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 const answer = (/** @type {string} */ label, /** @type {string} */ html) => `<details><summary>${esc(label)}</summary>${html}</details>`;
 
 const CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#222;--ink2:#454545;--line:#ddd;--soft:#f5f6f8;--link:#0059c1}
@@ -20,19 +20,19 @@ a{color:var(--link)}h1,h2,h3,h4{line-height:1.3}h2{margin-top:2.4em;border-botto
 .box{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:12px 0}.small{color:var(--ink2);font-size:.9em}details{margin:8px 0}summary{cursor:pointer;font-weight:600}`;
 
 /** @param content ContentStore  @param notes the learner's { ref: { title, text } } */
-function exportHtml(/** @type {{ content: ContentStore, notes?: EmptyNotes | CopyNotes, at: string }} */ { content, notes = {}, at }) {
+function exportHtml(/** @type {{ content: ContentStore, notes?: Me["notes"], at: string }} */ { content, notes = {}, at }) {
   const data = (/** @type {string} */ id) => {
     const c = content.current(id);
     return c ? c.data : null;
   };
-  /** @type {Map<string, Shape2>} */ const cards = new Map();
+  /** @type {Map<string, Term>} */ const cards = new Map();
   for (const u of UNITS) {
     if (u.kind !== "terms") continue;
     const d = data(u.id);
     if (d) for (const t of d.terms) cards.set(t.slug, t);
   }
-  const termHtml = (/** @type {Shape2} */ t) =>
-    `<h4 id="term-${esc(t.slug)}">${esc(t.term)}</h4><dl>${[
+  const termHtml = (/** @type {Term} */ t) =>
+    `<h4 id="term-${esc(t.slug)}">${esc(t.term)}</h4><dl>${/** @type {[string, string][]} */ ([
       ["Full form", t.full_form],
       ["Simple meaning", t.simple_meaning],
       ["How it works", t.how_it_works],
@@ -41,17 +41,17 @@ function exportHtml(/** @type {{ content: ContentStore, notes?: EmptyNotes | Cop
       ["Bullish or bearish impact", t.bullish_bearish],
       ["Common mistakes", t.common_mistakes],
       ["Related terms", t.related.join(", ")],
-    ]
+    ])
       .map(([k, v]) => `<dt><b>${k}</b></dt><dd>${esc(v)}</dd>`)
       .join("")}</dl>`;
 
   const note = (/** @type {string} */ ref) => (notes[ref] ? `<div class="box"><b>My note</b>${paras(notes[ref].text)}</div>` : "");
 
-  const chapterHtml = (/** @type {Shape3} */ c) => {
+  const chapterHtml = (/** @type {Chapter} */ c) => {
     const out = [`<h3 id="${c.id}">${esc(c.number)} ${esc(c.title)}</h3>`];
     const lesson = data(`lesson:${c.id}`);
     for (const t of c.fixed) out.push(table(t), `<p class="small">${esc(t.note)}</p>`);
-    for (const card of cardsFor(c)) out.push(`<div class="box"><b>Confirm at the official source: ${esc(card.title)}</b><p>${esc(card.verify)}</p><p>${card.links.map((/** @type {LinkOut} */ l) => `<a href="${esc(l.url)}">${esc(l.name)}</a>`).join(" · ")}</p><p class="small">Links as of ${esc(card.asOf)}.</p></div>`);
+    for (const card of cardsFor(c)) out.push(`<div class="box"><b>Confirm at the official source: ${esc(card.title)}</b><p>${esc(card.verify)}</p><p>${card.links.map((/** @type {any} */ l) => `<a href="${esc(l.url)}">${esc(l.name)}</a>`).join(" · ")}</p><p class="small">Links as of ${esc(card.asOf)}.</p></div>`);
     if (lesson) {
       out.push(`<h4>Introduction</h4>${paras(lesson.introduction)}<h4>Basic concepts</h4>${ul(lesson.basics)}<h4>Detailed explanation</h4>`);
       for (const s of lesson.sections) out.push(`<h4>${esc(s.number)} ${esc(s.title)}</h4>${paras(s.explanation)}<p><b>Think of it like this:</b> ${esc(s.comparison)}</p><p><b>Why it matters:</b> ${esc(s.why)}</p><div class="box"><b>Worked example (hypothetical)</b>${paras(s.example)}</div>`);
@@ -60,15 +60,15 @@ function exportHtml(/** @type {{ content: ContentStore, notes?: EmptyNotes | Cop
     } else if (c.kind !== "scenarios") out.push(`<p class="small">The lesson of this chapter has not been written yet.</p>`);
     if (c.scenarios) {
       for (const s of c.scenarios) {
-        const unit = UNITS.find((u) => u.kind === "scen" && u.chapter === c.id && u.items.some((/** @type {ChScenario} */ x) => x.n === s.n));
+        const unit = UNITS.find((u) => u.kind === "scen" && u.chapter === c.id && /** @type {ChScenario[]} */ (u.items).some((/** @type {ChScenario} */ x) => x.n === s.n));
         const d = unit && data(unit.id);
-        const i = d && d.items.find((x) => x.n === s.n);
+        const i = d && d.items.find((/** @type {{ n: number }} */ x) => x.n === s.n);
         out.push(`<h4>Scenario ${s.n} (hypothetical)</h4><p>${esc(s.setup)}</p>`);
         if (i) out.push(answer("Show the interpretation", `<p><b>${esc(i.headline)}</b></p>${paras(i.reading)}<p><b>Bullish reading:</b> ${esc(i.bullish)}</p><p><b>Bearish reading:</b> ${esc(i.bearish)}</p><p><b>Most reasonable:</b> ${esc(i.balanced)}</p><p><b>Would confirm it:</b></p>${ul(i.confirms)}<p><b>Would prove it wrong:</b></p>${ul(i.invalidates)}<p><b>Trap:</b> ${esc(i.trap)}</p><p><b>A disciplined response:</b> ${esc(i.response)}</p><p><b>Remember:</b> ${esc(i.lesson)}</p>`));
       }
     }
     const terms = c.terms.map((t) => ALL_TERMS.find((x) => x.term === t)).map((t) => t && cards.get(t.slug)).filter(Boolean);
-    if (terms.length) out.push("<h4>Important terminology</h4>", ...terms.map(termHtml));
+    if (terms.length) out.push("<h4>Important terminology</h4>", .../** @type {Term[]} */ (terms).map(termHtml));
     const x = data(`extras:${c.id}`);
     if (x) {
       out.push("<h4>Comparison tables</h4>", ...x.tables.map(table), `<h4>Bullish readings</h4>${ul(x.bullish)}<h4>Bearish readings</h4>${ul(x.bearish)}<h4>Limitations and misleading signals</h4>${ul(x.limitations)}<h4>Facts</h4>${ul(x.facts)}<h4>Interpretations</h4>${ul(x.interpretations)}<h4>Trading assumptions</h4>${ul(x.assumptions)}<h4>Common misconceptions</h4>`);
@@ -80,13 +80,13 @@ function exportHtml(/** @type {{ content: ContentStore, notes?: EmptyNotes | Cop
     return out.join("");
   };
 
-  const moduleHtml = (/** @type {Shape4} */ m) => {
+  const moduleHtml = (/** @type {ModuleRow} */ m) => {
     const out = [`<section><h2 id="m${m.id}">Module ${m.id}: ${esc(m.title)}</h2><p>${esc(m.goal)}</p>`, ...m.chapters.map(chapterHtml)];
     const mcq = data(`mcq:m${m.id}`);
     const cases = data(`cases:m${m.id}`);
-    if (mcq) out.push(`<h3>Module ${m.id} test: multiple choice</h3>`, ...mcq.questions.map((/** @type {ShuffleOption} */ q, /** @type {number} */ i) => `<p><b>${i + 1}. ${esc(q.question)}</b></p><ol type="A">${q.options.map((/** @type {string} */ o) => `<li>${esc(o)}</li>`).join("")}</ol>${answer("Show the answer", `<p><b>${esc(q.options[q.answer])}</b></p>${paras(q.explanation)}${q.disputed ? '<p class="small">A second model disagreed with this answer: check it against the chapter.</p>' : ""}`)}`));
+    if (mcq) out.push(`<h3>Module ${m.id} test: multiple choice</h3>`, ...mcq.questions.map((/** @type {Question} */ q, /** @type {number} */ i) => `<p><b>${i + 1}. ${esc(q.question)}</b></p><ol type="A">${q.options.map((/** @type {string} */ o) => `<li>${esc(o)}</li>`).join("")}</ol>${answer("Show the answer", `<p><b>${esc(q.options[q.answer])}</b></p>${paras(q.explanation)}${q.disputed ? '<p class="small">A second model disagreed with this answer: check it against the chapter.</p>' : ""}`)}`));
     if (cases) {
-      out.push(`<h3>Module ${m.id}: practical scenario questions</h3>`, ...cases.scenarios.map((/** @type {Shape5} */ s, /** @type {number} */ i) => `<p><b>${i + 1}. ${esc(s.title)}</b></p>${paras(s.situation)}<p>${esc(s.question)}</p>${answer("Show the answer", `${paras(s.answer)}${paras(s.explanation)}`)}`));
+      out.push(`<h3>Module ${m.id}: practical scenario questions</h3>`, ...cases.scenarios.map((/** @type {Case} */ s, /** @type {number} */ i) => `<p><b>${i + 1}. ${esc(s.title)}</b></p>${paras(s.situation)}<p>${esc(s.question)}</p>${answer("Show the answer", `${paras(s.answer)}${paras(s.explanation)}`)}`));
       out.push(`<h3>Important terms to remember</h3><ul>${cases.remember.map((/** @type {{ term: string, why: string }} */ r) => `<li><b>${esc(r.term)}:</b> ${esc(r.why)}</li>`).join("")}</ul>`);
     }
     out.push("</section>");
@@ -111,14 +111,10 @@ module.exports = { exportHtml };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./store").ContentStore>} ContentStore */
-/** @typedef {import("./curriculum").ChFixedRow} ChFixedRow */
+/** @typedef {import("./curriculum").Chapter} Chapter */
+/** @typedef {import("./curriculum").ModuleRow} ModuleRow */
 /** @typedef {import("./curriculum").ChScenario} ChScenario */
-/** @typedef {import("./official").LinkOut} LinkOut */
-/** @typedef {import("./progress").CopyNotes} CopyNotes */
-/** @typedef {import("./progress").EmptyNotes} EmptyNotes */
-/** @typedef {import("./writer").ShuffleOption} ShuffleOption */
-/** @typedef {{ title: string, columns: string[], rows: string[][], note?: string }} Shape */
-/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Shape2 */
-/** @typedef {{ title: string, subs: { number: string, title: string }[], terms: string[], rules: string[], figures: string[], note: string, kind: string, fixed: ChFixedRow[], module: number, id: string, number: string, scenarios?: ChScenario[] }} Shape3 */
-/** @typedef {{ id: number, title: string, goal: string, chapters: Shape3[], note?: string }} Shape4 */
-/** @typedef {{ title: string, situation: string, question: string, answer: string, explanation: string, chapter: string }} Shape5 */
+/** @typedef {import("./progress").Me} Me */
+/** @typedef {{ term: string, slug: string, full_form: string, simple_meaning: string, how_it_works: string, example: string, how_to_interpret: string, bullish_bearish: string, common_mistakes: string, related: string[] }} Term */
+/** @typedef {{ question: string, options: string[], answer: number, explanation: string, chapter: string, disputed?: string | boolean }} Question */
+/** @typedef {{ title: string, situation: string, question: string, answer: string, explanation: string, chapter: string }} Case */

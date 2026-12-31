@@ -21,7 +21,7 @@ const PYTHA = Object.fromEntries(Object.entries({ 1: "AJS", 2: "BKT", 3: "CLU", 
 const VOWELS = "AEIOU";
 /** @type {Record<string, string>} */ const LORD = { 1: "su", 2: "mo", 3: "ju", 4: "ra", 5: "me", 6: "ve", 7: "ke", 8: "sa", 9: "ma" };
 // how each lord looks at the others: the natural friendships of the seven, and the nodes by the old line "शनिवत् राहु, कुजवत् केतु"
-/** @type {Record<string, { mo?: number, ma?: number, me?: number, ju?: number, ve?: number, sa?: number, ra?: number, ke?: number, su?: number }>} */ const REL = {
+/** @type {Record<string, Record<string, number>>} */ const REL = {
   su: { mo: 1, ma: 1, me: 0, ju: 1, ve: -1, sa: -1, ra: -1, ke: -1 },
   mo: { su: 1, ma: 0, me: 1, ju: 0, ve: 0, sa: 0, ra: -1, ke: -1 },
   ma: { su: 1, mo: 1, me: -1, ju: 1, ve: 0, sa: 0, ra: -1, ke: 1 },
@@ -111,7 +111,7 @@ function compound(/** @type {number} */ total) {
   let n = total;
   while (n > 52) n = digits(n);
   if (n < 10) return null;
-  const [kind, text] = COMPOUND[SAME[n] || n];
+  const [kind, text] = /** @type {Record<number, string[]>} */ (COMPOUND)[SAME[n] || n];
   return { n, kind, text, tone: kind === GOOD ? "strong" : kind === CARE ? "low" : "mid" };
 }
 
@@ -138,16 +138,16 @@ function readName(x) {
   return words;
 }
 /** The birth date as "YYYY-MM-DD". Throws with a sentence for the page. */
-function readDate(/** @type {string} */ x, /** @type {number} */ now = Date.now()) {
+function readDate(/** @type {string | undefined} */ x, /** @type {number} */ now = Date.now()) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x || ""));
   const ymd = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
   const real = ymd && new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2]));
-  if (!ymd || real.getUTCMonth() + 1 !== ymd[1] || real.getUTCDate() !== ymd[2]) throw new AnkError("जन्म तिथि सही नहीं है।");
+  if (!ymd || /** @type {Date} */ (real).getUTCMonth() + 1 !== ymd[1] || /** @type {Date} */ (real).getUTCDate() !== ymd[2]) throw new AnkError("जन्म तिथि सही नहीं है।");
   if (ymd[0] < 1900) throw new AnkError("जन्म वर्ष 1900 या उसके बाद का होना चाहिए।");
-  if (real.getTime() > now + 24 * 3600 * 1000) throw new AnkError("जन्म तिथि भविष्य की है।");
+  if (/** @type {Date} */ (real).getTime() > now + 24 * 3600 * 1000) throw new AnkError("जन्म तिथि भविष्य की है।");
   return ymd;
 }
-const sum = (/** @type {string} */ word, /** @type {Record<string, number>} */ table, /** @type {() => boolean} */ keep = () => true) => [...word.toUpperCase()].reduce((a, c) => a + (keep(c) ? table[c] || 0 : 0), 0);
+const sum = (/** @type {string} */ word, /** @type {Record<string, number>} */ table, /** @type {(c: string) => boolean} */ keep = () => true) => [...word.toUpperCase()].reduce((a, c) => a + (keep(c) ? table[c] || 0 : 0), 0);
 const chaldean = (/** @type {string[]} */ words) => words.reduce((a, w) => a + sum(w, CHALDEAN), 0);
 
 /** The two birth numbers. */
@@ -160,7 +160,7 @@ function fitOf(/** @type {number} */ total, /** @type {number} */ mool, /** @typ
   const n = digit(total);
   const c = compound(total);
   const [pm, pb] = [pair(n, mool), pair(n, bhagya)];
-  const score = pm + pb + (c ? { strong: 2, mid: 0, low: -2 }[c.tone] : 0);
+  const score = pm + pb + (c ? /** @type {Record<string, number>} */ ({ strong: 2, mid: 0, low: -2 })[c.tone] : 0);
   // "suits" only when the name's number quarrels with neither birth number: a good total does not cover a quarrel
   const tone = score >= 3 && pm >= 0 && pb >= 0 ? "strong" : score >= 0 ? "mid" : "low";
   return {
@@ -187,6 +187,7 @@ const GRID = [[4, 9, 2], [3, 5, 7], [8, 1, 6]];
   8: "धन का हिसाब ढीला रहता है। आय और खर्च लिखकर रखें और बचत अपने आप कटने दें।",
   9: "उत्साह और बड़े लक्ष्य की आग धीमी रहती है। सेवा के काम और व्यायाम से ऊर्जा बढ़ाएँ।",
 };
+/** @type {[number[], string, string][]} */
 const LINES = [
   [[4, 9, 2], "बुद्धि की रेखा", "सोचने, याद रखने और योजना बनाने की शक्ति"],
   [[3, 5, 7], "भाव की रेखा", "संवेदना, आस्था और अंतर्ज्ञान"],
@@ -258,6 +259,7 @@ const NOTE = "अंक ज्योतिष एक परंपरागत �
  * @param today - [y, m, d]
  */
 function ankOf(/** @type {{ name: string, date: string }} */ b, /** @type {number[]} */ today, /** @type {number} */ now = Date.now()) {
+  /** @type {{ name?: string, date?: string, part?: number }} */
   const x = b && typeof b === "object" ? b : {};
   const words = readName(x.name);
   const ymd = readDate(x.date, now);
@@ -367,10 +369,11 @@ function variants(/** @type {string} */ word) {
  * @param b - { name, date, part: which word's spelling may change (0 = the first; the family name is left alone) }
  */
 function sudharOf(/** @type {{ name: string, date: string }} */ b, /** @type {number[]} */ today, /** @type {number} */ now = Date.now()) {
+  /** @type {{ name?: string, date?: string, part?: number }} */
   const x = b && typeof b === "object" ? b : {};
   const words = readName(x.name);
   const ymd = readDate(x.date, now);
-  const part = Number.isInteger(x.part) && x.part >= 0 && x.part < words.length ? x.part : 0;
+  const part = Number.isInteger(x.part) && /** @type {number} */ (x.part) >= 0 && /** @type {number} */ (x.part) < words.length ? /** @type {number} */ (x.part) : 0;
   const { mool, bhagya } = birthOf(ymd);
   const total = chaldean(words);
   const nowFit = fitOf(total, mool, bhagya);
@@ -379,10 +382,10 @@ function sudharOf(/** @type {{ name: string, date: string }} */ b, /** @type {nu
   const lettersOf = (/** @type {string[]} */ ws) => ws.map((w) => ({ word: w, letters: [...w.toUpperCase()].map((c) => ({ c, v: CHALDEAN[c] })), total: sum(w, CHALDEAN) }));
   const options = variants(words[part])
     .map((/** @type {{ word: string, changes: string[], cost: number }} */ v) => ({ ...v, fit: fitOf(rest + sum(v.word, CHALDEAN), mool, bhagya) }))
-    .filter((/** @type {Shape} */ v) => v.fit.score > nowFit.score && v.fit.tone !== "low" && !(v.fit.compound && v.fit.compound.tone === "low"))
-    .sort((/** @type {Shape} */ p, /** @type {Shape} */ q) => (q.fit.tone === "strong") - (p.fit.tone === "strong") || q.fit.score - p.fit.score || p.cost - q.cost || p.word.length - q.word.length || (p.word < q.word ? -1 : 1))
+    .filter((v) => v.fit.score > nowFit.score && v.fit.tone !== "low" && !(v.fit.compound && v.fit.compound.tone === "low"))
+    .sort((p, q) => Number(q.fit.tone === "strong") - Number(p.fit.tone === "strong") || q.fit.score - p.fit.score || p.cost - q.cost || p.word.length - q.word.length || (p.word < q.word ? -1 : 1))
     .slice(0, 12)
-    .map((/** @type {Shape} */ v) => ({ name: whole(v.word), word: v.word, letters: lettersOf(whole(v.word).split(" ")), changes: v.changes, total: v.fit.total, n: v.fit.n, lord: v.fit.lord, compound: v.fit.compound, score: v.fit.score, tone: v.fit.tone, say: v.fit.word, lines: v.fit.lines }));
+    .map((v) => ({ name: whole(v.word), word: v.word, letters: lettersOf(whole(v.word).split(" ")), changes: v.changes, total: v.fit.total, n: v.fit.n, lord: v.fit.lord, compound: v.fit.compound, score: v.fit.score, tone: v.fit.tone, say: v.fit.word, lines: v.fit.lines }));
   // one more letter beside the name (a parent's initial, say): which letters lift the total
   const initials = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")
     .map((c) => ({ c, fit: fitOf(total + CHALDEAN[c], mool, bhagya) }))
@@ -416,6 +419,5 @@ module.exports = { ankOf, sudharOf, fitOf, pair, digit, digits, compound, birthO
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ at: number, del: number, ins: string, say: string, cost: number, rare?: boolean, end?: boolean }} Arg */
-/** @typedef {{ word: string, changes: string[], cost: number, fit: Fit }} Shape */
 /** @typedef {{ total: number, n: number, lord: string, compound: Compound, score: number, tone: string, word: string, lines: string[] }} Fit */
 /** @typedef {{ n: number, kind: string, text: string, tone: string }} Compound */

@@ -101,10 +101,10 @@ function fitTo(/** @type {string} */ text, /** @type {number} */ max) {
   /** @type {Map<number, number>} */ const cap = new Map();
   for (const i of parts.map((_, k) => k).filter((k) => own[k]).sort((a, b) => parts[a].length - parts[b].length)) {
     cap.set(i, Math.max(0, Math.min(parts[i].length, Math.floor(room / left))));
-    room -= cap.get(i);
+    room -= /** @type {number} */ (cap.get(i));
     left -= 1;
   }
-  return parts.map((p, i) => (own[i] ? shorten(p, cap.get(i)) : p)).filter(Boolean).join("\n");
+  return parts.map((p, i) => (own[i] ? shorten(p, /** @type {number} */ (cap.get(i))) : p)).filter(Boolean).join("\n");
 }
 // the desk's own line in a kept file, from before NSE's rules of 7 December 2026 (28 Dec 2026); the owner's words are never touched
 const OLD_SQUARE_OFF = "(3:12 PM in a stock with a closing auction — every stock with futures and options; 3:25 PM in any other)";
@@ -113,7 +113,7 @@ class Playbook {
   /** @param docs  the record store (server/docs.js); the file is "ai/trading-skills.md" */
   constructor(/** @type {{ docs: FileDocs }} */ { docs }) {
     this.docs = docs;
-    this.trials = null; // the lessons on trial (server/ai/lessons.js), set by the AI service
+    /** @type {InstanceType<typeof import("./lessons").Lessons> | null} */ this.trials = null; // the lessons on trial (server/ai/lessons.js), set by the AI service
   }
 
   read() {

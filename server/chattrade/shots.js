@@ -25,6 +25,8 @@ const WAITING = new Set(["OPEN", "TRIGGER PENDING", "PLACED", "MODIFIED", "OPEN 
 const PARTIAL_MS = 10000; // a part-filled entry gets this long for the rest: until then the filled part has no stop
 
 const legOf = (/** @type {FinishCard} */ card) => (card && Array.isArray(card.legs) ? card.legs[0] : null);
+/** The one leg of a card that was sent as a shot (take lets none through without a stop). */
+const shotOf = (/** @type {FinishCard} */ card) => /** @type {ShotLeg} */ (card.legs[0]);
 const isLong = (/** @type {FinishCardLeg} */ leg) => leg.role === "long" || leg.role === "add_long";
 
 /** The signed quantity really held now, or null when it cannot be read. */
@@ -52,7 +54,7 @@ async function take(/** @type {ChatTrade} */ e, /** @type {Order} */ order, /** 
     if (!leg || (leg.role !== "long" && leg.role !== "short")) throw fail(`You already hold ${order.symbol} or have an order in it, so this would not be a new shot. Nothing was sent.`, "held");
     if (!leg.stop || !(leg.stop.trigger > 0)) throw fail("The stop-loss could not be prepared, so the entry was not sent either.", "no_stop");
     // what goes is what was shown: a figure that comes out differently now is not sent under the old press
-    if (leg.quantity !== order.quantity || Math.abs(leg.price - order.price) > 1e-6 || Math.abs(leg.stop.trigger - order.stop) > 1e-6) throw fail("The order comes out differently now than the popup showed. Nothing was sent.", "changed");
+    if (leg.quantity !== order.quantity || Math.abs(Number(leg.price) - order.price) > 1e-6 || Math.abs(leg.stop.trigger - order.stop) > 1e-6) throw fail("The order comes out differently now than the popup showed. Nothing was sent.", "changed");
     const danger = (card.flags || []).find((f) => f.level === "danger" && !/SHORT/.test(f.text));
     if (danger) throw fail(`${danger.text} Nothing was sent.`, "danger");
     Object.assign(card, { chatId: "", by, message: `Sniper shot: ${card.title || order.symbol}`, shot: { id: order.shotId, touch: order.touch || null }, status: "sending", confirmedAt: new Date(e.now()).toISOString(), confirmedBy: by });
@@ -71,23 +73,23 @@ function cardOf(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @t
 
 /** Reads the book once and carries what it says through the same door as the live stream. */
 async function readBook(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card) {
-  const leg = legOf(card);
+  const leg = shotOf(card);
   await e.refresh(card.id).catch(() => {});
-  const extra = [leg.half, leg.close].filter((x) => x && x.orderId && !DONE.has(x.status));
+  const extra = [leg.half, leg.close].filter((x) => x && x.orderId && !DONE.has(String(x.status)));
   if (!extra.length) return;
   const orders = await e._book(card.simulated ? "paper" : "live").orders();
   for (const x of extra) {
-    const o = orders.find((/** @type {ShapeOut | CopyRow} */ y) => y.id === x.orderId);
-    if (o) Object.assign(x, { status: o.status, filled: Number(o.filled) || 0, average: Number(o.average) || 0, message: o.message || "" });
+    const o = orders.find((y) => x && y.id === x.orderId);
+    if (o && x) Object.assign(x, { status: o.status, filled: Number(o.filled) || 0, average: Number(o.average) || 0, message: o.message || "" });
   }
 }
 
-const asModify = (/** @type {FinishCardLeg} */ leg, /** @type {Stop} */ stop, /** @type {{ quantity?: number, trigger?: number }} */ after) => ({ variety: "regular", orderId: stop.orderId, symbol: leg.symbol, last: null, before: { type: "SL-M", quantity: stop.quantity, price: null, trigger: stop.trigger }, after: { type: "SL-M", price: null, quantity: stop.quantity, trigger: stop.trigger, ...after } });
-const stopRests = (/** @type {FinishCardLeg} */ leg) => Boolean(leg.stop && leg.stop.orderId && WAITING.has(leg.stop.status));
+const asModify = (/** @type {FinishCardLeg} */ leg, /** @type {Stop} */ stop, /** @type {{ quantity?: number, trigger?: number }} */ after) => /** @type {import("../types/chat").Change} */ ({ variety: "regular", orderId: stop.orderId, symbol: leg.symbol, last: null, before: { type: "SL-M", quantity: stop.quantity, price: null, trigger: stop.trigger }, after: { type: "SL-M", price: null, quantity: stop.quantity, trigger: stop.trigger, ...after } });
+const stopRests = (/** @type {FinishCardLeg} */ leg) => Boolean(leg.stop && leg.stop.orderId && WAITING.has(String(leg.stop.status)));
 
 /** Changes the resting stop. A failure is told, never swallowed: the old stop still rests. */
 async function moveStop(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card, /** @type {{ quantity?: number, trigger?: number }} */ after, /** @type {string} */ why) {
-  const leg = legOf(card);
+  const leg = shotOf(card);
   const book = e._book(card.simulated ? "paper" : "live");
   leg.stop.moves = (leg.stop.moves || 0) + 1;
   await book.modify(asModify(leg, leg.stop, after), card, `${card.id}-m${leg.stop.moves}`, card.confirmedBy || "");
@@ -103,17 +105,17 @@ async function moveStop(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ ca
  */
 async function look(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @type {{ fillMs?: number, read?: boolean }} */ { fillMs = 45000, read = false } = {}) {
   const card = cardOf(e, cardId);
-  const leg = legOf(card);
-  const pending = [leg.half, leg.close].some((x) => x && x.orderId && !DONE.has(x.status));
-  const age = e.now() - Date.parse(card.sentAt || card.confirmedAt || 0);
-  const entryWaits = leg.ok && leg.orderId && !DONE.has(leg.status);
+  const leg = shotOf(card);
+  const pending = [leg.half, leg.close].some((x) => x && x.orderId && !DONE.has(String(x.status)));
+  const age = e.now() - Date.parse(card.sentAt || card.confirmedAt || "1970-01-01T00:00:00Z");
+  const entryWaits = leg.ok && leg.orderId && !DONE.has(String(leg.status));
   if (!read && !pending && !entryWaits) return view(e, card);
   return e._withAccount(async () => {
     await readBook(e, card);
     const book = e._book(card.simulated ? "paper" : "live");
     const by = card.confirmedBy || "";
     // 1 · the entry: not filled in time (or part-filled for ten seconds) → the rest is withdrawn. The stop follows a fill.
-    if (leg.ok && leg.orderId && !DONE.has(leg.status) && !leg.withdrawn) {
+    if (leg.ok && leg.orderId && !DONE.has(String(leg.status)) && !leg.withdrawn) {
       if (num(leg.filled) && leg.filled > 0 && !leg.partAt) leg.partAt = e.now();
       if (age >= fillMs || (leg.partAt && e.now() - leg.partAt >= PARTIAL_MS)) {
         try {
@@ -170,7 +172,7 @@ async function look(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /*
 
 /** On paper a stop is withdrawn before a close; when the close does not fill it goes back. */
 async function stopBack(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card) {
-  const leg = legOf(card);
+  const leg = shotOf(card);
   const held = await heldOf(e._book("paper"), leg.symbol);
   if (!held) return;
   leg.stop = { trigger: leg.stop.trigger, by: leg.stop.by, text: leg.stop.text, moves: leg.stop.moves };
@@ -182,7 +184,7 @@ async function followUp(/** @type {ChatTrade} */ e, /** @type {string} */ cardId
   const card = cardOf(e, cardId, by);
   return e._withAccount(async () => {
     if ((e.mode() !== "live") !== Boolean(card.simulated)) throw fail(card.simulated ? "This shot is on the paper book, and Trading is ON now. Switch it OFF to manage the simulated position, or leave it to its stop." : "Trading is OFF, so nothing can be sent for this real position. Switch Trading ON, or act in Kite.", "mode_changed");
-    const leg = legOf(card);
+    const leg = shotOf(card);
     if ([leg.half, leg.close].some((x) => x && x.orderId && !x.done)) throw fail("An order for this position is already on its way.", "busy");
     const book = e._book(card.simulated ? "paper" : "live");
     const held = await heldOf(book, leg.symbol);
@@ -227,7 +229,7 @@ function close(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @ty
   return followUp(e, cardId, by, async ({ card, leg, book, held }) => {
     const n = ((leg.close && leg.close.n) || 0) + 1;
     if (card.simulated && stopRests(leg)) {
-      await book.cancel({ orderId: leg.stop.orderId });
+      await book.cancel({ orderId: String(leg.stop.orderId) }, card, `${card.id}-cs${n}`, by);
       await e.refresh(card.id).catch(() => {});
     }
     const limit = num(price) && price > 0;
@@ -245,7 +247,7 @@ function close(/** @type {ChatTrade} */ e, /** @type {string} */ cardId, /** @ty
 
 /** What a page and the sniper's record need to know about a shot, in plain fields. */
 function view(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card) {
-  const leg = legOf(card);
+  const leg = shotOf(card);
   /** @type {Partial<NonNullable<typeof leg.stop>>} */ const s = leg.stop || {};
   const filled = Number(leg.filled) || (leg.status === "COMPLETE" ? leg.quantity : 0);
   const stopState = s.by === "guardian" ? "guardian" : s.status === "COMPLETE" ? "hit" : s.error || s.status === "REJECTED" || s.uncertain || (s.skipped && !["closed", "guardian"].includes(s.skipped)) ? "missing" : s.skipped === "guardian" ? "guardian" : stopRests(leg) ? "resting" : filled ? "sending" : "waiting";
@@ -269,18 +271,13 @@ module.exports = { take, look, half, trail, close, view, legOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./engine").ChatTrade>} ChatTrade */
-/** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
-/** @typedef {import("../trading/readcache").CopyRow} CopyRow */
-/** @typedef {import("./engine").BookOut} BookOut */
-/** @typedef {import("./engine").PaperBookOut} PaperBookOut */
-/** @typedef {import("./paper").ShapeOut} ShapeOut */
-/** @typedef {import("./validate").FinishCardLeg} FinishCardLeg */
-/** @typedef {import("./validate").FinishCard} FinishCard */
-/** @typedef {NonNullable<ReturnType<typeof asModify>>} AsModifyOut */
-/** @typedef {{ kind: string, positions: () => Promise<CopyNetRow[]>, orders: () => Promise<unknown>, funds: () => Promise<unknown>, place: (leg: Leg, card: FinishCard, ref: string, by: string, o4?: { reduceOnly: boolean }) => Promise<unknown>, exit: (leg: FinishCardLeg, card: FinishCard, ref: string, by: string) => Promise<unknown>, modify: (leg: FinishCardLeg | AsModifyOut, card: FinishCard, ref: string, by: string) => Promise<unknown>, cancel: (leg: FinishCardLeg, card: FinishCard, ref: string, by: string) => Promise<unknown> }} Book */
-/** @typedef {{ n: number, action: string, exchange?: string, product?: string, symbol: string, name?: string, side: string, role: string, roleText?: string, quantity: number, how?: string, type: string, price: number | null, trigger: number | null, variety: string, iceberg?: { legs: number, legQty: number } | null, last: number, value?: number, position?: number, stop: { trigger: number, by: string, text: string } | null, trying?: boolean }} Leg */
+/** @typedef {import("../types/chat").Leg} FinishCardLeg */
+/** @typedef {import("../types/chat").Card} FinishCard */
+/** @typedef {import("../types/chat").Book} Book */
+/** @typedef {import("../types/chat").Leg} Leg */
 /** @typedef {{ shotId: string, symbol: string, side: string, quantity: number, price: number, stop: number, touch: number, mode: string }} Order */
-/** @typedef {{ trigger: number, by: string, text: string, quantity: number, for: number, orderId: string, status: string, filled: number, average: number, moves: number }} Stop */
-/** @typedef {{ card: FinishCard, leg: FinishCardLeg, book: PaperBookOut | BookOut, held: number }} Shape */
-/** @typedef {{ n?: number, orderId: string, quantity: number, price: number, at: number, status: string, filled: number, why?: string, average?: number, message?: string, done?: string, rest?: number, held?: number, stopTo?: number, moved?: boolean }} Shape2 */
+/** @typedef {import("../types/chat").Stop} Stop */
+/** @typedef {{ card: FinishCard, leg: ShotLeg, book: Book, held: number }} Shape */
+/** @typedef {import("../types/chat").Close} Shape2 */
 /** @typedef {NonNullable<ReturnType<typeof view>>} ViewOut */
+/** @typedef {import("../types/chat").ShotLeg} ShotLeg */

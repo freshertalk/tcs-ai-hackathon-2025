@@ -26,8 +26,8 @@ const ago = /** @param {string | null | undefined} iso @param {number} now */ (i
 
 async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean, host?: string, owner?: boolean }} */ { secure = false, host = "", owner = true } = {}) {
   const now = ctx.now ? ctx.now() : Date.now();
-  /** @type {Shape[]} */ const out = [];
-  const check = async (/** @type {string} */ id, /** @type {string} */ group, /** @type {string} */ name, /** @type {() => { status: string, detail: string, hint?: string }} */ fn) => {
+  /** @type {HealthCheck[]} */ const out = [];
+  const check = async (/** @type {string} */ id, /** @type {string} */ group, /** @type {string} */ name, /** @type {() => Verdict | null | Promise<Verdict | null>} */ fn) => {
     try {
       const r = await fn();
       if (r) out.push({ id, group, name, ...r });
@@ -153,7 +153,7 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   });
   await check("universe", "Market data", "Screener history (Nifty 500)", () => {
     const st = market.screenerStatus ? market.screenerStatus() : null;
-    const u = st && (st.universe || st);
+    const u = st && (/** @type {{ universe?: typeof st }} */ (/** @type {object} */ (st)).universe || st);
     if (!u || !u.ready) return { status: "warn", detail: "Not downloaded yet: the RSI search and the custom scanner need it.", hint: "Screener → Download the Nifty 500." };
     if (u.job && u.job.running) return { status: "ok", detail: `Downloading: ${u.job.done} of ${u.job.total}.` };
     // the RSI search can use closes one session old (the live quote brings the last one); older ones it refuses
@@ -164,7 +164,7 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   await check("alerts", "Market data", "Price alerts (server watch)", () => {
     const w = ctx.alertWatch ? ctx.alertWatch.status() : null;
     if (!w) return { status: "off", detail: "Not running on this server." };
-    const waiting = market.alerts().alerts.filter((/** @type {number} */ a) => !a.firedAt).length;
+    const waiting = market.alerts().alerts.filter((/** @type {{ firedAt?: string | null }} */ a) => !a.firedAt).length;
     if (!w.running) return { status: "warn", detail: `The watcher is stopped; ${waiting} alert(s) waiting are checked only while a terminal is open.` };
     if (w.error) return { status: "warn", detail: `Last look ${ago(w.at, now)} failed: ${w.error}` };
     if (w.unsent) return { status: "warn", detail: `${w.unsent} alert message${w.unsent === 1 ? " has" : "s have"} not reached the phone yet and ${w.unsent === 1 ? "is" : "are"} tried again; the bell in the app shows them.` };
@@ -227,8 +227,8 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   }
   if (ctx.setup && ctx.setup.state && ctx.setup.timer) {
     const st = ctx.setup.state;
-    /** @type {Partial<NonNullable<typeof st.times>>} */ const at = st.times || {};
-    /** @type {Partial<NonNullable<typeof ctx.setup.errors>>} */ const err = ctx.setup.errors || {};
+    /** @type {Record<string, string>} */ const at = st.times || {};
+    /** @type {Record<string, string>} */ const err = ctx.setup.errors || {};
     await check("feed-ban", FEEDS, "F&O ban list", () => {
       const has = Boolean(st.ban && st.ban.date === today);
       const late = tradingDay && minute >= 9 * 60 && !has;
@@ -242,7 +242,8 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   }
   if (market && market.indexList && market.indexList.fetch) {
     await check("feed-indexes", FEEDS, "Index lists", () => {
-      const all = market.indexList.catalog().map((/** @type {CatalogRow} */ c) => market.indexList.status(c.id));
+      const list = /** @type {NonNullable<typeof market.indexList>} */ (market.indexList);
+      const all = list.catalog().map((/** @type {CatalogRow} */ c) => list.status(c.id));
       // each is read again when it is a week old and used; a list nobody opens keeps its age
       const old = all.filter((/** @type {StatusOut} */ x) => ["nifty50", "nifty100", "nifty500"].includes(x.id) && (!x.fetchedAt || daysOld(x.fetchedAt) > 14));
       const dates = all.map((/** @type {StatusOut} */ x) => x.fetchedAt).filter(Boolean).sort();
@@ -276,7 +277,7 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   });
   await check("brains", "AI", "AI brains", () => {
     const l = ai.brains.list();
-    const on = l.brains.filter((b) => b.enabled !== false).length;
+    const on = l.brains.filter((/** @type {{ enabled?: boolean }} */ b) => b.enabled !== false).length;
     return { status: "ok", detail: `${on} on, ${l.brains.length - on} off · added automatically to the features in their scope.` };
   });
   await check("research", "AI", "Automatic research (8:45 & 4:00)", () => {
@@ -287,12 +288,12 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   });
 
   /* ---------------------------------------------------------------- the automation brains */
-  const daysSince = (/** @type {string} */ date) => (date ? Math.round((Date.parse(istDate(now)) - Date.parse(date)) / 86400000) : null);
+  const daysSince = (/** @type {string | undefined} */ date) => (date ? Math.round((Date.parse(istDate(now)) - Date.parse(date)) / 86400000) : null);
   if (ctx.supervisor) {
     await check("supervisor", "Automation brains", "Automation supervisor", () => {
       const st = ctx.supervisor.status();
       const behind = st.duties.filter((d) => d.state !== "ok");
-      if (st.running) return { status: "ok", detail: `Catching up now: ${st.duties.find((d) => d.id === st.running.id)?.name || st.running.id} (${st.running.reason}).` };
+      if (st.running) return { status: "ok", detail: `Catching up now: ${st.duties.find((d) => d.id === /** @type {Running} */ (st.running).id)?.name || st.running.id} (${st.running.reason}).` };
       if (!behind.length) return { status: "ok", detail: `Nothing is behind: ${st.duties.length} duties checked every minute.` };
       const failed = behind.filter((d) => d.state === "failed");
       return { status: failed.length ? "warn" : "ok", detail: `${behind.length} behind — ${behind.map((d) => `${d.name}: ${d.reason}${d.state === "waiting" ? " (waits for the market to close)" : d.lastError ? ` (last try failed: ${d.lastError})` : ""}`).join("; ")}.`, hint: failed.length ? "/vdesk → Automation shows each try." : undefined };
@@ -303,8 +304,8 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
     await check("daily-morning", "Daily check", "Ready to trade? (8:50 AM)", () => {
       const m = d.morning;
       if (!m) return { status: "ok", detail: "The first check comes on the next trading day at 8:50 AM." };
-      const bad = m.checks.filter((c) => !c.ok);
-      return { status: m.date === istDate(now) && bad.length ? "warn" : "ok", detail: `${m.date}: ${bad.length ? bad.map((c) => `${c.name}: ${c.text}`).join("; ") : "everything was ready"}.${m.notes.length ? ` ${m.notes.join(". ")}.` : ""}`, hint: bad.length ? bad.map((c) => c.fix).filter(Boolean).join(". ") || undefined : undefined };
+      const bad = m.checks.filter((/** @type {Stored} */ c) => !c.ok);
+      return { status: m.date === istDate(now) && bad.length ? "warn" : "ok", detail: `${m.date}: ${bad.length ? bad.map((/** @type {Stored} */ c) => `${c.name}: ${c.text}`).join("; ") : "everything was ready"}.${m.notes.length ? ` ${m.notes.join(". ")}.` : ""}`, hint: bad.length ? bad.map((/** @type {Stored} */ c) => c.fix).filter(Boolean).join(". ") || undefined : undefined };
     });
     await check("daily-evening", "Daily check", "Did the forecasts keep their promises? (7 PM)", () => {
       const e = d.evening;
@@ -354,10 +355,10 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
         const h = b.history;
         return { status: h && h.stocks >= 30 ? "warn" : "off", detail: h ? `Not trained yet; ${h.stocks} of ${h.expected} stocks' history is stored. It trains by itself once 30 are stored.` : "Not trained yet: it needs the paper robot's stored history (Zerodha connected).", hint: "Paper trading downloads the history; then Research → 15-minute forecaster." };
       }
-      const h15 = (b.validation?.horizons || []).find((x) => x.h === 3) || {};
+      const h15 = (b.validation?.horizons || []).find((/** @type {Stored} */ x) => x.h === 3) || {};
       const stale = daysSince(b.learning.lastDate);
       const live = b.live && b.live.n ? ` · ${b.live.n} live forecasts scored` : "";
-      return { status: stale !== null && stale > 5 ? "warn" : "ok", detail: `${b.learning.examples.toLocaleString("en-IN")} examples · tested 15 min ahead: direction ${h15.dirAcc != null ? Math.round(h15.dirAcc * 1000) / 10 + "%" : "—"}, band held ${h15.coverage != null ? Math.round(h15.coverage * 100) + "%" : "—"} · learned to ${b.learning.lastDate}${stale > 5 ? " — it has not learned for " + stale + " days" : ""}${live}.`, hint: stale > 5 ? "Research → 15-minute forecaster → Learn new sessions." : undefined };
+      return { status: stale !== null && stale > 5 ? "warn" : "ok", detail: `${/** @type {number} */ (b.learning.examples).toLocaleString("en-IN")} examples · tested 15 min ahead: direction ${h15.dirAcc != null ? Math.round(h15.dirAcc * 1000) / 10 + "%" : "—"}, band held ${h15.coverage != null ? Math.round(h15.coverage * 100) + "%" : "—"} · learned to ${b.learning.lastDate}${Number(stale) > 5 ? " — it has not learned for " + stale + " days" : ""}${live}.`, hint: Number(stale) > 5 ? "Research → 15-minute forecaster → Learn new sessions." : undefined };
     });
   }
   if (ctx.openForecast) {
@@ -393,7 +394,8 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
     return { status: "ok", detail: `Trading ${st.enabled ? "ON" : "OFF"} · risk guard ${st.risk && st.risk.enabled ? "on" : "off"}.` };
   });
   await check("analysis", "Trading", "Trade Analysis (3:45 PM)", () => {
-    const s = ctx.analysis.settings();
+    // settings() has had no `auto` and no `lastAuto` since 3 Dec 2026, so this check always answers "off"
+    const s = /** @type {{ withAi: boolean, auto?: boolean, lastAuto?: string }} */ (ctx.analysis.settings());
     if (!s.auto) return { status: "off", detail: "Auto-save is switched off." };
     return { status: "ok", detail: `Auto-save on${s.withAi ? ", with the AI write-up" : ""}${s.lastAuto ? ` · last ${s.lastAuto}` : ""}.` };
   });
@@ -430,11 +432,11 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
   });
 
   /** @type {Record<string, number>} */ const rank = { error: 3, warn: 2, ok: 1, off: 0 };
-  const worst = out.reduce((/** @type {string} */ w, /** @type {Shape} */ c) => (rank[c.status] > rank[w] ? c.status : w), "ok");
+  const worst = out.reduce((/** @type {string} */ w, /** @type {HealthCheck} */ c) => (rank[c.status] > rank[w] ? c.status : w), "ok");
   return {
     at: new Date(now).toISOString(),
     overall: worst === "off" ? "ok" : worst,
-    counts: { ok: out.filter((/** @type {Shape} */ c) => c.status === "ok").length, warn: out.filter((/** @type {Shape} */ c) => c.status === "warn").length, error: out.filter((/** @type {Shape} */ c) => c.status === "error").length, off: out.filter((/** @type {Shape} */ c) => c.status === "off").length },
+    counts: { ok: out.filter((/** @type {HealthCheck} */ c) => c.status === "ok").length, warn: out.filter((/** @type {HealthCheck} */ c) => c.status === "warn").length, error: out.filter((/** @type {HealthCheck} */ c) => c.status === "error").length, off: out.filter((/** @type {HealthCheck} */ c) => c.status === "off").length },
     checks: out,
   };
 }
@@ -471,6 +473,11 @@ module.exports = { buildHealth, ago };
 /** @typedef {import("./types/records").Stored} ReadEveningRow */
 /** @typedef {import("./market/indexlist").CatalogRow} CatalogRow */
 /** @typedef {import("./market/indexlist").StatusOut} StatusOut */
-/** @typedef {{ now?: () => number, dailyCheck: DailyCheck, docs: FileDocs, dataDir: string, memory: MemoryGovernor, trainGuard: null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
+/** @typedef {{ now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
-/** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} Shape */
+/** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} HealthCheck */
+/** @typedef {{ status: string, detail: string, hint?: string }} Verdict */
+/** @typedef {{ id: string, died: number, waiting?: boolean, until?: string | null }} Trouble */
+/** @typedef {FileDocs & { probe?: (at: string) => Promise<boolean>, unsaved?: () => { names: string[], since: number, error: string } | null, lastError?: string }} Docs the record store: files, or MongoDB */
+/** @typedef {{ id: string }} Running */
+/** @typedef {import("./types/records").Stored} Stored */

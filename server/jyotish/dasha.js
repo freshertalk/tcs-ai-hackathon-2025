@@ -49,9 +49,9 @@ function parts(/** @type {string} */ lord, /** @type {number[]} */ start, /** @t
     return row;
   });
 }
-const antardashas = (/** @type {Mahadasha} */ md) => (md ? parts(md.lord, md.start, md.years * 360) : []);
-const pratyantars = (/** @type {Ad} */ ad) => (ad ? parts(ad.lord, ad.from, ad.days) : []);
-const holds = (/** @type {Ad} */ row, /** @type {number} */ at) => at >= stamp(row.from) && at < stamp(row.to);
+const antardashas = (/** @type {Mahadasha | null} */ md) => (md ? parts(md.lord, md.start, md.years * 360) : []);
+const pratyantars = (/** @type {Ad | null} */ ad) => (ad ? parts(ad.lord, ad.from, /** @type {number} */ (ad.days)) : []);
+const holds = (/** @type {{ from: number[], to: number[] }} */ row, /** @type {number} */ at) => at >= stamp(row.from) && at < stamp(row.to);
 /** What runs on a day ([y, m, d]): { list, maha, antars, antar, praty }. */
 function runningOn(/** @type {Dasha} */ dasha, /** @type {number[]} */ day) {
   const at = stamp(day);
@@ -69,7 +69,7 @@ module.exports = { startOf, mahadashas, antardashas, pratyantars, runningOn, rea
 /** @typedef {NonNullable<ReturnType<typeof runningOn>>} RunningOnOut */
 /** @typedef {{ system: string, first: string, balance: number[], birth: number[], detail?: Detail }} Dasha */
 /** @typedef {{ me: string | { md: string[], ad: Detail }, ke: string | { md: string[], ad: Detail }, ve: string | { md: string[], ad: Detail }, su: string | { md: string[], ad: Detail }, mo: string | { md: string[], ad: Detail }, ma: string | { md: string[], ad: Detail }, ra: string | { md: string[], ad: Detail }, ju: string | { md: string[], ad: Detail }, sa: string | { md: string[], ad: Detail } }} Detail */
-/** @typedef {NonNullable<ReturnType<typeof mahadashas>>[number] & { days: number }} Mahadasha */
+/** @typedef {NonNullable<ReturnType<typeof mahadashas>>[number]} Mahadasha */
 /** @typedef {{ lord: string, from: number[], to: number[], days?: number, start?: number[], years?: number }} Ad */
 /** @typedef {NonNullable<ReturnType<typeof parts>>[number]} Part */
 /** @typedef {NonNullable<ReturnType<typeof antardashas>>[number]} Antardasha */

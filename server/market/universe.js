@@ -574,7 +574,7 @@ module.exports = { Universe, lastFinished, membersOf, calendarFrom, resolveSerie
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
 /** @typedef {import("../types/market").DayBar} DayBar */
-/** @typedef {{ s: string, n: string, t: number, k: string, z?: number }} Instrument */
+/** @typedef {{ s: string, n: string, t: number, k: string | number, z?: number }} Instrument */
 /** @typedef {{ token: number, last: number, prevClose: number, change: number, changePct: number, open: number, high: number, low: number, volume: number | null, avgPrice: number | null, buyQty: number | null, sellQty: number | null, upperCircuit: number | null, lowerCircuit: number | null, time: string | null, oi: number | null, oiHigh: null, oiLow: null, depth: { b: number[][], a: number[][] } | null }} NiftyQuote */
 /** @typedef {NonNullable<ReturnType<Universe["_pack"]>>} PackOut */
 /** @typedef {NonNullable<ReturnType<typeof calendarFrom>>} CalendarFromOut */

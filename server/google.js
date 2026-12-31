@@ -9,11 +9,11 @@
 
 const { OAuth2Client } = require("google-auth-library");
 
-module.exports = function makeGoogle(/** @type {unknown} */ clientId, /** @type {unknown} */ clientSecret, /** @type {unknown} */ redirectUri) {
+module.exports = function makeGoogle(/** @type {string} */ clientId, /** @type {string} */ clientSecret, /** @type {string} */ redirectUri) {
   const client = new OAuth2Client(clientId, clientSecret, redirectUri);
 
   return {
-    authUrl(/** @type {{ state: unknown, nonce: unknown }} */ { state, nonce }) {
+    authUrl(/** @type {{ state: string, nonce: string }} */ { state, nonce }) {
       const q = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -34,7 +34,7 @@ module.exports = function makeGoogle(/** @type {unknown} */ clientId, /** @type 
         idToken: tokens.id_token,
         audience: clientId,
       });
-      const p = ticket.getPayload() || {};
+      const p = /** @type {Partial<import("google-auth-library").TokenPayload>} */ (ticket.getPayload() || {});
       return {
         email: String(p.email || ""),
         emailVerified: p.email_verified === true,

@@ -141,7 +141,7 @@ async function bootDay(/** @type {BootDayArgs} */ { extra = {}, port: wanted = 0
   for (const [s, v] of Object.entries(INDICES)) add(s, v, { index: true });
 
   const sofar = (/** @type {number} */ token) => (today.get(token) || []).filter((b) => b.t + 60000 <= clock.t);
-  const orders = [];
+  /** @type {string[]} */ const orders = [];
   const answer = (/** @type {{ candles: ((string | number)[])[] }} */ body) => ({ ok: true, status: 200, json: async () => ({ status: "success", data: body }), text: async () => JSON.stringify({ status: "success", data: body }) });
   const candle = (/** @type {Bar} */ b) => [`${new Date(b.t + IST).toISOString().slice(0, 19)}+0530`, b.o, b.h, b.l, b.c, b.v];
   /** @returns {Promise<FetchImplResult>} */
@@ -154,8 +154,8 @@ async function bootDay(/** @type {BootDayArgs} */ { extra = {}, port: wanted = 0
     const m = u.pathname.match(/^\/instruments\/historical\/(\d+)\/(\w+)$/);
     if (method === "GET" && m) {
       const token = Number(m[1]);
-      const from = Date.parse(`${u.searchParams.get("from").replace(" ", "T")}+05:30`);
-      const to = Date.parse(`${u.searchParams.get("to").replace(" ", "T")}+05:30`);
+      const from = Date.parse(`${/** @type {string} */ (u.searchParams.get("from")).replace(" ", "T")}+05:30`);
+      const to = Date.parse(`${/** @type {string} */ (u.searchParams.get("to")).replace(" ", "T")}+05:30`);
       const mins = sofar(token);
       if (m[2] === "day") {
         const rows = (daily.get(token) || []).slice();
@@ -164,13 +164,13 @@ async function bootDay(/** @type {BootDayArgs} */ { extra = {}, port: wanted = 0
         return answer({ candles: rows.filter((b) => b.t >= from && b.t <= to).map(candle) });
       }
       const rows = join(mins, MINS[m[2]] || 1).filter((/** @type {Bar} */ b) => b.t >= from && b.t <= to).map(candle);
-      return answer({ candles: faults.bars ? faults.bars(rows) : rows });
+      return answer({ candles: faults.bars ? faults.bars(/** @type {(string | number)[][]} */ (rows)) : rows });
     }
-    const res = await sim.fetch(url, init);
+    const res = await sim.fetch(url, /** @type {Parameters<typeof sim.fetch>[1]} */ (init));
     if (method === "GET" && u.pathname === "/quote") {
       // the day's own volume and average price so far, in place of the simulator's fixed figures
       const body = await res.json();
-      for (const q of Object.values((body && body.data) || {})) {
+      for (const q of Object.values((body && /** @type {any} */ (body).data) || {})) {
         const mins = sofar(q.instrument_token);
         if (!mins.length) continue;
         const vol = mins.reduce((s, b) => s + b.v, 0);
@@ -224,10 +224,10 @@ async function bootDay(/** @type {BootDayArgs} */ { extra = {}, port: wanted = 0
     warmup: false,
     ...extra,
   });
-  const server = await new Promise((res) => {
+  const server = /** @type {import("http").Server} */ (await new Promise((res) => {
     const s = made.app.listen(wanted, "127.0.0.1", () => res(s)); // this computer only
-  });
-  const port = server.address().port;
+  }));
+  const port = /** @type {import("net").AddressInfo} */ (server.address()).port;
   const req = /** @param {string} method @param {string} url @param {{ body?: Body, cookie?: string }} [o] */ (method, url, o) => request(port, method, url, o);
   await req("POST", "/api/setup", { body: { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" } });
   const start = await req("GET", "/api/auth/google/start");
@@ -235,25 +235,25 @@ async function bootDay(/** @type {BootDayArgs} */ { extra = {}, port: wanted = 0
   const admin = (await req("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(SUPERADMIN_EMAIL)}`, { cookie: start.jar })).jar;
   await req("PUT", "/api/admin/market/kite", { cookie: admin, body: { apiKey: "daykey1234abcd5678", apiSecret: "daysecret9876zyxw5432" } });
   const go = await req("GET", "/api/admin/market/kite/login", { cookie: admin });
-  const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+  const st = new URLSearchParams(/** @type {string} */ (new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
   await req("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   const close = () =>
-    new Promise((r) => {
-      for (const k of ["exitGuard", "riskGuardian", "chatTrade", "filings"]) if (made[k] && made[k].stop) made[k].stop();
+    /** @type {Promise<void>} */ (new Promise((r) => {
+      for (const k of ["exitGuard", "riskGuardian", "chatTrade", "filings"]) if (/** @type {Record<string, any>} */ (made)[k] && /** @type {Record<string, any>} */ (made)[k].stop) /** @type {Record<string, any>} */ (made)[k].stop();
       if (made.tradingLease) made.tradingLease.release();
       if (server.closeAllConnections) server.closeAllConnections();
       server.close(() => r());
-    });
+    }));
   return { made, req, admin, clock, setTime, orders, close, sim, port, dir, symbols: Object.keys(STOCKS) };
 }
 
 /** Walk the day: at each time ask the Desk's card for each stock, take a graded plan on paper once, and settle. */
-async function runDay(/** @type {{ boot?: unknown, times?: unknown, log?: unknown }} */ { boot = {}, times = ["09:20", "09:40", "10:00", "10:20", "10:30", "10:45", "11:15", "12:00", "13:00", "14:00", "14:50", "15:20", "15:35"], log = null } = {}) {
+async function runDay(/** @type {{ boot?: BootDayArgs, times?: string[], log?: ((line: string) => void) | null }} */ { boot = {}, times = ["09:20", "09:40", "10:00", "10:20", "10:30", "10:45", "11:15", "12:00", "13:00", "14:00", "14:50", "15:20", "15:35"], log = null } = {}) {
   const d = await bootDay(boot);
   if (boot.extra && boot.extra.filingsFetch && d.made.filings) await d.made.filings.poll({ force: true });
   const get = async (/** @type {string} */ url) => (await d.req("GET", url, { cookie: d.admin })).json;
-  const post = async (/** @type {string} */ url, /** @type {string} */ body) => (await d.req("POST", url, { cookie: d.admin, body: body || {} })).json;
-  const seen = [];
+  const post = async (/** @type {string} */ url, /** @type {Body} */ body) => (await d.req("POST", url, { cookie: d.admin, body: body || {} })).json;
+  /** @type {object[]} */ const seen = [];
   const taken = new Set();
   try {
     for (const hm of times) {
@@ -285,7 +285,7 @@ async function runDay(/** @type {{ boot?: unknown, times?: unknown, log?: unknow
 module.exports = { bootDay, runDay, session, join, DAY };
 
 if (require.main === module) {
-  runDay({ log: (/** @type {unknown} */ line) => console.log(line) })
+  runDay({ log: (/** @type {string} */ line) => console.log(line) })
     .then((r) => {
       console.log(`\ntaken on paper: ${r.taken.length} | orders that reached the simulator: ${r.orders.length}`);
       for (const c of r.board.today) console.log(`  ${c.symbol} ${c.side} grade ${c.grade} ${c.setup}: ${c.outcome ? `${c.outcome.how} ${c.outcome.r}R` : "open"}${c.took ? " (taken on paper)" : ""}`);
@@ -301,11 +301,11 @@ if (require.main === module) {
 }
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {{ extra?: Record<string, never>, port?: number, noise: unknown, wick: unknown, shapes?: Record<string, number[][]>, faults?: { bars?: (rows: ((string | number)[])[]) => ((string | number)[])[] } }} BootDayArgs */
-/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ token?: string, googleClientId?: string, googleClientSecret?: string, apiKey?: string, apiSecret?: string }} Body */
-/** @typedef {{ ok: boolean, status: number, json: () => Promise<Json>, text: () => Promise<string> }} FetchImplResult */
+/** @typedef {import("../types/market").Bar & { v: number }} Bar */
+/** @typedef {{ extra?: Record<string, any>, port?: number, noise?: number, wick?: number, shapes?: Record<string, number[][]>, faults?: { call?: (u: URL, method: string) => any, quote?: (q: any) => void, bars?: (rows: (string | number)[][]) => (string | number)[][] } }} BootDayArgs */
+/** @typedef {{ method?: string, headers?: Record<string, string>, body?: string, signal?: AbortSignal }} Init */
+/** @typedef {{ token?: string, googleClientId?: string, googleClientSecret?: string, apiKey?: string, apiSecret?: string, paper?: boolean, qty?: number }} Body */
+/** @typedef {{ ok: boolean, status: number, json: () => Promise<any>, text: () => Promise<string> }} FetchImplResult */
 /** @typedef {{ status: string, data?: DataRow[] | Data, message?: string, error_type?: string }} Json */
 /** @typedef {{ order_id: string, parent_order_id?: null, status?: string, status_message?: string, variety?: string, exchange: string, tradingsymbol: string, instrument_token?: number, transaction_type: string, order_type?: string, product: string, validity?: string, quantity: number, pending_quantity?: number, filled_quantity?: number, cancelled_quantity?: number, price?: number, trigger_price?: number, average_price: number, tag?: string, order_timestamp?: string, placed_by?: string, market_protection?: string, trade_id?: string, fill_timestamp?: string }} DataRow */
 /** @typedef {{ tradingsymbol: string, exchange: string, instrument_token: number, product: string, quantity: number, overnight_quantity: number, multiplier: number, average_price: number, close_price: number, last_price: number, buy_quantity: number, buy_value: number, sell_quantity: number, sell_value: number, day_buy_quantity: number, day_sell_quantity: number, buy_price: number, sell_price: number, pnl: number, m2m: number, unrealised: number, realised: number }} NetRow */

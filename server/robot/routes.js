@@ -6,7 +6,7 @@
 const { RobotError } = require("./service");
 
 function mountRobot(/** @type {Application} */ app, /** @type {{ robot: PaperRobot, requireSuper: Guard, limiter: Limiter }} */ { robot, requireSuper, limiter }) {
-  const wrap = (/** @type {Handler} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
+  const wrap = (/** @type {(req: Req) => unknown} */ fn) => async (/** @type {Req} */ req, /** @type {Response2} */ res) => {
     try {
       res.json(await fn(req));
     } catch (err) {
@@ -47,7 +47,6 @@ module.exports = { mountRobot };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").PaperRobot>} PaperRobot */
 /** @typedef {import("../types/http").Guard} Guard */
-/** @typedef {import("../types/http").Handler} Handler */
 /** @typedef {import("../types/http").Limiter} Limiter */
 /** @typedef {import("../types/http").Req} Req */
 /** @typedef {import("express").Application} Application */

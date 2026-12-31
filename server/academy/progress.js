@@ -20,20 +20,20 @@ const DAY = 86400000;
 const fail = (/** @type {string} */ message, /** @type {number} */ status = 400, /** @type {string} */ code = "invalid") => Object.assign(new Error(message), { status, code });
 const hash = (/** @type {string} */ s) => crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 12);
 const userId = (/** @type {string} */ email) => `u_${hash(String(email || "").trim().toLowerCase())}`;
-const copy = (/** @type {Shape} */ v) => JSON.parse(JSON.stringify(v));
+const copy = (/** @type {Me} */ v) => JSON.parse(JSON.stringify(v));
 
-const empty = (/** @type {string} */ email) => ({ id: userId(email), read: {}, bookmarks: {}, notes: {}, quiz: {}, review: {}, answers: {}, last: null });
+const empty = (/** @type {string} */ email) => /** @type {Me} */ ({ id: userId(email), read: {}, bookmarks: {}, notes: {}, quiz: {}, review: {}, answers: {}, last: null });
 
 class Progress {
-  constructor(/** @type {{ docs: FileDocs, now?: () => number, onChange?: ((name: string) => unknown) | null }} */ { docs, now = () => Date.now(), onChange = null }) {
+  constructor(/** @type {{ docs: FileDocs, now?: () => number, onChange?: (() => unknown) | null }} */ { docs, now = () => Date.now(), onChange = null }) {
     this.docs = docs;
     this.now = now;
     this.onChange = onChange;
-    this._map = null;
+    /** @type {Map<string, Me> | null} */ this._map = null;
   }
 
   _load() {
-    if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, r]));
+    if (!this._map) this._map = new Map(this.docs.items(COLLECTION).map((r) => [r.id, /** @type {Me} */ (r)]));
     return this._map;
   }
 
@@ -43,7 +43,7 @@ class Progress {
     return { ...empty(email), ...(r ? copy(r) : {}) };
   }
 
-  _change(/** @type {string} */ email, /** @type {(r: Shape) => void} */ fn) {
+  _change(/** @type {string} */ email, /** @type {(r: Me) => void} */ fn) {
     const rec = this.get(email);
     fn(rec);
     this.docs.putItems(COLLECTION, [rec]);
@@ -56,7 +56,7 @@ class Progress {
     return new Date(this.now()).toISOString();
   }
 
-  visit(/** @type {string} */ email, /** @type {unknown} */ chapter) {
+  visit(/** @type {string} */ email, /** @type {string} */ chapter) {
     return this._change(email, (r) => {
       r.last = { chapter, at: this._iso() };
     });
@@ -92,7 +92,7 @@ class Progress {
   }
 
   /** One answer's effect on the revision deck. `good` false puts the item in (or back to box 0). */
-  _deck(/** @type {Shape} */ rec, /** @type {string} */ key, /** @type {boolean} */ good, /** @type {{ kind: string, ref: string, chapter: string }} */ meta) {
+  _deck(/** @type {Me} */ rec, /** @type {string} */ key, /** @type {boolean} */ good, /** @type {{ kind: string, ref: string, chapter: string }} */ meta) {
     const item = rec.review[key];
     if (!item) {
       if (good) return;
@@ -118,7 +118,7 @@ class Progress {
   }
 
   /** The tally that finds weak chapters. */
-  _tally(/** @type {Shape} */ rec, /** @type {string} */ chapter, /** @type {boolean} */ good) {
+  _tally(/** @type {Me} */ rec, /** @type {string} */ chapter, /** @type {boolean} */ good) {
     if (!chapter) return;
     const t = rec.answers[chapter] || { right: 0, wrong: 0, recent: [] };
     t[good ? "right" : "wrong"] += 1;
@@ -148,7 +148,7 @@ class Progress {
     });
   }
 
-  due(/** @type {Shape} */ rec) {
+  due(/** @type {Me} */ rec) {
     const now = this.now();
     return Object.entries(rec.review)
       .filter(([, v]) => Date.parse(v.due) <= now)
@@ -157,14 +157,14 @@ class Progress {
   }
 
   /** Chapters answered often enough to judge, and answered badly lately: under 70% of the last answers. Worst first. */
-  weak(/** @type {Shape} */ rec) {
+  weak(/** @type {Me} */ rec) {
     return Object.entries(rec.answers)
       .map(([chapter, t]) => {
         const recent = t.recent || [];
         return { chapter, asked: t.right + t.wrong, recent: recent.length, score: recent.length ? Math.round((recent.reduce((/** @type {number} */ a, /** @type {number} */ b) => a + b, 0) / recent.length) * 100) : null };
       })
-      .filter((x) => x.recent >= 2 && x.score < 70)
-      .sort((a, b) => a.score - b.score || b.asked - a.asked);
+      .filter((x) => x.recent >= 2 && /** @type {number} */ (x.score) < 70) // answered lately: the score is a number
+      .sort((a, b) => /** @type {number} */ (a.score) - /** @type {number} */ (b.score) || b.asked - a.asked);
   }
 }
 
@@ -172,19 +172,7 @@ module.exports = { Progress, COLLECTION, DAYS, hash, userId, MAX_NOTE };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["notes"]>} EmptyNotes */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["notes"]>} CopyNotes */
-/** @typedef {{ id: string, read: CopyRead | EmptyRead, bookmarks: CopyBookmarks | EmptyBookmarks, notes: CopyNotes | EmptyNotes, quiz: CopyQuiz | EmptyQuiz, review: CopyReview | EmptyReview, answers: CopyAnswers | EmptyAnswers, last: number | null }} Shape */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["read"]>} CopyRead */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["read"]> & { m1c1?: string }} EmptyRead */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["bookmarks"]>} CopyBookmarks */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof copy>>["bookmarks"]>["m1c2"]> & { text: string }} CopyBookmarksM1c2 */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["bookmarks"]> & { m1c2?: CopyBookmarksM1c2 }} EmptyBookmarks */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["quiz"]>} CopyQuiz */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["quiz"]> & { m1?: { at: string, score: number, total: number }[] }} EmptyQuiz */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["review"]>} CopyReview */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["review"]>} EmptyReview */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof copy>>["answers"]>} CopyAnswers */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof empty>>["answers"]> & { m1c1?: { right: number, wrong: number, recent: number[] }, m1c2?: { right: number, wrong: number, recent: number[] }, m1c3?: { right: number, wrong: number, recent: number[] }, m1c4?: { right: number, wrong: number, recent: number[] }, m1c5?: { right: number, wrong: number, recent: number[] }, m1c6?: { right: number, wrong: number, recent: number[] }, m1c7?: { right: number, wrong: number, recent: number[] }, m1c8?: { right: number, wrong: number, recent: number[] } }} EmptyAnswers */
+/** @typedef {{ title: string, text: string, at: string }} Note */
+/** @typedef {{ kind: string, ref: string, chapter: string, box: number, due: string, wrong: number, right: number, last: string }} Card */
+/** One learner's record. @typedef {{ id: string, read: Record<string, string>, bookmarks: Record<string, { title: string, at: string }>, notes: Record<string, Note>, quiz: Record<string, { at: string, score: number, total: number }[]>, review: Record<string, Card>, answers: Record<string, { right: number, wrong: number, recent?: number[] }>, last: { chapter: string, at: string } | null }} Me */
 /** @typedef {{ key: string, good: boolean, chapter: string, kind: string, ref: string }} MarkedRow */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof copy>>["quiz"]>["m1"]>[number]} CopyQuizM1Row */

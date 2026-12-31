@@ -44,7 +44,7 @@ const TERMINAL = new Set(["COMPLETE", "REJECTED", "CANCELLED"]);
 const OPENING = new Set(["long", "add_long", "short", "add_short"]);
 const PANEL = "/vdesk/trading"; // the manual order panel
 // the order desk's buttons that need no sentence: → the write tool each one is, and the words shown for it (1 Jan 2027)
-/** @type {{ exit_all: { words: string, tool: string, input: Input2 }, cancel_all: Cancel_all }} */ const QUICK_ACTIONS = {
+/** @type {Record<string, { words: string, tool: string, input: Input }>} */ const QUICK_ACTIONS = {
   exit_all: { words: "Exit all my positions", tool: "square_off", input: { scope: "all", symbol: null, percent: null, order_type: null, price: null } },
   cancel_all: { words: "Cancel all my waiting orders", tool: "cancel_orders", input: { scope: "all_pending", order_id: null, symbol: null } },
 };
@@ -57,7 +57,12 @@ class ChatTradeError extends Error {
   }
 }
 
-const clone = (/** @type {Record<string, string | number | boolean | (string | VRow)[] | Shape | null | undefined>} */ v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+/**
+ * @template T
+ * @param {T} v
+ * @returns {T}
+ */
+const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const rs = (/** @type {number} */ x) => `₹${(Math.round(Number(x) * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const id8 = () => crypto.randomBytes(6).toString("hex");
 const sha = (/** @type {string} */ s) => crypto.createHash("sha256").update(s).digest("hex");
@@ -74,14 +79,14 @@ const OPEN_LOOK_MS = 60000; // orders still working are read again (the stream's
 /** Is this failure a definite refusal (nothing was sent), or might the order have reached Zerodha? */
 // 6 Dec 2026 (the in-depth review): the trading service now says "uncertain" for a write whose answer never came back (a
 // gateway timeout, a 5xx, a dropped connection). That is never definite, whatever its status: the order may be at Zerodha.
-const definite = (/** @type {TradingError | Error} */ err) => !(err && (err.uncertain === true || err.code === "uncertain")) && Boolean(err && (err.code === "kite_refused" || err.code === "trading_off" || err.code === "not_connected" || err.code === "over_limit" || err.code === "risk_locked" || err.code === "unconfirmed" || err.code === "no_position" || err.code === "rg_rejected" || err.code === "no_price" || err.code === "invalid" || err.code === "paper_refused" || err.code === "not_pending" || err.code === "unknown_order" || err.code === "bad_quantity" || (Number.isInteger(err.status) && err.status >= 400 && err.status < 500)));
+const definite = (/** @type {any} */ err) => !(err && (err.uncertain === true || err.code === "uncertain")) && Boolean(err && (err.code === "kite_refused" || err.code === "trading_off" || err.code === "not_connected" || err.code === "over_limit" || err.code === "risk_locked" || err.code === "unconfirmed" || err.code === "no_position" || err.code === "rg_rejected" || err.code === "no_price" || err.code === "invalid" || err.code === "paper_refused" || err.code === "not_pending" || err.code === "unknown_order" || err.code === "bad_quantity" || (Number.isInteger(err.status) && err.status >= 400 && err.status < 500)));
 
 /** The stop orders of an entry's leg: the first, and one more for each part that filled later (1 Jan 2027). */
-const stopsOf = (/** @type {FinishCardLeg | CloneLeg} */ leg) => (leg.stop ? [leg.stop, ...(leg.stop.more || [])] : []);
+const stopsOf = (/** @type {Leg} */ leg) => (leg.stop ? [leg.stop, ...(leg.stop.more || [])] : []);
 /** How many of the shares that filled have had their stop dealt with. */
-const stopsFor = (/** @type {FinishCardLeg | CloneLeg} */ leg) => (leg.stop ? (Number.isFinite(leg.stop.for) ? leg.stop.for : leg.stop.orderId ? Number(leg.stop.quantity) || Number(leg.filled) || 0 : 0) : 0);
+const stopsFor = (/** @type {Leg} */ leg) => (leg.stop ? (Number.isFinite(leg.stop.for) ? Number(leg.stop.for) : leg.stop.orderId ? Number(leg.stop.quantity) || Number(leg.filled) || 0 : 0) : 0);
 /** After these no further stop is sent for the same entry: an answer is still out, or somebody else looks after the position. */
-const noMoreStops = (/** @type {Stop} */ s) => Boolean(s.uncertain || ["kill", "eod", "guardian"].includes(s.skipped));
+const noMoreStops = (/** @type {Stop} */ s) => Boolean(s.uncertain || ["kill", "eod", "guardian"].includes(String(s.skipped)));
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 class ChatTrade {
@@ -102,7 +107,7 @@ class ChatTrade {
     this.lease = lease;
     // the account's one queue: a card's re-check and send, the kill switch's flatten, the end-of-day square-off and a stop after
     // a fill run one at a time, so none of them works on a picture of the account another is changing
-    this._acct = Promise.resolve();
+    /** @type {Promise<unknown>} */ this._acct = Promise.resolve();
     /** @type {Set<string>} */ this._executing = new Set(); // cards being sent right now (the restart look leaves them alone)
     /** @type {Set<string>} */ this._stopBusy = new Set(); // "card-leg" whose stop is being placed
     this._lastOpenLook = 0;
@@ -113,18 +118,19 @@ class ChatTrade {
     this._heldWaits = [600, 1400]; // a fill the positions do not show yet: they are read again after these waits (ms)
     this._flatWaits = [800, 2000]; // the kill switch and the square-off try what did not go once more after these waits (ms)
     // the model client: the AI service's (Anthropic or OpenAI, through the AI Engine); a test hands in a scripted one
-    this._toolClient = toolClient || ((spec) => this.ai.toolClient(spec));
+    /** @type {(spec: { provider?: string, model?: string, timeoutMs?: number }) => ToolClient} */
+    this._toolClient = toolClient || ((spec) => /** @type {any} */ (this.ai.toolClient(spec)));
     this.riskGuardian = riskGuardian;
     this.now = now;
     this.log = log;
     this.publish = publish;
     this._manual = false;
-    this._timers = [];
+    /** @type {NodeJS.Timeout[]} */ this._timers = [];
     /** @type {Set<string>} */ this._busy = new Set();
-    /** @type {{ fails: unknown[], lastOk: number | null, lastError: string }} */ this._health = { fails: [], lastOk: null, lastError: "" };
+    /** @type {{ fails: number[], lastOk: number | null, lastError: string }} */ this._health = { fails: [], lastOk: null, lastError: "" };
     const saved = docs.read(STATE, null) || {};
     this._st = { settings: { ...V.DEFAULT_SETTINGS, ...(saved.settings || {}) }, aliases: Array.isArray(saved.aliases) ? saved.aliases : [], lock: saved.lock || null, eod: saved.eod || null, changedAt: saved.changedAt || null, changedBy: saved.changedBy || "" };
-    this._chats = new Map(
+    /** @type {Map<string, Chat>} */ this._chats = new Map(
       docs
         .items(CHATS)
         .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
@@ -132,13 +138,13 @@ class ChatTrade {
         .map((c) => [c.id, clone(c)])
     );
     const today = this._day();
-    this._cards = new Map(
+    /** @type {Map<string, Card>} */ this._cards = new Map(
       docs
         .items(CARDS)
         .filter((c) => String(c.createdAt || "").slice(0, 10) >= this._dayBefore(today, 7))
         .map((c) => [c.id, clone(c)])
     );
-    /** @type {Map<string, unknown>} */ this._legsByOrder = new Map();
+    /** @type {Map<string, { cardId: string, n: number }[]>} */ this._legsByOrder = new Map();
     for (const c of this._cards.values()) for (const l of c.legs || []) this._track(l, c);
     const last = docs.tail(AUDIT, 1)[0];
     this._lastHash = last && last.hash ? last.hash : "";
@@ -159,7 +165,11 @@ class ChatTrade {
       },
       onUpdate: (/** @type {Shape2} */ u) => this._onUpdate(u, "paper"),
     });
-    this._unsub = null;
+    /** @type {(() => void) | null} */ this._unsub = null;
+    /** An open position without its stop (app.js: a critical alert). @type {((t: { cardId: string, symbol: string, simulated: boolean, text: string }) => void) | null} */
+    this.onTrouble = null;
+    this._recovering = false;
+    this._recoveredOnce = false;
     try {
       this._prune();
     } catch (err) {
@@ -184,7 +194,7 @@ class ChatTrade {
   /** In the server: order updates, the paper book's market look every 3 s, and the end-of-day duties every 15 s. */
   start() {
     this._subscribe();
-    const every = (/** @type {number} */ ms, /** @type {() => Promise<void>} */ fn) => {
+    const every = (/** @type {number} */ ms, /** @type {() => Promise<unknown>} */ fn) => {
       const t = setInterval(() => withPriority("trade", fn).catch((err) => this.log.error("[chattrade]", err && err.message ? err.message : err)), ms);
       if (t.unref) t.unref();
       this._timers.push(t);
@@ -214,10 +224,14 @@ class ChatTrade {
   /**
    * The account's one queue (6 Dec 2026, the in-depth review). `fn` runs once everything queued before it has finished. The
    * kill switch passes waitMs: an emergency waits for the press in flight at most that long, then goes ahead.
+   * @template T
+   * @param {() => Promise<T>} fn
+   * @param {{ waitMs?: number }} [how]
+   * @returns {Promise<T>}
    */
-  _withAccount(/** @type {() => Promise<unknown>} */ fn, /** @type {{ waitMs?: number }} */ { waitMs = 0 } = {}) {
+  _withAccount(fn, { waitMs = 0 } = {}) {
     const before = this._acct;
-    /** @type {Function | undefined} */ let release;
+    /** @type {(v?: unknown) => void} */ let release = () => {};
     const mine = new Promise((r) => (release = r));
     this._acct = before.then(() => mine);
     let gate = before;
@@ -269,8 +283,8 @@ class ChatTrade {
   }
 
   /** The owner's settings, each held to its range. */
-  setSettings(/** @type {{ autoSquareOff: boolean }} */ input = {}, /** @type {string} */ by = "") {
-    const s = { ...this._st.settings };
+  setSettings(/** @type {Record<string, any>} */ input = {}, /** @type {string} */ by = "") {
+    /** @type {Record<string, any>} */ const s = { ...this._st.settings };
     const num = (/** @type {string} */ k, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {boolean} */ int = false) => {
       if (input[k] === undefined) return;
       const v = Number(input[k]);
@@ -348,20 +362,22 @@ class ChatTrade {
     return Boolean(l && l.day === this._day());
   }
 
+  /** @returns {Book} */
   _book(/** @type {string} */ mode) {
     return mode === "live" ? this._liveBook() : this._paperBook();
   }
 
+  /** @returns {Book} */
   _liveBook() {
     const t = this.trading;
-    const und = (/** @type {number | null} */ x) => (x === null || x === undefined ? undefined : x);
+    const und = (/** @type {number | null | undefined} */ x) => (x === null || x === undefined ? undefined : x);
     return {
       kind: "live",
       positions: async () => (await t.positions()).net,
       orders: () => t.orders(),
       funds: () => t.funds(),
       // reduceOnly (6 Dec 2026): a stop after a fill, or a stop-type exit, goes only if it still closes what is held
-      place: (/** @type {VRow} */ leg, /** @type {FinishCard} */ card, /** @type {string} */ ref, /** @type {string} */ by, /** @type {{ reduceOnly?: boolean }} */ { reduceOnly = false } = {}) =>
+      place: (leg, card, ref, by, { reduceOnly = false } = {}) =>
         t.place(
           {
             ...(reduceOnly ? { reduceOnly: true } : {}),
@@ -386,8 +402,8 @@ class ChatTrade {
           },
           by
         ),
-      exit: (/** @type {FinishCardLeg} */ leg, /** @type {FinishCard} */ card, /** @type {string} */ ref, /** @type {string} */ by) => t.exit({ confirm: true, clientRef: ref, exchange: V.EXCHANGE, symbol: leg.symbol, product: V.PRODUCT, quantity: leg.quantity, type: leg.type === "LIMIT" ? "LIMIT" : "MARKET", price: und(leg.price), tag: card.tag }, by),
-      modify: (/** @type {FinishCardLeg | AsModifyOut} */ leg, /** @type {FinishCard} */ card, /** @type {string} */ ref, /** @type {string} */ by) =>
+      exit: (leg, card, ref, by) => t.exit({ confirm: true, clientRef: ref, exchange: V.EXCHANGE, symbol: leg.symbol, product: V.PRODUCT, quantity: leg.quantity, type: leg.type === "LIMIT" ? "LIMIT" : "MARKET", price: und(leg.price), tag: card.tag }, by),
+      modify: (leg, card, ref, by) =>
         t.modify(
           leg.variety || "regular",
           leg.orderId,
@@ -402,10 +418,11 @@ class ChatTrade {
           },
           by
         ),
-      cancel: (/** @type {FinishCardLeg} */ leg, /** @type {FinishCard} */ card, /** @type {string} */ ref, /** @type {string} */ by) => t.cancel(leg.variety || "regular", leg.orderId, { clientRef: ref }, by),
+      cancel: (leg, card, ref, by) => t.cancel(leg.variety || "regular", leg.orderId, { clientRef: ref }, by),
     };
   }
 
+  /** @returns {Book} */
   _paperBook() {
     const p = this.paper;
     return {
@@ -413,10 +430,10 @@ class ChatTrade {
       positions: () => p.positions(),
       orders: () => p.orders(),
       funds: () => p.funds(),
-      place: (/** @type {VRow} */ leg, /** @type {FinishCard} */ card, /** @type {string} */ ref, /** @type {string} */ by, /** @type {{ reduceOnly?: boolean }} */ { reduceOnly = false } = {}) => p.place({ symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, price: leg.price, trigger: leg.trigger, variety: leg.variety, icebergLegs: leg.iceberg ? leg.iceberg.legs : null, tag: card.tag, opening: OPENING.has(leg.role), reduceOnly }),
-      exit: (/** @type {Leg} */ leg, /** @type {FinishCard} */ card) => p.exit({ symbol: leg.symbol, quantity: leg.quantity, type: leg.type, price: leg.price, tag: card.tag }),
-      modify: (/** @type {AsModifyOut} */ leg) => p.modify(leg.orderId, { type: leg.after.type, quantity: leg.after.quantity, price: leg.after.price, trigger: leg.after.trigger }),
-      cancel: (/** @type {{ orderId: string, variety?: string, symbol?: string }} */ leg) => p.cancel(leg.orderId),
+      place: (leg, card, ref, by, { reduceOnly = false } = {}) => p.place({ symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, price: leg.price, trigger: leg.trigger, variety: leg.variety, icebergLegs: leg.iceberg ? leg.iceberg.legs : null, tag: card.tag, opening: OPENING.has(leg.role), reduceOnly }),
+      exit: (leg, card, ref, by) => p.exit({ symbol: leg.symbol, quantity: leg.quantity, type: leg.type, price: leg.price, tag: card.tag }),
+      modify: (leg, card, ref, by) => p.modify(leg.orderId, { type: leg.after.type, quantity: leg.after.quantity, price: leg.after.price, trigger: leg.after.trigger }),
+      cancel: (leg, card, ref, by) => p.cancel(leg.orderId),
     };
   }
 
@@ -490,18 +507,19 @@ class ChatTrade {
     return chat;
   }
 
-  _saveChat(/** @type {NewChatOut} */ chat) {
+  _saveChat(/** @type {Chat} */ chat) {
     chat.updatedAt = new Date(this.now()).toISOString();
     this.docs.putItems(CHATS, [chat]);
   }
 
-  _saveCard(/** @type {FinishCard | CardCard} */ card) {
+  _saveCard(/** @type {Card} */ card) {
     this._cards.set(card.id, card);
     this.docs.putItems(CARDS, [card]);
   }
 
-  _track(/** @type {FinishCardLeg | CloneLeg} */ leg, /** @type {FinishCard | CloneOut} */ card) {
-    for (const id of [leg.orderId, ...stopsOf(leg).map((s) => s.orderId)].filter(Boolean)) {
+  _track(/** @type {Leg} */ leg, /** @type {Card} */ card) {
+    for (const id of [leg.orderId, ...stopsOf(leg).map((s) => s.orderId)]) {
+      if (!id) continue;
       const list = this._legsByOrder.get(id) || [];
       if (!list.some((/** @type {{ cardId: string, n: number }} */ x) => x.cardId === card.id && x.n === leg.n)) list.push({ cardId: card.id, n: leg.n });
       this._legsByOrder.set(id, list);
@@ -517,13 +535,13 @@ class ChatTrade {
   }
 
   /** A card as a page sees it (the model's raw call is kept out). */
-  cardView(/** @type {FinishCard | CardCard} */ card) {
+  cardView(/** @type {Card | undefined} */ card) {
     if (!card) return null;
     const { calls, ...rest } = card;
     return clone(rest);
   }
 
-  chatView(/** @type {NewChatOut | CloneOut} */ chat) {
+  chatView(/** @type {Chat} */ chat) {
     if (!chat) return null;
     return {
       id: chat.id,
@@ -547,7 +565,7 @@ class ChatTrade {
     return this.chatView(c);
   }
 
-  _say(/** @type {NewChatOut} */ chat, /** @type {string} */ role, /** @type {string} */ text, /** @type {Shape3} */ extra = {}) {
+  _say(/** @type {Chat} */ chat, /** @type {string} */ role, /** @type {string} */ text, /** @type {Shape3} */ extra = {}) {
     const m = { id: `m${id8()}`, at: new Date(this.now()).toISOString(), role, text: String(text || ""), ...extra };
     chat.messages.push(m);
     return m;
@@ -575,7 +593,7 @@ class ChatTrade {
     const s = this.settings();
     const clock = this.clock();
     const mode = this.mode();
-    let trading = { enabled: false, connected: false };
+    /** @type {{ enabled: boolean, connected: boolean, streaming?: boolean }} */ let trading = { enabled: false, connected: false };
     try {
       const t = this.trading.status();
       trading = { enabled: t.enabled, connected: t.connected, streaming: t.streaming };
@@ -648,11 +666,11 @@ class ChatTrade {
       }
 
       const s = this.settings();
-      const facts = { clock: this.clock(), mode, locked: this._locked(), defaults: { entryType: s.entryType, exitType: s.exitType }, aliases: this._st.aliases.filter((/** @type {number} */ a) => a.kind === "stock"), sizes: this._st.aliases.filter((/** @type {number} */ a) => a.kind === "size"), context: (Array.isArray(context) ? context : []).map((x) => String(x || "").toUpperCase().replace(/[^A-Z0-9&_.-]/g, "").slice(0, 24)).filter(Boolean).slice(0, 5) };
-      /** @type {(FinishCard | CardCard)[]} */ const cards = [];
+      const facts = { clock: this.clock(), mode, locked: this._locked(), defaults: { entryType: s.entryType, exitType: s.exitType }, aliases: this._st.aliases.filter((/** @type {Alias} */ a) => a.kind === "stock"), sizes: this._st.aliases.filter((/** @type {Alias} */ a) => a.kind === "size"), context: (Array.isArray(context) ? context : []).map((x) => String(x || "").toUpperCase().replace(/[^A-Z0-9&_.-]/g, "").slice(0, 24)).filter(Boolean).slice(0, 5) };
+      /** @type {Card[]} */ const cards = [];
       const handlers = {
-        read: (/** @type {string} */ name, /** @type {{ symbol?: string, which?: string }} */ input) => this._read(name, input, mode),
-        link: (/** @type {{ screen: string, symbol: string }} */ input) => C.screenLink(input),
+        read: (/** @type {string} */ name, /** @type {Input} */ input) => this._read(name, input, mode),
+        link: (/** @type {Input} */ input) => C.screenLink(input),
         write: async (/** @type {string} */ name, /** @type {Input} */ input) => {
           const res = await this._prepare(name, input, mode);
           if (res.type === "card") {
@@ -667,7 +685,7 @@ class ChatTrade {
       };
       let out;
       try {
-        out = await runTurn({ client, chat, message: words, facts, handlers, opts: { effort: s.effort, roundMs: s.modelTimeoutSec * 1000, totalMs: Math.max(60000, s.modelTimeoutSec * 3000), log: (/** @type {Shape4} */ e) => this._audit(`turn:${e.kind}`, { chatId: chat.id, ...e }, by) } });
+        out = await runTurn({ client, chat, message: words, facts, handlers, opts: { effort: s.effort, roundMs: s.modelTimeoutSec * 1000, totalMs: Math.max(60000, s.modelTimeoutSec * 3000), log: (/** @type {any} */ e) => this._audit(`turn:${e.kind}`, { chatId: chat.id, ...e }, by) } });
         this._health.lastOk = this.now();
         this._health.fails = [];
       } catch (err) {
@@ -727,7 +745,7 @@ class ChatTrade {
    * asked, so it works at once, and also when the model is down. The same checks make the same card, and nothing is sent before
    * the owner's Confirm on it.
    */
-  async _pressed(/** @type {NewChatOut} */ chat, /** @type {{ tool: string, input: Input2, words: string }} */ { tool, input, words }, /** @type {string} */ mode, /** @type {string} */ by) {
+  async _pressed(/** @type {Chat} */ chat, /** @type {{ tool: string, input: Input2, words: string }} */ { tool, input, words }, /** @type {string} */ mode, /** @type {string} */ by) {
     const res = await this._prepare(tool, clone(input), mode);
     let reply;
     if (res.type === "card") {
@@ -735,7 +753,7 @@ class ChatTrade {
       this._saveCard(res.card);
       reply = this._say(chat, "assistant", "", { cards: [res.card.id], simulated: mode !== "live" });
     } else reply = this._say(chat, "assistant", res.text, { ...(res.type === "question" ? { question: { about: res.about, text: res.text, options: res.options, from: "server" } } : {}), simulated: mode !== "live" });
-    this._audit("button_reply", { chatId: chat.id, result: res.type, code: res.code || "", text: res.text || res.card.title, cardId: res.card ? res.card.id : "" }, by);
+    this._audit("button_reply", { chatId: chat.id, result: res.type, code: res.code || "", text: res.text || (res.card ? res.card.title : ""), cardId: res.card ? res.card.id : "" }, by);
     this._saveChat(chat);
     this.publish();
     return { chat: this.chatView(chat), reply: { ...clone(reply), cards: res.type === "card" ? [this.cardView(res.card)] : [] } };
@@ -743,16 +761,16 @@ class ChatTrade {
 
   /* ================================================================================================ the read tools */
 
-  /** @returns {Promise<ReadResult>} */
-  async _read(/** @type {string} */ name, /** @type {{ symbol?: string, which?: string }} */ input, /** @type {string} */ mode) {
+  /** What the model reads. @returns {Promise<Record<string, unknown>>} */
+  async _read(/** @type {string} */ name, /** @type {Input} */ input, /** @type {string} */ mode) {
     const book = this._book(mode);
     const sim = mode !== "live" ? { simulated: true } : {};
     if (name === "search_instrument") {
-      const r = await this.master.search(input.query, { aliases: this._st.aliases.filter((/** @type {number} */ a) => a.kind === "stock") });
+      const r = await this.master.search(String(input.query || ""), { aliases: this._st.aliases.filter((/** @type {Alias} */ a) => a.kind === "stock") });
       return { ...sim, matches: r.matches, notTradableHere: r.notTradable, intradayList: r.mis ? `Zerodha's list of ${r.mis.day}${r.mis.stale ? " (today's could not be read)" : ""}` : "not available: no new intraday position can be opened" };
     }
     if (name === "get_quote") {
-      const r = await this.master.resolve(input.symbol);
+      const r = await this.master.resolve(String(input.symbol || ""));
       const sym = r.entry ? r.entry.s : String(input.symbol || "").toUpperCase();
       if (!r.entry) return { error: r.message, nearest: (r.candidates || []).map((c) => c.symbol) };
       const q = await this._quote(sym);
@@ -782,7 +800,7 @@ class ChatTrade {
     }
     if (name === "get_protection") return this._protection(mode);
     if (name === "get_levels") {
-      const r = await this.master.resolve(input.symbol);
+      const r = await this.master.resolve(String(input.symbol || ""));
       if (!r.entry) return { error: r.message, nearest: (r.candidates || []).map((c) => c.symbol) };
       const desk = this.ai && this.ai.tradeai ? this.ai.tradeai.desk : null;
       if (!desk || typeof desk.levels !== "function") return { symbol: r.entry.s, error: "The desk's level map is not available just now." };
@@ -800,7 +818,7 @@ class ChatTrade {
 
   /** 11 Dec 2026: how the open positions are protected, and how the switches stand (the get_protection tool). */
   async _protection(/** @type {string} */ mode) {
-    let t = { enabled: false, connected: false };
+    /** @type {Partial<ReturnType<TradingService["status"]>>} */ let t = { enabled: false, connected: false };
     try {
       t = this.trading.status();
     } catch (_) {
@@ -835,7 +853,7 @@ class ChatTrade {
         const stops = pend.filter((o) => o.symbol === p.symbol && o.side === closing && (o.type === "SL" || o.type === "SL-M"));
         const covered = Math.min(qty, stops.reduce((a, o) => a + Math.max(0, Number(o.quantity) - Number(o.filled || 0)), 0));
         const tr = g ? (g.positions || []).find((x) => x.symbol === p.symbol && x.exchange === V.EXCHANGE) : null;
-        const byGuardian = Boolean(tr && g.mode === "live" && tr.protected);
+        const byGuardian = Boolean(tr && g && g.mode === "live" && tr.protected);
         out.positions.push({
           symbol: p.symbol,
           side: p.quantity > 0 ? "long" : "short",
@@ -858,10 +876,10 @@ class ChatTrade {
 
   /* ================================================================================================ the desk's controls (11 Dec 2026) */
 
-  /** What a control is checked against, read now. */
+  /** What a control is checked against, read now. @returns {Promise<ControlFacts>} */
   async _controlFacts(/** @type {string} */ name, /** @type {Input} */ input, /** @type {string} */ mode) {
     const s = this.settings();
-    const f = { now: this.now(), settings: s, clock: this.clock(), mode };
+    /** @type {ControlFacts} */ const f = { now: this.now(), settings: s, clock: this.clock(), mode };
     try {
       f.trading = this.trading.status();
     } catch (_) {
@@ -890,10 +908,10 @@ class ChatTrade {
       f.resolved = await this.master.resolve(sym);
       if (name === "set_price_alert" && f.resolved.entry) f.quote = await this._quote(f.resolved.entry.s);
     }
-    if (name === "set_trailing_stop" && f.guardian) {
-      const rg = this.riskGuardian;
+    const rg = this.riskGuardian;
+    if (name === "set_trailing_stop" && f.guardian && rg) {
       const rs = rg.settings();
-      const symbols = f.resolved && f.resolved.entry ? [f.resolved.entry.s] : (f.guardian.positions || []).map((p) => p.symbol);
+      const symbols = f.resolved && f.resolved.entry ? [f.resolved.entry.s] : (f.guardian.positions || []).map((/** @type {{ symbol: string }} */ p) => p.symbol);
       f.baseMult = {};
       f.ownMult = {};
       for (const x of symbols) {
@@ -910,11 +928,11 @@ class ChatTrade {
     }
     if (name === "set_price_alert") {
       try {
-        f.alerts = this.market.alerts();
+        const a = /** @type {any} */ (this.market.alerts());
+        f.alerts = Array.isArray(a) ? a : (a && a.alerts) || [];
       } catch (_) {
         f.alerts = [];
       }
-      if (!Array.isArray(f.alerts)) f.alerts = (f.alerts && f.alerts.alerts) || [];
     }
     if (name === "change_watchlist") {
       f.watchlist = this.market.watchlist();
@@ -922,7 +940,7 @@ class ChatTrade {
       try {
         const l = typeof this.market.lists === "function" ? this.market.lists() : null;
         const act = l && l.lists ? l.lists.find((/** @type {ListsList} */ x) => x.id === l.active) : null;
-        f.watchlistName = act && l.lists.length > 1 ? act.name : "";
+        f.watchlistName = act && l && l.lists.length > 1 ? act.name : "";
       } catch (_) {
         f.watchlistName = "";
       }
@@ -932,7 +950,7 @@ class ChatTrade {
       f.marketOpen = Boolean(f.clock.exitsOpen);
       try {
         const st = f.trading.connected ? await this.trading.disciplineStatus() : null;
-        f.capital = st && Number.isFinite(st.base) && st.base > 0 ? st.base : null;
+        f.capital = st && Number.isFinite(st.base) && Number(st.base) > 0 ? st.base : null;
       } catch (_) {
         f.capital = null;
       }
@@ -940,6 +958,7 @@ class ChatTrade {
     return f;
   }
 
+  /** @returns {Promise<Prepared>} */
   async _prepareControl(/** @type {string} */ name, /** @type {Input} */ input, /** @type {string} */ mode) {
     let f;
     try {
@@ -955,10 +974,10 @@ class ChatTrade {
 
   /**
    * The rest of a press on a control card, in the account's queue: checked again on fresh facts, then the desk's own function.
-   * @returns {Promise<{ card: CardViewOut | CloneOut, refused?: string, replaced?: undefined }>}
+   * @returns {Promise<{ card: CardSeen, refused?: string, replaced?: CardSeen }>}
    */
   async _confirmControl(/** @type {CardCard} */ card, /** @type {string} */ by) {
-    const chat = this._chats.get(card.chatId);
+    const chat = this._chats.get(String(card.chatId || ""));
     const fail = (/** @type {string} */ text, /** @type {string} */ code) => {
       card.status = "failed";
       card.failure = text;
@@ -972,7 +991,7 @@ class ChatTrade {
       return { card: this.cardView(card), refused: text };
     };
     const call = (card.calls || [])[0];
-    let fresh;
+    /** @type {Prepared} */ let fresh;
     try {
       fresh = call ? await this._prepareControl(call.name, call.input, this.mode()) : { type: "refusal", code: "no_call", text: "The card has nothing to check again." };
     } catch (err) {
@@ -1001,7 +1020,7 @@ class ChatTrade {
     this._audit("confirm", { cardId: card.id, title: card.title, control: card.control }, by);
     let said;
     try {
-      said = await this._doControl(card.control, by);
+      said = await this._doControl(card.control || { type: "" }, by);
     } catch (err) {
       return fail(err && err.message ? err.message : String(err), (err && err.code) || "failed");
     }
@@ -1041,12 +1060,13 @@ class ChatTrade {
       return `${names.join(", ")}: the Risk Guardian now trails ${c.tightness === "standard" ? "at its own distance" : c.tightness}${mode === "paper" ? " (it is in PAPER: recorded, nothing rests at Zerodha)" : ""}. It takes effect from its next look.`;
     }
     if (c.type === "alert") {
-      await this.market.addAlert({ symbol: c.symbol, price: c.price, dir: c.dir }, who);
+      await this.market.addAlert({ symbol: String(c.symbol), price: Number(c.price), dir: String(c.dir) }, who);
       return `Alert set: you are told when ${c.symbol} is ${c.dir === "above" ? "at or above" : "at or below"} ₹${Number(c.price).toLocaleString("en-IN", { maximumFractionDigits: 2 })}.`;
     }
     if (c.type === "watchlist") {
       const list = this.market.watchlist();
-      const next = c.action === "add" ? (list.includes(c.symbol) ? list : [...list, c.symbol]) : list.filter((/** @type {string} */ x) => x !== c.symbol);
+      const symbol = String(c.symbol);
+      const next = c.action === "add" ? (list.includes(symbol) ? list : [...list, symbol]) : list.filter((/** @type {string} */ x) => x !== symbol);
       this.market.setWatchlist(next);
       return c.action === "add" ? `${c.symbol} is on your watchlist.` : `${c.symbol} is off your watchlist.`;
     }
@@ -1059,6 +1079,7 @@ class ChatTrade {
 
   /* ================================================================================================ preparing a card */
 
+  /** @returns {Promise<Prepared>} */
   async _prepare(/** @type {string} */ name, /** @type {Input} */ input, /** @type {string} */ mode) {
     if (CONTROL_TOOLS.includes(name)) return this._prepareControl(name, input, mode);
     const book = this._book(mode);
@@ -1088,13 +1109,13 @@ class ChatTrade {
     const counted = unsure.length && (name === "place_order" || name === "modify_order");
     // rgUnmanaged: the Guardian is not Live, so an RG order at Zerodha is nobody's: a square-off card cancels it first, and one
     // such order may be cancelled from chat on its own card (validate.js)
-    const f = { positions, orders: counted ? [...orders, ...unsure.map((/** @type {Shape7} */ u) => u.order)] : orders, clock, settings: s, mode, rgLive, rgUnmanaged: !rgLive, usualValue: this._usual(), now: this.now() };
+    /** @type {CheckFacts} */ const f = { positions, orders: counted ? [...orders, ...unsure.map((/** @type {Shape7} */ u) => u.order)] : orders, clock, settings: s, mode, rgLive, rgUnmanaged: !rgLive, usualValue: this._usual(), now: this.now() };
     if (symbol) {
       f.resolved = await this.master.resolve(symbol);
       f.quote = await this._quote(f.resolved.entry ? f.resolved.entry.s : String(symbol).toUpperCase());
     }
     if (name === "square_off" && input.order_type === "LIMIT") f.entries = (await this.master.entries()).map;
-    let res;
+    /** @type {Prepared} */ let res;
     if (name === "place_order") res = V.preparePlace(input, f);
     else if (name === "modify_order") res = V.prepareModify(input, f);
     else if (name === "cancel_orders") res = V.prepareCancel(input, f);
@@ -1134,10 +1155,11 @@ class ChatTrade {
   }
 
   /** Margin, the desk's limits and the Risk Guardian, for every leg that opens a position. Adds checks; may refuse. */
-  async _money(/** @type {FinishOut} */ res, /** @type {string} */ mode, /** @type {LiveBookOut} */ book) {
+  /** @returns {Promise<Prepared>} */
+  async _money(/** @type {import("../types/chat").CardAnswer} */ res, /** @type {string} */ mode, /** @type {LiveBookOut} */ book) {
     const card = res.card;
     const s = this.settings();
-    const refuse = (/** @type {string} */ code, /** @type {string} */ text) => ({ type: "refusal", code, text });
+    /** @returns {Prepared} */ const refuse = (/** @type {string} */ code, /** @type {string} */ text) => ({ type: "refusal", code, text });
     for (const leg of card.legs) {
       if (leg.action !== "place" || !OPENING.has(leg.role)) {
         if (leg.action === "exit" || leg.action === "place") card.checks.push({ name: "Exit", ok: true, text: "Closes or reduces an open position: no new margin needed." });
@@ -1152,12 +1174,12 @@ class ChatTrade {
         } catch (err) {
           return refuse((err && err.code) || "preview_failed", `The order could not be checked with Zerodha: ${err && err.message ? err.message : err}`);
         }
-        const failing = (pv.checks || []).filter((/** @type {{ id: string, ok: boolean, text: string }} */ c) => !c.ok && c.id !== "switch");
-        if (failing.length) return refuse("checks", failing.map((/** @type {{ id: string, ok: boolean, text: string }} */ c) => c.text).join(" "));
+        const failing = (pv.checks || []).filter((c) => !c.ok && c.id !== "switch");
+        if (failing.length) return refuse("checks", failing.map((c) => c.text).join(" "));
         if (pv.margin !== null && pv.margin !== undefined) {
           card.margin = { needed: pv.margin, available: pv.available, source: "Zerodha's margin calculator", charges: pv.charges ? pv.charges.total : null };
         } else {
-          const est = Math.round((leg.value / lev) * 100) / 100;
+          const est = Math.round((Number(leg.value) / lev) * 100) / 100;
           if (!Number.isFinite(est) || !(est > 0)) return refuse("no_price", "The margin for this order could not be worked out (no usable price). Nothing was prepared."); // 6 Dec 2026
           if (pv.available !== null && pv.available !== undefined && est > pv.available) return refuse("margin", `Not enough margin: about ${rs(est)} needed (value ÷ ${lev}x leverage), ${rs(pv.available)} available.`);
           card.margin = { needed: est, available: pv.available, source: `estimate: value ÷ ${lev}x intraday leverage (Zerodha's calculator did not answer)` };
@@ -1167,17 +1189,17 @@ class ChatTrade {
         card.checks.push({ name: "Desk limits", ok: true, text: "Inside your per-order limits and the risk guard." });
         card.advice = (pv.nudges || []).slice(0, 4);
       } else {
-        let avail = null;
+        /** @type {number | null} */ let avail = null;
         try {
-          avail = (await book.funds()).equity?.net;
+          avail = (await book.funds()).equity?.net ?? null;
         } catch (_) {
           avail = null;
         }
-        const need = Math.round((leg.value / lev) * 100) / 100;
+        const need = Math.round((Number(leg.value) / lev) * 100) / 100;
         if (!Number.isFinite(need) || !(need > 0)) return refuse("no_price", "The margin for this order could not be worked out (no usable price). Nothing was prepared."); // 6 Dec 2026
         if (avail !== null && need > avail) return refuse("margin", `Not enough simulated margin: about ${rs(need)} needed, ${rs(avail)} available in the paper account.`);
         card.margin = { needed: need, available: avail, source: `simulated: value ÷ ${lev}x intraday leverage` };
-        card.checks.push({ name: "Margin (simulated)", ok: true, text: `${rs(need)} needed of ${rs(avail)} available.` });
+        card.checks.push({ name: "Margin (simulated)", ok: true, text: avail === null ? `${rs(need)} needed.` : `${rs(need)} needed of ${rs(avail)} available.` });
       }
       if (this.riskGuardian && typeof this.riskGuardian.check === "function") {
         let rg = null;
@@ -1206,7 +1228,7 @@ class ChatTrade {
 
   /* ================================================================================================ the owner's press */
 
-  /** @returns {Promise<{ card: CloneOut, repeated: boolean } | Promise<unknown>>} */
+  /** @returns {Promise<{ card: CardSeen, repeated?: boolean, refused?: string, replaced?: CardSeen }>} */
   async confirm(/** @type {string} */ cardId, /** @type {{ ack?: boolean }} */ { ack = false } = {}, /** @type {string} */ by = "") {
     const card = this._cards.get(String(cardId || ""));
     if (!card || (card.by && by && card.by !== by)) throw new ChatTradeError("There is no such card.", "not_found", 404);
@@ -1241,7 +1263,7 @@ class ChatTrade {
 
   /**
    * The rest of a press, in the account's queue: everything that may have changed while it waited is checked again.
-   * @returns {Promise<{ card: CloneOut, refused?: string, replaced?: CloneOut }>}
+   * @returns {Promise<{ card: CardSeen, refused?: string, replaced?: CardSeen }>}
    */
   async _confirmQueued(/** @type {FinishCard} */ card, /** @type {string} */ mode, /** @type {string} */ by) {
     if (card.status !== "checking") throw new ChatTradeError(`This card is ${card.status}; nothing was sent.`, "not_waiting", 409);
@@ -1265,7 +1287,7 @@ class ChatTrade {
       this.publish();
       throw new ChatTradeError("Chat ordering is locked by the kill switch until the next session. Nothing was sent.", "locked", 423);
     }
-    /** @type {FinishOut | undefined} */ let fresh;
+    /** @type {Prepared} */ let fresh;
     try {
       const call = (card.calls || [])[0];
       fresh = call ? await this._prepare(call.name, call.input, mode) : { type: "refusal", code: "no_call", text: "The card has nothing to check again." };
@@ -1273,7 +1295,7 @@ class ChatTrade {
       card.status = "waiting";
       throw err;
     }
-    const chat = this._chats.get(card.chatId);
+    const chat = this._chats.get(String(card.chatId || ""));
     if (fresh.type !== "card") {
       card.status = "failed";
       card.failure = fresh.text;
@@ -1303,7 +1325,7 @@ class ChatTrade {
     }
     const moved = card.legs.some((l, i) => {
       const n = fresh.card.legs[i];
-      return n && l.type === "MARKET" && l.last > 0 && n.last > 0 && Math.abs(n.last - l.last) / l.last > 0.01;
+      return n && l.type === "MARKET" && Number(l.last) > 0 && Number(n.last) > 0 && Math.abs(Number(n.last) - Number(l.last)) / Number(l.last) > 0.01;
     });
     if (V.essence(fresh.card) !== V.essence(card) || moved) {
       card.status = "replaced";
@@ -1363,8 +1385,8 @@ class ChatTrade {
         this._saveCard(card);
         try {
           let r;
-          if (leg.action === "cancel") r = await book.cancel(leg, card, ref, by);
-          else if (leg.action === "modify") r = await book.modify(leg, card, ref, by);
+          if (leg.action === "cancel") r = await book.cancel(/** @type {import("../types/chat").ModifyLeg} */ (leg), card, ref, by);
+          else if (leg.action === "modify") r = await book.modify(/** @type {import("../types/chat").ModifyLeg} */ (leg), card, ref, by);
           else if (leg.action === "exit" && leg.type !== "SL" && leg.type !== "SL-M") r = await this._exitHeld(book, leg, card, ref, by);
           else r = await book.place(leg, card, ref, by, { reduceOnly: leg.action === "exit" }); // a stop-type exit only while it still closes
           leg.ok = true;
@@ -1415,7 +1437,7 @@ class ChatTrade {
     card.sentAt = new Date(this.now()).toISOString();
     this._saveCard(card);
     this._audit("sent", { cardId: card.id, status: card.status, uncertain: card.uncertain, legs: card.legs.map((l) => ({ n: l.n, action: l.action, symbol: l.symbol, ok: l.ok, uncertain: Boolean(l.uncertain), orderId: l.orderId || "", error: l.error || "" })) }, by);
-    const chat = this._chats.get(card.chatId);
+    const chat = this._chats.get(String(card.chatId || ""));
     if (chat) {
       const failed = card.legs.filter((l) => !l.ok && !l.uncertain);
       const unsure = card.legs.filter((l) => l.uncertain);
@@ -1444,7 +1466,7 @@ class ChatTrade {
   async _withdrawn(/** @type {FinishCard} */ card, /** @type {FinishCardLeg} */ leg, /** @type {LiveBookOut} */ book) {
     const exit = card.legs.find((l) => l.action === "exit" && l.symbol === leg.symbol);
     const list = await book.orders().catch(() => []);
-    const o = list.find((/** @type {CopyRow} */ x) => String(x.id) === String(leg.orderId));
+    const o = list.find((/** @type {Waiting} */ x) => String(x.id) === String(leg.orderId));
     // the exit was refused, and the trading service put the stop back as a new order
     const back = exit && exit.ok !== true ? V.pendingMis(list).find((x) => x.symbol === leg.symbol && x.side === leg.side && /^SL/.test(String(x.type))) : null;
     if (o && back && String(o.status) === "CANCELLED") {
@@ -1486,7 +1508,7 @@ class ChatTrade {
   }
 
   /** An order of this card in the book, matched by the card's tag, the stock, the side and the quantity, not yet claimed by a leg. */
-  _tagMatch(/** @type {CopyRow[]} */ orders, /** @type {FinishCard} */ card, /** @type {FinishCardLeg} */ want) {
+  _tagMatch(/** @type {Waiting[]} */ orders, /** @type {FinishCard} */ card, /** @type {Want} */ want) {
     const known = new Set(card.legs.flatMap((l) => [l.orderId, ...stopsOf(l).map((s) => s.orderId)]).filter(Boolean));
     return (
       (orders || []).find(
@@ -1506,7 +1528,7 @@ class ChatTrade {
    * An answer lost on the way: the order is looked for in the book by its tag. 6 Dec 2026 (the in-depth review): Zerodha's
    * book can lag a moment behind a write, so it is read several times (`waits`, milliseconds after the failure), not once.
    */
-  async _findByTag(/** @type {LiveBookOut} */ book, /** @type {FinishCard} */ card, /** @type {FinishCardLeg} */ want, /** @type {{ waits?: number[] }} */ { waits = [0] } = {}) {
+  async _findByTag(/** @type {LiveBookOut} */ book, /** @type {FinishCard} */ card, /** @type {Want} */ want, /** @type {{ waits?: number[] }} */ { waits = [0] } = {}) {
     const started = Date.now();
     for (const w of waits) {
       const delay = w - (Date.now() - started);
@@ -1527,7 +1549,7 @@ class ChatTrade {
   }
 
   /** A leg whose answer was lost, found in the book: it was sent after all. */
-  _foundLater(/** @type {FinishCard | CloneOut} */ card, /** @type {FinishCardLeg | CloneLeg} */ leg, /** @type {CopyRow} */ o, /** @type {string} */ why) {
+  _foundLater(/** @type {Card} */ card, /** @type {Leg} */ leg, /** @type {Waiting} */ o, /** @type {string} */ why) {
     leg.ok = true;
     leg.uncertain = false;
     delete leg.trying;
@@ -1538,10 +1560,10 @@ class ChatTrade {
     delete leg.error;
     this._track(leg, card);
     card.status = this._statusOf(card);
-    card.uncertain = card.legs.some((/** @type {FinishCardLeg | CloneLeg} */ l) => l.uncertain);
+    card.uncertain = card.legs.some((/** @type {Leg} */ l) => l.uncertain);
     this._saveCard(card);
     this._audit("recovered", { cardId: card.id, n: leg.n, orderId: leg.orderId, status: o.status, how: why }, "");
-    const chat = this._chats.get(card.chatId);
+    const chat = this._chats.get(String(card.chatId || ""));
     if (chat) {
       this._say(chat, "server", `${card.simulated ? "SIMULATED: " : ""}Found at ${card.simulated ? "the paper book" : "Zerodha"} by its tag: ${leg.roleText || leg.side} ${leg.quantity} ${leg.symbol} WAS sent (order ${leg.orderId}, ${o.status}). Do not send it again.`, { cardId: card.id, simulated: card.simulated });
       this._saveChat(chat);
@@ -1550,7 +1572,7 @@ class ChatTrade {
   }
 
   /** Legs still UNCERTAIN, looked for in a book just read (no request of its own). */
-  _matchUncertain(/** @type {CopyRow[]} */ orders, /** @type {string} */ mode) {
+  _matchUncertain(/** @type {Waiting[]} */ orders, /** @type {string} */ mode) {
     for (const card of this._cards.values()) {
       if (Boolean(card.simulated) !== (mode !== "live") || this._executing.has(card.id)) continue;
       for (const leg of card.legs || []) {
@@ -1575,7 +1597,7 @@ class ChatTrade {
         const since = Date.parse(leg.uncertainSince || card.sentAt || card.createdAt || "");
         if (!(now - since < UNCERTAIN_MS)) continue;
         const stopType = leg.type === "SL" || leg.type === "SL-M";
-        out.push({ card, leg, order: { id: `uncertain-${card.id}-${leg.n}`, status: stopType ? "TRIGGER PENDING" : "OPEN", exchange: V.EXCHANGE, product: V.PRODUCT, variety: leg.variety || "regular", symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, filled: 0, pending: leg.quantity, price: leg.price, trigger: leg.trigger, tag: card.tag, uncertain: true } });
+        out.push({ card, leg, order: { id: `uncertain-${card.id}-${leg.n}`, status: stopType ? "TRIGGER PENDING" : "OPEN", exchange: V.EXCHANGE, product: V.PRODUCT, variety: leg.variety || "regular", symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, filled: 0, pending: leg.quantity, price: leg.price, trigger: leg.trigger, tag: String(card.tag || ""), uncertain: true } });
       }
     }
     return out;
@@ -1607,7 +1629,7 @@ class ChatTrade {
       this._recoveredOnce = true;
       const look = force || first || this.now() - this._lastOpenLook >= OPEN_LOOK_MS;
       const cards = [...this._cards.values()].filter((c) => !this._executing.has(c.id) && this._dayOf(c.confirmedAt || c.createdAt) === today);
-      /** @type {Map<string, CopyRow[]>} */ const books = new Map();
+      /** @type {Map<string, Waiting[] | null>} */ const books = new Map();
       const ordersOf = async (/** @type {string} */ mode) => {
         if (!books.has(mode)) {
           try {
@@ -1635,7 +1657,7 @@ class ChatTrade {
           continue;
         }
         const halfSent = card.status === "sending";
-        const unsure = (card.legs || []).filter((/** @type {CloneLeg | FinishCardLeg} */ l) => l.uncertain || stopsOf(l).some((s) => s.uncertain));
+        const unsure = (card.legs || []).filter((/** @type {Leg} */ l) => l.uncertain || stopsOf(l).some((s) => s.uncertain));
         if (!halfSent && !unsure.length) continue;
         const orders = await ordersOf(mode);
         if (!orders) continue;
@@ -1711,12 +1733,12 @@ class ChatTrade {
         }
         const was = card.status;
         if (halfSent || was === "failed" || was === "partly") card.status = this._statusOf(card);
-        card.uncertain = card.legs.some((/** @type {FinishCardLeg | CloneLeg} */ l) => l.uncertain);
+        card.uncertain = card.legs.some((/** @type {Leg} */ l) => l.uncertain);
         if (halfSent && !card.sentAt) card.sentAt = new Date(this.now()).toISOString();
         this._saveCard(card);
         if (notes.length || was !== card.status) {
           this._audit("recovered", { cardId: card.id, was, status: card.status, notes }, "");
-          const chat = this._chats.get(card.chatId);
+          const chat = this._chats.get(String(card.chatId || ""));
           if (chat && notes.length) {
             this._say(chat, "server", `${card.simulated ? "SIMULATED: " : ""}${halfSent ? "After a restart, " : ""}${card.title}: ${notes.join("; ")}.`, { cardId: card.id, simulated: card.simulated });
             this._saveChat(chat);
@@ -1728,7 +1750,7 @@ class ChatTrade {
       for (const card of cards) {
         if (!card.confirmedAt) continue;
         const mode = card.simulated ? "paper" : "live";
-        const working = (card.legs || []).some((/** @type {CloneLeg | FinishCardLeg} */ l) => (l.orderId && l.ok && !TERMINAL.has(String(l.status)) && l.action !== "cancel" && l.action !== "modify") || stopsOf(l).some((s) => s.orderId && !TERMINAL.has(String(s.status))));
+        const working = (card.legs || []).some((/** @type {Leg} */ l) => (l.orderId && l.ok && !TERMINAL.has(String(l.status)) && l.action !== "cancel" && l.action !== "modify") || stopsOf(l).some((s) => s.orderId && !TERMINAL.has(String(s.status))));
         if (look && working) {
           const orders = await ordersOf(mode);
           if (orders) {
@@ -1808,10 +1830,10 @@ class ChatTrade {
     if (!card) return null;
     const book = this._book(card.simulated ? "paper" : "live");
     const orders = await book.orders();
-    const byId = new Map(orders.map((/** @type {CopyRow | ShapeOut} */ o) => [o.id, o]));
+    const byId = new Map(orders.map((/** @type {Waiting} */ o) => [o.id, o]));
     for (const leg of card.legs) {
-      for (const id of [leg.orderId, ...stopsOf(leg).map((s) => s.orderId)].filter(Boolean)) {
-        const o = byId.get(id);
+      for (const id of [leg.orderId, ...stopsOf(leg).map((s) => s.orderId)]) {
+        const o = id ? byId.get(id) : null;
         if (o) this._onUpdate({ id: o.id, status: o.status, filled: o.filled, quantity: o.quantity, average: o.average, message: o.message, symbol: o.symbol, side: o.side }, card.simulated ? "paper" : "live");
       }
     }
@@ -1826,7 +1848,7 @@ class ChatTrade {
     for (const { cardId, n } of hits) {
       const card = this._cards.get(cardId);
       if (!card || Boolean(card.simulated) !== (source === "paper")) continue;
-      const leg = card.legs.find((/** @type {FinishCardLeg | CloneLeg} */ l) => l.n === n);
+      const leg = card.legs.find((/** @type {Leg} */ l) => l.n === n);
       if (!leg) continue;
       const isStop = stopsOf(leg).find((s) => s.orderId === String(u.id)) || null;
       const target = isStop || leg;
@@ -1854,11 +1876,11 @@ class ChatTrade {
       if (before === target.status) continue;
       this._saveCard(card);
       this._audit("update", { cardId, n, stop: Boolean(isStop), orderId: u.id, status: target.status, filled: target.filled || 0, average: target.average || 0, message: target.message || "" }, "");
-      const chat = this._chats.get(card.chatId);
+      const chat = this._chats.get(String(card.chatId || ""));
       const sim = card.simulated ? "SIMULATED: " : "";
       if (chat && (leg.action === "place" || leg.action === "exit" || isStop) && TERMINAL.has(String(u.status))) {
-        const what = isStop ? `stop-loss for ${leg.stop.more ? `${target.quantity} ` : ""}${leg.symbol}` : `${leg.side} ${leg.quantity} ${leg.symbol}`;
-        const text = u.status === "COMPLETE" ? `${sim}${what}: filled at ${rs(target.average)}.` : u.status === "REJECTED" ? `${sim}${what}: rejected by ${card.simulated ? "the paper book" : "Zerodha"}${target.message ? `: ${String(target.message).replace(/\.$/, "")}` : ""}.${isStop ? " The position has no stop: close it or place one now." : ""}` : `${sim}${what}: cancelled${target.filled ? ` after ${target.filled} filled` : ""}.`;
+        const what = isStop ? `stop-loss for ${leg.stop && leg.stop.more ? `${target.quantity} ` : ""}${leg.symbol}` : `${leg.side} ${leg.quantity} ${leg.symbol}`;
+        const text = u.status === "COMPLETE" ? `${sim}${what}: filled at ${rs(Number(target.average))}.` : u.status === "REJECTED" ? `${sim}${what}: rejected by ${card.simulated ? "the paper book" : "Zerodha"}${target.message ? `: ${String(target.message).replace(/\.$/, "")}` : ""}.${isStop ? " The position has no stop: close it or place one now." : ""}` : `${sim}${what}: cancelled${target.filled ? ` after ${target.filled} filled` : ""}.`;
         this._say(chat, "server", text, { cardId, simulated: card.simulated });
         this._saveChat(chat);
       }
@@ -1878,7 +1900,7 @@ class ChatTrade {
    * switch or today's square-off here, not when the Risk Guardian (Live) keeps its own, not for a position already closed, and
    * never larger than what is held. Zerodha is asked to send it only if it still closes (reduceOnly).
    */
-  async _placeStop(/** @type {FinishCard | CloneOut} */ card, /** @type {FinishCardLeg | CloneLeg} */ leg, /** @type {number} */ qty) {
+  async _placeStop(/** @type {Card} */ card, /** @type {Leg} */ leg, /** @type {number} */ qty) {
     const key = `${card.id}-${leg.n}`;
     if (this._stopBusy.has(key)) return; // the one being placed takes the shares that fill meanwhile, below
     this._stopBusy.add(key);
@@ -1896,7 +1918,7 @@ class ChatTrade {
   }
 
   /** Is a stop from chat still to be placed for shares of this entry that have filled? One that failed or was left out is not tried again by itself. */
-  _stopOwed(/** @type {FinishCardLeg | CloneLeg} */ leg, /** @type {FinishCard | CloneOut} */ card) {
+  _stopOwed(/** @type {Leg} */ leg, /** @type {Card} */ card) {
     if (!leg.stop || leg.stop.by !== "chat") return false;
     if (card.shot) return !leg.stop.orderId && !leg.stop.error && !leg.stop.skipped && !leg.stop.uncertain; // the sniper keeps one stop, and moves it itself
     if (stopsOf(leg).some(noMoreStops)) return false;
@@ -1909,17 +1931,18 @@ class ChatTrade {
     const upto = qty; // all that has filled; this order is for the shares the earlier ones did not cover
     const done = stopsFor(leg);
     if (!(upto > done)) return;
-    const st = leg.stop.orderId || leg.stop.error ? { trigger: leg.stop.trigger, by: "chat" } : leg.stop;
+    const first = leg.stop;
+    /** @type {Stop} */ const st = leg.stop.orderId || leg.stop.error ? { trigger: leg.stop.trigger, by: "chat" } : leg.stop;
     delete st.skipped;
     qty = upto - done;
     // what became of this part is on the card before anything is said about it
     const keep = () => {
-      leg.stop.for = upto;
-      if (st !== leg.stop && !(leg.stop.more || []).includes(st)) leg.stop.more = [...(leg.stop.more || []), st];
+      first.for = upto;
+      if (st !== first && !(first.more || []).includes(st)) first.more = [...(first.more || []), st];
     };
     const mode = card.simulated ? "paper" : "live";
     const short = leg.role === "short" || leg.role === "add_short";
-    const chat = this._chats.get(card.chatId);
+    const chat = this._chats.get(String(card.chatId || ""));
     const say = (/** @type {string} */ text) => {
       if (chat) {
         this._say(chat, "server", `${card.simulated ? "SIMULATED: " : ""}${text}`, { cardId: card.id, simulated: card.simulated });
@@ -2058,7 +2081,7 @@ class ChatTrade {
    * No model is involved. The change is kept as a candidate example of what the words meant.
    * @returns {Promise<EditResult>}
    */
-  async edit(/** @type {string} */ cardId, /** @type {{ quantity?: number, stop?: string | number, again?: boolean }} */ changes = {}, /** @type {string} */ by = "") {
+  async edit(/** @type {string} */ cardId, /** @type {{ quantity?: string | number, stop?: string | number | null, price?: string | number | null, trigger?: string | number | null, type?: string, again?: boolean }} */ changes = {}, /** @type {string} */ by = "") {
     const card = this._cards.get(String(cardId || ""));
     if (!card || (card.by && by && card.by !== by)) throw new ChatTradeError("There is no such card.", "not_found", 404);
     // 1 Jan 2027: an expired card is made again from what was asked, with today's figures and the same checks: no words to type a second
@@ -2070,7 +2093,7 @@ class ChatTrade {
     const call = (card.calls || [])[0];
     if (!call || (!again && !["place_order", "modify_order"].includes(call.name))) throw new ChatTradeError("Only a single order or a change can be edited here. Cancel this card and type the instruction again.", "not_editable", 400);
     const input = clone(call.input);
-    const num = (/** @type {string | number} */ x) => (x === "" || x === null || x === undefined ? null : Number(x));
+    const num = (/** @type {string | number | null | undefined} */ x) => (x === "" || x === null || x === undefined ? null : Number(x));
     const type = changes.type ? String(changes.type).toUpperCase() : null;
     if (type && !["MARKET", "LIMIT", "SL", "SL-M"].includes(type)) throw new ChatTradeError("The order type must be MARKET, LIMIT, SL or SL-M.");
     if (again) {
@@ -2079,7 +2102,7 @@ class ChatTrade {
       if (changes.stop !== undefined) input.stop_loss_trigger = num(changes.stop) || null;
       if (changes.quantity !== undefined) {
         const q = num(changes.quantity);
-        if (!(Number.isInteger(q) && q >= 1)) throw new ChatTradeError("The quantity must be a whole number of shares.");
+        if (q === null || !(Number.isInteger(q) && q >= 1)) throw new ChatTradeError("The quantity must be a whole number of shares.");
         input.quantity_mode = "shares";
         input.quantity_value = q;
       }
@@ -2099,7 +2122,7 @@ class ChatTrade {
     // from it). The card is now held while the edit is checked: a press finds it busy, and an edit finds a pressed card busy.
     if (card.status !== was) throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409);
     card.status = "editing";
-    let res;
+    /** @type {Prepared} */ let res;
     try {
       res = await this._prepare(call.name, input, mode);
     } catch (err) {
@@ -2118,12 +2141,12 @@ class ChatTrade {
     Object.assign(res.card, { chatId: card.chatId, message: card.message, by: card.by, replaces: card.id });
     this._saveCard(card);
     this._saveCard(res.card);
-    const chat = this._chats.get(card.chatId);
+    const chat = this._chats.get(String(card.chatId || ""));
     if (chat) {
       this._say(chat, "server", again ? "Made again with the figures of now:" : "Edited card:", { cards: [res.card.id] });
       this._saveChat(chat);
     }
-    if (!again) this._candidate({ message: card.message, meant: res.card.title, source: "edited", was: card.title }, by);
+    if (!again) this._candidate({ message: card.message || "", meant: res.card.title, source: "edited", was: card.title }, by);
     this._audit("card_edited", { cardId: card.id, newCardId: res.card.id, changes }, by);
     this.publish();
     return { card: this.cardView(card), replaced: this.cardView(res.card) };
@@ -2137,7 +2160,7 @@ class ChatTrade {
     const ref = (/** @type {string} */ k) => `ctx${id8()}${k}`.slice(0, 40);
     /** @type {Map<string, Result>} */ const done = new Map(); // "cancel:id" / "exit:SYMBOL" / "read" → what became of it, the newest word last
     const note = (/** @type {string} */ key, /** @type {Result} */ x) => done.set(key, x);
-    const mine = (/** @type {CopyRow} */ o) => guardianToo || unmanagedGuardian || !V.RG_TAG.test(String(o.tag || ""));
+    const mine = (/** @type {Waiting} */ o) => guardianToo || unmanagedGuardian || !V.RG_TAG.test(String(o.tag || ""));
     // the Risk Guardian's orders: the kill switch takes them too; the square-off takes them only when the Guardian is not Live
     // (a stop it left behind is nobody's, and would fire after the exit and open a reverse position) — 6 Dec 2026
     //
@@ -2145,7 +2168,7 @@ class ChatTrade {
     // lost on the way: each used to end it there, with the position open. And a stop that protects an open position is no longer
     // cancelled first: the exit withdraws it, and puts it back if it could not go.
     /** @type {Set<string>} */ const tried = new Set();
-    const cancel = async (/** @type {CopyRow} */ o) => {
+    const cancel = async (/** @type {Waiting} */ o) => {
       tried.add(String(o.id));
       try {
         await t.cancel(o.variety || "regular", o.id, { clientRef: ref("c") }, by);
@@ -2162,9 +2185,9 @@ class ChatTrade {
       else done.delete("read");
       const pending = or.status === "fulfilled" ? V.pendingMis(or.value).filter(mine) : [];
       const open = pr.status === "fulfilled" ? V.misPositions(pr.value.net) : null;
-      if (!open) note("positions", { kind: "read", ok: false, error: pr.reason && pr.reason.message ? pr.reason.message : String(pr.reason) });
+      if (pr.status !== "fulfilled") note("positions", { kind: "read", ok: false, error: pr.reason && pr.reason.message ? pr.reason.message : String(pr.reason) });
       else done.delete("positions");
-      const guards = (/** @type {CopyRow} */ o) => /^SL/.test(String(o.type)) && String(o.status) === "TRIGGER PENDING" && (open || []).some((p) => p.symbol === o.symbol && o.side === (p.quantity > 0 ? "SELL" : "BUY"));
+      const guards = (/** @type {Waiting} */ o) => /^SL/.test(String(o.type)) && String(o.status) === "TRIGGER PENDING" && (open || []).some((p) => p.symbol === o.symbol && o.side === (p.quantity > 0 ? "SELL" : "BUY"));
       if (open) for (const o of pending.filter((x) => !guards(x))) await cancel(o);
       // an order cancelled a moment ago may have filled first: what is open is read again
       let net = open;
@@ -2224,7 +2247,7 @@ class ChatTrade {
       c.status = "cancelled";
       this._saveCard(c);
     }
-    /** @type {{ live: Result[], paper: unknown[] }} */ const res = { live: [], paper: [] };
+    /** @type {{ live: Result[], paper: Result[] }} */ const res = { live: [], paper: [] };
     let tradingOn = false;
     try {
       tradingOn = this.trading.status().enabled;
@@ -2400,7 +2423,7 @@ class ChatTrade {
   }
 
   /** "Remember this?" pressed: a saved name for a stock or a size. */
-  async remember(/** @type {{ kind: string, phrase: string, symbol: string, shares: unknown }} */ { kind, phrase, symbol, shares } = {}, /** @type {string} */ by = "") {
+  async remember(/** @type {{ kind: string, phrase: string, symbol: string, shares?: unknown }} */ { kind, phrase, symbol, shares } = { kind: "", phrase: "", symbol: "" }, /** @type {string} */ by = "") {
     const p = String(phrase || "").trim();
     if (p.length < 2 || p.length > 60) throw new ChatTradeError("The phrase must be 2 to 60 characters.");
     // 6 Dec 2026 (the in-depth review): a saved name travels inside the server's own block of every later message: one line of
@@ -2416,7 +2439,7 @@ class ChatTrade {
       if (!(Number.isInteger(n) && n >= 1 && n <= 100000)) throw new ChatTradeError("The size must be a whole number of shares.");
       item = { id: `a${id8()}`, kind, phrase: p, shares: n, at: new Date(this.now()).toISOString(), by };
     } else throw new ChatTradeError("Remember a stock name or a size.");
-    this._st.aliases = [...this._st.aliases.filter((/** @type {number} */ a) => a.phrase.toLowerCase() !== p.toLowerCase()), item].slice(-100);
+    this._st.aliases = [...this._st.aliases.filter((/** @type {Alias} */ a) => a.phrase.toLowerCase() !== p.toLowerCase()), item].slice(-100);
     this._save();
     this._audit("remember", { item }, by);
     this.publish();
@@ -2424,7 +2447,7 @@ class ChatTrade {
   }
 
   forgetAlias(/** @type {string} */ id, /** @type {string} */ by = "") {
-    this._st.aliases = this._st.aliases.filter((/** @type {number} */ a) => a.id !== String(id));
+    this._st.aliases = this._st.aliases.filter((/** @type {Alias} */ a) => a.id !== String(id));
     this._save();
     this._audit("alias_removed", { id }, by);
     this.publish();
@@ -2440,78 +2463,60 @@ module.exports = { ChatTrade, ChatTradeError, PANEL, QUICK_ACTIONS };
 /** @typedef {InstanceType<typeof import("../market/service").MarketService>} MarketService */
 /** @typedef {InstanceType<typeof import("../riskguardian/engine").RiskGuardian>} RiskGuardian */
 /** @typedef {InstanceType<typeof import("../trading/lease").TradingLease>} TradingLease */
-/** @typedef {InstanceType<typeof import("../trading/service").TradingError>} TradingError */
 /** @typedef {InstanceType<typeof import("../trading/service").TradingService>} TradingService */
-/** @typedef {import("../live").PublishOut} PublishOut */
 /** @typedef {import("../market/service").ListsList} ListsList */
-/** @typedef {import("../trading/readcache").CopyNetRow} CopyNetRow */
-/** @typedef {import("../trading/readcache").CopyRow} CopyRow */
 /** @typedef {import("../types/http").Log} Log */
-/** @typedef {import("./controls").CardCardControlSet} CardCardControlSet */
-/** @typedef {import("./controls").CardCardControl} CardCardControl */
-/** @typedef {import("./controls").CardCard} CardCard */
+/** @typedef {Record<string, number | null>} CardCardControlSet */
+/** @typedef {import("../types/chat").Control} CardCardControl */
+/** @typedef {import("../types/chat").Card} CardCard */
 /** @typedef {import("./controls").ScreenLinkOut} ScreenLinkOut */
-/** @typedef {import("./paper").Position} Position2 */
-/** @typedef {import("./paper").ShapeOut} ShapeOut */
-/** @typedef {import("./shots").AsModifyOut} AsModifyOut */
-/** @typedef {import("./tools").NullableOut} NullableOut */
-/** @typedef {import("./validate").FinishCardFlag} FinishCardFlag */
-/** @typedef {import("./validate").FinishCardLeg} FinishCardLeg */
-/** @typedef {import("./validate").FinishCard} FinishCard */
-/** @typedef {import("./validate").FinishOut} FinishOut */
-/** @typedef {NonNullable<NonNullable<Awaited<ReturnType<ChatTrade["_read"]>>>["open"]>[number]} ReadOpenRow */
-/** @typedef {NonNullable<ReturnType<ChatTrade["_newChat"]>>} NewChatOut */
-/** @typedef {NonNullable<ReturnType<typeof clone>>} CloneOut */
+/** @typedef {import("../types/chat").Flag} FinishCardFlag */
+/** @typedef {import("../types/chat").Leg} FinishCardLeg */
+/** @typedef {import("../types/chat").Card} FinishCard */
+/** @typedef {import("../types/chat").Card} CloneOut */
 /** @typedef {NonNullable<Awaited<ReturnType<ChatTrade["_controlFacts"]>>>} ControlFactsOut */
-/** @typedef {{ name?: string, input?: Input, id?: string, title?: string, confirm?: string, n?: number, action?: string, exchange?: string, product?: string, symbol: string, side?: string, role?: string, roleText?: string, quantity?: number, how?: string, type?: string, price?: number | null, trigger: number | null, variety?: string, iceberg?: { legs: number, legQty: number } | null, last: number, value?: number, position?: number, stop: Stop | null, orderId?: string, ok?: boolean, uncertain?: boolean, error?: string, status?: string, filled?: number, average?: number, note?: string, uncertainSince?: string, guard?: boolean, tag?: string, pnl?: number, withdrawn?: string, close?: Close, half?: Half, level?: string, text?: string, kind?: string, trying?: boolean }} VRow */
-/** @typedef {{ on?: boolean, symbol: string | null, side?: string, purpose?: string, quantity_mode?: string, quantity_value?: number, order_type?: string | null, price?: number | null, trigger_price?: number | null, iceberg_legs?: number | null, stop_loss_trigger?: number | null, inferred_fields?: string[], reason?: string, message?: string, scope?: string, percent?: number | null, direction?: string | null, action?: string, target_percent?: number | null, stop_percent?: number | null, tightness?: string, screen?: string, question?: string, about?: string, options?: string[], order_id?: string | null, new_price?: number | null, new_trigger_price?: number | null, new_quantity?: number | null, new_order_type?: NullableOut | null, product?: string, exchange?: string, validity?: string }} Input */
-/** @typedef {{ trigger: number, by: string, text: string, quantity?: number, for?: number, orderId: string, status?: string, filled?: number, average?: number, error?: string, moves?: number, more?: StopsOfRow[] }} Stop */
-/** @typedef {NonNullable<ReturnType<typeof stopsOf>>[number]} StopsOfRow */
-/** @typedef {{ n: number, orderId: string, quantity: number, price: number, at: number, status: string, filled: number, why: string }} Close */
-/** @typedef {{ orderId: string, quantity: number, rest: number, held: number, price: number, stopTo: number, at: number, status: string, filled: number, average?: number, message?: string, done?: string, moved?: boolean }} Half */
+/** @typedef {import("../types/chat").Leg} VRow */
+/** @typedef {import("../types/chat").Input} Input */
+/** @typedef {import("../types/chat").Stop} Stop */
 /** @typedef {{ on?: boolean, symbol?: string | null, side?: string, purpose?: string, quantity_mode?: string, quantity_value?: number, order_type?: string | null, price?: number | null, trigger_price?: null, iceberg_legs?: null, stop_loss_trigger?: number | null, inferred_fields?: string[], scope?: string, percent?: number | null, order_id?: string | null, about?: string, text?: string, options?: string[], from?: string, reason?: string, to?: string, question?: string, inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, type?: string, dir?: string, tightness?: string, set?: CardCardControlSet, targetPct?: number, stopPct?: number, needed?: number, available?: number, source?: string, charges?: number, risk?: number, id?: string, touch?: number }} Shape */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof clone>>["legs"]>[number]["before"]>} CloneLegBefore */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<typeof clone>>["legs"]>[number]["after"]>} CloneLegAfter */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clone>>["legs"]>[number] & { trying?: boolean, message?: string, before: CloneLegBefore, after: CloneLegAfter, lostAnswer?: string }} CloneLeg */
-/** @typedef {{ method?: string, headers: Record<string, string>, body?: string, signal: AbortSignal }} Init */
-/** @typedef {{ ok: boolean, status: number, json: () => Promise<{ status: string, data?: object[] | object, message?: string, error_type?: string }>, text: () => Promise<string> }} FetchImpl */
-/** @typedef {{ docs: FileDocs, market: MarketService, trading: TradingService, ai: AiService, riskGuardian?: RiskGuardian | null, fetchImpl?: (url: string, init?: Init) => Promise<FetchImpl>, now?: () => number, log?: Log, publish?: () => PublishOut, toolClient?: (() => { spec: object, turn: Function }) | null, lease?: TradingLease | null, tagWaitsMs?: null }} ConstructorArgs */
-/** @typedef {{ at?: string, id: string, status: string, symbol: string, side: string, filled: number, quantity: number, average: number, message: string, simulated?: boolean, exchange?: string, product?: string, seq?: number }} Shape2 */
-/** @typedef {{ symbol: string, quantity: number, type: string, price: number }} Leg */
-/** @typedef {{ chatId?: string, messageId?: string, text?: string, mode?: string, kind?: string, round?: number, calls?: { name: string, input: Input }[], name?: string, input?: Input, result?: string, code?: string, cardId?: string, cards?: { id: string, title: string, confirm: string }[], question?: Question | null, decline?: { reason: string, text?: string } | null, handoff?: { to: string, question: string } | null, links?: ScreenLinkOut[], rounds?: number, ms?: number, model?: string, usage?: { inputTokens: number, outputTokens: number, cacheReadTokens: number }, title?: string, control?: CardCardControl, simulated?: boolean, legs?: VRow[], status?: string, uncertain?: boolean, n?: number, stop?: number | boolean, orderId?: string, filled?: number, average?: number, message?: string, symbol: string, trigger: number, quantity?: number, was?: string, notes?: string[], how?: string, why?: string, results?: Result[] | { live: Result[], paper: unknown[] }, open?: string[], pending?: number, rgLive?: boolean, shotId?: string, side?: string, price: number, error?: string, stopTo?: number }} Data */
-/** @typedef {{ about: string, text: string, options: string[], from: string }} Question */
-/** @typedef {{ kind: string, symbol?: string, orderId?: string, ok: boolean, quantity?: number, error?: string }} Result */
-/** @typedef {{ id?: string, at?: string, role?: string, text?: string, cards?: string[], question?: Question | null, decline?: { reason: string, text?: string } | null, offer?: null, simulated?: boolean, model?: string, ms?: number, cardId?: string, done?: boolean, links?: ScreenLinkOut[], handoff?: { to: string, question: string }, error?: string, eod?: boolean }} Shape3 */
-/** @typedef {{ kind: string, round?: number, text: string, calls?: { name: string, input: Input }[], name?: string, input?: Input, result?: string, code: string, cardId?: string, errors?: string[] }} Shape4 */
-/** @typedef {{ scope: string, symbol: string | null, percent: number | null, order_type: string | null, price: number | null }} Input2 */
-/** @typedef {{ exchange: string, symbol: string, token: number, product: string, quantity: number, overnight: number, multiplier: number, average: number, last: number, close: number, pnl: number, m2m: number, realised: number, unrealised: number, buyQty: number, buyPrice: number, buyValue: number, sellQty: number, sellPrice: number, sellValue: number, dayBuyQty: number, daySellQty: number }} Shape5 */
-/** @typedef {{ id: string, parentId?: null, exchangeId?: null, status: string, message?: string, variety: string, exchange: string, symbol: string, token?: number, side: string, type: string, product: string, validity?: string, quantity: number, pending: number, filled: number, cancelled?: number, price: number | null, trigger: number | null, average?: number, tag: string, placedAt?: string, exchangeAt?: null, placedBy?: string, uncertain?: boolean }} Shape6 */
+/** @typedef {import("../types/chat").Leg} CloneLeg */
+/** @typedef {{ docs: FileDocs, market: MarketService, trading: TradingService, ai: AiService, riskGuardian?: RiskGuardian | null, fetchImpl?: typeof globalThis.fetch, now?: () => number, log?: Log, publish?: () => unknown, toolClient?: ((spec: { provider?: string, model?: string, timeoutMs?: number }) => ToolClient) | null, lease?: TradingLease | null, tagWaitsMs?: number[] | null }} ConstructorArgs */
+/** @typedef {import("../types/chat").Update} Shape2 */
+/** @typedef {import("../types/chat").Leg} Leg */
+/** @typedef {{ [field: string]: unknown }} Data */
+/** @typedef {import("../types/chat").Question} Question */
+/** @typedef {{ kind: string, symbol?: string, orderId?: string, ok: boolean, quantity?: number, error?: string, late?: boolean, note?: string }} Result */
+/** @typedef {{ id?: string, at?: string, role?: string, text?: string, cards?: string[], question?: Question | null, decline?: { reason: string, text?: string } | null, offer?: Offer | null, simulated?: boolean, model?: string, ms?: number, cardId?: string, done?: boolean, links?: ScreenLinkOut[], handoff?: { to: string, question: string }, error?: string, eod?: boolean, link?: string }} Shape3 */
+/** @typedef {import("../types/chat").Input} Input2 */
+/** @typedef {import("../types/chat").Held} Shape5 */
+/** @typedef {import("../types/chat").Waiting} Shape6 */
 /** @typedef {{ card: FinishCard, leg: FinishCardLeg, order: Shape6 }} Shape7 */
-/** @typedef {NonNullable<ReturnType<ChatTrade["_liveBook"]>>} LiveBookOut */
+/** @typedef {import("../types/chat").Book} LiveBookOut */
 /** @typedef {{ shotId: string, symbol: string, side: string, quantity: number, price: number, stop: number, touch: number, mode: string }} Order */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clone>>["flags"]>[number]} CloneFlag */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clone>>["checks"]>[number]} CloneCheck */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clone>>["margin"]>} CloneMargin */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clone>>["advice"]>[number]} CloneAdviceRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clone>>["stopHint"]>} CloneStopHint */
+/** @typedef {import("../types/chat").Flag} CloneFlag */
+/** @typedef {import("../types/chat").Check} CloneCheck */
 /** @typedef {NonNullable<ReturnType<ChatTrade["cardView"]>> & { opens: boolean }} CardViewOut */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<ChatTrade["cardView"]>>["legs"]>[number]["before"]>} CardViewLegBefore */
-/** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<ChatTrade["cardView"]>>["legs"]>[number]["after"]>} CardViewLegAfter */
+/** @typedef {import("../types/chat").Terms} CardViewLegBefore */
+/** @typedef {import("../types/chat").Terms} CardViewLegAfter */
 /** @typedef {NonNullable<NonNullable<ReturnType<ChatTrade["cardView"]>>["legs"]>[number] & { before: CardViewLegBefore, after: CardViewLegAfter }} CardViewLeg */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<ChatTrade["message"]>>>["reply"]>["question"]>} MessageReplyQuestion */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<ChatTrade["message"]>>>["reply"]>["decline"]>} MessageReplyDecline */
 /** @typedef {NonNullable<ReturnType<ChatTrade["settings"]>>} SettingsOut */
-/** @typedef {NonNullable<ReturnType<ChatTrade["_paperBook"]>>} PaperBookOut */
-/** @typedef {NonNullable<ReturnType<ChatTrade["_book"]>>} BookOut */
-/** @typedef {{ words: string, tool: string, input: { scope: string, order_id: string | null, symbol: string | null } }} Cancel_all */
 /** @typedef {{ id: string, by: string, startedAt: string, updatedAt: string, title: string, system: string, transcript: TranscriptRow[], messages: Shape3[], v: string }} Chat */
-/** @typedef {{ role: string, text: string, provider?: string, calls?: { id: string, name: string, input: Input }[], raw?: null, results?: { id: string, content: string, isError: boolean }[] }} TranscriptRow */
-/** @typedef {{ tradingSwitch: string, switchLastChangedBy: string, automaticSchedule: string, zerodhaConnected: boolean, chatOrders: string, killSwitchLocked: boolean, riskGuardian: { mode: string, meaning: string, changedOn: string }, positions: Position[], unprotected: string[] }} Out */
-/** @typedef {{ symbol: string, side: string, quantity: number, average: number, last: number, stopOrdersWaiting: unknown[], sharesCoveredByStops: number, guardian: null, protected: boolean }} Position */
-/** @typedef {{ live: CopyNetRow[], paper: Position2[], pending: number }} Out2 */
-/** @typedef {{ ready: boolean, provider: string, providerName: string, model: string, down: boolean, lastError: string, reason?: undefined }} ModelStateResult */
-/** @typedef {{ open?: OpenRow[], closedToday?: unknown[], dayPnl?: number, note?: string, availableForIntraday?: number, used?: Used, symbol?: string, name?: string, last: number, bid?: number, ask?: number, changePct?: number, lowerCircuit?: number, upperCircuit?: number, tick?: number, intradayLeverage?: number, tradableIntraday?: boolean, now?: string, date?: string, phase?: string, summary?: string, newEntriesUntil?: string, warningAt?: string, squareOffHereAt?: string, zerodhaSquareOffAt?: string, minutesToZerodhaSquareOff?: number, autoSquareOffHere?: boolean, orders?: Order2[], matches?: undefined, notTradableHere?: undefined, intradayList?: undefined, error?: undefined, nearest?: undefined, minutesToSquareOff?: undefined, above?: undefined, below?: undefined, ok?: boolean }} ReadResult */
-/** @typedef {{ symbol: string, side: string, quantity: number, average: number, last: number, unrealisedPnl: number, pnl: number }} OpenRow */
-/** @typedef {{ debits: number, exposure: number, span: number, optionPremium: number, holdingSales: number, delivery: number, m2mRealised: number, m2mUnrealised: number, payout: number }} Used */
-/** @typedef {{ id: string, status: string, side: string, symbol: string, type: string, quantity: number, filled: number, price: number, trigger: number | null, average: number, zerodhaMessage: string, owner: string, time: string }} Order2 */
-/** @typedef {{ card: CloneOut, replaced?: CloneOut, refused?: string, question?: null }} EditResult */
+/** @typedef {{ role: string, text?: string, provider?: string, calls?: { id: string, name: string, input: Input }[], raw?: null, results?: { id: string, content: string, isError: boolean }[] }} TranscriptRow */
+/** @typedef {{ tradingSwitch: string, switchLastChangedBy: string | null, automaticSchedule: string | null, zerodhaConnected: boolean, chatOrders: string, killSwitchLocked: boolean, riskGuardian: { mode: string, meaning?: string, changedOn?: string }, positions: Position[], unprotected: string[], error?: string, simulated?: boolean }} Out */
+/** @typedef {{ symbol: string, side: string, quantity: number, average: number, last: number, stopOrdersWaiting: unknown[], sharesCoveredByStops: number, guardian: { stop: number | null, stage?: string, distanceRupees: number | null, restsAtZerodha: boolean } | null, protected: boolean }} Position */
+/** @typedef {{ live: Shape5[], paper: Shape5[], pending: number }} Out2 */
+/** @typedef {{ ready: boolean, reason?: string, provider?: string, providerName?: string, model?: string, down?: boolean, lastError?: string }} ModelStateResult */
+/** @typedef {{ card: CardSeen, replaced?: CardSeen, refused?: string, question?: { text: string, options: string[] } | null }} EditResult */
+/** @typedef {import("../types/chat").Book} Book */
+/** @typedef {import("../types/chat").Offer} Offer */
+/** @typedef {import("./controls").Shape} ControlFacts */
+/** @typedef {import("../types/chat").Prepared} Prepared */
+/** @typedef {{ id: string, kind: string, phrase: string, symbol?: string, shares?: number | null, at?: string, by?: string }} Alias */
+/** @typedef {import("../types/chat").Card} Card */
+/** @typedef {import("../types/chat").Waiting} Waiting */
+/** @typedef {{ spec: { providerId: string, model: string, name: string }, turn: Function }} ToolClient */
+/** @typedef {Omit<Card, "calls"> | null} CardSeen */
+/** @typedef {import("./validate").Shape} CheckFacts */
+/** @typedef {{ symbol: string, side: string, quantity?: number, action?: string, stopType?: string }} Want */

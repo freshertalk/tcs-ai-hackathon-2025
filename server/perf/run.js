@@ -33,9 +33,9 @@ const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms))
 
 function clients() {
   const child = fork(path.join(__dirname, "clients.js"), [], { stdio: ["ignore", "inherit", "inherit", "ipc"] });
-  const events = [];
-  const waiters = [];
-  child.on("message", (m) => {
+  /** @type {any[]} */ const events = [];
+  /** @type {((m: any) => void)[]} */ const waiters = [];
+  child.on("message", (/** @type {any} */ m) => {
     if (m.type === "events") events.push(...m.events);
     else for (const w of waiters.splice(0)) w(m);
   });
@@ -54,16 +54,17 @@ function clients() {
 }
 
 async function main() {
-  const out = { label: LABEL, at: new Date().toISOString(), node: process.version, platform: `${process.platform} ${process.arch}`, config: { seconds: SECONDS, tabs: TABS, size: SIZE, universeStream: UNIVERSE_STREAM } };
+  /** @type {Record<string, any>} */ const out = { label: LABEL, at: new Date().toISOString(), node: process.version, platform: `${process.platform} ${process.arch}`, config: { seconds: SECONDS, tabs: TABS, size: SIZE, universeStream: UNIVERSE_STREAM } };
   const s = await boot({ size: SIZE, positions: 3 });
   out.boot = { createAppMs: Math.round(s.timings.built), listeningMs: Math.round(s.timings.listening) };
   // 6 Dec 2026 (after the rebuild): the warm start, as index.js runs it (its background screener step is left to the screener
   // section below, so the API figures compare with the baseline's)
-  if (s.made.warmup && s.made.warmup.start) {
-    s.made.warmup.steps = s.made.warmup.steps.filter((x) => !x.background);
+  if (s.made.warmup && /** @type {any} */ (s.made.warmup).start) {
+    const warm = /** @type {any} */ (s.made.warmup); // app.js types the option (warmup?: boolean), not the service it becomes
+    warm.steps = warm.steps.filter((/** @type {any} */ x) => !x.background);
     const w0 = abs();
-    const st = await s.made.warmup.start();
-    out.boot.warmup = { readyMs: Math.round(abs() - w0), state: st.state, partial: st.partial, steps: (s.made.warmup.status().runs[0] || { steps: [] }).steps.map((x) => ({ id: x.id, ok: x.ok, ms: x.ms, note: x.note })) };
+    const st = await warm.start();
+    out.boot.warmup = { readyMs: Math.round(abs() - w0), state: st.state, partial: st.partial, steps: (warm.status().runs[0] || { steps: [] }).steps.map((/** @type {any} */ x) => ({ id: x.id, ok: x.ok, ms: x.ms, note: x.note })) };
   }
   const ready = await s.req("GET", "/api/ready");
   out.boot.readyRoute = ready.status === 404 ? "none" : ready.json;

@@ -137,8 +137,8 @@ class Lessons {
       if (l.state !== "trying") continue;
       const c = this._compare(l, plans);
       if (enough(c.with) && enough(c.without)) {
-        if (c.with.avgR <= c.without.avgR) drop(l, `Not better: ${c.with.n} plans with it averaged ${rText(c.with.avgR)}, ${c.without.n} without it ${rText(c.without.avgR)}.`);
-      } else if (now - l.startedAt > GIVE_UP_DAYS * DAY) drop(l, `Only ${c.with.n} scored plan${c.with.n === 1 ? "" : "s"} with it in ${GIVE_UP_DAYS} days: too few to judge.`);
+        if (/** @type {number} */ (c.with.avgR) <= /** @type {number} */ (c.without.avgR)) drop(l, `Not better: ${c.with.n} plans with it averaged ${rText(/** @type {number} */ (c.with.avgR))}, ${c.without.n} without it ${rText(/** @type {number} */ (c.without.avgR))}.`);
+      } else if (now - /** @type {number} */ (l.startedAt) > GIVE_UP_DAYS * DAY) drop(l, `Only ${c.with.n} scored plan${c.with.n === 1 ? "" : "s"} with it in ${GIVE_UP_DAYS} days: too few to judge.`);
     }
     const waiting = list.filter((l) => l.state === "waiting");
     let room = LIVE - list.filter((l) => l.state === "trying").length;

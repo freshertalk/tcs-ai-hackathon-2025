@@ -52,7 +52,7 @@ function reachFor(/** @type {{ entry: number, atr: number, min?: number, left?: 
  * @param value the order's size in ₹, for its charges
  */
 function minRisk(/** @type {{ entry: number, atr: number, value?: number, symbol?: string | null, min?: number | null }} */ { entry, atr, value = COSTS.VALUE, symbol = null, min = null }) {
-  return Math.max(MIN_STOP * (atr > 0 ? atr : 0), COSTS.perShare(entry, { value, symbol, min }) / COST_SHARE, 2 * bandTick(entry));
+  return Math.max(MIN_STOP * (atr > 0 ? atr : 0), COSTS.perShare(entry, { value, symbol, min: /** @type {number} */ (min) }) / COST_SHARE, 2 * bandTick(entry));
 }
 
 /** Whether a target `goes` ₹ away pays for a risk of `risk` ₹. */
@@ -67,10 +67,10 @@ const enough = (/** @type {number} */ goes, /** @type {number} */ risk, /** @typ
  * @param symbol the stock, where the caller knows it: the cost then counts its own spread at that hour (market/costs.js slipFor)
  * Returns { ok, why: null | "late" | "wide" | "quiet", side, entry, stop, risk, riskPct, targets: [₹, ₹], rr, rrNet (after costs), costPct, costR, widened }
  */
-function planOf(/** @type {PlanOfArgs} */ { side, entry, stop = null, atr, min = NEXT, reach = null, left = null, natural = null, value = COSTS.VALUE, symbol = null } = {}) {
+function planOf(/** @type {PlanOfArgs} */ { side, entry, stop = null, atr, min = NEXT, reach = null, left = null, natural = null, value = COSTS.VALUE, symbol = null } = /** @type {PlanOfArgs} */ ({})) {
   const s = side === "long" ? 1 : side === "short" ? -1 : 0;
   if (!s || !(entry > 0) || !(atr > 0)) return null;
-  const usual = num(reach) && reach > 0 ? reach : reachFor({ entry, atr, min, left });
+  const usual = /** @type {number} */ (num(reach) && reach > 0 ? reach : reachFor({ entry, atr, min, left }));
   if (!(usual > 0)) return null;
   const least = minRisk({ entry, atr, value, symbol, min });
   const own = num(stop) ? (entry - stop) * s : 0;
@@ -89,7 +89,7 @@ function planOf(/** @type {PlanOfArgs} */ { side, entry, stop = null, atr, min =
   // a trade held for minutes ends by its clock, not at its target: the reward rule is for one held to the close
   const ok = num(left) ? targets.length > 0 : enough(rr * risk, risk, cost);
   // what is to blame: the stock, when the nearest sound stop did not pay at 9:30 either; the hour, when it no longer does; else this stop
-  const pays = (/** @type {number} */ goes) => enough(goes * TARGETS[0] * entry, least, cost);
+  const pays = (/** @type {number | null} */ goes) => enough(/** @type {number} */ (goes) * TARGETS[0] * entry, least, cost);
   // 1 Jan 2027: before 11:00 it is still the stock. One that paid at 9:30 and no longer at 9:40 was told "too little of the day is left"
   const why = () => (!pays(reachFor({ entry, atr })) || (!pays(usual) && min < MORNING) ? "quiet" : !pays(usual) ? "late" : "wide");
   return {
@@ -100,7 +100,7 @@ function planOf(/** @type {PlanOfArgs} */ { side, entry, stop = null, atr, min =
     stop: r2(stopAt),
     risk: r2(risk),
     riskPct: r2((risk / entry) * 100),
-    targets: targets.map(r2),
+    targets: /** @type {number[]} */ (targets.map(r2)),
     rr: r2(rr),
     rrNet: r2(rrNet),
     costPct,
@@ -117,7 +117,7 @@ function goodUntil(/** @type {{ entry: number, risk: number, atr: number, value?
   const cost = COSTS.perShare(entry, { value });
   let last = NEXT;
   for (let m = NEXT; m <= LAST_ENTRY; m += 5) {
-    const goes = reachFor({ entry, atr, min: m }) * TARGETS[0] * entry;
+    const goes = /** @type {number} */ (reachFor({ entry, atr, min: m })) * TARGETS[0] * entry;
     if (!enough(goes, risk, cost)) break;
     last = m;
   }
@@ -130,7 +130,7 @@ function goodUntil(/** @type {{ entry: number, risk: number, atr: number, value?
   late: "Too little of the day is left: even a strong run from here would earn less than 1.5 times what the smallest sound stop risks.",
   quiet: "This stock moves too little in a day: even a strong run from here would earn less than 1.5 times what the smallest sound stop risks.",
 };
-const whyNot = (/** @type {Shape} */ p) => (!p || p.ok ? "" : WHY[p.why] || WHY.late);
+const whyNot = (/** @type {Shape} */ p) => (!p || p.ok ? "" : WHY[/** @type {string} */ (p.why)] || WHY.late);
 
 module.exports = { VERSION, MIN_STOP, TARGETS, MIN_REWARD, MIN_RR, REACH_ATR, NEXT, LAST_ENTRY, minRisk, planOf, goodUntil, whyNot };
 

@@ -2,6 +2,7 @@
 // A graha in each of the twelve houses: the classical result, in one or two plain sentences (Phaladeepika, Saravali, Brihat
 // Jataka), said the way a careful Jyotishi says it: what it gives, and what to watch. Its sign, its strength and the aspects on
 // it change the degree, never the subject; the engine adds those (phal.js). Index 0 is the first house.
+/** @type {Record<string, string[]>} */
 const IN_BHAVA = {
   su: [
     "लग्न में सूर्य स्वाभिमान, तेज और नेतृत्व देता है; व्यक्ति अपनी बात पर टिकता है। अहं और जल्दबाज़ी पर संयम रखना अच्छा है।",

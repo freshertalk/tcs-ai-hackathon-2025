@@ -74,11 +74,17 @@ class Bench {
     this.now = now;
     this.log = log;
     this.where = process.platform === "win32" ? "this PC's own history" : "the server's stored history";
+    /** @type {{ plain: () => unknown, refresh: () => Promise<unknown> } | null} */
     this.members = null; // server/members.js: which stocks count on which day
+    /** @type {unknown} */
     this.who = null; // the same as plain data, in the bench's own process
+    /** @type {((bench: Bench, h: HistoryStore | null, uni: string[]) => Promise<any>) | null} */
     this.apart = null; // server/bench-job.js runApart: (bench, history, stocks) → the record, made in another process; null = here
+    /** @type {InstanceType<typeof import("./gradelab").GradeLab> | null} */
     this.lab = null; // server/gradelab.js: learns from the replayed trades, once a run
+    /** @type {((record: any) => void) | null} */
     this.onShots = null; // (record) → void, after the odds are measured again
+    /** @type {Job | null} */
     this.job = null; // { at, trigger, pass, total, done, current, error, finishedAt }
   }
 
@@ -121,7 +127,7 @@ class Bench {
   /** The newest session that nine stocks in ten hold (robot/history.js fullTo), or "" when the store does not say. */
   _held() {
     try {
-      return this._store().status().fullTo || "";
+      return /** @type {HistoryStore} */ (this._store()).status().fullTo || "";
     } catch (_) {
       return "";
     }
@@ -171,27 +177,27 @@ class Bench {
     const uni = (this.universe() || []).slice(0, 120);
     this.job = { at: new Date(this.now()).toISOString(), trigger, pass: 1, total: uni.length, done: 0, current: "", error: "", finishedAt: null };
     return (typeof this.apart === "function" ? this.apart(this, h, uni) : this._run(h, uni))
-      .catch((/** @type {Error | object} */ err) => {
-        this.job.error = err && err.message ? err.message : String(err);
-        this.log.error(`[bench] ${this.job.error}`);
+      .catch((/** @type {Error} */ err) => {
+        /** @type {Job} */ (this.job).error = err && err.message ? err.message : String(err);
+        this.log.error(`[bench] ${/** @type {Job} */ (this.job).error}`);
         throw err;
       })
       .finally(() => {
-        this.job.finishedAt = new Date(this.now()).toISOString();
+        /** @type {Job} */ (this.job).finishedAt = new Date(this.now()).toISOString();
       });
   }
 
   /** A stock's whole sessions, oldest first. */
-  _bars(/** @type {Shape} */ h, /** @type {string} */ symbol) {
+  _bars(/** @type {HistoryStore} */ h, /** @type {string} */ symbol) {
     const all = levelled(h.bars(symbol) || []); // no average or trend runs across a jump nothing explains
     const keep = wholeSessions(all);
     /** @type {Bar[]} */ const out = [];
-    for (const d of [...keep.keys()].sort()) out.push(...keep.get(d));
+    for (const d of [...keep.keys()].sort()) out.push(.../** @type {Bar[]} */ (keep.get(d)));
     return out;
   }
 
   /** The sniper's odds and exits, measured on the same stored bars; a fault here costs only this record. */
-  async _shots(/** @type {Shape | null} */ h, /** @type {string[]} */ uni) {
+  async _shots(/** @type {HistoryStore | null} */ h, /** @type {string[]} */ uni) {
     if (!h || !uni.length) return null;
     try {
       const slip = this.docs.read("trading/slippage.json", null);
@@ -202,7 +208,7 @@ class Bench {
         now: this.now(),
         where: this.where,
         step: (/** @type {string} */ t) => {
-          this.job.current = t;
+          /** @type {Job} */ (this.job).current = t;
         },
         pause,
       });
@@ -221,30 +227,30 @@ class Bench {
   _view() {
     try {
       const plain = this.who || (this.members ? this.members.plain() : null);
-      return plain ? A.asOf(plain) : null;
+      return plain ? A.asOf(/** @type {Parameters<typeof A.asOf>[0]} */ (plain)) : null;
     } catch (_) {
       return null;
     }
   }
 
-  async _run(/** @type {Shape | null} */ h, /** @type {string[]} */ uni) {
+  async _run(/** @type {HistoryStore | null} */ h, /** @type {string[]} */ uni) {
     const view = this._view();
     const names = uni; // the trend layer reads the saved daily bars, with or without the 5-minute history
     if (!h) uni = [];
     /** @type {Map<string, Proxy>} */ const proxy = new Map();
     /** @type {Map<string, number[]>} */ const wild = new Map(); // how wild the whole market was each day
     for (const symbol of uni) {
-      this.job.current = symbol;
-      const bars = this._bars(h, symbol);
+      /** @type {Job} */ (this.job).current = symbol;
+      const bars = this._bars(/** @type {HistoryStore} */ (h), symbol); // no stocks without a store
       if (bars.length >= 200) {
         DP.addToMarket(proxy, DP.analyse(bars));
         RACE.addWild(wild, LM.sessionsOf(bars));
       }
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
       await pause();
     }
-    this.job.pass = 2;
-    this.job.done = 0;
+    /** @type {Job} */ (this.job).pass = 2;
+    /** @type {Job} */ (this.job).done = 0;
     const accs = {};
     /** @type {Map<string, { n: number, sum: number }>} */ const tally = new Map(); // the ensemble's evidence: engine × regime × month, over every stock
     /** @type {Map<string, unknown>} */ const comps = new Map(); // symbol → the ensemble's slim signal list, kept from pass 2 for pass 3
@@ -265,11 +271,11 @@ class Bench {
     };
     let stocks = 0;
     for (const symbol of uni) {
-      this.job.current = symbol;
-      const bars = this._bars(h, symbol);
+      /** @type {Job} */ (this.job).current = symbol;
+      const bars = this._bars(/** @type {HistoryStore} */ (h), symbol); // no stocks without a store
       if (bars.length >= 200) {
         // every engine's signals worked out once and shared by the three passes (4 Dec 2026)
-        const prep = B.prepare(bars, proxy, { member: view ? (/** @type {string} */ date) => view.member(symbol, date) : null });
+        const prep = B.prepare(bars, proxy, /** @type {Parameters<typeof B.prepare>[2]} */ ({ member: view ? (/** @type {string} */ date) => /** @type {NonNullable<typeof view>} */ (view).member(symbol, date) : null }));
         B.benchStock(accs, symbol, bars, { proxy, cost: costOf, prep });
         B.tallyStock(tally, symbol, bars, { proxy, cost: costOf, prep });
         comps.set(symbol, prep.comp);
@@ -287,49 +293,49 @@ class Bench {
         const base = wanted.size ? CP.baseOf(ses) : null;
         for (let k = 0; k < ses.length; k += 1) {
           if (!wanted.has(ses[k].date)) continue;
-          fresh[ses[k].date] = CP.add(fresh[ses[k].date], CP.callsOf(ses, k, { cost: costOf, base }));
+          fresh[ses[k].date] = CP.add(fresh[ses[k].date], CP.callsOf(ses, k, { cost: costOf, base: /** @type {NonNullable<typeof base>} */ (base) }));
           await pause();
         }
         stocks += 1;
       }
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
       await pause();
     }
     Object.assign(callDays, fresh);
-    const calls = { rule: CP.RULE, days: Object.fromEntries(Object.entries(callDays).sort(([a], [z]) => (a < z ? -1 : 1)).slice(-CP.KEEP)) };
+    /** @type {{ rule: string, days: Record<string, number[]>, trust?: unknown }} */ const calls = { rule: CP.RULE, days: Object.fromEntries(Object.entries(callDays).sort(([a], [z]) => (a < z ? -1 : 1)).slice(-CP.KEEP)) };
     calls.trust = CP.trustOf(calls.days);
     // the regime ensemble (walk-forward): each call is followed only where earlier months, pooled over every stock, made money
-    this.job.pass = 3;
-    this.job.done = 0;
+    /** @type {Job} */ (this.job).pass = 3;
+    /** @type {Job} */ (this.job).done = 0;
     const follow = B.stackWeights(tally);
     const score = B.stackScores(tally); // ensemble v2's shrunk weights (4 Dec 2026)
     for (const symbol of uni) {
-      this.job.current = symbol;
-      const bars = this._bars(h, symbol);
+      /** @type {Job} */ (this.job).current = symbol;
+      const bars = this._bars(/** @type {HistoryStore} */ (h), symbol); // no stocks without a store
       if (bars.length >= 200) {
-        B.benchStack(accs, symbol, bars, { proxy, cost: costOf, follow, comp: comps.get(symbol) || null });
-        B.benchStack2(accs, symbol, bars, { proxy, cost: costOf, score, comp: comps.get(symbol) || null });
+        B.benchStack(accs, symbol, bars, /** @type {Parameters<typeof B.benchStack>[3]} */ (/** @type {unknown} */ ({ proxy, cost: costOf, follow, comp: comps.get(symbol) || null })));
+        B.benchStack2(accs, symbol, bars, /** @type {Parameters<typeof B.benchStack2>[3]} */ (/** @type {unknown} */ ({ proxy, cost: costOf, score, comp: comps.get(symbol) || null })));
       }
       comps.delete(symbol);
-      this.job.done += 1;
+      /** @type {Job} */ (this.job).done += 1;
       await pause();
     }
     const rep = B.report(accs);
-    this.job.current = "next day, week and month";
+    /** @type {Job} */ (this.job).current = "next day, week and month";
     await pause();
-    const dailyRep = DF.bench(daily);
+    const dailyRep = DF.bench(/** @type {Longs} */ (/** @type {unknown} */ (daily)));
     await pause();
-    const daily2Rep = DF2.bench(daily); // daily-v2 beside v1, scored on the same forecasts (4 Dec 2026)
-    this.job.current = "levels, and the day's high and low";
+    const daily2Rep = DF2.bench(/** @type {Longs2} */ (/** @type {unknown} */ (daily))); // daily-v2 beside v1, scored on the same forecasts (4 Dec 2026)
+    /** @type {Job} */ (this.job).current = "levels, and the day's high and low";
     await pause();
     const levels = LM.report(levAcc);
     await pause();
-    const range = RF.bench(ranges);
+    const range = RF.bench(/** @type {Parameters<typeof RF.bench>[0]} */ (/** @type {unknown} */ (ranges)));
     await pause();
     const wall = WALL.score(wallAcc);
     if (this.lab && rows.length) {
       try {
-        this.job.current = "what the grade's checks were worth";
+        /** @type {Job} */ (this.job).current = "what the grade's checks were worth";
         await pause();
         await this.lab.night({ rows, race: RACE.score(raceAcc, this.lab.table()) });
         await this.lab.consult();
@@ -338,7 +344,7 @@ class Bench {
       }
     }
     // the trend ahead: fitted and scored on the saved long daily bars (read from disk; nothing is asked of Zerodha here)
-    this.job.current = "the trend ahead";
+    /** @type {Job} */ (this.job).current = "the trend ahead";
     await pause();
     /** @type {{ symbol: string, days: Day[] }[]} */ const longs = [];
     if (typeof this.long === "function") {
@@ -355,7 +361,7 @@ class Bench {
     }
     let trend;
     try {
-      trend = longs.length ? await TF.bench(longs, { pause }) : { version: TF.VERSION, available: false, reason: "No long daily history saved yet.", rows: [] };
+      trend = longs.length ? await TF.bench(/** @type {Longs3} */ (/** @type {unknown} */ (longs)), { pause }) : { version: TF.VERSION, available: false, reason: "No long daily history saved yet.", rows: [] };
     } catch (err) {
       this.log.error(`[bench] trend: ${err && err.message ? err.message : err}`);
       trend = { version: TF.VERSION, available: false, reason: "The trend layer could not be measured on this run.", rows: [] };
@@ -368,7 +374,7 @@ class Bench {
     /** @type {{ used: string, why: string, tried: unknown[] }} */ let trendPick = { used: "all", why: "", tried: [] };
     if (trend.available) {
       try {
-        const picked = await this._trendWindows(longs, trend);
+        const picked = await /** @type {Bench & Later} */ (/** @type {unknown} */ (this))._trendWindows(longs, trend);
         trendPick = picked.pick;
         if (picked.trend) {
           trendAll = trend;
@@ -386,9 +392,9 @@ class Bench {
     let dailyOut = dailyRep;
     let daily2Out = daily2Rep;
     try {
-      this.job.current = "next day, week and month on the long daily history";
+      /** @type {Job} */ (this.job).current = "next day, week and month on the long daily history";
       await pause();
-      const picked = await this._dailyLong(longs, dailyRep, daily2Rep);
+      const picked = await /** @type {Bench & Later} */ (/** @type {unknown} */ (this))._dailyLong(longs, dailyRep, daily2Rep);
       dailyPick = picked.pick;
       if (picked.daily) dailyOut = picked.daily;
       if (picked.daily2) daily2Out = picked.daily2;
@@ -397,11 +403,11 @@ class Bench {
       dailyPick = { used: "year", why: "the long daily history could not be measured on this run" };
     }
     await this._shots(h, uni);
-    this.job.pass = 4;
-    this.job.current = "the forecasts";
+    /** @type {Job} */ (this.job).pass = 4;
+    /** @type {Job} */ (this.job).current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100", ...(this.heldAt ? { held: this.heldAt } : {}), ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: /** @type {Job} */ (this.job).trigger, universe: "NIFTY 100", ...(this.heldAt ? { held: this.heldAt } : {}), ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;
@@ -409,7 +415,7 @@ class Bench {
 }
 
 /** Which stocks the trading engines were measured on, in the words every study uses (market/asof.js). */
-function peopled(/** @type {null} */ view, /** @type {Record<string, { acc: NewAccOut, coin: NewAccOut }>} */ accs) {
+function peopled(/** @type {ReturnType<typeof A.asOf> | null} */ view, /** @type {Record<string, { acc: NewAccOut, coin: NewAccOut }>} */ accs) {
   /** @type {Set<string>} */ const dates = new Set();
   for (const x of Object.values(accs)) for (const d of x.acc.days.keys()) dates.add(d);
   const { membership, text } = A.said(view, [...dates]);
@@ -430,10 +436,10 @@ const WINDOWS = [
   { id: "5y", n: 1260, label: "5 years" },
   { id: "all", n: null, label: "all of it" },
 ];
-function notAsGood(/** @type {BenchOut | BenchOut2} */ cand, /** @type {Year} */ year) {
+function notAsGood(/** @type {Year} */ cand, /** @type {Year} */ year) {
   if (!cand || !cand.available) return (cand && cand.reason) || "not measured";
   if (!year || !year.available) return ""; // nothing to beat: the one-year run had too little history
-  if (cand.to < year.to) return `its daily bars reach ${cand.to}, before the one-year run's ${year.to}`;
+  if (/** @type {string} */ (cand.to) < /** @type {string} */ (year.to)) return `its daily bars reach ${cand.to}, before the one-year run's ${year.to}`;
   const by = new Map((cand.rows || []).map((r) => [r.h, r]));
   for (const r of year.rows || []) {
     const c = by.get(r.h);
@@ -455,7 +461,7 @@ function skillSum(/** @type {Year} */ b) {
   return (b.rows || []).reduce((a, r) => a + (r.model && typeof r.model.rmseSkill === "number" ? r.model.rmseSkill : 0), 0);
 }
 
-Bench.prototype._dailyLong = async function _dailyLong(/** @type {{ symbol: string, days: Day[] }[]} */ longs, /** @type {BenchOut} */ year, /** @type {BenchOut2} */ year2) {
+/** @type {Bench & Later} */ (Bench.prototype)._dailyLong = async function _dailyLong(/** @type {{ symbol: string, days: Day[] }[]} */ longs, /** @type {Year} */ year, /** @type {Year} */ year2) {
   /** @type {{ used: string, why: string, tried: TriedRow[] }} */ const pick = { used: "year", why: "", tried: [] };
   if (!longs.length || !year || !year.available || !year.trainedTo) {
     pick.why = longs.length ? "the one-year run had too little history to compare with" : "no long daily history saved yet";
@@ -466,7 +472,7 @@ Bench.prototype._dailyLong = async function _dailyLong(/** @type {{ symbol: stri
   /** @type {{ symbol: string, days: Day[] }[]} */ let extra = [];
   if (typeof this.wide === "function" && typeof this.wideSymbols === "function") {
     const have = new Set(longs.map((x) => x.symbol));
-    let syms = [];
+    /** @type {string[]} */ let syms = [];
     try {
       syms = (this.wideSymbols() || []).filter((x) => x && !have.has(x)).slice(0, 450);
     } catch (_) {
@@ -493,8 +499,8 @@ Bench.prototype._dailyLong = async function _dailyLong(/** @type {{ symbol: stri
   const sliceFrom = (/** @type {{ symbol: string, days: Day[] }[]} */ list, /** @type {string} */ from) => (from ? list.map((x) => ({ symbol: x.symbol, days: x.days.filter((d) => d.date >= from) })).filter((x) => x.days.length >= 80) : list);
   const span = ci >= 0 ? ci : allDates.length;
   const windows = WINDOWS.filter((w) => !w.n || span > w.n + 21); // a window the history cannot fill is the same as "all of it"
-  const tries = windows.map((w) => ({ id: w.n ? `long-${w.id}` : "long", label: w.n ? `the last ${w.label} of the NIFTY 100's daily bars before the scored sessions` : "the 10-year daily bars of the NIFTY 100", window: w, fitOn: null }));
-  /** @type {Best | null} */ let best = null;
+  /** @type {Shape2[]} */ const tries = windows.map((w) => ({ id: w.n ? `long-${w.id}` : "long", label: w.n ? `the last ${w.label} of the NIFTY 100's daily bars before the scored sessions` : "the 10-year daily bars of the NIFTY 100", window: w, fitOn: null }));
+  let best = /** @type {Best | null} */ (null);
   const run = async (/** @type {Shape2} */ t) => {
     const from = startOf(t.window.n);
     t.from = from || allDates[0];
@@ -502,27 +508,27 @@ Bench.prototype._dailyLong = async function _dailyLong(/** @type {{ symbol: stri
     const fit = t.fitOn ? sliceFrom(t.fitOn, from) : null;
     if (score.length < 1) return;
     await pause();
-    const d1 = DF.bench(score, { cut, fitOn: fit });
+    const d1 = DF.bench(/** @type {Longs} */ (/** @type {unknown} */ (score)), /** @type {Parameters<typeof DF.bench>[1]} */ (/** @type {unknown} */ ({ cut, fitOn: fit })));
     await pause();
-    const d2 = DF2.bench(score, { cut, fitOn: fit });
+    const d2 = DF2.bench(/** @type {Longs2} */ (/** @type {unknown} */ (score)), /** @type {Parameters<typeof DF2.bench>[1]} */ (/** @type {unknown} */ ({ cut, fitOn: fit })));
     const why1 = notAsGood(d1, year);
     const why2 = notAsGood(d2, year2);
     pick.tried.push({ id: t.id, label: t.label, from: from || allDates[0], daily: why1 || "at least as good", daily2: why2 || "at least as good", skill: Math.round(skillSum(d1) * 1000) / 1000, skill2: Math.round(skillSum(d2) * 1000) / 1000 });
     // shortest first: a later (longer or wider) try replaces only when it is better by more than rounding
-    const gain = (/** @type {BenchOut | BenchOut2 | null} */ b, /** @type {BenchOut | BenchOut2} */ d) => !b || skillSum(d) > skillSum(b) + SKILL_SLACK;
+    const gain = (/** @type {Year | null | undefined} */ b, /** @type {Year} */ d) => !b || skillSum(d) > skillSum(b) + SKILL_SLACK;
     if (!why1 && gain(best && best.d1, d1)) best = { ...(best || {}), d1, t1: t };
     if (!why2 && gain(best && best.d2, d2)) best = { ...(best || {}), d2, t2: t };
   };
   for (const t of tries) await run(t);
   if (extra.length) {
-    const w = (best && (best.t1 || best.t2) && (best.t1 || best.t2).window) || windows[windows.length - 1];
+    const w = (best && (best.t1 || best.t2) && /** @type {Shape2} */ (best.t1 || best.t2).window) || windows[windows.length - 1];
     await run({ id: `${w.n ? `long-${w.id}` : "long"}+500`, label: `${w.n ? `the last ${w.label}` : "the 10-year daily bars"} of the NIFTY 100 and the daily bars of ${extra.length} more NIFTY 500 stocks`, window: w, fitOn: longs.concat(extra) });
   }
-  const out = { pick };
-  const tag = (/** @type {BenchOut2 | BenchOut} */ b, /** @type {Shape2} */ t) => ({ ...b, source: { id: t.id, label: t.label, cut, from: t.from, window: t.window.label } });
-  if (best && best.d1) out.daily = tag(best.d1, best.t1);
-  if (best && best.d2) out.daily2 = tag(best.d2, best.t2);
-  pick.used = out.daily || out.daily2 ? [out.daily ? `daily-v1: ${best.t1.id}` : "daily-v1: year", out.daily2 ? `daily-v2: ${best.t2.id}` : "daily-v2: year"].join(", ") : "year";
+  /** @type {{ pick: typeof pick, daily?: unknown, daily2?: unknown }} */ const out = { pick };
+  const tag = (/** @type {Year} */ b, /** @type {Shape2} */ t) => ({ ...b, source: { id: t.id, label: t.label, cut, from: t.from, window: t.window.label } });
+  if (best && best.d1) out.daily = tag(best.d1, /** @type {Shape2} */ (best.t1));
+  if (best && best.d2) out.daily2 = tag(best.d2, /** @type {Shape2} */ (best.t2));
+  pick.used = out.daily || out.daily2 ? [out.daily ? `daily-v1: ${/** @type {Shape2} */ (/** @type {Best} */ (best).t1).id}` : "daily-v1: year", out.daily2 ? `daily-v2: ${/** @type {Shape2} */ (/** @type {Best} */ (best).t2).id}` : "daily-v2: year"].join(", ") : "year";
   pick.why = out.daily || out.daily2 ? `scored on the same sessions from ${cut}, the longer history did at least as well on every horizon` : `the longer history did not do at least as well on every horizon (scored on the same sessions from ${cut}); the one-year models stay`;
   return out;
 };
@@ -532,11 +538,11 @@ Bench.prototype._dailyLong = async function _dailyLong(/** @type {{ symbol: stri
  * the same sessions. Against the usual drift (edge.missSkill): adds up to at least as much and no horizon worse beyond
  * rounding; and no fewer horizons that beat the drift or lead the call card. "" when it is, otherwise why not.
  */
-function trendNotAsGood(/** @type {BenchOut3} */ cand, /** @type {BenchOut3} */ all) {
+function trendNotAsGood(/** @type {Shape4} */ cand, /** @type {Shape4} */ all) {
   if (!cand || !cand.available) return (cand && cand.reason) || "not measured";
   if (!all || !all.available) return "";
   if (cand.firstScored !== all.firstScored || cand.to !== all.to) return "it scored other sessions";
-  const ms = (/** @type {Shape3} */ r) => (r && r.edge && typeof r.edge.missSkill === "number" ? r.edge.missSkill : null);
+  const ms = (/** @type {Row2 | undefined} */ r) => (r && r.edge && typeof r.edge.missSkill === "number" ? r.edge.missSkill : null);
   const by = new Map((cand.rows || []).map((r) => [r.h, r]));
   let sc = 0;
   let sa = 0;
@@ -549,13 +555,13 @@ function trendNotAsGood(/** @type {BenchOut3} */ cand, /** @type {BenchOut3} */ 
     sa += a;
   }
   if (sc < sa) return `its miss skill adds up to ${Math.round(sc * 1000) / 1000} against ${Math.round(sa * 1000) / 1000} with all of the history`;
-  const count = (/** @type {Shape4} */ x, /** @type {(r: Row2) => boolean} */ f) => (x.rows || []).filter(f).length;
+  const count = (/** @type {Shape4} */ x, /** @type {(r: Row2) => unknown} */ f) => (x.rows || []).filter(f).length;
   const beats = (/** @type {Row2} */ r) => r.verdict === TF.BEATS;
   if (count(cand, beats) < count(all, beats)) return `beats the usual drift on ${count(cand, beats)} horizons against ${count(all, beats)}`;
   if (count(cand, (r) => r.leads) < count(all, (r) => r.leads)) return `leads ${count(cand, (r) => r.leads)} horizons against ${count(all, (r) => r.leads)}`;
   return "";
 }
-const trendSkill = (/** @type {BenchOut3} */ b) => (b.rows || []).reduce((a, r) => a + (r.edge && typeof r.edge.missSkill === "number" ? r.edge.missSkill : 0), 0);
+const trendSkill = (/** @type {Shape4} */ b) => (b.rows || []).reduce((a, r) => a + (r.edge && typeof r.edge.missSkill === "number" ? r.edge.missSkill : 0), 0);
 
 /** The trend windows tried (sessions), shortest first. */
 const TREND_WINDOWS = [
@@ -563,7 +569,7 @@ const TREND_WINDOWS = [
   { id: "5y", n: 1260, label: "5 years" },
 ];
 
-Bench.prototype._trendWindows = async function _trendWindows(/** @type {{ symbol: string, days: Day[] }[]} */ longs, /** @type {BenchOut3} */ all, /** @type {{ id: string, n: number, label: string }[]} */ windows = TREND_WINDOWS) {
+/** @type {Bench & Later} */ (Bench.prototype)._trendWindows = async function _trendWindows(/** @type {{ symbol: string, days: Day[] }[]} */ longs, /** @type {BenchOut3} */ all, /** @type {{ id: string, n: number, label: string }[]} */ windows = TREND_WINDOWS) {
   /** @type {{ used: string, why: string, tried: TriedRow2[] }} */ const pick = { used: "all", why: "", tried: [] };
   // a window changes anything only when the walk-forward has more blocks than it holds: at least two steps restricted
   const K = Math.floor(((all.sessions || 0) - TF.WARM - TF.MIN_TRAIN) / TF.FOLD);
@@ -574,9 +580,9 @@ Bench.prototype._trendWindows = async function _trendWindows(/** @type {{ symbol
   }
   let best = null;
   for (const w of usable) {
-    this.job.current = `the trend ahead, fitted on the last ${w.label}`;
+    /** @type {Job} */ (this.job).current = `the trend ahead, fitted on the last ${w.label}`;
     await pause();
-    const t = await TF.bench(longs, { pause, lookback: w.n });
+    const t = await TF.bench(/** @type {Longs3} */ (/** @type {unknown} */ (longs)), { pause, lookback: w.n });
     const why = trendNotAsGood(t, all);
     pick.tried.push({ id: w.id, label: w.label, result: why || "at least as good", skill: Math.round(trendSkill(t) * 1000) / 1000 });
     if (!why && (!best || trendSkill(t) > trendSkill(best.t) + SKILL_SLACK)) best = { t, w };
@@ -628,24 +634,24 @@ module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood };
 /** @typedef {import("./market/trendfc").BenchOut} BenchOut3 */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/market").Bar} Bar */
-/** @typedef {{ docs: FileDocs, history: () => HistoryStore, universe: () => unknown, long?: ((symbol: string) => unknown) | null, longAt?: (() => unknown) | null, wide?: ((symbol: string) => unknown) | null, wideSymbols?: (() => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ id: string, n: number, from: string, to: string, z: string }} Result */
-/** @typedef {{ record?: (s: string) => Result, bars: (s: string) => Bar[], status: () => { stocks: number, running: boolean, fullTo: string } }} Shape */
-/** @typedef {{ version?: string, available: boolean, sessions?: number, from?: string, to: string, trainedTo?: string, stocks?: number, rows: Row[], model?: CompactOut | CompactOut2, fittedOn?: number }} Year */
+/** @typedef {{ docs: FileDocs, history: () => HistoryStore, universe: () => string[] | null, long?: ((symbol: string) => Day[] | null) | null, longAt?: (() => number | null) | null, wide?: ((symbol: string) => Day[] | null) | null, wideSymbols?: (() => string[] | null) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ available?: boolean, reason?: string, to?: string, trainedTo?: string, rows?: any[] }} Year */
 /** @typedef {{ id?: string, h: number, name: string, k?: number, model: Model, walk?: FiguresOut, verdict: string, why?: string, strict?: HolmRowStrict, lambda?: number | null, weights?: HolmRowWeights, v1?: HolmRowV1, leads?: boolean, lead?: string }} Row */
 /** @typedef {{ n?: number, leaning?: number, hitPct?: number | null, t?: number | null, tSample?: number, maePct?: number, rmsePct?: number, rmseSkill: number, band68Pct?: number, band90Pct?: number, brier?: number, brierSkill?: number, calibration?: FiguresCalibrationRow[] }} Model */
 /** @typedef {{ date: string, o: number, h: number, l: number, c: number, v?: number, t?: number, last?: number, rv?: number, n?: number }} Day */
-/** @typedef {{ id: string, label: string, window: { id: string, n: number | null, label: string }, fitOn: { symbol: string, days: object[] }[] | null, from?: string }} Shape2 */
-/** @typedef {{ h: number, name: string, edge: Edge, verdict: string, leads: boolean, id?: string, model?: FiguresOut, walk?: FiguresOut, drift?: HolmRowDrift, lin?: HolmRowLin, v1?: HolmRowV1, v2?: HolmRowV2, rule?: HolmRowRule, chosen?: HolmRowChosen, trees?: HolmRowTrees, why?: string, strict?: HolmRowStrict, calibrated?: boolean, lead?: string }} Shape3 */
-/** @typedef {{ missSkill: number, windows?: number, dHitPct?: number, t?: number, tMiss?: number }} Edge */
-/** @typedef {{ available: boolean, firstScored: string, to: string, rows: Row2[] }} Shape4 */
-/** @typedef {{ h: number, name: string, edge: { missSkill: number }, verdict: string, leads: boolean }} Row2 */
+/** @typedef {{ id: string, label: string, window: { id: string, n: number | null, label: string }, fitOn: { symbol: string, days: Day[] }[] | null, from?: string }} Shape2 */
+/** @typedef {{ available?: boolean, reason?: string, firstScored?: string, to?: string, rows?: any[] }} Shape4 */
+/** @typedef {{ h: number, name?: string, edge?: { missSkill?: unknown } | null, verdict?: string, leads?: boolean }} Row2 */
 /** @typedef {{ r15: number, n15: number, fromOpen: number, n: number }} Proxy */
 /** @typedef {{ date: string, id: string, side: string, min: number, net: number, hit: number, said: number | null, mkt: number | null, daily: number, pace: number, used: number, gap: number, own: number, vwap: number, width: number, range: number }} Row3 */
 /** @typedef {{ id: string, label: string, from: string, daily: string, daily2: string, skill: number, skill2: number }} TriedRow */
-/** @typedef {{ d2?: BenchOut2, t2?: Shape2, d1?: BenchOut, t1?: Shape2 }} Best */
+/** @typedef {{ d2?: Year, t2?: Shape2, d1?: Year, t1?: Shape2 }} Best */
 /** @typedef {{ id: string, label: string, result: string, skill: number }} TriedRow2 */
 /** @typedef {{ available: boolean, running: boolean, job: Job | null, rules?: Rules, reason?: string, at?: string, trigger?: string, universe?: string, membership?: string, caution?: string, stocks?: number, calls?: ReadCalls, version?: number, sessions?: number, from?: string | null, to?: string | null, cut?: string | null, rows?: ReadRow2[], versus?: ReadVersu[], daily?: ReadDaily, daily2?: ReadDaily2, dailyPick?: ReadDailyPick, levels?: ReadLevels, range?: ReadRange, wall?: ReadWall, trend?: ReadTrend, trendPick?: ReadTrendPick, forecasts?: ReadForecasts, learned?: ViewOut }} ViewResult */
-/** @typedef {{ at: string, trigger: string, pass: number, total: number, done: number, current: string, error: string, finishedAt: string }} Job */
+/** @typedef {{ at: string, trigger: string, pass: number, total: number, done: number, current: string, error: string, finishedAt: string | null }} Job */
 /** @typedef {{ version: number, fill: string, slipPct: number, notional: number, exit: string, costs: string, split: number, falseR: number, pass: Pass, seeds: number }} Rules */
 /** @typedef {{ trades: number, sessions: number, t: number, overCoin: number }} Pass */
+/** @typedef {Parameters<typeof DF.bench>[0]} Longs */
+/** @typedef {Parameters<typeof DF2.bench>[0]} Longs2 */
+/** @typedef {Parameters<typeof TF.bench>[0]} Longs3 */
+/** @typedef {{ _dailyLong: (longs: { symbol: string, days: Day[] }[], year: Year, year2: Year) => Promise<{ pick: { used: string, why: string, tried: TriedRow[] }, daily?: any, daily2?: any }>, _trendWindows: (longs: { symbol: string, days: Day[] }[], all: any, windows?: { id: string, n: number, label: string }[]) => Promise<{ pick: { used: string, why: string, tried: unknown[] }, trend?: any }> }} Later the two methods added to the class further down */

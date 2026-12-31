@@ -14,8 +14,8 @@
 const { askDefault } = require("./mixture");
 const { masked } = require("./private");
 
-const str = (/** @type {unknown} */ x, /** @type {unknown} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
-const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {unknown} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
+const str = (/** @type {unknown} */ x, /** @type {number} */ n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+const list = (/** @type {unknown} */ x, /** @type {number} */ max, /** @type {number} */ n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 
 const SYSTEM = `You are the coach of a PAPER trading robot on a private NSE (India) desk. The robot takes the desk's live scanner calls on the NIFTY 100 with play money, runs each position by a small rulebook (a score it needs, a stop, half booked at the first target, a trailing stop, a give-back exit, hours and stocks it avoids), and tries corrections to that rulebook after every close from its own mistakes. You read ONE day of it after the close.
 
@@ -56,17 +56,17 @@ class RobotCoach {
    * @param input - { date, rules, today, recent, mistakes, proposals, activeCorrections, comparison }
    * Returns { review, vetoes: [{ id, why }], lessons, watch, by } — the service keeps only the vetoes whose id it proposed
    */
-  async review(/** @type {unknown} */ input) {
+  async review(/** @type {Day} */ input) {
     // 30 Dec 2026: what the trader's own day made stays here (private.js); the robot's play money is no secret
     const cmp = input.comparison;
     const sent = { ...input, comparison: cmp ? { ...cmp, you: masked(cmp.you), lessons: masked(cmp.lessons) } : null };
     const r = await askDefault(this.ai, { system: SYSTEM, user: `The paper robot's day:\n${JSON.stringify(sent)}\n\nYour review?`, schema: SCHEMA, maxTokens: 2500, effort: "low", timeoutSec: 75, fresh: true, subject: { none: true } });
     if (!r.data) return null;
     const d = r.data;
-    const ids = new Set((input.proposals || []).map((p) => p.id));
+    const ids = new Set((input.proposals || []).map((/** @type {{ id: string }} */ p) => p.id));
     return {
       review: str(d.review, 1200),
-      vetoes: (Array.isArray(d.vetoes) ? d.vetoes : []).map((v) => ({ id: str(v && v.id, 80), why: str(v && v.why, 300) })).filter((v) => ids.has(v.id)).slice(0, 4),
+      vetoes: (Array.isArray(d.vetoes) ? d.vetoes : []).map((/** @type {any} */ v) => ({ id: str(v && v.id, 80), why: str(v && v.why, 300) })).filter((/** @type {{ id: string }} */ v) => ids.has(v.id)).slice(0, 4),
       lessons: list(d.lessons, 3, 300),
       watch: list(d.watch, 3, 200),
       by: r.by[0] || "AI",
@@ -80,3 +80,4 @@ module.exports = { RobotCoach, SYSTEM, SCHEMA };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
+/** @typedef {{ comparison?: { you?: unknown, lessons?: unknown } | null, proposals?: { id: string }[], [field: string]: unknown }} Day */

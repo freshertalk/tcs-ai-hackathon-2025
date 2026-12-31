@@ -15,6 +15,7 @@ const { makeClient, canSee } = require("./providers");
 /** The models to ask, in order: the default model first, then the fallbacks (ai.modelChain()). */
 function team(/** @type {AiService} */ ai) {
   const models = typeof ai.modelChain === "function" ? ai.modelChain() : [];
+  /** @type {{ deadlineSec?: number } & Record<string, any>} */
   const settings = ai.ensemble && typeof ai.ensemble.settings === "function" ? ai.ensemble.settings() : {};
   return { models, lead: models[0] || null, settings };
 }
@@ -69,7 +70,7 @@ async function askOne(/** @type {AiService} */ ai, /** @type {Shape[]} */ candid
  * @param opts - { system, user, schema, maxTokens = 3000, effort, timeoutSec, onStep }
  * @returns as askOne, plus `all: [{ name, data }]` (the one answer, when there is one)
  */
-async function askDefault(/** @type {Ai} */ ai, /** @type {Opts} */ opts) {
+async function askDefault(/** @type {AiService} */ ai, /** @type {Opts} */ opts) {
   const t = team(ai);
   const sec = opts.timeoutSec || t.settings.deadlineSec || 60;
   const r = await askOne(ai, t.models, { maxTokens: 3000, ...opts, timeoutSec: sec });
@@ -80,11 +81,8 @@ module.exports = { askDefault, askOne, team, clientFor };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {{ modelChain: () => object[], _key: () => string, engine: { client: () => { ask: Function } } }} Ai */
-/** @typedef {{ id: string, provider: string, model: string, name: string, company?: string, lead?: boolean, search?: boolean, free?: boolean }} Shape */
-/** @typedef {{ maxTokens: number, system: string, user: string, schema: Schema, timeoutSec: number, images?: { mediaType: string, data: string }[], fresh?: boolean, effort?: string, cache?: boolean, subject?: { symbol: string, last: number } }} Opts */
-/** @typedef {{ type: string, additionalProperties: boolean, required: string[], properties: Properties }} Schema */
-/** @typedef {{ mood?: string | { type: string }, summary?: string | { type: string }, nothing_found?: boolean | { type: string }, event_risk?: string | { type: string, enum: string[] }, event_risk_why?: string | { type: string }, items?: Properties2[] | { type: string, items: Schema }, upcoming?: string[] | { type: string, items: { type: string }, description: string }, caveats?: string[] | { type: string, items: { type: string }, description: string }, action?: string | { type: string, enum: string[] }, exit_price?: number | { type: string }, stop?: number | { type: string }, confidence?: string | { type: string, enum: string[] }, reason?: string | { type: string }, watch?: string | { type: string }, why?: string | { type: string }, risks?: string[] | { type: string, items: { type: string } }, unless?: string | { type: string }, escalate?: boolean | { type: string } }} Properties */
-/** @typedef {{ headline: string | object, source: number | object, when: string | object, why: string | object, direction: string | object, strength: string | object, novelty: string | object, confidence: string | object }} Properties2 */
-/** @typedef {{ id: string, name: string, ok: boolean, ms: number, error?: string }} TriedRow */
-/** @typedef {{ data: Properties | null, by: string[], spec?: Shape, note?: string, mergedBy: string | null, answers: TriedRow[], tried: TriedRow[], fallback: boolean, usage: { input: number, output: number, cacheRead: number } }} AskOneResult */
+/** One model to ask. @typedef {{ id: string, provider: string, model: string, name: string, company?: string, lead?: boolean, search?: boolean, free?: boolean }} Shape */
+/** The request, and how to ask it. `read` puts the answer in shape, or throws when it is none.
+ * @typedef {import("./client").AskRequest & { timeoutSec?: number, onStep?: (label: string) => void, read?: (data: any) => any }} Opts */
+/** @typedef {{ id: string, name: string, ok: boolean, ms: number, cached?: boolean, error?: string }} TriedRow */
+/** @typedef {{ data: any, by: string[], spec?: Shape, note?: string, mergedBy: null, answers: TriedRow[], tried: TriedRow[], fallback: boolean, usage: { input: number, output: number, cacheRead: number } }} AskOneResult */

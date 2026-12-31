@@ -63,7 +63,7 @@ function timesFor(/** @type {string} */ date) {
     // live call names them (market/intraday.js phaseTable), each with the moments it runs between
     squareOffAt: at(date, fno.squareOffMin),
     squareOffClock: fno.squareOffClock,
-    phases: phaseTable(date, { cas: true }).map((p) => ({ ...p, fromAt: at(date, p.fromMin), toAt: at(date, p.toMin) })),
+    phases: phaseTable(date, { cas: true }).map((p) => ({ ...p, fromAt: at(date, /** @type {number} */ (p.fromMin)), toAt: at(date, /** @type {number} */ (p.toMin)) })),
   };
 }
 
@@ -93,8 +93,8 @@ function verifyFor(/** @type {number[]} */ years, /** @type {SnapshotOut | null}
   const differs = rows.filter((r) => r.status === "differs");
   if (differs.length) {
     const bits = differs.map((r) => [
-      ...r.onlyNse.map((/** @type {string} */ d) => `NSE adds ${d.date}${d.name ? ` (${d.name})` : ""}`),
-      ...r.onlyTable.map((/** @type {string} */ d) => `NSE no longer lists ${d.date}`),
+      ...(/** @type {HolidayRow[]} */ (r.onlyNse)).map((d) => `NSE adds ${d.date}${d.name ? ` (${d.name})` : ""}`),
+      ...(/** @type {HolidayRow[]} */ (r.onlyTable)).map((d) => `NSE no longer lists ${d.date}`),
     ].join("; "));
     return { status: "differs", years, text: `NSE's list differs from the built-in table — ${bits.join("; ")}. NSE's list is the one used.`, rows };
   }
@@ -121,7 +121,7 @@ function nextSession(/** @type {{ now?: number, official?: SnapshotOut | null, c
   const shut = shutReason(cal, date);
 
   // today
-  const today = { date, weekday: weekdayOf(date), label: longLabel(date), short: shortLabel(date), trading, special, holiday: shut && shut.reason === "holiday" ? shut.name : "" };
+  /** @type {Today} */ const today = { date, weekday: weekdayOf(date), label: longLabel(date), short: shortLabel(date), trading, special, holiday: shut && shut.reason === "holiday" ? shut.name : "" };
   if (trading) {
     const t = timesFor(date);
     Object.assign(today, t);
@@ -152,8 +152,8 @@ function nextSession(/** @type {{ now?: number, official?: SnapshotOut | null, c
   };
 
   // the session that comes next or is running now (today's when it has not closed yet)
-  const sessionDate = trading && now < today.closesAt ? date : next;
-  const st = sessionDate === date ? today : nextOut;
+  const sessionDate = trading && now < /** @type {number} */ (today.closesAt) ? date : next;
+  const st = /** @type {typeof nextOut} */ (sessionDate === date ? today : nextOut);
   const session = {
     date: sessionDate,
     isToday: sessionDate === date,
@@ -197,7 +197,7 @@ function nextSession(/** @type {{ now?: number, official?: SnapshotOut | null, c
     calendar: calendarInfo,
     verify: verifyFor(years, official, cal),
     // when the answer next changes by itself: the next boundary of today's or the next session (the page re-reads then)
-    refreshAt: [today.preOpenAt, today.opensAt, today.closesAt, midnight(addDays(date, 1))].filter((t) => Number.isFinite(t) && t > now).sort((a, b) => a - b)[0] || null,
+    refreshAt: /** @type {number[]} */ ([today.preOpenAt, today.opensAt, today.closesAt, midnight(addDays(date, 1))]).filter((t) => Number.isFinite(t) && t > now).sort((a, b) => a - b)[0] || null,
   };
 }
 
@@ -208,5 +208,7 @@ module.exports = { nextSession };
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof timesFor>>["closingAuction"]>} TimesForClosingAuction */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof timesFor>>["phases"]>[number]} TimesForPhase */
 /** @typedef {NonNullable<ReturnType<typeof verifyFor>>} VerifyForOut */
-/** @typedef {{ HOURS?: Record<string, { from: number, to: number }>, hoursOf?: (date: string) => { from: number, to: number, squareOff?: number } | null, isOpenAt?: (ms: number) => boolean, muhuratWithoutHours?: (from: string, days?: number) => string, certainClosures?: (year: number) => Record<string, string>, isTradingDay: (date: string) => boolean, nextTradingDay?: (date: string) => string, prevTradingDay?: (date: string) => string, holidayName: (date: string) => string, closuresBetween?: (from: string, days: number) => object[], lastTradingDayOfMonth?: (date: string) => string, known: (date: string) => boolean, isWeekend?: (date: string) => boolean, SPECIAL?: Record<string, string>, setOfficial?: (years: Record<string, object[]>) => number[], officialLists?: () => Record<string, object[]>, isOfficial?: (date: string) => boolean, sourceOf: (year: number) => string, localClosed?: (year: number) => Record<string, string> }} Cal */
+/** @typedef {{ HOURS?: Record<string, { from: number, to: number }>, hoursOf?: (date: string) => { from: number, to: number, squareOff?: number } | null, isOpenAt?: (ms: number) => boolean, muhuratWithoutHours?: (from: string, days?: number) => string, certainClosures?: (year: number) => Record<string, string>, isTradingDay: (date: string) => boolean, nextTradingDay?: (date: string) => string, prevTradingDay?: (date: string) => string, holidayName: (date: string) => string, closuresBetween?: (from: string, days: number) => object[], lastTradingDayOfMonth?: (date: string) => string, known: (date: string) => boolean, isWeekend?: (date: string) => boolean, SPECIAL?: Record<string, string>, setOfficial?: (years: Record<string, any[]>) => number[], officialLists?: () => Record<string, object[]>, isOfficial?: (date: string) => boolean, sourceOf: (year: number) => string, localClosed?: (year: number) => Record<string, string> }} Cal */
 /** @typedef {{ date: string, weekday: string, short: string, reason?: string, name: string, daysAway?: number }} SkippedRow */
+/** @typedef {{ date: string, name?: string }} HolidayRow */
+/** @typedef {{ date: string, weekday: string, label: string, short: string, trading: boolean, special: string, holiday: string } & Partial<ReturnType<typeof timesFor>> & { status?: string, text?: string }} Today */

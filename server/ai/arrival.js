@@ -10,14 +10,16 @@
 const SLOW_MS = 20000;
 const CHASED = 0.25; // beyond the entry by more than this share of the risk, an entry is being chased
 
-const pos = (/** @type {number | null} */ x) => typeof x === "number" && Number.isFinite(x) && x > 0;
+/** @returns {x is number} */
+const pos = (/** @type {unknown} */ x) => typeof x === "number" && Number.isFinite(x) && x > 0;
 const { round2: r2 } = require("../figures");
 
 /**
  * @param o - { symbol, askedAt (ms), last (the price the model was given) }
- * Returns {Promise<{ last, movedPct, note } | null>} null when the answer was quick or no newer price could be read
+ * Null when the answer was quick or no newer price could be read.
+ * @returns {Promise<{ last: number, movedPct: number, note: string } | null>}
  */
-async function onArrival(/** @type {AiService} */ ai, /** @type {{ symbol: string, askedAt: number, last: number }} */ { symbol, askedAt, last }) {
+async function onArrival(/** @type {AiService} */ ai, /** @type {{ symbol?: string, askedAt: number, last?: number | null }} */ { symbol, askedAt, last }) {
   if (!symbol || !pos(last) || typeof ai.now !== "function" || !(ai.now() - askedAt > SLOW_MS) || !ai.market || typeof ai.market.quotes !== "function") return null;
   let now = null;
   try {
@@ -32,13 +34,13 @@ async function onArrival(/** @type {AiService} */ ai, /** @type {{ symbol: strin
 }
 
 /** Why a plan is no longer there at the new price, or "". Pure. @param plan - { side, entry, stop } */
-function gone(/** @type {Plan} */ plan, /** @type {number} */ was, /** @type {number} */ now) {
+function gone(/** @type {Plan} */ plan, /** @type {number | null} */ was, /** @type {number | null} */ now) {
   if (!plan || !pos(plan.entry) || !pos(now) || (plan.side !== "long" && plan.side !== "short")) return "";
   const s = plan.side === "short" ? -1 : 1;
   if (pos(plan.stop) && (now - plan.stop) * s <= 0) return `the price is already beyond its stop of ${plan.stop}`;
   const room = CHASED * (pos(plan.stop) ? Math.abs(plan.entry - plan.stop) : plan.entry * 0.004);
   // a pullback entry the price has not come back to yet was already "beyond" when it was planned
-  if ((now - plan.entry) * s > room && !((was - plan.entry) * s > room)) return `the price has already passed its entry of ${plan.entry}`;
+  if ((now - plan.entry) * s > room && !((/** @type {number} */ (was) - plan.entry) * s > room)) return `the price has already passed its entry of ${plan.entry}`;
   return "";
 }
 
@@ -49,4 +51,4 @@ module.exports = { onArrival, gone, goneNote, SLOW_MS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {{ side: string, entry: number, stop: number, targets: number[], source?: string, n?: number, horizon?: string, action?: string, entryType?: string, target?: number, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number }} Plan */
+/** @typedef {{ side: string, entry?: number | null, stop?: number | null, targets?: number[], source?: string, n?: number, horizon?: string, action?: string, entryType?: string, target?: number, rationale?: string, invalidation?: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number }} Plan */

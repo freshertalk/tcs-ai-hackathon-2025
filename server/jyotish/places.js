@@ -18,7 +18,7 @@ const COUNTRY = (() => {
     const n = new Intl.DisplayNames(["hi"], { type: "region" });
     return (/** @type {string} */ c) => n.of(c) || c;
   } catch {
-    return (c) => c;
+    return (/** @type {string} */ c) => c;
   }
 })();
 
@@ -80,23 +80,23 @@ const km = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number}
 /** @type {Record<string, string>} */ const WORLD_HI = { "New York|US": "न्यूयॉर्क", "Los Angeles|US": "लॉस एंजिलिस", "Chicago|US": "शिकागो", "Houston|US": "ह्यूस्टन", "Dallas|US": "डलास", "San Francisco|US": "सैन फ्रांसिस्को", "San Jose|US": "सैन होज़े", "Washington, D.C.|US": "वाशिंगटन डीसी", "Boston|US": "बोस्टन", "Seattle|US": "सिएटल", "Atlanta|US": "अटलांटा", "London|GB": "लंदन", "Birmingham|GB": "बर्मिंघम", "Manchester|GB": "मैनचेस्टर", "Toronto|CA": "टोरंटो", "Vancouver|CA": "वैंकूवर", "Sydney|AU": "सिडनी", "Melbourne|AU": "मेलबर्न", "Auckland|NZ": "ऑकलैंड", "Dubai|AE": "दुबई", "Abu Dhabi|AE": "अबू धाबी", "Sharjah|AE": "शारजाह", "Doha|QA": "दोहा", "Riyadh|SA": "रियाद", "Jeddah|SA": "जेद्दा", "Kuwait|KW": "कुवैत", "Muscat|OM": "मस्कट", "Manama|BH": "मनामा", "Singapore|SG": "सिंगापुर", "Kuala Lumpur|MY": "कुआलालंपुर", "Bangkok|TH": "बैंकॉक", "Hong Kong|HK": "हांगकांग", "Tokyo|JP": "टोक्यो", "Paris|FR": "पेरिस", "Berlin|DE": "बर्लिन", "Frankfurt|DE": "फ्रैंकफर्ट", "Moscow|RU": "मॉस्को", "Kathmandu|NP": "काठमांडू", "Pokhara|NP": "पोखरा", "Biratnagar|NP": "विराटनगर", "Birganj|NP": "बीरगंज", "Janakpur|NP": "जनकपुर", "Nepalganj|NP": "नेपालगंज", "Butwal|NP": "बुटवल", "Dhaka|BD": "ढाका", "Chittagong|BD": "चटगाँव", "Lahore|PK": "लाहौर", "Karachi|PK": "कराची", "Islamabad|PK": "इस्लामाबाद", "Colombo|LK": "कोलंबो", "Port Louis|MU": "पोर्ट लुई", "Suva|FJ": "सुवा", "Durban|ZA": "डरबन", "Johannesburg|ZA": "जोहान्सबर्ग", "Nairobi|KE": "नैरोबी" };
 // towns people name otherwise than the list does: a district whose town has another name, a town listed under its old one
 // [name in the list, state, the Hindi to show, other names, and for one the list lacks: latitude, longitude, thousands of people]
-const ALSO = [
+const ALSO = /** @type {[string, string, string, string[], number?, number?, number?][]} */ ([
   ["Chillupar", "UP", "बड़हलगंज", ["Barhalganj"]], ["Naugarh", "UP", "नौगढ़ (सिद्धार्थनगर)", ["Siddharthnagar", "Siddharth Nagar"], 27.302, 83.096, 25],
   ["Khalilabad", "UP", "खलीलाबाद (संत कबीर नगर)", ["Sant Kabir Nagar"]], ["Noida", "UP", "नोएडा", ["Gautam Buddha Nagar"]], ["Manjhanpur", "UP", "मंझनपुर (कौशांबी)", ["Kaushambi"]],
   ["Robertsganj", "UP", "रॉबर्ट्सगंज (सोनभद्र)", ["Sonbhadra"]], ["Bhabhua", "BR", "भभुआ (कैमूर)", ["Bhabua", "Kaimur"]], ["Sasaram", "BR", "सासाराम (रोहतास)", ["Rohtas"]], ["Chapra", "BR", "छपरा (सारण)", ["Saran"]],
   ["Hajipur", "BR", "हाजीपुर (वैशाली)", ["Vaishali"]], ["Bettiah", "BR", "बेतिया (पश्चिम चंपारण)", ["Pashchim Champaran", "West Champaran"]], ["Mothihari", "BR", "मोतिहारी (पूर्वी चंपारण)", ["Motihari", "Purvi Champaran", "East Champaran"]], ["Bihar Sharif", "BR", "बिहार शरीफ़ (नालंदा)", ["Nalanda"]],
-];
+]);
 /** @type {{ india: IndiaRow[], world: IndiaRow[] } | null} */ let towns = null;
 function load() {
   if (towns) return towns;
   const j = JSON.parse(fs.readFileSync(path.join(__dirname, "places.json"), "utf8"));
   for (const [n, s, h, more, lat, lon, k] of ALSO) {
-    const row = j.india.find((/** @type {(string | number | string[])[]} */ x) => x[0] === n && x[3] === s);
+    const row = j.india.find((/** @type {PlaceRow} */ x) => x[0] === n && x[3] === s);
     if (row) Object.assign(row, { 1: h, 2: [...row[2], ...more] });
     else if (lat) j.india.push([n, h, more, s, lat, lon, k]);
   }
-  const india = j.india.map((/** @type {(string | number | string[])[]} */ [n, h, also, s, lat, lon, k]) => ({ n, h, s, lat, lon, k, zone: "Asia/Kolkata", keys: [n, ...(h ? [h.replace(/ \(.*/, "")] : []), ...also].map((x) => [skeleton(x), plain(x), bones(plain(x))]) }));
-  const world = j.world.map((/** @type {(string | number)[]} */ [n, p, c, lat, lon, z, k]) => {
+  const india = j.india.map((/** @type {PlaceRow} */ [n, h, also, s, lat, lon, k]) => ({ n, h, s, lat, lon, k, zone: "Asia/Kolkata", keys: [n, ...(h ? [h.replace(/ \(.*/, "")] : []), ...also].map((x) => [skeleton(x), plain(x), bones(plain(x))]) }));
+  const world = j.world.map((/** @type {[string, string, string, number, number, number, number]} */ [n, p, c, lat, lon, z, k]) => {
     const h = WORLD_HI[`${n}|${c}`] || "";
     return { n, h, p, c, lat, lon, k, zone: j.zones[z], keys: (h ? [n, h] : [n]).map((x) => [skeleton(x), plain(x), bones(plain(x))]) };
   });
@@ -172,7 +172,7 @@ async function searchPlaces(/** @type {string} */ query, /** @type {{ limit?: nu
   }
   // the villages: names whose consonants agree, among those starting with the letters this sound is written with
   if (want.length >= 3 && key.length >= 2) {
-    const text = await loadVillages();
+    const text = /** @type {string} */ (await loadVillages());
     /** @type {FoundRow[]} */ const seen = [];
     for (const L of SWAPS[key[0]] || [key[0].toUpperCase()]) {
       const part = letterPart(text, L);
@@ -207,10 +207,10 @@ async function searchPlaces(/** @type {string} */ query, /** @type {{ limit?: nu
   // a hint after a comma ("रामपुर, गोरखपुर") is a state, a country, or the town a village lies near
   if (hint) {
     const h = skeleton(hint);
-    const land = found.some((f) => skeleton(f.state ? STATES[f.state] : COUNTRY(f.country)) === h);
+    const land = found.some((f) => skeleton(f.state ? STATES[f.state] : COUNTRY(/** @type {string} */ (f.country))) === h);
     const by = land ? [] : india.filter((t) => t.keys.some(([sk]) => sk === h));
     for (const f of found) {
-      if (skeleton(f.state ? STATES[f.state] : COUNTRY(f.country)) === h || (f.state && f.state.toLowerCase() === hint.toLowerCase())) f.r -= 4;
+      if (skeleton(f.state ? STATES[f.state] : COUNTRY(/** @type {string} */ (f.country))) === h || (f.state && f.state.toLowerCase() === hint.toLowerCase())) f.r -= 4;
       else {
         const d = Math.min(...by.map((t) => km(t.lat, t.lon, f.lat, f.lon)), Infinity);
         if (d < 80) f.r -= 5 - d / 20;
@@ -219,9 +219,9 @@ async function searchPlaces(/** @type {string} */ query, /** @type {{ limit?: nu
   }
   found.sort((a, b) => a.r - b.r);
   return found.slice(0, limit).map((f) => {
-    const place = f.state ? STATES[f.state] : [f.prov, COUNTRY(f.country)].filter(Boolean).join(", ");
+    const place = f.state ? STATES[f.state] : [f.prov, COUNTRY(/** @type {string} */ (f.country))].filter(Boolean).join(", ");
     const near = f.village ? nearest(f.lat, f.lon, f.latin) : null;
-    return { name: `${f.name}, ${f.state ? STATES[f.state] : COUNTRY(f.country)}`, title: f.name, detail: `${place}${near ? ` · ${near.t.h || near.t.n} से ${Math.round(near.d)} किमी` : ""}${/[\u0900-\u097f]/.test(f.name) ? ` · ${f.latin}` : ""}`, lat: f.lat, lon: f.lon, zone: f.zone };
+    return { name: `${f.name}, ${f.state ? STATES[f.state] : COUNTRY(/** @type {string} */ (f.country))}`, title: f.name, detail: `${place}${near ? ` · ${near.t.h || near.t.n} से ${Math.round(near.d)} किमी` : ""}${/[\u0900-\u097f]/.test(f.name) ? ` · ${f.latin}` : ""}`, lat: f.lat, lon: f.lon, zone: f.zone };
   });
 }
 
@@ -229,4 +229,5 @@ module.exports = { searchPlaces, skeleton, latin, STATES };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ n: string, h: string, s?: string, lat: number, lon: number, k: number, zone: string, keys: string[][], p?: string, c?: string }} IndiaRow */
-/** @typedef {{ r: number, name: string, latin: string, state?: string, lat: number, lon: number, zone: string, village?: boolean, country: string, prov?: string }} FoundRow */
+/** @typedef {{ r: number, name: string, latin: string, state?: string, lat: number, lon: number, zone: string, village?: boolean, country?: string, prov?: string }} FoundRow */
+/** @typedef {[string, string, string[], string, number, number, number]} PlaceRow */

@@ -319,7 +319,6 @@ function all() {
 module.exports = { TOPICS, SETUP_NOTES, ALL, AREAS, PACKS, relevant, all, search, searchText, packFor };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {InstanceType<typeof import("./service").MarketService>} MarketService */
 /** @typedef {NonNullable<ReturnType<typeof search>>[number]} SearchRow */
-/** @typedef {{ setups: string[], minute: number, market: MarketService }} Ctx */
+/** @typedef {{ setups?: string[], minute?: number, market?: unknown, tags?: string[], question?: string, gapPct?: number }} Ctx */
 /** @typedef {{ id: string, title: string, tags: string[], rules: string[] }} Shape */

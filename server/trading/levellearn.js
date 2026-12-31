@@ -48,14 +48,14 @@ const minuteOfDay = (/** @type {number} */ ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const BUCKETS = [
+/** @type {[string, number, string][]} */ const BUCKETS = [
   ["open", 600, "the first 45 minutes"],
   ["morning", 690, "10:00–11:30"],
   ["midday", 810, "11:30–1:30"],
   ["afternoon", 885, "1:30–2:45"],
   ["close", 1440, "after 2:45"],
 ];
-const bucketOf = (/** @type {number} */ ms) => BUCKETS.find((b) => minuteOfDay(ms) < b[1])[0];
+const bucketOf = (/** @type {number} */ ms) => (BUCKETS.find((b) => minuteOfDay(ms) < b[1]) || BUCKETS[BUCKETS.length - 1])[0];
 const BUCKET_NAME = Object.fromEntries(BUCKETS.map((b) => [b[0], b[2]]));
 /** @type {Record<string, string>} */ const NAME = {
   "prev-high": "The previous day's high",
@@ -93,20 +93,21 @@ function atrOf(/** @type {DayBar[]} */ hist) {
  */
 function tradeAt(/** @type {Bar[]} */ day, /** @type {number} */ i, /** @type {number} */ p, /** @type {number} */ s, /** @type {{ unit: number, atr: number | null, out: number }} */ { unit, atr, out }) {
   const x = day[i + 1];
-  if (!x || !(atr > 0) || s * (day[i].c - p) >= unit * 0.5) return null; // it had closed beyond the level: there is nothing to turn back
+  if (!x || atr === null || !(atr > 0) || s * (day[i].c - p) >= unit * 0.5) return null; // it had closed beyond the level: there is nothing to turn back
   const min = minuteOfDay(x.t);
   if (min < PLAN.NEXT || min > PLAN.LAST_ENTRY) return null;
   const entry = x.o;
   const plan = PLAN.planOf({ side: s > 0 ? "short" : "long", entry, stop: p + s * unit * 0.5, atr, min });
   if (!plan || !plan.ok) return null;
-  const target = plan.targets[0];
+  const stop = Number(plan.stop);
+  const target = Number(plan.targets[0]);
   let px = entry;
   let sides = 2;
   for (let j = i + 1; j < day.length && minuteOfDay(day[j].t) < out; j += 1) {
     const b = day[j];
     px = b.c;
-    if (s * ((s > 0 ? b.h : b.l) - plan.stop) >= 0) {
-      px = s > 0 ? Math.max(b.o, plan.stop) : Math.min(b.o, plan.stop);
+    if (s * ((s > 0 ? b.h : b.l) - stop) >= 0) {
+      px = s > 0 ? Math.max(b.o, stop) : Math.min(b.o, stop);
       break;
     }
     if (s * ((s > 0 ? b.l : b.h) - target) <= 0) {
@@ -128,7 +129,7 @@ function tradeAt(/** @type {Bar[]} */ day, /** @type {number} */ i, /** @type {n
  * Returns { date, bars, unit, touches: [...], counts: { key: n }, money: { kind: [trades, sum of their results, market orders] } }, or null
  *          when there is too little to read
  */
-function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** @type {{ date: string, frames: undefined }} */ opts = {}) {
+function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** @type {{ date?: string, frames?: number[][] }} */ opts = {}) {
   const day = (bars || []).filter((b) => b && num(b.c) && num(b.h) && num(b.l)).sort((a, b) => a.t - b.t);
   if (day.length < 60) return null;
   const date = opts.date || new Date(day[0].t + IST).toISOString().slice(0, 10);
@@ -168,7 +169,7 @@ function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** 
     put("opening-range", first.reduce((m, b) => Math.max(m, b.h), -Infinity), t15 + 5 * 60000);
     put("opening-range", first.reduce((m, b) => Math.min(m, b.l), Infinity), t15 + 5 * 60000);
   }
-  const trackers = fixed.map((f) => ({ ...f, armed: null, price: () => f.price }));
+  /** @type {Tracker[]} */ const trackers = fixed.map((f) => ({ ...f, armed: null, price: () => f.price }));
 
   /* ---- the levels that move: each is read as it stood at that minute */
   /** @type {Moving} */ const moving = { vwap: null, hi: null, lo: null, bbU: null, bbL: null };
@@ -178,7 +179,7 @@ function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** 
   trackers.push({ source: "bollinger", from: day[0].t, armed: null, price: () => moving.bbU, only: "below" });
   trackers.push({ source: "bollinger", from: day[0].t, armed: null, price: () => moving.bbL, only: "above" });
 
-  const frames = Array.isArray(opts.frames) ? opts.frames.filter((/** @type {number[]} */ f) => Array.isArray(f) && num(f[0])).sort((/** @type {number} */ a, b) => a[0] - b[0]) : [];
+  const frames = Array.isArray(opts.frames) ? opts.frames.filter((f) => Array.isArray(f) && num(f[0])).sort((a, b) => a[0] - b[0]) : [];
   const bookAt = (/** @type {number} */ ms) => {
     let best = null;
     for (const f of frames) {
@@ -323,7 +324,7 @@ function summarize(/** @type {ReadOut[]} */ days) {
   /** @type {Record<string, Vwap>} */ const money = {};
   for (const [src, rows] of Object.entries(traded)) {
     const m = meanOf(rows);
-    money[src] = { n: m.n, sessions: m.sessions, net: r4(m.avg), t: num(m.t) ? Math.round(m.t * 100) / 100 : null };
+    money[src] = { n: m.n, sessions: m.sessions, net: r4(Number(m.avg)), t: num(m.t) ? Math.round(m.t * 100) / 100 : null };
   }
   return { days: list.length, from: list.length ? list[0].date : null, to: list.length ? list[list.length - 1].date : null, symbols: Object.keys(bySymbol).length, tests, all, bySymbol, money };
 }
@@ -338,7 +339,8 @@ function moneyOf(/** @type {Summary} */ summary, /** @type {string} */ src) {
   const m = summary && summary.money && summary.money[src];
   if (!m || !m.n) return { n: 0, sessions: 0, net: null, t: null, proof: "not proven", text: "what a trade from it makes is not counted yet" };
   const proof = standOf(m);
-  const made = m.net < 0 ? `lost ${Math.abs(m.net).toFixed(2)}%` : `made ${m.net.toFixed(2)}%`;
+  const net = Number(m.net);
+  const made = net < 0 ? `lost ${Math.abs(net).toFixed(2)}%` : `made ${net.toFixed(2)}%`;
   return { ...m, proof, text: `trades from it ${made} each after charges (${m.n.toLocaleString("en-IN")} trades, ${m.sessions} session${m.sessions === 1 ? "" : "s"})${proof === "not proven" ? ": not proven yet" : ""}` };
 }
 
@@ -363,7 +365,7 @@ function rate(counts, prefix) {
  * Returns { source, name, pct, n, scope: "this stock" | "all stocks", hour: { name, pct, n } | null, money: moneyOf() } or null — pct is
  *          where the price stopped; only `money` says whether the level was worth a trade
  */
-function holdOf(/** @type {RebuildSummary} */ summary, /** @type {string} */ symbol, /** @type {string[]} */ sources, /** @type {{ at: number }} */ ctx = {}) {
+function holdOf(/** @type {RebuildSummary} */ summary, /** @type {string} */ symbol, /** @type {string[]} */ sources, /** @type {{ at?: number }} */ ctx = {}) {
   if (!summary || !summary.all) return null;
   let best = null;
   for (const src of sources || []) {
@@ -402,8 +404,9 @@ function table(/** @type {Summary} */ summary, /** @type {string | null} */ symb
  * compared, and tests of one day go together. 28 Dec 2026: 6 points on 30 tests was a finding, and luck alone moves that by 13.
  */
 function apart(/** @type {RateOut | TableRowHour} */ x, /** @type {RateOut | TableRowHour} */ y) {
-  const p = (x.pct * x.n + y.pct * y.n) / (x.n + y.n) / 100;
-  return Math.abs(x.pct - y.pct) / 100 > 3 * Math.sqrt(p * (1 - p) * (1 / x.n + 1 / y.n));
+  const [a, b] = [Number(x.pct), Number(y.pct)];
+  const p = (a * x.n + b * y.n) / (x.n + y.n) / 100;
+  return Math.abs(a - b) / 100 > 3 * Math.sqrt(p * (1 - p) * (1 / x.n + 1 / y.n));
 }
 
 /**
@@ -411,7 +414,7 @@ function apart(/** @type {RateOut | TableRowHour} */ x, /** @type {RateOut | Tab
  * @param extra - { aiLevels: "…" } one more line from the Live board's record of the AI's levels
  * @returns string[]
  */
-function lessons(/** @type {Summary} */ summary, /** @type {{ aiLevels: string }} */ extra = {}) {
+function lessons(/** @type {Summary} */ summary, /** @type {{ aiLevels?: string }} */ extra = {}) {
   if (!summary || !summary.days || summary.tests < 20) return [];
   const out = [`Measured by the desk on ${summary.days} trading day${summary.days === 1 ? "" : "s"} (${summary.from} to ${summary.to}), ${summary.symbols} stock${summary.symbols === 1 ? "" : "s"}, ${summary.tests} tests of a level. "Held" = the price fell back one step before closing half a step beyond the level: where the price stopped, not that a trade there paid. Counts, not promises.`];
   const rows = table(summary).filter((r) => r.n >= 20);
@@ -421,14 +424,14 @@ function lessons(/** @type {Summary} */ summary, /** @type {{ aiLevels: string }
   // the same kind of level at different times of the day
   /** @type {{ d: number, text: string }[]} */ const gaps = [];
   for (const r of rows) {
-    const hs = r.hours.filter((h) => h.n >= 12).sort((a, b) => b.pct - a.pct);
+    const hs = r.hours.filter((h) => h.n >= 12).map((h) => ({ ...h, pct: Number(h.pct) })).sort((a, b) => b.pct - a.pct);
     if (hs.length >= 2 && hs[0].pct - hs[hs.length - 1].pct >= 15 && apart(hs[0], hs[hs.length - 1])) gaps.push({ d: hs[0].pct - hs[hs.length - 1].pct, text: `${r.name} holds more often ${hs[0].name} (${hs[0].pct}% of ${hs[0].n}) than ${hs[hs.length - 1].name} (${hs[hs.length - 1].pct}% of ${hs[hs.length - 1].n}).` });
   }
   gaps.sort((a, b) => b.d - a.d).slice(0, 3).forEach((g) => out.push(g.text));
-  const pair = (/** @type {string} */ prefix, /** @type {string} */ a, /** @type {string} */ b, /** @type {number} */ min, /** @type {(x: unknown, y: number) => unknown} */ text) => {
+  const pair = (/** @type {string} */ prefix, /** @type {string} */ a, /** @type {string} */ b, /** @type {number} */ min, /** @type {(x: RateOut, y: RateOut) => string} */ text) => {
     const x = rate(summary.all, `${prefix}|${a}`);
     const y = rate(summary.all, `${prefix}|${b}`);
-    if (x.n >= min && y.n >= min && Math.abs(x.pct - y.pct) >= 6 && apart(x, y)) out.push(text(x, y));
+    if (x.n >= min && y.n >= min && Math.abs(Number(x.pct) - Number(y.pct)) >= 6 && apart(x, y)) out.push(text(x, y));
   };
   pair("v", "high", "low", 30, (x, y) => `A level tested on high volume (1.5× the usual five minutes) held ${x.pct}% of ${x.n} times; on low volume ${y.pct}% of ${y.n}.`);
   pair("x", "stretched", "normal", 25, (x, y) => `With RSI stretched into the level (70 or more into resistance, 30 or less into support) it held ${x.pct}% of ${x.n} times, against ${y.pct}% of ${y.n} otherwise.`);
@@ -445,7 +448,7 @@ module.exports = { VERSION, OWN_TESTS, studyDay, tradeAt, summarize, rate, money
 /** @typedef {import("../learn").RebuildSummary} RebuildSummary */
 /** @typedef {import("../types/market").Bar} Bar */
 /** @typedef {import("../types/market").DayBar} DayBar */
-/** @typedef {{ days: number, from: string | null, to: string | null, symbols: number, tests: number, all: Record<string, number>, bySymbol: Record<string, Record<string, number>>, money: { vwap?: Vwap, round?: Vwap }, updatedAt?: string }} Summary */
+/** @typedef {{ days: number, from: string | null, to: string | null, symbols: number, tests: number, all: Record<string, number>, bySymbol: Record<string, Record<string, number>>, money: Record<string, Vwap>, updatedAt?: string }} Summary */
 /** @typedef {{ n: number, sessions: number, net: number | null, t: number | null, proof?: string, text?: string }} Vwap */
 /** @typedef {NonNullable<ReturnType<typeof rate>> & { id?: string, name?: string }} RateOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof table>>[number]["hours"]>[number]} TableRowHour */
@@ -453,3 +456,4 @@ module.exports = { VERSION, OWN_TESTS, studyDay, tradeAt, summarize, rate, money
 /** @typedef {{ source: string, price: number, clock: string, from: string, outcome: string, trade: TradeAtOut | null, bucket: string, vol: string, stretch: string, band: string, book: string | null }} Touche */
 /** @typedef {NonNullable<ReturnType<typeof tradeAt>>} TradeAtOut */
 /** @typedef {NonNullable<ReturnType<typeof table>>[number]} TableRow */
+/** @typedef {{ source: string, from: number, armed: string | null, price: () => number | null, only?: string }} Tracker */

@@ -33,7 +33,7 @@ const mean = (/** @type {number[]} */ a) => (a.length ? a.reduce((s, x) => s + x
 function score(/** @type {Day[]} */ days) {
   const n = days.length;
   if (!n) return { days: 0, trades: 0, R: null, stress: null, t: null, p: null, fall: 0, total: 0 };
-  const m = mean(days.map((d) => d.R));
+  const m = /** @type {number} */ (mean(days.map((d) => d.R)));
   const sd = n > 1 ? Math.sqrt(days.reduce((a, d) => a + (d.R - m) ** 2, 0) / (n - 1)) : 0;
   const t = sd > 1e-9 ? m / (sd / Math.sqrt(n)) : null;
   let run = 0;
@@ -65,30 +65,30 @@ function judge(/** @type {Shape} */ e) {
       if (score(upTo).fall >= RULE.fall) return { stage: "dropped", why: `It fell ${RULE.fall}R from its best point after ${n} trading days on paper.`, at: n, next: null };
       if (!looks.includes(n)) continue;
       const s = score(upTo);
-      if (!(s.R > 0)) return { stage: "dropped", why: `It lost ${Math.abs(s.R)}R a day on its first ${n} new trading days.`, at: n, next: null };
-      if (s.stress > 0 && s.p !== null && s.p <= allowed(e)) proven = { n, s };
+      if (!(Number(s.R) > 0)) return { stage: "dropped", why: `It lost ${Math.abs(/** @type {number} */ (s.R))}R a day on its first ${n} new trading days.`, at: n, next: null };
+      if (Number(s.stress) > 0 && s.p !== null && s.p <= allowed(e)) proven = { n, s };
       else if (n === looks[looks.length - 1]) return { stage: "dropped", why: `${n} new trading days and still no more than luck could do.`, at: n, next: null };
     } else if (n - proven.n >= RULE.recent) {
       const last = score(days.slice(n - RULE.recent, n));
-      if (!(last.R > 0)) return { stage: "retired", why: `It was proven, but lost ${Math.abs(last.R)}R a day over its newest ${RULE.recent} trading days.`, at: n, next: null };
+      if (!(Number(last.R) > 0)) return { stage: "retired", why: `It was proven, but lost ${Math.abs(/** @type {number} */ (last.R))}R a day over its newest ${RULE.recent} trading days.`, at: n, next: null };
     }
   }
   if (proven) return { stage: "proven", why: `It made ${proven.s.R}R a day after costs on ${proven.n} trading days it had never seen.`, at: proven.n, next: null };
   const next = looks.find((x) => x > days.length);
-  return { stage: "trial", why: "", at: 0, next: next - days.length };
+  return { stage: "trial", why: "", at: 0, next: /** @type {number} */ (next) - days.length };
 }
 
 /**
  * New set-ups for the free places. The ones that passed come first; then the best of the rest, one an idea.
  * @param state - { entries, tried (how many "watch" ones ever) }   @param search the search's record   @param newest the last session it saw
  */
-function enrol(/** @type {unknown} */ state, /** @type {unknown} */ search, /** @type {unknown} */ newest, /** @type {unknown} */ at = null) {
+function enrol(/** @type {StateOut} */ state, /** @type {import("../types/records").Stored} */ search, /** @type {unknown} */ newest, /** @type {unknown} */ at = null) {
   const entries = [...(state.entries || [])];
   let tried = state.tried || 0;
-  const known = new Set(entries.map((e) => e.id));
+  const known = new Set(entries.map((/** @type {Shape} */ e) => e.id));
   const open = () => entries.filter((e) => e.stage === "trial").length;
   const ideas = () => new Set(entries.filter((e) => e.stage === "trial" || e.stage === "proven").map((e) => e.c.idea));
-  const add = (/** @type {unknown} */ r, /** @type {string} */ group) => {
+  const add = (/** @type {import("../types/records").Stored} */ r, /** @type {string} */ group) => {
     if (group === "watch") tried += 1;
     entries.push({ id: r.id, name: r.name, c: { idea: r.idea, level: r.level, ti: r.ti, market: r.market, side: r.side, top: r.top, stop: r.stop, exit: r.exit }, group, k: group === "watch" ? tried : 0, since: newest, at, past: { n: r.older.n, R: r.older.avgR, t: r.older.t }, days: [], stage: "trial", why: "" });
     known.add(r.id);
@@ -106,12 +106,12 @@ function enrol(/** @type {unknown} */ state, /** @type {unknown} */ search, /** 
 
 /** An evening's new day results put on record, and every set-up judged again. @param fresh - { [id]: [{ date, n, R, stress }] } */
 function settle(/** @type {ReadOut | StateOut} */ state, /** @type {WorkFresh} */ fresh) {
-  const entries = (state.entries || []).map((e) => {
+  const entries = (state.entries || []).map((/** @type {any} */ e) => {
     if (e.stage === "dropped" || e.stage === "retired") return e;
-    const have = new Set(e.days.map((/** @type {string} */ d) => d.date));
+    const have = new Set(e.days.map((/** @type {Day} */ d) => d.date));
     // a day once on record is never rewritten: a later correction of the bars must not change a judgement already made
     // (every day stays on it: the judgement always starts from the first one)
-    const days = [...e.days, ...(fresh[e.id] || []).filter((/** @type {string} */ d) => d.date > e.since && !have.has(d.date) && num(d.R))].sort((a, z) => (a.date < z.date ? -1 : 1));
+    const days = [...e.days, ...(/** @type {Day[]} */ (/** @type {unknown} */ (fresh[e.id] || []))).filter((d) => d.date > e.since && !have.has(d.date) && num(d.R))].sort((a, z) => (a.date < z.date ? -1 : 1));
     const v = judge({ ...e, days });
     return { ...e, days, stage: v.stage, why: v.why, next: v.next };
   });

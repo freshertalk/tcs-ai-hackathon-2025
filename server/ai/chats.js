@@ -20,13 +20,14 @@ const ID_RE = /^[a-f0-9]{6,32}$/;
 
 const escapeRe = (/** @type {unknown} */ s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const meta = (/** @type {Shape} */ c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, pinned: Boolean(c.pinned), count: c.count || (c.messages || []).length, preview: c.preview || "", ...(c.temp ? { temp: true } : {}) });
-const order = (/** @type {MetaOut} */ a, /** @type {MetaOut} */ b) => (Boolean(b.pinned) - Boolean(a.pinned)) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+const order = (/** @type {MetaOut} */ a, /** @type {MetaOut} */ b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 const notFound = () => Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
 
 class ChatStore {
   constructor(/** @type {FileDocs} */ docs) {
     this.docs = docs;
-    this.col = docs && docs.kind === "mongodb" && docs.db ? docs.db.collection("tradeai_chats") : null;
+    const db = /** @type {{ db?: any }} */ (docs); // only MongoDocs has one
+    this.col = docs && docs.kind === "mongodb" && db.db ? db.db.collection("tradeai_chats") : null;
     this.kind = this.col ? "mongodb" : "records";
     this._ready = null;
   }
@@ -71,21 +72,21 @@ class ChatStore {
     await this.ready();
     const query = String(q || "").trim().slice(0, 80);
     if (this.col) {
-      const filter = { owner };
+      /** @type {Record<string, unknown>} */ const filter = { owner };
       if (query) {
         const re = { $regex: escapeRe(query), $options: "i" };
         filter.$or = [{ title: re }, { "messages.text": re }];
       }
       const rows = await this.col.find(filter, { projection: { messages: 0 } }).sort({ pinned: -1, updatedAt: -1 }).limit(MAX_CONVS).toArray();
-      return rows.map((r) => meta({ ...r, id: r.id || r._id }));
+      return rows.map((/** @type {ReadConv} */ r) => meta({ ...r, id: r.id || r._id }));
     }
     let rows = this._index().filter((/** @type {ReadConv} */ x) => x.owner === owner);
     if (query) {
       const needle = query.toLowerCase();
-      rows = rows.filter((x) => {
+      rows = rows.filter((/** @type {ReadConv} */ x) => {
         if (String(x.title).toLowerCase().includes(needle)) return true;
         const c = this.docs.read(recName(x.id), null);
-        return Boolean(c && (c.messages || []).some((m) => String(m.text || "").toLowerCase().includes(needle)));
+        return Boolean(c && (c.messages || []).some((/** @type {ReadConv} */ m) => String(m.text || "").toLowerCase().includes(needle)));
       });
     }
     return rows.map(meta).sort(order);
@@ -120,7 +121,7 @@ class ChatStore {
     await this._put(c);
     const mine = await this.list(c.owner);
     if (mine.length > MAX_CONVS) {
-      const extra = mine.filter((x) => !x.pinned && x.id !== c.id).slice(MAX_CONVS - mine.length);
+      const extra = mine.filter((/** @type {ReadConv} */ x) => !x.pinned && x.id !== c.id).slice(MAX_CONVS - mine.length);
       for (const x of extra) await this.remove(x.id, c.owner);
     }
   }
@@ -136,7 +137,7 @@ class ChatStore {
     const c = this.docs.read(recName(id), null);
     if (!c || c.owner !== owner) return false;
     this.docs.remove(recName(id));
-    this.docs.write(INDEX, { convs: this._index().filter((x) => x.id !== id) });
+    this.docs.write(INDEX, { convs: this._index().filter((/** @type {ReadConv} */ x) => x.id !== id) });
     return true;
   }
 }

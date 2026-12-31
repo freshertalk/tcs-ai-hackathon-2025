@@ -72,8 +72,8 @@ function dayVariance(/** @type {Bar[]} */ bars) {
  * One stock's history boiled down (so the bars need not be held): its daily variances, and its returns' sums by slot in its own
  * units (for the intraday pattern). @param days - [[date, bars], …] (bars cleaned and slotted)
  */
-function summarizeStock(/** @type {((string | Bar[])[])[]} */ days) {
-  const pts = days.map(([date, b]) => [date, dayVariance(b)]).filter(([, v]) => num(v));
+function summarizeStock(/** @type {[string, Bar[]][]} */ days) {
+  const pts = /** @type {[string, number][]} */ (days.map(([date, b]) => [date, dayVariance(b)]).filter(([, v]) => num(v)));
   const sum = new Array(SLOTS).fill(0);
   const cnt = new Array(SLOTS).fill(0);
   const u = mean(pts.map((p) => p[1]));
@@ -127,7 +127,7 @@ function harInputs(/** @type {number[]} */ v, /** @type {number} */ t, /** @type
  * Returns { coef, resVar, season, forecasts: { SYMBOL: { ratio, after } }, judge: { n, har, usual, yesterday, skill }, … }
  */
 function fitVolModel(/** @type {Record<string, SummarizeStockOut>} */ perStock) {
-  /** @type {Record<string, ((string | number)[])[]>} */ const series = {};
+  /** @type {Record<string, [string, number][]>} */ const series = {};
   /** @type {Record<string, SummarizeStockOut>} */ const sums = {};
   for (const [sym, val] of Object.entries(perStock)) {
     const sm = Array.isArray(val) ? summarizeStock(val) : val;

@@ -34,7 +34,7 @@ const isExit = (/** @type {Change[]} */ changes) => changes.some((c) => EXIT_PAR
 
 /** Would the rulebook's own bars let this trade in? Only the parts a correction can move (engine.gate checks the rest live). */
 function allows(/** @type {Shape} */ t, /** @type {Rules} */ rules) {
-  const need = rules.minScore + (t.midday ? rules.middayExtra : 0) + ((rules.sideBump || {})[t.side] || 0);
+  const need = rules.minScore + (t.midday ? rules.middayExtra : 0) + (/** @type {Record<string, number>} */ (rules.sideBump || {})[t.side] || 0);
   if (num(t.score) && t.score < need) return false;
   if ((rules.blockHours || []).includes(t.hour)) return false;
   return !(rules.requireMarket && num(t.lean) && (t.side === "long" ? t.lean < -20 : t.lean > 20));
@@ -48,7 +48,7 @@ function replay(/** @type {Shape} */ t, /** @type {Rules} */ rules, /** @type {B
   if (!t || !bars || !bars.length || ![t.entryAvg, t.stop0, t.t1, t.t2, t.risk, t.riskRs].every(num) || !(t.risk > 0) || !(t.riskRs > 0)) return null;
   const dir = t.side === "long" ? 1 : -1;
   const at = { price: t.entryAvg, at: t.entryAt, clock: E.clockOf(t.entryAt) };
-  const pos = { ...t, qty: t.qty0, stop: t.stop0, realised: 0, exits: [], peak: at, trough: at, t1Hit: false, beDone: false, trailLogged: 0, events: [], status: "open", after: null, outcome: null };
+  const pos = /** @type {import("./engine").Position} */ (/** @type {unknown} */ ({ ...t, qty: t.qty0, stop: t.stop0, realised: 0, exits: [], peak: at, trough: at, t1Hit: false, beDone: false, trailLogged: 0, events: [], status: "open", after: null, outcome: null }));
   let last = null;
   for (const b of bars) {
     if (b.t < t.entryAt || pos.status !== "open") continue;
@@ -74,7 +74,7 @@ function replay(/** @type {Shape} */ t, /** @type {Rules} */ rules, /** @type {B
  * @param barsOf (trade) → the bars of its session, or null
  * Returns { rows: [{ day, v }], blind } — blind: trades whose price history is not there, for an exit rule
  */
-function effect(/** @type {{ trades: Shape[], changes: Change[], from: Rules, to: Rules, barsOf?: () => unknown }} */ { trades, changes, from, to, barsOf = () => null }) {
+function effect(/** @type {{ trades: Shape[], changes: Change[], from: Rules, to: Rules, barsOf?: (t: Shape) => Bar[] | null }} */ { trades, changes, from, to, barsOf = () => null }) {
   /** @type {{ day: string, v: number }[]} */ const rows = [];
   let blind = 0;
   for (const t of trades) {
@@ -87,7 +87,7 @@ function effect(/** @type {{ trades: Shape[], changes: Change[], from: Rules, to
     const a = replay(t, from, bars);
     const b = a === null ? null : replay(t, to, bars);
     if (b === null) blind += 1;
-    else if (Math.abs(b - a) >= 0.005) rows.push({ day: t.date, v: b - a });
+    else if (Math.abs(b - /** @type {number} */ (a)) >= 0.005) rows.push({ day: t.date, v: b - /** @type {number} */ (a) });
   }
   return { rows, blind };
 }
@@ -96,7 +96,7 @@ function effect(/** @type {{ trades: Shape[], changes: Change[], from: Rules, to
 function weigh(/** @type {{ day: string, v: number }[]} */ rows, /** @type {{ trades: number, sessions: number, times: number }} */ { trades, sessions, times }) {
   const s = meanOf(rows);
   const enough = s.n >= trades && s.sessions >= sessions && s.se !== null;
-  return { ...s, enough, gains: enough && s.avg > 0 && s.avg >= times * s.se };
+  return { ...s, enough, gains: enough && s.avg > 0 && s.avg >= times * /** @type {number} */ (s.se) };
 }
 
 /** Do these trades do worse than the others, by `times` the error of the difference? (else it is not this hour or side that loses) */
@@ -124,4 +124,4 @@ module.exports = { RULE, isExit, allows, replay, effect, weigh, worseThan };
 /** @typedef {{ kind: string, name: string, play: string, level: number, ev: null, hit: null, n: number | null }} Level */
 /** @typedef {{ at: number, clock: string, price: number, qty?: number, why?: string, kind?: string, text?: string }} Exit */
 /** @typedef {{ until: number, best: { price: number, at: number } | null, worst: { price: number, at: number } | null, done?: boolean }} After */
-/** @typedef {{ capital: number, riskPct: number, minScore: number, minAgree: number, maxOpen: number, maxTradesDay: number, entryFrom: number, entryTo: number, middayExtra: number, minRoomR: number, maxCostR: number, giveBackPct: number, t1Share: number, beR: number, trailR: number, maxHoldMin: number, slipPct: number, dayStopPct: number, cooldownMin: number, maxPositionPct: number, minLevelEdge: number, respectAi: boolean, requireMarket: boolean, sideBump: { long: number, short: number }, blockHours: number[], blockSymbols: Record<string, never> }} Rules */
+/** @typedef {import("./engine").Rules} Rules */

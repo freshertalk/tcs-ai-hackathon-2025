@@ -24,7 +24,7 @@ function barsSince(/** @type {Bar[]} */ bars, /** @type {number} */ from, /** @t
       out.push(b);
       continue;
     }
-    const px = leaves ? (enters || !Number.isFinite(b.o) ? [exit] : [b.o, exit]) : [b.c];
+    const px = /** @type {number[]} */ (leaves ? (enters || !Number.isFinite(b.o) ? [exit] : [b.o, exit]) : [b.c]);
     out.push({ ...b, o: px[0], h: Math.max(...px), l: Math.min(...px), c: px[px.length - 1] });
   }
   return out.sort((a, z) => a.t - z.t);

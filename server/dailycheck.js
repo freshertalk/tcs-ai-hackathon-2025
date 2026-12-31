@@ -39,7 +39,7 @@ class DailyCheck {
   }
   /** The last evening's verdict on one forecast's promise (market/promises.js judge), or null. */
   promise(/** @type {string} */ id) {
-    return (this.view().evening?.rows || []).find((r) => r.id === id) || null;
+    return (this.view().evening?.rows || []).find((/** @type {ReadEveningRow} */ r) => r.id === id) || null;
   }
   /** This morning's report in short, for the Desk: { ready, missing: [text], notes }, or null before it is made. */
   today() {
@@ -71,7 +71,7 @@ class DailyCheck {
     const today = istDate(t);
     const rec = this.view();
     const second = Boolean(rec.morning && rec.morning.date === today);
-    const checks = this.checks().map((/** @type {{ id: string, name: string, read: () => { ok: boolean, text: string, fix: string } }} */ c) => {
+    const checks = this.checks().map((/** @type {Check} */ c) => {
       try {
         const r = c.read();
         return { id: c.id, name: c.name, ok: Boolean(r.ok), text: r.text, fix: r.ok ? "" : r.fix || "" };
@@ -80,7 +80,7 @@ class DailyCheck {
       }
     });
     const notes = this.notes()
-      .map((/** @type {() => string} */ f) => {
+      .map((/** @type {Note} */ f) => {
         try {
           return f() || "";
         } catch (_) {
@@ -88,11 +88,11 @@ class DailyCheck {
         }
       })
       .filter(Boolean);
-    const bad = checks.filter((/** @type {Shape} */ c) => !c.ok);
+    const bad = checks.filter((/** @type {CheckResult} */ c) => !c.ok);
     const ready = bad.length === 0;
     this.docs.write(DOC, { ...rec, morning: { date: today, at: new Date(t).toISOString(), look: second ? 2 : 1, ready, checks, notes } });
     const head = ready ? (second ? "✅ Now ready to trade" : "✅ Ready to trade") : `⚠️ Not ready yet: ${bad.length} to look at`;
-    this._send([head, ...bad.map((/** @type {Shape} */ c) => `• ${c.name}: ${c.text}${c.fix ? `. ${c.fix}` : ""}`), ...(second ? [] : notes.map((/** @type {string} */ n) => `📌 ${n}`))]);
+    this._send([head, ...bad.map((/** @type {CheckResult} */ c) => `• ${c.name}: ${c.text}${c.fix ? `. ${c.fix}` : ""}`), ...(second ? [] : notes.map((/** @type {string} */ n) => `📌 ${n}`))]);
     return { ready, missing: bad.length };
   }
 
@@ -128,5 +128,7 @@ module.exports = { DailyCheck, DOC };
 /** @typedef {import("./types/records").Stored} ReadPastRow */
 /** @typedef {import("./market/promises").JudgeOut} JudgeOut */
 /** @typedef {import("./types/http").Log} Log */
-/** @typedef {{ docs: FileDocs, checks?: () => object[], notes?: () => Function[], promises?: () => object[], lastSession: () => string, isTradingDay?: (d: string) => boolean, tell?: (text: string) => unknown, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ id: string, name: string, ok: boolean, text: string, fix: string }} Shape */
+/** @typedef {{ docs: FileDocs, checks?: () => Check[], notes?: () => Note[], promises?: () => Parameters<typeof judge>[0][], lastSession: () => string, isTradingDay?: (d: string) => boolean, tell?: (text: string) => unknown, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ id: string, name: string, ok: boolean, text: string, fix: string }} CheckResult */
+/** @typedef {{ id: string, name: string, read: () => { ok: boolean, text: string, fix?: string } }} Check */
+/** @typedef {() => string} Note */

@@ -2103,7 +2103,7 @@ class RiskGuardian extends EventEmitter {
    * Returns { mode, ok, reduces, message, checks } — or { mode: "off" } when the Guardian is off
    * @returns {Promise<Res>}
    */
-  async check(/** @type {Order} */ order) {
+  async check(/** @type {Omit<Order, "pending" | "filled"> & Partial<Order>} */ order) {
     const s = this.settings();
     if (s.mode === "off") return { mode: "off", ok: true, checks: [] };
     const res = await this._limitsFor(order, s);
@@ -2317,7 +2317,7 @@ module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AU
 /** @typedef {{ kind: string, trigger: number, price: number | null, why: string, ok: boolean }} Want */
 /** @typedef {{ by: string, until: number, ids: string[], pending: number }} Handover */
 /** @typedef {{ unprotectedSecs?: number, stuckSecs?: number, minImproveTicks?: number, minImprovePct?: number, minGapSecs?: number, squareOffLeadMin?: number, oversize?: string, limitBufferPct?: number, optionBufferPct?: number, gttBufferPct?: number, maxOrdersPerSecond: number, fallbackPct?: number }} Input */
-/** @typedef {{ symbols?: DefaultsSymbols, limits: CleanOut, trail?: CleanParamsOut, engine: DefaultsEngine, alerts?: DefaultsAlerts, shadow?: Shadow, segments: DefaultsSegments, preset?: string, v?: string, mode?: string, halt?: null, left?: number | null }} Input2 */
+/** @typedef {{ symbols?: DefaultsSymbols, limits?: CleanOut, trail?: CleanParamsOut, engine?: DefaultsEngine, alerts?: DefaultsAlerts, shadow?: Shadow, segments?: DefaultsSegments, preset?: string, v?: string, mode?: string, halt?: null, left?: number | null }} Input2 */
 /** @typedef {{ on: boolean, autoPromote: boolean, variant: string, since: null }} Shadow */
 /** @typedef {{ trading: TradingService, feeds: Feeds, docs: FileDocs, publish?: (() => PublishOut) | null, notify?: ((text: string) => unknown) | null, mail?: ((o: unknown) => unknown) | null, isTradingDay?: ((d: string) => boolean) | null, journalDays?: ((o: { fromDay: string, toDay: string }) => unknown[]) | null, lease?: TradingLease | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ by?: string, preset?: string, limits?: Limits, trail?: Trail, engine?: Input, why: string, from?: string | number, to?: string | number, key?: string, symbol?: string, side?: string, quantity?: number, entry?: number, stop?: number, distance?: number, reason?: string, profile?: string, params: string[], tick?: number, exchange?: string, product?: string, action?: string, paper: boolean, id: string, type?: string, trigger: number, price: number | null, last: number, ok?: boolean, buy?: number, sell?: number, shownBuy?: number, shownSell?: number, orderId?: string | null, until?: string, live?: boolean, would?: boolean, lock?: string, net?: number, level?: number, results: Result[], positions?: string[], stage?: string, gainR: number, day?: string, saved?: { day: string, entry?: number, qty: number }, now?: { entry?: number, qty: number }, gtt: number }} Data */

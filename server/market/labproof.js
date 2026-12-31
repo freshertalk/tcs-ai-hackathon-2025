@@ -75,23 +75,23 @@ function answer(/** @type {Record<string, { s: number, k: Record<string, number[
   const tries = choice.tries * look;
   const asked = Object.keys(rows)
     .filter((k) => rows[k].p !== null)
-    .sort((a, b) => rows[a].p - rows[b].p);
+    .sort((a, b) => /** @type {number} */ (rows[a].p) - /** @type {number} */ (rows[b].p));
   let pass = 0;
   asked.forEach((k, i) => {
-    if (rows[k].p <= ((i + 1) / tries) * RULES.q) pass = i + 1;
+    if (/** @type {number} */ (rows[k].p) <= ((i + 1) / tries) * RULES.q) pass = i + 1;
   });
   for (const k of asked.slice(0, pass)) {
     const x = rows[k];
     if (x.n < RULES.minTrades || x.days < RULES.minDays) continue;
     if (choice.claims[k].claim === "loses") x.proof = "losing";
-    else if (x.t >= RULES.minT) x.proof = "proven";
+    else if (/** @type {number} */ (x.t) >= RULES.minT) x.proof = "proven";
   }
   return { look, tries, from: later[0] || null, to: later[later.length - 1] || null, sessions: later.length, rows };
 }
 
 /**
  * The record brought up to date: the choice made once, the later sessions looked at when it is time.
- * @param rec - { days, choice, answer }   @returns the same shape, a new object when something was decided
+ * @param rec - { days, choice, answer }; what comes back has the same shape, a new object when something was decided
  * @returns {DecideResult}
  */
 function decide(/** @type {ProofOut} */ rec) {
@@ -108,7 +108,7 @@ const few = (/** @type {number} */ n, /** @type {string} */ word) => `${n.toLoca
 /** One set-up's record in plain words. @param x answer().rows[key], or nothing */
 function words(/** @type {Shape | null} */ x) {
   if (!x || !x.n) return "not yet measured on sessions that did not choose it";
-  const rec = `${R(x.avgR)} a trade after costs, ${x.winPct}% won (${few(x.n, "trade")}, ${few(x.days, "later session")})`;
+  const rec = `${R(/** @type {number} */ (x.avgR))} a trade after costs, ${x.winPct}% won (${few(x.n, "trade")}, ${few(x.days, "later session")})`;
   if (x.proof === "losing") return `has lost money here: ${rec}`;
   if (x.proof === "proven") return `has paid here: ${rec}`;
   return `not proven: ${rec}`;
@@ -120,6 +120,6 @@ module.exports = { RULES, addTrades, figures, choose, answer, decide, words };
 /** @typedef {import("../setuplab").ProofOut} ProofOut */
 /** @typedef {{ symbol: string, id: string, side: string, date: string, min: number, how: string, rr: number, R: number, grossR: number, costR: number, hold?: number }} Trade */
 /** @typedef {NonNullable<ReturnType<typeof choose>>} ChooseOut */
-/** @typedef {{ n: number, days: number, winPct: number, avgR: number, proof?: string, avgGrossR?: number, t?: number | null, claim?: string | null, p: number | null }} Shape */
+/** @typedef {{ n: number, days: number, winPct: number | null, avgR: number | null, proof?: string, avgGrossR?: number | null, t?: number | null, claim?: string | null, p?: number | null }} Shape */
 /** @typedef {{ days: Record<string, { s: number, k: Record<string, number[]> }>, choice?: ChooseOut | null, answer?: AnswerOut | null, rule?: string, slip?: number, at?: string, membership?: string, year?: string }} DecideResult */
 /** @typedef {NonNullable<ReturnType<typeof answer>>} AnswerOut */

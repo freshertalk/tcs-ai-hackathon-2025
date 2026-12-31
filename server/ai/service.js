@@ -334,6 +334,8 @@ class AiService {
     this.lessons = new Lessons({ docs: this.docs, playbook: this.playbook, journal: this.journal, now: this.now }); // which lessons are tried, and whether they helped
     this.playbook.trials = this.lessons;
     /** @type {Map<string, { at: number, result: AddOut }>} */ this._recent = new Map(); // symbol|horizon → { at, result }: a double click does not pay twice
+    // the day's money limit: app.js puts its own here once the need gate exists (ai/engine.js reads it)
+    /** @type {(() => number | null) | undefined} */ this.paidLimit = undefined;
     this.copilot = new Copilot(this);
     this.debrief = new Debrief(this);
     this.coach = new Coach(this);
@@ -419,7 +421,8 @@ class AiService {
     }
   }
 
-  /** The models offered for a company: the live list read from it when there is one, else the catalogue. */
+  /** The models offered for a company: the live list read from it when there is one, else the catalogue.
+   * @returns {{ id: string, name?: string, note?: string }[]} */
   modelsFor(/** @type {string} */ pid) {
     const p = providerOf(pid);
     if (!p) return [];
@@ -461,7 +464,7 @@ class AiService {
    * @param want - { provider: "auto" | "anthropic" | "openai", model, timeoutMs }
    * @returns the engine client (with turn()), plus { providerId, model } on it as `spec`
    */
-  toolClient(/** @type {{ provider?: string, model?: string, timeoutMs: unknown }} */ { provider = "auto", model = "", timeoutMs } = {}) {
+  toolClient(/** @type {{ provider?: string, model?: string, timeoutMs?: number }} */ { provider = "auto", model = "", timeoutMs } = {}) {
     const TOOL_COMPANIES = ["anthropic", "openai"];
     const keyed = (/** @type {string} */ pid) => Boolean(this._key(pid));
     let pid = TOOL_COMPANIES.includes(provider) ? provider : null;
@@ -497,7 +500,7 @@ class AiService {
    * The engine's report of what a company said to the saved key: a refusal is written down as a failed test, so the AI page
    * shows it and automatic choice passes the company over until the key is changed, tested again or answers.
    */
-  noteKey(/** @type {{ provider: string, model: string, apiKey: string }} */ { provider: pid, model, apiKey }, /** @type {AiError2 | null} */ err = null) {
+  noteKey(/** @type {{ provider: string, model?: string | null, apiKey: string }} */ { provider: pid, model, apiKey }, /** @type {AiError2 | null} */ err = null) {
     const refused = this.keyRefused(pid);
     if (err ? refused || !KEY_REFUSED.includes(err.code) : !refused) return;
     if (apiKey !== this._key(pid)) return; // an answer to a key that has been replaced since
@@ -581,11 +584,11 @@ class AiService {
   }
 
   /** A model that failed for a reason that passes (rate limit, timeout, outage) steps back for a few minutes; one that answered is back at once. */
-  noteFailure(/** @type {FreeModel | ModelSpecOut} */ spec, /** @type {AiError2} */ err) {
+  noteFailure(/** @type {{ provider: string, model: string }} */ spec, /** @type {AiError2} */ err) {
     if (!spec || !err || !["rate_limited", "timeout", "upstream", "unreachable"].includes(err.code)) return;
     this._cool.set(`${spec.provider}|${spec.model}`, this.now() + 3 * 60000);
   }
-  noteOk(/** @type {Spec} */ spec) {
+  noteOk(/** @type {{ provider: string, model: string }} */ spec) {
     if (spec) this._cool.delete(`${spec.provider}|${spec.model}`);
   }
   _cooling(/** @type {ModelSpecOut} */ spec) {
@@ -1474,11 +1477,11 @@ module.exports = { AiService, AiError, checkPlan, SYSTEM, HORIZONS };
 /** @typedef {import("../trading/journal").FinishOut} FinishOut */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("../types/market").DayBar} DayBar */
-/** @typedef {import("./client").AskDataCue} AskDataCue */
-/** @typedef {import("./client").AskDataItem} AskDataItem */
-/** @typedef {import("./client").AskDataPlan} AskDataPlan */
-/** @typedef {import("./client").AskDataSector} AskDataSector */
-/** @typedef {import("./client").UsageOfOut} UsageOfOut */
+/** @typedef {any} AskDataCue */
+/** @typedef {any} AskDataItem */
+/** @typedef {any} AskDataPlan */
+/** @typedef {any} AskDataSector */
+/** @typedef {import("./client").Usage} UsageOfOut */
 /** @typedef {import("./journal").AddOut} AddOut */
 /** @typedef {import("./journal").AddPlan} AddPlan */
 /** @typedef {import("./journal").SummarizeOut} SummarizeOut */

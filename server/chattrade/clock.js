@@ -87,9 +87,3 @@ module.exports = { clockFor, istDate };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof clockFor>>} ClockForOut */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["open"]>} ClockForOpen */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["entryCutoff"]>} ClockForEntryCutoff */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["warn"]>} ClockForWarn */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["ourSquareOff"]>} ClockForOurSquareOff */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["zerodhaSquareOff"]>} ClockForZerodhaSquareOff */
-/** @typedef {NonNullable<NonNullable<ReturnType<typeof clockFor>>["marketClose"]>} ClockForMarketClose */

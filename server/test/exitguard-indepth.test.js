@@ -480,7 +480,7 @@ test("a BSE position is priced from its own BSE tick, never from the market serv
   const clockRef = {};
   let nseAsked = 0;
   const tick = { last: 1218.4, bid: 1218.2, ask: 1218.6, at: 0 };
-  const market = { quotes: async () => ((nseAsked += 1), { quotes: { SBIN: { last: 1230, bid: 1229.95, ask: 1230.05 } } }), ticker: { get: (token) => (token === 532123 ? { ...tick, at: clockRef.now() } : null) } };
+  const market = { quotes: async () => ((nseAsked += 1), { quotes: { SBIN: { last: 1230, depth: { b: [[1229.95, 100, 1]], a: [[1230.05, 100, 1]] } } } }), ticker: { get: (token) => (token === 532123 ? { ...tick, at: clockRef.now() } : null) } };
   const flight = { slots: new Map([["BSE:SBIN:MIS", { token: 532123 }]]) };
   const s = harness({ trading: t, market, flight });
   clockRef.now = () => s.clock.t;
@@ -501,7 +501,7 @@ test("a BSE position is priced from its own BSE tick, never from the market serv
 
 test("the flight deck hands the same look over again (an AI answer arrived): not a new reading, and its prices keep their age", async () => {
   let asked = 0;
-  const market = { quotes: async () => ((asked += 1), { quotes: { SBIN: { last: 1218.3, bid: 1218.25, ask: 1218.35 } } }) };
+  const market = { quotes: async () => ((asked += 1), { quotes: { SBIN: { last: 1218.3, depth: { b: [[1218.25, 100, 1]], a: [[1218.35, 100, 1]] } } } }) };
   const s = harness({ market });
   s.look(1220, { rsi: 76, at: s.clock.t + 1000 });
   for (const px of [1219.6, 1219.2, 1218.5, 1218.45, 1218.4]) s.look(px, { rsi: 70, at: s.clock.t + 1000 });

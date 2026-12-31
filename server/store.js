@@ -65,9 +65,8 @@ module.exports = { Store };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./docs").FileDocs>} FileDocs2 */
-/** @typedef {InstanceType<typeof import("./trading/service").TradingService>} TradingService */
 /** @typedef {import("./types/records").Stored} CloneOut */
 /** @typedef {import("./types/records").Stored} ReadOut */
 /** @typedef {import("./types/records").Stored} ReadSignedOutRow */
 /** @typedef {import("./types/records").Stored} ReadSomethingNew */
-/** @typedef {NonNullable<ReturnType<typeof EMPTY>> & { trading?: TradingService | null, signedOut?: ReadSignedOutRow[], somethingNew?: ReadSomethingNew }} EMPTYOut */
+/** @typedef {NonNullable<ReturnType<typeof EMPTY>> & { trading?: import("./trading/service").TradingState, signedOut?: ReadSignedOutRow[], somethingNew?: ReadSomethingNew }} EMPTYOut */

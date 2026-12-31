@@ -34,7 +34,7 @@ const IST = 5.5 * 3600 * 1000;
 const { stepOf, onStep } = require("../market/ticks"); // the step of the stock's price band (30 Dec 2026; it was 5 paise for every stock)
 const { num, clamp, r2, r1 } = require("../figures");
 const rs = (/** @type {number} */ x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
-const pc = (/** @type {number} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
+const pc = (/** @type {number | null} */ x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 16);
 // When the broker squares off intraday positions on that day (market/session.js): 3:12 PM in a stock with a closing auction
 // (the F&O list) since 3 August 2026, 3:25 PM in the rest; before that the desk counted to 3:15 PM. `cas` = the stock has a
@@ -95,10 +95,10 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
   const s = pos.side === "short" ? -1 : 1;
   const e = pos.avg;
   const qty = Math.abs(pos.qty);
-  const mem = { ...(opts.memory || newMemory(pos)) };
+  /** @type {Memory} */ const mem = { ...(opts.memory || newMemory(pos)) };
   const onTick = (/** @type {number} */ x) => onStep(x, pos);
   const since = bars.filter((b) => b.t >= pos.entryAt - 60000 && b.t <= now);
-  const last = num(tick && tick.last) ? tick.last : bars.length ? bars[bars.length - 1].c : e;
+  const last = tick && num(tick.last) ? tick.last : bars.length ? bars[bars.length - 1].c : e;
   const done = bars.filter((b) => b.t <= now - 60000 || opts.bar); // completed bars (in a replay every bar handed in is complete)
   const closes = done.map((b) => b.c);
 
@@ -219,7 +219,7 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
     if (s > 0 && ext.some((x) => x >= 75) && rsiNow < 65) add("rsi", 8, `Momentum rolled over from overbought (1-minute RSI ${Math.round(Math.max(...ext))} → ${Math.round(rsiNow)}).`);
     if (s < 0 && ext.some((x) => x <= 25) && rsiNow > 35) add("rsi", 8, `Momentum turned up from oversold (1-minute RSI ${Math.round(Math.min(...ext))} → ${Math.round(rsiNow)}).`);
   }
-  const vw = num(tick && tick.vwap) && tick.vwap > 0 ? tick.vwap : vwapOf(bars);
+  const vw = tick && num(tick.vwap) && tick.vwap > 0 ? tick.vwap : vwapOf(bars);
   const vsVwap = num(vw) ? ((last - vw) / vw) * 100 : null;
   if (num(vw)) {
     const wasRight = s * (mem.peak - vw * (1 + s * 0.001)) > 0;
@@ -234,7 +234,7 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
     const closeAt = range > 0 ? (lastDone.c - lastDone.l) / range : 0.5; // 0 = closed on its low
     const rejected = s > 0 ? closeAt <= 0.4 : closeAt >= 0.6;
     const nearPeak = Math.abs(lastDone[s > 0 ? "h" : "l"] - mem.peak) <= unit;
-    if (avgVol > 0 && lastDone.v >= avgVol * 3 && rejected && nearPeak) add("climax", 10, `Volume climax with rejection near ${rs(mem.peak)} (${(lastDone.v / avgVol).toFixed(1)}× the usual minute): the move may be exhausted.`);
+    if (avgVol > 0 && Number(lastDone.v) >= avgVol * 3 && rejected && nearPeak) add("climax", 10, `Volume climax with rejection near ${rs(mem.peak)} (${(Number(lastDone.v) / avgVol).toFixed(1)}× the usual minute): the move may be exhausted.`);
   }
 
   /* ---- the book (the order-flow engine, when the depth is streamed) */
@@ -246,7 +246,7 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
     if (against >= 60) add("book", 14, `The order book is against you: ${s > 0 ? "sellers" : "buyers"} hold ${sidePct}% of the five best levels (pressure ${flow.pressure}).`);
     else if (against >= 30) add("book", 10, `${s > 0 ? "Sellers" : "Buyers"} are pressing in the order book (pressure ${flow.pressure}; ${sidePct}% of the five best levels).`);
     else if (against <= -30) hold.push(`${s > 0 ? "Buyers" : "Sellers"} are pressing in the order book (pressure ${flow.pressure}).`);
-    if (num(flow.deltaRatio60Pct) && s * flow.deltaRatio60Pct <= -35 && flow.volume60 > 0) add("trades", 6, `The last minute's trades hit the ${s > 0 ? "bid" : "offer"} (${Math.abs(flow.deltaRatio60Pct)}% net ${s > 0 ? "selling" : "buying"}).`);
+    if (num(flow.deltaRatio60Pct) && s * flow.deltaRatio60Pct <= -35 && Number(flow.volume60) > 0) add("trades", 6, `The last minute's trades hit the ${s > 0 ? "bid" : "offer"} (${Math.abs(flow.deltaRatio60Pct)}% net ${s > 0 ? "selling" : "buying"}).`);
     const lean = flow.lean;
     if (lean && lean.trained && ((s > 0 && lean.dir === "down") || (s < 0 && lean.dir === "up")) && (!num(lean.hitRatePct) || lean.hitRatePct >= 55)) add("lean", 6, `The 30-second order-flow lean is ${lean.dir}${num(lean.hitRatePct) ? ` (right ${lean.hitRatePct}% of the time today)` : ""}.`);
     if (flow.wall && num(flow.wall.price)) {
@@ -273,7 +273,7 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
   if (opts.tide && num(opts.tide.score) && s * opts.tide.score <= -40) add("tide", 5, `The market's tide is against you (${opts.tide.score}).`);
   if (opts.forecast && opts.forecast.firm && num(opts.forecast.score) && s * opts.forecast.score < 0) add("world", 3, `The NSE forecast from the world leans ${opts.forecast.word || (opts.forecast.score < 0 ? "down" : "up")} for the rest of the day.`);
   const news = opts.news;
-  if (news && news.high > 0 && num(news.sentiment) && s * news.sentiment <= -0.2 && (!news.at || now - Date.parse(news.at) <= 90 * 60000)) add("news", 8, `High-impact news against the position: “${String(news.title || "").slice(0, 110)}”.`);
+  if (news && Number(news.high) > 0 && num(news.sentiment) && s * news.sentiment <= -0.2 && (!news.at || now - Date.parse(news.at) <= 90 * 60000)) add("news", 8, `High-impact news against the position: “${String(news.title || "").slice(0, 110)}”.`);
   const goal = opts.goal && opts.goal.state;
   if (goal === "stop" || goal === "stop-hit") add("goal", 12, "The day's stop is reached: close and stop for the day.");
   else if (goal && /target|protect|giveback|near-target/.test(goal) && gainPct > 0) add("goal", 6, "The day's target is in hand: protect it.");
@@ -314,8 +314,8 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
   }
   if (mem.seeded && (!num(mem.trail) || s * (stop - mem.trail) > 0)) Object.assign(mem, { trail: stop, trailKind: stopKind });
   const step = stepOf(last, pos);
-  const bid = num(tick && tick.bid) ? tick.bid : null;
-  const ask = num(tick && tick.ask) ? tick.ask : null;
+  const bid = tick && num(tick.bid) ? tick.bid : null;
+  const ask = tick && num(tick.ask) ? tick.ask : null;
   const touch = s > 0 ? bid : ask; // what a market order would get
   const wide = num(bid) && num(ask) && ask - bid >= Math.max(3 * step, last * 0.0005) - 1e-9;
   const pulseEdge = pulse && pulse.window ? (s > 0 ? pulse.window.high : pulse.window.low) : null;
@@ -325,7 +325,7 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
   const pays = (/** @type {number | null} */ x) => num(x) && s * (x - floor) >= 0;
   const goalAt = nearby.find((l) => pays(l.price)) || null;
   const wallStop = wallAhead ? wallAhead.price - s * step : null;
-  const atWall = pays(wallStop) && (!goalAt || s * (wallStop - goalAt.price) < 0);
+  const atWall = num(wallStop) && pays(wallStop) && (!goalAt || s * (wallStop - goalAt.price) < 0);
   let target = atWall ? wallStop : goalAt ? goalAt.price : null;
   if (!num(target) && num(pulseEdge) && s * (pulseEdge - last) > 0 && pays(pulseEdge)) target = pulseEdge;
   if (!num(target)) target = s * (last + s * unit * 2 - floor) > 0 ? last + s * unit * 2 : floor;
@@ -333,7 +333,7 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
   let exit;
   if (state === "exit-now") {
     const px = stopHit && opts.bar ? stopFill(opts.bar, stop, s > 0) : num(touch) ? touch : last;
-    exit = { price: onTick(px), qty, how: wide ? "limit" : "market", limit: wide ? onTick(s > 0 ? ask - step : bid + step) : null, note: wide ? `The spread is wide: a limit at ${rs(onTick(s > 0 ? ask - step : bid + step))} may get a better price than the market's ${rs(touch)}.` : `At market: about ${rs(onTick(px))}.` };
+    exit = { price: onTick(px), qty, how: wide ? "limit" : "market", limit: wide ? onTick(s > 0 ? ask - step : bid + step) : null, note: wide ? `The spread is wide: a limit at ${rs(onTick(s > 0 ? ask - step : bid + step))} may get a better price than the market's ${rs(Number(touch))}.` : `At market: about ${rs(onTick(px))}.` };
   } else if (state === "book-part") {
     const half = Math.max(1, Math.floor(qty / 2));
     exit = { price: onTick(num(touch) ? touch : last), qty: half, how: "market", limit: null, note: `Book ${half} of ${qty} near ${rs(onTick(num(touch) ? touch : last))}; trail the rest at ${rs(stop)}.` };
@@ -396,12 +396,12 @@ function coach(/** @type {Pos} */ pos, /** @type {Bar[]} */ bars, /** @type {Tic
  * entry to 3:15 PM (bars only — no order book in the past). Stops at its first EXIT NOW.
  * Returns { changes: [{ at, clock, state, price, why }], exit: { at, clock, price, pnl, why, kind: "signal" | "stop" | "time" } | null }
  */
-function replay(/** @type {Pos} */ trade, /** @type {Bar[]} */ bars, /** @type {{ costPct: number }} */ { costPct } = {}) {
+function replay(/** @type {Trade} */ trade, /** @type {Bar[]} */ bars, /** @type {{ costPct?: number }} */ { costPct } = {}) {
   const s = trade.side === "short" ? -1 : 1;
   const pos = { symbol: trade.symbol, side: trade.side, qty: trade.qty, avg: trade.entryAvg, entryAt: trade.entryAt, product: "MIS" };
   const sq = squareOffOf(trade.entryAt);
   const day = bars.filter((b) => b.t <= sq).sort((a, b) => a.t - b.t);
-  let memory = { ...newMemory(pos), seeded: true };
+  /** @type {Memory} */ let memory = { ...newMemory(pos), seeded: true };
   /** @type {Change[]} */ const changes = [];
   let exit = null;
   let state = "hold";
@@ -426,15 +426,14 @@ function replay(/** @type {Pos} */ trade, /** @type {Bar[]} */ bars, /** @type {
 module.exports = { coach, replay, newMemory, rsi, squareOffOf, RANK, WORD };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {import("../ai/route").ReplyForecast} ReplyForecast */
 /** @typedef {import("../ai/tradeai").SnapshotLiveCall} SnapshotLiveCall */
-/** @typedef {import("../ai/verdict").DeskVerdictForecast} DeskVerdictForecast */
-/** @typedef {import("../market/flow").BookNowOut} BookNowOut */
 /** @typedef {import("../types/market").Bar} Bar */
-/** @typedef {{ symbol: string, side: string, qty: number, avg?: number, entryAt: number, product?: string, exchange?: string, entryAvg?: number }} Pos */
-/** @typedef {{ last: number, bid?: number | null, ask?: number | null, vwap: number | null, volume?: number | null }} Tick */
-/** @typedef {{ now: number, memory: Memory, bar?: Bar, costPct?: undefined, squareOffAt?: number, ownStop?: null, cas?: boolean, flow?: BookNowOut | null, levels?: { label: string, price: number }[], pulse?: Pulse | null, tide?: Tide | null, forecast?: ReplyForecast | DeskVerdictForecast | null, news?: null, goal?: { state: string } | null, liveCall?: SnapshotLiveCall | null }} Opts */
+/** @typedef {{ symbol?: string, side: string, qty: number, avg: number, entryAt: number, product?: string, exchange?: string, index?: boolean, overnight?: number, entryBrokerage?: number }} Pos */
+/** @typedef {{ last?: number | null, bid?: number | null, ask?: number | null, vwap?: number | null, volume?: number | null }} Tick */
+/** @typedef {{ now?: number, memory?: Memory | null, bar?: Bar, costPct?: number | null, squareOffAt?: number, ownStop?: number | null, cas?: boolean, flow?: Flow | null, levels?: { label: string, price: number }[], pulse?: Pulse | null, tide?: Tide | null, forecast?: { score?: number | null, word?: string, firm?: boolean } | null, news?: { sentiment?: number | null, high?: number, title?: string, at?: string | null } | null, goal?: { state: string } | null, liveCall?: SnapshotLiveCall | null }} Opts */
 /** @typedef {{ peak: number, peakAt: number, trough: number, troughAt: number, trail: number | null, state: string, stateAt: number, seeded: boolean, trailKind?: string, why?: string }} Memory */
 /** @typedef {{ score: number, lean: string, call?: string, headline?: string, window?: { low: number, high: number }, low?: number, high?: number }} Pulse */
 /** @typedef {{ score: number, label?: string, summary?: string, factors?: { name: string, reading: string, pts: number, max: number }[], live?: boolean }} Tide */
 /** @typedef {{ at: number, clock: string, state: string, price: number, why: string }} Change */
+/** @typedef {{ symbol?: string, side: string, qty: number, entryAvg: number, entryAt: number }} Trade */
+/** @typedef {{ available?: boolean, pressure: number, label?: string, buyTotal: number, sellTotal: number, deltaRatio60Pct?: number | null, volume60?: number, delta60?: number, lean?: { trained?: boolean, dir?: string | null, hitRatePct?: number | null } | null, wall?: { price: number, side: string, qty?: number } | null, spread?: number | null }} Flow */

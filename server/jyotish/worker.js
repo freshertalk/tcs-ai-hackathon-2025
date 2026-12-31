@@ -2,7 +2,7 @@
 // One chart, worked out off the main thread: 70 to 150 milliseconds of arithmetic that the desk's live prices never wait for.
 const { Worker, isMainThread, parentPort, workerData } = require("worker_threads");
 
-if (!isMainThread && workerData && workerData.kundali) parentPort.postMessage(require("./chart").buildChart(workerData.birth, workerData.now));
+if (!isMainThread && workerData && workerData.kundali) parentPort?.postMessage(require("./chart").buildChart(workerData.birth, workerData.now));
 
 /** @returns a promise of the chart */
 function buildApart(/** @type {ReadInputOut} */ birth, /** @type {number} */ now) {

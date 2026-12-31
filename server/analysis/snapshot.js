@@ -55,7 +55,7 @@ const CURVE_STEP = 5; // the day's curve is kept every five minutes (and at its 
 };
 
 /** The day's best moment for this trade came after you left, within RAN_ON_MIN minutes of your exit. */
-const ranOnAfter = (/** @type {Shape3} */ t) => {
+const ranOnAfter = (/** @type {Judged} */ t) => {
   const d = t.read && t.read.bestExitDay;
   return Boolean(d && d.at > t.exitAt + SLACK_MIN * 60000 && d.at <= t.exitAt + RAN_ON_MIN * 60000);
 };
@@ -65,14 +65,14 @@ const ranOnAfter = (/** @type {Shape3} */ t) => {
  * @param t  a trade of the Execution Lab (lab.js): { pnl, net, exitAt, exitClock, read: { bestExit, bestExitDay, timing, mfePct, ranOn, avoided } }
  * Returns { id, name, tone, text }
  */
-function classify(/** @type {Shape3} */ t) {
+function classify(/** @type {Judged} */ t) {
   const meta = (/** @type {string} */ id, /** @type {string} */ text) => ({ id, name: OUTCOMES[id].name, tone: OUTCOMES[id].tone, text });
   const r = t.read;
   if (!r || !r.bestExit || !r.timing) return meta("unmeasured", t.intraday === false ? "Held overnight: the lab replays intraday trades only." : "No 1-minute bars were available, so the best moment could not be measured.");
   const peak = r.bestExit;
   const gap = r.timing.gapMin;
   const eff = r.timing.efficiency;
-  const dayBest = r.bestExitDay;
+  const dayBest = /** @type {DayBest} */ (r.bestExitDay); // read only when ranOnAfter says it is there
   const material = num(r.mfePct) && r.mfePct >= MATERIAL_PCT && peak.pnl > 0;
   const peakText = `${sg(peak.pnl)} at ${peak.clock}`;
   if (!material) {
@@ -127,7 +127,7 @@ function dayCurve(/** @type {Shape3[]} */ trades, /** @type {BarsOut} */ bars, /
 }
 
 /** The peak, trough and close of the day's curve, the minute the daily limits were reached, and the curve thinned for storage. */
-function readCurve(/** @type {{ pts: { t: number, v: number, holding: string[] }[], measured: boolean }} */ { pts, measured }, /** @type {{ stop: number, target: number } | null} */ limits, /** @type {Shape3[]} */ trades) {
+function readCurve(/** @type {{ pts: { t: number, v: number, holding: string[] }[], measured: boolean }} */ { pts, measured }, /** @type {DayLimits | null} */ limits, /** @type {Shape3[]} */ trades) {
   if (!pts.length) return null;
   let hi = pts[0];
   let lo = pts[0];
@@ -143,8 +143,8 @@ function readCurve(/** @type {{ pts: { t: number, v: number, holding: string[] }
     const p = pts.find(pred);
     return p ? p.t : null;
   };
-  const stopAt = limits && num(limits.stop) && limits.stop > 0 ? firstTime((p) => p.v <= -limits.stop) : null;
-  const targetAt = limits && num(limits.target) && limits.target > 0 ? firstTime((p) => p.v >= limits.target) : null;
+  const stopAt = limits && num(limits.stop) && limits.stop > 0 ? firstTime((p) => p.v <= -/** @type {number} */ (limits.stop)) : null;
+  const targetAt = limits && num(limits.target) && limits.target > 0 ? firstTime((p) => p.v >= /** @type {number} */ (limits.target)) : null;
   const peak = mk(hi);
   return {
     measured,
@@ -174,7 +174,7 @@ function momentsOf(/** @type {Shape3} */ t, /** @type {Flight | null} */ flight)
     if (r.opening) ctx.push(r.opening);
     if (num(r.rangePos)) ctx.push(`at ${r.rangePos}% of the day's range`);
   }
-  const habits = t.flags.map((f) => (FLAGS[f] ? FLAGS[f].name.toLowerCase() : f));
+  const habits = t.flags.map((f) => (/** @type {Record<string, { name: string }>} */ (FLAGS)[f] ? /** @type {Record<string, { name: string }>} */ (FLAGS)[f].name.toLowerCase() : f));
   add(t.entryAt, "entry", `${verb} ${t.qty} ${t.symbol} at ${px(t.entryAvg)}${ctx.length ? ` (${ctx.join(" · ")})` : ""}${habits.length ? ` — ${habits.join(", ")}` : ""}.`, { price: t.entryAvg, flags: t.flags });
   if (r && r.bestExit) {
     const pk = r.bestExit;
@@ -189,8 +189,8 @@ function momentsOf(/** @type {Shape3} */ t, /** @type {Flight | null} */ flight)
     add(c.at, "coach", `The exit coach, replayed on the bars, says EXIT NOW on ${t.symbol} here: closing at ${px(c.price)} makes ${sg(c.pnl)}${num(r.coach.vsYours) ? ` — ${sg(r.coach.vsYours)} against what you made` : ""}.`, { price: c.price, pnl: c.pnl });
   }
   add(t.exitAt, "exit", `You closed ${t.symbol} at ${px(t.exitAvg)}: ${sg(t.pnl)} gross, ${sg(t.net)} after charges, ${t.holdMin} min in.${t.outcome ? ` ${t.outcome.name}.` : ""}`, { price: t.exitAvg, pnl: t.net, outcome: t.outcome ? t.outcome.id : null });
-  if (ranOnAfter(t) && r.bestExitDay.pnl > t.pnl) {
-    const d = r.bestExitDay;
+  if (ranOnAfter(t) && /** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay).pnl > t.pnl) {
+    const d = /** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay);
     add(d.at, "after", `After you left ${t.symbol}, it offered ${sg(d.pnl)} at ${px(d.price)} — ${rs(d.pnl - t.pnl)} more than you took.`, { price: d.price, pnl: d.pnl });
   }
   // what the live board said while the trade was open (the flight recorder), only the changes
@@ -223,8 +223,8 @@ function buildSnapshot(/** @type {{ date: string, lab: Lab, bars?: BarsOut, flig
     moments.push({ at: p.at, clock: p.clock, kind: "day-peak", text: `The day's profit-and-loss was at its highest: ${sg(p.pnl)}${p.holding.length ? ` (open: ${p.holding.join(", ")})` : ""}.`, pnl: p.pnl });
     if (curve.trough.at !== p.at && curve.trough.pnl < 0) moments.push({ at: curve.trough.at, clock: curve.trough.clock, kind: "day-trough", text: `The day's profit-and-loss was at its lowest: ${sg(curve.trough.pnl)}${curve.trough.holding.length ? ` (open: ${curve.trough.holding.join(", ")})` : ""}.`, pnl: curve.trough.pnl });
   }
-  if (curve && curve.targetAt) moments.push({ at: curve.targetAt, clock: clockOf(curve.targetAt), kind: "target", text: `The day's profit reached your daily target (${rs(lab.limits.target)}). ${trades.filter((t) => t.entryAt > curve.targetAt).length} trade(s) were taken after it.` });
-  if (curve && curve.stopAt) moments.push({ at: curve.stopAt, clock: clockOf(curve.stopAt), kind: "stop", text: `The day's loss reached your daily stop (${rs(lab.limits.stop)}). ${trades.filter((/** @type {Shape3} */ t) => t.entryAt > curve.stopAt).length} trade(s) were taken after it.` });
+  if (curve && curve.targetAt) moments.push({ at: curve.targetAt, clock: clockOf(/** @type {number} */ (curve.targetAt)), kind: "target", text: `The day's profit reached your daily target (${rs(/** @type {number} */ (/** @type {DayLimits} */ (/** @type {Lab} */ (lab).limits).target))}). ${trades.filter((t) => t.entryAt > /** @type {number} */ (curve.targetAt)).length} trade(s) were taken after it.` });
+  if (curve && curve.stopAt) moments.push({ at: curve.stopAt, clock: clockOf(/** @type {number} */ (curve.stopAt)), kind: "stop", text: `The day's loss reached your daily stop (${rs(/** @type {number} */ (/** @type {DayLimits} */ (/** @type {Lab} */ (lab).limits).stop))}). ${trades.filter((/** @type {Shape3} */ t) => t.entryAt > /** @type {number} */ (curve.stopAt)).length} trade(s) were taken after it.` });
   /** @type {Record<string, number>} */ const rank = { entry: 0, signal: 1, level: 1, ai: 1, alert: 1, peak: 2, worst: 2, "day-peak": 2, "day-trough": 2, target: 2, stop: 2, coach: 3, exit: 4, after: 5 };
   moments.sort((/** @type {Shape2} */ a, /** @type {Shape2} */ b) => a.at - b.at || (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9));
   const slim = moments.length > MAX_MOMENTS ? moments.filter((m) => !["signal", "ai", "level"].includes(m.kind)).slice(0, MAX_MOMENTS) : moments;
@@ -254,17 +254,17 @@ function buildSnapshot(/** @type {{ date: string, lab: Lab, bars?: BarsOut, flig
       efficiency: r && r.timing ? r.timing.efficiency : null,
       ranOn: r ? r.ranOn ?? null : null,
       avoided: r ? r.avoided ?? null : null,
-      missed: ranOnAfter(t) && r.bestExitDay.pnl > t.pnl ? r2(r.bestExitDay.pnl - t.pnl) : 0,
-      afterPeak: ranOnAfter(t) ? { at: r.bestExitDay.at, clock: r.bestExitDay.clock, price: r.bestExitDay.price, pnl: r.bestExitDay.pnl } : null,
+      missed: ranOnAfter(t) && /** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay).pnl > t.pnl ? r2(/** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay).pnl - t.pnl) : 0,
+      afterPeak: ranOnAfter(t) ? { at: /** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay).at, clock: /** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay).clock, price: /** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay).price, pnl: /** @type {DayBest} */ (/** @type {Read} */ (r).bestExitDay).pnl } : null,
       coach: r && r.coach && r.coach.exit ? { at: r.coach.exit.at, clock: r.coach.exit.clock, price: r.coach.exit.price, pnl: r.coach.exit.pnl, said: Boolean(r.coach.exit.said), vsYours: r.coach.vsYours ?? null } : null,
       context: r ? { vsVwapPct: r.vsVwapPct ?? null, opening: r.opening || null, rangePos: r.rangePos ?? null, minutesIn: r.minutesIn ?? null } : null,
       flags: t.flags,
-      outcome: t.outcome,
+      outcome: /** @type {ClassifyOut} */ (t.outcome),
     };
   });
-  const measured = rows.filter((/** @type {Shape} */ x) => x.outcome.id !== "unmeasured");
-  const count = (/** @type {string} */ id) => rows.filter((/** @type {Shape} */ x) => x.outcome.id === id).length;
-  const left = measured.reduce((/** @type {number} */ a, /** @type {Shape} */ x) => a + (x.leftOnTable || 0), 0);
+  const measured = rows.filter((x) => x.outcome.id !== "unmeasured");
+  const count = (/** @type {string} */ id) => rows.filter((x) => x.outcome.id === id).length;
+  const left = measured.reduce((/** @type {number} */ a, x) => a + (x.leftOnTable || 0), 0);
   const summary = {
     trades: rows.length,
     net: lab && lab.summary ? lab.summary.net : r2(rows.reduce((/** @type {number} */ a, x) => a + x.net, 0)),
@@ -280,10 +280,10 @@ function buildSnapshot(/** @type {{ date: string, lab: Lab, bars?: BarsOut, flig
     givenBack: curve && curve.measured ? curve.givenBack : null,
   };
   /** @type {string[]} */ const headline = [];
-  if (summary.peak && summary.peak.pnl > 0) headline.push(`The day's profit peaked at ${sg(summary.peak.pnl)} at ${summary.peak.clock}${summary.givenBack > 0 ? `; it closed at ${sg(curve.close)}, so ${rs(summary.givenBack)} of the peak was given back` : "; you kept it"}.`);
-  else if (summary.trough && summary.trough.pnl < 0) headline.push(`The day was never in profit; its lowest was ${sg(summary.trough.pnl)} at ${summary.trough.clock}, and it closed at ${sg(curve.close)}.`);
-  const worstLeft = rows.filter((/** @type {Shape} */ x) => x.leftOnTable > 0).sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => b.leftOnTable - a.leftOnTable)[0];
-  if (worstLeft && worstLeft.leftOnTable >= 50) headline.push(`The biggest peak not booked: ${worstLeft.symbol} — ${sg(worstLeft.peak.pnl)} at ${worstLeft.peak.clock}, closed ${sg(worstLeft.net)} (${rs(worstLeft.leftOnTable)} left).`);
+  if (summary.peak && summary.peak.pnl > 0) headline.push(`The day's profit peaked at ${sg(summary.peak.pnl)} at ${summary.peak.clock}${/** @type {number} */ (summary.givenBack) > 0 ? `; it closed at ${sg(/** @type {ReadCurveOut} */ (curve).close)}, so ${rs(/** @type {number} */ (summary.givenBack))} of the peak was given back` : "; you kept it"}.`);
+  else if (summary.trough && summary.trough.pnl < 0) headline.push(`The day was never in profit; its lowest was ${sg(summary.trough.pnl)} at ${summary.trough.clock}, and it closed at ${sg(/** @type {ReadCurveOut} */ (curve).close)}.`);
+  const worstLeft = rows.filter((x) => /** @type {number} */ (x.leftOnTable) > 0).sort((a, b) => /** @type {number} */ (b.leftOnTable) - /** @type {number} */ (a.leftOnTable))[0];
+  if (worstLeft && /** @type {number} */ (worstLeft.leftOnTable) >= 50) headline.push(`The biggest peak not booked: ${worstLeft.symbol} — ${sg(/** @type {BestExit} */ (worstLeft.peak).pnl)} at ${/** @type {BestExit} */ (worstLeft.peak).clock}, closed ${sg(worstLeft.net)} (${rs(/** @type {number} */ (worstLeft.leftOnTable))} left).`);
   return { ver: VER, date, summary, headline, day: curve, trades: rows, moments: slim, notes };
 }
 
@@ -342,7 +342,7 @@ function outcomeSummary(/** @type {Row[]} */ rows) {
     net: r2(rows.reduce((a, r) => a + (r.net || 0), 0)),
     leftOnTable: r2(measured.reduce((a, r) => a + (r.leftOnTable || 0), 0)),
     missedAfter: r2(measured.reduce((a, r) => a + (r.missed || 0), 0)),
-    peakOnOffer: r2(withPeak.reduce((a, r) => a + r.peakPnl, 0)),
+    peakOnOffer: r2(withPeak.reduce((a, r) => a + /** @type {number} */ (r.peakPnl), 0)),
     took: r2(withPeak.reduce((a, r) => a + Math.max(0, r.net), 0)),
     byOutcome: list,
   };
@@ -384,7 +384,7 @@ function learnings(/** @type {Row[]} */ rows, /** @type {MineRow[]} */ mine = []
     const recentDays = days.slice(-3);
     let state = "new";
     if (p.kind === "keep") state = "strength";
-    else if (hits.length) state = last && recentDays.includes(last.date) ? (dayCount >= 2 ? "repeating" : "new") : since >= 5 ? "quiet" : "easing";
+    else if (hits.length) state = last && recentDays.includes(last.date) ? (dayCount >= 2 ? "repeating" : "new") : /** @type {number} */ (since) >= 5 ? "quiet" : "easing";
     const relapse = Boolean(m && m.status === "mastered" && m.masteredAt && last && last.date > m.masteredAt);
     const wins = hits.filter((h) => h.net > 0).length;
     out.push({
@@ -442,7 +442,7 @@ module.exports = { VER, OUTCOMES, PATTERNS, STATUSES, classify, buildSnapshot, o
 /** @typedef {{ at: number, clock: string, price: number, pnl: number, said?: boolean, vsYours?: number }} AfterPeak */
 /** @typedef {{ vsVwapPct: number, opening: string, rangePos: number, minutesIn: number }} Context */
 /** @typedef {NonNullable<ReturnType<typeof classify>>} ClassifyOut */
-/** @typedef {{ at: number, clock: string, kind: string, key?: string, symbol?: string, side?: string, text: string, price?: number | null, pnl: number, outcome?: string, flags?: string[], state?: string | null }} Shape2 */
+/** @typedef {{ at: number, clock: string, kind: string, key?: string, symbol?: string, side?: string, text: string, price?: number | null, pnl?: number, outcome?: string | null, flags?: string[], state?: string | null }} Shape2 */
 /** @typedef {NonNullable<ReturnType<typeof outcomeRows>>[number] & { ver?: number, sig?: string, at?: string, snap?: Snap, kind?: string, title?: string, rule?: string, status?: string, note?: string, masteredAt?: string | null, createdAt?: string, updatedAt?: string }} OutcomeRow */
 /** @typedef {{ key?: string, symbol: string, side?: string, qty: number, entryAt: number, exitAt: number, entryClock?: string, exitClock: string, entryAvg: number, exitAvg: number, holdMin?: number, pnl: number, charges?: number, net: number, n?: number, intraday: boolean, read: Read | null, whatIf?: WhatIf, flags: string[], outcome?: ClassifyOut, exchange?: string, product?: string, maxQty?: number, parts?: Parts }} Shape3 */
 /** @typedef {{ bars?: number, mfe?: number, mae?: number, mfePct: number, maePct?: number, capture?: number, ranOn: number | null, avoided: number | null, vwap?: number, vsVwapPct?: number, rangePos?: number, opening?: string, orBreak?: boolean, minutesIn?: number, bestExit: BestExit, bestExitDay: ReadTradeBestExitDay | null, worst?: ReadTradeWorst, timing: { gapMin: number, leftOnTable: number, efficiency: number | null }, path?: number[][], coach?: Coach }} Read */
@@ -451,14 +451,17 @@ module.exports = { VER, OUTCOMES, PATTERNS, STATUSES, classify, buildSnapshot, o
 /** @typedef {{ exit: number, how: string, at: number, pnl: number, net: number }} Fixed */
 /** @typedef {{ brokerage: number, stt: number, exchange: number, sebi: number, gst: number, stamp: number, dp: number }} Parts */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof dayCurve>>["pts"]>[number]} DayCurvePt */
-/** @typedef {{ price: number, flags?: string[], pnl: number, outcome?: string }} Extra */
-/** @typedef {{ date: string, trades: Shape3[], summary: Summary2, rules: Rule[], best: Rule | null, flags: Flag[], limits: Limits | null, notes: string[], available?: boolean, cachedAt?: string }} Lab */
+/** @typedef {{ price?: number | null, flags?: string[], pnl?: number, outcome?: string | null, state?: string | null }} Extra */
+/** What classify reads of a trade, from the Execution Lab or the paper robot. @typedef {{ pnl: number, net: number, exitAt: number, exitClock?: string, intraday?: boolean, read?: { bestExit?: { pnl: number, at: number, clock?: string } | null, bestExitDay?: { pnl: number, at: number, clock?: string } | null, timing?: { gapMin: number, leftOnTable: number, efficiency: number | null } | null, mfePct?: number, avoided?: number | null } | null }} Judged */
+/** @typedef {NonNullable<ReadTradeBestExitDay>} DayBest */
+/** The day's limits in ₹. @typedef {{ stop?: number | null, target?: number | null }} DayLimits */
+/** @typedef {{ date: string, trades: Shape3[], summary: Summary2, rules: Rule[], best: Rule | null, flags: Flag[], limits: DayLimits | null, notes: string[], available?: boolean, cachedAt?: string }} Lab */
 /** @typedef {{ trades: number, replayed: number, gross: number, charges: number, net: number, capture: number | null, ranOn: number, avoided: number, score: number, label: string, bestPossible: number | null, efficiency: number | null, leftOnTable: number | null, early: number, late: number, onTime: number, avgGapMin: number | null, coachNet: number | null, coachVsYours: number | null }} Summary2 */
 /** @typedef {{ id: string, name: string, net: number, trades: number, vsActual: number }} Rule */
 /** @typedef {{ id: string, name: string, major: boolean, text: string, count: number, net: number }} Flag */
 /** @typedef {{ maxQty?: number, maxValue?: number, riskPerTradePct?: number, dailyLossPct?: number, lockActivatePct?: number, lockKeepPct?: number, lockStepPct?: number, lockKeepStepPct?: number, maxOpen?: number, weeklyLossPct?: number, monthlyLossPct?: number, capitalSource?: string, capitalFixed?: number, maxSymbolPct?: number, maxSectorPct?: number, maxLots?: number, checkMargin?: boolean, targetPct?: number, targetAction?: string, targetTighten?: number, capitalFloor?: number }} Limits */
 /** @typedef {{ id: string, date: string, key?: string | number, symbol: string, side?: string, qty: number, entryAt: number, exitAt?: number, entryClock?: string, exitClock?: string, entryAvg: number, exitAvg: number, holdMin?: number, net: number, pnl: number, peakClock?: string | null, peakPnl: number | null, peakPct?: number | null, leftOnTable?: number | null, gapMin?: number | null, efficiency?: number | null, ranOn?: number | null, missed?: number, avoided?: number | null, outcome: string, tone?: string, text?: string, flags: string[], vsVwapPct?: number | null, opening?: string | null, minutesIn?: number | null, charges?: number }} Row */
 /** @typedef {{ id: string, kind: string, title?: string, text: string, rule?: string, status: string, note: string, masteredAt: string | null, createdAt?: string, updatedAt?: string }} MineRow */
-/** @typedef {{ id: string, kind: string, source: string, title: string, text: string, rule: string, count: number | null, days: number | null, wins: number | null, cost: number | null, net: number | null, firstSeen: string, lastSeen: string | null, daysSince: number | null, state: string, status: string, note: string, masteredAt: string | null, relapse: boolean, recent: RecentRow[] }} Shape4 */
-/** @typedef {{ date: string, symbol: string, clock: string, net: number, id: string }} RecentRow */
+/** @typedef {{ id: string, kind: string, source: string, title: string, text: string, rule: string, count: number | null, days: number | null, wins: number | null, cost: number | null, net: number | null, firstSeen: string | null, lastSeen: string | null, daysSince: number | null, state: string, status: string, note: string, masteredAt: string | null, relapse: boolean, recent: RecentRow[] }} Shape4 */
+/** @typedef {{ date: string, symbol: string, clock?: string, net: number, id: string }} RecentRow */
 /** @typedef {{ id: string, name: string, tone: string, short: string, count: number, net: number, left: number }} By */

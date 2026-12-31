@@ -17,7 +17,7 @@ const { tone: rinTone } = require("./rin");
 const { sheet: varshSheet } = require("./varsh");
 const { bhavPara, inVarga, names, mahaText, antarText, pratyText, periodScore, carries, subjects, whenFor, GRADE, GRADE_WORD } = require("./phal");
 
-const block = (/** @type {string} */ h, /** @type {string[]} */ p, /** @type {{ li?: string[], rows?: string[][] }} */ more = {}) => ({ h, p: [].concat(p || []).filter(Boolean), ...more });
+const block = (/** @type {string} */ h, /** @type {(string | null | undefined)[]} */ p, /** @type {{ li?: string[], rows?: string[][] }} */ more = {}) => ({ h, p: /** @type {string[]} */ (/** @type {string[]} */ ([]).concat(/** @type {string[]} */ (p || [])).filter(Boolean)), ...more });
 const stampOf = (/** @type {number[]} */ ymd) => D.stamp(ymd);
 const nakIndex = (/** @type {string} */ name) => Math.max(0, T.NAKSHATRAS.indexOf(name));
 const LEVEL = ["विशेष ध्यान माँगता है", "मिश्रित है", "संतोषजनक है", "बली है"];
@@ -227,7 +227,7 @@ function vargaX(/** @type {Shape} */ L, /** @type {number} */ i) {
   const key = String(row[0]).split(" ")[0];
   const V = VARGA[key] || VARGA[vargaKey(key)];
   if (!V) return null;
-  const cells = v.cols.map((/** @type {string} */ c, /** @type {number} */ k) => [c, sign(row[k + 1])]);
+  const cells = v.cols.map((/** @type {string} */ c, /** @type {number} */ k) => [c, sign(/** @type {number} */ (row[k + 1]))]);
   return {
     title: V.naam,
     sub: `विषय: ${VARGA_VISHAY[key] || ""}`,
@@ -306,8 +306,8 @@ function yogaX(/** @type {Shape} */ L, /** @type {number} */ i) {
     blocks: [
       block("यह योग क्या है", [known ? known[1] : "", "योग का अर्थ है ग्रहों का ऐसा विशेष मेल जो जीवन में कोई निश्चित प्रवृत्ति बनाता है।"]),
       block("आपकी कुंडली में कैसे बना", [y.basis ? `${String(y.basis).replace(/[।.]$/, "")}।` : "", ...made.slice(0, 3).map((/** @type {string} */ id) => `${standing(L, id)} है और ${strength(L, id)} है।`)]),
-      block("इसका फल", [y.effect, known ? known[2] : "", ...[].concat(y.detail || []).filter((t) => !known || (t !== known[1] && t !== known[2]))]),
-      block("योग कितना बली है", [STR[y.strength] || "", y.kind === "अशुभ" ? "यह योग सावधानी का संकेत है, कोई निर्णय नहीं: नीचे दिए उपाय और सही आचरण इसे सँभाल लेते हैं।" : y.kind === "मिश्रित" || y.kind === "मिश्र" ? "यह योग मिला-जुला फल देता है: उसका अच्छा पक्ष अनुशासन से जागता है।" : ""]),
+      block("इसका फल", [y.effect, known ? known[2] : "", .../** @type {string[]} */ ([]).concat(y.detail || []).filter((t) => !known || (t !== known[1] && t !== known[2]))]),
+      block("योग कितना बली है", [STR[/** @type {string} */ (y.strength)] || "", y.kind === "अशुभ" ? "यह योग सावधानी का संकेत है, कोई निर्णय नहीं: नीचे दिए उपाय और सही आचरण इसे सँभाल लेते हैं।" : y.kind === "मिश्रित" || y.kind === "मिश्र" ? "यह योग मिला-जुला फल देता है: उसका अच्छा पक्ष अनुशासन से जागता है।" : ""]),
       block("कब फल देगा", [y.when]),
       block("क्या करें", [y.do], made.length ? { li: upayOf(L, made[0]).slice(0, 4) } : {}),
     ],
@@ -324,7 +324,7 @@ function doshaX(/** @type {Shape} */ L, /** @type {number} */ i) {
     blocks: [
       block("यह दोष क्या है", [g ? g.kya : ""]),
       block("आपकी कुंडली में", [`स्थिति: ${d.status}। ${d.basis || ""}`, absent ? "यह दोष इस कुंडली में नहीं है, इसलिए इसके लिए कोई उपाय आवश्यक नहीं।" : /शमित|भंग/.test(d.status) ? "दोष बनता है, पर कुंडली में ही उसका शमन (भंग) भी मौजूद है: इसलिए उसका प्रभाव बहुत घट जाता है।" : ""]),
-      block("सच और भ्रम", [g ? g.sach : "", ...[].concat(d.detail || []).filter((t) => !g || t !== g.sach)]),
+      block("सच और भ्रम", [g ? g.sach : "", .../** @type {string[]} */ ([]).concat(d.detail || []).filter((t) => !g || t !== g.sach)]),
       ...(absent ? [] : [block("उपाय", [d.remedy], { li: g ? [g.upay] : [] })]),
       block("ध्यान रखें", ["दोष डरने की चीज़ नहीं, ध्यान देने की दिशा है। कोई भी दोष अकेला जीवन का निर्णय नहीं करता: पूरी कुंडली, चल रही दशा और व्यक्ति का आचरण मिलकर फल देते हैं।"]),
     ],
@@ -407,7 +407,7 @@ function tileX(/** @type {Shape} */ L, /** @type {number} */ i) {
   if (s.k === "अभी की दशा" && L.run.maha) {
     const mi = L.run.list.indexOf(L.run.maha);
     const ai = D.antardashas(L.run.maha).findIndex((a) => L.run.antar && a.lord === L.run.antar.lord);
-    const x = dashaX(L, mi, ai < 0 ? undefined : ai);
+    const x = /** @type {Page} */ (dashaX(L, mi, ai < 0 ? undefined : ai));
     return { ...x, blocks: [lead, block(`${P[L.run.maha.lord]} की महादशा`, mahaText(L, L.run.maha)), ...x.blocks.slice(1)] };
   }
   if (s.k === "साढ़े साती") {
@@ -469,8 +469,8 @@ function karakX(/** @type {Shape} */ L, /** @type {number} */ i) {
 }
 function arudhaX(/** @type {Shape} */ L, /** @type {string} */ which) {
   const a = L.chart.arudha;
-  if (!a || !a[which]) return null;
-  const s = a[which];
+  if (!a || !/** @type {Record<string, number>} */ (a)[which]) return null;
+  const s = /** @type {Record<string, number>} */ (a)[which];
   const h = houseFrom(s, L.lagna);
   const lord = T.LORD_OF[s - 1];
   const k = which === "lagna" ? "आरूढ़ लग्न" : "उपपद";
@@ -496,7 +496,7 @@ function upayX(/** @type {Shape} */ L, /** @type {string} */ id) {
       block("यह उपाय क्यों", [`${r.why ? `${r.why}। ` : ""}${standing(L, id)} है और ${strength(L, id)} है।`, `${P[id]} इन विषयों का कारक है: ${GRAHA[id].karak}। इसे साधने से यही विषय सुधरते हैं।`]),
       block("विधि", [], { li: r.items || [] }),
       block("मंत्र, दान और व्रत", [], { rows }),
-      block("आचरण: सबसे बड़ा उपाय", ["ग्रह का असली उपाय उसके स्वभाव के अनुसार आचरण है; मंत्र और दान उसी को सहारा देते हैं।"], { li: [].concat(r.aacharan || [], GRAHA[id].aacharan).filter((t, k, l) => l.indexOf(t) === k) }),
+      block("आचरण: सबसे बड़ा उपाय", ["ग्रह का असली उपाय उसके स्वभाव के अनुसार आचरण है; मंत्र और दान उसी को सहारा देते हैं।"], { li: /** @type {string[]} */ ([]).concat(r.aacharan || [], GRAHA[id].aacharan).filter((t, k, l) => l.indexOf(t) === k) }),
       block("नियम", ["उपाय श्रद्धा, नियम और निरंतरता से फल देते हैं: 40 दिन या एक निश्चित संख्या का संकल्प लेकर करें। दान अपनी सामर्थ्य के भीतर हो और किसी ज़रूरतमंद को मिले। रत्न बिना किसी योग्य ज्योतिषी के परामर्श के न पहनें: गलत रत्न हानि भी कर सकता है। उपाय कर्म का विकल्प नहीं, उसका सहारा हैं।"]),
     ],
   };
@@ -537,7 +537,7 @@ function rinX(/** @type {Shape} */ L, /** @type {string} */ what, /** @type {num
   if (what === "samay") {
     const row = (r.rows || [])[i];
     if (!row || !RIN_KIND[row.kind]) return null;
-    const lords = [...new Set(String(row.dasha).split(/[,–]/).map((x) => idOfName(x.trim())).filter(Boolean))];
+    const lords = /** @type {string[]} */ ([...new Set(String(row.dasha).split(/[,–]/).map((x) => idOfName(x.trim())).filter(Boolean))]);
     const lean = (/** @type {string} */ id) => {
       const t = rinTone(L, id);
       return t >= 0.4 ? "ऋण पर दबाव की ओर झुकता है" : t <= -0.4 ? "ऋण घटाने की ओर झुकता है" : "ऋण के विषय में लगभग सम है";
@@ -621,7 +621,7 @@ const KINDS = {
     const ads = D.antardashas(L.run.list[mi]);
     const ai = x === undefined ? undefined : ads.findIndex((r) => r.lord === x);
     if (ai === -1) return null;
-    const pi = y === undefined ? undefined : D.pratyantars(ads[ai]).findIndex((r) => r.lord === y);
+    const pi = y === undefined ? undefined : D.pratyantars(ads[/** @type {number} */ (ai)]).findIndex((r) => r.lord === y);
     return pi === -1 ? null : dashaX(L, mi, ai, pi);
   },
   yoga: (/** @type {Shape} */ L, /** @type {string} */ a) => yogaX(L, num(a)),
@@ -637,7 +637,7 @@ const KINDS = {
   row: (/** @type {Shape} */ L, /** @type {string} */ a, /** @type {string} */ b) => {
     const c = L.chart;
     const groups = { birth: c.birth?.rows, panchang: c.panchang, avakhada: c.avakhada, fav: c.favourable, ank: c.numerology?.rows };
-    const rows = Object.prototype.hasOwnProperty.call(groups, a) ? groups[a] : null;
+    const rows = Object.prototype.hasOwnProperty.call(groups, a) ? /** @type {Record<string, string[][] | undefined>} */ (groups)[a] : null;
     const r = rows && rows[num(b)];
     return r ? rowX(L, r[0], r[1]) : null;
   },
@@ -651,12 +651,12 @@ function explain(/** @type {WithReadingOut} */ chart, /** @type {string} */ abou
   if (text.length > 40 || !SHAPE.test(text)) return null;
   const [kind, a, b] = text.split(":");
   // only a kind of this file's own: "constructor" and its like are names every object answers to
-  const make = Object.prototype.hasOwnProperty.call(KINDS, kind) ? KINDS[kind] : null;
+  const make = Object.prototype.hasOwnProperty.call(KINDS, kind) ? /** @type {Record<string, (L: Shape, a: string, b: string) => Page | null>} */ (KINDS)[kind] : null;
   if (!make || a === undefined) return null;
   const L = lens(chart, today);
   const out = make(L, a, b);
   if (!out) return null;
-  return { title: out.title, sub: out.sub || "", blocks: out.blocks.map((/** @type {BlockOut | BlockOut2} */ x) => ({ ...x, p: (x.p || []).filter(Boolean), ...(x.li ? { li: x.li.filter(Boolean) } : {}), ...(x.rows ? { rows: x.rows.filter((/** @type {string[]} */ r) => r && r[1] !== undefined && r[1] !== "") } : {}) })).filter((/** @type {Shape3} */ x) => x.p.length || (x.li && x.li.length) || (x.rows && x.rows.length)) };
+  return { title: out.title, sub: out.sub || "", blocks: out.blocks.map((/** @type {Shape3} */ x) => ({ ...x, p: (x.p || []).filter(Boolean), ...(x.li ? { li: x.li.filter(Boolean) } : {}), ...(x.rows ? { rows: x.rows.filter((/** @type {string[]} */ r) => r && r[1] !== undefined && r[1] !== "") } : {}) })).filter((/** @type {Shape3} */ x) => x.p.length || (x.li && x.li.length) || (x.rows && x.rows.length)) };
 }
 
 module.exports = { explain, KINDS };
@@ -672,11 +672,12 @@ module.exports = { explain, KINDS };
 /** @typedef {import("./dasha").Mahadasha} Mahadasha */
 /** @typedef {import("./dasha").RunningOnOut} RunningOnOut */
 /** @typedef {import("./varsh").BlockOut} BlockOut2 */
-/** @typedef {{ chart: WithReadingOut, today: number[], known: boolean, lagna: number, by: By, ids: string[], signOf: (h: number) => number, lordOf: (h: number) => string, owns: (id: string) => number[], rank: (id: string) => number, ratio: (id: string) => number | null, disp: (id: string) => string, force: (id: string) => number, inHouse: (h: number) => string[], seers: (h: number) => string[], sav: (h: number) => number, natBenefic: (id: string) => boolean, func: (id: string) => number, yogakarak: string, houseScore: (h: number) => HouseScore, dist: (a: string, b: string) => number, dashaScore: (id: string) => number, run: RunningOnOut, age: number, shad: By | null, strongest: string, weakest: string }} Shape */
-/** @typedef {{ su: Su, mo: Su, ma: Su, me: Su, ju: Su, ve: Su, sa: Su, ra?: Su, ke?: Su }} By */
+/** @typedef {import("./lens").Lens} Shape */
+/** @typedef {Record<string, import("./lens").Planet>} By */
 /** @typedef {{ id: string, sign: number, deg: string, lon: number, nak: string, pada: number, house: number, state: string, dignity: string, retro: boolean, combust: boolean, lords: string, navamsa: number, aspects: number[], chalit?: number, note: string }} Su */
-/** @typedef {{ score: number, level: number, lord: string, here: string[], look: string[], sav: number }} HouseScore */
+/** @typedef {import("./lens").HouseScore} HouseScore */
 /** @typedef {{ lord: string, from: number[], to: number[], days?: number, start?: number[], years?: number }} Shape2 */
 /** @typedef {NonNullable<ReturnType<typeof block>>} BlockOut */
 /** @typedef {{ h: string, p: string[], li?: string[], rows?: string[][] }} Shape3 */
 /** @typedef {NonNullable<NonNullable<ReturnType<typeof grahaX>>["blocks"]>[number]} GrahaXBlock */
+/** @typedef {{ title: string, sub: string, blocks: Shape3[] }} Page */

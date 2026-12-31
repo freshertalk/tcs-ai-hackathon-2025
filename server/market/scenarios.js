@@ -51,7 +51,7 @@ function regimeOf(/** @type {DayBar[]} */ daily) {
   const n = c.length - 1;
   const trPct = daily.map((b, i) => (i ? (Math.max(b.h, daily[i - 1].c) - Math.min(b.l, daily[i - 1].c)) / daily[i - 1].c * 100 : null));
   /** @type {number[]} */ const atrSeries = [];
-  for (let i = 14; i <= n; i += 1) atrSeries.push(mean(trPct.slice(i - 13, i + 1)));
+  for (let i = 14; i <= n; i += 1) atrSeries.push(/** @type {number} */ (mean(/** @type {number[]} */ (trPct.slice(i - 13, i + 1)))));
   const atrPct = atrSeries[atrSeries.length - 1];
   const atrRank = rank(atrSeries.slice(-120), atrPct);
   const path = c.slice(n - 19).reduce((s, x, i, a) => (i ? s + Math.abs(x - a[i - 1]) : s), 0);
@@ -67,8 +67,8 @@ function regimeOf(/** @type {DayBar[]} */ daily) {
   }
   const bbRank = rank(bbw.slice(-120), bbw[bbw.length - 1]);
   let kind = "range";
-  if (bbRank <= 15) kind = "squeeze";
-  else if (atrRank >= 85) kind = "volatile";
+  if (Number(bbRank) <= 15) kind = "squeeze";
+  else if (Number(atrRank) >= 85) kind = "volatile";
   if (er >= 0.35 && c[n] > e20 && e20 > e50) kind = "trending-up";
   else if (er >= 0.35 && c[n] < e20 && e20 < e50) kind = "trending-down";
   /** @type {Record<string, { word: string, doThis: string[] }>} */ const GUIDE = {
@@ -103,7 +103,7 @@ function scriptFor(/** @type {{ open?: Open | null, habits?: Habits | null, plan
 
 /* ----------------------------------------------------------------------------------------- scenarios */
 
-const edgeOf = (/** @type {Lean2} */ rec) => (rec && rec.trades >= 8 ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: rec.verdict } : rec && rec.trades ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: "too few to judge" } : null);
+const edgeOf = (/** @type {Lean2 | null} */ rec) => (rec && rec.trades >= 8 ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: rec.verdict } : rec && rec.trades ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: "too few to judge" } : null);
 
 /** The opening-range plan once the range is known: a break of its high or low, the stop at the other side (capped), the targets by the one rule (market/planner.js). */
 function orbPlan(/** @type {OpeningRangeOut | ReadOrbABC} */ orb, /** @type {string} */ side, /** @type {number} */ dayRs) {
@@ -111,7 +111,7 @@ function orbPlan(/** @type {OpeningRangeOut | ReadOrbABC} */ orb, /** @type {str
   const far = side === "long" ? orb.low : orb.high;
   const cap = 0.5 * dayRs;
   const dist = Math.min(Math.abs(entry - far), cap);
-  const p = PLAN.planOf({ side, entry: onTick(entry), stop: side === "long" ? entry - dist : entry + dist, atr: dayRs });
+  const p = /** @type {Required<NonNullable<ReturnType<typeof PLAN.planOf>>>} */ (PLAN.planOf({ side, entry: /** @type {number} */ (onTick(entry)), stop: side === "long" ? entry - dist : entry + dist, atr: dayRs }));
   // 31 Dec 2026: and the last minute a strong run still pays for the risk, as the replayed record of this set-up has it
   return { entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.risk, riskPct: p.riskPct, rewardToRisk: p.rr, ok: p.ok, why: p.why, untilMin: PLAN.goodUntil({ entry: p.entry, risk: p.risk, atr: dayRs }) };
 }
@@ -132,7 +132,7 @@ function buildScenarios(/** @type {{ symbol: string, plan: Plan, regime?: Regime
   const orbHab = plan.habits && plan.habits.openingRange;
   const reg = regime ? regime.kind : "range";
   // how much to trade: events, regime and the setup's own record all scale it, and never above 1
-  const base = (/** @type {string} */ side, /** @type {Lean2} */ rec2, /** @type {string} */ tag) => {
+  const base = (/** @type {string} */ side, /** @type {Lean2 | null} */ rec2, /** @type {string} */ tag) => {
     let f = ev.sizeFactor;
     /** @type {string[]} */ const notes = [];
     if (ev.sizeFactor < 1) notes.push(`events today ×${ev.sizeFactor}`);
@@ -157,9 +157,9 @@ function buildScenarios(/** @type {{ symbol: string, plan: Plan, regime?: Regime
   };
 
   for (const side of ["long", "short"]) {
-    const p = plan.plans && plan.plans[side];
+    const p = plan.plans && /** @type {Record<string, Long>} */ (plan.plans)[side];
     if (!p) continue;
-    const rec2 = rec ? (rec.lean && rec.lean[side] && rec.lean[side].trades ? rec.lean[side] : rec.both && rec.both[side]) : null;
+    const rec2 = rec ? (rec.lean && /** @type {Record<string, Lean2>} */ (/** @type {unknown} */ (rec.lean))[side] && /** @type {Record<string, Lean2>} */ (/** @type {unknown} */ (rec.lean))[side].trades ? /** @type {Record<string, Lean2>} */ (/** @type {unknown} */ (rec.lean))[side] : rec.both && /** @type {Record<string, Lean2>} */ (rec.both)[side]) : null;
     const b = base(side, rec2, "break");
     out.push({
       id: `break-${side}`,
@@ -220,7 +220,7 @@ function buildScenarios(/** @type {{ symbol: string, plan: Plan, regime?: Regime
   }
 
   // regime
-  if (reg === "squeeze") out.push({ id: "squeeze", label: "Compressed volatility: expect expansion", kind: "advice", sizeFactor: 1, measured: `Bollinger width is in the lowest ${regime.bbRank}% of its last 120 sessions.`, why: "Quiet periods tend to end in a larger move; the direction is not known in advance.", then: ["Do not anticipate. Trade the first confirmed break (the opening-range scenarios) with a tight stop.", "A failed break that returns inside the range is a signal in the other direction."], cancels: [], tags: ["regime"] });
+  if (reg === "squeeze") out.push({ id: "squeeze", label: "Compressed volatility: expect expansion", kind: "advice", sizeFactor: 1, measured: `Bollinger width is in the lowest ${/** @type {RegimeOfOut} */ (regime).bbRank}% of its last 120 sessions.`, why: "Quiet periods tend to end in a larger move; the direction is not known in advance.", then: ["Do not anticipate. Trade the first confirmed break (the opening-range scenarios) with a tight stop.", "A failed break that returns inside the range is a signal in the other direction."], cancels: [], tags: ["regime"] });
 
   // levels from the option chain and pivots: where to take profit and where to expect trouble
   const opt = plan.options || null;
@@ -266,21 +266,21 @@ function evaluate(/** @type {Sc} */ sc, /** @type {Live} */ live) {
     if (t.dayRs && h > 0.5 * t.dayRs) return { state: "invalid", note: `The opening range (₹${r2(h)}) is wider than half a normal day (₹${r2(0.5 * t.dayRs)}): too big to risk.` };
     plan = orbPlan(live.orb, t.side, t.dayRs || h * 2);
     level = plan.entry;
-    if (!plan.ok) return { state: "invalid", note: PLAN.whyNot(plan), plan };
+    if (!plan.ok) return { state: "invalid", note: PLAN.whyNot(/** @type {Parameters<typeof PLAN.whyNot>[0]} */ (/** @type {unknown} */ (plan))), plan };
   } else level = t.level;
   // 31 Dec 2026: a break that comes when too little of the day is left is not the trade whose record is shown: the replay stops here too
-  const until = num(t.untilMin) ? t.untilMin : plan.untilMin;
+  const until = num(t.untilMin) ? t.untilMin : /** @type {Long} */ (plan).untilMin;
   if (num(until) && live.minute > until) return { state: "expired", note: `After ${clockOf(until)}: too little of the day is left for its target to pay for the risk.`, plan };
-  const risk = plan.riskPerShare;
-  const distPct = Math.round(((price / level - 1) * 100) * 100) / 100;
-  const through = long ? price > level : price < level;
-  if (long ? price <= plan.stop : price >= plan.stop) return { state: "invalid", note: "Price is already through the stop: this setup is spoiled for today.", plan };
+  const risk = /** @type {Long} */ (plan).riskPerShare;
+  const distPct = Math.round(((price / Number(level) - 1) * 100) * 100) / 100;
+  const through = long ? price > Number(level) : price < Number(level);
+  if (long ? price <= /** @type {Long} */ (plan).stop : price >= /** @type {Long} */ (plan).stop) return { state: "invalid", note: "Price is already through the stop: this setup is spoiled for today.", plan };
   if (!through) return { state: "armed", note: `${Math.abs(distPct)}% ${long ? "below" : "above"} the trigger ₹${level}.`, plan, distancePct: distPct };
-  if (Math.abs(price - level) > 0.5 * risk) return { state: "late", note: `Already ₹${r2(Math.abs(price - level))} beyond the trigger (more than half the risk): no chasing.`, plan };
+  if (Math.abs(price - Number(level)) > 0.5 * risk) return { state: "late", note: `Already ₹${r2(Math.abs(price - Number(level)))} beyond the trigger (more than half the risk): no chasing.`, plan };
   // it is through the level: has it held? the completed 1-minute bars since 9:30 must have closed beyond it
   const need = t.hold || 1;
   const recent = (live.bars1 || []).slice(-need); // completed minutes only: the caller leaves out the one still forming
-  const held = recent.length >= need && recent.every((b) => (long ? b.c > level : b.c < level));
+  const held = recent.length >= need && recent.every((b) => (long ? b.c > Number(level) : b.c < Number(level)));
   return held ? { state: "triggered", note: `Held ${need} minute${need > 1 ? "s" : ""} ${long ? "above" : "below"} ₹${level}.`, plan } : { state: "breaking", note: `Through ₹${level}; waiting for it to hold ${need} minute${need > 1 ? "s" : ""}.`, plan };
 }
 
@@ -311,7 +311,7 @@ module.exports = { regimeOf, scriptFor, buildScenarios, evaluate, orbPlan, openi
 /** @typedef {{ trades: number, avgR: number, winRate: number, verdict: string, long?: Lean2, short?: Lean2 }} Lean2 */
 /** @typedef {{ resistance: number, support: number, maxPain: number, pcr: number, label: string }} Options */
 /** @typedef {NonNullable<ReturnType<typeof openingRange>>} OpeningRangeOut */
-/** @typedef {{ id: string, label: string, kind: string, side?: string, trigger?: Trigger, plan?: Long | null, sizeFactor: number, sizeNotes?: string[], with?: boolean, measured: string, edge?: EdgeOfOut, why: string, cancels: string[], tags: string[], then?: string[], event?: boolean }} Sc */
+/** @typedef {{ id: string, label: string, kind: string, side?: string, trigger?: Trigger, plan?: Long | null, sizeFactor: number, sizeNotes?: string[], with?: boolean | null, measured: string, edge?: EdgeOfOut | null, why: string, cancels: string[], tags: string[], then?: string[], event?: boolean }} Sc */
 /** @typedef {{ type: string, side: string, level?: number, after: string, before: string, hold: number, dayRs?: number, untilMin?: number }} Trigger */
 /** @typedef {{ minute: number, price: number, bars1: Bar[], orb: ReadOrbABC | OpeningRangeOut, fired: boolean, firedPlan: Long | null }} Live */
-/** @typedef {{ state: string, note: string, plan?: Long, distancePct?: number }} EvaluateResult */
+/** @typedef {{ state: string, note: string, plan?: Long | null, distancePct?: number }} EvaluateResult */

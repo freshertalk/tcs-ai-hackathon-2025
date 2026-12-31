@@ -41,24 +41,24 @@ async function* parts(/** @type {Bench2} */ bench, /** @type {Shape | null} */ h
   const m = bench.members;
   if (m) await m.refresh().catch((err) => bench.log.error(`[bench] the stocks of past months: ${err.message}`));
   for (const name of [DOC, SB.DOC, LAB.DOC, SLIP]) docs[name] = quietly(() => bench.docs.read(name, null), null);
-  yield { k: "start", at: bench.now(), trigger: bench.job.trigger, held: bench.heldAt || "", where: bench.where, uni, who: m ? quietly(() => m.plain(), null) : null, store: Boolean(h), lab: Boolean(bench.lab), docs, holidays: NH.officialLists(), expiries: EXP.learned() };
+  yield { k: "start", at: bench.now(), trigger: /** @type {Job} */ (bench.job).trigger, held: bench.heldAt || "", where: bench.where, uni, who: m ? quietly(() => m.plain(), null) : null, store: Boolean(h), lab: Boolean(bench.lab), docs, holidays: NH.officialLists(), expiries: EXP.learned() };
   if (h) for (const s of uni) yield barsPart(h, s);
   /** @type {Set<string>} */ const have = new Set();
   if (typeof bench.long === "function")
     for (const s of uni) {
-      const days = quietly(() => bench.long(s), null);
+      const days = /** @type {unknown[] | null} */ (quietly(() => /** @type {NonNullable<typeof bench.long>} */ (bench.long)(s), null));
       if (!days || !days.length) continue;
       have.add(s);
       yield { k: "long", s, days };
     }
   if (have.size && typeof bench.wide === "function" && typeof bench.wideSymbols === "function")
-    for (const s of quietly(() => (bench.wideSymbols() || []).filter((/** @type {string} */ x) => x && !have.has(x)).slice(0, WIDE), [])) {
-      const days = quietly(() => bench.wide(s), null);
+    for (const s of /** @type {string[]} */ (quietly(() => (/** @type {NonNullable<typeof bench.wideSymbols>} */ (bench.wideSymbols)() || []).filter((/** @type {string} */ x) => x && !have.has(x)).slice(0, WIDE), []))) {
+      const days = /** @type {unknown[] | null} */ (quietly(() => /** @type {NonNullable<typeof bench.wide>} */ (bench.wide)(s), null));
       if (days && days.length) yield { k: "wide", s, days };
     }
   if (typeof bench.docs.items === "function")
     for (const c of new Set(FB.SOURCES.map((x) => x.collection))) {
-      const list = quietly(() => bench.docs.items(c), null) || [];
+      const list = /** @type {unknown[]} */ (quietly(() => bench.docs.items(c), null) || []);
       for (let i = 0; i < list.length; i += AT_ONCE) yield { k: "items", c, list: list.slice(i, i + AT_ONCE) };
     }
   yield { k: "go" };
@@ -83,12 +83,12 @@ async function runApart(/** @type {Bench2} */ bench, /** @type {Shape} */ h, /**
     },
     [LAB.DOC]: (/** @type {Shape4} */ v) => {
       learned = true;
-      if (bench.lab) bench.lab.adopt(v);
+      if (bench.lab) bench.lab.adopt(/** @type {Parameters<NonNullable<typeof bench.lab>["adopt"]>[0]} */ (/** @type {unknown} */ (v)));
     },
   };
   const on = {
-    job: (/** @type {{ k: string, job: Job }} */ m) => Object.assign(bench.job, m.job),
-    write: (/** @type {{ k: string, name: string, v: Shape2 }} */ m) => Object.hasOwn(write, m.name) && write[m.name](m.v),
+    job: (/** @type {{ k: string, job: Job }} */ m) => Object.assign(/** @type {Job} */ (bench.job), m.job),
+    write: (/** @type {{ k: string, name: string, v: Shape2 }} */ m) => Object.hasOwn(write, m.name) && write[m.name](/** @type {Shape2 & Shape3 & Shape4} */ (m.v)),
   };
   await runBeside({ file, parts: parts(bench, h, uni), on, log: bench.log, label: "the bench", heapMB, maxMs });
   if (!rec) throw new Error("the bench's own process sent no record");
@@ -105,7 +105,7 @@ async function runApart(/** @type {Bench2} */ bench, /** @type {Shape} */ h, /**
 /* ------------------------------------------------------------------- in the bench's own process */
 
 /** @param messages what parts() yields   @param send (message) → void */
-async function work(/** @type {unknown} */ messages, /** @type {unknown} */ send, /** @type {unknown} */ log) {
+async function work(/** @type {AsyncGenerator<any>} */ messages, /** @type {(m: unknown) => unknown} */ send, /** @type {Pick<Log, "log" | "error">} */ log) {
   const { Bench } = require("./bench");
   const bars = new HandedStore();
   const long = new Map();
@@ -136,10 +136,10 @@ async function work(/** @type {unknown} */ messages, /** @type {unknown} */ send
   };
   const now = () => start.at + (Date.now() - t0);
   const b = new Bench({
-    docs,
+    docs: /** @type {BenchArgs["docs"]} */ (/** @type {unknown} */ (docs)),
     now,
-    log,
-    history: null, // handed to the run below
+    log: /** @type {import("./types/http").Log} */ (log),
+    history: /** @type {BenchArgs["history"]} */ (/** @type {unknown} */ (null)), // handed to the run below
     universe: () => start.uni,
     long: long.size ? (s) => long.get(s) || null : null,
     wide: wide.size ? (s) => wide.get(s) || null : null,
@@ -147,17 +147,17 @@ async function work(/** @type {unknown} */ messages, /** @type {unknown} */ send
   });
   b.where = start.where;
   b.who = start.who;
-  if (start.lab) b.lab = new LAB.GradeLab({ docs, now, log }); // no AI here: it learns from the replayed trades only
+  if (start.lab) b.lab = new LAB.GradeLab(/** @type {ConstructorParameters<typeof LAB.GradeLab>[0]} */ (/** @type {unknown} */ ({ docs, now, log }))); // no AI here: it learns from the replayed trades only
   b.heldAt = start.held || ""; // what the store held when it started: without it on the record the bench would look due again after every run
-  b.job = { trigger: start.trigger, pass: 1, total: start.uni.length, done: 0, current: "" };
+  b.job = /** @type {Job} */ ({ trigger: start.trigger, pass: 1, total: start.uni.length, done: 0, current: "" });
   let told = "";
   const tell = setInterval(() => {
-    const { pass, total, done, current } = b.job;
+    const { pass, total, done, current } = /** @type {Job} */ (b.job);
     const say = JSON.stringify({ pass, total, done, current });
     if (say !== told) send({ k: "job", job: JSON.parse((told = say)) });
   }, 500);
   try {
-    await b._run(start.store ? bars : null, start.uni);
+    await b._run(start.store ? /** @type {Parameters<typeof b._run>[0]} */ (/** @type {unknown} */ (bars)) : null, start.uni);
   } finally {
     clearInterval(tell);
   }
@@ -221,4 +221,6 @@ module.exports = { runApart, work, parts, DOC, HEAP_MB };
 /** @typedef {{ id: string, family: string, kind: string, name: string, text: string, n: number, days: number, t: number | null, earlier: object, latest: object, keep: boolean, why: string }} EarlyRow */
 /** @typedef {{ version: number, at: string, where: string, stocks: number, sessions: number, from: string, to: string, slipPct: number, bar: { minShots: number, minDays: number, alpha: number }, available: boolean, enough: boolean, reason: string, shots: number, tried: number, passed: number, kinds: Kind[], walk: Walk, exits: Exits, table: { fields: string[], rows: Record<string, number[]> } }} Shape3 */
 /** @typedef {{ version: string, at: string, ideas: Idea[], log: { at: string, night: string, text: string }[], night: string, sessions: number, trades: number, checks: Checks2, trial: Trial, race: Race, setups: Setup[], bands: Bands }} Shape4 */
-/** @typedef {{ pass: number, total: number, done: number, current: string }} Job */
+/** @typedef {NonNullable<Bench2["job"]>} Job */
+/** @typedef {ConstructorParameters<typeof import("./bench").Bench>[0]} BenchArgs */
+/** @typedef {import("./types/http").Log} Log */

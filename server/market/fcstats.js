@@ -87,7 +87,7 @@ function clustered(/** @type {number[]} */ values) {
 }
 
 /** Ridge least squares: rows [[x…], y] → weights. `free` leading weights (an intercept) are not shrunk. */
-function solve(/** @type {((number | number[])[])[]} */ rows, /** @type {number} */ lambda = 0, /** @type {number} */ free = 0) {
+function solve(/** @type {[number[], number][]} */ rows, /** @type {number} */ lambda = 0, /** @type {number} */ free = 0) {
   if (!rows.length) return null;
   const p = rows[0][0].length;
   const A = Array.from({ length: p }, () => new Array(p + 1).fill(0));

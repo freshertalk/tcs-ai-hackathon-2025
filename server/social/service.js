@@ -68,7 +68,7 @@ const hash = (/** @type {string} */ s) => crypto.createHash("sha1").update(Strin
 class SocialService extends EventEmitter {
   constructor(/** @type {ConstructorArgs} */ { docs, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), market = null, ai = null, log = console }) {
     super();
-    this.focusSymbols = null; // set by app.js: async () => the symbols of the open positions
+    /** @type {(() => Promise<string[]> | string[]) | null} */ this.focusSymbols = null; // set by app.js: async () => the symbols of the open positions
     this.docs = docs;
     this.secrets = secrets;
     this.fetch = fetchImpl;
@@ -130,14 +130,14 @@ class SocialService extends EventEmitter {
     return s.aiOn === false ? "off" : "smart";
   }
 
-  setSettings(/** @type {{ sectors: unknown, keywords: unknown, watch: string, aiOn: unknown, aiMode: unknown, aiPerHour: unknown, aiBriefAuto: unknown, alertMe: unknown }} */ { sectors, keywords, watch, aiOn, aiMode, aiPerHour, aiBriefAuto, alertMe } = {}) {
+  setSettings(/** @type {{ sectors?: unknown, keywords?: unknown, watch?: string | string[], aiOn?: unknown, aiMode?: unknown, aiPerHour?: unknown, aiBriefAuto?: unknown, alertMe?: unknown }} */ { sectors, keywords, watch, aiOn, aiMode, aiPerHour, aiBriefAuto, alertMe } = {}) {
     const s = this._raw();
     if (sectors !== undefined) s.sectors = (Array.isArray(sectors) ? sectors : []).filter((x) => SECTORS[x]);
     if (keywords !== undefined) s.keywords = (Array.isArray(keywords) ? keywords : String(keywords).split(",")).map((x) => String(x).trim().slice(0, 40)).filter(Boolean).slice(0, 40);
     if (watch !== undefined) s.watch = (Array.isArray(watch) ? watch : String(watch).split(/[\s,]+/)).map((x) => String(x).trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9&-]{1,19}$/.test(x)).slice(0, 60);
     if (aiOn !== undefined) s.aiMode = aiOn ? (this._aiMode(s) === "off" ? "smart" : this._aiMode(s)) : "off";
     if (aiMode !== undefined) {
-      if (!AI_MODES.includes(aiMode)) throw Object.assign(new Error("The AI mode is smart, all or off."), { status: 400 });
+      if (!AI_MODES.includes(/** @type {string} */ (aiMode))) throw Object.assign(new Error("The AI mode is smart, all or off."), { status: 400 });
       s.aiMode = aiMode;
     }
     if (aiBriefAuto !== undefined) s.aiBriefAuto = Boolean(aiBriefAuto);
@@ -152,7 +152,7 @@ class SocialService extends EventEmitter {
   }
 
   /** The owner's X API Bearer Token (or its removal). Never returned. */
-  setCreds(/** @type {{ xToken: string, remove: unknown }} */ { xToken, remove } = {}) {
+  setCreds(/** @type {{ xToken?: string, remove?: unknown }} */ { xToken, remove } = {}) {
     const s = this._raw();
     s.creds = s.creds || {};
     if (remove === "x") delete s.creds.x;
@@ -166,18 +166,18 @@ class SocialService extends EventEmitter {
     return this.settings();
   }
 
-  addSource(/** @type {{ type: string, value: string, label: string, everyMin: unknown }} */ { type, value, label, everyMin } = {}) {
+  addSource(/** @type {{ type?: string, value?: string, label?: string, everyMin?: unknown }} */ { type, value, label, everyMin } = {}) {
     const s = this._raw();
-    const v = cleanValue(type, value);
+    const v = cleanValue(/** @type {string} */ (type), /** @type {string} */ (value));
     if (s.sources.some((/** @type {ReadSource | RawSource} */ x) => x.type === type && x.value.toLowerCase() === v.toLowerCase())) throw Object.assign(new Error("That source is already in the list."), { status: 400 });
     if (s.sources.length >= 80) throw Object.assign(new Error("At most 80 sources."), { status: 400 });
-    const every = Math.max(MIN_EVERY[type], Math.min(240, Math.round(Number(everyMin) || MIN_EVERY[type])));
-    s.sources.push({ id: id8(), type, value: v, label: String(label || "").trim().slice(0, 80) || `${KINDS[type].name} · ${v}`.slice(0, 80), enabled: true, everyMin: every, state: {} });
+    const every = Math.max(MIN_EVERY[/** @type {string} */ (type)], Math.min(240, Math.round(Number(everyMin) || MIN_EVERY[/** @type {string} */ (type)])));
+    s.sources.push({ id: id8(), type, value: v, label: String(label || "").trim().slice(0, 80) || `${KINDS[/** @type {string} */ (type)].name} · ${v}`.slice(0, 80), enabled: true, everyMin: every, state: {} });
     this._save(s);
     return this.settings();
   }
 
-  updateSource(/** @type {string} */ id, /** @type {{ enabled: boolean, label: string, everyMin: unknown }} */ { enabled, label, everyMin } = {}) {
+  updateSource(/** @type {string} */ id, /** @type {{ enabled?: boolean, label?: string, everyMin?: unknown }} */ { enabled, label, everyMin } = {}) {
     const s = this._raw();
     const src = s.sources.find((/** @type {ReadSource} */ x) => x.id === id);
     if (!src) throw Object.assign(new Error("That source is not in the list."), { status: 404 });
@@ -256,9 +256,9 @@ class SocialService extends EventEmitter {
           titles.add(tk);
           seen.add(id);
           src.state.count += 1;
-          const item = { id, type: src.type, sourceId: src.id, sourceLabel: src.label, title: it.title, link: it.link, text: it.text, author: it.author, at: it.at || new Date(now).toISOString(), seenAt: new Date(now).toISOString(), metrics: it.metrics || null };
+          /** @type {Omit<FreshRow, "rules"> & { rules?: EnrichOut }} */ const item = { id, type: src.type, sourceId: src.id, sourceLabel: src.label, title: it.title, link: it.link, text: it.text, author: it.author, at: it.at || new Date(now).toISOString(), seenAt: new Date(now).toISOString(), metrics: it.metrics || null };
           item.rules = enrich(item, { index, watch: s.watch, sectors: s.sectors, keywords: s.keywords });
-          fresh.push(item);
+          fresh.push(/** @type {FreshRow} */ (item));
         }
       });
     }
@@ -396,7 +396,7 @@ class SocialService extends EventEmitter {
       .slice(0, 60)
       .map((/** @type {{ it: ReadItem, r: ReadingOfOut }} */ { it, r }) => ({ at: it.at, source: it.sourceLabel, kind: it.type, title: it.title, summary: r.summary, stocks: r.symbols, sectors: r.sectors, event: r.event, sentiment: r.sentiment, impact: r.impact }));
     if (!items.length) throw Object.assign(new Error("No market-related items in the last six hours yet."), { status: 409 });
-    const out = await this.ai.social.brief(items, { mood: agg.mood, stocks: agg.radar.slice(0, 12).map((/** @type {Shape} */ x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment })), sectors: agg.sectors.slice(0, 8).map((/** @type {Shape2} */ x) => ({ sector: x.name, mentions: x.mentions, sentiment: x.sentiment })) }, { fresh: refresh });
+    const out = await this.ai.social.brief(items, { mood: agg.mood, stocks: agg.radar.slice(0, 12).map((x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment })), sectors: agg.sectors.slice(0, 8).map((x) => ({ sector: x.name, mentions: x.mentions, sentiment: x.sentiment })) }, { fresh: refresh });
     if (!out) throw Object.assign(new Error("The AI model did not answer just now. Try again in a minute."), { status: 502 });
     const saved = { ...out, at: new Date(this.now()).toISOString(), items: items.length };
     this.docs.write(BRIEF, saved);
@@ -418,9 +418,9 @@ class SocialService extends EventEmitter {
       items: agg.items,
       aiRead: agg.aiRead,
       mood: agg.mood,
-      stocks: agg.radar.slice(0, 10).map((/** @type {Shape} */ x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone, headline: x.top && x.top.title })),
-      sectors: agg.sectors.slice(0, 8).map((/** @type {Shape2} */ x) => ({ id: x.id, name: x.name, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone })),
-      alerts: agg.alerts.slice(0, 6).map((/** @type {Top} */ x) => ({ title: x.title, source: x.source, at: x.at, impact: x.impact, sentiment: x.sentiment, symbols: x.symbols, summary: x.summary })),
+      stocks: agg.radar.slice(0, 10).map((x) => ({ symbol: x.symbol, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone, headline: x.top && x.top.title })),
+      sectors: agg.sectors.slice(0, 8).map((x) => ({ id: x.id, name: x.name, mentions: x.mentions, sentiment: x.sentiment, tone: x.tone })),
+      alerts: agg.alerts.slice(0, 6).map((x) => ({ title: x.title, source: x.source, at: x.at, impact: x.impact, sentiment: x.sentiment, symbols: x.symbols, summary: x.summary })),
       brief: b && b.at && this.now() - Date.parse(b.at) < 3 * 3600000 ? { headline: b.headline, mood: b.mood, at: b.at, by: "ai" } : (() => {
         const d = deskBrief(agg, f.items, { now: this.now(), hours: 6 });
         return d ? { headline: d.headline, mood: d.mood, at: d.at, by: "rules" } : null;
@@ -480,17 +480,13 @@ module.exports = { SocialService, PRESETS };
 /** @typedef {import("./extract").EnrichOut} EnrichOut */
 /** @typedef {import("./extract").ReadingOfOut} ReadingOfOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<SocialService["_raw"]>>["sources"]>[number]} RawSource */
-/** @typedef {{ ok: boolean, status: number, text: () => Promise<string>, json: () => Promise<{ data?: object[] | object, meta?: Record<string, never>, title?: string }> }} Fn */
 /** @typedef {{ y1: number, cagr3: null, cagr5: null, cagrAll: number, years: number, since: string, vsIndex1y: null, indexName: null }} Returns */
-/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, fetchImpl?: (url: string, opts?: { headers: Record<string, string>, redirect?: string, signal: AbortSignal }) => Promise<Fn>, now?: () => number, market?: MarketService | null, ai?: AiService | null, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, secrets: { encrypt: (t: string) => string, decrypt: (b: string) => string }, fetchImpl?: typeof fetch, now?: () => number, market?: MarketService | null, ai?: AiService | null, log?: Log }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<SocialService["_raw"]>>} RawOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<SocialService["_feed"]>>["ai"]>} FeedAi */
-/** @typedef {{ symbol: string, mentions: number, sentiment: number, tone: string, weight: number, watched: boolean, top: Top, last: string }} Shape */
-/** @typedef {{ title: string, link: string, source: string, at: string, summary: string, id?: string, sources?: number, impact?: string, sentiment?: number, symbols?: string[], why?: string }} Top */
-/** @typedef {{ id: string, name: string, mentions: number, sentiment: number, tone: string }} Shape2 */
 /** @typedef {{ id: string, type: string, sourceId: string, sourceLabel: string, title: string, link: string, text: string, author: string, at: string, seenAt: string, metrics: Metrics | null, rules: EnrichOut }} FreshRow */
 /** @typedef {{ last: number, bid: number | null, ask: number | null, unit: number, rsi1: number, peak: Peak | null, pnl?: number, gainPct?: number, trough?: Peak, givebackPct?: number | null, minutesIn?: number, minutesToSquareOff?: number, vwap?: number, vsVwapPct?: number, move3Pct?: number, book?: Book | null, pulse?: Pulse | null }} Metrics */
 /** @typedef {{ price: number, at: number, clock: string, gainPct: number, pnl: number }} Peak */
 /** @typedef {{ pressure: number, label: string, buyersPct: number, delta60: undefined, lean: string, wall: null, spread: number }} Book */
 /** @typedef {{ score: number, lean: string, low: number, high: number }} Pulse */
-/** @typedef {{ read: number, batches: number, used: { model: string, items: number, ok: boolean }[], held?: undefined }} ProcessResult */
+/** @typedef {{ read: number, batches: number, used: { model: string, items: number, ok: boolean }[], held?: boolean }} ProcessResult */
