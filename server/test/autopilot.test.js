@@ -92,6 +92,24 @@ test("expiries come from the NFO list: index weeklies and monthlies, and only th
   assert.ok(!x.some((e) => e.name === "TCS" || e.date > "2026-12-31"));
 });
 
+test("1 Jan 2027: a weekend holiday closes nothing; two in a row have one session before; the Budget, the RBI and the Fed are known", () => {
+  const of = (today, days, typed = []) => ev.autoEvents({ today, days, typed });
+  assert.equal(ev.eventsOn(of("2027-03-01", 10), "2027-03-05").sizeFactor, 1, "Mahashivratri is on a Saturday");
+  assert.equal(ev.eventsOn(of("2027-04-12", 10), "2027-04-13").sizeFactor, 0.85, "14 and 15 April: once");
+  assert.equal(ev.eventsOn(of("2027-01-20", 10), "2027-01-25").sizeFactor, 0.85, "the session before Republic Day, as before");
+  const budget = ev.eventsOn(of("2027-01-25", 20), "2027-02-01");
+  assert.ok(budget.avoidNew && budget.sizeFactor === 0.6 && /Budget/.test(budget.top));
+  const rbi = ev.eventsOn(of("2027-01-25", 20), "2027-02-05");
+  assert.ok(!rbi.avoidNew && rbi.sizeFactor === 1 && /RBI/.test(rbi.top), "an ordinary day, measured");
+  const fed = ev.eventsOn(of("2027-01-25", 20), "2027-01-27");
+  assert.ok(fed.noOvernight && fed.sizeFactor === 1);
+  // the owner's own word replaces it: the Budget moved to another day
+  const typed = [{ date: "2027-02-08", kind: "budget", title: "Budget", symbols: [] }];
+  assert.ok(!of("2027-01-25", 30, typed).some((e) => e.sub === "budget") && of("2027-01-25", 30, typed).some((e) => e.sub === "rbi"));
+  const nseDays = require("../market/policydays").DAYS.filter((d) => !nse.isTradingDay(d.date));
+  assert.deepEqual(nseDays, [], "each is a session here");
+});
+
 test("automatic events: closures and the session before, expiries with a size factor, the month's last session", () => {
   const expiries = ev.expiriesFrom(NFO, { today: "2026-11-06", days: 45, symbols: [] });
   const list = ev.autoEvents({ today: "2026-11-06", days: 25, expiries });

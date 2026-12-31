@@ -30,3 +30,21 @@ that fails is said as a warning, and nothing is sent a second time without that 
 - **Ten at 8 AM** in the one list was counted at the official open, a price no order can count on. It is counted from 9:20 to 3:20, as on
   Home's table; days without 5-minute bars are left out.
 - **Call card**: a call is due once its own session has closed. Counted in calendar days it looked behind every weekend.
+
+## The same night: the journal, and the days everyone waits for
+
+- **Journal**: a new fill pairs its own stock's fills again, not every fill on record. The figures are compared with a journal worked out
+  from the start, fill by fill, in `server/test/journal.test.js`.
+- **Holidays on a weekend** close nothing. The Friday before one was sized down (×0.85) as the last session before a closure; it is an
+  ordinary Friday now. Two holidays in a row count once.
+- **Budget, RBI, US Fed** are known without being typed (`server/market/policydays.js`), and what each does was measured first on the
+  Nifty's daily bars, each day against the 20 before it:
+
+| Day | Days measured | Range, × the usual | What the desk does |
+| --- | --- | --- | --- |
+| Budget | 11, since 2015 | 2.5 (t 5.0); the net move from the open no larger | No new trades, size ×0.6 |
+| RBI policy | 30, since 2022 | 0.93 (Bank Nifty 1.01) | Says so, changes nothing |
+| The session after the US Fed | 40, since 2022 | 0.97 | Says so, for what is carried overnight |
+
+  A date the owner types replaces the desk's own (the Budget's within a month, the others' within a day).
+- **"Too little of the day is left"** was said at 9:40 AM of a stock that hardly moves. Before 11:00 it is the stock that is named.

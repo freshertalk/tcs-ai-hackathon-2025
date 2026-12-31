@@ -141,6 +141,7 @@ const { Filings } = require("./filings");
 const { DeskNews } = require("./desknews");
 const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
+const { policyDays } = require("./market/policydays");
 const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
 const { byDay, stretchOf } = require("./market/promises");
 const { isMonthlyExpiry, NOTE: EXPIRY_NOTE, learn: learnExpiries } = require("./market/expiryday");
@@ -2240,7 +2241,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       today: new Date(now + 5.5 * 3600000).toISOString().slice(0, 10),
       cal: nseCalendar,
       expiries: expiryCal.forYear(year),
-      custom: typeof autopilot.customEvents === "function" ? autopilot.customEvents() : [],
+      custom: ((typed) => [...typed, ...policyDays({ from: `${year}-01-01`, to: `${year}-12-31`, typed })])(typeof autopilot.customEvents === "function" ? autopilot.customEvents() : []),
     });
   }));
   // the years the printable calendar can be made for, and the newest one NSE has published (the Print tab shows "ready" for it)

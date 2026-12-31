@@ -35,6 +35,7 @@ const REACH_ATR = 1.09; // 9:15's reach in daily ATRs: the middle of 100 stocks,
 const NEXT = 570; // a plan for a session that has not begun is one for 9:30
 
 const LAST_ENTRY = 885; // 2:45 PM
+const MORNING = 11 * 60; // until then a trade that does not pay is the stock's doing, not the hour's
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -90,7 +91,8 @@ function planOf({ side, entry, stop = null, atr, min = NEXT, reach = null, left 
   const ok = num(left) ? targets.length > 0 : enough(rr * risk, risk, cost);
   // what is to blame: the stock, when the nearest sound stop did not pay at 9:30 either; the hour, when it no longer does; else this stop
   const pays = (goes) => enough(goes * TARGETS[0] * entry, least, cost);
-  const why = () => (!pays(reachFor({ entry, atr })) ? "quiet" : !pays(usual) ? "late" : "wide");
+  // 1 Jan 2027: before 11:00 it is still the stock. One that paid at 9:30 and no longer at 9:40 was told "too little of the day is left"
+  const why = () => (!pays(reachFor({ entry, atr })) || (!pays(usual) && min < MORNING) ? "quiet" : !pays(usual) ? "late" : "wide");
   return {
     ok,
     why: ok ? null : why(),
@@ -127,7 +129,7 @@ function goodUntil({ entry, risk, atr, value = COSTS.VALUE }) {
 const WHY = {
   wide: "The stop this idea needs is so far away that even a strong run from here would earn less than 1.5 times what it risks.",
   late: "Too little of the day is left: even a strong run from here would earn less than 1.5 times what the smallest sound stop risks.",
-  quiet: "This stock moves too little in a day: even a strong run would earn less than 1.5 times what the smallest sound stop risks.",
+  quiet: "This stock moves too little in a day: even a strong run from here would earn less than 1.5 times what the smallest sound stop risks.",
 };
 const whyNot = (p) => (!p || p.ok ? "" : WHY[p.why] || WHY.late);
 

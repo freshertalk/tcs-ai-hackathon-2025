@@ -55,6 +55,11 @@ test("the targets are where a strong run ends, they come nearer as the day goes 
   assert.equal(at(570).ok, true);
   assert.deepEqual([at(840).ok, at(840).why], [false, "late"]);
   assert.match(P.whyNot(at(840)), /too little of the day is left/i);
+  // 1 Jan 2027: a stock that just paid at 9:30 and no longer does at 9:40 is a quiet stock, not a late hour
+  const edgy = Array.from({ length: 60 }, (_, i) => 10 + i * 0.25).find((atr) => P.planOf({ side: "long", entry: 1000, stop: null, atr, min: 570 }).ok && !P.planOf({ side: "long", entry: 1000, stop: null, atr, min: 580 }).ok);
+  assert.ok(edgy > 0);
+  assert.equal(P.planOf({ side: "long", entry: 1000, atr: edgy, min: 580 }).why, "quiet");
+  assert.equal(P.planOf({ side: "long", entry: 1000, atr: edgy, min: 720 }).why, "late");
   // a stop so far away that the day cannot pay for it
   const wide = P.planOf({ side: "long", entry: 1000, stop: 970, atr: 25 });
   assert.deepEqual([wide.ok, wide.why, wide.stop], [false, "wide", 970]);

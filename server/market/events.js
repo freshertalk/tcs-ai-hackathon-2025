@@ -3,7 +3,8 @@
 //
 // Three kinds of event, one list:
 //   AUTOMATIC   worked out from data the desk already has — F&O expiries (from the NFO contract list Zerodha
-//               supplies), exchange holidays and the session before one, special sessions, the month's last session
+//               supplies), exchange holidays and the session before one, special sessions, the month's last session, and the
+//               Budget, the RBI's and the US Fed's policy days (policydays.js)
 //   YOURS       entered by the owner: a company's results date, an RBI policy day, the US Fed, the Budget, anything
 //               (Zerodha has no results calendar; nobody knows your stock's date better than the announcement)
 //   FILED       (30 Dec 2026) the board meetings the companies announced to NSE (server/filings.js), results among them, so a stock
@@ -16,6 +17,7 @@
 // Pure functions: the service supplies the expiries, the custom events and the date.
 
 const nse = require("./nse-holidays");
+const { policyDays } = require("./policydays");
 
 const DAY = 86400000;
 const utc = (date) => Date.parse(`${date}T00:00:00Z`);
@@ -55,16 +57,20 @@ function expiriesFrom(list, { today, days = 45, symbols = [] } = {}) {
 
 const ev = (date, kind, title, over) => ({ id: `${kind}|${date}|${title}`, date, kind, title, impact: "low", scope: { market: true }, sizeFactor: 1, noOvernight: false, avoidNew: false, advice: "", source: "auto", ...over });
 
-/** The automatic events from today for `days` days. */
-function autoEvents({ today, days = 30, expiries = [] } = {}) {
+/** The automatic events from today for `days` days. @param typed the owner's own events: a policy day typed there is not said twice */
+function autoEvents({ today, days = 30, expiries = [], typed = [] } = {}) {
   const out = [];
   const end = iso(utc(today) + days * DAY);
   // exchange closures, and the session before each
   for (const c of nse.closuresBetween(today, days)) {
     if (c.kind === "closed") {
+      // 1 Jan 2027: a holiday on a Saturday or Sunday closes nothing. The Friday before one (5 March, 30 April 2027) was sized down as
+      // "the last session before a closure", like any other Friday it is not
+      if (nse.isWeekend(c.date)) continue;
       out.push(ev(c.date, "holiday", `Market closed: ${c.name}`, { impact: "medium", advice: "The market is shut. A position held over the closure carries gap risk for that many more days; intraday trades are unaffected. Plan positional trades around it." }));
       const before = nse.prevTradingDay(c.date);
-      if (before >= today && before <= end) out.push(ev(before, "pre-holiday", `Last session before ${c.name}`, { impact: "medium", sizeFactor: 0.85, noOvernight: false, advice: "Volumes tend to thin and many traders square off before a closure. Avoid carrying leveraged positions over it unless it is the plan, and size for the gap risk." }));
+      // two holidays in a row (14 and 15 April 2027) have one session before them, counted once
+      if (before >= today && before <= end && !out.some((e) => e.kind === "pre-holiday" && e.date === before)) out.push(ev(before, "pre-holiday", `Last session before ${c.name}`, { impact: "medium", sizeFactor: 0.85, noOvernight: false, advice: "Volumes tend to thin and many traders square off before a closure. Avoid carrying leveraged positions over it unless it is the plan, and size for the gap risk." }));
     } else {
       out.push(ev(c.date, "special", c.name, { impact: "medium", advice: "A special session outside the normal calendar: timings are set by the exchange. Check them; liquidity can differ from a normal day." }));
     }
@@ -79,6 +85,7 @@ function autoEvents({ today, days = 30, expiries = [] } = {}) {
       out.push(ev(x.date, "expiry", `${x.name} F&O expiry`, { impact: "low", scope: { symbols: [x.name] }, sizeFactor: 0.85, advice: "This stock's derivatives expire today: late-session moves can be driven by squaring and rollover rather than by news. Trade a little smaller and be out before the close." }));
     }
   }
+  for (const p of policyDays({ from: today, to: end, typed })) out.push(ev(p.date, "policy", p.title, { impact: p.impact, sizeFactor: p.sizeFactor || 1, avoidNew: Boolean(p.avoidNew), noOvernight: Boolean(p.noOvernight), advice: p.advice, sub: p.kind, time: p.time }));
   const eom = nse.lastTradingDayOfMonth(today);
   if (eom >= today && eom <= end) out.push(ev(eom, "month-end", "Last session of the month", { impact: "low", advice: "Month-end flows (fund rebalancing, derivative rollover) can add late-day volatility. Nothing to change unless you trade the close." }));
   return out;

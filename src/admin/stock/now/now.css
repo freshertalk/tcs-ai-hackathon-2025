@@ -115,9 +115,12 @@
 .nw-card h3 {
   font-size: var(--t-lead);
   font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
 }
 .nw-card h3 small {
-  margin-left: 6px;
   color: var(--ink-3);
   font-weight: 400;
 }
