@@ -192,14 +192,15 @@ class KiteClient {
       const v = data[key];
       if (!v) continue;
       const prev = v.ohlc ? v.ohlc.close : null;
-      const last = v.last_price;
+      // 1 Jan 2027: a last price that is no number is not known; it went on as it came, and the change worked out from it was NaN
+      const last = Number.isFinite(v.last_price) ? v.last_price : null;
       out[key] = {
         // the instrument's token (28 Nov 2026): lets the live stream follow an instrument read by its exchange key (MCX, CDS…)
         token: v.instrument_token ?? null,
         last,
         prevClose: prev,
-        change: prev ? last - prev : null,
-        changePct: prev ? ((last - prev) / prev) * 100 : null,
+        change: prev && last !== null ? last - prev : null,
+        changePct: prev && last !== null ? ((last - prev) / prev) * 100 : null,
         open: v.ohlc ? v.ohlc.open : null,
         high: v.ohlc ? v.ohlc.high : null,
         low: v.ohlc ? v.ohlc.low : null,

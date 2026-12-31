@@ -30,4 +30,38 @@ function loadEnv(file = path.join(__dirname, ".env"), env = process.env) {
   return set;
 }
 
-module.exports = { loadEnv };
+// what each setting may be; one that is something else is said at the start, by name only, and its default is used (1 January 2027)
+const number = (lo, hi) => (v) => {
+  const x = Number(v);
+  return Number.isFinite(x) && x >= lo && x <= hi ? "" : `must be a number from ${lo} to ${hi}`;
+};
+const oneOf = (...list) => (v) => (list.includes(v.toLowerCase()) ? "" : `must be ${list.map((x) => `"${x}"`).join(" or ")}`);
+const matches = (re, words) => (v) => (re.test(v) ? "" : words);
+// The two encryption keys are not judged: every form of them works (server/crypto.js), and changing SETTINGS_KEY loses what it encrypted.
+const RULES = {
+  PORT: number(1, 65535),
+  MEMORY_LIMIT_MB: number(128, 65536),
+  MONGO_URI: matches(/^mongodb(\+srv)?:\/\/\S+$/, "must begin with mongodb:// or mongodb+srv://"),
+  MONGO_DB: matches(/^[^\s/\\."$*<>:|?]{1,63}$/, "is not a database name"),
+  SMTP_PORT: number(1, 65535),
+  SMTP_SECURITY: oneOf("starttls", "ssl", "none"),
+  SHIELD: oneOf("on", "off"),
+  SHIELD_LAG_MS: number(50, 60000),
+  SHIELD_HARD_LAG_MS: number(100, 120000),
+  SHIELD_MAX_INFLIGHT: number(10, 100000),
+  SHIELD_PER_ADDRESS: number(1, 100000),
+  SHIELD_MAX_CONNECTIONS: number(10, 1000000),
+};
+
+/** The settings that are not what they should be: [{ name, why }]. Never a value: some of them are secrets. */
+function badSettings(env = process.env) {
+  const out = [];
+  for (const [name, rule] of Object.entries(RULES)) {
+    const v = env[name] === undefined || env[name] === null ? "" : String(env[name]).trim();
+    const why = v ? rule(v) : ""; // left empty: the default
+    if (why) out.push({ name, why });
+  }
+  return out;
+}
+
+module.exports = { loadEnv, badSettings };

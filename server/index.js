@@ -11,7 +11,9 @@
 
 const path = require("path");
 // server/.env first: MONGO_URI and the keys may live there (git-ignored)
-require("./env").loadEnv();
+const { loadEnv, badSettings } = require("./env");
+loadEnv();
+for (const { name, why } of badSettings()) console.warn(`[settings] ${name} ${why}. Its default is used where there is one: check server/.env.`);
 const { createApp } = require("./app");
 const { openDocs } = require("./docs");
 const { SUPERADMIN_EMAIL, ADMIN_BASE } = require("./config");

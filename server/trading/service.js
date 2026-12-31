@@ -229,7 +229,12 @@ class TradingService {
   }
 
   _state() {
-    return { ...DEFAULTS, ...(this.store.data.trading || {}) };
+    const s = { ...DEFAULTS, ...(this.store.data.trading || {}) };
+    // a limit that is no number would let every order through: the default stands in for it (1 Jan 2027)
+    if (!(s.maxQty >= 1)) s.maxQty = DEFAULTS.maxQty;
+    if (!(s.maxValue >= 1)) s.maxValue = DEFAULTS.maxValue;
+    if (!(s.protection === -1 || (s.protection > 0 && s.protection <= 100))) s.protection = DEFAULTS.protection;
+    return s;
   }
 
   status() {
@@ -663,7 +668,8 @@ class TradingService {
     let capital = this._shieldCapital();
     if (!capital && cfg.enabled) capital = await this._shieldCapitalRead().catch(() => null);
     const live = typeof this.livePositions === "function" ? this.livePositions : () => this.positions();
-    const { net } = await live();
+    const { net, unsure } = await live();
+    if (unsure) throw new TradingError("Zerodha's profit and loss for a position could not be read.", "unread", 503);
     let dayPnl = discipline.dayPnlOf(net);
     let charges = 0;
     try {
@@ -1134,6 +1140,29 @@ class TradingService {
       return p;
     });
   }
+  /**
+   * The positions as an exit needs them (1 Jan 2027): when one line of Zerodha's answer cannot be read, the others still can be closed.
+   * `lost`: the lines that could not be read ("NSE:SBIN:MIS"); there, what was last seen held, with the fills heard since, is used.
+   */
+  async _heldNow() {
+    let known;
+    try {
+      return { net: (await this.positions()).net || [], lost: [] };
+    } catch (err) {
+      known = err && err.known;
+      if (!known || !Array.isArray(known.net)) throw err;
+    }
+    const net = [...known.net];
+    const lost = [];
+    for (const key of known.lost) {
+      const [exchange, symbol, product] = key.split(":");
+      const quantity = this._heldAsSeen({ exchange, symbol, product });
+      const row = quantity ? this._seenNet.net.find((x) => x.exchange === exchange && x.symbol === symbol && x.product === product) : null;
+      if (row) net.push({ ...row, quantity });
+      else lost.push(key);
+    }
+    return { net, lost };
+  }
   orders() {
     return this._read("orders", (b) => b.orders());
   }
@@ -1156,7 +1185,7 @@ class TradingService {
           out[k] = await fn();
         } catch (err) {
           if (err instanceof TradingError && err.code === "not_connected") throw err;
-          out[k] = null;
+          out[k] = (err && err.known) || null; // the lines that could be read, with the reason beside them
           out.errors[k] = err && err.message ? err.message : "failed";
         }
       })
@@ -1805,6 +1834,7 @@ class TradingService {
       const leg = { exchange: order.exchange, tradingsymbol: order.symbol, transaction_type: order.side, variety: order.variety, product: order.product, order_type: f.order_type, quantity: order.quantity, price: num(f.price) || 0, trigger_price: num(f.trigger_price) || 0 };
       const [m] = await this._call((b) => b.orderMargins([leg]));
       if (m) {
+        if (m.required === null) throw new TradingError("Zerodha's margin calculator answered without the margin.");
         out.margin = round2(m.required);
         out.leverage = m.leverage;
         out.charges = { ...m.charges, total: round2(m.charges.total) };
@@ -1974,6 +2004,7 @@ class TradingService {
         await this._notLost(order, input);
       }
       if (opens) this._notAfterSquareOff(order);
+      if (opens) this._stopOnItsSide(order, input);
       // 1 Jan 2027: a closing order that Zerodha's books show to close (_mustClose) is no new risk, whatever it is worth: a stop a little
       // above the entry's own value was refused by the per-order limit when the positions had not caught up with the fill
       const sure = input.reduceOnly === true && (await this._mustClose(order).catch(() => false)); // refused only below, in its turn
@@ -2044,6 +2075,17 @@ class TradingService {
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
     };
     return this._once(input.clientRef, () => (opens ? this._inTurn(run) : run()), { keepUncertain: input.reduceOnly !== true });
+  }
+
+  /** A stop named with an entry lies where the trade loses: below a buy, above a sell. One on the other side was left out without a word (1 Jan 2027). */
+  _stopOnItsSide(order, input) {
+    if (input.stop === undefined || input.stop === null || input.stop === "" || input.stop === 0) return;
+    const stop = num(input.stop);
+    if (!(Number.isFinite(stop) && stop > 0)) throw new TradingError("Nothing was sent: the stop-loss must be a price above zero.", "bad_stop");
+    const at = order.price || order.trigger || num(input.refPrice) || this._lastNow(order);
+    if (!(at > 0) || (order.side === "BUY" ? stop < at : stop > at)) return;
+    const rs = (x) => `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    throw new TradingError(`Nothing was sent: a stop-loss for this ${order.side} belongs ${order.side === "BUY" ? "below" : "above"} the price (${rs(at)}), and ${rs(stop)} is not.`, "bad_stop");
   }
 
   /**
@@ -2390,8 +2432,8 @@ class TradingService {
    *   have not shown yet; exec what both views agree on (for an order that executes at once); live the position's orders that
    *   may still fill (children of a waiting parent left out); book null when the order book could not be read.
    */
-  async _picture({ exchange, symbol, product }) {
-    const [pr, br] = await Promise.allSettled([this.positions(), this.orders()]);
+  async _picture({ exchange, symbol, product }, { exit = false } = {}) {
+    const [pr, br] = await Promise.allSettled([exit ? this._heldNow() : this.positions(), this.orders()]);
     if (pr.status === "rejected") throw pr.reason;
     const same = (x) => x.exchange === exchange && x.symbol === symbol && x.product === product;
     const rows = (pr.value.net || []).filter(same);
@@ -2529,7 +2571,7 @@ class TradingService {
         if (ms) await sleep(ms);
         let pic;
         try {
-          pic = await this._picture(ctx);
+          pic = await this._picture(ctx, { exit: true });
         } catch (_) {
           continue;
         }
@@ -2710,7 +2752,7 @@ class TradingService {
         const asked = input.quantity === undefined || input.quantity === "" ? null : num(input.quantity);
         const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
         const ctx = { exchange, symbol, product, key, asked, market: type === "MARKET" };
-        let plan = await this._exitPlan(await this._picture(ctx), ctx);
+        let plan = await this._exitPlan(await this._picture(ctx, { exit: true }), ctx);
         let changed = [];
         if (plan.stopsQty > plan.remaining) ({ plan, changed } = await this._clearStops(by, ctx, plan));
         const order = this._form({ exchange, symbol, product, side: plan.side, type, quantity: plan.want, price: input.price, protection: input.protection, tag: input.tag });
@@ -2746,12 +2788,18 @@ class TradingService {
       if (input.cancelOpen) {
         // a stop-loss that protects an open position is left to that position's own exit below: withdrawn here, it was lost for good
         // when Zerodha then refused the exit (28 Dec 2026, audit L2)
-        const open = new Map(((await this.positions()).net || []).filter((x) => x.quantity !== 0).map((x) => [`${x.exchange}:${x.symbol}:${x.product}`, x.quantity]));
+        const open = new Map((await this._heldNow()).net.filter((x) => x.quantity !== 0).map((x) => [`${x.exchange}:${x.symbol}:${x.product}`, x.quantity]));
         const guards = (o) => {
           const q = open.get(`${o.exchange}:${o.symbol}:${o.product}`) || 0;
           return this._isStop(o) && ((q > 0 && o.side === "SELL") || (q < 0 && o.side === "BUY"));
         };
-        const pending = (await this.orders()).filter((o) => LIVE.has(o.status) && !o.parentId && !guards(o));
+        // 1 Jan 2027: an order book that could not be read stopped "Exit all" before the first exit. The positions are closed all the same;
+        // each exit looks at the book again for itself
+        const book = await this.orders().catch((err) => {
+          results.push({ kind: "cancel", symbol: "", ok: false, error: `The waiting orders could not be read (${err && err.message ? err.message : err}): look in Kite for any that are left.` });
+          return (err && Array.isArray(err.known) && err.known) || [];
+        });
+        const pending = book.filter((o) => LIVE.has(o.status) && !o.parentId && !guards(o));
         const asked = new Set();
         for (const o of pending) {
           try {
@@ -2770,7 +2818,8 @@ class TradingService {
           if (!left.length) break;
         }
       }
-      const { net } = await this.positions();
+      const { net, lost } = await this._heldNow();
+      for (const key of lost) results.push({ kind: "exit", symbol: key.split(":")[1] || "", product: key.split(":")[2] || "", ok: false, error: "Zerodha's answer for this position could not be read: close it in Kite." });
       for (const p of net.filter((x) => x.quantity !== 0)) {
         // 6 Dec 2026: one position at a time with the other exits; the closing orders still working are not sold twice; the
         // resting stop-losses are withdrawn first (the closing rule above), and a position its stop has just closed is left
@@ -2780,7 +2829,7 @@ class TradingService {
         await this._oneAtATime(key, async () => {
           let plan;
           try {
-            plan = await this._exitPlan(await this._picture(ctx), ctx);
+            plan = await this._exitPlan(await this._picture(ctx, { exit: true }), ctx);
           } catch (err) {
             if (err && err.code === "exit_waiting") return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: 0, side, ok: true, waiting: true, note: err.message });
             if (err && err.code === "no_position") return results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: 0, side, ok: true, waiting: true, note: "just closed by an earlier exit or its stop-loss" });

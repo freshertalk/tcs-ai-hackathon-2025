@@ -24,6 +24,7 @@
 const { KiteError, Throttle, API } = require("../market/kite");
 const { governorFor, bucketFor } = require("../kite-governor");
 const { getCurrent: currentFlags } = require("../flags");
+const checks = require("./checks"); // each answer is looked at before it is used
 
 async function parse(res) {
   let body = null;
@@ -148,7 +149,8 @@ function shapeTrade(t) {
   };
 }
 
-function shapeSegment(s) {
+function shapeSegment(sent) {
+  const s = checks.segment(sent);
   if (!s) return null;
   const a = s.available || {};
   const u = s.utilised || {};
@@ -177,7 +179,7 @@ function shapeMargin(m) {
   return {
     exchange: m.exchange,
     symbol: m.tradingsymbol,
-    required: n(m.total),
+    required: checks.margin(m), // null: not known, never "nothing is needed"
     var: n(m.var),
     span: n(m.span),
     exposure: n(m.exposure),
@@ -194,6 +196,7 @@ function shapeMargin(m) {
 function shapeCharges(r) {
   const c = (r && r.charges) || {};
   const g = c.gst || {};
+  if (checks.charges(c) === null) throw new KiteError("Zerodha's charges could not be read", { type: "DataException", status: 200 });
   const parts = { brokerage: n(c.brokerage) || 0, stt: n(c.transaction_tax) || 0, exchange: n(c.exchange_turnover_charge) || 0, sebi: n(c.sebi_turnover_charge) || 0, gst: n(g.total) || 0, stamp: n(c.stamp_duty) || 0 };
   return { parts, total: n(c.total) || Object.values(parts).reduce((a, v) => a + v, 0), taxType: String(c.transaction_tax_type || "") };
 }
@@ -306,16 +309,22 @@ class KiteBroker {
   }
 
   async holdings() {
-    return ((await this._req("GET", "/portfolio/holdings")) || []).map(shapeHolding);
+    return checks.holdings(await this._req("GET", "/portfolio/holdings")).map(shapeHolding);
   }
 
   async positions() {
-    const d = (await this._req("GET", "/portfolio/positions")) || {};
-    return { net: (d.net || []).map(shapePosition), day: (d.day || []).map(shapePosition) };
+    const d = checks.positions((await this._req("GET", "/portfolio/positions")) || {});
+    const shaped = { net: d.net.map(shapePosition), day: d.day.map(shapePosition) };
+    // a line whose quantity cannot be said: it is not "closed", so the read has failed; an exit still gets the lines that were read
+    if (d.lost.length) throw checks.unread("positions", { ...shaped, lost: d.lost });
+    return d.whole ? shaped : { ...shaped, unsure: true };
   }
 
   async orders() {
-    return ((await this._req("GET", "/orders")) || []).map(shapeOrder);
+    const { rows, whole } = checks.orders(await this._req("GET", "/orders"));
+    const book = rows.map(shapeOrder);
+    if (!whole) throw checks.unread("order book", book);
+    return book;
   }
 
   async orderHistory(id) {
@@ -323,7 +332,7 @@ class KiteBroker {
   }
 
   async trades() {
-    return ((await this._req("GET", "/trades")) || []).map(shapeTrade);
+    return checks.trades(await this._req("GET", "/trades")).map(shapeTrade);
   }
 
   /**

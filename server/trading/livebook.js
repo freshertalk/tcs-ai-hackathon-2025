@@ -287,15 +287,18 @@ class LiveBook extends EventEmitter {
       this._push(true);
       return this.view();
     }
+    const take = (p) => {
+      this.base = { net: (p && p.net) || [], day: (p && p.day) || [], at: this.now(), ...(p && p.unsure ? { unsure: true } : {}) };
+      this._hold(this.base.net.filter((x) => x.quantity !== 0).map((x) => x.token));
+    };
     try {
-      const p = await this.trading.positions();
-      const at = this.now();
-      this.base = { net: (p && p.net) || [], day: (p && p.day) || [], at };
+      take(await this.trading.positions());
+      const { at } = this.base;
       this.error = "";
       // a price streamed before this read is older than the base: drop it
       for (const [tok, v] of this.prices) if (v.at < at - 1500) this.prices.delete(tok);
-      this._hold(this.base.net.filter((x) => x.quantity !== 0).map((x) => x.token));
     } catch (err) {
+      if (err && err.known && Array.isArray(err.known.net)) take(err.known); // the lines that could be read stay on the page, with the reason
       this.error = err && err.message ? err.message : String(err);
     }
     this._push(true);
@@ -352,7 +355,7 @@ class LiveBook extends EventEmitter {
   /** Zerodha's positions at the streamed prices, in its own shape: { net, day }. */
   positions() {
     if (!this.base) return null;
-    return { net: this._priced(this.base.net), day: this.base.day };
+    return { net: this._priced(this.base.net), day: this.base.day, ...(this.base.unsure ? { unsure: true } : {}) };
   }
 
   /**
