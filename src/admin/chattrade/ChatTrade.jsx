@@ -175,7 +175,10 @@ function EditForm({ card, onSave, onClose, busy }) {
   );
 }
 
-export function OrderCard({ card, now, onDone }) {
+export function OrderCard({ card: given, now, onDone }) {
+  // the press's own answer is on the card at once; the chat's next read says the same (1 Jan 2027: until it came the card looked unsent)
+  const [answered, setAnswered] = useState(null);
+  const card = answered && answered.id === given.id && ["waiting", "checking", "sending"].includes(given.status) ? answered : given;
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -193,6 +196,7 @@ export function OrderCard({ card, now, onDone }) {
     setBusy(true);
     try {
       const r = await api(`${BASE}/cards/${card.id}/${path}`, { method: "POST", body });
+      if (r && r.card && r.card.id === card.id) setAnswered(r.card);
       if (r && r.refused) snack(r.refused, { tone: "warn", title: what === "confirm" ? "Not sent" : "Not changed" });
       else if (r && r.replaced && what === "again") return;
       else if (r && r.replaced) snack(what === "edit" ? "A new card replaces this one: check it and confirm." : "Things changed since the card was made, so nothing was sent. Check the new card.", { tone: "info" });
@@ -719,11 +723,17 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
   }, []);
   // 28 Dec 2026: the chat meant to be on screen ("" = a new one). A late read or answer for another chat is not drawn over it.
   const want = useRef("");
+  const reads = useRef({ asked: 0, shown: 0 }); // reads can come back out of order: a late one never covers a newer one
   const loadChat = useCallback((id) => {
     if (!id) return Promise.resolve();
     want.current = id;
+    const n = (reads.current.asked += 1);
     return api(`${BASE}/chats/${id}`)
-      .then((d) => d && d.chat && want.current === id && setChat(d.chat))
+      .then((d) => {
+        if (!d || !d.chat || want.current !== id || n < reads.current.shown) return;
+        reads.current.shown = n;
+        setChat(d.chat);
+      })
       .catch(() => {});
   }, []);
   // everything the server changes (a card's fill, the end-of-day note, the kill switch) arrives on the "chattrade" topic
@@ -777,6 +787,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
       const d = await api(`${BASE}/message`, { method: "POST", body: { chatId: from, ...(action ? { action } : { text: t }) } });
       if (d && d.chat && want.current === from) {
         want.current = d.chat.id;
+        reads.current.shown = reads.current.asked += 1;
         setChat(d.chat);
       }
       setNow(serverNow());

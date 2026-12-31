@@ -316,3 +316,13 @@ describe("1 Jan 2027: the card helps before and after the press", () => {
     expect(mockSnacks.at(-1).text).toMatch(/Nothing was sent/);
   });
 });
+
+test("the answer of the press is on the card at once, before the chat is read again", async () => {
+  mockAnswers[`POST ${B}/cards/c1/confirm`] = { card: card({ status: "sent", legs: [leg({ status: "COMPLETE", filled: 10, average: 800, ok: true })] }) };
+  render(<OrderCard card={card()} now={Date.now()} />);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /Confirm \(SIMULATED\)/ }));
+  });
+  expect(screen.queryByRole("button", { name: /Confirm/ })).toBeNull();
+  expect(screen.getByText("COMPLETE", { exact: false })).toBeTruthy();
+});

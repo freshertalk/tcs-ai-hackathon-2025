@@ -48,13 +48,23 @@ export function useTradeSide(conv, enabled) {
       })
       .catch(() => {});
   }, [enabled]);
+  // 1 Jan 2027: reads of one chat can come back out of order. A late one never covers what is newer on the screen: a card just sent
+  // showed as waiting again, and an answer just given went away until the next read
+  const turn = useRef(0);
+  const shown = useRef({});
+  const show = useCallback((chat, n) => {
+    if (!chat || n < (shown.current[chat.id] || 0)) return;
+    shown.current[chat.id] = n;
+    setChats((c) => ({ ...c, [chat.id]: chat }));
+  }, []);
   const loadChats = useCallback(() => {
     for (const id of idsRef.current) {
+      const n = (turn.current += 1);
       api(`${BASE}/chats/${id}`)
-        .then((d) => d && d.chat && setChats((c) => ({ ...c, [d.chat.id]: d.chat })))
+        .then((d) => d && show(d.chat, n))
         .catch(() => {}); // a chat cleared with the old records is simply not shown
     }
-  }, []);
+  }, [show]);
   const reload = useCallback(() => {
     loadStatus();
     loadChats();
@@ -97,13 +107,13 @@ export function useTradeSide(conv, enabled) {
     setLocal((l) => [...l, { id, role: "owner", text, at: new Date(Date.now() + skew.current).toISOString(), local: true }]);
     try {
       const d = await api(`${BASE}/message`, { method: "POST", body: { conv: convId || "", ...(action ? { action } : { text }), ...(temp ? { temp: true } : {}) } });
-      if (d && d.chat) setChats((c) => ({ ...c, [d.chat.id]: d.chat }));
+      if (d) show(d.chat, (turn.current += 1));
       setNow(Date.now() + skew.current);
       return d;
     } finally {
       setLocal((l) => l.filter((x) => x.id !== id));
     }
-  }, []);
+  }, [show]);
   const clear = useCallback(() => {
     setChats({});
     setLocal([]);
