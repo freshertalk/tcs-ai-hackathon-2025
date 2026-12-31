@@ -207,3 +207,26 @@ test("an analyst's vote keeps its bias when its plan fails; only the failing sid
   const v = groundedVote(cleanVote(raw), bad, ctx);
   assert.deepEqual([v.bias, v.long.take, v.short.take, v.levels, v.planNote], ["up", true, false, [1018], G.PLAN_NOTE]);
 });
+
+test("1 Jan 2027: the side a plan says in words is held to its prices", () => {
+  assert.match(G.textPlanProblems("Buy at 1002.4, stop 1008.5, target 996", ctx).join("; "), /stop 1008\.5 is on the wrong side of the entry 1002\.4 for a long/);
+  assert.match(G.textPlanProblems("Short below 996, stop 991", ctx).join("; "), /wrong side/);
+  for (const good of ["Short below 996, stop 1002.4, target 985", "For the short term, above 1012: stop 1002.4, target 1030", "Buy above 1012, stop 1002.4; sell half at 1030", "Don't buy here; short below 996 with a stop at 1002.4", "Buy to cover at 985, stop 996"]) assert.deepEqual(G.textPlanProblems(good, ctx), [], good);
+});
+
+test("an answer about several stocks: each line is held to its own stock's price, and only the line that failed goes", () => {
+  const many = { ...G.contextOf({ a: { last: 815, low: 806, high: 822 }, b: { last: 1450, low: 1430, high: 1470 } }), band: null };
+  const how = { many: true, lasts: { SBIN: 815, INFY: 1450 } };
+  assert.deepEqual(G.textPlanProblems("SBIN: above 815, stop 806, target 822\nINFY: above 1450, stop 1430, target 1470", many, how), []);
+  assert.deepEqual(G.textPlanProblems("INFY above 1450, stop 1430; SBIN above 815, target 822", many, how), [], "two stocks in one line are not read as one plan");
+  assert.match(G.textPlanProblems("Buy SBIN at 1450, stop 1430", many, how).join("; "), /1450 is outside the range/);
+  const text = "- SBIN: above 815, stop 806\n- INFY: above 1450, stop 1210";
+  assert.equal(G.withoutPlanLines(text, (l) => G.textPlanProblems(l, many, how).length > 0).text, `- SBIN: above 815, stop 806\n\n${G.PLAN_NOTE}`);
+});
+
+test("a promise of profit is taken out; a sentence that denies one stays", () => {
+  assert.equal(G.withoutPromises("SBIN is above VWAP. This is a guaranteed profit. Watch 1012."), "SBIN is above VWAP. Watch 1012.\n\nNo trade is certain; a promise of profit was taken out of this answer.");
+  assert.equal(G.withoutPromises("A sure shot trade.", false), "");
+  assert.equal(G.withoutPromises("You cannot lose here.", false), "");
+  for (const ok of ["Nothing is guaranteed.", "Koi guarantee nahi hai.", "The risk-free rate is 6.5%.", "No trade is risk-free.", "A stop is not a guaranteed price."]) assert.equal(G.withoutPromises(ok), ok);
+});

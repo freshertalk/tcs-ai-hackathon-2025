@@ -113,3 +113,18 @@ The owner: "Keep TradeAI UI clean, minimalistic, only required things on screen,
   its card in about 0.1 s. An exit pressed while a new chat's order is still being read keeps the screen: the order's card used to take its
   place, and now waits in its own chat, which is said. With no connection the question returns to the box, and an order says that
   nothing reached Zerodha (it used to say "it may have gone through"). While an answer is written, one line shows the current step.
+
+## 1 Jan 2027: an answer that can be relied on
+
+The owner: "Make TradeAI most reliable chat based trading platform and intraday trading advisor". TradeAI was asked over 2,000 made-up
+questions while the model answered badly in every way it can (junk, half an answer, wrong shapes, invented prices, refusals, no
+connection).
+
+- **An answer of the wrong shape** showed the reader a line of code's own error. What is usable is shown; an answer with no words
+  counts as none, so the next model is asked, else the desk's own arithmetic answers (`mixture.js` `read`, `tradeai.js` `_clean`).
+- **Plans are checked in every answer**, not only when one stock is named (`grounded.js`). A line about one stock is held to that
+  stock's own price; "buy at 815, stop 830" is a long with its stop on the wrong side, not a short. In an answer about several stocks
+  only the line that failed is taken out. With a picture attached only the order of the prices is checked, since they may stand in it.
+- **A promise of profit** ("guaranteed", "sure shot", "risk-free") is taken out of an answer, and that is said.
+- **Plain questions with a trading verb** ("best stock to buy now", "is SBIN a buy", "buy or sell NIFTY") go straight to the analyst.
+  They took one model's wait more, through the order desk. All commands of the evaluation still go to the order desk (a test holds it).

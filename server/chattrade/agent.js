@@ -152,8 +152,26 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
   if (!out.text && !out.cards.length && !out.question && !out.decline && !out.handoff && !out.links.length) {
     out.text = out.refusals.length ? `I could not prepare that: ${out.refusals[out.refusals.length - 1].text}` : out.rounds >= MAX_ROUNDS ? "I could not finish that in time. Nothing was prepared; please say it again, more simply." : "";
   }
+  out.text = truth(out);
   out.ms = Date.now() - started;
   return out;
+}
+
+// 1 Jan 2027: the model is told never to say that an order is placed. If it does, the trader could look away from a card that still waits
+// for the press, or believe in an order that was refused. These read the MODEL's words, never the trader's.
+const DONE = /\b(?:order|trade|position|stop(?:[- ]?loss)?|exit|shares?|it|i(?:'ve| have)?|has been|have been|been|successfully)\b[^.!?\n]{0,50}\b(?:placed|sent|executed|filled|cancell?ed|closed|exited|bought|sold|squared off|modified)\b|\b(?:ho ga(?:ya|yi|ye)|kar di(?:ya|ye)|laga di(?:ya|ye)|lag ga(?:ya|ye)|bech di(?:ya|ye)|kharid li(?:ya|ye)|bhej di(?:ya|ye))\b|(?:हो गया|हो गए|कर दिया|लगा दिया|लग गया|बेच दिया|खरीद लिया|भेज दिया)/i;
+const NOT_DONE = /\b(?:no|not|nothing|never|cannot|can't|couldn't|won't|wasn't|isn't|until|once|when|after|before|if|will|would|nahi|nahin|mat|jab|agar)\b|नहीं|जब|अगर/i;
+const saysDone = (t) => String(t || "").split(/(?<=[.!?।\n])\s*/).some((x) => DONE.test(x) && !NOT_DONE.test(x));
+const READS = new Set(["get_orders", "get_positions", "get_protection"]); // what can tell of an order that was really placed
+
+/** The model's words, with the server's own line under them when they say that something was done and nothing was. */
+function truth(out) {
+  if (!saysDone(out.text)) return out.text;
+  if (out.cards.length) return `${out.text}\n\nNot done yet: nothing happens before you press Confirm on the card.`;
+  // an account that was read may well hold orders that were placed: only a turn that did not read it, or was refused, is corrected
+  if (out.refusals.length) return `${out.text}\n\nNothing was prepared or sent by this message: ${out.refusals[out.refusals.length - 1].text}`;
+  if (!out.calls.some((c) => READS.has(c.name))) return `${out.text}\n\nNothing was prepared or sent by this message.`;
+  return out.text;
 }
 
 module.exports = { runTurn, TurnError, MAX_ROUNDS, MAX_WRITES, NEUTRAL_TOOLS };

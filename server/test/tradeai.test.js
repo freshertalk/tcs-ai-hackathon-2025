@@ -543,7 +543,7 @@ test("what one feature paid for, every feature reads: an answer becomes a findin
   await ai.tradeai.answer("show my positions", { owner: true });
   const act = ai.tradeai.activity({ limit: 10 });
   assert.deepEqual([act.today.questions, act.today.model, act.today.instant], [5, 4, 1]);
-  assert.equal(act.today.tokensIn, 2000);
+  assert.equal(act.today.tokensIn, 2500, "the market question's answer named a stop that was never read, so it was asked for once more");
   assert.deepEqual([act.items[0].how, act.items[0].tokensIn], ["instant", 0]);
   assert.deepEqual([act.items[1].how, act.items[1].model, act.items[1].effort], ["model", "Claude Sonnet 5.5", "low"]);
   assert.ok(act.items[4].read.includes("SBIN"));
@@ -590,7 +590,7 @@ test("deep research (21 Nov 2026): a stock asked to be researched or forecast br
 });
 
 test("a question with attached files: the model reads them as fenced data (an 'instant' question is not answered from the desk alone), a picture goes to the model as an image block, and the chat keeps the names", async () => {
-  const { ai, calls } = boot();
+  const { ai, calls } = boot({ reply: (by) => ({ ...REPLY(by), actions: [] }) });
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   // "what is my margin?" is an instant desk answer, until a file is attached
   const files = [{ kind: "text", name: "plan.csv", text: "symbol,qty\nSBIN,40", chars: 19, truncated: false }, { kind: "image", name: "chart.png", mediaType: "image/png", data: Buffer.from("png").toString("base64") }];
@@ -632,4 +632,30 @@ test("a question with attached files: the model reads them as fenced data (an 'i
   const stolen = await ai.tradeai.start({ text: "hello there", attachments: [other.id], owner: "owner@x", isOwner: true });
   for (let i = 0; i < 100 && !ai.tradeai.job(stolen.job.id, "owner@x").finishedAt; i += 1) await new Promise((r2) => setTimeout(r2, 20));
   assert.ok(!JSON.stringify(calls[calls.length - 1] || {}).includes("secret"));
+});
+
+test("1 Jan 2027: an answer of the wrong shape never becomes an error on the screen: what is usable is shown, else the next model or the desk answers", async () => {
+  const good = REPLY("x");
+  const usable = [
+    { ...good, actions: { a: 1 }, datapoints: [null, { label: "VWAP", value: 803.2 }, { label: { x: 1 } }], followups: [null, "Next?"], forecast: { lean: "up", scenarios: "Above 809" } },
+    { ...good, actions: "Watch", forecast: null, followups: undefined, confidence: 7 },
+    { answer: "SBIN is firm." },
+  ];
+  for (const x of usable) {
+    const { ai } = boot({ reply: () => x });
+    ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
+    const r = await ai.tradeai.answer("Should I hold SBIN?", { owner: false });
+    assert.equal(r.meta.engineOnly, false);
+    assert.match(r.answer, /SBIN/);
+    assert.doesNotMatch(JSON.stringify([r.answer, r.datapoints, r.actions, r.forecast, r.followups]), /object Object|undefined|NaN/);
+    assert.ok(["up", "n/a"].includes(r.forecast.lean) && Array.isArray(r.forecast.scenarios));
+  }
+  for (const x of [null, [], "text", 5, {}, { ...good, answer: "" }, { ...good, answer: null }, { ...good, answer: "undefined" }, { ...good, answer: { a: 1 } }]) {
+    const { ai, calls } = boot({ reply: () => x });
+    ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
+    const r = await ai.tradeai.answer("Should I hold SBIN?", { owner: false });
+    assert.equal(r.meta.engineOnly, true, JSON.stringify(x));
+    assert.match(r.answer, /the desk's own arithmetic/);
+    assert.ok(calls.length >= 1);
+  }
 });

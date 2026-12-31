@@ -176,14 +176,19 @@ const RESEARCH_WORDS = /\b(research|analy[sz]|deep|in.?depth|detailed|everything
 const ENTRYISH = /\b(buy|sell|short|long|enter|entry|breakout|break.?down|momentum|scalp|order book|right now|good time)\b/i;
 
 /** An answer as it may be shown (server/ai/grounded.js): the failed plan's sentences taken out, unknown figures marked. */
-function grounded(ai, problems, ctx, wrong) {
+function grounded(ai, problems, ctx, wrong, many = false) {
   const out = { ...ai };
   if (problems.length) {
-    out.answer = G.withoutPlanLines(ai.answer).text;
+    // with several stocks in the answer only the lines that failed go: another stock's plan was right
+    out.answer = G.withoutPlanLines(ai.answer, many ? (line) => wrong({ answer: line }).length > 0 : null).text;
     out.actions = ai.actions.filter((a) => !wrong({ answer: a.text }).length);
     out.forecast = { ...ai.forecast, scenarios: ai.forecast.scenarios.filter((x) => !wrong({ answer: x }).length) };
     if (!out.answer.includes(G.PLAN_NOTE)) out.answer = `${out.answer}\n\n${G.PLAN_NOTE}`;
   }
+  // nobody can promise a trade (1 Jan 2027): a sentence that does is taken out, wherever it stands
+  out.answer = G.withoutPromises(out.answer) || "Nothing in the data read just now supports a call on this.";
+  out.actions = out.actions.map((a) => ({ ...a, text: G.withoutPromises(a.text, false) })).filter((a) => a.text);
+  out.forecast = { ...out.forecast, scenarios: out.forecast.scenarios.map((x) => G.withoutPromises(x, false)).filter(Boolean) };
   return { ...out, answer: G.markText(out.answer, ctx).text, actions: G.markAll(out.actions, ctx, { skip: ["kind"] }).answer, forecast: { ...out.forecast, scenarios: G.markAll(out.forecast.scenarios, ctx).answer } };
 }
 
@@ -787,7 +792,7 @@ class TradeAI {
       const f = data[k];
       for (const h of f.horizons || []) lines.push(`- ${f.symbol} in about ${h.minutesAhead} min: ₹${h.price} (likely ₹${h.low}–₹${h.high}), chance of a rise ${Math.round((h.pUp || 0) * 100)}% — led by the ${h.leads}.`);
     }
-    if (data.market && data.market.tide) lines.push(`Market: ${data.market.tide.summary || data.market.tide.label}.`);
+    if (data.market && data.market.tide) lines.push(`Market: ${String(data.market.tide.summary || data.market.tide.label).replace(/[\s.]+$/, "")}.`);
     if (data.pnl && data.pnl.last30) lines.push(`Last 30 days: net ₹${Math.round(data.pnl.last30.net || 0)} over ${data.pnl.last30.days || 0} saved days.`);
     return {
       answer: `${why}, so this is the desk's own arithmetic.\n\n${lines.join("\n") || "There was no data for that question."}`,
@@ -801,14 +806,18 @@ class TradeAI {
 
   /* --------------------------------------------------------------------------- the run */
   _clean(d) {
-    const s = (x, n) => String(x === undefined || x === null ? "" : x).slice(0, n);
+    // 1 Jan 2027: only words and numbers are shown; anything else in their place is left out ("[object Object]", an answer that failed
+    // because a list held an empty item)
+    const s = (x, n) => (typeof x === "string" ? x.trim() : typeof x === "number" && Number.isFinite(x) ? String(x) : "").slice(0, n);
+    const rows = (x) => (Array.isArray(x) ? x : []).filter((r) => r && typeof r === "object");
+    if (!d || typeof d !== "object" || !s(d.answer, 8000) || /^(?:undefined|null|nan|none|n\/a|true|false|[\d.,\s-]+)$/i.test(s(d.answer, 60))) throw Object.assign(new Error("The model's answer was empty or could not be read."), { code: "bad_answer" });
     return {
       answer: s(d.answer, 8000),
-      datapoints: (Array.isArray(d.datapoints) ? d.datapoints : []).slice(0, 16).map((x) => ({ label: s(x.label, 60), value: s(x.value, 120) })),
-      actions: (Array.isArray(d.actions) ? d.actions : []).slice(0, 8).map((x) => ({ kind: ["corrective", "proactive", "watch"].includes(x.kind) ? x.kind : "watch", text: s(x.text, 400) })),
-      forecast: d.forecast && typeof d.forecast === "object" ? { lean: ["up", "down", "sideways", "n/a"].includes(d.forecast.lean) ? d.forecast.lean : "n/a", horizon: s(d.forecast.horizon, 60), scenarios: (d.forecast.scenarios || []).slice(0, 5).map((x) => s(x, 300)) } : { lean: "n/a", horizon: "", scenarios: [] },
+      datapoints: rows(d.datapoints).slice(0, 16).map((x) => ({ label: s(x.label, 60), value: s(x.value, 120) })).filter((x) => x.label && x.value),
+      actions: rows(d.actions).filter((x) => s(x.text, 400)).slice(0, 8).map((x) => ({ kind: ["corrective", "proactive", "watch"].includes(x.kind) ? x.kind : "watch", text: s(x.text, 400) })),
+      forecast: d.forecast && typeof d.forecast === "object" ? { lean: ["up", "down", "sideways", "n/a"].includes(d.forecast.lean) ? d.forecast.lean : "n/a", horizon: s(d.forecast.horizon, 60), scenarios: (Array.isArray(d.forecast.scenarios) ? d.forecast.scenarios : []).map((x) => s(x, 300)).filter(Boolean).slice(0, 5) } : { lean: "n/a", horizon: "", scenarios: [] },
       confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
-      followups: (Array.isArray(d.followups) ? d.followups : []).slice(0, 4).map((x) => s(x, 140)),
+      followups: (Array.isArray(d.followups) ? d.followups : []).map((x) => s(x, 140)).filter(Boolean).slice(0, 4),
     };
   }
 
@@ -1193,10 +1202,20 @@ class TradeAI {
     // asked for once more with the reasons, then taken out of the answer
     const ctx = G.contextOf([data, q, convo, rules, filesBlock], { last: lastOf });
     const held = Boolean(s0 && (data[`position_${s0}`] || (Array.isArray(data.positions) && data.positions.some((p) => p.symbol === s0))));
-    const wrong = (d) => (lastOf && (plan.named || plan.symbols).length === 1 ? G.textPlanProblems([d.answer, ...(d.actions || []).map((a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), ctx, { ordered: !held }) : []);
+    // 1 Jan 2027: an answer about several stocks, or none named, is checked too: line by line, its prices among those that were read
+    const one = Boolean(lastOf && (plan.named || plan.symbols).length === 1);
+    const anyHeld = held || (Array.isArray(data.positions) && data.positions.length > 0);
+    const lasts = {};
+    for (const k of Object.keys(data)) {
+      const m = /^stock_(.+)$/.exec(k);
+      if (m && data[k] && data[k].quote && data[k].quote.last > 0) lasts[m[1]] = data[k].quote.last;
+    }
+    // a price may stand in the picture the trader attached, where it can not be looked up: only the order of the prices is checked then
+    const seen = images.length && !sightNote ? (x) => !/ is not a price in the data$/.test(x) : () => true;
+    const wrong = (d) => G.textPlanProblems([d.answer, ...(d.actions || []).map((a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), one ? ctx : { ...ctx, band: null }, { ordered: one ? !held : !anyHeld, many: !one, lasts }).filter(seen);
     // a thinking level the trader chose keeps its own time; otherwise a minute while the market trades (AiService.screenLimitMs)
     const limitSec = typeof this.ai.screenLimitMs === "function" ? this.ai.screenLimitMs() / 1000 : tier.timeoutSec;
-    const ask = (more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: level.tier.timeoutSec || Math.min(tier.timeoutSec, limitSec), onStep, fresh, subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
+    const ask = (more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: level.tier.timeoutSec || Math.min(tier.timeoutSec, limitSec), onStep, fresh, read: (d) => this._clean(d), subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
     const { answer: r, problems, asked } = askModels.length ? await G.askTwice(ask, (x) => (x.data ? wrong(x.data) : [])) : { answer: { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } }, problems: [], asked: 0 };
     tm.modelMs = Date.now() - tmod;
     const tried = [...ag.tried, ...(r.tried || [])];
@@ -1205,7 +1224,7 @@ class TradeAI {
     const usage = { input: (r.usage ? r.usage.input : 0) + ag.usage.input, output: (r.usage ? r.usage.output : 0) + ag.usage.output };
     const st = this.settings();
     const why = models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
-    const ai = r.data ? grounded(this._clean(r.data), problems, ctx, wrong) : this.fallbackAnswer(q, data, why);
+    const ai = r.data ? grounded(r.data, problems, ctx, wrong, !one) : this.fallbackAnswer(q, data, why);
     // a slow answer is held against the price as it is now (server/ai/arrival.js)
     const late = r.data && lastOf && (plan.named || plan.symbols).length === 1 ? await onArrival(this.ai, { symbol: s0, askedAt, last: lastOf }) : null;
     if (late) {

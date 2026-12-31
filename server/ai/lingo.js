@@ -309,6 +309,11 @@ const SIZE_WORD = /\b(half|all|everything|full|entire|quarter|double|usual size|
 // a judgement or an explanation is asked for: the analyst's
 const ASKS = /\b(should|shall|worth (it|buying|selling|a|the)|good (time|idea|buy|stock)|is it|would it|will it|why|when (should|will|do|did|is|are|can|to)|where should|where do|which|what if|what (do|did|would|should|is|are|about|have|has|was|were)|(did|have|has) (i|we|it)|how many|kitn[aei]|kya (maine|mene|humne)|how (is|are|about|much is|will|do|does)|opinion|advice|advise|suggest|suggestion|recommend|explain|think|analysis|analy[sz]e|research|forecast|predict|outlook|compare|news|better|safe|risky|kyon|kyun|kyu|kab|chahiye|sahi rahega|theek rahega|kaisa|kaise|lagta|salah|rai)\b/;
 const JUDGE = /\b(should|shall|worth (it|buying|selling|a|the)|why|chahiye|sahi rahega|theek rahega|good (time|idea)|what if|opinion|advice|recommend)\b/;
+// 1 Jan 2027: a verb of trading inside a plain question. These went to the order desk, which read them with its own model and handed
+// them back: the same answer, one model's wait later. The first list whatever else is said; the second only when no number stands in it.
+const TRADE = "(?:buy|sell|short|long|purchase|kharid\\w*|khareed\\w*|bech\\w*)";
+const QUESTION = new RegExp(`\\b${TRADE}(?: (?:karu|karun|karoon|kare|karen|karna|lu|loon|du|doon))? (?:or|ya|vs) (?:a |to |not )?${TRADE}\\b|\\b(?:stocks?|shares?|kya|what|trades?) (?:to|for) (?:a )?(?:quick )?(?:${TRADE}|buying|selling|shorting|trade|intraday)\\b|\\bbest (?:stocks?|shares?|trades?|pick)\\b`);
+const QUESTION_NO_SIZE = new RegExp(`\\b(?:is|are) .{2,30} (?:a|an) (?:good |strong )?${TRADE}\\b|^ ?can (?:i|we) ${TRADE}\\b|\\b${TRADE}(?:ing)? (?:signals?|pressure|calls?|side|zones?|volumes?|interest)\\b|^ ?how (?:to|do i|can i|do we)\\b`);
 // asked politely, it is still a command
 const POLITE = /\b(can you|could you|will you|would you|please|pls|plz|kya aap|kya tum|kar sakte|kar doge|kar dijiye|kijiye|kripya)\b/;
 // the desk's controls: these go to the order desk whether typed as a command or as a question about their state
@@ -380,9 +385,9 @@ function desk(text, { pending = null } = {}) {
   const advice = lesson || JUDGE.test(both) || /\b(where|when|kahan|kab) (should|do|to|shall)\b/.test(both);
   if ((CONTROL.test(lat) || CONTROL.test(g)) && !advice) return { to: "trade", kind: "control", why: "A control of the desk (the Trading switch, a trailing stop, an alert, the watchlist, the day's goal)." };
   if (SCREEN.test(lat) && !advice) return { to: "trade", kind: "screen", why: "A screen to open: the order desk answers with its link." };
-  const strong = STRONG_VERB.test(both);
-  const weak = WEAK_VERB.test(both);
-  const asks = ASKS.test(both) || /\?\s*$/.test(raw);
+  const strong = STRONG_VERB.test(both) || /\bsab(hi)? (kuch )?(band|bandh) (kar do|kardo|karo)\b/.test(lat);
+  const weak = WEAK_VERB.test(both) || /\bstop (laga|lagao|lagado|rakho|rakh do)\b/.test(lat);
+  const asks = ASKS.test(both) || /\?\s*$/.test(raw) || QUESTION.test(both) || (!/\d/.test(lat) && QUESTION_NO_SIZE.test(lat));
   const polite = POLITE.test(both);
   const sized = QUANTITY.test(lat) || SIZE_WORD.test(both);
   const imperative = IMPERATIVE.test(lat);

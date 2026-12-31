@@ -490,3 +490,13 @@ test("11 Dec 2026 · \"open the chart\" is a screen for the order desk to link; 
   // "open a long" is an order, not a screen
   assert.equal(L.desk("open a long in sbin 10 shares").kind, "order");
 });
+
+test("1 Jan 2027: a plain question with a trading verb goes straight to the analyst; no command of the evaluation does", () => {
+  const { desk } = require("../ai/lingo");
+  for (const q of ["buy or sell NIFTY", "sbin buy karu ya sell", "SBIN में खरीदूं या बेचूं", "is SBIN a buy", "best stock to buy now", "buy call for today", "what to sell today", "can I short INFY", "tell me stocks to buy with 20000", "buy signal in SBIN", "selling pressure in SBIN", "how to place order"]) assert.equal(desk(q).to, "ask", q);
+  for (const c of ["buy 10 SBIN", "short tcs 5 qty", "exit all", "SBIN bech do", "stop laga do SBIN 790", "sab band kar do", "10 sbin le lo", "can you buy 10 sbin", "please sell my infy"]) assert.equal(desk(c).to, "trade", c);
+  const cases = Object.values({ m: require("../chattrade/eval/cases") }).flatMap((m) => (Array.isArray(m) ? m : Object.values(m).find(Array.isArray)));
+  const orders = cases.filter((c) => ["place", "multi", "square", "cancel", "modify"].includes(Object.keys(c.expect)[0]));
+  assert.ok(orders.length > 300);
+  assert.deepEqual(orders.filter((c) => desk(c.text).to !== "trade").map((c) => c.text), []);
+});

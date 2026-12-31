@@ -187,21 +187,38 @@ function planInText(text) {
   return plan;
 }
 
+const TICKER = /\b[A-Z][A-Z0-9&-]{2,}\b/g;
+const NOT_A_TICKER = new Set(["VWAP", "RSI", "EMA", "SMA", "DMA", "ATR", "ADX", "MACD", "ORB", "NSE", "BSE", "NIFTY", "BANKNIFTY", "VIX", "BUY", "SELL", "LONG", "SHORT", "STOP", "TARGET", "ENTRY", "NOT", "AND", "THE", "MIS", "IST", "INR", "PDH", "PDL", "LTP", "SL-M", "EXIT", "HOLD", "WAIT", "WATCH", "LIVE"]);
+
+/** The side a plan says in words ("buy at 815, stop 830" is a long with its stop on the wrong side, not a short), or null when it is not plain. */
+function saidSide(line) {
+  const s = String(line).replace(/\b(?:short|long)(?:er)?[- ]?(?:term|run|covering)\b|\bshort of\b|\b(?:buy|bought)[- ]?back\b|\bbuy to cover\b/gi, " ");
+  const long = /\b(?:buy|go long|long (?:entry|above|at|near|from))\b/i.test(s);
+  const short = /\bshort(?:s|ing)?\b/i.test(s);
+  return long === short || (long && /\bsell\b/i.test(s)) ? null : long ? "long" : "short";
+}
+
 /**
  * What is wrong with the plans written in a text, line by line: [] when nothing is.
  * @param side     "long" | "short" when it is known; otherwise read from the order of the prices
  * @param ordered  false for a position already held, whose trailing stop may stand beyond its entry
+ * @param many     the text is about several stocks: a line that names two of them is not read as one plan
+ * @param lasts    { SYMBOL: last } — a line on one of them is held to its own price ("buy SBIN at 1450" passed on INFY's figure)
  */
-function textPlanProblems(text, ctx, { side = null, ordered = true } = {}) {
+function textPlanProblems(text, ctx, { side = null, ordered: inOrder = true, many = false, lasts = {} } = {}) {
   const out = [];
   for (const line of String(text || "").split("\n")) {
     if (!STOP_WORD.test(line) && !TARGET_WORD.test(line)) continue;
     const p = planInText(line);
     if (p.stop === null && !p.targets.length) continue;
+    const names = many ? [...new Set((line.match(TICKER) || []).filter((x) => !NOT_A_TICKER.has(x)))] : [];
+    const ordered = inOrder && names.length < 2;
+    const own = names.length === 1 ? lasts[names[0]] : null;
+    const sent = own > 0 ? { ...ctx, last: own, band: { lo: own * (1 - BAND_PCT), hi: own * (1 + BAND_PCT) } } : ctx;
     const from = p.entry ?? p.targets[0];
-    const way = side || (p.stop !== null && num(from) ? (p.stop < from ? "long" : "short") : p.entry !== null && p.targets[0] < p.entry ? "short" : "long");
-    out.push(...planProblems({ side: way, entry: ordered ? p.entry : null, stop: p.stop, targets: ordered ? p.targets : [] }, ctx));
-    if (!ordered) for (const t of p.targets) out.push(...planProblems({ side: way, entry: null, stop: null, targets: [t] }, ctx));
+    const way = side || (ordered && saidSide(line)) || (p.stop !== null && num(from) ? (p.stop < from ? "long" : "short") : p.entry !== null && p.targets[0] < p.entry ? "short" : "long");
+    out.push(...planProblems({ side: way, entry: ordered ? p.entry : null, stop: p.stop, targets: ordered ? p.targets : [] }, sent));
+    if (!ordered) for (const t of p.targets) out.push(...planProblems({ side: way, entry: null, stop: null, targets: [t] }, sent));
   }
   return [...new Set(out)];
 }
@@ -290,12 +307,36 @@ function markPicks(answer, input) {
   return { ...answer, picks, summary: markText(answer.summary, whole).text, marketView: markText(answer.marketView, whole).text };
 }
 
-/** Remove from a written answer the sentences that hold a plan which failed, with one plain sentence in their place. */
-function withoutPlanLines(markdown) {
+const PROMISE = /\b(?:guarantee[ds]?|sure[- ]?shot|risk[- ]?free(?! rate)|no risk|can(?:no|')t (?:lose|fail)|cannot (?:lose|fail)|100 ?% (?:sure|certain|safe|accurate|profit)|assured (?:profit|return)s?|certain (?:profit|to (?:rise|fall|win)))\b/i;
+const DENIED = /\b(?:no|not|never|nothing|nobody|none|without|cannot|can't|isn't|aren't|don't|avoid|beware|ignore|nahi|nahin|koi)\b/i;
+
+/** A text without the sentences that promise a result ("guaranteed profit"). One that denies it ("nothing is guaranteed") stays. */
+function withoutPromises(text, note = true) {
+  const s = String(text || "");
+  if (!PROMISE.test(s)) return s;
+  let dropped = 0;
+  const lines = s.split("\n").map((line) => {
+    if (!PROMISE.test(line)) return line;
+    const kept = line.split(/(?<=[.!?।])\s+/).filter((x) => {
+      const m = PROMISE.exec(x);
+      return !m || (!/^(?:can|cannot|no risk)/i.test(m[0]) && DENIED.test(x)) || (/^(?:can|cannot|no risk)/i.test(m[0]) && DENIED.test(x.replace(m[0], " ")));
+    });
+    const out = kept.join(" ");
+    if (out === line) return line;
+    dropped += 1;
+    return out.trim() ? out : null;
+  });
+  if (!dropped) return s;
+  const out = lines.filter((x) => x !== null).join("\n").trim();
+  return note ? `${out}${out ? "\n\n" : ""}No trade is certain; a promise of profit was taken out of this answer.` : out;
+}
+
+/** Remove from a written answer the sentences that hold a plan which failed (`bad` tells which, else every one), with one plain sentence in their place. */
+function withoutPlanLines(markdown, bad = null) {
   const planned = (x) => {
     if (!STOP_WORD.test(x) && !TARGET_WORD.test(x)) return false;
     const p = planInText(x);
-    return p.stop !== null || p.targets.length > 0;
+    return (p.stop !== null || p.targets.length > 0) && (!bad || bad(x));
   };
   let dropped = 0;
   const kept = [];
@@ -408,4 +449,4 @@ function fitText(sections, max, order = []) {
   return f.leftOut.length ? `${f.text}\n(Left out because the data was too long: ${f.leftOut.join(", ")}. Say so where it matters; do not guess it.)` : f.text;
 }
 
-module.exports = { checkedPlanProblems, contextOf, numbersOf, wasSent, planProblems, planInText, textPlanProblems, plainNumbers, claimsIn, strangePrices, markText, markAll, markPicks, withoutPlanLines, askTwice, askAgain, fitJson, fitText, PLAN_NOTE, MARK, NEAR };
+module.exports = { checkedPlanProblems, contextOf, numbersOf, wasSent, planProblems, planInText, textPlanProblems, plainNumbers, claimsIn, strangePrices, markText, markAll, markPicks, withoutPlanLines, withoutPromises, saidSide, askTwice, askAgain, fitJson, fitText, PLAN_NOTE, MARK, NEAR };

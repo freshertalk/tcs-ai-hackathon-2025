@@ -364,3 +364,24 @@ async function session(seed) {
 test("random sessions: every order pressed once and sent once, no position turned round, no share without a stop unsaid", async () => {
   for (let i = 1; i <= 12; i += 1) await session(i * 7);
 });
+
+withBoot("the model says that an order is placed when none is: the server says what is true under it", async (s) => {
+  const told = async (words, script) => (await s.say("buy 10 sbin", ...script(words))).json.reply.text;
+  const withCard = (words) => [{ calls: [placeCall({ quantity_value: 10 })], text: words }];
+  assert.match(await told("Your order for 10 SBIN has been placed.", withCard), /nothing happens before you press Confirm/);
+  s.script.queue.length = 0;
+  assert.match(await told("Done, 10 SBIN kharid liya.", withCard), /nothing happens before you press Confirm/);
+  s.script.queue.length = 0;
+  assert.equal(await told("The card is ready for your confirmation.", withCard), "The card is ready for your confirmation.");
+  s.script.queue.length = 0;
+  assert.equal(await told("Nothing is sent until you confirm.", withCard), "Nothing is sent until you confirm.");
+  s.script.queue.length = 0;
+  const plain = (words) => [{ text: words }];
+  assert.match(await told("I have placed your order.", plain), /Nothing was prepared or sent by this message\./);
+  assert.equal(await told("Which stock do you mean?", plain), "Which stock do you mean?");
+  const refused = (words) => [{ calls: [placeCall({ quantity_value: 10, stop_loss_trigger: 900 })] }, { text: words }];
+  assert.match(await told("Your order was sent.", refused), /Nothing was prepared or sent by this message: The stop for a long position must be below/);
+  const read = (words) => [{ calls: [{ name: "get_orders", input: {} }] }, { text: words }];
+  assert.equal(await told("Order 1 was cancelled at 10:01.", read), "Order 1 was cancelled at 10:01.", "what was read may be told");
+  assert.equal(s.placed().length, 0);
+});

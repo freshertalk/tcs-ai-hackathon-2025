@@ -31,6 +31,7 @@ function clientFor(ai, a, timeoutMs) {
  * asked only when one fails.
  * @param candidates [{ id, name, provider, model }] in the order to try
  * @param opts { system, user, schema, maxTokens, effort = "low", timeoutSec = 60, onStep(label),
+ *               read(data) — the answer put in shape, or an error when it is none,
  *               subject: { symbol, last } — what the request is about, for the shared research }
  * @returns { data, by, mergedBy: null, answers, tried, fallback, usage }
  */
@@ -49,9 +50,11 @@ async function askOne(ai, candidates, opts) {
       usage.input += u.input_tokens || u.inputTokens || u.prompt_tokens || 0;
       usage.output += u.output_tokens || u.outputTokens || u.completion_tokens || 0;
       usage.cacheRead += u.cacheReadTokens || u.cache_read_input_tokens || 0;
+      // 1 Jan 2027: an answer of the wrong shape (no text, a list that is a sentence) counts as no answer, and the next model is asked
+      const data = opts.read ? opts.read(r.data) : r.data;
       if (typeof ai.noteOk === "function") ai.noteOk(a);
       tried.push({ id: a.id, name: a.name, ok: true, ms: Date.now() - t0, ...(r.cached ? { cached: true } : {}) });
-      return { data: r.data, by: [a.name], spec: a, note: typeof ai.whoAnswered === "function" ? ai.whoAnswered(a.provider) : "", mergedBy: null, answers: tried, tried, fallback: i > 0, usage };
+      return { data, by: [a.name], spec: a, note: typeof ai.whoAnswered === "function" ? ai.whoAnswered(a.provider) : "", mergedBy: null, answers: tried, tried, fallback: i > 0, usage };
     } catch (err) {
       if (typeof ai.noteFailure === "function") ai.noteFailure(a, err);
       tried.push({ id: a.id, name: a.name, ok: false, ms: Date.now() - t0, error: err && err.message ? err.message.slice(0, 160) : "failed" });

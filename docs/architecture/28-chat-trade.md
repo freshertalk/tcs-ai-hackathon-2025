@@ -121,6 +121,8 @@ square-offs, edits, late and double presses, thin trade, lost answers, restarts)
   position has closed meanwhile is refused, never made into an entry.
 - Offline, a press says that nothing was sent. When the answer is lost after the press, it says that pressing again is safe: one card
   is sent only once.
+- When the model's own words say that an order is placed and none is (a card still waits, the server refused, nothing was prepared),
+  the server writes what is true under them (`agent.js`, `truth`). It reads the model's words, never the trader's.
 - The paper book makes closing orders smaller, or withdraws them, when what they close is closed.
 
 ## 7. Time rules and the end of the day
