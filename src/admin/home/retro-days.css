@@ -144,23 +144,11 @@
   cursor: help;
 }
 /* set shares, so a long event name does not widen the day column and push the figures apart */
-.adm .rd-table > thead th:nth-child(1) {
-  width: 23%;
-}
-.adm .rd-table > thead th:nth-child(2) {
-  width: 7%;
-}
 .adm .rd-table > thead th:nth-child(3) {
   width: 17%;
 }
-.adm .rd-table > thead th:nth-child(4) {
-  width: 15%;
-}
 .adm .rd-table > thead th:nth-child(5) {
   width: 13%;
-}
-.adm .rd-table > thead th:nth-child(6) {
-  width: 25%;
 }
 .adm .rd-table > thead th > span {
   color: var(--ink-2);

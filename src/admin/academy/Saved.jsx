@@ -3,7 +3,7 @@
 import React from "react";
 import Skeleton from "../ux/Skeleton";
 import { day } from "./parts";
-import useRead from "./useRead";
+import useRead from "../useRead";
 
 export function openRef(nav, ref) {
   if (ref.startsWith("term:")) return nav.term(ref.slice(5));

@@ -1,6 +1,6 @@
 /* The Journal's page anatomy for every workspace (PageKit.jsx, 23 Nov 2026). The same measures as the Journal's own
    command bar (stock/trade/journal-pro.css .jr-cmd / .jr-tabs), its section heads (trade.css .jp-head / .jr-h) and the
-   Console band (pnl-report.css .zp-sum), under wk- names so a page outside the terminal wears them too.
+   Console band (trade/ledgers.css .zp-sum), under wk- names so a page outside the terminal wears them too.
    Colours are the theme's tokens: both themes, Zerodha's palette. Nothing here fades in from nothing (a hidden tab
    does not run animations); the bar's entrance is a transform only. */
 

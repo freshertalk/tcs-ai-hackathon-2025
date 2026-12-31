@@ -12,9 +12,7 @@
 .adm .hm.hm--kite.hm--soft {
   --hs-r: 12px; /* a card */
   --hs-r-sm: 10px; /* a tile inside a card */
-  --hs-gap: 10px; /* between cards */
-  --hs-pad: 16px 18px; /* inside a card */
-  --hs-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --hs-gap: 10px; /* between cards */ /* inside a card */
   --hs-card: var(--surface);
   --hs-edge: var(--line);
   --hs-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05);

@@ -17,7 +17,7 @@ import Practice from "./Practice";
 import Revision from "./Revision";
 import Saved, { openRef } from "./Saved";
 import Studio from "./Studio";
-import useRead from "./useRead";
+import useRead from "../useRead";
 import "../stock/analyzer/analyzer.css";
 import "../stock/terminal/pages.css";
 import "./academy.css";

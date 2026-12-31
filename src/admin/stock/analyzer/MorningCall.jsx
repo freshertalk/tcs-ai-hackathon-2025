@@ -3,13 +3,13 @@
 // 5-minute mark from 9:15. From 9:45 the live call leads and a line here says how the morning call did. It also carries the
 // notice of when Zerodha squares off intraday (MIS) positions in this stock.
 
-import React, { useEffect, useState } from "react";
-import { api, peek } from "../../api";
+import React, { useState } from "react";
+import { api } from "../../api";
 import { useAuth } from "../../auth";
-import { everyVisible } from "../../visible";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import { inr, isNum, num, pct } from "./format";
 import { RangeMap } from "./DeskTopVisuals";
+import useRead from "../../useRead";
 
 const enc = encodeURIComponent;
 const STAGE = {
@@ -24,24 +24,7 @@ const pc = (p) => (isNum(p) ? `${Math.round(p * 100)}%` : "—");
 
 /** The morning call for a stock, kept fresh: every 20 seconds and the moment a call is kept or scored. */
 export function useMorning(symbol, enabled = true) {
-  const url = `/api/admin/market/morning/${enc(symbol || "")}`;
-  const [m, setM] = useState(() => (enabled && symbol ? peek(url, 60000) : null));
-  useEffect(() => {
-    let alive = true;
-    if (!enabled || !symbol) return undefined;
-    setM(peek(url, 60000));
-    const read = () =>
-      api(url)
-        .then((d) => alive && setM(d))
-        .catch(() => {});
-    read();
-    const stop = everyVisible(read, 20000, { topics: ["morning"] });
-    return () => {
-      alive = false;
-      if (stop) stop();
-    };
-  }, [url, symbol, enabled]);
-  return m;
+  return useRead(enabled && symbol ? `/api/admin/market/morning/${enc(symbol)}` : "", { every: 20000, topics: ["morning"], seen: 60000 }).data;
 }
 
 /** "MIS square-off 3:12 PM", with a countdown in the last hour. */

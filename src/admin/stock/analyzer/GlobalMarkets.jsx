@@ -12,28 +12,15 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { inr, isNum, num, pct } from "./format";
+import useRead from "../../useRead";
 import "./global.css";
-import { everyVisible } from "../../visible";
 
 const tone = (w) => (w === "up" ? "up" : w === "down" ? "down" : "flat");
 const SESSION = { live: "trading now", pre: "opens later today", closed: "closed" };
 
 /** The forecast, re-read every minute before and during the session, every five minutes otherwise. */
 export function useForecast(enabled = true) {
-  const [s, setS] = useState({ loading: enabled, data: null, error: "" });
-  const load = useCallback(
-    () =>
-      api("/api/admin/ai/forecast")
-        .then((d) => setS({ loading: false, data: d, error: "" }))
-        .catch((e) => setS((p) => ({ loading: false, data: p.data, error: e.message }))),
-    []
-  );
-  useEffect(() => {
-    if (!enabled) return undefined;
-    load();
-    return everyVisible(load, 60000, { topics: ["market"] });
-  }, [enabled, load]);
-  return { ...s, reload: load };
+  return useRead(enabled ? "/api/admin/ai/forecast" : "", { every: 60000, topics: ["market"] });
 }
 
 /** One line for the market strip: the expected open (before the session) or the lean for the rest of today. */

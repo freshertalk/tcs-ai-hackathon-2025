@@ -11,7 +11,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../../api";
 import { addDays, indiaHolidays, isWeekend, formatDate } from "../holidays";
 import { inr, isNum, num, pct } from "./format";
-import "./intraplan.css";
+import "./day-cards.css";
 import { everyVisible } from "../../visible";
 
 const enc = encodeURIComponent;

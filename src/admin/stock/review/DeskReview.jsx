@@ -5,27 +5,14 @@
 // Below the analyst, your record on the stock with its repeated mistakes (owner only).
 // 30 Dec 2026: a tab of the Desk ("At a glance"). It is still read when a stock is opened, because that read is what starts the free
 // analyst; the Desk holds it (useDeskReview) and only its drawing waits for the tab.
-import React, { useCallback, useEffect, useState } from "react";
-import { api } from "../../api";
-import { everyVisible } from "../../visible";
+import React, { useEffect } from "react";
 import { Analyst, RecordDonut } from "../trade/StockResearch";
 import StockInsights from "./insights/Stock";
+import useRead from "../../useRead";
 import "./review.css";
 
 export function useDeskReview(symbol) {
-  const [d, setD] = useState(null);
-  const load = useCallback(
-    () =>
-      api(`/api/admin/research/stock/${encodeURIComponent(symbol)}`)
-        .then(setD)
-        .catch(() => {}),
-    [symbol]
-  );
-  useEffect(() => {
-    setD(null);
-    load();
-    return everyVisible(load, 120000, { topics: ["research"] });
-  }, [load]);
+  const { data: d, reload: load } = useRead(`/api/admin/research/stock/${encodeURIComponent(symbol)}`, { topics: ["research"] });
   const running = Boolean(d && d.ai && d.ai.running);
   useEffect(() => {
     if (!running) return undefined;

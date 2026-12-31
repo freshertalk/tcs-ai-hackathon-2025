@@ -1,10 +1,9 @@
 // Journal → Green days (1 Dec 2026): every day you were in profit and what you kept of it, the whole history. The best of
 // each day comes from your closed trades in order, and from the daily goal's live record where there is one. Reads only.
 
-import React, { useCallback, useEffect, useState } from "react";
-import { api } from "../../api";
+import React, { useState } from "react";
 import { Alert, Loading } from "../../ui";
-import { everyVisible } from "../../visible";
+import useRead from "../../useRead";
 import "./collect.css";
 
 const rs = (x) => `₹${Math.round(Math.abs(Number(x) || 0)).toLocaleString("en-IN")}`;
@@ -21,24 +20,10 @@ const FILTERS = [
 ];
 
 export default function GreenDays() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+  const { data: got, error } = useRead("/api/admin/trading/greendays", { topics: ["trading"] });
+  const data = got && got.summary ? got : null;
   const [filter, setFilter] = useState("lost");
   const [shown, setShown] = useState(PAGE);
-  const load = useCallback(
-    () =>
-      api("/api/admin/trading/greendays")
-        .then((d) => {
-          if (d && d.summary) setData(d);
-          setError("");
-        })
-        .catch((e) => setError(e.message)),
-    []
-  );
-  useEffect(() => {
-    load();
-    return everyVisible(load, 120000, { topics: ["trading"] });
-  }, [load]);
 
   if (!data) return error ? <Alert>{error}</Alert> : <Loading label="Reading every day on record…" />;
   const s = data.summary;

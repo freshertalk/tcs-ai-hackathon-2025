@@ -15,12 +15,8 @@
   --mo-2: 180ms;
   --mo-3: 240ms;
   --mo-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --mo-spring: var(--mo-ease);
 }
 @supports (transition-timing-function: linear(0, 1)) {
-  :root {
-    --mo-spring: linear(0, 0.22 8%, 0.62 20%, 0.86 31%, 0.97 42%, 1.012 54%, 1.012 68%, 1);
-  }
 }
 
 /* ------------------------------------------------------------------ nothing jumps while a page loads
@@ -112,11 +108,5 @@
 @keyframes fl-show {
   to {
     opacity: 1;
-  }
-}
-@keyframes fl-meet {
-  from {
-    opacity: 0.25;
-    transform: translateY(28px) scale(0.985);
   }
 }

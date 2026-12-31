@@ -237,7 +237,7 @@ function OddsChip({ symbol, onOpen }) {
 
 const SCORE_EVERY_MS = 60000; // the server's one daily reading a minute (market/service.js SCORE_SLOT_MS)
 
-function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct, sub: polledSub, call, odds = null, forecast = null, mis = null, daily = null }) {
+function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct, sub: polledSub, call, odds = null, forecast = null, mis = null, daily = null, plan = null }) {
   // 11 Dec 2026 (the owner: "in both these screens the score should be correct and similar"): the daily reading the Watchlist
   // shows ("▼ Strongly bearish · score -85") is in the head too, in the same words (reading.js). It leads when there is no
   // live call (after the close, before the open), and stands under the live call while the session runs.
@@ -314,6 +314,11 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
       {/* only drawn for the account owner; greyed out while the trading switch is off */}
       {/* on a phone this row is docked above the bottom bar (house.css), so the price, Buy and Sell stay in reach */}
       <div className="sv__trade">
+        {plan && (
+          <button type="button" className={`sv__dockplan ${plan.watch ? "is-watch" : ""}`} onClick={plan.onOpen} aria-label="Open the trade plan">
+            <span>{plan.watch ? "Watch" : "Plan"}: {plan.side}</span> <b>{num(plan.entry, 2)}</b> <span>Stop</span> <b className="is-down">{num(plan.stop, 2)}</b> <span>Target</span> <b className="is-up">{num(plan.target, 2)}</b>
+          </button>
+        )}
         <span className="sv__dock" aria-hidden="true">
           {symbol}
           <b className={`is-${tone(chg)}`}>{inr(px)}</b>
@@ -560,6 +565,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         call={dayCall}
         daily={a && a.enoughData && a.score ? a.score : null}
         mis={morning && morning.squareOff}
+        plan={hasPlan && !core.error && core.data.plan ? { ...core.data.plan, watch: core.data.action === "watch" || core.data.grade === "none", onOpen: () => parts.show("plan") } : null}
         odds={
           <OddsChip
             symbol={symbol}

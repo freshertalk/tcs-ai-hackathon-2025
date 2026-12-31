@@ -9,14 +9,14 @@
 //             their account, their trading switch (off until they turn it on), their limits, their audit trail.
 // The server decides everything (server/accounts.js); this card only shows and asks.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { adminPath } from "./paths";
-import { everyVisible } from "./visible";
 import { useDialog } from "./dialog/DialogProvider";
 import { snack } from "./ux/snack";
+import useRead from "./useRead";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const terminal = (view) => `${adminPath("/stock-report")}${view ? `?view=${view}` : ""}`;
@@ -42,24 +42,11 @@ function Copy({ text }) {
 
 /** The owner: one line per person who can sign in, with the switch. */
 function People({ flash }) {
-  const [d, setD] = useState(null);
-  const [err, setErr] = useState("");
+  const { data: d, error: missed, set: setD } = useRead("/api/admin/accounts", { every: 60000, topics: ["accounts", "system"] });
+  const [own, setErr] = useState("");
+  const err = own || missed;
   const [busy, setBusy] = useState("");
   const ask = useDialog();
-  const load = useCallback(
-    () =>
-      api("/api/admin/accounts")
-        .then((x) => {
-          setD(x);
-          setErr("");
-        })
-        .catch((e) => setErr(e.message)),
-    []
-  );
-  useEffect(() => {
-    load();
-    return everyVisible(load, 60000, { topics: ["accounts", "system"] });
-  }, [load]);
   const set = async (email, allowed) => {
     if (allowed) {
       const yes = await ask({
@@ -125,26 +112,13 @@ function People({ flash }) {
 
 /** A person: their own connection. */
 function Mine({ flash }) {
-  const [d, setD] = useState(null);
-  const [err, setErr] = useState("");
+  const { data: d, error: missed, set: setD } = useRead("/api/admin/accounts/me", { every: 60000, topics: ["accounts", "trading"] });
+  const [own, setErr] = useState("");
+  const err = own || missed;
   const [form, setForm] = useState({ apiKey: "", apiSecret: "" });
   const [busy, setBusy] = useState("");
   const [edit, setEdit] = useState(false);
   const ask = useDialog();
-  const load = useCallback(
-    () =>
-      api("/api/admin/accounts/me")
-        .then((x) => {
-          setD(x);
-          setErr("");
-        })
-        .catch((e) => setErr(e.message)),
-    []
-  );
-  useEffect(() => {
-    load();
-    return everyVisible(load, 60000, { topics: ["accounts", "trading"] });
-  }, [load]);
   const act = async (key, fn) => {
     setBusy(key);
     try {

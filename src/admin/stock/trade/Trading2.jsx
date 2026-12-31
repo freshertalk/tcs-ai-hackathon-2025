@@ -7,10 +7,9 @@
 // as behaviour), what is done differently in plain words, the time of day, the health score part by part, sides, kinds, stocks
 // and setups. Rates per trade and per day are compared, not totals: one era is years long, the other weeks. No AI is asked:
 // nothing here spends credit. It describes what was done; it predicts nothing.
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../../api";
-import { everyVisible } from "../../visible";
+import React, { useState } from "react";
 import { DateField } from "../../DatePicker";
+import useRead from "../../useRead";
 import "./trading2.css";
 
 const SPLIT_KEY = "vpt.journal.t2split";
@@ -194,22 +193,8 @@ export default function Trading2() {
     }
   });
   const [kind, setKind] = useState("");
-  const [state, setState] = useState({ loading: true, data: null, error: "" });
-  const seq = useRef(0); // only the newest request may answer (28 Dec 2026): a slow reply for the last split or kind is dropped
-  const load = useCallback(() => {
-    seq.current += 1;
-    const mine = seq.current;
-    const q = new URLSearchParams({ split, ...(kind ? { kind } : {}) });
-    setState((s) => ({ ...s, loading: true }));
-    api(`/api/admin/trading/journal/eras?${q}`)
-      .then((d) => mine === seq.current && setState({ loading: false, data: d, error: "" }))
-      .catch((e) => mine === seq.current && setState((s) => ({ loading: false, data: s.data, error: (e && e.message) || "Could not be read." })));
-  }, [split, kind]);
-  useEffect(() => {
-    load();
-    // a trade saved or imported anywhere is read at once (the live channel); the clock keeps it current otherwise
-    return everyVisible(load, 120000, { topics: ["trading"] });
-  }, [load]);
+  // a trade saved or imported anywhere is read at once (the live channel); the clock keeps it current otherwise
+  const state = useRead(`/api/admin/trading/journal/eras?${new URLSearchParams({ split, ...(kind ? { kind } : {}) })}`, { every: 120000, topics: ["trading"], hold: true });
   const pickSplit = (v) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v || "")) return;
     setSplit(v);

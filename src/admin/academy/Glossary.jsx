@@ -5,7 +5,7 @@ import React, { useMemo, useState } from "react";
 import Skeleton from "../ux/Skeleton";
 import { BookmarkButton, CheckTag, NoteBox, OfficialCard, WriteButtons, WrittenBy } from "./parts";
 import { TermCard } from "./Reader";
-import useRead from "./useRead";
+import useRead from "../useRead";
 
 export const letterOf = (term) => (/^[a-z]/i.test(term) ? term[0].toUpperCase() : "#");
 

@@ -16,7 +16,7 @@
 //                           and Zerodha is connected; 0 when nothing is open; unknown otherwise
 import React, { useMemo, useState } from "react";
 import { isNum, num } from "../analyzer/format";
-import "./pnl-report.css";
+import "./ledgers.css";
 
 /** Zerodha's short figure: 950, 4.24k, 1.25L, 2.10Cr — with a sign for a profit or loss. */
 export function kite(x, { signed = false } = {}) {

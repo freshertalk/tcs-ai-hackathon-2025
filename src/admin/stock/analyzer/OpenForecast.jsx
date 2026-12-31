@@ -2,11 +2,10 @@
 // before the market opens, final at 9:00) and, beside it, the real opening price once it is known — and the
 // working behind them. The server makes, keeps, scores and learns (server/open-forecast.js); this only shows it.
 
-import React, { useEffect, useState } from "react";
-import { api } from "../../api";
+import React from "react";
 import { inr, isNum, pct, when } from "./format";
-import "./openfc.css";
-import { everyVisible } from "../../visible";
+import useRead from "../../useRead";
+import "./day-cards.css";
 
 const enc = encodeURIComponent;
 const dayLabel = (date) => {
@@ -20,23 +19,7 @@ const SOFT = { chart: "Chart lean", research: "AI research", options: "Option ch
 
 /** The forecast for the stock that is open, re-read every minute (it moves before the open; the real open arrives at 9:16). */
 export function useOpenForecast(symbol, enabled = true) {
-  const [s, setS] = useState({ loading: Boolean(enabled), data: null, error: "" });
-  useEffect(() => {
-    let alive = true;
-    setS({ loading: Boolean(enabled), data: null, error: "" });
-    if (!enabled || !symbol) return undefined;
-    const read = () =>
-      api(`/api/admin/market/open-forecast/${enc(symbol)}`)
-        .then((d) => alive && setS({ loading: false, data: d, error: "" }))
-        .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
-    read();
-    const id = everyVisible(read, 60000, { topics: ["open"] });
-    return () => {
-      alive = false;
-      id();
-    };
-  }, [symbol, enabled]);
-  return s;
+  return useRead(enabled && symbol ? `/api/admin/market/open-forecast/${enc(symbol)}` : "", { every: 60000, topics: ["open"] });
 }
 
 /** How the forecast did, in a few words. */

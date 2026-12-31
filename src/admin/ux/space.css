@@ -24,14 +24,12 @@
 
 .adm {
   --sx-sec: 20px; /* above and under a section of a long page */
-  --sx-gap: 12px; /* between cards that sit together */
-  --sx-pad: 14px 16px; /* inside a card */
+  --sx-gap: 12px; /* between cards that sit together */ /* inside a card */
 }
 @media (max-width: 760px) {
   .adm {
     --sx-sec: 14px;
     --sx-gap: 10px;
-    --sx-pad: 12px;
   }
 }
 

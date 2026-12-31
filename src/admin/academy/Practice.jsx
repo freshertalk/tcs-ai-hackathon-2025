@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import Skeleton from "../ux/Skeleton";
 import { Reveal, SelfMark } from "./parts";
 import { ScenarioReading } from "./Reader";
-import useRead from "./useRead";
+import useRead from "../useRead";
 
 /** The same shuffle for the same seed, so a live refresh does not jump to another question. */
 export function order(n, seed) {

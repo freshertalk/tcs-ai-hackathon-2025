@@ -722,8 +722,9 @@
     white-space: normal;
   }
 }
-/* the Desk on a phone: the stock, its price, Buy and Sell docked above the bottom bar */
-.sv__dock {
+/* the Desk on a phone: the stock, its price, Buy and Sell docked above the bottom bar, the plan's three prices over them */
+.sv__dock,
+.sv__dockplan {
   display: none;
 }
 @media (max-width: 760px) {
@@ -773,7 +774,57 @@
     min-height: 42px;
   }
   .adm.adm .tm.tm--bnav:has(.sv__trade .tr-bs) {
-    padding-bottom: calc(var(--tm-bnav, 54px) + 62px);
+    padding-bottom: calc(var(--tm-bnav, 54px) + 100px);
+  }
+  .adm.adm .tm.tm--bnav .an.dk4 .sv__trade:has(.tr-bs):has(.sv__dockplan) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-top: 0;
+  }
+  .adm.adm .tm.tm--bnav .an.dk4 .sv__trade:has(.tr-bs) .sv__dockplan {
+    display: flex;
+    flex: 1 0 100%;
+    gap: 0 5px;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font-size: var(--t-small);
+    white-space: nowrap;
+  }
+  .adm.adm .tm.tm--bnav .an.dk4 .sv__dockplan b {
+    margin-right: auto;
+    color: var(--ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .adm.adm .tm.tm--bnav .an.dk4 .sv__dockplan b.is-down {
+    color: var(--down);
+  }
+  .adm.adm .tm.tm--bnav .an.dk4 .sv__dockplan b.is-up {
+    margin-right: 0;
+    color: var(--up);
+  }
+}
+/* a finger (31 Dec 2026): a small control keeps its compact look and answers in 44 pixels around it, the size phones ask for */
+@media (max-width: 760px) and (pointer: coarse) {
+  .adm.adm :is(.tm-cmd, .tm-icon, .tm-pill--btn, .acm__btn, .adm-btn--sm, .wb-pick__btn, .wb-new, .wb-own button, .wb-seg button, .wb-grip, .wb-stock a, .wb-desk, .wb-rm, .tr-bs button, .nw-chip, .nw-sym, .pj button, .ck-launch a, .fs-box__head a, .ipl-sym, .nm-link, .dg-link, .bya__more, .sv__odds, .mo-sky__fold, .adm-foot__tips):not(:disabled) {
+    position: relative;
+  }
+  .adm.adm :is(.tm-cmd, .tm-icon, .tm-pill--btn, .acm__btn, .adm-btn--sm, .wb-pick__btn, .wb-new, .wb-own button, .wb-seg button, .wb-grip, .wb-stock a, .wb-desk, .wb-rm, .tr-bs button, .nw-chip, .nw-sym, .pj button, .ck-launch a, .fs-box__head a, .ipl-sym, .nm-link, .dg-link, .bya__more, .sv__odds, .mo-sky__fold, .adm-foot__tips):not(:disabled)::after {
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
+    content: "";
+  }
+  .adm.adm .wb-grip {
+    z-index: 1;
+  }
+  .adm.adm :is(.wb-filters, .nw-filter, .wb-seg) > *,
+  .adm.adm .wb-sort select,
+  .adm.adm summary {
+    min-height: 44px;
   }
 }
 /* a page's one paragraph uses the page's width, up to a comfortable line */

@@ -11,6 +11,7 @@ import { inr, isNum, num } from "./format";
 import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./horizon.css";
 import { usePartGate } from "../../ux/partGate";
+import useRead from "../../useRead";
 
 /** The forecaster's targets, in words (the decision trees' line). */
 const TREE_NAME = { r1: "5 min", r2: "10 min", r3: "15 min", r4: "20 min", r6: "30 min", u3: "15-min high", u4: "20-min high", u6: "30-min high", d3: "15-min low", d4: "20-min low", d6: "30-min low" };
@@ -628,21 +629,12 @@ export function HorizonBoard() {
   const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin");
-  const [s, setS] = useState({ loading: true, data: null, error: "" });
+  const s = useRead("/api/admin/market/horizon", { every: 20000, topics: ["horizon"], gate });
   const [msg, setMsg] = useState("");
-  const read = () =>
-    api("/api/admin/market/horizon")
-      .then((d) => setS({ loading: false, data: d, error: "" }))
-      .catch((e) => setS((p) => ({ loading: false, data: p.data, error: e.message })));
-  useEffect(() => {
-    read();
-    const stop = everyVisible(read, 20000, { topics: ["horizon"], gate });
-    return () => stop && stop();
-  }, [gate]);
   const run = async (path) => {
     setMsg("");
     try {
-      setS({ loading: false, data: await api(path, { method: "POST" }), error: "" });
+      s.set(await api(path, { method: "POST" }));
     } catch (e) {
       setMsg(e.message);
     }
@@ -652,7 +644,7 @@ export function HorizonBoard() {
     setMsg("");
     try {
       await api("/api/admin/market/nowcast/learn", { method: "POST" });
-      read();
+      s.reload();
     } catch (e) {
       setMsg(e.message);
     }

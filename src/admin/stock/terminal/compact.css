@@ -464,9 +464,6 @@
   .tm-page > .jr > .jr-tripcard {
     grid-column: 1;
   }
-  .tm-page > .jr > .jr-rev {
-    grid-column: 1;
-  }
   .tm-page > .jr .jr-tiles {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
@@ -578,9 +575,6 @@
   /* the switch and Exit all side by side, then the words */
   .tm .tr-switchbar__main {
     gap: 6px;
-  }
-  .tm .tr-switchbar__actions {
-    margin-left: auto;
   }
   .tm .rg__head {
     flex-wrap: nowrap;
@@ -966,9 +960,6 @@
 }
 
 /* two notes at once on a phone (an order update and a price alert) stack instead of covering each other */
-.adm:has(.tm--bnav) .tm-alert-note {
-  bottom: calc(var(--tm-bnav, 54px) + 132px);
-}
 
 /* the connection line's buttons never wrap out of sight */
 

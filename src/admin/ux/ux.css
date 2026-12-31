@@ -8,30 +8,14 @@
 
 /* ------------------------------------------------------------------ 1. scales */
 .adm {
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --sp-8: 32px;
-  --ux-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ux-ease-io: cubic-bezier(0.4, 0, 0.2, 1);
   --ux-d1: 120ms;
   --ux-d2: 200ms;
-  --ux-d3: 320ms;
   --ux-ring: var(--accent);
   --ux-head: 64px; /* room under the sticky headers, for jumps to a section */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
-}
-.adm[data-density="compact"] {
-  --sp-4: 12px;
-  --sp-5: 16px;
-  --sp-6: 18px;
-  --sp-8: 24px;
 }
 html:has(.adm) {
   scroll-padding-top: var(--ux-head, 64px);

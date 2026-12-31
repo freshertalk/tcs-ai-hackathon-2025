@@ -6,7 +6,7 @@ import { api } from "../api";
 import { snack } from "../ux/snack";
 import Skeleton from "../ux/Skeleton";
 import { Prose, day } from "./parts";
-import useRead from "./useRead";
+import useRead from "../useRead";
 
 const KIND = { mcq: "Test question", q: "Knowledge check", case: "Practical scenario", scen: "Scenario", term: "Term" };
 

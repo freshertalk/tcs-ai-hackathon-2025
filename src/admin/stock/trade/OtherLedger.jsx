@@ -10,7 +10,7 @@ import { useDialog } from "../../dialog/DialogProvider";
 import { DateField } from "../../DatePicker";
 import { uploadConsoleFile } from "./consoleUpload";
 import { isNum, num } from "../analyzer/format";
-import "./other-ledger.css";
+import "./ledgers.css";
 
 const IST = 5.5 * 3600 * 1000;
 const today = () => new Date(Date.now() + IST).toISOString().slice(0, 10);

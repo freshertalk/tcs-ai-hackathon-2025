@@ -955,9 +955,6 @@
   font: inherit;
   cursor: pointer;
 }
-.tm-alert-note {
-  bottom: 84px;
-}
 /* a crowded bar keeps the shortcut and drops the words; a narrow one keeps only the icon */
 @media (max-width: 1760px) {
   .tm-cmd {

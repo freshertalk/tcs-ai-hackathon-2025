@@ -10,7 +10,7 @@ import IntradayPlan, { KIND, sessionOf } from "../analyzer/IntradayPlan";
 import { ForecastChip, useForecast } from "../analyzer/GlobalMarkets";
 import { inr, num, pct } from "../analyzer/format";
 import { formatDate } from "../holidays";
-import "../analyzer/intraplan.css";
+import "../analyzer/day-cards.css";
 
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 const MAX = 20;

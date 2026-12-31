@@ -12,7 +12,7 @@ import { useDialog } from "../../dialog/DialogProvider";
 import { isNum, num } from "../analyzer/format";
 import { CONSOLE_FILE, uploadConsoleFile } from "./consoleUpload";
 import { importSaid } from "./OtherLedger";
-import "./console-match.css";
+import "./ledgers.css";
 
 const sMoney = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
 const plain = (x) => (isNum(x) ? `₹${num(x)}` : "—");

@@ -2,12 +2,11 @@
 // the grades — by grade, set-up, side, time of day and the AI's word. All of it is arithmetic on 1-minute bars after
 // charges (server/tradecore.js); nothing here asks an AI. It is the Debrief's answer to "did the plans pay?", in R
 // (1 R = the money the plan put at risk).
-import React, { useEffect, useState } from "react";
-import { api, peek } from "../../api";
-import { everyVisible } from "../../visible";
+import React from "react";
 import { usePartGate } from "../../ux/partGate";
 import { Alert, Loading } from "../../ui";
 import { inr, isNum } from "./format";
+import useRead from "../../useRead";
 
 const URL = "/api/admin/market/core?days=30";
 const IST = { timeZone: "Asia/Kolkata" };
@@ -160,23 +159,7 @@ export function OwnTrades({ own }) {
 
 export default function PlanRecord({ onOpen = null }) {
   const gate = usePartGate(); // behind a hidden tab it stops asking
-  const [s, setS] = useState(() => {
-    const seen = peek(URL, 60000);
-    return { loading: !seen, data: seen || null, error: "" };
-  });
-  useEffect(() => {
-    let alive = true;
-    const read = () =>
-      api(URL)
-        .then((d) => alive && setS({ loading: false, data: d, error: "" }))
-        .catch((e) => alive && setS((p) => ({ ...p, loading: false, error: e.message })));
-    read();
-    const stop = everyVisible(read, 60000, { topics: ["core"], gate });
-    return () => {
-      alive = false;
-      if (stop) stop();
-    };
-  }, [gate]);
+  const s = useRead(URL, { every: 60000, topics: ["core"], seen: 60000, gate });
 
   const d = s.data;
   if (s.loading && !d) return <Loading label="Reading the trade plans…" />;

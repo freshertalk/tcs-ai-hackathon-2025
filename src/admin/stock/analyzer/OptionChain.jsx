@@ -9,7 +9,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../../api";
 import { formatDate } from "../holidays";
 import { inr, isNum, num, pct } from "./format";
-import "./optionchain.css";
+import "./day-cards.css";
 import { everyVisible } from "../../visible";
 import City3D from "../../motion/City3D";
 

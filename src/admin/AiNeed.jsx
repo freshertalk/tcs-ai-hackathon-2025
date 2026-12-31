@@ -2,11 +2,11 @@
 // the owner's optional limit (none unless they set one) and the meter — every request of today with what it was for and an
 // estimated cost. The rules themselves live on the server (server/ai/need.js); this shows them and changes the settings.
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { Alert } from "./ui";
-import { everyVisible } from "./visible";
+import useRead from "./useRead";
 
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).toUpperCase() : "");
 const tok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0));
@@ -24,18 +24,11 @@ function costOf(i) {
 export default function AiNeed() {
   const { user } = useAuth();
   const owner = Boolean(user && user.role === "superadmin");
-  const [d, setD] = useState(null);
+  const { data: d, error: missed, set: setD } = useRead("/api/admin/ai/need", { every: 30000, topics: ["ai"] });
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [own, setErr] = useState("");
+  const err = own || missed;
   const [all, setAll] = useState(false);
-  const load = () =>
-    api("/api/admin/ai/need")
-      .then(setD)
-      .catch((e) => setErr(e.message));
-  useEffect(() => {
-    load();
-    return everyVisible(load, 30000, { topics: ["ai"] });
-  }, []);
   const send = async (path, method, body) => {
     setBusy(true);
     setErr("");

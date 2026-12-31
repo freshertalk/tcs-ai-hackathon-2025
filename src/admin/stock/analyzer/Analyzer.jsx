@@ -25,7 +25,6 @@ import { useTabTitle } from "./useTabTitle";
 import { clock } from "./format";
 import "./analyzer.css";
 import "./desk.css";
-import "./desk2.css";
 import "./desk3.css";
 import "./desk4.css"; // the Kite desk (27 Nov 2026): loaded last, it settles the layout
 import { everyVisible } from "../../visible";

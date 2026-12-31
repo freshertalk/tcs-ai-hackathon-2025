@@ -3,10 +3,10 @@
 // then one paid request when the owner's switch says so. This panel shows both answers; the owner can change the switch or run
 // it again (a press: paid credit is used then). The desk's own lists never depend on it.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { everyVisible } from "../visible";
+import useRead from "../useRead";
 import "../stock/review/review.css";
 
 const URL = "/api/admin/morning-ai";
@@ -70,21 +70,10 @@ export default function MorningAiPanel({ onOpen }) {
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin"); // may run it again
   const mayset = Boolean(user && user.owner); // the switch is the site owner's alone (the server refuses other superadmins)
-  const [d, setD] = useState(null);
+  const { data: d, reload: load, set: setD } = useRead(URL, { topics: ["review"] });
   const [tab, setTab] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const load = useCallback(
-    () =>
-      api(URL)
-        .then(setD)
-        .catch(() => {}),
-    []
-  );
-  useEffect(() => {
-    load();
-    return everyVisible(load, 120000, { topics: ["review"] });
-  }, [load]);
   useEffect(() => {
     if (!d || !d.running) return undefined;
     const id = setInterval(load, 8000);

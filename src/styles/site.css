@@ -26,16 +26,12 @@
   --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* the display face each theme uses — overridden per theme */
-  --f-display: var(--f-tech);
 
   /* motion */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* layout */
-  --gutter: clamp(20px, 5.2vw, 92px);
   --maxw: 1440px;
-  --nav-h: 78px;
   --r: 18px;
   --r-lg: 26px;
 
@@ -52,15 +48,13 @@
   --accent: #7a1f2b; /* ruby maroon: 8:1 or better as text */
   --accent-2: #96460f; /* copper: 5.3:1 or better as text */
   --accent-soft: #f3e3d3;
-  --on-accent: #fff8ee;
-  --gold: #c8962e; /* a line of gold: rules, rings and marks, never small text on a light surface */
+  --on-accent: #fff8ee; /* a line of gold: rules, rings and marks, never small text on a light surface */
   --shadow: 0 30px 70px -44px rgba(70, 38, 16, 0.5);
   --shadow-lg: 0 50px 110px -56px rgba(70, 38, 16, 0.55);
 }
 
 /* ------------------------------------------------------------ theme: tech */
 [data-theme="tech"] {
-  --f-display: var(--f-tech);
   --paper: #f8f4ec;
   --paper-2: #fffdf9;
   --surface: #fffdf9;
@@ -74,14 +68,12 @@
   --accent-2: #96460f; /* copper */
   --accent-soft: #f3e3d3;
   --on-accent: #fff8ee;
-  --gold: #c8962e;
   --shadow: 0 30px 70px -44px rgba(70, 38, 16, 0.42);
   --shadow-lg: 0 50px 110px -56px rgba(70, 38, 16, 0.5);
 }
 
 /* ----------------------------------------------------------- theme: write */
 [data-theme="write"] {
-  --f-display: var(--f-serif);
   --paper: #f3e7d2; /* deeper sandalwood, so the writer's band still reads as its own room */
   --paper-2: #fbf3e4;
   --surface: #fbf3e4;
@@ -95,7 +87,6 @@
   --accent-2: #7a1f2b; /* ruby maroon */
   --accent-soft: #ecd6b6;
   --on-accent: #fff8ee;
-  --gold: #b8862a;
   --shadow: 0 30px 70px -44px rgba(63, 40, 25, 0.42);
   --shadow-lg: 0 50px 110px -56px rgba(63, 40, 25, 0.5);
 }
@@ -219,7 +210,6 @@ ul {
 
 .section {
   position: relative;
-  padding-block: clamp(70px, 11vw, 170px);
 }
 section[id] {
   scroll-margin-top: calc(var(--nav-h) + 14px);
@@ -246,16 +236,6 @@ section[id] {
 }
 
 /* ---------------------------------------------- motion primitives (CSS) */
-.reveal-mask {
-  display: block;
-  /* Devanagari matras sit well above the line box and Latin descenders fall
-     below it, so overflow:hidden was shaving the tops off ि ी ो and the
-     tails off g/y. Pad the mask, then pull the padding back out of the
-     layout with a matching negative margin so nothing moves. */
-  padding-block: 0.16em 0.18em;
-  margin-block: -0.16em -0.18em;
-  overflow: hidden;
-}
 .reveal-line {
   display: block;
 }
@@ -284,11 +264,6 @@ h2,
 h3,
 h4 {
   overflow-wrap: break-word;
-}
-.word-wrap {
-  display: inline-block;
-  overflow: hidden;
-  vertical-align: bottom;
 }
 .word {
   display: inline-block;
@@ -326,13 +301,6 @@ h4 {
 }
 .btn:hover::before {
   transform: translateY(0);
-}
-.btn__ico {
-  transition: transform 0.5s var(--ease);
-  flex: none;
-}
-.btn:hover .btn__ico {
-  transform: translate(4px, -4px);
 }
 
 /* ------------------------------------------------------------ preloader */
@@ -420,15 +388,12 @@ h4 {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
 }
 .chip {
   display: inline-flex;
   align-items: center;
-  padding: 7px 14px;
   border: 1px solid var(--line-2);
   border-radius: 99px;
-  font-size: 0.79rem;
   color: var(--ink-2);
   background: var(--paper);
   transition: color 0.35s var(--ease), border-color 0.35s var(--ease),
@@ -460,7 +425,6 @@ h4 {
 
 .foot {
   border-top: 1px solid var(--line);
-  padding-block: 28px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -535,10 +499,6 @@ h4 {
 }
 
 /* ---- motion the browser runs by itself (28 Dec 2026): the ticker, the steam, the diagram; and what follows the scroll */
-.magnetic {
-  display: inline-flex;
-  transition: translate 0.35s var(--ease);
-}
 [data-away] * {
   animation-play-state: paused !important;
 }
@@ -551,43 +511,12 @@ h4 {
       animation: progress linear both;
       animation-timeline: scroll(root);
     }
-    .parallax {
-      animation: parallax linear both;
-      animation-timeline: view();
-    }
-  }
-}
-
-@keyframes steam {
-  from {
-    stroke-dashoffset: 1;
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  50% {
-    stroke-dashoffset: 0;
-    opacity: 0.85;
-    transform: translateY(-8px);
-  }
-  to {
-    stroke-dashoffset: 0;
-    opacity: 0;
-    transform: translateY(-16px);
   }
 }
 
 @keyframes progress {
   to {
     transform: none;
-  }
-}
-
-@keyframes parallax {
-  from {
-    transform: translateY(var(--far));
-  }
-  to {
-    transform: translateY(calc(-1 * var(--far)));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -603,10 +532,8 @@ h4 {
 
 /* about: by day / by night */
 .halves {
-  margin-top: clamp(22px, 2.6vw, 34px);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
 }
 @media (max-width: 560px) {
   .halves {
@@ -617,7 +544,6 @@ h4 {
 /* the path — a ruled timeline, one stop per row */
 .path {
   position: relative;
-  border-top: 1px solid var(--line-2);
 }
 
 /* the writer — a warm band inside the cool page */

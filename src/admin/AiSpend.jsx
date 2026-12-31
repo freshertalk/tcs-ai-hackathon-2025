@@ -3,28 +3,21 @@
 // One exception the owner asked for has its own block: the AI read of a stock that was just opened on the Desk, when its readings
 // are undecided (server/evidence.js) — with its switch, its daily limit and its record.
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { Alert } from "./ui";
-import { everyVisible } from "./visible";
+import useRead from "./useRead";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function AiSpend() {
   const { user } = useAuth();
   const owner = Boolean(user && user.role === "superadmin");
-  const [d, setD] = useState(null);
+  const { data: d, error: missed, reload: load, set: setD } = useRead("/api/admin/ai/spend", { every: 30000, topics: ["ai"] });
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const load = () =>
-    api("/api/admin/ai/spend")
-      .then(setD)
-      .catch((e) => setErr(e.message));
-  useEffect(() => {
-    load();
-    return everyVisible(load, 30000, { topics: ["ai"] });
-  }, []);
+  const [own, setErr] = useState("");
+  const err = own || missed;
   const set = async (auto) => {
     setBusy(true);
     setErr("");

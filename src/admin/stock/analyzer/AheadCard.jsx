@@ -16,6 +16,7 @@ import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./horizon.css";
 import "./ahead.css";
 import { usePartGate } from "../../ux/partGate";
+import useRead from "../../useRead";
 
 const enc = encodeURIComponent;
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
@@ -374,21 +375,12 @@ export function AheadBoard() {
   const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin");
-  const [s, setS] = useState({ loading: true, data: null, error: "" });
+  const s = useRead("/api/admin/market/ahead", { every: 20000, topics: ["ahead"], gate });
   const [msg, setMsg] = useState("");
-  const read = () =>
-    api("/api/admin/market/ahead")
-      .then((d) => setS({ loading: false, data: d, error: "" }))
-      .catch((e) => setS((p) => ({ loading: false, data: p.data, error: e.message })));
-  useEffect(() => {
-    read();
-    const stop = everyVisible(read, 20000, { topics: ["ahead"], gate });
-    return () => stop && stop();
-  }, [gate]);
   const run = async (path) => {
     setMsg("");
     try {
-      setS({ loading: false, data: await api(path, { method: "POST" }), error: "" });
+      s.set(await api(path, { method: "POST" }));
     } catch (e) {
       setMsg(e.message);
     }

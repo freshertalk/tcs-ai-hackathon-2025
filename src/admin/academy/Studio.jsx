@@ -6,7 +6,7 @@ import Skeleton from "../ux/Skeleton";
 import { adminPath } from "../paths";
 import { isWriting, useWriter } from "./parts";
 import { Meter } from "./Course";
-import useRead from "./useRead";
+import useRead from "../useRead";
 
 const STATUS = { idle: "Not started", running: "Writing", waiting: "Waiting for the free models", paused: "Paused", done: "Finished", stopped: "Stopped" };
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "Asia/Kolkata" }) : "");

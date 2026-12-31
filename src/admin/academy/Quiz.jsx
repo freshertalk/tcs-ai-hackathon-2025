@@ -6,7 +6,7 @@ import { api } from "../api";
 import { snack } from "../ux/snack";
 import Skeleton from "../ux/Skeleton";
 import { Prose, Reveal, SelfMark, WriteButtons, WrittenBy, day } from "./parts";
-import useRead from "./useRead";
+import useRead from "../useRead";
 
 export default function Quiz({ moduleId, nav }) {
   const { data: d, error, reload } = useRead(`/api/admin/academy/quiz/${moduleId}`);

@@ -8,7 +8,7 @@ import { snack } from "../ux/snack";
 import Skeleton from "../ux/Skeleton";
 import Figures from "./figures";
 import { BookmarkButton, Bullets, CheckTag, DataTable, NoteBox, OfficialCard, Prose, Reveal, SelfMark, WriteButtons, WrittenBy, day, useWriter, isWriting } from "./parts";
-import useRead from "./useRead";
+import useRead from "../useRead";
 import { glide } from "../motion/flow";
 
 export function TermCard({ card, onTerm }) {
