@@ -124,7 +124,7 @@ class Coach {
         atr: v.movement ? v.movement.atr : null,
         swing: { stance: v.stance, score: v.composite },
         longTerm: v.longTerm && v.longTerm.available ? { stance: v.longTerm.stance, checks: `${v.longTerm.met}/${v.longTerm.total}` } : null,
-        intraday: d.available ? { call: d.headline, state: d.state, score: d.score, plan: d.plan, triggers: d.triggers, earlyWarnings: (d.early || []).map((e) => e.text), oneMinute: d.fast ? d.fast.summary : null, session: d.session ? d.session.label : null } : { available: false, reason: d.reason || "" },
+        intraday: d.available ? { call: d.headline, state: d.state, score: d.score, plan: d.plan, triggers: d.triggers && d.triggers.shut ? null : d.triggers, earlyWarnings: (d.early || []).map((e) => e.text), oneMinute: d.fast ? d.fast.summary : null, session: d.session ? d.session.label : null } : { available: false, reason: d.reason || "" },
         // every level, top to bottom (pivots, supports, resistances, day high/low, circuits)
         levels: Array.isArray(v.ladder) ? v.ladder.slice(0, 24).map((x) => ({ label: x.label, price: x.price, awayPct: x.awayPct })) : null,
         circuit: v.circuit || null,

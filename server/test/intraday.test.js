@@ -156,6 +156,16 @@ test("a flat, directionless tape → Wait, with both triggers and no plan", () =
   assert.ok(Math.abs(c.score) < 35);
 });
 
+test("31 Dec 2026: with too little of the day left no trigger is offered, by the same rule as every plan", () => {
+  const prices = Array.from({ length: 51 }, (_, i) => 100 + (i % 2 ? 0.1 : -0.1));
+  const c = call(tape(prices), 100, "13:31");
+  assert.equal(c.state, "no-trade", c.headline);
+  assert.ok(c.triggers.shut, "the levels are kept for the chart, marked as no entry");
+  const early = call(tape(prices.slice(0, 12)), 100, "10:15");
+  assert.equal(early.state, "wait");
+  assert.equal(early.triggers.shut || null, null);
+});
+
 test("a gap up that is being sold: short bias, but no short until the opening-range low breaks", () => {
   // the shape of the user's screenshot: +6% gap, opens near the high, fades toward the low
   const prices = [464, 460, 455, ...ramp(456, -0.12, 17)];

@@ -629,7 +629,7 @@ class MorningTen {
     // 8 Dec 2026: the same ranking cut to each stock group (NIFTY 50, NIFTY 200, NIFTY IT …), prepared now so that choosing a
     // group on the page needs no work during market hours
     try {
-      const g = await this._groupLists(open, bySym, picks, { bench, market, evs, session, leanProven: Boolean(m.model.d && m.model.d.leads) });
+      const g = await this._groupLists(open, bySym, rec.picks, { bench, market, evs, session, leanProven: Boolean(m.model.d && m.model.d.leads) });
       if (g) {
         rec.groups = g.groups;
         rec.details = g.details;

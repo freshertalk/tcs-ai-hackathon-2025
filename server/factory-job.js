@@ -16,14 +16,17 @@ const A = require("./market/asof");
 const DR = require("./market/dayrank");
 const { levelled, oddDates } = require("./robot/rescale");
 
-async function work({ entries = [], search = false, flips, ex, who = null, rank = null }, { open, now = Date.now(), step = null }) {
+async function work({ entries = [], search = false, flips, ex, who = null, rank = null, to = "" }, { open, now = Date.now(), step = null }) {
   const { costOf } = require("./setuplab");
   const h = await open({ deep: true });
   if (!h.rows.size) return { empty: true };
   const slipPct = h.slip && Number(h.slip.slipPct) > 0 ? Number(h.slip.slipPct) : undefined;
   const pause = () => new Promise((r) => setImmediate(r));
   const view = who ? A.asOf(who) : null; // which stocks count on which day
-  const world = await W.worldOf({ symbols: [...h.rows.keys()].sort(), bars: (s) => h.unpack(h.rows.get(s)), cost: costOf, slipPct, pause, step, tail: true, member: view && view.member });
+  // 31 Dec 2026: not past the session nine stocks in ten hold: a session half downloaded was scored on the stocks that had it, and kept
+  const end = to ? Date.parse(`${to}T23:59:59+05:30`) : Infinity;
+  const barsOf = (s) => h.unpack(h.rows.get(s)).filter((b) => b.t <= end);
+  const world = await W.worldOf({ symbols: [...h.rows.keys()].sort(), bars: barsOf, cost: costOf, slipPct, pause, step, tail: true, member: view && view.member });
   const fresh = {};
   for (const e of entries) fresh[e.id] = await W.forwardOf(world, e.c, e.since);
   // the overnight pair (market/nightpair.js): every session replayed, and what tomorrow's 9:20 needs
@@ -31,7 +34,7 @@ async function work({ entries = [], search = false, flips, ex, who = null, rank 
   const ranked = rank ? { rows: [], tail: {} } : null;
   const odd = []; // sessions left out because their stored bars are broken (robot/rescale.js)
   for (const s of h.rows.keys()) {
-    const bars = h.unpack(h.rows.get(s));
+    const bars = barsOf(s);
     for (const date of oddDates(bars)) odd.push({ symbol: s, date });
     const days = W.daysOf(levelled(bars));
     rows[s] = NP.rowsOf(days, costOf);
@@ -44,7 +47,7 @@ async function work({ entries = [], search = false, flips, ex, who = null, rank 
     await pause();
   }
   const newest = world.dates[world.dates.length - 1] || null;
-  const pair = { days: NP.replay(rows, ex), tail: NP.tailOf(rows, newest) };
+  const pair = { days: NP.replay(rows, ex), tail: NP.tailOf(rows, newest), spreads: NP.spreadsOf(rows).slice(-NP.RULE.usual).map((x) => x.s) };
   if (ranked) ranked.done = await rankWork(rank, ranked.rows, newest, { pause, step });
   const rec = search ? await W.measureWide({ world, cost: costOf, flips, now, where: "this server", pause, step }) : null;
   const peopled = A.said(view, world.dates);

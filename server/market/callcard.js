@@ -74,14 +74,20 @@ const side = (pUp) => (pUp >= 0.55 ? "up" : pUp <= 0.45 ? "down" : null);
 const word = (t) => (t > 0 ? "up" : t < 0 ? "down" : "mixed");
 
 /** Today (intraday): the latest edge set-up of this session, or the state of the market with no set-up. */
-function intraday(raw, bench) {
+function intraday(raw, bench, now = 0) {
   const X = TE.readings(raw); // once: a year of 5-minute bars was read twice for one card
   const snap = TE.snapshot(null, { X });
   if (!snap) return null;
   const bars = X.b; // the signals' indices are into the cleaned, sorted bars
   const today = istDate(bars[bars.length - 1].t);
   const sigs = TE.signals(null, { X }).filter((s) => istDate(bars[s.i].t) === today);
-  const last = sigs[sigs.length - 1] || null;
+  // 31 Dec 2026: a set-up on a bar still forming can come and go within its five minutes: it counts once the bar has closed
+  const end = bars.length - 1;
+  if (now && bars[end].t + 300000 > now) while (sigs.length && sigs[sigs.length - 1].i === end) sigs.pop();
+  let last = sigs[sigs.length - 1] || null;
+  // taken at the next bar's open, or, when it fired on the newest bar, at that bar's close: its own open lies before the break
+  const entry = last ? (last.i < end ? bars[last.i + 1].o : bars[last.i].c) : null;
+  if (last && (entry - last.stop) * (last.side === "long" ? 1 : -1) <= 0) last = null; // already through its stop: no set-up any more
   const atr = snap.atr || 0;
   const minsLeft = Math.max(0, exitMinFor(today) - istMin(bars[bars.length - 1].t));
   const spread = atr * Math.sqrt(Math.max(1, minsLeft / 5)) * 0.8; // 5-minute ATR ≈ 1.25 σ, so σ ≈ 0.8 ATR per bar
@@ -97,7 +103,6 @@ function intraday(raw, bench) {
   if (!last || bars.length - 1 - last.i > 12) {
     return { ...base, direction: snap.confluence ? (snap.confluence > 0 ? "up" : "down") : null, probability: null, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No set-up.", setup: null, reasons: [last ? "No set-up in the last hour." : "No set-up today yet: the layer waits for one rather than guessing.", ...reasons], ...benchSays(bench, "edge:all"), probabilityNote: "No probability: nothing measured supports one without a set-up." };
   }
-  const entry = bars[Math.min(bars.length - 1, last.i + 1)].o;
   const risk = Math.abs(entry - last.stop) || atr;
   const dir = last.side === "long" ? 1 : -1;
   const said = benchSays(bench, `edge:${last.id}`);
@@ -222,7 +227,7 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now(), wi
   } catch (_) {
     tf = null;
   }
-  const horizons = [intraday(ok, bench), ...daily(ok, bench, tf, wider)].filter(Boolean);
+  const horizons = [intraday(ok, bench, now), ...daily(ok, bench, tf, wider)].filter(Boolean);
   let trend = null;
   try {
     trend = trendBlock(tf, bench, Boolean(days && days.length));

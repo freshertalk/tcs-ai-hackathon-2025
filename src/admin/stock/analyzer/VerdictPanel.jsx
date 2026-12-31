@@ -141,8 +141,8 @@ function LiveCall({ d, onSize, fallback }) {
         </dl>
       ) : (
         <dl className="vd-live__plan">
-          <Row k="Long only above">{inr(d.triggers.long)}</Row>
-          <Row k="Short only below">{inr(d.triggers.short)}</Row>
+          {!d.triggers.shut && <Row k="Long only above">{inr(d.triggers.long)}</Row>}
+          {!d.triggers.shut && <Row k="Short only below">{inr(d.triggers.short)}</Row>}
           <Row k="VWAP">{inr(d.movement.vwap)}</Row>
         </dl>
       )}

@@ -760,8 +760,8 @@ function createApp(opts = {}) {
     whatsappRef.receive(body).catch((err) => console.warn(`[whatsapp] ${logSafe(err && err.message)}`));
   });
 
-  // the review of several loan documents, and a loan's details, are longer than an ordinary request
-  app.use(["/api/admin/loans/documents/apply-all", /^\/api\/admin\/loans\/[^/]+\/details$/], express.json({ limit: "96kb" }));
+  // the review of several loan documents, a loan's details and the trading-skills file (it could not be saved, 31 Dec 2026) are longer than an ordinary request
+  app.use(["/api/admin/loans/documents/apply-all", "/api/admin/ai/skills", /^\/api\/admin\/loans\/[^/]+\/details$/], express.json({ limit: "96kb" }));
 
   app.use(express.json({ limit: "10kb" }));
 
@@ -1868,9 +1868,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     if (filings && filings.meetings().some((m) => m.symbol === symbol && m.date === today && m.results)) return "results";
     return isMonthlyExpiry(today) ? "expiry" : "";
   };
+  // the forecaster's evening lesson asks for the index's own bars of the day before it starts (31 Dec 2026)
+  const indexUpToDate = async () => {
+    if (!indices.five || typeof indices.behind5 !== "function" || downloadHold((opts.now || Date.now)())) return;
+    for (let i = 0; i < 60 && indices.five.running(); i += 1) await new Promise((r) => setTimeout(r, 2000));
+    if (indices.behind5()) await indices.five.sync({ trigger: "the forecaster" });
+  };
   const horizon =
     opts.horizon ||
-    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, index: { bars: () => indices.bars5("NIFTY"), sessions: () => ((indices.five && indices.five.entry("NIFTY 50")) || {}).sessions || 0 }, isTradingDay: (d) => nseCalendar.isTradingDay(d), kindOf: (symbol) => dayKind(symbol), now: opts.now, log: opts.log || console });
+    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, index: { bars: () => indices.bars5("NIFTY"), sync: indexUpToDate, sessions: () => ((indices.five && indices.five.entry("NIFTY 50")) || {}).sessions || 0 }, isTradingDay: (d) => nseCalendar.isTradingDay(d), kindOf: (symbol) => dayKind(symbol), now: opts.now, log: opts.log || console });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) horizon.start();
   const hWrap = (fn) => async (req, res) => {
     try {
@@ -3268,6 +3274,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const downloadsBusy = (which) => () => {
     const b = [];
     try {
+      // 31 Dec 2026: between 3:35 PM, when a session counts as over, and the download of its bars, the bench and Stocks of the Day learned
+      // up to the day BEFORE, counted as that day's, and were not run again: every evening, a session behind
+      const last = supervisor.lastSession();
+      const evening = kiteOn() && istDay(supervisor.now()) === last && (supervisor.now() + 5.5 * 3600000) % 86400000 < 21 * 3600000;
+      const missing = (h) => (h && typeof h.stale === "function" ? h.stale(last).length : 0);
+      if (evening && which.includes("nifty100") && robot.history && (robot.history.status().fullTo || last) < last) b.push(`the download of the 5-minute bars of ${last}`);
+      if (evening && which.includes("daily") && missing(longHistory) > 10) b.push(`the download of the daily bars of ${last}`);
       if (which.includes("nifty100") && robot.history && robot.history.status().running) b.push("the NIFTY 100 5-minute top-up");
       if (which.includes("wide") && wideHistory && typeof wideHistory.running === "function" && wideHistory.running()) b.push("the NIFTY 500 5-minute top-up");
       if (which.includes("daily") && daily500 && typeof daily500.running === "function" && daily500.running()) b.push("the NIFTY 500 daily top-up");
@@ -3824,7 +3837,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       if (WAIT[d.id] && !d.waitFor) d.waitFor = downloadsBusy(WAIT[d.id]);
     }
     // 8 Dec 2026 (the owner): historical downloads start at 3:45 PM on a trading day, when the day's bars are final
-    const DOWNLOADS = new Set(["history", "long-history", "daily-500", "wide-history", "screener-history"]);
+    const DOWNLOADS = new Set(["history", "long-history", "daily-500", "wide-history", "screener-history", "setup-lab"]); // the lab reads its own bars
     for (const d of supervisor.duties) {
       if (!DOWNLOADS.has(d.id) || d.hoursHeld) continue;
       const base = typeof d.waitFor === "function" ? d.waitFor : null;

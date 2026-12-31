@@ -10,13 +10,16 @@
 //             overnight, SELL SHORT the strongest. In at 9:20, stop 1.5%, out at the square-off time
 // LEFT OUT    a stock on its ex-dividend day: it opens lower by the dividend, which is no overnight fall (12 such buys in five
 //             years lost 0.85% on average)
+// WIDE DAYS   (31 Dec 2026) the same pair, counted a second time only on mornings when the stocks' gaps lie further apart than usual: their
+//             spread at least 1.25 times the middle one of the 60 mornings before, about one morning in four. On ten years of daily bars it
+//             made more there, before costs (hardly more in 2022-25); at 9:20 prices no difference is shown yet. A form of its own, with its own proof
 // ITS STATE   the edge is there before costs; costs take most of it. So it is paper until proof.js says otherwise
 //
 // The same functions pick in the evening's replay and at 9:20 live. Pure: no clock, no network, no record, no order.
 
 const { exitMinFor } = require("./session");
 
-const RULE = { version: 2, look: 60, habit: 1, gap: 0.3, stop: 1.5, entryMin: 560, notional: 100000, slipPct: 0.02, stressPct: 0.05, broken: 20, minStocks: 40 };
+const RULE = { version: 2, look: 60, habit: 1, gap: 0.3, stop: 1.5, entryMin: 560, notional: 100000, slipPct: 0.02, stressPct: 0.05, broken: 20, minStocks: 40, wide: 1.25, usual: 60 };
 const IST = 5.5 * 3600000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const minOf = (t) => Math.round(((t + IST) % 86400000) / 60000);
@@ -70,6 +73,27 @@ function habitBefore(rows, i) {
   return sum;
 }
 
+/** How far apart one morning's gaps lie: their standard deviation, a gap 8% or more from the middle one left out (news, not the market). */
+function spreadOf(gaps) {
+  const all = gaps.filter(num);
+  if (all.length < RULE.minStocks) return null;
+  const mid = median(all);
+  const near = all.filter((x) => Math.abs(x - mid) < 8);
+  const m = mean(near);
+  return r3(Math.sqrt(mean(near.map((x) => (x - m) ** 2)))); // rounded here: the morning and the evening compare the same figure
+}
+/** This morning's spread against the usual one. @param before the spreads of the mornings before, oldest first @returns 1 = as usual, or null */
+function wideOf(spread, before) {
+  const last = before.filter((x) => x > 0).slice(-RULE.usual);
+  return num(spread) && last.length === RULE.usual ? r3(spread / median(last)) : null;
+}
+/** Every stored morning's spread. @returns [{ date, s }] oldest first */
+function spreadsOf(rows) {
+  const by = new Map();
+  for (const list of Object.values(rows)) for (let i = 1; i < list.length; i += 1) (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(nightOf(list[i - 1].c, list[i].o));
+  return [...by.keys()].sort().map((date) => ({ date, s: spreadOf(by.get(date)) })).filter((x) => x.s !== null);
+}
+
 /** The pair. @param list [{ symbol, habit, gap }] every stock this morning @returns { long, short } each { symbol, habit, z, gap }, or null */
 function pick(list) {
   const all = list.filter((x) => num(x.habit) && num(x.gap));
@@ -85,7 +109,7 @@ function pick(list) {
   return long && long.z < 0 && short.z > 0 ? { long, short } : null;
 }
 
-/** Every session replayed. @param rows { symbol: rowsOf(…) } @param ex { date: [symbols on their ex-date] } @returns [{ date, n, R, stress, gross, net, long, short }] oldest first */
+/** Every session replayed. @param rows { symbol: rowsOf(…) } @param ex { date: [symbols on their ex-date] } @returns [{ date, n, R, stress, gross, net, long, short, wide }] oldest first */
 function replay(rows, ex = {}) {
   const by = new Map();
   for (const [symbol, list] of Object.entries(rows))
@@ -95,12 +119,15 @@ function replay(rows, ex = {}) {
       (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(x);
     }
   const out = [];
+  const spreads = spreadsOf(rows);
+  const at = new Map(spreads.map((x, i) => [x.date, i]));
+  const wide = (date) => (at.has(date) ? wideOf(spreads[at.get(date)].s, spreads.slice(Math.max(0, at.get(date) - RULE.usual), at.get(date)).map((x) => x.s)) : null);
   for (const date of [...by.keys()].sort()) {
     const p = pick(by.get(date));
     if (!p || !p.long.row.up || !p.short.row.down) continue;
     const legs = [p.long.row.up, p.short.row.down];
     const of = (k) => mean(legs.map((l) => l[k]));
-    out.push({ date, n: 2, R: r3(of("net") / RULE.stop), stress: r3(of("stress") / RULE.stop), gross: r3(of("gross")), net: r3(of("net")), long: p.long.symbol, short: p.short.symbol });
+    out.push({ date, n: 2, R: r3(of("net") / RULE.stop), stress: r3(of("stress") / RULE.stop), gross: r3(of("gross")), net: r3(of("net")), long: p.long.symbol, short: p.short.symbol, wide: wide(date) });
   }
   return out;
 }
@@ -126,4 +153,4 @@ function sum(days) {
   return { days: n, from: days[0].date, to: days[n - 1].date, gross: r3(mean(days.map((d) => d.gross))), net: r3(m), t: sd > 1e-9 ? r3((m / sd) * Math.sqrt(n)) : null, won: Math.round((net.filter((x) => x > 0).length / n) * 100), worst: r3(Math.min(...net)) };
 }
 
-module.exports = { RULE, nightOf, leg, rowsOf, habitBefore, pick, replay, tailOf, sum };
+module.exports = { RULE, nightOf, leg, rowsOf, habitBefore, spreadOf, wideOf, spreadsOf, pick, replay, tailOf, sum };

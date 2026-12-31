@@ -84,3 +84,35 @@ test("a limit nobody chose becomes the new default; a model without a price is c
   assert.deepEqual(countedCost({ provider: "openai", model: "unknown", usage: { input: 100000, output: 10000 } }), { usd: 1.2, assumed: true });
   assert.deepEqual(countedCost({ provider: "nvidia", model: "x", usage: { input: 1e6 } }), { usd: 0, assumed: false });
 });
+
+test("31 Dec 2026: an answer that was paid for and could not be used counts against the day's limit too", async () => {
+  const { ai, gate, asked, usage } = boot();
+  usage.value = { input_tokens: 100000, output_tokens: 80000 };
+  const said = { stop_reason: "max_tokens", text: '{"a":' };
+  ai.fetch = async (url) => {
+    asked.push(new URL(String(url)).host);
+    return new Response(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "claude-sonnet-5-5", stop_reason: said.stop_reason, content: [{ type: "text", text: said.text }], usage: usage.value }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const ask = (user) => ai.engine.client({ providerId: "anthropic", apiKey: "TESTONLY", model: "claude-sonnet-5-5" }, { feature: "decision" }).ask({ system: "s", user, schema, maxTokens: 100 }).then(() => "ok", (e) => e.code);
+  assert.equal(await ask("one"), "truncated");
+  assert.equal(ai.engine.paidToday().usd, 1);
+  Object.assign(said, { stop_reason: "end_turn", text: "no json here" });
+  assert.equal(await ask("two"), "bad_output");
+  Object.assign(said, { stop_reason: "refusal", text: "" });
+  assert.equal(await ask("three"), "refused");
+  assert.equal(gate.status().limit.reached, true);
+  const n = asked.length;
+  assert.equal(await ask("four"), "daily_limit", "it went on for as long as the answers were bad");
+  assert.equal(asked.length, n);
+});
+
+test("31 Dec 2026: an answer asked for twice and wrong twice carries what both cost", async () => {
+  const { enforce } = require("../ai/contract");
+  const { AiError } = require("../ai/client");
+  const u = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 1 };
+  const c = enforce({ ask: async () => ({ data: { b: 1 }, usage: u }) }, { AiError });
+  await assert.rejects(c.ask({ system: "s", user: "u", schema }), (e) => e.code === "bad_output" && e.usage.inputTokens === 20 && e.usage.outputTokens === 10);
+  let n = 0;
+  const d = enforce({ ask: async () => { if (n++) throw Object.assign(new AiError("cut", "truncated"), { usage: u }); return { data: { b: 1 }, usage: u }; } }, { AiError });
+  await assert.rejects(d.ask({ system: "s", user: "u", schema }), (e) => e.code === "truncated" && e.usage.inputTokens === 20);
+});

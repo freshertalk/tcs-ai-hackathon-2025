@@ -23,11 +23,13 @@ const mockLearn = {
   status: { lastRun: { at: "2026-11-13T10:15:00Z" } },
 };
 const mockCalls = [];
+const mockLearnError = { text: "" };
 jest.mock("../../api", () => ({
   api: (url, opts) => {
     mockCalls.push(opts && opts.method === "POST" ? `POST ${url}` : url);
     if (url.startsWith("/api/admin/ai/shared")) return Promise.resolve({ symbol: "SBIN", findings: mockFindings, stats: { kept: 2, fresh: 1, stocks: 1, readsToday: 4 } });
     if (url === "/api/admin/learn/run") return Promise.resolve({ studied: [{ date: "2026-11-13", symbols: 12, tests: 90 }] });
+    if (url.startsWith("/api/admin/learn") && mockLearnError.text) return Promise.reject(new Error(mockLearnError.text));
     if (url.startsWith("/api/admin/learn")) return Promise.resolve(mockLearn);
     return Promise.resolve({});
   },
@@ -80,6 +82,26 @@ test("the top bar's lamp: the AI's findings on the open stock, shared by every w
   fireEvent.keyDown(document, { key: "Escape" });
   await settle(); // the button counts the findings again once the panel is closed
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("31 Dec 2026: what the desk has learned could not be read: it says so and can be asked again, instead of loading for ever", async () => {
+  mockLearnError.text = "The desk could not be reached.";
+  try {
+    render(<ResearchButton symbol="SBIN" />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /AI research shared across the desk/ }));
+    await settle();
+    fireEvent.click(screen.getByRole("tab", { name: "Learned" }));
+    await settle();
+    expect(screen.getByText(/The desk could not be reached\./)).toBeTruthy();
+    mockLearnError.text = "";
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(screen.queryByText(/The desk could not be reached\./)).toBeNull();
+    expect(screen.getByText(/21 trading days/)).toBeTruthy();
+  } finally {
+    mockLearnError.text = "";
+  }
 });
 
 test("the panel's class names are its own: the terminal's sheet never styles the Research page's \"rs\" classes", () => {

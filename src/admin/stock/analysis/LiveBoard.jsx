@@ -273,7 +273,8 @@ function Strip({ p, trade, onAsk, asking, aiReady, onResearch, researching, reco
   const long = p.side === "long";
   const book = m.book;
   const can = trade && trade.connected && trade.enabled;
-  const exit = () => trade && trade.openTicket({ symbol: p.symbol, exchange: p.exchange, side: long ? "SELL" : "BUY", product: p.product, quantity: a.exit && a.state === "book-part" ? a.exit.qty : p.qty, closes: true });
+  // the exit box, not an order ticket (31 Dec 2026): the server's exit takes a resting stop back first; a plain order left it at the exchange
+  const exit = () => trade && trade.openExit({ symbol: p.symbol, exchange: p.exchange, product: p.product, quantity: long ? p.qty : -p.qty, average: p.avg, part: a.exit && a.state === "book-part" ? a.exit.qty : null }, m.last);
   return (
     <article className={`fb-strip is-${a.state}`} aria-label={`${p.symbol} ${p.side}: ${WORD[a.state]}`}>
       <header className="fb-strip__h">
@@ -287,7 +288,7 @@ function Strip({ p, trade, onAsk, asking, aiReady, onResearch, researching, reco
         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onAsk(p.key)} disabled={asking || !aiReady} data-tip={aiReady ? "A second opinion from the AI model on this position now (one paid request)." : "No AI key is saved (AI page)."}>
           {asking ? "Asking…" : "Ask the AI"}
         </button>
-        <button type="button" className={`adm-btn adm-btn--sm ${a.state === "exit-now" ? "adm-btn--danger" : "adm-btn--solid"}`} onClick={exit} disabled={!can} data-tip={can ? "Opens the order ticket, filled in. Nothing is sent until you confirm." : "Trading is switched off or Zerodha is not connected: exit from Kite."}>
+        <button type="button" className={`adm-btn adm-btn--sm ${a.state === "exit-now" ? "adm-btn--danger" : "adm-btn--solid"}`} onClick={exit} disabled={!can} data-tip={can ? "Opens the exit box, filled in. Nothing is sent until you confirm." : "Trading is switched off or Zerodha is not connected: exit from Kite."}>
           {a.state === "book-part" ? `Book ${a.exit.qty}…` : "Exit…"}
         </button>
       </header>

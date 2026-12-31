@@ -147,7 +147,7 @@ class SetupFactory {
     const search = force === null ? Boolean(this.searchDue(s)) : Boolean(force);
     const alive = (s.entries || []).filter((e) => e.stage === "trial" || e.stage === "proven");
     try {
-      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search, ex: this._exDates(this.newest()), who: await this._who(), rank: this._rankAsk() });
+      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search, to: this.newest() || "", ex: this._exDates(this.newest()), who: await this._who(), rank: this._rankAsk() });
       if (!r || r.empty || !r.newest) throw new Error("there is no stored 5-minute history yet");
       const at = new Date(this.now()).toISOString();
       const old = this.state(); // the live half may have written while the job ran
@@ -219,7 +219,14 @@ class SetupFactory {
     // dropped is final; everything else is judged from its days alone, as one that had not passed (its costs were never cleared for sure)
     const v = old.stage === "dropped" || old.stage === "retired" ? { stage: old.stage, why: old.why, next: null } : P.judge({ group: "watch", k: 1, days });
     if (old.stage && old.stage !== v.stage) this.tell({ id: `pair:${v.stage}`, kind: "factory", level: "info", title: v.stage === "proven" ? "The overnight pair has proved itself" : `The overnight pair is ${v.stage}`, text: v.why, symbol: "", paper: v.stage !== "proven", phone: true });
-    this.docs.write(PAIR, { ...old, since, to: newest, days, past: NP.sum(all.filter((d) => d.date <= since)), stage: v.stage, why: v.why, next: v.next, tail: { to: newest, stocks: (pair && pair.tail) || {} } });
+    // 31 Dec 2026: the same pair counted only on wide mornings (market/nightpair.js): a second form tried, so its proof is the harder one
+    const was = old.wide || { since: newest, days: [] };
+    const got = new Set(was.days.map((d) => d.date));
+    const wide = all.filter((d) => d.wide >= NP.RULE.wide);
+    const wd = [...was.days, ...wide.filter((d) => d.date > was.since && !got.has(d.date))].sort((a, z) => (a.date < z.date ? -1 : 1));
+    const w = was.stage === "dropped" || was.stage === "retired" ? { stage: was.stage, why: was.why, next: null } : P.judge({ group: "watch", k: 2, days: wd });
+    if (was.stage && was.stage !== w.stage) this.tell({ id: `pair-wide:${w.stage}`, kind: "factory", level: "info", title: w.stage === "proven" ? "The overnight pair on wide mornings has proved itself" : `The overnight pair on wide mornings is ${w.stage}`, text: w.why, symbol: "" });
+    this.docs.write(PAIR, { ...old, wide: { since: was.since, days: wd, past: NP.sum(wide.filter((d) => d.date <= was.since)), stage: w.stage, why: w.why, next: w.next }, since, to: newest, days, past: NP.sum(all.filter((d) => d.date <= since)), stage: v.stage, why: v.why, next: v.next, tail: { to: newest, stocks: (pair && pair.tail) || {}, spreads: (pair && pair.spreads) || [] } });
   }
 
   /** What the evening asks of the learned ranking: learn again when it never has, when its rule changed, or after 20 new sessions. */
@@ -367,7 +374,8 @@ class SetupFactory {
     if (min < NP.RULE.entryMin || min >= NP.RULE.entryMin + 5 || !this.scanner || !this.scanner.states || !this.isTradingDay(today)) return;
     const out = this.docs.read(PAIR, null) ? this._exDates(today)[today] || [] : [];
     const s = this.docs.read(PAIR, null);
-    if (!s || !(s.stage === "trial" || s.stage === "proven") || (s.live && s.live.date === today && s.live.done)) return;
+    const alive = (f) => Boolean(f && (f.stage === "trial" || f.stage === "proven"));
+    if (!s || !(alive(s) || alive(s.wide)) || (s.live && s.live.date === today && s.live.done)) return;
     const put = (live) => {
       this.docs.write(PAIR, { ...s, live: { date: today, picks: [], note: "", done: true, ...live } });
       this.publish();
@@ -383,13 +391,16 @@ class SetupFactory {
       if (min === NP.RULE.entryMin + 4) put({ note: "Too few stocks had their first bar by 9:24, so there is no pair today." });
       return;
     }
+    const wide = NP.wideOf(NP.spreadOf(seen.map((x) => x.gap)), s.tail.spreads || []);
+    const isWide = wide !== null && wide >= NP.RULE.wide;
+    if (!alive(s) && !isWide) return put({ wide, note: "No pair today: it is taken only on mornings when the gaps lie further apart than usual, and today they do not." });
     const p = NP.pick(seen.filter((x) => !out.includes(x.symbol)));
-    if (!p) return put({ note: "No pair today: no stock on one of the two sides did it again this morning." });
+    if (!p) return put({ wide, note: "No pair today: no stock on one of the two sides did it again this morning." });
     const at = new Date(now).toISOString();
     const legOf = (x, side) => ({ symbol: x.symbol, side, entry: tick(x.last), stop: tick(x.last * (1 + ((side === "long" ? -1 : 1) * NP.RULE.stop) / 100)), habit: x.habit, gap: Math.round(x.gap * 100) / 100, at });
     const picks = [legOf(p.long, "long"), legOf(p.short, "short")];
-    put({ picks });
-    if (s.stage === "proven") this.tell({ id: `pair:${today}`, kind: "factory", level: "action", title: `Overnight pair: buy ${picks[0].symbol}, sell ${picks[1].symbol}`, text: `Both or neither, the same rupees each. Stops ₹${picks[0].stop} and ₹${picks[1].stop}, out before the square-off. Nothing is sent until you send it.`, symbol: picks[0].symbol, paper: false, phone: true });
+    put({ picks, wide });
+    if (s.stage === "proven" || (isWide && s.wide && s.wide.stage === "proven")) this.tell({ id: `pair:${today}`, kind: "factory", level: "action", title: `Overnight pair: buy ${picks[0].symbol}, sell ${picks[1].symbol}`, text: `Both or neither, the same rupees each. Stops ₹${picks[0].stop} and ₹${picks[1].stop}, out before the square-off. Nothing is sent until you send it.`, symbol: picks[0].symbol, paper: false, phone: true });
   }
 
   /** At 10:15 and 11:15: today's stocks in the learned order, first and last on paper until it is proven. Asked again for four minutes while bars are missing. */
@@ -485,7 +496,13 @@ class SetupFactory {
     const s = this.docs.read(PAIR, null);
     if (!s) return null;
     const live = s.live && s.live.date === today ? s.live : null;
-    return { stage: s.stage, why: s.why, next: s.next ?? null, since: s.since, past: s.past, now: NP.sum(s.days || []), last: (s.days || []).slice(-1)[0] || null, picks: live ? live.picks : [], note: live ? live.note : "", stopPct: NP.RULE.stop };
+    return { stage: s.stage, why: s.why, next: s.next ?? null, since: s.since, past: s.past, now: NP.sum(s.days || []), last: (s.days || []).slice(-1)[0] || null, picks: live ? live.picks : [], note: live ? live.note : "", stopPct: NP.RULE.stop, wide: this._wideView(s.wide, live) };
+  }
+  /** The pair's second form, on wide mornings only; `today`: this morning's spread against the usual one (null before 9:20). */
+  _wideView(w, live) {
+    if (!w) return null;
+    const today = live && Number.isFinite(live.wide) ? live.wide : null;
+    return { stage: w.stage, why: w.why, next: w.next ?? null, since: w.since, past: w.past, now: NP.sum(w.days || []), from: NP.RULE.wide, today, on: today !== null && today >= NP.RULE.wide };
   }
   jumpView(today) {
     const s = this.docs.read(JUMP, null);

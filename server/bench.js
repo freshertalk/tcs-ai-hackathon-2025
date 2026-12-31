@@ -118,7 +118,16 @@ class Bench {
     });
   }
 
-  /** Is the bench older than the last finished session? For the supervisor. */
+  /** The newest session that nine stocks in ten hold (robot/history.js fullTo), or "" when the store does not say. */
+  _held() {
+    try {
+      return this._store().status().fullTo || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  /** Is the bench older than the last finished session, or than the bars stored? For the supervisor. */
   behind(lastSession) {
     if (this.running()) return false;
     const h = this._store();
@@ -128,7 +137,10 @@ class Bench {
       /* read below */
     }
     const last = this.docs.read(DOC, null);
-    const stale = !last || !last.at || last.version !== B.VERSION || !last.forecasts || !last.levels || !last.trend || istDate(Date.parse(last.at)) < lastSession;
+    // 31 Dec 2026: also when bars came after it: run at 3:35 PM, ten minutes before the day's bars are downloaded, it measured up to
+    // yesterday and counted as today's, every day; the 99% range and the next day's figures were a session old
+    const held = this._held();
+    const stale = !last || !last.at || last.version !== B.VERSION || !last.forecasts || !last.levels || !last.trend || istDate(Date.parse(last.at)) < lastSession || (held && (last.held || last.to || "") < held);
     if (stale) return this.hasData() || this.hasForecasts();
     // the long daily history was filled after the last run, which had none to read: measure the trend layer now
     let filled = null;
@@ -152,6 +164,7 @@ class Bench {
   run({ trigger = "itself" } = {}) {
     if (this.running()) throw new BenchError("The bench is already running.", "busy", 409);
     const h = this._store(); // without it, only the forecast bench runs
+    this.heldAt = this._held();
     const uni = (this.universe() || []).slice(0, 120);
     this.job = { at: new Date(this.now()).toISOString(), trigger, pass: 1, total: uni.length, done: 0, current: "", error: "", finishedAt: null };
     return (typeof this.apart === "function" ? this.apart(this, h, uni) : this._run(h, uni))
@@ -385,7 +398,7 @@ class Bench {
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100", ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100", ...(this.heldAt ? { held: this.heldAt } : {}), ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;

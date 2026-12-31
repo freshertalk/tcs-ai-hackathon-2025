@@ -54,16 +54,23 @@ function enforce(client, { held = false, AiError, repair = true }) {
     const first = await ask(args);
     let issues = problems(first.data, args.schema);
     if (!issues.length) return { ...first, contract: "checked" };
-    if (!repair) throw new AiError(`The model's answer did not follow the required format (${issues.slice(0, 3).join("; ")}).`, "bad_output", 502);
+    if (!repair) throw Object.assign(new AiError(`The model's answer did not follow the required format (${issues.slice(0, 3).join("; ")}).`, "bad_output", 502), { usage: first.usage });
     const retryUser = `${args.user}\n\n---\n\nYour previous answer did not match the required JSON schema:\n- ${issues.slice(0, 10).join("\n- ")}\n\nAnswer again: one JSON object only, matching the schema exactly, with the same analysis rules as before.`;
-    const second = await ask({ ...args, user: retryUser });
+    const both = (b) => ({
+      inputTokens: (first.usage.inputTokens || 0) + (b.inputTokens || 0),
+      outputTokens: (first.usage.outputTokens || 0) + (b.outputTokens || 0),
+      cacheReadTokens: (first.usage.cacheReadTokens || 0) + (b.cacheReadTokens || 0),
+    });
+    let second;
+    try {
+      second = await ask({ ...args, user: retryUser });
+    } catch (err) {
+      if (err && typeof err === "object") err.usage = both(err.usage || {}); // the first answer was paid for too
+      throw err;
+    }
     issues = problems(second.data, args.schema);
-    const usage = {
-      inputTokens: (first.usage.inputTokens || 0) + (second.usage.inputTokens || 0),
-      outputTokens: (first.usage.outputTokens || 0) + (second.usage.outputTokens || 0),
-      cacheReadTokens: (first.usage.cacheReadTokens || 0) + (second.usage.cacheReadTokens || 0),
-    };
-    if (issues.length) throw new AiError(`The model's answer did not follow the required format twice (${issues.slice(0, 3).join("; ")}). Nothing was saved. Try again, or pick a stronger model.`, "bad_output", 502);
+    const usage = both(second.usage || {});
+    if (issues.length) throw Object.assign(new AiError(`The model's answer did not follow the required format twice (${issues.slice(0, 3).join("; ")}). Nothing was saved. Try again, or pick a stronger model.`, "bad_output", 502), { usage });
     return { ...second, usage, contract: "repaired" };
   };
   return client;

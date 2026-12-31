@@ -384,7 +384,7 @@ function Candidates({ d, onOpen }) {
     <section className="an-card sd-cand" aria-labelledby="sd-cand-h" data-jump="To watch">
       <header className="sd-sec">
         <h3 id="sd-cand-h">{d.phase.id === "pre" ? "To watch at the open" : "To watch next session"}</h3>
-        <p className="sd-dim">From the daily candles: wide range, momentum and closeness to the 20-day level. No call is made before 9:30.</p>
+        <p className="sd-dim">From the daily candles{list[0].asOf ? ` to ${dayWords(list[0].asOf)}` : ""}: wide range, momentum and closeness to the 20-day level. No call is made before 9:30.</p>
       </header>
       <ul>
         {list.map((x) => (

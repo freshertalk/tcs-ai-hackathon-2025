@@ -112,7 +112,8 @@ test("the Calendar: your results by kind of day and weekday, and a free review o
   assert.equal(v.calendar.stats, null, "your results are the owner's only");
   assert.equal((await pr.view("calendar", { isOwner: true })).calendar.stats.byType.weekly.trades, 1);
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal((await pr.view("calendar")).ai.review.summary, "review-calendar");
+  assert.equal((await pr.view("calendar", { isOwner: true })).ai.review.summary, "review-calendar");
+  assert.equal((await pr.view("calendar")).ai.review, null, "it reads your results: the owner's only");
   assert.match(read, /Christmas/);
 });
 

@@ -115,8 +115,11 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   // an intraday share order that opens or adds: its exit plan is always open, and needs a stop or the choice to go without
   // (a way out is known at once from the live book, and never asked for a stop; the server's check says it again)
   const held = ((bookStore.get() || {}).positions || []).find((p) => p.symbol === t.symbol && p.exchange === t.exchange && p.product === t.product);
+  // 31 Dec 2026: a ticket opened to close a position says so to the server: it is refused when it would close more than is held, and
+  // withdrawn when the position is closed another way. Sent as an ordinary order it could open one the other way when it fired.
+  const closes = Boolean(prefill.closes) && t.side === prefill.side && t.symbol === prefill.symbol && t.product === (prefill.product || "MIS") && t.exchange === (prefill.exchange || "NSE");
   const closing = check ? check.reduces : Boolean(held && (held.quantity > 0) === (t.side === "SELL") && Math.abs(held.quantity) >= Number(t.quantity) && held.quantity !== 0);
-  const entering = t.product === "MIS" && CASH.has(t.exchange) && !prefill.closes && !closing;
+  const entering = t.product === "MIS" && CASH.has(t.exchange) && !closes && !closing;
   const planning = entering ? !bare : planOpen;
   const pn = planning ? planNumbers({ side: t.side, entry: px, stop: plan.stop, target: plan.target, quantity: t.quantity }) : null;
   const sized = planning ? sizeForRisk(plan.risk, px, plan.stop) : 0;
@@ -184,6 +187,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
       if (!(t.type === "LIMIT" || t.type === "SL")) delete body.price;
       if (!(t.type === "SL" || t.type === "SL-M")) delete body.trigger;
       if (body.protection === "") delete body.protection;
+      if (closes) body.reduceOnly = true;
       if (planStop) body.stop = planStop;
       const r = await api("/api/admin/trading/orders", { method: "POST", body });
       onPlaced(r, t, planOut);

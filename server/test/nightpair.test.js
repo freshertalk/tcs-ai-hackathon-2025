@@ -143,3 +143,58 @@ test("a stock on its ex-date is left out, live and in the evening alike, even wh
   const broken = await run(() => { throw new Error("no feed"); });
   assert.deepEqual(broken.live, plain.live, "filings that cannot be read stop nothing");
 });
+
+test("31 Dec 2026: the second form counts wide mornings only, knows one at 9:20 as the evening does, and is judged by itself", async () => {
+  // how wide a morning is: against the 60 before it, one stock's news left out
+  assert.equal(NP.spreadOf([1, 2, 3]), null, "too few stocks");
+  const gaps = Array.from({ length: 44 }, (_, i) => (i % 2 ? 0.5 : -0.5));
+  assert.ok(Math.abs(NP.spreadOf(gaps) - 0.5) < 1e-9);
+  assert.ok(Math.abs(NP.spreadOf([...gaps, 15]) - 0.5) < 1e-9);
+  assert.equal(NP.wideOf(0.75, new Array(59).fill(0.5)), null, "not known before 60 mornings");
+  assert.equal(NP.wideOf(0.75, [9, ...new Array(60).fill(0.5)]), 1.5);
+  // every fifth morning from the 90th on, the overnight moves are three times as large
+  const data = market({ days: 130, edge: 0.008 });
+  const all = W.daysOf(data.S00).map((d) => d.date);
+  const next = B.rng(77);
+  for (const list of Object.values(data)) {
+    let k = 1;
+    let day = -1;
+    for (const b of list) {
+      const i = all.indexOf(new Date(b.t + 19800000).toISOString().slice(0, 10));
+      if (i !== day) {
+        day = i;
+        if (i >= 90 && i % 5 === 0) k *= 1 + (next() - 0.5) * 0.05;
+      }
+      for (const f of ["o", "h", "l", "c"]) b[f] *= k;
+    }
+  }
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-pair-")));
+  let day = all[99];
+  let now = at(day, 1000);
+  const states = new Map();
+  const f = new SetupFactory({ docs, scanner: { states }, newest: () => day, before: (d) => all[all.indexOf(d) - 1], tell() {}, log: quiet, now: () => now, job: (input) => work({ ...input, flips: 20 }, { open: opener(upTo(data, day)), now }) });
+  await f.night({ search: false });
+  const w0 = f.view().pair.wide;
+  assert.deepEqual([w0.stage, w0.now.days, w0.since, w0.today, w0.on], ["trial", 0, day, null, false]);
+  assert.ok(w0.past.days >= 1);
+  const live = {};
+  for (const i of [100, 101]) {
+    day = all[i - 1];
+    now = at(day, 1000);
+    await f.night({ search: false });
+    for (const [s, l] of Object.entries(data)) states.set(s, { bars: l.filter((b) => b.t < at(all[i], 560)), tick: null });
+    now = at(all[i], 560) + 15000;
+    f.minute();
+    live[i] = f.view().pair.wide;
+  }
+  assert.deepEqual([live[100].on, live[101].on], [true, false]);
+  day = all[129];
+  now = at(day, 1000);
+  await f.night({ search: false });
+  const rec = docs.read(PAIR, null);
+  assert.ok(rec.wide.days.length >= 3 && rec.wide.days.length < rec.days.length);
+  assert.ok(rec.wide.days.every((d) => d.date > rec.wide.since && d.wide >= NP.RULE.wide && all.indexOf(d.date) % 5 === 0));
+  const same = rec.days.find((d) => d.date === all[100]);
+  if (same) assert.equal(same.wide, live[100].today, "the same figure in the morning and in the evening");
+  assert.equal(rec.wide.next, 40 - rec.wide.days.length);
+});

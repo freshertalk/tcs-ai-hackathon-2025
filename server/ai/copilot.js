@@ -372,7 +372,7 @@ class Copilot {
         marketAdjustment: day.marketAdj,
         factors: (day.factors || []).map((f) => ({ name: f.name, points: f.pts, of: f.max, reading: f.reading })),
         plan: day.plan ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((t) => t.price) } : null,
-        triggers: { longAbove: day.triggers.long, shortBelow: day.triggers.short },
+        triggers: day.triggers.shut ? null : { longAbove: day.triggers.long, shortBelow: day.triggers.short },
         earlyWarnings: (day.early || []).map((e) => ({ against: e.against, text: e.text })),
         weakening: Boolean(day.weakening),
         dailyTrend: day.withDaily,

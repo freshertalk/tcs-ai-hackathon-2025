@@ -491,3 +491,24 @@ test("30 Dec 2026: how much of a move is kept is judged on sessions, not on the 
   assert.deepEqual([s.moveChecks, s.moveSessions], [600, 6]);
   assert.equal(B.seedShares(old, kept), 0, "once");
 });
+
+test("31 Dec 2026: carried onto the price now, a lean the record holds back stays held back, and none stands against the shown price", () => {
+  const svc = new Bestcast({ horizon: {}, market: {}, docs: { read: () => null, items: () => [], write() {}, putItems() {} }, now: () => T0, log: { log() {}, error() {} } });
+  const m = svc.model();
+  Object.assign(m.h["15"], { leanSh: { slight: [330, 160], clear: [330, 190], strong: [0, 0] }, leanHold: { slight: true, clear: false } });
+  const made = T0 - 10 * 60000;
+  const view = (x) => ({ available: true, asOf: new Date(made).toISOString(), horizons: [{ key: "15", at: at("10:10"), from: 500, price: 501, low: 498, high: 504, ...x }] });
+  // "clear" when it was made; by now only "slight" is left of it, and slight leans have been wrong more often than right
+  const c = svc._carried(view({ pUp: 0.61, lean: "up", tier: "clear" }), 500.5, T0).horizons[0];
+  assert.deepEqual([c.lean, c.tier, c.pUp], ["none", "none", 0.5]);
+  assert.equal(c.would.lean, "up");
+  assert.ok(c.held);
+  // held back when it was made: carried from what the arithmetic came to, not from the coin it was stated as
+  const h = svc._carried(view({ pUp: 0.5, lean: "none", tier: "none", would: { lean: "up", tier: "slight", pUp: 0.58 }, held: { tier: "slight" } }), 500.5, T0).horizons[0];
+  assert.deepEqual([h.lean, h.pUp], ["none", 0.5]);
+  assert.ok(!h.would || h.would.pUp > 0.5);
+  // "a rise is more likely" with the forecast below the price now
+  const a = svc._carried(view({ pUp: 0.7, price: 499, lean: "up", tier: "strong" }), 500.5, T0).horizons[0];
+  assert.ok(a.price < 500.5);
+  assert.equal(a.lean, "none");
+});

@@ -82,3 +82,20 @@ Taking the dividends out of the 60-day habit as well was measured (+0.354%, and 
 **Two or three pairs a day** instead of one (the same five years, a side, before costs): smoother, but each further pair earns less and pays the same costs (about 0.12%).
 2025: 0.40, 0.34, 0.32%; 2026: 0.30, 0.20, 0.18%; worst day in 2026 −4.7, −3.3, −2.6% without stops. One pair stays.
 These five years are of today's NIFTY 100 members, which flatters every such figure somewhat.
+
+## A second form, 31 December 2026: only on wide mornings
+
+"Wide" = the opening gaps of the NIFTY 100 lie at least 1.25 times as far apart as on the middle one of the 60 mornings before (`spreadOf`,
+`wideOf`; a gap 8% or more from the middle one is news and left out). About one morning in four. The pair is the same one.
+
+From the opening price to the close, before costs, on daily bars (today's NIFTY 100):
+
+| Years | Wide mornings | t | Days | Ordinary or narrow | Days |
+|---|---|---|---|---|---|
+| 2016 to 2021 | +0.59% | 4.4 | 194 | +0.29% | 723 |
+| 2022 to 2025 | +0.29% | 2.0 | 160 | +0.27% | 522 |
+| 2026 | +0.40% | 2.0 | 51 | +0.21% | 119 |
+
+At 9:20 prices there are only 60 sessions to look at: +0.20% on the 14 wide ones, +0.20% on all. **No difference there.** It was the best of
+five conditions looked at, so some of it is choice. That is why it is a form of its own with the harder proof (`k: 2` in `proof.js`): paper from
+its first evening, first judged after 40 wide mornings, which is most of a year. The first form's record is untouched.

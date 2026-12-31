@@ -348,6 +348,18 @@ class Horizon {
   }
 
   /* --------------------------------------------------------------------------- the market's own moves, in learning */
+  /**
+   * 31 Dec 2026: the index's bars are brought up to date before a lesson. They came with the supervisor's round, after the stocks'; the
+   * evening's lesson, which starts as soon as the stocks are in, nearly always fell back on the stocks' average for the day it learned.
+   */
+  async _syncIndex() {
+    if (!this.index || typeof this.index.sync !== "function") return;
+    try {
+      await this.index.sync();
+    } catch (err) {
+      this.log.error(`[horizon] ${INDEX}'s bars could not be brought up to date: ${err.message}`);
+    }
+  }
   /** NIFTY 50's stored sessions as 5-minute returns: Map date → Float64Array(75); empty without a store. @param want only these dates */
   async _indexMoves(want = null) {
     const out = new Map();
@@ -433,6 +445,7 @@ class Horizon {
     const job = this._job;
     const honest = recipe >= 2; // recipe 2 (8 Dec 2026): point-in-time scales, a split by session, a fair sample, per-horizon calibration
     // pass A: the market's own 5-minute moves, date by date
+    await this._syncIndex();
     const { mkt, share } = await this._marketMoves(stocks, null, () => (job.done += 1));
     const dates = [...mkt.keys()].sort();
     if (dates.length < 40) throw new HorizonError(`Only ${dates.length} stored sessions: the model needs at least 40 to learn from.`, "short_history", 409);
@@ -664,7 +677,9 @@ class Horizon {
     }
     const newest = dates[dates.length - 1];
     // the market's moves on the new dates
-    const { mkt } = await this._marketMoves(stocks, newDates);
+    await this._syncIndex();
+    const { mkt, share } = await this._marketMoves(stocks, newDates);
+    if (this.index && share < 1) this.log.log(`[horizon] ${INDEX}'s own bars cover ${Math.round(share * 100)}% of the new sessions; the stocks' average stands in on the rest`);
     const stats = H.Stats.from(m.stats);
     const gapDecay = H.DECAY_DAY ** Math.max(1, H.daysBetween(m.lastDate, newest));
     stats.scale(gapDecay);
@@ -886,7 +901,12 @@ class Horizon {
           const rows = H.dayRows(days[d][1], ctx, { targets: true, stride: 1, needAll });
           if (!rows.length) continue;
           const mult = scales ? H.stockScaleOf(scales[s]) : 1;
-          for (const row of rows) row.p = H.predictRow(m.W, row.x, m.slope, H.segFor(m.seg, row.s), mult);
+          // 31 Dec 2026: with the trees' correction, as the live forecast has it (market/horizon.js forecastFrom): what learns from the
+          // forecaster's misses learned from another forecaster's
+          for (const row of rows) {
+            row.p = H.predictRow(m.W, row.x, m.slope, H.segFor(m.seg, row.s), mult);
+            if (m.boost) B.addTo(row.p, m.boost, row);
+          }
           seen += rows.length;
           // the session's own bars and its context come too, for a reader that works from the bars (server/evidence.js)
           each(s, date, rows, days[d][1], ctx);

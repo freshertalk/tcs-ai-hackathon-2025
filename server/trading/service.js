@@ -90,6 +90,7 @@ const num = (x) => (x === "" || x === null || x === undefined ? NaN : Number(x))
 const round2 = (x) => Math.round(x * 100) / 100;
 // 6 Dec 2026 (the closing rule): an order whose cancel is still being processed can still fill, so it still counts
 const MAY_FILL = new Set([...LIVE, "CANCEL PENDING"]);
+const OVER = new Set(["COMPLETE", "CANCELLED", "REJECTED"]);
 const RG_TAG = /^RG[0-9A-Z]{7}$/; // the Risk Guardian's own orders (riskguardian/venue.js): protective by construction
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -134,6 +135,7 @@ class TradingService {
     this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
     this._updates = []; // the latest order updates from Zerodha's stream
     this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
+    this._recall();
     // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
     this.readCache = new ReadCache({ now: this.now });
     this._listeners = new Set();
@@ -149,7 +151,7 @@ class TradingService {
         if (!m || m.type !== "order" || !m.data) return;
         const o = m.data;
         if (this.readCache) this.readCache.invalidate("order-update");
-        const u = { at: new Date(this.now()).toISOString(), id: String(o.order_id || ""), status: String(o.status || ""), symbol: o.tradingsymbol || "", side: o.transaction_type || "", filled: Number(o.filled_quantity) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average_price) || 0, message: o.status_message || "" };
+        const u = { at: new Date(this.now()).toISOString(), id: String(o.order_id || ""), status: String(o.status || ""), symbol: o.tradingsymbol || "", side: o.transaction_type || "", filled: Number(o.filled_quantity) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average_price) || 0, message: o.status_message || "", exchange: o.exchange || "", product: o.product || "" };
         this._number("order", u);
         this._updates.unshift(u);
         this._updates.length = Math.min(this._updates.length, 50);
@@ -162,6 +164,29 @@ class TradingService {
   }
 
   /* --------------------------------------------------------------- state */
+
+  /**
+   * The closing orders sent from here, and the entries still without a stop, as they stood before a restart (31 Dec 2026). They lived
+   * in memory alone: after a restart in market hours a stop whose position was closed another way was no longer withdrawn, and could
+   * open one the other way; and an entry that filled afterwards was never said to have no stop-loss.
+   */
+  _recall() {
+    const kept = (this.store.data.trading || {}).following;
+    if (!kept || kept.day !== shield.istDay(this.now())) return;
+    for (const [id, c] of Object.entries(kept.closers || {})) if (c && c.key && c.side) this._closers.set(id, { key: c.key, side: c.side, at: Number(c.at) || this.now() });
+    for (const [id, e] of Object.entries(kept.opened || {})) if (e && e.symbol && e.side) this._opened.set(id, e);
+  }
+
+  _keepFollowing() {
+    try {
+      const following = { day: shield.istDay(this.now()), closers: Object.fromEntries(this._closers), opened: Object.fromEntries(this._opened) };
+      this.store.update((d) => {
+        d.trading = { ...this._state(), following };
+      });
+    } catch (err) {
+      this.log.warn(`[trading] the closing orders could not be kept for a restart: ${err && err.message ? err.message : err}`);
+    }
+  }
 
   _state() {
     return { ...DEFAULTS, ...(this.store.data.trading || {}) };
@@ -720,13 +745,21 @@ class TradingService {
       held.set(key, p.quantity);
       const long = p.quantity > 0;
       const last = p.last > 0 ? p.last : p.average;
-      const rest = live.find((o) => `${o.exchange}:${o.symbol}:${o.product}` === key && this._isStop(o) && o.side === (long ? "SELL" : "BUY") && o.trigger > 0);
       const mine = named[key] && (named[key].side === "BUY") === long ? named[key].stop : null;
-      const stop = rest ? rest.trigger : mine;
-      const size = Math.abs(p.quantity) * (p.multiplier > 0 ? p.multiplier : 1);
+      const mult = p.multiplier > 0 ? p.multiplier : 1;
       const side = long ? "BUY" : "SELL";
-      if (stop) add(key, (long ? last - stop : stop - last) * size, side);
-      else {
+      // each resting stop covers its own shares at its own trigger, the nearest first (31 Dec 2026: a stop for ten shares of a hundred
+      // used to count for all of them)
+      let bare = Math.abs(p.quantity);
+      const rests = live.filter((o) => `${o.exchange}:${o.symbol}:${o.product}` === key && this._isStop(o) && o.side === (long ? "SELL" : "BUY") && o.trigger > 0);
+      for (const o of rests.sort((a, b) => (long ? b.trigger - a.trigger : a.trigger - b.trigger))) {
+        const n = Math.min(bare, this._pendingOf(o));
+        add(key, (long ? last - o.trigger : o.trigger - last) * n * mult, side);
+        bare -= n;
+      }
+      const size = bare * mult;
+      if (size > 0 && mine) add(key, (long ? last - mine : mine - last) * size, side);
+      else if (size > 0) {
         // no stop at all: the assumed distance, but no more than one trade's cap, where the closing popup comes anyway
         none.add(p.symbol);
         add(key, Math.min((last * cfg.assumedStopPct * size) / 100, cap > 0 ? cap : Infinity), side);
@@ -1457,21 +1490,29 @@ class TradingService {
     if (named && input[INTERNAL] === true) return null;
     const hint = named ? { price: round2(num(input.stop)), from: "your plan" } : await this._stopHint(order, px).catch(() => null);
     const id = String(r.orderId);
-    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, named, stop: hint });
+    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint });
     if (this._opened.size > 50) this._opened.delete(this._opened.keys().next().value);
-    const u = this._updates.find((x) => x.id === id && ["COMPLETE", "CANCELLED", "REJECTED"].includes(x.status)); // told before Zerodha's own answer
+    this._keepFollowing();
+    const u = this._updates.find((x) => x.id === id && (OVER.has(x.status) || x.filled > 0)); // told before Zerodha's own answer
     if (u) this._tellOpened(u);
     return named ? null : { stop: hint };
   }
 
+  /** Said at the first shares that fill (31 Dec 2026: an entry that filled in part and then waited was open with nothing said), and once
+   *  more when the order is over, if more had filled by then. */
   _tellOpened(u) {
     const e = this._opened.get(u.id);
-    if (!e || !["COMPLETE", "CANCELLED", "REJECTED"].includes(u.status)) return;
-    this._opened.delete(u.id);
+    const over = OVER.has(u.status);
+    if (!e || !(over || u.filled > 0)) return;
     const quantity = u.filled > 0 ? u.filled : u.status === "COMPLETE" ? u.quantity : 0;
-    if (!(quantity > 0)) return;
+    if (over) this._opened.delete(u.id);
+    const told = e.told || 0;
+    if (!over && told) return;
+    e.told = quantity;
+    this._keepFollowing();
+    if (!(quantity > told)) return;
     const at = u.average > 0 ? ` at ₹${u.average}` : "";
-    const entry = { orderId: u.id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, stop: e.stop ? e.stop.price : null, from: e.stop ? e.stop.from : "", named: e.named };
+    const entry = { orderId: u.id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: e.stop ? e.stop.price : null, from: e.stop ? e.stop.from : "", named: e.named };
     if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is not at the exchange yet: “Place the stop” sends it.` });
     else this.notice({ kind: "no-stop", entry, level: "warn", symbol: e.symbol, title: `${e.symbol} is open with no stop-loss`, text: `${quantity} filled${at}, and no stop was named with the entry: nothing limits the loss at the exchange.${e.stop ? ` A stop at ₹${e.stop.price} is ${e.stop.from}.` : ""} “Place the stop” on the page sends one, or use Positions.` });
   }
@@ -1675,7 +1716,11 @@ class TradingService {
         this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
         if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
         // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
-        if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop), r && r.orderId);
+        // (31 Dec 2026: also when the shield could not measure the order, the funds unread say: the stop is the owner's all the same)
+        const at = order.price || order.trigger || num(input.refPrice) || last;
+        const stop = num(input.stop);
+        const right = shielded && shielded.risk ? shielded.risk.named : opens && at > 0 && (order.side === "BUY" ? stop < at : stop > at);
+        if (stop > 0 && right) this._shieldRemember(order, stop, r && r.orderId);
         if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
         const bare = opens ? await this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last).catch(() => null) : null;
         return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}), ...(bare ? { bare } : {}) };
@@ -2025,6 +2070,7 @@ class TradingService {
     const now = this.now();
     for (const [k, v] of this._closers) if (now - v.at > 24 * 3600000) this._closers.delete(k);
     this._closers.set(String(id), { key, side, at: now });
+    this._keepFollowing();
   }
 
   /**
@@ -2364,10 +2410,17 @@ class TradingService {
     }
     // the Risk Guardian's resting stops are closing orders by construction (this also covers them after a restart)
     for (const o of book) if (RG_TAG.test(String(o.tag || "")) && MAY_FILL.has(o.status) && !this._closers.has(String(o.id))) this._closer(o.id, { key: `${o.exchange}:${o.symbol}:${o.product}`, side: o.side });
+    const had = this._closers.size;
     for (const [id, c] of this._closers) {
       const o = book.find((x) => String(x.id) === id);
       // one sent while this book was being read is not in it yet: it is kept, not forgotten (28 Dec 2026, audit L10)
       if (o ? !MAY_FILL.has(o.status) : this.now() - c.at > 10000) this._closers.delete(id);
+    }
+    if (this._closers.size !== had) this._keepFollowing();
+    // an entry whose fill was never heard here (a restart, a dropped stream): the order book says it
+    for (const id of [...this._opened.keys()]) {
+      const o = book.find((x) => String(x.id) === id);
+      if (o) this._tellOpened({ id, status: o.status, filled: Number(o.filled) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average) || 0 });
     }
     if (this._exitBacks.size) await this._settleBacks(book);
     const keys = new Set([...this._closers.values()].map((c) => c.key));

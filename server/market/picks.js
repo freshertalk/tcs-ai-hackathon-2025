@@ -313,7 +313,8 @@ function deepen(first, eng = {}) {
     if (pu.score <= -30) add("short", "pulse", 8, `The Live Pulse for the next 15–30 minutes leans down (${pu.score}).`);
   }
   const out = finish(parts, excluded);
-  out.plan = plan;
+  // 31 Dec 2026: the plan is drawn once a day, before the open; when the points have turned the other way since, its prices are not this side's
+  out.plan = plan && (plan.kind === "long" || plan.kind === "short") && plan.kind !== out.side ? { kind: "wait", why: `The day's plan was drawn for a ${plan.kind}; the readings point the other way now.` } : plan;
   out.deep = true;
   out.knowledge = first.knowledge || null;
   return out;

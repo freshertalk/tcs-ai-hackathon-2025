@@ -585,6 +585,8 @@ test("score and learn: outcomes come from prices, lessons need 20 results over 1
   const put = await s.request("PUT", "/api/admin/ai/skills", { cookie: s.admin, body: { text: "# Mine\n- only trade the first hour" } });
   assert.match(put.json.text, /only trade the first hour/);
   assert.equal((await s.request("PUT", "/api/admin/ai/skills", { cookie: s.admin, body: { text: "" } })).status, 400);
+  const long = `# Mine\n${"- only trade the first hour\n".repeat(700)}`;
+  assert.equal((await s.request("PUT", "/api/admin/ai/skills", { cookie: s.admin, body: { text: long } })).status, 200, "a file of 20,000 characters is saved (31 Dec 2026: refused at 10 KB)");
   assert.match((await s.request("POST", "/api/admin/ai/skills/reset", { cookie: s.admin })).json.text, /No method wins every trade/);
 });
 
@@ -856,7 +858,9 @@ test("live co-pilot: off without a key; a reading is built from the live snapsho
   assert.equal(snap.price.last, s.market.last);
   assert.equal(snap.engine.state, engine.state);
   assert.equal(snap.engine.factors.length, engine.factors.length);
-  assert.deepEqual(snap.engine.triggers, { longAbove: engine.triggers.long, shortBelow: engine.triggers.short });
+  // this stock moves too little for a day trade to pay: its two triggers are no entry, and the AI is not given them as one
+  assert.equal(engine.triggers.shut, "quiet");
+  assert.equal(snap.engine.triggers, null);
   assert.deepEqual(snap.trigger, { why: "the rule engine's call changed", detail: "WAIT · long side → LONG in play" });
   assert.equal(snap.orderBook.pressure, 41);
   assert.deepEqual(snap.orderBook.thirtySecondLean, { direction: "up", upPct: 61, callsScored: 88, hitRatePct: 58, reliable: true });

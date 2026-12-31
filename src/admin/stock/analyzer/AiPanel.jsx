@@ -498,7 +498,7 @@ export default function AiPanel({ symbol, onSize }) {
                 <button type="button" className="adm-btn adm-btn--danger adm-btn--sm" onClick={() => saveSkills(true)}>
                   Reset to the starting rules
                 </button>
-                <span className="adm-small">{num(draft.length, 0)} / 24,000 characters</span>
+                <span className="adm-small">{num(draft.length, 0)} / 60,000 characters</span>
               </div>
             </>
           )}

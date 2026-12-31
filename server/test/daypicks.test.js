@@ -549,3 +549,31 @@ test("what the calls made beyond the market: NIFTY's own move over the same minu
   assert.equal(await svc.besideMarket(), 1);
   assert.deepEqual(svc.record().beyond, { n: 1, days: 1, avgPct: 1, beatPct: 100, t: null });
 });
+
+test("31 Dec 2026: what to watch next session has the session just finished in it, or is not shown", async () => {
+  const days = [];
+  for (let t = Date.parse("2026-10-26T00:00:00Z"); t <= Date.parse("2026-12-18T00:00:00Z"); t += 864e5) if (![0, 6].includes(new Date(t).getUTCDay())) days.push(new Date(t).toISOString().slice(0, 10));
+  let c = 1000;
+  const bars = days.map((date) => {
+    const o = c;
+    c *= date === "2026-12-18" ? 0.88 : 1.004; // it climbs until Thursday and falls hard on Friday
+    return { date, o, h: Math.max(o, c) * 1.012, l: Math.min(o, c) * 0.988, c, v: 5e6 };
+  });
+  let clock = at("2026-12-18", "08:20");
+  let stored = "2026-12-17";
+  const svc = new DayPicks({ market: { mode: () => "kite" }, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), universe: () => ["AAA"], now: () => clock, gapMs: 0, storedDaily: () => bars.filter((b) => b.date <= stored), log: { log() {}, error() {} } });
+  await svc.prepare();
+  assert.equal(svc.candidates()[0].side, "long", "before Friday's open");
+  clock = at("2026-12-18", "15:40"); // the close is over, today's bar is not stored yet
+  await svc.prepareNext();
+  assert.deepEqual(svc.candidates(), []);
+  assert.deepEqual(svc.asList("2026-12-21").rows, []);
+  stored = "2026-12-18";
+  clock = at("2026-12-18", "16:05");
+  await svc.prepareNext();
+  for (const when of [["2026-12-18", "16:05"], ["2026-12-20", "12:00"], ["2026-12-21", "08:05"]]) {
+    clock = at(...when);
+    const [x] = svc.candidates();
+    assert.deepEqual([x.side, x.asOf], ["short", "2026-12-18"], when.join(" "));
+  }
+});

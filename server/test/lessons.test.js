@@ -104,3 +104,33 @@ test("which requests get a lesson depends on the stock and the day only, and is 
   assert.ok(n > 430 && n < 570, String(n));
   assert.equal(inThisHalf("abc", "SBIN|2026-12-30"), inThisHalf("abc", "SBIN|2026-12-30"));
 });
+
+test("a full skills file still takes an engine's new findings, and a request carries the owner's rules whole", () => {
+  const { playbook, lessons } = boot();
+  const { MAX_SENT, SEED } = require("../ai/playbook");
+  const long = (n) => Array.from({ length: n }, (_, i) => `- finding ${i}: ${"measured ".repeat(12)}`).join("\n");
+  playbook.write(`${playbook.read().replace(LESSONS_HEAD, `## My own rule\n- Mine, word for word.\n\n${LESSONS_HEAD}`)}`);
+  for (let i = 0; i < 12; i += 1) playbook.setSection(`## Engine ${i} (written by itself after every close)`, long(i === 0 ? 2 : 25));
+  assert.ok(playbook.read().length > 30000, "the record is longer than one request may carry");
+  playbook.setSection("## Engine 3 (written by itself after every close)", "- The newest finding.");
+  assert.match(playbook.read(), /## Engine 3 .*\n- The newest finding\./, "it was refused before, and the old one stayed");
+  playbook.trials = lessons;
+  const sent = playbook.forPrompt();
+  assert.ok(sent.length <= MAX_SENT + 1, `${sent.length}`);
+  assert.match(sent, /## My own rule\n- Mine, word for word\./);
+  assert.ok(sent.startsWith(SEED.slice(0, SEED.indexOf(LESSONS_HEAD)).trimEnd()), "the starting rules are whole");
+  assert.match(sent, /- The newest finding\./, "a short finding is not cut");
+  for (let i = 0; i < 12; i += 1) assert.match(sent, new RegExp(`## Engine ${i} \\(.*\\n- `), `engine ${i} still has its first lines`);
+  assert.ok(!/measured\n(?!- |\n|## )/.test(sent), "cut at the end of a line");
+  assert.throws(() => playbook.write(`## Mine\n${"x".repeat(MAX_SENT)}`), /Your own rules/);
+});
+
+test("31 Dec 2026: a new lesson leaves the owner's own part below the lessons where it stands", () => {
+  const { playbook } = boot();
+  playbook.write(`# Rules\n- a\n\n${LESSONS_HEAD}\n- 2026-12-01: old lesson\n\n## My own section\n- never trade the first five minutes`);
+  assert.deepEqual(playbook.lessons(), ["2026-12-01: old lesson"], "the owner's rule is not a lesson");
+  playbook.appendLessons(["new lesson"], "2026-12-30");
+  assert.deepEqual(playbook.lessons(), ["2026-12-01: old lesson", "2026-12-30: new lesson"]);
+  assert.match(playbook.read(), /new lesson\n\n## My own section\n- never trade the first five minutes\n$/);
+  assert.match(playbook.forPrompt(), /never trade the first five minutes/);
+});

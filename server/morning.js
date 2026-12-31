@@ -321,6 +321,12 @@ class Morning {
       if (e) {
         p.lastHour = e.lastHour;
         p.firstVol = e.firstVol;
+        // 31 Dec 2026: the close the model learned from is that of the last 5-minute bar; the daily candle's is the exchange's official
+        // one, often 0.1–0.2% away, and every gap was measured from it: a different scale from the one the weights were fitted on
+        if (e.c > 0 && Math.abs(e.c / p.c - 1) < 0.01) {
+          p.official = p.c;
+          p.c = e.c;
+        }
       }
     }
     return prior;
@@ -414,7 +420,7 @@ class Morning {
     }
     const q = target === today ? qs[symbol] || null : null;
     const qi = target === today ? qs[INDEX] || null : null;
-    const prevClose = ctx.prevClose;
+    const prevClose = prior[prior.length - 1].official || ctx.prevClose; // what is shown, and what a quote's own prevClose is
 
     /* the open, and the market's gap */
     let open = null;

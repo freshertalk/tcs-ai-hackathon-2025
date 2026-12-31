@@ -790,7 +790,7 @@ class Ensemble {
           // through the AI Engine: the owner's brains for AI Live / AI Research, and the shared lane
           const client = ai.engine ? ai.engine.client(spec) : ai.brains ? ai.brains.wrap(makeClient({ ...spec, fetchImpl: ai.fetch })) : makeClient({ ...spec, fetchImpl: ai.fetch });
           // 30 Dec 2026 (server/ai/grounded.js): its prices must be ones it was given and in order; asked once more with the reasons, then left out
-          const { answer: r, problems } = await G.askTwice((more) => client.ask({ system, user: user + more, schema, maxTokens: 3500, effort: "low" }), (x) => voteProblems(x.data, sent));
+          const { answer: r, problems } = await G.askTwice((more) => client.ask({ system, user: user + more, schema, maxTokens: 3500, effort: "low", ...(ai.engine ? { subject: { symbol, last: det.last, own: job.withAccount !== false } } : {}) }), (x) => voteProblems(x.data, sent));
           const v = { ...groundedVote(cleanVote(r.data), problems, sent), id: a.id, name: a.name, company: a.company, lead: true, usage: r.usage, cached: Boolean(r.cached), ms: Date.now() - t0 };
           votes.push(v);
           // each vote is an opinion of its own: followed after costs every evening (server/ai/opinions.js)

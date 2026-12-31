@@ -32,7 +32,7 @@ Write plainly:
 - "levels": the supports and resistances that matter, each with a one-line reason (from the dossier).
 - "plan": for the next session: a long idea and a short idea (entry trigger, stop, targets — from the dossier's levels and plan, or "none"), and when to stand aside.
 - "events": what the event days mean for a trade in this stock (expiry, results), or "none in view".
-- "yourRecord": what the trader's own record on this stock says (the repeating mistakes with their counts) and what to do differently, or "no trades on record".
+- "yourRecord": what the trader's own record on this stock says (the repeating mistakes with their counts) and what to do differently, or "no trades on record". Speak of the trader's own record here only, in no other field.
 - "risks": up to five risks or things that would cancel the idea.
 - "checklist": up to five checks before entering.
 This is a reading of the evidence, not financial advice and not a promise; never tell the trader they must trade.`;

@@ -382,11 +382,11 @@ function Skills({ engine, onSaved }) {
           <p>The core brain: its rules are sent with every strategy, research note, decision, coach reading and journal review; their first 6,000 characters with the day review. Lessons are written down by Score &amp; learn and by the rules you accept, and only the ones being tried are sent.</p>
         </div>
         <small>
-          {draft.length} / 24,000 · {engine.skills.lessons} lessons written down
+          {draft.length} / 60,000 · {engine.skills.lessons} lessons written down
         </small>
       </header>
       <LessonTrials t={engine.skills.trials} />
-      <textarea className="eng-skills" rows={22} value={draft} maxLength={24000} onChange={(e) => setDraft(e.target.value)} spellCheck="false" />
+      <textarea className="eng-skills" rows={22} value={draft} maxLength={60000} onChange={(e) => setDraft(e.target.value)} spellCheck="false" />
       <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
       <span className="eng-actions">
         <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy || draft === engine.skills.text} onClick={() => save(false)}>

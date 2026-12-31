@@ -300,7 +300,8 @@ test("the shared research: one finding per feature and stock, fresh for a time t
   assert.equal(s.publish({ feature: "exit-levels", symbol: "sbin", by: "Claude Sonnet 5.5", summary: "Target 1 ₹809.40, stop ₹803.10.", facts: { target1: 809.4, stop: 803.1 }, last: 806 }).symbol, "SBIN");
   assert.deepEqual(s.forSymbol("SBIN").map((f) => f.feature), ["exit-levels", "exit", "ensemble-live"], "newest first");
   // a newer finding of the same feature replaces the older one
-  s.capture("ensemble-live", { user: '{"symbol":"SBIN","last":807}' }, { data: { headline: "SBIN still leans up." } });
+  assert.deepEqual(s.forSymbol("SBIN", { owner: false }), [], "not marked as read without the owner's account: the owner's alone");
+  s.capture("ensemble-live", { user: '{"symbol":"SBIN","last":807}' }, { data: { headline: "SBIN still leans up." } }, { own: false });
   assert.equal(s.forSymbol("SBIN").filter((f) => f.feature === "ensemble-live").length, 1);
   assert.equal(s.forSymbol("SBIN")[0].summary, "SBIN still leans up.");
   // the owner's own positions stay with the owner

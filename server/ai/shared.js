@@ -37,6 +37,8 @@ const LABEL = {
 };
 // findings that speak of the owner's own positions: shown to the owner only
 const PRIVATE = new Set(["exit", "exit-levels", "coach", "tradeai"]);
+// AI Live and AI Research read the owner's cash and position when the owner starts them (`own`); one kept before that was marked counts as such
+const ownersOnly = (x) => PRIVATE.has(x.feature) || (/^ensemble-/.test(x.feature) && x.own !== false);
 // features that publish their own findings (after their own checks): the Engine does not capture these
 const OWN = new Set(["exit-levels", "picks", "scanner"]);
 const TEXT_KEYS = ["headline", "summary", "answer", "reason", "verdict", "thesis", "rationale", "note", "brief", "view", "text"];
@@ -124,6 +126,7 @@ class SharedResearch {
       facts: f.facts && typeof f.facts === "object" ? f.facts : {},
       last: num(f.last) ? Math.round(f.last * 100) / 100 : null,
       detail: f.detail && typeof f.detail === "object" ? f.detail : null,
+      ...(typeof f.own === "boolean" ? { own: f.own } : {}), // read with the owner's account: the owner's alone, whatever the feature (31 Dec 2026)
     };
     const items = this._load();
     // the newest finding of a feature on a stock replaces the one before it
@@ -155,7 +158,7 @@ class SharedResearch {
       last = m ? Number(m[1]) : null;
     }
     const d = digest(r.data);
-    return this.publish({ feature, symbol, by: (subject && subject.by) || r.servedBy || r.model || "AI", summary: d.summary, tags: d.tags, facts: d.facts, last });
+    return this.publish({ feature, symbol, by: (subject && subject.by) || r.servedBy || r.model || "AI", summary: d.summary, tags: d.tags, facts: d.facts, last, own: subject ? subject.own : undefined });
   }
 
   _view(x, last) {
@@ -173,7 +176,7 @@ class SharedResearch {
     const sym = String(symbol || "").toUpperCase();
     const now = this.now();
     const out = this._load()
-      .filter((x) => x.symbol === sym && (owner || !PRIVATE.has(x.feature)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
+      .filter((x) => x.symbol === sym && (owner || !ownersOnly(x)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
       .slice(0, limit)
       .map((x) => this._view(x, last));
     if (reader && out.some((x) => x.fresh)) this._read();
@@ -190,7 +193,7 @@ class SharedResearch {
   recent({ limit = 40, all = false, owner = true } = {}) {
     const now = this.now();
     return this._load()
-      .filter((x) => (owner || !PRIVATE.has(x.feature)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
+      .filter((x) => (owner || !ownersOnly(x)) && (now <= x.until || (all && now - x.at <= 12 * 3600000)))
       .slice(0, limit)
       .map((x) => this._view(x, null));
   }

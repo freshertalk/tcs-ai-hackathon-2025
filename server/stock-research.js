@@ -96,6 +96,11 @@ class StockResearch {
     }
   }
 
+  /** A stored reading as this reader may see it: what it says of the owner's own record is the owner's alone (31 Dec 2026). */
+  _seen(review, isOwner) {
+    return review && !isOwner ? { ...review, yourRecord: "" } : review;
+  }
+
   /** What the AI reads: the dossier, the stock's events, and your record on it (counts only, no account figures). */
   async _figures(symbol) {
     const dossier = await this.dossier(symbol);
@@ -103,7 +108,8 @@ class StockResearch {
     return {
       dossier,
       events: this._events(symbol),
-      yourRecord: h ? { totals: h.totals, habits: h.habits, outcomes: h.outcomes.map((o) => ({ outcome: o.name, trades: o.count })) } : null,
+      // 31 Dec 2026: counts only, as this says: the totals' net and best result in rupees went along, to the free company too
+      yourRecord: h ? { totals: { trades: h.totals.trades, wins: h.totals.wins, capturePct: h.totals.capture, repeats: h.totals.repeats }, habits: h.habits, outcomes: h.outcomes.map((o) => ({ outcome: o.name, trades: o.count })) } : null,
     };
   }
 
@@ -130,7 +136,7 @@ class StockResearch {
       events: this._events(symbol),
       history: isOwner ? this._history(symbol) : null,
       ai: {
-        review: last ? last.review : null,
+        review: last ? this._seen(last.review, isOwner) : null,
         by: last ? last.by : null,
         at: last ? last.at : null,
         track: last ? this.desk.track(last.by && last.by.id) : null, // what its opinions were worth after costs (30 Dec 2026)
@@ -149,7 +155,7 @@ class StockResearch {
     const x = await this.desk.review(await this._figures(symbol), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
     const rec = { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false, id: x.by } };
     this._put(key, rec);
-    return { review: rec.review, by: rec.by, at: rec.at, current: true };
+    return { review: this._seen(rec.review, isOwner), by: rec.by, at: rec.at, current: true };
   }
 }
 

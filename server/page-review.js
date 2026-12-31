@@ -163,6 +163,15 @@ class PageReview {
     return { page, ...figures, yourRecord };
   }
 
+  /**
+   * A stored review as this reader may see it (31 Dec 2026). It is made once for everybody, with the owner's own record in it: where that
+   * record repeats a mistake is the owner's alone, and the calendar's review is about the owner's results by kind of day from end to end.
+   */
+  _seen(page, review, isOwner) {
+    if (!review || isOwner || page === "positions") return review; // Positions is each person's own account, under their own key
+    return page === "calendar" ? null : { ...review, repeating: [] };
+  }
+
   _key(page, index, who = "") {
     // Stocks of the Day: the review of the morning's watch list is made afresh once today's own list appears. The briefing likewise:
     // once Zerodha connects, and again once today's list appears, so it never rests on a morning without them.
@@ -197,7 +206,7 @@ class PageReview {
       ...(cal ? { calendar: { today: cal.today, expiries: cal.expiries, holidays: cal.holidays, stats: isOwner ? cal.stats : null } } : {}),
       records: isOwner ? this._records(wanted) || {} : null,
       ai: {
-        review: last ? last.review : null,
+        review: last ? this._seen(page, last.review, isOwner) : null,
         by: last ? last.by : null,
         at: last ? last.at : null,
         current: Boolean(have && have.review),
@@ -217,7 +226,7 @@ class PageReview {
     const x = await this.desk.review(page, await this._figures(page, ix, { trading }), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
     const rec = { page, index: ix, who, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
     this._put(this._key(page, ix, who), rec);
-    return { review: rec.review, by: rec.by, at: rec.at, current: true };
+    return { review: this._seen(page, rec.review, isOwner), by: rec.by, at: rec.at, current: true };
   }
 }
 

@@ -14,7 +14,8 @@ const pct = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x)
 /** The overnight pair (server/market/nightpair.js): one stock bought, one sold short, paper until it has proved itself. */
 export function Pair({ p, trade }) {
   if (!p) return null;
-  const proven = p.stage === "proven";
+  const w = p.wide;
+  const proven = p.stage === "proven" || Boolean(w && w.stage === "proven" && w.on);
   return (
     <div className="sn-pair" role="group" aria-label="Overnight pair">
       <h4>
@@ -43,6 +44,15 @@ export function Pair({ p, trade }) {
         {p.now && p.now.days ? `Since it went on trial: ${pct(p.now.net)} a trade after costs over ${p.now.days} days. ` : "No new day on trial yet. "}
         {p.why || (p.next ? `Judged after ${p.next} more days with a pair.` : "")}
       </p>
+      {w && (
+        <p className="sn-note">
+          <b>Only on wide mornings: {STAGE[w.stage]}.</b> The same pair, counted only when the stocks’ gaps lie {w.from} times as far apart as usual or more.{" "}
+          {isNum(w.today) ? `This morning: ${w.today.toFixed(2)} times, ${w.on ? "such a morning" : "not one"}. ` : ""}
+          {w.past && w.past.days ? `Replayed on ${n(w.past.days)} such days: ${pct(w.past.gross)} before costs, ${pct(w.past.net)} after them. ` : ""}
+          {w.now && w.now.days ? `Since it went on trial: ${pct(w.now.net)} after costs over ${w.now.days} days. ` : ""}
+          {w.why || (w.next ? `Judged after ${w.next} more such days.` : "")}
+        </p>
+      )}
     </div>
   );
 }

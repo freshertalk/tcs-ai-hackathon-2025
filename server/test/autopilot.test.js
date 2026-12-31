@@ -254,7 +254,7 @@ test("watching a break live: waiting, armed, breaking, held, late, spoiled — a
   assert.equal(orb.low, 498);
   assert.equal(sc.openingRange(bars.slice(0, 6), day0), null);
   const up = sc.buildScenarios({ symbol: "ABC", plan: planFor(), events: noEvents, dayRs: 10 }).find((s) => s.id === "orb-up");
-  const hit = sc.evaluate(up, { minute: 10 * 60, price: 503.3, bars1: [{ t: 0, c: 503.2 }], orb, fired: false });
+  const hit = sc.evaluate(up, { minute: 9 * 60 + 31, price: 503.3, bars1: [{ t: 0, c: 503.2 }], orb, fired: false });
   assert.equal(hit.state, "triggered");
   assert.equal(hit.plan.entry, 503);
   assert.equal(hit.plan.stop, 498, "the other side of the range (5 is within half a day's 10)");
@@ -262,6 +262,16 @@ test("watching a break live: waiting, armed, breaking, held, late, spoiled — a
   const wide = sc.evaluate(up, { minute: 10 * 60, price: 503.3, bars1: [], orb: { high: 510, low: 498 }, fired: false });
   assert.equal(wide.state, "invalid");
   assert.match(wide.note, /wider than half a normal day/);
+  // 31 Dec 2026: the same break once too little of the day is left for its target to pay for the risk: no trade, as in the replayed record
+  const lateBreak = sc.evaluate(up, { minute: 13 * 60, price: 503.3, bars1: [{ t: 0, c: 503.2 }], orb, fired: false });
+  assert.equal(lateBreak.state, "expired");
+  assert.match(lateBreak.note, /too little of the day is left/);
+  const timed = planFor();
+  timed.plans.long.untilMin = 11 * 60 + 5;
+  const until = sc.buildScenarios({ symbol: "ABC", plan: timed, events: noEvents, dayRs: 10 }).find((s) => s.id === "break-long");
+  assert.ok(until.cancels.some((c) => /^After 11:05 AM/.test(c)), until.cancels.join(" | "));
+  assert.equal(sc.evaluate(until, live(11 * 60 + 5, 502.6, [502.3, 502.5])).state, "triggered");
+  assert.equal(sc.evaluate(until, live(11 * 60 + 6, 502.6, [502.3, 502.5])).state, "expired");
   assert.equal(sc.evaluate(up, { minute: 10 * 60, price: 500, bars1: [], orb: null, fired: false }).state, "waiting");
 });
 
@@ -671,7 +681,7 @@ test("a setup whose recent proposals lost money is paused, and what it has measu
   await s.run("09:36", "09:44", 502.1);
   const p = s.ap.proposals({ days: 0 })[0];
   assert.equal(p.status, "blocked");
-  assert.ok(p.reasons.some((r) => /Paused: this setup's last 14 proposals averaged/.test(r.text)));
+  assert.ok(p.reasons.some((r) => /Paused: this setup's last 12 proposals averaged/.test(r.text)));
 });
 
 test("settings are the owner's, cleaned, and the board shows the day: events, the record and the calibration", async () => {

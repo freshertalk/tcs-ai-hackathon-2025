@@ -320,3 +320,32 @@ test("a saved day whose trades changed in the journal is built again, once, and 
   assert.deepEqual(await a.refresh(), []);
   assert.equal(a.get(D).summary.trades, 2);
 });
+
+test("31 Dec 2026: a big record given up is not reported for ever, and a refused list item is, until it is taken", async () => {
+  const fake = fakeDb();
+  const m = await open(fake);
+  m.log = { log() {}, error() {} };
+  fake.down(6);
+  await assert.rejects(m.coldPut("ten_inputs", "2026-12-30", { a: 1 }, { most: 3 }));
+  assert.equal(m.unsaved(), null, "the caller was told: nothing is waiting");
+  fake.down(0);
+  const real = fake.db.collection.bind(fake.db);
+  let bad = true;
+  fake.db.collection = (name) => {
+    const c = real(name);
+    if (name !== "orders") return c;
+    const refuse = (ids) => {
+      if (bad && ids.includes("1")) throw Object.assign(new Error("document refused"), { code: 10334, writeErrors: [{ index: ids.indexOf("1") }] });
+    };
+    return { ...c, bulkWrite: async (ops, o) => (refuse(ops.map((x) => x.replaceOne.filter._id)), c.bulkWrite ? c.bulkWrite(ops, o) : {}), updateOne: async (q, u, o) => (refuse([q._id]), c.updateOne(q, u, o)) };
+  };
+  m.putItems("orders", [{ id: "1" }, { id: "2" }]);
+  await m.flush();
+  m.putItems("orders", [{ id: "3" }]);
+  await m.flush();
+  assert.deepEqual(m.unsaved().names, ["col:orders (refused)"], "another item saved to the list used to clear it");
+  bad = false;
+  m.putItems("orders", [{ id: "1" }]);
+  await m.flush();
+  assert.equal(m.unsaved(), null);
+});

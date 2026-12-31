@@ -41,7 +41,7 @@ async function* parts(bench, h, uni) {
   const m = bench.members;
   if (m) await m.refresh().catch((err) => bench.log.error(`[bench] the stocks of past months: ${err.message}`));
   for (const name of [DOC, SB.DOC, LAB.DOC, SLIP]) docs[name] = quietly(() => bench.docs.read(name, null), null);
-  yield { k: "start", at: bench.now(), trigger: bench.job.trigger, where: bench.where, uni, who: m ? quietly(() => m.plain(), null) : null, store: Boolean(h), lab: Boolean(bench.lab), docs, holidays: NH.officialLists(), expiries: EXP.learned() };
+  yield { k: "start", at: bench.now(), trigger: bench.job.trigger, held: bench.heldAt || "", where: bench.where, uni, who: m ? quietly(() => m.plain(), null) : null, store: Boolean(h), lab: Boolean(bench.lab), docs, holidays: NH.officialLists(), expiries: EXP.learned() };
   if (h) for (const s of uni) yield barsPart(h, s);
   const have = new Set();
   if (typeof bench.long === "function")
@@ -148,6 +148,7 @@ async function work(messages, send, log) {
   b.where = start.where;
   b.who = start.who;
   if (start.lab) b.lab = new LAB.GradeLab({ docs, now, log }); // no AI here: it learns from the replayed trades only
+  b.heldAt = start.held || ""; // what the store held when it started: without it on the record the bench would look due again after every run
   b.job = { trigger: start.trigger, pass: 1, total: start.uni.length, done: 0, current: "" };
   let told = "";
   const tell = setInterval(() => {

@@ -267,6 +267,9 @@ const effortOf = (e) => (e === "low" ? "low" : e === "medium" ? "medium" : "high
 
 /* ------------------------------------------------ OpenAI-style chat APIs */
 
+/** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
+const paid = (usage, ...a) => Object.assign(new AiError(...a), { usage });
+
 class CompatClient {
   constructor({ provider, apiKey, model, fetchImpl, timeoutMs }) {
     this.p = provider;
@@ -332,11 +335,11 @@ class CompatClient {
     }
     const choice = (r.choices || [])[0] || {};
     const msg = choice.message || {};
-    if (msg.refusal) throw new AiError(`The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was produced.`, "refused", 422);
-    if (choice.finish_reason === "length") throw new AiError("The answer was cut off before it finished. Try again, or pick a model with a longer answer limit.", "truncated", 502);
-    if (choice.finish_reason === "content_filter") throw new AiError("The company's content filter stopped this answer. Nothing was produced.", "refused", 422);
+    if (msg.refusal) throw paid(this._usage(r.usage), `The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was produced.`, "refused", 422);
+    if (choice.finish_reason === "length") throw paid(this._usage(r.usage), "The answer was cut off before it finished. Try again, or pick a model with a longer answer limit.", "truncated", 502);
+    if (choice.finish_reason === "content_filter") throw paid(this._usage(r.usage), "The company's content filter stopped this answer. Nothing was produced.", "refused", 422);
     const data = readJson(typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.map((c) => c.text || "").join("") : "");
-    if (!data) throw new AiError("The model's answer was not in the expected format. Try again, or pick a stronger model.", "bad_output", 502);
+    if (!data) throw paid(this._usage(r.usage), "The model's answer was not in the expected format. Try again, or pick a stronger model.", "bad_output", 502);
     return { data, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
   }
 
@@ -371,9 +374,9 @@ class CompatClient {
     const r = await call(this.p, this.fetch, `${this.p.base}/chat/completions`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
     const choice = (r.choices || [])[0] || {};
     const msg = choice.message || {};
-    if (msg.refusal) throw new AiError(`The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was done.`, "refused", 422);
-    if (choice.finish_reason === "length") throw new AiError("The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
-    if (choice.finish_reason === "content_filter") throw new AiError("The company's content filter stopped this answer. Nothing was done.", "refused", 422);
+    if (msg.refusal) throw paid(this._usage(r.usage), `The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was done.`, "refused", 422);
+    if (choice.finish_reason === "length") throw paid(this._usage(r.usage), "The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
+    if (choice.finish_reason === "content_filter") throw paid(this._usage(r.usage), "The company's content filter stopped this answer. Nothing was done.", "refused", 422);
     const calls = [];
     for (const c of msg.tool_calls || []) {
       if (!c || c.type !== "function" || !c.function) continue;
@@ -408,15 +411,15 @@ class CompatClient {
       if (item.type === "web_search_call") searches += 1;
       if (item.type !== "message") continue;
       for (const c of item.content || []) {
-        if (c.type === "refusal") throw new AiError("The model declined this request. Nothing was produced.", "refused", 422);
+        if (c.type === "refusal") throw paid(this._usage(r.usage), "The model declined this request. Nothing was produced.", "refused", 422);
         if (c.type !== "output_text") continue;
         text += c.text || "";
         for (const a of c.annotations || []) if (a.type === "url_citation" && a.url && !sources.has(a.url)) sources.set(a.url, { url: a.url, title: a.title || a.url, cited: true });
       }
     }
     text = text.trim();
-    if (r.status === "incomplete" && !text) throw new AiError("The search did not finish. Try again.", "truncated", 504);
-    if (!text) throw new AiError("The model returned no answer.", "search_failed", 502);
+    if (r.status === "incomplete" && !text) throw paid(this._usage(r.usage), "The search did not finish. Try again.", "truncated", 504);
+    if (!text) throw paid(this._usage(r.usage), "The model returned no answer.", "search_failed", 502);
     const u = this._usage(r.usage);
     return { text, sources: [...sources.values()].slice(0, 12), searchErrors: [], usage: { ...u, searches }, model: this.model };
   }
@@ -467,9 +470,9 @@ class GeminiClient {
   }
 
   _read(r) {
-    if (r.promptFeedback && r.promptFeedback.blockReason) throw new AiError(`Gemini blocked this request (${r.promptFeedback.blockReason}). Nothing was produced.`, "refused", 422);
+    if (r.promptFeedback && r.promptFeedback.blockReason) throw paid(this._usage(r.usageMetadata), `Gemini blocked this request (${r.promptFeedback.blockReason}). Nothing was produced.`, "refused", 422);
     const c = (r.candidates || [])[0] || {};
-    if (c.finishReason === "SAFETY" || c.finishReason === "PROHIBITED_CONTENT" || c.finishReason === "BLOCKLIST") throw new AiError("Gemini's safety filter stopped this answer. Nothing was produced.", "refused", 422);
+    if (c.finishReason === "SAFETY" || c.finishReason === "PROHIBITED_CONTENT" || c.finishReason === "BLOCKLIST") throw paid(this._usage(r.usageMetadata), "Gemini's safety filter stopped this answer. Nothing was produced.", "refused", 422);
     const text = ((c.content && c.content.parts) || [])
       .filter((x) => !x.thought && typeof x.text === "string")
       .map((x) => x.text)
@@ -491,9 +494,9 @@ class GeminiClient {
       generationConfig: { responseMimeType: "application/json", maxOutputTokens: Math.min(this.p.maxOut, maxTokens + 8192) },
     });
     const { c, text } = this._read(r);
-    if (c.finishReason === "MAX_TOKENS") throw new AiError("The answer was cut off before it finished. Try again.", "truncated", 502);
+    if (c.finishReason === "MAX_TOKENS") throw paid(this._usage(r.usageMetadata), "The answer was cut off before it finished. Try again.", "truncated", 502);
     const data = readJson(text);
-    if (!data) throw new AiError("The model's answer was not in the expected format. Try again.", "bad_output", 502);
+    if (!data) throw paid(this._usage(r.usageMetadata), "The model's answer was not in the expected format. Try again.", "bad_output", 502);
     return { data, usage: this._usage(r.usageMetadata), model: this.model, servedBy: r.modelVersion || this.model };
   }
 
@@ -508,7 +511,7 @@ class GeminiClient {
     const g = c.groundingMetadata || {};
     const sources = new Map();
     for (const ch of g.groundingChunks || []) if (ch && ch.web && ch.web.uri && !sources.has(ch.web.uri)) sources.set(ch.web.uri, { url: ch.web.uri, title: ch.web.title || ch.web.uri, cited: true });
-    if (!text.trim()) throw new AiError("The model returned no answer.", "search_failed", 502);
+    if (!text.trim()) throw paid(this._usage(r.usageMetadata), "The model returned no answer.", "search_failed", 502);
     return { text: text.trim(), sources: [...sources.values()].slice(0, 12), searchErrors: [], usage: { ...this._usage(r.usageMetadata), searches: (g.webSearchQueries || []).length }, model: this.model };
   }
 

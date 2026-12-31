@@ -346,12 +346,18 @@ class Bestcast {
     const horizons = v.horizons.map((x) => {
       const at = Date.parse(x.at);
       if (!num(x.from) || !(x.from > 0) || !(at > now) || !(at > made) || Math.abs(price - x.from) < 0.025) return x;
-      const c = B.carry({ price: x.price, low: x.low, high: x.high, pUp: x.pUp }, { anchor: x.from, nowPrice: price, fl: Math.max(0.05, Math.min(1, (at - now) / (at - made))) });
+      // 31 Dec 2026: stated as the round states it (server/market/bestcast.js finish, stated): a lean the record holds back came out in the
+      // table five minutes later as a plain "up, 60%", and one against the shown price stood there too
+      const was = x.would || x;
+      const c = B.carry({ price: x.price, low: x.low, high: x.high, pUp: num(was.pUp) ? was.pUp : x.pUp }, { anchor: x.from, nowPrice: price, fl: Math.max(0.05, Math.min(1, (at - now) / (at - made))) });
       if (!c) return x;
       const round05 = onBand; // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
       const p = Math.max(c.pUp, 1 - c.pUp);
-      const tier = p >= 0.7 ? "strong" : p >= 0.6 ? "clear" : p >= 0.54 ? "slight" : "none";
-      return { ...x, from: price, price: round05(c.price), low: c.low === null ? null : round05(c.low), high: c.high === null ? null : round05(c.high), pct: r4(((c.price - price) / price) * 100), pUp: r4(c.pUp), lean: tier === "none" ? "none" : c.pUp >= 0.5 ? "up" : "down", tier, carried: true };
+      const at05 = round05(c.price);
+      const against = (c.pUp >= 0.5 && at05 < price - 0.025) || (c.pUp < 0.5 && at05 > price + 0.025);
+      const tier = against ? "none" : p >= 0.7 ? "strong" : p >= 0.6 ? "clear" : p >= 0.54 ? "slight" : "none";
+      const { would, held, ...rest } = x;
+      return B.stated(this.model(), x.key, { ...rest, from: price, price: at05, low: c.low === null ? null : round05(c.low), high: c.high === null ? null : round05(c.high), pct: r4(((c.price - price) / price) * 100), pUp: r4(c.pUp), lean: tier === "none" ? "none" : c.pUp >= 0.5 ? "up" : "down", tier, carried: true });
     });
     return { ...v, price, horizons };
   }

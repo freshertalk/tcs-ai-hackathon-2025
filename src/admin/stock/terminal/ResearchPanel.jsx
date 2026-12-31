@@ -57,9 +57,13 @@ function Learned({ symbol, isOwner }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const load = useCallback(() => {
+    let on = true; // an answer for a stock already left is not shown under the next one's name
     api(`/api/admin/learn${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`)
-      .then(setD)
-      .catch((e) => setMsg(e.message));
+      .then((x) => on && setD(x))
+      .catch((e) => on && setMsg(e.message));
+    return () => {
+      on = false;
+    };
   }, [symbol]);
   useEffect(load, [load]);
   const study = async () => {
@@ -75,6 +79,22 @@ function Learned({ symbol, isOwner }) {
     }
     setBusy(false);
   };
+  if (!d && msg)
+    return (
+      <p className="shr-dim" role="alert">
+        {msg}{" "}
+        <button
+          type="button"
+          className="adm-btn adm-btn--ghost adm-btn--sm"
+          onClick={() => {
+            setMsg("");
+            load();
+          }}
+        >
+          Try again
+        </button>
+      </p>
+    );
   if (!d) return <p className="shr-dim">Reading what the desk has measured…</p>;
   return (
     <div className="shr-learn">

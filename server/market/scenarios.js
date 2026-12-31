@@ -21,6 +21,7 @@ const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0)
 // 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock)
 const { bandTick, onBand: onTick } = require("./ticks");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
+const { clockOf } = require("./session");
 const rank = (xs, v) => (xs.length ? Math.round((xs.filter((x) => x <= v).length / xs.length) * 100) : null);
 const mins = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const OPEN = mins("09:15");
@@ -113,7 +114,8 @@ function orbPlan(orb, side, dayRs) {
   const cap = 0.5 * dayRs;
   const dist = Math.min(Math.abs(entry - far), cap);
   const p = PLAN.planOf({ side, entry: onTick(entry), stop: side === "long" ? entry - dist : entry + dist, atr: dayRs });
-  return { entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.risk, riskPct: p.riskPct, rewardToRisk: p.rr };
+  // 31 Dec 2026: and the last minute a strong run still pays for the risk, as the replayed record of this set-up has it
+  return { entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.risk, riskPct: p.riskPct, rewardToRisk: p.rr, ok: p.ok, why: p.why, untilMin: PLAN.goodUntil({ entry: p.entry, risk: p.risk, atr: dayRs }) };
 }
 
 /**
@@ -166,13 +168,13 @@ function buildScenarios({ symbol, plan, regime = null, events = null, dayRs = nu
       label: side === "long" ? `Break above ₹${p.entry} holds → long` : `Break below ₹${p.entry} holds → short (intraday only)`,
       kind: "entry",
       side,
-      trigger: { type: "break", side, level: p.entry, after: "09:30", before: "14:45", hold: 2 },
+      trigger: { type: "break", side, level: p.entry, after: "09:30", before: "14:45", hold: 2, ...(num(p.untilMin) ? { untilMin: p.untilMin } : {}) },
       plan: { entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.riskPerShare, riskPct: p.riskPct, rewardToRisk: p.rewardToRisk },
       ...b,
       measured: rec2 && rec2.trades ? `Replayed on ${rec2.trades} past sessions with 5-minute bars: ${rec2.winRate}% won, average ${rec2.avgR}R after costs (${rec2.verdict}).` : "No replayed record yet for this side.",
       edge: edgeOf(rec2),
       why: side === "long" ? "The previous session's high (or the pivot) is where yesterday's sellers gave up; a hold above it after 9:30 means buyers took over." : "The previous session's low (or the pivot) is where yesterday's buyers gave up; a hold below it after 9:30 means sellers took over.",
-      cancels: [`Price falls back through ₹${p.stop} (the stop) before it triggers`, `It opens beyond ₹${onTick(side === "long" ? p.entry + 0.5 * p.riskPerShare : p.entry - 0.5 * p.riskPerShare)}: it has run away — no chasing`, "After 2:45 PM", "The Nifty moves hard the other way (more than 0.5% against) at the moment of entry"],
+      cancels: [`Price falls back through ₹${p.stop} (the stop) before it triggers`, `It opens beyond ₹${onTick(side === "long" ? p.entry + 0.5 * p.riskPerShare : p.entry - 0.5 * p.riskPerShare)}: it has run away — no chasing`, num(p.untilMin) ? `After ${clockOf(p.untilMin)}: too little of the day is left for its target to pay for the risk` : "After 2:45 PM", "The Nifty moves hard the other way (more than 0.5% against) at the moment of entry"],
       tags: [side, "plan"],
     });
   }
@@ -192,8 +194,8 @@ function buildScenarios({ symbol, plan, regime = null, events = null, dayRs = nu
         ...b,
         measured: orbHab && orbHab.note ? orbHab.note : "No measured habit for this stock's opening range yet.",
         edge: edgeOf(rec2),
-        why: "The first 15 minutes set the day's first range; a break after 9:30 shows which side has the order flow. The stop is the other side of the range (never more than half a normal day's range); the target is 1.5× the risk.",
-        cancels: ["The first break fails back inside the range: do not flip sides on the same day", "After 2:30 PM", "The range is wider than half a normal day: it is too big to risk — skip"],
+        why: "The first 15 minutes set the day's first range; a break after 9:30 shows which side has the order flow. The stop is the other side of the range (never more than half a normal day's range); the target is where a strong run from 9:30 ends.",
+        cancels: ["The first break fails back inside the range: do not flip sides on the same day", "When too little of the day is left for its target to pay for the risk (2:30 PM at the latest)", "The range is wider than half a normal day: it is too big to risk — skip"],
         tags: [side, "orb"],
       });
     }
@@ -265,7 +267,11 @@ function evaluate(sc, live) {
     if (t.dayRs && h > 0.5 * t.dayRs) return { state: "invalid", note: `The opening range (₹${r2(h)}) is wider than half a normal day (₹${r2(0.5 * t.dayRs)}): too big to risk.` };
     plan = orbPlan(live.orb, t.side, t.dayRs || h * 2);
     level = plan.entry;
+    if (!plan.ok) return { state: "invalid", note: PLAN.whyNot(plan), plan };
   } else level = t.level;
+  // 31 Dec 2026: a break that comes when too little of the day is left is not the trade whose record is shown: the replay stops here too
+  const until = num(t.untilMin) ? t.untilMin : plan.untilMin;
+  if (num(until) && live.minute > until) return { state: "expired", note: `After ${clockOf(until)}: too little of the day is left for its target to pay for the risk.`, plan };
   const risk = plan.riskPerShare;
   const distPct = Math.round(((price / level - 1) * 100) * 100) / 100;
   const through = long ? price > level : price < level;

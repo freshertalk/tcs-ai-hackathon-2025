@@ -169,7 +169,7 @@ class Engine {
         if (apiKey && typeof this.ai.noteKey === "function") this.ai.noteKey({ provider: pid, model, apiKey });
         return r;
       } catch (err) {
-        this._done(entry, false, null, err);
+        this._done(entry, false, err && err.usage, err); // paid for, whatever became of the answer
         if (apiKey && typeof this.ai.noteKey === "function") this.ai.noteKey({ provider: pid, model, apiKey }, err);
         throw err;
       } finally {

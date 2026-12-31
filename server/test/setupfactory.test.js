@@ -126,6 +126,19 @@ test("evening after evening: a real edge is found, proves itself on new sessions
   }
 });
 
+test("31 Dec 2026: a session only half downloaded is not scored: the evening stops at the one nine stocks in ten hold", async () => {
+  const data = market({ days: 40 });
+  const all = datesOf(data);
+  const half = Object.fromEntries(Object.entries(data).map(([s, l], i) => [s, i < 7 ? l : l.filter((b) => b.t < at(all[39], 0))]));
+  const r = await work({ entries: [], search: false, to: all[38] }, { open: opener(half), now: at(all[39], 1000) });
+  assert.equal(r.newest, all[38]);
+  assert.equal((await work({ entries: [], search: false }, { open: opener(half), now: at(all[39], 1000) })).newest, all[39], "without the limit it was the half one");
+  let sent = null;
+  const f = new SetupFactory({ docs: mkdocs(), newest: () => all[38], before: () => all[37], tell() {}, log: quiet, now: () => at(all[39], 1000), job: async (input) => ((sent = input), { empty: true }) });
+  await assert.rejects(f.night({ search: false }));
+  assert.equal(sent.to, all[38]);
+});
+
 test("live picks are the search's own: same stocks, same sides, same stop distance as the evening finds for that day", async () => {
   const data = market({ days: 40, edge: 0.02, seed: 4 });
   const all = datesOf(data);

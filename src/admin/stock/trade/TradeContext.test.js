@@ -104,3 +104,13 @@ test("30 Dec 2026: what filled before the rest was cancelled is still offered a 
   await press();
   expect(mockSent[0].quantity).toBe(4);
 });
+
+test("31 Dec 2026: a stop for some of the shares leaves the strip up for the rest, and the press sends only those", async () => {
+  await place("7");
+  await update("7", "COMPLETE");
+  await act(async () => mockHandlers.order({ data: JSON.stringify({ update: { id: "8", status: "TRIGGER PENDING", quantity: 6, symbol: "SBIN", side: "SELL", exchange: "NSE", product: "MIS" } }) }));
+  expect(bar().textContent).toContain("sell 4 SBIN");
+  await press();
+  expect(mockSent[0].quantity).toBe(4);
+  expect(bar()).toBeNull();
+});

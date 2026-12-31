@@ -36,7 +36,7 @@ function levelsFor(tape, call, fast) {
       out.push({ kind: "entry", label: p.side === "long" ? "Buy" : "Sell", price: p.entry });
       out.push({ kind: "stop", label: "Stop", price: p.stop });
       p.targets.forEach((t) => out.push({ kind: "target", label: `T ${t.label}`, price: t.price }));
-    } else {
+    } else if (!call.triggers.shut) {
       out.push({ kind: "trigger", label: "Long >", price: call.triggers.long });
       out.push({ kind: "trigger", label: "Short <", price: call.triggers.short });
     }

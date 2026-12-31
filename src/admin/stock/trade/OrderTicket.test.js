@@ -225,6 +225,11 @@ test("an order that closes is never asked for a stop: a stop order itself, or on
   await flush();
   expect(screen.queryByLabelText("Without one")).toBeNull();
   expect(screen.getByRole("button", { name: "Sell" }).disabled).toBe(false);
+  // 31 Dec 2026: and it goes marked reduceOnly, so the server never lets it open a position the other way
+  fireEvent.click(screen.getByRole("button", { name: "Sell" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, place sell order" }));
+  await flush();
+  expect(calls(/trading\/orders/, "POST")[0]).toMatchObject({ side: "SELL", type: "SL-M", quantity: 10, reduceOnly: true });
   unmount();
   bookStore.set({ available: true, positions: [{ symbol: "SBIN", exchange: "NSE", product: "MIS", quantity: 10 }] });
   open({ symbol: "SBIN", side: "SELL", quantity: 10 });

@@ -60,6 +60,7 @@ function actOn(d) {
   // 29 Dec 2026: the two triggers are an offer only while a new trade may be started; before 9:30 AM and after 2:45 PM the row says so
   const shut = d.session && d.session.entries === false;
   if (shut) out.shut = d.session.phase === "opening" ? "range sets at 9:30 AM" : d.session.phase === "squareoff" ? "square-off window" : "after 2:45 PM";
+  else if (g && g.shut) out.shut = g.shut === "quiet" ? "moves too little in a day" : "too little of the day is left";
   else if (g && num(g.long) && num(g.short)) out.triggers = { long: g.long, short: g.short };
   const m = d.movement || {};
   if (num(m.vwap)) out.vwap = m.vwap;

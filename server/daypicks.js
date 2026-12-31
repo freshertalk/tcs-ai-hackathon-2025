@@ -30,6 +30,7 @@ const { markWith } = require("./onelist");
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
 const BAR = 5 * 60000;
+const NEXT = "market/candles/daypicks-next.json"; // the same for the session to come: made after the close, with the session just finished
 const STATS = "market/candles/daypicks-stats.json"; // a cache: rebuilt from Zerodha, left out of backups
 const LATEST = "daypicks/latest.json";
 const MODEL = "daypicks/model.json";
@@ -213,6 +214,40 @@ class DayPicks {
   _statsDoc() {
     return this.docs.read(STATS, null) || { date: "", map: {}, complete: false };
   }
+  /** The newest session that is over. */
+  lastDone(ms = this.now()) {
+    const p = this.phase(ms);
+    if (p.id === "post") return p.date;
+    let d = p.date;
+    for (let i = 0; i < 15; i += 1) {
+      d = new Date(Date.parse(`${d}T00:00:00Z`) - DAY).toISOString().slice(0, 10);
+      if (this.isTradingDay(d)) break;
+    }
+    return d;
+  }
+
+  /**
+   * 31 Dec 2026: what to watch at the next session, with the session just finished in it. The morning's figures end a session earlier, so from
+   * the close until 8:15 the next day the list read the day before: a stock that fell 12% on Friday stood there as a long all weekend.
+   * From the stored daily bars (no request), tried every ten minutes until nearly every stock has the finished session.
+   */
+  async prepareNext() {
+    const last = this.lastDone();
+    const was = this.docs.read(NEXT, null);
+    if (typeof this.storedDaily !== "function" || (was && was.date === last && was.complete)) return;
+    if (this._nextTriedAt && this.now() - this._nextTriedAt < 10 * 60000) return;
+    this._nextTriedAt = this.now();
+    const uni = this.universe();
+    const map = {};
+    for (let i = 0; i < uni.length; i += 1) {
+      const days = this.storedDaily(uni[i]) || [];
+      if (days.length >= 15 && days[days.length - 1].date === last) map[uni[i]] = D.dayStats(days.slice(-(DAILY_DAYS + 5)).map((d) => ({ t: d.date, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v })));
+      if (i % 25 === 24) await new Promise((r) => setImmediate(r));
+    }
+    const n = Object.keys(map).length;
+    if (n && n >= uni.length / 2) this.docs.write(NEXT, { date: last, map, complete: n >= uni.length * 0.95 });
+  }
+
   statsReady() {
     const s = this._statsDoc();
     return s.date === istDate(this.now()) && s.complete;
@@ -1066,7 +1101,15 @@ class DayPicks {
 
   /** Before the open and after the close: what to watch, from the daily candles alone. */
   candidates(members = null) {
-    const doc = this._statsDoc();
+    const p = this.phase();
+    const last = this.lastDone();
+    let doc = this._statsDoc();
+    if ((p.id !== "pre" && p.id !== "open") || doc.date !== p.date) {
+      const next = this.docs.read(NEXT, null);
+      if (next && next.date === last) doc = next;
+      // nothing yet with the session just finished in it: no list, rather than the day before's
+      else if (p.id !== "open" && !Object.values(doc.map || {}).some((st) => st && st.date >= last)) return [];
+    }
     const rows = [];
     for (const [symbol, st] of Object.entries(doc.map || {})) {
       if (members && !members.has(symbol)) continue;
@@ -1206,13 +1249,17 @@ class DayPicks {
       if (p.id === "post" && m >= SETTLE_FROM) await safe(this.settle());
     } else if (this._connected()) await safe(this.settle());
     if (p.id !== "open") await safe(this.besideMarket());
+    if (p.id !== "open") await safe(this.prepareNext());
     // learn once a day after the close; the first time (no model yet), at once — but never while the market is open
     const model = this.model();
     const due = model ? p.id === "post" && m >= LEARN_FROM && istDate(Date.parse(model.trainedAt)) < p.date : p.id !== "open";
     if (due && !this._busy.has("train") && now - (this._trainFailedAt || 0) > 60 * 60000) {
       const symbols = this.historySymbols();
       const store = this.history();
-      if (store && symbols.length && store.record && store.record(symbols[0])) {
+      // 31 Dec 2026: with the bars of the session it is to learn: they are downloaded from 3:45 PM, and it started at 3:50 whatever had come
+      const st = p.id === "post" && m < 21 * 60 && store && typeof store.status === "function" ? store.status() : null;
+      const waits = Boolean(st && (st.running || (st.fullTo && st.fullTo < p.date)));
+      if (!waits && store && symbols.length && store.record && store.record(symbols[0])) {
         await safe(
           this.train().catch((err) => {
             if (err.code !== "deferred") this._trainFailedAt = now;

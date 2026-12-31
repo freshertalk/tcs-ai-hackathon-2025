@@ -112,8 +112,11 @@ function CallStrip({ day, next, ready, onVerdict }) {
     figures.push({ k: "Stop-loss", v: inr(p.stop), note: isNum(p.riskPct) ? `${num(p.riskPct)}% risk` : "" });
     (p.targets || []).slice(0, 2).forEach((x) => figures.push({ k: `Target ${x.label}`, v: inr(x.price) }));
   } else if (live && day.triggers) {
-    figures.push({ k: "Long only above", v: inr(day.triggers.long) });
-    figures.push({ k: "Short only below", v: inr(day.triggers.short) });
+    // `shut`: no trade from either would pay any more today; the headline says so
+    if (!day.triggers.shut) {
+      figures.push({ k: "Long only above", v: inr(day.triggers.long) });
+      figures.push({ k: "Short only below", v: inr(day.triggers.short) });
+    }
   } else if (next && next.long && next.short) {
     figures.push({ k: "Long only above", v: inr(next.long.entry), note: `stop ${num(next.long.stop)}` });
     figures.push({ k: "Short only below", v: inr(next.short.entry), note: `stop ${num(next.short.stop)}` });

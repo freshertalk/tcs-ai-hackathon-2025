@@ -61,7 +61,7 @@ const daily = (seed, days) => {
 const UNI = ["AAA", "BBB", "M&M"];
 const packed = new Map(UNI.map((s, i) => [s, { id: s, ...pack(five(11 + i, 90)) }]));
 const { unpack } = require("../robot/history");
-const store = (p) => ({ record: p ? (s) => packed.get(s) || null : undefined, bars: (s) => unpack(packed.get(s)), status: () => ({ stocks: 3, running: false }) });
+const store = (p) => ({ record: p ? (s) => packed.get(s) || null : undefined, bars: (s) => unpack(packed.get(s)), status: () => ({ stocks: 3, running: false, fullTo: "2026-12-30" }) });
 const longs = new Map(UNI.map((s, i) => [s, daily(31 + i, 400)]));
 const calls = Array.from({ length: 450 }, (_, i) => ({ id: `c${i}`, at: NOW - 86400000 * (1 + (i % 9)), symbol: "AAA", p0: 100, pUp: 0.6, h: 15 }));
 
@@ -110,6 +110,7 @@ test("the bench in its own process: the same three records as inside the server,
     assert.ok(worst < 1000, `the server was held for ${Math.round(worst)} ms`);
     assert.ok(seen.has(1) && Math.max(...seen) > 1, "the progress is shown while it runs");
     assert.equal(there.b.running(), false);
+    assert.equal(rec.held, "2026-12-30", "or it would be due again after every run, its own last session being an older one");
     assert.equal(there.b.behind("2026-12-03"), false);
   } finally {
     NH.setOfficial(null);

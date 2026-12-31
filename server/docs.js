@@ -313,6 +313,7 @@ class MongoDocs {
     this._pending = new Set();
     this._latestDoc = new Map(); // name → the newest value waiting to be saved (a burst of saves of one record becomes one)
     this._waitingDoc = new Set(); // names with a save queued that has not started yet
+    this._refused = new Map(); // list → the ids the database would not take
     this._failing = new Map(); // what the database has not taken yet: record (or list) → { since, error }
     this._hurry = new Set(); // pauses between two tries, cut short by flush()
     this._removals = new Map(); // name → how often it was removed: a save queued before a removal never writes what came after it
@@ -544,14 +545,37 @@ class MongoDocs {
         if (typeof col.bulkWrite === "function") await col.bulkWrite(chunk.map((it) => ({ replaceOne: { filter: { _id: String(it.id) }, replacement: { ...it, _id: String(it.id) }, upsert: true } })), { ordered: false });
         else for (const it of chunk) await col.updateOne({ _id: String(it.id) }, { $set: it }, { upsert: true });
       };
-      this._queue(`col:${name}`, () => this._try(`col:${name}`, save));
+      this._queue(`col:${name}`, () =>
+        this._try(`col:${name}`, save).then(
+          () => this._refusedNow(name, chunk, []),
+          (err) => this._refusedNow(name, chunk, (err.writeErrors || []).length ? err.writeErrors.map((w) => chunk[w.index]).filter(Boolean) : chunk, err)
+        )
+      );
     }
+  }
+
+  /**
+   * 31 Dec 2026: records of a list the database would not take are remembered by themselves, until they are taken or removed. They stood under
+   * the list's own name, which the next record saved to that list cleared: "everything is saved", and they were gone at the next restart.
+   */
+  _refusedNow(name, chunk, refused, err = null) {
+    const key = `col:${name} (refused)`;
+    const set = this._refused.get(name) || new Set();
+    for (const it of chunk) set.delete(String(it.id));
+    for (const it of refused) set.add(String(it.id));
+    if (set.size) this._refused.set(name, set);
+    else this._refused.delete(name);
+    if (err) {
+      this._failing.delete(`col:${name}`);
+      this._note(key, err, `${set.size} record${set.size === 1 ? "" : "s"} of this list ${set.size === 1 ? "is" : "are"} in memory only`);
+    } else if (!set.size && this._failing.has(key)) this._saved(key);
   }
 
   removeItems(name, ids) {
     const m = this._items.get(name);
     const list = (ids || []).map(String);
     if (m) for (const id of list) m.delete(id);
+    if (this._refused.has(name)) this._refusedNow(name, list.map((id) => ({ id })), []);
     if (list.length) this._queue(`col:${name}`, () => this._try(`col:${name}`, () => this.db.collection(name).deleteMany({ _id: { $in: list } })));
   }
 
@@ -573,7 +597,11 @@ class MongoDocs {
         throw err;
       })
     );
-    if (failed) throw failed;
+    if (failed) {
+      // given up, and the caller is told: it is not waiting any more (31 Dec 2026: the alarm about it stood until the next restart)
+      this._failing.delete(key);
+      throw failed;
+    }
   }
 
   async coldGet(name, id) {
@@ -592,7 +620,16 @@ class MongoDocs {
 
   async coldRemove(name, ids) {
     const col = this._cold(name);
-    for (const id of (ids || []).map(String)) await this._queue(`cold:${name}:${id}`, () => this._try(`cold:${name}:${id}`, () => col.deleteOne({ _id: id }), 6));
+    for (const id of (ids || []).map(String)) {
+      let left = false;
+      await this._queue(`cold:${name}:${id}`, () =>
+        this._try(`cold:${name}:${id}`, () => col.deleteOne({ _id: id }), 6).catch((err) => {
+          left = true;
+          throw err;
+        })
+      );
+      if (left) this._failing.delete(`cold:${name}:${id}`); // an old record stays a little longer: nothing is waiting to be saved
+    }
   }
 
   /** Every record kept here, one entry at a time: the documents, the whole of each log, every list and every big record. `light`: documents and logs only. */

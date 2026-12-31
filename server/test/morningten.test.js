@@ -376,6 +376,8 @@ test("8 Dec 2026: a ten for each stock group, cut from the same ranking; the pag
   assert.equal(rec.groups.niftyit.symbols.length, 10);
   // the default group is the list itself; a stock in two groups is detailed once
   for (const s of Object.keys(rec.details)) assert.ok(!rec.picks.some((p) => p.symbol === s));
+  // 31 Dec 2026: the default group too, name by name: with a stock held in reserve among its ten the page showed nine, without a word
+  for (const id of Object.keys(rec.groups)) assert.equal(b.ten.groupPicks(rec, id).picks.length, rec.groups[id].symbols.length, id);
   const v = b.ten.view({ group: "niftybank" });
   assert.equal(v.group.chosen, "niftybank");
   assert.equal(v.list.group.name, "NIFTY BANK");

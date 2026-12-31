@@ -18,6 +18,7 @@ import { chime, useDailyGoal } from "./DailyGoal";
 import { lostAnswer, newRef, stopTicket } from "./tradeMath";
 import { inr } from "../analyzer/format";
 import { bookStore, pulseOf } from "./liveBook";
+import { bareOf, cover, due, newlyCovered, progress } from "./stopsDue";
 import { everyVisible } from "../../visible";
 import "./trade.css";
 import { openStream } from "../../transport";
@@ -42,7 +43,8 @@ export function TradeProvider({ children }) {
   // itself. 30 Dec 2026: also for an entry with no stop named (the server says a price), and for one this page did not send
   // itself (another tab, WhatsApp, before a reload): the server tells every page of the fill.
   const [follows, setFollows] = useState([]);
-  const drop = useCallback((id) => setFollows((l) => l.filter((f) => f.orderId !== id)), []);
+  const drop = useCallback((id) => setFollows((l) => l.map((f) => (f.orderId === id ? { ...f, gone: true } : f))), []);
+  const taken = useRef(new Map()); // closing order → the shares of it already counted (stopsDue.js)
   const keep = useCallback((f) => setFollows((l) => [...l.filter((x) => x.orderId !== f.orderId), { ...l.find((x) => x.orderId === f.orderId), ...f }].slice(-10)), []);
   // 28 Dec 2026: a market order can fill before Zerodha's answer to it reaches this page. The last word on each order is kept, so
   // a fill that came first is not waited for a second time.
@@ -157,8 +159,8 @@ export function TradeProvider({ children }) {
         // an entry filled and its stop is not at the exchange: the strip below says it, with the press that sends the stop. One told
         // again to a tab that slept is an ordinary note: that position may be closed by now.
         if (n.entry && Date.now() - Date.parse(n.at) < 120000) {
-          const { orderId, stop, from, named, ...entry } = n.entry;
-          keep({ orderId, entry, stop, from, named, filled: true });
+          const { orderId, stop, from, named, of, ...entry } = n.entry;
+          keep({ orderId, entry: { ...entry, quantity: of || entry.quantity }, stop, from, named, filled: true, full: entry.quantity });
           return;
         }
         // one popup with the critical alert that keeps it (28 Dec 2026)
@@ -190,17 +192,9 @@ export function TradeProvider({ children }) {
         if (u.id) seen.current.set(u.id, u.status);
         if (seen.current.size > 100) seen.current.delete(seen.current.keys().next().value);
         setVersion((v) => v + 1);
-        setFollows((l) =>
-          l
-            .map((f) => {
-              if (!u.id || f.orderId !== u.id) return f;
-              if (u.status === "COMPLETE") return { ...f, filled: true };
-              if (u.status !== "REJECTED" && u.status !== "CANCELLED") return f;
-              return u.filled > 0 ? { ...f, filled: true, entry: { ...f.entry, quantity: u.filled } } : null; // what filled before it was cancelled is held
-            })
-            // a stop now rests for it, or it was closed: nothing is left to offer
-            .filter((f) => f && !(f.filled && u.symbol === f.entry.symbol && u.side && u.side !== f.entry.side && ["TRIGGER PENDING", "COMPLETE"].includes(u.status)))
-        );
+        // a stop now rests for some of them, or some were closed: those need no stop any more, and only those
+        const more = newlyCovered(taken.current, u);
+        setFollows((l) => cover(progress(l, u), u, more));
         if (["COMPLETE", "REJECTED", "CANCELLED"].includes(u.status)) {
           // "sent", "filled" and the critical alert of one order are one popup: the newest words take its place
           const what = `${u.side} ${u.quantity} ${u.symbol}`;
@@ -247,7 +241,15 @@ export function TradeProvider({ children }) {
     [allowed, owner, status, refresh, setSwitch, version, say, pulse, goal, reloadGoal]
   );
 
-  const follow = follows.find((f) => f.filled) || follows[0] || null; // one at a time: a filled one first
+  const waiting = due(follows);
+  const follow = waiting.find((f) => f.filled) || waiting[0] || null; // one at a time: a filled one first
+  // a stop sent from here counts at once, unless Zerodha's own word of it came first
+  const covers = (r, id, order) => {
+    const oid = String(r.orderId || "");
+    if (taken.current.has(oid)) return;
+    taken.current.set(oid, order.quantity);
+    setFollows((l) => (id ? l.map((f) => (f.orderId === id ? { ...f, cov: (f.cov || 0) + order.quantity } : f)) : cover(l, order, order.quantity)));
+  };
   return (
     <TradeContext.Provider value={value}>
       {children}
@@ -265,6 +267,7 @@ export function TradeProvider({ children }) {
             const done = seen.current.get(String(r.orderId || ""));
             // its fill or rejection may already be on the screen: "sent" must not write over it
             if (!["COMPLETE", "REJECTED", "CANCELLED"].includes(done)) snack(`${t.side} ${t.quantity} ${t.symbol} (order ${r.orderId}). Check the Orders tab for its status.`, { title: "Order sent to Zerodha", key: orderKey(r.orderId), tone: "ok" });
+            if (ticket.closes && t.type === "SL-M") covers(r, null, { ...t, quantity: Number(t.quantity) });
             const bare = r.bare ? r.bare.stop || {} : null; // the server: an entry, and no stop was named with it
             if (((plan && plan.stop) || bare) && !["REJECTED", "CANCELLED"].includes(done))
               keep({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, named: Boolean(plan && plan.stop), stop: plan && plan.stop ? plan.stop : bare.price || null, from: bare ? bare.from : "", target: plan ? plan.target : null, ...(done === "COMPLETE" ? { filled: true } : {}) });
@@ -285,20 +288,19 @@ export function TradeProvider({ children }) {
       )}
       {value && follow && !ticket && (
         <StopOffer
-          key={follow.orderId}
-          follow={follow}
-          more={follows.length - 1}
+          key={`${follow.orderId}|${follow.cov || 0}`}
+          follow={{ ...follow, entry: { ...follow.entry, quantity: bareOf(follow) } }}
+          more={waiting.length - 1}
           can={value.enabled && value.connected}
           onClose={() => drop(follow.orderId)}
           onFilled={() => keep({ orderId: follow.orderId, filled: true })}
           onPlaced={(r) => {
-            drop(follow.orderId);
+            covers(r, follow.orderId, { quantity: bareOf(follow) });
             setVersion((v) => v + 1);
-            snack(`Stop-loss for ${follow.entry.quantity} ${follow.entry.symbol} at ${inr(follow.stop)} (order ${r.orderId}). It lasts for today only.`, { title: "Stop sent to Zerodha", key: orderKey(r.orderId), tone: "ok" });
+            snack(`Stop-loss for ${bareOf(follow)} ${follow.entry.symbol} at ${inr(follow.stop)} (order ${r.orderId}). It lasts for today only.`, { title: "Stop sent to Zerodha", key: orderKey(r.orderId), tone: "ok" });
           }}
           onChange={() => {
-            setTicket({ ...stopTicket(follow.entry, follow.stop || 1), ...(follow.stop ? {} : { trigger: undefined }), note: `Stop-loss for your ${follow.entry.side === "BUY" ? "buy" : "sell"} of ${follow.entry.quantity} ${follow.entry.symbol}. A stop order lasts for today only.`, key: Date.now() });
-            drop(follow.orderId);
+            setTicket({ ...stopTicket({ ...follow.entry, quantity: bareOf(follow) }, follow.stop || 1), ...(follow.stop ? {} : { trigger: undefined }), note: `Stop-loss for your ${follow.entry.side === "BUY" ? "buy" : "sell"} of ${bareOf(follow)} ${follow.entry.symbol}. A stop order lasts for today only.`, key: Date.now() }); // the strip waits behind the ticket: what it covers comes off
           }}
         />
       )}

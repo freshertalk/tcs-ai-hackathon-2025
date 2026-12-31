@@ -1179,7 +1179,7 @@ class AiService {
       companyNews: news ? { gatheredAt: news.at, source: "web search — can be stale, incomplete or wrong", tone: news.tone, headline: news.headline, explainsTodaysMove: news.explainsMove, items: news.items, scheduled: news.upcoming, caveats: news.caveats } : null,
       ruleEngine: {
         intraday: day.available
-          ? { call: day.headline, state: day.state, tapeScore: day.score, needs: day.threshold, factors: day.factors, plan: day.plan, triggers: day.triggers, movement: day.movement, earlyWarnings: (day.early || []).map((e) => e.text), oneMinuteTape: day.fast ? day.fast.summary : null, notes: day.notes }
+          ? { call: day.headline, state: day.state, tapeScore: day.score, needs: day.threshold, factors: day.factors, plan: day.plan, triggers: day.triggers && day.triggers.shut ? null : day.triggers, movement: day.movement, earlyWarnings: (day.early || []).map((e) => e.text), oneMinuteTape: day.fast ? day.fast.summary : null, notes: day.notes }
           : { available: false, reason: day.reason, nextSessionLevels: v.intraday },
         swing: { stance: v.stance, score: v.composite, conviction: v.conviction, timeFrames: v.frames, plan: v.swing, against: v.against },
         longTerm: lt.available ? { stance: lt.stance, checksMet: `${lt.met}/${lt.total}`, checks: lt.checks, levels: lt.levels, returns: lt.returns, risk: lt.risk } : { available: false },

@@ -497,6 +497,11 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   }
 
   /* ----------------------------------------- reasons to stand down anyway */
+  const HEAD = { wide: "No fresh trade: the stop would be too far", late: "No fresh trade: too little of the day is left", quiet: "No day trade: this stock moves too little" };
+  // 31 Dec 2026: the two triggers are an offer only while a trade from them could pay with the nearest sound stop. The Watchlist and the
+  // Desk went on saying "long above, short below" for hours after the plan rule had stopped taking either
+  const least = [["long", longTrigger], ["short", shortTrigger]].map(([side, entry]) => PLAN.planOf({ side, entry, atr, min: Math.max(nowMin, PLAN.NEXT), reach }));
+  const shut = least.every((p) => p && !p.ok) ? least[0].why : null;
   const block = (why, text) => {
     state = "no-trade";
     headline = why;
@@ -531,9 +536,8 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
     );
   } else if (tradePlan && tradePlan.no) {
     // 30 Dec 2026: on 19,001 calls the ones whose target no longer paid for the risk lost 0.09% each after charges, the others 0.05% (docs 52)
-    const HEAD = { wide: "No fresh trade: the stop would be too far", late: "No fresh trade: too little of the day is left", quiet: "No day trade: this stock moves too little" };
     block(HEAD[tradePlan.no], `${PLAN.whyNot({ why: tradePlan.no })}${leaning}`);
-  }
+  } else if (shut) block(HEAD[shut], `${PLAN.whyNot({ why: shut })}${leaning}`);
   if (state === "no-trade") tradePlan = null;
 
   /* ------------------------------------------------------- early warnings */
@@ -649,7 +653,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
     tapeSpeed: micro ? { last30s: r2(micro.d30), last60s: r2(micro.d60), last3min: r2(micro.d180) } : null,
     fast: fast && fast.available ? fast : null,
     plan: tradePlan,
-    triggers: { long: r2(longTrigger), short: r2(shortTrigger), rangeSet, closedAbove, closedBelow },
+    triggers: { long: r2(longTrigger), short: r2(shortTrigger), rangeSet, closedAbove, closedBelow, shut },
     movement: {
       last: r2(last),
       changePct: r2(pct(last, prevClose)),

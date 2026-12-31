@@ -135,6 +135,7 @@ class Consensus {
     if (!m) return null;
     m.fittedAt = iso(this.now());
     m.fittedOn = istDate(this.now());
+    m.to = (m.judge && m.judge.to) || null; // the newest session it was fitted on
     this.docs.write(VOL_MODEL, m);
     this._vol = m;
     this._cache.clear();
@@ -496,8 +497,13 @@ class Consensus {
       // the multi-day volatility model: refitted after the close each day (and at once, outside the session, if there is none)
       const vm = this.volModel();
       const outside = min >= 15 * 60 + 45 || min < 9 * 60 + 5 || !this.isTradingDay(today);
-      if (outside && this._volTried !== today && (!vm || (vm.fittedOn !== today && min >= 15 * 60 + 45))) {
-        this._volTried = today;
+      // 31 Dec 2026: once the store HOLDS a session it has not seen. At 3:45 PM the day's bars are only being asked for: it was fitted on
+      // yesterday's, counted as today's, and gave every stock the volatility of two sessions ago
+      const held = outside && typeof this.horizon.storedTo === "function" ? this.horizon.storedTo() : null;
+      const behind = held === null ? vm && vm.fittedOn !== today && min >= 15 * 60 + 45 : vm && held > (vm.to || (vm.judge && vm.judge.to) || "");
+      const turn = held || today;
+      if (outside && this._volTried !== turn && (!vm || behind)) {
+        this._volTried = turn;
         await this.refreshVol();
       }
       this._flush();

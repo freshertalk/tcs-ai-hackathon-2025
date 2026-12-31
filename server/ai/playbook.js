@@ -9,7 +9,11 @@
 
 const { squareOffWords } = require("./hours");
 
-const MAX_CHARS = 24000;
+/* 31 Dec 2026: the file was held to 24,000 characters because all of it went with every AI request. Sixteen engines write their
+   findings into it and it was full: each new finding was refused, and the AI went on reading old ones. The record may now be longer;
+   what a request carries is still held to 24,000 (forPrompt): the owner's rules whole, the engines' findings shortened evenly. */
+const MAX_CHARS = 60000;
+const MAX_SENT = 24000;
 const MAX_LESSONS = 60;
 const LESSONS_HEAD = "## Lessons from scored plans";
 
@@ -76,6 +80,32 @@ _None yet. Lessons appear here after plans have been scored against real prices.
 `;
 
 const NAME = "ai/trading-skills.md";
+/** A part an engine writes, by its heading; every other part is the owner's and is never shortened. */
+const BY_ITSELF = /^## (.*\((written|automatic)|The Desk's forecast for the next 5|The consensus forecast)/;
+/** The first whole lines of a part that fit: its heading and at least one line under it, or nothing at all. */
+function shorten(part, max) {
+  if (part.length <= max) return part;
+  const lines = part.trimEnd().split("\n");
+  let out = lines[0];
+  let n = 1;
+  while (n < lines.length && out.length + 1 + lines[n].length <= max) out += `\n${lines[n++]}`;
+  return n > 1 ? out : "";
+}
+/** The rules with the engines' findings shortened evenly until they fit: the short ones stay whole, the long ones share what is left. */
+function fitTo(text, max) {
+  if (text.length <= max) return text;
+  const parts = text.split(/\n(?=## )/);
+  const own = parts.map((p) => BY_ITSELF.test(p));
+  let room = max - parts.reduce((s, p, i) => s + (own[i] ? 1 : p.length + 1), 0);
+  let left = parts.filter((_, i) => own[i]).length;
+  const cap = new Map();
+  for (const i of parts.map((_, k) => k).filter((k) => own[k]).sort((a, b) => parts[a].length - parts[b].length)) {
+    cap.set(i, Math.max(0, Math.min(parts[i].length, Math.floor(room / left))));
+    room -= cap.get(i);
+    left -= 1;
+  }
+  return parts.map((p, i) => (own[i] ? shorten(p, cap.get(i)) : p)).filter(Boolean).join("\n");
+}
 // the desk's own line in a kept file, from before NSE's rules of 7 December 2026 (28 Dec 2026); the owner's words are never touched
 const OLD_SQUARE_OFF = "(3:12 PM in a stock with a closing auction — every stock with futures and options; 3:25 PM in any other)";
 
@@ -94,7 +124,9 @@ class Playbook {
   write(text) {
     const clean = String(text || "").replace(/\r\n/g, "\n").trim();
     if (!clean) throw new Error("The skills file cannot be empty. Use Reset to restore the starting rules.");
-    if (clean.length > MAX_CHARS) throw new Error(`The skills file is limited to ${MAX_CHARS} characters (it is sent with every AI request).`);
+    if (clean.length > MAX_CHARS) throw new Error(`The skills file is limited to ${MAX_CHARS} characters.`);
+    const own = clean.split(/\n(?=## )/).filter((p) => !BY_ITSELF.test(p) && !p.startsWith(LESSONS_HEAD)).reduce((s, p) => s + p.length + 1, 0);
+    if (own > MAX_SENT) throw new Error(`Your own rules are limited to ${MAX_SENT} characters (they are sent with every AI request).`);
     this.docs.write(NAME, `${clean}\n`);
     return this.read();
   }
@@ -110,6 +142,7 @@ class Playbook {
     if (i < 0) return [];
     return text
       .slice(i + LESSONS_HEAD.length)
+      .split(/\n(?=## )/)[0] // up to the next part: the owner's own rules may stand below (31 Dec 2026)
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l.startsWith("- "))
@@ -126,7 +159,8 @@ class Playbook {
       const next = after.search(/\n## /);
       rules = `${text.slice(0, i).trimEnd()}${next >= 0 ? `\n${after.slice(next)}` : ""}`;
     }
-    return `${rules.trimEnd()}${this.trials ? this.trials.block(key) : ""}\n`;
+    const tried = this.trials ? this.trials.block(key) : "";
+    return `${fitTo(rules.trimEnd(), MAX_SENT - tried.length)}${tried}\n`;
   }
 
   /**
@@ -150,22 +184,25 @@ class Playbook {
     return this.write(next);
   }
 
-  /** Add dated lessons, keeping only the newest MAX_LESSONS. Everything above the lessons section is untouched. */
+  /** Add dated lessons, keeping only the newest MAX_LESSONS. Everything above and below the lessons section is untouched. */
   appendLessons(lessons, date) {
     const fresh = (lessons || []).map((l) => String(l || "").replace(/\s+/g, " ").trim()).filter(Boolean).map((l) => `${date}: ${l.slice(0, 400)}`);
     if (fresh.length === 0) return this.read();
     const text = this.read();
     const i = text.indexOf(LESSONS_HEAD);
     const head = (i < 0 ? `${text.trim()}\n\n` : text.slice(0, i)).trimEnd();
+    const after = i < 0 ? -1 : text.slice(i + LESSONS_HEAD.length).search(/\n## /);
+    const below = after < 0 ? "" : `\n${text.slice(i + LESSONS_HEAD.length + after).trimEnd()}`;
     const all = [...this.lessons(), ...fresh].slice(-MAX_LESSONS);
-    let next = `${head}\n\n${LESSONS_HEAD}\n${all.map((l) => `- ${l}`).join("\n")}`;
+    const whole = () => `${head}\n\n${LESSONS_HEAD}\n${all.map((l) => `- ${l}`).join("\n")}${below}`;
+    let next = whole();
     // the rules above always win the space: drop the oldest lessons if the file is full
     while (next.length > MAX_CHARS && all.length > 1) {
       all.shift();
-      next = `${head}\n\n${LESSONS_HEAD}\n${all.map((l) => `- ${l}`).join("\n")}`;
+      next = whole();
     }
     return this.write(next);
   }
 }
 
-module.exports = { Playbook, SEED, MAX_CHARS, MAX_LESSONS, LESSONS_HEAD };
+module.exports = { Playbook, SEED, MAX_CHARS, MAX_SENT, MAX_LESSONS, LESSONS_HEAD, fitTo };

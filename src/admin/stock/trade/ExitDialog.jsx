@@ -24,7 +24,7 @@ export function Dialog({ title, children, onClose }) {
 
 export default function ExitDialog({ pos, last, onClose, onDone }) {
   const max = Math.abs(pos.quantity);
-  const [qty, setQty] = useState(String(max));
+  const [qty, setQty] = useState(String(pos.part > 0 && pos.part < max ? pos.part : max));
   const [type, setType] = useState("MARKET");
   const [price, setPrice] = useState(isNum(last) ? String(last) : "");
   const [busy, setBusy] = useState(false);

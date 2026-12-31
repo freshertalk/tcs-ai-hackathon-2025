@@ -42,6 +42,11 @@ const COLLECTION = "autopilot_proposals";
 const SECTION = "## What the autopilot has measured (written by itself after every close)";
 const MAX_UNIVERSE = 20;
 const PAUSE_AFTER = 12; // settled proposals before a setup can be paused
+/** Why a setup is paused, in the figures that paused it: its latest proposals, or its whole record over twenty sessions and more. */
+const pausedFor = (x) =>
+  x.proof === "losing" && !(x.recent && x.recent.n >= PAUSE_AFTER && x.recent.avgR < -0.15)
+    ? `this setup has lost money over ${x.sessions} sessions: ${x.n} proposals averaged ${x.avgR}R after costs.`
+    : `this setup's last ${x.recent ? x.recent.n : x.n} proposals averaged ${x.recent ? x.recent.avgR : x.avgR}R after costs.`;
 const KEEP_DAYS = 200;
 const REFUSED_A_PASS = 12; // stock-days of refused triggers graded in one pass: one request each
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -307,7 +312,7 @@ class Autopilot {
       if (entry && entry.plan) {
         const acct = await this._money();
         const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
-        sizing = { scenario: entry.id, label: entry.label, practice: acct.practice, ...gate({ symbol, side: entry.side, entry: entry.plan.entry, stop: entry.plan.stop, targets: entry.plan.targets, sizeFactor: entry.sizeFactor, settings: acct.settings, positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: this.proposals({ days: 0 }).filter((p) => p.status === "new").length, corr }) };
+        sizing = { scenario: entry.id, label: entry.label, practice: acct.practice, ...gate({ symbol, side: entry.side, entry: entry.plan.entry, stop: entry.plan.stop, targets: entry.plan.targets, sizeFactor: entry.sizeFactor, settings: acct.settings, positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: this.proposals({ days: 0 }).filter((p) => p.status === "new" && Boolean(p.practice) === Boolean(acct.practice)).length, corr }) };
       }
     }
     return {
@@ -411,7 +416,8 @@ class Autopilot {
     const acct = await this._money();
     const { practice } = acct;
     const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
-    const today = this.proposals({ days: 0 });
+    // play-money proposals and real ones each have their own count: practice in the morning must not use up the day once capital is set
+    const today = this.proposals({ days: 0 }).filter((p) => Boolean(p.practice) === Boolean(practice));
     let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: acct.settings, positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
     if (worse) g = { ...g, reasons: [...g.reasons, { level: "warn", text: `Priced at ₹${entryNow}, the price now: ₹${Math.round(Math.abs(entryNow - plan.trigger) * 100) / 100} past the ₹${plan.trigger} trigger. The risk is ₹${plan.riskPerShare} a share (₹${plan0.riskPerShare} from the trigger); the size and the reward-to-risk are worked out from that.` }] };
     // 30 Dec 2026: two levels a stock clears in one move (its opening range, yesterday's high) are one trade, not two: the second would double
@@ -419,7 +425,7 @@ class Autopilot {
     const same = today.find((p) => p.symbol === symbol && p.side === sc.side && p.status !== "blocked" && p.status !== "ignored" && !p.outcome && p.scenario !== sc.id);
     if (g.allowed && same) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "same", text: `Already proposed on this side today (${same.label}, stop ₹${same.stop}): a second one would double the risk on one move.` }, ...g.reasons] };
     if (g.allowed && learn && learn.paused) {
-      const text = `this setup's last ${learn.n} proposals averaged ${learn.avgR}R after costs.`;
+      const text = pausedFor(learn);
       // play money goes on, so that the record can recover; real money does not
       if (practice) g = { ...g, reasons: [...g.reasons, { level: "warn", text: `With real capital it would be paused: ${text}` }] };
       else g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "paused", text: `Paused: ${text}` }, ...g.reasons] };
@@ -531,7 +537,7 @@ class Autopilot {
       const s = REC.stats(list);
       // a setup that has lost money over its last proposals, or over twenty sessions, is paused until its record recovers
       const recent = REC.stats(list.slice(-PAUSE_AFTER));
-      out.byScenario[id] = { ...s, paused: (list.length >= PAUSE_AFTER && recent.avgR < -0.15) || s.proof === "losing" };
+      out.byScenario[id] = { ...s, recent: { n: recent.n, avgR: recent.avgR }, paused: (list.length >= PAUSE_AFTER && recent.avgR < -0.15) || s.proof === "losing" };
     }
     const s = this.settings();
     if (s.practice > 0) out.practice = { amount: s.practice, ...REC.practise(done, { ...s, capital: s.practice }) };

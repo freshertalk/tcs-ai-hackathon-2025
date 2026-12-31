@@ -295,3 +295,27 @@ test("8 Dec 2026: each horizon says which history the model in use learned from"
   assert.equal(learnedFrom({ trend: { available: true, window: { label: "3 years" } } }, "trend"), "the last 3 years of daily bars at each refit");
   assert.equal(learnedFrom({ trend: { available: false } }, "trend"), "");
 });
+
+test("31 Dec 2026: a set-up counts once its bar has closed, and its stop is never on the wrong side of the entry", () => {
+  const TE = require("../market/traderedge");
+  let seen = 0;
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const all = bars5(40, seed);
+    for (const s of TE.signals(null, { X: TE.readings(all) })) {
+      if (s.i < 800) continue;
+      const cut = all.slice(0, s.i + 1);
+      const at = cut[s.i].t;
+      const today = (now) => CC.compose({ symbol: "AAA", bars: cut, now }).horizons.find((h) => h.id === "intraday");
+      const done = today(at + 300000);
+      if (done.setup) {
+        seen += 1;
+        const up = done.direction === "up";
+        assert.ok(up ? done.stop < done.entry.low : done.stop > done.entry.high, `${seed}: ${JSON.stringify([done.entry, done.stop])}`);
+        assert.ok(cut[s.i].c >= done.entry.low - 0.01 && cut[s.i].c <= done.entry.high + 0.01, "at the close of the bar that made it");
+      }
+      const forming = today(at + 60000);
+      assert.ok(!forming.setup || !forming.reasons[0].includes(new Date(at + 19800000).toISOString().slice(11, 16)), "a bar still forming makes none");
+    }
+  }
+  assert.ok(seen > 5, `${seen} set-ups looked at`);
+});

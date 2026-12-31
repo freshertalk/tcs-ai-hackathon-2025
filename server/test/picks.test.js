@@ -95,6 +95,13 @@ test("the second pass: the desk's engines add to the score, the plan's levels co
   // in the session the live call and the pulse count
   const liveDeep = P.deepen(first, { live: true, verdict: { available: true, direction: "neutral", day: { available: true, state: "short", score: 64 } }, pulse: { available: true, score: -45 } });
   assert.ok(liveDeep.parts.short.some((x) => x.id === "liveCall") && liveDeep.parts.short.some((x) => x.id === "pulse"));
+  // 31 Dec 2026: the live engines turned it into a short: this morning's long plan is not printed under it
+  const flat = { ...first, parts: { long: [{ id: "x", pts: 9, text: "a" }], short: [{ id: "y", pts: 8, text: "b" }] } };
+  const turned = P.deepen(flat, { live: true, plan, verdict: { available: true, direction: "bearish", conviction: 90, convictionLabel: "High", day: { available: true, state: "short", score: -90 } }, pulse: { available: true, score: -80 } });
+  assert.equal(turned.side, "short");
+  assert.equal(turned.plan.kind, "wait");
+  assert.equal(turned.plan.entry, undefined);
+  assert.ok(turned.plan.why);
 });
 
 test("the list: the clear ones best first, at most three from one sector — and how a list did in its session, and over many", () => {

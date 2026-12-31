@@ -290,7 +290,7 @@ test("30 Dec 2026: an intraday entry with no stop is said when it fills, with th
   const n = said.find((x) => x.kind === "no-stop");
   assert.equal(n.level, "warn");
   assert.match(n.title, /SBIN is open with no stop-loss/);
-  assert.deepEqual(n.entry, { orderId: r.orderId, exchange: "NSE", symbol: "SBIN", side: "BUY", product: "MIS", quantity: 10, stop: 784, from: "2% from the price, the distance the Loss Shield assumes", named: false });
+  assert.deepEqual(n.entry, { orderId: r.orderId, exchange: "NSE", symbol: "SBIN", side: "BUY", product: "MIS", quantity: 10, of: 10, stop: 784, from: "2% from the price, the distance the Loss Shield assumes", named: false });
   assert.ok(s.made.critical.since(0).items.some((x) => x.kind === "no-stop" && x.symbol === "SBIN"), "it stays as a critical alert");
 
   // the one press the page then sends: an ordinary order that may only reduce; a second one is refused
@@ -310,4 +310,101 @@ test("30 Dec 2026: an intraday entry with no stop is said when it fills, with th
   await s.place({ symbol: "TATASTEEL", type: "LIMIT", price: 900, quantity: 1, stop: 149 }).catch(() => {});
   await settle();
   assert.deepEqual(said.filter((x) => x.entry), []);
+});
+
+/* ------------------------------------------------- 31 December 2026: what a second reading of the orders found */
+
+const fresh = async (s) => {
+  await settle();
+  s.t.readCache.invalidate("test");
+};
+
+test("31 Dec 2026: a restart keeps the closing orders sent from here, so a stop whose position is closed in Kite is still withdrawn", async (t) => {
+  const s = await desk(t);
+  await s.place({ quantity: 100, stop: 790 });
+  await s.stop(100, 790);
+  const { TradingService } = require("../trading/service");
+  const again = () => new TradingService({ dir: s.t.dir, docs: s.t.docs, store: s.t.store, market: s.t.market, fetchImpl: s.t.fetch, now: s.t.now, log: s.t.log, gapMs: 0 });
+  assert.deepEqual([...again()._closers], [...s.t._closers], "the new process knows them");
+  s.t._closers = new Map(again()._closers);
+  s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 100 });
+  await fresh(s);
+  await s.t.sweep();
+  await fresh(s);
+  await s.t.sweep(); // the next look finds it withdrawn
+  assert.equal(s.resting().length, 0, "withdrawn");
+  s.sim.price("NSE", "SBIN", 789);
+  await settle();
+  assert.equal(s.qty(), 0, "nothing opened the other way");
+  assert.equal(again()._closers.size, 0, "and forgotten once it is over");
+  // another day's are not read
+  s.t._closer("77", { key: "NSE:SBIN:MIS", side: "SELL" });
+  s.t.store.update((d) => (d.trading.following.day = "2020-01-01"));
+  assert.equal(again()._closers.size, 0);
+});
+
+test("31 Dec 2026: an entry still waiting at a restart is told when it has filled, from the order book if the stream said nothing", async (t) => {
+  const s = await desk(t);
+  const r = await s.place({ type: "LIMIT", price: 795, quantity: 10 });
+  await settle();
+  assert.deepEqual(Object.keys(s.t.store.data.trading.following.opened), [r.orderId]);
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  const heard = s.t._tellOpened;
+  s.t._tellOpened = () => {}; // the fill is not heard
+  s.sim.price("NSE", "SBIN", 794);
+  await fresh(s);
+  s.t._tellOpened = heard;
+  assert.equal(s.qty(), 10);
+  await s.t.sweep();
+  assert.deepEqual(said.filter((x) => x.entry).map((x) => [x.kind, x.entry.quantity]), [["no-stop", 10]]);
+  assert.deepEqual(s.t.store.data.trading.following.opened, {});
+});
+
+test("31 Dec 2026: an entry that fills in part is said at once, and once more when more of it has filled", async (t) => {
+  const s = await desk(t);
+  const r = await s.place({ type: "LIMIT", price: 795, quantity: 100 });
+  await settle();
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && ev.notice.entry && said.push([ev.notice.entry.quantity, ev.notice.entry.of]));
+  const u = (status, filled) => s.t._tellOpened({ id: r.orderId, status, filled, quantity: 100, average: 795 });
+  u("OPEN", 0);
+  assert.deepEqual(said, []);
+  u("OPEN", 30);
+  u("OPEN", 60);
+  assert.deepEqual(said, [[30, 100]]);
+  u("CANCELLED", 60);
+  assert.deepEqual(said, [[30, 100], [60, 100]]);
+  u("CANCELLED", 60);
+  assert.equal(said.length, 2);
+});
+
+test("31 Dec 2026: a stop for some of the shares covers only those when the open risk is counted", async (t) => {
+  const s = await desk(t);
+  s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 200 });
+  await fresh(s);
+  const cfg = s.t._shield();
+  const bare = await s.t._openRisk(cfg);
+  assert.deepEqual(bare.none, ["SBIN"]);
+  await s.stop(1, 799);
+  await fresh(s);
+  const one = await s.t._openRisk(cfg);
+  assert.deepEqual(one.none, ["SBIN"], "199 of 200 have no stop");
+  assert.ok(one.loss > bare.loss * 0.99, `${one.loss} of ${bare.loss}`);
+  await s.stop(99, 796);
+  await s.stop(100, 790);
+  await fresh(s);
+  const all = await s.t._openRisk(cfg);
+  assert.deepEqual([all.loss, all.none], [1 + 99 * 4 + 100 * 10, []], "each at its own trigger");
+});
+
+test("31 Dec 2026: the stop named with an entry is remembered when the shield could not measure the order", async (t) => {
+  const s = await desk(t);
+  s.t.funds = async () => {
+    throw new Error("funds down");
+  };
+  await s.place({ quantity: 10, stop: 790, refPrice: 800 });
+  assert.equal(s.t._shieldStops()["NSE:SBIN:MIS"].stop, 790);
+  await s.place({ symbol: "INFY", quantity: 1, stop: 1600, refPrice: 1500 }).catch(() => {}); // on the wrong side of the price: not a stop
+  assert.equal(s.t._shieldStops()["NSE:INFY:MIS"], undefined);
 });

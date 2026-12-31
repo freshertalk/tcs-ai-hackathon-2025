@@ -56,6 +56,8 @@ const usageOf = (m) => {
   const u = (m && m.usage) || {};
   return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0 };
 };
+/** An answer that cannot be used was still paid for: its usage goes with the error, so that the day's limit counts it (31 Dec 2026). */
+const paid = (usage, ...a) => Object.assign(new AiError(...a), { usage });
 
 // Preserved thinking (turn() below): an old thinking block whose conversation prefix no longer matches is dropped, not refused.
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
@@ -125,11 +127,11 @@ class AiClient {
     // always look at the stop reason before trusting the content
     if (message.stop_reason === "refusal") {
       const why = message.stop_details && message.stop_details.explanation ? ` (${message.stop_details.explanation})` : "";
-      throw new AiError(`The model declined this request${why}. Nothing was produced.`, "refused", 422);
+      throw paid(usageOf(message), `The model declined this request${why}. Nothing was produced.`, "refused", 422);
     }
-    if (message.stop_reason === "max_tokens") throw new AiError("The answer was cut off before it finished. Try again.", "truncated", 502);
+    if (message.stop_reason === "max_tokens") throw paid(usageOf(message), "The answer was cut off before it finished. Try again.", "truncated", 502);
     // the answer never came to match the schema: nothing in it is to be used
-    if (message.stop_reason === "schema_enforcement_failed") throw new AiError("The model's answer was not in the expected format. Try again.", "bad_output", 502);
+    if (message.stop_reason === "schema_enforcement_failed") throw paid(usageOf(message), "The model's answer was not in the expected format. Try again.", "bad_output", 502);
     // content is a list of blocks (thinking, text, …): the JSON is in the text blocks
     const text = (message.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
     let data = null;
@@ -138,7 +140,7 @@ class AiClient {
     } catch (_) {
       data = null;
     }
-    if (!data || typeof data !== "object" || Array.isArray(data)) throw new AiError("The model's answer was not in the expected format. Try again.", "bad_output", 502);
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw paid(usageOf(message), "The model's answer was not in the expected format. Try again.", "bad_output", 502);
     return { data, usage: usageOf(message), model: this.model, servedBy: message.model || this.model };
   }
 
@@ -174,8 +176,8 @@ class AiClient {
     } catch (err) {
       throw explain(err);
     }
-    if (message.stop_reason === "refusal") throw new AiError("The model declined this request. Nothing was produced.", "refused", 422);
-    if (message.stop_reason === "pause_turn") throw new AiError("The search did not finish in time. Try again.", "truncated", 504);
+    if (message.stop_reason === "refusal") throw paid(usage, "The model declined this request. Nothing was produced.", "refused", 422);
+    if (message.stop_reason === "pause_turn") throw paid(usage, "The search did not finish in time. Try again.", "truncated", 504);
 
     const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
     const sources = new Map();
@@ -241,9 +243,9 @@ class AiClient {
     }
     if (message.stop_reason === "refusal") {
       const why = message.stop_details && message.stop_details.explanation ? ` (${message.stop_details.explanation})` : "";
-      throw new AiError(`The model declined this request${why}. Nothing was done.`, "refused", 422);
+      throw paid(usageOf(message), `The model declined this request${why}. Nothing was done.`, "refused", 422);
     }
-    if (message.stop_reason === "max_tokens") throw new AiError("The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
+    if (message.stop_reason === "max_tokens") throw paid(usageOf(message), "The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
     const content = message.content || [];
     const calls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id || ""), name: String(b.name || ""), input: b.input }));
     const text = content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();

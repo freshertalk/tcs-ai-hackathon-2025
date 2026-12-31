@@ -606,7 +606,7 @@ class TradeCore {
       today: all
         .filter((c) => c.date === today && c.grade !== "none")
         .reverse()
-        .map((c) => ({ id: c.id, at: c.at, symbol: c.symbol, side: c.side, setup: name(c), grade: c.grade, entry: c.entry, stop: c.stop, target: c.target, ...(owner ? { took: Boolean(c.took), paper: Boolean(c.paper), qty: c.qty || null } : {}), ai: c.ai, outcome: c.outcome ? { how: c.outcome.how, r: c.outcome.r, price: c.outcome.price, rupees: c.qty && num(c.outcome.r) ? Math.round(c.outcome.r * c.riskPerShare * c.qty) : null } : null })),
+        .map((c) => ({ id: c.id, at: c.at, symbol: c.symbol, side: c.side, setup: name(c), grade: c.grade, entry: c.entry, stop: c.stop, target: c.target, ...(owner ? { took: Boolean(c.took), paper: Boolean(c.paper), qty: c.qty || null } : {}), ai: c.ai, outcome: c.outcome ? { how: c.outcome.how, r: c.outcome.r, price: c.outcome.price, rupees: owner && c.qty && num(c.outcome.r) ? Math.round(c.outcome.r * c.riskPerShare * c.qty) : null } : null })),
       review: this.review({ days }),
       own: owner && this.own ? this.own.view() : null,
       days,
