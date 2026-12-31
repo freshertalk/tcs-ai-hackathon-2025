@@ -493,6 +493,13 @@ test("r9 Zerodha's funds cannot be read and no capital is known: the owner is to
   assert.equal(said.length, 1, "said once");
   assert.equal(said[0].level, "danger");
   let err = null;
+  // 31 Dec 2026: the Loss Shield speaks first now: with no capital it cannot measure the order either, and opens nothing new
+  await s.made.trading.place({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500, confirm: true, clientRef: "rg-indepth-ref-0002" }, "owner@test").catch((e) => (err = e));
+  assert.equal(err && err.code, "shield_unread");
+  assert.match(err.message, /capital could not be read/);
+  // and with the shield switched off the Guardian refuses it by its own rule, as before
+  await s.made.trading.setShield({ enabled: false }, "owner@test");
+  err = null;
   await s.made.trading.place({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500, confirm: true, clientRef: "rg-indepth-ref-0003" }, "owner@test").catch((e) => (err = e));
   assert.ok(err, "refused");
   assert.equal(err.code, "rg_rejected");

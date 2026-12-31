@@ -59,9 +59,15 @@ anything.
   day's figures are even read. Selling more than is held is not an exit: the extra is a new position.
 - **Tighten only while it holds.** While a day or week is locked, or during a pause, the limits can be tightened but
   not loosened and the shield cannot be switched off (`PUT /api/admin/trading/shield` answers 409 `shield_locked`).
-- **What cannot be measured is said, not guessed.** No capital yet, or no price: the order is judged without that rule
-  and the check says so. If Zerodha's positions cannot be read at all, the order is not judged (it might be the way
-  out); the ticket then shows no shield line.
+- **What cannot be measured is said, not guessed.** No price: the order is judged without that rule and the check
+  says so.
+- **An account that cannot be read opens nothing new (31 Dec 2026).** Until then such an order went through unjudged:
+  if Zerodha's positions could not be read the shield stepped aside, and with no capital read its limits that are a
+  share of capital were skipped. That is the moment the shield is needed most. Now the positions are read once more
+  after 0.4 s, and if they still cannot be read the order is refused with code `shield_unread` (423), in the ticket's
+  check too. The same when the capital is unknown while a day, week, trade or sector limit is set and no capital is
+  entered in the settings. An order marked as closing (Exit, "Place the stop", the stop placed at the fill) is answered
+  before any of this and is always sent. With every such limit at 0 the capital is not needed and not asked for.
 - A lock raises a critical alert on every open page and a message to the owner's phone (`app.js`, `trading.onShield`).
 - Every refusal, lock and change of limits is in the trading audit log.
 

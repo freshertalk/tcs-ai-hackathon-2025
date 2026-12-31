@@ -280,6 +280,53 @@ test("30 Dec 2026: the Loss Shield counts one sector as one bet, waiting entries
   assert.equal(s.qty(), 0, "a way out never waits for any of it");
 });
 
+test("31 Dec 2026: the Loss Shield refuses a new position when the account cannot be read, and never a way out", async (t) => {
+  const s = await desk(t);
+  s.t.shieldRetryMs = 0;
+  await s.place({ quantity: 10, stop: 790 });
+  const body = { exchange: "NSE", symbol: "INFY", product: "MIS", side: "BUY", type: "MARKET", quantity: 2, refPrice: 1500, stop: 1480 };
+  assert.equal((await s.t.preview(body)).shield.ok, true, "judged while the account can be read");
+
+  // Zerodha does not answer for the positions: looked at once more, then refused; nothing reaches the exchange
+  const { livePositions } = s.t;
+  const positions = s.t.positions.bind(s.t);
+  let reads = 0;
+  const down = async () => {
+    reads += 1;
+    throw new Error("Gateway timeout.");
+  };
+  s.t.livePositions = down;
+  s.t.positions = down;
+  const sentBefore = s.sim.orders.length;
+  await assert.rejects(() => s.place({ symbol: "INFY", quantity: 2, stop: 1480 }), (e) => e.code === "shield_unread" && e.status === 423 && /Your positions could not be read from Zerodha \(Gateway timeout\)\. So this order cannot be measured/.test(e.message) && /no new position is opened until it can/.test(e.message));
+  assert.equal(s.sim.orders.length, sentBefore);
+  const pre = await s.t.preview(body);
+  assert.deepEqual([pre.ok, pre.shield.ok, pre.shield.code], [false, false, "shield_unread"]);
+  assert.match(pre.checks.find((c) => c.id === "shield").text, /^Loss Shield: Your positions could not be read/);
+  assert.deepEqual(await s.t.shieldFit({ symbol: "INFY", side: "BUY", quantity: 2, price: 1500, stop: 1480 }).then((f) => [f.ok, f.standing, /could not be read/.test(f.text)]), [false, false, true]);
+  // a way out is still sent: the stop for what is held, marked as a closing order
+  reads = 0;
+  await s.stop(10, 790);
+  assert.equal(s.resting().length, 1);
+  s.t.livePositions = livePositions;
+  s.t.positions = positions;
+  await s.place({ symbol: "INFY", quantity: 2, stop: 1480 });
+  assert.equal(s.qty("INFY"), 2, "readable again: judged and sent");
+
+  // the capital is unknown while a limit is a share of it: the loss at the stop cannot be measured, so nothing new opens
+  const capital = s.t._shieldCapital.bind(s.t);
+  const capitalRead = s.t._shieldCapitalRead.bind(s.t);
+  s.t._shieldCapital = () => null;
+  s.t._shieldCapitalRead = async () => null;
+  await assert.rejects(() => s.place({ symbol: "TATASTEEL", quantity: 5, stop: 148 }), (e) => e.code === "shield_unread" && /Your capital could not be read from Zerodha, and none is set in the Loss Shield's settings\./.test(e.message));
+  await s.exit({ symbol: "INFY" });
+  assert.equal(s.qty("INFY"), 0, "closing never waits for it");
+  s.t._shieldCapital = capital;
+  s.t._shieldCapitalRead = capitalRead;
+  await s.place({ symbol: "TATASTEEL", quantity: 5, stop: 148 });
+  assert.equal(s.qty("TATASTEEL"), 5);
+});
+
 test("30 Dec 2026: an intraday entry with no stop is said when it fills, with the stop to place; the desk places none by itself", async (t) => {
   const s = await desk(t);
   const said = [];
@@ -571,11 +618,14 @@ test("31 Dec 2026: a stop for some of the shares covers only those when the open
   assert.deepEqual([all.loss, all.none], [1 + 99 * 4 + 100 * 10, []], "each at its own trigger");
 });
 
-test("31 Dec 2026: the stop named with an entry is remembered when the shield could not measure the order", async (t) => {
+test("31 Dec 2026: the stop named with an entry is remembered when the shield does not measure the order", async (t) => {
   const s = await desk(t);
   s.t.funds = async () => {
     throw new Error("funds down");
   };
+  // with a limit that is a share of the capital, an unread capital now refuses the entry (see the test above): this is the
+  // other case, no such limit set, where nothing is measured and the stop is the owner's all the same
+  await s.t.setShield({ dayLossPct: 0, weekLossPct: 0, tradeLossPct: 0, sectorLossPct: 0 }, "o@t");
   await s.place({ quantity: 10, stop: 790, refPrice: 800 });
   assert.equal(s.t._shieldStops()["NSE:SBIN:MIS"].stop, 790);
   await s.place({ symbol: "INFY", quantity: 1, stop: 1600, refPrice: 1500 }).catch(() => {}); // on the wrong side of the price: not a stop

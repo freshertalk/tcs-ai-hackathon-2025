@@ -138,6 +138,7 @@ class TradingService {
     this._stopChain = new Map(); // order id → true while a stop is being placed for it (see _autoStop)
     this._autoStops = new Map(); // a stop's own order id → the entry it protects, until it is known to rest (see _stopRejected)
     this.stopRetryMs = 1200;
+    this.shieldRetryMs = 400; // before the Loss Shield calls the account unreadable (see _shieldJudge)
     this._recall();
     // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
     this.readCache = new ReadCache({ now: this.now });
@@ -830,12 +831,21 @@ class TradingService {
     const view = { side: order.side, quantity: order.quantity, exchange: order.exchange, symbol: order.symbol, product: order.product, price: order.price || null, stop: num((input || {}).stop) > 0 ? num(input.stop) : null };
     // a way out is answered first and at once: a protective stop or an exit never waits for the day's figures
     if ((input && input.reduceOnly === true) || (await this._reduces(order))) return shield.judge({ cfg, st: null, order: view, reduces: true });
+    // 31 Dec 2026: an account that cannot be read is no reason to let the order through unjudged. One more look, then a new
+    // position is refused until the shield can measure it (lossshield.js unread). A way out was answered above.
     let st;
     try {
       st = await this.shieldStatus();
     } catch (_) {
-      return null;
+      try {
+        if (this.shieldRetryMs > 0) await sleep(this.shieldRetryMs);
+        st = await this.shieldStatus();
+      } catch (err) {
+        const why = String((err && err.message) || err).replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+        return shield.unread(`Your positions could not be read from Zerodha${why ? ` (${why})` : ""}.`);
+      }
     }
+    if (shield.needsCapital(cfg) && !(st.capital > 0) && !st.lock && !st.breach) return shield.unread("Your capital could not be read from Zerodha, and none is set in the Loss Shield's settings.");
     // a stop order fills from its trigger on: the last price would read a sell-stop's own stop as "on the wrong side"
     if (!view.price && order.trigger > 0) view.price = order.trigger;
     if (!view.price) view.price = await this._pxFor(order, refPrice).catch(() => null);

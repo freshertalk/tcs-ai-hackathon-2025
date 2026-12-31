@@ -304,4 +304,17 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
   return done(true, "", "", risk);
 }
 
-module.exports = { DEFAULTS, RANGE, MIN_STOP_PCT, ALIKE_FROM, clean, loosens, lockLive, streakOf, standing, judge, istDay, weekStart };
+/**
+ * 31 Dec 2026: the account could not be read, so nothing can be measured against the limits. Until now such an order went through
+ * unjudged, which is the one moment the shield is needed most (a broker that answers badly on a fast day). A new position is refused
+ * instead; a way out never comes here (see judge: reduces).
+ */
+function unread(what) {
+  const text = `${what} So this order cannot be measured against your limits, and no new position is opened until it can. A closing order (Exit, or “Place the stop”) is always sent. Try again in a moment.`;
+  return { ok: false, code: "shield_unread", message: `Loss Shield: ${text}`, checks: [{ id: "unread", ok: false, text }], risk: null };
+}
+
+/** Does any limit that is switched on need the capital? */
+const needsCapital = (cfg) => cfg.dayLossPct > 0 || cfg.weekLossPct > 0 || cfg.tradeLossPct > 0 || cfg.sectorLossPct > 0;
+
+module.exports = { DEFAULTS, RANGE, MIN_STOP_PCT, ALIKE_FROM, clean, loosens, lockLive, streakOf, standing, judge, unread, needsCapital, istDay, weekStart };
