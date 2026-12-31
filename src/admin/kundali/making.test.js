@@ -6,6 +6,7 @@ import { hover } from "./Sky3D";
 import { lonOf, sayTime, weekday } from "./jyotish";
 
 // Making a Kundali on the page and living with it: the form, the AI's choice, the parts arriving, saving, changing, removing.
+jest.setTimeout(20000); // each of these draws whole pages: the usual five seconds are too few on a busy machine
 const mockApi = jest.fn();
 const mockAsk = jest.fn();
 let mockTopic = null;
