@@ -2891,6 +2891,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     });
   // every order placed through the desk passes the engine's pre-trade limits (it refuses only in Live; in Paper it warns)
   trading.preTrade = (order, by) => riskGuardian.preTrade(order, by);
+  // an entry's own stop is left to the Guardian while it is Live: it places its own, and two could both fire (trading/service.js _autoStop)
+  trading.guardianLive = () => riskGuardian.settings().mode === "live";
   // the Exit Guard tells the Risk Guardian when it turns a resting stop into a closing order (and reads which stops are its)
   if (exitGuard && !exitGuard.riskGuardian) exitGuard.riskGuardian = riskGuardian;
   if (opts.riskGuardianWatch !== false && opts.alertWatch !== false && !underTest) riskGuardian.start();

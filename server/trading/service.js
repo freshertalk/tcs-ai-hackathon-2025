@@ -135,6 +135,9 @@ class TradingService {
     this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
     this._updates = []; // the latest order updates from Zerodha's stream
     this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
+    this._stopChain = new Map(); // order id → true while a stop is being placed for it (see _autoStop)
+    this._autoStops = new Map(); // a stop's own order id → the entry it protects, until it is known to rest (see _stopRejected)
+    this.stopRetryMs = 1200;
     this._recall();
     // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
     this.readCache = new ReadCache({ now: this.now });
@@ -157,6 +160,7 @@ class TradingService {
         this._updates.length = Math.min(this._updates.length, 50);
         for (const fn of this._listeners) fn(u);
         if (u.status === "REJECTED" && !(u.filled > 0)) this._shieldRejected(u.id);
+        this._stopRejected(u);
         this._tellOpened(u);
         if (u.filled > 0 || u.status === "COMPLETE" || u.status === "CANCELLED" || u.status === "REJECTED") this._sweepSoon();
       });
@@ -1486,13 +1490,15 @@ class TradingService {
    * before it could open a position the other way. So every open page is told when it fills, with the stop to place, and an entry with
    * no stop named is said plainly and kept as a critical alert. Chat Trade places the stop it was given itself, and is left out.
    */
-  async _noteOpened(r, order, input, px) {
+  async _noteOpened(r, order, input, px, by = "") {
     if (!r || !r.orderId || order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE")) return null;
     const named = num(input.stop) > 0;
     if (named && input[INTERNAL] === true) return null;
     const hint = named ? { price: round2(num(input.stop)), from: "your plan" } : await this._stopHint(order, px).catch(() => null);
     const id = String(r.orderId);
-    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint });
+    // the stop goes by itself at the fill only when the ticket asked for it with a stop on the losing side of the price (see _autoStop)
+    const auto = named && input.autoStop === true && !(px > 0 && (order.side === "BUY" ? hint.price >= px : hint.price <= px));
+    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint, ...(auto ? { auto: true, by: String(by || "") } : {}) });
     if (this._opened.size > 50) this._opened.delete(this._opened.keys().next().value);
     this._keepFollowing();
     const u = this._updates.find((x) => x.id === id && (OVER.has(x.status) || x.filled > 0)); // told before Zerodha's own answer
@@ -1508,15 +1514,117 @@ class TradingService {
     if (!e || !(over || u.filled > 0)) return;
     const quantity = u.filled > 0 ? u.filled : u.status === "COMPLETE" ? u.quantity : 0;
     if (over) this._opened.delete(u.id);
+    if (e.auto) this._autoStop(u.id, e, quantity);
     const told = e.told || 0;
     if (!over && told) return;
     e.told = quantity;
     this._keepFollowing();
     if (!(quantity > told)) return;
     const at = u.average > 0 ? ` at ₹${u.average}` : "";
-    const entry = { orderId: u.id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: e.stop ? e.stop.price : null, from: e.stop ? e.stop.from : "", named: e.named };
-    if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is not at the exchange yet: “Place the stop” sends it.` });
+    const entry = { orderId: u.id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: e.stop ? e.stop.price : null, from: e.stop ? e.stop.from : "", named: e.named, ...(e.auto ? { auto: true } : {}) };
+    if (e.auto) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, your stop is being placed`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is on its way to the exchange: you are told the moment it rests there, or if it could not be placed.` });
+    else if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is not at the exchange yet: “Place the stop” sends it.` });
     else this.notice({ kind: "no-stop", entry, level: "warn", symbol: e.symbol, title: `${e.symbol} is open with no stop-loss`, text: `${quantity} filled${at}, and no stop was named with the entry: nothing limits the loss at the exchange.${e.stop ? ` A stop at ₹${e.stop.price} is ${e.stop.from}.` : ""} “Place the stop” on the page sends one, or use Positions.` });
+  }
+
+  /**
+   * 31 Dec 2026: the stop named with an entry goes to the exchange by itself at the fill, when the ticket asked for it (`autoStop`).
+   * The press that sent the entry approved both, and the ticket says so. Until now the stop waited for a second press, and a fast fall
+   * between the fill and that press met no stop at all. It is the very order “Place the stop” sends: a stop-market for the shares that
+   * filled, marked reduceOnly, through every check an order passes, so it is refused rather than sent when it would close more than is
+   * held. Shares that fill later get a stop of their own; those that fill while one is being sent share the next. With the Risk Guardian in Live it is left to the
+   * Guardian, which places its own (two stops can both fire and open a position the other way). Whatever stops it is said as a
+   * warning, kept as a critical alert, with “Place the stop” still one press away. Nothing is tried a second time by itself.
+   */
+  _autoStop(id, e, quantity) {
+    if (!(quantity > (e.want || 0)) || !e.stop || !(e.stop.price > 0)) return;
+    e.want = quantity; // all that has filled so far
+    this._keepFollowing();
+    if (this._stopChain.has(id)) return; // the one being sent picks the new shares up when it is done: one order for them, not one a fill
+    this._stopChain.set(id, true);
+    (async () => {
+      try {
+        while ((e.want || 0) > (e.sent || 0)) {
+          const upto = e.want;
+          const more = upto - (e.sent || 0);
+          e.sent = upto; // counted before it goes: a second update for the same shares sends nothing, also after a restart
+          this._keepFollowing();
+          await this._sendStop(id, e, more, upto);
+        }
+      } catch (err) {
+        this.log.warn(`[trading] the stop of ${e.symbol} could not be said: ${err && err.message ? err.message : err}`);
+      } finally {
+        this._stopChain.delete(id); // with the loop's last look, in one step: a fill heard after it starts a new one
+      }
+    })();
+  }
+
+  async _sendStop(id, e, more, quantity) {
+    const side = e.side === "BUY" ? "SELL" : "BUY";
+    // the page counts the shares a resting stop covers itself: it is told all that has filled, and in words how many are bare
+    const entry = { orderId: id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: e.stop.price, from: e.stop.from, named: true };
+    const failed = (why) => this.notice({ kind: "stop-due", entry, level: "warn", symbol: e.symbol, title: `${e.symbol}: the stop was NOT placed`, text: `${more} ${e.symbol} ${more === 1 ? "has" : "have"} no stop at the exchange: ${why} “Place the stop” sends it, or close the position.` });
+    const quiet = (title, text) => this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: ${title}`, text });
+    const order = (n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: more, trigger: e.stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
+    let guardian = false;
+    try {
+      guardian = typeof this.guardianLive === "function" && this.guardianLive() === true;
+    } catch (_) {
+      guardian = false;
+    }
+    if (guardian) return quiet("the stop is left to the Risk Guardian", `The Risk Guardian (Live) places its own stop for the ${more} that filled. A second one beside it could fire as well and open a position the other way.`);
+    // the exchange refuses a stop the price has already passed, and says so only after accepting it: said here, before it is sent
+    const q = await Promise.resolve()
+      .then(() => this.market.quotes([e.symbol]))
+      .then((r) => (r && r.quotes ? r.quotes[e.symbol] : null))
+      .catch(() => null);
+    const last = q && q.last > 0 ? q.last : null;
+    if (last && (side === "SELL" ? last <= e.stop.price : last >= e.stop.price)) return failed(`the price (₹${last}) is already beyond your stop (₹${e.stop.price}). Decide now:`);
+    try {
+      let r;
+      try {
+        r = await order(0);
+      } catch (err) {
+        if (!(err && err.code === "would_open")) throw err;
+        // a fill can be heard a moment before Zerodha's own books show it: they are read once more before it is believed
+        await sleep(this.stopRetryMs);
+        r = await order(1);
+      }
+      if (r && r.orderId) {
+        this._autoStops.set(String(r.orderId), { entry, more, symbol: e.symbol, at: this.now() });
+        if (this._autoStops.size > 50) this._autoStops.delete(this._autoStops.keys().next().value);
+        // the exchange's refusal can be heard before Zerodha's answer to the order itself: then it was never at rest
+        const refused = this._updates.find((x) => x.id === String(r.orderId) && x.status === "REJECTED");
+        if (refused) return this._stopRejected(refused);
+      }
+      const moved = r && r.stepped ? (r.stepped.moved || []).find((m) => m.field === "trigger") : null; // onto the stock's own price step
+      return this.notice({ level: "ok", symbol: e.symbol, title: `${e.symbol}: stop-loss placed`, text: `A stop-market ${side === "SELL" ? "sell" : "buy"} of ${more} at ₹${moved ? moved.to : e.stop.price} rests at the exchange (order ${r && r.orderId}), for today only.` });
+    } catch (err) {
+      const msg = String((err && err.message) || err).replace(/\s+/g, " ").trim();
+      if (err && err.code === "would_open") {
+        // nothing is bare when the position is closed, or a stop placed by hand covers it already; otherwise it is a warning
+        const bare = await this._bareOf(e, side).catch(() => null);
+        if (bare === 0) return quiet("no second stop was placed", msg);
+      }
+      return failed(err && err.uncertain ? "the answer never came back, so it may be there. Look in the Orders tab before pressing." : /[.!?]$/.test(msg) ? msg : `${msg}.`);
+    }
+  }
+
+  /** How many held shares of this entry no resting closing order covers (0 when it is closed). */
+  async _bareOf(e, side) {
+    const pic = await this._picture(e);
+    const closes = (pic.adjusted > 0 && side === "SELL") || (pic.adjusted < 0 && side === "BUY");
+    if (!closes) return 0;
+    return Math.max(0, Math.abs(pic.adjusted) - (pic.book ? this._waitingOn(pic, side) : 0));
+  }
+
+  /** The exchange refused a stop placed here after accepting it (a trigger the price had passed, a frozen stock): said as a warning. */
+  _stopRejected(u) {
+    const a = this._autoStops.get(String(u.id));
+    if (!a || u.status !== "REJECTED") return;
+    this._autoStops.delete(String(u.id));
+    const why = String(u.message || "").replace(/\s+/g, " ").trim();
+    this.notice({ kind: "stop-due", entry: a.entry, level: "warn", symbol: a.symbol, title: `${a.symbol}: the stop was REJECTED`, text: `${a.more} ${a.symbol} ${a.more === 1 ? "has" : "have"} no stop at the exchange: Zerodha rejected it${why ? ` (${why})` : ""}. “Place the stop” sends it again, or close the position.` });
   }
 
   /** Did this write fail without a definite answer from Zerodha? (then it may have gone through) */
@@ -1724,7 +1832,7 @@ class TradingService {
         const right = shielded && shielded.risk ? shielded.risk.named : opens && at > 0 && (order.side === "BUY" ? stop < at : stop > at);
         if (stop > 0 && right) this._shieldRemember(order, stop, r && r.orderId);
         if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
-        const bare = opens ? await this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last).catch(() => null) : null;
+        const bare = opens ? await this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last, by).catch(() => null) : null;
         return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}), ...(bare ? { bare } : {}) };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
@@ -2423,6 +2531,12 @@ class TradingService {
     for (const id of [...this._opened.keys()]) {
       const o = book.find((x) => String(x.id) === id);
       if (o) this._tellOpened({ id, status: o.status, filled: Number(o.filled) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average) || 0 });
+    }
+    // a stop placed here that was refused while nobody was listening
+    for (const id of [...this._autoStops.keys()]) {
+      const o = book.find((x) => String(x.id) === id);
+      if (o && o.status === "REJECTED") this._stopRejected({ id, status: o.status, message: o.message || "" });
+      else if (o && !MAY_FILL.has(o.status)) this._autoStops.delete(id);
     }
     if (this._exitBacks.size) await this._settleBacks(book);
     const keys = new Set([...this._closers.values()].map((c) => c.key));

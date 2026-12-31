@@ -133,3 +133,39 @@ test("31 Dec 2026: with neither the stream nor a read for twenty seconds, the bo
   await act(async () => mockHandlers.book({ data: JSON.stringify({ available: true, live: true, streaming: true, day: 520, open: 1, positions: [] }) }));
   expect([bookStore.get().live, bookStore.get().quietSince]).toEqual([true, undefined]);
 });
+
+test("31 Dec 2026: a stop the server places at the fill is not offered for a second press; it leaves when it rests", async () => {
+  await place("7", { stop: 792, auto: true });
+  expect(bar().textContent).toContain("It goes to the exchange by itself the moment the entry fills.");
+  await update("7", "COMPLETE");
+  expect(bar().textContent).toContain("It is being placed at the exchange now.");
+  expect(screen.getByRole("button", { name: "Place the stop" }).disabled).toBe(true);
+  await act(async () => mockHandlers.order({ data: JSON.stringify({ update: { id: "71", status: "TRIGGER PENDING", symbol: "SBIN", side: "SELL", quantity: 10 } }) }));
+  expect(bar()).toBeNull();
+  expect(mockSent).toHaveLength(0); // the page sent nothing
+});
+
+test("31 Dec 2026: when the server could not place it, the strip says why and the press is there at once; so it is after a few seconds of silence", async () => {
+  const told = (entry, level, text) => act(async () => mockHandlers.notice({ data: JSON.stringify({ notice: { level, kind: "stop-due", title: "SBIN", text, symbol: "SBIN", at: new Date().toISOString(), entry: { orderId: "8", exchange: "NSE", symbol: "SBIN", side: "BUY", product: "MIS", quantity: 10, of: 10, stop: 792, from: "your plan", named: true, ...entry } } }) }));
+  await place("8", { stop: 792, auto: true });
+  await told({ auto: true }, "info", "10 filled. Your stop is on its way.");
+  expect(screen.getByRole("button", { name: "Place the stop" }).disabled).toBe(true);
+  await told({}, "warn", "10 SBIN have no stop at the exchange: Trading is OFF. “Place the stop” sends it, or close the position.");
+  expect(bar().textContent).toContain("10 SBIN have no stop at the exchange: Trading is OFF.");
+  expect(screen.getByRole("button", { name: "Place the stop" }).disabled).toBe(false);
+  await press();
+  expect(mockSent[0]).toMatchObject({ side: "SELL", type: "SL-M", quantity: 10, trigger: 792, reduceOnly: true });
+
+  jest.useFakeTimers();
+  try {
+    await place("9", { stop: 792, auto: true });
+    await update("9", "COMPLETE");
+    expect(screen.getByRole("button", { name: "Place the stop" }).disabled).toBe(true);
+    await act(async () => jest.advanceTimersByTime(8100));
+    expect(bar().textContent).toContain("It should rest at the exchange by now");
+    expect(screen.getByRole("button", { name: "Place the stop" }).disabled).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+

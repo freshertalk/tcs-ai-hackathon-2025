@@ -163,8 +163,9 @@ export function TradeProvider({ children }) {
         // an entry filled and its stop is not at the exchange: the strip below says it, with the press that sends the stop. One told
         // again to a tab that slept is an ordinary note: that position may be closed by now.
         if (n.entry && Date.now() - Date.parse(n.at) < 120000) {
-          const { orderId, stop, from, named, of, ...entry } = n.entry;
-          keep({ orderId, entry: { ...entry, quantity: of || entry.quantity }, stop, from, named, filled: true, full: entry.quantity });
+          const { orderId, stop, from, named, of, auto, ...entry } = n.entry;
+          // the server is placing the stop itself (auto), or says why it could not (a warning): the strip says which
+          keep({ orderId, entry: { ...entry, quantity: of || entry.quantity }, stop, from, named, filled: true, full: entry.quantity, auto: Boolean(auto), why: n.level === "warn" && named ? n.text : "" });
           return;
         }
         // one popup with the critical alert that keeps it (28 Dec 2026)
@@ -274,7 +275,7 @@ export function TradeProvider({ children }) {
             if (ticket.closes && t.type === "SL-M") covers(r, null, { ...t, quantity: Number(t.quantity) });
             const bare = r.bare ? r.bare.stop || {} : null; // the server: an entry, and no stop was named with it
             if (((plan && plan.stop) || bare) && !["REJECTED", "CANCELLED"].includes(done))
-              keep({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, named: Boolean(plan && plan.stop), stop: plan && plan.stop ? plan.stop : bare.price || null, from: bare ? bare.from : "", target: plan ? plan.target : null, ...(done === "COMPLETE" ? { filled: true } : {}) });
+              keep({ orderId: String(r.orderId || ""), auto: Boolean(plan && plan.auto), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, named: Boolean(plan && plan.stop), stop: plan && plan.stop ? plan.stop : bare.price || null, from: bare ? bare.from : "", target: plan ? plan.target : null, ...(done === "COMPLETE" ? { filled: true } : {}) });
           }}
         />
       )}
@@ -320,8 +321,16 @@ export function TradeProvider({ children }) {
  * the price it sends. The order goes the way every order goes, marked reduceOnly: the server refuses it when it would close more than is held.
  */
 function StopOffer({ follow, more, can, onClose, onFilled, onPlaced, onChange }) {
-  const { entry, stop, from, named, target, filled } = follow;
+  const { entry, stop, from, named, target, filled, auto, why } = follow;
   const [busy, setBusy] = useState(false);
+  // the server places this stop itself at the fill: the press is held back for a few seconds, then it is there again in any case
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!(auto && filled)) return undefined;
+    const id = setTimeout(() => setLate(true), 8000);
+    return () => clearTimeout(id);
+  }, [auto, filled]);
+  const placing = Boolean(auto && !why && !(filled && late));
   const [error, setError] = useState("");
   const ref = useRef(newRef());
   const send = async () => {
@@ -342,7 +351,14 @@ function StopOffer({ follow, more, can, onClose, onFilled, onPlaced, onChange })
       <p>
         <b>{filled ? "Entry filled." : "Entry sent."}</b> {named ? `Your plan has a stop at ${inr(stop)}${target ? ` and a target at ${inr(target)}` : ""}` : <b className="is-down">No stop-loss goes with it</b>}: {entry.side === "BUY" ? "sell" : "buy"} {entry.quantity} {entry.symbol}
         {stop ? ` if the price reaches ${inr(stop)}` : ""}.{!named && stop && from ? ` That is ${from}.` : ""}
-        {!filled && <small>Waiting for the fill — a stop placed before the entry fills can open a position the other way.</small>}
+        {!filled && <small>{auto ? "It goes to the exchange by itself the moment the entry fills." : "Waiting for the fill — a stop placed before the entry fills can open a position the other way."}</small>}
+        {filled && placing && <small>It is being placed at the exchange now.</small>}
+        {filled && auto && !why && late && <small>It should rest at the exchange by now: look in the Orders tab, or place it here.</small>}
+        {why && (
+          <small className="is-down" role="alert">
+            {why}
+          </small>
+        )}
         {error && (
           <small className="is-down" role="alert">
             {error}
@@ -352,7 +368,7 @@ function StopOffer({ follow, more, can, onClose, onFilled, onPlaced, onChange })
       </p>
       <span>
         {stop ? (
-          <button type="button" className="tr-btn tr-btn--exit" disabled={!filled || !can || busy} onClick={send} data-tip={can ? "Sends the stop-loss order to Zerodha now: this press is the confirmation. It lasts for today only." : "Turn trading on to place a stop from here."}>
+          <button type="button" className="tr-btn tr-btn--exit" disabled={!filled || !can || busy || placing} onClick={send} data-tip={can ? "Sends the stop-loss order to Zerodha now: this press is the confirmation. It lasts for today only." : "Turn trading on to place a stop from here."}>
             {busy ? "Sending…" : "Place the stop"}
           </button>
         ) : null}

@@ -196,13 +196,39 @@ test("an intraday entry opens with a stop filled in and said where it is from; t
     fireEvent.change(screen.getByLabelText("Price"), { target: { value: "799" } });
     await afterCheck();
     expect(screen.getByLabelText("Stop").value).toBe("790");
+    // 31 Dec 2026: the stop goes by itself at the fill unless that is unticked, and the confirmation says this press approves both
+    expect(screen.getByLabelText("Place this stop at the exchange as soon as the entry fills").checked).toBe(true);
     fireEvent.click(buy());
-    expect(document.body.textContent).toContain("one press on “Place the stop” sends it");
+    expect(document.body.textContent).toContain("this press approves it too, and it is sent the moment this one fills");
     fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
     await flush();
     const sent = calls(/trading\/orders/, "POST");
-    expect(sent).toHaveLength(1); // the entry only: no stop is ever sent by the ticket itself
+    expect(sent).toHaveLength(1); // the entry only: the ticket itself never sends the stop (the server does, at the fill)
     expect(sent[0].stop).toBe(790);
+    expect(sent[0].autoStop).toBe(true);
+  }));
+
+test("31 Dec 2026: unticked, the stop waits for the owner's own press after the fill, and the choice is remembered", () =>
+  timed(async () => {
+    entryDesk();
+    const first = open({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await flush();
+    await afterCheck();
+    fireEvent.click(screen.getByLabelText("Place this stop at the exchange as soon as the entry fills"));
+    expect(document.body.textContent).toContain("When the entry fills, one press on “Place the stop” sends it.");
+    fireEvent.click(buy());
+    expect(document.body.textContent).toContain("once this one fills, one press on “Place the stop” sends it");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
+    await flush();
+    const sent = calls(/trading\/orders/, "POST");
+    expect(sent[0].stop).toBe(784);
+    expect(sent[0].autoStop).toBeUndefined();
+    if (first && first.unmount) first.unmount();
+    open({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await flush();
+    await afterCheck();
+    expect(screen.getByLabelText("Place this stop at the exchange as soon as the entry fills").checked).toBe(false);
+    window.localStorage.removeItem("vpt.ticket.autostop");
   }));
 
 test("going without a stop is a choice, and is said before the press", () =>

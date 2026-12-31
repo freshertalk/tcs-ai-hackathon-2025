@@ -21,6 +21,7 @@ import { CASH, describe, lostAnswer, newRef, planNumbers, sizeForRisk, ticketPro
 import { useLivePrices } from "../../live/prices";
 import { bookStore } from "./liveBook";
 
+const AUTO_KEY = "vpt.ticket.autostop"; // "0" when the owner would rather press “Place the stop” by hand
 const TYPES = [
   { id: "MARKET", label: "Market" },
   { id: "LIMIT", label: "Limit" },
@@ -51,6 +52,22 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   }));
   const [planOpen, setPlanOpen] = useState(Boolean(given));
   const [bare, setBare] = useState(false); // "no stop-loss with this entry", chosen by hand
+  // 31 Dec 2026: the stop goes to the exchange by itself when the entry fills, unless this is unticked (the choice is remembered)
+  const [auto, setAuto] = useState(() => {
+    try {
+      return window.localStorage.getItem(AUTO_KEY) !== "0";
+    } catch (_) {
+      return true;
+    }
+  });
+  const chooseAuto = (on) => {
+    setAuto(on);
+    try {
+      window.localStorage.setItem(AUTO_KEY, on ? "1" : "0");
+    } catch (_) {
+      /* private mode: the choice lasts for this ticket */
+    }
+  };
   const [offer, setOffer] = useState(null); // the stop the server offers: { price, from, for }
   const [check, setCheck] = useState(null); // the pre-trade check, or null while there is none
   const [ltp, setLtp] = useState(isNum(prefill.ltp) ? prefill.ltp : null);
@@ -189,8 +206,10 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
       if (body.protection === "") delete body.protection;
       if (closes) body.reduceOnly = true;
       if (planStop) body.stop = planStop;
+      const byItself = Boolean(planStop && entering && auto);
+      if (byItself) body.autoStop = true; // this press approves the stop too: the server sends it when the entry fills
       const r = await api("/api/admin/trading/orders", { method: "POST", body });
-      onPlaced(r, t, planOut);
+      onPlaced(r, t, planOut && byItself ? { ...planOut, auto: true } : planOut);
     } catch (e) {
       if (lostAnswer(e)) {
         // no answer, or an unclear one: the order may be at the exchange. It is not offered for sending again until its
@@ -320,7 +339,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
 
             {entering ? (
               <div className="tr-row" role="radiogroup" aria-label="Stop-loss">
-                {[[false, "With a stop-loss", "The usual choice. When the entry fills, one press sends the stop-loss order to Zerodha."], [true, "Without one", "Nothing at the exchange then limits what this trade can lose."]].map(([v, label, tip]) => (
+                {[[false, "With a stop-loss", "The usual choice. When the entry fills, the stop-loss order goes to Zerodha: by itself, or with one press if you untick that below."], [true, "Without one", "Nothing at the exchange then limits what this trade can lose."]].map(([v, label, tip]) => (
                   <label key={label} className="tr-radio" data-tip={tip}>
                     <input type="radio" name="tr-stop" checked={bare === v} onChange={() => setBare(v)} />
                     {label}
@@ -376,7 +395,18 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                   )}
                 </div>
                 {pn && pn.problem && <p className="tr-note is-warn">{pn.problem}</p>}
-                <p className="vd-note">{entering ? "The stop is not sent with this order: before the fill it could open a position the other way. When the entry fills, one press on “Place the stop” sends it." : "The stop and target are not sent with this order. When it fills, one press on “Place the stop” sends the stop-loss order."}</p>
+                {entering && (
+                  <label className="tr-check" data-tip="Ticked: the moment this entry fills, the server sends your stop to Zerodha as a stop-market order for the shares that filled. This press approves both. If it cannot be placed you are told at once and “Place the stop” sends it. Unticked: the stop waits for your own press after the fill.">
+                    <input type="checkbox" checked={auto} onChange={(e) => chooseAuto(e.target.checked)} /> Place this stop at the exchange as soon as the entry fills
+                  </label>
+                )}
+                <p className="vd-note">
+                  {entering
+                    ? auto
+                      ? "The stop is an order of its own, sent for you the moment the entry fills: before the fill it could open a position the other way. If it cannot be placed you are told at once."
+                      : "The stop is not sent with this order: before the fill it could open a position the other way. When the entry fills, one press on “Place the stop” sends it."
+                    : "The stop and target are not sent with this order. When it fills, one press on “Place the stop” sends the stop-loss order."}
+                </p>
               </div>
             )}
 
@@ -447,7 +477,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                     ; target {inr(planOut.target)} — about <b className="is-up">+{inr(pn.reward)}</b>
                   </>
                 ) : null}
-                . The stop is a separate order: once this one fills, one press on “Place the stop” sends it.
+                . {entering && auto ? "The stop is a separate order: this press approves it too, and it is sent the moment this one fills." : "The stop is a separate order: once this one fills, one press on “Place the stop” sends it."}
               </p>
             )}
             {entering && !planOut && <p className="tr-note is-warn">No stop-loss goes with this entry. Once it fills, “Place the stop” sends one with one press.</p>}

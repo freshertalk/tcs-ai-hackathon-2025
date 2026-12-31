@@ -28,7 +28,27 @@ Corrections made under the old rule are taken out at the first review.
 The Loss Shield (`trading/lossshield.js`) refuses, as it does for its other limits: a third intraday position the same way in one sector (`sectorMax` 2); more than 1.5% of capital at the stops of one sector the same way (`sectorLossPct`, with the size that fits); a third position the same way in a stock whose daily returns match one already held by 0.7 or more over 60 sessions (`corrMax`). Each is a setting, 0 = off, and cannot be loosened while the shield holds. Adding to a held stock is not a new position; closing or reducing always passes. Unknown sector or unreadable prices: said, not guessed.
 
 ## The stop is the default
-An intraday share entry in the ticket comes with a stop filled in (the desk's plan, else the shield's assumed distance); going without is a choice made by hand. The stop is still a second order, sent by the owner's press once the entry has filled, because a stop that rests before the fill can open a position the other way. One press on "Place the stop" sends an SL-M that can only reduce. An entry that fills without a stop raises a warning and a critical alert with the same press. No code places it by itself; the Risk Guardian's Live mode is unchanged.
+An intraday share entry in the ticket comes with a stop filled in (the desk's plan, else the shield's assumed distance); going without is a choice made by hand. The stop is still a second order, sent by the owner's press once the entry has filled, because a stop that rests before the fill can open a position the other way. One press on "Place the stop" sends an SL-M that can only reduce. An entry that fills without a stop raises a warning and a critical alert with the same press. The Risk Guardian's Live mode is unchanged.
+
+### The stop goes by itself at the fill (31 Dec 2026)
+Until now no code placed it: the stop waited for a second press, and a fast fall between the fill and that press met no stop at all. The ticket now has a choice, ticked unless the owner unticks it (remembered in the browser as `vpt.ticket.autostop`): "Place this stop at the exchange as soon as the entry fills". The one press then approves both orders, and the confirmation says so. The entry goes with `autoStop: true`; nothing else about it changes.
+
+On the server (`trading/service.js`): `_noteOpened` keeps `auto` and who pressed, only for a named stop on the losing side of the price. At every fill `_tellOpened` calls `_autoStop`, and `_sendStop` places the very order the press would have sent: an SL-M for the shares that filled, `reduceOnly`, through `place()` and so through every check an order passes. It can never be for more than is held. Shares that fill later get their own stop; those that fill while one is being sent share the next one.
+
+What stops it, and what is said:
+
+| Case | What happens |
+|---|---|
+| Risk Guardian in Live | Left to the Guardian, said as a note (two stops could both fire) |
+| The price has already passed the stop | Not sent; a warning says so |
+| Trading switch off, Zerodha refuses, or any other refusal | A warning with the reason |
+| The answer never came back | A warning: it may be there, look in the Orders tab |
+| The exchange rejects it after accepting it | A warning with Zerodha's words (`_stopRejected`, also read from the order book by the sweep) |
+| A stop placed by hand already covers the shares, or the position is closed | No second stop, a note, no warning |
+
+Every warning has kind `stop-due`, stays as a critical alert, and keeps "Place the stop" one press away on the strip, which shows the reason. Nothing is tried a second time by itself, except one more look at Zerodha's books after 1.2 s when they do not show the fill yet. While the server is placing the stop the strip's button is held back; after 8 seconds of silence it is offered again in any case. A stop that rests is counted by the strip as before and takes it away.
+
+Unticked, or with a stop on the wrong side of the price: exactly as before.
 
 ## What this does not do
 It proves nothing yet: there are too few real orders, and the levels' trades start from the last three weeks. Until the counts are there the screens say "assumed" and "not proven yet".

@@ -31,6 +31,15 @@ async function desk(t, opts) {
   };
   return s;
 }
+/** Waits for what a fill sets going (orders, reads, a notice): a fixed number of turns is too few on a busy machine. */
+const until = async (fn, what = "it") => {
+  for (let i = 0; i < 400; i += 1) {
+    if (fn()) return;
+    await settle(10);
+    if (i > 40) await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.fail(`${what} never happened`);
+};
 const lost = { method: "POST", path: /^\/orders\/regular/, after: true, status: 504 }; // carried out, but the answer never came back
 
 test("L1: an order whose answer was lost is never sent twice, with the same reference or a new one", async (t) => {
@@ -359,6 +368,170 @@ test("31 Dec 2026: an entry still waiting at a restart is told when it has fille
   await s.t.sweep();
   assert.deepEqual(said.filter((x) => x.entry).map((x) => [x.kind, x.entry.quantity]), [["no-stop", 10]]);
   assert.deepEqual(s.t.store.data.trading.following.opened, {});
+});
+
+test("31 Dec 2026: with autoStop the named stop rests at the exchange the moment the entry fills, with no second press", async (t) => {
+  const s = await desk(t);
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  const r = await s.place({ quantity: 10, refPrice: 800, stop: 790, autoStop: true });
+  await until(() => said.some((x) => x.level === "ok"), "the stop's own note");
+  assert.equal(r.bare, undefined, "a named stop is not a bare entry");
+  const rest = s.resting();
+  assert.deepEqual(rest.map((o) => [o.transaction_type, o.order_type, o.quantity, o.trigger_price, o.product]), [["SELL", "SL-M", 10, 790, "MIS"]]);
+  assert.equal(s.qty(), 10);
+  const due = said.find((x) => x.kind === "stop-due");
+  assert.deepEqual([due.level, due.entry.auto, due.entry.stop, due.entry.quantity], ["info", true, 790, 10]);
+  assert.match(due.title, /your stop is being placed/);
+  const ok = said.find((x) => x.level === "ok");
+  assert.match(ok.title, /SBIN: stop-loss placed/);
+  assert.match(ok.text, new RegExp(`sell of 10 at ₹790 rests at the exchange \\(order ${rest[0].order_id}\\)`));
+  assert.deepEqual(said.filter((x) => x.level === "warn" || x.level === "danger"), []);
+  // the stop is counted like one placed by hand: a second is refused, and closing the position withdraws it
+  await assert.rejects(() => s.stop(10, 790), (e) => e.code === "would_open");
+  await s.exit({});
+  await until(() => s.resting().length === 0, "the stop of a closed position being withdrawn");
+  assert.equal(s.qty(), 0);
+
+  // without the choice nothing is sent by itself (as before), and a stop named on the wrong side of the price is never sent
+  said.length = 0;
+  await s.place({ symbol: "INFY", quantity: 2, stop: 1480 });
+  await until(() => said.some((x) => x.entry), "the fill being said");
+  await settle(80);
+  assert.equal(s.resting("INFY").length, 0);
+  assert.deepEqual(said.filter((x) => x.entry).map((x) => [x.kind, x.entry.auto]), [["stop-due", undefined]]);
+});
+
+test("31 Dec 2026: an entry that fills in parts gets a stop for each part as it fills, never for more than is held", async (t) => {
+  const s = await desk(t);
+  s.sim.liquidity.set("NSE:SBIN", 30);
+  const total = () => s.resting().reduce((n, o) => n + o.pending_quantity, 0);
+  await s.place({ type: "LIMIT", price: 800, quantity: 100, stop: 790, autoStop: true });
+  await until(() => total() === 30, "the first part's stop");
+  assert.equal(s.qty(), 30);
+  for (const held of [60, 90, 100]) {
+    s.sim.price("NSE", "SBIN", 800);
+    await until(() => total() === held, `the stop for ${held}`);
+    assert.equal(s.qty(), held);
+  }
+  assert.deepEqual(s.resting().map((o) => o.quantity), [30, 30, 30, 10]);
+  s.sim.price("NSE", "SBIN", 800);
+  await s.t.sweep("o@t");
+  await settle(80);
+  assert.equal(total(), 100, "told again, nothing more is sent");
+});
+
+test("31 Dec 2026: a stop that cannot be placed by itself is said as a warning that stays, and one press still places it", async (t) => {
+  const s = await desk(t);
+  s.t.stopRetryMs = 0;
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  const warned = () => said.filter((x) => x.level === "warn");
+
+  // Zerodha refuses it
+  s.refuse((f) => f.order_type === "SL-M");
+  await s.place({ quantity: 10, refPrice: 800, stop: 790, autoStop: true });
+  await until(() => warned().length === 1, "the warning");
+  assert.equal(s.resting().length, 0);
+  assert.deepEqual([warned()[0].kind, warned()[0].entry.quantity, warned()[0].entry.stop, warned()[0].entry.named], ["stop-due", 10, 790, true]);
+  assert.match(warned()[0].title, /SBIN: the stop was NOT placed/);
+  assert.match(warned()[0].text, /10 SBIN have no stop at the exchange: .*RMS: blocked/);
+  assert.ok(s.made.critical.since(0).items.some((x) => x.symbol === "SBIN" && /NOT placed/.test(x.title)), "it stays as a critical alert");
+  await settle(80);
+  assert.equal(warned().length, 1, "it is not tried again by itself");
+
+  // the price is already beyond the stop when the entry fills: nothing is sent, and it is said why
+  said.length = 0;
+  s.sim._route = Object.getPrototypeOf(s.sim)._route.bind(s.sim);
+  await s.place({ symbol: "INFY", quantity: 2, refPrice: 1500, stop: 1490, autoStop: true, type: "LIMIT", price: 1500 });
+  await until(() => s.resting("INFY").length === 1, "the stop placed while the price is above it");
+  await s.exit({ symbol: "INFY" });
+  await until(() => s.resting("INFY").length === 0, "its withdrawal");
+  await settle(80);
+  said.length = 0;
+  const heard = s.t._tellOpened.bind(s.t);
+  let fills = [];
+  s.t._tellOpened = (u) => fills.push(u); // the fill is held back while the price falls through the stop
+  await s.place({ symbol: "INFY", quantity: 2, refPrice: 1500, stop: 1490, autoStop: true });
+  s.sim.price("NSE", "INFY", 1485);
+  const quotes = s.made.market.quotes.bind(s.made.market);
+  s.made.market.quotes = async () => ({ quotes: { INFY: { last: 1485 } } }); // the test's clock stands still, and so would the quote kept
+  s.t._tellOpened = heard;
+  for (const u of fills) heard(u);
+  await until(() => warned().length === 1, "the warning that the price has passed the stop");
+  s.made.market.quotes = quotes;
+  assert.equal(s.resting("INFY").length, 0);
+  assert.equal(s.sim.orders.filter((o) => o.tradingsymbol === "INFY" && o.order_type === "SL-M" && o.status === "REJECTED").length, 0, "it was not sent to be refused");
+  assert.match(warned()[0].text, /the price \(₹1485\) is already beyond your stop \(₹1490\)/);
+
+  // the trading switch was turned off between the press and the fill
+  said.length = 0;
+  fills = [];
+  s.t._tellOpened = (u) => fills.push(u);
+  await s.place({ symbol: "TATASTEEL", quantity: 5, refPrice: 150, stop: 148, autoStop: true });
+  await s.switchOff();
+  s.t._tellOpened = heard;
+  for (const u of fills) heard(u);
+  await until(() => warned().length === 1, "the warning that trading is off");
+  assert.equal(s.resting("TATASTEEL").length, 0);
+  assert.match(warned()[0].title, /TATASTEEL: the stop was NOT placed/);
+});
+
+test("31 Dec 2026: a stop the exchange rejects after accepting it is said; one already placed by hand, or a closed position, is no alarm", async (t) => {
+  const s = await desk(t);
+  s.t.stopRetryMs = 0;
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  const heard = s.t._tellOpened.bind(s.t);
+  const held = [];
+  const hold = () => (s.t._tellOpened = (u) => held.push(u));
+  const release = async (re) => {
+    s.t._tellOpened = heard;
+    for (const u of held.splice(0)) heard(u);
+    await until(() => said.some((x) => re.test(x.title)), `the note ${re}`);
+    await settle(40);
+  };
+
+  // rejected by the exchange after the answer: the quote the desk saw was still above the stop
+  const quotes = s.made.market.quotes.bind(s.made.market);
+  hold();
+  await s.place({ quantity: 10, refPrice: 800, stop: 790, autoStop: true });
+  s.sim.price("NSE", "SBIN", 788);
+  s.made.market.quotes = async () => ({ quotes: { SBIN: { last: 800 } } });
+  await release(/the stop was REJECTED/);
+  s.made.market.quotes = quotes;
+  assert.equal(s.resting().length, 0);
+  const rej = said.find((x) => /the stop was REJECTED/.test(x.title));
+  assert.deepEqual([rej.level, rej.kind, rej.entry.quantity], ["warn", "stop-due", 10]);
+  assert.match(rej.text, /Zerodha rejected it \(Trigger price for stoploss sell orders should be lower/);
+  s.sim.price("NSE", "SBIN", 800);
+  await s.exit({});
+  await until(() => s.qty() === 0, "the exit");
+
+  // the owner placed the stop by hand first: no second one, and no warning
+  said.length = 0;
+  hold();
+  await s.place({ symbol: "INFY", quantity: 2, refPrice: 1500, stop: 1490, autoStop: true });
+  await s.place({ symbol: "INFY", side: "SELL", type: "SL-M", quantity: 2, trigger: 1490, reduceOnly: true });
+  await release(/INFY: no second stop was placed/);
+  assert.equal(s.resting("INFY").length, 1);
+  assert.deepEqual(said.filter((x) => x.level === "warn"), []);
+
+  // the position was closed before the fill was heard: nothing to protect
+  said.length = 0;
+  hold();
+  await s.place({ symbol: "TATASTEEL", quantity: 5, refPrice: 150, stop: 148, autoStop: true });
+  await s.exit({ symbol: "TATASTEEL" });
+  await release(/TATASTEEL: no second stop was placed/);
+  assert.equal(s.resting("TATASTEEL").length, 0);
+  assert.deepEqual(said.filter((x) => x.level === "warn"), []);
+
+  // with the Risk Guardian in Live the stop is left to it
+  said.length = 0;
+  s.t.guardianLive = () => true;
+  await s.place({ symbol: "TATASTEEL", quantity: 5, refPrice: 150, stop: 148, autoStop: true });
+  await until(() => said.some((x) => /the stop is left to the Risk Guardian/.test(x.title)), "the note that the Guardian keeps the stop");
+  assert.equal(s.resting("TATASTEEL").length, 0);
 });
 
 test("31 Dec 2026: an entry that fills in part is said at once, and once more when more of it has filled", async (t) => {
