@@ -688,18 +688,22 @@ function knowledgeTrust(days) {
 }
 
 /**
- * The lean as it is shown (31 Dec 2026): a strength whose leans have been wrong more often than right, over 300 that moved and ten
- * sessions, names no side until its record turns. It goes on being written down and checked like the others.
+ * The lean as it is shown (31 Dec 2026). Once a strength has a record to judge by (300 leans that moved, over ten sessions), it names a
+ * side only while that record shows it right clearly more often than a coin: 53% or more, and two of its own errors clear of a half.
+ * It was first held back only while right was below wrong, so a strength at 50.1% of 34,000 spoke again: over 150,000 leans every
+ * strength has been right 49 to 50% of the time, and a side named on that is noise. It goes on being written down and checked.
  * @param next what `nextMove` gave @param past { sessions, lean: { strength: { right, wrong } } } the last sessions' record
  */
-const LEAN_HOLD = { moved: 300, sessions: 10 };
+const LEAN_HOLD = { moved: 300, sessions: 10, right: 0.53, clear: 2 };
 function shownLean(next, past) {
   if (!next || next.dir === "flat" || !past || !(past.sessions >= LEAN_HOLD.sessions)) return next;
   const r = (past.lean || {})[next.strength];
   const moved = r ? r.right + r.wrong : 0;
-  if (moved < LEAN_HOLD.moved || r.right >= r.wrong) return next;
-  const pct = Math.round((r.right / moved) * 100);
-  return { ...next, dir: "flat", strength: "none", held: { strength: next.strength, rightPct: pct, calls: moved }, text: `No lean is stated: ${next.strength} leans here have been right ${pct}% of the last ${moved}.` };
+  if (moved < LEAN_HOLD.moved) return next;
+  if (r.right / moved >= LEAN_HOLD.right && (r.right - r.wrong) / Math.sqrt(moved) >= LEAN_HOLD.clear) return next;
+  const pct = Math.round((r.right / moved) * 1000) / 10; // to a tenth: "53%" beside "named from 53%" would read as a mistake
+  const close = r.right >= r.wrong ? ` A side is named from ${Math.round(LEAN_HOLD.right * 100)}%.` : "";
+  return { ...next, dir: "flat", strength: "none", held: { strength: next.strength, rightPct: pct, calls: moved }, text: `No lean is stated: ${next.strength} leans here have been right ${pct}% of the last ${moved}.${close}` };
 }
 
 /**

@@ -13,7 +13,7 @@ import BacktestPanel from "./BacktestPanel";
 import VerdictPanel from "./VerdictPanel";
 import IntradayChart from "./IntradayChart";
 import AiPanel from "./AiPanel";
-import useVerdict, { callActive, callLabel, callTone, leanOf, relyWord } from "./useVerdict";
+import useVerdict, { callActive, callLabel, callTone, leanOf, relyWord, scoreSays, scoreShown } from "./useVerdict";
 import { dailyWords } from "./reading";
 import { exchangeNow } from "../../clock/exchangeClock";
 import useTripwires from "./useTripwires";
@@ -244,6 +244,9 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
   const callOn = Boolean(call && call.available);
   // 31 Dec 2026: how far to rely on the call comes before its score: "not proven · score +94", with the record behind the words
   const rely = relyWord(call);
+  // the score stays in the line until the call's own record shows that a higher score has done no better; the tip always has it
+  const says = scoreSays(call);
+  const scoreTxt = call && isNum(call.score) ? `${call.score > 0 ? "+" : ""}${call.score}` : "";
   // the price reads the live stream directly: each tick lands here at once, without redrawing the page
   const tick = useTick(symbol);
   const streamed = Boolean(tick && isNum(tick.last));
@@ -281,9 +284,9 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
             {dw.chip}
           </span>
         )}
-        <small data-tip={rely ? `${call.session.label}. The record: ${call.stand.text}. ${call.stand.act ? "Such calls have made money after charges, clear of chance." : "Not proven: watch it, or take it on paper."} The score (±100) is how strongly the readings agree, not how often the call is right.` : undefined}>
+        <small data-tip={rely ? `${call.session.label}. The record: ${call.stand.text}. ${call.stand.act ? "Such calls have made money after charges, clear of chance." : "Not proven: watch it, or take it on paper."} The score (±100) is how strongly the readings agree, not how often the call is right.${says ? ` Score ${scoreTxt}: on this desk ${says.text}.` : ""}` : undefined}>
           {callOn
-            ? `${call.weakening ? "⚠ weakening · " : ""}${rely || call.session.label} · score ${call.score > 0 ? "+" : ""}${call.score}`
+            ? `${call.weakening ? "⚠ weakening · " : ""}${rely || call.session.label}${scoreShown(call) ? ` · score ${scoreTxt}` : ""}`
             : dw
               ? `score ${dw.score} · live call off`
               : "live call off"}

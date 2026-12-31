@@ -36,6 +36,7 @@ test("calls are found, each with its odds and its result; charges are paid; too 
     assert.ok(c.odds[0] >= c.odds[1] && c.odds[0] > 0 && c.odds[0] <= 100);
     assert.ok(c.hit[1] <= c.hit[0], "target 2 is only reached through target 1");
     assert.ok(Number.isFinite(c.net));
+    assert.equal(typeof c.strong, "boolean", "whether its score was 70 or more");
   }
   const free = [];
   for (let k = 60; k < 100; k += 1) free.push(...C.callsOf(S, k, { cost: () => 0, base }));
@@ -57,14 +58,23 @@ test("each session is counted once, the newest first; the figure is the server's
   const dates = Array.from({ length: 80 }, (_, i) => `d${String(i).padStart(2, "0")}`);
   const first = C.missing({}, dates, 20);
   assert.deepEqual([first.length, first[0], first[19]], [20, "d60", "d79"]);
-  const days = Object.fromEntries(first.map((d) => [d, [10, 4, 300, 1, 100, -0.5]]));
+  const days = Object.fromEntries(first.map((d) => [d, [10, 4, 300, 1, 100, -0.5, 4, -0.1, 6, -0.4]]));
   assert.deepEqual(C.missing(days, dates, 8), dates.slice(52, 60));
-  assert.deepEqual(C.missing(Object.fromEntries(dates.map((d) => [d, []])), dates, 8), []);
-  assert.deepEqual(C.trustOf(days), { sessions: 20, calls: 200, hit1: 40, chance1: 30, hit2: 10, chance2: 10, net: -0.05, t: null, own: true });
+  assert.deepEqual(C.missing(Object.fromEntries(dates.map((d) => [d, new Array(10).fill(0)])), dates, 8), []);
+  const { score, ...figure } = C.trustOf(days);
+  assert.deepEqual(figure, { sessions: 20, calls: 200, hit1: 40, chance1: 30, hit2: 10, chance2: 10, net: -0.05, t: null, own: true });
+  // 31 Dec 2026: whether a higher score did better, a session at a time: here −0.025% a call against −0.067%, every day alike
+  assert.deepEqual([score.sessions, score.hi, score.lo, score.diff, score.word], [20, -0.025, -0.067, 0.042, "not shown"]);
+  assert.equal(score.text, "a higher score has not done better: −0.03% a call against −0.07% for the rest (20 sessions)");
+  // a day counted before its calls were kept in two parts is replayed again, the newest first, and says nothing of the score until then
+  const old = Object.fromEntries(first.map((d) => [d, [10, 4, 300, 1, 100, -0.5]]));
+  assert.deepEqual(C.missing(old, dates, 8), dates.slice(72, 80));
+  assert.deepEqual([C.trustOf(old).net, C.trustOf(old).score.sessions, C.trustOf(old).score.word], [-0.05, 0, "too early"]);
   // the average over its own error, a day counted as one: twenty equal days have no error; two kinds of day do
   const mixed = Object.fromEntries(first.map((d, i) => [d, [10, 4, 300, 1, 100, i % 2 ? 2 : -1]]));
   assert.deepEqual([C.trustOf(mixed).net, C.trustOf(mixed).t], [0.05, 1.45]);
   assert.equal(C.trustOf({}), C.BUILT_IN);
   assert.equal(C.trustOf(Object.fromEntries(first.slice(0, 19).map((d) => [d, days[d]]))), C.BUILT_IN);
-  assert.deepEqual(C.add([1, 1, 30, 0, 10, 0.2], [{ hit: [1, 1], odds: [40, 12], net: -0.1 }]), [2, 2, 70, 1, 22, 0.1]);
+  assert.deepEqual(C.add([1, 1, 30, 0, 10, 0.2], [{ hit: [1, 1], odds: [40, 12], net: -0.1 }]), [2, 2, 70, 1, 22, 0.1, 0, 0, 1, -0.1]);
+  assert.deepEqual(C.add(undefined, [{ hit: [1, 0], odds: [40, 12], net: 0.3, strong: true }]), [1, 1, 40, 0, 12, 0.3, 1, 0.3, 0, 0]);
 });

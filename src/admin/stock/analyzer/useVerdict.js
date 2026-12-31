@@ -19,6 +19,10 @@ export const callTone = (day) => (!day || !day.available ? "off" : callActive(da
 export const leanOf = (day) => (callActive(day) && proven(day) ? (day.state === "long" ? "BUY" : "SELL") : "none");
 /** How far to rely on the call, in two words for the head: "proven record" | "not proven", or "" when no call is in play. */
 export const relyWord = (day) => (callActive(day) && day.stand ? (day.stand.act ? "proven record" : "not proven") : "");
+/** What the call's own record says of its score (server market/standing.js sortsOf): { word, text } or null where it is not counted. */
+export const scoreSays = (day) => (day && day.stand && day.stand.score) || null;
+/** The score keeps its place in the head until its record shows that a higher one has done no better (31 Dec 2026). */
+export const scoreShown = (day) => !["not shown", "backwards"].includes((scoreSays(day) || {}).word);
 
 const stored = () => {
   try {

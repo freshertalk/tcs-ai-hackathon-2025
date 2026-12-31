@@ -191,14 +191,20 @@ test("the record: a call followed by its plan, to its target, its stop or the sq
   assert.equal(S.recordSummary(rec).lean.strong.rightPct, 50);
 });
 
-test("31 Dec 2026: a strength whose leans were wrong more often than right names no side, and says on what record", () => {
+test("31 Dec 2026: a strength names a side only while its record is clear of a coin, and says on what record", () => {
   const next = { dir: "up", strength: "weak", horizon: "15–30 min", rangeLow: 99, rangeHigh: 101, text: "Leans UP (weak) …" };
   const past = (right, wrong, sessions = 12) => ({ sessions, lean: { weak: { n: right + wrong + 50, right, wrong }, strong: { n: 900, right: 300, wrong: 500 } } });
   const held = S.shownLean(next, past(240, 260));
   assert.deepEqual([held.dir, held.strength, held.rangeLow, held.held], ["flat", "none", 99, { strength: "weak", rightPct: 48, calls: 500 }]);
   assert.match(held.text, /No lean is stated: weak leans here have been right 48% of the last 500/);
-  assert.equal(S.shownLean(next, past(260, 240)), next, "right more often than wrong: stated");
-  assert.equal(S.shownLean(next, past(100, 150)), next, "too few that moved");
+  // right a little more often than wrong is still a coin: 52% of 500, and 53% of 400 (not two errors clear of a half)
+  const near = S.shownLean(next, past(260, 240));
+  assert.deepEqual([near.dir, near.held.rightPct], ["flat", 52]);
+  assert.match(near.text, /have been right 52% of the last 500\. A side is named from 53%\.$/);
+  assert.equal(S.shownLean(next, past(212, 188)).dir, "flat");
+  assert.equal(S.shownLean(next, past(280, 220)), next, "56% of 500: clear of a coin, stated");
+  assert.equal(S.shownLean(next, past(16000, 14000)), next, "53.3% of 30,000");
+  assert.equal(S.shownLean(next, past(100, 150)), next, "too few that moved to judge");
   assert.equal(S.shownLean(next, past(240, 260, 9)), next, "too few sessions");
   assert.equal(S.shownLean(next, null), next);
   assert.equal(S.shownLean({ ...next, dir: "flat", strength: "none" }, past(0, 900)).held, undefined);

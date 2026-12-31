@@ -109,7 +109,7 @@ function Lean({ next }) {
 }
 
 /** One eligible stock: the side, the lean, the plan, the readings, the reasons, the AI's note. */
-function Pick({ p, fresh, onOpen }) {
+function Pick({ p, fresh, onOpen, says }) {
   const [more, setMore] = useState(false);
   const f = p.f;
   const pl = p.plan || {};
@@ -132,7 +132,7 @@ function Pick({ p, fresh, onOpen }) {
         </span>
       </header>
       <Lean next={p.next} />
-      <div className="sx-meter" data-tip={`Score ${p.score} on −100…+100; ${Math.round(p.agree * 100)}% of the weighted evidence agrees.`}>
+      <div className="sx-meter" data-tip={`Score ${p.score} on −100…+100; ${Math.round(p.agree * 100)}% of the weighted evidence agrees.${says ? ` On this desk ${says.text}.` : ""}`}>
         <span className="sx-meter__bar" aria-hidden="true">
           <i className={p.score >= 0 ? "is-up" : "is-down"} style={{ width: `${Math.min(100, Math.abs(p.score))}%` }} />
         </span>
@@ -309,6 +309,7 @@ function Record({ r, h }) {
       )}
       {strong && strong.n > 0 && isNum(strong.rightPct) ? ` · strong leans right ${strong.rightPct}% of ${strong.n}` : ""}
       {h && h.callSessions > 1 && isNum(h.hitPct) ? ` · last ${h.callSessions} sessions ${h.hitPct}% to target` : ""}
+      {h && h.score && h.score.word !== "too early" ? ` · ${h.score.text}` : ""}
     </p>
   );
 }
@@ -475,7 +476,7 @@ export function LiveScanner({ onOpen }) {
       ) : (
         <div className="sx-picks">
           {v.picks.map((p) => (
-            <Pick key={p.symbol} p={p} fresh={fresh.has(p.symbol)} onOpen={onOpen} />
+            <Pick key={p.symbol} p={p} fresh={fresh.has(p.symbol)} onOpen={onOpen} says={v.history && v.history.score} />
           ))}
         </div>
       )}

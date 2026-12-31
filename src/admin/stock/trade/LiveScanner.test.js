@@ -54,4 +54,14 @@ test("the list is called what its own record allows: watch only until such calls
   await act(async () => rerender(<LiveScanner />));
   expect(document.body.textContent).toContain("Eligible for an intraday trade now");
   expect(document.body.textContent).not.toContain("SHORT side");
+  // 31 Dec 2026: what the record says of the score itself is beside the record, and in the score's own tip; nothing while it is too early
+  expect(document.body.textContent).not.toContain("higher score");
+  const says = { word: "not shown", text: "a higher score has not done better: −0.05% a call against −0.04% for the rest (24 sessions)" };
+  mockPushed = { ...at({ act: false, proof: "losing", text: "such calls lost 0.14% each after charges" }), at: "2026-12-31T05:12:00Z", history: { sessions: 30, callSessions: 24, hitPct: 31, score: says } };
+  await act(async () => rerender(<LiveScanner />));
+  expect(document.querySelector(".sx-record").textContent).toContain(`last 24 sessions 31% to target · ${says.text}`);
+  expect(document.querySelector(".sx-meter").getAttribute("data-tip")).toContain(`On this desk ${says.text}.`);
+  mockPushed = { ...mockPushed, at: "2026-12-31T05:13:00Z", history: { sessions: 30, callSessions: 3, hitPct: 31, score: { word: "too early", text: "too few sessions to say whether a higher score does better (3 of 20)" } } };
+  await act(async () => rerender(<LiveScanner />));
+  expect(document.querySelector(".sx-record").textContent).not.toContain("too few sessions");
 });

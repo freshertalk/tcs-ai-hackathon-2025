@@ -469,6 +469,8 @@ test("the followed calls are counted after charges, and that record decides what
   assert.deepEqual([h.trust.sessions, h.trust.calls, h.trust.proof], [25, 100, "losing"]);
   assert.deepEqual([h.by["side:long"].proof, h.by["side:short"].calls], ["losing", 25]);
   assert.equal(h.by["time:first"].calls, 100);
+  // every call here scored 65: no session has calls of 75 and more beside the others, so nothing is said of the score yet
+  assert.deepEqual([h.score.word, h.score.sessions], ["too early", 0]);
   assert.equal(r.sc._standing("long").act, false);
   assert.match(r.sc.brief().standing, /^Such calls lost 0\.\d+% each after charges \(100 calls, 25 sessions\)\. A stock that clears the rules is one to watch/);
   // a side whose own record is clear of chance is not held back by the other's
@@ -495,5 +497,21 @@ test("the followed calls are counted after charges, and that record decides what
   r.sc._hist = null;
   assert.match(r.sc._standing().text, /^such calls (lost|made) 0\.\d+% each after charges \(4 calls, 1 sessions\)$/);
   assert.equal(r.sc._standing().act, false);
+  r.sc.stop();
+});
+
+test("31 Dec 2026: the scanner's record says whether its higher scores did better, and its leans need a record clear of a coin", () => {
+  const S = require("../market/scan");
+  const r = rig();
+  const dates = Array.from({ length: 22 }, (_, i) => new Date(Date.parse("2026-10-01T00:00:00Z") + i * 86400000).toISOString().slice(0, 10));
+  const lean = { strong: { n: 40, right: 20, wrong: 18 }, weak: { n: 60, right: 33, wrong: 25 } };
+  const by = (i) => ({ "score:75+": { n: 4, net: 0.3 + (i % 3) / 20 }, "score:60-74": { n: 6, net: -0.2 }, "score:under 60": { n: 2, net: -0.1 - (i % 2) / 10 } });
+  r.docs.write("scanner/record.json", { sessions: dates.map((date, i) => ({ date, rule: S.FOLLOW, calls: 12, targets: 2, stops: 5, timedOut: 5, lean, net: { n: 12, net: -0.02, by: by(i) } })) });
+  const h = r.sc.leanRecord();
+  assert.deepEqual([h.score.word, h.score.sessions, h.score.hi, h.score.lo], ["sorts", 22, 0.348, -0.187]);
+  assert.match(h.score.text, /^higher scores have done better: \+0\.35% a call against −0\.19% for the rest \(22 sessions\)$/);
+  // leans: strong were right 52.6% of 836 that moved (not clear of a coin), weak 56.9% of 1,276
+  const next = (strength) => ({ dir: "up", strength, horizon: "15–30 min", text: "Leans UP" });
+  assert.deepEqual([r.sc._lean(next("strong")).dir, r.sc._lean(next("strong")).held.rightPct, r.sc._lean(next("weak")).dir], ["flat", 52.6, "up"]);
   r.sc.stop();
 });

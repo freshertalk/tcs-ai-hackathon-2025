@@ -1,5 +1,5 @@
 import { dailyView, dailyWords, liveWords, recordOf, sideWord } from "./reading";
-import { callLabel, callTone, leanOf, relyWord } from "./useVerdict";
+import { callLabel, callTone, leanOf, relyWord, scoreSays, scoreShown } from "./useVerdict";
 
 // 11 Dec 2026, the owner: "in both these screens the highlighted score should be correct and similar". The Watchlist's cell
 // and the Desk's head take their words from here, so they cannot drift apart.
@@ -52,4 +52,14 @@ test("31 Dec 2026: the colour and the buttons follow the record as the words do"
   expect(relyWord(call("short", proven))).toBe("proven record");
   // a call that waits keeps its side's tint and says nothing about proof; with no call there is no colour
   expect([callTone(call("wait-long", losing)), callTone(call("wait-short", losing)), callTone({ available: false }), relyWord(call("wait-long", losing))]).toEqual(["long", "short", "off", ""]);
+});
+
+test("31 Dec 2026: the score keeps its place in the head until its own record shows a higher one has done no better", () => {
+  const call = (score) => ({ available: true, state: "long", side: "long", stand: { proof: "losing", act: false, text: "such calls lost 0.05% each", ...(score ? { score } : {}) } });
+  const said = (word) => ({ word, text: `${word} (30 sessions)` });
+  // not counted yet, too early, or shown to sort: the number stays
+  expect([scoreShown(call(null)), scoreShown(call(said("too early"))), scoreShown(call(said("sorts"))), scoreShown(null)]).toEqual([true, true, true, true]);
+  // counted, and a higher score did no better or did worse: it leaves the line (the tip still has it, with the sentence)
+  expect([scoreShown(call(said("not shown"))), scoreShown(call(said("backwards")))]).toEqual([false, false]);
+  expect([scoreSays(call(said("not shown"))).text, scoreSays(call(null)), scoreSays(null)]).toEqual(["not shown (30 sessions)", null, null]);
 });

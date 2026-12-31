@@ -35,7 +35,7 @@ const NH = require("./market/nse-holidays");
 const SNAP = require("./market/index-snapshots.json");
 const KB = require("./market/knowledge");
 const KC = require("./market/situation");
-const { standing, callWord, recordText, RULE } = require("./market/standing"); // the record decides the words (31 Dec 2026)
+const { standing, callWord, recordText, sortsOf, RULE } = require("./market/standing"); // the record decides the words (31 Dec 2026)
 const FRESH_MS = 3 * 60000; // a call is followed on a price no older than this: a tick kept from before a break in the feed is not the price now
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 
@@ -758,7 +758,16 @@ class Scanner extends EventEmitter {
     const groups = [...new Set(done.flatMap((x) => Object.keys(x.net.by || {})))].sort();
     const trust = S.knowledgeTrust(done.map((x) => x.net));
     const by = Object.fromEntries(groups.map((g) => [g, S.knowledgeTrust(done.map((x) => (x.net.by || {})[g]))]));
-    const v = { sessions: s.slice(-10), summary: { sessions: s.length, callSessions: cur.length, calls: add("calls"), targets: tg, stops: sp, timedOut: add("timedOut"), hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, lean, trust, by, ...(earlier.calls ? { earlier } : {}) } };
+    // does a higher score do better (31 Dec 2026)? each session's calls of 75 and more against its others, after charges
+    const score = sortsOf(
+      done.map((x) => {
+        const b = x.net.by || {};
+        const rest = [b["score:60-74"], b["score:under 60"]].filter((g) => g && g.n > 0);
+        const n = rest.reduce((a, g) => a + g.n, 0);
+        return { hi: b["score:75+"], lo: n ? { n, net: rest.reduce((a, g) => a + g.n * g.net, 0) / n } : null };
+      }),
+    );
+    const v = { sessions: s.slice(-10), summary: { sessions: s.length, callSessions: cur.length, calls: add("calls"), targets: tg, stops: sp, timedOut: add("timedOut"), hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, lean, trust, by, score, ...(earlier.calls ? { earlier } : {}) } };
     this._hist = { at: this.now(), v };
     return v;
   }

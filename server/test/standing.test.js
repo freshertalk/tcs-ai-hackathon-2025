@@ -32,6 +32,25 @@ test("the live call keeps its state, plan and score; only its words follow the r
   assert.deepEqual(ST.withStanding({ available: false }, BUILT_IN), { available: false });
 });
 
+test("31 Dec 2026: a score is asked for its own record: whether a higher one did better, a session at a time", () => {
+  const days = (n, hi, lo) => Array.from({ length: n }, (_, i) => ({ hi: { n: 10, net: hi + (i % 3) / 50 }, lo: { n: 30, net: lo + (i % 4) / 50 } }));
+  const early = ST.sortsOf(days(12, 0.3, -0.1));
+  assert.deepEqual([early.word, early.sessions, early.text], ["too early", 12, "too few sessions to say whether a higher score does better (12 of 20)"]);
+  const yes = ST.sortsOf(days(24, 0.3, -0.1));
+  assert.deepEqual([yes.word, yes.sessions], ["sorts", 24]);
+  assert.match(yes.text, /^higher scores have done better: \+0\.32% a call against −0\.07% for the rest \(24 sessions\)$/);
+  assert.equal(ST.sortsOf(days(24, -0.3, 0.1)).word, "backwards");
+  // the same on average, with days that differ: not shown, and said in R where the record is kept in R
+  const flat = ST.sortsOf(Array.from({ length: 30 }, (_, i) => ({ hi: { n: 5, net: i % 2 ? 0.4 : -0.5 }, lo: { n: 5, net: -0.04 } })), "R");
+  assert.deepEqual([flat.word, flat.text], ["not shown", "a higher score has not done better: −0.05R a call against −0.04R for the rest (30 sessions)"]);
+  // a session without both kinds of call is left out; nothing at all is "too early"
+  assert.equal(ST.sortsOf([{ hi: { n: 3, net: 1 }, lo: null }, { hi: { n: 0, net: null }, lo: { n: 4, net: 0 } }]).sessions, 0);
+  assert.equal(ST.sortsOf(null).word, "too early");
+  // the call's standing carries it where its record keeps it
+  assert.deepEqual(ST.standing({ ...BUILT_IN, score: yes }).score, { word: "sorts", text: yes.text });
+  assert.equal(ST.standing(BUILT_IN).score, undefined);
+});
+
 test("an unproven set-up earns no credit and never says enter", () => {
   const f = { state: "long", detail: "", tide: 30, withDaily: true, volumePace: 1.5, rangeUsedPct: 40, rr: 2.1, min: 615 };
   const named = T.gradeOf({ ...f, setup: { id: "orb", name: "Opening-range breakout", proof: "not proven" } });

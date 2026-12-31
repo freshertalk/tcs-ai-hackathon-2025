@@ -15,11 +15,16 @@ const WALL = require("./wall");
 const RACE = require("./race");
 const COSTS = require("./costs");
 const PLAN = require("./planner");
+const { sortsOf } = require("./standing");
 
 const IST = 5.5 * 3600000;
 const NEED = 60; // earlier sessions a stock must have
 const KEEP = 60; // sessions the figure is made of
 const MIN_DAYS = 20; // fewer than this and the built-in figure stands
+// 31 Dec 2026: does a higher score do better? A call comes in play from a score of 35 (45 at midday); one of 70 or more has most of the
+// seven readings behind it. Each day's calls are kept in those two parts as well, and the record answers (market/standing.js sortsOf).
+const STRONG = 70;
+const SUMS = 10; // a day's sums: the six of `add`, then [strong calls, their net, the other calls, their net]
 /** Measured on 100 stocks, 59 sessions to 24 December 2026, with the plan's own stop and targets: shown until the server has its own. */
 const BUILT_IN = { sessions: 59, calls: 9915, hit1: 11, chance1: 9, hit2: 3, chance2: 3, net: -0.05, t: -1.34, own: false };
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -103,7 +108,7 @@ function callsOf(S, k, { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
         });
         const qty = Math.max(1, Math.floor(1e5 / entry));
         const { px, slip } = res[0];
-        out.push({ min, side: state, hit: res.map((x) => x.hit), odds: res.map((x) => x.odds), net: (((px - entry) * s * qty - cost(entry, px, qty, s > 0)) / (entry * qty)) * 100 - slip });
+        out.push({ min, side: state, strong: Math.abs(c.score) >= STRONG, hit: res.map((x) => x.hit), odds: res.map((x) => x.odds), net: (((px - entry) * s * qty - cost(entry, px, qty, s > 0)) / (entry * qty)) * 100 - slip });
       }
     }
     was = state;
@@ -111,15 +116,21 @@ function callsOf(S, k, { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
   return out;
 }
 
-/** Add calls to a day's sums: [calls, target 1 first, its odds, target 2 first, its odds, net]. */
+/** Add calls to a day's sums: [calls, target 1 first, its odds, target 2 first, its odds, net, strong calls, their net, other calls, their net]. */
 function add(day, calls) {
-  const d = day || [0, 0, 0, 0, 0, 0];
-  for (const c of calls) [1, c.hit[0], c.odds[0], c.hit[1], c.odds[1], c.net].forEach((x, i) => (d[i] += x));
+  const d = Array.from({ length: SUMS }, (_, i) => (day && num(day[i]) ? day[i] : 0));
+  for (const c of calls) [1, c.hit[0], c.odds[0], c.hit[1], c.odds[1], c.net, c.strong ? 1 : 0, c.strong ? c.net : 0, c.strong ? 0 : 1, c.strong ? 0 : c.net].forEach((x, i) => (d[i] += x));
   return d;
 }
 
-/** Which sessions tonight's run should replay: the newest ones not counted yet. @param days { date: sums } */
-const missing = (days, dates, limit) => dates.slice(-KEEP).filter((d) => !days[d]).slice(-limit);
+/**
+ * Which sessions tonight's run should replay: the newest ones not counted yet, and those counted before a day's calls were kept in two
+ * parts by score (they are replayed again, a few an evening, and replace what was kept). @param days { date: sums }
+ */
+const missing = (days, dates, limit) => dates.slice(-KEEP).filter((d) => !days[d] || days[d].length < SUMS).slice(-limit);
+
+/** What the stronger-scored calls made against the others, a session at a time. @param list the days' sums */
+const scoreOf = (list) => sortsOf(list.filter((d) => d.length >= SUMS).map((d) => ({ hi: { n: d[6], net: d[6] ? d[7] / d[6] : null }, lo: { n: d[8], net: d[8] ? d[9] / d[8] : null } })));
 
 /** The average over its own error, the calls of one day counted as one (they share that day's market). @param rows [[calls, …, net sum]] */
 function tOf(rows) {
@@ -137,12 +148,14 @@ function tOf(rows) {
  */
 function trustOf(days) {
   const more = COSTS.slipPct() - COSTS.SLIP_PCT;
-  const rows = Object.keys(days || {}).sort().slice(-KEEP).map((d) => days[d]).filter((d) => Array.isArray(d) && d[0] > 0).map((d) => (more ? [d[0], d[1], d[2], d[3], d[4], d[5] - more * (2 * d[0] - d[1])] : d));
+  const kept = Object.keys(days || {}).sort().slice(-KEEP).map((d) => days[d]).filter((d) => Array.isArray(d) && d[0] > 0);
+  const rows = kept.map((d) => (more ? [d[0], d[1], d[2], d[3], d[4], d[5] - more * (2 * d[0] - d[1])] : d));
   if (rows.length < MIN_DAYS) return BUILT_IN;
   const t = rows.reduce((a, d) => a.map((x, i) => x + d[i]), [0, 0, 0, 0, 0, 0]);
   const pct = (i, by = 100) => Math.round((t[i] / t[0]) * by);
   if (!t.every(num)) return BUILT_IN;
-  return { sessions: rows.length, calls: t[0], hit1: pct(1), chance1: pct(2, 1), hit2: pct(3), chance2: pct(4, 1), net: Math.round((t[5] / t[0]) * 100) / 100 || 0, t: tOf(rows), own: true };
+  // `score`: whether a higher score did better. The two parts carry the same slippage, so the difference needs no correction
+  return { sessions: rows.length, calls: t[0], hit1: pct(1), chance1: pct(2, 1), hit2: pct(3), chance2: pct(4, 1), net: Math.round((t[5] / t[0]) * 100) / 100 || 0, t: tOf(rows), own: true, score: scoreOf(kept) };
 }
 
-module.exports = { RULE, baseOf, callsOf, add, missing, trustOf, BUILT_IN, KEEP, MIN_DAYS };
+module.exports = { RULE, STRONG, baseOf, callsOf, add, missing, scoreOf, trustOf, BUILT_IN, KEEP, MIN_DAYS };
