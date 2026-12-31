@@ -1849,7 +1849,7 @@ class ChatTrade {
       const sim = card.simulated ? "SIMULATED: " : "";
       if (chat && (leg.action === "place" || leg.action === "exit" || isStop) && TERMINAL.has(String(u.status))) {
         const what = isStop ? `stop-loss for ${leg.stop.more ? `${target.quantity} ` : ""}${leg.symbol}` : `${leg.side} ${leg.quantity} ${leg.symbol}`;
-        const text = u.status === "COMPLETE" ? `${sim}${what}: filled at ${rs(target.average)}.` : u.status === "REJECTED" ? `${sim}${what}: rejected by ${card.simulated ? "the paper book" : "Zerodha"}${target.message ? `: ${target.message}` : ""}.` : `${sim}${what}: cancelled${target.filled ? ` after ${target.filled} filled` : ""}.`;
+        const text = u.status === "COMPLETE" ? `${sim}${what}: filled at ${rs(target.average)}.` : u.status === "REJECTED" ? `${sim}${what}: rejected by ${card.simulated ? "the paper book" : "Zerodha"}${target.message ? `: ${String(target.message).replace(/\.$/, "")}` : ""}.${isStop ? " The position has no stop: close it or place one now." : ""}` : `${sim}${what}: cancelled${target.filled ? ` after ${target.filled} filled` : ""}.`;
         this._say(chat, "server", text, { cardId, simulated: card.simulated });
         this._saveChat(chat);
       }

@@ -186,3 +186,7 @@ its own square-off does this job and the chat only reports, so two exits are nev
 Static IP whitelisted in the Kite developer console; the daily Kite login (2FA); an Anthropic or OpenAI key in the AI
 settings; Zerodha's written answer on Kite Connect terms clause 2(e) and NSE's undertaking for tech-savvy retail clients;
 a week of paper trading with the checklist in `29-chat-trade-report.md` before using it with Trading ON.
+
+**1 Jan 2027, the stop of a limit that fills at once.** A limit on the far side of the market fills at the market's price, so its stop is
+judged from that price (a short at ₹800 with the stock at ₹810 and a stop at ₹806 was behind its stop from the first second; it is refused
+before the press). A stop-entry's stop is judged from its trigger. A stop the exchange rejects after taking it says that the position has none.

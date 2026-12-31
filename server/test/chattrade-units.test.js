@@ -166,6 +166,15 @@ test("place: the clock, the intraday list, icebergs, the stop, size and confirma
   assert.deepEqual(ice.card.legs[0].iceberg, { legs: 3, legQty: 67 });
   assert.equal(ice.card.legs[0].variety, "iceberg");
   assert.equal(V.preparePlace(call({ stop_loss_trigger: 805 }), facts()).code, "bad_stop");
+  // 1 Jan 2027: a limit on the far side of the market fills at the market's price: the stop is judged from there (the price is 800)
+  const far = V.preparePlace(call({ side: "SELL", order_type: "LIMIT", price: 790, stop_loss_trigger: 796 }), facts());
+  assert.equal(far.code, "bad_stop");
+  assert.match(far.text, /the price now: this limit fills at once/);
+  assert.equal(V.preparePlace(call({ side: "SELL", order_type: "LIMIT", price: 790, stop_loss_trigger: 806 }), facts()).type, "card");
+  assert.equal(V.preparePlace(call({ order_type: "LIMIT", price: 808, stop_loss_trigger: 803 }), facts()).code, "bad_stop");
+  // …and a stop-entry begins at its trigger, not at the price now
+  assert.equal(V.preparePlace(call({ order_type: "SL-M", trigger_price: 812, stop_loss_trigger: 806 }), facts()).type, "card");
+  assert.equal(V.preparePlace(call({ order_type: "SL-M", trigger_price: 812, stop_loss_trigger: 813 }), facts()).code, "bad_stop");
   assert.equal(V.preparePlace(call({ stop_loss_trigger: 790 }), facts()).card.legs[0].stop.by, "chat");
   assert.equal(V.preparePlace(call({ stop_loss_trigger: 790 }), facts({ rgLive: true })).card.legs[0].stop.by, "guardian");
   assert.equal(V.preparePlace(call({ side: "SELL", purpose: "close_or_reduce", stop_loss_trigger: 790 }), facts({ positions: [pos("SBIN", 10)] })).code, "stop_on_exit");

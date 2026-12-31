@@ -264,9 +264,12 @@ function preparePlace(call, f) {
     if (!opening) return refusal("stop_on_exit", "A stop-loss goes with a new position, not with an exit.");
     const st = onTick(call.stop_loss_trigger, tick, "near");
     const longSide = !short;
-    const fill = basis;
-    if (longSide && !(st < fill)) return refusal("bad_stop", `The stop for a long position must be below the entry (${rs(fill)}); ${rs(st)} is not.`);
-    if (!longSide && !(st > fill)) return refusal("bad_stop", `The stop for a short position must be above the entry (${rs(fill)}); ${rs(st)} is not.`);
+    // 1 Jan 2027: where the position will really begin. A limit on the far side of the market fills at the market's price (short at 800
+    // with SBIN at 810 fills at 810, and a stop at 806 was behind it from the first second); a stop-entry begins at its trigger
+    const fill = needTrigger ? trigger : type === "LIMIT" && last ? (longSide ? Math.min(price, last) : Math.max(price, last)) : basis;
+    const at = `${rs(fill)}${type === "LIMIT" && fill !== price ? ", the price now: this limit fills at once" : ""}`;
+    if (longSide && !(st < fill)) return refusal("bad_stop", `The stop for a long position must be below the entry (${at}); ${rs(st)} is not.`);
+    if (!longSide && !(st > fill)) return refusal("bad_stop", `The stop for a short position must be above the entry (${at}); ${rs(st)} is not.`);
     if (band && (st < band[0] || st > band[1])) return refusal("outside_circuit", `The stop ${rs(st)} is outside today's circuit band (${rs(band[0])} – ${rs(band[1])}).`);
     stop = f.rgLive
       ? { trigger: st, by: "guardian", text: `Your stop ${rs(st)} is NOT placed: the Risk Guardian is Live and places its own stop the moment the order fills (two stops could open a reverse position).` }
