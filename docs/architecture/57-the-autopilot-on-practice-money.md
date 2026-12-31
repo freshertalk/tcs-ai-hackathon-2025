@@ -15,6 +15,8 @@ It is a setting of its own and not a made-up capital, because the capital also s
 
 A set-up is paused for real money when its last twelve averaged under −0.15R, as before, or when it has lost over 20 sessions. A paused one used to stop being graded, so it could never recover; now its record goes on.
 
+The live report carries the record without a stock, a price or an amount (`advice.autopilot`).
+
 ## What the first measurement said
 The autopilot's own rules on 100 stocks and 40 sessions (28 October to 24 December 2026), on 5-minute bars, so a break is judged at the close of five minutes and not of one or two: 2,427 triggers passed the gate. They moved +0.002% their way before costs and −0.114% after them (t −4.2), 42% won, −0.12R each. All four set-ups lost, and so did every hour of the day. The triggers the gate refused did no better or worse, so the gate chooses no better trades; it only limits the size.
 
