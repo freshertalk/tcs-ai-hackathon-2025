@@ -232,6 +232,9 @@ class SetupLab {
       this.job.done += 1;
       if (this.gapMs) await sleep(this.gapMs);
     }
+    // 1 Jan 2027: an evening when Zerodha does not answer is no measurement. It was written as the day's record all the same: the table
+    // stood empty until the next evening, and nothing tried again. The last good record stays, and it is tried again (tick)
+    if (stocks < uni.length / 2) throw new Error(`only ${stocks} of ${uni.length} stocks could be read${failed.length ? ` (${failed[0].error})` : ""}: the last record stays`);
     // the sessions the record does not have yet, or had for fewer stocks (Zerodha did not answer for some that evening)
     const sums = LP.addTrades({}, trades);
     for (const [d, s] of read) if (!proof.days[d] || proof.days[d].s < s) proof.days[d] = { s, k: sums[d] || {} };
@@ -353,7 +356,13 @@ class SetupLab {
     const ranToday = last && istDate(Date.parse(last.at)) === istDate(now);
     const evening = weekday(now) && m >= 945 && m < 1260; // 3:45–9:00 PM
     const quiet = !weekday(now) || m < 540 || m >= 945; // never during the session
-    if ((evening && !ranToday) || (!last && quiet)) await this.run({ trigger: "itself" }).catch(() => {});
+    if (this._failedAt && now - this._failedAt < 30 * 60000) return; // Zerodha did not answer: again in half an hour
+    if ((evening && !ranToday) || (!last && quiet)) {
+      const rec = await Promise.resolve()
+        .then(() => this.run({ trigger: "itself" })) // nothing came back: the reason is in the job
+        .catch(() => null);
+      this._failedAt = rec ? 0 : this.now();
+    }
   }
 
   start() {

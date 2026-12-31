@@ -65,7 +65,7 @@ export default function Picture({ picture: p, onVerdict }) {
       {sides.length > 0 && p.trust && (
         <p className={`pc__trust${p.trust.net > 0 ? "" : " is-cost"}`} data-tip="The live call replayed on NIFTY 100 stocks, in at the next 5-minute bar, aimed at target 1, after charges and slippage. Counted again every evening. docs/architecture/48.">
           <b>{p.trust.net > 0 ? `Such calls made ${pct(p.trust.net)} each after charges` : `Such calls lost ${Math.abs(p.trust.net).toFixed(2)}% each after charges`}</b>: target 1 first {p.trust.hit1} times in 100, {p.trust.chance1} by chance ({p.trust.calls.toLocaleString("en-IN")} calls, {p.trust.sessions} sessions).
-          {p.trust.act === false ? " Not proven: watch, or take it on paper." : p.trust.net > 0 ? "" : " Act only with a reason of your own."}
+          {p.trust.act === false ? (p.trust.proof === "losing" ? " Watch only, or take it on paper." : " Not proven: watch, or take it on paper.") : p.trust.net > 0 ? "" : " Act only with a reason of your own."}
         </p>
       )}
       <ul className="pc__signs" aria-label="Which way each reading points">

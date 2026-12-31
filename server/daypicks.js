@@ -72,6 +72,7 @@ const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
 const iso = (ms) => new Date(ms).toISOString();
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const istClock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const COSTS = require("./market/costs");
 const minuteOfDay = D.minuteOfDay;
 const { sleep } = require("./heal");
 const tick = () => new Promise((r) => setImmediate(r));
@@ -757,7 +758,7 @@ class DayPicks {
         const endOfDay = Date.parse(`${c.date}T15:30:00+05:30`);
         const bars = await this.market.minuteBarsBetween(c.symbol, c.at - 60000, endOfDay);
         if (bars && bars.length) {
-          const o = D.outcome(bars, { side: c.side, entry: c.entry, stop: c.stop, target: c.target, at: c.at }, { len: 60000 });
+          const o = D.outcome(bars, { side: c.side, entry: c.entry, stop: c.stop, target: c.target, at: c.at }, { len: 60000, costPct: COSTS.roundTripPct({ symbol: c.symbol, min: minuteOfDay(c.at) }) }); // at the stock's own cost, as it was planned (1 Jan 2027)
           const fc = (h, ret) => (h && h.lean && h.lean !== "none" && num(ret) ? (h.lean === "up") === ret * c.side > 0 : null);
           done.push({ ...c, outcome: { ...o, fc5: c.forecast ? fc(c.forecast.h5, o.ret5) : null, fc15: c.forecast ? fc(c.forecast.h15, o.ret15) : null, checkedAt: iso(this.now()) } });
         } else if (c.date < istDate(now - 6 * DAY)) done.push({ ...c, outcome: { result: "unchecked", netR: null, win: null } });
@@ -1219,7 +1220,7 @@ class DayPicks {
       rules: {
         eligible: `Price at least ₹${D.ELIGIBLE.price}, ₹${D.ELIGIBLE.turnoverCr} crore traded a day, a usual day's range of ${D.ELIGIBLE.atrPct}% or more, price action now and volume at least its usual; never at a circuit.`,
         call: `A call is recorded once per stock and side, ${D.MIN_CALL}+ points and clearly ahead of the other side, between 9:30 AM and 2:45 PM; at most ${MAX_CALLS_DAY} a day.`,
-        check: `Checked on 1-minute bars: the stop or the target first (the stop when one minute holds both), else the exit before the broker's square-off, net of ${D.COST_PCT}% costs.`,
+        check: `Checked on 1-minute bars: the stop or the target first (the stop when one minute holds both), else the exit before the broker's square-off, net of the costs of its own round trip (${D.COST_PCT}% at the usual spread).`,
       },
     };
   }

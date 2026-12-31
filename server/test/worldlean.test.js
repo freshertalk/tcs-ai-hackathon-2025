@@ -52,7 +52,8 @@ test("proven only when it is right on more days than chance explains; a day that
   const days = (n, right, score = 40) => Array.from({ length: n }, (_, i) => ({ date: `d${i}`, score, dayPct: i < right ? 0.4 : -0.4 }));
   assert.equal(recordOf(days(NEED.days - 1, NEED.days - 1)).proven, false, "too few days");
   assert.equal(recordOf(days(40, 22)).proven, false, "55% of forty days is chance");
-  assert.equal(recordOf(days(40, 27)).proven, true);
+  assert.equal(recordOf(days(40, 27)).proven, false, "1 Jan 2027: looked at every day, a coin gets there one time in four");
+  assert.equal(recordOf(days(40, 30)).proven, true);
   assert.equal(recordOf([...days(39, 26), { date: "x", score: 40, dayPct: 0 }]).right, 26);
   assert.equal(recordOf(days(40, 40, 5)).n, 0);
 });

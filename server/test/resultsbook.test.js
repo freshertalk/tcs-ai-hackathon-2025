@@ -118,3 +118,22 @@ function nseMin(s) {
   const t = new Date(nseTime(s) + 5.5 * 3600000);
   return t.getUTCHours() * 60 + t.getUTCMinutes();
 }
+
+test("1 Jan 2027: results that came out during the session say nothing of that morning's opening", () => {
+  const book = {};
+  const led = RB.empty();
+  for (let k = 0; k < 40; k += 1) {
+    const bars = quietDays("2026-11-02", 40);
+    const i = 25 + (k % 5);
+    bars[i] = { date: bars[i].date, o: 100.05, h: 100.5, l: 95.5, c: 96 }; // an ordinary open, then the news at 1:30 PM and a fall
+    book[`S${k}`] = bars;
+    RB.note(led, [{ kind: "result", sym: `S${k}`, at: ist(`${bars[i].date}T13:30:00`) }]);
+  }
+  const m = RB.measure(led, (s) => book[s] || null);
+  assert.deepEqual([m.events, m.rangeX, m.gapX, m.withGap], [40, 5, null, null]);
+  assert.match(m.text, /5 times as wide as the stock's usual \(the middle value\)$/);
+  // out before the bell: that open is the answer to them
+  const early = RB.empty();
+  for (const [s, bars] of Object.entries(book)) RB.note(early, [{ kind: "result", sym: s, at: ist(`${bars.find((b) => b.c === 96).date}T08:10:00`) }]);
+  assert.equal(RB.measure(early, (s) => book[s] || null).gapX, 1);
+});

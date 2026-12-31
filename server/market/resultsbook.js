@@ -92,9 +92,11 @@ function measure(ledger, daysOf) {
       seen.add(i);
       stocks.add(sym);
       dates.add(b.date);
+      // 1 Jan 2027: results that came out after that morning's open cannot have moved it: the opening then says nothing of them
+      const before = b.date > day || (num(min) && min < 555);
       const opened = ((b.o - prev) / prev) * 100;
       const went = ((b.c - b.o) / b.o) * 100;
-      rows.push({ rangeX: (b.h - b.l) / prev / (range / USUAL), gapX: gap > 0 ? Math.abs(b.o - prev) / prev / (gap / USUAL) : null, with: Math.abs(opened) >= MIN_GAP && went !== 0 ? Math.sign(opened) === Math.sign(went) : null });
+      rows.push({ rangeX: (b.h - b.l) / prev / (range / USUAL), gapX: before && gap > 0 ? Math.abs(b.o - prev) / prev / (gap / USUAL) : null, with: before && Math.abs(opened) >= MIN_GAP && went !== 0 ? Math.sign(opened) === Math.sign(went) : null });
     }
   }
   const n = rows.length;

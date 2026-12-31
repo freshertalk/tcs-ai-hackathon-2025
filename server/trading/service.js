@@ -46,6 +46,7 @@ const TYPES = ["MARKET", "LIMIT", "SL", "SL-M"];
 const PRODUCTS = ["CNC", "MIS", "NRML"];
 const VARIETIES = ["regular", "amo"];
 const ICEBERG = "iceberg"; // placed only by a caller inside the server (Chat Trade); changed and cancelled like the others
+const OWN_STOP = Symbol("the stop an entry's own press approved"); // set by _sendStop alone: see _requireOn
 const INTERNAL = Symbol.for("vpt.trading.internal"); // the mark that a request comes from code inside the server, not from a page
 const VALIDITIES = ["DAY", "IOC"];
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&_.-]{0,39}$/;
@@ -136,6 +137,10 @@ class TradingService {
     this._updates = []; // the latest order updates from Zerodha's stream
     this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
     this._stopChain = new Map(); // order id → true while a stop is being placed for it (see _autoStop)
+    this._stopping = new Map(); // order id → an entry whose stop is being placed just now (kept for a restart: see _recall)
+    this._resume = new Map(); // the same, read back after a restart: their stops are looked after at the next sweep
+    this._lostStops = []; // closing orders whose answer never came back: the sweeper looks for them in the order book
+    this._seenNet = null; // the last positions read: { net, from, at } (see _heldAsSeen)
     this._autoStops = new Map(); // a stop's own order id → the entry it protects, until it is known to rest (see _stopRejected)
     this.stopRetryMs = 1200;
     this.shieldRetryMs = 400; // before the Loss Shield calls the account unreadable (see _shieldJudge)
@@ -177,14 +182,30 @@ class TradingService {
    */
   _recall() {
     const kept = (this.store.data.trading || {}).following;
-    if (!kept || kept.day !== shield.istDay(this.now())) return;
+    if (!kept) return;
+    if (kept.day !== shield.istDay(this.now())) {
+      // 1 Jan 2027: an after-market entry fills on the next session. It was forgotten with its day, so nothing said then that it was open
+      // with no stop at the exchange. Kept for five days (a weekend with holidays); the order book says when it is over.
+      for (const [id, e] of Object.entries(kept.opened || {})) if (e && e.symbol && e.side && e.amo && this.now() - e.at < 5 * 86400000) this._opened.set(id, e);
+      return;
+    }
     for (const [id, c] of Object.entries(kept.closers || {})) if (c && c.key && c.side) this._closers.set(id, { key: c.key, side: c.side, at: Number(c.at) || this.now() });
     for (const [id, e] of Object.entries(kept.opened || {})) if (e && e.symbol && e.side) this._opened.set(id, e);
+    for (const [id, a] of Object.entries(kept.autoStops || {})) if (a && a.entry) this._autoStops.set(id, a);
+    // 1 Jan 2027: a stop that was on its way when the server stopped. It was counted as sent before it went, so after the restart the
+    // shares had no stop and nothing was said. What was not finished is tried again: the closing rule refuses a second one.
+    for (const [id, x] of Object.entries(kept.stopping || {})) {
+      if (!x || !x.symbol || !x.side || !x.stop || !(x.want > (x.done || 0))) continue;
+      const e = this._opened.get(id) || x;
+      e.want = Math.max(e.want || 0, x.want);
+      e.sent = x.done || 0;
+      this._resume.set(id, e);
+    }
   }
 
   _keepFollowing() {
     try {
-      const following = { day: shield.istDay(this.now()), closers: Object.fromEntries(this._closers), opened: Object.fromEntries(this._opened) };
+      const following = { day: shield.istDay(this.now()), closers: Object.fromEntries(this._closers), opened: Object.fromEntries(this._opened), stopping: Object.fromEntries([...this._resume, ...this._stopping]), autoStops: Object.fromEntries(this._autoStops) };
       this.store.update((d) => {
         d.trading = { ...this._state(), following };
       });
@@ -305,7 +326,7 @@ class TradingService {
     }
     if (did) {
       this.pushStatus();
-      this.notice({ level: "info", title: did === "on" ? "Trading is ON" : "Trading is OFF", text: did === "on" ? `Turned on by the schedule at ${clock12(cfg.on)}: orders from this site go to your Zerodha account.` : this._tradingDay(today) ? `Turned off by the schedule at ${clock12(cfg.off)}: buy, sell, exit and cancel from this site are refused until you turn it on. Kite itself still works.` : "No NSE session today: the schedule keeps trading off." });
+      this.notice({ level: "info", title: did === "on" ? "Trading is ON" : "Trading is OFF", text: did === "on" ? `Turned on by the schedule at ${clock12(cfg.on)}: orders from this site go to your Zerodha account.` : this._tradingDay(today) ? `Turned off by the schedule at ${clock12(cfg.off)}: buy, sell, exit and cancel from this site are refused until you turn it on. Only the stop you named with an entry still waiting goes when that fills. Kite itself still works.` : "No NSE session today: the schedule keeps trading off." });
     }
     return did;
   }
@@ -1092,7 +1113,9 @@ class TradingService {
     return this._read("holdings", (b) => b.holdings());
   }
   positions() {
+    const from = this.now();
     return this._read("positions", (b) => b.positions()).then((p) => {
+      if (p && Array.isArray(p.net)) this._seenNet = { net: p.net, from, at: this.now() };
       this._shieldSeen(p);
       return p;
     });
@@ -1250,8 +1273,13 @@ class TradingService {
 
   /* --------------------------------------------------------------- writes */
 
-  _requireOn() {
-    if (!this._state().enabled) throw new TradingError("Trading is switched OFF. Turn the trading switch on to place, change or cancel orders.", "trading_off", 423);
+  /**
+   * 1 Jan 2027: `ownStop`, the stop that the press on an entry approved, still goes when it was the schedule that turned the switch off
+   * (3:15 PM): an entry waiting then could fill until the square-off with no stop at all. Turned off by hand, nothing goes.
+   */
+  _requireOn(ownStop = false) {
+    const s = this._state();
+    if (!s.enabled && !(ownStop && s.changedBy === AUTO_BY)) throw new TradingError("Trading is switched OFF. Turn the trading switch on to place, change or cancel orders.", "trading_off", 423);
   }
 
   /** Checks an order and turns it into Kite's parameters. Throws on anything doubtful. */
@@ -1314,6 +1342,30 @@ class TradingService {
     return { variety, form, quantity, price: Number.isFinite(price) ? price : null, trigger: (type === "SL" || type === "SL-M") && Number.isFinite(trigger) ? trigger : null, side, exchange, symbol, product };
   }
 
+  /**
+   * What was held when the positions were last read today, with the fills heard since: signed, 0 when it cannot be said (1 Jan 2027).
+   * Where a fill may or may not be in that read, the smaller holding is taken.
+   */
+  _heldAsSeen({ exchange, symbol, product }) {
+    const s = this._seenNet;
+    if (!s || shield.istDay(s.at) !== shield.istDay(this.now())) return 0;
+    const row = s.net.find((x) => x.exchange === exchange && x.symbol === symbol && x.product === product);
+    const q = row ? Number(row.quantity) || 0 : 0;
+    const since = (known) => {
+      const by = new Map();
+      for (const u of this._updates) {
+        if (u.exchange !== exchange || u.symbol !== symbol || u.product !== product) continue;
+        const o = by.get(u.id) || { side: u.side, all: 0, old: 0 };
+        o.all = Math.max(o.all, u.filled);
+        if (known(Date.parse(u.at))) o.old = Math.max(o.old, u.filled);
+        by.set(u.id, o);
+      }
+      return [...by.values()].reduce((n, o) => n + (o.side === "BUY" ? 1 : -1) * (o.all - o.old), q);
+    };
+    const [a, b] = [since((t) => t < s.from), since((t) => t <= s.at)];
+    return a > 0 && b > 0 ? Math.min(a, b) : a < 0 && b < 0 ? Math.max(a, b) : 0;
+  }
+
   /** Does this order only reduce what is already held? (then the value limit does not apply) */
   async _reduces({ exchange, symbol, product, side, quantity }) {
     try {
@@ -1325,7 +1377,10 @@ class TradingService {
         if (h && quantity <= h.quantity + h.t1) return true;
       }
     } catch (_) {
-      return false;
+      // 1 Jan 2027: positions that cannot be read made a sale of what is held look like a new short, and the Loss Shield refused the
+      // owner's own way out at the one moment it is needed. What was last seen held decides then.
+      const q = this._heldAsSeen({ exchange, symbol, product });
+      return ((q > 0 && side === "SELL") || (q < 0 && side === "BUY")) && quantity <= Math.abs(q);
     }
     return false;
   }
@@ -1513,8 +1568,9 @@ class TradingService {
     const hint = named ? { price: round2(num(input.stop)), from: "your plan" } : await this._stopHint(order, px).catch(() => null);
     const id = String(r.orderId);
     // the stop goes by itself at the fill only when the ticket asked for it with a stop on the losing side of the price (see _autoStop)
-    const auto = named && input.autoStop === true && !(px > 0 && (order.side === "BUY" ? hint.price >= px : hint.price <= px));
-    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint, ...(auto ? { auto: true, by: String(by || ""), at: this.now() } : {}) });
+    // an after-market entry fills on another day, and BSE takes no stop-market order: there the stop waits for a press
+    const auto = named && input.autoStop === true && order.variety !== "amo" && order.exchange === "NSE" && !(px > 0 && (order.side === "BUY" ? hint.price >= px : hint.price <= px));
+    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint, ...(order.variety === "amo" ? { amo: true, at: this.now() } : {}), ...(auto ? { auto: true, by: String(by || ""), at: this.now() } : {}) });
     if (this._opened.size > 50) this._opened.delete(this._opened.keys().next().value);
     this._keepFollowing();
     const u = this._updates.find((x) => x.id === id && (OVER.has(x.status) || x.filled > 0)); // told before Zerodha's own answer
@@ -1529,8 +1585,8 @@ class TradingService {
     const over = OVER.has(u.status);
     if (!e || !(over || u.filled > 0)) return;
     const quantity = u.filled > 0 ? u.filled : u.status === "COMPLETE" ? u.quantity : 0;
+    if (e.auto) this._autoStop(u.id, e, quantity); // first: whatever ends the server now, the entry is on record in one place or the other
     if (over) this._opened.delete(u.id);
-    if (e.auto) this._autoStop(u.id, e, quantity);
     const told = e.told || 0;
     if (!over && told) return;
     e.told = quantity;
@@ -1555,6 +1611,12 @@ class TradingService {
   _autoStop(id, e, quantity) {
     if (!(quantity > (e.want || 0)) || !e.stop || !(e.stop.price > 0)) return;
     e.want = quantity; // all that has filled so far
+    this._stopLoop(id, e);
+  }
+
+  /** Places what is still wanted of an entry's stop, one order at a time. */
+  _stopLoop(id, e) {
+    this._stopping.set(id, e); // kept until it is done, and `done` counts what was answered: a restart in between takes it up again
     this._keepFollowing();
     if (this._stopChain.has(id)) return; // the one being sent picks the new shares up when it is done: one order for them, not one a fill
     this._stopChain.set(id, true);
@@ -1563,13 +1625,16 @@ class TradingService {
         while ((e.want || 0) > (e.sent || 0)) {
           const upto = e.want;
           const more = upto - (e.sent || 0);
-          e.sent = upto; // counted before it goes: a second update for the same shares sends nothing, also after a restart
+          e.sent = upto; // counted before it goes: a second update for the same shares sends nothing
+          await withPriority("trade", () => this._sendStop(id, e, more, upto));
+          e.done = upto;
           this._keepFollowing();
-          await this._sendStop(id, e, more, upto);
         }
       } catch (err) {
         this.log.warn(`[trading] the stop of ${e.symbol} could not be said: ${err && err.message ? err.message : err}`);
       } finally {
+        if (!((e.want || 0) > (e.done || 0))) this._stopping.delete(id);
+        this._keepFollowing();
         this._stopChain.delete(id); // with the loop's last look, in one step: a fill heard after it starts a new one
       }
     })();
@@ -1578,10 +1643,12 @@ class TradingService {
   async _sendStop(id, e, more, quantity) {
     const side = e.side === "BUY" ? "SELL" : "BUY";
     // the page counts the shares a resting stop covers itself: it is told all that has filled, and in words how many are bare
+    let send = more; // fewer when fewer are bare (below)
     const entry = { orderId: id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, of: e.quantity || quantity, stop: e.stop.price, from: e.stop.from, named: true };
-    const failed = (why) => this.notice({ kind: "stop-due", entry, level: "warn", symbol: e.symbol, title: `${e.symbol}: the stop was NOT placed`, text: `${more} ${e.symbol} ${more === 1 ? "has" : "have"} no stop at the exchange: ${why} “Place the stop” sends it, or close the position.` });
+    // all that has filled by now, less the shares of this order that need no stop
+    const failed = (why) => this.notice({ kind: "stop-due", entry: { ...entry, quantity: Math.max(e.want || 0, quantity) - (more - send) }, level: "warn", symbol: e.symbol, title: `${e.symbol}: the stop was NOT placed`, text: `${send} ${e.symbol} ${send === 1 ? "has" : "have"} no stop at the exchange: ${why} “Place the stop” sends it, or close the position.` });
     const quiet = (title, text) => this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: ${title}`, text });
-    const order = (n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: more, trigger: e.stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
+    const order = (n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: send, trigger: e.stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, [OWN_STOP]: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
     let guardian = false;
     try {
       guardian = typeof this.guardianLive === "function" && this.guardianLive() === true;
@@ -1590,11 +1657,14 @@ class TradingService {
     }
     if (guardian) return quiet("the stop is left to the Risk Guardian", `The Risk Guardian (Live) places its own stop for the ${more} that filled. A second one beside it could fire as well and open a position the other way.`);
     // the exchange refuses a stop the price has already passed, and says so only after accepting it: said here, before it is sent
-    const q = await Promise.resolve()
-      .then(() => this.market.quotes([e.symbol]))
-      .then((r) => (r && r.quotes ? r.quotes[e.symbol] : null))
-      .catch(() => null);
-    const last = q && q.last > 0 ? q.last : null;
+    // 1 Jan 2027: the price on the stream, else Zerodha's within 0.7 s: a stop is never held up for a quote that does not come
+    let last = this._lastNow(e);
+    if (!last) {
+      const q = await deadline((async () => this.market.quotes([e.symbol]))(), 700, "the price")
+        .then((r) => (r && r.quotes ? r.quotes[e.symbol] : null))
+        .catch(() => null);
+      last = q && q.last > 0 ? q.last : null;
+    }
     if (last && (side === "SELL" ? last <= e.stop.price : last >= e.stop.price)) return failed(`the price (₹${last}) is already beyond your stop (₹${e.stop.price}). Decide now:`);
     try {
       let r;
@@ -1604,18 +1674,28 @@ class TradingService {
         if (!(err && err.code === "would_open")) throw err;
         // a fill can be heard a moment before Zerodha's own books show it: they are read once more before it is believed
         await sleep(this.stopRetryMs);
-        r = await order(1);
+        try {
+          r = await order(1);
+        } catch (e2) {
+          // 1 Jan 2027: fewer are open than this entry filled (it closed a position the other way first, or some were sold meanwhile):
+          // the stop goes for those that are, where it was refused outright and none had one
+          const bare = e2 && e2.code === "would_open" ? await this._bareOf(e, side).catch(() => null) : null;
+          if (!(bare > 0 && bare < more)) throw e2;
+          send = bare;
+          r = await order(2);
+        }
       }
       if (r && r.orderId) {
-        this._autoStops.set(String(r.orderId), { entry, more, symbol: e.symbol, at: this.now() });
+        this._autoStops.set(String(r.orderId), { entry: { ...entry, quantity: Math.max(e.want || 0, quantity) - (more - send) }, more: send, symbol: e.symbol, at: this.now() });
         if (this._autoStops.size > 50) this._autoStops.delete(this._autoStops.keys().next().value);
         // the exchange's refusal can be heard before Zerodha's answer to the order itself: then it was never at rest
         const refused = this._updates.find((x) => x.id === String(r.orderId) && x.status === "REJECTED");
         if (refused) return this._stopRejected(refused);
       }
       const moved = r && r.stepped ? (r.stepped.moved || []).find((m) => m.field === "trigger") : null; // onto the stock's own price step
-      // `placed` lets a page take its "Place the stop" strip away at once, also when Zerodha's own word of the order is lost
-      return this.notice({ kind: "stop-placed", placed: { orderId: String((r && r.orderId) || ""), entryId: id, quantity: more }, level: "ok", symbol: e.symbol, title: `${e.symbol}: stop-loss placed`, text: `A stop-market ${side === "SELL" ? "sell" : "buy"} of ${more} at ₹${moved ? moved.to : e.stop.price} rests at the exchange (order ${r && r.orderId}), for today only.` });
+      // `placed` lets a page take its "Place the stop" strip away at once, also when Zerodha's own word of the order is lost. It counts
+      // every share this order settled, those that needed no stop too
+      return this.notice({ kind: "stop-placed", placed: { orderId: String((r && r.orderId) || ""), entryId: id, quantity: more }, level: "ok", symbol: e.symbol, title: `${e.symbol}: stop-loss placed`, text: `A stop-market ${side === "SELL" ? "sell" : "buy"} of ${send} at ₹${moved ? moved.to : e.stop.price} rests at the exchange (order ${r && r.orderId}), for today only.` });
     } catch (err) {
       const msg = String((err && err.message) || err).replace(/\s+/g, " ").trim();
       if (err && err.code === "would_open") {
@@ -1623,6 +1703,8 @@ class TradingService {
         const bare = await this._bareOf(e, side).catch(() => null);
         if (bare === 0) return quiet("no second stop was placed", msg);
       }
+      // it may be at the exchange: the sweeper looks for it, and says so when it is there
+      if (err && err.uncertain && this._lostStops.length) this._lostStops[this._lostStops.length - 1].placed = { entryId: id, quantity: more, price: e.stop.price };
       return failed(err && err.uncertain ? "the answer never came back, so it may be there. Look in the Orders tab before pressing." : /[.!?]$/.test(msg) ? msg : `${msg}.`);
     }
   }
@@ -1832,7 +1914,8 @@ class TradingService {
   }
 
   async place(input, by) {
-    this._requireOn();
+    const ownStop = Boolean(input && input.reduceOnly === true && input[OWN_STOP] === true);
+    this._requireOn(ownStop);
     if (!input || input.confirm !== true) throw new TradingError("The order was not confirmed.", "unconfirmed");
     const order = this._form(input);
     const stepped = await this._onStep(order, order.form);
@@ -1846,13 +1929,18 @@ class TradingService {
         await this._notLost(order, input);
       }
       if (opens) this._notAfterSquareOff(order);
-      await this._guard(order);
-      await this._limits(order, num(input.refPrice) > 0 ? num(input.refPrice) : null);
+      // 1 Jan 2027: a closing order that Zerodha's books show to close (_mustClose) is no new risk, whatever it is worth: a stop a little
+      // above the entry's own value was refused by the per-order limit when the positions had not caught up with the fill
+      const sure = input.reduceOnly === true && (await this._mustClose(order).catch(() => false)); // refused only below, in its turn
+      if (!sure) {
+        await this._guard(order);
+        await this._limits(order, num(input.refPrice) > 0 ? num(input.refPrice) : null);
+      }
       // 27 Dec 2026: the Loss Shield (trading/lossshield.js). Like the checks around it, it can only refuse an order that adds risk.
       const shielded = await this._shieldGuard(order, input, num(input.refPrice) > 0 ? num(input.refPrice) : null, by);
       // 5 Dec 2026: one more check may be hung here by the server (the Risk Guardian's pre-trade limits). It runs AFTER the
       // desk's own checks and can only refuse an order (by throwing), never change one. Nothing is hung here by default.
-      if (typeof this.preTrade === "function") await this.preTrade({ exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, type: order.form.order_type, price: order.price, trigger: order.trigger, refPrice: num(input.refPrice) > 0 ? num(input.refPrice) : null }, by);
+      if (typeof this.preTrade === "function" && !sure) await this.preTrade({ exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, type: order.form.order_type, price: order.price, trigger: order.trigger, refPrice: num(input.refPrice) > 0 ? num(input.refPrice) : null }, by);
       // 6 Dec 2026 (the in-depth test): a protective stop worked out a moment ago (the Risk Guardian's, Chat Trade's stop after
       // a fill) could reach Zerodha after the position it guards was closed — by the kill switch, an exit, a square-off — and
       // then open a position the other way when it fired. Such callers say reduceOnly: the position is read once more here and
@@ -1862,14 +1950,19 @@ class TradingService {
       // finishes before a new stop is weighed). An unreadable position list lets it through, as before.
       const send = async () => {
         if (input.reduceOnly === true) await this._mustClose(order);
-        this._requireOn(); // the switch may have been turned off while the checks ran (audit L9)
+        this._requireOn(ownStop); // the switch may have been turned off while the checks ran (audit L9)
         const startedAt = this.now();
         const last = this._lastNow(order);
         let r;
         try {
           r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
         } catch (err) {
-          if (err && err.uncertain) this._lost.push({ at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity });
+          if (err && err.uncertain) {
+            this._lost.push({ at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity });
+            // 1 Jan 2027: a closing order that may be there is looked for (_findLostStops): unknown here, it was never withdrawn when its
+            // position was closed another way, and could then open one the other way
+            if (input.reduceOnly === true) this._lostStops.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side, quantity: order.quantity, tag: order.form.tag });
+          }
           throw err;
         }
         this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
@@ -1958,20 +2051,21 @@ class TradingService {
     throw new TradingError(`Not sent: ${waiting} of the ${held} ${order.symbol} held are already being closed by order ${working.map((o) => o.id).join(", ")}. Cancel or change that order first; both together could open a position the other way.`, "exit_waiting", 409);
   }
 
-  /** reduceOnly: the order goes only if, with the orders already waiting to close the position, it closes no more than is held. */
+  /** reduceOnly: the order goes only if, with the orders already waiting to close the position, it closes no more than is held.
+   *  @returns true when both of Zerodha's books say so; false when they could not be read (it goes all the same) */
   async _mustClose(order) {
     let pic;
     try {
       pic = await this._picture(order);
     } catch (_) {
-      return; // unreadable: as before
+      return false; // unreadable: as before
     }
     const type = order.form.order_type;
     const base = type === "MARKET" || type === "LIMIT" ? pic.exec : pic.adjusted; // one that executes now: only what both views agree on
     const closes = (base > 0 && order.side === "SELL") || (base < 0 && order.side === "BUY");
     const held = Math.abs(base);
     const waiting = closes && pic.book ? this._waitingOn(pic, order.side) : 0;
-    if (closes && order.quantity + waiting <= held) return;
+    if (closes && order.quantity + waiting <= held) return Boolean(pic.book);
     const what = base === 0 ? "the position is closed" : `${held} are held ${base > 0 ? "long" : "short"}${waiting ? `, ${Math.min(waiting, held)} of them already covered by orders waiting to close them` : ""}`;
     throw new TradingError(`Not sent: this ${type} ${order.side} ${order.quantity} ${order.symbol} would ${closes ? "close more than is open" : "no longer close anything"} — ${what} — and could open a position the other way.`, "would_open", 409);
   }
@@ -2575,7 +2669,8 @@ class TradingService {
 
   async _sweep(by) {
     const out = { cut: [], failed: [], skipped: "" };
-    if (!this._state().enabled) return { ...out, skipped: "the Trading switch is OFF" };
+    // turned off by the schedule (3:15 PM), what this server itself still has at the exchange is looked after until it is over
+    if (!this._state().enabled && !(this._state().changedBy === AUTO_BY && this._looksAfter())) return { ...out, skipped: "the Trading switch is OFF" };
     if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return { ...out, skipped: "another DrishtiAI server holds the trading lease" };
     let book;
     try {
@@ -2585,6 +2680,11 @@ class TradingService {
     }
     // the Risk Guardian's resting stops are closing orders by construction (this also covers them after a restart)
     for (const o of book) if (RG_TAG.test(String(o.tag || "")) && MAY_FILL.has(o.status) && !this._closers.has(String(o.id))) this._closer(o.id, { key: `${o.exchange}:${o.symbol}:${o.product}`, side: o.side });
+    this._findLostStops(book);
+    for (const [id, e] of this._resume) {
+      this._resume.delete(id);
+      this._stopLoop(id, e);
+    }
     const had = this._closers.size;
     for (const [id, c] of this._closers) {
       const o = book.find((x) => String(x.id) === id);
@@ -2651,9 +2751,27 @@ class TradingService {
     return out;
   }
 
+  /** Is anything of this server's own at the exchange, or on its way there, that could still need it? */
+  _looksAfter() {
+    return Boolean(this._closers.size || this._exitBacks.size || this._resume.size || this._lostStops.length || [...this._opened.values()].some((e) => e.auto));
+  }
+
+  /** Closing orders whose answer never came back, found in the order book: from here on they are withdrawn like the others. */
+  _findLostStops(book) {
+    if (!this._lostStops.length) return;
+    this._lostStops = this._lostStops.filter((x) => {
+      const o = book.find((b) => !this._sentIds.has(String(b.id)) && !this._closers.has(String(b.id)) && b.tag === x.tag && `${b.exchange}:${b.symbol}:${b.product}` === x.key && b.side === x.side && b.quantity === x.quantity && !(istMs(b.placedAt) < x.at - 15000));
+      if (!o) return this.now() - x.at < REF_MS; // looked for as long as a lost answer is remembered
+      this._sentIds.add(String(o.id));
+      if (MAY_FILL.has(o.status)) this._closer(o.id, { key: x.key, side: x.side });
+      if (x.placed && (MAY_FILL.has(o.status) || o.status === "COMPLETE")) this.notice({ kind: "stop-placed", placed: { orderId: String(o.id), entryId: x.placed.entryId, quantity: x.placed.quantity }, level: "ok", symbol: o.symbol, title: `${o.symbol}: the stop did reach the exchange`, text: `The order book shows it: ${o.side === "SELL" ? "sell" : "buy"} ${o.quantity} at ₹${x.placed.price} (order ${o.id}). Nothing more is needed.` });
+      return false;
+    });
+  }
+
   /** A sweep a moment after a fill or a cancel (debounced), when the sweeper runs. */
   _sweepSoon() {
-    if (!this.sweepAuto || !(this._closers.size || this._exitBacks.size) || this._sweepTimer) return;
+    if (!this.sweepAuto || !(this._closers.size || this._exitBacks.size || this._lostStops.length) || this._sweepTimer) return;
     this._sweepTimer = setTimeout(() => {
       this._sweepTimer = null;
       this.sweep().catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
@@ -2671,7 +2789,7 @@ class TradingService {
       // every few seconds while closers wait; now and then anyway, to pick up the Risk Guardian's stops after a restart
       // 31 Dec 2026: and while an entry waits whose stop goes by itself at the fill. Its fill is normally heard on Zerodha's
       // stream; if that word is lost, the order book says it within seconds (see _sweep), not after half a minute.
-      if (this._closers.size || this._exitBacks.size || this._stopWaits(n) || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
+      if (this._closers.size || this._exitBacks.size || this._resume.size || this._lostStops.length || this._stopWaits(n) || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
     }, everyMs);
     if (this._sweepEvery.unref) this._sweepEvery.unref();
   }

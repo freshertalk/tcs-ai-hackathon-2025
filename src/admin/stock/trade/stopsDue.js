@@ -38,6 +38,30 @@ export function newlyCovered(taken, u) {
   return now - before;
 }
 
+/** The exchange refused a closing order after accepting it: the shares counted for it have no stop after all (1 Jan 2027). */
+export function givenBack(taken, u) {
+  const before = u.status === "REJECTED" ? taken.get(u.id) || 0 : 0;
+  const kept = u.filled > 0 ? u.filled : 0;
+  if (!(before > kept)) return 0;
+  taken.set(u.id, kept);
+  return before - kept;
+}
+
+/** `n` shares fewer are covered: they go back on the newest filled entries of the other side. */
+export function uncover(list, order, n) {
+  let left = n;
+  return list
+    .slice()
+    .reverse()
+    .map((f) => {
+      if (!(left > 0) || !(f.cov > 0) || !same(f.entry, order) || !order.side || order.side === f.entry.side) return f;
+      const back = Math.min(left, f.cov);
+      left -= back;
+      return { ...f, cov: f.cov - back };
+    })
+    .reverse();
+}
+
 /** `n` more shares are covered by a closing order: they come off the oldest filled entries of the other side. */
 export function cover(list, order, n) {
   let left = n;

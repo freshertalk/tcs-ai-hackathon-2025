@@ -319,3 +319,12 @@ test("31 Dec 2026: a set-up counts once its bar has closed, and its stop is neve
   }
   assert.ok(seen > 5, `${seen} set-ups looked at`);
 });
+
+test("a kept call is due once its own session has closed, not on the calendar day before it can be scored", () => {
+  const item = (date, h) => ({ id: `${date}|${h}`, symbol: "AAA", date, h, from: 100 });
+  const docs = { items: () => [item("2026-12-30", 1), item("2026-12-24", 5)], putItems() {} };
+  const at = (day) => new CallCards({ docs, history: () => null, bench: () => null, now: () => Date.parse(`${day}T18:00:00+05:30`), log: { error() {} } }).due().map((r) => r.h);
+  assert.deepEqual(at("2026-12-31"), []); // the 31st's close is read from the 1st on; Christmas and the week end are no sessions
+  assert.deepEqual(at("2027-01-01"), [1]);
+  assert.deepEqual(at("2027-01-02"), [1, 5]);
+});

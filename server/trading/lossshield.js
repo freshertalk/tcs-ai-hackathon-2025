@@ -310,7 +310,7 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
  * instead; a way out never comes here (see judge: reduces).
  */
 function unread(what) {
-  const text = `${what} So this order cannot be measured against your limits, and no new position is opened until it can. A closing order (Exit, or “Place the stop”) is always sent. Try again in a moment.`;
+  const text = `${what} So this order cannot be measured against your limits, and no new position is opened until it can. An order that closes what you hold still goes. Try again in a moment.`;
   return { ok: false, code: "shield_unread", message: `Loss Shield: ${text}`, checks: [{ id: "unread", ok: false, text }], risk: null };
 }
 

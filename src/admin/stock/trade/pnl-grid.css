@@ -96,7 +96,7 @@
   gap: var(--pg-gap);
   width: 28px;
   color: var(--ink-3);
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
   line-height: var(--pg-cell);
 }
 .pg__days span {

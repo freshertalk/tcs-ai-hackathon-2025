@@ -206,7 +206,19 @@ test("the service: morning history, the minute tape, the scan's list with plans 
   assert.ok(svc.calls().every((c) => c.live && typeof c.live.r === "number"));
   // after the close: each call settled on 1-minute bars, the forecast checked
   f.set("15:40");
-  assert.equal(await svc.settle(), n);
+  // 1 Jan 2027: settled at the stock's own round trip, as it was planned: a wide spread is not judged at the usual one
+  const COSTS = require("../market/costs");
+  const real = D.outcome;
+  const costs = {};
+  D.outcome = (bars, call, opts) => ((costs[call.side] = opts.costPct), real(bars, call, opts));
+  COSTS.useSpreads({ ALPHA: [30, 12, 14] });
+  try {
+    assert.equal(await svc.settle(), n);
+  } finally {
+    D.outcome = real;
+    COSTS.useSpreads(null);
+  }
+  assert.ok(costs[1] > costs[-1] && costs[-1] === COSTS.roundTripPct(), JSON.stringify(costs));
   const done = svc.calls();
   assert.ok(done.every((c) => c.outcome && ["target", "stop", "time"].includes(c.outcome.result)));
   const a = done.find((c) => c.symbol === "ALPHA");

@@ -194,6 +194,26 @@ test("the set-up lab: reads each stock's history, measures after costs, saves, a
   clock += 86400000 * 3; // Monday 4:30 PM
   await lab.tick();
   assert.equal(calls, 24);
+  // 1 Jan 2027: an evening when Zerodha does not answer leaves the last record, and is tried again half an hour later
+  clock += 86400000;
+  const good = docs.read("setups/lab.json");
+  const history = market._call;
+  calls = 0;
+  market._call = async () => (calls++, Promise.reject(new Error("Gateway timeout")));
+  await lab.tick();
+  assert.equal(calls, 24);
+  assert.deepEqual(docs.read("setups/lab.json"), good);
+  assert.match(lab.job.error, /only 0 of 24 stocks could be read \(Gateway timeout\): the last record stays/);
+  assert.equal(lab.behind("2026-11-17"), true);
+  clock += 10 * 60000;
+  await lab.tick();
+  assert.equal(calls, 24, "not at once");
+  market._call = history;
+  calls = 0;
+  clock += 21 * 60000;
+  await lab.tick();
+  assert.equal(calls, 24);
+  assert.equal(docs.read("setups/lab.json").stocks, 24);
   connected = false;
   assert.throws(() => lab.run(), /Connect Zerodha/);
 });

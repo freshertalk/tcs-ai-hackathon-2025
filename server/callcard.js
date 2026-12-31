@@ -15,6 +15,7 @@
 
 const CC = require("./market/callcard");
 const { sessions: wholeSessions } = require("./robot/history");
+const { nextTradingDay } = require("./market/nse-holidays");
 
 const COLLECTION = "callcard_calls";
 const IST = 5.5 * 3600 * 1000;
@@ -197,8 +198,19 @@ class CallCards {
   }
 
   _dueNow(today) {
-    // h sessions take at least h calendar days, so nothing is asked for before then
-    return (this.docs.items(COLLECTION) || []).filter((r) => !r.actual && r.date < today && istDate(Date.parse(`${r.date}T12:00:00+05:30`) + r.h * DAY) <= today);
+    // 31 Dec 2026: due when its h-th SESSION has closed (score() reads whole days before today only). It counted calendar days, so a
+    // call looked late from the evening before it could be scored, and a week's call for days: the duty said "behind" with nothing to do.
+    const ends = new Map();
+    const endOf = (date, h) => {
+      const k = `${date}|${h}`;
+      if (!ends.has(k)) {
+        let d = date;
+        for (let i = 0; i < h; i += 1) d = nextTradingDay(d);
+        ends.set(k, d);
+      }
+      return ends.get(k);
+    };
+    return (this.docs.items(COLLECTION) || []).filter((r) => !r.actual && r.date < today && endOf(r.date, r.h) < today);
   }
 
   /** Score the due calls from daily closes (stored history first, then the market's daily candles). */

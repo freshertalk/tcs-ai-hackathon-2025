@@ -16,7 +16,7 @@ const today = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const minutesNow = (ms) => Math.floor(((ms + IST) % 86400000) / 60000);
 const DOC = "market/world-lean.json";
 const KEEP = 250; // sessions
-const NEED = { days: 30, z: 1.64 }; // proven: this many days with a lean, and this far above one in two
+const NEED = { days: 30, z: 3 }; // proven: this many days with a lean, and this far above one in two: the desk's one bar (market/standing.js). Looked at every day, 1.64 let a coin pass one time in four (1 Jan 2027)
 const LEAN = 10; // a score under this names no side
 const FROM = 9 * 60;
 const TO = 9 * 60 + 14;
@@ -34,7 +34,7 @@ function recordOf(days) {
   const proven = n >= NEED.days && z >= NEED.z;
   const text = !n
     ? "This lean has not been checked against a single day yet: it carries no weight."
-    : `On ${n} day${n === 1 ? "" : "s"} with a lean the NIFTY closed on its side of the open ${right} time${right === 1 ? "" : "s"}${proven ? "" : n < NEED.days ? ` (${NEED.days} days are needed to judge it): it carries no weight yet` : ": no better than chance, so it carries no weight"}.`;
+    : `On ${n} day${n === 1 ? "" : "s"} with a lean the NIFTY closed on its side of the open ${right} time${right === 1 ? "" : "s"}${proven ? "" : n < NEED.days ? ` (${NEED.days} days are needed to judge it): it carries no weight yet` : ": not clear of chance, so it carries no weight"}.`;
   return { days: days.length, n, right, pct: n ? Math.round((right / n) * 100) : null, z: r2(z), proven, text };
 }
 

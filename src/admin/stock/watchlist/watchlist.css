@@ -147,7 +147,7 @@
   padding-left: 12px;
   text-align: left;
 }
-.adm .wb-table td > :is(span, small, b) {
+.adm .wb-table td > :is(span:where(:not(.trust)), small, b) {
   display: block;
 }
 .adm .wb-table td small,
@@ -1013,7 +1013,7 @@
   color: var(--down);
 }
 /* DrishtiAI: the call and its score on one line, the daily reading under them */
-.adm .wb-table.is-trade td.wb-view > .wb-chip + small {
+.adm .wb-table.is-trade td.wb-view > :is(.wb-chip, .trust) + small {
   display: inline-block;
   margin-left: 6px;
   vertical-align: middle;
@@ -1021,6 +1021,10 @@
 }
 .adm .wb-table.is-trade td.wb-view > .wb-daily {
   margin-top: 2px;
+}
+.adm .wb-table td.wb-view > .wb-chip:has(+ .trust) {
+  display: inline-block;
+  margin-right: 6px;
 }
 .adm .wb-chip.is-wait {
   background: var(--surface-2);
@@ -1057,7 +1061,7 @@
   .adm .wb-table.is-trade :is(.wb-cast, .wb-act) :is(span, small) {
     white-space: normal;
   }
-  .adm .wb-table.is-trade td.wb-view > .wb-chip + small {
+  .adm .wb-table.is-trade td.wb-view > :is(.wb-chip, .trust) + small {
     margin-left: 0;
     display: block;
   }
@@ -1082,7 +1086,7 @@
   .adm .wb-table.is-trade .wb-roomy {
     display: none; /* the stop's distance is in the cell's note on hover */
   }
-  .adm .wb-table.is-trade td.wb-view > .wb-chip + small {
+  .adm .wb-table.is-trade td.wb-view > :is(.wb-chip, .trust) + small {
     display: block;
     margin-left: 0;
   }
@@ -1126,9 +1130,9 @@
   .adm .wb-table.is-trade tbody tr > .wb-view {
     grid-column: 1 / -1;
   }
-  .adm .wb-table.is-trade tbody tr > td.wb-view > :is(.wb-chip + small, .wb-daily) {
+  .adm .wb-table.is-trade tbody tr > td.wb-view > :is(small, .trust) {
     display: inline-block;
-    margin: 0 0 0 8px;
+    margin: 0 8px 0 0;
     vertical-align: middle;
   }
 }

@@ -208,6 +208,24 @@ test("an intraday entry opens with a stop filled in and said where it is from; t
     expect(sent[0].autoStop).toBe(true);
   }));
 
+test("1 Jan 2027: an after-market entry does not promise a stop that goes by itself", () =>
+  timed(async () => {
+    entryDesk();
+    open({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /More/ }));
+    fireEvent.click(screen.getByLabelText("After-market order (AMO)"));
+    await afterCheck();
+    expect(screen.queryByLabelText("Place this stop at the exchange as soon as the entry fills")).toBe(null);
+    expect(document.body.textContent).toContain("When the entry fills, one press on “Place the stop” sends it.");
+    fireEvent.click(buy());
+    fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
+    await flush();
+    const sent = calls(/trading\/orders/, "POST");
+    expect(sent[0].variety).toBe("amo");
+    expect(sent[0].autoStop).toBeUndefined();
+  }));
+
 test("31 Dec 2026: unticked, the stop waits for the owner's own press after the fill, and the choice is remembered", () =>
   timed(async () => {
     entryDesk();

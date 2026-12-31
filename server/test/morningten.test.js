@@ -6,6 +6,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { MorningTen, buildUp, basicLevels, betaOf, reasonsOf, LISTS, INPUTS, MODEL } = require("../morningten");
+const COSTS = require("../market/costs");
 const { stock, weekdays } = require("./helpers/synthdaily");
 const { bars5 } = require("./helpers/synthbars");
 
@@ -424,4 +425,27 @@ test("8 Dec 2026: a ten for each stock group, cut from the same ranking; the pag
   await old.ten.fillGroups({ trigger: "a test" });
   assert.ok(old.ten.list(MON).groups.niftybank);
   assert.equal(old.ten.groupsBehind(), "");
+});
+
+test("1 Jan 2027: a side's record for the one list is counted at prices an order could have had, never at the official open", async () => {
+  const b = boot();
+  await b.ten.night();
+  b.state.now = at(MON, "08:00");
+  await b.ten.tick();
+  const rec = b.ten.list(MON);
+  rec.picks[0].lean = "up";
+  rec.picks[1].lean = "down";
+  rec.picks[2].lean = "up"; // no 5-minute bars of it that day
+  b.ten._save(rec);
+  const [a, c, d] = rec.picks.map((p) => p.symbol);
+  const loaded = { stocks: b.symbols.map((s) => ({ symbol: s, days: b.all.get(s).days.slice(0, 701), moves: s === a ? new Map([[MON, 1.5]]) : s === c ? new Map([[MON, 0.8]]) : null })) };
+  assert.equal(b.ten.score({ loaded }), 1);
+  const cost = COSTS.roundTripPct();
+  const r = b.ten.asList(TUE) || b.ten.asList(MON);
+  assert.deepEqual([r.record.long.n, r.record.short.n], [1, 1], "the third is left out, not counted at the open");
+  assert.ok(Math.abs(r.record.long.avg - (1.5 - cost)) < 0.006 && Math.abs(r.record.short.avg - (-0.8 - cost)) < 0.006, JSON.stringify(r.record));
+  // its bars come later: the record is filled in
+  loaded.stocks.find((s) => s.symbol === d).moves = new Map([[MON, -1]]);
+  b.ten.score({ loaded });
+  assert.equal(b.ten.asList(MON).record.long.n, 2);
 });

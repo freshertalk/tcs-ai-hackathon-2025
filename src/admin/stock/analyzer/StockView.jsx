@@ -286,7 +286,7 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
             {dw.chip}
           </span>
         )}
-        <small data-tip={rely ? `${call.session.label}. The record: ${call.stand.text}. ${call.stand.act ? "Such calls have made money after charges, clear of chance." : "Not proven: watch it, or take it on paper."} The score (±100) is how strongly the readings agree, not how often the call is right.${says ? ` Score ${scoreTxt}: on this desk ${says.text}.` : ""}` : undefined}>
+        <small data-tip={rely ? `${call.session.label}. The record: ${call.stand.text}. ${call.stand.act ? "Such calls have made money after charges, clear of chance." : "Watch it, or take it on paper."} The score (±100) is how strongly the readings agree, not how often the call is right.${says ? ` Score ${scoreTxt}: on this desk ${says.text}.` : ""}` : undefined}>
           {callOn
             ? <>{call.weakening ? "⚠ weakening · " : ""}{rely ? <Trust proof={proofOf(call.stand)} tip="" /> : call.session.label}{scoreShown(call) ? ` · score ${scoreTxt}` : ""}</>
             : dw

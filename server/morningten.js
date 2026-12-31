@@ -655,6 +655,24 @@ class MorningTen {
 
   /** Score every published list whose session is over, against every liquid stock that day. */
   score({ loaded }) {
+    // what an order could have had (9:20 to 3:20, IP.dayMove): the record of a side is counted on it, as on Home's table (1 Jan 2027)
+    const fillOf = (symbol, date) => {
+      const s = loaded.stocks.find((x) => x.symbol === symbol);
+      const m = s && s.moves ? s.moves.get(date) : null;
+      return num(m) ? r2(m) : null;
+    };
+    for (const rec of this._lists()) {
+      if (!rec.outcome || !rec.picks.some((p) => p.outcome && p.outcome.fillPct === undefined)) continue;
+      let got = 0;
+      for (const p of rec.picks) {
+        const f = p.outcome && p.outcome.fillPct === undefined ? fillOf(p.symbol, rec.session) : null;
+        if (f !== null) {
+          p.outcome.fillPct = f;
+          got += 1;
+        }
+      }
+      if (got) this._save(rec);
+    }
     const todo = this._lists().filter((r) => r.stage === "final" && !r.outcome);
     if (!todo.length) return 0;
     let done = 0;
@@ -670,7 +688,7 @@ class MorningTen {
         if (!d) continue;
         const rangePct = ((d.h - d.l) / d.o) * 100;
         const ocPct = (d.c / d.o - 1) * 100;
-        p.outcome = { open: r2(d.o), high: r2(d.h), low: r2(d.l), close: r2(d.c), rangePct: r2(rangePct), ocPct: r2(ocPct), leanRight: p.lean && ocPct !== 0 ? (ocPct > 0) === (p.lean === "up") : null, inBand: rangePct >= p.low68Pct && rangePct <= p.high68Pct, upBroke: p.plan ? d.h > p.plan.upAbove : null, downBroke: p.plan ? d.l < p.plan.downBelow : null };
+        p.outcome = { open: r2(d.o), high: r2(d.h), low: r2(d.l), close: r2(d.c), rangePct: r2(rangePct), ocPct: r2(ocPct), ...(fillOf(p.symbol, rec.session) === null ? {} : { fillPct: fillOf(p.symbol, rec.session) }), leanRight: p.lean && ocPct !== 0 ? (ocPct > 0) === (p.lean === "up") : null, inBand: rangePct >= p.low68Pct && rangePct <= p.high68Pct, upBroke: p.plan ? d.h > p.plan.upAbove : null, downBroke: p.plan ? d.l < p.plan.downBelow : null };
         rows.push(p.outcome);
       }
       if (rows.length < Math.ceil(rec.picks.length / 2)) continue; // that session's bars are not in yet
@@ -960,7 +978,7 @@ class MorningTen {
     for (const p of Object.values(rec.details || {})) rows.push({ symbol: p.symbol, side: sideOf(p), more: true });
     const done = [];
     for (const l of this._lists())
-      if (l.outcome) for (const p of l.picks) if (p.outcome && sideOf(p) && num(p.outcome.ocPct)) done.push({ date: l.session, side: sideOf(p), net: (p.lean === "up" ? 1 : -1) * p.outcome.ocPct - COSTS.roundTripPct() });
+      if (l.outcome) for (const p of l.picks) if (p.outcome && sideOf(p) && num(p.outcome.fillPct)) done.push({ date: l.session, side: sideOf(p), net: (p.lean === "up" ? 1 : -1) * p.outcome.fillPct - COSTS.roundTripPct() });
     const of = (f) => O.recordOf(done.filter(f), "%");
     return { id: "ten", name: "Ten at 8 AM", rows, record: { all: of(() => true), long: of((x) => x.side === "long"), short: of((x) => x.side === "short") } };
   }

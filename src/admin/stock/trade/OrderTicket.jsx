@@ -137,6 +137,9 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   const closes = Boolean(prefill.closes) && t.side === prefill.side && t.symbol === prefill.symbol && t.product === (prefill.product || "MIS") && t.exchange === (prefill.exchange || "NSE");
   const closing = check ? check.reduces : Boolean(held && (held.quantity > 0) === (t.side === "SELL") && Math.abs(held.quantity) >= Number(t.quantity) && held.quantity !== 0);
   const entering = t.product === "MIS" && CASH.has(t.exchange) && !closes && !closing;
+  // 1 Jan 2027: the stop goes by itself with an NSE order of today only: an after-market entry fills on another day, and BSE takes no
+  // stop-market order
+  const canAuto = entering && t.exchange === "NSE" && t.variety !== "amo";
   const planning = entering ? !bare : planOpen;
   const pn = planning ? planNumbers({ side: t.side, entry: px, stop: plan.stop, target: plan.target, quantity: t.quantity }) : null;
   const sized = planning ? sizeForRisk(plan.risk, px, plan.stop) : 0;
@@ -206,7 +209,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
       if (body.protection === "") delete body.protection;
       if (closes) body.reduceOnly = true;
       if (planStop) body.stop = planStop;
-      const byItself = Boolean(planStop && entering && auto);
+      const byItself = Boolean(planStop && canAuto && auto);
       if (byItself) body.autoStop = true; // this press approves the stop too: the server sends it when the entry fills
       const r = await api("/api/admin/trading/orders", { method: "POST", body });
       onPlaced(r, t, planOut && byItself ? { ...planOut, auto: true } : planOut);
@@ -395,14 +398,14 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                   )}
                 </div>
                 {pn && pn.problem && <p className="tr-note is-warn">{pn.problem}</p>}
-                {entering && (
+                {canAuto && (
                   <label className="tr-check" data-tip="Ticked: the moment this entry fills, the server sends your stop to Zerodha as a stop-market order for the shares that filled. This press approves both. If it cannot be placed you are told at once and “Place the stop” sends it. Unticked: the stop waits for your own press after the fill.">
                     <input type="checkbox" checked={auto} onChange={(e) => chooseAuto(e.target.checked)} /> Place this stop at the exchange as soon as the entry fills
                   </label>
                 )}
                 <p className="vd-note">
                   {entering
-                    ? auto
+                    ? canAuto && auto
                       ? "The stop is an order of its own, sent for you the moment the entry fills: before the fill it could open a position the other way. If it cannot be placed you are told at once."
                       : "The stop is not sent with this order: before the fill it could open a position the other way. When the entry fills, one press on “Place the stop” sends it."
                     : "The stop and target are not sent with this order. When it fills, one press on “Place the stop” sends the stop-loss order."}
@@ -477,7 +480,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                     ; target {inr(planOut.target)} — about <b className="is-up">+{inr(pn.reward)}</b>
                   </>
                 ) : null}
-                . {entering && auto ? "The stop is a separate order: this press approves it too, and it is sent the moment this one fills." : "The stop is a separate order: once this one fills, one press on “Place the stop” sends it."}
+                . {canAuto && auto ? "The stop is a separate order: this press approves it too, and it is sent the moment this one fills." : "The stop is a separate order: once this one fills, one press on “Place the stop” sends it."}
               </p>
             )}
             {entering && !planOut && <p className="tr-note is-warn">No stop-loss goes with this entry. Once it fills, “Place the stop” sends one with one press.</p>}

@@ -705,3 +705,178 @@ test("31 Dec 2026: the ticket itself says what makes today different for the sto
   spread = 0.4;
   assert.deepEqual((await look({ side: "SELL" })).nudges, []);
 });
+
+/* ------------------------------------------------- 1 January 2027: a third reading, of the stop that goes by itself */
+
+const listen = (s) => {
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  return said;
+};
+const restarted = (s) => {
+  const { TradingService } = require("../trading/service");
+  return new TradingService({ dir: s.t.dir, docs: s.t.docs, store: s.t.store, market: s.t.market, fetchImpl: s.t.fetch, now: s.t.now, log: s.t.log, gapMs: 0 });
+};
+
+test("1 Jan 2027: with positions unreadable the owner still closes what was last seen held, and no more than that", async (t) => {
+  const s = await desk(t);
+  await s.place({ quantity: 100 });
+  await fresh(s);
+  await s.t.positions();
+  s.clock.t += 5000;
+  s.t.shieldRetryMs = 0;
+  const read = s.t._read.bind(s.t); // Zerodha answers for everything but the positions
+  s.t._read = (kind, fn) => (kind === "positions" ? Promise.reject(new Error("Gateway timeout")) : read(kind, fn));
+  s.t.livePositions = () => s.t.positions();
+  await assert.rejects(() => s.place({ side: "SELL", quantity: 101 }), (e) => e.code === "shield_unread" && /An order that closes what you hold still goes/.test(e.message), "more than was held is a new position");
+  await assert.rejects(() => s.place({ symbol: "INFY", side: "SELL", quantity: 1 }), (e) => e.code === "shield_unread", "another stock too");
+  await s.place({ side: "SELL", quantity: 100 });
+  assert.equal(s.qty(), 0);
+  await settle();
+  // the fill just heard counts: the same sale again would open a short
+  await assert.rejects(() => s.place({ side: "SELL", quantity: 100, again: true }), (e) => e.code === "shield_unread");
+  assert.equal(s.qty(), 0);
+});
+
+test("1 Jan 2027: an entry that first closes a position the other way gets a stop for the shares that are open", async (t) => {
+  const s = await desk(t);
+  s.t.stopRetryMs = 0;
+  await s.place({ quantity: 100 });
+  const said = listen(s);
+  const r = await s.place({ side: "SELL", quantity: 150, refPrice: 800, stop: 810, autoStop: true });
+  await until(() => said.some((x) => x.kind === "stop-placed"), "the stop");
+  assert.equal(s.qty(), -50);
+  assert.deepEqual(s.resting().map((o) => [o.transaction_type, o.quantity, o.trigger_price]), [["BUY", 50, 810]]);
+  assert.deepEqual(said.filter((x) => x.level === "warn"), []);
+  const ok = said.find((x) => x.kind === "stop-placed");
+  assert.deepEqual([ok.placed.entryId, ok.placed.quantity], [r.orderId, 150], "the page asks for no more");
+  assert.match(ok.text, /buy of 50 at ₹810/);
+
+  // Zerodha refuses that one too: the warning is about the 50, and so is the press it offers
+  await s.exit({});
+  await until(() => s.qty() === 0 && !s.resting().length, "closed");
+  await fresh(s);
+  await s.place({ quantity: 100 });
+  said.length = 0;
+  s.refuse((f) => f.order_type === "SL-M");
+  await s.place({ side: "SELL", quantity: 150, refPrice: 800, stop: 810, autoStop: true, again: true });
+  await until(() => said.some((x) => x.level === "warn"), "the warning");
+  const w = said.find((x) => x.level === "warn");
+  assert.equal(w.entry.quantity, 50);
+  assert.match(w.text, /^50 SBIN have no stop at the exchange/);
+});
+
+test("1 Jan 2027: a stop whose answer was lost is found in the order book, said, and withdrawn once its position is closed elsewhere", async (t) => {
+  const s = await desk(t);
+  const said = listen(s);
+  const r = await s.place({ type: "LIMIT", price: 795, quantity: 100, stop: 790, autoStop: true });
+  s.sim.fail(lost);
+  s.sim.price("NSE", "SBIN", 795);
+  await until(() => said.some((x) => x.level === "warn"), "the answer that never came");
+  assert.equal(s.resting().length, 1, "it is at the exchange all the same");
+  assert.equal(s.t._closers.size, 0);
+  await fresh(s);
+  await s.t.sweep();
+  assert.equal(s.t._closers.size, 1);
+  const ok = said.find((x) => x.kind === "stop-placed");
+  assert.match(ok.title, /the stop did reach the exchange/);
+  assert.deepEqual(ok.placed, { orderId: s.resting()[0].order_id, entryId: r.orderId, quantity: 100 });
+  s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 100 });
+  await fresh(s);
+  await s.t.sweep();
+  await fresh(s);
+  s.sim.price("NSE", "SBIN", 789);
+  await settle();
+  assert.equal(s.qty(), 0, "nothing opened the other way");
+});
+
+test("1 Jan 2027: the stop does not wait for a quote that is slow to come", async (t) => {
+  const s = await desk(t);
+  const quotes = s.made.market.quotes.bind(s.made.market);
+  const said = listen(s);
+  await s.place({ type: "LIMIT", price: 795, quantity: 10, stop: 790, autoStop: true });
+  s.made.market.quotes = () => new Promise((ok) => setTimeout(() => ok({ quotes: {} }), 6000).unref());
+  t.after(() => (s.made.market.quotes = quotes));
+  const from = Date.now();
+  s.sim.price("NSE", "SBIN", 795);
+  await until(() => said.some((x) => x.kind === "stop-placed"), "the stop");
+  assert.ok(Date.now() - from < 3000, `${Date.now() - from} ms`);
+});
+
+test("1 Jan 2027: turned off by the schedule, the stop an entry's press approved still goes, and is still looked after; nothing else does", async (t) => {
+  const s = await desk(t);
+  const said = listen(s);
+  await s.place({ type: "LIMIT", price: 795, quantity: 10, stop: 790, autoStop: true });
+  s.t.setSwitch(false, "the automatic schedule");
+  s.sim.price("NSE", "SBIN", 795);
+  await until(() => said.some((x) => x.kind === "stop-placed"), "the stop");
+  assert.equal(s.resting().length, 1);
+  await assert.rejects(() => s.stop(1, 790), (e) => e.code === "trading_off");
+  await assert.rejects(() => s.place({ quantity: 1 }), (e) => e.code === "trading_off");
+  s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 10 });
+  await fresh(s);
+  assert.equal((await s.t.sweep()).cut.length, 1, "withdrawn: its position is closed");
+  await fresh(s);
+  await s.t.sweep();
+  assert.match((await s.t.sweep()).skipped, /switch is OFF/, "then there is nothing more to look after");
+});
+
+test("1 Jan 2027: a stop that was on its way when the server stopped is taken up again, once", async (t) => {
+  const s = await desk(t);
+  const r = await s.place({ type: "LIMIT", price: 795, quantity: 10, stop: 790, autoStop: true });
+  const real = s.t._sendStop;
+  s.t._sendStop = () => new Promise(() => {}); // the server stops while the stop is on its way
+  s.sim.price("NSE", "SBIN", 795);
+  await until(() => s.t._stopping.size === 1, "the stop on its way");
+  assert.equal(s.resting().length, 0);
+  assert.deepEqual(Object.keys(s.t.store.data.trading.following.stopping), [r.orderId]);
+  const next = restarted(s);
+  assert.equal(next._resume.size, 1);
+  const said = [];
+  next.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  await next.sweep();
+  await until(() => said.some((x) => x.kind === "stop-placed"), "the stop");
+  assert.deepEqual(s.resting().map((o) => [o.quantity, o.trigger_price]), [[10, 790]]);
+  await until(() => next._stopping.size === 0 && !Object.keys(s.t.store.data.trading.following.stopping).length, "done");
+  // it had reached the exchange after all: the next one says so and sends no second
+  s.t.store.update((d) => (d.trading.following.stopping = { [r.orderId]: { exchange: "NSE", symbol: "SBIN", side: "BUY", product: "MIS", quantity: 10, named: true, auto: true, stop: { price: 790, from: "your plan" }, want: 10, sent: 10 } }));
+  const third = restarted(s);
+  third.stopRetryMs = 0;
+  const heard = [];
+  third.watchPush((ev) => ev.type === "notice" && heard.push(ev.notice));
+  await third.sweep();
+  await until(() => heard.length > 0, "its word");
+  assert.match(heard[0].title, /no second stop was placed/);
+  assert.equal(s.resting().length, 1);
+  s.t._sendStop = real;
+});
+
+test("1 Jan 2027: an after-market entry never carries a stop that goes by itself, and is still known the next morning", async (t) => {
+  const s = await desk(t);
+  s.t._opened.clear();
+  const order = { exchange: "NSE", symbol: "SBIN", side: "BUY", product: "MIS", quantity: 10, variety: "amo", form: {} };
+  await s.t._noteOpened({ orderId: "900001" }, order, { stop: 790, autoStop: true }, 800, "o@t");
+  await s.t._noteOpened({ orderId: "900002" }, { ...order, variety: "regular", exchange: "BSE" }, { stop: 790, autoStop: true }, 800, "o@t");
+  assert.deepEqual([...s.t._opened.values()].map((e) => e.auto), [undefined, undefined]);
+  s.clock.t += 14 * 3600000;
+  const next = restarted(s);
+  assert.deepEqual([...next._opened.keys()], ["900001"], "today's others are over with their day");
+  const said = [];
+  next.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  next._tellOpened({ id: "900001", status: "COMPLETE", filled: 10, quantity: 10, average: 800 });
+  assert.deepEqual([said[0].kind, said[0].entry.stop], ["stop-due", 790]);
+  s.clock.t += 6 * 86400000;
+  assert.equal(restarted(s)._opened.size, 0);
+});
+
+test("1 Jan 2027: a protective stop is not refused for being worth more than one entry may be", async (t) => {
+  const s = await desk(t);
+  await s.t.setLimits({ maxQty: 5000, maxValue: 80100 }, "o@t");
+  await s.place({ side: "SELL", quantity: 100 });
+  const reads = s.t._reduces;
+  s.t._reduces = async () => false; // the positions have not caught up with the fill
+  await s.place({ side: "BUY", type: "SL-M", quantity: 100, trigger: 810, reduceOnly: true });
+  assert.deepEqual(s.resting().map((o) => [o.transaction_type, o.quantity]), [["BUY", 100]]);
+  await assert.rejects(() => s.place({ symbol: "INFY", quantity: 100, refPrice: 1500 }), (e) => e.code === "over_limit", "an entry still is");
+  s.t._reduces = reads;
+});

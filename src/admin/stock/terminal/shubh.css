@@ -87,7 +87,7 @@
 }
 .adm .tm.tm--bnav .tm-top > .sl {
   order: -1;
-  flex: 0 0 100%;
+  flex: 0 0 calc(100% + 20px);
   container-type: normal;
   align-self: auto;
   height: var(--sl-band, 26px);
@@ -116,6 +116,7 @@
     --tm-top: calc(96px + var(--sl-band));
   }
   .adm .tm.tm--bnav .tm-top > .sl {
+    flex-basis: calc(100% + 16px);
     margin: -2px -8px 0;
   }
 }

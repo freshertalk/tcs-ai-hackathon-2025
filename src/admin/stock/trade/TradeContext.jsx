@@ -18,7 +18,7 @@ import { chime, useDailyGoal } from "./DailyGoal";
 import { lostAnswer, newRef, stopTicket } from "./tradeMath";
 import { inr } from "../analyzer/format";
 import { bookStore, pulseOf } from "./liveBook";
-import { bareOf, cover, due, newlyCovered, progress } from "./stopsDue";
+import { bareOf, cover, due, givenBack, newlyCovered, progress, uncover } from "./stopsDue";
 import { everyVisible } from "../../visible";
 import "./trade.css";
 import { openStream } from "../../transport";
@@ -205,7 +205,8 @@ export function TradeProvider({ children }) {
         setVersion((v) => v + 1);
         // a stop now rests for some of them, or some were closed: those need no stop any more, and only those
         const more = newlyCovered(taken.current, u);
-        setFollows((l) => cover(progress(l, u), u, more));
+        const back = givenBack(taken.current, u);
+        setFollows((l) => uncover(cover(progress(l, u), u, more), u, back));
         if (["COMPLETE", "REJECTED", "CANCELLED"].includes(u.status)) {
           // "sent", "filled" and the critical alert of one order are one popup: the newest words take its place
           const what = `${u.side} ${u.quantity} ${u.symbol}`;
@@ -257,7 +258,7 @@ export function TradeProvider({ children }) {
   // a stop sent from here counts at once, unless Zerodha's own word of it came first
   const covers = (r, id, order) => {
     const oid = String(r.orderId || "");
-    if (taken.current.has(oid)) return;
+    if (taken.current.has(oid) || seen.current.get(oid) === "REJECTED") return;
     taken.current.set(oid, order.quantity);
     setFollows((l) => (id ? l.map((f) => (f.orderId === id ? { ...f, cov: (f.cov || 0) + order.quantity } : f)) : cover(l, order, order.quantity)));
   };

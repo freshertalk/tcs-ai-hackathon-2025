@@ -1,5 +1,5 @@
 // Which entries still need a stop-loss order (stopsDue.js): shares are counted, not orders.
-import { bareOf, cover, due, newlyCovered, progress } from "./stopsDue";
+import { bareOf, cover, due, givenBack, newlyCovered, progress, uncover } from "./stopsDue";
 
 const entry = (orderId, quantity, more = {}) => ({ orderId, entry: { symbol: "SBIN", exchange: "NSE", side: "BUY", product: "MIS", quantity }, stop: 790, ...more });
 const say = (list, taken, u) => cover(progress(list, u), u, newlyCovered(taken, u));
@@ -41,4 +41,21 @@ test("an entry that fills in part needs a stop for that part, and for more as mo
   l = say(l, taken, { id: "1", status: "COMPLETE", symbol: "SBIN", side: "BUY", quantity: 100, filled: 100 });
   expect(left(l)).toEqual([["1", 60]]);
   expect(progress([entry("3", 5)], { id: "3", status: "REJECTED", filled: 0 })).toEqual([]);
+});
+
+test("1 Jan 2027: a stop the exchange refuses after accepting it is counted back; a withdrawn one, or one never counted, is not", () => {
+  const taken = new Map();
+  let l = [entry("1", 10, { filled: true, full: 10 })];
+  const stop = { id: "2", status: "TRIGGER PENDING", symbol: "SBIN", side: "SELL", quantity: 10 };
+  const step = (u) => (l = uncover(say(l, taken, u), u, givenBack(taken, u)));
+  step(stop);
+  expect(left(l)).toEqual([]);
+  step({ ...stop, status: "REJECTED", filled: 0 });
+  expect(left(l)).toEqual([["1", 10]]);
+  step({ ...stop, status: "REJECTED", filled: 0 }); // told twice
+  expect(left(l)).toEqual([["1", 10]]);
+  step({ ...stop, id: "3" });
+  step({ ...stop, id: "3", status: "CANCELLED", filled: 0 }); // an exit withdraws its stop: no alarm
+  expect(left(l)).toEqual([]);
+  expect(givenBack(taken, { ...stop, id: "9", status: "REJECTED" })).toBe(0);
 });

@@ -61,6 +61,6 @@ test("30 Dec 2026: an unproven call names the side and says watch only, never Bu
   // 31 Dec 2026: and its box is amber, not red
   expect(container.querySelector(".pc__side--sell").className).toMatch(/is-watch/);
   expect(container.querySelector(".pc__side--sell").className).not.toMatch(/is-on/);
-  expect(container.textContent).toContain("Not proven: watch, or take it on paper.");
+  expect(container.textContent).toContain("Watch only, or take it on paper."); // it is proven: to lose
   expect(container.textContent).not.toMatch(/▼ Sell|▲ Buy|In play now/);
 });
