@@ -185,4 +185,4 @@ function milan(a, b) {
   return { sides: [side(g), side(w)], labels: [G, W], byGender, total, max: 36, tone: ["low", "mid", "strong", "strong"][band], verdict, koots, mangal, notes };
 }
 
-module.exports = { milan, moonOf, VASHYA, VASHYA_PTS, YONI, YONI_PTS, GANA, GANA_PTS };
+module.exports = { milan, VASHYA_PTS, YONI, YONI_PTS, GANA, GANA_PTS };

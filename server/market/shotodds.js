@@ -395,4 +395,4 @@ function load(rec) {
   return { cells, families: families(cells), demoted: rec.demoted || {}, at: rec.at || null, where: rec.where || "" };
 }
 
-module.exports = { VERSION, DEAD, STRONG, BORROW, BAR, bucketOf, bandOf, leanOf, backdropOf, chainOf, familyOf, newGroups, addGroups, moveAt, shotsOf, build, breakEven, families, odds, walk, demote, pack, load, tOf, designOf };
+module.exports = { VERSION, DEAD, STRONG, BAR, bucketOf, bandOf, leanOf, backdropOf, chainOf, newGroups, addGroups, shotsOf, build, breakEven, families, odds, walk, demote, pack, load, tOf, designOf };

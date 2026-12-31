@@ -141,4 +141,4 @@ async function writeUnit(ai, unit, { spec, ctx, feedback = [], by = "", now = Da
   };
 }
 
-module.exports = { writeUnit, freeModels, paidChoices, shuffleOptions, verifyKey, loose, FREE };
+module.exports = { writeUnit, freeModels, paidChoices, shuffleOptions, loose, FREE };

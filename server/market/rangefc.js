@@ -363,4 +363,4 @@ function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
   };
 }
 
-module.exports = { VERSION, Q, CANDS, BEATS, WORSE, PASS, seriesOf, harX, gapX, marketOf, marketX, ewmaOf, sigmasAt, fitHar, bench, forecastNow };
+module.exports = { VERSION, Q, CANDS, BEATS, WORSE, PASS, seriesOf, gapX, marketOf, ewmaOf, sigmasAt, bench, forecastNow };

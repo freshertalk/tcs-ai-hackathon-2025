@@ -116,7 +116,7 @@ const { openSse } = require("./sse"); // 28 Dec 2026: a stream that ends itself 
 const { Supervisor } = require("./supervisor");
 const { lastStop, plainStop } = require("./lifecycle");
 const { TrainGuard, guardHeavyDuties } = require("./train-guard");
-const { groupsOf, cleanGroup } = require("./market/groups");
+const { groupsOf } = require("./market/groups");
 const { MorningAI } = require("./morning-ai");
 const { Consensus } = require("./consensus");
 const { Bestcast } = require("./bestcast"); // 11 Dec 2026: the Desk's combined 5- and 15-minute forecast
@@ -4658,4 +4658,4 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
 module.exports = {
   budget,
-  logSafe, createApp, isLocalHost, SESSION_COOKIE };
+  logSafe, createApp, isLocalHost };

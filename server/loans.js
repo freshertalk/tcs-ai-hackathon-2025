@@ -945,4 +945,4 @@ function mountLoans(app, { loans, requireSuper, limiter }) {
   }));
 }
 
-module.exports = { Loans, LoanError, mountLoans, simulate, cleanLoan, cleanCash, cleanPlan, planByMonth, usualEmi, schedule, payoff, viewOf, totalsOf, dateIn, nextMonth, KINDS, METHODS, NAME, INSIGHT, AUTO };
+module.exports = { Loans, LoanError, mountLoans, simulate, cleanLoan, usualEmi, schedule, payoff, viewOf, totalsOf, dateIn, KINDS, METHODS, NAME, INSIGHT, AUTO };

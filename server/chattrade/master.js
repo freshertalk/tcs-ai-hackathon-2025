@@ -255,4 +255,4 @@ class InstrumentMaster {
   }
 }
 
-module.exports = { InstrumentMaster, bandTick, distance, norm, REASONS, MIS_URL, MIS_DOC };
+module.exports = { InstrumentMaster, bandTick, distance, norm, REASONS };

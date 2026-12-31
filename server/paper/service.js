@@ -22,8 +22,6 @@
 // and the feeling of real money.
 
 const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
 const { findingsOf, stats } = require("./findings");
 
 const NAME = "paper/state.json";
@@ -42,21 +40,21 @@ const istParts = (ms) => {
 };
 
 /**
- * The current setup's fingerprint: the rule files that decide every call, and the cost assumed.
- * A change to the engine (a deploy) or to the cost starts a new count, so the numbers shown are
- * always for the setup that is running now.
+ * The rules that decide every call (market/replay, verdict, intraday, planner, costs, analyze, indicators), numbered. Raise it when
+ * their ANSWERS change: server/test/paper-rules.test.js plays the same days through them and says when that is so. Until 1 Jan 2027 this
+ * was a hash of the files' bytes, so a comment or a renamed variable began the record again.
+ */
+const ENGINE_RULES = 1;
+/** The count's name under rules 1 at the measured cost, as it was before: the record under it goes on. */
+const RULES_1 = "a2847fbd";
+
+/**
+ * The current setup's fingerprint: the engine's rules, and the cost assumed. A change to either starts a new count, so the
+ * numbers shown are always for the setup that is running now.
  */
 function setupId(costPct) {
-  const h = crypto.createHash("sha1");
-  for (const f of ["replay.js", "verdict.js", "intraday.js", "planner.js", "costs.js", "analyze.js", "indicators.js"]) {
-    try {
-      h.update(fs.readFileSync(path.join(__dirname, "..", "market", f)));
-    } catch (_) {
-      h.update(f);
-    }
-  }
-  h.update(String(costPct));
-  return h.digest("hex").slice(0, 8);
+  if (ENGINE_RULES === 1 && costPct === "measured") return RULES_1;
+  return crypto.createHash("sha1").update(`rules ${ENGINE_RULES}|${costPct}`).digest("hex").slice(0, 8);
 }
 
 /** The measured cost moves a little from day to day: that is the same set-up, not a new count each time. */

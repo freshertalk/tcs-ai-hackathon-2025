@@ -211,4 +211,4 @@ class SharedResearch {
   }
 }
 
-module.exports = { SharedResearch, digest, LABEL, TTL_MIN, PRIVATE };
+module.exports = { SharedResearch, digest, LABEL, PRIVATE };

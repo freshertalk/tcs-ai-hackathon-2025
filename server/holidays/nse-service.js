@@ -271,4 +271,4 @@ function describe(before, after) {
   return [added.length && `added ${added.join(", ")}`, removed.length && `removed ${removed.join(", ")}`, renamed.length && `renamed ${renamed.join(", ")}`].filter(Boolean).join("; ") || "details changed";
 }
 
-module.exports = { NseHolidayService, NSE_API_URL, NSE_PAGE_URL };
+module.exports = { NseHolidayService, NSE_API_URL };

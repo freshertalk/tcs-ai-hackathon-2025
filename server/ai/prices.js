@@ -53,4 +53,4 @@ function countedCost({ provider = "", model = "", usage = {} } = {}) {
   return { usd: Math.round(usd * 10000) / 10000, assumed: true };
 }
 
-module.exports = { countedCost, PRICES, SEARCH_USD, priceOf, costOf };
+module.exports = { countedCost, PRICES, priceOf, costOf };

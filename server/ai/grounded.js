@@ -449,4 +449,4 @@ function fitText(sections, max, order = []) {
   return f.leftOut.length ? `${f.text}\n(Left out because the data was too long: ${f.leftOut.join(", ")}. Say so where it matters; do not guess it.)` : f.text;
 }
 
-module.exports = { checkedPlanProblems, contextOf, numbersOf, wasSent, planProblems, planInText, textPlanProblems, plainNumbers, claimsIn, strangePrices, markText, markAll, markPicks, withoutPlanLines, withoutPromises, saidSide, askTwice, askAgain, fitJson, fitText, PLAN_NOTE, MARK, NEAR };
+module.exports = { checkedPlanProblems, contextOf, wasSent, planProblems, planInText, textPlanProblems, plainNumbers, markText, markAll, markPicks, withoutPlanLines, withoutPromises, askTwice, fitJson, fitText, PLAN_NOTE, MARK, NEAR };

@@ -426,4 +426,4 @@ function replay(trade, bars, { costPct } = {}) {
   return { changes, exit };
 }
 
-module.exports = { coach, replay, newMemory, rsi, vwapOf, squareOffOf, RANK, WORD };
+module.exports = { coach, replay, newMemory, rsi, squareOffOf, RANK, WORD };

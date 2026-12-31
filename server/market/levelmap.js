@@ -41,7 +41,6 @@ const ST = require("./fcstats");
 const { holm } = require("./bench");
 
 const VERSION = "levels-v2";
-const IST = 5.5 * 3600 * 1000;
 const FIRST = 570; // tests start at 9:30 …
 const IB = 615; // … and the first hour ends at 10:15, by the clock (28 Dec 2026: it was the 3rd and 12th bar, late when one is missing)
 const LAST_MIN = 14 * 60 + 30;
@@ -591,4 +590,4 @@ function mapNow(rawBars, rec = null, { today = null, sessions = null } = {}) {
   };
 }
 
-module.exports = { VERSION, FAMILIES, KINDS, SOURCE, HOLDS, BREAKS, UNIT, NEAR, PASS, sessionsOf, roundStep, levelsFor, formed, cluster, test, newAcc, benchStock, report, mapNow };
+module.exports = { VERSION, FAMILIES, KINDS, SOURCE, HOLDS, NEAR, PASS, sessionsOf, roundStep, levelsFor, formed, cluster, test, newAcc, benchStock, report, mapNow };

@@ -289,4 +289,4 @@ function rulesFor(rec, setup) {
   return { measured: true, from: src.id, early: src.keepEarly.map(byId).filter(Boolean), hold: own && own.ship ? byId(own.ship) : null };
 }
 
-module.exports = { VERSION, VARIANTS, UNMEASURED, SHIP, says, manage, newAcc, addStock, report, rulesFor, judge };
+module.exports = { VERSION, VARIANTS, SHIP, says, manage, newAcc, addStock, report, rulesFor, judge };

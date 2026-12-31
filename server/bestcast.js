@@ -449,4 +449,4 @@ class Bestcast {
   }
 }
 
-module.exports = { Bestcast, BestcastError, MODEL, CALLS, RULE, CHECK_RULE, SECTION };
+module.exports = { Bestcast, MODEL, CALLS, RULE, CHECK_RULE, SECTION };

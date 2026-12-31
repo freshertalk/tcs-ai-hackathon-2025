@@ -337,4 +337,4 @@ function mountTemple(app, { temple, requireAdmin, requireSuper, limiter }) {
   app.get("/api/admin/temple/media/:id", requireAdmin, (req, res) => send(temple.mediaPath(String(req.params.id)), res));
 }
 
-module.exports = { Temple, TempleError, mountTemple, youtubeId, sniff, DEFAULT_VIDEO, MAX_FILE, MAX_TOTAL, MAX_ITEMS };
+module.exports = { Temple, mountTemple, youtubeId, sniff, DEFAULT_VIDEO, MAX_FILE, MAX_TOTAL, MAX_ITEMS };

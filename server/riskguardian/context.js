@@ -218,4 +218,4 @@ function at(f, i, side, extra = {}) {
   };
 }
 
-module.exports = { HIGHER, OR_MIN, build, at, levels, fading };
+module.exports = { build, at, levels, fading };

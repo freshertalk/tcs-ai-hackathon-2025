@@ -348,4 +348,4 @@ function hardenServer(server, opts = {}) {
   return server;
 }
 
-module.exports = { createShield, hardenServer, inspect, addressKey, allowedHostsFrom, isLocalName, PUBLIC_CSP, PRIVATE_CSP, API_CSP, PUBLIC_HEADERS, METHODS };
+module.exports = { createShield, hardenServer, inspect, addressKey, allowedHostsFrom, PUBLIC_CSP, PRIVATE_CSP, API_CSP, PUBLIC_HEADERS, METHODS };

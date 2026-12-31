@@ -2094,4 +2094,4 @@ class Horizon {
   }
 }
 
-module.exports = { Horizon, HorizonError, COLLECTION, DAYS, MODEL, LEARNING, SECTION, keepOldModel };
+module.exports = { Horizon, COLLECTION, DAYS, MODEL, LEARNING, SECTION, keepOldModel };

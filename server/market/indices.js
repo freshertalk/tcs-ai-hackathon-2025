@@ -793,4 +793,4 @@ function analyze(daily, { today } = {}) {
   };
 }
 
-module.exports = { analyze, normalize, monthsOf, yearsOf, monthStats, heat, seasonalPath, dayOfWeek, turnOfMonth, afterMonths, streaks, drawdowns, elections, regimes, projectMonth, projectYear, walkForward, scored, scoreRows, compare, weekdays, labelOf, MONTHS, MONTH_NAMES, ELECTIONS, MODEL };
+module.exports = { analyze, normalize, monthsOf, yearsOf, monthStats, heat, dayOfWeek, turnOfMonth, afterMonths, streaks, drawdowns, elections, regimes, projectMonth, walkForward, scored, scoreRows, compare, weekdays, MONTHS, MONTH_NAMES, MODEL };

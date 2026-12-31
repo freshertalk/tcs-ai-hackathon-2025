@@ -165,4 +165,4 @@ async function indicesView(board, { order = [], wait = 2500 } = {}) {
   return { rows, failed };
 }
 
-module.exports = { indicesView, dailyOf, worldKeys, INDEX_LIST };
+module.exports = { indicesView, dailyOf, INDEX_LIST };

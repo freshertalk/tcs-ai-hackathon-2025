@@ -189,4 +189,4 @@ function periodPct(trips, entries, fromDay, toDay) {
   return { pct: r.totalPct, base: r.months.length ? r.months[r.months.length - 1].base : null };
 }
 
-module.exports = { compute, periodPct, ledger, principalOn, overdrawn, weekdays, DAY_RE };
+module.exports = { compute, periodPct, ledger, principalOn, overdrawn, weekdays };

@@ -230,4 +230,4 @@ class PageReview {
   }
 }
 
-module.exports = { PageReview, PAGES, PRESS_ONLY };
+module.exports = { PageReview, PAGES };

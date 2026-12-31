@@ -220,4 +220,4 @@ function combine(views) {
   };
 }
 
-module.exports = { combine, choose, chooseSchedule, paidMonths, instalmentsOf, differentLoans, CORE, BY_KEY };
+module.exports = { combine, choose, chooseSchedule, paidMonths, instalmentsOf, differentLoans, BY_KEY };

@@ -558,4 +558,4 @@ function review(calls = [], { names = {} } = {}) {
   };
 }
 
-module.exports = { COST_FLOOR, BOOK_FRESH_SEC, MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, needOf, gradeOf, gateExtras, settle, review, px, rs };
+module.exports = { MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, needOf, gradeOf, gateExtras, settle, review, px, rs };

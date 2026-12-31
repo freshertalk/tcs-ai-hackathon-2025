@@ -199,4 +199,4 @@ function guardHeavyDuties(duties, guard, kinds = HEAVY, trigger = "the superviso
   return n;
 }
 
-module.exports = { TrainGuard, NAME, GRACE_MS, BASE_MS, MAX_MS, HEAVY, guardHeavyDuties };
+module.exports = { TrainGuard, NAME, BASE_MS, HEAVY, guardHeavyDuties };

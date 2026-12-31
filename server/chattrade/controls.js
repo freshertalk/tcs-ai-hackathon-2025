@@ -236,4 +236,4 @@ function screenLink(input) {
   return make(sym);
 }
 
-module.exports = { prepareControl, essence, screenLink, TIGHT, MULT_RANGE, GOAL_RANGE, SCREEN_LINKS };
+module.exports = { prepareControl, essence, screenLink, TIGHT };

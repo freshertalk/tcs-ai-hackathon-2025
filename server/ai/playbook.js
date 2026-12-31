@@ -205,4 +205,4 @@ class Playbook {
   }
 }
 
-module.exports = { Playbook, SEED, MAX_CHARS, MAX_SENT, MAX_LESSONS, LESSONS_HEAD, fitTo };
+module.exports = { Playbook, SEED, MAX_CHARS, MAX_SENT, MAX_LESSONS, LESSONS_HEAD };

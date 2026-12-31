@@ -262,4 +262,4 @@ function preTrade(order, snap, cfg = DEFAULTS) {
   return { ok: bad.length === 0, code: bad.length ? "rg_rejected" : "", message: bad.length ? `Risk Guardian: ${bad.map((c) => `${c.name} — ${c.text}`).join(" ")}` : "", checks, maxQty, reduces: false };
 }
 
-module.exports = { DEFAULTS, RANGE, clean, kindOf, isOption, isFuture, chargesOf, exitChargesOf, grossOf, dayStep, periods, preTrade, mondayOf };
+module.exports = { DEFAULTS, RANGE, clean, kindOf, isFuture, chargesOf, exitChargesOf, grossOf, dayStep, periods, preTrade, mondayOf };

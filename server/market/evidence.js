@@ -1328,11 +1328,11 @@ function fromPrice(rec, y, h) {
 
 module.exports = {
   fromPrice,
-  BAR, HZ, KEYS, TB_BARS, TB_UNIT, TREND_ER, UP_MIN, MODEL_VERSION, LAMBDA, MIN_ROWS, MIN_PROOF, MIN_ADD, LEDGER_MIN, DECAY_DAY, TIERS, NB,
+  BAR, HZ, KEYS, TB_BARS, TB_UNIT, MODEL_VERSION, LAMBDA, MIN_ROWS, MIN_PROOF, MIN_ADD, DECAY_DAY, TIERS, NB,
   WITS, W, WIX, D, FAMILIES, LIVE, LIVE_IX, LIVE_FAMS,
   prep, statesAll, witnessRows, firstBarrier, outcomeAt, trendAt, weightAt, forecasterOf, inputsOf, outcomesOf,
   Sums, fit, rawOf, emptyCal, calAdd, calScale, calCurve, curvesOf, probOf,
   leanOf, callOf, emptyEv, evAdd, evClose, evScale, evMerge, addsOf, techniquesOn, provenOf, summarise,
-  emptyLedger, emptyDay, dayAdd, ledgerFold, ledgerScale, ledgerMerge, recordOf, LEDGER_DAYS,
+  emptyLedger, emptyDay, dayAdd, ledgerFold, ledgerScale, ledgerMerge, recordOf,
   levelsOf, indicatorsOf, readNow, liveWitnesses, settle,
 };

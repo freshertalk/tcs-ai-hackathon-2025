@@ -761,4 +761,4 @@ function pdfRows(buf, { password = "", maxPages = MAX_PAGES, pictures = 0 } = {}
   return { rows, text, pages: pages.length, note, locked, scans };
 }
 
-module.exports = { pdfText, pdfRows, PdfError, readCMap, readObjects, operations };
+module.exports = { pdfText, pdfRows, PdfError, operations };

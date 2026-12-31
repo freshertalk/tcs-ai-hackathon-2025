@@ -341,4 +341,4 @@ function diffPoints(now, before) {
   return { points: out, gone };
 }
 
-module.exports = { FEATURES, DOW, THR, ADV, MIN_TRAIN_DATES, TOP, dayRow, labelDay, featuresFrom, buildSamples, nextWeekday, newCounts, add, predict, train, skill, rank, points, diffPoints, phrase };
+module.exports = { FEATURES, DOW, TOP, dayRow, labelDay, buildSamples, nextWeekday, newCounts, add, predict, train, skill, rank, points, diffPoints, phrase };

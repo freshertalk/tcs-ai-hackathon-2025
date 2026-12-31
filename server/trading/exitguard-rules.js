@@ -478,4 +478,4 @@ const pendingOf = (o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : M
 /** The Risk Guardian's order tags (riskguardian/venue.js isOurs). */
 const RG_TAG_RE = /^RG[0-9A-Z]{7}$/;
 
-module.exports = { PROTECT, protect, protectFloor, protectBand, newProtect, protectQuiet, protectStep, pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, SPIKE, HOLD, cleanSettings, money, floorOf, breakEvenPct, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, downTick, rs, clock };
+module.exports = { PROTECT, protect, protectFloor, protectBand, newProtect, protectQuiet, protectStep, pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, HOLD, cleanSettings, money, floorOf, breakEvenPct, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, rs, clock };

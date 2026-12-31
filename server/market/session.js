@@ -151,4 +151,4 @@ const settled = (end, now) => now - end >= SETTLE_MS;
 
 module.exports = {
   sameBar,
-  settled, dayShare, REGIMES, OPEN_MIN, regimeFor, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };
+  settled, dayShare, OPEN_MIN, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };

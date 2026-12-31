@@ -424,4 +424,4 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
   });
 }
 
-module.exports = { Kundali, KundaliError, mountKundali, sniff, chartProblem, NAME, MAX_FILE, MAX_ITEMS, MAX_CHART };
+module.exports = { Kundali, KundaliError, mountKundali, sniff, chartProblem, NAME, MAX_FILE, MAX_ITEMS };

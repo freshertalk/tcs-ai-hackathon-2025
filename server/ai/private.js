@@ -231,4 +231,4 @@ const unitNote = (unit, answer) => (unit && /^[RW]$/.test(unit.as) && new RegExp
 
 const PRIVATE_NOTE = "The trader's own money is given as shares of capital, percentages or R, never in rupees or numbers of shares. Speak of it in the same way, and never guess a rupee amount or a quantity.";
 
-module.exports = { unitOf, inUnit, words, masked, capitalOf, positionView, goalView, readingView, snapshotView, outsideView, accountView, spoken, withRupees, unitNote, PRIVATE_NOTE };
+module.exports = { unitOf, words, masked, capitalOf, positionView, snapshotView, outsideView, accountView, spoken, withRupees, unitNote, PRIVATE_NOTE };

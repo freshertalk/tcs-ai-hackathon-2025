@@ -329,4 +329,4 @@ function kiteUsage(calls, from = 0, to = Infinity) {
   return out;
 }
 
-module.exports = { boot, sse, request, pct, kiteUsage, universe, Feed, abs, KITE_LIMITS, bucketOf, ANCHOR };
+module.exports = { boot, sse, request, pct, kiteUsage, universe, Feed, abs, bucketOf };

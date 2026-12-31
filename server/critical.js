@@ -144,4 +144,4 @@ function alertForOrder(o, held = "") {
   return null;
 }
 
-module.exports = { CriticalAlerts, alertForOrder, NOTIFY_KINDS };
+module.exports = { CriticalAlerts, alertForOrder };

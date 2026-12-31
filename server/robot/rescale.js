@@ -169,4 +169,4 @@ function noteOf(prev, bars, { again = "", ratio = 1, full = false, today }) {
   return out;
 }
 
-module.exports = { scaleOf, onScaleOf, align, jumpsOf, levelled, sound, oddDates, noteOf, MIN_PAIRS, JUMP };
+module.exports = { scaleOf, onScaleOf, align, jumpsOf, levelled, sound, oddDates, noteOf, JUMP };

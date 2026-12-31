@@ -150,4 +150,4 @@ class LearnWriter {
 require("./brains").register("vinaypedia", LESSON_SYSTEM, "Vinaypedia lesson");
 require("./brains").register("vinaypedia", DIGEST_SYSTEM, "Vinaypedia digest of official updates");
 
-module.exports = { LearnWriter, LESSON_SCHEMA, DIGEST_SCHEMA, LESSON_SYSTEM, DIGEST_SYSTEM };
+module.exports = { LearnWriter };

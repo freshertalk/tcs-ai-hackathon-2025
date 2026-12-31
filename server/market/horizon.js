@@ -1181,12 +1181,12 @@ function verdictOf(f, a) {
 }
 
 module.exports = {
-  BAR, OPEN_MIN, SESSION_BARS, HORIZONS, REACH, TARGETS, FEATURES, D, T, MAXH, DECAY_DAY, LAMBDA, BUCKETS, MIN_ROWS, NO_EDGE, BINS, TOUCH_MIN, emptyTouch, touchMerge, touchReal, touchTable,
+  BAR, OPEN_MIN, SESSION_BARS, HORIZONS, REACH, TARGETS, FEATURES, D, T, MAXH, DECAY_DAY, LAMBDA, BUCKETS, MIN_ROWS, BINS, emptyTouch, touchMerge, touchReal, touchTable,
   phi, cleanBars, slotOf, minOf, daysBetween, tIndex, closeOf,
   buildProfile, marketFromStocks, marketFromBars, dayRows, dayStat, priorContext,
   Stats, fit, solve, dot,
   emptyEval, predictRow, scoreRows, resSdOf, z70Of, summariseEval,
-  RECIPE, PIT_EVERY, TEMPS, profileAt, tempEvidence, chooseTemp,
+  RECIPE, TEMPS, profileAt, tempEvidence, chooseTemp,
   PARTS, partOf, partScale, bandTOf, bandTStep, SEGMENTS, ALPHAS, SEG_MIN_ROWS, segOf, segFor, alphaEvidence, chooseAlpha,
-  BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, SCALE_K, stockScaleOf, MIN_GAIN, MIN_SLOPE, slopeOf,
+  BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, stockScaleOf, MIN_GAIN, MIN_SLOPE, slopeOf,
   forecastFrom, headline, callOf, settle, verdictOf, };

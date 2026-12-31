@@ -2009,4 +2009,4 @@ class TradeJournal {
   }
 }
 
-module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, EXC_V, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };
+module.exports = { TradeJournal, detectKind, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, EXC_V, fromConsoleCsv, readTradebook, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME };

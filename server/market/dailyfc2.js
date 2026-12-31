@@ -253,4 +253,4 @@ function forecastNow(days, model) {
   }).filter(Boolean);
 }
 
-module.exports = { VERSION, FEATURES, marketOf, mktRet, featuresAt, ridge, fit, forecastAt, bench, compact, forecastNow };
+module.exports = { VERSION, FEATURES, marketOf, featuresAt, ridge, fit, forecastAt, bench, compact, forecastNow };

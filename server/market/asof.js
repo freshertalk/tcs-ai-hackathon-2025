@@ -124,4 +124,4 @@ function said(view, dates) {
 
 const CAUTION = "The index's lists are dated only since December 2026: before that, stocks that have since dropped out are missing, so the past looks better than it was.";
 
-module.exports = { SIZE, BACK, LIQUID, CAUTION, turnoverBefore, mostTraded, asOf, said };
+module.exports = { SIZE, BACK, LIQUID, turnoverBefore, mostTraded, asOf, said };

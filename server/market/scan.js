@@ -769,4 +769,4 @@ function recordSummary(rec) {
   return { date: rec.date, rule: rec.rule || "30min", calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup, net: callsNet(done), knowledge: rec.kb && rec.kb.n ? { n: rec.kb.n, net: Math.round((rec.kb.sum / rec.kb.n) * 1000) / 1000 } : null };
 }
 
-module.exports = { FOLLOW, newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, netOf, callsNet, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };
+module.exports = { FOLLOW, newState, seed, addTick, dailyContext, features, votes, score, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, netOf, callsNet, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, OPEN_MIN, CLOSE_MIN };

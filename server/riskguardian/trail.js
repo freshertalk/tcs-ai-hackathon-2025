@@ -263,4 +263,4 @@ function sizeFor({ entry, stop, maxRisk, costPerShare = 0, lot = 1 }) {
   return Math.floor(Math.floor(maxRisk / per + 1e-9) / l) * l;
 }
 
-module.exports = { VERSION, DEFAULT_PARAMS, LIMITS, FALLBACK_PCT, cleanParams, unitOf, impliedMove, floorOf, settle, inBand, start, step, hit, money: money2, sizeFor };
+module.exports = { VERSION, DEFAULT_PARAMS, LIMITS, cleanParams, unitOf, impliedMove, floorOf, settle, inBand, start, step, hit, money: money2, sizeFor };

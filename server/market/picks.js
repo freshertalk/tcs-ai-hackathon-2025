@@ -478,4 +478,4 @@ const TAG_NAME = {
   kb: "The knowledge base's checks",
 };
 
-module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, record, provenReasons, TAG_NAME, MIN_MARGIN, MAX_PER_SECTOR, ema, rsi };
+module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, record, provenReasons, TAG_NAME, MIN_MARGIN, ema, rsi };

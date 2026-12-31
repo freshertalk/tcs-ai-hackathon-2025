@@ -519,8 +519,8 @@ function settle(rec, rawBars) {
 }
 
 module.exports = {
-  BAR, AHEAD, SETS, FEATURES, D, IX, NB, MODEL_VERSION, LAMBDA, MIN_ROWS, MIN_CAL, MIN_PROOF, MIN_SKILL, DECAY_DAY, TURN_MIN, GO_MIN, BIG_MIN, CALM_MAX, RUN_MIN,
-  targetsOf, setOf, dirOf, hasRun, inputsOf, aheadRows,
+  BAR, AHEAD, SETS, FEATURES, D, IX, NB, MODEL_VERSION, LAMBDA, MIN_ROWS, MIN_CAL, MIN_PROOF, DECAY_DAY,
+  targetsOf, setOf, dirOf, inputsOf, aheadRows,
   Sums, fit, rawOf, binOf,
   emptyCal, calAdd, calScale, calCurve, probOf, tierOf,
   emptyEv, evAdd, evClose, evScale, evMerge, provenOf, sidedOf, summarise,

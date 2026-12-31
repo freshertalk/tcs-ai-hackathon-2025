@@ -185,4 +185,4 @@ function kindSaid(rows) {
   return `Choosing set-ups by the kind of day: ${e.avgR > 0 ? "+" : ""}${e.avgR}R a trade after costs over ${e.n} replayed trades in ${e.sessions} sessions (${word}).${word === "proven" ? "" : " So it picks no trade here; it only warns, and cuts the size on a volatile day."}`;
 }
 
-module.exports = { nearIdeas, kindSaid, codeOf, refusals, counts, enterOf, follow, resultOf, apart, stats, practise, factorOf };
+module.exports = { nearIdeas, kindSaid, codeOf, refusals, counts, follow, resultOf, apart, stats, practise, factorOf };

@@ -186,4 +186,4 @@ function ownLine(own, { grade = null, setup = null } = {}) {
   return `Your own trades${s ? `, ${s.label}` : g ? `, grade ${g.id}` : ""}: ${(s || g || own.all).text}`;
 }
 
-module.exports = { RULE, TYPES, fillsByOrder, expectedOf, rowOf, meanOf, slippage, tradeOf, ownTrades, ownLine, sayTrades };
+module.exports = { RULE, TYPES, fillsByOrder, rowOf, meanOf, slippage, tradeOf, ownTrades, ownLine };

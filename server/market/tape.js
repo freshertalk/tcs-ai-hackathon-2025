@@ -246,4 +246,4 @@ function tapeRead(bars, opts = {}) {
   };
 }
 
-module.exports = { tapeRead, rsi, fold, bollinger, vwapBands, candleOf };
+module.exports = { tapeRead, rsi, fold, bollinger, vwapBands };

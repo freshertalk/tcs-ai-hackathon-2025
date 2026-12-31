@@ -13,7 +13,7 @@
 // death, an illness or a sum of money, and no period is promised: it is called favourable or one of care.
 const T = require("./tables");
 const D = require("./dasha");
-const { GRAHA, BHAVA, RASHI, AVASTHA, KENDRA, TRIKONA, DUSTHANA } = require("./gyan");
+const { GRAHA, BHAVA, RASHI, AVASTHA, DUSTHANA } = require("./gyan");
 const { IN_BHAVA, LORD_HINT } = require("./gyan-bhav");
 const { NAK, YOGA, DOSHA, DOSHA_KEY, GOCHAR } = require("./gyan-more");
 const { lens, standing, strength, joinAnd, dateWords, monthYear, houseFrom, ord, sign, SHORT, P } = require("./lens");
@@ -607,4 +607,4 @@ function builtIn(chart, about, today) {
   return { topics, keyPoints, message, houses, dasha, gochar, year, sadesati, yogas, doshas, aacharan, steps, daily, answers, rin, grahas };
 }
 
-module.exports = { builtIn, SRC, TITLES, bhavLine, inVarga, names, mahaText, antarText, pratyText, periodScore, carries, subjects, bhavPara, karakLine, verdict, whenFor, ahead, GRADE, GRADE_WORD, REL_SAY, relKey, FIELD, first, nakOf };
+module.exports = { builtIn, SRC, TITLES, inVarga, names, mahaText, antarText, pratyText, periodScore, carries, subjects, bhavPara, verdict, whenFor, ahead, GRADE, GRADE_WORD, first, nakOf };

@@ -2825,4 +2825,4 @@ class MarketService {
   }
 }
 
-module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQuote, SYMBOL_RE, INDEX_SYMBOL, sessionDay };
+module.exports = { MarketService, MarketError, tokenExpiry, isMarketHours, tickQuote, SYMBOL_RE };

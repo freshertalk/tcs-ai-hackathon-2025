@@ -695,4 +695,4 @@ async function openDocs({ env = process.env, dir, log = console } = {}) {
   return docs;
 }
 
-module.exports = { roughSize, peek, FileDocs, MongoDocs, openDocs, RECORDS, LOGS, COLLECTIONS, COLD, OWN };
+module.exports = { roughSize, peek, FileDocs, MongoDocs, openDocs, LOGS, COLLECTIONS, COLD, OWN };

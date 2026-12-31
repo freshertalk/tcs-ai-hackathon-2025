@@ -310,4 +310,4 @@ function progress(trades) {
   return rows;
 }
 
-module.exports = { PATTERNS, WINDOW, COOLDOWN, VERSION, register, habits, ideas, candidates, propose, evaluate, unfiltered, applyChanges, revertChanges, progress };
+module.exports = { PATTERNS, WINDOW, VERSION, register, habits, ideas, candidates, propose, evaluate, unfiltered, applyChanges, revertChanges, progress };

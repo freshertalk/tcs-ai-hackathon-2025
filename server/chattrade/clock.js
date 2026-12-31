@@ -82,4 +82,4 @@ function clamp(x, lo, hi) {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
 }
 
-module.exports = { clockFor, DEFAULT_TIMES, istDate };
+module.exports = { clockFor, istDate };

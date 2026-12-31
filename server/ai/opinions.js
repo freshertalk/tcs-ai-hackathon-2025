@@ -328,4 +328,4 @@ const trackOf = (ai, feature, by) => (ai && ai.opinions ? ai.opinions.noteFor(fe
 /** A plan as this store wants it. */
 const planOf = (p) => (p ? { entry: p.entry, stop: p.stop, target: Array.isArray(p.targets) ? p.targets[0] : (p.target ?? p.t1) } : {});
 
-module.exports = { tell, tellPicks, trackOf, planOf, Opinions, follow, costPct, sessionOf, engineTrade, describe, ENOUGH, ENOUGH_DAYS, RECORD, dayDoc };
+module.exports = { tell, tellPicks, trackOf, planOf, Opinions, follow, costPct, sessionOf, describe, ENOUGH, RECORD, dayDoc };

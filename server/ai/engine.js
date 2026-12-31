@@ -321,4 +321,4 @@ async function askInTurn(engine, spec, models, request, opts = {}) {
   throw last || Object.assign(new Error("No model to ask."), { code: "not_configured", status: 409 });
 }
 
-module.exports = { Engine, tag, LANES, DEFAULT_LANE, askInTurn };
+module.exports = { Engine, tag, LANES, askInTurn };

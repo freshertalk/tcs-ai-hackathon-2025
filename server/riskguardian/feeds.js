@@ -269,4 +269,4 @@ class Feeds {
   }
 }
 
-module.exports = { Feeds, MINUTES, STALE_MS, HISTORY_SESSIONS };
+module.exports = { Feeds, MINUTES, STALE_MS };

@@ -19,7 +19,6 @@ const MAX_MODS = 25;
 const PER_SECOND = 10;
 const PER_MINUTE = 400;
 const PER_DAY = 5000;
-const GTT_MAX = 500;
 const GTT_GAP_PCT = 0.25;
 const TAG_RE = /^[A-Za-z0-9]{1,20}$/;
 
@@ -96,4 +95,4 @@ function tagFor(key, day) {
 }
 const isOurs = (tag) => /^RG[0-9A-Z]{7}$/.test(String(tag || ""));
 
-module.exports = { AS_OF, MAX_MODS, PER_SECOND, PER_MINUTE, PER_DAY, GTT_MAX, GTT_GAP_PCT, TAG_RE, slmAllowed, carries, safeTick, stopOrder, gttOrder, tagFor, isOurs };
+module.exports = { AS_OF, MAX_MODS, PER_SECOND, PER_MINUTE, PER_DAY, TAG_RE, slmAllowed, carries, safeTick, stopOrder, gttOrder, tagFor, isOurs };

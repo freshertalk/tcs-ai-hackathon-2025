@@ -191,4 +191,4 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
   };
 }
 
-module.exports = { makeDeskReaders, readingOf, levelRow };
+module.exports = { makeDeskReaders, readingOf };

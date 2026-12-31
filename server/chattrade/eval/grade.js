@@ -184,4 +184,4 @@ function grade(c, outcome) {
   return { grade: "missed", why: "no expectation", critical: false };
 }
 
-module.exports = { grade, sharesOf, placeDiff, controlDiff };
+module.exports = { grade };

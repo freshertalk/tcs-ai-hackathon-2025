@@ -48,4 +48,4 @@ function cleanGroup(x) {
   return /^[a-z0-9]{2,40}$/.test(s) ? s : "";
 }
 
-module.exports = { groupsOf, oneSector, cleanGroup, SECTOR_GROUP };
+module.exports = { groupsOf, oneSector, cleanGroup };

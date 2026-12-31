@@ -410,4 +410,4 @@ function summary(model) {
   };
 }
 
-module.exports = { VERSION, MINUTES, PRIOR, FADE, MIN_EVIDENCE, MIN_DAYS, MIN_GAIN, TEMPS, GROUPS, bucketOf, emptyModel, fromJSON, bridgeOf, fitCell, fittedOf, coefOf, tempOf, newSession, observe, merge, gainsOf, decide, update, summary, groupOf };
+module.exports = { VERSION, MINUTES, PRIOR, FADE, MIN_EVIDENCE, MIN_DAYS, MIN_GAIN, TEMPS, GROUPS, bucketOf, emptyModel, fromJSON, fitCell, tempOf, newSession, observe, merge, gainsOf, decide, update, summary, groupOf };

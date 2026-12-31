@@ -29,7 +29,6 @@
 
 const crypto = require("node:crypto");
 
-const KEEP = 300; // events kept for a page that reconnects (before 6 Dec 2026)
 // 6 Dec 2026 (real-time rebuild): a tab that sleeps for minutes during a busy session can miss more than 300 pokes; events are
 // a few dozen bytes, so 5,000 are kept (about 250 KB) and a sleeping tab catches up exactly instead of re-reading everything
 const KEEP_NOW = 5000;
@@ -370,4 +369,4 @@ function watchDocs(docs, hub, { gap = 400 } = {}) {
   };
 }
 
-module.exports = { LiveHub, topicsForRoute, ROUTE_TOPICS, DOC_TOPICS, topicsForDoc, watchDocs };
+module.exports = { LiveHub, topicsForRoute, topicsForDoc, watchDocs };

@@ -81,4 +81,4 @@ function findingsOf(trades) {
   return { total: done.length, minTrades: MIN_TRADES, minT: MIN_T, works: WORKS, slices, findings };
 }
 
-module.exports = { findingsOf, stats, windowOf, MIN_TRADES, MIN_T, WORKS };
+module.exports = { findingsOf, stats, windowOf, MIN_TRADES, MIN_T };

@@ -216,4 +216,4 @@ function changes(before, after, today) {
   return out;
 }
 
-module.exports = { DOW, INDEX, DEFAULTS, EXCHANGES, splitCsv, parseList, monthlyOf, readList, tradingOnOrBefore, build, horizon, beyond, changes };
+module.exports = { DOW, INDEX, DEFAULTS, EXCHANGES, splitCsv, parseList, monthlyOf, readList, build, horizon, beyond, changes };

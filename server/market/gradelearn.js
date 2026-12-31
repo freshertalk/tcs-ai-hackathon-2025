@@ -341,4 +341,4 @@ function learnedChecks(ideas = [], now) {
     .filter(Boolean);
 }
 
-module.exports = { VERSION, RULE, FACTS, CHOSEN, SHARES, rowsOf, slopeOf, learnWeights, trial, cleanIdea, testIdea, judgeIdea, findIdeas, bandsOf, setupsOf, sayIdea, factsNow, learnedChecks, meanT };
+module.exports = { VERSION, RULE, FACTS, SHARES, rowsOf, slopeOf, learnWeights, trial, cleanIdea, judgeIdea, findIdeas, bandsOf, setupsOf, sayIdea, factsNow, learnedChecks };

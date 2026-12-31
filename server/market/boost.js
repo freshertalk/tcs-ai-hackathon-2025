@@ -345,4 +345,4 @@ function summaryOf(boost, names) {
   };
 }
 
-module.exports = { N_BINS, DEPTH, NODES, MIN_LEAF, LR, MAX_TREES, SAMPLE, MIN_GAIN, GUARD_ROWS, rng, featuresOf, Reservoir, edgesOf, binOf, treeAt, treeAtFlat, growTree, trainBooster, addTo, summaryOf, guardAdd, guardFade, guardDecide };
+module.exports = { DEPTH, NODES, MIN_LEAF, MAX_TREES, SAMPLE, MIN_GAIN, rng, featuresOf, Reservoir, edgesOf, binOf, treeAt, treeAtFlat, growTree, trainBooster, addTo, summaryOf, guardAdd, guardFade, guardDecide };

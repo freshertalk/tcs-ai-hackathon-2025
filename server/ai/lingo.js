@@ -413,4 +413,4 @@ function actionable(text) {
   return STRONG_VERB.test(both) || CONTROL.test(lat) || CONTROL.test(g) || (WEAK_VERB.test(both) && (QUANTITY.test(lat) || IMPERATIVE.test(lat)));
 }
 
-module.exports = { gloss, latin, language, namedSymbols, desk, actionable, HINDI, HINDI_NAMES, NICKNAMES };
+module.exports = { gloss, latin, language, namedSymbols, desk, actionable, HINDI };

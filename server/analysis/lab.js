@@ -398,4 +398,4 @@ function labRange(labs) {
   };
 }
 
-module.exports = { labDay, labRange, simulate, readTrade, vwapAt, exitStats, RULES, FLAGS };
+module.exports = { labDay, labRange, simulate, vwapAt, RULES, FLAGS };

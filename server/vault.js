@@ -826,9 +826,7 @@ module.exports = {
   inspect,
   toCsv,
   flatten,
-  barsCsv,
   FILE_RE,
   SETTINGS,
   LISTS,
-  FORMAT,
 };

@@ -286,4 +286,4 @@ async function readPart({ ai, provider, model, chart, facts, part }) {
   return { data, model: served, usage, checked: { claims: found, removed: bad.size + a.removed.length } };
 }
 
-module.exports = { PARTS, TOPICS, SYSTEM, topicsOf, taskOf, factsOf, readPart, wrongClaims, hindiShare, tidy, ReadingError };
+module.exports = { PARTS, TOPICS, SYSTEM, topicsOf, taskOf, factsOf, readPart, wrongClaims, hindiShare, tidy };

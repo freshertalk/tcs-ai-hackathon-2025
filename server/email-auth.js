@@ -815,4 +815,4 @@ function mountEmailAuth(app, ctx) {
   };
 }
 
-module.exports = { mountEmailAuth, toggles, message, maskEmail };
+module.exports = { mountEmailAuth, toggles, message };

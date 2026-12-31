@@ -597,4 +597,4 @@ class KiteTicker extends EventEmitter {
   }
 }
 
-module.exports = { KiteTicker, parseTicks, encodeTicks, parsePacket, CAP_PER_CONNECTION, PRIORITY };
+module.exports = { KiteTicker, parseTicks, encodeTicks };

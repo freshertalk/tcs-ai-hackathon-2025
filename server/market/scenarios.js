@@ -19,7 +19,7 @@ const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
 // 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock)
-const { bandTick, onBand: onTick } = require("./ticks");
+const { onBand: onTick } = require("./ticks");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 const { clockOf } = require("./session");
 const rank = (xs, v) => (xs.length ? Math.round((xs.filter((x) => x <= v).length / xs.length) * 100) : null);

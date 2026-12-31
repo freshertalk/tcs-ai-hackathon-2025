@@ -224,4 +224,4 @@ function buildOptionChain({ spot, future = null, expiry, now, lot = 1, rows = []
   };
 }
 
-module.exports = { buildOptionChain, impliedVol, black76, yearsTo, buildup, ncdf };
+module.exports = { buildOptionChain, impliedVol, black76, yearsTo, buildup };

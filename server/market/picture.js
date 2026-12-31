@@ -169,4 +169,4 @@ function withOptions(v, chain) {
   return { ...v, picture: { ...v.picture, signs }, ladder };
 }
 
-module.exports = { pictureOf, signsOf, withOptions, TENTH };
+module.exports = { pictureOf, withOptions };

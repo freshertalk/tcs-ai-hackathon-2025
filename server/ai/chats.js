@@ -138,4 +138,4 @@ class ChatStore {
   }
 }
 
-module.exports = { ChatStore, MAX_CONVS, ID_RE };
+module.exports = { ChatStore, ID_RE };

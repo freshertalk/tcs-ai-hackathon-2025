@@ -588,4 +588,4 @@ Bench.prototype._trendWindows = async function _trendWindows(longs, all, windows
   return { pick, trend: { ...best.t, window: { id: best.w.id, label: best.w.label, sessions: best.w.n } } };
 };
 
-module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood, TREND_WINDOWS };
+module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood };

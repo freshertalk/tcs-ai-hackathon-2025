@@ -822,4 +822,4 @@ class Ahead {
   }
 }
 
-module.exports = { Ahead, AheadError, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };
+module.exports = { Ahead, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };

@@ -211,4 +211,4 @@ function decryptorFor(file, objs, entry, password = "") {
   };
 }
 
-module.exports = { decryptorFor, PdfPasswordError, rc4, pdfBytes };
+module.exports = { decryptorFor, rc4 };

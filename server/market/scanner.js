@@ -155,4 +155,4 @@ function describe(k) {
   return `today's change ${k.op === "above" ? "at least" : "at most"} ${k.value}%`;
 }
 
-module.exports = { validate, passes, describe, rsi, sma, ema, MAX_CONDITIONS, TYPES };
+module.exports = { validate, passes, describe, rsi, sma, ema, TYPES };

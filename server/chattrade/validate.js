@@ -567,4 +567,4 @@ function essence(card) {
   return JSON.stringify((card.legs || []).map((l) => [l.action, l.symbol, l.side, l.quantity, l.type, l.price, l.trigger, l.orderId || "", l.variety || "", l.role || "", l.stop ? `${l.stop.by}@${l.stop.trigger}` : ""]).concat([card.short ? "short" : ""]));
 }
 
-module.exports = { preparePlace, prepareModify, prepareCancel, prepareSquareOff, essence, onTick, misPositions, pendingMis, unrealised, DEFAULT_SETTINGS, PENDING, RG_TAG, EXCHANGE, PRODUCT, MAX_QTY, newTag };
+module.exports = { preparePlace, prepareModify, prepareCancel, prepareSquareOff, essence, onTick, misPositions, pendingMis, unrealised, DEFAULT_SETTINGS, PENDING, RG_TAG, EXCHANGE, PRODUCT, MAX_QTY };

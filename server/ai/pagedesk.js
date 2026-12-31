@@ -102,4 +102,4 @@ class PageDesk {
   }
 }
 
-module.exports = { PageDesk, PROMPTS, SCHEMA };
+module.exports = { PageDesk, SCHEMA };

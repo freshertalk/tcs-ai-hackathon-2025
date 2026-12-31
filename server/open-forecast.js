@@ -568,4 +568,4 @@ class OpenForecast {
   }
 }
 
-module.exports = { OpenForecast, OpenForecastError, targetOf, SECTION, COLLECTION, LEARN };
+module.exports = { OpenForecast, targetOf, SECTION, COLLECTION, LEARN };

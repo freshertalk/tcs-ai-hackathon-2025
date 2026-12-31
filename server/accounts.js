@@ -369,4 +369,4 @@ class Accounts {
   }
 }
 
-module.exports = { Accounts, AccountError, AccountDocs, slugOf, DOC, KiteError };
+module.exports = { Accounts, AccountError, slugOf, DOC, KiteError };

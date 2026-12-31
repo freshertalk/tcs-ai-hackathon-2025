@@ -396,4 +396,4 @@ class KiteBroker {
   }
 }
 
-module.exports = { KiteBroker, shapeCharges, shapeMargin, shapeOrder, shapePosition, shapeHolding, shapeTrade, shapeSegment, shapeGtt, gttForm };
+module.exports = { KiteBroker, shapePosition, shapeTrade };

@@ -257,4 +257,4 @@ function priorFor(model, symbol, today) {
   return gap <= 7 ? f.ratio : null;
 }
 
-module.exports = { SLOTS, K_PRIOR, FEATURES, sessionReturns, dayVariance, summarizeStock, seasonFrom, harInputs, fitVolModel, scaleFor, priorFor };
+module.exports = { SLOTS, FEATURES, summarizeStock, fitVolModel, scaleFor, priorFor };

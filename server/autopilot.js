@@ -746,4 +746,4 @@ class Autopilot {
   }
 }
 
-module.exports = { Autopilot, AutopilotError, SECTION, COLLECTION, sectorOf };
+module.exports = { Autopilot, SECTION, COLLECTION, sectorOf };

@@ -690,4 +690,4 @@ function summaryOf(model, key) {
   };
 }
 
-module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_DAYS, MZ_MIN_DAYS, seedShares, PHASES, TIERS, LEAN_FADE, HOLD, leanRateOf, heldOf, stated, HELP, helpRecord, seedHelp, withHelp, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };
+module.exports = { CANDS, NAMES, KEYS, FADE, PROOF, TARGET, HARM, seedShares, PHASES, TIERS, HOLD, heldOf, stated, HELP, seedHelp, withHelp, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, phi, probit };

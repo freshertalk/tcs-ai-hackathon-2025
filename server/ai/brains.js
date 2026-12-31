@@ -333,4 +333,4 @@ Write your version.`;
   }
 }
 
-module.exports = { Brains, FEATURES, FEATURE_IDS, register, featureOf, cleanScopes, REFINE_SYSTEM, providerOf };
+module.exports = { Brains, FEATURES, FEATURE_IDS, register, featureOf, cleanScopes, providerOf };

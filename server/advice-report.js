@@ -55,4 +55,4 @@ function adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots, knowle
   };
 }
 
-module.exports = { adviceOf, benchOf, shotsOf };
+module.exports = { adviceOf, shotsOf };

@@ -307,4 +307,4 @@ function rng(seed = 1) {
   };
 }
 
-module.exports = { IST_MS, OPEN_MIN, num, clamp, round2, sum, mean, istDay, istMinute, paise, toTick, tickFromQuotes, roundGrid, quantile, ema, trueRanges, atrSeries, atr, adxSeries, rsiSeries, macdHist, supertrend, aggregate, byDay, vwap, swings, rng };
+module.exports = { IST_MS, OPEN_MIN, num, clamp, round2, sum, mean, istDay, istMinute, paise, toTick, tickFromQuotes, roundGrid, quantile, ema, atrSeries, atr, adxSeries, rsiSeries, macdHist, supertrend, aggregate, byDay, vwap, swings, rng };

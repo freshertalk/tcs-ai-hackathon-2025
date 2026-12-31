@@ -238,4 +238,4 @@ function rinOf(L, years = 8) {
   };
 }
 
-module.exports = { rinOf, tone, skyOn, skyTone };
+module.exports = { rinOf, tone };

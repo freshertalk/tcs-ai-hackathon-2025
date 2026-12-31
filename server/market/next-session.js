@@ -201,4 +201,4 @@ function nextSession({ now = Date.now(), official = null, calendar = nseCalendar
   };
 }
 
-module.exports = { nextSession, timesFor, longLabel, shortLabel };
+module.exports = { nextSession };

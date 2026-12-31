@@ -115,4 +115,4 @@ class LoanDesk {
   }
 }
 
-module.exports = { LoanDesk, VISION, READ_SYSTEM, INSIGHT_SYSTEM, ASK_SYSTEM };
+module.exports = { LoanDesk, VISION };

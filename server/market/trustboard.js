@@ -58,4 +58,4 @@ function trustBoard({ call, bench, daypicks, ten, autopilot } = {}) {
   return { rows, proven: good.length, of: rows.length, text, rule: `Proven: a profit after charges over at least ${RULE.minDays} sessions, clear of chance. Losing: a loss over as many.` };
 }
 
-module.exports = { trustBoard, MIN_CALLS };
+module.exports = { trustBoard };

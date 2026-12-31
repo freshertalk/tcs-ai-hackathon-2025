@@ -917,6 +917,4 @@ function knowledgeAnswer(hits) {
 
 module.exports = {
   plainWhy,
-  marketFocus,
-  missingAnswer,
-  DATA_ONLY, classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, asksForNow, knowledgeAnswer, dayPicksAnswer, tenAnswer, sessionAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };
+  missingAnswer, classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, asksForNow, knowledgeAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };

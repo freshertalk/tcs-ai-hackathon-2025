@@ -549,4 +549,4 @@ function sayWide(r) {
   return out;
 }
 
-module.exports = { dayOf, shortDay, relate, candidates, worldOf, forwardOf, nameOf, PER_DAY, VERSION, RULE, IDEAS, STOPS, EXITS, TIMES, VARIANTS, LOOK, daysOf, featuresAt, trade, figures, luckOf, selections, picksOf, measureWide, sayWide };
+module.exports = { dayOf, shortDay, relate, candidates, worldOf, forwardOf, nameOf, PER_DAY, VERSION, RULE, IDEAS, STOPS, EXITS, TIMES, VARIANTS, LOOK, daysOf, featuresAt, trade, figures, picksOf, measureWide, sayWide };

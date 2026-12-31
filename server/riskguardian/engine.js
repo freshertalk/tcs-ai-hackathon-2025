@@ -2239,4 +2239,4 @@ class RiskGuardian extends EventEmitter {
   }
 }
 
-module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AUDIT, TRADES, DAYS, CALIBRATION, MODES, LIVE_WORDS, PRESETS, SEGMENTS, VARIANTS, ENGINE, FIXED_PCT, PROMOTE_MIN, defaults, cleanSettings, keyOf, segmentOf };
+module.exports = { RiskGuardian, GuardianError, VERSION, BY, SETTINGS, STATE, AUDIT, TRADES, DAYS, MODES, LIVE_WORDS, PRESETS, SEGMENTS, VARIANTS, ENGINE, defaults, cleanSettings, keyOf };

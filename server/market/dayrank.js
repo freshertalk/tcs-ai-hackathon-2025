@@ -427,4 +427,4 @@ function leansOn(model, most = 6) {
     .slice(0, most);
 }
 
-module.exports = { RULE, NAMES, soFar, pastOf, rawOf, relate, leg, rowsOf, sessionsOf, teach, expect, dayOf, walk, sum, passed, rankNow, leansOn };
+module.exports = { RULE, NAMES, soFar, rawOf, relate, leg, rowsOf, sessionsOf, teach, expect, dayOf, walk, sum, passed, rankNow, leansOn };

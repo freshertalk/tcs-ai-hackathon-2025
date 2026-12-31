@@ -487,4 +487,4 @@ function readFamily(rows, allLines, k, family, hint, forced) {
   };
 }
 
-module.exports = { parseSchedule, findDate, numberOf, lineOf, fromSheet, rolesOf, rateFor, amountFor, splitByRate, MAX_ROWS };
+module.exports = { parseSchedule, findDate, fromSheet, rateFor, MAX_ROWS };

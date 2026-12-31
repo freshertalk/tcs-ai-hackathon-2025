@@ -649,4 +649,4 @@ function mountWhatsApp(app, { whatsapp, requireSuper, limiter }) {
   app.post("/api/admin/whatsapp/preview", requireSuper, limiter(10, 10 * 60 * 1000), wrap(async () => ({ text: (await whatsapp.positionsText({ ai: true })) || "No open positions right now: no update would be sent." })));
 }
 
-module.exports = { WhatsAppService, WhatsAppError, mountWhatsApp, HELP, marketOpen, toWhatsApp };
+module.exports = { WhatsAppService, mountWhatsApp, HELP, marketOpen, toWhatsApp };

@@ -72,4 +72,4 @@ class ContentStore {
   }
 }
 
-module.exports = { ContentStore, COLLECTION, KEEP_OLD };
+module.exports = { ContentStore, COLLECTION };

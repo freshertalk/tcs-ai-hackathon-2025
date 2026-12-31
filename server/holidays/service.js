@@ -154,4 +154,4 @@ function describe(before, after) {
   return [added.length && `added ${added.join(", ")}`, removed.length && `removed ${removed.join(", ")}`].filter(Boolean).join("; ") || "details changed";
 }
 
-module.exports = { HolidayService, NASDAQ_URL };
+module.exports = { HolidayService };

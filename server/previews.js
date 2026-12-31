@@ -127,4 +127,4 @@ function injectPreview(html, tags) {
   return bare.replace("</head>", `${block}\n  </head>`);
 }
 
-module.exports = { PAGES, VIEW_PAGE, ROUTE_PAGE, SITE, LINE, IMG_W, IMG_H, previewFor, previewTags, injectPreview, START, END };
+module.exports = { PAGES, VIEW_PAGE, SITE, LINE, IMG_W, IMG_H, previewFor, previewTags, injectPreview, START, END };

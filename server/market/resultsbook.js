@@ -111,4 +111,4 @@ function measure(ledger, daysOf) {
   return { ...out, text: `on ${n} results sessions here the day was ${out.rangeX} times as wide as the stock's usual${far}${way2}` };
 }
 
-module.exports = { VERSION, MIN_EVENTS, LAST_MIN, empty, note, sessionAt, measure };
+module.exports = { VERSION, LAST_MIN, empty, note, sessionAt, measure };

@@ -555,4 +555,4 @@ class WatchBoard {
   }
 }
 
-module.exports = { WatchBoard, INDEX_TABS };
+module.exports = { WatchBoard };

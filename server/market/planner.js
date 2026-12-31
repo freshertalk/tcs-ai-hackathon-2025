@@ -133,4 +133,4 @@ const WHY = {
 };
 const whyNot = (p) => (!p || p.ok ? "" : WHY[p.why] || WHY.late);
 
-module.exports = { VERSION, MIN_STOP, COST_SHARE, TARGETS, MIN_REWARD, MIN_RR, REACH_ATR, NEXT, LAST_ENTRY, reachFor, minRisk, planOf, goodUntil, whyNot };
+module.exports = { VERSION, MIN_STOP, TARGETS, MIN_REWARD, MIN_RR, REACH_ATR, NEXT, LAST_ENTRY, minRisk, planOf, goodUntil, whyNot };

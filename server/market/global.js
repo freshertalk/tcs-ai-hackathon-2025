@@ -248,4 +248,4 @@ class GlobalFeed {
   }
 }
 
-module.exports = { GlobalFeed, MARKETS, sessionOf, shapeQuote, local };
+module.exports = { GlobalFeed, MARKETS, sessionOf, local };

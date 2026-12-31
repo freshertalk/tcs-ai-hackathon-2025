@@ -135,4 +135,4 @@ function markOutside(data, key = "") {
 /** The instructions for a request: with the sentence above when what is sent holds a marked block (ai/engine.js). */
 const withOutsideRule = (system, user) => (String(user || "").includes(OPEN) && !String(system || "").includes(OUTSIDE_RULE) ? `${system || ""}\n\n${OUTSIDE_RULE}` : system);
 
-module.exports = { problems, enforce, OUTSIDE_RULE, WEB_RULE, outside, outsideText, markOutside, withOutsideRule, unmarked };
+module.exports = { problems, enforce, OUTSIDE_RULE, WEB_RULE, outside, outsideText, markOutside, withOutsideRule };

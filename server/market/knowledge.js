@@ -316,4 +316,4 @@ function all() {
   };
 }
 
-module.exports = { TOPICS, SETUP_NOTES, ENCYCLOPEDIA, ALL, AREAS, PACKS, relevant, all, search, searchText, packFor };
+module.exports = { TOPICS, SETUP_NOTES, ALL, AREAS, PACKS, relevant, all, search, searchText, packFor };

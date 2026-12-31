@@ -409,4 +409,4 @@ function sudharOf(b, today, now = Date.now()) {
   };
 }
 
-module.exports = { ankOf, sudharOf, fitOf, pair, digit, digits, compound, birthOf, chaldean, readName, readDate, edits, variants, number, loshu, AnkError, CHALDEAN, PYTHA, LORD, PAIR_WORD, COMPOUND, SAME };
+module.exports = { ankOf, sudharOf, fitOf, pair, digit, digits, compound, birthOf, chaldean, readName, readDate, edits, variants, number, loshu, AnkError, CHALDEAN, PYTHA, LORD, COMPOUND, SAME };

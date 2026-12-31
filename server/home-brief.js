@@ -89,4 +89,4 @@ async function homeBrief({ market, setup = null, daypicks = null, social = null,
   };
 }
 
-module.exports = { homeBrief, breadthOf, NOT_READY };
+module.exports = { homeBrief };

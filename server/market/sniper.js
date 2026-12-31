@@ -282,4 +282,4 @@ function slipOf({ side, expected, filled }) {
   return Math.round((((filled - expected) * (side === "BUY" ? 1 : -1)) / expected) * 1e5) / 1e3;
 }
 
-module.exports = { DEFAULTS, RANGE, MAX_STOCKS, SYMBOL_RE, DEAD, RANK, clean, priceOf, planAt, levelsOf, settledRange, firstLevel, check, newMemory, step, answered, missingOf, halfDue, slipOf, bucketOf, bandOf, backdropOf };
+module.exports = { DEFAULTS, RANGE, MAX_STOCKS, SYMBOL_RE, DEAD, RANK, clean, priceOf, planAt, levelsOf, settledRange, firstLevel, check, newMemory, step, answered, halfDue, slipOf, bucketOf, bandOf, backdropOf };

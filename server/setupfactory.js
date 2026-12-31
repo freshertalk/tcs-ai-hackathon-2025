@@ -555,4 +555,4 @@ class SetupFactory {
   }
 }
 
-module.exports = { SetupFactory, runJob, DOC, TAIL, PAIR, JUMP, RANK, RANK_MODEL };
+module.exports = { SetupFactory, DOC, TAIL, PAIR, JUMP, RANK, RANK_MODEL };

@@ -167,4 +167,4 @@ class ExchangeClock {
   }
 }
 
-module.exports = { ExchangeClock, sntpQuery, ntpToMs, msToNtp, median, SERVERS };
+module.exports = { ExchangeClock, sntpQuery, ntpToMs, msToNtp, median };

@@ -976,4 +976,4 @@ function rankNow(stocks, model) {
   return { available: true, version: VERSION, date, stocks: at.length, eligible: list.length, market: { rangeX: r2(Math.exp(cs.market.mk)), move: r2(cs.market.mr1) }, list };
 }
 
-module.exports = { VERSION, WARM, MIN_TRAIN, FOLD, MAX_SESSIONS, MIN_STOCKS, TOP, MIN_PRICE, MIN_TURNOVER, PASS, BEATS_RULE, WORSE_RULE, BEATS_DRIFT, WORSE_DRIFT, HELPS, A_FEATURES, D_FEATURES, B_FEATURES, clean, readings, shapeOf, dayMove, shapeRow, ranks, crossSection, chooseFit, bench, rankNow };
+module.exports = { VERSION, WARM, MIN_TRAIN, FOLD, MAX_SESSIONS, MIN_STOCKS, TOP, MIN_PRICE, MIN_TURNOVER, PASS, BEATS_RULE, BEATS_DRIFT, HELPS, clean, readings, shapeOf, dayMove, ranks, chooseFit, bench, rankNow };

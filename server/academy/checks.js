@@ -264,4 +264,4 @@ function checkUnit(unit, raw) {
   return { ok: g.problems.length === 0, problems: g.problems, data };
 }
 
-module.exports = { checkUnit, cleanText, dishonest };
+module.exports = { checkUnit };

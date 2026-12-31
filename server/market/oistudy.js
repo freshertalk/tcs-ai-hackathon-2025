@@ -140,4 +140,4 @@ function judge(days, what = "the next day") {
   return { days: dates.length, from: dates[0] || null, to: dates[dates.length - 1] || null, kinds };
 }
 
-module.exports = { RULE, KINDS, kindOf, momentOf, rollDates, nextDay, sameDay, judge };
+module.exports = { RULE, KINDS, kindOf, momentOf, nextDay, sameDay, judge };

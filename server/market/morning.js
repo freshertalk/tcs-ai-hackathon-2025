@@ -675,7 +675,6 @@ module.exports = {
   SOFT,
   LABELS,
   OPEN_MIN,
-  MIN_PRIOR,
   daySummary,
   fromCandle,
   contextOf,

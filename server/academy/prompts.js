@@ -176,4 +176,4 @@ const MAX_TOKENS = { lesson: 12000, extras: 7000, terms: 7000, mcq: 6000, cases:
 for (const [k, s] of Object.entries(SYSTEMS)) require("../ai/brains").register("academy", s, `Market Academy: ${k}`);
 require("../ai/brains").register("academy", SOLVE_SYSTEM, "Market Academy: answer-key check");
 
-module.exports = { TEACHER, SYSTEMS, SOLVE_SYSTEM, SCHEMAS, MAX_TOKENS, userFor };
+module.exports = { SYSTEMS, SOLVE_SYSTEM, SCHEMAS, MAX_TOKENS, userFor };

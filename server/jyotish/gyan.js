@@ -109,7 +109,6 @@ const BHAVA = [
 const KENDRA = [1, 4, 7, 10];
 const TRIKONA = [1, 5, 9];
 const DUSTHANA = [6, 8, 12];
-const UPACHAYA = [3, 6, 10, 11];
 
 /** The twelve signs: element, kind, lord, and how each shows as the ascendant and as the Moon's sign. */
 const RASHI = [
@@ -141,4 +140,4 @@ const AVASTHA = {
   node: "छाया ग्रह है: अपनी राशि के स्वामी और साथ बैठे ग्रहों के अनुसार फल देता है",
 };
 
-module.exports = { GRAHA, BHAVA, RASHI, AVASTHA, KENDRA, TRIKONA, DUSTHANA, UPACHAYA };
+module.exports = { GRAHA, BHAVA, RASHI, AVASTHA, KENDRA, TRIKONA, DUSTHANA };

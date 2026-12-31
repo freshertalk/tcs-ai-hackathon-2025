@@ -146,4 +146,4 @@ function mountNotify(app, { notifier, requireSuper, limiter }) {
   app.post("/api/admin/notify/test", requireSuper, limiter(10, 10 * 60 * 1000), wrap(async () => notifier.test()));
 }
 
-module.exports = { Notifier, NotifyError, mountNotify };
+module.exports = { Notifier, mountNotify };

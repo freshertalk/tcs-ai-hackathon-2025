@@ -816,4 +816,4 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   };
 }
 
-module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday, stats, reliable, luck, besides, firstBreak, RELIABLE };
+module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday, stats, reliable, luck, besides, firstBreak };

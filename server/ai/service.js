@@ -1448,4 +1448,4 @@ tag(NEWS_SYSTEM, "news", "News check (web search)");
 tag(NEWS_SHAPE_SYSTEM, "news", "News check (web search)");
 require("./brains").register("learn", LEARN_SYSTEM, "Score & learn");
 
-module.exports = { AiService, AiError, checkPlan, SYSTEM, STRATEGY_SCHEMA, HORIZONS };
+module.exports = { AiService, AiError, checkPlan, SYSTEM, HORIZONS };

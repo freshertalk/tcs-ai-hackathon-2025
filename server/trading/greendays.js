@@ -53,7 +53,6 @@ const median = (list) => (list.length ? [...list].sort((a, b) => a - b)[Math.flo
  * @param a.today    "YYYY-MM-DD": today is still running, so it is not counted
  */
 function greenDays({ days = [], records = [], min = 500, today = "" } = {}) {
-  const live = new Map(records.map((r) => [r.day, r]));
   const rows = new Map();
   const paths = [];
   for (const d of days) {

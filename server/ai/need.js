@@ -313,4 +313,4 @@ class NeedGate {
 }
 const sumUsd = (items) => Math.round(items.reduce((s, i) => s + (num(i.usd) ? i.usd : 0), 0) * 10000) / 10000;
 
-module.exports = { NeedGate, tradeNeed, newsNeed, factsKey, aiVerdict, DEFAULTS, BREAKER, JUDGE_MIN, NAME };
+module.exports = { NeedGate, tradeNeed, newsNeed, factsKey, aiVerdict, DEFAULTS, BREAKER, NAME };

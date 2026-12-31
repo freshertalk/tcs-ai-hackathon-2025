@@ -461,4 +461,4 @@ class People {
   }
 }
 
-module.exports = { People, PeopleError, withReading, readInput, NAME, CONCERNS, topicsOf };
+module.exports = { People, PeopleError, withReading, readInput, NAME, topicsOf };

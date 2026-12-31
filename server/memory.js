@@ -164,4 +164,4 @@ class MemoryGovernor {
   }
 }
 
-module.exports = { MemoryGovernor, TIGHT, CRITICAL };
+module.exports = { MemoryGovernor, TIGHT };

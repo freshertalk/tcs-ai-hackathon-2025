@@ -482,4 +482,4 @@ function analytics(days, { from = null, to = null } = {}) {
   };
 }
 
-module.exports = { buildDay, analytics, totalsOf, practices, chargeSet, PARTS, PART_LABEL, WEEKDAYS };
+module.exports = { buildDay, analytics, totalsOf, practices, chargeSet, PARTS, WEEKDAYS };

@@ -260,4 +260,4 @@ function blend(profiles) {
   return { v: VERSION, symbol: "*", tf: good[0].tf, asOf: Math.max(...good.map((p) => p.asOf || 0)), bars: 0, sessions: 0, noise: { up: side("up"), down: side("down"), all: side("all") }, tod: [], weekday: [1, 1, 1, 1, 1], trPct: null, trPct20: null, dayRange: { p50: null, p80: null }, legs: 0, quality: "borrowed", from: good.length };
 }
 
-module.exports = { VERSION, QS, DEFAULT_NOISE, BUCKET_MIN, BUCKETS, sessionAtr, pullbacks, sessionMoves, build, noiseAt, usualMovePct, blend };
+module.exports = { VERSION, QS, DEFAULT_NOISE, BUCKETS, sessionAtr, pullbacks, sessionMoves, build, noiseAt, usualMovePct, blend };

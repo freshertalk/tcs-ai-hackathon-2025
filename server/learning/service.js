@@ -454,4 +454,4 @@ class LearningService {
   }
 }
 
-module.exports = { LearningService, SOURCES, READING, AREA_READING, AREA_RULES, classify, KINDS, MY_OWN };
+module.exports = { LearningService, SOURCES, READING, AREA_READING, classify, KINDS, MY_OWN };

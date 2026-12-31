@@ -54,4 +54,4 @@ function downloadHold(now = Date.now()) {
   return m >= HEAVY_FROM && m < DOWNLOAD_FROM ? `historical downloads wait until ${clock(DOWNLOAD_FROM)} on a trading day, when the day's bars are final (market hours are kept for the trading desk)` : "";
 }
 
-module.exports = { HEAVY_FROM, HEAVY_TO, DOWNLOAD_FROM, setCalendar, heavyHold, downloadHold, tradingDay };
+module.exports = { HEAVY_FROM, HEAVY_TO, setCalendar, heavyHold, downloadHold, tradingDay };

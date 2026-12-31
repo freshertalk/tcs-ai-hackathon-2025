@@ -331,4 +331,4 @@ class Warmup {
   }
 }
 
-module.exports = { Warmup, PRE_FROM, PRE_TO };
+module.exports = { Warmup };

@@ -153,4 +153,4 @@ function sum(days) {
   return { days: n, from: days[0].date, to: days[n - 1].date, gross: r3(mean(days.map((d) => d.gross))), net: r3(m), t: sd > 1e-9 ? r3((m / sd) * Math.sqrt(n)) : null, won: Math.round((net.filter((x) => x > 0).length / n) * 100), worst: r3(Math.min(...net)) };
 }
 
-module.exports = { RULE, nightOf, leg, rowsOf, habitBefore, spreadOf, wideOf, spreadsOf, pick, replay, tailOf, sum };
+module.exports = { RULE, nightOf, leg, rowsOf, spreadOf, wideOf, spreadsOf, pick, replay, tailOf, sum };

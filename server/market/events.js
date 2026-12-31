@@ -183,4 +183,4 @@ function upcoming(events, today, { symbol = null, days = 14 } = {}) {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : IMPACT[b.impact] - IMPACT[a.impact]));
 }
 
-module.exports = { expiriesFrom, autoEvents, cleanCustom, filedEvents, fromCustom, eventsOn, upcoming, CUSTOM_KINDS, INDEXES };
+module.exports = { expiriesFrom, autoEvents, cleanCustom, filedEvents, fromCustom, eventsOn, upcoming, INDEXES };

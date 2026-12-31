@@ -75,4 +75,4 @@ function barTimer(tick, afterMs, { now = () => Date.now(), everyMs = 30000, step
   return timer;
 }
 
-module.exports = { sleep, deadline, guardedTick, barTimer, DeadlineError };
+module.exports = { sleep, deadline, guardedTick, barTimer };

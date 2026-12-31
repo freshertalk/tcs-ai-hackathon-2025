@@ -38,7 +38,6 @@ const DP = require("./daypicks");
 const TE = require("./traderedge");
 const COSTS = require("./costs");
 
-const IST = 5.5 * 3600 * 1000;
 const VERSION = 3; // 3 (30 Dec 2026): every stop and target by the one plan (market/planner.js); 2 (4 Dec 2026): the trader's-edge layer and the regime ensemble joined the bench
 const RULES = {
   version: VERSION,
@@ -440,8 +439,6 @@ const ENGINES = [
   { id: "stack", name: "Regime ensemble v1 (walk-forward)", what: "Takes a call from any engine only in a market regime where that engine made money after costs in the earlier months (pooled over every stock, never the month it trades)." },
   { id: "stack2", name: "Weighted ensemble v2 (walk-forward, agreement)", what: "Scores every call by its engine's shrunk average R in that regime over the earlier months, adds the scores of other engines calling the same side on the same stock in the last 30 minutes, and takes it only when the total clears a bar." },
 ];
-/** The engines the ensemble may draw from (single engines, not the "all together" rows or the yardstick). */
-const STACK_FROM = (id) => id.startsWith("setup:") || id === "daypicks" || (id.startsWith("edge:") && id !== "edge:all");
 const STACK_RULES = { minTrades: 40, minAvgR: 0.05 };
 
 /**
@@ -669,4 +666,4 @@ function report(accs, { cut = null } = {}) {
   return { version: VERSION, rules: RULES, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut: at, rows, versus };
 }
 
-module.exports = { VERSION, RULES, ENGINES, pOfT, holm, prepare, STACK2, stackScores, benchStack2, STACK_FROM, STACK_RULES, componentSignals, tallyStock, stackWeights, benchStack, roughCost, rng, frame, simulate, coinSignals, wilson, newAcc, addTrades, accOf, core, cutOf, judge, setupSignals, daypickSignals, naiveSignals, benchStock, report };
+module.exports = { VERSION, RULES, ENGINES, pOfT, holm, prepare, STACK2, stackScores, benchStack2, componentSignals, tallyStock, stackWeights, benchStack, roughCost, rng, frame, simulate, wilson, newAcc, addTrades, accOf, core, cutOf, judge, setupSignals, benchStock, report };

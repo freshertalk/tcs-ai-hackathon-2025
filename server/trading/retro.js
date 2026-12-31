@@ -400,4 +400,4 @@ function retrospective({ trips, summary, prev = null, period, deep }) {
   };
 }
 
-module.exports = { deeper, health, retrospective, niceStep, HOLD };
+module.exports = { deeper, health, retrospective, HOLD };

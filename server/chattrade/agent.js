@@ -180,4 +180,4 @@ function truth(out) {
   return out.text;
 }
 
-module.exports = { runTurn, TurnError, MAX_ROUNDS, MAX_WRITES, NEUTRAL_TOOLS };
+module.exports = { runTurn, TurnError, MAX_WRITES };

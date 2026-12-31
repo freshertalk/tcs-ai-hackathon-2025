@@ -176,4 +176,4 @@ class SocialAI {
 require("./brains").register("social", ITEM_SYSTEM, "Social & news: organise each item");
 require("./brains").register("social", BRIEF_SYSTEM, "Social & news: the brief");
 
-module.exports = { SocialAI, ITEM_SYSTEM, BRIEF_SYSTEM, SECTOR_IDS };
+module.exports = { SocialAI };

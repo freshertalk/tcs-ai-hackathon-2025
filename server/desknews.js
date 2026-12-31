@@ -32,7 +32,6 @@ const { askOne } = require("./ai/mixture");
 const { outsideText } = require("./ai/contract");
 const { tag } = require("./ai/engine");
 const { newsNeed } = require("./ai/need");
-const { costOf } = require("./ai/prices");
 
 const NAME = "news/desk.json";
 const RECORD = "news/desk-record.json";
@@ -45,10 +44,6 @@ const SCORE_AFTER_MS = 30 * 60000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
 
 const SEARCH_SYSTEM = `You gather the news on one NSE-listed company for an intraday trader who has its chart open right now. Use web search for every fact, date and time; do not rely on memory.
 
@@ -648,4 +643,4 @@ class DeskNews {
   }
 }
 
-module.exports = { DeskNews, legacyOf, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf, tierOfPublisher, leanOf, checkRead, NAME, RECORD };
+module.exports = { DeskNews, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf, tierOfPublisher, leanOf, checkRead, NAME, RECORD };

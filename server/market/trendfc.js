@@ -1226,4 +1226,4 @@ function forecastNow(days0, model) {
   return { version: VERSION, horizons, trend: trendAt(rec, i, model.market || null), asOf: (model.market && model.market.date) || null, sessions: days.length };
 }
 
-module.exports = { VERSION, H, FEATURES, WARM, MIN_TRAIN, FOLD, MIN_STOCKS, BEATS, WORSE, PASS, CP_WARN, lgamma, changePoints, kalman, hmmFit, hmmStep, clean, readings, marketSeries, prepare, windowBefore, chooseFit, growTrees, fcAt, verdictOf, bench, compact, forecastNow, rankIn, trendAt };
+module.exports = { VERSION, H, FEATURES, WARM, MIN_TRAIN, FOLD, MIN_STOCKS, BEATS, WORSE, PASS, lgamma, changePoints, kalman, hmmFit, hmmStep, clean, readings, prepare, chooseFit, verdictOf, bench, compact, forecastNow, rankIn, trendAt };

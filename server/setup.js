@@ -467,4 +467,4 @@ class TradeSetup {
   }
 }
 
-module.exports = { TradeSetup, DOC, FUTPREV, LEDGER, SECTION, BAN_URL, FLOW_URL };
+module.exports = { TradeSetup, DOC, LEDGER, SECTION, BAN_URL, FLOW_URL };

@@ -520,4 +520,4 @@ function lessonsOf(L) {
   return out;
 }
 
-module.exports = { LEARN_RULES, cueFix, usMove, usBefore, bestPattern, forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, fitPattern, tiltOf, PRIOR, EXPERTS, Z70 };
+module.exports = { LEARN_RULES, cueFix, usMove, usBefore, bestPattern, forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, PRIOR, Z70 };

@@ -251,4 +251,4 @@ class Captcha {
   }
 }
 
-module.exports = { Captcha, powOk, zeroBits, makeText, drawSvg, CHALLENGE_TTL, GATE_TTL, GATE_USES, BASE_BITS, MAX_BITS, FLOOD_MAX, ALPHABET };
+module.exports = { Captcha, powOk, zeroBits, makeText, drawSvg, GATE_USES, BASE_BITS, FLOOD_MAX, ALPHABET };

@@ -439,4 +439,4 @@ function nearestLevel(f, price, atr, within = 0.35) {
   return best;
 }
 
-module.exports = { RULE, walk, KINDS, PRE_OPEN, PLAYS, STOP_ATR, TARGET_R, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };
+module.exports = { RULE, walk, KINDS, PRE_OPEN, PLAYS, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };

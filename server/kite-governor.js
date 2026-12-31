@@ -366,4 +366,4 @@ function bucketFor(method, p) {
   return "other";
 }
 
-module.exports = { KiteGovernor, GovernorError, governorFor, governors, withPriority, shared, currentPriority, currentDisplay, bucketFor, LIMITS, PRIORITIES };
+module.exports = { KiteGovernor, governorFor, governors, withPriority, shared, currentPriority, currentDisplay, bucketFor, LIMITS, PRIORITIES };

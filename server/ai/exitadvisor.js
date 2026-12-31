@@ -173,4 +173,4 @@ class ExitAdvisor {
 require("./brains").register("exit", SYSTEM, "Exit advisor (Execution Lab)");
 require("./brains").register("exit-levels", LEVELS_SYSTEM, "Exit levels research (Execution Lab)");
 
-module.exports = { ExitAdvisor, SYSTEM, SCHEMA, LEVELS_SYSTEM, LEVELS_SCHEMA, exitProblems };
+module.exports = { ExitAdvisor, SYSTEM, SCHEMA, exitProblems };

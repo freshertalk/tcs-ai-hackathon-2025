@@ -356,4 +356,4 @@ class DeskAgent {
 require("./brains").register("tradeai", AGENT_SYSTEM, "TradeAI agent: choosing what to read");
 require("./brains").register("tradeai", WEB_SYSTEM, "TradeAI agent: web research");
 
-module.exports = { DeskAgent, READERS, AGENT_SYSTEM, STEP_SCHEMA, WEB_SYSTEM, gistOf };
+module.exports = { DeskAgent, READERS };

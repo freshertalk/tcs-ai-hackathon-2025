@@ -282,4 +282,4 @@ function redact(text) {
   return { text: out, count };
 }
 
-module.exports = { fieldsOf, docTypeOf, redact, receiptsOf, LENDERS };
+module.exports = { fieldsOf, docTypeOf, redact, receiptsOf };

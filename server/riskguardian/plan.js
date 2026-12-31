@@ -252,4 +252,4 @@ function planGtt({ pos, gtts = [], want = null, mem: given = null, cfg: c = {}, 
   return done();
 }
 
-module.exports = { LIVE, SETTLING, DEFAULTS, newMemory, pendingOf, isStop, plan, settle, planGtt };
+module.exports = { LIVE, DEFAULTS, newMemory, pendingOf, isStop, plan, settle, planGtt };

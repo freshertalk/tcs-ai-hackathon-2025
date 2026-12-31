@@ -1079,4 +1079,4 @@ class PaperRobot {
 
 const DEFAULT_RISK = () => E.DEFAULTS.riskPct;
 
-module.exports = { PaperRobot, RobotError, SECTION_ROBOT, SECTION_LEVELS, SESSIONS_TARGET };
+module.exports = { PaperRobot, RobotError };

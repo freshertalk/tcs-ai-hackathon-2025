@@ -309,4 +309,4 @@ class Research {
 require("./brains").register("research", RESEARCH_SYSTEM, "Research note (one stock)");
 require("./brains").register("research", SUMMARY_SYSTEM, "Research summary (the whole list)");
 
-module.exports = { Research, RESEARCH_SYSTEM, RESEARCH_SCHEMA, SUMMARY_SCHEMA, sheet };
+module.exports = { Research, RESEARCH_SYSTEM, RESEARCH_SCHEMA, sheet };

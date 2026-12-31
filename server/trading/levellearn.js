@@ -435,4 +435,4 @@ function lessons(summary, extra = {}) {
   return out;
 }
 
-module.exports = { VERSION, OWN_TESTS, studyDay, tradeAt, atrOf, summarize, rate, moneyOf, holdOf, table, lessons, apart, NAME, SOURCES, BUCKETS, bucketOf };
+module.exports = { VERSION, OWN_TESTS, studyDay, tradeAt, summarize, rate, moneyOf, holdOf, table, lessons, apart, NAME, SOURCES, BUCKETS, bucketOf };

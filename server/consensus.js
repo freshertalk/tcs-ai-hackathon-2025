@@ -207,7 +207,6 @@ class Consensus {
     const anchorEnd = Date.parse(hv.anchor.at);
     const price = hv.anchor.price;
     const sigmaPct = hv.sigmaPct;
-    const byMin = new Map((hv.horizons || []).map((x) => [x.minutes, x]));
     const evCall = (minutes) => (ev && Array.isArray(ev.calls) ? ev.calls.find((c) => c.minutes === minutes) || ev.calls.find((c) => c.minutes === (minutes <= 5 ? 5 : 15)) || null : null);
     const earlyFor = (key) => {
       if (!av || !Array.isArray(av.horizons)) return null;
@@ -583,4 +582,4 @@ class Consensus {
   }
 }
 
-module.exports = { Consensus, ConsensusError, MODEL, CALLS, RULE, CHECK_RULE, SECTION };
+module.exports = { Consensus, MODEL, CALLS, RULE, CHECK_RULE, SECTION };

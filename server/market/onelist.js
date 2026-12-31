@@ -15,7 +15,6 @@ const { standOf } = require("./standing");
 
 const SIZE = 10;
 const WEIGHT = { proven: 3, "not proven": 1, losing: 0.5 };
-const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
@@ -121,4 +120,4 @@ function mark(one, rows) {
   return [...all.filter((x) => !out(x)), ...all.filter(out)].map((x) => ({ ...x, rank: out(x) ? null : (k += 1) }));
 }
 
-module.exports = { SIZE, recordOf, recordWords, statusOf, merge, mark };
+module.exports = { SIZE, recordOf, recordWords, merge, mark };

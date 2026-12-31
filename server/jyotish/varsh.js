@@ -371,4 +371,4 @@ function sheet(chart, today, key) {
   return { title: `वर्षफल ${y.y}`, sub: `आयु का ${y.n + 1}वाँ वर्ष · ${TONE_WORD(y.score)}`, blocks };
 }
 
-module.exports = { varshOf, sheet, sunAtLon, skyOf, muddaOf, natalOf, yearsFrom, daysOf, TRI, MUDDA };
+module.exports = { varshOf, sheet, sunAtLon, skyOf, daysOf, TRI, MUDDA };

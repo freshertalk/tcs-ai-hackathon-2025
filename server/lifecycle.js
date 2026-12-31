@@ -302,4 +302,4 @@ function pm2Facts(env = process.env) {
   return { id: env.pm_id, name: env.name || null, restarts: Number.isFinite(n) ? n : null };
 }
 
-module.exports = { stats, installCrashHandlers, makeShutdown, watchStalls, stallCause, recordCrash, lastCrash, pm2Facts, recordStop, lastStop, plainStop, memoryLimitMB };
+module.exports = { stats, installCrashHandlers, makeShutdown, watchStalls, stallCause, lastCrash, pm2Facts, recordStop, lastStop, plainStop, memoryLimitMB };

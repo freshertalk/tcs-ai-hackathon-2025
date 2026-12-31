@@ -727,4 +727,4 @@ class TradeCore {
   }
 }
 
-module.exports = { TradeCore, TradeCoreError, costOf, COLLECTION };
+module.exports = { TradeCore, costOf, COLLECTION };

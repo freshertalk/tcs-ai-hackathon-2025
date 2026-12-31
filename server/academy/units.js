@@ -53,4 +53,4 @@ function unitsIn(scope = { type: "all" }) {
   return [];
 }
 
-module.exports = { UNITS, TERMS_PER_UNIT, unitOf, unitsIn, unitsOfChapter };
+module.exports = { UNITS, unitOf, unitsIn };

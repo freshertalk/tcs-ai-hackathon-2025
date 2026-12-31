@@ -96,4 +96,4 @@ let current = new Flags({ docs: null });
 const setCurrent = (f) => (current = f);
 const getCurrent = () => current;
 
-module.exports = { Flags, FLAGS, envName, setCurrent, getCurrent };
+module.exports = { Flags, FLAGS, setCurrent, getCurrent };

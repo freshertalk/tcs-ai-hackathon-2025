@@ -1635,4 +1635,4 @@ class TradeAI {
 
 require("./brains").register("tradeai", SYSTEM, "TradeAI chat");
 
-module.exports = { TradeAI, SYSTEM, SCHEMA, EFFORTS, MAX_Q };
+module.exports = { TradeAI, SYSTEM, SCHEMA };

@@ -333,4 +333,4 @@ class Generator {
   }
 }
 
-module.exports = { Generator, NAME, MAX_TRIES, PAID_TRIES, FAILED_IN_A_ROW, WAITS_MS };
+module.exports = { Generator, NAME, MAX_TRIES, WAITS_MS };

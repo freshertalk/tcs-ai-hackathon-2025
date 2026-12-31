@@ -425,4 +425,4 @@ function learnings(rows, mine = [], dates = []) {
   });
 }
 
-module.exports = { VER, OUTCOMES, PATTERNS, STATUSES, MATERIAL_PCT, classify, dayCurve, readCurve, momentsOf, buildSnapshot, outcomeRows, outcomeSummary, learnings, flightOf };
+module.exports = { VER, OUTCOMES, PATTERNS, STATUSES, classify, buildSnapshot, outcomeRows, outcomeSummary, learnings, flightOf };

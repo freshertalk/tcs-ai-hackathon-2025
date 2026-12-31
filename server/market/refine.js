@@ -372,4 +372,4 @@ function summaryOf(m, date = "") {
   };
 }
 
-module.exports = { DIM, OLD_DIM, padX, FEATURES, LAMBDA, FADE, MIN_CHECKS, MIN_DAYS, MIN_SCORES, TARGET, GAMMA, KEEP_SCORES, PH_MIN, emptyModel, emptyHorizon, horizonOf, volRatio, scaleOf, inputsOf, intervalScore, conformalQuantile, forecastOf, learn, meanProven, bandProven, confProven, bandChoice, offFormOf, summaryOf, phi };
+module.exports = { DIM, FEATURES, LAMBDA, FADE, MIN_CHECKS, MIN_DAYS, TARGET, GAMMA, emptyModel, emptyHorizon, horizonOf, volRatio, scaleOf, inputsOf, conformalQuantile, forecastOf, learn, offFormOf, summaryOf, phi };

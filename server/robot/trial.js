@@ -107,4 +107,4 @@ function worseThan(list, rest, { sessions, times }) {
   return b.avg > a.avg && b.avg - a.avg >= times * Math.hypot(a.se, b.se);
 }
 
-module.exports = { RULE, EXIT_PARTS, isExit, allows, replay, effect, weigh, worseThan };
+module.exports = { RULE, isExit, allows, replay, effect, weigh, worseThan };
