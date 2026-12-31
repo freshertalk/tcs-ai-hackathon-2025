@@ -76,3 +76,11 @@ After the scanner was cut into slices of 15 ms two stalls remained that afternoo
 take a few milliseconds: 30,000 fills are paired into trades in 0.2 s. They only happened to run while the whole process stood
 still. The line in the log now adds how much of the stall went to clearing memory, and how much processor time the process
 was given; when that is little, something else on the machine had the processor.
+
+## What to look at after the first evening
+
+- `advice.ten.model` in the live report: `version` is `inplay-v2`; `fill` and `weakest` rest on about a year of sessions, not
+  60. If `fill.netPct` is below zero there too, the lean stays a ranking of weakness and nothing more.
+- `advice.scanner.trust`: the followed calls after charges, over finished sessions; `by` shows whether one side, hour or score
+  carries the loss.
+- A line "the event loop was blocked" now ends with its cause in brackets. Without brackets the named function itself was long.
