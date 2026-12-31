@@ -120,7 +120,8 @@ test("Trading OFF: everything says SIMULATED, and a small card goes with one pre
   const sent = mockCalls.find((c) => c.path === `${B}/cards/c1/confirm`);
   expect(sent.method).toBe("POST");
   expect(sent.body).toEqual({ ack: false });
-  expect(mockSnacks.some((s) => /SIMULATED: Sent/.test(s.text))).toBe(true);
+  expect(within(art).getByText(/Sent/)).toBeTruthy(); // on the card, not in a message over the box
+  expect(mockSnacks).toEqual([]);
 });
 
 test("a short sell: labelled, and Confirm stays off until the box is ticked", async () => {
@@ -325,4 +326,17 @@ test("the answer of the press is on the card at once, before the chat is read ag
   });
   expect(screen.queryByRole("button", { name: /Confirm/ })).toBeNull();
   expect(screen.getByText("COMPLETE", { exact: false })).toBeTruthy();
+});
+
+test("a card that will not be sent is one line; a sent one drops what was checked before the press", () => {
+  const checks = [{ name: "Margin", ok: true, text: "enough" }];
+  const { rerender } = render(<OrderCard card={card({ checks })} now={Date.now()} />);
+  expect(screen.getByText("Margin")).toBeTruthy();
+  rerender(<OrderCard card={card({ checks, status: "sent" })} now={Date.now()} />);
+  expect(screen.queryByText("Margin")).toBeNull();
+  rerender(<OrderCard card={card({ checks, status: "failed", failure: "Refused" })} now={Date.now()} />);
+  expect(screen.getByText("Margin")).toBeTruthy();
+  rerender(<OrderCard card={card({ checks, status: "cancelled" })} now={Date.now()} />);
+  expect(screen.queryByText("Margin")).toBeNull();
+  expect(screen.getByText(/nothing was sent/)).toBeTruthy();
 });

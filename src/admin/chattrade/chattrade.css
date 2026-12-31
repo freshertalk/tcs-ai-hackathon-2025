@@ -234,6 +234,17 @@
 .adm .ct-card.is-closed {
   background: var(--surface-2);
 }
+.adm .ct-card--gone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 8px 14px;
+}
+.adm .ct-card__was {
+  font-size: 13px;
+  color: var(--ink-2);
+}
 .adm .ct-card__head {
   display: flex;
   flex-wrap: wrap;

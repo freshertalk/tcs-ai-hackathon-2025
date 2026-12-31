@@ -143,8 +143,15 @@ export function TradePill({ status, onAsk }) {
   );
 }
 
+/** A line the server wrote with nothing in it to press. */
+const isNote = (m) => m.role === "server" && Boolean(m.text) && !m.error && !m.link && !m.eod && !(m.cards || []).length && !(m.links || []).length && !m.question && !m.decline && !m.offer;
+const atTime = (iso) => {
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+};
+
 /** One turn of the order desk, drawn in TradeAI's column. */
-export function DeskTurn({ m, last, now, busy, onAsk, onDone, onRemember, onPress = null }) {
+export function DeskTurn({ m, last, now, busy, onAsk, onDone, onRemember, onPress = null, follows = false }) {
   if (m.role === "owner") {
     return (
       <article className={`tai-msg tai-msg--me ${m.local ? "is-sending" : ""}`}>
@@ -155,6 +162,17 @@ export function DeskTurn({ m, last, now, busy, onAsk, onDone, onRemember, onPres
   }
   const server = m.role === "server";
   const anyOpen = (m.cards || []).some((c) => cardOpen(c, now));
+  // what follows a card (sent, filled, its stop placed) is one line each, with its time, not a new turn with a face and a name
+  if (follows && isNote(m)) {
+    return (
+      <article className="tai-msg tai-msg--ai tai-msg--desk is-server is-note">
+        <time className="tai-note-at" dateTime={m.at}>
+          {atTime(m.at)}
+        </time>
+        <p className="tai-desk-text">{m.text}</p>
+      </article>
+    );
+  }
   return (
     <article className={`tai-msg tai-msg--ai tai-msg--desk ${server ? "is-server" : ""}`}>
       <img className="tai-avatar" src={LOGO_SRC} alt="" width="30" height="30" />

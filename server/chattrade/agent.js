@@ -85,9 +85,15 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
           continue;
         }
         const name = call.name;
+        // a question or a "no" without words would be an empty bubble: the model is told, and says it again (1 Jan 2027)
+        const unsaid = { ask_user: "question", decline: "message" }[name];
+        if (unsaid && !String(call.input[unsaid] || "").trim()) {
+          answer(`"${unsaid}" is empty, so nothing was shown to the trader. Call ${name} again with the words.`, true);
+          continue;
+        }
         try {
           if (name === "ask_user") {
-            out.question = { about: call.input.about, text: call.input.question, options: (call.input.options || []).slice(0, 4), from: "model" };
+            out.question = { about: call.input.about, text: call.input.question, options: [...new Set((call.input.options || []).map((o) => String(o).trim()).filter(Boolean))].slice(0, 4), from: "model" };
             answer("The question is shown to the trader with the answers as buttons. Wait for their reply.");
             ends = true;
           } else if (name === "decline") {
@@ -106,7 +112,7 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
             } else answer("That screen is not available here.", true);
           } else if (name === "ask_analyst") {
             // 11 Dec 2026: a question of analysis goes to TradeAI's analyst, whose answer follows in the same chat
-            out.handoff = { to: "analyst", question: String(call.input.question || "").slice(0, 1500) };
+            out.handoff = { to: "analyst", question: (String(call.input.question || "").trim() || message).slice(0, 1500) };
             answer("Handed to the analyst: their answer follows in the same chat. Say nothing more.");
             ends = true;
           } else if (shape.tool.write) {
@@ -149,8 +155,8 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
     chat.transcript.length = mark; // the message never happened, as far as the model will know
     throw err;
   }
-  if (!out.text && !out.cards.length && !out.question && !out.decline && !out.handoff && !out.links.length) {
-    out.text = out.refusals.length ? `I could not prepare that: ${out.refusals[out.refusals.length - 1].text}` : out.rounds >= MAX_ROUNDS ? "I could not finish that in time. Nothing was prepared; please say it again, more simply." : "";
+  if (!String(out.text || "").trim() && !out.cards.length && !out.question && !(out.decline && out.decline.text) && !out.handoff && !out.links.length) {
+    out.text = out.refusals.length ? `I could not prepare that: ${out.refusals[out.refusals.length - 1].text}` : out.rounds >= MAX_ROUNDS ? "I could not finish that in time. Nothing was prepared; please say it again, more simply." : out.offer ? "" : "The model gave no answer. Nothing was prepared; please say it again.";
   }
   out.text = truth(out);
   out.ms = Date.now() - started;

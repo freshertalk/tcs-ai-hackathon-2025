@@ -2387,7 +2387,7 @@ export default function TradeAI() {
               <div className="tai-thread">
                 {thread.map(({ src, m, ti }, n) =>
                   src === "ct" ? (
-                    <DeskTurn key={`d-${m.id || n}`} m={m} last={n === lastDesk && n === thread.length - 1} now={tside.now} busy={busy} onAsk={(t) => send(t)} onDone={tside.reload} onPress={n === thread.length - 1 ? pressDesk : null} onRemember={(offer) => rememberOffer(offer, tside.reload)} />
+                    <DeskTurn key={`d-${m.id || n}`} m={m} follows={n > 0 && thread[n - 1].src === "ct" && thread[n - 1].m.role !== "owner"} last={n === lastDesk && n === thread.length - 1} now={tside.now} busy={busy} onAsk={(t) => send(t)} onDone={tside.reload} onPress={n === thread.length - 1 ? pressDesk : null} onRemember={(offer) => rememberOffer(offer, tside.reload)} />
                   ) : m.role === "user" ? (
                     <Question key={m.id || n} m={m} busy={busy} onEdit={(t) => send(t, ti)} />
                   ) : (

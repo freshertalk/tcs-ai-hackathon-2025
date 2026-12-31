@@ -199,10 +199,11 @@ export function OrderCard({ card: given, now, onDone }) {
       if (r && r.card && r.card.id === card.id) setAnswered(r.card);
       if (r && r.refused) snack(r.refused, { tone: "warn", title: what === "confirm" ? "Not sent" : "Not changed" });
       else if (r && r.replaced && what === "again") return;
-      else if (r && r.replaced) snack(what === "edit" ? "A new card replaces this one: check it and confirm." : "Things changed since the card was made, so nothing was sent. Check the new card.", { tone: "info" });
+      // what went as meant is on the card and in the chat; a message over the box only when something did not (1 Jan 2027)
+      else if (r && r.replaced && what !== "edit") snack("Things changed since the card was made, so nothing was sent. Check the new card.", { tone: "info" });
       else if (what === "confirm" && r && r.card) {
         const o = outcomeOf(r.card);
-        snack(`${card.simulated ? "SIMULATED: " : ""}${o.tone === "ok" && r.repeated ? "Already sent" : o.word} — ${card.title}${o.tone !== "ok" && r.card.failure ? `. ${r.card.failure}` : ""}`, { tone: o.tone });
+        if (o.tone !== "ok" || r.repeated) snack(`${card.simulated ? "SIMULATED: " : ""}${o.tone === "ok" && r.repeated ? "Already sent" : o.word} — ${card.title}${o.tone !== "ok" && r.card.failure ? `. ${r.card.failure}` : ""}`, { tone: o.tone });
       }
       if (what === "edit" && r && r.replaced) setEditing(false);
     } catch (e) {
@@ -214,6 +215,18 @@ export function OrderCard({ card: given, now, onDone }) {
     }
   };
   const status = card.status === "waiting" && !open ? "expired" : card.status;
+  // 1 Jan 2027: a card that will never be sent is one line; one that was sent keeps what happened, not what was checked before the press
+  if (["edited", "replaced", "cancelled", "withdrawn", "stale"].includes(status) || (status === "expired" && !remakable(card, now)))
+    return (
+      <article className={`ct-card ct-card--gone ${live ? "is-live" : "is-sim"} is-closed`} aria-label={`${card.simulated ? "Simulated" : "Live"} order card: ${card.title}`}>
+        <span className="ct-card__was">{card.title}</span>
+        <span className={`ct-final is-${status}`} role="status">
+          {FINAL[status]}
+          {card.failure ? ` — ${card.failure}` : ""}
+        </span>
+      </article>
+    );
+  const before = !["sent", "partly", "done"].includes(status);
   return (
     <article className={`ct-card ${live ? "is-live" : "is-sim"} ${card.short ? "is-short" : ""} ${open ? "is-open" : "is-closed"}`} aria-label={`${card.simulated ? "Simulated" : "Live"} order card: ${card.title}`}>
       <header className="ct-card__head">
@@ -236,7 +249,7 @@ export function OrderCard({ card: given, now, onDone }) {
           <LegRow key={`${l.n}-${l.action}`} leg={l} simulated={card.simulated} />
         ))}
       </ul>
-      {card.flags && card.flags.length > 0 && (
+      {before && card.flags && card.flags.length > 0 && (
         <ul className="ct-flags">
           {card.flags.map((f, i) => (
             <li key={i} className={`is-${f.level}`}>
@@ -245,7 +258,7 @@ export function OrderCard({ card: given, now, onDone }) {
           ))}
         </ul>
       )}
-      {card.margin ? (
+      {before && card.margin ? (
         <p className="ct-margin ct-money">
           Margin {rs(card.margin.needed)}
           {card.margin.available !== null && card.margin.available !== undefined ? ` of ${rs(card.margin.available)} available` : ""}
@@ -253,7 +266,7 @@ export function OrderCard({ card: given, now, onDone }) {
           <small> · {card.margin.source}</small>
         </p>
       ) : null}
-      {card.checks && card.checks.length > 0 && (
+      {before && card.checks && card.checks.length > 0 && (
         <ul className="ct-checks" aria-label="Checks">
           {card.checks
             .filter((c) => !c.ok || passed.length === 1)
@@ -269,7 +282,7 @@ export function OrderCard({ card: given, now, onDone }) {
           ) : null}
         </ul>
       )}
-      {["defaults", "inferred", "notes", "advice"].some((k) => Array.isArray(card[k]) && card[k].length > 0) && (
+      {before && ["defaults", "inferred", "notes", "advice"].some((k) => Array.isArray(card[k]) && card[k].length > 0) && (
         <ul className="ct-notes">
           {(card.defaults || []).map((d, i) => (
             <li key={`d${i}`}>Not said, so your default was used: {d}</li>

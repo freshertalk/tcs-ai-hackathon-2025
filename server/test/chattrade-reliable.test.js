@@ -385,3 +385,17 @@ withBoot("the model says that an order is placed when none is: the server says w
   assert.equal(await told("Order 1 was cancelled at 10:01.", read), "Order 1 was cancelled at 10:01.", "what was read may be told");
   assert.equal(s.placed().length, 0);
 });
+
+withBoot("a model that answers with nothing never leaves an empty bubble: it is asked again, or the server says so", async (s) => {
+  const ask = (question, options = []) => ({ calls: [{ name: "ask_user", input: { about: "symbol", question, options } }] });
+  let r = (await s.say("buy 10", ask("", ["SBIN"]), ask("Which stock?", ["SBIN", "", "SBIN", "INFY"]))).json.reply;
+  assert.equal(r.question.text, "Which stock?");
+  assert.deepEqual(r.question.options, ["SBIN", "INFY"]);
+  assert.match(JSON.stringify(s.script.seen[1].transcript), /is empty, so nothing was shown/);
+  r = (await s.say("hello", { text: "" })).json.reply;
+  assert.match(r.text, /gave no answer\. Nothing was prepared/);
+  r = (await s.say("hello", { calls: [{ name: "decline", input: { reason: "other", message: " " } }] }, { text: "Not here." })).json.reply;
+  assert.equal(r.decline, null);
+  assert.equal(r.text, "Not here.");
+  assert.equal(s.placed().length, 0);
+});

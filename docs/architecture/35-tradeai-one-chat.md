@@ -128,3 +128,9 @@ connection).
 - **A promise of profit** ("guaranteed", "sure shot", "risk-free") is taken out of an answer, and that is said.
 - **Plain questions with a trading verb** ("best stock to buy now", "is SBIN a buy", "buy or sell NIFTY") go straight to the analyst.
   They took one model's wait more, through the order desk. All commands of the evaluation still go to the order desk (a test holds it).
+- **The order desk's model answering badly** was tried the same way (over 1,600 messages: empty words, unknown tools, wrong fields,
+  fourteen calls at once). Nothing was ever placed without the press. An empty answer left an empty bubble: now a question or a "no"
+  without words goes back to the model, and an empty end says that nothing was prepared.
+- **After the press** the card shows its result at once, from the press's own answer. A sent card keeps the order and what became of it, not
+  the checks from before; a cancelled, edited or run-out card is one line; "sent", "filled", "stop placed" are a line each with the time.
+  Messages over the box come only when something did not go as meant.

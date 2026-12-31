@@ -1382,6 +1382,16 @@
 .adm .tai-app .tai-msg--desk.is-server .tai-desk-text.is-bad {
   color: var(--ink);
 }
+/* what follows a card: a line each, its time where the face would be */
+.tai-app .tai-msg--desk.is-note {
+  margin-top: -4px;
+  align-items: baseline;
+}
+.tai-app .tai-note-at {
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
 .tai-app .tai-desk-tag {
   display: block;
   margin-top: 2px;
