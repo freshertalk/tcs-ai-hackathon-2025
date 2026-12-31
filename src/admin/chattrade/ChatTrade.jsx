@@ -813,14 +813,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
         <span className={`ct-mode ${live ? "is-live" : "is-sim"}`} data-tip={live ? "The Trading switch is ON: a confirmed card goes to Zerodha" : "The Trading switch is OFF: cards go to the paper book"}>
           {st ? (live ? "LIVE · Zerodha" : "SIMULATED · paper") : "…"}
         </span>
-        {model ? (
-          <span className={`ct-chip ct-model ${down ? "is-bad" : "is-ok"}`}>{!model.ready ? "Model not set up" : model.down ? "Model failing" : `${model.providerName || model.provider} · ${model.model}`}</span>
-        ) : null}
-        {clock ? (
-          <span className="ct-chip">
-            {clock.nowClock} · {PHASE[clock.phase] || clock.phase}
-          </span>
-        ) : null}
+        {clock ? <span className="ct-chip">{PHASE[clock.phase] || clock.phase}</span> : null}
         {st && st.locked ? <span className="ct-chip is-bad">Locked by the kill switch</span> : null}
         <span className="ct-grow" />
         <button type="button" className={`adm-btn adm-btn--sm adm-btn--ghost ${panel === "chats" ? "is-on" : ""}`} aria-pressed={panel === "chats"} onClick={() => setPanel(panel === "chats" ? null : "chats")}>
@@ -898,20 +891,26 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
           <div className="ct-thread">
             {!msgs.length ? (
               <div className="ct-hello">
-                <h2>Chat Trade</h2>
                 <p>
-                  Type an NSE intraday order in your own words — English, Hindi or Hinglish. TradeAI answers with a card; nothing is sent until you press <b>Confirm</b> on it.
+                  Type an NSE intraday order in your own words: English, Hindi or Hinglish. Nothing is sent until you press <b>Confirm</b> on its card.
                 </p>
                 <ul className="ct-hello__eg">
-                  {["buy 10 SBI at market", "short 20 infy at 1510 with stop 1530", "square off everything", "TCS ke 5 share 3400 pe lo", "what are my positions?"].map((t) => (
+                  {["buy 10 SBI at market", "short 20 infy at 1510 with stop 1530", "TCS ke 5 share 3400 pe lo"].map((t) => (
                     <li key={t}>
                       <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setText(t)}>
                         {t}
                       </button>
                     </li>
                   ))}
+                  {PRESSES.map((p) => (
+                    <li key={p.action}>
+                      <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => send(p.long, p.action)}>
+                        {p.long}…
+                      </button>
+                    </li>
+                  ))}
                 </ul>
-                <p className="ct-dim">Only NSE cash stocks, intraday (MIS). No delivery, F&amp;O, BSE or after-market orders.{live ? "" : " The Trading switch is OFF: every card is SIMULATED in the paper book."}</p>
+                {live ? null : <p className="ct-dim">The Trading switch is OFF: every card is SIMULATED in the paper book.</p>}
               </div>
             ) : (
               msgs.map((m, i) => <Message key={m.id || i} m={m} last={i === lastAi && lastAi > lastOwner} now={now} onAsk={send} onRemember={remember} onDone={reloadAll} onAnalyst={onAnalyst} onPress={i === msgs.length - 1 && !busy ? (p) => send(p.long, p.action) : null} />)
@@ -944,7 +943,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
               send(text);
             }
           }}
-          placeholder={live ? "Type an order — it goes to Zerodha only after your press on its card" : "Type an order — SIMULATED: the Trading switch is OFF"}
+          placeholder={live ? "Type an order" : "Type an order (SIMULATED)"}
           aria-label="Your instruction"
           disabled={busy}
         />
@@ -953,7 +952,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
         </button>
       </form>
       <p className="ct-foot ct-dim">
-        NSE · intraday (MIS) only · {live ? "LIVE: confirmed cards go to Zerodha" : "SIMULATED"} · TradeAI can misread: read the card before you press.
+        NSE intraday (MIS) only. TradeAI can misread: read the card before you press.
       </p>
     </div>
   );

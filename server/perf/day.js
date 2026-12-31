@@ -17,7 +17,7 @@ const { request, Feed } = require("./harness");
 const { SUPERADMIN_EMAIL } = require("../config");
 
 const IST = 19800000;
-const DAY = "2026-12-07"; // a Monday, an ordinary session
+const DAY = process.env.SIM_DAY || "2026-12-07"; // a Monday, an ordinary session; SIM_DAY=2027-01-01 plays the same day on another date
 const at = (hm) => Date.parse(`${DAY}T${hm}:00+05:30`);
 const OPEN = at("09:15");
 const r2 = (x) => Math.round(x * 100) / 100;
