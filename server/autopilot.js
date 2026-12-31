@@ -92,7 +92,7 @@ class Autopilot {
     this._prepAt = 0;
     this._calibAt = 0;
     this._lastTick = null;
-    this._gradeTries = new Map(); // symbol|date -> reads that failed
+    this._gradeTries = new Map(); // symbol|date, or a proposal's id -> reads that failed
     this._lastError = "";
     this._cal = null;
     this._learn = null;
@@ -512,14 +512,21 @@ class Autopilot {
     const open = [...this._recs().values()].filter((r) => r.status !== "blocked" && !r.outcome);
     let n = 0;
     for (const r of open) {
+      const past = r.date < today;
+      // 1 Jan 2027: a past day without bars (a stock renamed since) was asked for every 30 seconds, for ever
+      if (past && (this._gradeTries.get(r.id) || 0) >= 3) continue;
       let bars = [];
       try {
         bars = await this.market.minuteBarsBetween(r.symbol, Date.parse(r.createdAt), Math.min(now, squareOffAt(dayStart(r.date) + 6 * 3600000)));
       } catch (_) {
+        if (past) this._gradeTries.set(r.id, (this._gradeTries.get(r.id) || 0) + 1);
         continue;
       }
-      const res = REC.follow(r, bars, { over: r.date < today || minuteOf(now) >= sessionFor(today).squareOffMin });
-      if (!res) continue;
+      const res = REC.follow(r, bars, { over: past || minuteOf(now) >= sessionFor(today).squareOffMin });
+      if (!res) {
+        if (past) this._gradeTries.set(r.id, (this._gradeTries.get(r.id) || 0) + 1);
+        continue;
+      }
       this._save({ ...r, outcome: { ...res, at: new Date(now).toISOString() } });
       n += 1;
     }

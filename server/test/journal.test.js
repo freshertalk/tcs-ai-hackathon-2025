@@ -562,3 +562,25 @@ test("history back to FY 2017-18 (6 Dec 2026): a Console tradebook of that year 
   const q = j.chargeQueue(1000);
   assert.deepEqual(q.map((x) => x.day), ["2026-11-16", "2026-11-16"]);
 });
+
+test("1 Jan 2027: a new fill works out its own stock only, and the journal is the same as one worked out afresh", () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+  const t0 = Date.parse("2026-11-02T09:20:00+05:30");
+  const docs = () => ({ d: {}, read(n, f) { return this.d[n] === undefined ? f : this.d[n]; }, write(n, v) { this.d[n] = v; } }); // prettier-ignore
+  const live = new TradeJournal(docs());
+  const all = [];
+  for (let i = 0; i < 260; i++) {
+    const day = Math.floor(i / 12);
+    const one = { id: `t${i}`, orderId: `o${i}`, symbol: pick(["SBIN", "INFY", "TCS", "ITC"]), exchange: rnd() < 0.85 ? "NSE" : "BSE", side: rnd() < 0.5 ? "BUY" : "SELL", qty: pick([5, 10, 10, 15]), price: 100 + Math.floor(rnd() * 50), at: t0 + day * 86400000 + (i % 12) * 600000, product: pick(["MIS", "CNC", ""]), source: "console" };
+    all.push(one);
+    live.add([one], "kite");
+    if (i % 5) continue;
+    const fresh = new TradeJournal(docs());
+    fresh.add(all, "kite");
+    assert.deepEqual(live.trips({}), fresh.trips({}), `after ${i + 1} fills`);
+    assert.deepEqual(live.unmatched(), fresh.unmatched());
+  }
+  assert.ok(live.trips({}).length > 40 && live.unmatched().length > 0);
+});
