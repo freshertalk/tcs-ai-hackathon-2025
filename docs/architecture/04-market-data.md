@@ -38,6 +38,7 @@ Line counts from `wc -l`. "Importers" are from a search of `server/` for `requir
 | `tape.js` | 246 | Reading of today's 1-minute bars | `tapeRead`, `rsi`, `fold`, `bollinger`, `vwapBands`, `candleOf` | `desk-readers.js:20`, `trading/exitlevels.js:31`, `trading/levellearn.js:28` |
 | `tapeflow.js` | 411 | Recorded per-minute tape format and flow-weight fitting | `emptyDay`, `putSnapshot`, `packDay`, `featuresAt`, `Sums`, `fitSums`, `tiltsOf` … | `recorder.js:24` |
 | `tapestudy.js` | 170 | Each stock's usual spread and the pre-open auction's lean, from the recorded tape (docs 61) | `addDay`, `spreadBook`, `preVerdict`, `report`, `lessons` | `recorder.js:27` |
+| `resultsbook.js` | 115 | Every results day seen, and that session against the stock's usual day (docs 61) | `note`, `sessionAt`, `measure` | `filings.js:19` |
 | `pulse.js` | 307 | 15–30 minute "Live Pulse" lean and plans | `buildPulse`, `atr5`, `W` | `service.js:35`, test only otherwise |
 | `indices.js` | 797 | NIFTY/SENSEX monthly and yearly history, projections, walk-forward score | `analyze`, `compare`, `walkForward`, `projectMonth`, `projectYear` … | `index-history.js:23` |
 | `seasonality.js` | 65 | Per-stock month and weekday seasonality | `seasonality` | `routes.js:241` (lazy) |

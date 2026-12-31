@@ -113,8 +113,11 @@ function filedEvents(meetings, { typed = [] } = {}) {
     });
 }
 
-/** A custom event turned into a calendar event with its advice. */
-function fromCustom(c, today) {
+/**
+ * A custom event turned into a calendar event with its advice.
+ * @param measured what a results session has been like on this desk (market/resultsbook.js measure), said beside the advice once measured
+ */
+function fromCustom(c, today, measured = null) {
   const stock = c.symbols.length > 0;
   const away = daysBetween(today, c.date);
   const at = c.time ? ` at ${c.time} IST` : "";
@@ -132,6 +135,7 @@ function fromCustom(c, today) {
     // typed yourself keeps new trades out
     avoidNew = away === 0 && !c.filed;
     if (c.out && away === 0) advice = `The results came out at ${c.out} IST. Let the first reaction settle, trade smaller, and use the reaction's high and low as the levels.`;
+    if (measured && measured.word === "measured" && away >= 0 && away <= 1) advice += ` Measured here: ${measured.text}.`;
   } else if (c.kind === "board") {
     sizeFactor = away === 0 ? 0.75 : 1;
     advice = `Board meeting${away === 0 ? " today" : ` on ${c.date}`}: its outcome can move the stock at any minute. Trade a little smaller (about ×0.75) and keep the stop in.`;

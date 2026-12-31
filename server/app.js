@@ -2986,6 +2986,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const outsideFetch = (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
   filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
   autopilot.filed = () => filings.meetings(); // 30 Dec 2026: a stock's results day is known without typing it (market/events.js)
+  // 31 Dec 2026: every results day seen is kept, and each evening the session that traded on it is set against the stock's usual day
+  filings.daysOf = (symbol) => (robot.universe().includes(symbol) ? longHistory.days(symbol) : null);
+  autopilot.resultsSaid = () => filings.resultsRecord();
   openForecast.dividendOn = (symbol, date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
   if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();
   const deskNews =
@@ -4310,7 +4313,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         opening: () => openForecast.board().learning,
         setups: () => (factory ? factory.view() : null),
         setupLean: () => setup.record(),
-        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, tape: () => recorder.study() }),
+        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, tape: () => recorder.study(), results: () => filings.resultsRecord() }),
         deepHistory: () => deepHistory.status(),
         longHistory: () => longHistory.status(),
         jobs: () => supervisor.status(),

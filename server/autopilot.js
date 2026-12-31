@@ -163,8 +163,9 @@ class Autopilot {
   async events({ days = 30, symbols = [] } = {}) {
     const today = istDate(this.now());
     const auto = autoEvents({ today, days, expiries: await this._expiries(today, symbols) });
-    const mine = this.customEvents().filter((c) => c.date >= today).map((c) => fromCustom(c, today));
-    const filed = this.filedEvents().filter((c) => c.date >= today && (!symbols.length || symbols.includes(c.symbols[0]))).map((c) => fromCustom(c, today));
+    const said = typeof this.resultsSaid === "function" ? this.resultsSaid() : null; // what a results session has been like here, once measured
+    const mine = this.customEvents().filter((c) => c.date >= today).map((c) => fromCustom(c, today, said));
+    const filed = this.filedEvents().filter((c) => c.date >= today && (!symbols.length || symbols.includes(c.symbols[0]))).map((c) => fromCustom(c, today, said));
     return [...auto, ...mine, ...filed];
   }
 

@@ -15,9 +15,12 @@
 // The feeds are fixed addresses on nsearchives.nseindia.com; nothing typed by a person is ever fetched here.
 
 const { plain, UA } = require("./social/feeds");
+const RB = require("./market/resultsbook"); // 31 Dec 2026: every results day seen is kept, and measured against the stock's usual day
 
 const NAME = "market/filings.json";
 const NAMES = "market/filings-names.json";
+const RESULTS = "market/results-ledger.json"; // { v, days: { SYM: { date: minute } }, measured, measuredOn }: never pushed out by newer filings
+const MEASURE_FROM = 18 * 60; // the results days are measured once an evening, from 6 PM India time
 const NAMES_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv";
 const NAMES_EVERY_MS = 20 * 3600000;
 const BASE = "https://nsearchives.nseindia.com/content";
@@ -214,6 +217,41 @@ class Filings {
     this._busy = null;
     this._timer = null;
     this._rev = 0;
+    this._ledger = null;
+    this.daysOf = null; // (symbol) => the stock's whole daily sessions, or null: set by the server for the stocks it keeps bars of
+  }
+
+  /** Every results day seen so far (market/resultsbook.js). The first time, it starts from the filings still kept. */
+  resultsLedger() {
+    if (!this._ledger) {
+      const kept = this.docs ? this.docs.read(RESULTS, null) : null;
+      this._ledger = kept && kept.v === RB.VERSION && kept.days ? kept : RB.empty();
+      if (!kept && RB.note(this._ledger, this._load().items, this.now()) && this.docs) this.docs.write(RESULTS, this._ledger);
+    }
+    return this._ledger;
+  }
+
+  /** What a results session has been like here, as last measured: resultsbook.measure's answer (never worked out on this call). */
+  resultsRecord() {
+    return this.resultsLedger().measured || RB.measure(RB.empty(), () => null);
+  }
+
+  /** New filings into the ledger; and once an evening, with the day's bars in, the measurement. */
+  _results(items, now) {
+    const led = this.resultsLedger();
+    let changed = RB.note(led, items, now) > 0;
+    const t = new Date(now + IST);
+    const today = t.toISOString().slice(0, 10);
+    if (typeof this.daysOf === "function" && t.getUTCHours() * 60 + t.getUTCMinutes() >= MEASURE_FROM && led.measuredOn !== today) {
+      try {
+        led.measured = RB.measure(led, this.daysOf);
+        led.measuredOn = today;
+        changed = true;
+      } catch (err) {
+        this.log.error(`[filings] the results days could not be measured: ${err.message}`);
+      }
+    }
+    if (changed && this.docs) this.docs.write(RESULTS, led);
   }
 
   _load() {
@@ -329,6 +367,7 @@ class Filings {
     rec.items = rec.items.filter((i) => i.at >= cut || ahead(i)).sort((a, b) => b.at - a.at).filter((i, k) => k < KEEP_ITEMS || ahead(i));
     rec.polledAt = now;
     this._save();
+    this._results(rec.items.filter((i) => i.seenAt === now), now);
     if (added) this.log.log(`[filings] ${added} new exchange filing${added === 1 ? "" : "s"}`);
     return { added, errors };
   }

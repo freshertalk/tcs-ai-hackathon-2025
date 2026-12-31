@@ -1,4 +1,4 @@
-# 61. What the tape adds (31 December 2026)
+# 61. What the tape and the filings add (31 December 2026)
 
 The recorder reads every stock once a minute. Since 30 December it also keeps the five best bids and offers in short (the spread,
 the lean of the best price and of the best five, the quantity-weighted middle) and the pre-open auction (9:01 to 9:08). Nothing
@@ -55,10 +55,29 @@ nothing. Until then the lesson reads "being measured (k of 20 sessions)". After 
 told nothing. It is reported (the recorder's lessons, the skills file, the desk's report under `advice.tape`) and **not used in
 any call**: a lean that carries on by less than a round trip costs is still not a trade.
 
+## 4. Results days are kept, and measured
+
+The exchange's filings are kept ten days (`server/filings.js`). The desk could say "results today" and never learn what such a
+day is like. `server/market/resultsbook.js` keeps every results day the "Financial results" feed has shown: the stock, the day and
+the minute of the first filing, for five years (`market/results-ledger.json`). It starts from the filings still kept.
+
+Once an evening, from 6 PM, the session that first traded on each results day (that day when filed by 3:15 PM, else the next
+session) is set against the same stock's twenty sessions before it, for the stocks the desk keeps daily bars of:
+
+- how wide the day was against the usual day,
+- how far it opened from the last close against the usual open,
+- how often the day went on the way it opened.
+
+Nothing is said before thirty such sessions. After that the calendar's advice for a stock with results today or tomorrow ends
+with the measured sentence ("Measured here: on 41 results sessions here the day was 1.8 times as wide as the stock's usual …"),
+and the desk's report carries the figures under `advice.results`. It sizes the day and makes no call: the open's own price is
+not one an order can count on (docs 60).
+
 ## What to expect
 
 - The spread: two sessions carry it on 31 December, so costs change from the evening of 1 January 2027.
 - The auction: one session so far. A verdict needs about four weeks.
 - The three new readings: they count for nothing until enough sessions carry them.
+- Results days: the ledger starts with the last ten days' filings. The January results season should bring thirty sessions.
 
-Tests: `server/test/tapestudy.test.js`, `server/test/recorder.test.js`.
+Tests: `server/test/tapestudy.test.js`, `server/test/recorder.test.js`, `server/test/resultsbook.test.js`.
