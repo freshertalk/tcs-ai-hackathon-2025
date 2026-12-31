@@ -113,6 +113,7 @@ export function PlaybookPane({ symbol, pb, onChanged }) {
               ))}
             </ul>
           )}
+          {d.regime && d.regime.said && <span className="apx-dim">{d.regime.said}</span>}
         </div>
         <div className="apx-card">
           <small>The lean, and how reliable it has been</small>

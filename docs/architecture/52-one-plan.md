@@ -57,3 +57,9 @@ be read beside theirs.
   the new count until it has a session of its own ("counted afresh by their own plan; by the earlier thirty-minute count they lost …"). No side acts on them.
 - A call is followed only on a tick no older than three minutes, and one with no fresh price for ten minutes is dropped: what the price met first is not known.
 - A stock still opens no second call on a side while its first is open, so a day now holds fewer calls, each one a whole trade.
+
+## A proven set-up makes its own plan (31 December 2026)
+The trade card took a set-up only on the live call's side, so with no call there was no card, although a set-up is measured alone. A set-up that is **proven** on this server now makes the card by itself while the live call takes no side (`server/tradecore.js`, `alone`). An unproven one still waits for the call, and a call on the other side still stands against it. On this day no set-up is proven, so nothing changes until one is.
+
+## Zerodha's intraday list
+A stock that is not on Zerodha's public list for MIS today is not suggested by the scanner, the trade card, Stocks of the Day or Ten at 8 AM, and the order ticket warns (`chattrade/master.js` `barred`). The list is read once a day from 8:30 AM. One that is missing, more than three days old, or holds fewer than 80% of the NIFTY 100 bars nothing.

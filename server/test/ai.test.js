@@ -1470,10 +1470,10 @@ test("the option recorder over HTTP: status and history for admins, a bad symbol
   assert.equal(st.status, 200, st.text);
   assert.ok(["recording", "standing-by", "needs-zerodha"].includes(st.json.state));
   assert.equal(st.json.stored.sessions, 0);
-  const h = await s.request("GET", "/api/admin/market/options-history/NIFTY", { cookie: s.admin });
+  const h = await s.request("GET", "/api/admin/option-recorder?symbol=NIFTY", { cookie: s.admin });
   assert.equal(h.status, 200, h.text);
   assert.equal(h.json.ivPercentile, null);
-  assert.equal((await s.request("GET", "/api/admin/market/options-history/%3Cx%3E", { cookie: s.admin })).status, 400);
+  assert.equal((await s.request("GET", "/api/admin/option-recorder?symbol=%3Cx%3E", { cookie: s.admin })).status, 400);
   const sys = (await s.request("GET", "/api/admin/automation", { cookie: s.admin })).json;
   assert.ok(JSON.stringify(sys).includes("Option recorder"), "listed among the automatic systems");
 });

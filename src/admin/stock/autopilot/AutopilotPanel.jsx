@@ -180,6 +180,7 @@ const PROOF = { proven: ["is-up", "Proven to pay"], losing: ["is-down", "Loses m
 function Verdict({ L }) {
   const o = L.overall;
   const p = L.practice && L.practice.trades ? L.practice : null;
+  const near = L.near && L.near.trades ? L.near : null;
   if (!o || !o.proof) return null;
   const [cls, word] = PROOF[o.proof];
   return (
@@ -190,6 +191,17 @@ function Verdict({ L }) {
           {" "}
           {inr(p.amount, 0)} of play money would have {p.rs >= 0 ? "made" : "lost"} <b className={p.rs >= 0 ? "is-up" : "is-down"}>{inr(Math.abs(p.rs), 0)}</b> ({p.pct > 0 ? "+" : ""}
           {p.pct}%) in {p.trades} trades; worst day {p.worstDayPct}%.
+        </>
+      )}
+      {near && (
+        <>
+          {" "}
+          On the ideas nearest to an edge alone, where the practice money goes now:{" "}
+          <b className={near.rs >= 0 ? "is-up" : "is-down"}>
+            {near.pct > 0 ? "+" : ""}
+            {near.pct}%
+          </b>{" "}
+          in {near.trades} trades ({near.all.proof === "proven" ? "proven" : near.all.proof === "losing" ? "loses money" : "not proven yet"}).
         </>
       )}
     </p>

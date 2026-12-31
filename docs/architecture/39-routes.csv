@@ -420,7 +420,7 @@ method,path,guards,inline,file
 "GET","/api/admin/recorder","requireAdmin","","app.js:2204"
 "POST","/api/admin/recorder/learn","requireSuper+limiter","","app.js:2205"
 "GET","/api/admin/option-recorder","requireAdmin","","app.js:2215"
-"GET","/api/admin/market/options-history/:symbol","requireAdmin+limiter","","app.js:2216"
+"GET","/api/admin/reads","requireAdmin+limiter","","app.js:2216"
 "GET","/api/admin/vault","requireSuper+limiter","","app.js:2251"
 "GET","/api/admin/vault/status","requireSuper+limiter","","app.js:2252"
 "PUT","/api/admin/vault/settings","requireOwner+limiter","","app.js:2253"

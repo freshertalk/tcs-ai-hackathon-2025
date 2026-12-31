@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../../api";
 import { Alert } from "../../ui";
+import { liveRow, useLivePrices } from "../../live/prices";
 import { compact, isNum, num, when } from "./format";
 
 const NEW = {
@@ -83,6 +84,8 @@ export default function CustomScan({ onOpen }) {
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState([]);
   const [name, setName] = useState("");
+  // the matches keep the scan's own figures; their price and today's change move with the live feed (the first eighty of them)
+  const { prices } = useLivePrices(res && res.rows ? res.rows.slice(0, 80).map((r) => r.symbol) : []);
   useEffect(() => {
     api("/api/admin/market/scans").then((d) => setSaved(d.scans || [])).catch(() => {});
   }, []);
@@ -193,7 +196,7 @@ export default function CustomScan({ onOpen }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {res.rows.map((r) => (
+                  {res.rows.map((r) => liveRow(r, prices)).map((r) => (
                     <tr key={r.symbol}>
                       <th scope="row">
                         <button type="button" className="bt__pick" onClick={() => onOpen && onOpen(r.symbol)}>

@@ -24,3 +24,11 @@ The autopilot's own rules on 100 stocks and 40 sessions (28 October to 24 Decemb
 
 ## What this does not do
 It finds no edge. A break of yesterday's level or of the opening range, as the autopilot reads it, says nothing about what follows. Until a set-up earns its proof the autopilot is a watchman and a notebook, not a reason to enter.
+
+## Practice money goes where the record is best (31 December 2026, evening)
+The autopilot's own breaks lose, so practising them teaches nothing new. While the capital is 0 the practice amount is put only on the ideas nearest to an edge (`pilotrecord.js` `nearIdeas`): every set-up whose replay on the bench is above zero after costs over 40 trades or more, and the side of Stocks of the Day whose own calls are. None is named in the code; the evening's record picks them. On this day they were "gap and go" (+0.24R over 111, and −0.08R over its latest 29) and the shorts of Stocks of the Day (+0.23R over 108 calls in 17 sessions, t 2.05). Neither is proven, and both may be chance.
+
+An idea is taken once a stock and side a day, at the price now, within three minutes of a day-pick call or on the bar the set-up fired, never after 2:45 PM. Its targets are the ones it was measured with, so the gate's 1.5× floor is 1× here. The autopilot's other triggers are followed and graded as before, without practice money. The live report carries it as `advice.autopilot.near`. Real capital is not touched: with a capital set nothing here runs.
+
+## The kind of day
+Choosing set-ups by the kind of day has been on the bench since 4 December ("Regime ensemble v1", walk-forward): −0.10R over 689 trades in 184 sessions, no better than random entries on the same stocks. So the kind of day chooses no trade, and the playbook now says so beside it, from the bench's figure of the evening. It still cuts the size on a volatile day.

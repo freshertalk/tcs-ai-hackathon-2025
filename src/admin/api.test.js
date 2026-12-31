@@ -1,4 +1,4 @@
-import { api, apiTuning, peek } from "./api";
+import { api, apiTuning, peek, readTogether } from "./api";
 
 /** A stand-in for fetch(): one canned answer. */
 function answer({ status = 200, type = "application/json", body = "{}" } = {}) {
@@ -137,4 +137,44 @@ test("a dropped connection is said in plain words, and a change that may have go
   await expect(api("/api/admin/market/status")).rejects.toMatchObject({ code: "no_connection", message: expect.stringMatching(/No connection to the site/) });
   await expect(api("/api/admin/trading/orders", { method: "POST", body: {} })).rejects.toMatchObject({ message: expect.stringMatching(/may have gone through/) });
   expect(global.fetch).toHaveBeenCalledTimes(2); // neither is sent twice
+});
+
+describe("31 Dec 2026: fewer questions for one screen", () => {
+  const J = (body) => ({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => body });
+  test("two parts asking the same thing at once share one request; a change ends the sharing", async () => {
+    let n = 0;
+    global.fetch = jest.fn(async () => J({ n: (n += 1) }));
+    const [a, b] = await Promise.all([api("/api/admin/market/same"), api("/api/admin/market/same")]);
+    expect([a.n, b.n, n]).toEqual([1, 1, 1]);
+    const before = api("/api/admin/market/same");
+    const write = api("/api/admin/market/watchlist", { method: "PUT", body: {} });
+    const after = api("/api/admin/market/same");
+    expect((await before).n).not.toBe((await after).n);
+    await write;
+  });
+  test("the reads named together are answered from one request; the ones that were not ready are asked for alone", async () => {
+    const asked = [];
+    global.fetch = jest.fn(async (u) => {
+      asked.push(u);
+      return J(u.startsWith("/api/admin/reads?") ? { reads: { "/api/admin/market/verdict/AB": { from: "together" } } } : { from: "alone" });
+    });
+    readTogether(["/api/admin/market/verdict/AB", "/api/admin/market/core/AB"]);
+    const [v, c] = await Promise.all([api("/api/admin/market/verdict/AB"), api("/api/admin/market/core/AB")]);
+    expect([v.from, c.from]).toEqual(["together", "alone"]);
+    expect(asked).toEqual(["/api/admin/reads?p=%2Fapi%2Fadmin%2Fmarket%2Fverdict%2FAB&p=%2Fapi%2Fadmin%2Fmarket%2Fcore%2FAB", "/api/admin/market/core/AB"]);
+    expect(peek("/api/admin/market/verdict/AB").from).toBe("together");
+    expect((await api("/api/admin/market/verdict/AB")).from).toBe("together"); // the page being drawn asks twice in a moment
+    const real = Date.now;
+    Date.now = () => real() + 900;
+    try {
+      expect((await api("/api/admin/market/verdict/AB")).from).toBe("alone"); // the next read is a fresh one
+    } finally {
+      Date.now = real;
+    }
+  });
+  test("when the one request fails, every read goes alone as before", async () => {
+    global.fetch = jest.fn(async (u) => (u.startsWith("/api/admin/reads?") ? Promise.reject(new TypeError("Failed to fetch")) : J({ ok: 1 })));
+    readTogether(["/api/admin/market/verdict/CD"]);
+    expect(await api("/api/admin/market/verdict/CD")).toEqual({ ok: 1 });
+  });
 });

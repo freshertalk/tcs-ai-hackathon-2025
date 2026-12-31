@@ -559,3 +559,37 @@ test("30 Dec 2026: a stock on NSE's surveillance list is no day trade, and the c
   assert.equal(c.ticket, null);
   fs.rmSync(s.dir, { recursive: true, force: true });
 });
+
+test("31 Dec 2026: a proven set-up makes the plan alone while the live call takes no side; an unproven one still waits", async () => {
+  const orb = { id: "orb", name: SU.NAMES.orb, side: "long", entry: 500.2, stop: 497.2, target: 509.2 };
+  const core = (proof) => () => Object.assign([{ id: "orb", name: SU.NAMES.orb, what: "", why: "", proof, avgR: 0.2 }], { dropped: [], level: null });
+  const s = stand({ state: "wait", setups: [orb] });
+  s.core.core = core("proven");
+  const c = await s.core.card("SBIN", { trading: s.trading });
+  assert.deepEqual([c.alone, c.side, c.plan && c.plan.entry, c.plan && c.plan.stop, c.action], [true, "long", 500.2, 497.2, "enter"]);
+  assert.notEqual(c.grade, "none");
+  assert.equal(c.state, "wait", "the live call itself is still said as it is");
+
+  const u = stand({ state: "wait", setups: [orb] });
+  u.core.core = core("not proven");
+  const w = await u.core.card("SBIN", { trading: u.trading });
+  assert.deepEqual([w.grade, w.plan, Boolean(w.alone)], ["none", null, false]);
+
+  // the live call on the other side stands against it: no plan is made from the set-up
+  const o = stand({ state: "short", setups: [orb] });
+  o.core.core = core("proven");
+  const x = await o.core.card("SBIN", { trading: o.trading });
+  assert.equal(Boolean(x.alone), false);
+  assert.ok(!x.plan || x.plan.side === "short");
+  for (const y of [s, u, o]) fs.rmSync(y.dir, { recursive: true, force: true });
+});
+
+test("31 Dec 2026: a stock off Zerodha's intraday list is no day trade either", async () => {
+  const orb = { id: "orb", name: SU.NAMES.orb, side: "long", entry: 500.2, stop: 497.2, target: 504.7 };
+  const s = stand({ setups: [orb] });
+  s.core.setup = { forStock: () => ({ surveillance: null, barred: { text: "Not on Zerodha's list of stocks for intraday (MIS) today: an intraday order in it would be refused." } }) };
+  const c = await s.core.card("SBIN", { trading: s.trading });
+  assert.deepEqual([c.grade, c.ticket], ["none", null]);
+  assert.match(c.headline, /Zerodha's list/);
+  fs.rmSync(s.dir, { recursive: true, force: true });
+});

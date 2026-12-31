@@ -139,6 +139,16 @@ test("the eligible stocks come first with their plan, the flat one is not eligib
   assert.equal(v.record.calls, 2);
 });
 
+test("31 Dec 2026: a stock no intraday order would be taken for is not called, and the row says why", async () => {
+  const r = rig();
+  r.sc.barOf = (s) => (s === "UPCO" ? { text: "Not on Zerodha's list of stocks for intraday (MIS) today: an intraday order in it would be refused." } : null);
+  await fill(r);
+  const v = r.sc.view();
+  assert.deepEqual(v.picks.map((p) => p.symbol), ["DNCO"]);
+  assert.match(v.board.find((b) => b.s === "UPCO").why, /Not on Zerodha's list/);
+  assert.equal(v.record.calls, 1, "and no call is opened for it");
+});
+
 test("the AI on need: its order and notes are used, but it cannot add a stock or change eligibility", async () => {
   const r = rig();
   await fill(r);

@@ -11,6 +11,7 @@
 // message: the model does that. No pattern here is applied to the trader's words.
 
 const { membersOf } = require("../market/universe");
+const LARGE = require("../market/index-snapshots.json").indices.nifty100;
 
 const MIS_URL = "https://api.kite.trade/margins/equity";
 const MIS_DOC = "chattrade/mis.json";
@@ -111,6 +112,24 @@ class InstrumentMaster {
     if (!m || !m.rows) return null;
     const age = daysBetween(m.day, istDate(this.now()));
     return { ...m, age, stale: age > 0, tooOld: age > STALE_DAYS };
+  }
+
+  /**
+   * Why a stock cannot be traded intraday at Zerodha, from the list already kept: nothing is fetched (31 Dec 2026). The desk's own
+   * lists, its scanner and its order ticket ask this for every stock, so a stock that no intraday order would be accepted for is
+   * not suggested. No list, an old one, or one that misses a fifth of the NIFTY 100 (cut short, or another kind of answer) bars nothing.
+   * @returns { text } or null
+   */
+  barred(symbol) {
+    const m = this._mis;
+    if (!m || !m.rows || !m.day || daysBetween(m.day, istDate(this.now())) > STALE_DAYS) return null;
+    if (this._whole !== m) {
+      this._whole = m;
+      this._wholeOk = LARGE.filter((s) => m.rows[s]).length >= LARGE.length * 0.8;
+    }
+    const s = String(symbol || "").trim().toUpperCase();
+    if (!this._wholeOk || !s || Object.prototype.hasOwnProperty.call(m.rows, s)) return null;
+    return { text: "Not on Zerodha's list of stocks for intraday (MIS) today: an intraday order in it would be refused." };
   }
 
   async _readMis() {

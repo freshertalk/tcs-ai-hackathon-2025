@@ -17,6 +17,7 @@ import { BRAND } from "./brand";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { api, SIGNED_OUT_EVENT } from "./api";
+import { readForAddress } from "./stock/deskReads";
 import FreshBuild from "./FreshBuild";
 import { snack } from "./ux/snack";
 import { AuthContext, useAuth } from "./auth";
@@ -241,6 +242,7 @@ export default function AdminApp() {
   const reload = useCallback(async () => {
     try {
       const d = await api("/api/auth/status");
+      if (d && d.user) readForAddress(window.location); // a stock's address: its first reads start now, not when its page is drawn
       setState({ loading: false, ...d });
     } catch (e) {
       setState({ loading: false, error: true, errorCode: (e && e.code) || "" });

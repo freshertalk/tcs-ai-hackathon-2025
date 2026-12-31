@@ -834,3 +834,55 @@ test("two stocks are compared day against the same day, also when one copy is a 
   assert.equal(corr("ONE", "NONE"), null, "no days in common: not known");
   assert.equal(corr("ONE", "OTHER"), null);
 });
+
+test("31 Dec 2026: the ideas nearest to an edge are picked by their own record, never by name", () => {
+  const now = istMs(DAY, "10:00");
+  const su = (id, o = {}) => ({ id, name: id, side: "long", entry: 100, stop: 99, target: 102, ...o });
+  const rows = [
+    { symbol: "AAA", f: { last: 100.1, setups: [su("gap-go"), su("orb")] } },
+    { symbol: "BBB", f: { last: 100.1, setups: [su("gap-go", { again: true })] } },
+    { symbol: "CCC", f: { last: 100.1, setups: [su("gap-go")] } },
+    { symbol: "DDD", f: null },
+  ];
+  const bench = [{ id: "setup:gap-go", avgR: 0.24, n: 111, verdict: "not proven" }, { id: "setup:orb", avgR: -0.1, n: 5000, verdict: "loses money" }];
+  const call = (symbol, side, o = {}) => ({ symbol, side, at: now - 60000, entry: 200, stop: 200 - 2 * side, target: 200 + 4 * side, outcome: null, live: { last: 199.9, hit: null }, ...o });
+  const calls = [call("SH", -1), call("LO", 1), call("OLD", -1, { at: now - 600000 }), call("HIT", -1, { live: { last: 1, hit: "stop" } })];
+  const got = REC.nearIdeas({ bench, rows, calls, sides: { long: { avgR: -0.2, n: 100 }, short: { avgR: 0.23, n: 108 } }, now, bar: (s) => (s === "CCC" ? { text: "x" } : null) });
+  assert.deepEqual(got.map((x) => `${x.symbol} ${x.side} ${x.id}`), ["AAA long near-gap-go", "SH short near-day-short"]);
+  assert.deepEqual(REC.nearIdeas({ now }), []);
+  assert.deepEqual(REC.nearIdeas({ bench: [], rows, calls, sides: { short: { avgR: 0.4, n: 12 } }, now }), [], "a dozen calls are no record");
+});
+
+test("31 Dec 2026: practice money goes only to those ideas; the other triggers are followed without it, and real capital changes nothing", async () => {
+  const s = desk({ capital: 0 });
+  const idea = { id: "near-gap-go", label: "Gap and go (near an edge)", symbol: "ABC", side: "short", entry: 498, stop: 500, target: 495, price: 498, why: "its record" };
+  s.ap.near = () => [idea];
+  await s.ap.tick();
+  await s.run("09:15", "09:35", 498);
+  const p = s.ap.proposals({ days: 0 }).find((x) => x.scenario === "near-gap-go");
+  assert.deepEqual([p.status, p.practice, p.ticket, p.targets[0]], ["new", true, null, 495]);
+  await s.run("09:36", "09:44", 502.1);
+  const all = s.ap.proposals({ days: 0 });
+  assert.equal(all.filter((x) => x.scenario === "near-gap-go").length, 1, "once a day");
+  const brk = all.find((x) => x.scenario === "break-long");
+  assert.equal(brk.status, "blocked");
+  assert.equal(REC.codeOf(brk.reasons.find((r) => r.level === "block")), "watch");
+  assert.equal(REC.counts(brk), true, "it is still graded in the record");
+  await s.ap.grade();
+  assert.equal(s.ap.learned().near.all.n, 1);
+  assert.equal(s.ap.record().near.n, 1);
+  const u = desk();
+  u.ap.near = () => assert.fail("not asked with real capital");
+  await u.ap.tick();
+  await u.run("09:15", "09:35", 498);
+  await u.run("09:36", "09:44", 502.1);
+  assert.equal(u.ap.proposals({ days: 0 }).find((x) => x.scenario === "break-long").status, "new");
+});
+
+test("31 Dec 2026: the kind of day says what choosing by it has been worth, and nothing before it is measured", () => {
+  const row = { id: "stack", avgR: -0.099, n: 689, sessions: 184, verdict: "not proven" };
+  assert.match(REC.kindSaid([row]), /-0.099R a trade after costs over 689 replayed trades in 184 sessions \(not proven\)\. So it picks no trade here/);
+  assert.doesNotMatch(REC.kindSaid([{ ...row, avgR: 0.2, verdict: "proven" }]), /picks no trade/);
+  assert.equal(REC.kindSaid([]), "");
+  assert.equal(REC.kindSaid(undefined), "");
+});

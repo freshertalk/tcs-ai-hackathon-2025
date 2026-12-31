@@ -97,6 +97,8 @@ class Autopilot {
     this._cal = null;
     this._learn = null;
     this._nfo = null;
+    this.kindSaid = null; // () → what choosing set-ups by the kind of day has been worth (pilotrecord.js), set by app.js
+    this.near = null; // () → the ideas nearest to an edge (pilotrecord.js nearIdeas), set by app.js: what practice money is put on
     this.filed = null; // () → the companies' board meetings (server/filings.js meetings()), set by app.js
   }
 
@@ -330,7 +332,7 @@ class Autopilot {
       at: new Date(prep.at).toISOString(),
       last: prep.plan.last,
       lean: { call: lean.call, score: lean.score, agreement: lean.agreement, reliability: sentenceFor(cal, lean.score) },
-      regime: prep.regime,
+      regime: prep.regime ? { ...prep.regime, said: this.kindSaid ? this.kindSaid() : "" } : null,
       script: prep.script,
       scenarios,
       events: { today: prep.events, upcoming: prep.upcoming },
@@ -368,10 +370,11 @@ class Autopilot {
     if (!s.on || !nse.isTradingDay(today) || minute < 9 * 60 + 30 || minute >= 15 * 60 + 20) return { watched: 0 };
     if (typeof this.market.mode === "function" && this.market.mode() !== "kite") return { watched: 0 };
     const symbols = this.universe();
-    if (!symbols.length) return { watched: 0 };
+    const tried = await this._practiseNear(minute);
+    if (!symbols.length) return { watched: 0, created: tried };
     const q = ((await this.market.quotes(symbols)).quotes) || {};
     const state = this._state();
-    let created = 0;
+    let created = tried;
     for (const symbol of symbols) {
       const prep = this._prep.get(symbol);
       const price = q[symbol] && num(q[symbol].last) ? q[symbol].last : null;
@@ -406,6 +409,28 @@ class Autopilot {
     return { watched: symbols.length, created };
   }
 
+  /** While on play money: one proposal for each fresh idea that is nearest to an edge, once a stock and side a day. */
+  async _practiseNear(minute) {
+    const s = this.settings();
+    if (!this.near || s.capital > 0 || !(s.practice > 0) || minute >= 14 * 60 + 45) return 0;
+    let list = [];
+    try {
+      list = this.near() || [];
+    } catch (err) {
+      this.log.error(`[autopilot] the ideas nearest to an edge could not be read: ${err.message}`);
+    }
+    const today = istDate(this.now());
+    let created = 0;
+    for (const x of list) {
+      if (this._recs().has(`${today}|${x.symbol}|${x.id}`)) continue;
+      const events = eventsOn(await this.events({ days: 2, symbols: [x.symbol] }), today, x.symbol);
+      const sc = { id: x.id, label: x.label, side: x.side, sizeFactor: events && num(events.sizeFactor) ? events.sizeFactor : 1, sizeNotes: [], why: x.why, measured: x.why, edge: null, near: true };
+      const plan = { entry: x.entry, stop: x.stop, targets: [x.target], riskPerShare: r2(Math.abs(x.entry - x.stop)) };
+      if (await this._propose(x.symbol, sc, plan, x.price, { events, regime: null })) created += 1;
+    }
+    return created;
+  }
+
   async _propose(symbol, sc, plan0, price, prep) {
     const now = this.now();
     // 30 Dec 2026: the trade is made at the price NOW, not at the trigger. A break is proposed once it has held, so the price is
@@ -425,12 +450,14 @@ class Autopilot {
     const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
     // play-money proposals and real ones each have their own count: practice in the morning must not use up the day once capital is set
     const today = this.proposals({ days: 0 }).filter((p) => Boolean(p.practice) === Boolean(practice));
-    let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: acct.settings, positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
+    let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: sc.near ? { ...acct.settings, minRR: 1 } : acct.settings, positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
     if (worse) g = { ...g, reasons: [...g.reasons, { level: "warn", text: `Priced at ₹${entryNow}, the price now: ₹${Math.round(Math.abs(entryNow - plan.trigger) * 100) / 100} past the ₹${plan.trigger} trigger. The risk is ₹${plan.riskPerShare} a share (₹${plan0.riskPerShare} from the trigger); the size and the reward-to-risk are worked out from that.` }] };
     // 30 Dec 2026: two levels a stock clears in one move (its opening range, yesterday's high) are one trade, not two: the second would double
     // the risk on the same idea
     const same = today.find((p) => p.symbol === symbol && p.side === sc.side && p.status !== "blocked" && p.status !== "ignored" && !p.outcome && p.scenario !== sc.id);
     if (g.allowed && same) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "same", text: `Already proposed on this side today (${same.label}, stop ₹${same.stop}): a second one would double the risk on one move.` }, ...g.reasons] };
+    // 31 Dec 2026: play money goes only where the record is nearest to an edge; the rest of the triggers are followed and graded all the same
+    if (g.allowed && practice && this.near && !sc.near) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "watch", text: "Practice money goes only to the ideas nearest to an edge. This one is followed and graded without it." }, ...g.reasons] };
     if (g.allowed && learn && learn.paused) {
       const text = pausedFor(learn);
       // play money goes on, so that the record can recover; real money does not
@@ -548,6 +575,9 @@ class Autopilot {
     }
     const s = this.settings();
     if (s.practice > 0) out.practice = { amount: s.practice, ...REC.practise(done, { ...s, capital: s.practice }) };
+    const near = done.filter((r) => String(r.scenario).startsWith("near-"));
+    // the targets are the ones the idea was measured with, so the gate's own reward-to-risk floor does not judge them
+    if (s.practice > 0 && near.length) out.near = { amount: s.practice, all: REC.stats(REC.apart(near)), ...REC.practise(near, { ...s, capital: s.practice, minRR: 1 }) };
     this.docs.write(LEARN, out);
     this._learn = out;
     const lines = this._lessons(out);
@@ -568,7 +598,7 @@ class Autopilot {
     const why = {};
     for (const r of all) for (const c of REC.refusals(r)) why[c] = (why[c] || 0) + 1;
     const p = L.practice;
-    return { fired: all.length, graded: all.filter((r) => REC.resultOf(r)).length, toGrade: all.filter((r) => r.status === "blocked" && !r.would).length, from: all.reduce((a, r) => (!a || r.date < a ? r.date : a), null), refusedFor: why, overall: L.overall, byScenario: L.byScenario, rejected: L.refused || null, practice: p && p.trades ? { trades: p.trades, sessions: p.sessions, winRate: p.winRate, pct: p.pct, worstDayPct: p.worstDayPct, fallPct: p.fallPct, left: p.left } : null };
+    return { fired: all.length, graded: all.filter((r) => REC.resultOf(r)).length, toGrade: all.filter((r) => r.status === "blocked" && !r.would).length, from: all.reduce((a, r) => (!a || r.date < a ? r.date : a), null), refusedFor: why, overall: L.overall, byScenario: L.byScenario, rejected: L.refused || null, practice: p && p.trades ? { trades: p.trades, sessions: p.sessions, winRate: p.winRate, pct: p.pct, worstDayPct: p.worstDayPct, fallPct: p.fallPct, left: p.left } : null, near: L.near ? { n: L.near.all.n, sessions: L.near.sessions, avgR: L.near.all.avgR, proof: L.near.all.proof, trades: L.near.trades, pct: L.near.pct } : null };
   }
 
   _lessons(L) {

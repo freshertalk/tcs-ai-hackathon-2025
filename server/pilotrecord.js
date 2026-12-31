@@ -29,12 +29,13 @@ const WORDS = [
   ["share", /^One share risks|not even one share/],
   ["paused", /^Paused/],
   ["same", /^Already proposed/],
+  ["watch", /^Practice money goes only/],
   ["invalid", /do not make a valid trade/],
 ];
 /** Why a proposal was refused, in a word; "zero" when its size was nothing (its own replay lost money, for one). */
 const codeOf = (reason) => reason.code || (WORDS.find(([, re]) => re.test(reason.text || "")) || ["zero"])[0];
 
-const NOT_THE_TRADE = new Set(["capital", "lock", "quota", "held", "openlimit", "share", "paused"]);
+const NOT_THE_TRADE = new Set(["capital", "lock", "quota", "held", "openlimit", "share", "paused", "watch"]);
 const refusals = (r) => (r.status === "blocked" ? (r.reasons || []).filter((x) => x.level === "block").map(codeOf) : []);
 const noSize = (r) => (r.sizeNotes || []).some((n) => /not proposed/.test(n));
 /** Does this trigger count in the record: proposed, or refused for a reason that says nothing about the trade? */
@@ -148,4 +149,40 @@ function practise(records, settings) {
   return { trades: taken.length, sessions: days.size, winRate: taken.length ? Math.round((taken.filter((t) => t.rs > 0).length / taken.length) * 100) : null, rs: Math.round(sum), pct: pct(sum), worstDayPct: pct(Math.min(0, ...days.values())), fallPct: pct(fall), left };
 }
 
-module.exports = { codeOf, refusals, counts, enterOf, follow, resultOf, apart, stats, practise, factorOf };
+const FRESH = 3 * 60000; // a call older than this is not entered at its price
+/**
+ * What is nearest to an edge right now (31 Dec 2026): the only ideas practice money is put on. A set-up whose replay made money after
+ * costs, and the side of Stocks of the Day whose own calls have. The record picks them every day; none is named here.
+ * @param bench  the bench's engine rows   @param sides { long, short } day-pick records (avgR, n)   @param calls today's day-pick calls
+ * @param rows   the scanner's readings { symbol, f: { last, setups } }   @returns [{ id, label, symbol, side, entry, stop, target, price, why }]
+ */
+function nearIdeas({ bench = [], sides = {}, calls = [], rows = [], now, bar = () => null }) {
+  const pays = new Map(bench.filter((e) => String(e.id).startsWith("setup:") && num(e.avgR) && e.avgR > 0 && e.n >= 40).map((e) => [e.id.slice(6), e]));
+  const out = [];
+  if (pays.size) {
+    for (const r of rows) {
+      for (const s of (r && r.f && r.f.setups) || []) {
+        const e = pays.get(s.id);
+        if (!e || s.again || !num(r.f.last)) continue;
+        out.push({ id: `near-${s.id}`, label: `${s.name || s.id} (near an edge)`, symbol: r.symbol, side: s.side, entry: s.entry, stop: s.stop, target: s.target, price: r.f.last, why: `${s.name || s.id}: ${e.avgR > 0 ? "+" : ""}${e.avgR}R a trade after costs over ${e.n} replayed trades, ${e.verdict}.` });
+      }
+    }
+  }
+  for (const c of calls) {
+    const side = c.side > 0 ? "long" : "short";
+    const rec = sides[side];
+    if (!rec || !(rec.avgR > 0) || !(rec.n >= 40) || c.outcome || (c.live && c.live.hit) || !(now - c.at >= 0 && now - c.at <= FRESH)) continue;
+    out.push({ id: `near-day-${side}`, label: `Stocks of the Day, ${side}s (near an edge)`, symbol: c.symbol, side, entry: c.entry, stop: c.stop, target: c.target, price: c.live && num(c.live.last) ? c.live.last : c.entry, why: `Its own ${side} calls: +${rec.avgR}R after costs over ${rec.n}.` });
+  }
+  return out.filter((x) => num(x.entry) && num(x.stop) && num(x.target) && !bar(x.symbol));
+}
+
+/** What choosing set-ups by the kind of day has been worth (the bench's walk-forward ensemble), in a sentence; "" until it is measured. */
+function kindSaid(rows) {
+  const e = (rows || []).find((r) => r.id === "stack");
+  if (!e || !num(e.avgR) || !(e.n >= 40)) return "";
+  const word = e.verdict === "proven" ? "proven" : e.verdict === "loses money" ? "it loses money" : "not proven";
+  return `Choosing set-ups by the kind of day: ${e.avgR > 0 ? "+" : ""}${e.avgR}R a trade after costs over ${e.n} replayed trades in ${e.sessions} sessions (${word}).${word === "proven" ? "" : " So it picks no trade here; it only warns, and cuts the size on a volatile day."}`;
+}
+
+module.exports = { nearIdeas, kindSaid, codeOf, refusals, counts, enterOf, follow, resultOf, apart, stats, practise, factorOf };

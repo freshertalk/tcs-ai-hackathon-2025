@@ -58,6 +58,46 @@ export function idempotencyKeyFor(method, body, given) {
   return key.length >= 8 ? key : "";
 }
 
+// ---- the first screen's reads in one request (31 Dec 2026, server/reads.js)
+// A page that knows what it is about to need names the reads; they come back together, and api() takes each from there instead of
+// asking again. What was not ready in time is asked for alone, as before. Nothing here is older than EARLY_MS when it is used.
+const EARLY_MS = 3000;
+const AGAIN_MS = 800; // a page being drawn asks some of them twice within a moment: the same answer does for both
+const early = new Map(); // path -> { at, wait, data }
+export function readTogether(paths) {
+  const now = Date.now();
+  const list = [...new Set(paths)].filter((p) => !(early.has(p) && now - early.get(p).at < EARLY_MS));
+  if (!list.length) return null;
+  const wait = send(`/api/admin/reads?${list.map((p) => `p=${encodeURIComponent(p)}`).join("&")}`, "GET")
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null)
+    .then((d) => {
+      for (const p of list) {
+        const e = early.get(p);
+        if (!e || e.wait !== wait) continue;
+        if (d && d.reads && d.reads[p]) early.set(p, { at: Date.now(), wait: null, data: d.reads[p] });
+        else early.delete(p);
+      }
+    });
+  for (const p of list) early.set(p, { at: now, wait, data: null });
+  return wait;
+}
+async function takeEarly(path) {
+  let e = early.get(path);
+  if (e && e.wait) {
+    await e.wait;
+    e = early.get(path);
+  }
+  if (!e || !e.data) return null;
+  const now = Date.now();
+  if (!e.taken) e.taken = now;
+  if (now - e.at <= EARLY_MS && now - e.taken <= AGAIN_MS) return e.data;
+  early.delete(path);
+  return null;
+}
+// two parts of a page asking the same thing at the same moment share one request; a change made meanwhile ends the sharing
+const asking = new Map();
+
 async function send(path, method, body, key = "") {
   await acquire();
   let freed = false;
@@ -113,7 +153,39 @@ function waitFor(res, attempt) {
   return base + Math.round(Math.random() * apiTuning.waitMs);
 }
 
-export async function api(path, { method = "GET", body, idempotencyKey } = {}) {
+const OPENED = /^\/api\/admin\/market\/evidence\/[^/]+\/open$/;
+export function api(path, opts = {}) {
+  const { method = "GET" } = opts;
+  if (method !== "GET") {
+    // "this stock was opened" changes nothing a page shows, and every page that opens one sends it while its reads are arriving
+    if (!OPENED.test(path)) {
+      asking.clear();
+      early.clear();
+    }
+    return ask(path, opts);
+  }
+  if (path === "/api/admin/clock") return ask(path, opts); // each sample of the clock is a measurement of its own
+  const same = asking.get(path);
+  if (same) return same;
+  const p = ask(path, opts).finally(() => asking.get(path) === p && asking.delete(path));
+  asking.set(path, p);
+  return p;
+}
+
+function remember(path, data) {
+  seen.delete(path);
+  if (seen.size >= KEEP) seen.delete(seen.keys().next().value);
+  seen.set(path, { at: Date.now(), data });
+}
+
+async function ask(path, { method = "GET", body, idempotencyKey } = {}) {
+  if (method === "GET" && early.size) {
+    const ready = await takeEarly(path);
+    if (ready) {
+      if (keeps(path)) remember(path, ready);
+      return ready;
+    }
+  }
   let res;
   const key = idempotencyKeyFor(method, body, idempotencyKey);
   for (let attempt = 0; ; attempt += 1) {
@@ -161,11 +233,7 @@ export async function api(path, { method = "GET", body, idempotencyKey } = {}) {
     err.data = data; // the rest of the server's answer (a pause's seconds, for one)
     throw err;
   }
-  if (method === "GET" && data && keeps(path)) {
-    seen.delete(path);
-    if (seen.size >= KEEP) seen.delete(seen.keys().next().value);
-    seen.set(path, { at: Date.now(), data });
-  }
+  if (method === "GET" && data && keeps(path)) remember(path, data);
   // A change this tab just made reaches every page through the server's live event within milliseconds. Should the live
   // connection be down, every page re-reads once now instead (never waiting for its own timer).
   if (method !== "GET" && typeof window !== "undefined" && !isLive()) resync("local");

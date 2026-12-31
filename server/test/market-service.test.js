@@ -1578,3 +1578,21 @@ test("a second lock on the same day rings again; the same lock rings once (31 De
   await trading.onLock({ kind: "orders", reason: "The day's number of orders was reached.", at: "2026-11-12T05:50:00.000Z" });
   assert.equal(seen(), 2);
 });
+
+test("31 Dec 2026: a screen's first reads in one request: each as the same person, reads of the market only", async (t) => {
+  const { cleaned, MOST } = require("../reads");
+  const ok = ["/api/admin/market/verdict/M%26M", "/api/admin/market/analysis/INFY?bars=260", "/api/admin/research/stock/INFY", "/api/admin/ai/forecast", "/api/admin/market/status"];
+  const no = ["/api/admin/trading/positions", "/api/admin/trading/orders", "/api/admin/vault/backup", "/api/admin/market/../trading/orders", "/api/admin/market/watchlist", "http://example.com/", "/api/admin/reads?p=x", "/api/admin/market/core/INFY/ai", ""];
+  assert.deepEqual(cleaned([...ok, ...ok, ...no]), ok);
+  assert.equal(cleaned(Array.from({ length: 60 }, (_, i) => `/api/admin/market/verdict/S${i}`)).length, MOST);
+  const s = await boot();
+  t.after(s.close);
+  const q = ["/api/admin/market/status", "/api/admin/trading/status", "/api/admin/market/next-session"].map((p) => `p=${encodeURIComponent(p)}`).join("&");
+  assert.equal((await s.request("GET", `/api/admin/reads?${q}`)).status, 401);
+  const r = await s.request("GET", `/api/admin/reads?${q}`, { cookie: s.admin });
+  assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys(r.json.reads).sort(), ["/api/admin/market/next-session", "/api/admin/market/status"]);
+  const alone = (await s.request("GET", "/api/admin/market/status", { cookie: s.admin })).json;
+  assert.deepEqual(Object.keys(r.json.reads["/api/admin/market/status"]).sort(), Object.keys(alone).sort());
+  assert.deepEqual((await s.request("GET", "/api/admin/reads", { cookie: s.admin })).json, { reads: {} });
+});

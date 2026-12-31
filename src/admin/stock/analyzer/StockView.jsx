@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, peek } from "../../api";
+import { readStock } from "../deskReads";
 import { useTopics } from "../../live";
 import { Alert, Loading } from "../../ui";
 import { clock, day, inr, isNum, num, pct, signed, tone, when } from "./format";
@@ -327,6 +328,10 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
 export default function StockView({ symbol, quote, quoteOld = null, status, streaming = false, inWatchlist = true, onAdd = null }) {
   const [state, setState] = useState({ loading: true });
   const [intraday, setIntraday] = useState(null);
+  // before any part of the page asks (a layout effect runs first): the first screen's reads come in one request
+  useLayoutEffect(() => {
+    readStock(symbol);
+  }, [symbol]);
   const wide = useWide();
   const [tab, setTab] = useState(wide ? "overview" : "verdict");
   // a year of candles is too dense for a phone; start there with six months

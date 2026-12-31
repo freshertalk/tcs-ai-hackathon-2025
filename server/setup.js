@@ -304,7 +304,7 @@ class TradeSetup {
   forStock(symbol) {
     const { live, prev } = this._builds();
     const tags = S.stockTags(symbol, { build: this._inSession(this.now()) ? live : null, prevBuild: prev, ban: this._banToday(), delivery: (this.state.delivery && this.state.delivery.list) || [] });
-    return { ...tags, surveillance: this.surveillance ? this.surveillance.flagOf(symbol) : null };
+    return { ...tags, surveillance: this.surveillance ? this.surveillance.flagOf(symbol) : null, barred: typeof this.barOf === "function" ? this.barOf(symbol) : null };
   }
 
   /** The market's lean now, −1…+1 (the refiner's input). */
@@ -420,6 +420,8 @@ class TradeSetup {
       if (kite && this._isDue("board", on ? 2 * MIN : 60 * MIN)) tasks.push(run("board", () => this._board()));
       if (min >= 8 * 60 && this._isDue("ban", (this.state.ban && this.state.ban.date === istDate(now)) ? 120 * MIN : 15 * MIN)) tasks.push(run("ban", () => this._ban()));
       if (this.surveillance && this.surveillance.due(now) && this._isDue("surveillance", 15 * MIN)) tasks.push(run("surveillance", () => this.surveillance.refresh().then(() => delete this.errors.surveillance)));
+      // Zerodha's own list of the stocks it takes intraday orders for: out by 8:30 AM, kept for the day once read (chattrade/master.js)
+      if (typeof this.intraday === "function" && min >= 8 * 60 + 30 && this._isDue("intraday", 15 * MIN)) tasks.push(run("intraday", () => this.intraday()));
       if (this._isDue("flows", on ? 120 * MIN : 30 * MIN)) tasks.push(run("flows", () => this._flows()));
       await Promise.all(tasks);
       // the futures' daily OI needs the board first (once a day; it takes a minute or two at Kite's history pace)

@@ -492,6 +492,9 @@ class Scanner extends EventEmitter {
     if (!st.dirty && prev && !silent) return;
     st.dirty = false;
     const r = S.read(st, { ...ctx, now });
+    // 31 Dec 2026: under the exchange's surveillance, or not on Zerodha's intraday list: no order would be taken, so no call either
+    const bar = r.ready && r.eligible && typeof this.barOf === "function" ? this.barOf(sym) : null;
+    if (bar) Object.assign(r, { eligible: false, blocks: [...r.blocks, bar.text] });
     this.rows.set(sym, r);
     ctx.changed = true;
     // a stock that has just turned eligible (or changed side) opens a call that is followed — but not

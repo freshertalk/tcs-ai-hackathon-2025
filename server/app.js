@@ -52,6 +52,8 @@ const { DayAnalysis } = require("./analysis/service");
 const { mountAnalysis } = require("./analysis/routes");
 const { StockResearch } = require("./stock-research");
 const { stockHistory, recordsBySymbol, dayTypeStats } = require("./analysis/retro-days");
+const { together } = require("./reads");
+const { nearIdeas, kindSaid } = require("./pilotrecord");
 const { calendarYear, calendarYears } = require("./calendar-print");
 const { DayPicks, DayPicksError } = require("./daypicks");
 const { PageReview } = require("./page-review");
@@ -1967,7 +1969,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // selectors leave those stocks out, and `setup.forStock(symbol).surveillance` carries the flag to whoever asks about one stock.
   const setupFetch = opts.setupFetch !== undefined ? opts.setupFetch : underTest || opts.marketFetch ? async () => ({ ok: false, status: 0 }) : null;
   const surveillance = opts.surveillance || new Surveillance({ docs: store.docs, fetchImpl: setupFetch || ((...a) => globalThis.fetch(...a)), now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
-  picks.flagOf = (symbol) => surveillance.flagOf(symbol);
+  // 31 Dec 2026: and those Zerodha takes no intraday order for (its own list, which Chat Trade already reads each day)
+  let notIntraday = null; // set below, once Chat Trade and its list stand
+  const barOf = (symbol) => surveillance.flagOf(symbol) || (notIntraday ? notIntraday(symbol) : null);
+  picks.flagOf = barOf;
   // The trade setup (server/setup.js, 23 Nov 2026): the fifteen morning readings — NIFTY and BANKNIFTY levels, their option
   // writing, PCR, VIX, FII/DII flows, every F&O stock's build-up, high delivery and the F&O ban — kept fresh BY ITSELF from Zerodha
   // and NSE's public files, with a market lean that is recorded and scored. No AI, no button. It feeds the consensus refiner,
@@ -2012,7 +2017,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const daypicks =
     opts.daypicks ||
     new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), groups: () => groupsOf(market.indexList), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
-  daypicks.flagOf = (symbol) => surveillance.flagOf(symbol);
+  daypicks.flagOf = barOf;
   daypicks.indexBars = () => indices.bars5("NIFTY 50");
   if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
   const dpWrap = (fn) => async (req, res) => {
@@ -2304,12 +2309,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const optionRecorder =
     opts.optionRecorder || new OptionRecorder({ market, docs: store.docs, universe: () => robot.universe(), isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   if (market.ticker && opts.recorderWatch !== false && opts.alertWatch !== false && !underTest) optionRecorder.start();
-  app.get("/api/admin/option-recorder", requireAdmin, (req, res) => res.json(optionRecorder.status()));
-  app.get("/api/admin/market/options-history/:symbol", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
-    const sym = String(req.params.symbol || "").toUpperCase();
+  app.get("/api/admin/option-recorder", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
+    if (!req.query.symbol) return res.json(optionRecorder.status());
+    const sym = String(req.query.symbol).toUpperCase(); // one underlying's stored summaries
     if (!/^[A-Z0-9&._ -]{1,30}$/.test(sym)) return res.status(400).json({ error: "bad_symbol", message: "Unknown symbol." });
     res.json(optionRecorder.history(sym));
   });
+  // one request for a screen's first reads (server/reads.js): each is made as the same person, so its own checks still apply
+  app.get("/api/admin/reads", requireAdmin, limiter(240, 60 * 1000), async (req, res) => res.json(await together(req, req.query.p || [])));
 
   // The vault (server/vault.js): every dataset in the database as a download, and backups of all of it — made by itself once a day,
   // kept on the server's disk and downloadable. A restore is done with the server stopped (server/restore.js).
@@ -2796,7 +2803,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
   const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
   daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");
-  morningTen.flagOf = (symbol) => surveillance.flagOf(symbol);
+  morningTen.flagOf = barOf;
   morningTen.oiWorth = (kind) => oiStudy.worth(kind, "next");
   // the three lists that pick stocks for a day, read as one: a stock has one status on every page, and where they disagree it has no rank
   const oneList = new OneList({ sources: [daypicks, morningTen, picks], session: () => morningTen.target(), now: opts.now, log: opts.log || console });
@@ -2991,7 +2998,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   autopilot.resultsSaid = () => filings.resultsRecord();
   // 31 Dec 2026: the order ticket itself says what makes today different for the stock (trading/service.js _nudges)
   trading.dayFlags = (symbol) => {
-    const sv = surveillance.flagOf(symbol);
+    const sv = barOf(symbol);
     const fl = filings.forSymbol(symbol).flag;
     return [sv ? { level: "warn", text: sv.text } : null, fl && fl.level === "caution" ? { level: "warn", text: fl.text } : null].filter(Boolean);
   };
@@ -3143,6 +3150,19 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       now: opts.now,
       log: opts.log || console,
     });
+  // what the autopilot's practice money is put on: the set-ups and the side of Stocks of the Day whose own record is above zero
+  autopilot.kindSaid = () => kindSaid(bench.view().rows);
+  autopilot.near = () => {
+    const rec = daypicks.record();
+    const today = daypicks.calls().filter((c) => c.date === new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10));
+    return nearIdeas({ bench: bench.view().rows || [], sides: { long: rec.longs, short: rec.shorts }, calls: today, rows: [...scanner.rows.values()], now: opts.now ? opts.now() : Date.now(), bar: barOf });
+  };
+  if (chatTrade.master && typeof chatTrade.master.barred === "function") {
+    notIntraday = (symbol) => chatTrade.master.barred(symbol);
+    setup.barOf = barOf;
+    scanner.barOf = barOf;
+    if (!underTest) setup.intraday = () => chatTrade.master.misList(); // read on the trade setup's clock, also on a day nobody opens Chat Trade
+  }
   if (opts.chatTradeWatch !== false && opts.alertWatch !== false && !underTest) chatTrade.start();
   else chatTrade.manual();
   const ctWrap = (fn) => async (req, res) => {

@@ -495,3 +495,22 @@ test("the tool client: only Anthropic or OpenAI, the company in use first, never
   assert.equal(made[0].o.feature, "chattrade");
   assert.equal(made[0].o.brains, false);
 });
+
+test("31 Dec 2026: a stock off Zerodha's intraday list is barred everywhere the desk suggests; a list that is missing, old or cut short bars nothing", async () => {
+  const large = require("../market/index-snapshots.json").indices.nifty100;
+  let now = at("2026-12-04", "10:00");
+  const k = masterWith({ now: () => now, mis: [...large, "ILLIQ2"] });
+  assert.equal(k.m.barred("PENNY"), null, "nothing read yet: nothing barred, and nothing fetched");
+  assert.equal(k.reads(), 0);
+  await k.m.misList();
+  assert.match(k.m.barred("PENNY").text, /Not on Zerodha's list of stocks for intraday \(MIS\) today/);
+  assert.equal(k.m.barred("sbin"), null);
+  assert.equal(k.m.barred(""), null);
+  now += 3 * 86400000; // over a weekend the last list still speaks
+  assert.ok(k.m.barred("PENNY"));
+  now += 86400000;
+  assert.equal(k.m.barred("PENNY"), null, "four days old: not trusted");
+  const cut = masterWith({ mis: large.slice(0, 60) });
+  await cut.m.misList();
+  assert.equal(cut.m.barred(large[90]), null, "a list without a fifth of the NIFTY 100 is not a whole one");
+});

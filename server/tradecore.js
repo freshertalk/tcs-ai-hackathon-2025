@@ -248,7 +248,14 @@ class TradeCore {
       } catch (_) {
         setupsNote = "Set-ups are read for NIFTY 100 stocks; this one is graded on the live call alone.";
       }
-      const side = day.state === "long" || day.state === "short" ? day.state : null;
+      const called = day.state === "long" || day.state === "short" ? day.state : null;
+      // 31 Dec 2026: a set-up PROVEN on this server makes a plan by itself while the live call takes no side. It was measured alone,
+      // so waiting for the call would trade something else than what was measured. An unproven one still waits for the call, and a
+      // call on the other side still stands against it
+      const lone = called ? null : fired.find((s) => !s.again && (s.side === "long" || s.side === "short") && core.some((c) => c.id === s.id && c.proof === "proven")) || null;
+      const side = called || (lone ? lone.side : null);
+      base.state = called || !lone ? day.state : lone.side;
+      base.alone = Boolean(lone);
       // 30 Dec 2026: a set-up that already fired here today (scan.js marks it `again`) is not the one its record measured
       const repeat = fired.filter((s) => s.side === side && coreIds.has(s.id) && s.again).map((s) => s.name);
       const mine = fired.filter((s) => s.side === side && coreIds.has(s.id) && !s.again).sort((a, b) => core.findIndex((c) => c.id === a.id) - core.findIndex((c) => c.id === b.id));
@@ -295,7 +302,7 @@ class TradeCore {
       } catch (_) {
         step = null;
       }
-      base.plan = T.planOf({ day, setup: base.setup || (dead ? dead.s : null), tickSize: step || undefined });
+      base.plan = T.planOf({ day: base.alone ? { ...day, state: base.state, plan: null } : day, setup: base.setup || (dead ? dead.s : null), tickSize: step || undefined });
     }
     if (this._cards.size > 80) this._cards.clear();
     this._cards.set(symbol, { at: now, base });
@@ -308,6 +315,7 @@ class TradeCore {
       const tags = this.setup && typeof this.setup.forStock === "function" ? this.setup.forStock(symbol) : null;
       // NSE's surveillance lists (30 Dec 2026): the brokers mostly allow no intraday trade there, and the desk's own lists leave these stocks out
       if (tags && tags.surveillance) return { level: "block", text: tags.surveillance.text };
+      if (tags && tags.barred) return { level: "block", text: tags.barred.text };
       if (tags && tags.banned) return { level: "caution", text: "In the F&O ban today: moves can be sharp and one-sided." };
     } catch (_) {
       /* no setup reading */
@@ -378,7 +386,7 @@ class TradeCore {
       odds,
       weights: learned.weights,
       learned: plan ? GL.learnedChecks(learned.ideas, GL.factsNow({ side: plan.side, volumePace: mv.volumePace, rangeUsedPct: mv.rangeUsedPct, min: b.min, gapPct: mv.gapPct, fromOpenPct: mv.fromOpenPct, vsVwapPct: mv.vsVwapPct, usualPct, riskPct: plan.riskPct })) : [],
-      state: b.day.state,
+      state: b.state,
       detail: b.day.detail,
       setup: b.setup,
       losing: b.losing,
@@ -415,6 +423,7 @@ class TradeCore {
       facts: { volumePace: mv.volumePace, rangeUsedPct: mv.rangeUsedPct, vsVwapPct: mv.vsVwapPct, changePct: mv.changePct, gapPct: mv.gapPct, usualPct: num(mv.atr) && num(b.last) && b.last > 0 ? Math.round((mv.atr / b.last) * 10000) / 100 : null, rsi5: mv.rsi5, marketLean: b.tide, dailyTrend: b.day.withDaily, rr: ref ? ref.rrAfterCosts : null, spreadR: num(spreadR) ? Math.round(spreadR * 1000) / 1000 : null, chaseR: num(chaseR) ? Math.round(chaseR * 100) / 100 : null },
       setup: b.setup ? { id: b.setup.id, name: b.setup.name, what: b.setup.what, proof: b.setup.proof, why: b.setup.why } : null,
       losing: b.losing ? { id: b.losing.id, name: b.losing.name } : null,
+      alone: b.alone, // the plan is a proven set-up's own: the live call takes no side
       setupsNote: b.setupsNote,
       plan,
       odds: odds ? { target: odds.target, stop: odds.stop, neither: odds.neither, need: T.needOf(ref, odds.neither), costRs: size ? Math.round(size.charges) : null, setup: past && past.n >= 100 ? { n: past.n, hitPct: past.hitPct, usualPct: past.usualPct, word: past.word } : null } : null,
