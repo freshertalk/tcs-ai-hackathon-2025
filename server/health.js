@@ -373,7 +373,7 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     await check("autopilot", "Automation brains", "Autopilot (playbooks, events, proposals)", () => {
       const s = ctx.autopilot.settings();
       if (!s.on) return { status: "off", detail: "Switched off (Research → Autopilot → Limits)." };
-      return { status: s.capital ? "ok" : "warn", detail: s.capital ? "On: playbooks, events and graded proposals (never orders)." : "On, but no trading capital is set: every proposal is refused until it is.", hint: s.capital ? undefined : "Research → Autopilot → Limits." };
+      return { status: s.capital || s.practice ? "ok" : "warn", detail: s.capital ? "On: playbooks, events and graded proposals (never orders)." : s.practice ? "On, practising on play money: no trading capital is set, so its proposals open no order ticket." : "On, but no trading capital is set: every proposal is refused until it is.", hint: s.capital || s.practice ? undefined : "Research → Autopilot → Limits." };
     });
   }
   if (ctx.robot) {

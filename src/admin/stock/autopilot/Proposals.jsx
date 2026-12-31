@@ -10,15 +10,17 @@ const enc = encodeURIComponent;
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
 const HOW = { target: "reached target 1", stop: "hit the stop", time: "closed out at the square-off" };
 
+const WOULD = { target: "would have reached target 1", stop: "would have hit the stop", time: "would have been closed at the square-off" };
+const signed = (r) => `${r > 0 ? "+" : r < 0 ? "−" : ""}${Math.abs(r).toFixed(2)}`;
+
 export function outcomeText(p) {
   if (!p.outcome) return "";
-  const r = p.outcome.r;
-  return `${HOW[p.outcome.how] || p.outcome.how}: ${r > 0 ? "+" : r < 0 ? "−" : ""}${Math.abs(r).toFixed(2)}R after costs`;
+  return `${HOW[p.outcome.how] || p.outcome.how}: ${signed(p.outcome.r)}R after costs`;
 }
 
 /** A proposal's state in a word. */
 export function stateOf(p, now = Date.now()) {
-  if (p.status === "blocked") return { id: "blocked", text: "Refused by the risk gate" };
+  if (p.status === "blocked") return { id: "blocked", text: p.would && isNum(p.would.r) ? `Refused by the risk gate. It ${WOULD[p.would.how]}: ${signed(p.would.r)}R after costs` : "Refused by the risk gate" };
   if (p.outcome) return { id: p.outcome.r > 0 ? "won" : "lost", text: outcomeText(p) };
   if (p.response && p.response.action === "ignored") return { id: "ignored", text: "Ignored" };
   if (Date.parse(p.expiresAt) < now) return { id: "stale", text: "Past its 30 minutes — the price has moved on" };
@@ -55,6 +57,7 @@ export function ProposalCard({ p, onChanged, now = Date.now() }) {
       <div className="apx-prop__top">
         <b className={p.side === "long" ? "is-up" : "is-down"}>{p.side === "long" ? "BUY" : "SELL"}</b>
         <b>{p.symbol}</b>
+        {p.practice && p.status !== "blocked" && <span className="apx-badge is-flat">Practice</span>}
         {p.status !== "blocked" && <span>{p.qty} shares</span>}
         <span className="apx-dim">{p.label}</span>
         <span className="apx-dim apx-prop__at">{clock(p.createdAt)}</span>
@@ -76,7 +79,7 @@ export function ProposalCard({ p, onChanged, now = Date.now() }) {
         </ul>
       )}
       <p className="apx-prop__state">{st.text}</p>
-      {live && p.status !== "blocked" && (
+      {live && p.status !== "blocked" && !p.practice && (
         <div className="apx-prop__btns">
           <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={review} disabled={off || busy} data-tip={why}>
             Review the order

@@ -1,0 +1,151 @@
+"use strict";
+// What the autopilot's triggers have been worth (31 December 2026) — docs/architecture/57-the-autopilot-on-practice-money.md
+//
+// Until real capital was set, the risk gate refused everything, a refused proposal was never graded, and so nobody knew whether the
+// autopilot's ideas were any good. Now every trigger that fired is followed on the 1-minute bars, refused or not. A refusal that says
+// nothing about the trade itself (no capital, the day's quota, a pause) counts in the record; one that rejects the trade (too little
+// reward, an announcement, its own replay lost money, the same move twice) is graded too, and shown apart.
+//
+// Pure functions: no clock, no network, no account, and nothing here can place an order.
+
+const { stopFill } = require("./market/since");
+const { standOf } = require("./market/standing");
+const { gate } = require("./risk-gate");
+const COSTS = require("./market/costs");
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
+
+// the reasons of records written before each carried its code
+const WORDS = [
+  ["capital", /^Set your trading capital/],
+  ["lock", /risk guard has locked/],
+  ["event", /announcement window/i],
+  ["rr", /first target pays/],
+  ["quota", /proposals today already/],
+  ["held", /^You already hold/],
+  ["openlimit", /open-positions limit/],
+  ["share", /^One share risks|not even one share/],
+  ["paused", /^Paused/],
+  ["same", /^Already proposed/],
+  ["invalid", /do not make a valid trade/],
+];
+/** Why a proposal was refused, in a word; "zero" when its size was nothing (its own replay lost money, for one). */
+const codeOf = (reason) => reason.code || (WORDS.find(([, re]) => re.test(reason.text || "")) || ["zero"])[0];
+
+const NOT_THE_TRADE = new Set(["capital", "lock", "quota", "held", "openlimit", "share", "paused"]);
+const refusals = (r) => (r.status === "blocked" ? (r.reasons || []).filter((x) => x.level === "block").map(codeOf) : []);
+const noSize = (r) => (r.sizeNotes || []).some((n) => /not proposed/.test(n));
+/** Does this trigger count in the record: proposed, or refused for a reason that says nothing about the trade? */
+const counts = (r) => !noSize(r) && refusals(r).every((c) => NOT_THE_TRADE.has(c));
+
+/** The price the order would have got: the price when it fired when that was worse than the trigger, and the risk a share from there. */
+function enterOf(r) {
+  const long = r.side === "long";
+  const entry = num(r.price) && (long ? r.price > r.entry : r.price < r.entry) ? r.price : r.entry;
+  return { entry, risk: Math.abs(entry - r.stop) };
+}
+
+/**
+ * Follow one trigger on the 1-minute bars to its stop, its first target, or the last bar when the session is over.
+ * @returns { how, price, gross (₹ a share), net (% of the price after costs), r, end (ms) } or null while it is open
+ */
+function follow(r, bars, { over = false } = {}) {
+  const long = r.side === "long";
+  const { entry, risk } = enterOf(r);
+  const after = (bars || []).filter((b) => b.t >= Date.parse(r.createdAt));
+  if (!(risk > 0) || !after.length) return null;
+  const out = (how, price, b) => {
+    const gross = long ? price - entry : entry - price;
+    const cost = COSTS.perShare(entry);
+    return { how, price, gross: r3(gross), net: r3(((gross - cost) / entry) * 100), r: r2((gross - cost) / risk), end: b.t };
+  };
+  for (const b of after) {
+    if (long ? b.l <= r.stop : b.h >= r.stop) return out("stop", stopFill(b, r.stop, long), b); // a minute that touches both counts as a loss
+    if (long ? b.h >= r.targets[0] : b.l <= r.targets[0]) return out("target", r.targets[0], b);
+  }
+  const last = after[after.length - 1];
+  return over ? out("time", last.c, last) : null;
+}
+
+const resultOf = (r) => r.outcome || (r.would && num(r.would.r) ? r.would : null);
+const byTime = (a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0);
+
+/** One trade a move: a second trigger on the same stock and side while the first was still open is the same idea. */
+function apart(list) {
+  const until = new Map();
+  return [...list].sort(byTime).filter((r) => {
+    const key = `${r.date}|${r.symbol}|${r.side}`;
+    const at = Date.parse(r.createdAt);
+    if (until.has(key) && until.get(key) >= at) return false;
+    until.set(key, num(resultOf(r).end) ? resultOf(r).end : at);
+    return true;
+  });
+}
+
+/** The figures of a list of results. `net`, `sessions` and `t` count whole days, and `proof` is the desk's one rule (market/standing.js). */
+function stats(list) {
+  if (!list.length) return null;
+  const res = list.map(resultOf);
+  const rs = res.map((x) => x.r);
+  const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+  const wins = rs.filter((x) => x > 0).length;
+  const loss = -sum(rs.filter((x) => x < 0));
+  const day = new Map();
+  list.forEach((r, i) => num(res[i].net) && (day.get(r.date) || day.set(r.date, []).get(r.date)).push(res[i].net));
+  const days = [...day.values()].map((xs) => sum(xs) / xs.length);
+  const net = days.length ? sum(days) / days.length : null;
+  const sd = days.length > 1 ? Math.sqrt(sum(days.map((x) => (x - net) ** 2)) / (days.length - 1)) : 0;
+  const how = (id) => res.filter((x) => x.how === id).length;
+  const out = { n: list.length, wins, winRate: Math.round((wins / list.length) * 100), avgR: r2(sum(rs) / rs.length), totalR: r2(sum(rs)), profitFactor: loss > 0 ? r2(sum(rs.filter((x) => x > 0)) / loss) : null, how: { target: how("target"), stop: how("stop"), time: how("time") }, sessions: days.length, net: r3(net), t: sd > 1e-9 ? r2((net / sd) * Math.sqrt(days.length)) : null };
+  return { ...out, proof: standOf(out) };
+}
+
+/** The size factor a trigger had, from its notes ("events today ×0.5"): a refused record keeps no size. */
+const factorOf = (r) => (num(r.sizeFactor) && r.sizeFactor > 0 ? r.sizeFactor : (r.sizeNotes || []).reduce((f, n) => f * Number((String(n).match(/×(\d+(?:\.\d+)?)/) || [0, 1])[1]), 1));
+
+/**
+ * The same triggers traded with a set amount, in the order they came: the gate's sizes, limits and daily quota, and the real charges of
+ * orders that small. @returns { trades, sessions, winRate, rs, pct (of the amount), worstDayPct, fallPct (deepest fall), left } or null
+ */
+function practise(records, settings) {
+  const rows = records.filter((r) => resultOf(r) && counts(r)).sort(byTime);
+  if (!rows.length || !(settings.capital > 0)) return null;
+  let date = "";
+  let open = [];
+  let made = 0;
+  const taken = [];
+  const left = {};
+  for (const r of rows) {
+    if (r.date !== date) [date, open, made] = [r.date, [], 0];
+    const now = Date.parse(r.createdAt);
+    open = open.filter((o) => o.end >= now);
+    if (open.some((o) => o.symbol === r.symbol && o.side === r.side)) continue; // the same move
+    const x = resultOf(r);
+    const { entry } = enterOf(r);
+    const g = gate({ symbol: r.symbol, side: r.side, entry, stop: r.stop, targets: r.targets, sizeFactor: factorOf(r), settings, positions: open, proposalsToday: made });
+    if (!g.allowed) {
+      const why = codeOf(g.reasons.find((q) => q.level === "block") || {});
+      left[why] = (left[why] || 0) + 1;
+      continue;
+    }
+    made += 1;
+    open.push({ symbol: r.symbol, side: r.side, qty: r.side === "long" ? g.qty : -g.qty, avg: entry, last: entry, end: num(x.end) ? x.end : now });
+    taken.push({ date, rs: g.qty * (x.gross - COSTS.perShare(entry, { value: Math.max(1000, g.valueRs) })) });
+  }
+  const days = new Map();
+  for (const t of taken) days.set(t.date, (days.get(t.date) || 0) + t.rs);
+  let sum = 0;
+  let top = 0;
+  let fall = 0;
+  for (const v of days.values()) {
+    sum += v;
+    top = Math.max(top, sum);
+    fall = Math.max(fall, top - sum);
+  }
+  const pct = (v) => r2((v / settings.capital) * 100);
+  return { trades: taken.length, sessions: days.size, winRate: taken.length ? Math.round((taken.filter((t) => t.rs > 0).length / taken.length) * 100) : null, rs: Math.round(sum), pct: pct(sum), worstDayPct: pct(Math.min(0, ...days.values())), fallPct: pct(fall), left };
+}
+
+module.exports = { codeOf, refusals, counts, enterOf, follow, resultOf, apart, stats, practise, factorOf };

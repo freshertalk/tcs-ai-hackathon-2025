@@ -333,7 +333,7 @@ test("the gate cuts: size factor, position cap, sector concentration, correlated
 
 test("the settings are cleaned to sane limits, and correlation is measured from returns", () => {
   const s = cleanSettings({ capital: "2500000", riskPct: 9, maxPositionPct: 0, minRR: 0.2, maxProposals: 99 });
-  assert.deepEqual(s, { capital: 2500000, riskPct: 2, maxPositionPct: 1, maxSectorPct: 35, maxGrossPct: 150, minRR: 1, maxProposals: 30 });
+  assert.deepEqual(s, { capital: 2500000, practice: 20000, riskPct: 2, maxPositionPct: 1, maxSectorPct: 35, maxGrossPct: 150, minRR: 1, maxProposals: 30 });
   assert.equal(cleanSettings({ capital: -5 }).capital, 0);
   assert.equal(cleanSettings({ riskPct: "abc" }, { ...S0, riskPct: 0.7 }).riskPct, 0.7, "a bad value keeps the current one");
   const a = series({ seed: 1, noise: 1 }).map((b) => b.c);
@@ -519,6 +519,7 @@ test("30 Dec 2026: a proposal is sized, judged and graded at the price the order
 
 test("a refused proposal is recorded with its reason and never notified; the owner's answers are kept", async () => {
   const s = desk({ capital: 0 });
+  s.ap.setSettings({ practice: 0 }, "owner"); // no play money either
   await s.ap.tick();
   await s.run("09:15", "09:35", 498);
   await s.run("09:36", "09:44", 502.1);
@@ -709,4 +710,106 @@ test("30 Dec 2026: the outlook is graded once a day after the close, and a resta
   s.ap._cal = null;
   await s.ap.tick();
   assert.equal(runs, 1, "graded a moment ago, by the server that was here before");
+});
+
+/* ------------------------------------------------------------- practice money and the record of every trigger (31 Dec 2026) */
+
+const REC = require("../pilotrecord");
+
+test("with no capital set the proposals are made on play money: sized on it, no ticket, no message, and the account is never read", async () => {
+  const s = desk({ capital: 0 });
+  assert.equal(s.ap.settings().practice, 20000, "unless the owner changes it");
+  assert.equal(s.ap.settings().capital, 0, "the desk's own sizes (tradecore.js) still see that no capital is set");
+  s.ap.trading = { positions: async () => assert.fail("the real account"), riskStatus: async () => assert.fail("the real account") };
+  await s.ap.tick();
+  await s.run("09:15", "09:35", 498);
+  await s.run("09:36", "09:44", 502.1);
+  const p = s.ap.proposals({ days: 0 }).find((x) => x.scenario === "break-long");
+  assert.deepEqual([p.status, p.practice, p.ticket], ["new", true, null]);
+  assert.ok(p.qty >= 1 && p.valueRs <= 5000 && p.riskRs <= 100, `${p.qty} shares, ₹${p.valueRs}, risk ₹${p.riskRs}: a quarter and half a percent of ₹20,000`);
+  assert.equal(s.sent.length, 0);
+  assert.equal((await s.ap.playbook("ABC", { withAccount: true })).sizing.practice, true);
+  // a losing setup goes on practising, and says what would happen with real money
+  const t = desk({ capital: 0 });
+  t.ap._learn = { byScenario: { "break-long": { n: 30, avgR: -0.3, paused: true } }, overall: null };
+  await t.ap.tick();
+  await t.run("09:15", "09:35", 498);
+  await t.run("09:36", "09:44", 502.1);
+  const q = t.ap.proposals({ days: 0 }).find((x) => x.scenario === "break-long");
+  assert.equal(q.status, "new");
+  assert.ok(q.reasons.some((r) => /With real capital it would be paused/.test(r.text)));
+  // real capital: the account is read again and the ticket is there
+  const u = desk();
+  await u.ap.tick();
+  await u.run("09:15", "09:35", 498);
+  await u.run("09:36", "09:44", 502.1);
+  const w = u.ap.proposals({ days: 0 }).find((x) => x.scenario === "break-long");
+  assert.ok(w.practice === false && w.ticket && w.qty > p.qty);
+});
+
+const NO_CAPITAL = [{ level: "block", text: "Set your trading capital in the autopilot settings: without it a safe size cannot be worked out." }];
+const past = (date, symbol, o = {}) => ({ id: `${date}|${symbol}|${o.scenario || "break-long"}`, date, createdAt: `${date}T04:15:00.000Z`, symbol, scenario: "break-long", label: "x", side: "long", status: "blocked", price: 500.5, entry: 500, stop: 495, targets: [510, 515], riskPerShare: 5, qty: 0, sizeFactor: 0, sizeNotes: [], reasons: NO_CAPITAL, outcome: null, ...o });
+
+test("refused triggers are followed on their own day's bars once it is over; a day without bars is asked for no more than it must be", async () => {
+  const s = desk({ capital: 0 });
+  const asked = [];
+  s.m.minuteBarsBetween = async (sym, from, to) => {
+    const date = new Date(from + 19800000).toISOString().slice(0, 10);
+    asked.push(`${date} ${sym}`);
+    if (sym === "GONE") throw new Error("no such stock");
+    if (sym === "EMPTY") return [];
+    const up = sym === "UP";
+    return Array.from({ length: 300 }, (_, i) => ({ t: istMs(date, "09:15") + i * 60000, o: 500, h: up && i > 60 ? 511 : 501, l: up || i < 60 ? 499 : 494, c: 500 })).filter((b) => b.t >= from && b.t <= to);
+  };
+  s.docs.putItems(COLLECTION, [past("2026-11-12", "UP"), past("2026-11-12", "UP", { scenario: "orb-up" }), past("2026-11-12", "DOWN"), past("2026-11-12", "GONE"), past("2026-11-12", "EMPTY"), past(DAY, "UP")]);
+  const ap = new Autopilot({ market: s.m, docs: s.docs, now: () => s.clock.t, log: { log() {}, error() {} } });
+  s.clock.t = s.at("11:00");
+  assert.equal(await ap.gradeRefused(), 4);
+  assert.deepEqual(asked, ["2026-11-12 UP", "2026-11-12 GONE", "2026-11-12 EMPTY", "2026-11-12 DOWN"], "one request a stock and day; today is not over");
+  const got = (id) => ap._recs().get(id).would;
+  assert.equal(got("2026-11-12|UP|break-long").how, "target");
+  assert.ok(got("2026-11-12|UP|break-long").r < 9.5 / 5.5 && got("2026-11-12|UP|break-long").r > 1.5, "from ₹500.50, the price it fired at, after costs");
+  assert.equal(got("2026-11-12|DOWN|break-long").how, "stop");
+  assert.equal(got("2026-11-12|EMPTY|break-long").how, "none");
+  await ap.gradeRefused();
+  await ap.gradeRefused();
+  assert.equal(asked.length, 5, "one more try for the one that failed, then no more");
+  const L = ap.learned();
+  assert.equal(L.byScenario["break-long"].n, 2);
+  assert.equal(L.overall.n, 2, "the opening-range break of the same move is not a second trade");
+  assert.equal(L.practice.trades, 2);
+  const r = ap.record();
+  assert.deepEqual([r.fired, r.graded, r.refusedFor.capital], [6, 3, 6]);
+  assert.ok(!/UP|DOWN|20000|₹/.test(JSON.stringify(r)), "the live report names no stock and no amount");
+});
+
+test("a refusal that rejects the trade itself is kept out of the record; the older records' reasons are read from their words", () => {
+  const block = (text) => [{ level: "block", text }];
+  assert.equal(REC.counts(past("2026-11-12", "A")), true);
+  assert.equal(REC.counts(past("2026-11-12", "A", { reasons: [...NO_CAPITAL, ...block("The first target pays 1.2× the risk; the minimum is 1.5×.")] })), false);
+  assert.equal(REC.counts(past("2026-11-12", "A", { reasons: block("An announcement window: no new trades around it.") })), false);
+  assert.equal(REC.counts(past("2026-11-12", "A", { sizeNotes: ["its replayed record lost money (-0.2R over 30 sessions) — not proposed"] })), false);
+  assert.equal(REC.codeOf({ text: "One share risks ₹120, more than the whole budget for this trade (₹100)." }), "share");
+  assert.equal(REC.codeOf({ code: "quota", text: "x" }), "quota");
+  assert.ok(Math.abs(REC.factorOf(past("2026-11-12", "A", { sizeNotes: ["events today ×0.5", "against the trend ×0.6"] })) - 0.3) < 1e-9);
+});
+
+test("practice money keeps the gate's limits and pays the charges of small orders; a set-up that loses over twenty sessions is paused", () => {
+  const res = (r, gross, end) => ({ how: gross > 0 ? "target" : "stop", price: 0, gross, net: gross / 5 - 0.12, r, end });
+  const day = (i) => `2026-10-${String(1 + i).padStart(2, "0")}`;
+  const list = Array.from({ length: 22 }, (_, i) => past(day(i), "A", { would: res(i % 4 ? -1.1 : 1.3, i % 4 ? -5 : 7, Date.parse(`${day(i)}T05:00:00Z`)) }));
+  const p = REC.practise(list, { ...require("../risk-gate").DEFAULTS, capital: 20000 });
+  assert.deepEqual([p.trades, p.sessions], [22, 22]);
+  const cost = 0.146 * 5.005; // ₹ a share on an order of about ₹4,500
+  assert.ok(Math.abs(p.rs - 9 * (6 * 7 - 16 * 5 - 22 * cost)) < 3, `nine shares each time: ₹${p.rs}`);
+  assert.ok(p.pct < 0 && p.fallPct > 0 && p.worstDayPct < 0);
+  assert.equal(REC.practise(list, { ...require("../risk-gate").DEFAULTS, capital: 0 }), null);
+  // the day's quota and the price of one share
+  const many = Array.from({ length: 9 }, (_, i) => past("2026-10-01", `S${i}`, { would: res(-1.1, -5, Date.parse("2026-10-01T04:15:00Z") - 1) }));
+  assert.deepEqual(REC.practise(many, { ...require("../risk-gate").DEFAULTS, capital: 20000 }).left, { quota: 3 });
+  assert.deepEqual(REC.practise([past("2026-10-01", "BIG", { entry: 9000, price: 9000, stop: 8950, targets: [9100], would: res(1, 90, 0) })], { ...require("../risk-gate").DEFAULTS, capital: 20000 }).left, { share: 1 });
+  const s = desk({ capital: 0 });
+  s.docs.putItems(COLLECTION, list.map((r, i) => ({ ...r, would: { ...r.would, r: i % 2 ? -0.2 : 0.1, net: i % 2 ? -0.1 : 0.05 } })));
+  const L = new Autopilot({ market: s.m, docs: s.docs, now: () => s.clock.t, log: { log() {}, error() {} } }).relearn();
+  assert.deepEqual([L.byScenario["break-long"].proof, L.byScenario["break-long"].paused], ["losing", true], "a small loss, but on 22 sessions");
 });

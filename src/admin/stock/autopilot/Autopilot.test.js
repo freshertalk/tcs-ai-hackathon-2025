@@ -195,6 +195,26 @@ test("saving the limits sends them; an admin who is not the owner sees no propos
   expect(screen.queryAllByRole("button", { name: "Limits" }).length).toBe(1, "only the owner's panel has it");
 });
 
+test("while no capital is set it practises: the proposals are marked, open no ticket, and the scorecard says what they made", async () => {
+  mockApi.mockResolvedValue(
+    board({
+      settings: { ...board().settings, capital: 0, practice: 20000 },
+      proposals: [proposal({ practice: true, ticket: null }), proposal({ id: "b2", status: "blocked", would: { how: "stop", r: -1.08 } })],
+      learned: { byScenario: { "break-long": { n: 40, winRate: 41, avgR: -0.12, totalR: -4.8, paused: true, proof: "losing" } }, overall: { n: 40, winRate: 41, avgR: -0.12, totalR: -4.8, profitFactor: 0.7, how: { target: 4, stop: 12, time: 24 }, sessions: 22, proof: "losing" }, practice: { amount: 20000, trades: 38, sessions: 22, rs: -640, pct: -3.2, worstDayPct: -1.1, fallPct: 3.4 } },
+    })
+  );
+  render(panel());
+  await settle();
+  expect(screen.getByText(/Practising on ₹20,000 of play money/)).toBeTruthy();
+  expect(screen.getByText("Practice")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Review the order" })).toBeNull();
+  expect(screen.getByText(/It would have hit the stop: −1\.08R after costs/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Scorecard" }));
+  expect(screen.getByText("Loses money")).toBeTruthy();
+  expect(document.querySelector(".apx-score").textContent).toMatch(/₹20,000 of play money would have lost ₹640 \(-3\.2%\) in 38 trades/);
+  expect(screen.getByText("Loses: paused for real money")).toBeTruthy();
+});
+
 test("with no capital set the panel says why nothing is proposed, and a holiday is named", async () => {
   mockApi.mockResolvedValue(board({ settings: { ...board().settings, capital: 0 }, proposals: [], today: { date: "2026-11-10", tradingDay: false, holiday: "Diwali — Balipratipada", known: true } }));
   render(panel());

@@ -6,7 +6,7 @@ import React, { useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { Alert } from "../../ui";
-import { when } from "../analyzer/format";
+import { inr, when } from "../analyzer/format";
 import { ProposalList, stateOf } from "./Proposals";
 import { useAutopilotBoard } from "./useAutopilot";
 import "./autopilot.css";
@@ -14,7 +14,8 @@ import "./autopilot.css";
 const KINDS = { results: "Company results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Policy / data release", other: "Other" };
 const IMPACT = { high: "high", medium: "medium", low: "low" };
 const FIELDS = [
-  ["capital", "Trading capital (₹)", "The money the sizes are worked out from. Nothing is proposed until it is set.", 1000],
+  ["capital", "Trading capital (₹)", "Your real money for these trades. It also sizes the Desk's trade card. 0 = practise only.", 1000],
+  ["practice", "Practice amount (₹)", "Play money, used while the capital above is 0: no order ticket opens and no message is sent.", 1000],
   ["riskPct", "Risk per trade (% of capital)", "What one stop-out costs: 0.5 means ₹5,000 on ₹10 lakh. Never above 2.", 0.05],
   ["maxPositionPct", "Largest position (% of capital)", "No single trade is bigger than this.", 1],
   ["maxSectorPct", "Largest sector (% of capital)", "Banks, IT and the rest are counted together.", 1],
@@ -173,6 +174,28 @@ function Events({ board, canEdit, onChanged }) {
   );
 }
 
+const PROOF = { proven: ["is-up", "Proven to pay"], losing: ["is-down", "Loses money"], "not proven": ["is-warn", "Not proven"] };
+
+/** The record in a word, and what the practice amount would have become. */
+function Verdict({ L }) {
+  const o = L.overall;
+  const p = L.practice && L.practice.trades ? L.practice : null;
+  if (!o || !o.proof) return null;
+  const [cls, word] = PROOF[o.proof];
+  return (
+    <p>
+      <span className={`apx-badge ${cls}`}>{word}</span> after costs, over {o.sessions} session{o.sessions === 1 ? "" : "s"}.
+      {p && (
+        <>
+          {" "}
+          {inr(p.amount, 0)} of play money would have {p.rs >= 0 ? "made" : "lost"} <b className={p.rs >= 0 ? "is-up" : "is-down"}>{inr(Math.abs(p.rs), 0)}</b> ({p.pct > 0 ? "+" : ""}
+          {p.pct}%) in {p.trades} trades; worst day {p.worstDayPct}%.
+        </>
+      )}
+    </p>
+  );
+}
+
 function Scorecard({ board, canEdit, onChanged }) {
   const L = board.learned || {};
   const cal = board.calibration;
@@ -192,7 +215,8 @@ function Scorecard({ board, canEdit, onChanged }) {
   const o = L.overall;
   return (
     <div className="apx-score">
-      <h4>Its own proposals, graded on the minute bars (whether or not you took them)</h4>
+      <h4>Every trigger that fired, followed on the minute bars (proposed or not, taken or not)</h4>
+      <Verdict L={L} />
       {o ? (
         <>
           <p>
@@ -218,7 +242,7 @@ function Scorecard({ board, canEdit, onChanged }) {
                     <td>{s.winRate}%</td>
                     <td className={s.avgR > 0 ? "is-up" : s.avgR < 0 ? "is-down" : ""}>{s.avgR}</td>
                     <td>{s.totalR}</td>
-                    <td>{s.paused ? "Paused: its last proposals lost" : s.n >= 12 ? "Running" : "Too few to judge"}</td>
+                    <td>{s.paused ? "Loses: paused for real money" : s.proof === "proven" ? "Proven" : s.n >= 12 ? "Not proven" : "Too few to judge"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -366,7 +390,14 @@ export default function AutopilotPanel() {
           </div>
           {tab === "proposals" && owner && (
             <div>
-              {!d.settings.capital && <p className="adm-alert adm-alert--info">Set your trading capital under Limits: until then every proposal is refused, because a safe size cannot be worked out.</p>}
+              {!d.settings.capital &&
+                (d.settings.practice > 0 ? (
+                  <p className="adm-alert adm-alert--info">
+                    Practising on {inr(d.settings.practice, 0)} of play money. These proposals open no order ticket and send no message; Scorecard shows what they made. For real proposals, set your trading capital under Limits.
+                  </p>
+                ) : (
+                  <p className="adm-alert adm-alert--info">Set your trading capital under Limits: until then every proposal is refused, because a safe size cannot be worked out.</p>
+                ))}
               <h4>Waiting for you</h4>
               <ProposalList items={waiting} onChanged={b.reload} empty="No proposals right now. When a watched setup fires and passes the risk gate, it appears here and on Telegram." />
               {rest.length > 0 && (

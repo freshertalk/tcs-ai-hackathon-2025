@@ -9,21 +9,24 @@
 //                sector and correlation limits, event windows) and becomes an ORDER PROPOSAL: the trade, the size, the stop, the
 //                reasons — or a recorded refusal with its reason. You press Review and the order ticket opens ready-filled; the
 //                autopilot itself never sends an order
-//   GRADES       every proposal is followed on the 1-minute bars to its stop, its first target or the broker's square-off, in R after costs,
-//                whether or not you took it. The record is kept per scenario; a setup whose last proposals lost money is paused
+//   PRACTISES    while no trading capital is set, the proposals are worked out on play money (settings.practice, ₹20,000 unless changed):
+//                they open no order ticket, send no message, and touch no other size on the desk
+//   GRADES       every trigger that fired is followed on the 1-minute bars to its stop, its first target or the broker's square-off, in R
+//                after costs, whether it was proposed, refused or taken (pilotrecord.js). The record is kept per scenario; a setup whose
+//                last triggers lost money, or that has lost over 20 sessions, is paused for real money until its record recovers
 //   CALIBRATES   after the close, the outlook is graded against a year of history (market/calibrate.js): how reliable has the
 //                lean been, and which of its voices has paid
 //   TELLS YOU    a Telegram message for each new proposal (when the notifier is set up)
 //
 // It reads the market and the account. It cannot place, change or cancel an order.
 
-const { stopFill } = require("./market/since");
 const { onBand } = require("./market/ticks");
 const { regimeOf, scriptFor, buildScenarios, evaluate, openingRange } = require("./market/scenarios");
 const { sessionFor, squareOffAt } = require("./market/session");
 const { autoEvents, cleanCustom, filedEvents, fromCustom, eventsOn, upcoming, expiriesFrom } = require("./market/events");
 const { gradeStock, summarise, sentenceFor } = require("./market/calibrate");
 const { gate, cleanSettings, correlation, DEFAULTS } = require("./risk-gate");
+const REC = require("./pilotrecord");
 const { noteAt: expiryNote } = require("./market/expiryday");
 const nse = require("./market/nse-holidays");
 const { sectorOf } = require("./market/sectors");
@@ -40,7 +43,7 @@ const SECTION = "## What the autopilot has measured (written by itself after eve
 const MAX_UNIVERSE = 20;
 const PAUSE_AFTER = 12; // settled proposals before a setup can be paused
 const KEEP_DAYS = 200;
-const COSTS = require("./market/costs"); // the round-trip cost counted in every graded proposal (0.1 before 30 Dec 2026)
+const REFUSED_A_PASS = 12; // stock-days of refused triggers graded in one pass: one request each
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -84,6 +87,7 @@ class Autopilot {
     this._prepAt = 0;
     this._calibAt = 0;
     this._lastTick = null;
+    this._gradeTries = new Map(); // symbol|date -> reads that failed
     this._lastError = "";
     this._cal = null;
     this._learn = null;
@@ -211,6 +215,13 @@ class Autopilot {
   }
 
   /* ----------------------------------------------------------------------------------------- the account */
+  /** What the gate works with: the owner's capital and account, or play money and the practice trades still open. */
+  async _money() {
+    const s = this.settings();
+    if (s.capital > 0 || !(s.practice > 0)) return { practice: false, settings: s, ...(await this._account()) };
+    const open = this.proposals({ days: 0 }).filter((p) => p.practice && p.status === "new" && !p.outcome);
+    return { practice: true, settings: { ...s, capital: s.practice }, positions: open.map((p) => ({ symbol: p.symbol, side: p.side, qty: p.side === "long" ? p.qty : -p.qty, avg: p.entry, last: p.price })), standing: null };
+  }
   async _account() {
     const out = { positions: [], standing: null };
     if (!this.trading) return out;
@@ -294,9 +305,9 @@ class Autopilot {
     if (withAccount) {
       const entry = scenarios.find((s) => s.kind === "entry" && s.id.startsWith("break-") && (lean.call === "short-bias" ? s.side === "short" : s.side === "long"));
       if (entry && entry.plan) {
-        const acct = await this._account();
+        const acct = await this._money();
         const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
-        sizing = { scenario: entry.id, label: entry.label, ...gate({ symbol, side: entry.side, entry: entry.plan.entry, stop: entry.plan.stop, targets: entry.plan.targets, sizeFactor: entry.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: this.proposals({ days: 0 }).filter((p) => p.status === "new").length, corr }) };
+        sizing = { scenario: entry.id, label: entry.label, practice: acct.practice, ...gate({ symbol, side: entry.side, entry: entry.plan.entry, stop: entry.plan.stop, targets: entry.plan.targets, sizeFactor: entry.sizeFactor, settings: acct.settings, positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: this.proposals({ days: 0 }).filter((p) => p.status === "new").length, corr }) };
       }
     }
     return {
@@ -397,17 +408,23 @@ class Autopilot {
     const entryNow = worse ? live : plan0.entry;
     const plan = worse ? { ...plan0, trigger: plan0.entry, entry: entryNow, riskPerShare: Math.round(Math.abs(entryNow - plan0.stop) * 100) / 100 } : { ...plan0, trigger: plan0.entry };
     const learn = this.learned().byScenario[sc.id];
-    const acct = await this._account();
+    const acct = await this._money();
+    const { practice } = acct;
     const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
     const today = this.proposals({ days: 0 });
-    let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
+    let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: acct.settings, positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
     if (worse) g = { ...g, reasons: [...g.reasons, { level: "warn", text: `Priced at ₹${entryNow}, the price now: ₹${Math.round(Math.abs(entryNow - plan.trigger) * 100) / 100} past the ₹${plan.trigger} trigger. The risk is ₹${plan.riskPerShare} a share (₹${plan0.riskPerShare} from the trigger); the size and the reward-to-risk are worked out from that.` }] };
     // 30 Dec 2026: two levels a stock clears in one move (its opening range, yesterday's high) are one trade, not two: the second would double
     // the risk on the same idea
     const same = today.find((p) => p.symbol === symbol && p.side === sc.side && p.status !== "blocked" && p.status !== "ignored" && !p.outcome && p.scenario !== sc.id);
-    if (g.allowed && same) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: `Already proposed on this side today (${same.label}, stop ₹${same.stop}): a second one would double the risk on one move.` }, ...g.reasons] };
-    if (g.allowed && learn && learn.paused) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: `Paused: this setup's last ${learn.n} proposals averaged ${learn.avgR}R after costs.` }, ...g.reasons] };
-    if (g.allowed && sc.sizeFactor <= 0) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: (sc.sizeNotes || []).join("; ") || "Its size is zero today." }, ...g.reasons] };
+    if (g.allowed && same) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "same", text: `Already proposed on this side today (${same.label}, stop ₹${same.stop}): a second one would double the risk on one move.` }, ...g.reasons] };
+    if (g.allowed && learn && learn.paused) {
+      const text = `this setup's last ${learn.n} proposals averaged ${learn.avgR}R after costs.`;
+      // play money goes on, so that the record can recover; real money does not
+      if (practice) g = { ...g, reasons: [...g.reasons, { level: "warn", text: `With real capital it would be paused: ${text}` }] };
+      else g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "paused", text: `Paused: ${text}` }, ...g.reasons] };
+    }
+    if (g.allowed && sc.sizeFactor <= 0) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", code: "zero", text: (sc.sizeNotes || []).join("; ") || "Its size is zero today." }, ...g.reasons] };
     const rec = {
       id: `${istDate(now)}|${symbol}|${sc.id}`,
       date: istDate(now),
@@ -418,6 +435,7 @@ class Autopilot {
       label: sc.label,
       side: sc.side,
       status: g.allowed ? "new" : "blocked",
+      practice, // sized on play money: no ticket, no message
       price,
       entry: plan.entry,
       trigger: plan.trigger,
@@ -435,11 +453,11 @@ class Autopilot {
       edge: sc.edge,
       sizeNotes: sc.sizeNotes || [],
       regime: prep.regime ? prep.regime.kind : null,
-      ticket: g.allowed ? { symbol, exchange: "NSE", side: sc.side === "long" ? "BUY" : "SELL", product: "MIS", quantity: g.qty, price, plan: { stop: plan.stop, target: plan.targets[0], risk: g.riskRs, source: `Autopilot · ${sc.label}` } } : null,
+      ticket: g.allowed && !practice ? { symbol, exchange: "NSE", side: sc.side === "long" ? "BUY" : "SELL", product: "MIS", quantity: g.qty, price, plan: { stop: plan.stop, target: plan.targets[0], risk: g.riskRs, source: `Autopilot · ${sc.label}` } } : null,
       outcome: null,
     };
     this._save(rec);
-    if (g.allowed && this.notifier && this.settings().notify) {
+    if (g.allowed && !practice && this.notifier && this.settings().notify) {
       const text = `Autopilot proposal: ${sc.side === "long" ? "BUY" : "SELL"} ${g.qty} ${symbol} near ₹${price} — ${sc.label}. Stop ₹${plan.stop}, target ₹${plan.targets[0]} (${g.rr}×), risk ₹${g.riskRs}. Open the terminal and press Review; nothing is sent until you place it.`;
       this.notifier.send(text, "alerts").catch(() => {});
     }
@@ -460,37 +478,43 @@ class Autopilot {
       } catch (_) {
         continue;
       }
-      const long = r.side === "long";
-      const risk = r.riskPerShare;
-      const cost = COSTS.perShare(r.entry);
-      const after = bars.filter((b) => b.t >= Date.parse(r.createdAt));
-      let how = null;
-      let px = null;
-      for (const b of after) {
-        const hitStop = long ? b.l <= r.stop : b.h >= r.stop;
-        const hitT = long ? b.h >= r.targets[0] : b.l <= r.targets[0];
-        if (hitStop) {
-          how = "stop"; // a minute that touches both counts as a loss
-          px = stopFill(b, r.stop, long); // at the open when the price jumped past it (28 Dec 2026)
-          break;
-        }
-        if (hitT) {
-          how = "target";
-          px = r.targets[0];
-          break;
-        }
-      }
-      const past = r.date < today || minuteOf(now) >= sessionFor(today).squareOffMin;
-      if (!how && past && after.length) {
-        how = "time";
-        const lastBar = after[after.length - 1];
-        px = lastBar.c;
-      }
-      if (!how) continue;
-      const gross = long ? px - r.entry : r.entry - px;
-      const rr = Math.round(((gross - cost) / risk) * 100) / 100;
-      this._save({ ...r, outcome: { how, price: px, r: rr, at: new Date(now).toISOString() } });
+      const res = REC.follow(r, bars, { over: r.date < today || minuteOf(now) >= sessionFor(today).squareOffMin });
+      if (!res) continue;
+      this._save({ ...r, outcome: { ...res, at: new Date(now).toISOString() } });
       n += 1;
+    }
+    if (n) this.relearn();
+    return n;
+  }
+
+  /**
+   * What the refused triggers would have made (31 Dec 2026). Once their session is over, the newest first, a few stock-days a pass and one
+   * request for each. A day whose bars cannot be read twice is left alone until the next start; one without any bars is written off.
+   */
+  async gradeRefused(limit = REFUSED_A_PASS) {
+    const now = this.now();
+    const today = istDate(now);
+    const over = (d) => d < today || (d === today && minuteOf(now) >= sessionFor(today).squareOffMin + 5);
+    const groups = new Map();
+    for (const r of this._recs().values()) {
+      if (r.status !== "blocked" || r.would || !over(r.date) || !r.targets || !num(r.stop)) continue;
+      const key = `${r.date}|${r.symbol}`;
+      if ((this._gradeTries.get(key) || 0) >= 2) continue;
+      (groups.get(key) || groups.set(key, []).get(key)).push(r);
+    }
+    let n = 0;
+    for (const key of [...groups.keys()].sort().reverse().slice(0, limit)) {
+      const list = groups.get(key);
+      const start = dayStart(list[0].date);
+      let bars;
+      try {
+        bars = await this.market.minuteBarsBetween(list[0].symbol, start + 9 * 3600000, squareOffAt(start + 6 * 3600000));
+      } catch (_) {
+        this._gradeTries.set(key, (this._gradeTries.get(key) || 0) + 1);
+        continue;
+      }
+      for (const r of list) this._save({ ...r, would: { ...(REC.follow(r, bars, { over: true }) || { how: "none" }), at: new Date(now).toISOString() } });
+      n += list.length;
     }
     if (n) this.relearn();
     return n;
@@ -498,24 +522,19 @@ class Autopilot {
 
   /** The record per scenario, and the pause rule. */
   relearn() {
-    const done = [...this._recs().values()].filter((r) => r.outcome && r.status !== "blocked");
+    const all = [...this._recs().values()].filter((r) => REC.resultOf(r));
+    const done = all.filter(REC.counts).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
     const by = {};
     for (const r of done) (by[r.scenario] = by[r.scenario] || []).push(r);
-    const out = { byScenario: {}, overall: null, updatedAt: new Date(this.now()).toISOString() };
-    const stats = (list) => {
-      const rs = list.map((x) => x.outcome.r);
-      const wins = rs.filter((x) => x > 0).length;
-      const gain = rs.filter((x) => x > 0).reduce((a, b) => a + b, 0);
-      const loss = -rs.filter((x) => x < 0).reduce((a, b) => a + b, 0);
-      return { n: list.length, wins, winRate: Math.round((wins / list.length) * 100), avgR: r2(rs.reduce((a, b) => a + b, 0) / list.length), totalR: r2(rs.reduce((a, b) => a + b, 0)), profitFactor: loss > 0 ? r2(gain / loss) : null, how: { target: list.filter((x) => x.outcome.how === "target").length, stop: list.filter((x) => x.outcome.how === "stop").length, time: list.filter((x) => x.outcome.how === "time").length } };
-    };
+    const out = { byScenario: {}, overall: REC.stats(REC.apart(done)), refused: REC.stats(all.filter((r) => !REC.counts(r))), practice: null, updatedAt: new Date(this.now()).toISOString() };
     for (const [id, list] of Object.entries(by)) {
-      const s = stats(list);
-      // a setup that has lost money over its last proposals is paused until its record recovers
-      const recent = stats(list.slice(-PAUSE_AFTER));
-      out.byScenario[id] = { ...s, paused: list.length >= PAUSE_AFTER && recent.avgR < -0.15 };
+      const s = REC.stats(list);
+      // a setup that has lost money over its last proposals, or over twenty sessions, is paused until its record recovers
+      const recent = REC.stats(list.slice(-PAUSE_AFTER));
+      out.byScenario[id] = { ...s, paused: (list.length >= PAUSE_AFTER && recent.avgR < -0.15) || s.proof === "losing" };
     }
-    if (done.length) out.overall = stats(done);
+    const s = this.settings();
+    if (s.practice > 0) out.practice = { amount: s.practice, ...REC.practise(done, { ...s, capital: s.practice }) };
     this.docs.write(LEARN, out);
     this._learn = out;
     const lines = this._lessons(out);
@@ -529,11 +548,21 @@ class Autopilot {
     return out;
   }
 
+  /** The record in figures, for the live report (advice-report.js): no stock, no price, no amount. */
+  record() {
+    const L = this.learned();
+    const all = [...this._recs().values()];
+    const why = {};
+    for (const r of all) for (const c of REC.refusals(r)) why[c] = (why[c] || 0) + 1;
+    const p = L.practice;
+    return { fired: all.length, graded: all.filter((r) => REC.resultOf(r)).length, toGrade: all.filter((r) => r.status === "blocked" && !r.would).length, from: all.reduce((a, r) => (!a || r.date < a ? r.date : a), null), refusedFor: why, overall: L.overall, byScenario: L.byScenario, rejected: L.refused || null, practice: p && p.trades ? { trades: p.trades, sessions: p.sessions, winRate: p.winRate, pct: p.pct, worstDayPct: p.worstDayPct, fallPct: p.fallPct, left: p.left } : null };
+  }
+
   _lessons(L) {
     const lines = [];
     if (!L.overall || L.overall.n < 8) return lines;
     const o = L.overall;
-    lines.push(`Autopilot proposals graded so far: ${o.n}; ${o.winRate}% reached target 1 or finished in profit, average ${o.avgR}R after costs${o.profitFactor ? `, profit factor ${o.profitFactor}` : ""} (counted whether or not the trader took them).`);
+    lines.push(`Autopilot proposals graded so far: ${o.n}; ${o.winRate}% reached target 1 or finished in profit, average ${o.avgR}R after costs${o.profitFactor ? `, profit factor ${o.profitFactor}` : ""} (counted whether or not they were proposed or taken). ${{ proven: "Proven", losing: "Over 20 sessions or more they LOST money: a trigger is no reason to enter" }[o.proof] || "Not proven yet: a trigger alone is no reason to enter"}.`);
     for (const [id, s] of Object.entries(L.byScenario).filter(([, s]) => s.n >= 5).sort((a, b) => b[1].n - a[1].n).slice(0, 6)) lines.push(`${id}: ${s.n} proposals, ${s.winRate}% won, average ${s.avgR}R${s.paused ? " — paused until its record recovers" : ""}.`);
     const cal = this.calibration();
     if (cal && cal.available && cal.overall.hitPct !== null) lines.push(`The next-session outlook, graded on ${cal.overall.n} past sessions across ${cal.overall.stocks} stocks: its call (lean ±22 or more) pointed the right way ${cal.overall.hitPct}% of ${cal.overall.called} times, against ${cal.overall.baseUpPct}% for any next session closing higher.`);
@@ -585,7 +614,7 @@ class Autopilot {
       lastTick: this._lastTick,
       error: this._lastError,
       universe: symbols,
-      settings: withAccount ? { capital: s.capital, riskPct: s.riskPct, maxPositionPct: s.maxPositionPct, maxSectorPct: s.maxSectorPct, maxGrossPct: s.maxGrossPct, minRR: s.minRR, maxProposals: s.maxProposals, on: s.on, notify: s.notify, exclude: s.exclude } : { on: s.on },
+      settings: withAccount ? { capital: s.capital, practice: s.practice, riskPct: s.riskPct, maxPositionPct: s.maxPositionPct, maxSectorPct: s.maxSectorPct, maxGrossPct: s.maxGrossPct, minRR: s.minRR, maxProposals: s.maxProposals, on: s.on, notify: s.notify, exclude: s.exclude } : { on: s.on },
       proposals: withAccount ? all : [],
       today: { date: today, tradingDay: nse.isTradingDay(today), holiday: nse.holidayName(today), known: nse.known(today) },
       learned: this.learned(),
@@ -623,6 +652,7 @@ class Autopilot {
       }
       if (minute >= sessionFor(today).squareOffMin && minute < 17 * 60) await this.grade();
     }
+    if (live) await this.gradeRefused(); // whatever the hour: past days wait for nothing
     // after the close, once a day: how good has the research been?
     if (!this._calibAt) {
       // a server that has just started does not grade again what it graded an hour ago

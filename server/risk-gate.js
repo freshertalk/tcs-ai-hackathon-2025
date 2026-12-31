@@ -22,7 +22,8 @@ const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const whole = (x) => Math.floor(x + 1e-9);
 const rs = (x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
 
-const DEFAULTS = { capital: 0, riskPct: 0.5, maxPositionPct: 25, maxSectorPct: 35, maxGrossPct: 150, minRR: 1.5, maxProposals: 6 };
+// `practice` is play money: the autopilot works its own proposals out on it while no capital is set. No other part of the desk reads it.
+const DEFAULTS = { capital: 0, practice: 20000, riskPct: 0.5, maxPositionPct: 25, maxSectorPct: 35, maxGrossPct: 150, minRR: 1.5, maxProposals: 6 };
 
 /** Clean the owner's settings: numbers inside sane limits, never looser than the hard caps. */
 function cleanSettings(input = {}, cur = DEFAULTS) {
@@ -32,6 +33,7 @@ function cleanSettings(input = {}, cur = DEFAULTS) {
   };
   return {
     capital: Math.round(pick(input.capital, 0, 1e10, cur.capital)),
+    practice: Math.round(pick(input.practice, 0, 1e8, num(cur.practice) ? cur.practice : DEFAULTS.practice)),
     riskPct: r2(pick(input.riskPct, 0.05, 2, cur.riskPct)),
     maxPositionPct: Math.round(pick(input.maxPositionPct, 1, 100, cur.maxPositionPct)),
     maxSectorPct: Math.round(pick(input.maxSectorPct, 5, 100, cur.maxSectorPct)),
@@ -73,7 +75,7 @@ function correlation(closesA, closesB, n = 60) {
 function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, settings = DEFAULTS, positions = [], standing = null, events = null, proposalsToday = 0, corr = () => null, sectorOf = defaultSector, note = "" }) {
   const S = { ...DEFAULTS, ...settings };
   const reasons = [];
-  const block = (text) => reasons.push({ level: "block", text });
+  const block = (code, text) => reasons.push({ level: "block", code, text }); // the code says why in a word (server/pilotrecord.js)
   const cut = (text) => reasons.push({ level: "cut", text });
   const warn = (text) => reasons.push({ level: "warn", text });
   const long = side === "long";
@@ -86,15 +88,15 @@ function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, setting
   const sector = sectorOf(symbol);
   const exposure = { grossRs: Math.round(open.reduce((s, p) => s + val(p), 0)), sector, sectorRs: Math.round(open.filter((p) => sectorOf(p.symbol) === sector).reduce((s, p) => s + val(p), 0)), open: open.length };
 
-  if (!(entry > 0) || !(risk > 0)) block("The entry and stop do not make a valid trade (the stop must be on the losing side of the entry).");
-  if (!(S.capital > 0)) block("Set your trading capital in the autopilot settings: without it a safe size cannot be worked out.");
-  if (standing && standing.locked) block(`The risk guard has locked the day${standing.lock && standing.lock.reason ? `: ${standing.lock.reason}` : ""}. Nothing that adds risk is proposed.`);
-  if (events && events.avoidNew) block("An announcement window: no new trades around it.");
-  if (num(rr) && rr < S.minRR) block(`The first target pays ${rr}× the risk; the minimum is ${S.minRR}×.`);
-  if (proposalsToday >= S.maxProposals) block(`${proposalsToday} proposals today already (the limit is ${S.maxProposals}): the quota keeps the day selective.`);
+  if (!(entry > 0) || !(risk > 0)) block("invalid", "The entry and stop do not make a valid trade (the stop must be on the losing side of the entry).");
+  if (!(S.capital > 0)) block("capital", "Set your trading capital in the autopilot settings: without it a safe size cannot be worked out.");
+  if (standing && standing.locked) block("lock", `The risk guard has locked the day${standing.lock && standing.lock.reason ? `: ${standing.lock.reason}` : ""}. Nothing that adds risk is proposed.`);
+  if (events && events.avoidNew) block("event", "An announcement window: no new trades around it.");
+  if (num(rr) && rr < S.minRR) block("rr", `The first target pays ${rr}× the risk; the minimum is ${S.minRR}×.`);
+  if (proposalsToday >= S.maxProposals) block("quota", `${proposalsToday} proposals today already (the limit is ${S.maxProposals}): the quota keeps the day selective.`);
   const same = open.find((p) => p.symbol === symbol);
-  if (same && (same.qty > 0) === long) block(`You already hold ${symbol} on that side.`);
-  if (standing && standing.room && standing.room.open === 0 && !same) block("The open-positions limit of the risk guard is reached.");
+  if (same && (same.qty > 0) === long) block("held", `You already hold ${symbol} on that side.`);
+  if (standing && standing.room && standing.room.open === 0 && !same) block("openlimit", "The open-positions limit of the risk guard is reached.");
   if (reasons.some((r) => r.level === "block")) return { allowed: false, qty: 0, riskRs: 0, riskOfCapitalPct: 0, valueRs: 0, capitalPct: 0, rr, sizeFactor: 0, reasons, exposure };
 
   // size from the risk budget
@@ -137,7 +139,7 @@ function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, setting
   if (standing && standing.room && num(standing.room.loss) && standing.dayPnl < 0) warn(`The account is down ${rs(-standing.dayPnl)} today; ${rs(standing.room.loss)} is left before the daily loss limit.`);
   if (note) warn(note); // the monthly expiry (market/expiryday.js)
   if (qty < 1) {
-    block(base < 1 ? `One share risks ${rs(risk)}, more than the whole budget for this trade (${rs(budget)}).` : "After the limits above, not even one share fits.");
+    block("share", base < 1 ? `One share risks ${rs(risk)}, more than the whole budget for this trade (${rs(budget)}).` : "After the limits above, not even one share fits.");
     return { allowed: false, qty: 0, riskRs: 0, riskOfCapitalPct: 0, valueRs: 0, capitalPct: 0, rr, sizeFactor: r2(f), reasons, exposure };
   }
   const riskRs = Math.round(qty * risk);

@@ -151,7 +151,7 @@ export function PlaybookPane({ symbol, pb, onChanged }) {
         <section className="apx-sec">
           <h4>If you took the lean's setup now</h4>
           <p className={sz.allowed ? "apx-ok" : "apx-no"}>
-            <b>{sz.label}</b> — {sz.allowed ? `${sz.qty} shares, risking ${inr(sz.riskRs, 0)} (${sz.riskOfCapitalPct}% of capital), a position of ${inr(sz.valueRs, 0)} (${sz.capitalPct}%).` : "refused by the risk gate."}
+            <b>{sz.label}</b> — {sz.allowed ? `${sz.qty} shares, risking ${inr(sz.riskRs, 0)} (${sz.riskOfCapitalPct}% of ${sz.practice ? "the practice amount" : "capital"}), a position of ${inr(sz.valueRs, 0)} (${sz.capitalPct}%).` : "refused by the risk gate."}
           </p>
           <ul className="apx-reasons">
             {sz.reasons.map((r, i) => (
