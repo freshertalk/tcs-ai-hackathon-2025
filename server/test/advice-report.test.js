@@ -16,6 +16,7 @@ test("one line an engine, after costs, with its newest part; the shots offered, 
     morningTen: { summary: () => ({ sessions: 2 }) },
     sniper: { record: () => ({ all: { ready: 4, avgR: -0.1 }, taken: { avgR: 9.99 }, left: {} }) },
     shots: () => ({ available: true, shots: 500, tried: 9, passed: 0, kinds: [shot("a", 0.2), shot("few", 5, 10), shot("b", -0.3)] }),
+    knowledge: () => ({ calls: 40, sessions: 2, net: -0.05, t: -0.4, proof: "not proven" }),
   });
   assert.deepEqual(a.bench.engines[0].latest, { n: 90, hitPct: 41, avgR: -0.05, t: -0.4, profitFactor: 0.9 });
   assert.equal(a.bench.engines[0].coinR, -0.2);
@@ -23,6 +24,7 @@ test("one line an engine, after costs, with its newest part; the shots offered, 
   assert.equal(a.bench.forecasts[0].what, undefined);
   assert.equal(a.shots.best[0].key, "a", "a kind with a handful of shots is no evidence");
   assert.equal(a.grade.ideas, undefined);
+  assert.equal(a.knowledge.proof, "not proven");
   assert.deepEqual(a.sniper, { ready: 4, avgR: -0.1 });
   assert.ok(!JSON.stringify(a).includes("9.99"), "what the owner took is the owner's");
 });

@@ -527,6 +527,8 @@ test("after the close: the comparison with the trader's day, the corrections (th
   const r = await b.robot.improveDay(twelve[11], { by: "manual" });
   assert.ok(r.proposals.length >= 1 && r.proposals.length <= 2);
   assert.ok(seen && seen.proposals.length === r.proposals.length, "the AI was shown the proposals");
+  assert.deepEqual(Object.keys(seen.trialRule), ["proposedAfter", "entersAfter", "staysAfter", "what"], "and the rule a correction must pass");
+  assert.ok(Array.isArray(seen.onTrial));
   assert.equal(r.vetoed.length, 1, "the AI's veto of a real id counts; the invented id is ignored");
   assert.ok(b.robot.learning().corrections.some((x) => x.status === "vetoed"));
   assert.match(sections["## The paper robot (written by itself)"] || "", /Paper trades/);
