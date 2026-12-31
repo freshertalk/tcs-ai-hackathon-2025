@@ -7,7 +7,7 @@
   display: grid;
   gap: 12px;
   min-width: 0;
-  padding: 12px 0 28px;
+  padding: 0 0 28px;
 }
 .nw-dim {
   color: var(--ink-3);
@@ -40,15 +40,6 @@
   height: 8px;
   border-radius: 50%;
   background: var(--ink-3);
-}
-.nw-conn.is-live {
-  border-color: var(--up-line);
-  color: var(--ink);
-}
-.nw-conn.is-live i {
-  background: var(--up);
-  box-shadow: 0 0 0 0 var(--up-line);
-  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .nw-conn.is-offline i,
 .nw-conn.is-reconnecting i {
@@ -546,7 +537,7 @@
 
 /* ---- the Journal's anatomy (PageKit, 23 Nov 2026): the head card and the page bar sit in the page's own rhythm ---- */
 .nw > .an-card.wk-head {
-  margin-top: 0;
+  margin-block: 0 -8px;
 }
 .nw > .wk-bar {
   margin-bottom: 0;
@@ -557,9 +548,4 @@
 .nw > .wk-head .nw-conn {
   flex-wrap: wrap;
   max-width: 100%;
-}
-@media (prefers-reduced-motion: reduce) {
-  .nw-conn.is-live i {
-    animation: none;
-  }
 }

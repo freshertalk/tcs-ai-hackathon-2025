@@ -271,12 +271,9 @@ export default function Paper() {
         label="Play money only"
         labelTitle="Paper account"
         kpis={[
-          { label: "Auto mode", value: s.auto ? "ON" : "OFF", tone: s.auto ? "up" : "", tip: "Paper-trades the live market every five minutes and tests the setup on history after each close, by itself. It never places an order." },
           { label: `${dayWord} · net`, value: rs(today.pnl), tone: dir(today.pnl), tip: `${isToday ? "Today’s" : "The last session’s"} finished paper trades, in paper rupees after the assumed costs.` },
-          { label: `${dayWord} · trades`, value: `${today.trades}${today.open ? ` · ${today.open} open` : ""}` },
-          { label: "History net R", value: rText(t.history.netR), tone: dir(t.history.netR), more: true, tip: "Paper trades from past sessions replayed through the same engine, in multiples of the risk taken." },
-          { label: "Trades on this setup", value: `${num(t.total, 0)} · ${t.live.trades} live`, more: true, tip: "Every paper trade counted for the setup running now (engine rules and cost), and how many of them were taken in the live market. A change to either starts a new count." },
-          { label: "Live net", value: rs(t.live.pnl), tone: dir(t.live.pnl), more: true, tip: "All paper trades taken in the live market on this setup, after the assumed costs." },
+          { label: "History net R", value: rText(t.history.netR), tone: dir(t.history.netR), tip: "Paper trades from past sessions replayed through the same engine, in multiples of the risk taken." },
+          { label: "Trades on this setup", value: `${num(t.total, 0)} · ${t.live.trades} live`, tip: "Every paper trade counted for the setup running now (engine rules and cost), and how many of them were taken in the live market. A change to either starts a new count." },
           { label: "All · won", value: t.all.finished ? `${t.all.winPct}%` : "—", more: true, tip: "Share of every finished paper trade on this setup that ended above zero after costs." },
           { label: "All · avg", value: rText(t.all.avgR), tone: dir(t.all.avgR), more: true, tip: "The average finished paper trade on this setup, in multiples of the risk taken." },
         ]}

@@ -371,7 +371,6 @@ export default function Debrief({ onOpen = null }) {
   const t = ok ? data.totals : null;
   const shown = ai.debriefs.find((d) => d.id === picked) || (ok ? ai.debriefs.find((d) => d.day === data.date) : null) || ai.debriefs[0] || null;
   const forThisDay = ok && shown && shown.day === data.date;
-  const costLabel = (COSTS.find((c) => c.v === cost) || {}).label;
 
   return (
     <div className="db">
@@ -395,9 +394,6 @@ export default function Debrief({ onOpen = null }) {
               </button>
             ))}
           </div>
-          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => load()} disabled={card.loading} aria-busy={card.loading || undefined}>
-            Refresh
-          </button>
         </div>
 
         <Alert>{card.error}</Alert>
@@ -434,11 +430,8 @@ export default function Debrief({ onOpen = null }) {
         label={ok ? dayText(data.date) : "—"}
         labelTitle="Session"
         kpis={[
-          { label: "Calls", value: t ? t.calls : null, tip: t ? `Calls made on ${t.stocks} stock${t.stocks === 1 ? "" : "s"}${t.open ? ` · ${t.open} still open` : ""}` : undefined },
           { label: "After costs", value: t ? fmtR(t.netR) : null, tone: t ? rTone(t.netR) : "", tip: "All finished calls together, after the assumed cost." },
-          { label: "Target · stop", value: t ? `✓ ${t.target} · ✕ ${t.stop}` : null, tip: "Calls that reached their target (+1 R), and calls stopped out (−1 R or worse)." },
-          { label: "Assumed cost", value: ok ? `${data.costPct}%` : costLabel, more: true, tip: "Of the position’s value, a round trip. Change it with the cost buttons." },
-          { label: "AI review", value: !ai.configured ? "no AI key" : forThisDay ? "written" : "not written", more: true, tip: "Written only when you press its button on the AI review tab." },
+          { label: "AI review", value: !ai.configured ? "no AI key" : forThisDay ? "written" : "not written", tip: "Written only when you press its button on the AI review tab." },
         ]}
         tabs={PARTS}
         tab={part}

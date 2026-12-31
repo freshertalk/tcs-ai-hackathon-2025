@@ -95,7 +95,7 @@
 .adm:not([data-density="comfortable"]) .tm-page :is(.an-card, .ta-card, .zp-card) {
   padding: 10px 12px;
 }
-.adm:not([data-density="comfortable"]) .tm-page :is(.an-card, .ta-card, .zp-card) + :is(.an-card, .ta-card, .zp-card) {
+.adm:not([data-density="comfortable"]) .tm-page :is(.an-card, .ta-card, .zp-card) + :is(.an-card, .ta-card, .zp-card):not(.ix-two > *, .pp-grid > *) {
   margin-top: 8px;
 }
 .adm:not([data-density="comfortable"]) .tm-page .an-card__head {

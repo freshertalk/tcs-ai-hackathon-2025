@@ -1976,10 +1976,15 @@
 }
 
 /* ------------------------------------------- the journal's periods and analytics (JournalPeriods.jsx) */
+/* the periods and "Save this view" share a line where there is room; what opens under them takes the whole width */
 .jp-bar {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+.jp-bar > :not(.jp-chips, .jp-views) {
+  flex: 1 0 100%;
 }
 .jp-chips {
   display: flex;

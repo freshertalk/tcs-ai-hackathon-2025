@@ -9,7 +9,6 @@ import TimeConverter from "./TimeConverter";
 import ExpiryCalendar from "./ExpiryCalendar";
 import HolidayCalendar from "./HolidayCalendar";
 import { useNextSession } from "../NextSession";
-import { useExchangeNow } from "../clock/exchangeClock";
 import { PageBar, PageHead, PagePart, usePageTab } from "../ux/PageKit";
 import PageAi, { usePageReview } from "./review/PageAi";
 import CalendarInsights from "./review/insights/Calendar";
@@ -24,12 +23,6 @@ const PARTS = [
   { id: "print", label: "Print", tip: "A personal NSE trading calendar: one page a month or the whole year; print it or save it as PDF, PNG or JPG." },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
-
-/** NSE's time, ticking by itself: the page around it is not drawn again every second */
-function NseTime() {
-  const now = useExchangeNow(1000);
-  return new Date(now).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-}
 
 export default function CalendarView() {
   const [part, setPart] = usePageTab("calendar", PART_IDS);
@@ -48,7 +41,6 @@ export default function CalendarView() {
         label={d ? d.next.label : "…"}
         labelTitle="Next trading day"
         kpis={[
-          { label: "NSE time (IST)", value: <NseTime />, tip: "NSE's time, kept in step with India's time servers — not this computer's clock." },
           { label: "Market opens", value: d ? `${d.next.short}, ${d.next.openClock}` : null },
           { label: "Next holiday", value: later ? `${later.short} · ${later.name}` : d ? "none listed" : null, more: true },
           { label: "Holiday list", value: d ? (d.verify.status === "match" ? "NSE ✓" : d.verify.status === "differs" ? "NSE (differs)" : "built-in") : null, tone: d && d.verify.status === "differs" ? "warn" : "", more: true, tip: d ? d.verify.text : undefined },

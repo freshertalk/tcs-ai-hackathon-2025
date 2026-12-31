@@ -718,8 +718,6 @@ export default function Social() {
             { label: "News mood · 24 h", value: digest && digest.mood ? `${digest.mood.label} ${digest.mood.score > 0 ? "+" : ""}${digest.mood.score}` : null, tone: digest && digest.mood ? (digest.mood.score >= 20 ? "up" : digest.mood.score <= -20 ? "down" : "") : "" },
             { label: "Items · 24 h", value: digest ? String(digest.items) : null },
             { label: "Shown", value: feed ? String(items.length) : null },
-            { label: "Sources on", value: st ? `${st.on}${st.failing ? ` (${st.failing} down)` : ""}` : null, tone: st && st.failing ? "warn" : "", more: true },
-            { label: "Stream", value: live ? "live" : "every 20 s", tone: live ? "up" : "", more: true },
           ]}
           updatedAt={st && st.polledAt ? st.polledAt : null}
           ariaLabel="The feed at a glance"

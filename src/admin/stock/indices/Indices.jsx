@@ -1144,15 +1144,10 @@ export default function Indices() {
   const shown = TABS.find((t) => t.id === tab) || TABS[0];
   const ready = tab !== "compare" && v && v.available ? v : null;
   const both = tab === "compare" && cmp && cmp.available ? cmp : null;
-  const barDd = ready ? ready.patterns.drawdowns : null;
-  const barDesk = ready ? ready.projections.month.live : null;
   const kpis = ready
     ? [
         { label: "Last close", value: lvl(ready.last.close), tone: barTone(ready.last.chg), tip: `${dayLabel(ready.last.d)}: ${pts(ready.last.chg, 2)} (${pct(ready.last.pct)}) on the day` },
-        { label: "Month to date", value: ready.mtd ? pct(ready.mtd.pct) : "—", tone: ready.mtd ? barTone(ready.mtd.pct) : "", tip: ready.mtd ? `${ready.mtd.label}: ${pts(ready.mtd.chg, 2)} points` : undefined },
-        { label: "Year to date", value: ready.ytd ? pct(ready.ytd.pct) : "—", tone: ready.ytd ? barTone(ready.ytd.pct) : "", tip: ready.ytd ? `${ready.ytd.y}: ${pts(ready.ytd.chg, 2)} points` : undefined },
-        { label: "From the high", value: barDd ? pct(barDd.now.pct) : "—", tone: barDd && barDd.now.pct < 0 ? "down" : "", more: true, tip: barDd ? `High ${lvl(barDd.ath.close, 0)} on ${dayLabel(barDd.ath.d)}` : undefined },
-        { label: "Desk: month-end", value: barDesk && barDesk.available ? lvl(barDesk.mid, 0) : "—", more: true, tip: barDesk && barDesk.available ? `68%: ${lvl(barDesk.low68, 0)}–${lvl(barDesk.high68, 0)} · ${barDesk.probUp}% chance up` : undefined },
+        { label: "On the day", value: pct(ready.last.pct), tone: barTone(ready.last.chg) },
       ]
     : both
     ? [
@@ -1169,13 +1164,6 @@ export default function Indices() {
       <PageHead
         title="Indices — NIFTY 50 and SENSEX, month by month"
         text={head || "Every month and every year: the move in points and percent, how each calendar month behaves, the patterns traders watch, and projections for this month and this year — kept beside what actually happened."}
-        actions={
-          tab !== "compare" && (
-            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={refresh} disabled={busy} data-tip="Read the latest daily candles from Zerodha now (they are also topped up by themselves).">
-              {busy ? "Reading…" : "↻ Refresh"}
-            </button>
-          )
-        }
       >
         <div className="ix-head__c">
           <Seg value={tab} onChange={setTab} options={TABS} label="Index" />
@@ -1200,6 +1188,7 @@ export default function Indices() {
         updatedAt={readAt || null}
         onRefresh={tab === "compare" ? () => load("compare") : refresh}
         loading={busy}
+        refreshTip="Read the latest daily candles from Zerodha now (they are also topped up by themselves)."
         tabsLabel="Sections of the index"
       />
       {err && <Alert>{err}</Alert>}

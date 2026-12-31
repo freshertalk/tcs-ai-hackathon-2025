@@ -56,7 +56,7 @@ test("one page: the market, the board with every followed stock's calls (stronge
   await waitFor(() => expect(screen.getByText("The board")).toBeTruthy());
   // it is re-read the moment the server says any of it changed
   expect(everyVisible.mock.calls[0][2].topics).toEqual(expect.arrayContaining(["evidence", "horizon", "market", "automation", "trading"]));
-  expect(document.querySelector(".nw-conn").textContent).toMatch(/Live — every change shows at once/);
+  expect(document.querySelector(".nw-conn")).toBeNull(); // live is said once, by the strip's clock; a broken connection gets its own words
   // the market
   const tiles = [...document.querySelectorAll(".nw-tile")].map((t) => t.textContent);
   expect(screen.getByText("NIFTY tide").closest("div").textContent).toMatch(/Falling · −0\.60%/); // in the bar, once

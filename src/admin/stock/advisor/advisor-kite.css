@@ -15,7 +15,7 @@
 }
 
 .adm .tm-page[data-view="advisor"] {
-  --avk-r: 6px;
+  --avk-r: 10px;
   --avk-pad: 20px;
 }
 .adm .tm-page[data-view="advisor"] :is(.an-card, .av-board, .av-pick2, .av-cd, .av-card) {
@@ -48,11 +48,6 @@
 }
 .adm .tm-page[data-view="advisor"] .av-seg {
   border-radius: var(--avk-r);
-}
-.adm .tm-page[data-view="advisor"] > .wk-bar {
-  border-radius: 0;
-  border-width: 0 0 1px;
-  box-shadow: none;
 }
 
 .adm .tm-page[data-view="advisor"] .av {

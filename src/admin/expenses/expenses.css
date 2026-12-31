@@ -712,9 +712,6 @@
   background: var(--accent);
   transform: translate(-50%, -50%);
 }
-.ex-spark--empty {
-  height: 32px;
-}
 
 /* the line */
 .ex-line,

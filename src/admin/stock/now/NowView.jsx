@@ -37,7 +37,7 @@ const px = (x) => (isNum(x) ? x.toLocaleString("en-IN", { minimumFractionDigits:
 const money = (x) => (isNum(x) ? `${Math.round(x) < 0 ? "−" : Math.round(x) > 0 ? "+" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 const LEAN = { up: "UP", down: "DOWN", none: "—" };
 const STATE = { on: "On", learning: "Learning", "standing-by": "Standing by", "needs-zerodha": "Needs Zerodha", "needs-you": "Needs you", "click-only": "Click only", off: "Off", unknown: "Unknown", attention: "Needs you" };
-const LIVE_WORD = { live: "Live — every change shows at once", connecting: "Connecting…", reconnecting: "Reconnecting…", offline: "Offline — showing the last reading", idle: "Starting…" };
+const LIVE_WORD = { connecting: "Connecting…", reconnecting: "Reconnecting…", offline: "Offline — showing the last reading", idle: "Starting…" };
 
 /** A price that shows it has just moved: a short flash, green up, red down (off when you have turned motion off). */
 function LivePrice({ value }) {
@@ -186,19 +186,20 @@ export default function NowView({ onOpen }) {
         title="Now"
         text={INTRO}
         actions={
-          <span className={`nw-conn is-${conn.status}`} role="status">
-            <i aria-hidden="true" /> {LIVE_WORD[conn.status] || conn.status}
-            {d.at ? <small> · read {clock(d.at)}</small> : null}
-          </span>
+          // live is the usual state, and the strip under this head says so with NSE's time: only a broken connection is said here
+          conn.status === "live" ? null : (
+            <span className={`nw-conn is-${conn.status}`} role="status">
+              <i aria-hidden="true" /> {LIVE_WORD[conn.status] || conn.status}
+              {d.at ? <small> · read {clock(d.at)}</small> : null}
+            </span>
+          )
         }
       />
       <PageBar
-        label="Watchlist"
         kpis={[
           { label: "NIFTY tide", value: m.available ? `${m.tide ? m.tide.label : "—"} · ${sgn(m.nifty && m.nifty.changePct)}` : "not read", tone: m.available ? tideTone : "", tip: m.available ? (m.tide ? m.tide.summary : "") : m.reason || "Connect Zerodha to read NIFTY, the sectors, India VIX and GIFT NIFTY." },
           { label: "Next 15 min", value: `▲ ${count.up} · ▽ ${count.down}`, tip: "Of the stocks on the board, how many the evidence leans up and down over the next 15 minutes." },
           { label: "Open positions", value: held.length ? `${held.length} · ${money(heldPnl)}` : book && book.available ? "none" : "not read", tone: held.length ? (heldPnl > 0 ? "up" : heldPnl < 0 ? "down" : "") : "", tip: "Your open NSE cash positions and their P&L at the streamed price." },
-          { label: "Checked, 15 min", value: t15 && t15.n ? `${pc(t15.ok / t15.n)} of ${t15.n.toLocaleString("en-IN")}` : "none yet", more: true, tip: "Every call is kept and checked 15 minutes later: the share that ended on the side it named." },
           { label: "Systems on", value: `${working} of ${systems.length}`, more: true, tip: "The automatic systems that are running right now (the list is at the foot of the page)." },
         ]}
         updatedAt={d.at || null}
@@ -343,20 +344,20 @@ export default function NowView({ onOpen }) {
                         <LivePrice value={lastOf(r)} />
                         <small className={isNum(day) ? (day >= 0 ? "is-up" : "is-down") : ""}>{sgn(day)}</small>
                       </td>
-                      <td data-label="15 min">{r.available ? <Lean c={r.calls[15]} /> : null}</td>
-                      <td data-label="5 min">{r.available ? <Lean c={r.calls[5]} /> : null}</td>
-                      <td>{r.available ? <Split up={r.up} down={r.down} /> : null}</td>
+                      <td data-label="15 min">{r.available ? <Lean c={r.calls[15]} /> : "—"}</td>
+                      <td data-label="5 min">{r.available ? <Lean c={r.calls[5]} /> : "—"}</td>
+                      <td>{r.available ? <Split up={r.up} down={r.down} /> : "—"}</td>
                       <td data-label="Early call" className={r.available && r.early && EARLY[r.early.tone] ? "" : "is-none"}>
                         {r.available && r.early && EARLY[r.early.tone] ? (
                           <span className={`nw-early nw-early--${r.early.tone}`} data-tip={r.early.read}>
                             {EARLY[r.early.tone]}
                           </span>
                         ) : (
-                          <span className="nw-dim">{r.available ? "none" : ""}</span>
+                          <span className="nw-dim">{r.available ? "none" : "—"}</span>
                         )}
                       </td>
-                      <td data-label="VWAP" className={`is-num ${isNum(r.vsVwapPct) ? (r.vsVwapPct >= 0 ? "is-up" : "is-down") : ""}`}>{r.available ? sgn(r.vsVwapPct) : ""}</td>
-                      <td className="is-num">{r.available && isNum(r.volumeX) ? `${r.volumeX}×` : ""}</td>
+                      <td data-label="VWAP" className={`is-num ${isNum(r.vsVwapPct) ? (r.vsVwapPct >= 0 ? "is-up" : "is-down") : ""}`}>{r.available ? sgn(r.vsVwapPct) : "—"}</td>
+                      <td className="is-num">{r.available && isNum(r.volumeX) ? `${r.volumeX}×` : "—"}</td>
                       <td>
                         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onOpen && onOpen(r.symbol)}>
                           Desk

@@ -446,7 +446,7 @@
   padding-left: 0;
   border-left: 0;
 }
-.adm.adm :is(.wk-bar__label small, .wk-bar__kpis dt) {
+.adm.adm :is(.wk-bar__label small, .wk-bar__kpis dt, .jr-cmd__period small, .jr-cmd__kpis dt) {
   text-transform: none;
   letter-spacing: 0;
 }
@@ -531,6 +531,16 @@
   .adm.adm .wk-bar__tools {
     justify-content: space-between;
     margin: 6px 0 0;
+  }
+  /* read again: at the end of the clock's own line, not a boxed button that made the line twice as tall */
+  .adm.adm .wk-bar__tools .wk-bar__again {
+    order: 1;
+    min-width: 32px;
+    min-height: 24px;
+    padding: 0 6px;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
   }
   .adm.adm .wk-bar__kpis:not(:first-child),
   .adm.adm .wk-bar__tools:first-child {
@@ -695,8 +705,8 @@
   gap: 4px;
   margin-right: 6px;
 }
-/* the last tiles fill their row of three, on a phone */
-@media (max-width: 559.98px) {
+/* the last tiles fill their row of three, on a phone and a tablet */
+@media (max-width: 1100px) {
   .adm .nw-tiles > :last-child:nth-child(3n + 1) {
     grid-column: 1 / -1;
   }
@@ -932,4 +942,66 @@
 }
 .trust.is-down {
   color: var(--down);
+}
+
+/* ---- a tablet (the bottom bar, above a phone's width): what wrapped with half a line empty beside it now fills the line ---- */
+@media (min-width: 600px) and (max-width: 1100px) {
+  /* the top bar: the search takes what the name leaves, and the bell, the tips and you stand at the right end */
+  .adm.adm .tm.tm--bnav .tm-top > .tm-cmd {
+    flex: 1 1 210px;
+  }
+  .adm.adm .tm.tm--bnav .tm-status {
+    flex: 1 1 100%;
+  }
+  .adm.adm .tm.tm--bnav .tm-status > .tm-bell:not(.tm-bell ~ .tm-bell) {
+    margin-left: auto;
+  }
+  /* Now: the tiles three to a row, and the board without a sideways swipe */
+  .adm .nw-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .adm .nw-table tbody th {
+    min-width: 8em;
+  }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  /* the Desk: the feed's words beside its button, the day's lean beside the tide, and the stock's head in two rows, not four */
+  .adm .tm .an.dk4 > .an__desk > .an__live.an__live {
+    flex: 1 1 0;
+    order: 0;
+    min-width: 0;
+  }
+  .adm .tm .an.dk4 .mk__row > .mk__chips {
+    order: 5;
+  }
+  .adm .tm .an.dk4 .sv__head > .sv__ticker.sv__ticker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 18px;
+  }
+  .adm .tm .an.dk4 .sv__head > .sv__ticker > .sv__trade {
+    grid-area: 2 / 2;
+    justify-self: end;
+  }
+  .adm .tm .an.dk4 .sv__head > .sv__ticker > .sv__tk-call {
+    display: flex;
+    flex-wrap: wrap;
+    grid-area: 2 / 1;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px 12px;
+    margin-left: 0;
+  }
+}
+/* the first figure takes two places of the row, so five figures make two full rows and not a row and a leftover */
+@media (min-width: 720px) and (max-width: 1100px) {
+  .adm .hm.hm--kite .ck-tiles:has(> :nth-child(5):last-child),
+  .adm .ex.ex--kite .ex-scores {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .adm .hm.hm--kite .ck-tiles > :first-child:nth-last-child(5),
+  .adm .ex.ex--kite .ex-score--lead {
+    grid-column: span 2;
+  }
 }

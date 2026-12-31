@@ -19,7 +19,7 @@ import RiskGuard from "./RiskGuard";
 import { DailyGoalCard } from "./DailyGoal";
 import { CASH, LIVE_STATUSES, holdingNumbers, newRef, positionDayChange, positionPnl, totals } from "./tradeMath";
 import { useLiveBook } from "./liveBook";
-import { chargesTip, costRs } from "./dayCharges";
+import { chargesTip } from "./dayCharges";
 import { hideAmounts, usePrivacy } from "../../privacy";
 import { everyVisible } from "../../visible";
 import { useTopics } from "../../live";
@@ -530,7 +530,6 @@ export default function Account({ compact = false, onOpen }) {
 
   if (!trade) return <p className="adm-alert adm-alert--info">Positions and orders are shown to the account owner (the superadmin) only.</p>;
 
-  const tradingOn = Boolean(status && status.enabled);
   const equity = d && d.funds && d.funds.equity ? d.funds.equity : null;
   // the first-sight figures, from what is already on the page
   const numbers = bookNumbers(positions, bookUnread ? null : orders, priceOf);
@@ -566,13 +565,11 @@ export default function Account({ compact = false, onOpen }) {
               { label: "Total P&L", value: d ? signedMoney(dayPnl) : null, tone: d ? tone(dayPnl) : "", tip: "Today’s profit or loss on all positions, open and closed (the day’s M2M, by Zerodha’s own formula) — the same figure as the top bar and the dock." },
               ...(dayCharges
                 ? [
-                    { label: "Charges & taxes", value: costRs(dayCharges.total), tip: chargesTip(dayCharges) },
                     { label: "Net P&L", value: signedMoney(dayCharges.net), tone: tone(dayCharges.net), tip: chargesTip(dayCharges) },
                   ]
                 : []),
               { label: "Open positions", value: d ? tot.open : null },
-              { label: "Margin available", value: equity ? money(equity.net) : null, tip: "Equity margin available for new trades, as Zerodha reports it." },
-              { label: "Trading", value: status ? (tradingOn ? "ON" : "OFF") : null, tone: tradingOn ? "warn" : "", tip: tradingOn ? "The trading switch is ON: Buy, Sell, Exit, Modify and Cancel send real orders to your Zerodha account." : "The trading switch is OFF: Buy, Sell, Exit, Modify and Cancel are greyed out and the server refuses them.", more: true },
+              { label: "Margin available", value: equity ? money(equity.net) : null, more: true, tip: "Equity margin available for new trades, as Zerodha reports it." },
               { label: "Open orders", value: d && !bookUnread ? openOrders.length : null, more: true },
             ]}
             tabs={d ? PAGE_TABS.map((x) => ({ ...x, count: x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}

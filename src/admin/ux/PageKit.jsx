@@ -171,7 +171,7 @@ export function PageBar({
             <div className="wk-bar__tools">
               {tools}
               {onRefresh && (
-                <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onRefresh} disabled={loading} aria-label="Read again now" data-tip={refreshTip}>
+                <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm wk-bar__again" onClick={onRefresh} disabled={loading} aria-label="Read again now" data-tip={refreshTip}>
                   {loading ? "Reading…" : "↻"}
                 </button>
               )}

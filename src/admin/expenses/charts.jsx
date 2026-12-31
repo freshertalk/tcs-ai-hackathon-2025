@@ -16,7 +16,7 @@ const pctText = (x) => `${Math.round(x * 100)}%`;
 /** A tiny trend for a scorecard: the line, a wash under it, the last point marked. */
 export function Sparkline({ values, tone = "accent", label }) {
   const v = (values || []).map((x) => (Number.isFinite(x) ? x : 0));
-  if (v.length < 2 || v.every((x) => x === 0)) return <span className="ex-spark ex-spark--empty" aria-hidden="true" />;
+  if (v.length < 2 || v.every((x) => x === 0)) return null;
   const max = Math.max(...v) || 1;
   const pts = v.map((x, i) => [(i / (v.length - 1)) * W, 30 - (x / max) * 26]);
   const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
