@@ -7,7 +7,7 @@ import { rupees, shortDate } from "./words";
 import "../review.css";
 
 const KIND_WORDS = { monthly: "Monthly expiry", weekly: "Weekly expiry", normal: "Ordinary session" };
-/** cal: { today, expiries: [{date, kind, exchange, what, daysLeft}], holidays: [{date, name, daysAway}], stats (owner only) } */
+/** cal: { today, expiries: [{date, kind, exchange, what, daysLeft}], policy: [{date, title, time, what, advice, daysAway}], holidays: [{date, name, daysAway}], stats (owner only) } */
 export default function CalendarInsights({ cal }) {
   const keep = useState(() => holdHeight("calendar-insights", 1500, [420, 240]))[0];
   if (!cal) return <div ref={keep} />; // its place is kept while it is read, so the page does not jump
@@ -30,6 +30,24 @@ export default function CalendarInsights({ cal }) {
         <div className="rv-tile rv-tile--wide">
           <h4>Next expiry on each exchange (days left)</h4>
           <Bars rows={nexts.map((x) => ({ key: `${x.exchange}${x.kind}`, label: `${x.exchange} ${x.kind}`, value: Math.max(0.3, x.daysLeft), cls: x.kind === "monthly" ? "is-k2" : "is-b", words: `${shortDate(x.date)} · ${x.daysLeft === 0 ? "today" : `${x.daysLeft} d`}`, note: `${x.what || `${x.exchange} ${x.kind} expiry`} on ${shortDate(x.date)} — ${x.daysLeft} days left` }))} empty="The expiry list is being read." />
+          {(cal.policy || []).length > 0 && (
+            <>
+              <h4 className="rv-ins__sub">Budget, RBI and US Fed</h4>
+              <ul className="rv-days">
+                {cal.policy.map((p) => (
+                  <li key={`${p.date}${p.kind}`} title={p.advice}>
+                    <b>{shortDate(p.date)}</b>
+                    <span>
+                      {p.title}
+                      {p.time ? `, ${p.time}` : ""}
+                      <small>{p.what}</small>
+                    </span>
+                    <small>{p.daysAway === 0 ? "today" : `in ${p.daysAway} d`}</small>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
         <div className="rv-tile rv-tile--wide">
           <h4>Exchange holidays ahead</h4>

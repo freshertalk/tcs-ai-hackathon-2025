@@ -2216,8 +2216,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       const until = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10);
       const all = (ev.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id, day: r.day, what: r.what, indices: r.indices, daysLeft: r.daysLeft, past: r.past })));
       const ns = nextSession({ now: opts.now ? opts.now() : exchangeClock.exchangeNow(), official: nseHolidays.snapshot(), upcomingCount: 6 });
+      // the days the whole market waits for (1 Jan 2027): the Budget, the RBI, the US Fed, and what the owner typed of that kind
+      const typed = (typeof autopilot.customEvents === "function" ? autopilot.customEvents() : []).filter((e) => ["budget", "rbi", "fed"].includes(e.kind) && e.date >= today);
+      const far = new Date(Date.parse(`${today}T00:00:00Z`) + 120 * 86400000).toISOString().slice(0, 10);
+      const clock12 = (hm) => (/^\d{1,2}:\d{2}$/.test(hm || "") ? `${Number(hm.split(":")[0]) % 12 || 12}:${hm.split(":")[1]} ${Number(hm.split(":")[0]) < 12 ? "AM" : "PM"}` : "");
+      const policy = [...typed, ...policyDays({ from: today, to: far, typed })].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 5);
       return {
         today,
+        policy: policy.map((p) => ({ date: p.date, kind: p.kind, title: p.title, time: clock12(p.time), what: p.kind === "budget" ? "smaller, no new trades" : p.kind === "rbi" ? "an ordinary day" : "after our close", advice: p.advice || "", daysAway: Math.round((Date.parse(`${p.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) })),
         // the next 30 days, and each exchange's next monthly expiry even when it falls a little later
         expiries: all.filter((r) => !r.past && (r.date <= until || (ev.exchanges || []).some((e) => e.id === r.exchange && e.nextMonthly && e.nextMonthly.date === r.date && r.kind === "monthly"))).map(({ past, ...r }) => r),
         holidays: (ns.upcoming || []).map((h) => ({ date: h.date, weekday: h.weekday, name: h.name, daysAway: h.daysAway })),

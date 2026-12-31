@@ -70,7 +70,7 @@ function autoEvents({ today, days = 30, expiries = [], typed = [] } = {}) {
       out.push(ev(c.date, "holiday", `Market closed: ${c.name}`, { impact: "medium", advice: "The market is shut. A position held over the closure carries gap risk for that many more days; intraday trades are unaffected. Plan positional trades around it." }));
       const before = nse.prevTradingDay(c.date);
       // two holidays in a row (14 and 15 April 2027) have one session before them, counted once
-      if (before >= today && before <= end && !out.some((e) => e.kind === "pre-holiday" && e.date === before)) out.push(ev(before, "pre-holiday", `Last session before ${c.name}`, { impact: "medium", sizeFactor: 0.85, noOvernight: false, advice: "Volumes tend to thin and many traders square off before a closure. Avoid carrying leveraged positions over it unless it is the plan, and size for the gap risk." }));
+      if (before >= today && before <= end && !out.some((e) => e.kind === "pre-holiday" && e.date === before)) out.push(ev(before, "pre-holiday", `Last session before ${c.name}`, { impact: "medium", sizeFactor: 0.85, noOvernight: false, advice: "The session itself is an ordinary one: range and volume as usual on the last 70 of them (NIFTY 50 and 18 large stocks, 2022 to 2026). The risk is what is carried over the closure: the day after moves 8% to 10% more than usual." }));
     } else {
       out.push(ev(c.date, "special", c.name, { impact: "medium", advice: "A special session outside the normal calendar: timings are set by the exchange. Check them; liquidity can differ from a normal day." }));
     }
@@ -80,7 +80,7 @@ function autoEvents({ today, days = 30, expiries = [], typed = [] } = {}) {
     if (x.date < today || x.date > end) continue;
     if (x.index) {
       const monthly = x.kind === "monthly";
-      out.push(ev(x.date, "expiry", `${x.name} ${monthly ? "monthly" : "weekly"} expiry`, { impact: monthly ? "high" : "medium", sizeFactor: monthly ? 0.75 : 0.85, advice: `Expiry day. Option writers and hedgers move prices near round strikes, especially in the last hour, and prices tend to gravitate toward the max-pain strike. Trade smaller (about ×${monthly ? "0.75" : "0.85"}) and avoid starting new trades after 2:45 PM.` }));
+      out.push(ev(x.date, "expiry", `${x.name} ${monthly ? "monthly" : "weekly"} expiry`, { impact: monthly ? "high" : "medium", sizeFactor: monthly ? 0.75 : 0.85, advice: `${monthly ? "Monthly expiry: on the last 59 the NIFTY 50's range was 1.14 times the usual and large stocks traded a quarter more, with a range as usual." : "Weekly expiry: on the last 196 the range was as usual, for the index and for large stocks."} Size here is ×${monthly ? "0.75" : "0.85"} by caution, not by a measured loss; the last hour can be quick near round strikes, and nothing new starts after 2:45 PM.` }));
     } else {
       out.push(ev(x.date, "expiry", `${x.name} F&O expiry`, { impact: "low", scope: { symbols: [x.name] }, sizeFactor: 0.85, advice: "This stock's derivatives expire today: late-session moves can be driven by squaring and rollover rather than by news. Trade a little smaller and be out before the close." }));
     }

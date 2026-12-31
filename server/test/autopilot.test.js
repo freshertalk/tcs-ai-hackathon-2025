@@ -121,7 +121,7 @@ test("automatic events: closures and the session before, expiries with a size fa
   const monthly = list.find((e) => e.kind === "expiry" && /monthly/.test(e.title));
   assert.equal(monthly.impact, "high");
   assert.equal(monthly.sizeFactor, 0.75);
-  assert.match(monthly.advice, /max-pain/);
+  assert.match(monthly.advice, /Monthly expiry: on the last 59/);
   const eom = list.find((e) => e.kind === "month-end");
   assert.equal(eom.date, "2026-11-30");
 });

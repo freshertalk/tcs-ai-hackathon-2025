@@ -93,6 +93,9 @@
   border-radius: 6px;
   background: var(--surface);
 }
+.rv-ins .rv-tile > h4:not(.rv-ins__sub) {
+  margin: 0;
+}
 .rv-tile > h4 {
   flex: 1 1 100%;
 }
@@ -555,6 +558,12 @@ button.rv-bars__k:hover {
 }
 :is(.rv-days, .rv-kv) li:last-child {
   border-bottom: 0;
+}
+.rv-ins .rv-tile > h4.rv-ins__sub {
+  margin: 8px 0 -6px;
+}
+.rv-days span > small {
+  display: block;
 }
 .rv-days b,
 .rv-kv b {

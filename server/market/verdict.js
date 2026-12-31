@@ -168,6 +168,13 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
     };
   }
 
+  // 1 Jan 2027: a candle that reaches past the exchange's own high or low of the day is a bad print; it moved the target by 1.5%
+  if (intradayBars && quote && num(quote.high) && num(quote.low) && quote.low > 0) {
+    const top = Math.max(quote.high, last) * 1.005;
+    const floor = Math.min(quote.low, last) * 0.995;
+    if (intradayBars.some((b) => b.h > top || b.l < floor)) intradayBars = intradayBars.map((b) => (b.h > top || b.l < floor ? { ...b, h: Math.min(b.h, Math.max(top / 1.005, b.o, b.c)), l: Math.max(b.l, Math.min(floor / 0.995, b.o, b.c)) } : b));
+  }
+
   /* ---- 1. the three time frames */
   const weekly = weeklyTrend(candles);
   const daily = dailyTrend(a);

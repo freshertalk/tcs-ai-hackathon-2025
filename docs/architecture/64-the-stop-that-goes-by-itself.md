@@ -46,5 +46,14 @@ that fails is said as a warning, and nothing is sent a second time without that 
 | RBI policy | 30, since 2022 | 0.93 (Bank Nifty 1.01) | Says so, changes nothing |
 | The session after the US Fed | 40, since 2022 | 0.97 | Says so, for what is carried overnight |
 
+  The same measure on the days that were already known (range against the 20 days before, 2022 to 2026, NIFTY 50 and 18 large stocks): the
+  session before a holiday ×0.98 and ×1.00 (its volume ×1.02: "volumes tend to thin" was not so), the one after it ×1.10 and ×1.08, a weekly
+  expiry ×1.02 and ×1.00, a monthly one ×1.14 and ×1.02. The words say so now. The sizes (×0.85, ×0.85, ×0.75) are caution and stay until
+  the owner wants them otherwise.
+
   A date the owner types replaces the desk's own (the Budget's within a month, the others' within a day).
 - **"Too little of the day is left"** was said at 9:40 AM of a stock that hardly moves. Before 11:00 it is the stock that is named.
+- **A day with faults** (`server/test/dayfaults.test.js`): the made-up trading day run with Zerodha failing in eleven ways. No ticket is
+  offered without a live price and fresh candles, a bad print changes nothing, and the desk goes on by itself afterwards. Two gaps were
+  found and closed: a live price over candles that had stopped (15 minutes or more) was still called, and one candle reaching past the
+  exchange's own high of the day moved the target by 1.5%.

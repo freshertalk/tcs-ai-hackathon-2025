@@ -94,9 +94,11 @@ const MINS = { minute: 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute"
  * @param noise  how much each minute jumps about, and `wick` how far it reaches past its ends (shares of the usual day's move)
  * @param shapes other days for some of the stocks, as SHAPES above
  * @param port   a fixed port to listen on (this computer only); 0 = any free one
+ * @param faults what goes wrong at Zerodha, changed while the day runs (server/test/dayfaults.test.js): { call(url, method) → an answer in
+ *               place of the simulator's, bars(candles) → candles, quote(q) }
  * @returns { made, req, admin, clock, setTime(hm), orders (order requests the simulator received), close(), sim }
  */
-async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHAPES } = {}) {
+async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHAPES, faults = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-day-"));
   process.once("exit", () => {
     try {
@@ -145,6 +147,8 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
     const method = String(init.method || "GET").toUpperCase();
+    const instead = faults.call ? faults.call(u, method) : null;
+    if (instead) return instead;
     if (method !== "GET" && /^\/orders/.test(u.pathname)) orders.push(`${method} ${u.pathname}`);
     const m = u.pathname.match(/^\/instruments\/historical\/(\d+)\/(\w+)$/);
     if (method === "GET" && m) {
@@ -158,7 +162,8 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
         if (mins.length) rows.push({ t: Date.parse(`${DAY}T00:00:00+05:30`), o: mins[0].o, h: Math.max(...mins.map((b) => b.h)), l: Math.min(...mins.map((b) => b.l)), c: mins[mins.length - 1].c, v: mins.reduce((s, b) => s + b.v, 0) });
         return answer({ candles: rows.filter((b) => b.t >= from && b.t <= to).map(candle) });
       }
-      return answer({ candles: join(mins, MINS[m[2]] || 1).filter((b) => b.t >= from && b.t <= to).map(candle) });
+      const rows = join(mins, MINS[m[2]] || 1).filter((b) => b.t >= from && b.t <= to).map(candle);
+      return answer({ candles: faults.bars ? faults.bars(rows) : rows });
     }
     const res = await sim.fetch(url, init);
     if (method === "GET" && u.pathname === "/quote") {
@@ -170,6 +175,7 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
         const vol = mins.reduce((s, b) => s + b.v, 0);
         q.volume = vol;
         q.average_price = vol ? r2(mins.reduce((s, b) => s + ((b.h + b.l + b.c) / 3) * b.v, 0) / vol) : q.last_price;
+        if (faults.quote) faults.quote(q);
       }
       return { ...res, json: async () => body, text: async () => JSON.stringify(body) };
     }

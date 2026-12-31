@@ -512,6 +512,9 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
 
   const tradedAt = tradeTime(quote.time);
   const quoteAgeSec = tradedAt ? Math.max(0, Math.round((nowMs - tradedAt) / 1000)) : null;
+  // 1 Jan 2027 (a made-up day with faults): a live price over candles that had stopped was still "in play" on a close of half an hour before
+  const lastStart = barStart(lastBar.t);
+  const barsLate = lastStart === null ? null : (nowMs - (lastStart + 300000)) / 60000;
   const upRoom = circuit && num(circuit.upper) ? pct(circuit.upper, last) : null;
   const downRoom = circuit && num(circuit.lower) ? pct(last, circuit.lower) : null;
 
@@ -535,6 +538,8 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
       session.phase === "squareoff" ? "No trade — square-off window" : "No fresh entries — last hour",
       `${PHASES[session.phase].note}${leaning}${open ? ` If you are already ${state}, your stop is ₹${fx(tradePlan.stop)}.` : ""}`
     );
+  } else if (barsLate !== null && barsLate >= 15) {
+    block("No trade: the 5-minute candles have stopped", `The last candle ended ${Math.round(barsLate)} minutes ago while the price is live, so a break cannot be confirmed. It clears by itself when the candles are back.`);
   } else if (tradePlan && tradePlan.no) {
     // 30 Dec 2026: on 19,001 calls the ones whose target no longer paid for the risk lost 0.09% each after charges, the others 0.05% (docs 52)
     block(HEAD[tradePlan.no], `${PLAN.whyNot({ why: tradePlan.no })}${leaning}`);

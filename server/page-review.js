@@ -98,7 +98,7 @@ class PageReview {
     if (page === "calendar") {
       const c = this._calendar();
       if (!c) throw Object.assign(new Error("The calendar is not ready."), { status: 409, code: "not_ready" });
-      return { symbols: [], figures: { today: c.today, expiriesNext30Days: c.expiries, holidaysAhead: c.holidays, yourResultsByKindOfDay: c.stats } };
+      return { symbols: [], figures: { today: c.today, expiriesNext30Days: c.expiries, holidaysAhead: c.holidays, policyDays: c.policy, yourResultsByKindOfDay: c.stats } };
     }
     if (page === "advisor") {
       const b = await this.market.edgeBoard();
@@ -203,7 +203,7 @@ class PageReview {
     return {
       page,
       index: ix,
-      ...(cal ? { calendar: { today: cal.today, expiries: cal.expiries, holidays: cal.holidays, stats: isOwner ? cal.stats : null } } : {}),
+      ...(cal ? { calendar: { today: cal.today, expiries: cal.expiries, holidays: cal.holidays, policy: cal.policy || [], stats: isOwner ? cal.stats : null } } : {}),
       records: isOwner ? this._records(wanted) || {} : null,
       ai: {
         review: last ? this._seen(page, last.review, isOwner) : null,

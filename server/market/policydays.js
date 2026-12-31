@@ -13,16 +13,16 @@
 // announced in January: "expected" until then. New dates are added here when they are published.
 
 const DAYS = [
-  { date: "2027-02-01", kind: "budget", title: "Union Budget (expected: 1 February by custom)", time: "11:00" },
+  { date: "2027-02-01", kind: "budget", title: "Union Budget (expected date)", time: "11:00" },
   { date: "2027-02-05", kind: "rbi", title: "RBI policy decision", time: "10:00" },
   // the session in whose evening the Fed decides, with the hour in India
-  { date: "2027-01-27", kind: "fed", title: "US Fed's decision tonight, 12:30 AM", time: "" },
-  { date: "2027-03-17", kind: "fed", title: "US Fed's decision tonight, 11:30 PM", time: "" },
-  { date: "2027-04-28", kind: "fed", title: "US Fed's decision tonight, 11:30 PM", time: "" },
-  { date: "2027-06-09", kind: "fed", title: "US Fed's decision tonight, 11:30 PM", time: "" },
-  { date: "2027-07-28", kind: "fed", title: "US Fed's decision tonight, 11:30 PM", time: "" },
-  { date: "2027-09-15", kind: "fed", title: "US Fed's decision tonight, 11:30 PM", time: "" },
-  { date: "2027-11-17", kind: "fed", title: "US Fed's decision tonight, 12:30 AM", time: "" },
+  { date: "2027-01-27", kind: "fed", title: "US Fed decision, 12:30 AM that night", time: "" },
+  { date: "2027-03-17", kind: "fed", title: "US Fed decision, 11:30 PM that night", time: "" },
+  { date: "2027-04-28", kind: "fed", title: "US Fed decision, 11:30 PM that night", time: "" },
+  { date: "2027-06-09", kind: "fed", title: "US Fed decision, 11:30 PM that night", time: "" },
+  { date: "2027-07-28", kind: "fed", title: "US Fed decision, 11:30 PM that night", time: "" },
+  { date: "2027-09-15", kind: "fed", title: "US Fed decision, 11:30 PM that night", time: "" },
+  { date: "2027-11-17", kind: "fed", title: "US Fed decision, 12:30 AM that night", time: "" },
 ];
 
 const WHAT = {
