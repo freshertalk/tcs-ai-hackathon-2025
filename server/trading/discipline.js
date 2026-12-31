@@ -260,9 +260,10 @@ function assess({ cfg, day, now, funds, positions, session }) {
     }
     if (collecting) raise("collect", { kind: "collect", level: "success", title: "Collect your profit", text: `Today is ${signed(pnl)} with ${open.length} position${open.length === 1 ? "" : "s"} still open. It is yours only after you exit.` });
     for (const a of posAlerts) raise(`pos:${a.key}`, { kind: "position-giveback", level: "warning", title: `${a.symbol} is giving back its gain`, text: a.text, symbol: a.symbol });
-    // a condition that cleared may raise again later as if new
+    // a condition that cleared may raise again later as if new: not sooner than a repeat would come (31 Dec 2026: a P&L hovering at a
+    // line cleared and raised it every 15 seconds, 61 messages in half an hour where six were meant)
     const holding = new Set([state, ...(collecting ? ["collect"] : []), ...posAlerts.map((a) => `pos:${a.key}`)]);
-    for (const k of Object.keys(rec.last)) if (!holding.has(k) && k !== "target-hit" && k !== "target-slip" && k !== "stop-hit") delete rec.last[k];
+    for (const k of Object.keys(rec.last)) if (!holding.has(k) && k !== "target-hit" && k !== "target-slip" && k !== "stop-hit" && now - Date.parse(rec.last[k]) >= repeatMs) delete rec.last[k];
   }
   rec.events = rec.events.slice(0, 30);
 

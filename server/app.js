@@ -2879,7 +2879,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       notify: (text) => notifier.send(text, "risk"),
       mail: ({ subject, text }) => (mailer.configured() ? mailer.send({ to: SUPERADMIN_EMAIL, subject, text }) : null),
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
-      journalDays: ({ fromDay, toDay }) => trading.journal.days({ fromDay, toDay }).days.map((d) => ({ day: d.date, net: d.net })),
+      // the week's and the month's limits are the day trader's: a holding of months sold in between is neither their loss nor their gain
+      journalDays: ({ fromDay, toDay }) =>
+        trading.journal.days({ fromDay, toDay }).days.map((d) => {
+          const held = (d.trips || []).filter((t) => !t.intraday && (t.exchange === "NSE" || t.exchange === "BSE"));
+          return { day: d.date, net: held.length ? Math.round((d.net - held.reduce((a, t) => a + t.net, 0)) * 100) / 100 : d.net };
+        }),
       lease: tradingLease,
       now: opts.now,
       log: opts.log || console,

@@ -30,7 +30,8 @@ const NAME = "paper/state.json";
 const IST = 5.5 * 3600 * 1000;
 const SECTION = "## Paper-test findings (written automatically)";
 const MAX_LEDGER = 3000;
-const DEFAULTS = { capital: 1000000, riskPct: 1, costPct: require("../market/costs").roundTripPct(), sessions: 20 };
+const COSTS = require("../market/costs");
+const DEFAULTS = { capital: 1000000, riskPct: 1, costPct: COSTS.roundTripPct(), sessions: 20 };
 const LIMITS = { capital: [10000, 1e9], riskPct: [0.1, 5], costPct: [0, 1], sessions: [5, 60] };
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -58,21 +59,42 @@ function setupId(costPct) {
   return h.digest("hex").slice(0, 8);
 }
 
-/** Shares and rupees for one engine trade, from the paper capital and the risk per trade. */
-function sizeTrade(t, { capital, riskPct, costPct }) {
+/** The measured cost moves a little from day to day: that is the same set-up, not a new count each time. */
+const costKey = (settings) => (settings.costOwn ? settings.costPct : "measured");
+
+/** Shares and rupees for one engine trade, from the paper capital and the risk per trade. @param cash what of the capital is free */
+function sizeTrade(t, { capital, riskPct, costPct, cash = capital }) {
   const riskRs = (capital * riskPct) / 100;
   const per = num(t.riskPerShare) && t.riskPerShare > 0 ? t.riskPerShare : null;
   if (!per || !num(t.entry) || t.entry <= 0) return { qty: 0, pnl: null };
   // never more shares than the paper capital can pay for
-  const qty = Math.max(1, Math.min(Math.floor(riskRs / per), Math.floor(capital / t.entry)));
+  const most = Math.floor(cash / t.entry);
+  const qty = most < 1 && cash < capital ? 0 : Math.max(1, Math.min(Math.floor(riskRs / per), most));
   const dir = t.side === "long" ? 1 : -1;
   const pnl = num(t.exit) ? r2((dir * (t.exit - t.entry) - (costPct / 100) * t.entry) * qty) : null;
   return { qty, pnl };
 }
 
-/** One line of totals for a list of paper trades. */
+/**
+ * One day's trades sized in the order they were taken (31 Dec 2026): what earlier trades still hold is not there to be spent again. Six
+ * calls at 10:15 on ₹10 lakh bought ₹60 lakh of stock. A trade the capital could not pay for keeps its R and has no shares.
+ */
+function sizeDay(rows, settings) {
+  const held = [];
+  const by = new Map();
+  for (const t of [...rows].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
+    const used = held.filter((x) => !x.exitAt || x.exitAt > t.at).reduce((a, x) => a + x.value, 0);
+    const size = sizeTrade(t, { ...settings, cash: Math.max(0, settings.capital - used) });
+    if (size.qty) held.push({ exitAt: t.exitAt || null, value: size.qty * t.entry });
+    by.set(t, size);
+  }
+  return rows.map((t) => ({ ...t, qty: by.get(t).qty, pnl: by.get(t).pnl }));
+}
+
+/** One line of totals for a list of paper trades, in the order they were taken (stock by stock, the deepest fall read half of what it was). */
 function summarize(trades) {
-  const done = trades.filter((t) => t.why !== "open" && num(t.netR));
+  const when = (t) => `${t.date || ""} ${t.at || ""}`;
+  const done = trades.filter((t) => t.why !== "open" && num(t.netR)).sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
   const s = stats(done.map((t) => t.netR), done.map((t) => t.date || ""));
   let run = 0;
   let peak = 0;
@@ -144,7 +166,8 @@ class PaperService {
     return {
       auto: false,
       autoSince: null,
-      settings: { ...DEFAULTS, ...(s.settings || {}) },
+      // the cost is the app's measured one until the owner sets their own (31 Dec 2026: saving any setting froze the day's figure)
+      settings: { ...DEFAULTS, ...(s.settings || {}), ...(s.settings && s.settings.costOwn ? {} : { costOwn: false, costPct: COSTS.roundTripPct() }) },
       symbols: Array.isArray(s.symbols) ? s.symbols : null, // null: the watchlist
       day: s.day && s.day.date ? s.day : { date: null, trades: [] },
       ledger: Array.isArray(s.ledger) ? s.ledger : [],
@@ -171,7 +194,7 @@ class PaperService {
 
   status() {
     const s = this._state();
-    const id = setupId(s.settings.costPct);
+    const id = setupId(costKey(s.settings));
     const mine = (t) => t.setup === id;
     const live = [...s.ledger.filter(mine), ...s.day.trades.filter(mine)];
     const hist = apartFrom(live, s.history && s.history.setup === id ? s.history.trades : []);
@@ -206,7 +229,10 @@ class PaperService {
       if (patch[k] === undefined || patch[k] === null || patch[k] === "") continue;
       const v = Number(patch[k]);
       if (!Number.isFinite(v) || v < LIMITS[k][0] || v > LIMITS[k][1]) throw new PaperError(`"${k}" must be between ${LIMITS[k][0]} and ${LIMITS[k][1]}.`);
-      s.settings[k] = k === "sessions" || k === "capital" ? Math.round(v) : r2(v);
+      if (k === "costPct") {
+        s.settings.costOwn = Math.abs(v - COSTS.roundTripPct()) >= 0.0005;
+        s.settings.costPct = Math.round(v * 1000) / 1000;
+      } else s.settings[k] = k === "sessions" || k === "capital" ? Math.round(v) : r2(v);
     }
     if (symbols !== undefined) {
       const list = Array.isArray(symbols) ? symbols : String(symbols || "").split(/[,\s]+/);
@@ -249,7 +275,7 @@ class PaperService {
     this._liveAt = now;
     let s = this._state();
     const today = istParts(now).date;
-    const id = setupId(s.settings.costPct);
+    const id = setupId(costKey(s.settings));
     const fresh = [];
     const read = new Set();
     for (const symbol of this._symbols(s)) {
@@ -257,10 +283,7 @@ class PaperService {
         const r = await this.market.replay(symbol, { costPct: s.settings.costPct });
         if (!r.available || r.date !== today) continue;
         read.add(symbol);
-        for (const t of r.trades) {
-          const size = sizeTrade(t, s.settings);
-          fresh.push({ ...t, symbol, date: r.date, setup: id, source: "live", qty: size.qty, pnl: size.pnl });
-        }
+        for (const t of r.trades) fresh.push({ ...t, symbol, date: r.date, setup: id, source: "live" });
       } catch (err) {
         this.log.log(`[paper] ${symbol}: ${err.message}`);
       }
@@ -270,7 +293,7 @@ class PaperService {
     if (s.day.date && s.day.date !== today) this._closeDay(s);
     // a stock that could not be read just now keeps what it had (30 Dec 2026: one failed read wiped its paper trades of the day)
     const kept = s.day.date === today ? s.day.trades.filter((t) => !read.has(t.symbol)) : [];
-    s.day = { date: today, trades: [...kept, ...fresh], at: new Date(now).toISOString() };
+    s.day = { date: today, trades: sizeDay([...kept, ...fresh], s.settings), at: new Date(now).toISOString() };
     this._save(s);
     return { ran: true, trades: fresh.length };
   }
@@ -305,35 +328,38 @@ class PaperService {
 
   async _runHistory(symbols, settings) {
     const job = this.job;
-    const id = setupId(settings.costPct);
+    const id = setupId(costKey(settings));
     const trades = [];
     const failures = [];
-    const bySymbol = [];
+    const read = [];
     const days = new Map();
     for (const symbol of symbols) {
       job.symbol = symbol;
       try {
         const r = await this.market.replayHistory(symbol, { sessions: settings.sessions, costPct: settings.costPct });
         if (!r.available) failures.push(`${symbol}: ${r.reason}`);
-        const mine = [];
+        read.push({ symbol, sessions: (r.sessions || []).length });
         for (const sess of r.sessions || []) {
           for (const t of sess.trades) {
             if (t.why === "open") continue;
-            const size = sizeTrade(t, settings);
-            const row = { ...t, symbol, date: sess.date, setup: id, source: "history", qty: size.qty, pnl: size.pnl };
-            mine.push(row);
+            const row = { ...t, symbol, date: sess.date, setup: id, source: "history" };
             const d = days.get(sess.date) || [];
             d.push(row);
             days.set(sess.date, d);
           }
         }
-        trades.push(...mine);
-        bySymbol.push({ symbol, sessions: (r.sessions || []).length, ...summarize(mine) });
       } catch (err) {
         failures.push(`${symbol}: ${err.message}`);
       }
       job.done += 1;
     }
+    // the capital is one for all the stocks of a day, so a day is sized when every stock's calls are known
+    for (const [date, list] of days) {
+      const sized = sizeDay(list, settings);
+      days.set(date, sized);
+      trades.push(...sized);
+    }
+    const bySymbol = read.map((x) => ({ ...x, ...summarize(trades.filter((t) => t.symbol === x.symbol)) }));
     trades.sort((a, b) => (a.date + a.at < b.date + b.at ? -1 : 1));
     const byDay = [...days.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, list]) => ({ date, ...summarize(list) }));
     const s = this._state();
@@ -439,4 +465,4 @@ class PaperService {
   }
 }
 
-module.exports = { PaperService, PaperError, sizeTrade, summarize, setupId, SECTION, DEFAULTS };
+module.exports = { PaperService, PaperError, sizeTrade, sizeDay, summarize, setupId, SECTION, DEFAULTS };

@@ -391,3 +391,27 @@ test("30 Dec 2026: \"volume for this time of day\" follows the day's curve: a us
   // twice the usual is still twice the usual
   assert.equal(P.liveFeatures(q(2 * dayShare(30 / 375) * 1e6), df, { minutesIn: 30 }).relVolNow, 2);
 });
+
+test("a plan that reached its target, or met its stop after the entry, is finished for the day, also over a restart", () => {
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-over-")));
+  const tp = new TopPicks({ market: {}, docs, now: () => Date.parse("2026-12-30T11:30:00+05:30") });
+  const plan = { kind: "long", entry: 100, stop: 98, target: 104 };
+  const df = { close: 99.5, avgVol: 1e6, atrPct: 2 };
+  const base = { prevClose: 99.5, open: 99.6, volume: 5e5, avgPrice: 100 };
+  const status = (q, over, p = plan) => {
+    const x = { ...base, ...q };
+    return tp._row({ symbol: "X", sector: null, df, lf: P.liveFeatures(x, df, { minutesIn: 135 }), s: { side: p.kind, score: 60, margin: 20, reasons: [], against: [], tags: [], plan: p } }, 1, { X: x }, over).plan.status;
+  };
+  const a = {};
+  assert.equal(status({ high: 104.6, low: 99.4, last: 101.5 }, a), "target", "reached at 10:10, then back");
+  assert.equal(status({ high: 104.6, low: 97, last: 97.5 }, a), "target");
+  const b = {};
+  assert.equal(status({ high: 99.9, low: 99.2, last: 99.4 }, b), "waiting");
+  assert.equal(status({ high: 101, low: 99.4, last: 100.6 }, b), "triggered");
+  assert.equal(status({ high: 101, low: 97.2, last: 97.6 }, b), "stop");
+  assert.equal(status({ high: 101, low: 97.2, last: 99.2 }, JSON.parse(JSON.stringify(b))), "stop", "this trade is over, it is not waiting for its entry");
+  const c = {};
+  assert.equal(status({ high: 99.6, low: 97, last: 97.5 }, c), "stop", "below the stop before the entry …");
+  assert.equal(status({ high: 99.6, low: 97, last: 99 }, c), "waiting", "… and it waits again: it was never in");
+  assert.equal(status({ high: 101, low: 95.8, last: 99 }, {}, { kind: "short", entry: 100, stop: 102, target: 96 }), "target");
+});

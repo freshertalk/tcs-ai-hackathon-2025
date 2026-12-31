@@ -44,11 +44,11 @@ function parsePacket(p) {
   const t = {
     token,
     last: px(4),
-    lastQty: p.readInt32BE(8),
+    lastQty: p.readUInt32BE(8),
     avgPrice: px(12),
-    volume: p.readInt32BE(16),
-    buyQty: p.readInt32BE(20),
-    sellQty: p.readInt32BE(24),
+    volume: p.readUInt32BE(16),
+    buyQty: p.readUInt32BE(20),
+    sellQty: p.readUInt32BE(24),
     open: px(28),
     high: px(32),
     low: px(36),
@@ -74,7 +74,7 @@ function parsePacket(p) {
       for (let k = 0; k < 5; k += 1) {
         const o = from + k * 12;
         const price = px(o + 4);
-        if (price > 0) rows.push([price, p.readInt32BE(o), p.readUInt16BE(o + 8)]);
+        if (price > 0) rows.push([price, p.readUInt32BE(o), p.readUInt16BE(o + 8)]);
       }
       return rows;
     };

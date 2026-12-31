@@ -227,3 +227,30 @@ test("a failing Telegram is recorded without the token, and never throws into th
   assert.match(n.status().lastError, /Unauthorized/);
   assert.ok(!n.status().lastError.includes(TOKEN));
 });
+
+test("an alert that an open page marks first still reaches the phone, once", async () => {
+  const { EventEmitter } = require("node:events");
+  const events = new EventEmitter();
+  const market = fakeMarket([{ id: "p1", symbol: "SBIN", dir: "above", price: 805, note: "breakout", firedAt: null }], { SBIN: 812 });
+  const told = [];
+  const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => at("2026-11-13T09:08:00") });
+  events.on("alerts", w._onAlerts);
+  const fire = market.fireAlert.bind(market);
+  market.fireAlert = (id, price) => {
+    const r = fire(id, price);
+    if (r.first) events.emit("alerts", { id, what: "fired" });
+    return r;
+  };
+  market.fireAlert("p1", 812); // the page, on the auction's price at 9:08
+  await new Promise((r) => setImmediate(r));
+  assert.equal(told.length, 1);
+  assert.match(told[0], /SBIN is at ₹812 — at or above ₹805/);
+  w.now = () => at("2026-11-13T09:16:00");
+  await w.tick();
+  assert.equal(told.length, 1);
+  // and the watch's own find is one message, not two
+  market.list.push({ id: "p2", symbol: "SBIN", dir: "above", price: 810, note: "", firedAt: null });
+  await w.tick();
+  await w.tick();
+  assert.equal(told.length, 2);
+});

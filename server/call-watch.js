@@ -6,7 +6,8 @@
 //
 //   TWO KINDS   "calls" and "stops", each with its switch (notify.js). "stops" is on. "calls" is off until the owner turns it on
 //               or its record is proven, and every such message says in a few words what that record is.
-//   HOW OFTEN   at most one per stock in 20 minutes and 12 a day, counted for each kind: calls never use up a stop's message
+//   HOW OFTEN   the same thing about a stock at most once in 20 minutes, and 12 a day, counted for each kind: calls never use up a
+//               stop's message, and "touched its trigger" never keeps back "turned LONG" a few minutes later (31 Dec 2026)
 //
 // What was said is kept for the day, so a restart repeats nothing.
 
@@ -37,6 +38,7 @@ class CallWatch {
     this.callWord = callWord || (() => "not proven after costs");
     this.d = (docs && docs.read(NAME, null)) || {};
     this.lookedAt = 0;
+    this.lastPx = new Map(); // symbol → { at, last }: the price at the look before
     this.busy = false;
   }
 
@@ -83,21 +85,27 @@ class CallWatch {
     if (was && was !== call.state && (call.state === "long" || call.state === "short")) {
       const p = call.plan;
       const plan = p ? `Entry ${rs(p.entry)}, stop ${rs(p.stop)}${num(p.target) ? `, target ${rs(p.target)}` : ""}.\n` : "";
-      this._say("calls", symbol, `${call.state === "long" ? "▲" : "▼"} ${symbol}: the live call turned ${call.state.toUpperCase()}\n${plan}${record}`);
+      this._say("calls", symbol, `${call.state === "long" ? "▲" : "▼"} ${symbol}: the live call turned ${call.state.toUpperCase()}\n${plan}${record}`, call.state);
       return;
     }
     const side = call.state === "wait-long" ? "long" : call.state === "wait-short" ? "short" : "";
     const trigger = side && call.triggers ? call.triggers[side] : null;
     if (!num(trigger) || this.d.touched[`${symbol}:${side}`]) return;
     const px = this.prices(symbol, since);
-    if (!px || !(side === "long" ? px.high >= trigger : px.low <= trigger)) return;
-    if (this._say("calls", symbol, `${side === "long" ? "▲" : "▼"} ${symbol} touched its ${side} trigger ${rs(trigger)} (now ${rs(px.last)})\nThe call still waits: it is not a trade yet.\n${record}`)) this.d.touched[`${symbol}:${side}`] = true;
+    if (!px) return;
+    // touched = reached from the other side: a call that waits for a pullback to ₹805 at ₹839 has not touched anything (31 Dec 2026)
+    const before = this.lastPx.get(symbol);
+    const now = this.now();
+    this.lastPx.set(symbol, { at: now, last: px.last });
+    const from = before && now - before.at <= 60000 ? before.last : side === "long" ? px.low : px.high;
+    if (!(side === "long" ? px.high >= trigger && from <= trigger : px.low <= trigger && from >= trigger)) return;
+    if (this._say("calls", symbol, `${side === "long" ? "▲" : "▼"} ${symbol} touched its ${side} trigger ${rs(trigger)} (now ${rs(px.last)})\nThe call still waits: it is not a trade yet.\n${record}`, "touch")) this.d.touched[`${symbol}:${side}`] = true;
   }
 
-  /** @returns true when it was sent, false when this stock or the day has had its share */
-  _say(kind, symbol, text) {
+  /** @param what which thing about the stock it says @returns true when it was sent, false when that or the day has had its share */
+  _say(kind, symbol, text, what = "") {
     const now = this.now();
-    const id = `${kind}:${symbol}`;
+    const id = `${kind}:${symbol}${what ? `:${what}` : ""}`;
     if (now - (this.d.at[id] || 0) < GAP_MS || (this.d.n[kind] || 0) >= MAX_A_DAY) return false;
     this.d.at[id] = now;
     this.d.n[kind] = (this.d.n[kind] || 0) + 1;

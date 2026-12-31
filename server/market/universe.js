@@ -57,6 +57,7 @@ function calendarFrom(candles, niftyQuote, today) {
   let i = -1;
   if (niftyQuote && num(niftyQuote.prevClose) && niftyQuote.prevClose > 0) {
     for (let k = candles.length - 1; k >= Math.max(0, candles.length - 6); k -= 1) {
+      if (candles[k].t >= today) continue; // today's forming bar is never the "previous close"
       if (Math.abs(candles[k].c / niftyQuote.prevClose - 1) < 0.0002) {
         i = k;
         break;

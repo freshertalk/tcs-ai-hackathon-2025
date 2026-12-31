@@ -59,6 +59,7 @@ const MAX_BARS = 24; // two hours of 5-minute bars
 const FIRST = 570; // the opening range is the bars that began before 9:30; tests start there (by the clock since 28 Dec 2026)
 const LAST_MIN = 14 * 60 + 30; // no test starts after 2:30 PM
 const { exitMinFor } = require("../market/session");
+const { standOf } = require("../market/standing");
 // a test still open is closed at the last 5-minute bar before the broker's square-off on that day: 3:15 PM under the old
 // rules, 3:10 PM since 3 August 2026
 const exitMemo = new Map();
@@ -350,6 +351,8 @@ function skillSeries(sessions, { minBook = 5, top = 2 } = {}) {
  * Whether the book has learned enough to be trusted: at least `sessions` studied, at least 60 of its
  * suggested tests marked out of sample, and the suggested levels beating the average level on the
  * recent sessions (the gap positive, and positive on more than half of the sessions marked).
+ * 31 Dec 2026: and making money themselves, by the rule every other engine answers to (market/standing.js: twenty sessions, a profit
+ * after costs, t of 3). "Better than the average level" alone was reached on 4 evenings in 10 by levels that lose 0.25R each.
  */
 function graduation(series, studied, { sessions = 15 } = {}) {
   const ev = series.filter((x) => x.evaluated && num(x.gap));
@@ -361,7 +364,13 @@ function graduation(series, studied, { sessions = 15 } = {}) {
   const meanGap = tests && allN ? sumR / tests - allSum / allN : null;
   const better = recent.filter((x) => x.gap > 0).length;
   const enough = studied >= sessions && tests >= 60 && recent.length >= 5;
-  const passed = enough && num(meanGap) && meanGap > 0 && better > recent.length / 2;
+  const ahead = enough && num(meanGap) && meanGap > 0 && better > recent.length / 2;
+  const own = ev.map((x) => x.avgR).filter(num);
+  const net = own.length ? own.reduce((a, x) => a + x, 0) / own.length : null;
+  const sd = own.length > 1 ? Math.sqrt(own.reduce((a, x) => a + (x - net) ** 2, 0) / (own.length - 1)) : 0;
+  const t = sd > 0 ? (net / sd) * Math.sqrt(own.length) : null;
+  const passed = ahead && standOf({ net, sessions: own.length, t }) === "proven";
+  const made = `Its suggestions themselves made ${num(net) ? `${net > 0 ? "+" : ""}${r3(net)}R` : "nothing yet"} a test over ${own.length} session${own.length === 1 ? "" : "s"}`;
   return {
     target: sessions,
     studied,
@@ -370,14 +379,18 @@ function graduation(series, studied, { sessions = 15 } = {}) {
     meanGap: r3(meanGap),
     better,
     of: recent.length,
+    net: r3(net),
+    t: num(t) ? r2(t) : null,
     state: passed ? "graduated" : studied < sessions ? "learning" : enough ? "not-yet" : "learning",
     text: passed
-      ? `Out of sample, over the last ${recent.length} sessions its suggested levels made ${r3(meanGap)}R a test more than the average level (${tests} tests, ahead on ${better} of ${recent.length} sessions).`
+      ? `Out of sample, over the last ${recent.length} sessions its suggested levels made ${r3(meanGap)}R a test more than the average level (${tests} tests, ahead on ${better} of ${recent.length} sessions). ${made}.`
       : studied < sessions
         ? `${studied} of ${sessions} sessions studied. It is not asked to suggest with confidence until it has seen ${sessions} and its suggestions have beaten the average level out of sample.`
         : !enough
           ? `${studied} sessions studied, but only ${tests} of its suggested tests have been marked out of sample (it needs 60 over at least 5 sessions).`
-          : `${studied} sessions studied. Out of sample its suggested levels have not yet beaten the average level (${num(meanGap) ? `${meanGap > 0 ? "+" : ""}${r3(meanGap)}R a test, ahead on ${better} of ${recent.length} sessions` : "no gap measured"}). It keeps studying.`,
+          : ahead
+            ? `${studied} sessions studied. Out of sample its suggested levels are ${r3(meanGap)}R a test ahead of the average level, but that is not proof they pay. ${made}; it needs twenty sessions, a profit after costs and a t of 3.`
+            : `${studied} sessions studied. Out of sample its suggested levels have not yet beaten the average level (${num(meanGap) ? `${meanGap > 0 ? "+" : ""}${r3(meanGap)}R a test, ahead on ${better} of ${recent.length} sessions` : "no gap measured"}). It keeps studying.`,
   };
 }
 

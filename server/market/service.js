@@ -153,6 +153,12 @@ function sessionPhase(ms) {
   return mins <= 16 * 60 ? `${date}|open` : `${date}|post`;
 }
 
+/** A behaviour profile made before today's session was over, read after it: today's candle is missing from it. */
+function profileOld(rec, now) {
+  const part = (ms) => sessionPhase(ms).split("|")[1];
+  return part(now) === "post" && part(Date.parse(rec.builtAt)) !== "post";
+}
+
 /** A Kite access token dies at 06:00 IST on the day after login. */
 function tokenExpiry(loginMs) {
   const d = new Date(loginMs + IST);
@@ -1806,16 +1812,22 @@ class MarketService {
     // near-month Nifty futures, so the usual futures premium cancels out). Its own "change" is measured
     // from its last settlement, which reads 0.00% once it has settled — every weekend.
     let daily = null;
+    let dailyOld = true;
     try {
       const d = await this.daily(INDEX_SYMBOL);
       daily = this._inProgress(d) ? d.candles.slice(0, -1) : d.candles;
+      dailyOld = Boolean(d.stale);
     } catch (_) {
       daily = null;
     }
     let nifty = null;
     if (n && n.available && Number.isFinite(n.last)) {
       const prev = Number.isFinite(n.changePct) ? n.last / (1 + n.changePct / 100) : n.last;
-      nifty = { prevClose: phase === "open" ? prev : n.last, last: n.last, changePct: n.changePct, daily };
+      // from about 9:08 the quote's last price is the auction's, not the last close: the last session's own candle says it (31 Dec 2026)
+      const today = istDate(now);
+      const done = phase === "pre" && !dailyOld && now >= Date.parse(`${today}T09:00:00+05:30`) ? (daily || []).filter((c) => c.t < today) : [];
+      const close = done.length && String(done[done.length - 1].t).slice(0, 10) === prevTradingDay(today) ? done[done.length - 1].c : n.last;
+      nifty = { prevClose: phase === "open" ? prev : close, last: n.last, changePct: n.changePct, daily };
     } else if (daily && daily.length) nifty = { prevClose: daily[daily.length - 1].c, last: daily[daily.length - 1].c, changePct: null, daily };
     const lastBar = daily && daily.length ? daily[daily.length - 1] : null;
     const giftGap = phase !== "open" ? await this._giftGap(kite.gift, { close: nifty ? nifty.prevClose : null, closeDate: lastBar ? String(lastBar.t).slice(0, 10) : "" }) : null;
@@ -2336,9 +2348,11 @@ class MarketService {
     const today = istDate(this.now());
     const kept = ((docs && peek(docs, "market/behaviour.json", {})) || {})[symbol];
     const hit = kept && structuredClone(kept); // this stock's only
-    if (hit && !refresh && hit.builtOn === today) return hit;
+    if (hit && !refresh && hit.builtOn === today && !profileOld(hit, this.now())) return hit;
     const d = await this.daily(symbol);
-    const p = buildProfile(symbol, d.candles.slice(-520));
+    const forming = isMarketHours(this.now()) && d.candles.length && d.candles[d.candles.length - 1].t === today;
+    const bars = forming ? d.candles.slice(0, -1) : d.candles; // habits are measured on finished sessions
+    const p = buildProfile(symbol, bars.slice(-520));
     const history = (hit && Array.isArray(hit.history) ? hit.history : []).filter((h) => h.d !== today);
     if (p.available) {
       history.push({ d: today, asOf: p.asOf, c: p.price.last, trend: p.trend.now, pos52Pct: p.price.pos52Pct, atrPct: p.volatility.atrPct, volRatio: p.volume.ratioNow, structure: p.structure.pattern });
@@ -2399,7 +2413,7 @@ class MarketService {
     if (this._learning) return [];
     const today = istDate(this.now());
     const all = (this.store.docs && peek(this.store.docs, "market/behaviour.json", {})) || {};
-    return this.watchlist().filter((s) => !all[s] || all[s].builtOn !== today);
+    return this.watchlist().filter((s) => !all[s] || all[s].builtOn !== today || profileOld(all[s], this.now()));
   }
 
   /** The same refresh as _learnStale, but one that can be awaited (for the supervisor). It shares its lock, so the two never overlap. */

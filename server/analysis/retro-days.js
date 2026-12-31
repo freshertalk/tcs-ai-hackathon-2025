@@ -103,6 +103,8 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
     const bookedGross = g.booked && num(g.booked.gross) ? g.booked.gross : trades.some((t) => num(t.gross)) ? r2(sum(trades, (t) => t.gross)) : null;
     const charges = g.booked && num(g.booked.charges) ? g.booked.charges : num(bookedGross) && num(bookedNet) ? r2(bookedGross - bookedNet) : null;
     const bookedProfit = sum(trades.filter((t) => (t.gross || 0) > 0), (t) => t.gross);
+    // set against the best possible only where that was measured (31 Dec 2026): a delivery sale nobody replayed made "kept" 153%
+    const keptProfit = sum(trades.filter((t) => t.best && (t.gross || 0) > 0), (t) => t.gross);
     const habits = {};
     for (const t of trades) for (const h of t.habits) {
       const x = habits[h.id] || (habits[h.id] = { id: h.id, title: h.title, count: 0, upTo: 0, repeat: false });
@@ -121,13 +123,14 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
       gross: bookedGross,
       charges,
       bookedProfit: r2(bookedProfit),
+      keptProfit: r2(keptProfit),
       bookedLoss: r2(sum(losers, (t) => t.booked)),
       peak: measured.length ? r2(peak) : null,
       bestTrade: best ? { symbol: best.symbol, pnl: best.best.pnl, clock: best.best.clock, bookedAt: best.exitClock, booked: best.gross } : null,
       left: measured.length ? r2(sum(trades, (t) => t.left)) : null,
       leastLoss: losers.some((t) => t.best && t.best.kind === "least-loss") ? r2(sum(losers.filter((t) => t.best && t.best.kind === "least-loss"), (t) => t.best.pnl)) : null,
       extraLoss: measured.length ? r2(sum(trades, (t) => t.extraLoss)) : null,
-      capture: peak > 0 ? Math.round((bookedProfit / peak) * 100) : null,
+      capture: peak > 0 ? Math.round((keptProfit / peak) * 100) : null,
       firstExit: exits[0] || null,
       lastExit: exits[exits.length - 1] || null,
       habits: Object.values(habits).sort((a, b) => b.upTo - a.upTo),
@@ -171,7 +174,7 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
       g.days += 1;
       g.net += d.booked || 0;
       g.peak += d.peak || 0;
-      g.profit += d.bookedProfit || 0;
+      g.profit += d.keptProfit || 0;
       if ((d.booked || 0) > 0) g.wins += 1;
       m.set(k, g);
     }
@@ -190,7 +193,7 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
     hours.set(h, g);
   }
   const peak = sum(out, (d) => d.peak);
-  const bookedProfit = sum(out.filter((d) => d.peak != null), (d) => d.bookedProfit);
+  const keptProfit = sum(out, (d) => d.keptProfit);
   const repeatsInRange = all.reduce((a, t) => a + t.habits.filter((h) => h.repeat).length, 0);
   return {
     from: from || null,
@@ -206,7 +209,7 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
       peak: r2(peak),
       left: r2(sum(out, (d) => d.left)),
       extraLoss: r2(sum(out, (d) => d.extraLoss)),
-      capture: peak > 0 ? Math.round((bookedProfit / peak) * 100) : null,
+      capture: peak > 0 ? Math.round((keptProfit / peak) * 100) : null,
       winnersToLosers: all.filter((t) => t.outcome === "winner-to-loser").length,
       greenDays: out.filter((d) => (d.booked || 0) > 0).length,
       redDays: out.filter((d) => (d.booked || 0) < 0).length,
@@ -282,7 +285,7 @@ function stockHistory({ rows = [], symbol }) {
     .map((id) => ({ id, name: OUTCOMES[id].name, tone: OUTCOMES[id].tone, count: trades.filter((t) => t.outcome === id).length, net: r2(sum(trades.filter((t) => t.outcome === id), (t) => t.booked)) }))
     .filter((x) => x.count);
   const peak = sum(trades.filter((t) => t.best && t.best.kind === "profit"), (t) => t.best.pnl);
-  const profit = sum(trades.filter((t) => (t.booked || 0) > 0), (t) => t.booked);
+  const profit = sum(trades.filter((t) => t.best && (t.booked || 0) > 0), (t) => t.booked);
   return {
     symbol,
     trades: trades.slice(0, 60),

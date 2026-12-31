@@ -41,8 +41,21 @@ async function parse(res) {
 const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 
 /** A position as the desk shows it. P&L follows Zerodha's own formula. */
+/**
+ * 31 Dec 2026: shares sold out of the HOLDINGS come from Zerodha as a negative CNC row whose P&L moves with the price, as a short's
+ * would. Equity cannot be short in delivery: nothing is open and nothing is won or lost on it after the sale. "Exit all" and the Risk
+ * Guardian bought such shares back at the market, and every daily limit counted a pretend profit or loss on them. So the row is
+ * handed on closed: quantity 0, `soldHolding` the number sold, and only what was both bought and sold as its P&L.
+ */
+function ownSale(row) {
+  if (!(row.product === "CNC" && row.quantity < 0 && (row.exchange === "NSE" || row.exchange === "BSE"))) return row;
+  const both = Math.min(row.buyQty, row.sellQty);
+  const pnl = both > 0 ? Math.round(both * (row.sellPrice - row.buyPrice) * 100) / 100 : 0;
+  return { ...row, quantity: 0, soldHolding: -row.quantity, pnl, m2m: pnl, realised: pnl, unrealised: 0 };
+}
+
 function shapePosition(p) {
-  return {
+  return ownSale({
     exchange: p.exchange,
     symbol: p.tradingsymbol,
     token: p.instrument_token,
@@ -65,7 +78,7 @@ function shapePosition(p) {
     sellValue: n(p.sell_value),
     dayBuyQty: n(p.day_buy_quantity),
     daySellQty: n(p.day_sell_quantity),
-  };
+  });
 }
 
 function shapeHolding(h) {

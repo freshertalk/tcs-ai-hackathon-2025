@@ -231,6 +231,9 @@ function step(mem, x, now, cfg = DEFAULTS) {
       settle();
     } else if (bad.some((c) => c.hard) || m.badN >= 2) {
       became = "lost";
+      // offered once, whichever way it ended (31 Dec 2026): back four seconds later, it was a second alert and a second loss on the record
+      m.quietKey = m.key;
+      m.quietUntil = now + 15 * 60000;
       m.okN = 0;
       settle();
     }

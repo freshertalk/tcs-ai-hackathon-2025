@@ -46,6 +46,7 @@ const RESYNC_MS = 20 * 60000;
 const GAP_MS = 60000;
 const HOLE_MS = 5000; // a finished bar is asked for this long after it ended: Zerodha needs a moment to have it whole
 const SAVE_MS = 60000;
+const AI_ORDER_MS = 30 * 60000; // the AI's order of the list holds this long
 const AI_GAP_MS = 10 * 60000;
 const FROM_MIN = 540; // 9:00 IST: the buffer is filled before the open
 const TO_MIN = 940; // 15:40 IST
@@ -392,7 +393,7 @@ class Scanner extends EventEmitter {
         try {
           const d = await this.market.daily(st.symbol);
           st.daily = S.dailyContext(d && d.candles, day);
-          st.dailyDay = day;
+          if (!(d && d.stale)) st.dailyDay = day; // an old saved copy (Zerodha did not answer) is used, and asked for again
         } catch (_) {
           if (st.dailyDay !== day) st.daily = null; // the readings that need it say so (a copy made for today is kept)
         }
@@ -503,7 +504,9 @@ class Scanner extends EventEmitter {
     // at each 5-minute close every lean is written down, to be checked fifteen minutes on
     const bar = S.bucket(now);
     if (bar !== this.lastBar) {
-      if (this.lastBar) {
+      // only at the close of a bar of today, and only when its fifteen minutes end inside the session (31 Dec 2026): a server up over
+      // night wrote yesterday's last leans down at 9:00 and marked them on the opening gap
+      if (this.lastBar && S.istDate(this.lastBar) === S.istDate(now) && S.istMin(bar) > S.OPEN_MIN && S.istMin(bar) + 15 <= S.CLOSE_MIN) {
         S.addLeans(this.rec, rows, now);
         S.addKnowledge(this.rec, rows, now);
       }
@@ -527,12 +530,30 @@ class Scanner extends EventEmitter {
     const picks = rows.filter((r) => r.eligible).sort((a, b) => key(b) - key(a));
     const watch = rows.filter((r) => !r.eligible && r.next.dir !== "flat" && Math.abs(r.score) >= 25).sort((a, b) => key(b) - key(a));
     // the AI's order, where it has given one, for the names it kept (eligibility is still the desk's)
-    const order = this.aiNote && !this.aiNote.failed ? this.aiNote.order || [] : [];
+    // 31 Dec 2026: for half an hour, and only while a name stands on the side the AI read. A name it liked at 10:32 stayed first all day,
+    // even after turning round, and into the next morning
+    const at = new Map(picks.map((r) => [r.symbol, r]));
+    const order = this.aiNote && !this.aiNote.failed && this.now() - Date.parse(this.aiNote.at) < AI_ORDER_MS ? (this.aiNote.order || []).filter((s) => at.has(s) && this._noteOf(at.get(s))) : [];
     if (order.length) {
       const pos = new Map(order.map((s, i) => [s, i]));
       picks.sort((a, b) => (pos.has(a.symbol) ? pos.get(a.symbol) : 99) - (pos.has(b.symbol) ? pos.get(b.symbol) : 99) || key(b) - key(a));
     }
     return { picks, watch, rows };
+  }
+
+  /** The three strongest by the desk's own key: whether new names came up is asked of these, not of the list in the AI's order. */
+  _deskTop(picks) {
+    const key = (r) => Math.abs(r.score) * (r.agree || 0);
+    return [...picks]
+      .sort((a, b) => key(b) - key(a))
+      .slice(0, 3)
+      .map((r) => r.symbol);
+  }
+
+  /** What the AI said of a name: today, and of the side the name is on now. */
+  _noteOf(r) {
+    const n = this.aiNote && this.aiNote.notes ? this.aiNote.notes[r.symbol] : null;
+    return n && n.side === r.side && S.istDate(Date.parse(this.aiNote.at)) === S.istDate(this.now()) ? n : null;
   }
 
   _afterRead() {
@@ -548,7 +569,7 @@ class Scanner extends EventEmitter {
   _aiNeed(picks) {
     const st = this.settings();
     if (st.aiMode !== "need" || !st.aiReady || st.aiToday >= st.aiDailyCap || !picks.length || this._aiBusy) return "";
-    const top = picks.slice(0, 3).map((r) => r.symbol);
+    const top = this._deskTop(picks);
     const last = this.aiNote;
     const today = S.istDate(this.now());
     if (!last || S.istDate(Date.parse(last.at)) !== today) return "the first eligible list of the day";
@@ -611,10 +632,10 @@ class Scanner extends EventEmitter {
       for (const o of r.picks) {
         const x = known.get(o.symbol);
         if (!x || notes[o.symbol]) continue; // only the desk's candidates, once each
-        notes[o.symbol] = { keep: o.keep, thesis: o.thesis, risk: o.risk, confidence: o.confidence };
+        notes[o.symbol] = { side: x.side, keep: o.keep, thesis: o.thesis, risk: o.risk, confidence: o.confidence };
         if (o.keep && x.eligible) order.push(o.symbol);
       }
-      this.aiNote = { at: new Date(this.now()).toISOString(), clock: clock(this.now()), by: r.by, why, summary: r.summary, marketView: r.marketView, notes, order, symbols: picks.slice(0, 3).map((x) => x.symbol) };
+      this.aiNote = { at: new Date(this.now()).toISOString(), clock: clock(this.now()), by: r.by, why, summary: r.summary, marketView: r.marketView, notes, order, symbols: this._deskTop(picks) };
     } catch (err) {
       this.aiNote = { at: new Date(this.now()).toISOString(), clock: clock(this.now()), failed: true, why, error: String(err && err.message ? err.message : err).slice(0, 160), symbols: picks.slice(0, 3).map((x) => x.symbol), notes: (this.aiNote && this.aiNote.notes) || {} };
     } finally {
@@ -633,7 +654,7 @@ class Scanner extends EventEmitter {
     this._sharedAt = this.now();
     top.forEach((r, i) => {
       try {
-        const note = this.aiNote && !this.aiNote.failed && this.aiNote.notes ? this.aiNote.notes[r.symbol] : null;
+        const note = this.aiNote && !this.aiNote.failed ? this._noteOf(r) : null;
         this.ai.shared.publish({
           feature: "scanner",
           symbol: r.symbol,
@@ -726,7 +747,7 @@ class Scanner extends EventEmitter {
   /* ------------------------------------------------------------------------ views */
   _row(r, rank = null) {
     const f = r.f;
-    const note = this.aiNote && this.aiNote.notes ? this.aiNote.notes[r.symbol] || null : null;
+    const note = this._noteOf(r);
     return {
       rank,
       symbol: r.symbol,

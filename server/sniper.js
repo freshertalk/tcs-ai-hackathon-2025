@@ -229,7 +229,7 @@ class Sniper {
       if (x.plan && x.triggered && x.qty > 0) await this._fit(x, now);
       x.checks = S.check(x, cfg);
       const key = `${symbol}|${side}`;
-      const was = this.mem.get(key) || S.newMemory();
+      const was = this.mem.get(key) || this._remembered(symbol, side, now);
       const st = S.step(was, x, now, cfg);
       this.mem.set(key, st.memory);
       if (st.became === "ready") this._ready(x, st, now, cfg);
@@ -239,6 +239,16 @@ class Sniper {
       if (!best || S.RANK[view.state] > S.RANK[best.state] || (view.state === best.state && x.lean && !best.lean)) best = view;
     }
     this.rowsNow.set(symbol, best);
+  }
+
+  /** After a restart: the side's last shot of the past fifteen minutes, still open or already answered, so it is not offered as new. */
+  _remembered(symbol, side, now) {
+    const r = this.shots({ days: 1 })
+      .filter((x) => x.symbol === symbol && x.side === side && now - x.at < 15 * 60000)
+      .pop();
+    if (!r) return S.newMemory();
+    const mem = { ...S.newMemory(), key: r.setup };
+    return r.status === "open" && now < r.until ? { ...mem, state: "ready", until: r.until } : S.answered(mem, now);
   }
 
   /** The trade plan's own second opinion (a paid AI, under its need test and the spend guard). Never waited for. */

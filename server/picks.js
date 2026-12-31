@@ -347,9 +347,10 @@ class TopPicks {
       this.progress = { step: "Reading the desk's engines for the shortlist", done: k, of: short.length };
     });
     const ranked = P.rank(scored, { limit: 15 });
-    const list = ranked.slice(0, 10).map((r, i) => this._row(r, i + 1, quotes));
-    const onDeck = ranked.slice(10, 15).map((r, i) => this._row(r, 11 + i, quotes));
     const prev = this._latest();
+    const over = prev && prev.session === session ? { ...(prev.over || {}) } : {}; // the plans that are finished today: { "SBIN|long|804.5": "target" }
+    const list = ranked.slice(0, 10).map((r, i) => this._row(r, i + 1, quotes, over));
+    const onDeck = ranked.slice(10, 15).map((r, i) => this._row(r, 11 + i, quotes, over));
     const changes = this._changes(prev, list, session);
     // the AI's notes on a name stay with it through the session's re-ranks (until its next review)
     if (prev && prev.session === session) {
@@ -366,6 +367,7 @@ class TopPicks {
       list,
       onDeck,
       left: changes.left,
+      over,
       context: { world: ctx.world, tide: ctx.tide, nifty: ctx.nifty, sensex: ctx.sensex, mood: ctx.mood },
       stats: { universe: uni.length, scored: scored.length, excluded: scored.filter((r) => r.s.excluded).length, ms: Date.now() - t0 },
       ai: prev && prev.session === session && prev.ai ? { ...prev.ai, carried: true } : null,
@@ -387,7 +389,7 @@ class TopPicks {
     return this._view(snap);
   }
 
-  _row(r, rank, quotes) {
+  _row(r, rank, quotes, over = {}) {
     const df = r.df || {};
     const lf = r.lf || null;
     const q = quotes[r.symbol];
@@ -396,7 +398,13 @@ class TopPicks {
     if (plan && lf && num(lf.last) && (plan.kind === "long" || plan.kind === "short") && num(plan.entry)) {
       const s = plan.kind === "long" ? 1 : -1;
       const x = lf.last;
-      const status = num(plan.stop) && s * (x - plan.stop) <= 0 ? "stop" : num(plan.target) && s * (x - plan.target) >= 0 ? "target" : s * (x - plan.entry) >= 0 ? "triggered" : "waiting";
+      // a target reached, or a stop met after the entry, ends the plan for the day (31 Dec 2026): it read "entry passed" or "waiting for
+      // the entry" again as soon as the price came back
+      const id = `${r.symbol}|${plan.kind}|${plan.entry}`;
+      const best = q && num(s > 0 ? q.high : q.low) && (s > 0 ? q.high : q.low) > 0 ? (s > 0 ? q.high : q.low) : x;
+      if (!over[id] && num(plan.target) && s * (best - plan.target) >= 0) over[id] = "target";
+      if (!over[id] && num(plan.stop) && s * (best - plan.entry) >= 0 && s * (x - plan.stop) <= 0) over[id] = "stop";
+      const status = over[id] || (num(plan.stop) && s * (x - plan.stop) <= 0 ? "stop" : num(plan.target) && s * (x - plan.target) >= 0 ? "target" : s * (x - plan.entry) >= 0 ? "triggered" : "waiting");
       plan = { ...plan, status };
     }
     return {

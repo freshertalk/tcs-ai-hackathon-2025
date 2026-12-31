@@ -231,3 +231,16 @@ test("PNL (8 Dec 2026): today's P&L, then the day's charges & taxes and the net;
   };
   assert.doesNotMatch(await say(s, "PNL"), /Charges/, "a failed read leaves the line out");
 });
+
+test("the clock follows the exchange's calendar: silent on a holiday, at work on the Budget Sunday", async () => {
+  for (const [day, open] of [["2026-12-25", false], ["2026-02-01", true]]) {
+    const s = boot({ now: at(`${day}T09:00:00`) });
+    await say(s, "HI");
+    const before = s.sent.length;
+    for (const t of ["09:22", "09:50", "10:30", "15:36"]) {
+      s.clock.ms = at(`${day}T${t}:00`);
+      await s.wa.tick();
+    }
+    assert.equal(s.sent.length > before, open, day);
+  }
+});

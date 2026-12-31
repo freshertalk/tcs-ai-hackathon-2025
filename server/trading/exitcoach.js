@@ -27,6 +27,7 @@
 // evidence — never a promise, and never an instruction that is carried out by itself.
 
 const { squareOffAt, clockAt } = require("../market/session");
+const { stopFill } = require("../market/since");
 const { breakEvenPct } = require("./exitguard-rules");
 
 const IST = 5.5 * 3600 * 1000;
@@ -121,10 +122,14 @@ function coach(pos, bars, tick, opts = {}) {
   }
   const hiNow = opts.bar ? (s > 0 ? opts.bar.h : opts.bar.l) : last;
   const loNow = opts.bar ? (s > 0 ? opts.bar.l : opts.bar.h) : last;
+  // 31 Dec 2026: a replayed minute meets the stop that stood before it began. Its high raised the stop and its own low, which may have
+  // come first, then "hit" it: the coach was flattered by ₹3.4 a trade on ₹1 lakh over coin-toss prices
+  const known = opts.bar ? mem.peak : s * (hiNow - mem.peak) > 0 ? hiNow : mem.peak;
   if (s * (hiNow - mem.peak) > 0) Object.assign(mem, { peak: hiNow, peakAt: now });
   if (s * (loNow - mem.trough) < 0) Object.assign(mem, { trough: loNow, troughAt: now });
   const gainPct = (s * (last - e)) / e * 100;
   const peakPct = (s * (mem.peak - e)) / e * 100;
+  const knownPct = (s * (known - e)) / e * 100;
   const troughPct = (s * (mem.trough - e)) / e * 100;
   const pnl = s * (last - e) * qty;
   const minutesIn = Math.max(0, Math.round((now - pos.entryAt) / 60000));
@@ -143,15 +148,15 @@ function coach(pos, bars, tick, opts = {}) {
   const costPct = num(opts.costPct) ? opts.costPct : breakEvenPct(pos); // 28 Dec 2026: was a flat 0.06%, below the real charges of an order under about ₹2.5 lakh
   let stop = e - s * Math.max(unit * 1.6, e * 0.005);
   let stopKind = "first stop";
-  if (peakPct >= 0.4) {
+  if (knownPct >= 0.4) {
     const be = e * (1 + (s * costPct) / 100);
     if (s * (be - stop) > 0) {
       stop = be;
       stopKind = "break-even";
     }
   }
-  if (peakPct >= 0.7) {
-    const tr = mem.peak - s * unit;
+  if (knownPct >= 0.7) {
+    const tr = known - s * unit;
     if (s * (tr - stop) > 0) {
       stop = tr;
       stopKind = "trailing stop";
@@ -322,7 +327,7 @@ function coach(pos, bars, tick, opts = {}) {
   target = onTick(target);
   let exit;
   if (state === "exit-now") {
-    const px = stopHit && opts.bar ? stop : num(touch) ? touch : last;
+    const px = stopHit && opts.bar ? stopFill(opts.bar, stop, s > 0) : num(touch) ? touch : last;
     exit = { price: onTick(px), qty, how: wide ? "limit" : "market", limit: wide ? onTick(s > 0 ? ask - step : bid + step) : null, note: wide ? `The spread is wide: a limit at ${rs(onTick(s > 0 ? ask - step : bid + step))} may get a better price than the market's ${rs(touch)}.` : `At market: about ${rs(onTick(px))}.` };
   } else if (state === "book-part") {
     const half = Math.max(1, Math.floor(qty / 2));

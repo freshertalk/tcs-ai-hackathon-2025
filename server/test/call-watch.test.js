@@ -139,3 +139,26 @@ test("wired into the app: the watchlist's own calls, the stream's prices and the
     await d.close();
   }
 });
+
+test("a touch never keeps back the turn that follows it, a turn never the opposite one, and a trigger the price stands past is not \"touched\"", async () => {
+  const W = (state) => call(state, { triggers: { long: 805, short: 790 } });
+  const d = desk();
+  d.calls = { SBIN: W("wait-long") };
+  d.px = { SBIN: { last: 802, high: 802, low: 800 } };
+  await d.look();
+  d.px = { SBIN: { last: 805.2, high: 805.5, low: 803 } };
+  assert.deepEqual(await d.look(2), ["▲ SBIN touched its long trigger ₹805 (now ₹805.2)"]);
+  d.calls = { SBIN: W("long") };
+  assert.deepEqual(await d.look(3), ["▲ SBIN: the live call turned LONG"], "the message that matters was swallowed by the touch");
+  d.calls = { SBIN: W("short") };
+  assert.deepEqual(await d.look(5), ["▼ SBIN: the live call turned SHORT"], "the phone still said LONG while the desk said SHORT");
+  d.calls = { SBIN: W("wait") };
+  await d.look(1);
+  d.calls = { SBIN: W("short") };
+  assert.deepEqual(await d.look(1), [], "the same turn again within 20 minutes");
+  // "long, but only on a pullback toward ₹805": the price has stood at ₹840 all the while
+  const far = desk();
+  far.calls = { SBIN: W("wait-long") };
+  far.px = { SBIN: { last: 839, high: 840, low: 838 } };
+  assert.deepEqual([await far.look(), await far.look(1), await far.look(1)], [[], [], []]);
+});

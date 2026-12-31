@@ -233,3 +233,19 @@ test("28 Dec 2026: the price that keeps half counts what was already booked toda
   assert.equal(a.keepPrice, 100, "₹1,000 booked and nothing on the rest is half of ₹2,000; it said 110, far above the market");
   assert.match(a.text, /already past it: book what is left/);
 });
+
+test("a P&L that hovers at a line is told of once in ten minutes, not at every look", () => {
+  let rec = null;
+  let t = at("10:00");
+  const sent = [];
+  const look = (pnl) => {
+    const o = assess({ cfg, day: rec, now: t, funds: funds(), positions: { net: [pos("SBIN", 100, 800, pnl)] }, session: true });
+    rec = o.day;
+    sent.push(...o.fresh.map((e) => e.kind));
+    t += 15000;
+  };
+  look(0);
+  for (let i = 0; i < 120; i += 1) look(i % 2 ? 2440 : 2360); // 80% of the target is ₹2,400
+  assert.equal(sent.filter((k) => k === "near-target").length, 3, `${sent.length} messages in half an hour`);
+  assert.ok(sent.length <= 6);
+});

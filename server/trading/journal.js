@@ -585,8 +585,11 @@ function periodRange(id, now = Date.now(), { from = "", to = "", firstAt = null 
  * while holding it for delivery is two positions, never a part-sale of the holding (28 Dec 2026, finding N1). A day's MIS
  * fills are their own trade when they come back to zero that day, or when it is the last day known (a position still open).
  * Otherwise the position was converted to delivery during the day, and its fills stay with the delivery ones, as before.
+ * 31 Dec 2026: a tradebook from Console says no product. Its cash-market fills of a day that comes back to zero are that day's own
+ * trade too: a stock held for delivery and day-traded besides showed no trade and no loss until the holding itself was sold.
  */
 function misApart(fills) {
+  const unsaid = (f) => !f.product && CASH.has(f.exchange);
   const days = new Map(); // "NSE:SBIN|2026-12-28" → { net of MIS, whether anything but MIS traded in the symbol }
   const last = new Map();
   const mixed = new Set();
@@ -594,21 +597,19 @@ function misApart(fills) {
     const sym = `${f.exchange}:${f.symbol}`;
     const day = istIso(f.at).slice(0, 10);
     if (!last.has(sym) || day > last.get(sym)) last.set(sym, day);
-    if (f.product !== "MIS") {
-      mixed.add(sym);
-      continue;
-    }
+    if (f.product !== "MIS") mixed.add(sym);
+    if (f.product !== "MIS" && !unsaid(f)) continue;
     const k = `${sym}|${day}`;
     days.set(k, (days.get(k) || 0) + (f.side === "BUY" ? f.qty : -f.qty));
   }
   return (f) => {
-    if (f.product !== "MIS") return false;
+    if (f.product !== "MIS" && !unsaid(f)) return false;
     const sym = `${f.exchange}:${f.symbol}`;
     const day = istIso(f.at).slice(0, 10);
     // 30 Dec 2026: a day whose MIS fills come back to zero is its own trade whatever else traded. In a symbol traded MIS only, one
     // missed exit (a server that was down) used to turn every later day inside out: three losing days read as three winners.
     if (!days.get(`${sym}|${day}`)) return true;
-    if (!mixed.has(sym)) return false; // MIS alone and not back to zero: one list, as always
+    if (f.product !== "MIS" || !mixed.has(sym)) return false; // MIS alone and not back to zero: one list, as always
     return day === last.get(sym);
   };
 }

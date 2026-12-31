@@ -40,6 +40,17 @@ test("a full equity packet: every field at its documented offset, prices in pais
   ]);
 });
 
+test("a volume past 2,147,483,647 shares (a penny stock's day) is read as it is, never as a negative number", () => {
+  const p = Buffer.alloc(184);
+  p.writeUInt32BE(INFY, 0);
+  p.writeInt32BE(700, 4);
+  p.writeUInt32BE(2600000000, 16);
+  p.writeUInt32BE(3000000000, 20);
+  p.writeUInt32BE(2200000000, 24);
+  const [t] = parseTicks(Buffer.concat([Buffer.from([0, 1, 0, 184]), p]));
+  assert.deepEqual([t.volume, t.buyQty, t.sellQty], [2600000000, 3000000000, 2200000000]);
+});
+
 test("index, quote-only, last-price-only and currency packets; several packets in one message", () => {
   const index = Buffer.alloc(32);
   index.writeUInt32BE(NIFTY, 0);

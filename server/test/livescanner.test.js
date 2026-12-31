@@ -397,3 +397,49 @@ test("the knowledge base's vote is measured in every session, and only finished 
   assert.equal(k.sessions, 24, "today is not over yet");
   assert.equal(k.proof, "proven");
 });
+
+test("the AI's order holds half an hour and one side: a name it liked in the morning does not stay first all day", async () => {
+  const r = rig();
+  await fill(r);
+  await new Promise((ok) => setTimeout(ok, 10));
+  const base = r.sc.rows.get("UPCO");
+  const put = (symbol, side, score, agree = 0.9) => r.sc.rows.set(symbol, { ...base, symbol, eligible: true, side, score, agree });
+  r.sc.rows.clear();
+  put("A1", "long", 60);
+  put("B1", "long", 95);
+  const note = (o) => ({ at: new Date(r.sc.now()).toISOString(), clock: "10:32", by: "x", notes: { A1: { side: "long", keep: true, thesis: "clean", risk: "", confidence: 60 } }, order: ["A1"], symbols: ["A1"], ...o });
+  r.sc.aiNote = note();
+  const names = () => r.sc._ranked().picks.map((p) => p.symbol);
+  assert.deepEqual(names(), ["A1", "B1"]);
+  put("A1", "short", -60);
+  assert.deepEqual([names(), r.sc._noteOf(r.sc.rows.get("A1"))], [["B1", "A1"], null], "it turned round: the words were for the other side");
+  put("A1", "long", 60);
+  r.step(31 * 60000);
+  assert.deepEqual(names(), ["B1", "A1"]);
+  assert.ok(r.sc._noteOf(r.sc.rows.get("A1")), "the words stay for the day");
+  assert.match(r.sc._aiNeed(r.sc._ranked().picks), /B1 came to the top/, "a stronger name asks for a new review whatever the old order");
+  r.step(24 * 3600000);
+  assert.equal(r.sc._noteOf(r.sc.rows.get("A1")), null, "yesterday's words");
+});
+
+test("yesterday's last leans are not written down at 9 AM and marked on the opening gap; one left over from a gap in the feed is dropped", async () => {
+  const r = rig({ now: at("2026-11-13", "15:20") });
+  r.sc.setSettings({ aiMode: "off" });
+  await fill(r);
+  const to = (d, t) => r.step(at(d, t) - r.sc.now());
+  for (const t of ["15:24", "15:26", "15:29"]) {
+    to("2026-11-13", t);
+    r.tickAll();
+    await r.sc.loop();
+  }
+  assert.equal(r.sc.rec.leans.filter((l) => l.at >= at("2026-11-13", "15:16")).length, 0, "their fifteen minutes end after the close");
+  to("2026-11-16", "09:00");
+  r.sc._seedNext = async () => {};
+  await r.sc.loop();
+  assert.equal(r.sc.rec.date, "2026-11-16");
+  assert.deepEqual([r.sc.rec.leans.length, (r.sc.rec.kbOpen || []).length], [0, 0]);
+  const rec = S.newRecord("2026-11-16");
+  rec.leans.push({ s: "X", at: at("2026-11-16", "10:00"), dir: "up", str: "strong", px: 100, atr: 1 });
+  S.settleLeans(rec, () => 103, at("2026-11-16", "14:30"));
+  assert.deepEqual([rec.leanStats.strong.n, rec.leans.length], [0, 0]);
+});

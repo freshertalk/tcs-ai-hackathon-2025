@@ -28,6 +28,7 @@ const { BRAND } = require("./brand");
 
 const crypto = require("node:crypto");
 const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L
+const { isOpenAt, isTradingDay } = require("./market/nse-holidays");
 
 const NAME = "whatsapp/settings.json";
 const GRAPH = "https://graph.facebook.com/v21.0";
@@ -47,10 +48,7 @@ const ist = (ms) => {
   const d = new Date(ms + IST);
   return { date: d.toISOString().slice(0, 10), mins: d.getUTCHours() * 60 + d.getUTCMinutes(), dow: d.getUTCDay(), hhmm: d.toISOString().slice(11, 16) };
 };
-const marketOpen = (ms) => {
-  const t = ist(ms);
-  return t.dow >= 1 && t.dow <= 5 && t.mins >= 555 && t.mins < 930;
-};
+const marketOpen = isOpenAt; // the NSE's calendar: its holidays and special sessions too (31 Dec 2026: weekdays were all it knew)
 const inr = (x) => `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(Number(x) || 0)).toLocaleString("en-IN")}`;
 const px = (x) => (Number.isFinite(Number(x)) ? `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—");
 
@@ -611,7 +609,7 @@ Daily: ${v.summary}
     const d = this._load();
     if (!d.enabled || this.busy || !this.status().configured) return null;
     const t = ist(this.now());
-    if (t.dow < 1 || t.dow > 5) return null;
+    if (!isTradingDay(t.date)) return null;
     this.busy = true;
     try {
       if (t.mins >= 560 && t.mins < 575 && d.morning !== t.date) {

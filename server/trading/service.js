@@ -645,7 +645,9 @@ class TradingService {
     let trips = [];
     let weekPnl = null;
     try {
-      trips = this.journal.trips({ from: Date.parse(`${shield.weekStart(now)}T00:00:00+05:30`) }).filter((t) => !t.open);
+      // 31 Dec 2026: a holding of months sold this week is no day trade: its profit hid the week's losses from the limit, its loss
+      // locked the week, and three such sales were "three losing trades in a row". F&O carried overnight still counts.
+      trips = this.journal.trips({ from: Date.parse(`${shield.weekStart(now)}T00:00:00+05:30`) }).filter((t) => !t.open && (t.intraday || !CASH.has(t.exchange)));
       const earlier = trips.filter((t) => shield.istDay(t.exitAt) !== today).reduce((a, t) => a + (Number.isFinite(t.net) ? t.net : Number.isFinite(t.pnl) ? t.pnl : 0), 0);
       weekPnl = dayPnl + earlier;
     } catch (_) {

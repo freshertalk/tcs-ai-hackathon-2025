@@ -616,7 +616,7 @@ function settleLeans(rec, priceOf, now) {
       continue;
     }
     const px = priceOf(l.s);
-    if (!num(px)) continue; // no price: dropped, never counted
+    if (!num(px) || now - l.at > 25 * 60000) continue; // no price, or a gap in the feed: dropped, never counted
     const st = rec.leanStats[l.str] || (rec.leanStats[l.str] = { n: 0, right: 0, wrong: 0 });
     const move = (px - l.px) * (l.dir === "up" ? 1 : -1);
     st.n += 1;
@@ -666,7 +666,6 @@ function knowledgeTrust(days) {
   return { ...out, proof: standOf(out) };
 }
 
-/** The record in short, for the page and the AI. */
 /**
  * The lean as it is shown (31 Dec 2026): a strength whose leans have been wrong more often than right, over 300 that moved and ten
  * sessions, names no side until its record turns. It goes on being written down and checked like the others.
@@ -682,6 +681,7 @@ function shownLean(next, past) {
   return { ...next, dir: "flat", strength: "none", held: { strength: next.strength, rightPct: pct, calls: moved }, text: `No lean is stated: ${next.strength} leans here have been right ${pct}% of the last ${moved}.` };
 }
 
+/** The record in short, for the page and the AI. */
 function recordSummary(rec) {
   const done = rec.calls.filter((c) => c.outcome);
   const tg = done.filter((c) => c.outcome === "target").length;

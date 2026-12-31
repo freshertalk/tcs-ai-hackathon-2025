@@ -46,7 +46,12 @@ class AlertWatch {
     this.unsent = (docs && docs.read(UNSENT, [])) || []; // [{ id, text, tries, next }]
     this.sending = false;
     this._onTick = (t) => this._heard(t);
-    this._onAlerts = (ev) => ev && ev.what !== "fired" && this.tick().catch(() => {}); // set or removed: looked at now
+    this._mine = ""; // the alert this watch is marking as reached just now
+    this._onAlerts = (ev) => {
+      if (!ev) return;
+      if (ev.what === "fired") this._seenElsewhere(ev.id);
+      else this.tick().catch(() => {}); // set or removed: looked at now
+    };
   }
 
   start() {
@@ -128,17 +133,40 @@ class AlertWatch {
     return edge !== was.edge && reached(a, edge) ? edge : 0;
   }
 
+  /**
+   * An open page saw it first (31 Dec 2026): the phone is told all the same. A page reports the auction's price at 9:08, before this
+   * watch looks, so an alert reached by the opening gap was marked as done and no message ever went out.
+   */
+  _seenElsewhere(id) {
+    if (!id || id === this._mine || !this.notifier || this.unsent.some((m) => m.id === id)) return;
+    const a = (this.market.alerts().alerts || []).find((x) => x.id === id);
+    if (!a || !a.firedAt) return;
+    const at = Number(a.firedPrice) > 0 ? a.firedPrice : a.price;
+    this._word(a, at, at);
+    this._deliver().catch(() => {});
+  }
+
   /** Recorded once; the message waits in `unsent` until it is taken. @returns the alert, or null when a page saw it first */
   _fire(a, price, last) {
-    const r = this.market.fireAlert(a.id, price);
+    this._mine = a.id;
+    let r;
+    try {
+      r = this.market.fireAlert(a.id, price);
+    } finally {
+      this._mine = "";
+    }
     if (!r.first) return null;
+    this._word(a, price, last);
+    return r.alert;
+  }
+
+  _word(a, price, last) {
     if (this.notifier) {
       const side = `${a.dir === "above" ? "at or above" : "at or below"} ${rs(a.price)}`;
       const what = price === last ? `is at ${rs(last)} — ${side}` : `touched ${rs(price)} — ${side} (now ${rs(last)})`;
       this.unsent.push({ id: a.id, text: `🔔 Price alert: ${a.symbol} ${what}${a.note ? `\n${a.note}` : ""}\n(${BRAND.name} · ${clockAt(this.now())} · nothing was traded)`, tries: 0, next: 0 });
       this._keep();
     }
-    return r.alert;
   }
 
   _keep() {

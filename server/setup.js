@@ -138,27 +138,29 @@ class TradeSetup {
   async _futPrev() {
     const today = istDate(this.now());
     const have = (this.docs && this.docs.read(FUTPREV, null)) || null;
-    if (have && have.date === today && Object.keys(have.rows || {}).length) {
-      this._ok("futPrev", have);
-      return;
-    }
     const board = this.state.board;
     if (!board || !Array.isArray(board.rows) || !board.rows.length) throw new Error("The futures board is not read yet.");
+    if (istDate(Date.parse(board.at)) !== today) throw new Error("The futures board is not today's yet.");
+    // only rows of the contract the board trades today count; the rest are asked for (again)
     const rows = {};
+    if (have && have.date === today) for (const r of board.rows) if (((have.rows || {})[r.symbol] || {}).future === r.future) rows[r.symbol] = have.rows[r.symbol];
     for (const r of board.rows) {
+      if (rows[r.symbol]) continue;
       try {
         const c = (await this.market.futureDaily(r.token, { days: 12 })).filter((x) => x.t < today && num(x.oi));
         const a = c[c.length - 1];
         const b = c[c.length - 2];
-        if (a) rows[r.symbol] = { date: a.t, close: a.c, oi: a.oi, prevDate: b ? b.t : null, prevClose: b ? b.c : null, prevOi: b ? b.oi : null };
+        if (a) rows[r.symbol] = { future: r.future, date: a.t, close: a.c, oi: a.oi, prevDate: b ? b.t : null, prevClose: b ? b.c : null, prevOi: b ? b.oi : null };
       } catch (err) {
         if (/session has expired|not connected/i.test(err.message || "")) throw err;
       }
       await tick();
     }
-    const rec = { date: today, rows, at: iso(this.now()) };
+    const missing = board.rows.filter((r) => !rows[r.symbol]).length;
+    const rec = { date: today, rows, missing, at: iso(this.now()) };
     if (this.docs) this.docs.write(FUTPREV, rec);
     this._ok("futPrev", rec);
+    if (missing > board.rows.length * 0.05) throw new Error(`Yesterday's open interest is missing for ${missing} of ${board.rows.length} futures; it is asked for again.`);
   }
 
   /**
@@ -213,7 +215,7 @@ class TradeSetup {
     if (board && fp && fp.rows) {
       const rows = board.rows.map((r) => {
         const p = fp.rows[r.symbol];
-        return p ? { symbol: r.symbol, last: r.last, prevClose: num(r.prevClose) ? r.prevClose : p.close, oi: r.oi, prevOi: p.oi } : null;
+        return p && p.future === r.future ? { symbol: r.symbol, last: r.last, prevClose: num(r.prevClose) ? r.prevClose : p.close, oi: r.oi, prevOi: p.oi } : null;
       }).filter(Boolean);
       live = S.buildups(rows);
     }
@@ -421,7 +423,7 @@ class TradeSetup {
       if (this._isDue("flows", on ? 120 * MIN : 30 * MIN)) tasks.push(run("flows", () => this._flows()));
       await Promise.all(tasks);
       // the futures' daily OI needs the board first (once a day; it takes a minute or two at Kite's history pace)
-      if (kite && this.state.board && (!this.state.futPrev || this.state.futPrev.date !== istDate(now)) && this._isDue("futPrev", 20 * MIN)) await run("futPrev", () => this._futPrev());
+      if (kite && this.state.board && (!this.state.futPrev || this.state.futPrev.date !== istDate(now) || this.state.futPrev.missing > this.state.board.rows.length * 0.05) && this._isDue("futPrev", 20 * MIN)) await run("futPrev", () => this._futPrev());
       let more = false;
       if (this._isDue("delivery", 30 * MIN)) {
         await run("delivery", async () => this._deliveryTop());

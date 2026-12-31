@@ -86,9 +86,18 @@ test("skill is counted out of sample, and graduation needs fifteen sessions and 
   const early = L.graduation(series.slice(0, 8), 8, { sessions: 15 });
   assert.equal(early.state, "learning");
   assert.match(early.text, /8 of 15 sessions studied/);
-  const grad = L.graduation(series, 18, { sessions: 15 });
+  // 31 Dec 2026: ahead of the average level is not enough: twenty sessions of its own, a profit after costs, and a t of 3
+  const soon = L.graduation(series, 18, { sessions: 15 });
+  assert.deepEqual([soon.state, soon.meanGap > 0, soon.better >= 6], ["not-yet", true, true]);
+  assert.match(soon.text, /that is not proof they pay\. Its suggestions themselves made .* over 13 sessions; it needs twenty/);
+  const wobble = (sign) =>
+    L.skillSeries(
+      Array.from({ length: 32 }, (_, i) => ({ ...days[0], date: new Date(Date.UTC(2026, 9, 5 + i)).toISOString().slice(0, 10), stock: { AAA: { "pdl|bounce|long": [8, 6, sign * (6 + (i % 3))], "p|bounce|long": [8, 2, sign * 6 - 10] } } }))
+    );
+  const grad = L.graduation(wobble(1), 32, { sessions: 15 });
   assert.equal(grad.state, "graduated");
-  assert.ok(grad.meanGap > 0 && grad.better >= 6);
+  assert.ok(grad.meanGap > 0 && grad.better >= 6 && grad.net > 0 && grad.t >= 3);
+  assert.match(grad.text, /Its suggestions themselves made \+0\.\d+R a test over 27 sessions\./);
   // the same sessions with the chosen level doing worse than the rest: not graduated
   const flip = days.map((d) => ({ ...d, stock: { AAA: { "pdl|bounce|long": [8, 0, -8], "p|bounce|long": [8, 8, 8] } } }));
   assert.notEqual(L.graduation(L.skillSeries(flip), 18, { sessions: 15 }).state, "graduated");

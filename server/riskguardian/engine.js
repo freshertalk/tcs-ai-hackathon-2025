@@ -32,6 +32,7 @@ const V = require("./venue");
 const PL = require("./plan");
 const { sectorOf } = require("../market/sectors");
 const { baseOf } = require("../trading/discipline");
+const { closingLegs } = require("../trading/daycharges");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 
 const VERSION = "rg-1";
@@ -1831,7 +1832,10 @@ class RiskGuardian extends EventEmitter {
       this._tradesAt = now;
     }
     const gross = L.grossOf(net);
-    const exitCharges = L.exitChargesOf(net);
+    // closing now: the day's charges with the closing orders in, less the day's own (as the top bar works it out). Counted alone, a CNC
+    // share bought today was charged as delivery on its way out: ₹1,795 where the sale cost ₹331 (31 Dec 2026)
+    const mults = new Map(net.map((p) => [keyOf(p), p.multiplier > 0 ? p.multiplier : 1]));
+    const exitCharges = M.round2(L.chargesOf([...(this._trades || []).map((t) => ({ ...t, multiplier: mults.get(keyOf(t)) || 1 })), ...closingLegs(net)]).total - this._charges.total);
     const prev = this.dayRec && this.dayRec.day === day ? this.dayRec : this._savedDay && this._savedDay.day === day ? this._savedDay : null;
     this.dayRec = L.dayStep(prev, { day, now, capital: this._capital, gross, charges: this._charges.total, exitCharges }, s.limits);
     this.dayRec.chargeParts = this._charges;

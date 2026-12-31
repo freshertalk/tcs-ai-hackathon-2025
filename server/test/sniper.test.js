@@ -415,3 +415,28 @@ test("30 Dec 2026: a set-up firing a second time in a day is not a shot, and the
   assert.notEqual(r.state, "ready");
   assert.match(r.missing, /fired again/);
 });
+
+test("a shot whose checks fail and come back is offered once: one alert, one record; and a restart does not offer it again", async (t) => {
+  const s = await desk(t);
+  await s.step(2);
+  assert.equal(s.told.length, 1);
+  for (let k = 0; k < 3; k += 1) {
+    s.sim.price("NSE", "SBIN", 803); // past the chase line for two readings
+    s.row.f.last = 803;
+    await s.step(2);
+    s.sim.price("NSE", "SBIN", 800);
+    s.row.f.last = 800;
+    s.later(50000);
+    await s.step(3);
+  }
+  assert.deepEqual([s.told.length, s.sniper.shots({ days: 1 }).length], [1, 1]);
+  assert.match(s.view().rows[0].missing, /already offered/);
+  const { Sniper } = require("../sniper");
+  const o = s.sniper;
+  const again = new Sniper({ core: o.core, scanner: o.scanner, chat: o.chat, trading: o.trading, market: o.market, docs: o.docs, tell: (a) => s.told.push(a), now: o.now, isTradingDay: o.isTradingDay });
+  for (let i = 0; i < 3; i += 1) {
+    await again.read();
+    s.later(2000);
+  }
+  assert.deepEqual([s.told.length, again.shots({ days: 1 }).length], [1, 1]);
+});
