@@ -109,3 +109,7 @@ The owner: "Keep TradeAI UI clean, minimalistic, only required things on screen,
   no code reads the trader's words. A button has no words to read, so it goes straight to the `square_off` / `cancel_orders`
   checks (`engine.js`, `QUICK_ACTIONS`, `POST …/chattrade/message { action }`), and works with no key, during an outage, and while
   another sentence is still being read. The same card, the same Confirm.
+- **Checked in a browser against a slow, a failing and an unreachable model** (1 Jan 2027). An exit pressed while the model writes shows
+  its card in about 0.1 s. An exit pressed while a new chat's order is still being read keeps the screen: the order's card used to take its
+  place, and now waits in its own chat, which is said. With no connection the question returns to the box, and an order says that
+  nothing reached Zerodha (it used to say "it may have gone through"). While an answer is written, one line shows the current step.

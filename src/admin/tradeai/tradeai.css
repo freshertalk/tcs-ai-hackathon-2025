@@ -876,21 +876,6 @@ html.tai-lock body {
     opacity: 1;
   }
 }
-.tai-steps {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--t-small);
-  color: var(--ink-2);
-}
-.tai-steps li {
-  animation: tai-rise var(--mo-3) var(--mo-ease) both;
-}
-.tai-steps span {
-  color: var(--up);
-}
 .tai-note {
   display: flex;
   flex-wrap: wrap;

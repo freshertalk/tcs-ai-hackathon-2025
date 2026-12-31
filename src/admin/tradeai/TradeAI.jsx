@@ -1076,7 +1076,7 @@ function Answer({ m, fresh, last, onAsk, onRetry, busy, onFill = null }) {
               <section className="tai-rel" aria-label="Related questions">
                 <h4>Related</h4>
                 <ul>
-                  {related.map((q, i) => (
+                  {related.slice(0, 3).map((q, i) => (
                     <li key={q} style={{ animationDelay: `${i * 60}ms` }}>
                       <button type="button" onClick={() => onAsk(q)} disabled={busy}>
                         <span className="tai-rel__i" aria-hidden="true">↳</span>
@@ -1179,15 +1179,6 @@ function Working({ job }) {
             <i />
           </span>
         </p>
-        {steps.length > 1 && (
-          <ol className="tai-steps">
-            {steps.slice(0, -1).map((s, i) => (
-              <li key={i}>
-                <span>✓</span> {s}
-              </li>
-            ))}
-          </ol>
-        )}
         <small className="tai-dim">
           {sec}s
           {route ? ` · ${route.tier === "instant" ? "instant" : route.model ? route.model : route.tier} · ${ROUTE_ETA[route.tier] || ""}` : " · working out the fastest way to answer"}
@@ -1737,6 +1728,14 @@ export default function TradeAI() {
    * 11 Dec 2026: a command. The server said these words are for the order desk, so they go to ITS door (the only place a
    * turn of it starts); its card, question or refusal appears in this thread. A question it hands back is asked of the analyst.
    */
+  // A new chat has no address until its first answer. An exit pressed meanwhile opens one of its own, and that stays on the screen:
+  // an order card that arrives later must not take the place of the exit card (1 Jan 2027).
+  const elsewhere = (base, id) => {
+    if (base.id || !id || !openRef.current || openRef.current === id) return false;
+    loadList();
+    return true;
+  };
+  const lost = (e) => Boolean(e && e.code === "no_connection");
   const sendTrade = async (question, base, action = "") => {
     const view = viewRef.current;
     try {
@@ -1745,6 +1744,7 @@ export default function TradeAI() {
         loadList(); // its card waits in the chat it was asked in
         return;
       }
+      if (!action && elsewhere(base, d && d.conv)) return snack(`“${question.slice(0, 60)}” is ready in its own chat; what you pressed meanwhile stays on this screen.`, { key: "desk-elsewhere" });
       let next = base;
       if (d && d.conv) {
         openRef.current = d.conv;
@@ -1762,7 +1762,8 @@ export default function TradeAI() {
         snack(`“${question.slice(0, 60)}”: ${e.message}`, { tone: "error", title: "Not answered" });
         return;
       }
-      setErr(e.message);
+      // a turn of the order desk prepares a card and sends nothing: a lost connection cannot have placed an order
+      setErr(lost(e) ? `No connection just now. Nothing was sent to Zerodha: a card needs your Confirm. ${action ? "Press it again." : "Send it again."}` : e.message);
       if (!action) setText(question); // the words are back in the box
     }
   };
@@ -1806,6 +1807,10 @@ export default function TradeAI() {
         await sendTrade(question, base);
         return;
       }
+      if (elsewhere(base, d.conv)) {
+        setConv((c) => (c ? { ...c, messages: c.messages.filter((x) => x.id !== tmpId) } : c));
+        return;
+      }
       openRef.current = d.conv;
       setUrl(d.conv);
       // the server's own copy of the question (its id, its time) takes the place of the one shown while it was sent
@@ -1819,7 +1824,13 @@ export default function TradeAI() {
         snack(`“${question.slice(0, 60)}”: ${e.message}`, { tone: "error", title: "Not answered" });
         return;
       }
-      setErr(e.message);
+      setErr(lost(e) ? "No connection just now. Your question is back in the box: send it again." : e.message);
+      if (lost(e)) {
+        // the question is not on the server, so it is not shown as asked; its words and files are not lost
+        setConv((c) => (c && c.messages.some((x) => x.id === tmpId) ? (c.id || c.messages.length > 1 ? { ...c, messages: c.messages.filter((x) => x.id !== tmpId) } : null) : c));
+        setText((t) => t || question);
+        if (files.length) setAttached((l) => (l.length ? l : files));
+      }
       setJob(null);
     }
   };
@@ -2387,7 +2398,7 @@ export default function TradeAI() {
                 {tside.busy && !job && <DeskWorking />}
                 {dangling && (
                   <div className="tai-note">
-                    <span>No answer is kept for this question{err ? "" : " (it was stopped, or the page was closed while it ran)"}.</span>
+                    <span>{err ? "No answer yet." : "Stopped before an answer."}</span>
                     <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => send(lastItem.m.text, lastItem.ti)}>
                       <IcRetry /> Retry
                     </button>

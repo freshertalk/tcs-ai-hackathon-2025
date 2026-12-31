@@ -28,9 +28,9 @@ export function useTradeSide(conv, enabled) {
   const ids = useMemo(() => (enabled && conv && conv.trade && Array.isArray(conv.trade.chats) ? conv.trade.chats.slice(-5) : []), [enabled, conv]);
   const key = ids.join(",");
   const [chats, setChats] = useState({}); // id → the chat as the server gave it
-  const [local, setLocal] = useState(null); // the owner's words while they are being sent
+  const [local, setLocal] = useState([]); // the owner's words while they are being sent (an exit may be pressed while a sentence is read)
   const [status, setStatus] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const busy = local.length > 0;
   const skew = useRef(0);
   const [now, setNow] = useState(() => Date.now());
   const idsRef = useRef(ids);
@@ -72,7 +72,6 @@ export function useTradeSide(conv, enabled) {
   // another conversation: its own chats
   useEffect(() => {
     setChats((c) => Object.fromEntries(Object.entries(c).filter(([id]) => idsRef.current.includes(id))));
-    setLocal(null);
     loadChats();
   }, [key, loadChats]);
 
@@ -80,7 +79,7 @@ export function useTradeSide(conv, enabled) {
     const out = [];
     for (const id of ids) for (const m of (chats[id] && chats[id].messages) || []) out.push(m);
     out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
-    if (local) out.push(local);
+    out.push(...local);
     return out;
   }, [ids, chats, local]);
 
@@ -94,21 +93,20 @@ export function useTradeSide(conv, enabled) {
 
   /** The owner's words (or a pressed button: `action`) to the order desk's own door. → the server's answer ({ chat, reply, conv, title, trade }) */
   const say = useCallback(async (text, convId, temp, action = "") => {
-    setBusy(true);
-    setLocal({ id: `local${Date.now()}`, role: "owner", text, at: new Date(Date.now() + skew.current).toISOString(), local: true });
+    const id = `local${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+    setLocal((l) => [...l, { id, role: "owner", text, at: new Date(Date.now() + skew.current).toISOString(), local: true }]);
     try {
       const d = await api(`${BASE}/message`, { method: "POST", body: { conv: convId || "", ...(action ? { action } : { text }), ...(temp ? { temp: true } : {}) } });
       if (d && d.chat) setChats((c) => ({ ...c, [d.chat.id]: d.chat }));
       setNow(Date.now() + skew.current);
       return d;
     } finally {
-      setLocal(null);
-      setBusy(false);
+      setLocal((l) => l.filter((x) => x.id !== id));
     }
   }, []);
   const clear = useCallback(() => {
     setChats({});
-    setLocal(null);
+    setLocal([]);
   }, []);
 
   return { msgs, now, status, busy, say, reload, clear };

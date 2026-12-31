@@ -237,6 +237,47 @@ test("the model did not answer: exiting everything and cancelling everything are
   expect(posts("/api/admin/chattrade/message")[0][2]).toMatchObject({ conv: "abc123abc123abcd", action: "cancel_all" });
 });
 
+test("an exit pressed while a new chat's order is still being read stays on the screen when that order's card arrives", async () => {
+  let answer;
+  mockState.ask = { handoff: "trade", kind: "order", why: "" };
+  mockState.message = (b) =>
+    b.action
+      ? { conv: "eeee00000000eeee", title: "Exit all my positions", trade: { chat: "t2", chats: ["t2"] }, chat: { ...deskChat({ cards: [orderCard({ id: "x1", title: "SQUARE OFF everything" })] }, "Exit all my positions"), id: "t2" }, reply: {} }
+      : new Promise((r) => {
+          answer = () => r({ conv: "bbbb00000000bbbb", title: "buy 10 sbin", trade: { chat: "t1", chats: ["t1"] }, chat: deskChat({ cards: [orderCard()] }, "buy 10 sbin"), reply: {} });
+        });
+  render(page());
+  await settle();
+  type("buy 10 sbin");
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Orders, files and more" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Exit all" }));
+  await settle();
+  expect(screen.getByText("SQUARE OFF everything")).toBeTruthy();
+  answer();
+  await settle();
+  expect(screen.getByText("SQUARE OFF everything")).toBeTruthy();
+  expect(screen.queryByText("BUY 10 SBIN at market")).toBeNull();
+  expect(window.location.search).toContain("eeee00000000eeee");
+});
+
+test("no connection: the question goes back into the box, and an order says that nothing reached Zerodha", async () => {
+  const gone = () => Promise.reject(Object.assign(new Error("The connection dropped before an answer came. It may have gone through: check before trying again."), { code: "no_connection", status: 0 }));
+  mockState.ask = gone;
+  render(page());
+  await settle();
+  type("How is SBIN?");
+  await settle();
+  expect(box().value).toBe("How is SBIN?");
+  expect(screen.getByText(/Your question is back in the box/)).toBeTruthy();
+  mockState.ask = { handoff: "trade", kind: "order", why: "" };
+  mockState.message = gone;
+  type("buy 10 sbin");
+  await settle();
+  expect(box().value).toBe("buy 10 sbin");
+  expect(screen.getByText(/Nothing was sent to Zerodha/)).toBeTruthy();
+});
+
 test("a question the order desk hands back is asked of the analyst, once, and is never rerouted", async () => {
   mockState.ask = (body) => (body.as === "ask" ? { conv: "abc123abc123abcd", title: "should I buy sbin", at: 0, asked: { id: "q1", role: "user", text: body.text, at: new Date().toISOString() }, job: { id: "j1", conv: "abc123abc123abcd", steps: [], finishedAt: new Date().toISOString(), error: "", message: { id: "r1", role: "assistant", text: "SBIN leans up.", at: new Date().toISOString() }, reply: { answer: "SBIN leans up.", datapoints: [], actions: [], followups: [], related: [], meta: { tier: "instant", symbols: ["SBIN"], actionable: true } } } } : { handoff: "trade", kind: "order", why: "" });
   mockState.message = (body) => ({ conv: "abc123abc123abcd", title: body.text, trade: { chat: "t1", chats: ["t1"] }, chat: deskChat({ handoff: { to: "analyst", question: body.text } }, body.text), reply: { id: "a1", role: "assistant", text: "", cards: [], handoff: { to: "analyst", question: body.text } } });
