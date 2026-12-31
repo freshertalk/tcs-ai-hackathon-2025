@@ -34,3 +34,9 @@ Readings are made once and shown to every admin. The owner's own trades could st
 
 ## What this does not say
 These are faults removed, not an edge found. No set-up or forecast is proven profitable. The figures of the first weeks after this day are not to be compared line by line with the ones before.
+
+## What to look at on its first evening
+- The bench's record carries `held`, the day's own date, and the bench runs once for it, not again and again.
+- The log says from what share of stocks NIFTY 50's own bars were read in the 5/15-minute lesson: 100%.
+- "The skills file was not updated" no longer appears in the live report's errors.
+- The overnight pair shows "Only on wide mornings: On trial (paper)" with its replay.
