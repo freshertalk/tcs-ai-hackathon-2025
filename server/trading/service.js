@@ -56,6 +56,7 @@ const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDI
 const TAG = "vptdesk";
 const TAG_RE = /^[A-Za-z0-9]{1,20}$/;
 const REF_MS = 2 * 60000;
+const GONE_MS = 6000; // an order whose answer was lost and which the order book does not show this long after: it never arrived
 /** Zerodha's "2026-12-28 10:15:07" is exchange time, whatever the server's own zone. */
 const istMs = (t) => {
   const x = String(t || "").replace(" ", "T");
@@ -140,6 +141,7 @@ class TradingService {
     this._stopping = new Map(); // order id → an entry whose stop is being placed just now (kept for a restart: see _recall)
     this._resume = new Map(); // the same, read back after a restart: their stops are looked after at the next sweep
     this._lostStops = []; // closing orders whose answer never came back: the sweeper looks for them in the order book
+    this._lostSent = []; // the same for entries and exits: what follows a sent order is done when it is found (see _findLostSent)
     this._seenNet = null; // the last positions read: { net, from, at } (see _heldAsSeen)
     this._autoStops = new Map(); // a stop's own order id → the entry it protects, until it is known to rest (see _stopRejected)
     this.stopRetryMs = 1200;
@@ -1468,7 +1470,8 @@ class TradingService {
     } catch (_) {
       throw new TradingError(`Your last ${order.side} ${order.quantity} ${order.symbol} got no answer from Zerodha, and the order book cannot be read just now. Nothing was sent: look in Kite first.`, "uncertain", 409);
     }
-    const hit = book.find((o) => !this._sentIds.has(String(o.id)) && o.exchange === order.exchange && o.symbol === order.symbol && o.product === order.product && o.side === order.side && o.quantity === order.quantity && !(istMs(o.placedAt) < same.at - 15000));
+    // one the sweeper has found already is known by its number
+    const hit = same.orderId ? book.find((o) => String(o.id) === same.orderId) || { id: same.orderId, status: "sent" } : book.find((o) => !this._sentIds.has(String(o.id)) && o.exchange === order.exchange && o.symbol === order.symbol && o.product === order.product && o.side === order.side && o.quantity === order.quantity && !(istMs(o.placedAt) < same.at - 15000));
     if (!hit) return;
     throw new TradingError(`Your last ${order.side} ${order.quantity} ${order.symbol} did reach Zerodha: order ${hit.id}, ${hit.status}. Nothing more was sent. To buy or sell the same again, wait two minutes or change the quantity.`, "already_sent", 409);
   }
@@ -1953,28 +1956,47 @@ class TradingService {
         this._requireOn(ownStop); // the switch may have been turned off while the checks ran (audit L9)
         const startedAt = this.now();
         const last = this._lastNow(order);
+        // what follows an order that went: also done when its answer was lost and the order book shows it a moment later
+        const went = async (r) => {
+          this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
+          if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
+          // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
+          // (31 Dec 2026: also when the shield could not measure the order, the funds unread say: the stop is the owner's all the same)
+          const at = order.price || order.trigger || num(input.refPrice) || last;
+          const stop = num(input.stop);
+          const right = shielded && shielded.risk ? shielded.risk.named : opens && at > 0 && (order.side === "BUY" ? stop < at : stop > at);
+          if (stop > 0 && right) this._shieldRemember(order, stop, r && r.orderId);
+          if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
+          return opens ? this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last, by).catch(() => null) : null;
+        };
         let r;
         try {
           r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
         } catch (err) {
           if (err && err.uncertain) {
-            this._lost.push({ at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity });
+            const lost = { at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity };
+            this._lost.push(lost);
+            // 31 Dec 2026: an entry that did arrive was open with no stop, although the ticket had sent one with it, and nothing was said
+            if (input.reduceOnly !== true) {
+              this._lostSent.push({
+                ...lost,
+                since: this.now(),
+                tag: order.form.tag,
+                found: async (o) => {
+                  lost.orderId = String(o.id);
+                  this.notice({ level: "info", symbol: order.symbol, title: `${order.symbol}: the order did reach Zerodha`, text: `The answer to your ${order.side} ${order.quantity} was lost, and the order book shows it: order ${o.id}, ${String(o.status).toLowerCase()}. It is followed like any other from here.` });
+                  await went({ orderId: String(o.id) });
+                },
+                gone: async () => this.notice({ level: "info", symbol: order.symbol, title: `${order.symbol}: the order did not reach Zerodha`, text: `The answer to your ${order.side} ${order.quantity} was lost, and the order book does not show it. Nothing was bought or sold by it.` }),
+              });
+            }
             // 1 Jan 2027: a closing order that may be there is looked for (_findLostStops): unknown here, it was never withdrawn when its
             // position was closed another way, and could then open one the other way
             if (input.reduceOnly === true) this._lostStops.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side, quantity: order.quantity, tag: order.form.tag });
           }
           throw err;
         }
-        this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
-        if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
-        // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
-        // (31 Dec 2026: also when the shield could not measure the order, the funds unread say: the stop is the owner's all the same)
-        const at = order.price || order.trigger || num(input.refPrice) || last;
-        const stop = num(input.stop);
-        const right = shielded && shielded.risk ? shielded.risk.named : opens && at > 0 && (order.side === "BUY" ? stop < at : stop > at);
-        if (stop > 0 && right) this._shieldRemember(order, stop, r && r.orderId);
-        if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
-        const bare = opens ? await this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last, by).catch(() => null) : null;
+        const bare = await went(r);
         return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}), ...(bare ? { bare } : {}) };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
@@ -2383,6 +2405,12 @@ class TradingService {
    */
   async _clearStops(by, ctx, plan) {
     const changed = [];
+    // one line for each stop, as it was before the first change to it: put back twice, it would close more than is held
+    const note = (c) => {
+      const had = changed.find((x) => String(x.o.id) === String(c.o.id));
+      if (had) Object.assign(had, { kind: c.kind, quantity: c.quantity });
+      else changed.push(c);
+    };
     let last = null; // the order book as last read
     for (let round = 0; round < 2 && plan.stopsQty > plan.remaining; round += 1) {
       let left = plan.stopsQty - plan.remaining;
@@ -2391,18 +2419,22 @@ class TradingService {
         if (o.status === "CANCEL PENDING") continue; // already on its way out
         const pend = this._pendingOf(o);
         const variety = o.variety || "regular";
+        const quantity = pend <= left ? 0 : (Number(o.filled) || 0) + pend - left;
+        const done = () => {
+          note({ o, kind: quantity ? "cut" : "cancel", quantity });
+          left = quantity ? 0 : left - pend;
+        };
         try {
-          if (pend <= left) {
+          if (!quantity) {
             await this._send(by, "cancel (stop-loss withdrawn before an exit)", { id: o.id, variety }, () => this._client().cancel(variety, o.id));
-            changed.push({ o, kind: "cancel", quantity: 0 });
-            left -= pend;
           } else {
-            const quantity = (Number(o.filled) || 0) + pend - left;
             await this._send(by, "modify (stop-loss cut before an exit)", { id: o.id, variety, quantity: String(quantity) }, () => this._client().modify(variety, o.id, { quantity: String(quantity) }));
-            changed.push({ o, kind: "cut", quantity });
-            left = 0;
           }
+          done();
         } catch (err) {
+          // 31 Dec 2026: the answer was lost and the change may have been made. Counted as made: the next stop was withdrawn for it as well,
+          // and shares were left with none. The book is read below, and says if this one still stands
+          if (err && err.uncertain) done();
           this.log.warn(`[trading] stop-loss ${o.id} of ${ctx.symbol} could not be withdrawn before an exit: ${err && err.message ? err.message : err}`);
         }
       }
@@ -2454,7 +2486,12 @@ class TradingService {
             out.push({ id: c.o.id, ok: now.status === "TRIGGER PENDING", why: now.status });
             continue;
           }
-          const order = this._form({ exchange: c.o.exchange, symbol: c.o.symbol, product: c.o.product, side: c.o.side, type: c.o.type, quantity: this._pendingOf(c.o), price: c.o.type === "SL" ? c.o.price : undefined, trigger: c.o.trigger, tag: c.o.tag, validity: "DAY" });
+          const left = this._pendingOf(c.o) - Math.max(0, (Number(now.filled) || 0) - (Number(c.o.filled) || 0)); // what filled meanwhile needs no stop
+          if (!(left > 0)) {
+            out.push({ id: c.o.id, ok: true });
+            continue;
+          }
+          const order = this._form({ exchange: c.o.exchange, symbol: c.o.symbol, product: c.o.product, side: c.o.side, type: c.o.type, quantity: left, price: c.o.type === "SL" ? c.o.price : undefined, trigger: c.o.trigger, tag: c.o.tag, validity: "DAY" });
           const r = await this._send(by, "place (stop-loss put back: the exit was not sent)", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
           if (r && r.orderId) this._closer(r.orderId, { key: `${c.o.exchange}:${c.o.symbol}:${c.o.product}`, side: c.o.side });
           out.push({ id: c.o.id, ok: true, orderId: r && r.orderId });
@@ -2477,7 +2514,7 @@ class TradingService {
   /** An exit that failed after stop-losses were withdrawn for it: put them back if it surely did not go, else say so. */
   async _afterFailedExit(by, err, ctx, changed) {
     if (err && (err.uncertain || err.code === "uncertain")) {
-      err.message += ` The stop-loss order ${changed.map((c) => c.o.id).join(", ")} was withdrawn before it: if ${ctx.symbol} is still open, put the stop back.`;
+      err.message += ` The stop-loss order ${changed.map((c) => c.o.id).join(", ")} was withdrawn before it. The order book is read for the exit now: if it never arrived, the stop-loss goes back by itself and you are told.`;
       return;
     }
     let book = null;
@@ -2507,28 +2544,36 @@ class TradingService {
       if (!o || MAY_FILL.has(o.status)) continue;
       this._exitBacks.delete(id);
       if (o.status !== "REJECTED" && !(o.status === "CANCELLED" && !(Number(o.filled) > 0))) continue;
-      const { ctx } = b;
-      await this._oneAtATime(ctx.key, async () => {
-        let pic;
-        try {
-          pic = await this._picture(ctx);
-        } catch (_) {
-          pic = null;
-        }
-        if (pic && pic.book && !pic.adjusted) return; // closed another way: nothing is put back
-        const why = o.message || "";
-        const side = b.changed[0].o.side;
-        const covered = pic && pic.book ? this._waitingOn(pic, side) : 0;
-        const cut = b.changed.reduce((n, c) => n + (c.kind === "cancel" ? this._pendingOf(c.o) : 0), 0);
-        const ids = b.changed.map((c) => c.o.id).join(", ");
-        if (o.status === "REJECTED" && pic && pic.book && covered + cut <= Math.abs(pic.adjusted)) {
-          const back = await this._restoreStops(b.by, b.changed, pic.book);
-          const failed = back.filter((x) => !x.ok);
-          return this.notice({ level: "danger", symbol: ctx.symbol, title: `${ctx.symbol}: the exit was rejected`, text: `The exchange rejected order ${id}${why ? ` (${why})` : ""}. The position is still open. ${failed.length ? "Its stop-loss could NOT be put back: place it again now." : "Its stop-loss has been put back."}` });
-        }
-        return this.notice({ level: "danger", symbol: ctx.symbol, title: `${ctx.symbol}: the exit did not happen`, text: `Order ${id} was ${o.status.toLowerCase()} and the position is still open. The stop-loss ${ids} withdrawn for it is not back${covered ? `; ${covered} are covered by another order` : ": place one now"}.` });
-      });
+      await this._settleBack(b, o);
     }
+  }
+
+  /** One exit that closed nothing, rejected, cancelled or never arrived ("GONE"): its stop-losses back where they fit, and the owner told. */
+  async _settleBack(b, o) {
+    const id = o.id;
+    const { ctx } = b;
+    await this._oneAtATime(ctx.key, async () => {
+      let pic;
+      try {
+        pic = await this._picture(ctx);
+      } catch (_) {
+        pic = null;
+      }
+      if (pic && pic.book && !pic.adjusted) return; // closed another way: nothing is put back
+      const why = o.message || "";
+      const side = b.changed[0].o.side;
+      const covered = pic && pic.book ? this._waitingOn(pic, side) : 0;
+      const cut = b.changed.reduce((n, c) => n + (c.kind === "cancel" ? this._pendingOf(c.o) : Math.max(0, (Number(c.o.quantity) || 0) - (Number(c.quantity) || 0))), 0);
+      const ids = b.changed.map((c) => c.o.id).join(", ");
+      const gone = o.status === "GONE";
+      if (gone && covered && pic && covered >= Math.abs(pic.adjusted)) return; // another order closes all of it by now
+      if ((o.status === "REJECTED" || gone) && pic && pic.book && covered + cut <= Math.abs(pic.adjusted)) {
+        const back = await this._restoreStops(b.by, b.changed, pic.book);
+        const failed = back.filter((x) => !x.ok);
+        return this.notice({ level: "danger", symbol: ctx.symbol, title: gone ? `${ctx.symbol}: the exit never reached Zerodha` : `${ctx.symbol}: the exit was rejected`, text: `${gone ? "The order book does not show it" : `The exchange rejected order ${id}${why ? ` (${why})` : ""}`}. The position is still open. ${failed.length ? "Its stop-loss could NOT be put back: place it again now." : "Its stop-loss has been put back."}` });
+      }
+      return this.notice({ level: "danger", symbol: ctx.symbol, title: `${ctx.symbol}: the exit did not happen`, text: `${gone ? "It never reached Zerodha," : `Order ${id} was ${o.status.toLowerCase()}`} and the position is still open. The stop-loss ${ids} withdrawn for it is not back${covered ? `; ${covered} are covered by another order` : ": place one now"}.` });
+    });
   }
 
   /** Close (part of) one open position with an opposite order. */
@@ -2550,19 +2595,22 @@ class TradingService {
         const order = this._form({ exchange, symbol, product, side: plan.side, type, quantity: plan.want, price: input.price, protection: input.protection, tag: input.tag });
         await this._onStep(order, order.form);
         const known = { at: this.now(), last: this._lastNow(order), shown: input.refPrice };
+        const went = (r) => {
+          this._tellSent(r, order, known);
+          if (!r || !r.orderId) return;
+          this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: plan.want, held: plan.held }]);
+          this._closer(r.orderId, { key, side: plan.side });
+          if (changed.length) this._backFor(r.orderId, { by, ctx, changed });
+        };
         let r;
         try {
           r = await this._send(by, "exit", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
         } catch (err) {
+          this._lostExit(err, order, ctx, { at: known.at, by, changed, went });
           if (changed.length) await this._afterFailedExit(by, err, ctx, changed);
           throw err;
         }
-        this._tellSent(r, order, known);
-        if (r && r.orderId) {
-          this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: plan.want, held: plan.held }]);
-          this._closer(r.orderId, { key, side: plan.side });
-          if (changed.length) this._backFor(r.orderId, { by, ctx, changed });
-        }
+        went(r);
         return { ...r, variety: order.variety, side: order.side, quantity: plan.want, ...(changed.length ? { stopsWithdrawn: changed.map((c) => c.o.id) } : {}) };
       })
     );
@@ -2628,19 +2676,22 @@ class TradingService {
           try {
             const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side, type: "MARKET", quantity: qty });
             const known = { at: this.now(), last: this._lastNow(order) };
+            const went = (r) => {
+              this._tellSent(r, order, known);
+              if (!r || !r.orderId) return;
+              this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
+              this._closer(r.orderId, { key, side });
+              if (changed.length) this._backFor(r.orderId, { by, ctx, changed });
+            };
             let r;
             try {
               r = await this._send(by, "exit (exit all)", { variety: "regular", ...order.form }, () => this._client().place("regular", order.form));
             } catch (err) {
+              this._lostExit(err, order, ctx, { at: known.at, by, changed, went });
               if (changed.length) await this._afterFailedExit(by, err, ctx, changed);
               throw err;
             }
-            this._tellSent(r, order, known);
-            if (r && r.orderId) {
-              this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
-              this._closer(r.orderId, { key, side });
-              if (changed.length) this._backFor(r.orderId, { by, ctx, changed });
-            }
+            went(r);
             results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: qty, side: order.side, orderId: r.orderId, ok: true, ...(plan.working.quantity ? { waiting: plan.working.quantity } : {}), ...(changed.length ? { stopsWithdrawn: changed.map((c) => c.o.id) } : {}) });
           } catch (err) {
             results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: Math.abs(p.quantity), ok: false, error: err.message });
@@ -2673,6 +2724,7 @@ class TradingService {
     if (!this._state().enabled && !(this._state().changedBy === AUTO_BY && this._looksAfter())) return { ...out, skipped: "the Trading switch is OFF" };
     if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return { ...out, skipped: "another DrishtiAI server holds the trading lease" };
     let book;
+    const readAt = this.now();
     try {
       book = await this.orders();
     } catch (err) {
@@ -2681,6 +2733,7 @@ class TradingService {
     // the Risk Guardian's resting stops are closing orders by construction (this also covers them after a restart)
     for (const o of book) if (RG_TAG.test(String(o.tag || "")) && MAY_FILL.has(o.status) && !this._closers.has(String(o.id))) this._closer(o.id, { key: `${o.exchange}:${o.symbol}:${o.product}`, side: o.side });
     this._findLostStops(book);
+    if (this._lostSent.length) await this._findLostSent(book, readAt);
     for (const [id, e] of this._resume) {
       this._resume.delete(id);
       this._stopLoop(id, e);
@@ -2753,7 +2806,7 @@ class TradingService {
 
   /** Is anything of this server's own at the exchange, or on its way there, that could still need it? */
   _looksAfter() {
-    return Boolean(this._closers.size || this._exitBacks.size || this._resume.size || this._lostStops.length || [...this._opened.values()].some((e) => e.auto));
+    return Boolean(this._closers.size || this._exitBacks.size || this._resume.size || this._lostStops.length || this._lostSent.length || [...this._opened.values()].some((e) => e.auto));
   }
 
   /** Closing orders whose answer never came back, found in the order book: from here on they are withdrawn like the others. */
@@ -2769,9 +2822,57 @@ class TradingService {
     });
   }
 
+  /**
+   * 31 Dec 2026: an entry or an exit whose answer never came back, looked for in the order book. Found: everything that follows a sent
+   * order is done then (the entry's stop at its fill, the exit withdrawn when its position is closed another way). Not there GONE_MS
+   * after the answer was given up: it never arrived, and that is said, with the stop-loss withdrawn for an exit put back. It is looked
+   * for a while longer all the same.
+   */
+  async _findLostSent(book, readAt) {
+    for (const x of [...this._lostSent]) {
+      const o = book.find((b) => !this._sentIds.has(String(b.id)) && b.tag === x.tag && b.exchange === x.exchange && b.symbol === x.symbol && b.product === x.product && b.side === x.side && b.quantity === x.quantity && !(istMs(b.placedAt) < x.at - 15000));
+      const drop = () => (this._lostSent = this._lostSent.filter((y) => y !== x));
+      try {
+        if (o) {
+          drop();
+          this._sentIds.add(String(o.id));
+          await x.found(o);
+        } else {
+          if (!x.told && readAt - x.since >= GONE_MS) {
+            x.told = true;
+            await x.gone();
+          }
+          if (this.now() - x.since >= REF_MS) drop();
+        }
+      } catch (err) {
+        this.log.warn(`[trading] an order whose answer was lost (${x.symbol}) could not be followed: ${err && err.message ? err.message : err}`);
+      }
+    }
+  }
+
+  /** An exit whose answer was lost: see _findLostSent. */
+  _lostExit(err, order, ctx, { at, by, changed, went }) {
+    if (!err || !err.uncertain) return;
+    this._lostSent.push({
+      at,
+      since: this.now(),
+      exchange: order.exchange,
+      symbol: order.symbol,
+      product: order.product,
+      side: order.side,
+      quantity: order.quantity,
+      tag: order.form.tag,
+      found: async (o) => went({ orderId: String(o.id) }),
+      gone: async () => {
+        if (changed.length) return this._settleBack({ by, ctx, changed }, { id: "", status: "GONE", message: "" });
+        return this.notice({ level: "warn", symbol: ctx.symbol, title: `${ctx.symbol}: the exit never reached Zerodha`, text: `The answer to ${order.side} ${order.quantity} was lost, and the order book does not show it. If the position is still open, press the exit again.` });
+      },
+    });
+  }
+
   /** A sweep a moment after a fill or a cancel (debounced), when the sweeper runs. */
   _sweepSoon() {
-    if (!this.sweepAuto || !(this._closers.size || this._exitBacks.size || this._lostStops.length) || this._sweepTimer) return;
+    if (!this.sweepAuto || !(this._closers.size || this._exitBacks.size || this._lostStops.length || this._lostSent.length) || this._sweepTimer) return;
     this._sweepTimer = setTimeout(() => {
       this._sweepTimer = null;
       this.sweep().catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
@@ -2789,7 +2890,7 @@ class TradingService {
       // every few seconds while closers wait; now and then anyway, to pick up the Risk Guardian's stops after a restart
       // 31 Dec 2026: and while an entry waits whose stop goes by itself at the fill. Its fill is normally heard on Zerodha's
       // stream; if that word is lost, the order book says it within seconds (see _sweep), not after half a minute.
-      if (this._closers.size || this._exitBacks.size || this._resume.size || this._lostStops.length || this._stopWaits(n) || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
+      if (this._closers.size || this._exitBacks.size || this._resume.size || this._lostStops.length || this._lostSent.length || this._stopWaits(n) || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
     }, everyMs);
     if (this._sweepEvery.unref) this._sweepEvery.unref();
   }

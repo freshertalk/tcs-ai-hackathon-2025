@@ -86,6 +86,74 @@ test("L1: an order Zerodha took, whose answer was cut off on its way, is uncerta
   }
 });
 
+test("L1: a lost entry that did arrive gets its stop like any other, and one that did not is said (31 Dec 2026)", async (t) => {
+  const s = await desk(t);
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  const turn = async (ms) => {
+    s.clock.t += ms;
+    await s.t.sweep();
+    await settle(40);
+  };
+  s.sim.fail(lost);
+  await assert.rejects(() => s.place({ quantity: 10, refPrice: 800, stop: 790, autoStop: true }), (e) => e.code === "uncertain");
+  assert.deepEqual([s.qty(), s.resting().length], [10, 0]);
+  await turn(3000);
+  await until(() => s.resting().length === 1, "the stop of the lost entry");
+  assert.deepEqual(s.resting().map((o) => [o.transaction_type, o.order_type, o.quantity, o.trigger_price]), [["SELL", "SL-M", 10, 790]]);
+  assert.ok(said.some((x) => /the order did reach Zerodha/.test(x.title)));
+  await assert.rejects(() => s.place({ quantity: 10, refPrice: 800, stop: 790, autoStop: true }), (e) => e.code === "already_sent", "found by then, a second press is still told so");
+  await turn(3000);
+  assert.equal(s.resting().length, 1, "one stop, not two");
+
+  said.length = 0;
+  s.sim.fail({ ...lost, after: false });
+  await assert.rejects(() => s.place({ symbol: "INFY", quantity: 2, refPrice: 1500, stop: 1490, autoStop: true }), (e) => e.code === "uncertain");
+  await turn(3000);
+  assert.deepEqual(said, [], "too early to say");
+  await turn(4000);
+  assert.deepEqual(said.map((x) => x.title), ["INFY: the order did not reach Zerodha"]);
+  await turn(4000);
+  assert.equal(said.length, 1, "said once");
+});
+
+test("L3: an exit that never arrived: the stop withdrawn for it goes back; one that did arrive is followed (31 Dec 2026)", async (t) => {
+  const s = await desk(t);
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  await s.place({ quantity: 20 });
+  await s.stop(20, 790);
+  s.sim.fail({ ...lost, after: false });
+  await assert.rejects(() => s.exit({}), (e) => e.code === "uncertain" && /goes back by itself/.test(e.message));
+  assert.equal(s.resting().length, 0);
+  for (const ms of [3000, 4000]) {
+    s.clock.t += ms;
+    await s.t.sweep();
+  }
+  assert.deepEqual(s.resting().map((o) => [o.quantity, o.trigger_price]), [[20, 790]]);
+  assert.ok(said.some((x) => x.level === "danger" && /never reached Zerodha/.test(x.title) && /has been put back/.test(x.text)));
+  // a limit exit that did arrive, its answer lost: withdrawn once the position is closed another way
+  s.sim.fail(lost);
+  await assert.rejects(() => s.exit({ type: "LIMIT", price: 805 }), (e) => e.code === "uncertain");
+  s.clock.t += 3000;
+  await s.t.sweep();
+  assert.equal(s.sim.live("SBIN").length, 1);
+  s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 20 });
+  await s.t.sweep();
+  assert.deepEqual([s.qty(), s.sim.live("SBIN").length], [0, 0]);
+});
+
+test("L3: a stop whose withdrawal got no answer counts as withdrawn: the next one stays (31 Dec 2026)", async (t) => {
+  const s = await desk(t);
+  await s.place({ quantity: 15 });
+  await s.stop(5, 790);
+  await s.stop(10, 788);
+  s.sim.fail({ method: "DELETE", path: /^\/orders\//, after: true, status: 504 });
+  await s.exit({ quantity: 5 });
+  assert.equal(s.qty(), 10);
+  assert.equal(s.resting().reduce((n, o) => n + o.pending_quantity, 0), 10, "all that is held is still covered");
+});
+
 test("L2: Exit All that Zerodha refuses for one stock leaves that stock's stop in place", async (t) => {
   const s = await desk(t);
   await s.place({ quantity: 100 });

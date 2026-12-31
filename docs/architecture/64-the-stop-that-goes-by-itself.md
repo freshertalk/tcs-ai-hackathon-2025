@@ -93,3 +93,21 @@ requests). No crash and no hang. What was found:
   `server/ownfault.js` tells the two apart; an error of this server's own says so (HTTP 500), names the place in the log and, for a change, says
   to check the order book.
 - A day such as 2026-99-99 in the journal's ledger is a bad request (400) now, not a failure.
+
+### Made-up sessions of random presses
+
+`server/test/order-random.test.js` presses at random (entries, exits, stops, cancels, changes, "Exit all", two exits at once) while the price
+moves, orders fill in parts and answers are lost before or after the order was carried out. Over 1,500 such sessions were run. Never was a
+position turned the other way, and never did more wait to close than was held. Three gaps in the cover of the stop were found, all after a
+lost answer, and closed in `trading/service.js`:
+
+- **An entry whose answer was lost, but which had arrived,** was open with no stop, although the ticket had sent one with it, and nothing was
+  said. The order book is read every 3 seconds now until it is found, and everything that follows a sent order happens then: its stop at the
+  fill, the Loss Shield's count, a word to the owner. If the book does not show it after 6 seconds, that is said too.
+- **An exit that never arrived** left the stop withdrawn for it withdrawn, with a line asking the owner to put it back. It goes back by itself
+  now, where it does not close more than is held. An exit that did arrive is followed: a limit still waiting is withdrawn when the position is
+  closed another way.
+- **A stop whose withdrawal got no answer** was counted as still there, so the next stop was withdrawn as well and a part exit left shares with
+  none.
+
+More sessions: `ORDER_SEEDS=500 node --test server/test/order-random.test.js` (a seed that fails repeats itself).
