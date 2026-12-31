@@ -61,7 +61,7 @@ test("a new chat greets you, suggests from your open positions, and lists your s
   expect(screen.getByText(/, Test$/)).toBeTruthy();
   expect(screen.getByText(/INFY short is down ₹300/)).toBeTruthy();
   expect(screen.getByText("Open short · −₹300")).toBeTruthy();
-  expect(screen.getByText(/from your 2 open positions/)).toBeTruthy();
+  expect(screen.getByText(/From your 2 open positions/)).toBeTruthy();
   expect(screen.getByText("SBIN check")).toBeTruthy();
   expect(mockCalls.some(([u]) => u === "/api/admin/tradeai/suggest")).toBe(true);
 });
@@ -88,17 +88,18 @@ test("searching chats asks the database with the words typed", async () => {
   expect(mockCalls.some(([u]) => u === "/api/admin/tradeai/convs?q=vwap")).toBe(true);
 });
 
-test("the answer mode goes with the question, and the instant chips ask at once", async () => {
+test("the answer mode goes with the question, and a suggestion asks at once", async () => {
   window.localStorage.removeItem("tai.mode");
   render(page());
   await settle();
-  expect(screen.getByText("⚡ Instant")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Deep/ }));
-  fireEvent.click(screen.getByText("Show my positions"));
+  fireEvent.click(screen.getByRole("button", { name: /^How to answer: Auto/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /Deep/ }));
+  expect(screen.getByRole("button", { name: /^How to answer: Deep/ })).toBeTruthy();
+  fireEvent.click(screen.getByText(/INFY short is down ₹300/));
   await settle();
   const ask = mockCalls.find(([u, m]) => u === "/api/admin/tradeai/ask" && m === "POST");
   expect(ask).toBeTruthy();
-  expect(ask[2]).toMatchObject({ text: "Show my positions", mode: "deep" });
+  expect(ask[2]).toMatchObject({ text: "My INFY short is down ₹300 — should I exit or hold?", mode: "deep" });
   expect(JSON.parse(window.localStorage.getItem("tai.mode"))).toBe("deep");
 });
 
@@ -118,8 +119,8 @@ test("the question box is free: no length cap of 1500, room for 4000, and an att
   render(page());
   await settle();
   expect(box().maxLength).toBe(4000);
-  expect(screen.getByRole("button", { name: "Attach files" })).toBeTruthy();
-  expect(box().placeholder).toMatch(/attach a file/);
+  expect(screen.getByRole("button", { name: "Orders, files and more" })).toBeTruthy();
+  expect(box().placeholder).toMatch(/type an order/);
 });
 
 test("a file chosen with the paperclip is read by the server, shown as a chip, and goes with the question by its id", async () => {
@@ -234,10 +235,10 @@ test("the box grows with what is typed: its height follows the text", async () =
 });
 
 /* ------------------------------------------------------------- the chat layout of 5 Dec 2026 */
-test("the topic chips open their prompts, and a prompt goes into the box to be edited", async () => {
+test("every other prompt is one press away: All prompts opens the library, and a prompt goes into the box to be edited", async () => {
   render(page());
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+  fireEvent.click(screen.getByRole("button", { name: "All prompts" }));
   fireEvent.click(screen.getByRole("button", { name: "Desk verdict for RELIANCE" }));
   expect(box().value).toBe("Desk verdict for RELIANCE");
 });
@@ -245,10 +246,10 @@ test("the topic chips open their prompts, and a prompt goes into the box to be e
 test("the status chip says Kite is connected; a private chat asks with temp and is not a saved chat", async () => {
   render(page());
   await settle();
-  expect(screen.getByRole("status", { name: /Kite connected/ }).textContent).toMatch(/Kite connected · Market open/);
+  expect(screen.getByRole("status", { name: /Kite connected/ }).textContent).toBe("Market open");
   fireEvent.click(screen.getByRole("button", { name: "Start a private chat" }));
   expect(screen.getByText(/Private chat — not saved/)).toBeTruthy();
-  fireEvent.click(screen.getByText("Show my positions"));
+  fireEvent.click(screen.getByText(/INFY short is down ₹300/));
   await settle();
   const ask = mockCalls.find(([u, m]) => u === "/api/admin/tradeai/ask" && m === "POST");
   expect(ask[2].temp).toBe(true);
@@ -284,11 +285,23 @@ test("the sidebar's Engines, Desk cards and Prompt library open as panels; their
   expect(screen.getByRole("region", { name: "Prompt library" }).textContent).toMatch(/Stocks of the Day/);
 });
 
-test("the model and thinking level are one menu inside the box (the owner's)", async () => {
+test("how to answer is one menu inside the box; without the owner's choices it holds the modes only", async () => {
   render(page());
   await settle();
-  // no settings were read in this test's server: the menu needs the choices, so only the modes are in the box
-  expect(screen.getByRole("group", { name: "How to answer" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^How to answer/ }));
+  const menu = screen.getByRole("menu", { name: "How to answer" });
+  expect(Array.from(menu.querySelectorAll("button > span")).map((x) => x.textContent)).toEqual(["Auto", "Fast", "Deep"]);
+  expect(menu.textContent).not.toMatch(/Model|Thinking/);
+});
+
+test("the empty chat shows only what is needed: a greeting, the box, at most four suggestions and the way to all prompts", async () => {
+  render(page());
+  await settle();
+  const w = document.querySelector(".tai-welcome");
+  // the box: +, how to answer, Send (and the microphone where the browser has one); the suggestions; refresh; All prompts
+  expect(w.querySelectorAll(".tai-comp__row button").length).toBeLessThanOrEqual(4);
+  expect(w.querySelectorAll(".tai-sugg__list button").length).toBeLessThanOrEqual(4);
+  expect(w.querySelectorAll("button").length).toBeLessThanOrEqual(10);
 });
 
 /* ------------------------------------------------------------------ the consultant (6 Dec 2026) */
@@ -300,7 +313,7 @@ test("your ready-made prompts pop up in the box: what you ask most first, your s
   await settle();
   expect(mockCalls.some(([u]) => u === "/api/admin/tradeai/prompts")).toBe(true);
   expect(screen.queryByRole("listbox", { name: "Ready-made prompts" })).toBeNull();
-  fireEvent.focus(box());
+  fireEvent.click(box());
   const list = screen.getByRole("listbox", { name: "Ready-made prompts" });
   expect(list.textContent).toMatch(/You ask often.*Key levels for SBIN.*×4.*You asked lately.*Why is INFY falling\?.*Your positions.*When should I exit my positions\?/);
   // your stocks: the one you hold first, then the open watchlist
@@ -315,6 +328,12 @@ test("your ready-made prompts pop up in the box: what you ask most first, your s
   const ask = mockCalls.find(([u, m]) => u === "/api/admin/tradeai/ask" && m === "POST");
   expect(ask[2]).toMatchObject({ text: "Compare INFY and TCS" });
   expect(screen.queryByRole("listbox", { name: "Ready-made prompts" })).toBeNull();
+  // in a running chat the list never covers the answer by itself: not on focus, not on a press; only while typing
+  fireEvent.focus(box());
+  fireEvent.click(box());
+  expect(screen.queryByRole("listbox", { name: "Ready-made prompts" })).toBeNull();
+  fireEvent.change(box(), { target: { value: "stocks" } });
+  expect(screen.getByRole("listbox", { name: "Ready-made prompts" }).textContent).toMatch(/Stocks of the Day/);
 });
 
 test("an instant answer arrives with the question: it is shown whole at once, with where the time went — no polling, no second read of the chat", async () => {
@@ -326,7 +345,8 @@ test("an instant answer arrives with the question: it is shown whole at once, wi
   await act(async () => new Promise((r) => setTimeout(r, 60)));
   // shown whole within a moment (an instant answer is not typed out)
   expect(screen.getByText(/answered from the desk\./)).toBeTruthy();
-  expect(screen.getByText(/⚡ Instant — from the desk’s data \(SBIN\), no AI model · 0\.2s/)).toBeTruthy();
+  expect(document.querySelector(".tai-proc summary").textContent).toBe("From the desk’s data · 0.2s");
+  expect(screen.getByText(/⚡ Instant — from the desk’s data \(SBIN\), no AI model · 0\.2s/)).toBeTruthy(); // the whole of it, inside
   expect(mockCalls.some(([u]) => u.startsWith("/api/admin/tradeai/job/"))).toBe(false);
   expect(mockCalls.some(([u]) => u.startsWith("/api/admin/tradeai/convs/feed00feed00"))).toBe(false);
   expect(window.location.search).toBe("?c=feed00feed00");
@@ -361,7 +381,8 @@ test("voice is for asking only: what is heard is shown and sent, the answer is n
   mockState.ask = (b) => ({ job: instantJob(b.text), conv: "feed00feed00", title: b.text, at: 0, asked: { id: "q9", role: "user", text: b.text, at: new Date().toISOString() } });
   render(page());
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: "Voice mode" }));
+  fireEvent.click(screen.getByRole("button", { name: "Orders, files and more" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Voice mode/ }));
   expect(screen.getByText("Listening — ask your question")).toBeTruthy();
   expect(made.length).toBe(1);
   // the words appear as they are heard; the final ones are asked
@@ -385,27 +406,24 @@ test("voice is for asking only: what is heard is shown and sent, the answer is n
   delete window.speechSynthesis;
 });
 
-test("the app bar of a phone and a tablet: Chat, Prompts, Engines, Cards and Chats, each a press away; the library opens with your own prompts", async () => {
+test("the app bar of a phone and a tablet: Chat, Prompts, Trade and Chats, each a press away; the library opens with your own prompts", async () => {
   render(page());
   await settle();
   const bar = screen.getByRole("navigation", { name: "TradeAI sections" });
-  // the owner's bar also has "Trade" (Chat Trade, 5 Dec 2026), between Cards and Chats
-  expect(Array.from(bar.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Chat", "Prompts", "Engines", "Cards", "Trade", "Chats"]);
+  // "Trade" (Chat Trade) is the owner's; the engines and the desk cards are in the Chats drawer
+  expect(Array.from(bar.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Chat", "Prompts", "Trade", "Chats"]);
   fireEvent.click(bar.querySelectorAll("button")[1]);
   expect(screen.getByRole("region", { name: "Prompt library" })).toBeTruthy();
   expect(bar.querySelectorAll("button")[1].getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("region", { name: "Prompt library" }).textContent).toMatch(/You ask often.*Key levels for SBIN.*From your positions and watchlists.*Compare INFY and TCS/);
-  fireEvent.click(bar.querySelectorAll("button")[3]);
-  await settle();
-  expect(screen.getByRole("region", { name: "Desk cards" })).toBeTruthy();
   fireEvent.click(bar.querySelectorAll("button")[0]);
-  expect(screen.queryByRole("region", { name: "Desk cards" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Prompt library" })).toBeNull();
   expect(bar.querySelectorAll("button")[0].getAttribute("aria-current")).toBe("page");
   // Trade opens Chat Trade in place of the chat; Chat brings the chat back
-  fireEvent.click(bar.querySelectorAll("button")[4]);
+  fireEvent.click(bar.querySelectorAll("button")[2]);
   await settle();
   expect(screen.getByRole("region", { name: "Chat Trade status" })).toBeTruthy();
-  expect(bar.querySelectorAll("button")[4].getAttribute("aria-current")).toBe("page");
+  expect(bar.querySelectorAll("button")[2].getAttribute("aria-current")).toBe("page");
   fireEvent.click(bar.querySelectorAll("button")[0]);
   expect(screen.queryByRole("region", { name: "Chat Trade status" })).toBeNull();
 });

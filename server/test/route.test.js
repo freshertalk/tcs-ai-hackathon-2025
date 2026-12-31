@@ -110,3 +110,11 @@ test("instant answers (8 Dec 2026): the day's charges & taxes and the net P&L un
   const flat = instantAnswer("positions", { positions, dayCharges: { ...dayCharges, toCloseOpen: 0, chargesAndTaxes: 68.76, netPnl: 17012.89 } }).answer;
   assert.match(flat, /about \*\*₹68\.76\*\* \(₹68\.76 on today's orders\) · net P&L \*\*\+₹17,012\.89\*\*\./);
 });
+
+test("a question about the market NOW is one for the live data, not for the knowledge base; a definition stays a definition", () => {
+  const { asksForNow, isKnowledgeQuestion } = require("../ai/route");
+  const book = (q) => isKnowledgeQuestion(q) && !asksForNow(q, classify(q, {}));
+  // the first four are the desk's own ready-made questions
+  for (const q of ["How is the market today?", "What does the market look like?", "Explain today's market mood in simple words", "Which sectors are leading and lagging today?", "What is GIFT Nifty saying?", "how are the markets doing", "What is the option chain showing now?"]) assert.equal(book(q), false, q);
+  for (const q of ["What is open interest?", "Explain VWAP in simple words", "What is the F&O ban list?", "How does the closing auction work?", "what is a pivot point", "How is VWAP calculated?", "How are markets regulated?", "How is the market cap calculated?"]) assert.equal(book(q), true, q);
+});

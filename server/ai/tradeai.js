@@ -30,7 +30,7 @@ const crypto = require("node:crypto");
 const { AsyncLocalStorage } = require("node:async_hooks");
 const { askOne, team } = require("./mixture");
 const { ChatStore } = require("./chats");
-const { classify, instantAnswer, missingAnswer, MODES, isKnowledgeQuestion, knowledgeAnswer } = require("./route");
+const { classify, instantAnswer, missingAnswer, MODES, isKnowledgeQuestion, asksForNow, knowledgeAnswer } = require("./route");
 const KB = require("../market/knowledge");
 const KC = require("../market/situation");
 const { DeskAgent } = require("./agent");
@@ -775,7 +775,12 @@ class TradeAI {
       const s = data[k];
       const lc = s.liveCall && s.liveCall.headline ? `live call: ${s.liveCall.headline} (score ${s.liveCall.score})` : "no live call now";
       const d = s.daily && s.daily.score ? `daily score ${s.daily.score.value} (${s.daily.score.label}), RSI ${r2(s.daily.rsi14)}` : "";
-      lines.push(`- ${s.symbol}: ₹${s.live ? s.live.last : "?"}; ${lc}${d ? `; ${d}` : ""}${s.outlook ? `; next session leans ${s.outlook.lean}` : ""}.`);
+      const last = s.quote && Number.isFinite(s.quote.last) ? s.quote.last : null;
+      lines.push(`- ${s.symbol}: ${last ? `₹${last}${Number.isFinite(s.quote.changePct) ? ` (${s.quote.changePct > 0 ? "+" : ""}${r2(s.quote.changePct)}% today)` : ""}` : "price not available"}; ${lc}${d ? `; ${d}` : ""}${s.outlook ? `; next session leans ${s.outlook.lean}` : ""}.`);
+      const near = last ? (s.levels || []).filter((l) => Number.isFinite(l.price) && Math.abs(l.price - last) / last > 0.0005) : [];
+      const up = near.filter((l) => l.price > last).sort((a, b) => a.price - b.price)[0];
+      const down = near.filter((l) => l.price < last).sort((a, b) => b.price - a.price)[0];
+      if (up || down) lines.push(`- Nearest levels: ${[up && `₹${r2(up.price)} above (${up.name})`, down && `₹${r2(down.price)} below (${down.name})`].filter(Boolean).join(", ")}.`);
     }
     // the consensus forecast, when it was read: the desk's own numbers for about 5 and 15 minutes
     for (const k of Object.keys(data).filter((x) => x.startsWith("forecast_"))) {
@@ -1067,7 +1072,7 @@ class TradeAI {
 
     // 0. a question about how markets and trading work: the desk's knowledge base answers — no model
     const kbHits = KB.search(rq, { limit: 3 });
-    if (!hasFiles && !plan.symbols.length && kbHits.length && kbHits[0].score >= 8 && isKnowledgeQuestion(rq) && route.tier !== "deep" && eff !== "medium" && eff !== "high") {
+    if (!hasFiles && !plan.symbols.length && kbHits.length && kbHits[0].score >= 8 && isKnowledgeQuestion(rq) && !asksForNow(rq, route) && route.tier !== "deep" && eff !== "medium" && eff !== "high") {
       const r = knowledgeAnswer(kbHits);
       if (r) {
         onRoute({ tier: "instant", intent: "knowledge", why: "The desk's knowledge base answers this — no model needed.", model: null });

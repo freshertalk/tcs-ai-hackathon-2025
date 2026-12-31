@@ -59,7 +59,7 @@ const INTENTS = [
   ["delivery", /\b(deliver(y|able)( percentage| percent| %| data| qty| quantity| volume)?)\b/],
   ["call", /\b(live call|desk'?s (call|view|signal)|signal (on|for)|what does the desk say|technicals?|indicators?|rsi|vwap|macd|adx|supertrend|overbought|oversold|trend (of|in|for|on)|momentum|52.?week|order.?book|market depth|buyers|sellers|relative volume|bollinger)\b/],
   ["pnl", /\b(how did i do|my (p&l|pnl|results?|performance|win rate)( this| last| for)?|(this|last) (week|month)'?s? (p&l|pnl|results?)|last (7|30) days|journal (stats|summary))\b/],
-  ["market", /\b(how is the market|how'?s the market|market (today|now|mood|breadth)|nifty (today|now)|sectors? (today|now|leading|lagging|performance)|which sectors?|leading sectors?|lagging sectors?|market tide|(it|tech|banking|bank|auto|pharma|metals?|fmcg|energy|realty|psu( bank)?s?|financials?|mid ?caps?) (sector|stocks|index|pack|space)|(sector|sectoral) (performance|moves?|indices|rotation|wise|heat ?map|strength)|(strongest|weakest|best|worst|top) sectors?|sectors? (is|are) (up|down|strong|weak|leading|lagging|rising|falling)|is (the )?(nifty|sensex|bank ?nifty|market) (up|down|green|red|positive|negative|rising|falling)|where is (the )?(nifty|sensex|bank ?nifty|market)|india vix|what does the market look like|market (looks?|status|trend|direction|update|overview|snapshot))\b/],
+  ["market", /\b(how (is|are) (the )?(indian )?(stock )?markets?(?! (cap|maker|order|depth|regulat|work|structur))|how'?s the market|market (today|now|mood|breadth)|nifty (today|now)|sectors? (today|now|leading|lagging|performance)|which sectors?|leading sectors?|lagging sectors?|market tide|(it|tech|banking|bank|auto|pharma|metals?|fmcg|energy|realty|psu( bank)?s?|financials?|mid ?caps?) (sector|stocks|index|pack|space)|(sector|sectoral) (performance|moves?|indices|rotation|wise|heat ?map|strength)|(strongest|weakest|best|worst|top) sectors?|sectors? (is|are) (up|down|strong|weak|leading|lagging|rising|falling)|is (the )?(nifty|sensex|bank ?nifty|market) (up|down|green|red|positive|negative|rising|falling)|where is (the )?(nifty|sensex|bank ?nifty|market)|india vix|what does the market look like|market (looks?|status|trend|direction|update|overview|snapshot))\b/],
   ["quote", /\b(price|ltp|quote|rate|trading at|how much is|volume|day'?s? (range|high|low)|today'?s (range|high|low|volume)|circuit( limits?)?)\b/],
 ];
 const NEEDS_SYMBOL = new Set(["quote", "plan", "levels", "outlook", "call", "forecast", "delivery"]);
@@ -845,6 +845,15 @@ function isKnowledgeQuestion(question) {
   return EDU.test(q) && !PERSONAL.test(q);
 }
 
+// 1 Jan 2027: "How is the market today?" (one of the desk's own suggestions) and "What is GIFT Nifty saying?" were answered from
+// the knowledge base, because "how is" and "what is" also open a question about how something works. A question about NOW is one
+// for the live data; "What is open interest?" stays a question for the book.
+const NOW_WORDS = /\b(today|tonight|tomorrow|now|currently|at the moment|this (morning|afternoon|evening|week|month)|live|latest|saying|doing|looks?( like)?|looking|showing|leading|lagging|(how (is|are)|how's) (the )?(indian )?(stock )?(markets?(?! (cap|maker|order|depth|regulat|work|structur))|nifty( 50)?|bank ?nifty|sensex|sectors?))\b/;
+/** True when a question that reads like a definition asks for the state of things now, and the desk has the data for it. */
+function asksForNow(question, route) {
+  return Boolean(route && route.intent && NOW_WORDS.test(String(question || "").toLowerCase()));
+}
+
 /** The instant answer from the knowledge base's best topics. @param hits from knowledge.search() */
 function knowledgeAnswer(hits) {
   if (!hits || !hits.length) return null;
@@ -859,4 +868,4 @@ function knowledgeAnswer(hits) {
 module.exports = {
   marketFocus,
   missingAnswer,
-  DATA_ONLY, classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, knowledgeAnswer, dayPicksAnswer, tenAnswer, sessionAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };
+  DATA_ONLY, classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, asksForNow, knowledgeAnswer, dayPicksAnswer, tenAnswer, sessionAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };

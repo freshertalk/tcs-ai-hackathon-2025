@@ -208,6 +208,35 @@ test("Trading ON is a control card: the box must be ticked before Confirm can be
   expect(posts("/api/admin/chattrade/cards/k1/confirm")[0][2]).toEqual({ ack: true });
 });
 
+test("Exit all needs no sentence and no AI model: one press, straight to the order desk's own door, and its card is shown", async () => {
+  mockState.message = () => ({ conv: "abc123abc123abcd", title: "Exit all my positions", trade: { chat: "t1", chats: ["t1"] }, chat: deskChat({ cards: [orderCard()], simulated: true }, "Exit all my positions"), reply: {} });
+  render(page());
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Orders, files and more" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Exit all" }));
+  await settle();
+  const sent = posts("/api/admin/chattrade/message");
+  expect(sent.length).toBe(1);
+  expect(sent[0][2].action).toBe("exit_all");
+  expect(sent[0][2].text).toBeUndefined();
+  expect(posts("/api/admin/tradeai/ask").length).toBe(0); // the analyst is not asked where it belongs
+  expect(screen.getByText("BUY 10 SBIN at market")).toBeTruthy();
+});
+
+test("the model did not answer: exiting everything and cancelling everything are still one press away", async () => {
+  mockState.conv = { id: "abc123abc123abcd", title: "SBIN", updatedAt: new Date().toISOString(), trade: { chat: "t1", chats: ["t1"] }, messages: [] };
+  const chat = deskChat({}, "sab nikal do");
+  chat.messages[1] = { id: "s1", role: "server", at: new Date().toISOString(), text: "The model did not answer.", error: "model_failed", link: "/vdesk/trading" };
+  mockState.chat = chat;
+  window.history.replaceState(null, "", "/vdesk/tradeai?c=abc123abc123abcd");
+  render(page());
+  await settle();
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: /Cancel all my waiting orders/ }));
+  await settle();
+  expect(posts("/api/admin/chattrade/message")[0][2]).toMatchObject({ conv: "abc123abc123abcd", action: "cancel_all" });
+});
+
 test("a question the order desk hands back is asked of the analyst, once, and is never rerouted", async () => {
   mockState.ask = (body) => (body.as === "ask" ? { conv: "abc123abc123abcd", title: "should I buy sbin", at: 0, asked: { id: "q1", role: "user", text: body.text, at: new Date().toISOString() }, job: { id: "j1", conv: "abc123abc123abcd", steps: [], finishedAt: new Date().toISOString(), error: "", message: { id: "r1", role: "assistant", text: "SBIN leans up.", at: new Date().toISOString() }, reply: { answer: "SBIN leans up.", datapoints: [], actions: [], followups: [], related: [], meta: { tier: "instant", symbols: ["SBIN"], actionable: true } } } } : { handoff: "trade", kind: "order", why: "" });
   mockState.message = (body) => ({ conv: "abc123abc123abcd", title: body.text, trade: { chat: "t1", chats: ["t1"] }, chat: deskChat({ handoff: { to: "analyst", question: body.text } }, body.text), reply: { id: "a1", role: "assistant", text: "", cards: [], handoff: { to: "analyst", question: body.text } } });
@@ -236,14 +265,15 @@ test("the superadmin sees the Trading pill and the quick commands; a press only 
   await settle();
   const pill = screen.getByRole("button", { name: /^Trading is ON/ });
   expect(pill.textContent).toMatch(/LIVE/);
+  fireEvent.click(screen.getByRole("button", { name: "Orders, files and more" }));
   const quick = screen.getByRole("group", { name: "Quick commands" });
   fireEvent.click(Array.from(quick.querySelectorAll("button")).find((b) => b.textContent === "Stop-loss"));
   expect(box().value).toBe("Put a stop loss on ");
   expect(posts("/api/admin/tradeai/ask").length).toBe(0);
   expect(posts("/api/admin/chattrade/message").length).toBe(0);
-  expect(box().placeholder).toMatch(/tell the desk what to do/);
+  expect(box().placeholder).toMatch(/type an order/);
   // the Trade prompts are in three languages
-  fireEvent.click(within(screen.getByRole("group", { name: "Prompts by topic" })).getByRole("button", { name: "Trade" }));
+  fireEvent.click(screen.getByRole("button", { name: "All prompts" }));
   expect(screen.getByText("SBIN ke 10 share kharid lo")).toBeTruthy();
   expect(screen.getByText("SBIN के 10 शेयर खरीदो")).toBeTruthy();
 });
@@ -251,8 +281,11 @@ test("the superadmin sees the Trading pill and the quick commands; a press only 
 test("someone who is not a superadmin has no order desk: no pill, no commands, no Chat Trade request", async () => {
   render(page("admin"));
   await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Files and more" }));
   expect(screen.queryByRole("group", { name: "Quick commands" })).toBeNull();
-  expect(within(screen.getByRole("group", { name: "Prompts by topic" })).queryByRole("button", { name: "Trade" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "All prompts" }));
+  expect(screen.getByRole("region", { name: "Prompt library" }).textContent).not.toMatch(/kharid lo/);
+  fireEvent.click(document.querySelector(".tai-tabs button"));
   expect(mockCalls.some(([u]) => u.startsWith("/api/admin/chattrade/"))).toBe(false);
   type("buy 100 sbin");
   await settle();
@@ -271,7 +304,7 @@ test("a saved chat opens with both halves: the analyst's answers and the order d
   for (let i = 1; i < order.length; i += 1) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test("the microphone listens for English or Hindi, as chosen beside it", async () => {
+test("the microphone listens for English or Hindi, as chosen in the answer menu", async () => {
   const made = [];
   window.webkitSpeechRecognition = function Rec() {
     made.push(this);
@@ -281,10 +314,9 @@ test("the microphone listens for English or Hindi, as chosen beside it", async (
   };
   render(page());
   await settle();
-  const lang = screen.getByRole("button", { name: /microphone listens for English/ });
-  expect(lang.textContent).toBe("EN");
-  fireEvent.click(lang);
-  expect(screen.getByRole("button", { name: /microphone listens for Hindi/ }).textContent).toBe("हि");
+  fireEvent.click(screen.getByRole("button", { name: /^How to answer/ }));
+  expect(screen.getByRole("menuitemradio", { name: /English and Hinglish/ }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /Hindi/ }));
   expect(JSON.parse(window.localStorage.getItem("tai.voice.lang"))).toBe("hi-IN");
   fireEvent.click(screen.getByRole("button", { name: "Speak your question" }));
   expect(made[made.length - 1].lang).toBe("hi-IN");

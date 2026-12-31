@@ -11,6 +11,7 @@ import { api } from "../api";
 import { useDialog } from "../dialog/DialogProvider";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
+import { PRESSES } from "../tradeai/thread";
 import "./chattrade.css";
 
 const BASE = "/api/admin/chattrade";
@@ -416,7 +417,7 @@ export function DeskLinks({ links }) {
 
 /* ============================================================================================ messages */
 
-function Message({ m, last, now, onAsk, onRemember, onDone, onAnalyst = null }) {
+function Message({ m, last, now, onAsk, onRemember, onDone, onAnalyst = null, onPress = null }) {
   if (m.role === "owner") {
     return (
       <div className="ct-msg ct-msg--me">
@@ -429,9 +430,19 @@ function Message({ m, last, now, onAsk, onRemember, onDone, onAnalyst = null }) 
       <div className={`ct-msg ct-msg--server ${m.error ? "is-bad" : ""} ${m.eod ? "is-eod" : ""}`} role={m.error ? "alert" : "status"}>
         <p>{m.text}</p>
         {m.link ? (
-          <a className="adm-btn adm-btn--sm" href={m.link}>
-            Open the manual order panel
-          </a>
+          // the model did not answer: what needs no model is still a press away (1 Jan 2027)
+          <div className="ct-q__opts">
+            {m.error && onPress
+              ? PRESSES.map((p) => (
+                  <button key={p.action} type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onPress(p)}>
+                    {p.long}…
+                  </button>
+                ))
+              : null}
+            <a className="adm-btn adm-btn--sm" href={m.link}>
+              Open the manual order panel
+            </a>
+          </div>
         ) : null}
         {(m.cards || []).map((c) => (
           <ActionCard key={c.id} card={c} now={now} onDone={onDone} />
@@ -714,7 +725,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
     return () => clearTimeout(t);
   }, [armed]);
 
-  const send = async (words) => {
+  const send = async (words, action = "") => {
     const t = String(words || "").trim();
     if (!t || busy) return;
     const from = (chatRef.current && chatRef.current.id) || "";
@@ -724,7 +735,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
     // the owner's words are on screen at once; the server's copy replaces them
     setChat((c) => ({ ...(c || { id: "", title: t, messages: [] }), messages: [...((c && c.messages) || []), { id: `local${Date.now()}`, role: "owner", text: t, at: new Date().toISOString() }] }));
     try {
-      const d = await api(`${BASE}/message`, { method: "POST", body: { chatId: from, text: t } });
+      const d = await api(`${BASE}/message`, { method: "POST", body: { chatId: from, ...(action ? { action } : { text: t }) } });
       if (d && d.chat && want.current === from) {
         want.current = d.chat.id;
         setChat(d.chat);
@@ -733,7 +744,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
       loadChats();
     } catch (e) {
       snack(errText(e), { tone: "error", title: "Not answered" });
-      setText(t);
+      if (!action) setText(t);
       if (want.current !== from) return; // another chat is open now: it stays as it is
       if (from) loadChat(from);
       else setChat(null);
@@ -903,7 +914,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
                 <p className="ct-dim">Only NSE cash stocks, intraday (MIS). No delivery, F&amp;O, BSE or after-market orders.{live ? "" : " The Trading switch is OFF: every card is SIMULATED in the paper book."}</p>
               </div>
             ) : (
-              msgs.map((m, i) => <Message key={m.id || i} m={m} last={i === lastAi && lastAi > lastOwner} now={now} onAsk={send} onRemember={remember} onDone={reloadAll} onAnalyst={onAnalyst} />)
+              msgs.map((m, i) => <Message key={m.id || i} m={m} last={i === lastAi && lastAi > lastOwner} now={now} onAsk={send} onRemember={remember} onDone={reloadAll} onAnalyst={onAnalyst} onPress={i === msgs.length - 1 && !busy ? (p) => send(p.long, p.action) : null} />)
             )}
             {busy ? (
               <p className="ct-dim ct-working" role="status">

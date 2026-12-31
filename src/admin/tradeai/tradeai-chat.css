@@ -129,60 +129,6 @@
   background: var(--surface-2);
   color: var(--ink);
 }
-.tai-acct {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: auto;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-}
-.tai-acct__av {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  overflow: hidden;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
-}
-.tai-acct__av img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.tai-acct__who {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-}
-.tai-acct__who b {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.tai-acct__who small {
-  font-size: 12px;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-.tai-acct__dot {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--ink-3);
-}
-.tai-acct__dot.is-on {
-  background: var(--up);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--up) 22%, transparent);
-}
 
 /* --------------------------------------------------------------------------------------------- menus */
 .tai-pop {
@@ -258,17 +204,9 @@
   gap: 6px;
   flex: none; /* one line: a wrapped chip grew taller than the bar and pushed the clock onto the icons */
   white-space: nowrap;
-  padding: 4px 12px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  background: var(--surface);
-  color: var(--ink);
+  color: var(--ink-2);
   font-size: 12px;
   line-height: 1.4;
-}
-.tai-status small {
-  font-size: 12px;
-  color: var(--ink-2);
 }
 .tai-status i {
   flex: none;
@@ -284,13 +222,6 @@
 .tai-status.is-off i {
   background: var(--down);
 }
-@media (min-width: 1100px) {
-  /* a new chat: the chip sits in the middle of the bar's free space, as on claude.ai — in the flow, so it can never
-     cover the market strip beside it (absolute centring did, with the sidebar open) */
-  .tai-status.is-center {
-    margin-inline: auto;
-  }
-}
 .tai-ghost.is-on {
   background: var(--ink);
   color: var(--surface);
@@ -299,75 +230,10 @@
   background: var(--ink);
   color: var(--surface);
 }
-/* the badge said what the status chip and the model menu now say */
-.tai-app .tai-badge {
-  display: none;
-}
-
 /* ------------------------------------------------------------------------------------------ welcome */
 .adm .tai-welcome h1 {
-  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  line-height: 1.2;
   letter-spacing: -0.01em;
-  background: none;
-  -webkit-text-fill-color: currentColor;
   color: var(--ink);
-}
-.tai-welcome.is-private .tai-mark {
-  filter: grayscale(1);
-}
-.tai-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 4px;
-}
-.adm .tai-chips button {
-  padding: 6px 14px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
-}
-.adm .tai-chips button:hover,
-.adm .tai-chips button.is-on {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2));
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-}
-.tai-chipq {
-  display: grid;
-  width: 100%;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-}
-.tai-chipq li + li {
-  border-top: 1px solid var(--line);
-}
-.adm .tai-chipq button {
-  display: block;
-  width: 100%;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-.adm .tai-chipq button:hover {
-  background: var(--surface-2);
 }
 
 /* ------------------------------------------------------------------------------------------ composer */
@@ -375,30 +241,6 @@
 .tai-mm {
   position: relative;
   flex: none;
-}
-.tai-seg {
-  display: inline-flex;
-  flex: none;
-  padding: 2px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--surface-2);
-}
-.adm .tai-seg button {
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.adm .tai-seg button[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 .adm .tai-mm__btn {
   display: inline-flex;
@@ -416,17 +258,6 @@
 }
 .adm .tai-mm__btn:hover {
   background: var(--surface-2);
-}
-.tai-mm__eff {
-  color: var(--ink-2);
-}
-.tai-voice.is-on {
-  background: var(--accent);
-  color: #fff;
-}
-.tai-voice.is-on:hover:not(:disabled) {
-  background: var(--accent);
-  color: #fff;
 }
 .tai-comp__row {
   flex-wrap: wrap;
@@ -900,9 +731,9 @@
   bottom: calc(100% + 10px);
 }
 
-/* section headings in answers: 55% gold was 4.0:1 on white; 35% keeps the gold hint and passes 4.5:1 in both themes */
+/* section headings in answers: a hint of the accent, 4.5:1 or better in both themes */
 .adm h4.md-h {
-  color: color-mix(in srgb, var(--tai-gold) 35%, var(--ink));
+  color: color-mix(in srgb, var(--accent) 35%, var(--ink));
 }
 
 /* "how this was answered" under a reply: wraps rather than ending in "…" (owner's no-overflow rule; the desk
@@ -915,14 +746,9 @@
 }
 
 /* ------------------------------------------------------------------------------------- small screens */
-@media (max-width: 1279px) {
-  /* the bar is shared with the chat's name and the market line: the chip keeps its dot and "Kite connected" */
-  .tai-status small {
-    display: none;
-  }
-}
 @media (max-width: 560px) {
-  .tai-status {
+  /* a phone's bar says it only when something is wrong */
+  .tai-status.is-on {
     display: none;
   }
   .tai-mm__name {
@@ -944,14 +770,10 @@
 
 /* ---- the logo is a rounded-square badge (public/drishti-logo.svg, corners of 23%): it is shown WHOLE. A circle cut
         its gold rim at the four corners; a radius no larger than the badge's own cuts nothing. */
-.tai-app .tai-mark img,
 .tai-app .tai-avatar,
 .tai-app .tai-brand img {
   border-radius: 23%;
   object-fit: contain;
-}
-.tai-app .tai-mark::before {
-  border-radius: 30%;
 }
 .tai-app .tai-brand img {
   width: 26px;
@@ -1009,8 +831,8 @@
   cursor: pointer;
 }
 .adm .tai-ready__syms button.is-held {
-  border-color: color-mix(in srgb, var(--tai-gold) 70%, var(--line));
-  background: color-mix(in srgb, var(--tai-gold) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
 }
 .adm .tai-ready__syms button:hover {
   border-color: var(--ink-2);
@@ -1030,7 +852,7 @@
 }
 .tai-ready li.is-pick,
 .tai-ready li[role="option"]:hover {
-  background: color-mix(in srgb, var(--tai-gold) 14%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
 }
 .tai-ready li.tai-ready__h {
   padding: 8px 10px 3px;
@@ -1087,7 +909,7 @@
 }
 /* your own prompts at the head of the Prompt library */
 .tai-lib__mine h3 {
-  color: color-mix(in srgb, var(--tai-gold) 35%, var(--ink));
+  color: color-mix(in srgb, var(--accent) 35%, var(--ink));
 }
 .tai-lib__mine small {
   color: var(--ink-2);
@@ -1120,7 +942,7 @@
     position: relative;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     border-top: 1px solid var(--line);
     background: var(--surface);
   }
@@ -1138,7 +960,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   .adm .tai-tabs button.is-on {
-    background: color-mix(in srgb, var(--tai-gold) 18%, var(--surface));
+    background: var(--surface-2);
     color: var(--ink);
   }
   .adm .tai-tabs button:active {
@@ -1152,11 +974,6 @@
     gap: 4px;
   }
   /* a thumb's targets */
-  .adm .tai-chips button,
-  .adm .tai-instant button,
-  .adm .tai-chipq button {
-    min-height: 40px;
-  }
   .adm .tai-ready__ask {
     min-height: 44px;
     font-size: 15px;
@@ -1181,9 +998,7 @@
     min-width: 0;
     max-width: 100%;
   }
-  .tai-app .tai-welcome > .tai-sugg,
-  .tai-app .tai-welcome > .tai-chipq,
-  .tai-app .tai-welcome > .tai-chips {
+  .tai-app .tai-welcome > .tai-sugg {
     width: 100%;
   }
   .tai-app .tai-welcome > .tai-sugg {
@@ -1228,10 +1043,6 @@
    UI must be compact for better space utilization … remove i buttons … on clicking Default model it is not properly visible").
    Loaded last in this file, so it wins over the layers above; nothing above is removed.
    ========================================================================================================== */
-/* the "i" under the question box is gone on every screen */
-.tai-mm__short {
-  display: none;
-}
 
 /* ---- every screen: a slimmer question box and tighter rhythm */
 .adm .tai-app .tai-comp {
@@ -1253,10 +1064,6 @@
 .tai-app .tai-send {
   width: 34px;
   height: 34px;
-}
-.adm .tai-app .tai-seg button {
-  padding: 3px 9px;
-  font-size: 12px;
 }
 .adm .tai-app .tai-mm__btn {
   min-height: 30px;
@@ -1280,19 +1087,6 @@
 }
 .tai-app .tai-welcome {
   gap: 10px;
-}
-.tai-app .tai-mark {
-  width: 52px;
-  height: 52px;
-}
-.tai-app .tai-mark img {
-  width: 46px;
-  height: 46px;
-}
-.adm .tai-app .tai-chips button,
-.adm .tai-app .tai-instant button {
-  padding: 4px 12px;
-  min-height: 30px;
 }
 .tai-app .tai-thread {
   gap: 10px;
@@ -1336,25 +1130,12 @@
     width: 36px;
     height: 36px;
   }
-  .adm .tai-app .tai-chips button,
-  .adm .tai-app .tai-instant button,
-  .adm .tai-app .tai-chipq button {
-    min-height: 34px;
-  }
   .tai-app .tai-welcome {
     gap: 8px;
     padding: 10px 12px 0;
   }
   .tai-app .tai-welcome > .tai-cw--big {
     padding: 6px 0 4px;
-  }
-  .tai-app .tai-mark {
-    width: 44px;
-    height: 44px;
-  }
-  .tai-app .tai-mark img {
-    width: 40px;
-    height: 40px;
   }
   .tai-app .tai-foot {
     padding: 4px 8px 4px;
@@ -1375,7 +1156,7 @@
   }
 }
 @media (max-width: 640px) {
-  /* one row: + · Auto Fast Deep · Model · microphone · voice · Send */
+  /* one row: + · where an order goes · how to answer · microphone · Send */
   .tai-app .tai-comp__row {
     flex-wrap: wrap; /* one row on any usual phone; a second line on a very narrow one, never past the edge */
     justify-content: flex-end;
@@ -1398,15 +1179,8 @@
   .tai-app .tai-comp__row > .tai-mm {
     margin-right: 0;
   }
-  .tai-app .tai-mm__name,
-  .tai-app .tai-mm__eff {
+  .tai-app .tai-mm__name {
     display: none;
-  }
-  .tai-mm__short {
-    display: inline;
-  }
-  .adm .tai-app .tai-seg button {
-    padding: 3px 6px;
   }
   .adm .tai-app .tai-comp {
     padding: 6px 6px 5px 12px;
@@ -1452,10 +1226,10 @@
   }
 }
 
-/* Chat Trade (5 Dec 2026): the owner's app bar has a sixth place, "Trade" */
+/* the owner's app bar has a fourth place, "Trade" */
 @media (max-width: 1023px) {
   .tai-tabs.has-trade {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -1555,24 +1329,6 @@
     opacity: 0.35;
   }
 }
-.adm .tai-app .tai-lang {
-  flex: none;
-  min-width: 30px;
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.adm .tai-app .tai-lang:hover {
-  color: var(--ink);
-  border-color: var(--ink-3);
-}
 .tai-app .tai-act {
   display: flex;
   flex-wrap: wrap;
@@ -1662,7 +1418,23 @@
     min-height: 32px;
     padding: 3px 10px;
   }
-  .adm .tai-app .tai-lang {
-    height: 34px;
-  }
+}
+
+/* 1 Jan 2027: inside the box and its menus. The Trading pill is always in sight; everything else is one press away. */
+.adm .tai-app .tai-comp .tai-tpill {
+  margin-left: 4px;
+}
+.tai-app .tai-pop .tai-quick {
+  max-width: 320px;
+  padding: 6px 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.adm .tai-app .tai-pop .tai-quick__b {
+  width: auto;
+}
+.tai-app .tai-pop {
+  text-align: left;
+}
+.tai-app .tai-plus .tai-pop {
+  min-width: min(290px, calc(100vw - 24px));
 }

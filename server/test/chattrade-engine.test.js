@@ -453,6 +453,45 @@ test("the clock: no new position before 9:15 or after the cut-off; exits until t
   }
 });
 
+test("Exit all and Cancel all need no sentence and no model: a press makes the checked card, and nothing is sent before Confirm", async () => {
+  const s = await boot();
+  const press = (action, body = {}) => s.request("POST", `${s.CT}/message`, { cookie: s.admin, body: { chatId: s.chatId || "", action, ...body } });
+  try {
+    await s.switchOn();
+    // nothing open: said in words, no card
+    const none = await press("exit_all");
+    assert.equal(none.status, 200);
+    assert.equal(none.json.reply.cards.length, 0);
+    assert.match(none.json.reply.text, /no open/i);
+    const c = await cardFor(s, { symbol: "SBIN", quantity_value: 10 });
+    await s.confirm(c.id, true);
+    s.later();
+    // no key at all, and a model turn still running in the same chat
+    s.ct._toolClient = () => {
+      throw new Error("Chat trading needs an Anthropic (Claude) or OpenAI API key.");
+    };
+    s.ct._busy.add(s.chatId);
+    const before = s.placed().length;
+    const r = await press("exit_all");
+    s.ct._busy.delete(s.chatId);
+    assert.equal(r.status, 200);
+    const card = r.json.reply.cards[0];
+    assert.equal(card.kind, "square_off");
+    assert.deepEqual([card.legs[0].symbol, card.legs[0].side, card.legs[0].quantity], ["SBIN", "SELL", 10]);
+    assert.equal(s.placed().length, before, "a card is not an order");
+    const done = await s.confirm(card.id, true);
+    assert.equal(done.status, 200);
+    assert.equal(s.placed().length, before + 1);
+    // the words of a button are the server's own; a button that does not exist is refused, and so is a name of Object's own
+    assert.equal((await press("cancel_all", { text: "buy 500 sbin" })).json.chat.messages.filter((m) => m.role === "owner").pop().text, "Cancel all my waiting orders");
+    for (const bad of ["buy_all", "constructor", "__proto__"]) assert.equal((await press(bad)).status, 400);
+    assert.equal(s.placed().length, before + 1);
+    assert.equal(s.audit("button").length, 3);
+  } finally {
+    await s.close();
+  }
+});
+
 test("the model down: chat ordering says so, points to the manual panel, prepares nothing, forgets the message", async () => {
   const s = await boot();
   try {

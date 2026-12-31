@@ -70,7 +70,16 @@ export const TRADE_PROMPTS = (s) => [
   "Trading band karo",
 ];
 
-/** The quick commands above the composer: each puts words in the box (nothing is sent by the press). */
+/**
+ * The order desk's buttons that need no sentence and no AI model (1 Jan 2027): a press shows the card at once, also while a model
+ * is slow or down. The card is checked as any other and nothing is sent before its Confirm. (server/chattrade/engine.js)
+ */
+export const PRESSES = [
+  { action: "exit_all", label: "Exit all", long: "Exit all my positions", tone: "sell" },
+  { action: "cancel_all", label: "Cancel all orders", long: "Cancel all my waiting orders" },
+];
+
+/** The quick commands in the composer's + menu: each puts words in the box (nothing is sent by the press). */
 export const QUICK = [
   { id: "buy", label: "Buy", text: "Buy ", tone: "buy" },
   { id: "sell", label: "Sell", text: "Sell ", tone: "sell" },
@@ -79,4 +88,5 @@ export const QUICK = [
   { id: "exit", label: "Exit", text: "Exit " },
   { id: "alert", label: "Alert", text: "Alert me when " },
   { id: "safe", label: "Protected?", text: "Are my positions protected?", send: true },
+  ...PRESSES.map((p) => ({ id: p.action, ...p, text: p.long })),
 ];

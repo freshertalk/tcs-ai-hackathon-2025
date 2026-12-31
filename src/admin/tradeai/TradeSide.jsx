@@ -14,7 +14,7 @@ import { LOGO_SRC } from "../DrishtiLogo";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
 import { ActionCard, DeskLinks, REASONS } from "../chattrade/ChatTrade";
-import { cardOpen } from "./thread";
+import { PRESSES, cardOpen } from "./thread";
 
 const BASE = "/api/admin/chattrade";
 
@@ -92,12 +92,12 @@ export function useTradeSide(conv, enabled) {
     return () => clearInterval(t);
   }, [waiting]);
 
-  /** The owner's words to the order desk's own door. → the server's answer ({ chat, reply, conv, title, trade }) */
-  const say = useCallback(async (text, convId, temp) => {
+  /** The owner's words (or a pressed button: `action`) to the order desk's own door. → the server's answer ({ chat, reply, conv, title, trade }) */
+  const say = useCallback(async (text, convId, temp, action = "") => {
     setBusy(true);
     setLocal({ id: `local${Date.now()}`, role: "owner", text, at: new Date(Date.now() + skew.current).toISOString(), local: true });
     try {
-      const d = await api(`${BASE}/message`, { method: "POST", body: { conv: convId || "", text, ...(temp ? { temp: true } : {}) } });
+      const d = await api(`${BASE}/message`, { method: "POST", body: { conv: convId || "", ...(action ? { action } : { text }), ...(temp ? { temp: true } : {}) } });
       if (d && d.chat) setChats((c) => ({ ...c, [d.chat.id]: d.chat }));
       setNow(Date.now() + skew.current);
       return d;
@@ -136,7 +136,7 @@ export function TradePill({ status, onAsk }) {
 }
 
 /** One turn of the order desk, drawn in TradeAI's column. */
-export function DeskTurn({ m, last, now, busy, onAsk, onDone, onRemember }) {
+export function DeskTurn({ m, last, now, busy, onAsk, onDone, onRemember, onPress = null }) {
   if (m.role === "owner") {
     return (
       <article className={`tai-msg tai-msg--me ${m.local ? "is-sending" : ""}`}>
@@ -162,9 +162,19 @@ export function DeskTurn({ m, last, now, busy, onAsk, onDone, onRemember }) {
           {m.decline && m.decline.text && m.decline.text !== m.text ? <p className="tai-desk-text">{m.decline.text}</p> : null}
           {m.decline ? <p className="ct-decline">Not done here: {REASONS[m.decline.reason] || m.decline.reason}. Nothing was prepared.</p> : null}
           {server && m.link ? (
-            <a className="adm-btn adm-btn--sm" href={m.link}>
-              Open the manual order panel
-            </a>
+            // the model did not answer: what needs no model is still a press away
+            <div className="ct-q__opts">
+              {m.error && onPress
+                ? PRESSES.map((p) => (
+                    <button key={p.action} type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onPress(p)}>
+                      {p.long}…
+                    </button>
+                  ))
+                : null}
+              <a className="adm-btn adm-btn--sm" href={m.link}>
+                Open the manual order panel
+              </a>
+            </div>
           ) : null}
           {(m.cards || []).map((c) => (
             <ActionCard key={c.id} card={c} now={now} onDone={onDone} />

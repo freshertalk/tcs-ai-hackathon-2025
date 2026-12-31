@@ -43,6 +43,11 @@ const KEEP_CHATS = 200;
 const TERMINAL = new Set(["COMPLETE", "REJECTED", "CANCELLED"]);
 const OPENING = new Set(["long", "add_long", "short", "add_short"]);
 const PANEL = "/vdesk/trading"; // the manual order panel
+// the order desk's buttons that need no sentence: → the write tool each one is, and the words shown for it (1 Jan 2027)
+const QUICK_ACTIONS = {
+  exit_all: { words: "Exit all my positions", tool: "square_off", input: { scope: "all", symbol: null, percent: null, order_type: null, price: null } },
+  cancel_all: { words: "Cancel all my waiting orders", tool: "cancel_orders", input: { scope: "all_pending", order_id: null, symbol: null } },
+};
 
 class ChatTradeError extends Error {
   constructor(message, code = "invalid", status = 400) {
@@ -591,8 +596,10 @@ class ChatTrade {
    * The owner's typed message. The ONLY way a turn starts.
    * @returns { chat, reply }
    */
-  async message({ chatId = "", text = "", context = [] } = {}, by = "") {
-    const words = String(text || "").trim();
+  async message({ chatId = "", text = "", context = [], action = "" } = {}, by = "") {
+    const pressed = Object.prototype.hasOwnProperty.call(QUICK_ACTIONS, String(action || "")) ? QUICK_ACTIONS[action] : null;
+    if (action && !pressed) throw new ChatTradeError("There is no such button.");
+    const words = pressed ? pressed.words : String(text || "").trim();
     if (!words) throw new ChatTradeError("Type an instruction or a question.");
     if (words.length > MAX_TEXT) throw new ChatTradeError(`Keep a message under ${MAX_TEXT} characters.`);
     let chat = chatId ? this._chats.get(String(chatId)) : null;
@@ -602,7 +609,8 @@ class ChatTrade {
       this._saveChat(chat);
       chat = null;
     }
-    if (!chat) chat = this._newChat(by);
+    // a pressed button never waits behind a sentence the model is still reading: it gets a chat of its own
+    if (!chat || (pressed && this._busy.has(chat.id))) chat = this._newChat(by);
     if (this._busy.has(chat.id)) throw new ChatTradeError("Still answering the previous message.", "busy", 409);
     this._busy.add(chat.id);
     const mode = this.mode();
@@ -611,7 +619,8 @@ class ChatTrade {
       const prevAsk = [...chat.messages].reverse().find((m) => m.role !== "owner");
       const ownerMsg = this._say(chat, "owner", words);
       if (!chat.title) chat.title = words.slice(0, 60);
-      this._audit("message", { chatId: chat.id, messageId: ownerMsg.id, text: words, mode }, by);
+      this._audit(pressed ? "button" : "message", { chatId: chat.id, messageId: ownerMsg.id, text: words, mode }, by);
+      if (pressed) return await this._pressed(chat, pressed, mode, by);
 
       let client;
       try {
@@ -698,6 +707,25 @@ class ChatTrade {
     } finally {
       this._busy.delete(chat.id);
     }
+  }
+
+  /**
+   * 1 Jan 2027: a button of the order desk (exit every position, cancel every waiting order). No words are read and no model is
+   * asked, so it works at once, and also when the model is down. The same checks make the same card, and nothing is sent before
+   * the owner's Confirm on it.
+   */
+  async _pressed(chat, { tool, input, words }, mode, by) {
+    const res = await this._prepare(tool, clone(input), mode);
+    let reply;
+    if (res.type === "card") {
+      Object.assign(res.card, { chatId: chat.id, message: words, by });
+      this._saveCard(res.card);
+      reply = this._say(chat, "assistant", "", { cards: [res.card.id], simulated: mode !== "live" });
+    } else reply = this._say(chat, "assistant", res.text, { ...(res.type === "question" ? { question: { about: res.about, text: res.text, options: res.options, from: "server" } } : {}), simulated: mode !== "live" });
+    this._audit("button_reply", { chatId: chat.id, result: res.type, code: res.code || "", text: res.text || res.card.title, cardId: res.card ? res.card.id : "" }, by);
+    this._saveChat(chat);
+    this.publish();
+    return { chat: this.chatView(chat), reply: { ...clone(reply), cards: res.type === "card" ? [this.cardView(res.card)] : [] } };
   }
 
   /* ================================================================================================ the read tools */
@@ -2219,4 +2247,4 @@ class ChatTrade {
   }
 }
 
-module.exports = { ChatTrade, ChatTradeError, PANEL };
+module.exports = { ChatTrade, ChatTradeError, PANEL, QUICK_ACTIONS };

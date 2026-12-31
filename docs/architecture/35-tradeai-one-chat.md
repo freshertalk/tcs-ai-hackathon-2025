@@ -88,3 +88,24 @@ Not checked:
 `server/chattrade/eval/*`, `server/ai/tradeai.js`, `server/app.js`, `server/test/chat-central.test.js`,
 `src/admin/tradeai/{TradeAI.jsx,TradeSide.jsx,thread.js,TradeCentral.test.js,tradeai-chat.css}`,
 `src/admin/chattrade/{ChatTrade.jsx,chattrade.css}`.
+
+## 1 Jan 2027: only what is needed on the screen, and exits without a model
+
+The owner: "Keep TradeAI UI clean, minimalistic, only required things on screen, strong backend logic, smoother and reliable".
+
+- **The empty chat** is a greeting, one line, the box, four suggestions and "All prompts" (the Prompt library, where the topic
+  chips and the instant prompts now live). It had over thirty buttons and scrolled on every screen; it now fits one window at
+  1440, 820 and 390 px. A test holds it to ten buttons.
+- **The box** has five controls: `+`, the Trading pill (LIVE or SIMULATED, always in sight), one "how to answer" menu (mode,
+  model, thinking, the microphone's language), the microphone and Send. The order words (Buy, Sell, Stop-loss…), files, voice
+  mode are in `+`.
+- **The top bar**: the session, Nifty 50 and Bank Nifty, the day against its goal. A phone's bar shows the session only when Kite
+  is not connected; its foot has four places (Chat, Prompts, Trade, Chats), and the engines and desk cards are in the Chats drawer.
+- **An answer** starts with one short line ("From the desk's data · 0.2s", or the model's name and time); the steps, models
+  and tokens open from it. When a model was expected and none answered, that line says so.
+- **The prompt list no longer covers the answer.** The box takes the focus back after a question, which opened the list over
+  the reply. In a running chat it now shows only while you type.
+- **Exit all / Cancel all orders** are buttons, in `+` and under a "the model did not answer" message. The rule of doc 28 stands:
+  no code reads the trader's words. A button has no words to read, so it goes straight to the `square_off` / `cancel_orders`
+  checks (`engine.js`, `QUICK_ACTIONS`, `POST …/chattrade/message { action }`), and works with no key, during an outage, and while
+  another sentence is still being read. The same card, the same Confirm.

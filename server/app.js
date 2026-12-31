@@ -167,7 +167,7 @@ const { mountTrading } = require("./trading/routes");
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
 const { TradingLease } = require("./trading/lease");
 const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
-const { ChatTrade, ChatTradeError } = require("./chattrade/engine");
+const { ChatTrade, ChatTradeError, QUICK_ACTIONS } = require("./chattrade/engine");
 const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
 const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
 // the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
@@ -3267,7 +3267,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // turn runs in the Chat Trade chat that conversation is linked to, and is told which stocks the conversation was about.
   app.post(`${CT}/message`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => {
     const b = req.body || {};
-    const text = String(b.text || "");
+    const action = typeof b.action === "string" ? b.action.slice(0, 20) : ""; // a button (chattrade/engine.js QUICK_ACTIONS): no words to read
+    const text = action ? (Object.prototype.hasOwnProperty.call(QUICK_ACTIONS, action) ? QUICK_ACTIONS[action].words : "") : String(b.text || "");
     let side = null;
     if (typeof b.conv === "string" && text.trim()) {
       side = await ai.tradeai.tradeSide(b.conv.slice(0, 40), who(req), { text, temp: b.temp === true });
@@ -3277,7 +3278,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         side.chat = ""; // the linked chat was cleared with the old records: a new one starts
       }
     }
-    const out = await chatTrade.message({ chatId: side ? side.chat : String(b.chatId || ""), text, context: side ? side.context : [] }, req.user.email);
+    const out = await chatTrade.message({ chatId: side ? side.chat : String(b.chatId || ""), text, action, context: side ? side.context : [] }, req.user.email);
     if (!side) return out;
     const trade = await ai.tradeai.tradeLinked(side.conv, who(req), out.chat.id, { preview: (out.reply && out.reply.text) || text });
     return { ...out, conv: side.conv, title: side.title, trade };

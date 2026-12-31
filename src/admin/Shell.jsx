@@ -48,9 +48,9 @@ function TipsHint({ wrap }) {
 /**
  * The frame around every signed-in screen: header, breadcrumb, user chip.
  * `notice` renders ABOVE the header — the dashboard uses it for the
- * "personal setup" strip.
+ * "personal setup" strip. `foot={false}`: a page laid out as an app (TradeAI) ends at its own edge.
  */
-export default function Shell({ crumb, notice, children, narrow, wide, fluid, shubh = false }) {
+export default function Shell({ crumb, notice, children, narrow, wide, fluid, shubh = false, foot = true }) {
   // fluid: use the whole window (the trading desk); wide: a roomier column
   const wrap = fluid ? "adm-wrap adm-wrap--fluid" : wide ? "adm-wrap adm-wrap--wide" : "adm-wrap";
   const { user } = useAuth();
@@ -94,7 +94,7 @@ export default function Shell({ crumb, notice, children, narrow, wide, fluid, sh
       </header>
       <TipsHint wrap={wrap} />
       <main className={`${wrap} adm-main ${narrow ? "adm-main--narrow" : ""} ${fluid ? "adm-main--fluid" : ""}`}>{children}</main>
-      <footer className={`adm-foot ${wrap}`}>
+      {foot && <footer className={`adm-foot ${wrap}`}>
         <span>Private area · not indexed · not for public use</span>
         <button
           type="button"
@@ -105,7 +105,7 @@ export default function Shell({ crumb, notice, children, narrow, wide, fluid, sh
         >
           Hover help: {tips ? "on" : "off"}
         </button>
-      </footer>
+      </footer>}
     </>
   );
 }
