@@ -36,15 +36,45 @@ const useSlip = (pct, text = "") => {
   return slipPct();
 };
 const slipPct = () => (num(measured) ? measured : SLIP_PCT);
+
+/**
+ * Each stock's usual bid-ask spread (31 Dec 2026), from the recorder's own minutes (market/tapestudy.js spreadBook):
+ * { SYM: [the first half hour, the day, the last hour] } in basis points, null where it has not been recorded for three sessions.
+ * A market order crosses half the spread on each leg. For most large stocks that is under the allowance above and changes nothing; a
+ * stock that trades 12 basis points wide gives away 0.06% a side, three times the figure every stock was costed at.
+ */
+let spreads = {};
+const useSpreads = (book) => {
+  spreads = book && typeof book === "object" ? book : {};
+  return Object.keys(spreads).length;
+};
+const spreadBook = () => spreads;
+/** Which part of the day a minute lies in: 0 before 9:45, 2 from 2:30 PM, 1 between (and when no minute is given). */
+const partOf = (min) => (!num(min) ? 1 : min < 585 ? 0 : min >= 870 ? 2 : 1);
+/** The stock's usual spread at that hour, % of the price; null when it has not been recorded. */
+function spreadPct(symbol, min = null) {
+  const s = symbol ? spreads[symbol] : null;
+  if (!s) return null;
+  const bps = num(s[partOf(min)]) ? s[partOf(min)] : s[1];
+  return num(bps) && bps > 0 ? bps / 100 : null;
+}
+/** What a market order gives away on this stock, % a side: half its usual spread, never less than the desk's own figure, at most 0.5%. */
+function slipFor(symbol, min = null) {
+  const sp = spreadPct(symbol, min);
+  return num(sp) ? Math.max(slipPct(), Math.min(sp / 2, 0.5)) : slipPct();
+}
 /** @returns { pct, measured, text } the figure in use and its source in words */
 const slipSource = () => ({ pct: slipPct(), measured: num(measured), text: num(measured) ? from : "assumed" });
 
-/** A round trip's cost, % of the price: charges at this order's size, and slippage on both legs. */
-function roundTripPct({ value = VALUE, slip = slipPct() } = {}) {
+/**
+ * A round trip's cost, % of the price: charges at this order's size, and slippage on both legs.
+ * @param symbol, min  the stock and the minute of the day, where they are known: its own spread is then counted (slipFor)
+ */
+function roundTripPct({ value = VALUE, slip = null, symbol = null, min = null } = {}) {
   const v = num(value) && value >= 1000 ? value : VALUE;
-  return r3((chargesRs(v, v) / v) * 100 + 2 * slip);
+  return r3((chargesRs(v, v) / v) * 100 + 2 * (num(slip) ? slip : slipFor(symbol, min)));
 }
 /** The same in rupees a share. */
 const perShare = (price, opts) => (price * roundTripPct(opts)) / 100;
 
-module.exports = { VALUE, SLIP_PCT, chargesRs, roundTripPct, perShare, useSlip, slipPct, slipSource };
+module.exports = { VALUE, SLIP_PCT, chargesRs, roundTripPct, perShare, useSlip, slipPct, slipSource, useSpreads, spreadBook, partOf, spreadPct, slipFor };

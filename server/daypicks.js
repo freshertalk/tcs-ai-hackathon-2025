@@ -505,7 +505,7 @@ class DayPicks {
     const el = flag ? { ok: false, why: flag.text } : D.eligible(r, { circuit });
     const best = D.bestSide(r, live);
     const levels = D.levelsFor(r);
-    const plan = D.planFor(r, best.side, levels);
+    const plan = D.planFor(r, best.side, levels, symbol);
     // 29 Dec 2026: how often a target that far comes before a stop that near, for a call with no edge (market/race.js)
     const at = this.now();
     const usual = r.stats.atrPct / 100;

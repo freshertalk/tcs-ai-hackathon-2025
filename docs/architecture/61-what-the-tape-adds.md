@@ -1,0 +1,64 @@
+# 61. What the tape adds (31 December 2026)
+
+The recorder reads every stock once a minute. Since 30 December it also keeps the five best bids and offers in short (the spread,
+the lean of the best price and of the best five, the quantity-weighted middle) and the pre-open auction (9:01 to 9:08). Nothing
+read those. Three things now do, each evening, in the pass that already learns the recorded sessions (`server/recorder.js _work`).
+No new clock, no new route.
+
+## 1. The order book's three new readings are learned from
+
+`server/market/tapeflow.js FLOW` had ten readings; it has thirteen.
+
+| Reading | What it is |
+|---|---|
+| `top` | the best bid's quantity against the best offer's, −1 to 1 |
+| `five` | the same over the five best prices on each side |
+| `lean` | the quantity-weighted middle price against the plain middle, in steps of 2 basis points |
+
+The older `imb` counts every order waiting, however far from the price. These three are the orders that can trade next. They are
+0 on a session recorded before 30 December, and they are judged like the rest: scored on sessions the weights had not seen, and
+in the live forecast only while that cuts the miss at 15 minutes (20,000 forecasts scored, a gain of 0.5%).
+
+The record's version went from 2 to 3: sums of ten readings cannot be carried into thirteen, so every recorded session is
+learned again on the first evening.
+
+## 2. Every stock is costed by its own spread
+
+Every cost on the desk was one figure for every stock: the charges and 0.02% of slippage on each leg.
+
+`server/market/tapestudy.js` keeps, for each stock, the median spread of each session in three parts of the day (before 9:45,
+9:45 to 2:30, from 2:30), faded so that a session a month old counts for 40%. After three sessions the figure goes to
+`server/market/costs.js useSpreads`, and from there:
+
+- `slipFor(symbol, minute)` is half the stock's usual spread at that hour, never less than the desk's own figure (0.02%, or the
+  slippage measured on real orders), never more than 0.5%.
+- `roundTripPct({ symbol, min })` and `perShare` count it. Without a symbol, or for a stock not yet measured, nothing changes.
+- The plan engine (`planner.js planOf`, `minRisk`) takes a `symbol`. The live scanner and Stocks of the Day pass it, so a wide
+  stock needs a further stop and pays less after costs, and a scanner call is charged its own stock's cost at the hour it was
+  made (`scan.js netOf`).
+- The evening's own processes get the same figures (`apart.js`, `DESK_SPREADS`), as they get the measured slippage.
+
+For most large stocks half the spread is under the allowance, so their cost is as it was. A stock that trades 12 basis points
+wide gives away 0.06% a side: three times what it was costed at.
+
+Not done: the Desk's live call, the bench's replay of Stocks of the Day and the set-up lab still use the one figure (the stock is
+not at hand where they plan). The Desk's trade plan already grades the live spread against the risk (`spreadR`).
+
+## 3. The pre-open auction's lean is measured
+
+For each session with an auction reading: the stocks are put in thirds by the auction book's lean at 9:07 (quantity to buy
+against quantity to sell, before the match at 9:08), and each third is followed from 9:16 for 15 and for 45 minutes, less what
+all of them did. One pair of numbers a session.
+
+Judged by the desk's one rule (`standing.js RULE`): twenty sessions, and the difference three of its own errors clear of
+nothing. Until then the lesson reads "being measured (k of 20 sessions)". After that it says the lean carried on, was undone, or
+told nothing. It is reported (the recorder's lessons, the skills file, the desk's report under `advice.tape`) and **not used in
+any call**: a lean that carries on by less than a round trip costs is still not a trade.
+
+## What to expect
+
+- The spread: two sessions carry it on 31 December, so costs change from the evening of 1 January 2027.
+- The auction: one session so far. A verdict needs about four weeks.
+- The three new readings: they count for nothing until enough sessions carry them.
+
+Tests: `server/test/tapestudy.test.js`, `server/test/recorder.test.js`.

@@ -282,6 +282,7 @@ test("it learns what the order book adds — scored before it is learned, and us
     },
   };
   const wrote = [];
+  const costed = [];
   const rec = new Recorder({
     market: fakeMarket({ connected: false }),
     docs,
@@ -290,6 +291,7 @@ test("it learns what the order book adds — scored before it is learned, and us
     playbook: { setSection: (h, b) => wrote.push([h, b]) },
     now: () => at("2026-11-18", "18:00"),
     log: quiet,
+    costs: { useSpreads: (book) => costed.push(book), spreadBook: () => costed[costed.length - 1] || {} },
   });
   assert.deepEqual(rec.pendingDates(), ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"], "only the sessions the price history covers");
   assert.equal(rec.behind(), 4);
@@ -303,14 +305,22 @@ test("it learns what the order book adds — scored before it is learned, and us
   assert.equal(st.on, true);
   assert.ok(st.drivers.length && st.drivers.some((d) => /waiting to buy|leaned to buyers/.test(d.text)));
   assert.match(st.lessons.join(" "), /IN USE/);
+  // 31 Dec 2026: the same pass keeps each stock's spread and the pre-open auction (market/tapestudy.js). These sessions were recorded
+  // with neither, and say so; the costs are handed the spreads (none yet) when the record is first read and again when it is saved
+  assert.deepEqual([st.study.spread.sessions, st.study.spread.stocks, st.study.preopen.sessions, st.study.preopen.m15.word], [0, 0, 0, "too early"]);
+  assert.match(st.lessons.join(" "), /Spreads: 0 of 3 recorded sessions carry the bid-ask spread.*Pre-open auction: the pre-open auction's lean is being measured \(0 of 20 sessions\)/);
+  assert.deepEqual(costed, [{}, {}]);
+  assert.deepEqual(Object.keys(rec.study()), ["at", "learned", "readings", "inUse", "gain15", "spread", "preopen"]);
+  assert.deepEqual([rec.study().learned, rec.study().readings, rec.study().inUse, rec.study().spread.widest, rec.study().spread.costed], [4, 13, true, undefined, 0]);
   assert.equal(docs.items("tape_learning").length, 1);
   assert.match(wrote[0][0], /order book and open interest/);
   assert.equal(rec.behind(), 0);
 
   // live: the same lean now moves the forecast a little, the same way; nothing changes for a stock it did not read
   const m = rec.model();
-  const up = T.tiltsOf(m.W, Float64Array.from([0.6, 0, 0.6, 0.6, 0, 0, 0, 0, 0, 0]));
-  const down = T.tiltsOf(m.W, Float64Array.from([-0.6, 0, -0.6, -0.6, 0, 0, 0, 0, 0, 0]));
+  const vec = (a) => Float64Array.from({ length: T.FLOW.length }, (_, i) => a[i] || 0); // the readings not named are 0
+  const up = T.tiltsOf(m.W, vec([0.6, 0, 0.6, 0.6]));
+  const down = T.tiltsOf(m.W, vec([-0.6, 0, -0.6, -0.6]));
   assert.ok(up[2] > 0.05 && down[2] < -0.05 && up[2] <= 0.5, "a correction, held small");
 
   // the next sessions arrive, and this time the book says nothing about the outcome: the evidence fades and it goes out of use
@@ -439,6 +449,11 @@ test("the five best levels: spread, both imbalances and the weighted middle, kep
   const old = T.unpackDay({ date: "2026-12-29", version: 1, symbols: ["AAA"], fut: {}, taken: 9, z: zlib.gzipSync(Buffer.from(JSON.stringify({ cols: { AAA: plain }, slotsTaken: day.slotsTaken }))).toString("base64") });
   assert.deepEqual(old.cols.AAA, plain);
   assert.deepEqual(T.bookAt(old.cols.AAA, 9), { spreadBps: null, imb1: null, imb5: null, midBps: null });
+  // 31 Dec 2026: the three readings of the best five prices are learned from, beside the ten; a day without them gives 0 for each
+  const three = (d) => ["top", "five", "lean"].map((f) => T.featuresAt(d, "AAA", 9, null)[T.FLOW.indexOf(f)]);
+  assert.equal(T.FLOW.length, 13);
+  assert.deepEqual(three(back), [0.5, 0.33, 2.85], "the quantity-weighted middle in steps of 2 basis points");
+  assert.deepEqual(three(old), [0, 0, 0]);
   assert.equal(T.readBefore(old, at("2026-12-29", "09:20")), 4);
   assert.deepEqual(T.auctionOf(old, "AAA"), []);
 });

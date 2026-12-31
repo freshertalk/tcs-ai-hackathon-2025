@@ -20,7 +20,7 @@
 //             minute. If those readings explain some of the miss — on sessions the weights had not seen — they earn a
 //             place in the live forecast as a correction. If they do not, they stay out and the screen says so.
 //
-// The ten readings (each kept in a small, clipped range so one wild minute cannot dominate):
+// The thirteen readings (each kept in a small, clipped range so one wild minute cannot dominate):
 //   imb      (buy − sell) ÷ (buy + sell) quantity waiting, now: +1 all buyers, −1 all sellers
 //   dImb     its change over five minutes
 //   imbAvg   its average over fifteen minutes
@@ -31,6 +31,12 @@
 //   build    open interest RISING, signed by the 15-minute price move: + long build-up, − short build-up
 //   cover    open interest FALLING, signed by the price move: + short covering, − long unwinding
 //   basis    the change in the future's premium over the stock in fifteen minutes (in steps of 0.05%)
+// and, since 31 Dec 2026, three from the five best bids and offers (0 on a day recorded before 30 Dec, which has no such columns):
+//   top      the best bid's quantity against the best offer's, −1 to 1
+//   five     the same over the five best prices on each side
+//   lean     the middle price weighted by the quantity on both sides, against the plain middle (in steps of 2 basis points)
+// They were recorded from 30 Dec and read by nothing. The whole book (`imb`) counts every order however far from the price; these
+// three are the orders that can trade next. They are judged by the same test as the rest: out of sample, or not used.
 
 const zlib = require("zlib");
 const { sessionFor } = require("./session");
@@ -39,7 +45,7 @@ const IST = 5.5 * 3600 * 1000;
 const OPEN_MIN = 9 * 60 + 15;
 const SLOTS = 376; // 9:15 … 15:30, one a minute
 const FIELDS = ["p", "v", "a", "b", "s", "fp", "fv", "oi"];
-const FLOW = ["imb", "dImb", "imbAvg", "imbRel", "mktImb", "oi15", "oiDay", "build", "cover", "basis"];
+const FLOW = ["imb", "dImb", "imbAvg", "imbRel", "mktImb", "oi15", "oiDay", "build", "cover", "basis", "top", "five", "lean"];
 const F = FLOW.length;
 const BOOK = { sp: 10, i1: 100, i5: 100, wm: 10 }; // from the order book, kept as whole numbers: bps × 10, share × 100
 const STEP = { p: 100, a: 100, fp: 100, v: 1, fv: 1, oi: 1 }; // stored as the change since the reading before it: a third smaller
@@ -332,7 +338,7 @@ function marketImb(day) {
 }
 
 /**
- * The ten readings for a stock at a minute, or null when its order book was not read then.
+ * The thirteen readings for a stock at a minute, or null when its order book was not read then.
  * Open-interest readings are 0 (they say nothing) for a stock with no future or no reading.
  */
 function featuresAt(day, symbol, slot, mkt = null) {
@@ -378,6 +384,11 @@ function featuresAt(day, symbol, slot, mkt = null) {
     for (let i = 0; i <= slot && first === null; i += 1) if (num(col.oi[i])) first = col.oi[i];
     if (first) z[6] = clip((((oi - first) / first) * 100) / 3, 3);
   }
+  // the five best bids and offers of that minute, where they were recorded
+  const bk = bookAt(col, slot);
+  if (num(bk.imb1)) z[10] = clip(bk.imb1, 1);
+  if (num(bk.imb5)) z[11] = clip(bk.imb5, 1);
+  if (num(bk.midBps)) z[12] = clip(bk.midBps / 2, 3);
   return z;
 }
 

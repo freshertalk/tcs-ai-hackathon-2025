@@ -2279,7 +2279,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // the session in the database, and each evening learns what those readings add to the forecaster. It reads only; it asks no AI model.
   const recorder =
     opts.recorder ||
-    new Recorder({ market, docs: store.docs, universe: () => robot.universe(), horizon, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+    new Recorder({ market, docs: store.docs, universe: () => robot.universe(), horizon, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, costs: require("./market/costs") });
+  if (typeof recorder.model === "function") recorder.model(); // each stock's usual spread, as recorded so far, is in every cost from the start (market/costs.js useSpreads)
   horizon.flow = recorder; // the forecast shows the order book and open interest of the bar's close, and uses them once they are proven
   // The live-price update (server/nowcast.js, 8 Dec 2026): between bar closes the 5- and 15-minute forecast is updated with the price
   // traded now; each evening the recorded sessions are replayed to measure it, and it leads the Desk only once it is proven to miss less.
@@ -3917,9 +3918,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const kept = `${st.stored.sessions} session${st.stored.sessions === 1 ? "" : "s"} stored`;
         return needs(st.state === "recording" ? "on" : "standing-by", st.state === "recording" ? `${st.detail} · ${kept}` : `${st.detail} · ${kept}`);
       }),
-      sys("flow", "Order book and open interest learner", "Each evening: what the forecaster missed is set against the recorded readings, scored on sessions the weights had not seen, and used in the live forecast only while that really reduces the miss", () => {
+      sys("flow", "Order book and open interest learner", "Each evening: what the forecaster missed is set against the recorded readings, scored on sessions the weights had not seen, and used in the live forecast only while that really reduces the miss. The same pass measures each stock's usual bid-ask spread (it goes into that stock's costs after three sessions) and what the pre-open auction's lean has been worth (reported, used in no call)", () => {
         const l = recorder.status().learner;
-        return needs(l.days ? "on" : "learning", l.days ? `${l.days} session${l.days === 1 ? "" : "s"} learned · ${l.on ? "in use" : "not in use yet (needs proof)"}` : "waiting for the first recorded session");
+        const sp = l.study.spread;
+        const tape = `${sp.stocks ? `${sp.stocks} stocks costed by their own spread` : `spreads ${sp.sessions} of ${sp.needed} sessions`} · auction ${l.study.preopen.sessions} of 20 sessions`;
+        return needs(l.days ? "on" : "learning", l.days ? `${l.days} session${l.days === 1 ? "" : "s"} learned · ${l.on ? "in use" : "not in use yet (needs proof)"} · ${tape}` : "waiting for the first recorded session");
       }),
       sys("backup", "Backups", "Once a day after the close, the whole database into one file on the server; the newest few are kept and can be downloaded", () => {
         const v = vault.status();
@@ -4307,7 +4310,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         opening: () => openForecast.board().learning,
         setups: () => (factory ? factory.view() : null),
         setupLean: () => setup.record(),
-        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot }),
+        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot, tape: () => recorder.study() }),
         deepHistory: () => deepHistory.status(),
         longHistory: () => longHistory.status(),
         jobs: () => supervisor.status(),

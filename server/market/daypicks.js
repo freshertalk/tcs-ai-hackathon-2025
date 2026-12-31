@@ -452,8 +452,8 @@ function exitOf(ms) {
   return exitMemo.get(d);
 }
 
-/** Entry, stop, two targets, and what stands in the way. */
-function planFor(r, side, levels = levelsFor(r)) {
+/** Entry, stop, two targets, and what stands in the way. @param symbol the stock, where it is known: its own spread is then in the cost */
+function planFor(r, side, levels = levelsFor(r), symbol = null) {
   const s = side;
   const px = r.price;
   const min = OPEN_MIN + (num(r.slot) ? r.slot + 1 : 3) * 5;
@@ -464,7 +464,7 @@ function planFor(r, side, levels = levelsFor(r)) {
     if (d >= 0.8 * risk && d <= 1.4 * risk) risk = d;
   }
   const entry = r05(px);
-  const p = PLAN.planOf({ side: s > 0 ? "long" : "short", entry, stop: entry - s * risk, atr: r.stats && num(r.stats.atr) && r.stats.atr > 0 ? r.stats.atr : 8 * r.atr, min: Math.max(min, PLAN.NEXT) });
+  const p = PLAN.planOf({ side: s > 0 ? "long" : "short", entry, stop: entry - s * risk, atr: r.stats && num(r.stats.atr) && r.stats.atr > 0 ? r.stats.atr : 8 * r.atr, min: Math.max(min, PLAN.NEXT), symbol });
   const { stop, risk: r1x } = p;
   const [target, target2] = p.targets;
   const wall = (s > 0 ? levels.above : levels.below).find((x) => x.strength >= 2 && (x.price - entry) * s > 0 && (target - x.price) * s > 0);
@@ -586,7 +586,7 @@ function replayStock(symbol, bars, proxy, { from = null, minScore = 30 } = {}) {
         if (!r || !eligible(r).ok) continue;
         const best = bestSide(r);
         if (best.score < minScore) continue;
-        const plan = planFor(r, best.side, { above: [], below: [] });
+        const plan = planFor(r, best.side, { above: [], below: [] }, symbol);
         // 30 Dec 2026: the call is made at this bar's close, so the first price it can be taken at is the next bar's open
         const entry = bars[i + 1].o;
         if (!plan.ok || !((entry - plan.stop) * best.side > 0) || !((plan.target - entry) * best.side > 0)) continue;

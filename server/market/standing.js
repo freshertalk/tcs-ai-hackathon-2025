@@ -31,6 +31,25 @@ function standing(trust) {
 }
 
 /**
+ * Two halves of each session set against each other: what the first made a call, what the second made, the average difference and how
+ * many of its own errors that is from nothing (a session is one observation, however many calls it holds).
+ * @param pairs [{ hi: { n, net }, lo: { n, net } }] one a session; a session without both is left out
+ * @returns { sessions, hi, lo, diff, t } (null figures with no session)
+ */
+function splitOf(pairs) {
+  const d = (pairs || []).filter((p) => p && p.hi && p.lo && p.hi.n > 0 && p.lo.n > 0 && num(p.hi.net) && num(p.lo.net));
+  const n = d.length;
+  if (!n) return { sessions: 0, hi: null, lo: null, diff: null, t: null };
+  const avg = (k) => d.reduce((a, p) => a + p[k].n * p[k].net, 0) / d.reduce((a, p) => a + p[k].n, 0);
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const diffs = d.map((p) => p.hi.net - p.lo.net);
+  const mean = diffs.reduce((a, x) => a + x, 0) / n;
+  const sd = n > 1 ? Math.sqrt(diffs.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)) : 0;
+  const t = sd > 1e-9 ? Math.round((mean / sd) * Math.sqrt(n) * 100) / 100 : null;
+  return { sessions: n, hi: r3(avg("hi")), lo: r3(avg("lo")), diff: r3(mean), t };
+}
+
+/**
  * Does a higher score do better (31 Dec 2026)? Every score on the desk is a sum made by hand: 315 of 320 Stocks of the Day scored 70 or
  * more, and made what the rest made. So a score is asked for its own record, as a call is. Each session gives one pair: what its
  * higher-scored calls made a call after charges, and what the others made. Judged like every claim here: twenty sessions, and the
@@ -40,18 +59,10 @@ function standing(trust) {
  * @returns { sessions, hi, lo, diff, t, word: "sorts" | "backwards" | "not shown" | "too early", text }
  */
 function sortsOf(pairs, unit = "%") {
-  const d = (pairs || []).filter((p) => p && p.hi && p.lo && p.hi.n > 0 && p.lo.n > 0 && num(p.hi.net) && num(p.lo.net));
-  const n = d.length;
-  const few = (k) => ({ sessions: k, hi: null, lo: null, diff: null, t: null, word: "too early", text: `too few sessions to say whether a higher score does better (${k} of ${RULE.minDays})` });
-  if (!n) return few(0);
-  const avg = (k) => d.reduce((a, p) => a + p[k].n * p[k].net, 0) / d.reduce((a, p) => a + p[k].n, 0);
-  const r3 = (x) => Math.round(x * 1000) / 1000;
-  const diffs = d.map((p) => p.hi.net - p.lo.net);
-  const mean = diffs.reduce((a, x) => a + x, 0) / n;
-  const sd = n > 1 ? Math.sqrt(diffs.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)) : 0;
-  const t = sd > 1e-9 ? Math.round((mean / sd) * Math.sqrt(n) * 100) / 100 : null;
-  const out = { sessions: n, hi: r3(avg("hi")), lo: r3(avg("lo")), diff: r3(mean), t };
-  if (n < RULE.minDays) return { ...out, word: "too early", text: few(n).text };
+  const out = splitOf(pairs);
+  const { sessions: n, t } = out;
+  const few = (k) => ({ ...out, word: "too early", text: `too few sessions to say whether a higher score does better (${k} of ${RULE.minDays})` });
+  if (n < RULE.minDays) return few(n);
   const f = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}${unit}`;
   const said = `${f(out.hi)} a call against ${f(out.lo)} for the rest (${n} sessions)`;
   if (num(t) && t >= RULE.minT) return { ...out, word: "sorts", text: `higher scores have done better: ${said}` };
@@ -75,4 +86,4 @@ function withStanding(day, trust) {
   return { ...day, stand, headline: `${side} side, watch only`, detail: `${day.detail} Watch it, do not enter on this alone: ${stand.text}.` };
 }
 
-module.exports = { standing, standOf, recordText, sortsOf, callWord, withStanding, RULE };
+module.exports = { standing, standOf, recordText, sortsOf, splitOf, callWord, withStanding, RULE };

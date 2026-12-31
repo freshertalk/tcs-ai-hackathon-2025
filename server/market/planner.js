@@ -51,8 +51,8 @@ function reachFor({ entry, atr, min = NEXT, left = null }) {
  * The nearest a stop may be, ₹.
  * @param value the order's size in ₹, for its charges
  */
-function minRisk({ entry, atr, value = COSTS.VALUE }) {
-  return Math.max(MIN_STOP * (atr > 0 ? atr : 0), COSTS.perShare(entry, { value }) / COST_SHARE, 2 * bandTick(entry));
+function minRisk({ entry, atr, value = COSTS.VALUE, symbol = null, min = null }) {
+  return Math.max(MIN_STOP * (atr > 0 ? atr : 0), COSTS.perShare(entry, { value, symbol, min }) / COST_SHARE, 2 * bandTick(entry));
 }
 
 /** Whether a target `goes` ₹ away pays for a risk of `risk` ₹. */
@@ -64,20 +64,21 @@ const enough = (goes, risk, cost) => goes / risk >= MIN_RR - 0.005 && (goes - co
  * @param stop where the idea is wrong, or null (then the least distance is used) @param atr the stock's daily range, ₹
  * @param min the minute of the day (9:30 for a session to come) @param reach wall.js reachOf when it is known, else worked out from atr
  * @param left minutes the trade is given, when it is not held to the close @param natural a target of the idea's own (VWAP, yesterday's close)
+ * @param symbol the stock, where the caller knows it: the cost then counts its own spread at that hour (market/costs.js slipFor)
  * @returns { ok, why: null | "late" | "wide" | "quiet", side, entry, stop, risk, riskPct, targets: [₹, ₹], rr, rrNet (after costs), costPct, costR, widened }
  */
-function planOf({ side, entry, stop = null, atr, min = NEXT, reach = null, left = null, natural = null, value = COSTS.VALUE } = {}) {
+function planOf({ side, entry, stop = null, atr, min = NEXT, reach = null, left = null, natural = null, value = COSTS.VALUE, symbol = null } = {}) {
   const s = side === "long" ? 1 : side === "short" ? -1 : 0;
   if (!s || !(entry > 0) || !(atr > 0)) return null;
   const usual = num(reach) && reach > 0 ? reach : reachFor({ entry, atr, min, left });
   if (!(usual > 0)) return null;
-  const least = minRisk({ entry, atr, value });
+  const least = minRisk({ entry, atr, value, symbol, min });
   const own = num(stop) ? (entry - stop) * s : 0;
   const risk0 = Math.max(own, least);
   const stopAt = onBand(entry - s * risk0);
   const risk = Math.abs(entry - stopAt) || risk0;
   const far = TARGETS.map((x) => usual * x * entry);
-  const costPct = COSTS.roundTripPct({ value });
+  const costPct = COSTS.roundTripPct({ value, symbol, min });
   const cost = (costPct / 100) * entry;
   // the idea's own target, when it lies between the least reward and the second target
   const nat = num(natural) ? (natural - entry) * s : null;

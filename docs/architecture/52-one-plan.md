@@ -22,6 +22,7 @@ morning's Ten and the trade card all ask it. The first target leads; the exchang
 
 Zerodha's published intraday equity charges at the size of the order (the journal's own rates) and 0.02% of slippage on each market order: 0.123% at ₹1 lakh, less on a larger
 order. It was 0.08%, 0.1%, 0.11% or the exact charges, depending on the screen. `useSlip()` takes the desk's own measured slippage once there are enough real fills.
+Since 31 December 2026 a stock whose own spread is wider than that pays half its spread on each leg (`useSpreads`, `slipFor`; docs 61).
 
 ## What was measured
 

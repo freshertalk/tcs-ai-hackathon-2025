@@ -24,6 +24,7 @@
 // It reads the market only: it cannot place an order, and it never asks an AI model.
 
 const T = require("./market/tapeflow");
+const STUDY = require("./market/tapestudy"); // 31 Dec 2026: each stock's spread, and what the pre-open auction's lean has been worth
 
 const IST = 5.5 * 3600 * 1000;
 const COLD = "market_tape";
@@ -39,7 +40,9 @@ const CHUNK = 480;
 const SAVE_MS = 5 * 60000;
 const KEEP_SESSIONS = 500; // about two years
 const TRIES = 3; // a minute whose reading failed is asked for again, ten seconds apart
-const LEARNED = 2; // 30 Dec 2026: the evidence before it was gathered with readings taken seconds AFTER the bar they were set against
+// 2 (30 Dec 2026): the evidence before it was gathered with readings taken seconds AFTER the bar they were set against.
+// 3 (31 Dec 2026): thirteen readings, the three new ones from the five best bids and offers; the sums of ten cannot be carried over.
+const LEARNED = 3;
 const MIN_TAKEN = 60; // a session with fewer minutes than this read is not learned from
 const MIN_EVIDENCE = 20000; // forecasts scored out of sample before the readings may be used
 const MIN_GAIN = 0.002;
@@ -72,6 +75,9 @@ const WORDS = {
   build: ["long build-up (price and open interest rising)", "short build-up (price falling, open interest rising)"],
   cover: ["short covering (price rising, open interest falling)", "long unwinding (price and open interest falling)"],
   basis: ["the future's premium widening", "the future's premium narrowing"],
+  top: ["more quantity at the best bid than at the best offer", "more quantity at the best offer than at the best bid"],
+  five: ["the five best bids outweighing the five best offers", "the five best offers outweighing the five best bids"],
+  lean: ["the quantity-weighted middle price above the plain middle", "the quantity-weighted middle price below the plain middle"],
 };
 
 class Recorder {
@@ -82,8 +88,10 @@ class Recorder {
    * @param horizon      the 15-minute forecaster: replay(dates, each), storedTo() — optional (without it nothing is learned)
    * @param playbook     the trading-skills file (setSection), optional
    * @param isTradingDay (YYYY-MM-DD) => boolean; weekdays when not given
+   * @param costs        market/costs.js in the server itself: it is given each stock's usual spread as the study measures it
    */
-  constructor({ market, docs, universe, horizon = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
+  constructor({ market, docs, universe, horizon = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console, costs = null }) {
+    this.costs = costs;
     this.market = market;
     this.docs = docs;
     this.universe = universe;
@@ -149,6 +157,7 @@ class Recorder {
         history: [],
         at: null,
       };
+      this._costed();
     }
     return this._model;
   }
@@ -157,6 +166,12 @@ class Recorder {
     this._rev += 1;
     this._model = m;
     this.docs.write(MODEL, m);
+    this._costed();
+  }
+
+  /** Each stock's usual spread, as measured so far, to every cost on the desk. */
+  _costed() {
+    if (this.costs && typeof this.costs.useSpreads === "function") this.costs.useSpreads(STUDY.spreadBook(this._model && this._model.study));
   }
 
   fingerprint() {
@@ -593,6 +608,7 @@ class Recorder {
       job.phase = `learning ${date}`;
       const idx = this._index().days[date];
       const day = idx && idx.taken >= MIN_TAKEN ? await this.dayOf(date) : null;
+      if (day) m.study = STUDY.addDay(m.study || STUDY.empty(), day); // the session's spreads and its auction, whatever the forecaster has of it
       let rowsDay = 0;
       const se0 = HORIZONS.map(() => 0);
       const se1 = HORIZONS.map(() => 0);
@@ -691,6 +707,7 @@ class Recorder {
       );
     const d = this._drivers(m);
     if (d.length) out.push(`Strongest readings so far${m.on ? "" : " (provisional: they count for nothing until the test above is passed)"}: ${d.map((x) => x.text).join("; ")}.`);
+    out.push(...STUDY.lessons(m.study));
     return out;
   }
 
@@ -726,6 +743,14 @@ class Recorder {
     } catch (err) {
       this.log.error(`[recorder] could not write the skills file: ${err.message}`);
     }
+  }
+
+  /** For the desk's own report: the study in figures, with no stock named. */
+  study() {
+    const m = this.model();
+    const r = STUDY.report(m.study);
+    const { widest, ...spread } = r.spread;
+    return { at: m.at || null, learned: m.days || 0, readings: T.FLOW.length, inUse: Boolean(m.on && m.W), gain15: this._gain(m)[K3], spread: { ...spread, costed: this.costs ? Object.keys(this.costs.spreadBook()).length : 0 }, preopen: r.preopen };
   }
 
   /* --------------------------------------------------------------------------- for the screen */
@@ -801,6 +826,7 @@ class Recorder {
         skipped: (m.skipped || []).slice(-5),
         drivers: this._drivers(m),
         lessons: this._lessons(m),
+        study: STUDY.report(m.study),
         history: (m.history || []).slice(-12).reverse(),
         changed: m.changed || null,
         at: m.at || null,

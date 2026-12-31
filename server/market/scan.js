@@ -438,7 +438,7 @@ function plan(f, side) {
   const cands = long ? [f.swingLow, f.supertrend === 1 ? f.supertrendLine : null, num(f.vwap) ? f.vwap - 0.15 * atr : null] : [f.swingHigh, f.supertrend === -1 ? f.supertrendLine : null, num(f.vwap) ? f.vwap + 0.15 * atr : null];
   // the nearest structure that leaves at least 0.4 ATR of room
   const ok = cands.filter(num).filter((x) => (long ? entry - x >= 0.4 * atr : x - entry >= 0.4 * atr));
-  const p = PLAN.planOf({ side, entry, stop: ok.length ? (long ? Math.max(...ok) : Math.min(...ok)) : null, atr: num(f.dayAtr) && f.dayAtr > 0 ? f.dayAtr : 7 * atr, min: Math.max(num(f.at) ? istMin(f.at) : PLAN.NEXT, PLAN.NEXT) });
+  const p = PLAN.planOf({ side, entry, stop: ok.length ? (long ? Math.max(...ok) : Math.min(...ok)) : null, atr: num(f.dayAtr) && f.dayAtr > 0 ? f.dayAtr : 7 * atr, min: Math.max(num(f.at) ? istMin(f.at) : PLAN.NEXT, PLAN.NEXT), symbol: f.symbol || null });
   if (!p) return null;
   const { stop, risk } = p;
   const [t1, t2] = p.targets;
@@ -710,7 +710,9 @@ function shownLean(next, past) {
  * What one followed call made, in % of its price after charges (31 Dec 2026). A target fills at its own price, never better; a stop or
  * the square-off at the price that was seen. null while it runs.
  */
-function netOf(c, cost = COSTS.roundTripPct()) {
+function netOf(c, cost = null) {
+  // with no figure handed in, the cost is this stock's own at the hour of the call (market/costs.js slipFor)
+  if (!num(cost)) cost = COSTS.roundTripPct(c && c.symbol ? { symbol: c.symbol, min: num(c.at) ? istMin(c.at) : null } : {});
   if (!c || !c.outcome || !num(c.moveR) || !(c.entry > 0) || !num(c.stop)) return null;
   const risk = Math.abs(c.entry - c.stop) || 1;
   const r = c.outcome === "target" && num(c.t1) ? Math.min(c.moveR, Math.abs(c.t1 - c.entry) / risk) : c.moveR;
