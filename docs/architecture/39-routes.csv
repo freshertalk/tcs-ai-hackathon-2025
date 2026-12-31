@@ -441,7 +441,7 @@ method,path,guards,inline,file
 "POST","/api/admin/setups/run","requireSuper+limiter","","app.js:2372"
 "POST","/api/admin/usage/open","requireAdmin+limiter","","app.js:2394"
 "GET","/api/admin/usage","requireSuper+limiter","","app.js:2398"
-"GET","/api/admin/bench","requireAdmin+limiter","","app.js:2402"
+"GET","/api/admin/bench","requireAdmin+limiter","?part=trust: each engine's result after charges (market/trustboard.js)","app.js:2402"
 "POST","/api/admin/bench/run","requireSuper+limiter","","app.js:2403"
 "GET","/api/admin/market/callcard/:symbol","requireAdmin+limiter","","app.js:2414"
 "GET","/api/admin/learning","requireAdmin+limiter","","app.js:2499"

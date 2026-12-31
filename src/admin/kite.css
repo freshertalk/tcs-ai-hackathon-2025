@@ -74,17 +74,6 @@
 .adm :where(.an-card, .adm-card, .ta-card, .eng-card, .ais-card, .soc-card, .sr-card, .apx-card, .av-card, .cx-card, .hm-card, .hm-set, .hm-sys__tile, .jp2-tile, .ip-tile, .hm-me, .hm-about, .hm-kundali) {
   border-radius: 4px;
 }
-.adm .adm-btn,
-.adm .adm-user .adm-btn--ghost,
-.adm .hm .hm-btn {
-  border-radius: 3px;
-}
-.adm .sv__ranges button,
-.adm .pc__toggles button,
-.adm .jp-chips > button,
-.adm .jp-chips > select {
-  border-radius: 3px;
-}
 .adm :where(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
   border-radius: 3px;
 }

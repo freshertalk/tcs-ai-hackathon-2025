@@ -155,7 +155,7 @@ test("30 Dec 2026 · the page is in parts: it opens on Today, and a part is read
   const hm = document.querySelector(".hm.hm--kite");
   // the greeting, Zerodha and the tabs are the top of the page; nothing is drawn above them
   expect(hm.firstElementChild.classList.contains("hm-top")).toBe(true);
-  expect([...hm.querySelectorAll('[data-part="today"] .fs > [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(["cockpit", "open-positions", "indices", "in-play"]);
+  expect([...hm.querySelectorAll('[data-part="today"] .fs > [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(["cockpit", "open-positions", "indices", "in-play", "trust"]);
   expect(hm.querySelector('[data-part="market"]').childElementCount).toBe(0);
   await go("Account");
   expect([...hm.querySelectorAll('[data-part="account"] [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(expect.arrayContaining(["account", "days", "day-by-day"]));

@@ -13,9 +13,9 @@ import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
+import Trust from "../../Trust";
 
 const px = (x) => (typeof x === "number" ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
-const PROOF = { proven: { word: "Proven", cls: "is-up" }, losing: { word: "Loses", cls: "is-down" }, "not proven": { word: "Not proven yet", cls: "" } };
 const FACT = { entry: "entry", stop: "stop", stopLoss: "stop", stop_loss: "stop", target: "target", target1: "target 1", target2: "target 2", exit_price: "exit", exitPrice: "exit", support: "support", resistance: "resistance", invalidation: "invalid below/above" };
 
 function Finding({ f, showSymbol }) {
@@ -141,7 +141,7 @@ function Learned({ symbol, isOwner }) {
                     {r.money && r.money.n ? (
                       <span data-tip={`${r.money.n} trades over ${r.money.sessions} sessions, all stocks`}>
                         {r.money.net > 0 ? "+" : r.money.net < 0 ? "−" : ""}
-                        {Math.abs(r.money.net).toFixed(2)}% <small className={PROOF[r.money.proof].cls}>{PROOF[r.money.proof].word}</small>
+                        {Math.abs(r.money.net).toFixed(2)}% <Trust proof={r.money.proof} />
                       </span>
                     ) : (
                       "—"

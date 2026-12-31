@@ -7,6 +7,7 @@ import { usePartGate } from "../../ux/partGate";
 import { Alert, Loading } from "../../ui";
 import { inr, isNum } from "./format";
 import useRead from "../../useRead";
+import Trust from "../../Trust";
 
 const URL = "/api/admin/market/core?days=30";
 const IST = { timeZone: "Asia/Kolkata" };
@@ -41,8 +42,6 @@ export function daySentence(today = []) {
   return `${parts.join(" · ")}.`;
 }
 
-const STANDING = { proven: "Proven", losing: "Losing: off the list", "not proven": "Not proven yet" };
-
 function Table({ title, sub, rows, first }) {
   if (!rows || !rows.length) return null;
   return (
@@ -64,7 +63,7 @@ function Table({ title, sub, rows, first }) {
             <tr key={r.id}>
               <th scope="row">
                 {r.label}
-                <small className={`pr-stand is-${r.proof === "proven" ? "up" : r.proof === "losing" ? "down" : "flat"}`}>{STANDING[r.proof] || r.proof}</small>
+                <Trust proof={r.proof} />
               </th>
               <td>{r.n}</td>
               <td>{isNum(r.hitPct) ? `${Math.round(r.hitPct)}%` : "—"}</td>
@@ -118,7 +117,7 @@ export function OwnTrades({ own }) {
                 <tr key={r.id}>
                   <th scope="row">
                     {r.label}
-                    <small className={`pr-stand is-${r.proof === "proven" ? "up" : r.proof === "losing" ? "down" : "flat"}`}>{r.proof === "losing" ? "Losing" : STANDING[r.proof]}</small>
+                    <Trust proof={r.proof} />
                   </th>
                   <td data-tip={`Over ${r.sessions} session${r.sessions === 1 ? "" : "s"}`}>{r.n}</td>
                   <td>{r.wonPct}%</td>
@@ -251,7 +250,7 @@ export default function PlanRecord({ onOpen = null }) {
           {(d.core || []).map((c) => (
             <li key={c.id}>
               <b>{c.name}</b>
-              <small className={`pr-stand is-${c.proof === "proven" ? "up" : "flat"}`}>{STANDING[c.proof] || c.proof}</small>
+              <Trust proof={c.proof} />
               <span>{c.what}</span>
               <span className="pr-why">{c.why}</span>
             </li>

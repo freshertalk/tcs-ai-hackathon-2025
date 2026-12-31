@@ -14,9 +14,6 @@
 }
 
 /* more room between the blocks */
-.adm .hm.hm--kite .hm-main > .fs {
-  gap: 28px;
-}
 
 /* ------------------------------------------------------------------ the index lines and the tide */
 .adm .hm.hm--kite .fs-spark {
@@ -747,5 +744,72 @@
 @media (max-width: 559.98px) {
   .adm .hm.hm--kite .fs-ten {
     padding: 14px 12px;
+  }
+}
+
+/* ------------------------------------------- today's shortlist, and how far to rely on each part of the desk (31 Dec 2026) */
+.adm .hm.hm--kite :is(.fs-short, .fs-trust) > p {
+  margin: 0;
+  max-width: 90ch;
+}
+:is(.fs-short, .fs-trust) table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-small);
+  font-variant-numeric: tabular-nums;
+}
+:is(.fs-short, .fs-trust) :is(th, td) {
+  padding: 6px 12px 6px 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+  vertical-align: baseline;
+}
+:is(.fs-short, .fs-trust) thead th {
+  border-top: 0;
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+:is(.fs-short, .fs-trust) tbody th {
+  color: var(--ink);
+  font-weight: 600;
+}
+:is(.fs-short, .fs-trust) td em {
+  font-style: normal;
+}
+:is(.fs-short, .fs-trust) small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  font-weight: 400;
+}
+.fs-trust small {
+  display: inline;
+  margin-left: 6px;
+}
+@media (max-width: 760px) {
+  :is(.fs-short, .fs-trust) thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  :is(.fs-short, .fs-trust) tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    align-items: baseline;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  :is(.fs-short, .fs-trust) tbody :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+  :is(.fs-short, .fs-trust) td:nth-child(even) {
+    text-align: right;
+  }
+  .fs-short th a {
+    display: inline-block;
+    padding: 11px 0;
+    margin: -8px 0;
   }
 }

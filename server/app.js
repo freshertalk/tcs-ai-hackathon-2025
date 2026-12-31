@@ -2498,7 +2498,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const days = Math.max(1, Math.min(90, Number(req.query.days) || 14));
     res.json(usage.summary({ days }));
   });
-  app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async () => ({ bench: bench.view() })));
+  // ?part=trust (31 Dec 2026): only what each engine has been worth, by the one rule of the record (market/trustboard.js), for the home page
+  const { trustBoard } = require("./market/trustboard");
+  const trustNow = () => trustBoard({ call: () => (market.callTrust && market.callTrust()) || CALL_RECORD, bench: () => bench.view(), daypicks: () => daypicks.record(), ten: () => morningTen.measured(), autopilot: () => autopilot.record() });
+  app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async (req) => (req.query.part === "trust" ? { trust: trustNow() } : { bench: bench.view() })));
   app.post("/api/admin/bench/run", requireSuper, limiter(4, 60 * 60 * 1000), benchWrap(async () => {
     bench.run({ trigger: "asked" }).catch(() => {});
     return { bench: bench.view() };

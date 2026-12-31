@@ -1,12 +1,13 @@
 // The way around the terminal on a phone or a tablet: the workspaces sit along the bottom
 // edge, under the thumb, instead of in a row of tabs at the top. A phone shows the first
-// four and keeps the rest under "More"; a tablet has room for all of them. "More" also holds
+// four and keeps the rest under "More"; a tablet has room for the six entries (groups.js). "More" also holds
 // what the slim top bar had to drop: the market clock, the Zerodha connection, the theme.
 
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { adminPath } from "../../paths";
 import { useTrade } from "../trade/TradeContext";
+import { entriesOf } from "./groups";
 import { kiteLight, useClock, useKite } from "./TopBar";
 import { useMedia } from "./useMedia";
 
@@ -72,7 +73,7 @@ const Icon = ({ id }) => (
   </svg>
 );
 
-function MoreSheet({ rest, view, onView, theme, onTheme, onAlerts, onClose }) {
+function MoreSheet({ title = "More", rest, view, onView, theme, onTheme, onAlerts, onClose }) {
   const clock = useClock();
   const kite = useKite();
   const trade = useTrade();
@@ -87,18 +88,22 @@ function MoreSheet({ rest, view, onView, theme, onTheme, onAlerts, onClose }) {
     onClose();
   };
   return (
-    <div className="tm-sheet" role="dialog" aria-modal="true" aria-label="More" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="tm-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="tm-sheet__box">
         <i className="tm-sheet__grip" aria-hidden="true" />
         {rest.length > 0 && (
           <div className="tm-sheet__views">
-            {rest.map((v, i) => (
-              <React.Fragment key={v.id}>
-              {v.group && (i === 0 || v.group !== rest[i - 1].group) && <h4>{v.group}</h4>}
-              <button type="button" aria-current={view === v.id ? "page" : undefined} onClick={() => go(v.id)}>
-                <Icon id={v.id} />
-                <b>{v.label}</b>
-              </button>
+            {[...new Set(rest.map((v) => v.group || ""))].map((g) => (
+              <React.Fragment key={g}>
+                {g && <h4>{g}</h4>}
+                {rest
+                  .filter((v) => (v.group || "") === g)
+                  .map((v) => (
+                    <button key={v.id} type="button" aria-current={view === v.id ? "page" : undefined} onClick={() => go(v.id)}>
+                      <Icon id={v.id} />
+                      <b>{v.label}</b>
+                    </button>
+                  ))}
               </React.Fragment>
             ))}
           </div>
@@ -158,25 +163,34 @@ function MoreSheet({ rest, view, onView, theme, onTheme, onAlerts, onClose }) {
 }
 
 export default function BottomNav({ views, view, onView, theme, onTheme, onAlerts }) {
-  const [more, setMore] = useState(false);
-  const roomy = useMedia("(min-width: 700px)"); // a tablet: every workspace fits in the bar
-  const shown = roomy ? views : views.slice(0, 4);
+  const [more, setMore] = useState(""); // "": closed; "more", or the id of a group
+  const roomy = useMedia("(min-width: 700px)"); // a tablet: the six entries fit in the bar, a group opens its own pages (31 Dec 2026)
+  const entries = entriesOf(views);
+  const shown = roomy ? entries : views.slice(0, 4).map((v) => ({ id: v.id, label: v.label, view: v }));
   const rest = roomy ? [] : views.slice(4);
+  const group = entries.find((e) => e.id === more);
   return (
     <>
       <nav className="tm-bnav" aria-label="Workspaces">
-        {shown.map((v) => (
-          <button key={v.id} type="button" aria-current={view === v.id ? "page" : undefined} onClick={() => onView(v.id)}>
-            <Icon id={v.id} />
-            <span>{v.label}</span>
-          </button>
-        ))}
-        <button type="button" className={rest.some((v) => v.id === view) ? "is-on" : ""} aria-expanded={more} aria-haspopup="dialog" onClick={() => setMore(true)}>
+        {shown.map((e) =>
+          e.view ? (
+            <button key={e.id} type="button" aria-current={view === e.id ? "page" : undefined} onClick={() => onView(e.id)}>
+              <Icon id={e.id} />
+              <span>{e.label}</span>
+            </button>
+          ) : (
+            <button key={e.id} type="button" className={e.views.some((v) => v.id === view) ? "is-on" : ""} aria-expanded={more === e.id} aria-haspopup="dialog" onClick={() => setMore(e.id)}>
+              <Icon id={e.views[0].id} />
+              <span>{e.label}</span>
+            </button>
+          )
+        )}
+        <button type="button" className={rest.some((v) => v.id === view) ? "is-on" : ""} aria-expanded={more === "more"} aria-haspopup="dialog" onClick={() => setMore("more")}>
           <Icon id="more" />
           <span>More</span>
         </button>
       </nav>
-      {more && <MoreSheet rest={rest} view={view} onView={onView} theme={theme} onTheme={onTheme} onAlerts={onAlerts} onClose={() => setMore(false)} />}
+      {more && <MoreSheet title={group ? group.label : "More"} rest={group ? group.views : rest} view={view} onView={onView} theme={theme} onTheme={onTheme} onAlerts={onAlerts} onClose={() => setMore("")} />}
     </>
   );
 }

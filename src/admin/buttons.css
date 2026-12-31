@@ -22,7 +22,6 @@
   max-width: 100%;
   padding: 6px 20px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -37,7 +36,6 @@
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-1) var(--mo-ease);
 }
 .adm .adm-btn > svg {
   flex: none;
@@ -51,7 +49,6 @@
 }
 .adm .adm-btn:active:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  transform: translateY(1px);
 }
 .adm .adm-btn:focus-visible {
   outline: 2px solid var(--accent);
@@ -224,7 +221,6 @@
   min-height: 34px;
   padding: 4px 14px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
   background: var(--surface);
   color: var(--ink-2);
   font: inherit;
@@ -259,7 +255,6 @@
   min-height: 34px;
   padding: 4px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
   background-color: var(--surface);
   color: var(--ink-2);
   font: inherit;

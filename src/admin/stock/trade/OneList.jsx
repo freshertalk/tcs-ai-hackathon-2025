@@ -2,11 +2,12 @@
 // server (server/onelist.js) gives every stock one status; each page shows it on the stock, and above its list what the lists
 // say together with each list's own record. How strongly a stock is worded is decided by that record.
 import React from "react";
+import Trust from "../../Trust";
 
 /** One line on a stock of any of the lists. */
 export function AgreeLine({ agree, className = "t10-dim" }) {
   if (!agree || agree.status === "flat") return null;
-  return <p className={className}>{agree.status === "disagree" ? <b>{agree.text}</b> : agree.text}</p>;
+  return <p className={className}>{agree.side && <Trust proof={agree.proof} tip={agree.text} />} {agree.status === "disagree" ? <b>{agree.text}</b> : agree.text}</p>;
 }
 
 export const disagrees = (x) => Boolean(x && x.agree && x.agree.status === "disagree");
@@ -32,7 +33,7 @@ export default function OneList({ one, onOpen }) {
               <th scope="row">
                 {l.name} ({l.n})
               </th>
-              <td>{l.text}</td>
+              <td><Trust proof={l.proof} /> {l.text}</td>
             </tr>
           ))}
         </tbody>
@@ -55,7 +56,7 @@ export default function OneList({ one, onOpen }) {
                     {x.symbol}
                   </button>
                 </td>
-                <td>{x.text}</td>
+                <td><Trust proof={x.proof} /> {x.text}</td>
               </tr>
             ))}
           </tbody>

@@ -110,5 +110,5 @@ test("30 Dec 2026: the three lists told as one: a stock they disagree on has no 
   expect(beta.className).toMatch(/is-watch/);
   expect(within(beta).getByText(split.text)).toBeTruthy();
   expect(within(screen.getByRole("article", { name: "ALPHA long" })).getByText(agree.text)).toBeTruthy();
-  expect(screen.getByText(/has lost money$/).closest("tr").textContent).toMatch(/^Stocks of the Day \(2\)43%/);
+  expect(screen.getByText(/has lost money$/).closest("tr").textContent).toMatch(/^Stocks of the Day \(2\) 43%/);
 });

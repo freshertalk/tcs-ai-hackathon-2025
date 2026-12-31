@@ -2,6 +2,7 @@
 // desk's measured record, each opening on the Desk. Before the open, the candidates to watch. Reads only.
 
 import React from "react";
+import Trust from "../Trust";
 import { num, percent, price, tone } from "./homeData";
 import { istTime } from "./MarketPanels";
 
@@ -20,6 +21,7 @@ function Pick({ p, live, deskOf }) {
           {p.side === "long" ? "Long" : "Short"}
           {p.watch ? " · watch" : ""}
         </span>
+        {p.agree && <Trust proof={p.agree.proof} tip={p.agree.text} />}
         <a href={deskOf(p.symbol)} target="_blank" rel="noopener noreferrer">
           {p.symbol}
         </a>

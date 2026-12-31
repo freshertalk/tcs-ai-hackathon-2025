@@ -266,12 +266,7 @@
   max-width: 1440px;
   margin: 0 auto;
 }
-.tm .an-card {
-  padding: 12px 14px;
-  border-radius: 10px;
-}
 .tm .an-card__head h3 {
-  font-size: var(--t-lead);
   font-weight: 600;
 }
 
@@ -283,10 +278,6 @@
 }
 .tm .an__desk .wl__search input {
   min-height: 38px;
-}
-.tm .an__grid {
-  gap: 10px;
-  margin-top: 8px;
 }
 @media (min-width: 1001px) {
   .tm .an__grid > div:first-child {
@@ -304,11 +295,7 @@
     max-height: calc(100vh - var(--tm-top) - var(--tm-dock) - 18px);
   }
 }
-.tm .sv--desk {
-  gap: 10px;
-}
 .tm .an__disc {
-  margin-top: 14px;
   font-size: var(--t-small);
 }
 .tm .an__main > .an-card:first-child,
@@ -500,21 +487,15 @@
    Enterprise polish: one density, one card, one table, everywhere in the terminal
    ========================================================================== */
 .tm .an-card {
-  margin-top: 8px;
   border: 1px solid var(--line);
   box-shadow: none;
 }
-.tm .an-card__head {
-  gap: 8px 14px;
-}
 .tm .an-card__head p {
-  font-size: var(--t-mid);
   color: var(--ink-3);
   max-width: 96ch;
 }
 .tm .an-table th,
 .tm .an-table td {
-  padding: 6px 8px;
   vertical-align: middle;
 }
 .tm .an-table thead th {

@@ -9,6 +9,7 @@ import { Alert } from "../../ui";
 import { inr, when } from "../analyzer/format";
 import { ProposalList, stateOf } from "./Proposals";
 import { useAutopilotBoard } from "./useAutopilot";
+import Trust from "../../Trust";
 import "./autopilot.css";
 
 const KINDS = { results: "Company results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Policy / data release", other: "Other" };
@@ -174,7 +175,6 @@ function Events({ board, canEdit, onChanged }) {
   );
 }
 
-const PROOF = { proven: ["is-up", "Proven to pay"], losing: ["is-down", "Loses money"], "not proven": ["is-warn", "Not proven"] };
 
 /** The record in a word, and what the practice amount would have become. */
 function Verdict({ L }) {
@@ -182,10 +182,9 @@ function Verdict({ L }) {
   const p = L.practice && L.practice.trades ? L.practice : null;
   const near = L.near && L.near.trades ? L.near : null;
   if (!o || !o.proof) return null;
-  const [cls, word] = PROOF[o.proof];
   return (
     <p>
-      <span className={`apx-badge ${cls}`}>{word}</span> after costs, over {o.sessions} session{o.sessions === 1 ? "" : "s"}.
+      <Trust proof={o.proof} /> after costs, over {o.sessions} session{o.sessions === 1 ? "" : "s"}.
       {p && (
         <>
           {" "}

@@ -20,7 +20,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   width: 100%;
-  max-width: 1200px;
   margin: 0 auto;
   padding: 0 clamp(0px, 1.2vw, 16px) 72px;
 }
@@ -33,7 +32,6 @@
     "art who pv"
     "cta cta cta";
   align-items: center;
-  gap: 28px 18px;
   padding: clamp(20px, 3.4vw, 40px) 0 clamp(24px, 3vw, 32px);
   overflow: visible;
   border: 0;
@@ -96,8 +94,6 @@
 }
 .adm .hm.hm--kite .hm-cta {
   gap: 14px;
-  min-height: 72px;
-  padding: 14px 18px;
   border: 1px solid var(--line);
   border-radius: var(--hk-r);
   background: var(--surface);
@@ -109,8 +105,6 @@
   background: color-mix(in srgb, var(--accent) 4%, var(--surface));
 }
 .adm .hm.hm--kite .hm-cta__ico {
-  width: 40px;
-  height: 40px;
   border-radius: var(--hk-r);
   background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
@@ -142,8 +136,6 @@
 /* ------------------------------------------------------------------ the sections, as Kite's tabs */
 .adm .hm.hm--kite > .pj {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 4px;
   min-width: 0;
   padding: 0;
   border-top: 1px solid var(--line);
@@ -154,8 +146,6 @@
   display: none;
 }
 .adm .hm.hm--kite > .pj button {
-  min-height: 46px;
-  padding: 0 12px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -196,17 +186,14 @@
 }
 .adm .hm.hm--kite .hm-main > * {
   min-width: 0;
-  scroll-margin-top: calc(var(--hk-top) + 12px);
 }
 .adm .hm.hm--kite .hm-main > :where(section, nav, div):not(.ns) {
-  padding: var(--hk-gap) 0;
   border-bottom: 1px solid var(--line);
 }
 .adm .hm.hm--kite .hm-main > :last-child {
   border-bottom: 0;
 }
 .adm .hm.hm--kite .hm-main > .hm-card {
-  padding: var(--hk-gap) 0;
   border-width: 0 0 1px;
   border-radius: 0;
   background: none;
@@ -224,17 +211,11 @@
 .adm .hm.hm--kite .ns--main {
   display: grid;
   margin: 16px 0 0;
-  padding: 18px 22px;
   border-radius: var(--hk-r);
   box-shadow: none;
 }
 .adm .hm.hm--kite .ns--main.is-loading {
   display: grid;
-}
-@media (max-width: 639.98px) {
-  .adm .hm.hm--kite .ns--main {
-    padding: 14px;
-  }
 }
 @media (min-width: 640px) and (max-width: 999.98px) {
   .adm .hm.hm--kite .ns--main.is-loading {
@@ -257,9 +238,6 @@
   border-radius: var(--hk-r);
   background: var(--surface);
 }
-.adm .hm.hm--kite .hm-grp {
-  gap: 14px;
-}
 .adm .hm.hm--kite .hm-grp h3 {
   font-size: var(--t-base);
   font-weight: 600;
@@ -271,12 +249,9 @@
 }
 .adm .hm.hm--kite .hm-grp__tiles {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr));
-  gap: 14px;
 }
 .adm .hm.hm--kite .hm-tile {
   align-items: flex-start;
-  gap: 14px;
-  padding: 18px;
   border: 1px solid var(--line);
   border-radius: var(--hk-r);
   background: var(--surface);
@@ -315,26 +290,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
-.adm .hm.hm--kite .hm-learn__grid {
-  gap: 14px;
-}
 .adm .hm.hm--kite .hm-learn__card,
 .adm .hm.hm--kite .hm-learn__own,
 .adm .hm.hm--kite .cz-box {
   border-radius: var(--hk-r);
   box-shadow: none;
 }
-.adm .hm.hm--kite .hm-learn__card {
-  padding: 16px;
-}
-.adm .hm.hm--kite .hm-learn__own {
-  padding: 18px 20px;
-}
-.adm .hm.hm--kite .cz-grid {
-  gap: 16px;
-}
 .adm .hm.hm--kite .cz-box {
-  padding: 20px;
   background: var(--surface);
 }
 
@@ -344,10 +306,8 @@
 }
 .adm .hm.hm--kite .hm-sets__grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  gap: 14px;
 }
 .adm .hm.hm--kite .hm-set {
-  padding: 18px;
   border: 1px solid var(--line);
   border-radius: var(--hk-r);
   background: var(--surface);
@@ -380,14 +340,12 @@
 .adm .hm.hm--kite .hm-about__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 16px;
   align-items: stretch;
 }
 .adm .hm.hm--kite .hm-about__grid > * {
   min-width: 0;
 }
 .adm .hm.hm--kite .hm-kundali {
-  padding: 18px;
   border: 1px solid var(--line);
   border-radius: var(--hk-r);
   background: var(--surface);
@@ -451,10 +409,6 @@
   .adm .hm.hm--kite .hm-cta {
     min-height: 62px;
     padding: 11px 14px;
-  }
-  .adm .hm.hm--kite > .pj button {
-    min-height: 40px;
-    padding: 0 8px;
   }
 }
 @media (max-width: 559.98px) {

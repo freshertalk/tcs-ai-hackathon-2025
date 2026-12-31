@@ -9,7 +9,7 @@ import React, { useState } from "react";
 const KEY = "vpt.home.ideas";
 const IST = 5.5 * 3600000;
 
-/** The tab to start on: the one chosen last; else the morning's ten before the open, the day's picks after it. */
+/** The tab to start on: the one chosen last; else the shortlist; without it the morning's ten before the open, the day's picks after it. */
 export function startTab(ids, nowMs = Date.now()) {
   let saved = "";
   try {
@@ -18,6 +18,7 @@ export function startTab(ids, nowMs = Date.now()) {
     saved = "";
   }
   if (ids.includes(saved)) return saved;
+  if (ids.includes("short")) return "short";
   const minutes = Math.floor(((nowMs + IST) % 86400000) / 60000);
   const first = minutes < 9 * 60 + 15 ? "ten" : "picks";
   return ids.includes(first) ? first : ids[0] || "";

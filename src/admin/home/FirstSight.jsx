@@ -25,6 +25,8 @@ import { HomePart } from "./HomeParts";
 import BenchPanel from "./BenchPanel";
 import { Cockpit, InPlay } from "./Cockpit";
 import Ideas from "./Ideas";
+import Shortlist from "./Shortlist";
+import TrustBoard from "./TrustBoard";
 
 const terminal = (view, symbol) => {
   const q = [view ? `view=${view}` : "", symbol ? `s=${encodeURIComponent(symbol)}` : ""].filter(Boolean).join("&");
@@ -44,7 +46,7 @@ function Briefing({ onOpen }) {
 }
 
 /** The blocks of each part of the page, in their order: the money and what is at risk first, then the market, then what is in play. */
-const PARTS = { today: ["cockpit", "positions", "indices", "inplay"], ideas: ["ideas", "before"], account: ["account"], market: ["analytics", "bench"] };
+const PARTS = { today: ["cockpit", "positions", "indices", "inplay", "trust"], ideas: ["ideas", "before"], account: ["account"], market: ["analytics", "bench"] };
 
 /**
  * @param tab         30 Dec 2026: the open part of the page (home/HomeParts.jsx). The blocks then stand in their parts, and what a part
@@ -81,7 +83,8 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, la
   const inPlay = useInPlay(market && cockpit, Boolean(status && status.marketHours));
   const picks = useMemo(() => topPicks(desk.daypicks), [desk.daypicks]);
   const moved = useMemo(() => movers(desk.board), [desk.board]);
-  const shownSyms = [...((picks && picks.picks) || []), ...moved.gainers, ...moved.losers].map((x) => x.symbol);
+  const listed = (desk.daypicks && desk.daypicks.oneList && desk.daypicks.oneList.shortlist) || [];
+  const shownSyms = [...((picks && picks.picks) || []), ...listed, ...moved.gainers, ...moved.losers].map((x) => x.symbol);
   const tickSyms = market ? [...new Set([...INDICES.map((i) => i.symbol), ...positionSyms, ...shownSyms, ...((status && status.watchlist) || [])])].slice(0, 80) : [];
   const live = useLiveTicks(tickSyms, Boolean(market && status && status.mode === "kite" && tickSyms.length));
   const quotes = useMemo(() => {
@@ -136,6 +139,16 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, la
           now={now}
           tabs={[
             withPicks && {
+              id: "short",
+              label: "Today’s shortlist",
+              tip: "One list from the three: the stocks they agree on first, each with what such picks have been worth.",
+              node: (
+                <div className="fs-duo is-single">
+                  <Shortlist view={desk.daypicks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} />
+                </div>
+              ),
+            },
+            withPicks && {
               id: "picks",
               label: "Stocks of the Day",
               tip: "Today's intraday long and short calls from the NIFTY 500, each recorded and checked.",
@@ -181,13 +194,19 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, la
         <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
       </Fold>
     ),
+    // 31 Dec 2026: every engine's own record after charges in one table; the bench's full account stays in the market part
+    trust: bench && (
+      <Fold key="trust" id="trust" title="How far to rely on it" jump="">
+        <TrustBoard />
+      </Fold>
+    ),
     bench: bench && (
       <Fold key="bench" id="bench" title="Which engines are proven" jump="Proven" note="the bench's verdicts on every engine and forecast" startClosed>
         <BenchPanel />
       </Fold>
     ),
   };
-  if (!tab) return <div className="fs">{["cockpit", "indices", "inplay", "positions", "account", "before", "status", "ideas", "analytics", "bench"].map((k) => blocks[k] || null)}</div>;
+  if (!tab) return <div className="fs">{["cockpit", "indices", "inplay", "trust", "positions", "account", "before", "status", "ideas", "analytics", "bench"].map((k) => blocks[k] || null)}</div>;
   return Object.keys(PARTS).map((id) => {
     const { top = null, end = null } = slots[id] || {};
     return (

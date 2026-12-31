@@ -14,6 +14,7 @@ import BacktestPanel from "./BacktestPanel";
 import VerdictPanel from "./VerdictPanel";
 import IntradayChart from "./IntradayChart";
 import AiPanel from "./AiPanel";
+import Trust, { proofOf } from "../../Trust";
 import useVerdict, { callActive, callLabel, callTone, leanOf, relyWord, scoreSays, scoreShown } from "./useVerdict";
 import { dailyWords } from "./reading";
 import { exchangeNow } from "../../clock/exchangeClock";
@@ -287,7 +288,7 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
         )}
         <small data-tip={rely ? `${call.session.label}. The record: ${call.stand.text}. ${call.stand.act ? "Such calls have made money after charges, clear of chance." : "Not proven: watch it, or take it on paper."} The score (±100) is how strongly the readings agree, not how often the call is right.${says ? ` Score ${scoreTxt}: on this desk ${says.text}.` : ""}` : undefined}>
           {callOn
-            ? `${call.weakening ? "⚠ weakening · " : ""}${rely || call.session.label}${scoreShown(call) ? ` · score ${scoreTxt}` : ""}`
+            ? <>{call.weakening ? "⚠ weakening · " : ""}{rely ? <Trust proof={proofOf(call.stand)} tip="" /> : call.session.label}{scoreShown(call) ? ` · score ${scoreTxt}` : ""}</>
             : dw
               ? `score ${dw.score} · live call off`
               : "live call off"}

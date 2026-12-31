@@ -60,9 +60,6 @@
   margin: 0;
 }
 /* a folded section is one slim line, not a section's worth of padding */
-.adm .hm.hm--kite .hm-main > .hm-fold.is-closed {
-  padding-block: 4px;
-}
 /* a section kept its own card look only where the page draws it open (home-kite.css, on direct children of the page) */
 .adm .hm.hm--kite .hm-fold__body > .hm-card {
   padding: 0;
@@ -70,9 +67,6 @@
   border-radius: 0;
   background: none;
   box-shadow: none;
-}
-.adm .hm.hm--kite .hm-fold__body > :where(section, nav, div) {
-  scroll-margin-top: calc(var(--hk-top) + 12px);
 }
 
 .adm .hm-fold__a--open {

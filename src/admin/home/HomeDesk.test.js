@@ -98,7 +98,7 @@ test("upfront: index lines, the free AI briefing, today's picks with their plan 
   // 13 Dec 2026: the briefing, the picks, the ten and the 7:30 analysis are one section, a tab each — all four are read
   // at once (the panels stay mounted), and a press shows the one you want
   const ideas = screen.getByRole("tablist", { name: "Today’s ideas" });
-  expect(within(ideas).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Stocks of the Day", "Ten at 8 AM", "7:30 AM AI", "AI briefing"]);
+  expect(within(ideas).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Today’s shortlist", "Stocks of the Day", "Ten at 8 AM", "7:30 AM AI", "AI briefing"]);
   fireEvent.click(within(ideas).getByRole("tab", { name: "AI briefing" }));
   const brief = screen.getByRole("region", { name: "AI market briefing" });
   expect(brief.textContent).toMatch(/A made-up briefing\./);

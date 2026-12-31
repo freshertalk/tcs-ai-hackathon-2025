@@ -67,7 +67,7 @@ const order = () => [...today().querySelectorAll(":scope > .fs > *")].map((el) =
 
 test("in trading hours the live market leads: Trading now, your positions, the indices, in play; the next trading day closes the part", async () => {
   await open("11:40");
-  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play"]);
+  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play", "trust"]);
   expect(today().firstElementChild.classList.contains("fs")).toBe(true);
   expect(today().lastElementChild.classList.contains("ns")).toBe(true);
   expect(screen.getByRole("region", { name: "Trading now" })).toBeTruthy();
@@ -90,7 +90,7 @@ test("in trading hours the live market leads: Trading now, your positions, the i
 test("outside trading hours the next trading day comes first, and the review has its tab", async () => {
   await open("18:45");
   expect(today().firstElementChild.classList.contains("ns")).toBe(true);
-  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play"]);
+  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play", "trust"]);
   expect(document.querySelector('[data-fold="days"]')).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "Account" }));
   await settle();

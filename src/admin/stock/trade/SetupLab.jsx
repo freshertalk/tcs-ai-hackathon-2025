@@ -11,9 +11,10 @@ import { when } from "../analyzer/format";
 import "./scanner.css";
 import { KnowledgeBase } from "../engine/KnowledgeBase";
 import { usePartGate } from "../../ux/partGate";
+import Trust from "../../Trust";
 
 const sg = (x) => (typeof x === "number" ? `${x > 0 ? "+" : ""}${x}R` : "—");
-const PROOF = { proven: ["Pays", "is-up"], losing: ["Loses", "is-down"] };
+const TONE = { proven: "is-up", losing: "is-down" };
 /** A set-up's average on one part of the sessions, with how much is behind it. */
 const Part = ({ x }) => (x && x.n ? <span data-tip={`${x.n} trades on ${x.days} sessions, ${x.winPct}% won`}>{sg(x.avgR)} <small>{x.days} days</small></span> : "—");
 
@@ -111,13 +112,13 @@ export function SetupLab() {
             </thead>
             <tbody>
               {rows.map((r) => {
-                const [word, tone] = PROOF[r.proof] || ["Not proven", ""];
+                const tone = TONE[r.proof] || "";
                 return (
                   <tr key={r.key} className={tone ? "" : "is-few"}>
                     <th scope="row">{r.name}</th>
                     <td className={r.side === "long" ? "is-up" : "is-down"}>{r.side === "long" ? "▲ long" : "▼ short"}</td>
-                    <td className={tone} data-tip={r.words}>
-                      {word}
+                    <td>
+                      <Trust proof={r.proof || "not proven"} tip={r.words} />
                     </td>
                     <td className={`is-num ${tone}`}>
                       <Part x={r.later} />

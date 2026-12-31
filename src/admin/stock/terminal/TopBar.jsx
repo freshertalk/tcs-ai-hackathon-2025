@@ -8,6 +8,7 @@ import { api } from "../../api";
 import { adminPath } from "../../paths";
 import LiveBadge from "../../LiveBadge";
 import ShubhLabh from "./ShubhLabh";
+import { entriesOf, pageOf, rememberPage } from "./groups";
 import BrandMark from "../../BrandMark";
 import AccountMenu from "../../AccountMenu";
 import { setTipsEnabled, useTipsEnabled } from "../../help/TipLayer";
@@ -193,6 +194,37 @@ export function PnlPill({ pulse, onClick }) {
   );
 }
 
+/** The six entries; the pages of the open group follow in the same row (terminal/groups.js). */
+export function WorkspaceTabs({ views, view, onView }) {
+  const { id = "", group = "" } = views.find((v) => v.id === view) || {};
+  useEffect(() => rememberPage({ id, group }), [id, group]);
+  const entries = entriesOf(views);
+  const open = entries.find((e) => e.views && e.views.some((v) => v.id === view));
+  const tab = (v, first) => {
+    const i = views.indexOf(v);
+    return (
+      <button key={v.id} type="button" role="tab" aria-selected={view === v.id} data-new={first ? "" : undefined} onClick={() => onView(v.id)} data-tip={i < 9 ? `${v.tip} Shortcut: ${i + 1}.` : v.tip}>
+        {v.label}
+        {i < 9 && <kbd aria-hidden="true">{i + 1}</kbd>}
+      </button>
+    );
+  };
+  return (
+    <nav className="tm-tabs" role="tablist" aria-label="Workspaces">
+      {entries.map((e, i) =>
+        e.view ? (
+          tab(e.view)
+        ) : (
+          <button key={e.id} type="button" role="tab" className="tm-group" aria-selected={false} aria-expanded={open === e} data-new={i > 0 && entries[i - 1].view ? "" : undefined} onClick={() => open !== e && onView(pageOf(e))} data-tip={`${e.views.map((v) => v.label).join(", ")}.`}>
+            {e.label}
+          </button>
+        )
+      )}
+      {open && open.views.map((v, i) => tab(v, i === 0))}
+    </nav>
+  );
+}
+
 export default function TopBar({ views, view, onView, theme, onTheme, onHelp, onPalette, symbol, alertsOpen, onAlerts }) {
   const alerts = useAlerts();
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || "");
@@ -210,14 +242,7 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
         <BrandMark size="sm" />
       </Link>
 
-      <nav className="tm-tabs" role="tablist" aria-label="Workspaces">
-        {views.map((v, i) => (
-          <button key={v.id} type="button" role="tab" aria-selected={view === v.id} data-new={i > 0 && v.group !== views[i - 1].group ? "" : undefined} onClick={() => onView(v.id)} data-tip={i < 9 ? `${v.tip} Shortcut: ${i + 1}.` : v.tip}>
-            {v.label}
-            {i < 9 && <kbd aria-hidden="true">{i + 1}</kbd>}
-          </button>
-        ))}
-      </nav>
+      <WorkspaceTabs views={views} view={view} onView={onView} />
 
       <button type="button" className="tm-cmd" onClick={onPalette} data-tip="Search any stock, jump to a workspace, or type a command: “buy sbin 10” opens the order ticket, “alert infy 1500” sets a price alert. Nothing typed here is ever sent as an order without the ticket’s own confirmation.">
         <span aria-hidden="true">⌕</span>

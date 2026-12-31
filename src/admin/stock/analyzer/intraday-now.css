@@ -542,7 +542,6 @@
 /* News & events on the Desk (27 Dec 2026): the event flag, the AI's read, the exchange's filings and today's headlines */
 .nw {
   display: grid;
-  gap: 8px;
   min-width: 0;
 }
 .nw__head {

@@ -255,8 +255,6 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-content: start;
-    gap: 10px 8px;
-    padding: 12px;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--surface);
@@ -274,9 +272,6 @@
     color: var(--ink-3);
     font-size: var(--t-tag);
   }
-  .adm .wb-table tbody tr > .wb-stock {
-    grid-column: 1 / -1;
-  }
   /* 11 Dec 2026: the badge carries the desk's own word ("Strongly bearish"), wider than one card column */
   .adm .wb-table tbody tr > .wb-view {
     grid-column: span 2;
@@ -290,8 +285,6 @@
   }
   .adm .wb-table tbody tr > .wb-acts {
     display: flex;
-    grid-column: 1 / -1;
-    justify-content: space-between;
   }
   .adm .wb-desk {
     flex: 1;

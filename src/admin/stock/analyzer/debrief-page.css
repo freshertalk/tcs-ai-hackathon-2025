@@ -137,17 +137,6 @@
 .pr-table td.is-down {
   color: var(--down-ink, var(--ink));
 }
-.pr-stand {
-  display: block;
-  font-size: 12px;
-  color: var(--ink-2);
-}
-.pr-stand.is-up {
-  color: var(--up-ink, var(--ink));
-}
-.pr-stand.is-down {
-  color: var(--down-ink, var(--ink));
-}
 .pr-note {
   margin: 10px 0 0;
   padding: 8px 10px;

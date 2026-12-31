@@ -637,7 +637,11 @@
    THE SHORTEST WAY THROUGH A TRADE (29 Dec 2026, the owner: "the easiest way to use this")
    Find a stock, open it, order it, exit it: each one press from where the eye already is.
    ============================================================================================================ */
-/* the workspaces stand in four groups: trade, prepare, review, reference */
+/* the workspaces: six entries, and the pages of the open group after them (terminal/groups.js) */
+.adm .tm .tm-tabs .tm-group[aria-expanded="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
 .adm .tm .tm-tabs button[data-new] {
   margin-left: 13px;
 }
@@ -909,5 +913,23 @@
   color: var(--up);
 }
 .adm .wb-stock small.wb-held b.is-down {
+  color: var(--down);
+}
+/* how far to rely on it, in one word: the same chip on every list (31 Dec 2026, admin/Trust.jsx) */
+.trust {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid;
+  border-radius: 99px;
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.trust.is-up {
+  color: var(--up);
+}
+.trust.is-down {
   color: var(--down);
 }

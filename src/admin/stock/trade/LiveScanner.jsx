@@ -18,6 +18,7 @@ import { KnowledgeChecks } from "../engine/KnowledgeChecks";
 import "./scanner.css";
 import SensexNow from "../SensexNow";
 import { usePartGate } from "../../ux/partGate";
+import Trust, { proofOf } from "../../Trust";
 
 const FILTERS = [
   { id: "eligible", label: "Eligible" },
@@ -126,6 +127,7 @@ function Pick({ p, fresh, onOpen, says }) {
           {p.side === "long" ? "LONG" : "SHORT"}
           {p.stand && !p.stand.act ? " side" : ""}
         </span>
+        <Trust proof={proofOf(p.stand)} tip={p.stand && `The record: ${p.stand.text}.`} />
         <span className="sx-px">
           <b>{inr(f.last)}</b>
           <small className={`is-${f.chgPct >= 0 ? "up" : "down"}`}>{pct(f.chgPct)}</small>

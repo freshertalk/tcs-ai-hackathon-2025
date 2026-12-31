@@ -44,6 +44,7 @@ import { useLiveBook } from "../trade/liveBook";
 import { heldIn } from "../trade/HeldHere";
 import { openPnl } from "../trade/positionMath";
 import { viewOf } from "./view";
+import Trust, { proofOf } from "../../Trust";
 import { dailyWords, liveWords, proven, recordOf, sideWord } from "../analyzer/reading";
 import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
 import "./watchlist.css";
@@ -243,6 +244,7 @@ function ViewCell({ row, f, today, flags }) {
           <span className={`wb-chip is-${lw.tone}`} data-tip={`The Desk's live intraday call — the same as at the top of the Desk: ${row.live.headline || ""}${isNum(row.live.score) ? ` (score ${signed(row.live.score, 0)}${isNum(row.live.threshold) ? `, needs ±${row.live.threshold}` : ""})` : ""}. ${lw.inPlay && !lw.act ? `Watch only: ${recordOf(row.live)}. ` : ""}Read from today's 5-minute tape, one stock after another: a long list takes a few minutes to go round.`}>
             {lw.chip}
           </span>
+          {lw.inPlay && <Trust proof={proofOf(row.live.stand)} tip={row.live.stand && `The record: ${row.live.stand.text}.`} />}
           <small>
             {isNum(row.live.score) ? `live score ${signed(row.live.score, 0)}` : "live call"}
             {isNum(row.live.ageSec) && row.live.ageSec >= OLD_SEC ? `, ${Math.round(row.live.ageSec / 60)} min old` : ""}

@@ -210,7 +210,7 @@ test("while no capital is set it practises: the proposals are marked, open no ti
   expect(screen.queryByRole("button", { name: "Review the order" })).toBeNull();
   expect(screen.getByText(/It would have hit the stop: −1\.08R after costs/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Scorecard" }));
-  expect(screen.getByText("Loses money")).toBeTruthy();
+  expect(screen.getByText("Losing")).toBeTruthy();
   expect(document.querySelector(".apx-score").textContent).toMatch(/₹20,000 of play money would have lost ₹640 \(-3\.2%\) in 38 trades/);
   expect(screen.getByText("Loses: paused for real money")).toBeTruthy();
 });

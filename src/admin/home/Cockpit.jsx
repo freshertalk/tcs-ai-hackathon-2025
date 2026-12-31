@@ -21,6 +21,7 @@ import { num, percent, price, tone } from "./homeData";
 import { signed } from "../stock/analyzer/format";
 import { istTime } from "./MarketPanels";
 import { dailyWords, liveWords, proven, recordOf, sideWord } from "../stock/analyzer/reading";
+import Trust, { proofOf } from "../Trust";
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 
@@ -179,6 +180,7 @@ function LiveRow({ r, deskOf }) {
       <span className="ipl-call">
         {w && <span className={`ipl-chip is-${w.tone}`}>{w.chip}</span>}
         {num(r.live.score) && <small>score {signed(r.live.score, 0)}</small>}
+        {(r.live.state === "long" || r.live.state === "short") && <Trust proof={proofOf(r.live.stand)} tip={r.live.stand && `The record: ${r.live.stand.text}.`} />}
       </span>
       <span className="ipl-act" data-tip={act ? "From the Desk’s live call: the prices it works with. A reading, not advice; no order is placed from here." : undefined}>
         {act || <span className="ipl-none">no level yet</span>}
@@ -260,7 +262,7 @@ export function InPlay({ data, error = "", deskOf, watchlistHref, deskHref }) {
         <p className="fs-dim">{error ? `What is in play could not be read: ${error}` : "Reading the live calls on your watchlist…"}</p>
       ) : live ? (
         <div className="ipl-cols">
-          <List title={act ? "In play now" : "Triggered now, watch only"} note={act ? "the strongest first" : "not proven"} rows={data.inPlay} Row={LiveRow} deskOf={deskOf} none={`${act ? "No trade is in play now" : "Nothing has triggered now"}: ${plural(c.waitLong + c.waitShort, "stock")} waiting for a trigger, ${c.flat} with no trade.`} />
+          <List title={act ? "In play now" : "Triggered now, watch only"} note={act ? "the strongest first" : "see each one’s record"} rows={data.inPlay} Row={LiveRow} deskOf={deskOf} none={`${act ? "No trade is in play now" : "Nothing has triggered now"}: ${plural(c.waitLong + c.waitShort, "stock")} waiting for a trigger, ${c.flat} with no trade.`} />
           <List title="Waiting for a trigger" note="turns long or short only beyond these prices" rows={data.waiting} Row={LiveRow} deskOf={deskOf} none="No stock is waiting on a side now." />
         </div>
       ) : daily ? (
@@ -292,7 +294,7 @@ export function InPlay({ data, error = "", deskOf, watchlistHref, deskHref }) {
       )}
       {data && (live || daily) && (
         <p className="ipl-foot">
-          {live ? `The Desk’s own live call for each stock you follow, with the prices it works with.${act || !first ? "" : ` Not proven: ${recordOf(first)}.`}` : "No live call runs outside the session: these are the daily chart’s scores, the same the Watchlist and the Desk show."} A reading, not advice; no order is placed from here.
+          {live ? `The Desk’s own live call for each stock you follow, with the prices it works with.${act || !first ? "" : ` On the record: ${recordOf(first)}.`}` : "No live call runs outside the session: these are the daily chart’s scores, the same the Watchlist and the Desk show."} A reading, not advice; no order is placed from here.
           {more}
           {data.at ? ` Read ${istTime(data.at)} IST.` : ""}
           {error ? " The latest reading failed; this is the last one." : ""}

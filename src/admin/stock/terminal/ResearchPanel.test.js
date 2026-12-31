@@ -70,7 +70,7 @@ test("the top bar's lamp: the AI's findings on the open stock, shared by every w
   expect(mockCalls).toContain("/api/admin/learn?symbol=SBIN");
   expect(screen.getByText(/21 trading days \(2026-10-15 to 2026-11-13\) · 12 stocks · 1,840 tests of a level/)).toBeTruthy();
   expect(screen.getByRole("img", { name: "held 61% of 88 tests" })).toBeTruthy();
-  expect(screen.getByRole("row", { name: /The previous day's high.*−0\.05% Loses/ })).toBeTruthy(); // it holds, and a trade from it loses
+  expect(screen.getByRole("row", { name: /The previous day's high.*−0\.05% Losing/ })).toBeTruthy(); // it holds, and a trade from it loses
   expect(screen.getByText("64% of 22")).toBeTruthy(); // the stock's own record
   expect(screen.getByText("The previous day's high held on 61% of 88 tests.")).toBeTruthy();
   expect(screen.getByText(/First target reached before the stop on 7 of 12 sets/)).toBeTruthy();
