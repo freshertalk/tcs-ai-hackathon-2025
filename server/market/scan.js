@@ -573,10 +573,12 @@ function newRecord(date) {
 }
 
 /** A stock has just become eligible on a side: follow the call. */
-function openCall(rec, r, now) {
+function openCall(rec, r, now, market = null) {
   const p = r.plan;
   if (!p) return null;
   const c = { id: `${r.symbol}-${now}`, symbol: r.symbol, side: r.side, at: now, entry: p.entry, stop: p.stop, t1: p.t1, score: r.score, agree: r.agree, outcome: null, settledAt: null, moveR: null, reasons: r.reasons.slice(0, 3).map((x) => x.id), setups: ((r.f && r.f.setups) || []).filter((x) => x.side === r.side).map((x) => x.id) };
+  // did the market lean the call's way when it was made? (counted apart in the record)
+  if (market && num(market.score)) c.with = market.dir === "flat" ? "flat" : (market.dir === "up") === (r.side === "long") ? "with" : "against";
   rec.calls.push(c);
   if (rec.calls.length > 400) rec.calls.splice(0, rec.calls.length - 400);
   return c;
@@ -661,7 +663,7 @@ function settleKnowledge(rec, priceOf, now, cost = COSTS.roundTripPct()) {
   }
   rec.kbOpen = keep;
 }
-/** The vote's own record over the sessions kept: whole sessions are the unit of error. @param days [{ date, n, net }] @returns { calls, sessions, net, t, proof } */
+/** The vote's own record over the sessions kept (the followed calls' too): whole sessions are the unit of error. @param days [{ date, n, net }] @returns { calls, sessions, net, t, proof } */
 function knowledgeTrust(days) {
   const d = (days || []).filter((x) => x && x.n > 0 && num(x.net));
   if (!d.length) return { calls: 0, sessions: 0, net: null, t: null, proof: "not proven" };
@@ -684,6 +686,39 @@ function shownLean(next, past) {
   if (moved < LEAN_HOLD.moved || r.right >= r.wrong) return next;
   const pct = Math.round((r.right / moved) * 100);
   return { ...next, dir: "flat", strength: "none", held: { strength: next.strength, rightPct: pct, calls: moved }, text: `No lean is stated: ${next.strength} leans here have been right ${pct}% of the last ${moved}.` };
+}
+
+/**
+ * What one followed call made, in % of its price after charges (31 Dec 2026). A target fills at its own price, never better; a stop or
+ * the end of the thirty minutes at the price that was seen. null while it runs.
+ */
+function netOf(c, cost = COSTS.roundTripPct()) {
+  if (!c || !c.outcome || !num(c.moveR) || !(c.entry > 0) || !num(c.stop)) return null;
+  const risk = Math.abs(c.entry - c.stop) || 1;
+  const r = c.outcome === "target" && num(c.t1) ? Math.min(c.moveR, Math.abs(c.t1 - c.entry) / risk) : c.moveR;
+  return ((r * risk) / c.entry) * 100 - cost;
+}
+/** The groups a call is counted in: its side, its hour, how strong its score was, and whether the market leaned its way. */
+const callGroups = (c) => {
+  const m = istMin(c.at);
+  const s = Math.abs(c.score || 0);
+  return [`side:${c.side}`, `time:${m < 660 ? "first" : m < 810 ? "midday" : "last"}`, `score:${s >= 75 ? "75+" : s >= 60 ? "60-74" : "under 60"}`, ...(c.with ? [`market:${c.with}`] : [])];
+};
+/** A session's calls after charges: { n, net, by: { group: { n, net } } } or null. */
+function callsNet(calls, cost) {
+  const all = { n: 0, sum: 0 };
+  const by = {};
+  for (const c of calls || []) {
+    const x = netOf(c, cost);
+    if (!num(x)) continue;
+    for (const b of [all, ...callGroups(c).map((g) => by[g] || (by[g] = { n: 0, sum: 0 }))]) {
+      b.n += 1;
+      b.sum += x;
+    }
+  }
+  if (!all.n) return null;
+  const out = (b) => ({ n: b.n, net: Math.round((b.sum / b.n) * 1000) / 1000 });
+  return { ...out(all), by: Object.fromEntries(Object.entries(by).map(([k, b]) => [k, out(b)])) };
 }
 
 /** The record in short, for the page and the AI. */
@@ -711,7 +746,7 @@ function recordSummary(rec) {
     b.hitPct = b.targets + b.stops ? Math.round((b.targets / (b.targets + b.stops)) * 100) : null;
     delete b.sumR;
   }
-  return { date: rec.date, calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup, knowledge: rec.kb && rec.kb.n ? { n: rec.kb.n, net: Math.round((rec.kb.sum / rec.kb.n) * 1000) / 1000 } : null };
+  return { date: rec.date, calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup, net: callsNet(done), knowledge: rec.kb && rec.kb.n ? { n: rec.kb.n, net: Math.round((rec.kb.sum / rec.kb.n) * 1000) / 1000 } : null };
 }
 
-module.exports = { newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };
+module.exports = { newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, netOf, callsNet, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };

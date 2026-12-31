@@ -38,3 +38,20 @@ test("pressing a near miss shows its row and opens it, whatever the list was nar
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "NEARCO" })));
   expect(screen.getByLabelText(/^NEARCO.*show every reading/).getAttribute("aria-expanded")).toBe("true");
 });
+
+test("the list is called what its own record allows: watch only until such calls have made money after charges", async () => {
+  mockAnswer = null;
+  const pick = { rank: 1, symbol: "GOODCO", side: "short", score: -70, agree: 0.8, next: { dir: "flat", strength: "none" }, plan: { entry: 100, stop: 101, t1: 98, t2: 97 }, reasons: [], against: [], setups: [], f: { last: 100, chgPct: -1 } };
+  const at = (stand) => ({ ...view("2026-12-31T05:10:00Z"), stand, picks: [{ ...pick, stand }], record: { calls: 4, settled: 3, targets: 1, stops: 2, hitPct: 33, avgR: -0.2, net: { n: 3, net: -0.214 } } });
+  mockPushed = at({ act: false, proof: "losing", text: "such calls lost 0.14% each after charges (6,007 calls, 27 sessions)" });
+  const { rerender } = render(<LiveScanner />);
+  await act(async () => {});
+  expect(document.body.textContent).toContain("watch only");
+  expect(document.body.textContent).toContain("Such calls lost 0.14% each after charges (6,007 calls, 27 sessions).");
+  expect(document.body.textContent).toContain("SHORT side");
+  expect(document.body.textContent).toContain("-0.21% each after charges");
+  mockPushed = { ...at({ act: true, proof: "proven", text: "such calls made 0.20% each after charges" }), at: "2026-12-31T05:11:00Z" };
+  await act(async () => rerender(<LiveScanner />));
+  expect(document.body.textContent).toContain("Eligible for an intraday trade now");
+  expect(document.body.textContent).not.toContain("SHORT side");
+});

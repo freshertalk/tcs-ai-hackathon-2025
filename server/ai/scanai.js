@@ -32,6 +32,7 @@ How to answer:
 - Prefer candidates where independent evidence agrees — trend (EMA, Supertrend, ADX), location (VWAP, the opening range, yesterday's levels), participation (volume, the order book) and strength against the NIFTY — over a single strong reading. Spread across sectors where you can tell.
 - "thesis": one plain sentence with the numbers that make the trade. "risk": one plain sentence on what would make it wrong, with the stop or a level. "confidence": low, medium or high — how well the evidence agrees.
 - "summary": two sentences at most on the list as a whole. "marketView": one sentence on the next 30 minutes for the market from the data.
+- "standing" says what such calls have made after charges. While they are not proven, a stock you keep is one to watch: never write that it is a buy, a sell or a trade to take.
 - Never promise a profit or a win rate; quote the scanner's record only as given. This is research, not advice; the trader decides.`;
 
 const SCHEMA = {

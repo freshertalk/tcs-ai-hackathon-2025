@@ -35,6 +35,7 @@ const NH = require("./market/nse-holidays");
 const SNAP = require("./market/index-snapshots.json");
 const KB = require("./market/knowledge");
 const KC = require("./market/situation");
+const { standing, callWord, RULE } = require("./market/standing"); // the record decides the words (31 Dec 2026)
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 
 const NIFTY = { symbol: "NIFTY 50", token: 256265 };
@@ -244,6 +245,14 @@ class Scanner extends EventEmitter {
   /** One turn of the loop: keep the feed, fill the buffer, read, record, push. */
   async loop() {
     const now = this.now();
+    if (!this._filled) {
+      try {
+        this._backfill();
+      } catch (err) {
+        this._filled = true; // the record starts with today's; the scan goes on
+        this.log.error(`[scanner] the earlier sessions' calls could not be counted: ${err.message}`);
+      }
+    }
     if (!this._live()) {
       if (this.held.size) this._hold([]);
       this._set("off", "Connect Zerodha (live data) to run the scanner: it reads the NIFTY 100 from Zerodha's live stream.");
@@ -489,7 +498,7 @@ class Scanner extends EventEmitter {
     // hovering at a rule's edge must not count as many calls)
     if (r.ready && r.eligible && (!prev || !prev.eligible || prev.side !== r.side)) {
       const recent = this.rec.calls.some((c) => c.symbol === sym && c.side === r.side && (!c.outcome || now - c.at < 15 * 60000));
-      if (!recent) S.openCall(this.rec, r, now);
+      if (!recent) S.openCall(this.rec, r, now, this.lean);
     }
   }
 
@@ -616,7 +625,8 @@ class Scanner extends EventEmitter {
     try {
       const input = {
         timeIST: clock(at).slice(0, 5),
-        market: this.lean ? { score: this.lean.score, dir: this.lean.dir, nifty: this.lean.nifty, breadth: this.lean.breadth } : null,
+        market: this.lean ? { score: this.lean.score, dir: this.lean.dir, nifty: this._market().nifty, breadth: this.lean.breadth } : null,
+        standing: this._standingWords(),
         record: S.recordSummary(this.rec || S.newRecord(S.istDate(at))),
         history: this._history().summary,
         candidates: cands.map((r) => this._candidate(r)),
@@ -660,8 +670,8 @@ class Scanner extends EventEmitter {
           symbol: r.symbol,
           by: note ? `Desk + ${this.aiNote.by}` : "Desk scanner",
           last: r.f.last,
-          summary: `Live scanner #${i + 1}: ${String(r.side).toUpperCase()} eligible, score ${r.score} (${Math.round(r.agree * 100)}% agree). ${this._lean(r.next).text} Plan: entry ${r.plan.entry}, stop ${r.plan.stop}, T1 ${r.plan.t1}.${note && note.thesis ? ` AI: ${note.thesis}` : ""}`,
-          tags: { side: r.side, rank: i + 1, lean: r.next.dir, strength: r.next.strength },
+          summary: `Live scanner #${i + 1}: ${callWord(r.side, this._standing(r.side))}, score ${r.score} (${Math.round(r.agree * 100)}% agree). ${this._lean(r.next).text} Plan: entry ${r.plan.entry}, stop ${r.plan.stop}, T1 ${r.plan.t1}.${note && note.thesis ? ` AI: ${note.thesis}` : ""}`,
+          tags: { side: r.side, rank: i + 1, lean: this._lean(r.next).dir, strength: this._lean(r.next).strength },
           facts: { entry: r.plan.entry, stop: r.plan.stop, target: r.plan.t1, target2: r.plan.t2 },
           ttlMin: 15,
         });
@@ -730,7 +740,13 @@ class Scanner extends EventEmitter {
       }
     }
     for (const v of Object.values(lean)) v.rightPct = v.right + v.wrong ? Math.round((v.right / (v.right + v.wrong)) * 100) : null;
-    const v = { sessions: s.slice(-10), summary: { sessions: s.length, calls: add("calls"), targets: tg, stops: sp, timedOut: add("timedOut"), hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, lean } };
+    // what the followed calls made after charges, whole sessions as the unit of error; finished sessions only, so that no word turns
+    // in the middle of a day. `by`: the same by side, hour, score and the market's lean
+    const done = s.filter((x) => x.net && x.net.n && !(this.rec && x.date === this.rec.date));
+    const groups = [...new Set(done.flatMap((x) => Object.keys(x.net.by || {})))].sort();
+    const trust = S.knowledgeTrust(done.map((x) => x.net));
+    const by = Object.fromEntries(groups.map((g) => [g, S.knowledgeTrust(done.map((x) => (x.net.by || {})[g]))]));
+    const v = { sessions: s.slice(-10), summary: { sessions: s.length, calls: add("calls"), targets: tg, stops: sp, timedOut: add("timedOut"), hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, lean, trust, by } };
     this._hist = { at: this.now(), v };
     return v;
   }
@@ -738,6 +754,37 @@ class Scanner extends EventEmitter {
   /** The lean as it is shown: held back while its strength has been wrong more often than right (market/scan.js shownLean). */
   _lean(next) {
     return S.shownLean(next, this._history().summary);
+  }
+  /** What a call on this side may say: its own side's record decides once it has the sessions, all calls' until then. */
+  _standing(side = null) {
+    const h = this._history().summary;
+    const own = side ? h.by[`side:${side}`] : null;
+    return standing(own && own.sessions >= RULE.minDays ? own : h.trust);
+  }
+  /** The same in a sentence, for the AI. */
+  _standingWords() {
+    const st = this._standing();
+    return `${st.text.charAt(0).toUpperCase()}${st.text.slice(1)}. ${st.act ? "Their record is proven." : "A stock that clears the rules is one to watch, not a proven entry: say so."}`;
+  }
+  /** The market's lean as it is shown: the NIFTY's own next move answers to the same record as every stock's. */
+  _market() {
+    const m = this.lean;
+    return m && m.nifty ? { ...m, nifty: { ...m.nifty, next: this._lean(m.nifty.next) } } : m;
+  }
+  /** Sessions kept from before the calls were counted after charges: worked out from their own day records, one a pass. */
+  _backfill() {
+    if (this._filled || !this.docs) return;
+    const h = this.docs.read(RECORD, null);
+    const x = ((h && h.sessions) || []).find((y) => y.net === undefined && !(this.rec && y.date === this.rec.date));
+    if (!x) {
+      this._filled = true;
+      return;
+    }
+    const d = this.docs.read(dayDoc(x.date), null);
+    x.net = S.callsNet(d && d.record && Array.isArray(d.record.calls) ? d.record.calls : []);
+    this.docs.write(RECORD, h);
+    this._hist = null;
+    this._view = null;
   }
   /** How the leans of each strength and the followed calls did over the last sessions (the owner's report). */
   leanRecord() {
@@ -753,6 +800,7 @@ class Scanner extends EventEmitter {
       symbol: r.symbol,
       eligible: r.eligible,
       side: r.side,
+      stand: r.side ? this._standing(r.side) : null,
       score: r.score,
       agree: r.agree,
       next: this._lean(r.next),
@@ -782,7 +830,8 @@ class Scanner extends EventEmitter {
       state: this.state,
       reason: this.reason,
       universe: { name: "NIFTY 100", size: this.states.size || this.universe().length, seeded, ticking, ready: rows.length },
-      market: this.lean,
+      market: this._market(),
+      stand: this._standing(),
       picks: picks.slice(0, MAX_PICKS).map((r, i) => this._row(r, i + 1)),
       watch: watch.slice(0, MAX_WATCH).map((r) => this._row(r)),
       eligibleCount: picks.length,
@@ -829,7 +878,8 @@ class Scanner extends EventEmitter {
       reason: v.reason,
       at: v.clock,
       market: v.market,
-      eligible: v.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, side: p.side, score: p.score, agreePct: Math.round(p.agree * 100), next: p.next.text, plan: p.plan, reasons: p.reasons.map((x) => x.text).slice(0, 3), ai: p.ai })),
+      standing: this._standingWords(),
+      eligible: v.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, side: p.side, call: callWord(p.side, p.stand), score: p.score, agreePct: Math.round(p.agree * 100), next: p.next.text, plan: p.plan, reasons: p.reasons.map((x) => x.text).slice(0, 3), ai: p.ai })),
       nearMisses: v.watch.map((p) => ({ symbol: p.symbol, lean: p.next.dir, score: p.score, blockedBy: p.blocks.slice(0, 2) })),
       record: v.record,
       history: v.history,

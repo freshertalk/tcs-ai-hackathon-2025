@@ -443,3 +443,41 @@ test("yesterday's last leans are not written down at 9 AM and marked on the open
   S.settleLeans(rec, () => 103, at("2026-11-16", "14:30"));
   assert.deepEqual([rec.leanStats.strong.n, rec.leans.length], [0, 0]);
 });
+
+test("the followed calls are counted after charges, and that record decides what an eligible stock is called (31 Dec 2026)", async () => {
+  const S = require("../market/scan");
+  const cost = require("../market/costs").roundTripPct();
+  const call = (side, outcome, moveR, over = {}) => ({ side, outcome, moveR, at: at("2026-11-12", "10:00"), entry: 1000, stop: side === "long" ? 990 : 1010, t1: side === "long" ? 1015 : 985, score: 65, ...over });
+  // a target is filled at its own price even when the tick seen was beyond it; a stop at the price seen, beyond it too
+  assert.ok(Math.abs(S.netOf(call("long", "target", 1.9)) - (1.5 - cost)) < 1e-9);
+  assert.ok(Math.abs(S.netOf(call("short", "stop", -1.3)) - (-1.3 - cost)) < 1e-9);
+  assert.equal(S.netOf(call("long", null, null)), null);
+
+  // 25 sessions kept from before this count: longs all stopped, shorts all at their target, more longs than shorts
+  const r = rig();
+  const dates = Array.from({ length: 25 }, (_, i) => new Date(Date.parse("2026-10-01T00:00:00Z") + i * 86400000).toISOString().slice(0, 10));
+  dates.forEach((date, i) => {
+    const calls = [call("long", "stop", -1 - i / 100), call("long", "stop", -1), call("long", "stop", -1.1), call("short", "target", 1.5)];
+    r.docs.write(`scanner/day-${date}.json`, { date, record: { date, calls, leans: [], leanStats: {} } });
+  });
+  r.docs.write("scanner/record.json", { sessions: dates.map((date) => ({ date, calls: 4, targets: 1, stops: 3, timedOut: 0, lean: {} })) });
+  await r.sc.loop();
+  const before = r.docs.read("scanner/record.json", null).sessions.filter((x) => x.net === undefined).length;
+  assert.equal(before, 24, "one session a pass");
+  for (let i = 0; i < 26; i += 1) r.sc._backfill();
+  const h = r.sc.leanRecord();
+  assert.deepEqual([h.trust.sessions, h.trust.calls, h.trust.proof], [25, 100, "losing"]);
+  assert.deepEqual([h.by["side:long"].proof, h.by["side:short"].calls], ["losing", 25]);
+  assert.equal(h.by["time:first"].calls, 100);
+  assert.equal(r.sc._standing("long").act, false);
+  assert.match(r.sc.brief().standing, /^Such calls lost 0\.\d+% each after charges \(100 calls, 25 sessions\)\. A stock that clears the rules is one to watch/);
+  // a side whose own record is clear of chance is not held back by the other's
+  const docs = r.docs.read("scanner/record.json", null);
+  docs.sessions.filter((x) => x.net).forEach((x, i) => (x.net.by["side:short"].net = 0.4 + (i % 5) / 20));
+  r.docs.write("scanner/record.json", docs);
+  r.sc._hist = null;
+  assert.equal(r.sc._standing("short").act, true);
+  assert.equal(r.sc._standing("long").act, false);
+  assert.equal(r.sc._standing().act, false);
+  r.sc.stop();
+});

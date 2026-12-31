@@ -122,7 +122,10 @@ function Pick({ p, fresh, onOpen }) {
         <button type="button" className="sx-sym" onClick={() => onOpen && onOpen(p.symbol)} data-tip="Open this stock on the Desk.">
           {p.symbol}
         </button>
-        <span className={`sx-side sx-side--${p.side}`}>{p.side === "long" ? "LONG" : "SHORT"}</span>
+        <span className={`sx-side sx-side--${p.side}`} data-tip={p.stand ? `${p.stand.act ? "Proven" : "Watch only"}: ${p.stand.text}.` : undefined}>
+          {p.side === "long" ? "LONG" : "SHORT"}
+          {p.stand && !p.stand.act ? " side" : ""}
+        </span>
         <span className="sx-px">
           <b>{inr(f.last)}</b>
           <small className={`is-${f.chgPct >= 0 ? "up" : "down"}`}>{pct(f.chgPct)}</small>
@@ -301,6 +304,7 @@ function Record({ r, h }) {
           {" "}
           · {r.targets} to target, {r.stops} to stop{isNum(r.hitPct) ? ` (${r.hitPct}%)` : ""}
           {isNum(r.avgR) ? ` · avg ${r.avgR}R` : ""}
+          {r.net ? ` · ${r.net.net > 0 ? "+" : ""}${r.net.net.toFixed(2)}% each after charges` : ""}
         </>
       )}
       {strong && strong.n > 0 && isNum(strong.rightPct) ? ` · strong leans right ${strong.rightPct}% of ${strong.n}` : ""}
@@ -464,7 +468,8 @@ export function LiveScanner({ onOpen }) {
       )}
       {v.ai && v.ai.failed && <p className="sx-note">The AI's last review did not complete ({v.ai.error}); the desk's arithmetic stands.</p>}
 
-      <h4 className="sx-sub">Eligible for an intraday trade now</h4>
+      <h4 className="sx-sub">{v.stand && !v.stand.act ? "Clear every rule now: watch only" : "Eligible for an intraday trade now"}</h4>
+      {v.stand && !v.stand.act && v.picks.length > 0 && <p className="sx-note">{`${v.stand.text.charAt(0).toUpperCase()}${v.stand.text.slice(1)}. A set-up to watch, not an entry, until that record turns.`}</p>}
       {v.picks.length === 0 ? (
         <p className="sx-dim">{v.state === "live" ? "No stock clears every rule right now — the near misses below show what holds each one back." : "The list appears once the buffer is read."}</p>
       ) : (
