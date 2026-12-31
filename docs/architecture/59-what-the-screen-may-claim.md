@@ -66,3 +66,4 @@ No forecast or set-up is proven profitable. Several shown accuracies will be low
 - `advice.bench.forecasts` has `best:5`, `best:15` and `consensus:15`; the evidence desk's share right may drop towards 50%.
 - `advice.scanner` has its three records, and the scanner states no lean of a strength whose record is under a half.
 - `bestForecast.record["5"].evidence` is there.
+- The next morning: `daily-check-morning` finds the day's instruments list read after 8:30 AM, and Stocks of the Day read all its stocks (its stats have no more than a handful without history).
