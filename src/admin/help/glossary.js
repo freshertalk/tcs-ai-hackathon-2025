@@ -536,13 +536,14 @@ const ENTRIES = [
   [["Were its odds honest?"], "Over the forward test: when the similar days said a swing long would win this often, how often did it? Close numbers mean the odds can be believed."],
 
   /* ---- the ticket's exit plan and pre-trade check */
-  [["Stop"], "The price at which you accept the trade is wrong and get out. It is not sent with the order: after the fill one press on “Place the stop” sends it.", ".tr-plan"],
+  [["Stop"], "The price at which you accept the trade is wrong and get out. It is an order of its own: sent for you the moment the entry fills, or by your press on “Place the stop” if you untick that.", ".tr-plan"],
   [["Target"], "The price at which you plan to take the profit. Kept as your plan; not sent as an order.", ".tr-plan"],
   [["Risk ₹"], "The money you accept losing on this trade. With a stop it gives the quantity that fits.", ".tr-plan"],
   [["Margin needed"], "What Zerodha’s calculator says this order would block from your funds.", ".tr-pre"],
   [["Available"], "The margin your account has free right now.", ".tr-pre"],
   [["Charges"], "Brokerage, taxes and exchange fees for this order, by Zerodha’s calculator.", ".tr-pre"],
-  [["Place the stop"], "Send the stop-loss order for the entry that has filled: one press, on the other side, for the shares that filled."],
+  [["Place the stop"], "Send the stop-loss order for the entry that has filled: one press, on the other side, for the shares that filled. Needed only when the desk did not place it by itself, and it then says why."],
+  [["Place this stop at the exchange as soon as the entry fills"], "Ticked: your press on the entry also approves its stop, and the server sends it as a stop-market order the moment the entry fills. If it cannot be placed you are told at once. Unticked: the stop waits for your own press."],
   [["Place the stop…", "Change…"], "Open the stop-loss order for the entry as a ticket. Nothing is sent until you confirm it."],
 
   /* ---- the terminal on a phone or tablet */

@@ -143,6 +143,16 @@ test("31 Dec 2026: a stop the server places at the fill is not offered for a sec
   await act(async () => mockHandlers.order({ data: JSON.stringify({ update: { id: "71", status: "TRIGGER PENDING", symbol: "SBIN", side: "SELL", quantity: 10 } }) }));
   expect(bar()).toBeNull();
   expect(mockSent).toHaveLength(0); // the page sent nothing
+
+  // Zerodha's own word of the stop is lost: the server's note that it placed it takes the strip away all the same, and counts it once
+  await place("70", { stop: 792, auto: true });
+  await update("70", "COMPLETE");
+  const placed = () => act(async () => mockHandlers.notice({ data: JSON.stringify({ notice: { level: "ok", kind: "stop-placed", title: "SBIN: stop-loss placed", text: "x", symbol: "SBIN", at: new Date().toISOString(), placed: { orderId: "701", entryId: "70", quantity: 10 } } }) }));
+  await placed();
+  expect(bar()).toBeNull();
+  await act(async () => mockHandlers.order({ data: JSON.stringify({ update: { id: "701", status: "TRIGGER PENDING", symbol: "SBIN", side: "SELL", quantity: 10 } }) }));
+  await placed();
+  expect(bar()).toBeNull();
 });
 
 test("31 Dec 2026: when the server could not place it, the strip says why and the press is there at once; so it is after a few seconds of silence", async () => {

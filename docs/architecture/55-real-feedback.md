@@ -46,6 +46,8 @@ What stops it, and what is said:
 | The exchange rejects it after accepting it | A warning with Zerodha's words (`_stopRejected`, also read from the order book by the sweep) |
 | A stop placed by hand already covers the shares, or the position is closed | No second stop, a note, no warning |
 
+**A fill that is never heard.** Zerodha's stream normally says the fill at once. If that word is lost, the order book says it: while such an entry waits, the sweeper reads the book every 3 s in its first half minute and every 9 s after (`_stopWaits`), where it otherwise looks every 30 s. The note that the stop was placed carries `placed: { orderId, entryId, quantity }`, so a page takes its strip away even when the stop's own update never reaches it, and counts it once when it does.
+
 Every warning has kind `stop-due`, stays as a critical alert, and keeps "Place the stop" one press away on the strip, which shows the reason. Nothing is tried a second time by itself, except one more look at Zerodha's books after 1.2 s when they do not show the fill yet. While the server is placing the stop the strip's button is held back; after 8 seconds of silence it is offered again in any case. A stop that rests is counted by the strip as before and takes it away.
 
 Unticked, or with a stop on the wrong side of the price: exactly as before.

@@ -979,7 +979,7 @@ class TradingService {
     const title = String(n.title || "").slice(0, 120);
     const text = String(n.text || "").slice(0, 400);
     if (!title && !text) return;
-    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString(), ...(n.entry ? { kind: n.kind, entry: n.entry } : {}) };
+    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString(), ...(n.entry ? { kind: n.kind, entry: n.entry } : {}), ...(n.placed ? { kind: n.kind, placed: n.placed } : {}) };
     this._number("notice", notice);
     this._pushOut({ type: "notice", notice });
     if (typeof this.onNotice === "function") {
@@ -1508,7 +1508,7 @@ class TradingService {
     const id = String(r.orderId);
     // the stop goes by itself at the fill only when the ticket asked for it with a stop on the losing side of the price (see _autoStop)
     const auto = named && input.autoStop === true && !(px > 0 && (order.side === "BUY" ? hint.price >= px : hint.price <= px));
-    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint, ...(auto ? { auto: true, by: String(by || "") } : {}) });
+    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, named, stop: hint, ...(auto ? { auto: true, by: String(by || ""), at: this.now() } : {}) });
     if (this._opened.size > 50) this._opened.delete(this._opened.keys().next().value);
     this._keepFollowing();
     const u = this._updates.find((x) => x.id === id && (OVER.has(x.status) || x.filled > 0)); // told before Zerodha's own answer
@@ -1608,7 +1608,8 @@ class TradingService {
         if (refused) return this._stopRejected(refused);
       }
       const moved = r && r.stepped ? (r.stepped.moved || []).find((m) => m.field === "trigger") : null; // onto the stock's own price step
-      return this.notice({ level: "ok", symbol: e.symbol, title: `${e.symbol}: stop-loss placed`, text: `A stop-market ${side === "SELL" ? "sell" : "buy"} of ${more} at ₹${moved ? moved.to : e.stop.price} rests at the exchange (order ${r && r.orderId}), for today only.` });
+      // `placed` lets a page take its "Place the stop" strip away at once, also when Zerodha's own word of the order is lost
+      return this.notice({ kind: "stop-placed", placed: { orderId: String((r && r.orderId) || ""), entryId: id, quantity: more }, level: "ok", symbol: e.symbol, title: `${e.symbol}: stop-loss placed`, text: `A stop-market ${side === "SELL" ? "sell" : "buy"} of ${more} at ₹${moved ? moved.to : e.stop.price} rests at the exchange (order ${r && r.orderId}), for today only.` });
     } catch (err) {
       const msg = String((err && err.message) || err).replace(/\s+/g, " ").trim();
       if (err && err.code === "would_open") {
@@ -2614,9 +2615,18 @@ class TradingService {
     this._sweepEvery = setInterval(() => {
       n += 1;
       // every few seconds while closers wait; now and then anyway, to pick up the Risk Guardian's stops after a restart
-      if (this._closers.size || this._exitBacks.size || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
+      // 31 Dec 2026: and while an entry waits whose stop goes by itself at the fill. Its fill is normally heard on Zerodha's
+      // stream; if that word is lost, the order book says it within seconds (see _sweep), not after half a minute.
+      if (this._closers.size || this._exitBacks.size || this._stopWaits(n) || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
     }, everyMs);
     if (this._sweepEvery.unref) this._sweepEvery.unref();
+  }
+
+  /** Is an entry waiting whose stop is placed at its fill? Every turn in its first half minute, every third one after. */
+  _stopWaits(n) {
+    const now = this.now();
+    for (const e of this._opened.values()) if (e.auto && (now - (e.at || 0) < 30000 || n % 3 === 0)) return true;
+    return false;
   }
 
   stopSweeper() {

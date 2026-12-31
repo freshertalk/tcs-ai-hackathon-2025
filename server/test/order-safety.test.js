@@ -432,6 +432,7 @@ test("31 Dec 2026: with autoStop the named stop rests at the exchange the moment
   assert.match(due.title, /your stop is being placed/);
   const ok = said.find((x) => x.level === "ok");
   assert.match(ok.title, /SBIN: stop-loss placed/);
+  assert.deepEqual([ok.kind, ok.placed], ["stop-placed", { orderId: rest[0].order_id, entryId: r.orderId, quantity: 10 }], "what a page needs to take its strip away");
   assert.match(ok.text, new RegExp(`sell of 10 at ₹790 rests at the exchange \\(order ${rest[0].order_id}\\)`));
   assert.deepEqual(said.filter((x) => x.level === "warn" || x.level === "danger"), []);
   // the stop is counted like one placed by hand: a second is refused, and closing the position withdraws it
@@ -447,6 +448,24 @@ test("31 Dec 2026: with autoStop the named stop rests at the exchange the moment
   await settle(80);
   assert.equal(s.resting("INFY").length, 0);
   assert.deepEqual(said.filter((x) => x.entry).map((x) => [x.kind, x.entry.auto]), [["stop-due", undefined]]);
+});
+
+test("31 Dec 2026: a fill that was never heard still gets its stop: the order book says it within seconds", async (t) => {
+  const s = await desk(t);
+  assert.equal(s.t._stopWaits(1), false, "nothing waits: the sweeper keeps its slow turn");
+  const heard = s.t._tellOpened;
+  s.t._tellOpened = () => {}; // Zerodha's word of the fill is lost
+  await s.place({ quantity: 10, refPrice: 800, stop: 790, autoStop: true });
+  await settle(80);
+  s.t._tellOpened = heard;
+  assert.equal(s.resting().length, 0);
+  assert.deepEqual([1, 2, 3].map((n) => s.t._stopWaits(n)), [true, true, true], "looked for on every turn in its first half minute");
+  s.clock.t += 31000;
+  assert.deepEqual([1, 2, 3].map((n) => s.t._stopWaits(n)), [false, false, true], "then on every third");
+  await s.t.sweep("o@t");
+  await until(() => s.resting().length === 1, "the stop after the sweep");
+  assert.deepEqual(s.resting().map((o) => [o.transaction_type, o.quantity, o.trigger_price]), [["SELL", 10, 790]]);
+  assert.equal(s.t._stopWaits(3), false, "placed: nothing waits any more");
 });
 
 test("31 Dec 2026: an entry that fills in parts gets a stop for each part as it fills, never for more than is held", async (t) => {

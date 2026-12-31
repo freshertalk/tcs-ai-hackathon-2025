@@ -168,6 +168,12 @@ export function TradeProvider({ children }) {
           keep({ orderId, entry: { ...entry, quantity: of || entry.quantity }, stop, from, named, filled: true, full: entry.quantity, auto: Boolean(auto), why: n.level === "warn" && named ? n.text : "" });
           return;
         }
+        // 31 Dec 2026: the server placed the stop itself: those shares need none any more (counted once, with the order's own update)
+        if (n.placed && n.placed.orderId && !taken.current.has(n.placed.orderId)) {
+          const { orderId: stopId, entryId, quantity } = n.placed;
+          taken.current.set(stopId, quantity);
+          setFollows((l) => l.map((f) => (f.orderId === entryId ? { ...f, filled: true, cov: (f.cov || 0) + quantity } : f)));
+        }
         // one popup with the critical alert that keeps it (28 Dec 2026)
         snack(n.text || n.title, { title: n.text ? n.title : "", key: noticeKey(n.title), tone: n.level === "danger" ? "error" : n.level === "warn" ? "warn" : n.level === "ok" ? "ok" : "info" });
         let muted = false;
