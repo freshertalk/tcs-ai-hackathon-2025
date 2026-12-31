@@ -121,8 +121,8 @@ export function AcademyView() {
         </PageHead>
       )}
       <PageBar
-        label={chapter && d ? ((d.modules.flatMap((m) => m.chapters).find((c) => c.id === chapter) || {}).number || "") : test ? `Module ${test}` : "Academy"}
-        labelTitle={chapter ? "Chapter" : test ? "Test" : "View"}
+        label={chapter && d ? ((d.modules.flatMap((m) => m.chapters).find((c) => c.id === chapter) || {}).number || "") : test ? `Module ${test}` : undefined}
+        labelTitle={chapter ? "Chapter" : "Test"}
         kpis={kpis}
         tab={tab}
         onTab={nav.tab}

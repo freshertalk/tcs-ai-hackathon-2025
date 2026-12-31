@@ -73,7 +73,7 @@ export function KnowledgeBase() {
         </div>
         <label className="kb-search">
           <span className="adm-sr">Search the knowledge base</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search — e.g. open interest, T+1, VWAP, Livermore, F&O ban" spellCheck="false" autoComplete="off" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, e.g. open interest, VWAP" spellCheck="false" autoComplete="off" />
         </label>
       </header>
       {err && <p className="adm-alert">{err}</p>}

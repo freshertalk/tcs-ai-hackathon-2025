@@ -358,7 +358,7 @@ function Coach({ ai, range, onDone }) {
           <p className="rt-dim">A review of your own habits from the journal's figures — not a forecast and not financial advice.</p>
         </div>
       ) : (
-        !(ai && ai.running) && <p className="rt-dim">The review appears here once the AI has read this range.</p>
+        !(ai && ai.running) && choices.companies.length > 0 && <p className="rt-dim">The review appears here once the AI has read this range.</p>
       )}
     </section>
   );
@@ -717,12 +717,14 @@ export default function Retrospective() {
               <header className="rt-card__head">
                 <h3 id="rt-wd-h">By weekday (average a day)</h3>
               </header>
+              {!d.weekdays.length && <p className="rt-dim">No day in this range has figures yet.</p>}
               <Bars signedBars rows={d.weekdays} value={(w) => w.avg} label={(w) => w.key.slice(0, 3)} words={(w) => signed(w.avg)} onTip={onTip} offTip={offTip} tipOf={(w) => <><b>{w.key}</b><span>{w.days} days · net {signed(w.net)} · {w.wins} green</span><span>{fin(w.capture) ? `kept ${w.capture}% of what was on offer` : ""}</span></>} />
             </section>
             <section className="rt-card" aria-labelledby="rt-ev-h">
               <header className="rt-card__head">
                 <h3 id="rt-ev-h">Event days vs plain days</h3>
               </header>
+              {!d.eventKinds.length && <p className="rt-dim">No day in this range has figures yet.</p>}
               <Bars signedBars rows={d.eventKinds} value={(k) => k.avg} label={(k) => k.key} words={(k) => `${signed(k.avg)} · ${k.days}d`} onTip={onTip} offTip={offTip} tipOf={(k) => <><b>{k.key}</b><span>{k.days} days · net {signed(k.net)} · average {signed(k.avg)}</span><span>{fin(k.capture) ? `kept ${k.capture}% of what was on offer` : ""}</span></>} />
             </section>
             <section className="rt-card" aria-labelledby="rt-hr-h">

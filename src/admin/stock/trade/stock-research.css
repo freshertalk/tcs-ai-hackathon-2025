@@ -1219,7 +1219,8 @@
 }
 
 /* the Research page's other sections, kept mounted but out of sight while one stock is researched */
-.rs.rs--panes[hidden] {
+.rs[hidden],
+.rs-side[hidden] {
   display: none !important;
 }
 .rx-grid.rx-grid--rec {

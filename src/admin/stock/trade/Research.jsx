@@ -417,10 +417,10 @@ export default function Research({ onOpen = null }) {
     {part === "day" && <DayPicks data={day.d} error={day.error} reload={day.reload} onOpen={onOpen} group={day.group} setGroup={day.setGroup} />}
     {part === "ten" && <MorningTen data={ten.d} error={ten.error} reload={ten.reload} onOpen={onOpen} group={ten.group} setGroup={ten.setGroup} />}
     {/* the other sections stay mounted behind their tabs (the live lists and plans keep working) */}
-    <div className="rs rs--panes" hidden={part === "stock" || part === "day" || part === "ten"}>
-      {/* on a wide screen: what to prepare stays in view on the left, from the top of the page; what the desk made by
-          itself and what was prepared fill the right */}
-      <div className="rs-side">
+    <div className={`rs${part === "prep" ? " rs--panes" : ""}`} hidden={part === "stock" || part === "day" || part === "ten"}>
+      {/* on a wide screen: what to prepare stays in view on the left of "Preparation", and what was prepared fills the right.
+          The lists the desk makes by itself (the scanner, the Top 10, …) have the whole width: nothing on the left belongs to them */}
+      <div className="rs-side" hidden={part !== "prep"}>
       <IntradayResearch watchlist={watch} onOpen={onOpen} slot={slot} onResults={setHasPlans} />
       <section className="an-card rs-controls">
         <header className="an-card__head">
@@ -508,7 +508,7 @@ export default function Research({ onOpen = null }) {
           <RsiWatch onOpen={onOpen} />
         </PagePart>
         <PagePart id="records" tab={part}>
-        <details className="rs-ai rs-hzboard">
+        <details className="rs-ai rs-hzboard" open>
           <summary>15-minute forecaster — what it has learned and how it has done</summary>
           <HorizonBoard />
         </details>

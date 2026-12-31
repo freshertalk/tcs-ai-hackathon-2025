@@ -517,7 +517,6 @@ export default function TradeAnalysis() {
     setDate(d);
     pick("snap");
   };
-  const shown = PARTS.find((p) => p.id === mode) || PARTS[0];
   const r60 = recent ? recent.lab : null;
   const s60 = r60 && r60.days > 0 && r60.summary ? r60.summary : null;
   const score = s60 && typeof s60.score === "number" ? s60.score : null;
@@ -535,8 +534,6 @@ export default function TradeAnalysis() {
         }
       />
       <PageBar
-        label={shown.label}
-        labelTitle="Part"
         kpis={[
           { label: "Lab day", value: date ? dayShort(date) : "—", tip: "The day A day, Snapshots and the Coach open on: the newest day with trades (pick another in the part)." },
           { label: "Score · 60 days", value: score !== null ? `${score}/100` : "—", tone: score === null ? "" : score >= 75 ? "up" : score >= 50 ? "warn" : "down", tip: r60 ? `The average execution score of the ${r60.days} day${r60.days === 1 ? "" : "s"} replayed in the last 60 days (A period → 60 days).` : "No day of the last 60 has been replayed yet." },

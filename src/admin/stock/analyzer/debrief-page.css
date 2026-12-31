@@ -156,6 +156,9 @@
 .pr-core li:last-child {
   border-bottom: 0;
 }
+.pr-core .trust {
+  justify-self: start;
+}
 .pr-core b {
   font-weight: 600;
   color: var(--ink);

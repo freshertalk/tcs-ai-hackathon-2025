@@ -644,7 +644,7 @@ export function Learnings({ onOpenDay }) {
               </label>
               <label>
                 <span>What I will do instead (optional)</span>
-                <input type="text" value={rule} maxLength={600} onChange={(e) => setRule(e.target.value)} placeholder="e.g. close it at the stop and stop trading for the day" />
+                <input type="text" value={rule} maxLength={600} onChange={(e) => setRule(e.target.value)} placeholder="e.g. close it at the stop" />
               </label>
               <button type="submit" className="adm-btn adm-btn--sm" disabled={busy || text.trim().length < 4}>
                 Add lesson

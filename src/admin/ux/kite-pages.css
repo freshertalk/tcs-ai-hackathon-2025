@@ -31,7 +31,7 @@
 .adm .tm-page:is([data-view="account"], [data-view="screener"], [data-view="setup"], [data-view="research"], [data-view="indices"], [data-view="analysis"], [data-view="journal"], [data-view="calendar"], [data-view="paper"], [data-view="debrief"], [data-view="loans"], [data-view="now"], [data-view="learning"], [data-view="engine"], [data-view="document"]) .an-card:not(.wk-head) {
   padding: 18px var(--kp-pad);
 }
-.adm:not([data-density="comfortable"]) .tm-page:is([data-view="account"], [data-view="screener"], [data-view="setup"], [data-view="research"], [data-view="indices"], [data-view="analysis"], [data-view="journal"], [data-view="calendar"], [data-view="paper"], [data-view="debrief"], [data-view="loans"], [data-view="now"]) .an-card + .an-card:not(.ix-two > *, .pp-grid > *) {
+.adm:not([data-density="comfortable"]) .tm-page:is([data-view="account"], [data-view="screener"], [data-view="setup"], [data-view="research"], [data-view="indices"], [data-view="analysis"], [data-view="journal"], [data-view="calendar"], [data-view="paper"], [data-view="debrief"], [data-view="loans"], [data-view="now"]) .an-card + .an-card:not(.ix-two > *, .ix-pats > *, .pp-grid > *, .acd-two > *) {
   margin-top: var(--kp-gap);
 }
 

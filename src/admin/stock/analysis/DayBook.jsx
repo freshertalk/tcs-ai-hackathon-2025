@@ -881,7 +881,7 @@ export default function DayBook() {
         <div>
           <h2>Day book</h2>
           <p className="ta-dim">
-            Every trading day read back: profit, loss, charges and taxes, trades and margin — what went well, what did not, and what to do about it. Saved <b>by itself</b> at 3:45 PM IST, and any day the server missed within the hour — nothing is saved or typed by hand.
+            Every trading day read back: what went well, what did not, and what to do about it. Saved <b>by itself</b> at 3:45 PM IST: nothing is saved or typed by hand.
           </p>
         </div>
         <div className="ta-ctrl">

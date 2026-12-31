@@ -413,16 +413,6 @@ export default function Debrief({ onOpen = null }) {
                 Only the first 15 stocks of the watchlist are replayed; {data.skipped} more {data.skipped === 1 ? "is" : "are"} left out. Reorder the watchlist to choose which.
               </p>
             )}
-            <dl className="vd-tiles db-tiles">
-              <Tile k="Calls made" v={t.calls} sub={`on ${t.stocks} stock${t.stocks === 1 ? "" : "s"}${t.open ? ` · ${t.open} still open` : ""}`} />
-              <Tile k="✓ Reached target" v={t.target} sub="+1 R: made what they risked" />
-              <Tile k="✕ Stopped out" v={t.stop} sub="−1 R: lost what they risked" />
-              <Tile k="◦ Closed at the square-off" v={t.squareOff + t.flip} sub="neither stop nor target" />
-              <Tile k="Before costs" v={fmtR(t.grossR)} t={rTone(t.grossR)} />
-              <Tile k="Costs" v={fmtR(-t.costR)} sub={`at ${data.costPct}% a round trip`} />
-              <Tile k="After costs" v={fmtR(t.netR)} t={rTone(t.netR)} sub="all finished calls together" />
-              <Tile k="Deepest dip on the way" v={fmtR(t.deepestDipR)} sub="the running total, from its high" />
-            </dl>
           </div>
         )}
       </PageHead>
@@ -441,9 +431,22 @@ export default function Debrief({ onOpen = null }) {
         loading={card.loading}
         tabsLabel="Debrief sections"
       />
-      <DebriefGuide />
 
       <PagePart id="day" tab={part}>
+      {ok && (
+        <div className={card.loading ? "db-stale" : undefined}>
+          <dl className="vd-tiles db-tiles">
+            <Tile k="Calls made" v={t.calls} sub={`on ${t.stocks} stock${t.stocks === 1 ? "" : "s"}${t.open ? ` · ${t.open} still open` : ""}`} />
+            <Tile k="✓ Reached target" v={t.target} sub="+1 R: made what they risked" />
+            <Tile k="✕ Stopped out" v={t.stop} sub="−1 R: lost what they risked" />
+            <Tile k="◦ Closed at the square-off" v={t.squareOff + t.flip} sub="neither stop nor target" />
+            <Tile k="Before costs" v={fmtR(t.grossR)} t={rTone(t.grossR)} />
+            <Tile k="Costs" v={fmtR(-t.costR)} sub={`at ${data.costPct}% a round trip`} />
+            <Tile k="After costs" v={fmtR(t.netR)} t={rTone(t.netR)} sub="all finished calls together" />
+            <Tile k="Deepest dip on the way" v={fmtR(t.deepestDipR)} sub="the running total, from its high" />
+          </dl>
+        </div>
+      )}
       {ok && (
         <section className={`an-card ${card.loading ? "db-stale" : ""}`}>
           <header className="an-card__head">
@@ -561,6 +564,7 @@ export default function Debrief({ onOpen = null }) {
       </PagePart>
 
       <PagePart id="about" tab={part}>
+      <DebriefGuide />
       <section className="an-card db-about">
         <SectionHead title="How to read this — and what it cannot tell you" />
         <ul className="ai-list">

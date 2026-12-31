@@ -376,6 +376,15 @@ export default function Journal() {
       return "trades";
     }
   });
+  // on a phone the row of parts moves by itself so that the open one is on screen (as the tabs of every other page do)
+  const parts = useRef(null);
+  useEffect(() => {
+    const nav = parts.current;
+    const on = nav && nav.querySelector('[aria-selected="true"]');
+    if (!on || nav.scrollWidth <= nav.clientWidth) return;
+    const [a, b] = [nav.getBoundingClientRect(), on.getBoundingClientRect()];
+    nav.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  }, [part]);
   const pick = (p) => {
     setPart(p);
     try {
@@ -386,7 +395,7 @@ export default function Journal() {
   };
   return (
     <div className="jr-wrap">
-      <div className="jr-parts" role="tablist" aria-label="Journal">
+      <div className="jr-parts" role="tablist" aria-label="Journal" ref={parts}>
         <button type="button" role="tab" aria-selected={part === "trades"} onClick={() => pick("trades")}>
           Trades &amp; analytics
         </button>

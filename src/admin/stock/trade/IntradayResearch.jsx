@@ -212,7 +212,7 @@ export default function IntradayResearch({ watchlist = [], onOpen = null, slot =
           add();
         }}
       >
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Add any NSE stock, e.g. TCS, INFY" aria-label="Add NSE symbols" autoCapitalize="characters" spellCheck="false" />
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Add a stock, e.g. TCS" aria-label="Add NSE symbols" autoCapitalize="characters" spellCheck="false" />
         <button type="submit" className="adm-btn adm-btn--sm" disabled={!typed.trim()}>
           Add
         </button>

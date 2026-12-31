@@ -1975,6 +1975,14 @@
   color: var(--accent);
 }
 
+/* Research, "How the forecasts did": each record is a card of its own */
+.rs-hzboard {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
 /* ------------------------------------------- the journal's periods and analytics (JournalPeriods.jsx) */
 /* the periods and "Save this view" share a line where there is room; what opens under them takes the whole width */
 .jp-bar {

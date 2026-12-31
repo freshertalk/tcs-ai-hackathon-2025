@@ -125,18 +125,7 @@
 }
 
 /* ---------------------------------------------------------------- Trade Analysis */
-/* its head — the eight parts of the lab — stays on screen; what the lab is folds to a line until asked for */
-.tm .ta-head > div > p.ta-dim {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  overflow: hidden;
-  cursor: pointer;
-}
-.tm .ta-head > div > p.ta-dim.is-open {
-  display: block;
-  -webkit-line-clamp: unset;
-}
+/* its head — the eight parts of the lab — stays on screen */
 @media (min-width: 761px) {
   .tm .ta > .ta-head {
     position: sticky;

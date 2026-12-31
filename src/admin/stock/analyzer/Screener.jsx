@@ -42,10 +42,10 @@ const PRESETS = [
 ];
 const LIQUIDITY = [
   { v: "0", label: "Any" },
-  { v: "1", label: "₹1 crore a day or more" },
-  { v: "5", label: "₹5 crore a day or more" },
-  { v: "25", label: "₹25 crore a day or more" },
-  { v: "100", label: "₹100 crore a day or more" },
+  { v: "1", label: "₹1 crore or more" },
+  { v: "5", label: "₹5 crore or more" },
+  { v: "25", label: "₹25 crore or more" },
+  { v: "100", label: "₹100 crore or more" },
 ];
 const SORTS = [
   { id: "rsi", label: "RSI (as found)" },
@@ -298,14 +298,14 @@ export default function Screener({ onOpen }) {
           <div className="scr__field">
             <label htmlFor="scr-period">Period</label>
             <select id="scr-period" value={period} onChange={(e) => setPeriod(e.target.value)}>
-              <option value="14">14 days (standard)</option>
+              <option value="14">14 days (usual)</option>
               <option value="7">7 days (faster)</option>
               <option value="21">21 days (slower)</option>
               <option value="2">2 days (very short)</option>
             </select>
           </div>
           <div className="scr__field">
-            <label htmlFor="scr-liq">Traded value</label>
+            <label htmlFor="scr-liq">Traded a day</label>
             <select id="scr-liq" value={liquid} onChange={(e) => setLiquid(e.target.value)}>
               {LIQUIDITY.map((l) => (
                 <option key={l.v} value={l.v}>

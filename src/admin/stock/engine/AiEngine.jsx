@@ -626,7 +626,6 @@ export default function AiEngine() {
 
   // the Journal's anatomy (23 Nov 2026): the head card, and the sticky bar with the page's sections as its tabs and the
   // headline figures from what is already read (nothing new is asked of the server, and no AI)
-  const shown = tabs.find((t) => t.id === tab) || tabs[0];
   const brainsOn = brains ? brains.brains.filter((b) => b.enabled !== false).length : 0;
   const lead = brains && brains.team ? brains.team.lead : null;
   const kpis = [
@@ -656,7 +655,7 @@ export default function AiEngine() {
       >
         {!isSuper && <p className="eng-dim eng-note">The brains, the real instructions and the skills file are shown to the superadmin only.</p>}
       </PageHead>
-      <PageBar label={shown.label} kpis={kpis} tabs={tabs} tab={tab} onTab={setTab} onRefresh={isSuper ? load : undefined} tabsLabel="AI Engine" />
+      <PageBar kpis={kpis} tabs={tabs} tab={tab} onTab={setTab} onRefresh={isSuper ? load : undefined} tabsLabel="AI Engine" />
       <Alert>{err}</Alert>
       {tab === "doc" && (
         <DocView

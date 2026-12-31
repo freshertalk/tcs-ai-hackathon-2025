@@ -135,8 +135,8 @@
 }
 
 /* a month of expiries */
-.xp-month h3 {
-  margin: 16px 0 6px;
+.adm .xp-month h3 {
+  margin: 14px 0 6px;
   color: var(--ink-3);
   font-size: var(--t-small);
   font-weight: 600;

@@ -299,7 +299,7 @@ export function DocView({ parts, chapters, kicker, title, lead, endNote, onWord,
   const search = (
     <label className="doc-search">
       <span className="doc-sr">Search the document</span>
-      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search — for example stop-loss, RSI, default model, 3:45" autoComplete="off" spellCheck="false" />
+      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search, e.g. stop-loss, RSI" autoComplete="off" spellCheck="false" />
     </label>
   );
   const contentsBtn = (

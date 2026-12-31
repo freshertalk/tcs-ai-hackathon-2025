@@ -312,7 +312,7 @@ function Terminal() {
   const onFold = (e) => {
     const t = e.target;
     if (!t || !t.closest || t.closest("a, button, input, select, textarea, label")) return;
-    const note = t.closest(".an-card__head p, .rg__head p, .tr-switchbar__main > p, .an__disc, .tr-foot, .av-head p, .vd__foot, .ta-head > div > p.ta-dim, .apx-intro");
+    const note = t.closest(".an-card__head p, .rg__head p, .tr-switchbar__main > p, .an__disc, .tr-foot, .av-head p, .vd__foot, .apx-intro");
     if (note) {
       note.classList.toggle("is-open");
       return;
