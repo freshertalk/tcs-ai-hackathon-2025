@@ -150,8 +150,31 @@ function deck({ positions, ai = null, connected = true } = {}) {
     social: { forSymbol: () => null, signal: () => ({ mood: { label: "Positive", score: 30 }, items: 12 }) },
   };
   const d = new FlightDeck({ trading, market, ai, docs, notifier: { send: async (text, kind) => sent.push({ text, kind }) }, goal: () => "ok", now: () => clock.ms, log: { log() {}, error() {} } });
-  return { d, docs, clock, state, sent, released, market };
+  return { d, docs, clock, state, sent, released, market, trading };
 }
+
+test("31 Dec 2026: the stop named with the entry reaches the coach, for the position on its own side only", async () => {
+  const flat = [{ exchange: "NSE", symbol: "SBIN", product: "MIS", token: 779521, quantity: 100, average: 102, last: 102.1, pnl: 10, sellPrice: 0, buyPrice: 102 }];
+  const first = async (named) => {
+    const x = deck({ positions: flat });
+    const asked = [];
+    if (named !== undefined) {
+      x.trading.namedStop = (key) => {
+        asked.push(key);
+        return named;
+      };
+    }
+    const p = (await x.d.sync()).positions[0];
+    return { stop: p.advice.stop, kind: p.advice.stopKind, asked };
+  };
+  const own = await first();
+  assert.equal(own.kind, "first stop");
+  const mine = await first({ stop: 100.9, side: "BUY" });
+  assert.deepEqual([mine.stop, mine.kind], [100.9, "your stop"]);
+  assert.ok(mine.asked.includes("NSE:SBIN:MIS"));
+  assert.deepEqual(await first({ stop: 100.9, side: "SELL" }).then((r) => r.kind), own.kind, "a stop named for a short is not this long's");
+  assert.deepEqual(await first(null).then((r) => r.kind), own.kind);
+});
 
 test("a position that opens is put on the board at once, coached, and recorded", async () => {
   const { d } = deck();

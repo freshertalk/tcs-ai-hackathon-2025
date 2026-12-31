@@ -464,7 +464,15 @@ class FlightDeck extends EventEmitter {
     // a target the AI chose (and the desk checked) is a level like any other on the ladder
     const set = slot.levels && !slot.levels.failed ? slot.levels : null;
     const aiLevels = set ? set.targets.filter((t) => t.status === "open").map((t) => ({ label: `the AI's target ${t.n} (${t.label})`, price: t.level })) : [];
-    const a = coach(pos, slot.ctx.bars, slot.tick, { now, cas: this._cas(slot.symbol), memory: slot.memory, flow, levels: aiLevels.length ? [...slot.ctx.levels, ...aiLevels] : slot.ctx.levels, pulse: slot.ctx.pulse, tide: this.mkt.tide, forecast: this.mkt.forecast, news: slot.ctx.news, goal: goal ? { state: goal } : null, liveCall: slot.ctx.liveCall });
+    // 31 Dec 2026: the stop the owner named with this entry (the ticket's), so the coach and the order at the exchange speak of one price
+    let ownStop = null;
+    try {
+      const named = typeof this.trading.namedStop === "function" ? this.trading.namedStop(slot.key) : null;
+      if (named && (named.side === "BUY") === (slot.side === "long")) ownStop = named.stop;
+    } catch (_) {
+      ownStop = null;
+    }
+    const a = coach(pos, slot.ctx.bars, slot.tick, { now, ownStop, cas: this._cas(slot.symbol), memory: slot.memory, flow, levels: aiLevels.length ? [...slot.ctx.levels, ...aiLevels] : slot.ctx.levels, pulse: slot.ctx.pulse, tide: this.mkt.tide, forecast: this.mkt.forecast, news: slot.ctx.news, goal: goal ? { state: goal } : null, liveCall: slot.ctx.liveCall });
     // the evidence desk's proven lean for the next 15 minutes is one more reason on the side it supports (it never changes the signal)
     if (this.evidence && now - (slot.evAt || 0) > 60000) {
       slot.evAt = now;

@@ -68,3 +68,31 @@ test("28 Dec 2026: what the entry minute did BEFORE the entry is not a gain give
   assert.ok(money(pos, up.stop).net > 0, `leaving at ${up.stop} is not a loss after charges`);
   assert.ok(money(pos, 1003.6).net < 0, "the old flat 0.06% was");
 });
+
+test("31 Dec 2026: the stop the owner named with the entry is the coach's first stop, nearer or wider than its own", () => {
+  const bars = flat("10:05");
+  // without one: the coach's own first stop, half a percent from the entry
+  const own = coach(POS, bars, { last: 99.9 }, { now: at("10:06", 30) });
+  assert.deepEqual([own.stop, own.stopKind], [99.5, "first stop"]);
+  // a wider stop of the owner's (₹99 rests at the exchange): the coach no longer says EXIT NOW at ₹99.45, where nothing has fired
+  const wide = coach(POS, bars, { last: 99.9 }, { now: at("10:06", 30), ownStop: 99 });
+  assert.deepEqual([wide.stop, wide.stopKind, wide.hard, wide.word], [99, "your stop", false, "HOLD"]);
+  const lower = coach(POS, bars, { last: 99.45 }, { now: at("10:06", 30), ownStop: 99 });
+  assert.deepEqual([lower.hard, lower.word], [false, "TIGHTEN"], "advice to move the stop up, not a stop that is hit");
+  assert.equal(coach(POS, bars, { last: 99.45 }, { now: at("10:06", 30) }).hard, true, "it was EXIT NOW before");
+  const hit = coach(POS, bars, { last: 98.95 }, { now: at("10:06", 40), ownStop: 99, memory: wide.memory });
+  assert.equal(hit.word, "EXIT NOW");
+  assert.match(hit.headline, /Your stop at ₹99\.00 is hit\./);
+  // a nearer one: EXIT NOW where the owner's order fires, not 30 paise later
+  const near = coach(POS, bars, { last: 99.75 }, { now: at("10:06", 30), ownStop: 99.8 });
+  assert.deepEqual([near.stop, near.stopKind, near.hard], [99.8, "your stop", true]);
+  // the coach's own guess from a look before the stop was known gives way to it
+  const late = coach(POS, bars, { last: 99.9 }, { now: at("10:06", 50), ownStop: 99, memory: own.memory });
+  assert.deepEqual([late.stop, late.stopKind], [99, "your stop"]);
+  // once the trade has paid, break-even and the trail move it towards the price exactly as before
+  const paid = coach(POS, bars, { last: 100.6 }, { now: at("10:07", 0), ownStop: 99 });
+  assert.equal(paid.stopKind, "break-even");
+  assert.ok(paid.stop > 100);
+  // a "stop" on the winning side of the entry, or one for a short, is not a stop for this long
+  assert.equal(coach(POS, bars, { last: 99.9 }, { now: at("10:06", 30), ownStop: 100.4 }).stopKind, "first stop");
+});

@@ -813,6 +813,12 @@ class TradingService {
    * For the Exit Guard, on every look at a position, without asking Zerodha: what the shield would protect it at.
    * @returns { on: false } | { on: true, tradeCap, lock, stop, stopSide }
    */
+  /** The stop the owner named with today's entry in that position ("NSE:SBIN:MIS"), whether or not the shield is on: { stop, side } or null. */
+  namedStop(key) {
+    const named = this._shieldStops()[key] || null;
+    return named && num(named.stop) > 0 ? { stop: named.stop, side: named.side } : null;
+  }
+
   shieldFor(key) {
     const cfg = this._shield();
     if (!cfg.enabled || !cfg.exits) return { on: false };

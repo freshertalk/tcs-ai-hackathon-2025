@@ -148,6 +148,13 @@ function coach(pos, bars, tick, opts = {}) {
   const costPct = num(opts.costPct) ? opts.costPct : breakEvenPct(pos); // 28 Dec 2026: was a flat 0.06%, below the real charges of an order under about ₹2.5 lakh
   let stop = e - s * Math.max(unit * 1.6, e * 0.005);
   let stopKind = "first stop";
+  // 31 Dec 2026: the stop the owner named with the entry is the first stop. The coach had its own (about 0.5% from the entry), so
+  // the board could say EXIT NOW where the order resting at the exchange had not fired, or HOLD past the owner's own stop.
+  const own = num(opts.ownStop) && s * (e - opts.ownStop) > 0 ? opts.ownStop : null;
+  if (own !== null) {
+    stop = own;
+    stopKind = "your stop";
+  }
   if (knownPct >= 0.4) {
     const be = e * (1 + (s * costPct) / 100);
     if (s * (be - stop) > 0) {
@@ -162,7 +169,8 @@ function coach(pos, bars, tick, opts = {}) {
       stopKind = "trailing stop";
     }
   }
-  if (num(mem.trail) && s * (mem.trail - stop) > 0) {
+  // (the coach's own first guess, kept from a look before the owner's stop was known, gives way to it)
+  if (num(mem.trail) && s * (mem.trail - stop) > 0 && !(own !== null && mem.trailKind === "first stop")) {
     stop = mem.trail; // a stop is only ever moved towards the price
     stopKind = mem.trailKind || stopKind;
   }
@@ -175,7 +183,7 @@ function coach(pos, bars, tick, opts = {}) {
   /* ---- hard exits */
   const stopHit = s * (loNow - stop) <= 0;
   let hard = "";
-  if (stopHit) hard = `The ${stopKind} at ${rs(stop)} is hit.`;
+  if (stopHit) hard = `${stopKind === "your stop" ? "Your stop" : `The ${stopKind}`} at ${rs(stop)} is hit.`;
   else if (intraday && minsToSq <= 5 && minsToSq > -30) hard = `${Math.max(0, minsToSq)} minutes to the ${sqClock} square-off: exit yourself rather than at the broker's market order.`;
 
   /* ---- the position */

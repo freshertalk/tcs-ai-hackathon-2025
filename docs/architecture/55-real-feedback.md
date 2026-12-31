@@ -64,6 +64,8 @@ Four things stood only on the Desk's plan or nowhere, and a press on the ticket 
 
 The refusal is for entries only: an order that closes or reduces what is held never reaches it, and neither does a delivery (CNC) or an after-market order. The time is the stock's own (3:12 PM with a closing auction, on the days NSE runs one, else 3:25 PM); where the list of such stocks is not at hand the later time is taken, so nothing is refused that the broker would have carried. The three warnings come from `trading.dayFlags` (hung in `app.js`) and the live order book; a list that cannot be read costs the ticket nothing.
 
+**One stop on the board.** The exit coach (`trading/exitcoach.js`) kept a first stop of its own, about 0.5% from the entry, whatever stop the owner had named. With a wider stop resting at the exchange the board said EXIT NOW where nothing had fired; with a nearer one it said HOLD past the owner's own stop. The coach now starts from the stop named with the entry (`trading.namedStop`, handed over by `flight.js` as `ownStop`, for a position on that stop's side only) and calls it "your stop". Break-even, the trail and TIGHTEN move it towards the price as before, as advice: the order at the exchange is only ever moved by the owner.
+
 Left as warnings on purpose: the first fifteen minutes, the last hour, a results day and a wide spread. The owner may have a reason the desk cannot see, and the Loss Shield already limits what such an order can lose.
 
 ## What this does not do
