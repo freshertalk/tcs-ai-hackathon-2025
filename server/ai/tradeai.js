@@ -1457,7 +1457,9 @@ class TradeAI {
    * @param waitMs  how long the request may wait for the answer itself: an instant answer comes back in this same response
    */
   async start({ conv = null, text, owner = "", isOwner = false, from = null, mode = null, model = null, effort = null, attachments = [], temp = false, person = null, account = null, own = false, waitMs = 0 }) {
-    const running = [...this.jobs.values()].filter((j) => !j.finishedAt).length;
+    // one that has not ended after six minutes never will: it must not keep the next question waiting for ever (1 Jan 2027)
+    const going = (j) => !j.finishedAt && this.ai.now() - Date.parse(j.startedAt) < 6 * 60000;
+    const running = [...this.jobs.values()].filter(going).length;
     if (running >= 3) throw Object.assign(new Error("TradeAI is already answering three questions. Try again in a moment."), { code: "busy", status: 429 });
     let files = this.attach.take(owner, attachments);
     const question = String(text || "").trim().slice(0, MAX_Q) || (files.length ? "Read the attached file" + (files.length === 1 ? "" : "s") + " and tell me what matters for my trading." : "");
@@ -1465,7 +1467,7 @@ class TradeAI {
     const at = new Date(this.ai.now()).toISOString();
     let c = conv ? await this.chats.get(String(conv), owner) : null;
     if (conv && !c) throw Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
-    if (c && [...this.jobs.values()].some((j) => j.conv === c.id && !j.finishedAt)) throw Object.assign(new Error("This chat is still answering. Wait for it, or press Stop."), { code: "busy", status: 409 });
+    if (c && [...this.jobs.values()].some((j) => j.conv === c.id && going(j))) throw Object.assign(new Error("This chat is still answering. Wait for it, or press Stop."), { code: "busy", status: 409 });
     if (!c) c = { id: crypto.randomBytes(8).toString("hex"), owner, title: question.replace(/\s+/g, " ").slice(0, 60), createdAt: at, updatedAt: at, pinned: false, messages: [], ...(temp ? { temp: true } : {}) };
     const cut = Number.isInteger(from) && from >= 0 && from < c.messages.length && c.messages[from].role === "user" ? from : null;
     // an edit or a retry of a question that had documents keeps them (a picture was not kept)
@@ -1474,7 +1476,8 @@ class TradeAI {
     // the chat keeps the files' names (and the text of the documents, for a follow-up); a picture is not kept
     c.messages.push({ id: crypto.randomBytes(5).toString("hex"), role: "user", text: question, at, ...(files.length ? { files: files.map((f) => (f.kind === "image" ? { name: f.name, kind: "image" } : { name: f.name, kind: "text", chars: f.chars, truncated: f.truncated, text: f.text.slice(0, 20000) })) } : {}) });
     c.updatedAt = at;
-    await this.chats.put(c);
+    // the chat's record is kept beside the answer, not in front of it: with the database away the question is answered all the same
+    const kept = await this._within(this.chats.put(c), 3000).then((r) => !(r && r.__timeout)).catch(() => false);
     const job = { id: crypto.randomBytes(6).toString("hex"), conv: c.id, owner, steps: [], startedAt: at, finishedAt: null, error: "", reply: null, cancelled: false, route: null, waiters: new Set() };
     // whoever waits on this job (jobWait) is woken by each new step and by the end — the page does not have to ask again and again
     const wake = () => {
@@ -1496,15 +1499,22 @@ class TradeAI {
         // answer, to prepare it as an order card (the superadmin's own press; nothing is prepared by itself)
         reply.meta = { ...reply.meta, sec: Math.round((Date.now() - t0) / 100) / 10, steps: job.steps.map((x) => x.text), ...(isOwner && LINGO.actionable(question) ? { actionable: true } : {}) };
         job.reply = reply;
-        const c2 = await this.chats.get(c.id, owner);
+        const unsaved = () => {
+          reply.meta.unsaved = true;
+          this.ai.log.error("[tradeai] an answer was shown but its chat could not be saved");
+          return "unsaved";
+        };
+        const c2 = kept ? await this._within(this.chats.get(c.id, owner), 5000).catch(unsaved) : unsaved();
         if (!c2) return; // deleted while it was answering
         const msg = { id: crypto.randomBytes(5).toString("hex"), role: "assistant", text: reply.answer, at: new Date(this.ai.now()).toISOString(), reply };
-        c2.messages.push(msg);
         job.message = { id: msg.id, role: msg.role, text: msg.text, at: msg.at }; // the page adds it to the chat without reading the chat again
+        if (c2.__timeout) unsaved();
+        if (!c2.messages) return;
+        c2.messages.push(msg);
         c2.messages = c2.messages.slice(-MAX_MSGS);
         c2.updatedAt = new Date(this.ai.now()).toISOString();
         c2.preview = String(reply.answer || "").replace(/[#*|_`>-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
-        await this.chats.put(c2);
+        await this._within(this.chats.put(c2), 8000).then((r) => (r && r.__timeout ? unsaved() : r)).catch(unsaved);
       })
       .catch((err) => {
         job.error = err && err.message ? err.message : "TradeAI failed.";

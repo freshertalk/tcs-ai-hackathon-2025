@@ -659,3 +659,40 @@ test("1 Jan 2027: an answer of the wrong shape never becomes an error on the scr
     assert.ok(calls.length >= 1);
   }
 });
+
+test("1 Jan 2027: an answer is shown when its chat cannot be saved, and a job that never ends does not block the next question", async () => {
+  const { ai } = boot({ reply: (by) => ({ ...REPLY(by), actions: [] }) });
+  ai.log = { log() {}, warn() {}, error() {}, info() {} };
+  const t = ai.tradeai;
+  const { put, get } = t.chats;
+  const end = async (j) => {
+    let job = j.job;
+    for (let i = 0; i < 50 && !job.finishedAt; i += 1) job = await t.jobWait(job.id, "me", { ms: 300 });
+    return job;
+  };
+  // the database is away from the start
+  t.chats.put = async () => {
+    throw new Error("no server");
+  };
+  let job = await end(await t.start({ text: "Should I buy SBIN?", owner: "me" }));
+  assert.equal(job.error, "");
+  assert.match(job.message.text, /SBIN/);
+  assert.equal(job.reply.meta.unsaved, true);
+  // …or goes while the model writes
+  let n = 0;
+  t.chats.put = async (c) => {
+    n += 1;
+    if (n > 1) throw new Error("no server");
+    return put.call(t.chats, c);
+  };
+  job = await end(await t.start({ text: "Should I hold SBIN?", owner: "me" }));
+  assert.equal(job.error, "");
+  assert.equal(job.reply.meta.unsaved, true);
+  assert.ok(job.message.text);
+  t.chats.put = put;
+  t.chats.get = get;
+  for (let i = 0; i < 3; i += 1) t.jobs.set(`old${i}`, { id: `old${i}`, conv: `c${i}`, owner: "me", steps: [], startedAt: new Date(ai.now() - 7 * 60000).toISOString(), finishedAt: null });
+  job = await end(await t.start({ text: "Should I sell SBIN?", owner: "me" }));
+  assert.equal(job.error, "");
+  assert.equal(job.reply.meta.unsaved, undefined);
+});

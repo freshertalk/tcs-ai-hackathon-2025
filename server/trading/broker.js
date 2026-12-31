@@ -232,6 +232,9 @@ function gttForm({ exchange, symbol, side, quantity, product, trigger, price, la
   };
 }
 
+const ASK_AGAIN = new Set(["/portfolio/positions", "/orders", "/user/margins"]);
+const READ_MS = 9000; // the longest such a read may take in all
+
 class KiteBroker {
   constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110, governor }) {
     this.apiKey = apiKey;
@@ -239,14 +242,37 @@ class KiteBroker {
     this.fetch = fetchImpl;
     // one queue for reads and writes alike: Zerodha allows 10 requests a second
     this.throttle = new Throttle(gapMs);
+    this.againMs = 3000;
     // 6 Dec 2026: the API key's shared budget (kite-governor.js) — the same one the market client uses — with its quote,
     // order and "other" buckets and priority lanes. The throttle above stays for when the "kiteGovernor" switch is off.
     // (gapMs 0 = a simulator or a test that asked for no spacing: no budget either)
     this.governor = governor !== undefined ? governor : gapMs === 0 ? null : governorFor(apiKey);
   }
 
+  /**
+   * 1 Jan 2027: what an exit waits for (positions, orders, funds) is asked again after three seconds without an answer, and the first
+   * answer to come is used. One stuck connection kept "Exit all" waiting for 15 seconds, and then nothing could be prepared. Reads only:
+   * an order, a change or a cancel is sent once, always.
+   */
+  async _twice(ask) {
+    const first = new AbortController();
+    const second = new AbortController();
+    const go = (c, ms) => ask(AbortSignal.any([c.signal, AbortSignal.timeout(ms)]));
+    const one = go(first, READ_MS);
+    const late = new Promise((resolve) => AbortSignal.timeout(this.againMs).addEventListener("abort", () => resolve(null), { once: true }));
+    const quick = await Promise.race([one, late]); // a refusal (a throw) is told at once: only silence is asked again
+    if (quick) return quick;
+    const two = go(second, READ_MS - this.againMs);
+    const got = await Promise.any([one.then((r) => [r, second]), two.then((r) => [r, first])]).catch((err) => {
+      throw (err && err.errors && err.errors[0]) || err;
+    });
+    got[1].abort();
+    return got[0];
+  }
+
   _req(method, p, form, json) {
-    const send = () =>
+    const again = method === "GET" && ASK_AGAIN.has(p);
+    const ask = (signal) =>
       this.fetch(`${API}${p}`, {
         method,
         headers: {
@@ -255,8 +281,9 @@ class KiteBroker {
           ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : json ? { "Content-Type": "application/json" } : {}),
         },
         body: form ? new URLSearchParams(form).toString() : json ? JSON.stringify(json) : undefined,
-        signal: AbortSignal.timeout(15000),
+        signal,
       });
+    const send = () => (again ? this._twice(ask) : ask(AbortSignal.timeout(15000)));
     // a write (order, change, cancel, GTT…) tells the owner's read cache that what it holds may be out of date — whatever the
     // answer, since even a failed or lost write may have reached Zerodha (6 Dec 2026)
     const wrote = method !== "GET" && typeof this.onWrite === "function" && !/^\/(margins|charges)\//.test(p);
@@ -266,6 +293,7 @@ class KiteBroker {
     };
     const fail = (err) => {
       if (wrote) this.onWrite();
+      if (again && err && (err.name === "TimeoutError" || err.name === "AbortError")) throw Object.assign(new Error("Zerodha did not answer in time"), { name: err.name });
       throw err;
     };
     if (this.governor && currentFlags().on("kiteGovernor")) return this.governor.run(bucketFor(method, p), send, { write: method !== "GET" }).then(parse).then(done, fail);

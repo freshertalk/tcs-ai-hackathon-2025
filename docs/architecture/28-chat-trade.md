@@ -121,6 +121,9 @@ square-offs, edits, late and double presses, thin trade, lost answers, restarts)
   position has closed meanwhile is refused, never made into an entry.
 - Offline, a press says that nothing was sent. When the answer is lost after the press, it says that pressing again is safe: one card
   is sent only once.
+- What an exit waits for (positions, orders, funds) is asked of Zerodha again after three seconds of silence and the first answer is used
+  (`trading/broker.js`, `_twice`): one stuck connection kept "Exit all" waiting for 15 seconds and then refused it. Reads only; an order,
+  a change or a cancel is sent once.
 - When the model's own words say that an order is placed and none is (a card still waits, the server refused, nothing was prepared),
   the server writes what is true under them (`agent.js`, `truth`). It reads the model's words, never the trader's.
 - The paper book makes closing orders smaller, or withdraws them, when what they close is closed.

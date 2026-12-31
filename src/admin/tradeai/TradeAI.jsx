@@ -820,7 +820,8 @@ function Process({ meta }) {
   const took = sec !== null ? sec : Number.isFinite(meta.sec) ? meta.sec : null;
   const short =
     (meta.tier === "instant" ? "From the desk’s data" : meta.engineOnly ? "No AI model answered; the desk’s arithmetic" : meta.reused ? "Same question, answered a moment ago" : n > 1 ? `${n} AI models` : (meta.by || [])[0] || "AI model") +
-    (took !== null && !meta.reused ? ` · ${took < 0.1 ? "at once" : `${took}s`}` : "");
+    (took !== null && !meta.reused ? ` · ${took < 0.1 ? "at once" : `${took}s`}` : "") +
+    (meta.unsaved ? " · not saved in your chats: the database did not answer" : "");
   return (
     <details className="tai-proc">
       <summary>

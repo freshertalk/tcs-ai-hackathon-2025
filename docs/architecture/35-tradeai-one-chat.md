@@ -143,3 +143,5 @@ connection).
 - **An order does not wait for the conversation's record.** The conversation is read and written in the database before and after the
   order desk is asked. With the database away an "Exit all" hung with it, and in a chat deleted in another window it was refused. The
   record now gets 1.5 seconds; without it the card is made in a chat of its own and shown on the same screen.
+- **An answer is shown even when its chat cannot be saved** (the database slow or away): the line under it says so. A question whose
+  answer never ended stops counting after six minutes, so it cannot refuse the next ones.

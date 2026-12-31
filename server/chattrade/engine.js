@@ -1064,7 +1064,7 @@ class ChatTrade {
     try {
       [positions, orders] = await Promise.all([book.positions(), book.orders()]);
     } catch (err) {
-      return { type: "refusal", code: (err && err.code) || "no_account", text: `The ${mode === "live" ? "Zerodha" : "paper"} account could not be read (${err && err.message ? err.message : err}). Nothing was prepared.` };
+      return { type: "refusal", code: (err && err.code) || "no_account", text: `The ${mode === "live" ? "Zerodha" : "paper"} account could not be read (${String((err && err.message) || err).replace(/\.$/, "")}). Nothing was prepared.${name === "square_off" || name === "cancel_orders" ? " Ask again now; if it stays like this, do it in Kite." : ""}` };
     }
     let symbol = null;
     if (name === "place_order") symbol = input.symbol;
