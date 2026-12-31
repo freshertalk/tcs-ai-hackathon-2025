@@ -39,6 +39,7 @@ const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask
 
 const NIFTY = { symbol: "NIFTY 50", token: 256265 };
 const LOOP_MS = 1000;
+const SLICE_MS = 15; // a reading works this long at most before it lets the rest of the server in
 const READ_MS = 2000;
 const SEED_GAP_MS = 400;
 const RESYNC_MS = 20 * 60000;
@@ -50,6 +51,7 @@ const FROM_MIN = 540; // 9:00 IST: the buffer is filled before the open
 const TO_MIN = 940; // 15:40 IST
 const SETTINGS = "scanner/settings.json";
 const RECORD = "scanner/record.json";
+const KB_DOC = "scanner/knowledge.json"; // what the knowledge base's vote made, a line a session (31 Dec 2026)
 const dayDoc = (d) => `scanner/day-${d}.json`;
 const DEFAULTS = { aiMode: "need", aiDailyCap: 12 };
 const MAX_PICKS = 8;
@@ -107,11 +109,23 @@ class Scanner extends EventEmitter {
   }
 
   _edges() {
+    let map = null;
     try {
-      return typeof this.edges === "function" ? this.edges() : null;
+      map = typeof this.edges === "function" ? this.edges() : null;
     } catch (_) {
-      return null;
+      map = null;
     }
+    return { ...map, knowledge: this._knowledge() };
+  }
+
+  /** What the knowledge base's own vote has made on this desk (market/scan.js knowledgeTrust); it counts in the score only once proven. */
+  _knowledge() {
+    const day = this.rec ? this.rec.date : "";
+    if (!this._kb || this._kb.day !== day) {
+      const d = this.docs ? this.docs.read(KB_DOC, null) : null;
+      this._kb = { day, v: S.knowledgeTrust(((d && d.days) || []).filter((x) => x.date !== day)) }; // finished sessions only
+    }
+    return this._kb.v;
   }
 
   /** One set-up with what it has measured on this desk (or null when not measured yet). */
@@ -245,7 +259,7 @@ class Scanner extends EventEmitter {
     await this._ensure();
     if (this.state !== "live" && this.state !== "filling") this._set("filling", "Filling the buffer from Zerodha…");
     if (!this.seeding && now - this.lastSeedAt >= SEED_GAP_MS) this._seedNext().catch(() => {});
-    if (now - this.lastReadAt >= READ_MS) this.readAll();
+    if (now - this.lastReadAt >= READ_MS) await this.readSoon();
     if (now - this.lastSaveAt >= SAVE_MS) this._save();
   }
 
@@ -416,6 +430,36 @@ class Scanner extends EventEmitter {
   /* --------------------------------------------------------------------- reading */
   /** Read every stock that changed, rank, record, and decide whether the AI is needed. */
   readAll() {
+    const ctx = this._readStart();
+    for (const [sym, st] of this.states) this._readOne(sym, st, ctx);
+    this._readEnd(ctx);
+  }
+
+  /**
+   * The same reading, a few stocks at a time (31 Dec 2026). At every 5-minute close all hundred stocks have a new bar and their set-ups are
+   * worked out again: in one go that held the whole server for 1.5 to 2.4 seconds, with every price, alert and exit check waiting. Now
+   * whatever else is due runs between two stocks. One reading at a time.
+   */
+  async readSoon() {
+    if (this._reading) return;
+    this._reading = true;
+    try {
+      const ctx = this._readStart();
+      let from = performance.now();
+      for (const [sym, st] of [...this.states]) {
+        if (this.states.get(sym) !== st) continue; // left the list while this ran
+        this._readOne(sym, st, ctx);
+        if (performance.now() - from < SLICE_MS) continue;
+        await new Promise((r) => setImmediate(r));
+        from = performance.now();
+      }
+      if (this._live()) this._readEnd(ctx);
+    } finally {
+      this._reading = false;
+    }
+  }
+
+  _readStart() {
     const now = this.now();
     this.lastReadAt = now;
     const today = S.istDate(now);
@@ -425,40 +469,48 @@ class Scanner extends EventEmitter {
       this.nifty.dirty = false;
     }
     const nf = this.niftyRow && this.niftyRow.ready ? this.niftyRow.f : null;
-    const ctx = { now, nifty: nf, market: this.lean, edges: this._edges() };
-    let changed = false;
-    for (const [sym, st] of this.states) {
-      // 30 Dec 2026: a stock whose ticks have stopped is read once more, so its row says "no tick for N s" and stops being
-      // eligible. A row was read only on a tick: one that went silent kept its last call, eligible, with the tick age of that moment.
-      const prev = this.rows.get(sym);
-      const silent = st.tick && Number.isFinite(st.tick.at) && now - st.tick.at > 90000 && prev && prev.ready && prev.eligible;
-      if (!st.dirty && prev && !silent) continue;
-      st.dirty = false;
-      const r = S.read(st, ctx);
-      this.rows.set(sym, r);
-      changed = true;
-      // a stock that has just turned eligible (or changed side) opens a call that is followed — but not
-      // again while its last call on that side is open or was opened in the last fifteen minutes (a stock
-      // hovering at a rule's edge must not count as many calls)
-      if (r.ready && r.eligible && (!prev || !prev.eligible || prev.side !== r.side)) {
-        const recent = this.rec.calls.some((c) => c.symbol === sym && c.side === r.side && (!c.outcome || now - c.at < 15 * 60000));
-        if (!recent) S.openCall(this.rec, r, now);
-      }
+    return { now, nifty: nf, market: this.lean, edges: this._edges(), changed: false };
+  }
+
+  _readOne(sym, st, ctx) {
+    const now = this.now(); // its own moment: in a reading taken in slices the ticks have moved on since the first stock
+    // 30 Dec 2026: a stock whose ticks have stopped is read once more, so its row says "no tick for N s" and stops being
+    // eligible. A row was read only on a tick: one that went silent kept its last call, eligible, with the tick age of that moment.
+    const prev = this.rows.get(sym);
+    const silent = st.tick && Number.isFinite(st.tick.at) && now - st.tick.at > 90000 && prev && prev.ready && prev.eligible;
+    if (!st.dirty && prev && !silent) return;
+    st.dirty = false;
+    const r = S.read(st, { ...ctx, now });
+    this.rows.set(sym, r);
+    ctx.changed = true;
+    // a stock that has just turned eligible (or changed side) opens a call that is followed — but not
+    // again while its last call on that side is open or was opened in the last fifteen minutes (a stock
+    // hovering at a rule's edge must not count as many calls)
+    if (r.ready && r.eligible && (!prev || !prev.eligible || prev.side !== r.side)) {
+      const recent = this.rec.calls.some((c) => c.symbol === sym && c.side === r.side && (!c.outcome || now - c.at < 15 * 60000));
+      if (!recent) S.openCall(this.rec, r, now);
     }
+  }
+
+  _readEnd({ now, changed }) {
     const rows = [...this.rows.values()];
     this.lean = S.marketLean(this.niftyRow, rows);
     const priceOf = (s) => {
       const st = this.states.get(s);
       return st && st.tick ? st.tick.last : null;
     };
-    S.followCalls(this.rec, priceOf, now);
+    S.followCalls(this.rec, priceOf, this.now());
     // at each 5-minute close every lean is written down, to be checked fifteen minutes on
     const bar = S.bucket(now);
     if (bar !== this.lastBar) {
-      if (this.lastBar) S.addLeans(this.rec, rows, now);
+      if (this.lastBar) {
+        S.addLeans(this.rec, rows, now);
+        S.addKnowledge(this.rec, rows, now);
+      }
       this.lastBar = bar;
     }
     S.settleLeans(this.rec, priceOf, now);
+    S.settleKnowledge(this.rec, priceOf, now);
     const ready = rows.filter((r) => r.ready).length;
     if (ready >= Math.min(20, this.states.size) && this.state !== "live") this._set("live", "");
     if (changed || !this._view) {
@@ -523,7 +575,7 @@ class Scanner extends EventEmitter {
       setups: (r.f.setups || []).map((su) => this._withEdge(su, this._edges())).map((su) => ({ setup: su.name, side: su.side, why: su.why, measured: LP.words(su.edge) })),
       data: { last: f.last, chgPct: f.chgPct, vwap: f.vwap, vsVwapAtr: f.vsVwapAtr, rsi: f.rsi, adx: f.adx, macdHist: f.macdHist, supertrend: f.supertrend, orb: f.orb, relVol: f.relVol, rsNifty: f.rsNifty, bookBuyPct: f.bookBuyPct, atrPct: f.atrPct, pdh: f.pdh, pdl: f.pdl, dailyTrend: f.dailyTrend, turnoverCr: f.turnoverCr },
       // the knowledge base's checks on this stock now (market/situation.js): which rules agree, which argue against
-      knowledge: f.knowledge && f.knowledge.notes.length ? { vote: f.knowledge.vote, checks: f.knowledge.notes.slice(0, 7).map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) } : null,
+      knowledge: f.knowledge && f.knowledge.notes.length ? { vote: f.knowledge.vote, voteRecord: this._knowledge().proof, checks: f.knowledge.notes.slice(0, 7).map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) } : null,
     };
   }
 
@@ -621,12 +673,17 @@ class Scanner extends EventEmitter {
     if (!this.docs || !this.rec) return;
     this.lastSaveAt = this.now();
     try {
-      const light = { ...this.rec, leans: force ? [] : this.rec.leans.slice(-1500) };
+      const light = { ...this.rec, leans: force ? [] : this.rec.leans.slice(-1500), kbOpen: force ? [] : (this.rec.kbOpen || []).slice(-1500) };
       this.docs.write(dayDoc(this.rec.date), { date: this.rec.date, savedAt: new Date(this.now()).toISOString(), record: light, summary: S.recordSummary(this.rec), last: this._view ? { at: this._view.at, market: this._view.market, picks: this._view.picks.slice(0, 5) } : null });
       const h = this.docs.read(RECORD, null) || { sessions: [] };
       const sum = S.recordSummary(this.rec);
       h.sessions = [...h.sessions.filter((x) => x.date !== this.rec.date), sum].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-30);
       this.docs.write(RECORD, h);
+      if (sum.knowledge) {
+        const kb = this.docs.read(KB_DOC, null) || { days: [] };
+        kb.days = [...kb.days.filter((x) => x.date !== this.rec.date), { date: this.rec.date, ...sum.knowledge }].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-120);
+        this.docs.write(KB_DOC, kb);
+      }
       this._hist = null;
       this._pruneDays(this.rec.date);
     } catch (err) {

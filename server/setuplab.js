@@ -26,6 +26,7 @@ const LP = require("./market/labproof");
 const A = require("./market/asof");
 const { peek } = require("./docs");
 const { chargeParts } = require("./trading/journal");
+const COSTS = require("./market/costs");
 const { VERSION: RULE } = require("./market/planner"); // a record made under other stops and targets is not this rule's record
 
 /** The round trip's charges in rupees: Zerodha-style intraday equity on NSE (the journal's own calculation). */
@@ -125,7 +126,11 @@ class SetupLab {
   /** The proof record of the trading rule in force (an empty one before the first run); `own`: a copy that may be changed. */
   _proof({ own = false } = {}) {
     const p = this.docs ? (own ? this.docs.read(PROOF, null) : peek(this.docs, PROOF)) : null;
-    return p && p.rule === RULE && p.days ? p : { rule: RULE, days: {}, choice: null, answer: null };
+    const slip = COSTS.slipPct();
+    // days added up at another slippage are not this record's: once the desk's own orders say it is a hundredth of a percent or more
+    // away, the next run reads its year again (31 Dec 2026)
+    const other = own && p && Math.abs((p.slip ?? COSTS.SLIP_PCT) - slip) > 0.0099;
+    return p && p.rule === RULE && p.days && !other ? p : { rule: RULE, slip, days: {}, choice: null, answer: null };
   }
 
   _standing(p, key) {
@@ -311,7 +316,7 @@ class SetupLab {
     const dates = Object.keys(p.days).sort();
     for (const d of dates.slice(0, Math.max(0, dates.length - LP.RULES.keep))) delete p.days[d];
     const next = LP.decide(p);
-    this.docs.write(PROOF, { ...next, rule: RULE, at: new Date(this.now()).toISOString(), membership: A.said(who, dates).text });
+    this.docs.write(PROOF, { ...next, rule: RULE, slip: p.slip ?? COSTS.SLIP_PCT, at: new Date(this.now()).toISOString(), membership: A.said(who, dates).text });
     this._edges = null;
   }
 

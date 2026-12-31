@@ -48,7 +48,6 @@ const I = require("./indicators");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 const COSTS = require("./costs");
 
-const IST = 5.5 * 3600 * 1000;
 const FROM = 570; // 9:30
 const TO = 885; // 14:45: no new entry after this
 const { exitMinFor } = require("./session");
@@ -61,11 +60,7 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
 const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
+const { istDate, istMin } = require("./istclock");
 const rs = (x) => `₹${num(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}`;
 
 const NAMES = {
@@ -88,6 +83,16 @@ const SLOT = 30; // minutes in a slot of the day (9:15, 9:45, … 3:15)
 const HOLD = 6; // bars a short-lived set-up is given: one slot
 const slotOf = (m) => 555 + Math.floor((m - 555) / SLOT) * SLOT;
 const EARLY = 560; // 9:20: only the 5-minute opening range is read before 9:30
+
+/** The last `most` values kept before session `s`: how many, and their sum (or the sum of their squares). @param list [[session, value], …] */
+function before(list, s, most, squares = false) {
+  let to = list.length;
+  while (to > 0 && list[to - 1][0] >= s) to -= 1;
+  const from = Math.max(0, to - most);
+  let sum = 0;
+  for (let k = from; k < to; k += 1) sum += squares ? list[k][1] * list[k][1] : list[k][1];
+  return { n: to - from, sum };
+}
 
 /**
  * Everything the detectors read, for every bar, using only that bar and the ones before it.
@@ -138,6 +143,7 @@ function prep(bars) {
   const sessions = []; // { date, open, high, low, close }
   const slot = new Map(); // minute of the day → [[session index, volume], …]
   let s = -1;
+  let dAtr = null;
   let pv = 0;
   let vol = 0;
   let cnt = 0;
@@ -147,6 +153,7 @@ function prep(bars) {
     const x = b[i];
     if (i === 0 || day[i] !== day[i - 1]) {
       s += 1;
+      dAtr = null;
       first = i;
       sessions.push({ date: day[i], open: x.o, high: x.h, low: x.l, close: x.c });
       pv = 0;
@@ -163,16 +170,16 @@ function prep(bars) {
     P.s0[i] = first;
     // how far the close usually stands from the open at this minute, over up to 14 sessions BEFORE this one
     const nl = noiseSlot.get(min[i]) || [];
-    const np = nl.filter(([k]) => k < s).slice(-14);
-    if (np.length >= 4) P.noise[i] = np.reduce((a, [, z]) => a + z, 0) / np.length;
+    const np = before(nl, s, 14);
+    if (np.n >= 4) P.noise[i] = np.sum / np.n;
     if (cur.open > 0) nl.push([s, Math.abs(x.c / cur.open - 1)]);
     noiseSlot.set(min[i], nl);
     // this bar's own move against the usual bar at this minute (root mean square of up to 20 earlier sessions, 8 at least)
     const ret = x.o > 0 ? x.c / x.o - 1 : 0;
     const bl = barSlot.get(min[i]) || [];
-    const bp = bl.filter(([k]) => k < s).slice(-20);
-    if (bp.length >= 8) {
-      const rms = Math.sqrt(bp.reduce((a, [, z]) => a + z * z, 0) / bp.length);
+    const bp = before(bl, s, 20, true);
+    if (bp.n >= 8) {
+      const rms = Math.sqrt(bp.sum / bp.n);
       if (rms > 0) P.shock[i] = ret / rms;
     }
     bl.push([s, ret]);
@@ -215,14 +222,17 @@ function prep(bars) {
       P.pdl[i] = p.low;
       P.pdc[i] = p.close;
       P.gap[i] = ((cur.open - p.close) / p.close) * 100;
-      const back = sessions.slice(Math.max(0, s - 10), s);
-      P.dAtr[i] = back.reduce((a, z) => a + (z.high - z.low), 0) / back.length;
+      if (dAtr === null) {
+        const back = sessions.slice(Math.max(0, s - 10), s);
+        dAtr = back.reduce((a, z) => a + (z.high - z.low), 0) / back.length; // the same for the whole session
+      }
+      P.dAtr[i] = dAtr;
     }
     // this bar's volume against the same five minutes of the previous sessions (up to ten)
     const list = slot.get(min[i]) || [];
-    const prior = list.filter(([k]) => k < s).slice(-10);
-    if (prior.length >= 3 && v > 0) {
-      const avg = prior.reduce((a, [, z]) => a + z, 0) / prior.length;
+    const prior = before(list, s, 10);
+    if (prior.n >= 3 && v > 0) {
+      const avg = prior.sum / prior.n;
       if (avg > 0) P.relVol[i] = v / avg;
     }
     list.push([s, v]);
@@ -418,7 +428,7 @@ function roughCost(entry, exit, qty) {
  * Every set-up on these bars, traded by the rules: next bar's open, stop first, target, or 3:15 PM.
  * @returns trades [{ symbol, id, side, date, min, how, R (after costs), grossR, costR }]
  */
-function backtest(bars, { symbol = "", notional = 100000, cost = roughCost, slipPct = COSTS.SLIP_PCT } = {}) {
+function backtest(bars, { symbol = "", notional = 100000, cost = roughCost, slipPct = COSTS.slipPct() } = {}) {
   const slip = slipPct / 100; // what each market order gives away (30 Dec 2026: the lab counted charges alone)
   const P = prep(bars);
   const trades = [];

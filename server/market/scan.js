@@ -39,6 +39,8 @@ const SU = require("./setups");
 const LP = require("./labproof");
 const { dayShare } = require("./session");
 const KC = require("./situation");
+const COSTS = require("./costs");
+const { standOf } = require("./standing");
 
 const IST = 5.5 * 3600 * 1000;
 const BAR_MS = 5 * 60000;
@@ -75,11 +77,7 @@ const prevOf = (arr) => {
   }
   return null;
 };
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
+const { istDate, istMin } = require("./istclock");
 const bucket = (ms) => Math.floor((ms + IST) / BAR_MS) * BAR_MS - IST;
 const rs = (x) => `₹${num(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}`;
 const sg = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}` : "—");
@@ -332,6 +330,7 @@ function features(st, ctx = {}) {
 /**
  * Each reading's vote (−1 down … +1 up) and weight, with its reason in words.
  * @param market { score } the market's lean (the NIFTY and the breadth), −100…+100, optional
+ * @param edges  each set-up's proof ("orb:long"), and the knowledge base's own ("knowledge": scanner.js), optional
  */
 function votes(f, market = null, edges = null) {
   const out = [];
@@ -378,10 +377,10 @@ function votes(f, market = null, edges = null) {
     if (e && e.proof === "proven" && e.avgR > 0 && (!best || e.avgR > best.e.avgR)) best = { su, e };
   }
   if (best) add("setup", 12, (best.su.side === "long" ? 1 : -1) * (0.4 + 0.6 * Math.min(1, best.e.avgR / 0.25)), `${best.su.name} ${best.su.side} — ${best.su.why}; ${LP.words(best.e)}`);
-  // the knowledge base read against these numbers (market/situation.js): only the context the readings
-  // above do not already weigh — a stretch from VWAP, RSI against the trend's strength, the volume behind
-  // a break, a gap that fades, a chase, a leader in a weak market, a price band
-  if (f.knowledge && num(f.knowledge.vote) && f.knowledge.vote !== 0) add("knowledge", 8, f.knowledge.vote, f.knowledge.voteWhy || "the knowledge base");
+  // the knowledge base read against these numbers (market/situation.js): textbook rules, shown with the reading. 31 Dec 2026: they vote only
+  // when that vote has been proven to pay after costs on this desk (knowledgeTrust, below); until then it moves no score
+  const kb = edges && edges.knowledge;
+  if (kb && kb.proof === "proven" && f.knowledge && num(f.knowledge.vote) && f.knowledge.vote !== 0) add("knowledge", 8, f.knowledge.vote, f.knowledge.voteWhy || "the knowledge base");
   return out;
 }
 
@@ -627,6 +626,46 @@ function settleLeans(rec, priceOf, now) {
   rec.leans = keep;
 }
 
+/**
+ * The knowledge base's vote on its own (31 Dec 2026): written down at a bar's close wherever it leans at least KB_LEAN, and taken as a
+ * trade for fifteen minutes. rec.kb adds up the day: { n, sum: % after charges and slippage, all counted alike }.
+ */
+const KB_LEAN = 0.25;
+function addKnowledge(rec, rows, now) {
+  if (!Array.isArray(rec.kbOpen)) rec.kbOpen = [];
+  for (const r of rows) {
+    const v = r.ready && r.f.knowledge ? r.f.knowledge.vote : null;
+    if (!num(v) || Math.abs(v) < KB_LEAN || !(r.f.last > 0) || (num(r.f.tickAge) && r.f.tickAge > 90)) continue;
+    rec.kbOpen.push({ s: r.symbol, at: now, v: Math.sign(v), px: r.f.last });
+  }
+  if (rec.kbOpen.length > 3000) rec.kbOpen.splice(0, rec.kbOpen.length - 3000);
+}
+function settleKnowledge(rec, priceOf, now, cost = COSTS.roundTripPct()) {
+  if (!Array.isArray(rec.kbOpen) || !rec.kbOpen.length) return;
+  const keep = [];
+  for (const k of rec.kbOpen) {
+    if (now - k.at < 15 * 60000) {
+      keep.push(k);
+      continue;
+    }
+    const px = priceOf(k.s);
+    if (!num(px) || now - k.at > 25 * 60000) continue; // no price, or a gap in the feed: dropped, never counted
+    const kb = rec.kb || (rec.kb = { n: 0, sum: 0 });
+    kb.n += 1;
+    kb.sum += (px / k.px - 1) * 100 * k.v - cost;
+  }
+  rec.kbOpen = keep;
+}
+/** The vote's own record over the sessions kept: whole sessions are the unit of error. @param days [{ date, n, net }] @returns { calls, sessions, net, t, proof } */
+function knowledgeTrust(days) {
+  const d = (days || []).filter((x) => x && x.n > 0 && num(x.net));
+  if (!d.length) return { calls: 0, sessions: 0, net: null, t: null, proof: "not proven" };
+  const net = d.reduce((a, x) => a + x.net, 0) / d.length;
+  const sd = d.length > 1 ? Math.sqrt(d.reduce((a, x) => a + (x.net - net) ** 2, 0) / (d.length - 1)) : 0;
+  const out = { calls: d.reduce((a, x) => a + x.n, 0), sessions: d.length, net: Math.round(net * 1000) / 1000, t: sd > 1e-9 ? r2((net / sd) * Math.sqrt(d.length)) : null };
+  return { ...out, proof: standOf(out) };
+}
+
 /** The record in short, for the page and the AI. */
 function recordSummary(rec) {
   const done = rec.calls.filter((c) => c.outcome);
@@ -652,7 +691,7 @@ function recordSummary(rec) {
     b.hitPct = b.targets + b.stops ? Math.round((b.targets / (b.targets + b.stops)) * 100) : null;
     delete b.sumR;
   }
-  return { date: rec.date, calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup };
+  return { date: rec.date, calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup, knowledge: rec.kb && rec.kb.n ? { n: rec.kb.n, net: Math.round((rec.kb.sum / rec.kb.n) * 1000) / 1000 } : null };
 }
 
-module.exports = { newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, recordSummary, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };
+module.exports = { newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, recordSummary, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };

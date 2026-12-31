@@ -19,14 +19,9 @@
 // part. A set-up counts only if it passes there; until then it is shown as "not proven".
 
 const VERSION = "edge-v1";
-const IST = 5.5 * 3600 * 1000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minOf = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
+const { istDate: dateOf, istMin: minOf } = require("./istclock");
 
 const RULES = {
   version: VERSION,
@@ -316,8 +311,8 @@ function signals(rawBars, { only = null, X: given = null } = {}) {
 }
 
 /** What the layer reads about a stock right now (the last bar), in words a trader checks. */
-function snapshot(rawBars) {
-  const X = readings(rawBars);
+function snapshot(rawBars, { X: given = null } = {}) {
+  const X = given || readings(rawBars);
   if (X.n < 80) return null;
   const i = X.n - 1;
   const c = X.b[i].c;

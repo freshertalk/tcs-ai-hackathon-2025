@@ -19,7 +19,6 @@ const RACE = require("./race");
 const WALL = require("./wall");
 
 const VERSION = "gradelearn-v1";
-const SLIP = 0.04; // % for the round trip
 const IST = 5.5 * 3600000;
 const RULE = { warm: 30, block: 10, minDays: 40, adoptT: 2, leaveT: 0.5, ideaDays: 20, ideaTrades: 200, ideaT: 3, ideaMax: 60, dropT: -1.5, lately: 40, byDesk: 4, byAi: 3 };
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -103,7 +102,7 @@ function rowsOf(symbol, bars, sessions, { cost, market = () => null, wild = null
     const race = reach && t.rr ? RACE.odds({ entry: e, stop: e * (1 - (s * riskPct) / 100), target: e * (1 + (s * t.rr * riskPct) / 100) }, reach, table) : null;
     out.push({
       date: t.date, id: t.id, side: t.side, min: t.min,
-      net: t.R * riskPct - SLIP,
+      net: t.R * riskPct, // the replay already takes the charges and the slippage off (setups.js; until 31 Dec 2026 the slippage came off twice)
       hit: t.how === "target" ? 1 : 0, said: race && !t.hold ? race.exact / 100 : null,
       mkt: num(m) ? s * m : null,
       daily: s * (sessions[k - 1].c / ma - 1) * 100,

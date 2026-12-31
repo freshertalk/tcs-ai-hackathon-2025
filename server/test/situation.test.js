@@ -133,16 +133,40 @@ test("the AI brief's own numbers become facts (the daily picture and the live se
   for (const id of ["price-band", "rsi-context", "trend-template", "week52", "cpr", "event", "vwap-side"]) assert.ok(ids.includes(id), id);
 });
 
-test("the live scanner: the checks are in each reading, and their vote is one small weight in the score", () => {
+test("the live scanner: the checks are in each reading, and their vote counts in the score only once it is proven to pay", () => {
   const f = { last: 100, vwap: 99.5, atr5: 0.2, vsVwapPct: 0.5, vsVwapAtr: 2.5, rsi: 60, knowledge: { vote: -1, voteWhy: "the knowledge base: stretched" } };
-  const vs = S.votes(f);
+  const proven = { knowledge: { proof: "proven" } };
+  for (const e of [null, {}, { knowledge: { proof: "not proven" } }, { knowledge: { proof: "losing" } }]) assert.equal(S.votes(f, null, e).some((v) => v.id === "knowledge"), false, "a textbook's word alone moves no score");
+  const vs = S.votes(f, null, proven);
   const kn = vs.find((v) => v.id === "knowledge");
   assert.ok(kn);
   assert.equal(kn.w, 8);
   assert.equal(kn.v, -1);
   // without checks the votes are exactly as before
-  assert.equal(S.votes({ ...f, knowledge: null }).some((v) => v.id === "knowledge"), false);
-  assert.equal(S.votes({ ...f, knowledge: { vote: null } }).some((v) => v.id === "knowledge"), false);
+  assert.equal(S.votes({ ...f, knowledge: null }, null, proven).some((v) => v.id === "knowledge"), false);
+  assert.equal(S.votes({ ...f, knowledge: { vote: null } }, null, proven).some((v) => v.id === "knowledge"), false);
+});
+
+test("the knowledge vote's own record: a trade of fifteen minutes after costs, whole sessions as the unit of error", () => {
+  const rec = S.newRecord("2026-11-16");
+  const t0 = Date.UTC(2026, 10, 16, 5, 0);
+  const row = (symbol, vote, last = 100, more = {}) => ({ symbol, ready: true, f: { last, knowledge: { vote }, ...more } });
+  S.addKnowledge(rec, [row("A", 0.5), row("B", -0.5), row("C", 0.1), row("D", 1, 100, { tickAge: 200 }), { symbol: "E", ready: false }, row("F", 0.6)], t0);
+  assert.equal(rec.kbOpen.length, 3, "a faint lean and a silent stock are not written down");
+  const px = { A: 101, B: 101, F: null };
+  S.settleKnowledge(rec, (s) => px[s], t0 + 14 * 60000, 0.1);
+  assert.equal(rec.kb, undefined, "not before its fifteen minutes");
+  S.settleKnowledge(rec, (s) => px[s], t0 + 15 * 60000, 0.1);
+  assert.equal(rec.kb.n, 2);
+  assert.ok(Math.abs(rec.kb.sum - (1 - 0.1 + (-1 - 0.1))) < 1e-9, "the right one made 0.9%, the wrong one lost 1.1%");
+  assert.deepEqual(rec.kbOpen, [], "no price: dropped, never counted");
+  assert.deepEqual(S.recordSummary(rec).knowledge, { n: 2, net: -0.1 });
+  const days = (n, f) => Array.from({ length: n }, (_, i) => ({ date: `d${i}`, n: 50, net: f(i) }));
+  assert.equal(S.knowledgeTrust([]).proof, "not proven");
+  assert.equal(S.knowledgeTrust(days(19, (i) => 0.1 + (i % 2) * 0.02)).proof, "not proven", "nineteen sessions are not twenty");
+  assert.equal(S.knowledgeTrust(days(25, (i) => 0.1 + (i % 2) * 0.02)).proof, "proven");
+  assert.equal(S.knowledgeTrust(days(26, (i) => 0.01 + (i % 2 ? 0.3 : -0.3))).proof, "not proven", "made money, but no clearer than chance");
+  assert.equal(S.knowledgeTrust(days(25, () => -0.08)).proof, "losing");
 });
 
 const IST_UTC = (h, m) => Date.UTC(2026, 10, 16, h - 5, m - 30);

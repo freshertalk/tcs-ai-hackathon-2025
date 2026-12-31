@@ -9,7 +9,7 @@
 //   THE AI'S TRADE      in at the next bar's open (or when its entry price is reached), out at its stop, its target, the end of its
 //                       own horizon or the broker's square-off; a bar that holds both the stop and the target counts as the stop
 //   AFTER COSTS         Zerodha's charges on Rs 1 lakh a trade (the journal's own calculation, handed in by the app: AI code never
-//                       loads the trading folder) and the slippage the bench uses
+//                       loads the trading folder) and the slippage every cost on the desk uses (market/costs.js)
 //   BESIDE IT           the same moment's answer without AI (the desk's live call, followed under the same rules), and doing
 //                       nothing, which is zero. "Leave it" earns nothing and is right when the desk's own trade there lost.
 //
@@ -20,13 +20,12 @@
 
 const { exitHmFor } = require("../market/session");
 const NH = require("../market/nse-holidays");
-const { RULES } = require("../market/bench");
+const COSTS = require("../market/costs");
 
 const IST = 5.5 * 3600000;
 const RECORD = "ai/opinions/record.json";
 const dayDoc = (date) => `ai/opinions/${date}.json`;
 const NOTIONAL = 100000;
-const SLIP_PCT = RULES.slipPct;
 const CHARGES_PCT = 0.08; // charges of an intraday round trip of Rs 1 lakh, when no calculation was handed in
 const KEEP_DAYS = 180; // sessions kept in the record
 const ENOUGH = 30; // scored opinions before anything is concluded
@@ -60,10 +59,10 @@ const OPEN_MIN = 555;
 
 /** What a round trip costs, in % of the money put in: the charges of an intraday share trade and the slippage of both legs. */
 function costPct(entry, exit = entry, long = true, charges = null) {
-  if (!charges) return CHARGES_PCT + 2 * SLIP_PCT;
+  if (!charges) return CHARGES_PCT + 2 * COSTS.slipPct();
   const qty = Math.max(1, Math.floor(NOTIONAL / entry));
   const rs = charges({ exchange: "NSE", turnoverBuy: (long ? entry : exit) * qty, turnoverSell: (long ? exit : entry) * qty, intraday: true });
-  return (rs / (entry * qty)) * 100 + 2 * SLIP_PCT;
+  return (rs / (entry * qty)) * 100 + 2 * COSTS.slipPct();
 }
 
 /** The session an opinion given at `ms` is about: today until the last entry minutes, else the next one. */

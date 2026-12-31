@@ -5,6 +5,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const COSTS = require("../market/costs");
 const SU = require("../market/setups");
 const KB = require("../market/knowledge");
 const S = require("../market/scan");
@@ -433,4 +434,42 @@ test("a year of stored bars starts the proof record, a stock only on its days, a
   await lab.run();
   assert.equal(asked.length, 3);
   assert.equal(docs.read(PROOF, null).answer.look, 1);
+  // 31 Dec 2026: sums made at another slippage are not mixed with new ones: a hundredth of a percent away, the year is read again
+  assert.equal(docs.read(PROOF, null).slip, 0.02);
+  const sumOf = (d) => Object.values(d.k).reduce((a, x) => a + Object.values(x).filter(Number.isFinite).reduce((b, v) => b + v, 0), 0);
+  const was = sumOf(docs.read(PROOF, null).days[dates[14]]);
+  try {
+    COSTS.useSlip(0.025);
+    nowMs += 86400000;
+    await lab.run();
+    assert.equal(asked.length, 3, "a small change waits");
+    COSTS.useSlip(0.05);
+    nowMs += 86400000;
+    await lab.run();
+    assert.equal(asked.length, 6);
+    const q = docs.read(PROOF, null);
+    assert.equal(q.slip, 0.05);
+    assert.equal(Object.keys(q.days).length, 60);
+    assert.notEqual(sumOf(q.days[dates[14]]), was, "each trade costs more now");
+  } finally {
+    COSTS.useSlip(null);
+  }
+});
+
+test("the measured slippage reaches every measurement: the replay, the bench's rule and its words, an AI opinion's cost", () => {
+  const B = require("../market/bench");
+  const O = require("../ai/opinions");
+  const first = () => SU.backtest(orbDay(), { symbol: "TEST" }).find((t) => t.id === "orb");
+  const before = { R: first().R, cost: O.costPct(500), rule: B.RULES.slipPct };
+  assert.equal(before.rule, 0.02);
+  assert.match(B.RULES.costs, /0\.02% slippage on each market-order leg \(assumed\)/);
+  try {
+    COSTS.useSlip(0.03, "measured on 42 of your own orders");
+    assert.equal(B.RULES.slipPct, 0.03);
+    assert.match(JSON.parse(JSON.stringify(B.RULES)).costs, /0\.03% slippage .*measured on your own orders/, "also in the record the page reads");
+    assert.ok(Math.abs(O.costPct(500) - before.cost - 0.02) < 1e-9);
+    assert.ok(first().R < before.R);
+  } finally {
+    COSTS.useSlip(null);
+  }
 });

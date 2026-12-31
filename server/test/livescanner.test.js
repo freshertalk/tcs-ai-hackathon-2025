@@ -339,3 +339,61 @@ test("30 Dec 2026: after a break in the stream the stocks that matter are read a
   }
   assert.deepEqual(asked, [256265, 22, 33, 11], "the index, the eligible and the followed one, then the rest");
 });
+
+test("a reading taken in slices ends with the same rows as one taken in one go, and lets other work run between two stocks", async () => {
+  const a = rig();
+  await fill(a);
+  const b = rig();
+  await b.sc.loop();
+  for (let i = 0; i < 6; i += 1) {
+    b.step(500);
+    await b.sc._seedNext();
+  }
+  b.tickAll();
+  b.step(2100);
+  await b.sc.readSoon();
+  assert.deepEqual([...b.sc.rows], [...a.sc.rows]);
+  assert.deepEqual(b.sc.rec, a.sc.rec);
+
+  // slow stocks: each holds the server for longer than one slice
+  const one = b.sc._readOne.bind(b.sc);
+  let ends = 0;
+  const end = b.sc._readEnd.bind(b.sc);
+  b.sc._readEnd = (ctx) => ((ends += 1), end(ctx));
+  let done = false;
+  let between = 0;
+  b.sc._readOne = (sym, st, ctx) => {
+    const until = performance.now() + 20;
+    while (performance.now() < until);
+    one(sym, st, ctx);
+  };
+  const other = () => {
+    if (done) return;
+    between += 1;
+    setImmediate(other);
+  };
+  setImmediate(other);
+  const reading = b.sc.readSoon();
+  await b.sc.readSoon(); // one at a time: the second asks for nothing
+  assert.equal(ends, 0);
+  await reading;
+  done = true;
+  assert.equal(ends, 1);
+  assert.ok(between >= 3, `other work ran ${between} times during three slow stocks`);
+});
+
+test("the knowledge base's vote is measured in every session, and only finished ones decide whether it counts", async () => {
+  const r = rig();
+  await fill(r);
+  assert.equal(r.sc._edges().knowledge.proof, "not proven");
+  const today = r.sc.rec.date;
+  r.sc.rec.kb = { n: 40, sum: 8 };
+  r.sc._save(true);
+  assert.deepEqual(r.docs.read("scanner/knowledge.json", null).days, [{ date: today, n: 40, net: 0.2 }]);
+  const days = Array.from({ length: 24 }, (_, i) => ({ date: `2026-10-${String(i + 1).padStart(2, "0")}`, n: 50, net: 0.1 + (i % 2) * 0.02 }));
+  r.docs.write("scanner/knowledge.json", { days: [...days, { date: today, n: 40, net: -9 }] });
+  r.sc._kb = null;
+  const k = r.sc._edges().knowledge;
+  assert.equal(k.sessions, 24, "today is not over yet");
+  assert.equal(k.proof, "proven");
+});

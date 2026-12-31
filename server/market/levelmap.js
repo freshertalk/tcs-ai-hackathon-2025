@@ -134,11 +134,7 @@ const KINDS = {
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minOf = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
+const { istDate, istMin: minOf } = require("./istclock");
 /** The Monday of a date's week. */
 const weekOf = (date) => {
   const d = new Date(`${date}T00:00:00Z`);

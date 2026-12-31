@@ -27,7 +27,6 @@ const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and t
 const COSTS = require("./costs");
 const { exitMinFor } = require("./session");
 
-const IST = 5.5 * 3600 * 1000;
 const BAR = 5 * 60000;
 const OPEN_MIN = 9 * 60 + 15;
 const costPctNow = () => COSTS.roundTripPct(); // a round trip on ₹1 lakh: the charges, and the slippage of two market orders (0.08 before 30 Dec 2026)
@@ -42,11 +41,7 @@ const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
 const { onBand: r05 } = require("./ticks"); // the step of the stock's price band (30 Dec 2026; it was 5 paise for every stock)
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minuteOfDay = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
+const { istDate: dateOf, istMin: minuteOfDay } = require("./istclock");
 const slotOf = (ms) => Math.floor((minuteOfDay(ms) - OPEN_MIN) / 5); // 0 = 9:15–9:20
 const sgn = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}` : "—");
 

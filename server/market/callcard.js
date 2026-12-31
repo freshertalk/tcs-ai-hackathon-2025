@@ -36,11 +36,7 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const VERSION = "callcard-v1";
 const IST = 5.5 * 3600 * 1000;
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const istMin = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
+const { istDate, istMin } = require("./istclock");
 
 /** What the bench said about one row id: { proven, verdict, why, hitPct }. */
 function benchSays(bench, id, { daily = false, set = "daily" } = {}) {
@@ -79,9 +75,9 @@ const word = (t) => (t > 0 ? "up" : t < 0 ? "down" : "mixed");
 
 /** Today (intraday): the latest edge set-up of this session, or the state of the market with no set-up. */
 function intraday(raw, bench) {
-  const snap = TE.snapshot(raw);
+  const X = TE.readings(raw); // once: a year of 5-minute bars was read twice for one card
+  const snap = TE.snapshot(null, { X });
   if (!snap) return null;
-  const X = TE.readings(raw);
   const bars = X.b; // the signals' indices are into the cleaned, sorted bars
   const today = istDate(bars[bars.length - 1].t);
   const sigs = TE.signals(null, { X }).filter((s) => istDate(bars[s.i].t) === today);

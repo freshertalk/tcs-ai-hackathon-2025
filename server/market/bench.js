@@ -36,16 +36,23 @@ const { exitMinFor } = require("./session");
 const SU = require("./setups");
 const DP = require("./daypicks");
 const TE = require("./traderedge");
+const COSTS = require("./costs");
 
 const IST = 5.5 * 3600 * 1000;
 const VERSION = 3; // 3 (30 Dec 2026): every stop and target by the one plan (market/planner.js); 2 (4 Dec 2026): the trader's-edge layer and the regime ensemble joined the bench
 const RULES = {
   version: VERSION,
   fill: "Signal at a 5-minute bar's close; entry at the next bar's open, moved against the trade by the slippage allowance.",
-  slipPct: 0.02,
+  // the slippage measured on the desk's own orders once there are enough of them, 0.02% a side until then (costs.js, 31 Dec 2026)
+  get slipPct() {
+    return COSTS.slipPct();
+  },
   notional: 100000,
   exit: "Out at the stop (first when one bar holds both), the target, or the open of the first bar at or after the last 5-minute mark before the broker's square-off.",
-  costs: "Zerodha-style intraday equity charges on ₹1 lakh a trade (brokerage, STT, exchange, SEBI, GST, stamp), plus 0.02% slippage on each market-order leg.",
+  get costs() {
+    const s = COSTS.slipSource();
+    return `Zerodha-style intraday equity charges on ₹1 lakh a trade (brokerage, STT, exchange, SEBI, GST, stamp), plus ${s.pct}% slippage on each market-order leg (${s.measured ? "measured on your own orders" : "assumed"}).`;
+  },
   split: 0.7,
   falseR: 0.5,
   pass: { trades: 100, sessions: 20, t: 2, overCoin: 0.05 },
@@ -56,11 +63,7 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
 const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minOf = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
+const { istDate: dateOf, istMin: minOf } = require("./istclock");
 const exitMemo = new Map();
 const exitOf = (date) => {
   if (!exitMemo.has(date)) exitMemo.set(date, exitMinFor(date));
