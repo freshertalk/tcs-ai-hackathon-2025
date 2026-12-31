@@ -65,6 +65,27 @@ test("L1: when the lost order did not arrive, sending it again works", async (t)
   assert.equal(s.qty(), 10);
 });
 
+test("L1: an order Zerodha took, whose answer was cut off on its way, is uncertain and not \"refused\" (31 Dec 2026)", async (t) => {
+  const cuts = {
+    "cut off": () => ({ ok: true, status: 200, json: async () => JSON.parse('{"status":"succ'), text: async () => "" }),
+    "empty": () => ({ ok: true, status: 200, json: async () => null, text: async () => "null" }),
+    "without its number": () => ({ ok: true, status: 200, json: async () => ({ status: "success", data: {} }), text: async () => "" }),
+  };
+  for (const [what, answer] of Object.entries(cuts)) {
+    const s = await desk(t);
+    const route = s.sim._route.bind(s.sim);
+    let left = 1;
+    s.sim._route = async (u, m, f) => {
+      const r = await route(u, m, f);
+      return m === "POST" && /^\/orders\/regular/.test(u.pathname) && left-- > 0 ? answer() : r;
+    };
+    await assert.rejects(() => s.place({ quantity: 10 }), (e) => e.code === "uncertain" && /check the order book/.test(e.message), what);
+    assert.equal(s.qty(), 10, "it is at the exchange");
+    await assert.rejects(() => s.place({ quantity: 10 }), (e) => e.code === "already_sent", `${what}: a second press does not double it`);
+    assert.equal(s.qty(), 10);
+  }
+});
+
 test("L2: Exit All that Zerodha refuses for one stock leaves that stock's stop in place", async (t) => {
   const s = await desk(t);
   await s.place({ quantity: 100 });

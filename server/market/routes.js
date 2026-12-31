@@ -4,6 +4,7 @@
 
 const { MarketError, SYMBOL_RE } = require("./service");
 const { KiteError } = require("./kite");
+const { isOwnFault, whereOf } = require("../ownfault");
 const { tickPipe } = require("./tickpipe");
 const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the merged-stream cap follows the "sharedWorker" switch
 
@@ -31,6 +32,10 @@ function mountMarket(app, deps) {
       if (err instanceof MarketError) return res.status(err.status).json({ error: err.code, message: err.message });
       if (err instanceof KiteError) {
         return res.status(502).json({ error: "kite_error", message: `Zerodha said: ${err.message}` });
+      }
+      if (isOwnFault(err)) {
+        console.error("[market] an error of this server's own:", whereOf(err));
+        return res.status(500).json({ error: "server_error", message: "This server hit an error of its own; the market data source is not the cause." });
       }
       const timeout = err && (err.name === "TimeoutError" || err.name === "AbortError");
       console.error("[market]", err);

@@ -80,3 +80,16 @@ replayed over 1,714 sessions with its own code, and its direction is worth nothi
 are and with four other sets of them; the best of the four was no more proven. The list says "watch only" for that reason.
 
 The charges of futures and options in the day's figures follow Budget 2026 (STT 0.05% and 0.15% on the sell side since 1 April 2026).
+
+## Odd input, and answers cut off on the way
+
+All 548 routes were asked on the made-up trading day with odd input (wrong kinds, empty, 40 digits, `__proto__`, impossible dates; about 6,700
+requests). No crash and no hang. What was found:
+
+- **An order Zerodha had taken, whose answer was cut off on its way** (HTTP 200, half a body, or no order number), was told as "Zerodha refused
+  it": a second press would have doubled the position. It is "uncertain" now, like any other answer that never came: the order book is asked
+  before the same order goes again (`trading/broker.js`, `order-safety.test.js`).
+- **Our own mistakes were blamed on Zerodha.** Any unknown error in a trading or market route read "Could not reach Zerodha".
+  `server/ownfault.js` tells the two apart; an error of this server's own says so (HTTP 500), names the place in the log and, for a change, says
+  to check the order book.
+- A day such as 2026-99-99 in the journal's ledger is a bad request (400) now, not a failure.

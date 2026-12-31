@@ -32,6 +32,10 @@ async function parse(res) {
   } catch (_) {
     /* not JSON */
   }
+  // 31 Dec 2026: accepted (HTTP 200), but the answer was cut off on its way or is not Zerodha's. For an order that is not a refusal: it may be
+  // at the exchange. It was told as "Zerodha refused it", and a second press would have doubled the position. As a network failure it is
+  // "uncertain", and the order book is asked.
+  if (res.ok && !(body && typeof body === "object" && body.status)) throw new KiteError("Zerodha's answer did not arrive whole", { type: "NetworkException", status: res.status });
   if (!res.ok || !body || body.status !== "success") {
     throw new KiteError((body && body.message) || `Kite answered HTTP ${res.status}`, { type: body && body.error_type, status: res.status });
   }
@@ -327,7 +331,8 @@ class KiteBroker {
   /** @param form  Kite's own parameter names, already checked by the trading service */
   async place(variety, form) {
     const d = await this._req("POST", `/orders/${encodeURIComponent(variety)}`, form);
-    return { orderId: String((d && d.order_id) || "") };
+    if (!(d && d.order_id)) throw new KiteError("Zerodha's answer held no order number", { type: "NetworkException", status: 200 });
+    return { orderId: String(d.order_id) };
   }
 
   async modify(variety, id, form) {

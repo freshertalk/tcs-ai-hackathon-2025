@@ -505,7 +505,7 @@ function readLedger(buf) {
 const dayStartMs = (d) => Date.parse(`${d}T00:00:00+05:30`);
 const dayEndMs = (d) => Date.parse(`${d}T23:59:59.999+05:30`);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const validDay = (d) => DATE_RE.test(String(d || "")) && istDay(dayStartMs(d)) === d;
+const validDay = (d) => DATE_RE.test(String(d || "")) && Number.isFinite(dayStartMs(d)) && istDay(dayStartMs(d)) === d;
 /** d + n days */
 function addDays(d, n) {
   const t = new Date(`${d}T00:00:00Z`);

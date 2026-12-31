@@ -13,6 +13,7 @@ const { TradingError } = require("./service");
 const { openSse } = require("../sse");
 const { KiteError } = require("../market/kite");
 const { AiError } = require("../ai/client");
+const { isOwnFault, whereOf } = require("../ownfault");
 const express = require("express");
 const { periodRange, detectKind } = require("./journal");
 const { JournalFiles, UploadError } = require("./uploads");
@@ -38,6 +39,10 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
       if (err instanceof KiteError) return res.status(502).json({ error: "kite_error", message: `Zerodha said: ${err.message}` });
       // a refusal with its own reason (a journal rule, a bad input): said as it is, never as "could not reach Zerodha"
       if (err && Number.isInteger(err.status) && err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: err.code || "invalid", message: err.message });
+      if (isOwnFault(err)) {
+        console.error("[trading] an error of this server's own:", whereOf(err));
+        return res.status(500).json({ error: "server_error", message: `This server hit an error of its own; Zerodha is not the cause.${req.method === "GET" ? "" : " If an order was being sent, check the order book before trying again."}` });
+      }
       const timeout = err && (err.name === "TimeoutError" || err.name === "AbortError");
       console.error("[trading]", err && err.message ? err.message : err);
       res.status(502).json({ error: "upstream", message: timeout ? "Zerodha did not answer in time. Check the order book before trying again." : "Could not reach Zerodha." });
