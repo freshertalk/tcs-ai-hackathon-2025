@@ -646,7 +646,7 @@
 }
 .tai-desk__ladder li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(90px, 160px);
+  grid-template-columns: minmax(0, 1fr) auto minmax(90px, 210px);
   align-items: center;
   gap: 10px;
   padding: 6px 2px;
@@ -666,7 +666,7 @@
 .tai-desk__lbl {
   min-width: 0;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .tai-desk__price {
   background: color-mix(in srgb, var(--accent) 8%, transparent);

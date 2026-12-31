@@ -927,7 +927,7 @@ function DeskCard({ desk, onAsk, busy }) {
                   <span className="tai-desk__hold" title={typeof l.holdPct === "number" ? `The price stopped here on ${Math.round(l.holdPct)}% of ${l.tests} tests${typeof l.mirrorPct === "number" ? `; at any price as far away, ${Math.round(l.mirrorPct)}%` : ""}. It says where a move may pause, not that a trade pays.` : "Not proven better than any other price"}>
                     {typeof l.holdPct === "number" ? (
                       <>
-                        <i style={{ width: `${Math.max(4, Math.min(100, l.holdPct))}%` }} />
+                        <i style={{ width: `${Math.max(2, Math.min(100, l.holdPct) / 2)}px` }} />
                         <small>
                           {Math.round(l.holdPct)}% held{typeof l.mirrorPct === "number" ? ` · ${Math.round(l.mirrorPct)}% by chance` : ""}
                         </small>
