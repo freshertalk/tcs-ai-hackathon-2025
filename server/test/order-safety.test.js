@@ -1036,3 +1036,24 @@ test("31 Dec 2026: with the Risk Guardian in Live one notice says whose stop it 
   await until(() => said.length > 0, "the note");
   assert.deepEqual(said, ["TATASTEEL: filled, the Risk Guardian places the stop"]);
 });
+
+test("1 Jan 2027: the stop put back whose own answer was lost is looked for, and never said to be missing while it rests", async (t) => {
+  for (const after of [true, false]) {
+    const s = await desk(t);
+    s.t.stopRetryMs = 20;
+    const said = [];
+    s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+    await s.place({ quantity: 20 });
+    await s.stop(20, 790);
+    s.sim.fail({ ...lost, after: false });
+    await assert.rejects(() => s.exit({}), (e) => e.code === "uncertain");
+    s.clock.t += 3000;
+    await s.t.sweep();
+    s.sim.fail({ ...lost, after }); // the put-back's answer is lost too: it arrived, or it did not
+    s.clock.t += 4000;
+    await s.t.sweep();
+    const text = said.filter((x) => /never reached Zerodha/.test(x.title)).map((x) => x.text).join(" ");
+    assert.equal(s.resting().length, after ? 1 : 0);
+    assert.match(text, after ? /has been put back/ : /could NOT be put back/);
+  }
+});

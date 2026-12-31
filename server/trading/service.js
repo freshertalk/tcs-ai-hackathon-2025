@@ -2567,13 +2567,14 @@ class TradingService {
         out.push({ id: c.o.id, ok: false, why: "its state is unknown" });
         continue;
       }
+      let left = 0;
       try {
         if (c.kind === "cancel") {
           if (now.status !== "CANCELLED") {
             out.push({ id: c.o.id, ok: now.status === "TRIGGER PENDING", why: now.status });
             continue;
           }
-          const left = this._pendingOf(c.o) - Math.max(0, (Number(now.filled) || 0) - (Number(c.o.filled) || 0)); // what filled meanwhile needs no stop
+          left = this._pendingOf(c.o) - Math.max(0, (Number(now.filled) || 0) - (Number(c.o.filled) || 0)); // what filled meanwhile needs no stop
           if (!(left > 0)) {
             out.push({ id: c.o.id, ok: true });
             continue;
@@ -2592,7 +2593,14 @@ class TradingService {
           out.push({ id: c.o.id, ok: true });
         }
       } catch (err) {
-        out.push({ id: c.o.id, ok: false, why: err && err.message ? err.message : String(err) });
+        // 1 Jan 2027: the answer was lost on the way, and the order may be there. "Could NOT be put back: place it again" beside an order that
+        // rests would close the position twice: the book is read once more for it
+        const lost = Boolean(err && (err.uncertain || err.code === "uncertain"));
+        if (lost) await sleep(this.stopRetryMs);
+        const again = lost ? await this.orders().catch(() => null) : null;
+        const there = (again || []).find((x) => (c.kind === "cancel" ? !book.some((y) => String(y.id) === String(x.id)) && x.symbol === c.o.symbol && x.side === c.o.side && x.type === c.o.type && Number(x.quantity) === left : String(x.id) === String(c.o.id) && Number(x.quantity) === Number(c.o.quantity)) && MAY_FILL.has(x.status));
+        if (there && c.kind === "cancel") this._closer(there.id, { key: `${c.o.exchange}:${c.o.symbol}:${c.o.product}`, side: c.o.side });
+        out.push(there ? { id: c.o.id, ok: true, orderId: there.id } : { id: c.o.id, ok: false, why: err && err.message ? err.message : String(err) });
       }
     }
     return out;
