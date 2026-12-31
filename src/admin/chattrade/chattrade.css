@@ -382,6 +382,14 @@
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
+.adm .ct-nostop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
 .adm .ct-ack {
   display: flex;
   align-items: flex-start;
@@ -409,6 +417,9 @@
 .adm .ct .ct-confirm {
   min-height: 40px;
   font-weight: 700;
+}
+.adm .ct-final .adm-btn {
+  margin-right: 8px;
 }
 .adm .ct-final {
   font-size: 13px;

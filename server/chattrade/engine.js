@@ -1108,8 +1108,24 @@ class ChatTrade {
       res.card.confirmWhy = [...(res.card.confirmWhy || []), "it carries a warning"];
     }
     res = await this._money(res, mode, book);
-    if (res.type === "card") res.card.calls = [{ name, input: clone(input) }];
+    if (res.type === "card") {
+      res.card.calls = [{ name, input: clone(input) }];
+      await this._offerStop(res.card, rgLive);
+    }
     return res;
+  }
+
+  /** 1 Jan 2027: an entry with no stop named says so before the press, with a stop to add in one press (the ticket's own figure). An offer. */
+  async _offerStop(card, rgLive) {
+    const leg = card.kind === "entry" && card.legs.length === 1 ? card.legs[0] : null;
+    if (!leg || leg.stop || rgLive || !this.trading || typeof this.trading.stopHint !== "function") return;
+    const px = Number(leg.price || leg.trigger || leg.last);
+    try {
+      const h = await this.trading.stopHint({ exchange: V.EXCHANGE, product: V.PRODUCT, symbol: leg.symbol, side: leg.side }, px);
+      if (h && h.price > 0 && (leg.side === "BUY" ? h.price < px : h.price > px)) card.stopHint = { price: h.price, from: h.from, risk: Math.round(Math.abs(px - h.price) * leg.quantity * 100) / 100 };
+    } catch (err) {
+      this.log.warn(`[chattrade] no stop to offer for ${leg.symbol}: ${err && err.message ? err.message : err}`);
+    }
   }
 
   /** Margin, the desk's limits and the Risk Guardian, for every leg that opens a position. Adds checks; may refuse. */
@@ -2035,14 +2051,22 @@ class ChatTrade {
   async edit(cardId, changes = {}, by = "") {
     const card = this._cards.get(String(cardId || ""));
     if (!card || (card.by && by && card.by !== by)) throw new ChatTradeError("There is no such card.", "not_found", 404);
-    if (card.status !== "waiting") throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409);
+    // 1 Jan 2027: an expired card is made again from what was asked, with today's figures and the same checks: no words to type a second
+    // time and no model to wait for. Only for a while: after that the ask itself is old.
+    const again = changes.again === true;
+    const was = card.status;
+    if (was !== "waiting" && !(again && was === "expired")) throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409);
+    if (again && (card.control || this.now() - Date.parse(card.createdAt || card.expiresAt) > 30 * 60000)) throw new ChatTradeError("This card is too old to make again. Ask again.", "too_old", 410);
     const call = (card.calls || [])[0];
-    if (!call || !["place_order", "modify_order"].includes(call.name)) throw new ChatTradeError("Only a single order or a change can be edited here. Cancel this card and type the instruction again.", "not_editable", 400);
+    if (!call || (!again && !["place_order", "modify_order"].includes(call.name))) throw new ChatTradeError("Only a single order or a change can be edited here. Cancel this card and type the instruction again.", "not_editable", 400);
     const input = clone(call.input);
     const num = (x) => (x === "" || x === null || x === undefined ? null : Number(x));
     const type = changes.type ? String(changes.type).toUpperCase() : null;
     if (type && !["MARKET", "LIMIT", "SL", "SL-M"].includes(type)) throw new ChatTradeError("The order type must be MARKET, LIMIT, SL or SL-M.");
-    if (call.name === "place_order") {
+    if (again) {
+      /* as it was asked */
+    } else if (call.name === "place_order") {
+      if (changes.stop !== undefined) input.stop_loss_trigger = num(changes.stop) || null;
       if (changes.quantity !== undefined) {
         const q = num(changes.quantity);
         if (!(Number.isInteger(q) && q >= 1)) throw new ChatTradeError("The quantity must be a whole number of shares.");
@@ -2063,18 +2087,20 @@ class ChatTrade {
     const mode = this.mode();
     // 6 Dec 2026 (the in-depth review): Edit and Confirm pressed together both went through (an order sent AND a new card made
     // from it). The card is now held while the edit is checked: a press finds it busy, and an edit finds a pressed card busy.
-    if (card.status !== "waiting") throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409);
+    if (card.status !== was) throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409);
     card.status = "editing";
     let res;
     try {
       res = await this._prepare(call.name, input, mode);
     } catch (err) {
-      if (card.status === "editing") card.status = "waiting";
+      if (card.status === "editing") card.status = was;
       throw err;
     }
+    // the position closed meanwhile: an exit made again must not come back as a card that opens the other way
+    if (res.type === "card" && card.kind === "exit" && res.card.kind === "entry") res = { type: "refusal", code: "no_position", text: `Your ${card.legs[0].symbol} position is closed already, so there is nothing left to exit. Nothing was sent.` };
     if (card.status !== "editing") throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409); // the kill switch, meanwhile
     if (res.type !== "card") {
-      card.status = "waiting";
+      card.status = was;
       return { card: this.cardView(card), refused: res.text, question: res.type === "question" ? { text: res.text, options: res.options } : null };
     }
     card.status = "edited";
@@ -2084,10 +2110,10 @@ class ChatTrade {
     this._saveCard(res.card);
     const chat = this._chats.get(card.chatId);
     if (chat) {
-      this._say(chat, "server", "Edited card:", { cards: [res.card.id] });
+      this._say(chat, "server", again ? "Made again with the figures of now:" : "Edited card:", { cards: [res.card.id] });
       this._saveChat(chat);
     }
-    this._candidate({ message: card.message, meant: res.card.title, source: "edited", was: card.title }, by);
+    if (!again) this._candidate({ message: card.message, meant: res.card.title, source: "edited", was: card.title }, by);
     this._audit("card_edited", { cardId: card.id, newCardId: res.card.id, changes }, by);
     this.publish();
     return { card: this.cardView(card), replaced: this.cardView(res.card) };

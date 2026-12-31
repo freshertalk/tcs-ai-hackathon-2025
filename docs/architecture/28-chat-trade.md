@@ -115,6 +115,12 @@ square-offs, edits, late and double presses, thin trade, lost answers, restarts)
 - The kill switch and the square-off here try what did not go up to three times (an account that cannot be read, a refusal).
 - An exit card pressed after the position has closed says so. It is never replaced by a card that opens the other way.
 - An exit cancelled after a part of it filled: the trading service puts the stop back for the shares still open, and says so.
+- An entry with no stop says so on its card, with a stop to add in one press (`stopHint`, the order ticket's own figure). Edit has a
+  stop box too.
+- An expired card has "Make it again" for half an hour: the same ask, the figures of now, a new card. No model is asked. An exit whose
+  position has closed meanwhile is refused, never made into an entry.
+- Offline, a press says that nothing was sent. When the answer is lost after the press, it says that pressing again is safe: one card
+  is sent only once.
 - The paper book makes closing orders smaller, or withdraws them, when what they close is closed.
 
 ## 7. Time rules and the end of the day

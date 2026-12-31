@@ -1559,6 +1559,10 @@ class TradingService {
    * (`planStop`, hung by the app), else as far from the price as the Loss Shield assumes when no stop is named. It is an offer on the
    * page: nothing is sent with it. @returns { price, from } | null
    */
+  stopHint(order, px) {
+    return this._stopHint(order, px);
+  }
+
   async _stopHint(order, px) {
     if (order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE") || !(px > 0)) return null;
     const away = (x) => ((order.side === "BUY" ? px - x : x - px) / px) * 100;

@@ -277,3 +277,42 @@ describe("28 Dec 2026: another chat opened while an answer is on its way", () =>
     expect(screen.queryByText("a late answer")).toBeNull();
   });
 });
+
+describe("1 Jan 2027: the card helps before and after the press", () => {
+  const E = `POST ${B}/cards/c1/edit`;
+  test("an entry with no stop says so, and one press adds the stop offered", async () => {
+    mockAnswers[E] = { replaced: card({ id: "c2" }) };
+    render(<OrderCard card={card({ stopHint: { price: 784, from: "2% from the price", risk: 160 } })} now={Date.now()} />);
+    expect(screen.getByText("No stop-loss with this order.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Add a stop at ₹784/ }));
+    });
+    expect(mockCalls.at(-1)).toMatchObject({ path: `${B}/cards/c1/edit`, body: { stop: 784 } });
+  });
+
+  test("an expired card is made again in one press; an old one, or a control, is not offered it", async () => {
+    mockAnswers[E] = { replaced: card({ id: "c2" }) };
+    const gone = (o) => card({ status: "expired", expiresAt: new Date(Date.now() - 1000).toISOString(), ...o });
+    const { rerender } = render(<OrderCard card={gone()} now={Date.now()} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Make it again" }));
+    });
+    expect(mockCalls.at(-1).body).toEqual({ again: true });
+    rerender(<OrderCard card={gone({ createdAt: new Date(Date.now() - 31 * 60000).toISOString() })} now={Date.now()} />);
+    expect(screen.queryByRole("button", { name: "Make it again" })).toBeNull();
+    rerender(<OrderCard card={gone({ status: "sent" })} now={Date.now()} />);
+    expect(screen.queryByRole("button", { name: "Make it again" })).toBeNull();
+  });
+
+  test("offline, a press sends nothing and says exactly that", async () => {
+    const on = jest.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    render(<OrderCard card={card()} now={Date.now()} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Confirm \(SIMULATED\)/ }));
+    });
+    on.mockRestore();
+    expect(mockCalls).toHaveLength(0);
+    expect(mockSnacks.at(-1)).toMatchObject({ title: "You are offline" });
+    expect(mockSnacks.at(-1).text).toMatch(/Nothing was sent/);
+  });
+});

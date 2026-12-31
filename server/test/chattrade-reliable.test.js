@@ -183,6 +183,67 @@ withBoot("a new position is told of an order waiting on the other side of the st
   assert.ok(c.flags.some((f) => /BUY of 50 shares of SBIN is waiting already/.test(f.text) && /opens one the other way/.test(f.text)), JSON.stringify(c.flags));
 });
 
+const edit = (s, id, body) => s.request("POST", `${s.CT}/cards/${id}/edit`, { cookie: s.admin, body });
+
+withBoot("an entry with no stop says so before the press, with one to add in one press", async (s) => {
+  const c = await cardFor(s, placeCall({ quantity_value: 10 }));
+  assert.ok(c.stopHint.price < 800 && c.stopHint.price > 760, JSON.stringify(c.stopHint));
+  assert.equal(c.stopHint.risk, Math.round((800 - c.stopHint.price) * 1000) / 100);
+  const r = await edit(s, c.id, { stop: c.stopHint.price });
+  const next = r.json.replaced;
+  assert.equal(next.legs[0].stop.trigger, c.stopHint.price);
+  assert.equal(next.legs[0].quantity, 10);
+  assert.equal(next.stopHint, undefined);
+  await s.confirm(next.id, true);
+  await until(() => covered(s) === 10);
+  assert.equal(stops(s)[0].trigger_price, c.stopHint.price);
+  // on the wrong side it is refused, and the card stands
+  const d = await cardFor(s, placeCall({ quantity_value: 10 }));
+  const no = await edit(s, d.id, { stop: 900 });
+  assert.match(no.json.refused, /must be below the entry/);
+  assert.equal(s.ct._cards.get(d.id).status, "waiting");
+  // taken off again with an empty box
+  const on = (await edit(s, d.id, { stop: 790 })).json.replaced;
+  const off = (await edit(s, on.id, { stop: "" })).json.replaced;
+  assert.equal(off.legs[0].stop, null);
+});
+
+withBoot("an expired card is made again from what was asked, with the figures of now; never one that was sent, and not for ever", async (s) => {
+  const c = await cardFor(s, placeCall({ quantity_mode: "rupees", quantity_value: 8000, stop_loss_trigger: 780 }));
+  s.clock.t += 5 * 60000;
+  s.sim.price("NSE", "SBIN", 790);
+  const late = await s.confirm(c.id, true);
+  assert.equal(late.status, 410);
+  assert.equal(s.ct._cards.get(c.id).status, "expired");
+  assert.equal((await edit(s, c.id, { quantity: 5 })).status, 409, "an expired card is not edited");
+  const r = await edit(s, c.id, { again: true });
+  const next = r.json.replaced;
+  assert.equal(next.legs[0].last, 790);
+  assert.equal(next.legs[0].stop.trigger, 780);
+  assert.equal(s.placed().length, 0, "nothing is sent by it");
+  assert.equal((await edit(s, c.id, { again: true })).status, 409, "once");
+  await s.confirm(next.id, true);
+  await until(() => covered(s) === 10);
+  assert.equal((await edit(s, next.id, { again: true })).status, 409, "a card that was sent is never made again");
+
+  // an exit, after its stop has closed the position
+  const x = await cardFor(s, placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 10 }));
+  const all = await cardFor(s, square());
+  s.clock.t += 5 * 60000;
+  const both = await edit(s, all.id, { again: true });
+  assert.equal(both.json.replaced.legs.length, 2, "a square-off too");
+  s.sim.price("NSE", "SBIN", 779);
+  await settle();
+  assert.equal(qty(s), 0);
+  const gone = await edit(s, x.id, { again: true });
+  assert.match(gone.json.refused, /closed already/);
+  const sent = s.placed().length;
+  const old = await cardFor(s, placeCall({ quantity_value: 5 }));
+  s.clock.t += 31 * 60000;
+  assert.equal((await edit(s, old.id, { again: true })).status, 410);
+  assert.equal(s.placed().length, sent);
+});
+
 test("the paper book: a stop and a target may rest together, and what one closes the other gives up", async () => {
   let last = 800;
   const p = new PaperBook({ docs: null, now: () => Date.parse("2026-12-07T05:00:00Z"), quotes: async () => ({ SBIN: { last } }) });

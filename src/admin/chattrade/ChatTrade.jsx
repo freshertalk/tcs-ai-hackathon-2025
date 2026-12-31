@@ -37,6 +37,9 @@ export function isOpen(card, now) {
 /** Can the server's Edit change this card (one order or one change, made by place_order / modify_order)? */
 export const editable = (card) => Boolean(card && card.legs && card.legs.length === 1 && ["entry", "exit", "modify"].includes(card.kind));
 
+/** An expired card can be made again from what was asked, for half an hour (the server's own rule: engine.js edit). */
+export const remakable = (card, now) => Boolean(card && !card.control && now - Date.parse(card.createdAt || card.expiresAt) < 30 * 60000);
+
 /** How a pressed card ended, in one word and its colour: only a card whose every leg went is a plain "Sent". */
 export function outcomeOf(card) {
   if (card.uncertain) return { word: "Not confirmed by Zerodha: do not send it again before looking at your orders", tone: "error" };
@@ -115,6 +118,8 @@ function EditForm({ card, onSave, onClose, busy }) {
   const [type, setType] = useState(base.type || "MARKET");
   const [price, setPrice] = useState(base.price ? String(base.price) : "");
   const [trigger, setTrigger] = useState(base.trigger ? String(base.trigger) : "");
+  const [stop, setStop] = useState(leg.stop && leg.stop.trigger ? String(leg.stop.trigger) : "");
+  const entry = card.kind === "entry";
   const needPrice = type === "LIMIT" || type === "SL";
   const needTrigger = type === "SL" || type === "SL-M";
   return (
@@ -122,7 +127,7 @@ function EditForm({ card, onSave, onClose, busy }) {
       className="ct-edit"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ quantity: qty === "" ? undefined : Number(qty), type, price: needPrice ? price : undefined, trigger: needTrigger ? trigger : undefined });
+        onSave({ quantity: qty === "" ? undefined : Number(qty), type, price: needPrice ? price : undefined, trigger: needTrigger ? trigger : undefined, stop: entry ? stop : undefined });
       }}
     >
       <label>
@@ -151,6 +156,12 @@ function EditForm({ card, onSave, onClose, busy }) {
           <input type="number" inputMode="decimal" min="0" step="0.01" value={trigger} onChange={(e) => setTrigger(e.target.value)} required />
         </label>
       )}
+      {entry && (
+        <label>
+          <span>Stop-loss</span>
+          <input type="number" inputMode="decimal" min="0" step="0.01" value={stop} placeholder={card.stopHint ? String(card.stopHint.price) : "none"} onChange={(e) => setStop(e.target.value)} />
+        </label>
+      )}
       <div className="ct-edit__do">
         <button type="submit" className="adm-btn adm-btn--sm" disabled={busy}>
           Check again
@@ -172,11 +183,18 @@ export function OrderCard({ card, now, onDone }) {
   const left = secondsLeft(card, now);
   const full = card.confirm === "full";
   const live = !card.simulated;
+  const passed = (card.checks || []).filter((c) => c.ok); // what passed is one line; what did not is said in full
   const call = async (path, body, what) => {
+    // offline, nothing leaves the browser: "it may have reached Zerodha" was said of an order that never went
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      snack("Nothing was sent. The card stays here: press again when the connection is back.", { tone: "error", title: "You are offline" });
+      return;
+    }
     setBusy(true);
     try {
       const r = await api(`${BASE}/cards/${card.id}/${path}`, { method: "POST", body });
       if (r && r.refused) snack(r.refused, { tone: "warn", title: what === "confirm" ? "Not sent" : "Not changed" });
+      else if (r && r.replaced && what === "again") return;
       else if (r && r.replaced) snack(what === "edit" ? "A new card replaces this one: check it and confirm." : "Things changed since the card was made, so nothing was sent. Check the new card.", { tone: "info" });
       else if (what === "confirm" && r && r.card) {
         const o = outcomeOf(r.card);
@@ -185,7 +203,7 @@ export function OrderCard({ card, now, onDone }) {
       if (what === "edit" && r && r.replaced) setEditing(false);
     } catch (e) {
       const lost = what === "confirm" && lostAnswer(e);
-      snack(lost ? `${errText(e)} It may have reached Zerodha: look at your orders before sending it again.` : errText(e), { tone: "error", title: lost ? "Not known whether it was sent" : what === "confirm" ? "Not sent" : undefined });
+      snack(lost ? `${errText(e)} This card shows what happened as soon as the site answers. Pressing it again is safe: one card is sent only once.` : errText(e), { tone: "error", title: lost ? "Not known whether it was sent" : what === "confirm" ? "Not sent" : undefined });
     } finally {
       setBusy(false);
       if (onDone) onDone();
@@ -233,11 +251,18 @@ export function OrderCard({ card, now, onDone }) {
       ) : null}
       {card.checks && card.checks.length > 0 && (
         <ul className="ct-checks" aria-label="Checks">
-          {card.checks.map((c, i) => (
-            <li key={i} className={c.ok ? "is-ok" : "is-bad"}>
-              <span aria-hidden="true">{c.ok ? "✓" : "✗"}</span> <b>{c.name}</b> {c.text}
+          {card.checks
+            .filter((c) => !c.ok || passed.length === 1)
+            .map((c, i) => (
+              <li key={i} className={c.ok ? "is-ok" : "is-bad"}>
+                <span aria-hidden="true">{c.ok ? "✓" : "✗"}</span> <b>{c.name}</b> {c.text}
+              </li>
+            ))}
+          {passed.length > 1 ? (
+            <li className="is-ok" title={passed.map((c) => `${c.name}: ${c.text}`).join("\n")}>
+              <span aria-hidden="true">✓</span> Checked: {passed.map((c) => c.name).join(", ")}
             </li>
-          ))}
+          ) : null}
         </ul>
       )}
       {["defaults", "inferred", "notes", "advice"].some((k) => Array.isArray(card[k]) && card[k].length > 0) && (
@@ -254,6 +279,15 @@ export function OrderCard({ card, now, onDone }) {
           ))}
         </ul>
       )}
+      {open && !editing && card.stopHint ? (
+        <p className="ct-nostop">
+          <span>No stop-loss with this order.</span>
+          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} title={card.stopHint.from} onClick={() => call("edit", { stop: card.stopHint.price }, "edit")}>
+            Add a stop at {rs(card.stopHint.price)}
+          </button>
+          <small>risks about {rs(card.stopHint.risk)}</small>
+        </p>
+      ) : null}
       {open && !editing ? (
         <div className="ct-do">
           {full ? (
@@ -283,6 +317,11 @@ export function OrderCard({ card, now, onDone }) {
       {open && editing ? <EditForm card={card} busy={busy} onClose={() => setEditing(false)} onSave={(changes) => call("edit", changes, "edit")} /> : null}
       {!open && status !== "waiting" ? (
         <p className={`ct-final is-${status}`} role="status">
+          {status === "expired" && remakable(card, now) ? (
+            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => call("edit", { again: true }, "again")}>
+              Make it again
+            </button>
+          ) : null}
           {card.simulated && ["sent", "partly", "done"].includes(status) ? "SIMULATED · " : ""}
           {status === "sending" || status === "checking" ? "Sending…" : card.uncertain ? outcomeOf(card).word : FINAL[status] || status}
           {card.failure ? ` — ${card.failure}` : ""}
