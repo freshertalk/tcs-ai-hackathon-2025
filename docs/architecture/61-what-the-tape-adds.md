@@ -75,9 +75,11 @@ not one an order can count on (docs 60).
 
 ## What to expect
 
-- The spread: two sessions carry it on 31 December, so costs change from the evening of 1 January 2027.
+- The spread: one session carries it on 31 December (the live record after the first evening: 22 sessions learned, 1 with the
+  spread), so costs change from the evening of the third such session, 4 January 2027.
 - The auction: one session so far. A verdict needs about four weeks.
-- The three new readings: they count for nothing until enough sessions carry them.
+- The three new readings: they count for nothing until enough sessions carry them. On the first evening the thirteen readings
+  changed the forecaster's miss at 15 minutes by −0.1% out of sample: not in use, as before.
 - Results days: the ledger starts with the last ten days' filings. The January results season should bring thirty sessions.
 
 Tests: `server/test/tapestudy.test.js`, `server/test/recorder.test.js`, `server/test/resultsbook.test.js`.
