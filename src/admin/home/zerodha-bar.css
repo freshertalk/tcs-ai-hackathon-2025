@@ -153,31 +153,32 @@
   .adm .zb .zb-chip {
     min-height: 36px;
   }
-  /* connected: one line says it, with the two doors beside it (until when is said under the name) */
-  .adm .zb.is-on .zb-row {
+  /* connected: one line says it, with the two doors beside it (until when is said under the name). While it is being read it is drawn the
+     same way, so that the page under it does not move when the answer comes */
+  .adm .zb:is(.is-on, .is-wait) .zb-row {
     flex-wrap: nowrap;
   }
-  .adm .zb.is-on .zb-state {
+  .adm .zb:is(.is-on, .is-wait) .zb-state {
     flex: 1 1 0;
     gap: 0 6px;
   }
-  .adm .zb.is-on .zb-name {
+  .adm .zb:is(.is-on, .is-wait) .zb-name {
     display: none;
   }
-  .adm .zb.is-on .zb-sub {
+  .adm .zb:is(.is-on, .is-wait) .zb-sub {
     flex-basis: 100%;
   }
-  .adm .zb.is-on .zb-acts {
+  .adm .zb:is(.is-on, .is-wait) .zb-acts {
     flex: none;
     flex-wrap: nowrap;
   }
-  .adm .zb.is-on .zb-acts .adm-btn {
+  .adm .zb:is(.is-on, .is-wait) .zb-acts .adm-btn {
     padding-inline: 9px;
   }
-  .adm .zb.is-on .zb-acts i {
+  .adm .zb:is(.is-on, .is-wait) .zb-acts i {
     display: none;
   }
-  .adm .zb.is-on .zb-acts span {
+  .adm .zb:is(.is-on, .is-wait) .zb-acts span {
     text-transform: capitalize;
   }
 }

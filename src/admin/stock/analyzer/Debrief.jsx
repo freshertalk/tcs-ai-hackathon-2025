@@ -298,12 +298,13 @@ export default function Debrief({ onOpen = null }) {
   const [part, setPart] = usePageTab("debrief", PART_IDS);
 
   const seq = useRef(0);
-  const load = useCallback(() => {
+  const load = useCallback((quiet = false) => {
     // only the newest read counts, whoever asked for it (the cost picked, Refresh, a live topic)
     seq.current += 1;
     const mine = seq.current;
-    // while it reloads, the previous numbers stay on screen (dimmed): no flash, no jump
-    setCard((c) => ({ ...c, loading: true, error: "" }));
+    // while it reloads, the previous numbers stay on screen, dimmed when you asked for it. 1 Jan 2027: a read that a live topic set off
+    // dimmed the whole page and moved it by a line, every few seconds of the session
+    setCard((c) => ({ ...c, loading: !(quiet && c.data), error: "" }));
     api(`/api/admin/market/scorecard?cost=${encodeURIComponent(cost)}`)
       .then((d) => mine === seq.current && setCard({ loading: false, data: d, error: "" }))
       .catch((e) => mine === seq.current && setCard((c) => ({ loading: false, data: c.data, error: e.message })));
@@ -316,7 +317,7 @@ export default function Debrief({ onOpen = null }) {
   }, [load]);
   // live: a session scored, a debrief written or Zerodha connected — the card follows at once
   useTopics(["analysis", "market", "ai"], () => {
-    load();
+    load(true);
     api("/api/admin/ai/debrief")
       .then((d) => setAi({ configured: d.configured, debriefs: d.debriefs }))
       .catch(() => {});
@@ -394,8 +395,8 @@ export default function Debrief({ onOpen = null }) {
               </button>
             ))}
           </div>
-          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={load} disabled={card.loading}>
-            {card.loading ? "Replaying…" : "Refresh"}
+          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => load()} disabled={card.loading} aria-busy={card.loading || undefined}>
+            Refresh
           </button>
         </div>
 
@@ -443,7 +444,7 @@ export default function Debrief({ onOpen = null }) {
         tab={part}
         onTab={setPart}
         updatedAt={ok ? data.at : null}
-        onRefresh={load}
+        onRefresh={() => load()}
         loading={card.loading}
         tabsLabel="Debrief sections"
       />

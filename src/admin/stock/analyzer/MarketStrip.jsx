@@ -186,6 +186,7 @@ export default function MarketStrip({ status }) {
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [hold] = useState(() => holdHeight("market-strip", 2500, [145, 40]));
+  const [wait] = useState(() => holdHeight("market-strip", Infinity, [145, 40]));
 
   useEffect(() => {
     let alive = true;
@@ -213,8 +214,10 @@ export default function MarketStrip({ status }) {
   // without the Indian market context (no Nifty quote yet, early in the morning), the world's reading still shows
   if (!ctx || !ctx.available) {
     const why = ctx ? ctx.reason : error;
-    // its place is kept while it is read, so the stock under it does not jump
-    if (!(fc.data && fc.data.available)) return why ? <p className="adm-small mk__err">Market context: {why}</p> : <div ref={hold} />;
+    // its place is kept while it is read, so the stock under it does not jump (31 Dec 2026: also when the world's reading comes first,
+    // and however long a slow line takes)
+    if (!ctx && !error) return <div ref={wait} />;
+    if (!(fc.data && fc.data.available)) return <p className="adm-small mk__err">Market context: {why}</p>;
     return (
       <section className="mk" aria-label="Market context">
         <div className="mk__row">

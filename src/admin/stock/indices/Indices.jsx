@@ -1194,7 +1194,7 @@ export default function Indices() {
         label={shown.label}
         labelTitle="Index"
         kpis={kpis}
-        tabs={ready ? PARTS : null}
+        tabs={ready || (tab !== "compare" && !v && !err) ? PARTS : null}
         tab={part}
         onTab={setPart}
         updatedAt={readAt || null}
@@ -1226,7 +1226,7 @@ export default function Indices() {
           <IndexView v={v} unit={unit} isOwner={isOwner} onAsk={ask} asking={asking} onSettings={saveSettings} part={part} />
         </>
       )}
-      <p className="ix-dim ix-foot">History and statistics describe what happened; projections are readings of that history with a measured record, never a promise. No method wins every month.</p>
+      {(tab === "compare" ? cmp : v) && <p className="ix-dim ix-foot">History and statistics describe what happened; projections are readings of that history with a measured record, never a promise. No method wins every month.</p>}
     </div>
   );
 }

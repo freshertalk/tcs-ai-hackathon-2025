@@ -67,6 +67,7 @@ export function slideTabs(root = document) {
 /**
  * For a part whose height is known only when its figures arrive: it keeps the height it had on your last visit (at this
  * width) until they are there, so what stands under it does not jump. Use it as the element's ref.
+ * @param ms     how long it is kept; Infinity on an empty stand-in that something else takes the place of
  * @param first  the height to keep on the very first visit: pixels, or [on a phone, on a wide screen], or [on a phone, on a tablet, on a wide screen]
  */
 export function holdHeight(key, ms = 2500, first = 0) {
@@ -82,6 +83,7 @@ export function holdHeight(key, ms = 2500, first = 0) {
     } catch (_) {
       return;
     }
+    if (!Number.isFinite(ms)) return;
     timer = setTimeout(() => {
       el.style.minHeight = "";
       try {

@@ -12,12 +12,13 @@
 // with the entry, stop and target — the same calls and scores the Watchlist and the Desk show (server/watchboard.js inPlay).
 // Reads only. No AI is asked and no order can be sent from here.
 
-import React from "react";
+import React, { useState } from "react";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { countdown } from "../NextSession";
 import { moneyTiles, railOf } from "./sessionRail";
 import { stepsOf } from "./doNow";
 import { num, percent, price, tone } from "./homeData";
+import { holdHeight } from "../motion/flow";
 import { signed } from "../stock/analyzer/format";
 import { istTime } from "./MarketPanels";
 import { dailyWords, liveWords, proven, recordOf, sideWord } from "../stock/analyzer/reading";
@@ -57,6 +58,7 @@ function Rail({ rail }) {
  */
 export function Cockpit({ ns, mine = false, status = null, account = null, accountError = "", launch = [], deskHref, inPlay = null, links = {} }) {
   const now = useExchangeNow(15000);
+  const [hold] = useState(() => holdHeight("cockpit", 4000, [420, 0])); // the money and what to do now come with the account
   const rail = railOf(ns && ns.data, now);
   const connected = Boolean(status && status.connected);
   const tiles = mine && connected ? moneyTiles(account, status) : [];
@@ -64,7 +66,7 @@ export function Cockpit({ ns, mine = false, status = null, account = null, accou
   if (!rail && !mine && !launch.length) return null;
   const running = rail && rail.state === "running";
   return (
-    <section className={`fs-box ck${running ? " is-running" : ""}`} aria-labelledby="ck-h" data-jump="Now">
+    <section className={`fs-box ck${running ? " is-running" : ""}`} aria-labelledby="ck-h" data-jump="Now" ref={hold}>
       <header className="ck-head">
         <h2 id="ck-h">Trading now</h2>
         {rail && (

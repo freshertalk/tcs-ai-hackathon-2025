@@ -31,7 +31,7 @@ const until = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: 
 
 /** What the bar says for the site's connection (a superadmin's), from GET /api/admin/market/status. */
 export function siteWords(st) {
-  if (!st) return { tone: "wait", head: "Reading the connection…", sub: "" };
+  if (!st) return { tone: "wait", head: "Reading the connection…", sub: "Prices and account in a moment" };
   const k = st.kite || {};
   if (st.mode === "kite") return { tone: "on", head: `Connected${k.user ? ` · ${k.user}` : ""}`, sub: `Live prices and your account${k.expiresAt ? `, until ${until(k.expiresAt)}` : ""}` };
   if (st.mode === "demo") return { tone: "demo", head: "Demo data", sub: k.configured ? "Made-up prices. Log in to Kite for the real market." : "Made-up prices. Connect Zerodha for the real market." };
