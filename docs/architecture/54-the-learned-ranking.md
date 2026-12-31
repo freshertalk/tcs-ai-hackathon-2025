@@ -21,6 +21,9 @@ Decision trees of three splits, sixty a set, three sets averaged (`market/boost.
 ## What the first measurement said
 On three years of hourly bars of the same stocks (412 sessions ranked at 11:15, 275 at 10:15): +0.03% and +0.07% a trade before costs, −0.10% and −0.06% after them. The order holds a little information (0.012, t 1.9), too little to pay for a trade. An earlier trial of the same idea with other random draws showed +0.05% after costs: that was luck, and it is why the rule is fixed and the judging is left to new days.
 
+## Broken bars (31 December 2026)
+The first evening on the server (924 sessions) had one session of −51% in its record: a stored bar no one could have traded at. Such a bar was in every learner's data. Now a bar with a price of nothing is left out, and a session in which the price moves by a fifth between two five-minute prices is left out whole (`sound()` in `robot/rescale.js`): the exchange's price bands stop a stock long before that. A stock's real bad day is not touched. The evening's record lists what was left out (`odd`), and the ranking (VERSION 3) and the search (VERSION 4) learn again without it.
+
 ## The kind of day
 The forecaster now knows two kinds of day it cannot read from a chart: a stock's results day (from the exchange's board-meeting list) and the monthly expiry. It says so on the card, and counts apart how its band held on them. On 46 sessions the band held 70% on expiry and 71% on days of high India VIX, against 73% on the rest: the difference is small, so the band itself was not changed.
 

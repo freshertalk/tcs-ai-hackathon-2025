@@ -416,6 +416,7 @@ function Learning({ d }) {
         <>
           <p>
             Trained {clock(m.trainedAt)} on {m.samples.toLocaleString("en-IN")} past decisions of {m.stocks} stocks over {m.sessions} sessions ({dayWords(m.from)} – {dayWords(m.to)}){m.liveCalls ? ` and ${m.liveCalls} of the desk's own calls` : ""}. The newest quarter (from {dayWords(m.testFrom)}) was held back to measure it.
+            {m.peopled && m.peopled.text ? ` ${m.peopled.text}` : ""}
           </p>
           <div className="sd-scroll">
             <table>

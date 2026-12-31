@@ -88,7 +88,7 @@ export function ladderOf(p) {
     add(R.low.half, "Likely low: half of sessions stay above", "is-range");
     add(R.low.p68, "Likely low: 68% of sessions stay above", "is-range");
   }
-  const zone = (word) => (z) => add(z.price, `${word}: ${(z.names || []).join(", ")}${z.proven && isNum(z.holdPct) ? ` (held ${z.holdPct}% of its tests)` : ""}`, z.proven ? "is-strong" : "");
+  const zone = (word) => (z) => add(z.price, `${word}: ${(z.names || []).join(", ")}${z.proven && isNum(z.holdPct) ? ` (held ${z.holdPct}% of its tests${isNum(z.mirrorPct) ? `, any price ${z.mirrorPct}%` : ""})` : ""}`, z.proven ? "is-strong" : "");
   if (p.zones) {
     (p.zones.resistances || []).forEach(zone("Resistance"));
     (p.zones.supports || []).forEach(zone("Support"));
@@ -431,6 +431,7 @@ function Method({ d }) {
         <>
           <p>
             Learned from {m.stocks} stocks, {dayWords(m.from, false)} {m.from ? m.from.slice(0, 4) : ""} to {dayWords(m.to, false)} {m.to ? m.to.slice(0, 4) : ""}. Every verdict below is from {m.scored} sessions the model was not fitted on (from {dayWords(m.firstScored, false)} {m.firstScored ? m.firstScored.slice(0, 4) : ""}), and has to survive the count of everything that was tried.
+            {m.peopled && m.peopled.text ? ` The ten of a past day are picked where the list picks them: ${m.peopled.text}` : ""}
           </p>
           <ul className="mt-bench">
             {(m.rows || []).map((r) => (

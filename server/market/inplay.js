@@ -467,7 +467,7 @@ function sampler(cap = SAMPLE) {
  * @param opts.pause  awaited now and then, so a long run never holds the server
  * @returns { version, available, reason?, sessions, from, to, firstScored, scored, stocks, rules, rows, model }
  */
-async function bench(stocks, { pause = async () => {} } = {}) {
+async function bench(stocks, { pause = async () => {}, member = null } = {}) {
   const use = [];
   for (const s of stocks || []) {
     const R = readings(s.days);
@@ -572,7 +572,8 @@ async function bench(stocks, { pause = async () => {} } = {}) {
           accBd.n += 1;
         }
       }
-      if (R.elig[i]) el.push({ pa, pd, yA, yD, ar: R.ar20[i], rpN: R.rpN[i], ocN: R.ocN[i] });
+      // the scoring picks its ten where the real list does: among the stocks that counted that day (31 Dec 2026)
+      if (R.elig[i] && (!member || member(u.symbol, R.days[i + 1].date))) el.push({ pa, pd, yA, yD, ar: R.ar20[i], rpN: R.rpN[i], ocN: R.ocN[i] });
     }
     if (shapesHere >= MIN_STOCKS) shapeDates += 1;
     if (accBa.n >= MIN_STOCKS) {

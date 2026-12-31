@@ -29,6 +29,8 @@ const IP = require("./market/inplay");
 const CC = require("./market/callcard");
 const TF = require("./market/trendfc");
 const H = require("./robot/history");
+const A = require("./market/asof");
+const { sound } = require("./robot/rescale");
 const { sectorOf } = require("./market/sectors");
 const { eventsOn } = require("./market/events");
 const G = require("./market/groups");
@@ -156,6 +158,7 @@ class MorningTen {
     this.daily = daily;
     this.wide = wide;
     this.universe = universe;
+    this.members = null; // server/members.js, set by the app: which stocks counted on which day
     this.pickFrom = pickFrom;
     this.pickName = pickName;
     this.bench = bench;
@@ -281,7 +284,7 @@ class MorningTen {
             const bars = await this.wide.bars(symbol);
             if (bars && bars.length >= 60) {
               const map = new Map();
-              for (const [date, list] of H.sessions(bars)) {
+              for (const [date, list] of H.sessions(sound(bars))) {
                 const sh = IP.shapeOf(list);
                 if (sh) map.set(date, sh);
               }
@@ -325,10 +328,14 @@ class MorningTen {
   async learn({ trigger = "itself", loaded = null } = {}) {
     const t0 = Date.now();
     const data = loaded || (await this._load());
-    const rep = await IP.bench(data.stocks, { pause: breathe });
+    // the ten come from the NIFTY 100, so past tens are picked from the stocks that counted on each of those days (server/members.js)
+    const view = this.members && this._pickable() ? await this.members.ready() : null;
+    const rep = await IP.bench(data.stocks, { pause: breathe, member: view && view.member });
+    const longest = data.stocks.reduce((a, s) => (s.days.length > a.length ? s.days : a), []);
+    const who = view ? A.said(view, longest.slice(-IP.MAX_SESSIONS).map((d) => d.date)) : null;
     let dataTo = "";
     for (const s of data.stocks) if (s.days[s.days.length - 1].date > dataTo) dataTo = s.days[s.days.length - 1].date;
-    const rec = { at: new Date(this.now()).toISOString(), trigger, ms: Date.now() - t0, layer: VERSION, dataTo, data: { stocks: data.stocks.length, withShapes: data.withShapes }, ...rep };
+    const rec = { at: new Date(this.now()).toISOString(), trigger, ms: Date.now() - t0, layer: VERSION, dataTo, data: { stocks: data.stocks.length, withShapes: data.withShapes }, ...(who ? { peopled: { membership: who.membership, text: who.text } } : {}), ...rep };
     // a run that could not be measured never replaces a model that could
     const old = this.record();
     if (!rep.available && old && old.available) {
@@ -971,7 +978,7 @@ class MorningTen {
       oneList: marked ? marked.one : null,
       why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening, once the day's histories are in, and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
       record: this.summary(),
-      model: m ? { at: m.at, available: Boolean(m.available), reason: m.reason || "", from: m.from || null, to: m.to || null, firstScored: m.firstScored || null, scored: m.scored || 0, stocks: m.stocks || 0, shapeSessions: m.shapeSessions || 0, rules: m.rules || null, rows: m.rows || [], ms: m.ms } : null,
+      model: m ? { at: m.at, available: Boolean(m.available), reason: m.reason || "", from: m.from || null, to: m.to || null, firstScored: m.firstScored || null, scored: m.scored || 0, stocks: m.stocks || 0, peopled: m.peopled || null, shapeSessions: m.shapeSessions || 0, rules: m.rules || null, rows: m.rows || [], ms: m.ms } : null,
       stores: { daily: safe(() => this.daily.status()), wide: this.wide ? safe(() => this.wide.status()) : null },
       job: this.job ? { ...this.job } : null,
       error: this.lastError,

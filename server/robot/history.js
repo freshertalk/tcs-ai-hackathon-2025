@@ -281,7 +281,7 @@ class HistoryStore {
       const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(end)));
       for (const b of raw || []) {
         const t = msOf(b.t);
-        if (num(t) && [b.o, b.h, b.l, b.c].every(num)) out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+        if (num(t) && [b.o, b.h, b.l, b.c].every((x) => num(x) && x > 0)) out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
       }
       if (this.gapMs && end - WINDOW_DAYS * 86400000 > from) await sleep(this.gapMs);
     }

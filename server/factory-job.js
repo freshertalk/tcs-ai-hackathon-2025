@@ -14,7 +14,7 @@ const W = require("./market/wideshots");
 const NP = require("./market/nightpair");
 const A = require("./market/asof");
 const DR = require("./market/dayrank");
-const { levelled } = require("./robot/rescale");
+const { levelled, oddDates } = require("./robot/rescale");
 
 async function work({ entries = [], search = false, flips, ex, who = null, rank = null }, { open, now = Date.now(), step = null }) {
   const { costOf } = require("./setuplab");
@@ -29,8 +29,11 @@ async function work({ entries = [], search = false, flips, ex, who = null, rank 
   // the overnight pair (market/nightpair.js): every session replayed, and what tomorrow's 9:20 needs
   const rows = {};
   const ranked = rank ? { rows: [], tail: {} } : null;
+  const odd = []; // sessions left out because their stored bars are broken (robot/rescale.js)
   for (const s of h.rows.keys()) {
-    const days = W.daysOf(levelled(h.unpack(h.rows.get(s))));
+    const bars = h.unpack(h.rows.get(s));
+    for (const date of oddDates(bars)) odd.push({ symbol: s, date });
+    const days = W.daysOf(levelled(bars));
     rows[s] = NP.rowsOf(days, costOf);
     if (ranked) {
       // the learned ranking (market/dayrank.js): every session when it learns again, only the new ones otherwise
@@ -46,7 +49,7 @@ async function work({ entries = [], search = false, flips, ex, who = null, rank 
   const rec = search ? await W.measureWide({ world, cost: costOf, flips, now, where: "this server", pause, step }) : null;
   const peopled = A.said(view, world.dates);
   if (rec) Object.assign(rec, { membership: peopled.membership, caution: `${peopled.text} The stored bars are those of today's members only.` });
-  return { at: new Date(now).toISOString(), newest, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails, pair, rank: ranked && { ...ranked.done, tail: ranked.tail } };
+  return { at: new Date(now).toISOString(), newest, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails, pair, odd, rank: ranked && { ...ranked.done, tail: ranked.tail } };
 }
 
 /** The learned ranking's evening: the new sessions ranked by the trees that were in use on them; and, when asked, everything learned again. */

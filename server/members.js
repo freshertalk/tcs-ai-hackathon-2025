@@ -83,6 +83,17 @@ class Members {
   view() {
     return A.asOf(this.plain());
   }
+
+  /** For an evening study: the view once the current month is there, or null (every stock on every day) when the record cannot be read. */
+  async ready() {
+    try {
+      await this.refresh();
+      return this.view();
+    } catch (err) {
+      this.log.error(`[members] the stocks of past months: ${err && err.message ? err.message : err}`);
+      return null;
+    }
+  }
 }
 
 module.exports = { Members, DOC };

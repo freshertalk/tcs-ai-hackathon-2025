@@ -21,7 +21,7 @@ const { levelled } = require("../robot/rescale");
 const { exitMinFor } = require("./session");
 const { pOfT, cutOf, rng } = require("./bench");
 
-const VERSION = 3; // 3: each day on the stocks that counted that day (market/asof.js); 2: four level ideas joined the ten, before any result had been seen
+const VERSION = 4; // 4: without sessions whose stored bars are broken (robot/rescale.js); 3: each day on the stocks that counted that day (market/asof.js); 2: four level ideas joined the ten, before any result had been seen
 const IST = 5.5 * 3600 * 1000;
 const OPEN = 555; // 9:15 AM
 const LOOK = 14; // sessions behind a "usual"

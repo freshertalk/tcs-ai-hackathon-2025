@@ -39,6 +39,7 @@ const { squareOffAt } = require("../market/session");
 const COSTS = require("../market/costs");
 const L = require("./levels");
 const I = require("./improve");
+const T = require("./trial");
 const C = require("./compare");
 const P = require("./predict");
 const { HistoryStore, sessions: wholeSessions } = require("./history");
@@ -610,6 +611,8 @@ class PaperRobot {
       recent: { trades: trades.filter((t) => t.date <= date).slice(-80).length, avgR: r2(trades.slice(-80).filter((t) => num(t.netR)).reduce((a, t, _, xs) => a + t.netR / xs.length, 0)) },
       mistakes: reg.slice(0, 8).map((m) => ({ id: m.id, title: m.title, count: m.count, recent: m.recent, cost: m.cost, state: m.state })),
       proposals: proposals.map((p) => ({ id: p.id, title: p.title, change: p.summary, why: p.why, evidence: p.evidence })),
+      trialRule: { proposedAfter: T.RULE.found, entersAfter: T.RULE.trial, staysAfter: T.RULE.check, what: "trades and sessions needed; times: how often the gain must exceed its own error" },
+      onTrial: this.s.corrections.filter((c) => c.status === "trial").map((c) => ({ id: c.id, summary: c.summary, since: c.date, soFar: (c.result && c.result.text) || "" })),
       activeCorrections: this.s.corrections.filter((c) => c.status === "active").map((c) => ({ id: c.id, summary: c.summary, since: c.date })),
       comparison: cmp ? { you: cmp.you, robot: cmp.robot, lessons: cmp.lessons } : null,
     };

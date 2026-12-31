@@ -22,6 +22,7 @@ const NP = require("./market/nightpair");
 const OJ = require("./market/openjump");
 const DR = require("./market/dayrank");
 const { costOf } = require("./setuplab");
+const { sound } = require("./robot/rescale");
 const { clockOf } = require("./market/session");
 
 const DOC = "market/setup-factory.json";
@@ -229,7 +230,7 @@ class SetupFactory {
     return { learn, scored: s.to || "", models: s.version === DR.RULE.version ? m.models || null : null };
   }
   /** The learned ranking's evening (market/dayrank.js): the new sessions join the paper record; what was learned again takes over from tomorrow. */
-  _rankNight({ newest, rank: r }) {
+  _rankNight({ newest, rank: r, odd = [] }) {
     if (!r) return;
     const old = this.docs.read(RANK, null) || {};
     const same = old.version === DR.RULE.version;
@@ -249,7 +250,7 @@ class SetupFactory {
     const learned = r.models ? newest : same ? old.learned || null : null;
     const since20 = r.models ? 0 : (same ? old.since20 || 0 : 0) + (old.to && old.to < newest ? 1 : 0);
     // too few sessions stored to learn from yet: asked again after the next session, not every ten minutes
-    this.docs.write(RANK, { version: DR.RULE.version, to: newest, learned, since20: learned ? since20 : 0, forms: learned ? forms : [], leans: r.leans || (same ? old.leans : null) || null, live: old.live || null });
+    this.docs.write(RANK, { version: DR.RULE.version, to: newest, learned, since20: learned ? since20 : 0, forms: learned ? forms : [], leans: r.leans || (same ? old.leans : null) || null, live: old.live || null, odd: { n: odd.length, list: odd.slice(0, 30) } });
     this.docs.write(RANK_MODEL, { to: newest, models: r.models || (same ? kept : null), stocks: r.tail || {} });
     if (learned) this.log.log(`[factory] learned ranking: ${forms.map((f) => `${f.at} ${f.stage} (replay ${f.past ? `${f.past.net}% a trade after costs over ${f.past.days} days, order right by ${f.past.ic}, t ${f.past.icT}` : "none"}; ${f.days.length} days since)`).join("; ")}`);
   }
@@ -262,7 +263,7 @@ class SetupFactory {
     const by = new Map();
     const tail = {};
     for (const symbol of this.wide.own()) {
-      const rows = OJ.rowsOf(await this.wide.bars(symbol), costOf).filter((x) => x.date <= to);
+      const rows = OJ.rowsOf(sound(await this.wide.bars(symbol)), costOf).filter((x) => x.date <= to);
       await new Promise((r) => setImmediate(r));
       if (!rows.length) continue;
       OJ.add(by, symbol, rows);
@@ -509,6 +510,7 @@ class SetupFactory {
       leans: s.leans ? s.leans[s.leans.length - 1] : null,
       picks: live ? live.picks : [],
       note: live ? live.note : "",
+      odd: s.odd || null, // sessions left out: their stored bars are broken (robot/rescale.js)
     };
   }
   view() {

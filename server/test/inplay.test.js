@@ -103,6 +103,19 @@ test("volatility that comes in bursts: the model's ten move more than the averag
   assert.ok(top.pushesA.length > 0 && top.facts.rangePct > 0);
 });
 
+test("past tens are picked from the stocks that counted on each day; the learning still reads every stock", async () => {
+  const stocks = world(70, 700, "vol");
+  const asked = new Set();
+  const member = (symbol, date) => (asked.add(date), Number(symbol.slice(1)) < 40);
+  const all = await IP.bench(stocks);
+  const some = await IP.bench(stocks, { member });
+  assert.equal(some.stocks, all.stocks);
+  assert.ok(some.scored > 0 && asked.size >= some.scored);
+  assert.notEqual(row(some, "activity").allRangePct, row(all, "activity").allRangePct, "measured on the forty only");
+  assert.deepEqual(some.model.a.beta, all.model.a.beta, "the same model");
+  assert.deepEqual(await IP.bench(stocks, { member: () => true }), all);
+});
+
 test("a planted direction: the lean beats the usual drift, and the list names it for a third of the stocks only", async () => {
   const stocks = world(40, 700, "dir");
   const rep = await IP.bench(stocks);

@@ -8,6 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const D = require("../market/daypicks");
+const A = require("../market/asof");
 const { DayPicks } = require("../daypicks");
 const { FileDocs } = require("../docs");
 
@@ -376,6 +377,36 @@ test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model
   await thin2.train({ trigger: "you asked" });
   assert.equal(thin2.model().wide.samples, n1);
   assert.ok(n1 < w.wide.samples, `${n1} < ${w.wide.samples}`);
+});
+
+test("31 Dec 2026: a past day teaches only through the stocks that counted that day, also those that have left the list since", async () => {
+  const days = weekdays(60, "2026-11-30");
+  const cut = days[40];
+  const store = {};
+  const symbols = Array.from({ length: 16 }, (_, k) => `T${k}`);
+  symbols.forEach((s, k) => (store[s] = history(days, 120 + 40 * k, 100 + k * 7)));
+  const gone = Object.fromEntries(["OLD1", "OLD2"].map((s, k) => [s, history(days, 300 + 25 * k, 400 + k * 11)]));
+  // T0 joined on `cut`, when OLD1 left; OLD2 never counted
+  const view = A.asOf({ dated: [{ from: days[0], symbols: [...symbols.slice(1), "OLD1"] }, { from: cut, symbols }] });
+  const learnt = [];
+  const real = D.fitStart;
+  D.fitStart = (rows, ...a) => (learnt.push(rows), real(rows, ...a));
+  try {
+    const svc = new DayPicks({ market: { mode: () => "kite" }, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), history: () => ({ bars: (s) => store[s], record: (s) => (store[s] ? { id: s } : null) }), historySymbols: () => symbols, wide: () => ({ own: () => ["OLD1", "OLD2"], bars: async (s) => gone[s] || [] }), now: () => at("2026-11-30", "16:00"), log: { log() {}, error() {} } });
+    svc.members = { ready: async () => view };
+    await svc.train({ trigger: "you asked" });
+    const all = learnt[1]; // the second fit is the one on every session
+    const of = (s) => all.filter((x) => x.symbol === s).map((x) => x.date);
+    assert.ok(of("T0").length > 0 && of("T0").every((d) => d >= cut), "a stock that joined later teaches nothing before");
+    assert.ok(of("OLD1").length > 0 && of("OLD1").every((d) => d < cut), "one that left still teaches from its own days");
+    assert.equal(of("OLD2").length, 0);
+    const m = svc.model();
+    assert.equal(m.stocks, 17);
+    assert.equal(m.peopled.past, 1);
+    assert.match(svc.view().model.peopled.text, /in the index that day/);
+  } finally {
+    D.fitStart = real;
+  }
 });
 
 test("8 Dec 2026: the scan's ranking cut to each stock group; the page and the brief show the chosen group", async () => {

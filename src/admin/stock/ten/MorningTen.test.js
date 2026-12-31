@@ -147,7 +147,7 @@ test("the published list: each stock with its expected move, lean, trend, levels
   expect(within(card).getByText("Closed near the session's high.")).toBeTruthy();
   // every level on one ladder; a level at the same price is one line
   expect(within(card).getByText("Last session's high · 20-session high")).toBeTruthy();
-  expect(within(card).getByText(/Resistance: Weekly R1, Round number \(held 58\.4% of its tests\)/)).toBeTruthy();
+  expect(within(card).getByText(/Resistance: Weekly R1, Round number \(held 58\.4% of its tests, any price 47%\)/)).toBeTruthy();
   fireEvent.click(within(card).getByRole("button", { name: "ALPHA" }));
   expect(onOpen).toHaveBeenCalledWith("ALPHA");
   // a stock without a lean says so, and invents no figure

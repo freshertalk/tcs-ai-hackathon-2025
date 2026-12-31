@@ -276,3 +276,27 @@ test("the older bars of the set-up search follow the one-year store's scale", as
   assert.equal(out[0].o, 350, "three years ago too");
   assert.equal(R.onScaleOf(out, year), out, "nothing left to do: the same list");
 });
+
+test("broken bars never reach a learner: a price of nothing goes, a fifth in five minutes takes its session with it", () => {
+  const good = DATES.slice(0, 4).flatMap((d) => day(d, 1000));
+  assert.equal(R.sound(good), good, "nothing broken: the same list");
+  assert.deepEqual(R.oddDates(good), []);
+  // one bar with a price of nothing: that bar alone goes
+  const zero = good.map((b, i) => (i === 80 ? { ...b, l: 0 } : b));
+  assert.equal(R.sound(zero).length, good.length - 1);
+  assert.deepEqual(R.oddDates(zero), [DATES[1]]);
+  // half the price for ten minutes: a trade that nobody could have had
+  const half = good.map((b, i) => (i === 170 || i === 171 ? scaled([b], 0.5)[0] : b));
+  const kept = R.sound(half);
+  assert.equal(kept.length, 75 * 3);
+  assert.ok(!kept.some((b) => b.t >= at(DATES[2], "00:00") && b.t < at(DATES[2], "23:00")));
+  assert.deepEqual(R.oddDates(half), [DATES[2]]);
+  assert.deepEqual(R.levelled(half), kept, "the learners' list is the same one");
+  // a wick far outside its own bar is as false
+  assert.deepEqual(R.oddDates(good.map((b, i) => (i === 5 ? { ...b, h: b.h * 1.5 } : b))), [DATES[0]]);
+  // a real bad day (a fifth lost over the session) and a split between two nights are not touched here
+  const fall = [...good, ...day(DATES[4], 1000, { move: -0.2 })];
+  assert.equal(R.sound(fall), fall);
+  const split = [...good, ...day(DATES[4], 200)];
+  assert.equal(R.sound(split), split);
+});

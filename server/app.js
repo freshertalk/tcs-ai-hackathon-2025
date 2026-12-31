@@ -2784,6 +2784,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const members = opts.membersService || new Members({ docs: store.docs, indexList: () => market.indexList, daily: (symbol) => daily500.days(symbol), universe: nifty500, now: opts.now, log: opts.log || console });
   Object.assign(setupLab, { members, stored: (symbol) => wideHistory.bars(symbol) });
   bench.members = members;
+  daypicks.members = members;
+  morningTen.members = members;
   // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
   const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
   daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");

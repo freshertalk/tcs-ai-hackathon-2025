@@ -21,6 +21,7 @@ const WALL = require("./market/wall");
 const RACE = require("./market/race");
 const { msOf } = require("./robot/history");
 const { levelled } = require("./robot/rescale");
+const A = require("./market/asof");
 const SNAP = require("./market/index-snapshots.json");
 const { cleanGroup } = require("./market/groups");
 const O = require("./market/onelist");
@@ -122,6 +123,7 @@ class DayPicks {
     this.history = history;
     this.historySymbols = historySymbols;
     this.universeFn = universe;
+    this.members = null; // server/members.js, set by the app: which stocks counted on which day
     this.setup = setup;
     this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
     this.oiWorth = null; // (label) → what it has been worth for the rest of the day (server/oistudy.js), set by app.js
@@ -815,16 +817,23 @@ class DayPicks {
     job.step = "Replaying every past decision";
     job.done = 0;
     job.total = stocks.length;
+    // 31 Dec 2026: a past day counts only the stocks that counted that day (server/members.js), not today's list of winners
+    const view = this.members ? await this.members.ready() : null;
+    const counts = (s) => (x) => !view || view.member(s, x.date);
     let samples = [];
     for (const s of stocks) {
-      samples = samples.concat(D.replayStock(s, levelled(store.bars(s)), proxy));
+      samples = samples.concat(D.replayStock(s, levelled(store.bars(s)), proxy).filter(counts(s)));
       job.done += 1;
       await tick();
     }
+    const past = await this._pastMembers({ view, stocks, samples, proxy, job });
+    samples = samples.concat(past.samples);
     if (samples.length < 500) throw new DayPicksError(`Only ${samples.length} past decisions could be replayed: too few to learn from yet.`, "no_history", 409);
     samples.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const dates = [...new Set(samples.map((s) => s.date))];
     const cut = dates[Math.floor(dates.length * 0.75)];
+    const who = A.said(view, dates);
+    const peopled = { membership: who.membership, text: who.text, past: past.stocks }; // whose decisions these are, in one sentence
     const train = samples.filter((s) => s.date < cut);
     const test = samples.filter((s) => s.date >= cut);
     // the desk's own live calls count for more
@@ -850,7 +859,7 @@ class DayPicks {
     const final = await fit([...samples, ...live], "Learning from every session");
     // 8 Dec 2026 (additive): a challenger that also learns from the rest of the NIFTY 500 (the stocks the scan reads); it
     // replaces the NIFTY 100 model only when it does at least as well on the same unseen sessions of all 500
-    const wide = await this._wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit }).catch((err) => {
+    const wide = await this._wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit, past }).catch((err) => {
       this.log.error(`[daypicks] the NIFTY 500 challenger failed: ${err && err.message ? err.message : err}`);
       return { used: false, why: `it could not be built (${err && err.message ? err.message : err})` };
     });
@@ -859,6 +868,7 @@ class DayPicks {
         trainedAt: iso(this.now()),
         trigger,
         stocks: stocks.length + wide.stocks,
+        peopled,
         sessions: dates.length,
         from: dates[0],
         to: dates[dates.length - 1],
@@ -880,7 +890,8 @@ class DayPicks {
     const doc = {
       trainedAt: iso(this.now()),
       trigger,
-      stocks: stocks.length,
+      stocks: stocks.length + past.stocks,
+      peopled,
       sessions: dates.length,
       from: dates[0],
       to: dates[dates.length - 1],
@@ -901,13 +912,49 @@ class DayPicks {
   }
 
   /**
+   * The stocks that counted in the past but are not in today's NIFTY 100: read from the NIFTY 500 shelf, on the days they counted.
+   * @returns { samples, stocks, rest: Map symbol → its decisions on the other days (the challenger's) }
+   */
+  async _pastMembers({ view, stocks, samples, proxy, job }) {
+    const out = { samples: [], stocks: 0, rest: new Map() };
+    if (!view || !samples.length) return out;
+    let shelf = null;
+    try {
+      shelf = this.wide();
+    } catch (_) {
+      shelf = null;
+    }
+    if (!shelf || typeof shelf.own !== "function" || typeof shelf.bars !== "function") return out;
+    const have = new Set(stocks);
+    const own = new Set(shelf.own() || []);
+    const from = samples.reduce((a, x) => (x.date < a ? x.date : a), samples[0].date);
+    const more = view.since(from).filter((s) => own.has(s) && !have.has(s));
+    job.step = "Replaying the stocks that have since left the list";
+    job.done = 0;
+    job.total = more.length;
+    for (const s of more) {
+      const bars = levelled((await shelf.bars(s)) || []);
+      if (bars.length > 75 * 20) {
+        const all = D.replayStock(s, bars, proxy);
+        const mine = all.filter((x) => view.member(s, x.date));
+        for (const x of mine) out.samples.push(x);
+        out.stocks += mine.length ? 1 : 0;
+        out.rest.set(s, all.filter((x) => !view.member(s, x.date)));
+      }
+      job.done += 1;
+      await tick();
+    }
+    return out;
+  }
+
+  /**
    * 8 Dec 2026: the NIFTY 500 challenger. Replays the stocks the NIFTY 500 shelf keeps beyond the NIFTY 100 (read one at a
    * time from the cold shelf, against the same NIFTY 100 market of the day, so every input means what it meant before),
    * thinned evenly when there would be more than `wideMax` decisions. Both models are scored on the same unseen sessions —
    * the NIFTY 100's and the rest of the 500's — and the challenger is used only when its top picks earned at least as much
    * per trade as the NIFTY 100 model's, on at least 100 picks. null when there is no shelf to read.
    */
-  async _wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit }) {
+  async _wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit, past }) {
     let shelf = null;
     try {
       shelf = this.wide();
@@ -928,9 +975,10 @@ class DayPicks {
     const extra = [];
     let used = 0;
     for (const s of own) {
-      const bars = levelled((await shelf.bars(s)) || []);
-      if (bars && bars.length > 75 * 20) {
-        const xs = D.replayStock(s, bars, proxy).filter(keep);
+      const read = past && past.rest.get(s); // replayed already: only its days outside the list are new here
+      const bars = read ? null : levelled((await shelf.bars(s)) || []);
+      if (read || bars.length > 75 * 20) {
+        const xs = (read || D.replayStock(s, bars, proxy)).filter(keep);
         if (xs.length) {
           for (const x of xs) extra.push(x);
           used += 1;
