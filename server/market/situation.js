@@ -221,15 +221,15 @@ const CHECKS = [
     topic: "ind-bollinger",
     run(f) {
       if (!f.squeeze) return null;
-      return { stance: "info", side: "both", text: "A Bollinger squeeze: volatility has contracted, and contraction comes before expansion — the textbook takes the direction from the break, not from the squeeze." };
+      return { stance: "info", side: "both", text: "A Bollinger squeeze: volatility has contracted, and the next day is about 5% wider than usual (measured on 52 large NSE stocks since 2019), either way — the direction comes from the break, not from the squeeze." };
     },
   },
   {
     id: "narrow-range",
     topic: "m-shortterm",
     run(f) {
-      if (f.nr7) return { stance: "info", side: "both", text: "NR7, the narrowest daily range of seven sessions: short-term traders' studies (Crabel) found range expansion tends to follow — a break either way is the set-up." };
-      if (f.inside) return { stance: "info", side: "both", text: "An inside day (inside the previous day's range): a break of its high or low tends to run — a short-term trader's classic." };
+      if (f.nr7) return { stance: "info", side: "both", text: "NR7, the narrowest daily range of seven sessions. Measured on 52 large NSE stocks since 2019: the next day stays about 5% smaller than usual, not larger, but a break of this day's high or low closes about 0.06% beyond it on average (0.04% on any day) — less than a round trip costs, so the break needs a second reason." };
+      if (f.inside) return { stance: "info", side: "both", text: "An inside day (inside the previous day's range). Measured on 52 large NSE stocks since 2019: a break of its high or low closes about 0.08% beyond it on average, twice any other day's — still less than a round trip costs, so the break needs a second reason." };
       return null;
     },
   },
@@ -238,8 +238,8 @@ const CHECKS = [
     topic: "st-daytypes",
     run(f) {
       if (!num(f.cprWidthPct)) return null;
-      if (f.cprWidthPct <= 0.25) return { stance: "info", side: "both", text: `A narrow CPR (${r2(f.cprWidthPct)}% wide): trend days are more likely — the textbook favours breakouts over fades today.` };
-      if (f.cprWidthPct >= 0.8) return { stance: "info", side: "both", text: `A wide CPR (${r2(f.cprWidthPct)}% wide): range days are more likely — the textbook favours fading the range's edges over breakouts.` };
+      if (f.cprWidthPct <= 0.25) return { stance: "info", side: "both", text: `A narrow CPR (${r2(f.cprWidthPct)}% wide): the textbook expects a trend day. Measured on 52 large NSE stocks since 2019 it is no sign of one (20 days in 100, as after any other day).` };
+      if (f.cprWidthPct >= 0.8) return { stance: "info", side: "both", text: `A wide CPR (${r2(f.cprWidthPct)}% wide): yesterday closed far from the middle of its range. The textbook expects a range day; measured on 52 large NSE stocks since 2019 the day is about 5% wider than usual and trends as often as any other.` };
       return null;
     },
   },
@@ -269,6 +269,7 @@ const CHECKS = [
     id: "week52",
     topic: "m-oneil",
     run(f) {
+      if (num(f.fromHi52Pct) && f.fromHi52Pct >= -3 && (!num(f.vsEma50) || f.vsEma50 > 0) && f.horizon === "intraday") return { stance: "info", side: "both", text: `Within ${r2(Math.abs(f.fromHi52Pct))}% of its 52-week high: swing traders buy strength near highs (O'Neil, Darvas). For a trade within the day it is no help: on 52 large NSE stocks since 2019, those within 2% of the high did 0.07% worse than the others from open to close.` };
       if (num(f.fromHi52Pct) && f.fromHi52Pct >= -3 && (!num(f.vsEma50) || f.vsEma50 > 0)) return { stance: "for", side: "long", text: `Within ${r2(Math.abs(f.fromHi52Pct))}% of its 52-week high: leaders make new highs — O'Neil and Darvas bought strength near highs, where few trapped sellers wait above.` };
       if (num(f.fromLo52Pct) && f.fromLo52Pct <= 3 && (!num(f.vsEma50) || f.vsEma50 < 0)) return { stance: "against", side: "long", text: `Within ${r2(Math.abs(f.fromLo52Pct))}% of its 52-week low: buying here is catching a falling knife — the masters buy strength, not weakness.` };
       return null;

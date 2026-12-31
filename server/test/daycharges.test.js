@@ -90,7 +90,7 @@ test("dayCharges: options at the F&O rates — ₹20 an order, STT on the sold p
   assert.equal(c.orders.brokerage, 20);
   assert.equal(c.close.brokerage, 20);
   assert.equal(c.orders.stt, 0);
-  assert.equal(c.close.stt, 9); // 0.1% of 75 × ₹120
+  assert.equal(c.close.stt, 13.5); // 0.15% of 75 × ₹120
 });
 
 test("dayCharges: no trades list → null (nothing to show); a bad trade row is skipped; no day → no net", () => {

@@ -27,9 +27,9 @@ test("the day's charges are estimated from the day's trades: equity by the journ
     { exchange: "NFO", symbol: "NIFTY26DEC26000CE", side: "SELL", product: "NRML", quantity: 75, price: 220, orderId: "d" },
   ]);
   assert.equal(opt.brokerage, 40, "a flat ₹20 an order");
-  assert.equal(opt.stt, 16.5, "0.1% of the premium sold");
+  assert.equal(opt.stt, 24.75, "0.15% of the premium sold");
   const fut = L.chargesOf([{ exchange: "NFO", symbol: "RELIANCE26DECFUT", side: "SELL", product: "NRML", quantity: 500, price: 1500, orderId: "e" }]);
-  assert.equal(fut.stt, 150, "0.02% of the sell side");
+  assert.equal(fut.stt, 375, "0.05% of the sell side");
   assert.equal(L.chargesOf([]).total, 0);
   assert.equal(L.kindOf("NFO", "NIFTY26DEC26000PE"), "option");
   assert.equal(L.kindOf("NFO", "BANKNIFTY26DECFUT"), "future");

@@ -105,7 +105,7 @@ module.exports = [
     keys: "raschke holy grail turtle soup 80 20 crabel opening range nr7 larry williams volatility breakout oops connors rsi2 al brooks price action",
     rules: [
       "Linda Bradford Raschke (Street Smarts, with Laurence Connors): the Holy Grail (first pullback to the 20 EMA when ADX is above 30), Turtle Soup (fading a false break of a 20-day high or low), 80-20s (reversal after a close at the extreme of the range).",
-      "Toby Crabel: opening-range breakouts, and range contraction (NR4, NR7, inside days) followed by expansion.",
+      "Toby Crabel: opening-range breakouts, and range contraction (NR4, NR7, inside days) followed by expansion (on large NSE stocks since 2019 the day after stays quieter; only the break of its high or low carries a little further).",
       "Larry Williams: volatility breakouts (entering when the price moves a fraction of yesterday's range from the open), Williams %R, and the 'Oops' pattern (a gap beyond yesterday's range that reverses back inside).",
       "Larry Connors: short-term mean reversion in long-term uptrends (buy a 2-period RSI dip in a stock above its 200-day average, exit on strength).",
       "Al Brooks (Reading Price Charts Bar by Bar): read every bar as trend or range; most breakout attempts from trading ranges fail; enter on second attempts (two-legged pullbacks).",

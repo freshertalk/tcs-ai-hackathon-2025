@@ -123,6 +123,10 @@ test("the knowledge base: the topics that matter now, kept short, and every code
   assert.match(txt, /Opening-range breakout/);
   assert.match(txt, /Gap fade/);
   assert.doesNotMatch(txt, /Squeeze breakout/, "only the set-ups in play");
+  // the scanner's length with three set-ups: what a trade costs and risks used to be left out altogether (31 Dec 2026)
+  const tight = KB.relevant({ setups: ["orb", "gap-fade", "vwap-pullback"], minute: 600, market: { score: 30 } }, 3000);
+  assert.ok(tight.length <= 3000);
+  for (const want of [/The honest odds/, /Risk and position size/, /What a trade really costs/, /Discipline/]) assert.match(tight, want);
   const all = KB.all();
   assert.deepEqual(all.setups.map((s) => s.id).sort(), Object.keys(SU.NAMES).sort(), "every coded set-up is in the knowledge base");
   assert.ok(all.topics.length >= 8);

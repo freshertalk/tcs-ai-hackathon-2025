@@ -76,7 +76,7 @@ const TOPICS = [
     tags: ["regime", "market"],
     rules: [
       "Trade with the market when it has a direction: on a day the NIFTY trends and breadth is lopsided (advances 2:1 or more), longs in strong stocks (or shorts in weak ones) work best; counter-trend trades need much stronger reasons.",
-      "A narrow CPR (pivot range) from yesterday's prices tends to come before a trending day; a wide one before a range-bound day.",
+      "A narrow or wide CPR (pivot range) says nothing about the kind of day that follows (measured on 52 large NSE stocks since 2019). A gap of 1.5% or more, and a wide day yesterday, do: the day's range is then 1.2 to 1.3× the usual.",
       "India VIX high (above about 20) means wider swings: smaller size, wider stops. Very low VIX means quiet, range-bound days on which breakouts often fail.",
       "On a range day, fade the edges back to VWAP or stay out; on a trend day, buy pullbacks to VWAP or EMA 9/21 in the trend's direction.",
     ],
@@ -141,7 +141,8 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /**
  * The topics that matter for a situation, as compact text for an AI request. The most specific come
  * first — the set-ups in play, then the time of day and the market's mood, then risk, costs, the honest
- * odds and discipline — and whole topics are left out (never cut in the middle) once the length is used.
+ * odds and discipline. Every topic that fits comes with its first rule; the room left goes to their other rules, in that
+ * order. A rule is never cut in the middle.
  * @param ctx { setups: [ids], minute (IST minutes), gapPct, question, market: { score }, tags: [...] }
  * @param maxChars  the whole block's length at most
  */
@@ -157,32 +158,32 @@ function relevant(ctx = {}, maxChars = 3500) {
   if (/order|entry|exit|execute|chase/.test(q)) want.add("execution");
   if (/vix|market|nifty|trend day|range day|regime/.test(q)) want.add("regime");
   if (/square|circuit|session|timing|pre-open|close/.test(q)) want.add("structure");
-  const blocks = [];
   const ids = [...new Set(ctx.setups || [])].filter((id) => SETUP_NOTES[id]);
   const NL = String.fromCharCode(10);
-  if (ids.length) blocks.push(`The set-ups in play:${NL}${ids.map((id) => `- ${SETUP_NOTES[id].name}: ${SETUP_NOTES[id].rules} Not when: ${SETUP_NOTES[id].avoid}`).join(NL)}`);
+  const lead = ids.length ? `The set-ups in play:${NL}${ids.map((id) => `- ${SETUP_NOTES[id].name}: ${SETUP_NOTES[id].rules} Not when: ${SETUP_NOTES[id].avoid}`).join(NL)}` : "";
   // most specific first; the honest odds always near the top
   const order = ["honest-odds", "time", "regime", "risk", "costs", "selection", "execution", "structure", "discipline"];
   const picked = TOPICS.filter((t) => t.tags.some((x) => want.has(x)) || want.has(t.id)).sort((a, z) => order.indexOf(a.id) - order.indexOf(z.id));
-  const shorts = [];
+  // first every topic with its first rule (the last ones go when there is no room even for that), then the rest of the rules, topic by topic.
+  // 31 Dec 2026: whole topics were filled from the top until the length was used, and the scanner's AI (3,000 characters) never read the risk
+  // and the cost of a trade at all
+  let used = lead ? clip(lead, maxChars).length + 2 : 0;
+  const parts = [];
   for (const t of picked) {
-    blocks.push(`${t.title}:${NL}${t.rules.map((r) => `- ${r}`).join(NL)}`);
-    shorts.push(`${t.title}:${NL}- ${t.rules[0]}`);
+    const len = t.title.length + 1 + NL.length + 2 + t.rules[0].length + 2;
+    if (used + len > maxChars) continue;
+    parts.push({ t, n: 1 });
+    used += len;
   }
-  const out = [];
-  let used = 0;
-  blocks.forEach((bl, k) => {
-    // a topic that does not fit whole keeps its first rule, if that fits
-    const short = k === 0 && ids.length ? null : shorts[ids.length ? k - 1 : k];
-    const pick = used + bl.length + 2 <= maxChars ? bl : short && used + short.length + 2 <= maxChars ? short : null;
-    if (pick) {
-      out.push(pick);
-      used += pick.length + 2;
-    } else if (!out.length) {
-      out.push(clip(bl, maxChars)); // the first block always goes in, shortened if it must
-      used = maxChars;
+  for (const part of parts) {
+    while (part.n < part.t.rules.length && used + part.t.rules[part.n].length + 2 + NL.length <= maxChars) {
+      used += part.t.rules[part.n].length + 2 + NL.length;
+      part.n += 1;
     }
-  });
+  }
+  const out = parts.map(({ t, n }) => `${t.title}:${NL}${t.rules.slice(0, n).map((r) => `- ${r}`).join(NL)}`);
+  if (lead) out.unshift(clip(lead, maxChars));
+  if (!out.length && picked.length) out.push(clip(`${picked[0].title}:${NL}- ${picked[0].rules[0]}`, maxChars));
   return out.join(NL + NL);
 }
 

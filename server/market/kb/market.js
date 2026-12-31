@@ -128,7 +128,7 @@ module.exports = [
     keys: "charges brokerage stt stamp duty gst exchange transaction sebi fee dp charge cost per trade",
     rules: [
       "Brokerage: discount brokers charge about ₹20 or 0.03% per executed intraday order, whichever is lower; Zerodha charges nothing for equity delivery.",
-      "STT (securities transaction tax): delivery 0.1% on both buy and sell; intraday 0.025% on the sell side; futures 0.02% on the sell side and options 0.1% of premium on the sell side (rates raised in October 2024).",
+      "STT (securities transaction tax): delivery 0.1% on both buy and sell; intraday 0.025% on the sell side; futures 0.05% on the sell side and options 0.15% of the premium on the sell side (futures and options raised by Budget 2026, from 1 April 2026).",
       "Exchange transaction charges (NSE equity about 0.003% of turnover at the time of writing), the SEBI fee (₹10 a crore), stamp duty on the buy side (0.003% intraday, 0.015% delivery) and GST at 18% on brokerage and the exchange and SEBI charges. Selling delivery shares also pays a depository (DP) charge per stock per day.",
       "An intraday round trip on ₹1 lakh costs roughly ₹80 (about 0.08%); a delivery round trip on ₹1 lakh about ₹250 (STT dominates). A strategy must clear these costs with room to spare.",
     ],

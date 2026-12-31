@@ -51,8 +51,21 @@ module.exports = [
     rules: [
       "Trend days open near one extreme and close near the other, with the price staying on one side of VWAP; fading them is the costliest mistake.",
       "Range days chop around VWAP inside the opening range or yesterday's value area: fade the edges or stay out.",
-      "Clues for a trend day: a narrow CPR, an NR7 or inside day yesterday (range contraction), an open outside yesterday's range that holds, strong breadth.",
-      "Toby Crabel found that narrow-range days (NR4, NR7) tend to be followed by range expansion — the reason opening-range breakouts work best after them.",
+      "Clues for a trend day: an open outside yesterday's range that holds, strong breadth. A narrow CPR, an NR7 or an inside day yesterday are often named too, but measured here on 52 large NSE stocks since 2019 they are no sign of one.",
+      "A wide day is announced by a gap of 1.5% or more (the day's range is then about 1.3× the usual) and by a wide day before it (1.2×), not by a narrow one: after an NR7 the range stays about 5% under the usual. Toby Crabel's range expansion shows here only in the break: beyond an inside day's high or low the close lies about 0.08% further on average, less than a round trip costs.",
+    ],
+  },
+  {
+    id: "st-measured",
+    area: "Strategies",
+    title: "Textbook signals measured on NSE stocks",
+    keys: "does it work measured evidence backtest open to close 20-day high breakout volume 52-week high gap up gap down fade rsi overbought moving averages trend intraday drift long short nse",
+    rules: [
+      "Measured by this desk on the daily bars of 52 large NSE stocks, 2019 to 2026: each signal of the evening before, then the next day from its open to its close, against the other stocks the same day.",
+      "These say nothing useful about the next day (0.03% or less either way): above or below the 20, 50 and 200-day averages, within 1% of the 20-day high or low, daily RSI of 75 or more or 25 or less.",
+      "These have gone slightly the wrong way for a buyer at the open: a close above the 20-day high on 1.5 times the volume (0.11% worse than the others), within 2% of the 52-week high (0.07% worse), a gap up of 1.5% or more (0.25% worse from the open). A gap down of 1.5% or more has bounced (0.19% better than the others from the open).",
+      "A round trip costs about 0.12%, and the open's own price is rarely the one an order gets, so none of these is a trade by itself. From open to close the average large stock lost a little in every one of these years (0.01% to 0.12% a day): a long needs a reason of its own.",
+      "What does repeat is the size of the day: after a gap of 1.5% or more the range is about 1.3 times the usual, after a wide day about 1.2 times, after an NR7 about 5% under it.",
     ],
   },
   {

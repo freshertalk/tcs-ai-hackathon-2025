@@ -57,3 +57,26 @@ that fails is said as a warning, and nothing is sent a second time without that 
   offered without a live price and fresh candles, a bad print changes nothing, and the desk goes on by itself afterwards. Two gaps were
   found and closed: a live price over candles that had stopped (15 minutes or more) was still called, and one candle reaching past the
   exchange's own high of the day moved the target by 1.5%.
+
+## What the textbook says, measured
+
+The desk repeated market lore as fact ("a narrow CPR: trend days are more likely"). It was measured on the daily bars of 52 large NSE stocks,
+2019 to 2026 (about 100,000 stock-days), each day against the other stocks of the same day. Costs are about 0.12% a round trip.
+
+| Claim | Measured | |
+| --- | --- | --- |
+| Narrow CPR (0.25% or less): a trend day | 19.6% of days against 19.8% (t −1.3) | No |
+| Wide CPR (0.8% or more): a range day | As many trend days; the range 5% larger (t 8.9) | No |
+| NR7: the range expands | 0.95 of the usual (t −11.7) | No, it stays small |
+| Inside day: a break runs | The close 0.08% beyond the level, 0.04% on any day (t 6.3) | Yes, less than the costs |
+| Bollinger squeeze: expansion | The range 5% larger (t 7.9) | A little |
+| Gap of 1.5% or more, a wide day | The range ×1.3, ×1.2 | Yes |
+| Close above the 20-day high on 1.5× volume, long | 0.11% worse than the others, open to close (t −2.3) | No |
+| Within 2% of the 52-week high, long | 0.07% worse (t −2.6) | No |
+| Above the 20, 50 and 200-day averages, long | 0.01% worse (t −0.5) | Nothing |
+
+The words on the Desk, in the Top 10 and in the knowledge every AI feature reads now say this. No points were changed: the Top 10's first pass was
+replayed over 1,714 sessions with its own code, and its direction is worth nothing (0.01% worse than the universe, t −0.6) with the points as they
+are and with four other sets of them; the best of the four was no more proven. The list says "watch only" for that reason.
+
+The charges of futures and options in the day's figures follow Budget 2026 (STT 0.05% and 0.15% on the sell side since 1 April 2026).

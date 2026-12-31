@@ -60,7 +60,8 @@ function kindOf(exchange, symbol) {
 
 /**
  * An ESTIMATE of the day's charges from the day's trades (Zerodha's published rates; the contract note is the truth).
- * Equity uses the journal's own estimate; futures and options use the published F&O rates.
+ * Equity uses the journal's own estimate; futures and options use the published F&O rates: STT on the sell side of 0.05% for
+ * futures and 0.15% of the premium for options (Budget 2026, from 1 April 2026; 0.02% and 0.1% before it).
  * @param trades [{ exchange, symbol, side, product, quantity, price, orderId, multiplier? }]
  * @returns { total, brokerage, stt, exchange, sebi, gst, stamp, orders }
  */
@@ -108,14 +109,14 @@ function chargesOf(trades) {
       }
     } else if (kind === "option") {
       const brokerage = 20 * g.orders.size;
-      const exchange = turnover * 0.0003503;
+      const exchange = turnover * 0.0003553;
       const sebi = turnover * 0.000001;
-      p = { brokerage, stt: g.sell * 0.001, exchange, sebi, gst: 0.18 * (brokerage + exchange + sebi), stamp: g.buy * 0.00003, dp: 0 };
+      p = { brokerage, stt: g.sell * 0.0015, exchange, sebi, gst: 0.18 * (brokerage + exchange + sebi), stamp: g.buy * 0.00003, dp: 0 };
     } else {
       const brokerage = M.sum([...g.orders.values()].map((v) => Math.min(20, v * 0.0003)));
-      const exchange = turnover * 0.0000173;
+      const exchange = turnover * 0.0000183;
       const sebi = turnover * 0.000001;
-      p = { brokerage, stt: g.sell * 0.0002, exchange, sebi, gst: 0.18 * (brokerage + exchange + sebi), stamp: g.buy * 0.00002, dp: 0 };
+      p = { brokerage, stt: g.sell * 0.0005, exchange, sebi, gst: 0.18 * (brokerage + exchange + sebi), stamp: g.buy * 0.00002, dp: 0 };
     }
     for (const k of Object.keys(sum)) sum[k] += p[k] || 0;
   }

@@ -7,7 +7,7 @@
 //                 trend        above or below the 20-, 50- and 200-day averages, the 20-day average's slope
 //                 strength     the last 20 sessions against the NIFTY's (relative strength)
 //                 set-up       at or near a 20-day high or low, on volume; near the 52-week high or low;
-//                              a narrow range (NR7, inside day) that tends to expand
+//                              a narrow range (NR7, inside day), whose break carries a little further
 //                 tradability  a daily range (ATR) wide enough to trade and not wild; enough money traded
 //                 stretch      RSI 75 or more (25 or less) holds a long (short) back
 //                 live         the move against the NIFTY, VWAP, where it sits in the day's range, the
@@ -186,8 +186,8 @@ function score(df, lf, ctx = {}) {
     else if (num(df.toLo20Pct) && df.toLo20Pct >= 0 && df.toLo20Pct <= 1 && df.vsEma20 < 0) add("short", "nearLow", 7, `${df.toLo20Pct}% above its 20-day low (${df.lo20}): a break is one push away.`);
     if (num(df.fromHi52Pct) && df.fromHi52Pct >= -2 && df.vsEma50 > 0) add("long", "high52", 5, `Within 2% of its 52-week high (${df.hi52}).`);
     if (num(df.fromLo52Pct) && df.fromLo52Pct <= 2 && df.vsEma50 < 0) add("short", "low52", 5, `Within 2% of its 52-week low (${df.lo52}).`);
-    if (df.nr7) both("nr7", 4, "The narrowest daily range of the last seven sessions: ranges tend to expand after this.");
-    else if (df.inside) both("inside", 3, "An inside day (inside the previous day's range): a break either way tends to run.");
+    if (df.nr7) both("nr7", 4, "The narrowest daily range of the last seven sessions: a break of its high or low carries a little further than usual, though the day itself tends to stay smaller.");
+    else if (df.inside) both("inside", 3, "An inside day (inside the previous day's range): a break either way carries a little further than usual.");
     if (num(df.relVol) && df.relVol >= 1.8 && df.closeLoc >= 0.7) add("long", "volume", 6, `${df.relVol}× its usual volume, closing near the day's high.`);
     if (num(df.relVol) && df.relVol >= 1.8 && df.closeLoc <= 0.3) add("short", "volume", 6, `${df.relVol}× its usual volume, closing near the day's low.`);
     // stretch
