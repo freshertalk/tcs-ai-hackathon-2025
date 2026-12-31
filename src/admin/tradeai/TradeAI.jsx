@@ -1576,6 +1576,7 @@ export default function TradeAI() {
       setJob(j);
       stopRef.current = false;
       let fails = 0;
+      let away = false; // the line saying that the connection is gone is on the screen
       while (!j.finishedAt && !stopRef.current && !left()) {
         // ONE request that waits on the server for the job's next step or its end (6 Dec 2026) — the page used to ask every
         // 350–900 ms, so an answer waited for the next look
@@ -1583,9 +1584,24 @@ export default function TradeAI() {
         try {
           j = await api(`/api/admin/tradeai/job/${j.id}?wait=1&seen=${(j.steps || []).length}`);
           fails = 0;
+          if (away) setErr("");
+          away = false;
         } catch (e) {
           fails += 1;
           if (left()) break;
+          if (e.code === "not_found") {
+            setErr("The server was restarted while this answer was being written. Press Retry to ask again.");
+            break;
+          }
+          if ((e.code === "no_connection" || e.status === 502 || e.status === 504) && fails < 60) {
+            // the server goes on writing: about two minutes without a connection do not lose the answer (1 Jan 2027)
+            if (fails === 2) {
+              away = true;
+              setErr("No connection just now. The answer is still being written; it is shown when the connection is back.");
+            }
+            await sleep(fails < 3 ? 400 : 2000);
+            continue;
+          }
           if (fails > 2) {
             setErr(e.message);
             break;
@@ -1797,6 +1813,7 @@ export default function TradeAI() {
     const msgs = from !== null ? base.messages.slice(0, from) : base.messages;
     const tmpId = `tmp-${Date.now()}`;
     setConv({ ...base, messages: [...msgs, { id: tmpId, role: "user", text: question, at: new Date().toISOString(), ...(files.length ? { files: files.map((f) => ({ name: f.name, kind: f.kind, chars: f.chars, truncated: f.truncated, thumb: f.thumb })) } : {}) }] });
+    let taken = false; // the server has the question
     try {
       const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(opts.as ? { as: opts.as } : {}), ...(base.temp && !base.id ? { temp: true } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
       if (view !== viewRef.current) {
@@ -1817,6 +1834,7 @@ export default function TradeAI() {
         setConv((c) => (c ? { ...c, messages: c.messages.filter((x) => x.id !== tmpId) } : c));
         return;
       }
+      taken = true;
       openRef.current = d.conv;
       setUrl(d.conv);
       // the server's own copy of the question (its id, its time) takes the place of the one shown while it was sent
@@ -1830,11 +1848,18 @@ export default function TradeAI() {
         snack(`“${question.slice(0, 60)}”: ${e.message}`, { tone: "error", title: "Not answered" });
         return;
       }
-      setErr(lost(e) ? "No connection just now. Your question is back in the box: send it again." : e.message);
-      if (lost(e)) {
+      const gone = !taken && e.code === "not_found"; // deleted in another window: the next press starts a new chat
+      setErr(taken ? e.message : lost(e) ? "No connection just now. Your question is back in the box: send it again." : gone ? "This chat was deleted. Your question is back in the box: send it to start a new one." : e.message);
+      if (gone) {
+        openRef.current = null;
+        setUrl(null);
+        setConv(null);
+        loadList();
+      }
+      if (!taken) {
         // the question is not on the server, so it is not shown as asked; its words and files are not lost
-        setConv((c) => (c && c.messages.some((x) => x.id === tmpId) ? (c.id || c.messages.length > 1 ? { ...c, messages: c.messages.filter((x) => x.id !== tmpId) } : null) : c));
-        setText((t) => t || question);
+        setConv((c) => (c && c.messages.some((x) => x.id === tmpId) ? (c.id || c.messages.length > 1 ? { ...c, messages: base.messages } : null) : c)); // a Retry refused keeps the old answer
+        if (from === null || !base.messages[from] || base.messages[from].text !== question) setText((t) => t || question);
         if (files.length) setAttached((l) => (l.length ? l : files));
       }
       setJob(null);

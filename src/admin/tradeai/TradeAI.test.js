@@ -21,7 +21,7 @@ jest.mock("../api", () => ({
   api: (url, opts = {}) => {
     mockCalls.push([url, opts.method || "GET", opts.body]);
     if (url === "/api/admin/tradeai/ask" && mockState.ask) return Promise.resolve(typeof mockState.ask === "function" ? mockState.ask(opts.body) : mockState.ask);
-    if (url.startsWith("/api/admin/tradeai/job/") && mockState.job) return Promise.resolve(mockState.job);
+    if (url.startsWith("/api/admin/tradeai/job/") && mockState.job) return Promise.resolve(typeof mockState.job === "function" ? mockState.job() : mockState.job);
     if (url.startsWith("/api/admin/tradeai/prompts")) return Promise.resolve(mockPrompts);
     if (url.startsWith("/api/admin/tradeai/suggest")) return Promise.resolve({ suggestions: [{ text: "My INFY short is down ₹300 — should I exit or hold?", why: "Open short · −₹300", kind: "position", score: 130 }], positions: 2 });
     if (url.startsWith("/api/admin/tradeai/convs/abc123abc123")) return Promise.resolve({ ...mockConv, messages: [{ id: "m1", role: "user", text: "How is SBIN?" }, { id: "m2", role: "assistant", text: mockReply.answer, reply: mockReply }] });
@@ -446,4 +446,76 @@ test("28 Dec 2026: an answer that comes after you opened another chat is not dra
   expect(screen.queryByText("A late answer.")).toBeNull();
   expect(screen.getByText("+₹240")).toBeTruthy();
   expect(window.location.search).toBe("?c=abc123abc123");
+});
+
+test("1 Jan 2027: a connection that drops while the answer is written does not lose it", async () => {
+  const done = instantJob("Should I buy SBIN now?");
+  done.reply.meta = { tier: "advice", used: ["SBIN"], by: ["Model A"], models: [], ms: 4200, sec: 4.2, timing: { planMs: 4, readMs: 300, modelMs: 3800 } };
+  mockState.ask = (b) => ({ job: { ...done, finishedAt: null, reply: null, message: null }, conv: "feed00feed00", title: b.text, at: 0, asked: { id: "q9", role: "user", text: b.text, at: new Date().toISOString() } });
+  let n = 0;
+  mockState.job = () => {
+    n += 1;
+    return n < 4 ? Promise.reject(Object.assign(new Error("No connection to the site just now; this is read again by itself."), { code: "no_connection" })) : done;
+  };
+  render(page());
+  await settle();
+  fireEvent.change(box(), { target: { value: "Should I buy SBIN now?" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await act(async () => new Promise((r) => setTimeout(r, 1200)));
+  expect(screen.getByText(/The answer is still being written/)).toBeTruthy();
+  await act(async () => new Promise((r) => setTimeout(r, 2600)));
+  expect(n).toBe(4);
+  expect(screen.queryByText(/The answer is still being written/)).toBe(null);
+  expect(screen.getByText(/answered by Model A/)).toBeTruthy();
+});
+
+test("1 Jan 2027: a question the server did not take goes back into the box, whatever the reason; a deleted chat starts a new one", async () => {
+  const no = (message, code, status) => () => Promise.reject(Object.assign(new Error(message), { code, status }));
+  mockState.ask = no("TradeAI is already answering three questions. Try again in a moment.", "busy", 429);
+  render(page());
+  await settle();
+  const ask = async (value) => {
+    fireEvent.change(box(), { target: { value } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await settle();
+  };
+  await ask("How is SBIN?");
+  expect(box().value).toBe("How is SBIN?");
+  expect(screen.getByText(/already answering three questions/)).toBeTruthy();
+  fireEvent.click(screen.getByText("SBIN check"));
+  await settle();
+  // a Retry that is refused keeps the answer it was to replace
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await settle();
+  expect(mockCalls.filter(([u]) => u === "/api/admin/tradeai/ask").pop()[2].from).toBe(0);
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(box().value).toBe("");
+  mockState.ask = no("That conversation is not there any more.", "not_found", 404);
+  await ask("And INFY?");
+  expect(box().value).toBe("And INFY?");
+  expect(screen.getByText(/This chat was deleted/)).toBeTruthy();
+  expect(window.location.search).toBe("");
+  let sent = "none";
+  mockState.ask = (b) => {
+    sent = b.conv;
+    return no("x", "busy", 429)();
+  };
+  await ask("And INFY?");
+  expect(sent).toBe(null);
+});
+
+test("1 Jan 2027: the server restarts while it writes: that is said, and Retry is there", async () => {
+  mockState.ask = (b) => ({ job: { ...instantJob(b.text), finishedAt: null, reply: null, message: null }, conv: "feed00feed00", title: b.text, at: 0, asked: { id: "q9", role: "user", text: b.text, at: new Date().toISOString() } });
+  let n = 0;
+  mockState.job = () => {
+    n += 1;
+    return Promise.reject(n < 3 ? Object.assign(new Error("The server is not reachable."), { status: 502 }) : Object.assign(new Error("That answer is no longer kept."), { code: "not_found", status: 404 }));
+  };
+  render(page());
+  await settle();
+  fireEvent.change(box(), { target: { value: "Should I buy SBIN now?" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await act(async () => new Promise((r) => setTimeout(r, 1500)));
+  expect(screen.getByText(/The server was restarted while this answer was being written/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Retry/ })).toBeTruthy();
 });

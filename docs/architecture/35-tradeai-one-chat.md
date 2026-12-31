@@ -145,3 +145,6 @@ connection).
   record now gets 1.5 seconds; without it the card is made in a chat of its own and shown on the same screen.
 - **An answer is shown even when its chat cannot be saved** (the database slow or away): the line under it says so. A question whose
   answer never ended stops counting after six minutes, so it cannot refuse the next ones.
+- **A connection that drops while an answer is written does not lose it**: the page goes on asking for about two minutes and says so; a
+  server restarted meanwhile is said, with Retry. A question the server did not take, for any reason, goes back into the box; a refused
+  Retry keeps the old answer; a chat deleted in another window lets the next press start a new one.
