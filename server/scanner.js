@@ -35,7 +35,8 @@ const NH = require("./market/nse-holidays");
 const SNAP = require("./market/index-snapshots.json");
 const KB = require("./market/knowledge");
 const KC = require("./market/situation");
-const { standing, callWord, RULE } = require("./market/standing"); // the record decides the words (31 Dec 2026)
+const { standing, callWord, recordText, RULE } = require("./market/standing"); // the record decides the words (31 Dec 2026)
+const FRESH_MS = 3 * 60000; // a call is followed on a price no older than this: a tick kept from before a break in the feed is not the price now
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 
 const NIFTY = { symbol: "NIFTY 50", token: 256265 };
@@ -509,7 +510,12 @@ class Scanner extends EventEmitter {
       const st = this.states.get(s);
       return st && st.tick ? st.tick.last : null;
     };
-    S.followCalls(this.rec, priceOf, this.now());
+    // 31 Dec 2026: by its own plan (target, stop or the square-off), and only on a price that is fresh
+    const at = this.now();
+    S.followCalls(this.rec, (s) => {
+      const st = this.states.get(s);
+      return st && st.tick && at - st.tick.at <= FRESH_MS ? st.tick.last : null;
+    }, at);
     // at each 5-minute close every lean is written down, to be checked fifteen minutes on
     const bar = S.bucket(now);
     if (bar !== this.lastBar) {
@@ -727,7 +733,11 @@ class Scanner extends EventEmitter {
     if (this._hist && this.now() - this._hist.at < 60000) return this._hist.v;
     const h = (this.docs && this.docs.read(RECORD, null)) || { sessions: [] };
     const s = h.sessions || [];
-    const add = (k) => s.reduce((a, x) => a + (x[k] || 0), 0);
+    // 31 Dec 2026: the calls are counted by their own plan (market/scan.js FOLLOW). The sessions followed under the earlier rule (thirty
+    // minutes) stay on file and are said beside the new count until it has sessions of its own; they are never added to it
+    const cur = s.filter((x) => x.rule === S.FOLLOW);
+    const old = s.filter((x) => x.rule !== S.FOLLOW);
+    const add = (k) => cur.reduce((a, x) => a + (x[k] || 0), 0);
     const tg = add("targets");
     const sp = add("stops");
     const lean = {};
@@ -742,11 +752,13 @@ class Scanner extends EventEmitter {
     for (const v of Object.values(lean)) v.rightPct = v.right + v.wrong ? Math.round((v.right / (v.right + v.wrong)) * 100) : null;
     // what the followed calls made after charges, whole sessions as the unit of error; finished sessions only, so that no word turns
     // in the middle of a day. `by`: the same by side, hour, score and the market's lean
-    const done = s.filter((x) => x.net && x.net.n && !(this.rec && x.date === this.rec.date));
+    const finished = (list) => list.filter((x) => x.net && x.net.n && !(this.rec && x.date === this.rec.date));
+    const done = finished(cur);
+    const earlier = S.knowledgeTrust(finished(old).map((x) => x.net));
     const groups = [...new Set(done.flatMap((x) => Object.keys(x.net.by || {})))].sort();
     const trust = S.knowledgeTrust(done.map((x) => x.net));
     const by = Object.fromEntries(groups.map((g) => [g, S.knowledgeTrust(done.map((x) => (x.net.by || {})[g]))]));
-    const v = { sessions: s.slice(-10), summary: { sessions: s.length, calls: add("calls"), targets: tg, stops: sp, timedOut: add("timedOut"), hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, lean, trust, by } };
+    const v = { sessions: s.slice(-10), summary: { sessions: s.length, callSessions: cur.length, calls: add("calls"), targets: tg, stops: sp, timedOut: add("timedOut"), hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, lean, trust, by, ...(earlier.calls ? { earlier } : {}) } };
     this._hist = { at: this.now(), v };
     return v;
   }
@@ -759,7 +771,10 @@ class Scanner extends EventEmitter {
   _standing(side = null) {
     const h = this._history().summary;
     const own = side ? h.by[`side:${side}`] : null;
-    return standing(own && own.sessions >= RULE.minDays ? own : h.trust);
+    const st = standing(own && own.sessions >= RULE.minDays ? own : h.trust);
+    // until the count by the plan has a session of its own, the earlier count is said beside it: said, and never acted on
+    if (!h.trust.sessions && h.earlier) return { ...st, act: false, text: `such calls are being counted afresh by their own plan; ${recordText(h.earlier).replace(/^such calls /, "by the earlier thirty-minute count they ")}` };
+    return st;
   }
   /** The same in a sentence, for the AI. */
   _standingWords() {

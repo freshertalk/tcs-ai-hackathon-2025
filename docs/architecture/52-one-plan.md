@@ -40,3 +40,19 @@ the live call, because its record is still a loss (docs 51).
 - Records measured under the old plans are not mixed with the new ones: the evening lab, the call's own record, the bench and the robot's level study each carry the rule's
   version and start again when it changes.
 - Two levels that a stock clears in one move (its opening range and yesterday's high) are one proposal in the autopilot, not two.
+
+## Asked again on 31 December 2026: are the targets too far?
+
+The autopilot's 72 graded triggers ended 10 at the target, 20 at the stop and 42 at the square-off, so the question came back. The answer is the measurement above: on
+the same 19,001 entries a nearer target lost more (1× the risk −0.093%, 2× −0.075%, 0.8 of the reach −0.066%, 1.2 of it −0.061%). A trade that ends on the clock is what
+this plan expects of most trades, and every screen says how many. The targets were not moved.
+
+What was wrong was the yardstick in one place. The live scanner closed each followed call after **thirty minutes**, at a price its plan never names, while the plan it
+showed had a target for the rest of the day; most of its calls ended on that half-hour clock. Since this day it follows a call by the plan (`server/market/scan.js`
+`followCalls`, `FOLLOW`): the first target, the stop, or the day's square-off, the same as the Desk's call (`market/callproof.js`) and the autopilot. Its figures can now
+be read beside theirs.
+
+- A session's summary carries `rule`. `server/scanner.js` `_history` counts only the sessions followed by the plan; the earlier ones stay on file and are said beside
+  the new count until it has a session of its own ("counted afresh by their own plan; by the earlier thirty-minute count they lost …"). No side acts on them.
+- A call is followed only on a tick no older than three minutes, and one with no fresh price for ten minutes is dropped: what the price met first is not known.
+- A stock still opens no second call on a side while its first is open, so a day now holds fewer calls, each one a whole trade.

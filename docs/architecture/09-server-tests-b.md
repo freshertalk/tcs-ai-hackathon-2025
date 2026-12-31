@@ -288,7 +288,7 @@ exact number.
   block a long (`:150-156`); a first target too close to clear charges and slippage blocks, and a "midday lull" needs a
   higher score (the fixture uses 40 vs 50) (`situation.test.js:150-167`). The exact thresholds live in `S.RULES`;
   `livescanner.test.js:211` only checks that the keys of the view's `rules` equal `Object.keys(S.RULES)`.
-- **Call record.** A call is followed to its target, its stop or 30 minutes (`scan.test.js:158-176`); a lean is settled 15
+- **Call record.** A call is followed to its target, its stop or the day's square-off (`scan.test.js`; 30 minutes until 31 Dec 2026); a lean is settled 15
   minutes later (`:180-182`); a stock flickering at a rule's edge counts as one call (`livescanner.test.js:214-226`).
 - **Set-up edge.** Nothing is counted below 30 trades; above, the mean R is shrunk: 40 trades at +1.4 / −1.1 give
   `avgR` 0.15 and an edge factor between 0 and 0.6; 600 trades at −0.3 R give a factor below −0.8 (`setups.test.js:96-109`).

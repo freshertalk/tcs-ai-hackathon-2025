@@ -24,10 +24,11 @@
 //              traded, not stretched, room to the next level against it, and a counter-trend trade only on
 //              stronger evidence. Each rule that fails is named.
 //   PLAN       entry at the price; the stop behind the nearest structure (the last three bars, Supertrend,
-//              VWAP) kept between 0.4 and 1.6 ATR; targets at 1.5 and 2.5 times the risk; the nearest level
-//              against the trade is shown.
-//   RECORD     every eligible call is followed to its first target, its stop or 30 minutes; every lean is
-//              checked 15 minutes on. The counts are the scanner's record — measured, never assumed.
+//              VWAP), and the stop's least distance and the two targets from the one plan (market/planner.js);
+//              the nearest level against the trade is shown.
+//   RECORD     every eligible call is followed by its own plan: to its first target, its stop or the day's
+//              square-off (until 31 Dec 2026: or thirty minutes); every lean is checked 15 minutes on. The
+//              counts are the scanner's record — measured, never assumed.
 //
 // Pure arithmetic: no AI, no network, no timer, no order. A reading of the evidence — not a promise, and
 // not advice.
@@ -37,7 +38,7 @@ const { dailyFeatures } = require("./picks");
 const PLAN = require("./planner");
 const SU = require("./setups");
 const LP = require("./labproof");
-const { dayShare } = require("./session");
+const { dayShare, squareOffAt } = require("./session");
 const KC = require("./situation");
 const COSTS = require("./costs");
 const { standOf } = require("./standing");
@@ -567,9 +568,18 @@ function marketLean(nifty, rows) {
 }
 
 /* ---------------------------------------------------------------------------- the record */
+/**
+ * How a followed call is judged (31 Dec 2026): by its own plan — the first target, the stop, or the day's square-off — as the Desk's
+ * call (market/callproof.js) and the Autopilot's are. Until then it was closed after thirty minutes, at a price its plan never names; the
+ * target is one for the rest of the day, so most calls ended on that clock and the record said little about the plan a trader would follow.
+ * A session followed under another rule is kept, shown, and not counted with these (server/scanner.js _history).
+ */
+const FOLLOW = "plan";
+const GAP_MS = 10 * 60000; // no price for this long while a call runs: what it met first is not known
+
 /** A fresh record for a day. */
 function newRecord(date) {
-  return { date, calls: [], leans: [], leanStats: { strong: { n: 0, right: 0, wrong: 0 }, moderate: { n: 0, right: 0, wrong: 0 }, weak: { n: 0, right: 0, wrong: 0 } } };
+  return { date, rule: FOLLOW, calls: [], leans: [], leanStats: { strong: { n: 0, right: 0, wrong: 0 }, moderate: { n: 0, right: 0, wrong: 0 }, weak: { n: 0, right: 0, wrong: 0 } } };
 }
 
 /** A stock has just become eligible on a side: follow the call. */
@@ -584,21 +594,25 @@ function openCall(rec, r, now, market = null) {
   return c;
 }
 
-/** Move every open call along with the stock's price: first target, stop, or thirty minutes. */
-function followCalls(rec, priceOf, now) {
+/**
+ * Move every open call along with the stock's price: its first target, its stop, or the day's square-off.
+ * @param endAt when intraday positions are squared off on this day (ms): the session's own time when it is not given
+ */
+function followCalls(rec, priceOf, now, endAt = squareOffAt(now)) {
   for (const c of rec.calls) {
     if (c.outcome) continue;
     const px = priceOf(c.symbol);
-    if (!num(px)) continue;
-    if (now - c.at > 40 * 60000) {
+    if (now - (c.seen || c.at) > GAP_MS) {
       c.lost = true; // the feed was gone while it ran: what it met first is not known, so it is not counted
       continue;
     }
+    if (!num(px)) continue;
+    c.seen = now;
     const long = c.side === "long";
     const risk = Math.abs(c.entry - c.stop) || 1;
     if (long ? px >= c.t1 : px <= c.t1) c.outcome = "target";
     else if (long ? px <= c.stop : px >= c.stop) c.outcome = "stop";
-    else if (now - c.at >= 30 * 60000) c.outcome = "time";
+    else if (now >= endAt) c.outcome = "time";
     if (c.outcome) {
       c.settledAt = now;
       c.moveR = r2(((long ? px - c.entry : c.entry - px) / risk));
@@ -690,7 +704,7 @@ function shownLean(next, past) {
 
 /**
  * What one followed call made, in % of its price after charges (31 Dec 2026). A target fills at its own price, never better; a stop or
- * the end of the thirty minutes at the price that was seen. null while it runs.
+ * the square-off at the price that was seen. null while it runs.
  */
 function netOf(c, cost = COSTS.roundTripPct()) {
   if (!c || !c.outcome || !num(c.moveR) || !(c.entry > 0) || !num(c.stop)) return null;
@@ -746,7 +760,7 @@ function recordSummary(rec) {
     b.hitPct = b.targets + b.stops ? Math.round((b.targets / (b.targets + b.stops)) * 100) : null;
     delete b.sumR;
   }
-  return { date: rec.date, calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup, net: callsNet(done), knowledge: rec.kb && rec.kb.n ? { n: rec.kb.n, net: Math.round((rec.kb.sum / rec.kb.n) * 1000) / 1000 } : null };
+  return { date: rec.date, rule: rec.rule || "30min", calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup, net: callsNet(done), knowledge: rec.kb && rec.kb.n ? { n: rec.kb.n, net: Math.round((rec.kb.sum / rec.kb.n) * 1000) / 1000 } : null };
 }
 
-module.exports = { newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, netOf, callsNet, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };
+module.exports = { FOLLOW, newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, netOf, callsNet, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };

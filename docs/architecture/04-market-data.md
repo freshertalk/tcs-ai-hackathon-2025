@@ -337,7 +337,7 @@ Used by `server/scanner.js` (outside this scope) for the NIFTY 100. Per stock it
 - **Next move**: up/down at ±12; strength by score and agreement; a range of ATR × √6 × 0.6.
 - **Eligibility** (`scan.js:410-438`): inside 9:30–14:45; |score| ≥ 35; agreement ≥ 65%; price on the right side of VWAP; ADX ≥ 18 or an opening-range break; relative volume ≥ 0.8; turnover ≥ ₹50 crore; RSI ≤ 78 for longs, ≥ 22 for shorts; within 2.5 ATR of VWAP; not against a market leaning ±40 unless |score| ≥ 55; at least 1R of room to the next level; first target at least 0.18% away; an extra 10 points in the midday lull; no tick for more than 90 s.
 - **Plan**: stop behind the nearest of the last three closed bars' extreme, Supertrend, VWAP ∓ 0.15 ATR, kept between 0.4 and 1.6 ATR; targets at 1.5R and 2.5R (`scan.js:373-404`).
-- **Record** (`scan.js:505-588`): every eligible call is followed to target 1, stop or 30 minutes; every lean is checked 15 minutes later (right if it moved at least 0.1 ATR the right way). Lean counts and call outcomes are stored by the scanner service.
+- **Record** (`scan.js:505-588`): every eligible call is followed by its plan: to target 1, the stop or the day's square-off (31 Dec 2026; 30 minutes until then); every lean is checked 15 minutes later (right if it moved at least 0.1 ATR the right way). Lean counts and call outcomes are stored by the scanner service.
 - The scanner uses the *forming* bar in every indicator: the last EMA, MACD, RSI and Supertrend values move tick by tick.
 
 ### 3.18 The custom scanner and the screener — `scanner.js`, `universe.js`, `indexlist.js`

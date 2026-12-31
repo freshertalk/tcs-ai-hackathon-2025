@@ -297,7 +297,7 @@ function Record({ r, h }) {
   if (!r) return null;
   const strong = r.lean && r.lean.strong;
   return (
-    <p className="sx-record" data-tip="Every stock that turns eligible opens a call, followed to its first target, its stop or 30 minutes. Every lean is checked 15 minutes on. Counted, not assumed.">
+    <p className="sx-record" data-tip="Every stock that turns eligible opens a call, followed by its own plan: to its first target, its stop or the day's square-off (until 31 Dec 2026 it was closed after 30 minutes; those sessions are not counted with these). Every lean is checked 15 minutes on. Counted, not assumed.">
       <b>Record today</b> {r.calls} call{r.calls === 1 ? "" : "s"}
       {r.settled > 0 && (
         <>
@@ -308,7 +308,7 @@ function Record({ r, h }) {
         </>
       )}
       {strong && strong.n > 0 && isNum(strong.rightPct) ? ` · strong leans right ${strong.rightPct}% of ${strong.n}` : ""}
-      {h && h.sessions > 1 && isNum(h.hitPct) ? ` · last ${h.sessions} sessions ${h.hitPct}% to target` : ""}
+      {h && h.callSessions > 1 && isNum(h.hitPct) ? ` · last ${h.callSessions} sessions ${h.hitPct}% to target` : ""}
     </p>
   );
 }

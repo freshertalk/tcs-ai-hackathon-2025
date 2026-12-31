@@ -156,7 +156,7 @@ test("stretched: an RSI over 78 or a price far from VWAP keeps a long out", () =
   assert.ok(e.blocks.some((b) => /4 ATR from VWAP/.test(b)));
 });
 
-test("the record: a call followed to its target, its stop or thirty minutes; leans checked fifteen minutes on", () => {
+test("the record: a call followed by its plan, to its target, its stop or the square-off; leans checked fifteen minutes on", () => {
   const rec = S.newRecord("2026-11-16");
   const t0 = at("2026-11-16", "10:00");
   const mk = (symbol, side, entry, stop, t1) => S.openCall(rec, { symbol, side, score: 60, agree: 0.8, reasons: [{ id: "vwap" }], plan: { entry, stop, t1 } }, t0);
@@ -168,9 +168,16 @@ test("the record: a call followed to its target, its stop or thirty minutes; lea
   assert.equal(rec.calls.find((c) => c.symbol === "A").outcome, "target");
   assert.equal(rec.calls.find((c) => c.symbol === "B").outcome, "stop");
   assert.equal(rec.calls.find((c) => c.symbol === "C").outcome, null);
-  S.followCalls(rec, (s) => px[s], t0 + 31 * 60000);
-  assert.equal(rec.calls.find((c) => c.symbol === "C").outcome, "time");
+  // 31 Dec 2026: thirty minutes on it still runs: its plan names a target, a stop and the square-off, and no half-hour clock
+  for (let m = 10; m <= 31; m += 3) S.followCalls(rec, (s) => px[s], t0 + m * 60000);
+  assert.equal(rec.calls.find((c) => c.symbol === "C").outcome, null);
+  for (let m = 34; m < 310; m += 4) S.followCalls(rec, (s) => px[s], t0 + m * 60000); // 10:34 AM to 3:06 PM
+  assert.equal(rec.calls.find((c) => c.symbol === "C").outcome, null, "not before the square-off");
+  S.followCalls(rec, (s) => px[s], at("2026-11-16", "15:12")); // that day's square-off (market/session.js)
+  assert.deepEqual([rec.calls.find((c) => c.symbol === "C").outcome, rec.calls.find((c) => c.symbol === "C").moveR], ["time", 0.2]);
   const sum = S.recordSummary(rec);
+  assert.equal(sum.rule, S.FOLLOW);
+  assert.equal(S.recordSummary({ ...rec, rule: undefined }).rule, "30min", "a day kept from before says so");
   assert.equal(sum.targets, 1);
   assert.equal(sum.stops, 1);
   assert.equal(sum.timedOut, 1);
@@ -299,12 +306,18 @@ test("30 Dec 2026: a set-up that fires again later in the day is marked: its rec
   assert.ok(trend && !trend.again);
 });
 
-test("the record: a call whose stock had no price until long after its thirty minutes is not counted (31 Dec 2026)", () => {
+test("the record: a call whose stock had no price for ten minutes while it ran is not counted (31 Dec 2026)", () => {
   const rec = S.newRecord("2026-11-16");
   const t0 = at("2026-11-16", "10:00");
   for (const symbol of ["A", "B"]) S.openCall(rec, { symbol, side: "long", score: 60, agree: 0.8, reasons: [{ id: "vwap" }], plan: { entry: 100, stop: 99, t1: 101.5 } }, t0);
-  S.followCalls(rec, (s) => (s === "A" ? 98.9 : null), t0 + 10 * 60000);
+  S.followCalls(rec, (s) => (s === "A" ? 98.9 : null), t0 + 9 * 60000);
   // the feed is back after an hour, with B far above its target: whether the stop came first is not known
   S.followCalls(rec, () => 104, t0 + 70 * 60000);
   assert.deepEqual(rec.calls.map((c) => [c.symbol, c.outcome]), [["A", "stop"]]);
+  // a call that was being followed and then lost its price for ten minutes goes the same way; a shorter break does not end it
+  for (const symbol of ["C", "D"]) S.openCall(rec, { symbol, side: "long", score: 60, agree: 0.8, reasons: [{ id: "vwap" }], plan: { entry: 100, stop: 99, t1: 101.5 } }, t0 + 70 * 60000);
+  S.followCalls(rec, () => 100.2, t0 + 72 * 60000);
+  S.followCalls(rec, (s) => (s === "C" ? 100.3 : null), t0 + 80 * 60000);
+  S.followCalls(rec, () => 101.6, t0 + 85 * 60000);
+  assert.deepEqual(rec.calls.map((c) => [c.symbol, c.outcome]), [["A", "stop"], ["C", "target"]]);
 });

@@ -460,7 +460,7 @@ test("the followed calls are counted after charges, and that record decides what
     const calls = [call("long", "stop", -1 - i / 100), call("long", "stop", -1), call("long", "stop", -1.1), call("short", "target", 1.5)];
     r.docs.write(`scanner/day-${date}.json`, { date, record: { date, calls, leans: [], leanStats: {} } });
   });
-  r.docs.write("scanner/record.json", { sessions: dates.map((date) => ({ date, calls: 4, targets: 1, stops: 3, timedOut: 0, lean: {} })) });
+  r.docs.write("scanner/record.json", { sessions: dates.map((date) => ({ date, rule: S.FOLLOW, calls: 4, targets: 1, stops: 3, timedOut: 0, lean: {} })) });
   await r.sc.loop();
   const before = r.docs.read("scanner/record.json", null).sessions.filter((x) => x.net === undefined).length;
   assert.equal(before, 24, "one session a pass");
@@ -478,6 +478,22 @@ test("the followed calls are counted after charges, and that record decides what
   r.sc._hist = null;
   assert.equal(r.sc._standing("short").act, true);
   assert.equal(r.sc._standing("long").act, false);
+  assert.equal(r.sc._standing().act, false);
+  // 31 Dec 2026: sessions followed under the earlier rule (thirty minutes) are not counted with those followed by the plan. Until the
+  // new count has a session, the earlier one is said beside it, and no side acts on it, however good it was
+  assert.deepEqual([h.callSessions, h.calls, h.earlier], [26, 100, undefined]); // the 25, and today's
+  docs.sessions.forEach((x) => delete x.rule);
+  r.docs.write("scanner/record.json", docs);
+  r.sc._hist = null;
+  const afresh = r.sc.leanRecord();
+  assert.deepEqual([afresh.sessions, afresh.callSessions, afresh.calls, afresh.targets, afresh.trust.sessions, afresh.earlier.sessions, afresh.earlier.calls], [26, 0, 0, 0, 0, 25, 100]);
+  assert.deepEqual([r.sc._standing("short").act, r.sc._standing().act], [false, false]);
+  assert.match(r.sc._standing().text, /^such calls are being counted afresh by their own plan; by the earlier thirty-minute count they lost 0\.\d+% each after charges \(100 calls, 25 sessions\)$/);
+  // one session by the plan, and the new count speaks for itself
+  docs.sessions[24].rule = S.FOLLOW;
+  r.docs.write("scanner/record.json", docs);
+  r.sc._hist = null;
+  assert.match(r.sc._standing().text, /^such calls (lost|made) 0\.\d+% each after charges \(4 calls, 1 sessions\)$/);
   assert.equal(r.sc._standing().act, false);
   r.sc.stop();
 });
