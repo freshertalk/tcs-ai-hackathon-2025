@@ -688,10 +688,14 @@ export function usePositionEvidence(positions) {
       setRows({});
       return undefined;
     }
+    let at = Date.now();
     const read = () =>
       api(`/api/admin/market/evidence/positions?list=${enc(key)}`)
-        .then((d) => alive && setRows(Object.fromEntries(((d && d.rows) || []).map((r) => [`${r.symbol}|${r.side}`, r]))))
-        .catch(() => {});
+        .then((d) => {
+          at = Date.now();
+          if (alive) setRows(Object.fromEntries(((d && d.rows) || []).map((r) => [`${r.symbol}|${r.side}`, r])));
+        })
+        .catch(() => alive && Date.now() - at > 5 * 60000 && setRows({})); // the next 15 minutes, as read five ago: gone
     read();
     const stop = everyVisible(read, 60000, { topics: ["evidence", "horizon"], gate });
     return () => {

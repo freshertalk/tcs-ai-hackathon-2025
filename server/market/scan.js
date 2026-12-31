@@ -588,6 +588,10 @@ function followCalls(rec, priceOf, now) {
     if (c.outcome) continue;
     const px = priceOf(c.symbol);
     if (!num(px)) continue;
+    if (now - c.at > 40 * 60000) {
+      c.lost = true; // the feed was gone while it ran: what it met first is not known, so it is not counted
+      continue;
+    }
     const long = c.side === "long";
     const risk = Math.abs(c.entry - c.stop) || 1;
     if (long ? px >= c.t1 : px <= c.t1) c.outcome = "target";
@@ -598,6 +602,7 @@ function followCalls(rec, priceOf, now) {
       c.moveR = r2(((long ? px - c.entry : c.entry - px) / risk));
     }
   }
+  if (rec.calls.some((c) => c.lost)) rec.calls = rec.calls.filter((c) => !c.lost);
 }
 
 /** Every lean given at a bar's close is checked three bars later: right, wrong, or no move. */

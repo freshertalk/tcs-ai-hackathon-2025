@@ -90,3 +90,15 @@ test("a new high or low for the day, and nothing at all when the price has not m
   // zeros before the first trade of the day are not a "new low"
   expect(ids(checkWires(cfg, 100.5, tick(100.45, { high: 100.5, low: 0 }), memo, 4000))).toEqual([]);
 });
+
+test("a page left open over night: the first tick of the next day sets the marks and says nothing", () => {
+  const cfg = { wires: [], atr: 4 };
+  const memo = { high: 105, low: 99 };
+  const t0 = Date.parse("2026-12-30T15:00:00+05:30");
+  expect(ids(checkWires(cfg, 104, tick(105.5, { high: 105.5, low: 99 }), memo, t0))).toEqual(["day-high"]);
+  const t1 = Date.parse("2026-12-31T09:15:05+05:30");
+  // opens far below yesterday: a new day's low against nothing, not "a new low for the day"
+  expect(checkWires(cfg, 105.5, tick(97, { high: 97.5, low: 97 }), memo, t1)).toEqual([]);
+  // and its own high counts from this morning's
+  expect(ids(checkWires(cfg, 97, tick(98, { high: 98, low: 97 }), memo, t1 + 1000))).toEqual(["day-high"]);
+});

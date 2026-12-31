@@ -45,6 +45,20 @@
 - Prices with a step of 1 paisa or 10 paise were refused by some boxes.
 - A near miss pressed in the scanner opened its details nowhere, and a scanner error stayed after the feed was back.
 
+## Suspicions checked one by one, the same afternoon
+Each was first shown by a small program, then fixed with a test. What could not be shown was left alone.
+- A stock whose first answer was lost in the morning's reading was left out of Stocks of the Day for the whole day; with Zerodha not answering, all of them were, and the reading still called itself complete. Asked once more; an incomplete one goes on after five minutes.
+- The Autopilot's "one bet, not two" compared two stocks' closes counted from the end. One copy a session behind made two stocks that move as one look unrelated. It is day against the same day now.
+- The session's phase went by weekdays: "Midday" on a holiday, "closed" on the Budget Sunday.
+- A second risk lock on the same day (after an unlock) rang nowhere.
+- The Sniper went on proposing a trailing stop the owner had already moved past, or the price had passed.
+- A scanner call without a price for an hour was settled at the first price after it. It is not counted.
+- "Green days" compared the best before charges with the end after them: every day seemed to give its charges back.
+- A position held over night kept its first day's "previous day" levels.
+- An instruments list read just after midnight stood for the whole day.
+- The daily backtest said buy and hold paid the same cost once; it paid none.
+- On the screen: yesterday's high rang as "a new low for the day" at 9:15 on a page left open; an exit advice stayed on after the server stopped answering; a sniper row past its trigger read "0.40% to"; the shared connection was given up after three restarts of the server.
+
 ## What this does not say
 No forecast or set-up is proven profitable. Several shown accuracies will be lower from this evening on, because they are now counted from a price one could have had. A lower honest number is the point.
 

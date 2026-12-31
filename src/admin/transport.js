@@ -164,6 +164,10 @@ function makeHandle(open, close) {
   };
   const h = {
     deliver(type, data, lastEventId) {
+      // what arrives has opened (31 Dec 2026): the prices' stream never says "open", so each restart of the server counted against it
+      // until the tab gave the shared connection up
+      opened = true;
+      failures = 0;
       const e = { type, data: typeof data === "string" ? data : JSON.stringify(data), lastEventId };
       const s = listeners.get(type);
       if (s) s.forEach((fn) => fn(e));

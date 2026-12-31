@@ -4094,7 +4094,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   {
     const lockWas = trading.onLock;
     trading.onLock = (lock) => {
-      critical.add({ id: `lock:${new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: "The risk guard locked the day", body: `${(lock && lock.reason) || ""} New trades are refused until tomorrow; exits and cancels still work.` });
+      critical.add({ id: `lock:${(lock && lock.at) || new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: "The risk guard locked the day", body: `${(lock && lock.reason) || ""} New trades are refused until tomorrow; exits and cancels still work.` });
       return typeof lockWas === "function" ? lockWas(lock) : null;
     };
     // 27 Dec 2026: the Loss Shield's lock, in its own words (a critical alert on every open page, and the owner's phone)

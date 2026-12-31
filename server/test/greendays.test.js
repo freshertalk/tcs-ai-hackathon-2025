@@ -79,3 +79,11 @@ test("'done for today' locks new orders until tomorrow; carrying on records the 
   assert.deepEqual(t.greenDays().today.choices.map((c) => c.choice), ["continue", "done"]);
   await assert.rejects(t.collectChoice({ choice: "buy" }, "me"), /Choose/);
 });
+
+test("the live best is before charges and the trades after them: the day's charges come off the best too (31 Dec 2026)", () => {
+  const day = (peak, pnl) => greenDays({ days: [dayOf("2026-11-02", 900)], records: [{ day: "2026-11-02", peak, peakAt: at("2026-11-02", "11:00"), pnl, choices: [] }], min: 500, today: "2026-11-09" }).days[0];
+  // one trade closed at its best: 1,000 before charges, 900 after them. Nothing was given back
+  assert.deepEqual([day(1000, 1000).peak, day(1000, 1000).gaveBack, day(1000, 1000).kind], [900, 0, "kept"]);
+  // the day stood at 3,000 before it closed at 1,000: 2,000 given back, the charges in neither
+  assert.deepEqual([day(3000, 1000).peak, day(3000, 1000).gaveBack], [2900, 2000]);
+});

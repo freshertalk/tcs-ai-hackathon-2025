@@ -1543,3 +1543,38 @@ test("13 Dec 2026 · a Kite login started on the home page comes back to the hom
   cb = await s.request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&from=home&state=${stateOf(go)}`, { cookie: `${s.admin}; ${go.jar}` });
   assert.equal(cb.headers.location, "/vdesk/stock-report?kite=connected");
 });
+
+test("the instruments list: one read just after midnight is yesterday's, and the day's own is asked for after 8:30 AM (31 Dec 2026)", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  const reads = () => s.kite.log.filter((l) => l.path === "/instruments/NSE").length;
+  const market = s.made.market;
+  s.clock.ms = Date.parse("2026-11-13T00:05:00+05:30");
+  await market.instruments();
+  const n = reads();
+  await market.instruments();
+  assert.equal(reads(), n, "kept while it is the newest there is");
+  // the token of the morning's login, as after a real one
+  market.mode = () => "kite";
+  market._call = async (fn) => fn({ instruments: async () => (s.kite.log.push({ path: "/instruments/NSE" }), Array.from({ length: 120 }, (_, i) => ({ symbol: `S${i}`, token: i + 1 }))) });
+  s.clock.ms = Date.parse("2026-11-13T08:31:00+05:30");
+  await market.instruments();
+  assert.equal(reads(), n + 1);
+  s.clock.ms = Date.parse("2026-11-13T15:00:00+05:30");
+  await market.instruments();
+  assert.equal(reads(), n + 1, "once a day");
+});
+
+test("a second lock on the same day rings again; the same lock rings once (31 Dec 2026)", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { trading, critical } = s.made;
+  const seen = () => critical._state().items.filter((x) => x.kind === "risk-lock").length;
+  await trading.onLock({ kind: "loss", reason: "The day's loss limit was reached.", at: "2026-11-12T04:50:00.000Z" });
+  await trading.onLock({ kind: "loss", reason: "The day's loss limit was reached.", at: "2026-11-12T04:50:00.000Z" });
+  assert.equal(seen(), 1);
+  // unlocked by the owner, and locked again an hour later
+  await trading.onLock({ kind: "orders", reason: "The day's number of orders was reached.", at: "2026-11-12T05:50:00.000Z" });
+  assert.equal(seen(), 2);
+});

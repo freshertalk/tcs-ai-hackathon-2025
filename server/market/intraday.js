@@ -12,6 +12,7 @@
 
 const I = require("./indicators");
 const { sessionFor, clockOf, dayShare } = require("./session");
+const { isTradingDay } = require("./nse-holidays");
 const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 
 const num = I.isNum;
@@ -76,13 +77,13 @@ function phaseTable(date, { cas = true } = {}) {
  */
 function sessionAt(nowMs, { cas = true } = {}) {
   const d = new Date(nowMs + IST);
-  const day = sessionFor(d.toISOString().slice(0, 10), { cas });
+  const date = d.toISOString().slice(0, 10);
+  const day = sessionFor(date, { cas });
   const squareOff = day.squareOffMin;
-  const dow = d.getUTCDay();
   const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  const weekday = dow >= 1 && dow <= 5;
+  const trading = isTradingDay(date); // the exchange's calendar (31 Dec 2026: weekdays, so a holiday read "Midday" and the Budget Sunday "closed")
   let phase = "closed";
-  if (weekday) {
+  if (trading) {
     if (m >= T.open - 15 && m < T.open) phase = "preopen";
     else if (m >= T.open && m < T.rangeSet) phase = "opening";
     else if (m >= T.rangeSet && m < T.midday) phase = "morning";
@@ -91,7 +92,7 @@ function sessionAt(nowMs, { cas = true } = {}) {
     else if (m >= T.cutoff && m < squareOff) phase = "late";
     else if (m >= squareOff && m < T.close) phase = "squareoff";
   }
-  const open = weekday && m >= T.open && m < T.close;
+  const open = trading && m >= T.open && m < T.close;
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mm = String(d.getUTCMinutes()).padStart(2, "0");
   return {

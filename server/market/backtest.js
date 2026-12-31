@@ -111,10 +111,10 @@ function runBacktest(candles, strategy, opts = {}) {
     };
   }
 
-  return { strategy: strategy.id, costPct, trades, open, equity, stats: summarise(candles, start, trades, equity, barsInMarket) };
+  return { strategy: strategy.id, costPct, trades, open, equity, stats: summarise(candles, start, trades, equity, barsInMarket, costPct) };
 }
 
-function summarise(candles, start, trades, equity, barsInMarket) {
+function summarise(candles, start, trades, equity, barsInMarket, costPct = 0) {
   const n = candles.length;
   const tested = n - start;
   if (tested <= 0) return { enoughData: false, trades: 0 };
@@ -141,7 +141,7 @@ function summarise(candles, start, trades, equity, barsInMarket) {
 
   // buy & hold over the same window, paying the same cost once
   const bhStart = candles[start].o;
-  const bh = candles[n - 1].c / bhStart - 1;
+  const bh = (candles[n - 1].c / bhStart) * (1 - costPct / 100) - 1;
   let bhPeak = -Infinity;
   let bhDd = 0;
   for (let i = start; i < n; i += 1) {

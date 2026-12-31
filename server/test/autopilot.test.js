@@ -823,3 +823,14 @@ test("practice money keeps the gate's limits and pays the charges of small order
   const L = new Autopilot({ market: s.m, docs: s.docs, now: () => s.clock.t, log: { log() {}, error() {} } }).relearn();
   assert.deepEqual([L.byScenario["break-long"].proof, L.byScenario["break-long"].paused], ["losing", true], "a small loss, but on 22 sessions");
 });
+
+test("two stocks are compared day against the same day, also when one copy is a session behind (31 Dec 2026)", async () => {
+  const { Autopilot } = require("../autopilot");
+  const a = series({ seed: 5, noise: 1 }).map((b, i) => ({ t: new Date(Date.parse("2026-01-01T00:00:00Z") + i * 86400000).toISOString(), c: b.c }));
+  const daily = { ONE: a, TWIN: a.slice(0, -1) };
+  const self = { market: { daily: async (s) => ({ candles: daily[s] || [] }) }, _closes: Autopilot.prototype._closes };
+  const corr = await Autopilot.prototype._corrFor.call(self, "ONE", ["TWIN", "NONE"]);
+  assert.equal(corr("ONE", "TWIN"), 1);
+  assert.equal(corr("ONE", "NONE"), null, "no days in common: not known");
+  assert.equal(corr("ONE", "OTHER"), null);
+});

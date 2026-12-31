@@ -432,7 +432,8 @@ class MarketService {
 
   async instruments() {
     if (this.mode() === "demo") return demo.demoInstruments();
-    const today = istDate(this.now());
+    // a day's list is out by 8:30 AM: one read just after midnight is still yesterday's (31 Dec 2026; it stood for the whole day)
+    const today = istDate(this.now() - 8.5 * 3600000);
     const file = path.join(this.dir, "instruments.json");
     if (!this._instruments) {
       try {

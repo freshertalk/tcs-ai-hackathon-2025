@@ -278,7 +278,7 @@ class DayPicks {
       const today = istDate(this.now());
       let doc = this._statsDoc();
       if (doc.date !== today) doc = { date: today, map: {}, complete: false };
-      if (doc.complete) return doc;
+      if (doc.complete || this.now() < (this._prepareAfter || 0)) return doc;
       const uni = this.universe();
       const need = uni.filter((s) => !(s in doc.map));
       const job = this._job("prepare", "Reading each stock's daily history", uni.length);
@@ -328,12 +328,16 @@ class DayPicks {
         if (ask.length && !fromStore && !Object.keys(doc.map).length) throw new DayPicksError("Stocks of the Day needs the Zerodha connection (log in to Kite on the Desk).", "not_connected", 409);
         return doc;
       }
+      const failed = [];
+      const readOne = async (s) => {
+        const candles = await this._daily(s);
+        doc.map[s] = D.dayStats((candles || []).filter((c) => String(c.t).slice(0, 10) < today));
+      };
       await pool(ask, 2, async (s) => {
         try {
-          const candles = await this._daily(s);
-          doc.map[s] = D.dayStats((candles || []).filter((c) => String(c.t).slice(0, 10) < today));
+          await readOne(s);
         } catch (_) {
-          doc.map[s] = null;
+          failed.push(s);
         }
         job.done += 1;
         since += 1;
@@ -343,6 +347,18 @@ class DayPicks {
         }
         if (this.gapMs) await sleep(this.gapMs);
       });
+      // 31 Dec 2026: one lost answer left a stock out of the day's picks. Asked once more; when many still fail (Zerodha is not
+      // answering) nothing is called complete, and the next look asks for the rest
+      const still = [];
+      if (failed.length < ask.length || ask.length < 3) await pool(failed, 2, (s) => readOne(s).catch(() => still.push(s)));
+      else still.push(...failed);
+      if (still.length > Math.max(5, uni.length * 0.1)) {
+        this.docs.write(STATS, doc);
+        job.finishedAt = iso(this.now());
+        this._prepareAfter = this.now() + 5 * 60000;
+        return doc;
+      }
+      for (const s of still) doc.map[s] = null;
       doc.complete = true;
       this.docs.write(STATS, doc);
       job.finishedAt = iso(this.now());

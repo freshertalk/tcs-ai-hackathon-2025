@@ -298,3 +298,13 @@ test("30 Dec 2026: a set-up that fires again later in the day is marked: its rec
   const trend = pick(seenAt("10:25"), "trend-pullback");
   assert.ok(trend && !trend.again);
 });
+
+test("the record: a call whose stock had no price until long after its thirty minutes is not counted (31 Dec 2026)", () => {
+  const rec = S.newRecord("2026-11-16");
+  const t0 = at("2026-11-16", "10:00");
+  for (const symbol of ["A", "B"]) S.openCall(rec, { symbol, side: "long", score: 60, agree: 0.8, reasons: [{ id: "vwap" }], plan: { entry: 100, stop: 99, t1: 101.5 } }, t0);
+  S.followCalls(rec, (s) => (s === "A" ? 98.9 : null), t0 + 10 * 60000);
+  // the feed is back after an hour, with B far above its target: whether the stop came first is not known
+  S.followCalls(rec, () => 104, t0 + 70 * 60000);
+  assert.deepEqual(rec.calls.map((c) => [c.symbol, c.outcome]), [["A", "stop"]]);
+});

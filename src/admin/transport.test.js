@@ -190,6 +190,29 @@ test("the tab side: a worker that cannot reach the server (three failures, never
   delete window.SharedWorker;
 });
 
+test("the tab side: a stream whose data arrived has opened, whether the worker said so or not (31 Dec 2026)", () => {
+  jest.resetModules();
+  let port;
+  window.SharedWorker = function SharedWorker() {
+    port = { postMessage() {}, start() {}, onmessage: null };
+    this.port = port;
+  };
+  const natives = [];
+  global.EventSource = window.EventSource = function EventSource(url) {
+    natives.push(url);
+    this.addEventListener = () => {};
+    this.close = () => {};
+  };
+  const t = require("./transport");
+  t.openStream("/api/admin/live", { types: ["hello"], sticky: ["hello"] });
+  port.onmessage({ data: { t: "event", id: 1, type: "hello", data: "{}" } });
+  // five restarts of the server over a long day: the shared connection stays
+  for (let i = 0; i < 5; i += 1) port.onmessage({ data: { t: "state", id: 1, state: "error" } });
+  expect(natives).toEqual([]);
+  expect(t.sharedInUse()).toBe(true);
+  delete window.SharedWorker;
+});
+
 test("the switch off (remembered from the server): no worker, a plain EventSource as before", () => {
   jest.resetModules();
   let made = 0;

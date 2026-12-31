@@ -662,6 +662,8 @@ class Sniper {
       const to = rules.hold.id === "trail-atr" ? rec.fill + sg * mfe * risk - sg * 2 * P.atr[i] : sg > 0 ? Math.min(...three.map((b) => b.l)) : Math.max(...three.map((b) => b.h));
       const cur = rec.view && rec.view.stop.trigger;
       if (num(to) && num(cur) && (to - cur) * sg > 0.2 * risk && (last - to) * sg > 0) rec.trailTo = roundTo(to, rec.tick || 0.05);
+      // a price proposed earlier that no longer tightens (the stop was moved past it by hand), or that the market has passed, goes
+      else if (num(rec.trailTo) && num(cur) && ((rec.trailTo - cur) * sg <= 0 || (last - rec.trailTo) * sg <= 0)) rec.trailTo = null;
     }
   }
 

@@ -67,7 +67,12 @@ function greenDays({ days = [], records = [], min = 500, today = "" } = {}) {
     const row = rows.get(r.day);
     if (!row) {
       if (num(r.pnl)) rows.set(r.day, { date: r.day, peak: r.peak || 0, peakAt: r.peakAt || null, final: r.pnl, trades: null, afterTrades: null, afterNet: null, source: "live" });
-    } else if (num(r.peak) && r.peak > row.peak) Object.assign(row, { peak: r.peak, peakAt: r.peakAt || null, source: "live", afterTrades: null, afterNet: null });
+    } else if (num(r.peak)) {
+      // the goal's record is before charges, the trades after them: the day's charges come off the peak too (31 Dec 2026: every day
+      // seemed to have given its charges back)
+      const peak = r.peak - (num(r.pnl) ? Math.max(0, r.pnl - row.final) : 0);
+      if (peak > row.peak) Object.assign(row, { peak, peakAt: r.peakAt || null, source: "live", afterTrades: null, afterNet: null });
+    }
   }
   const all = [...rows.values()]
     .sort((a, b) => (a.date < b.date ? 1 : -1))

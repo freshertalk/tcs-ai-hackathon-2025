@@ -373,7 +373,8 @@ class FlightDeck extends EventEmitter {
         ctx.pulse = p && p.available ? { score: p.score, lean: p.lean, call: p.call, headline: p.headline, window: p.window ? { low: p.window.low, high: p.window.high } : null } : null;
       }),
     ];
-    if (!slot.daily.length && now - slot.dailyAt > 5 * 60000 && typeof m.daily === "function") {
+    // once a day, not once a position: one held over night kept its first day's "previous day" (31 Dec 2026)
+    if ((!slot.daily.length || istDate(slot.dailyAt) !== istDate(now)) && now - slot.dailyAt > 5 * 60000 && typeof m.daily === "function") {
       slot.dailyAt = now;
       jobs.push(
         m.daily(slot.symbol).then((d) => {

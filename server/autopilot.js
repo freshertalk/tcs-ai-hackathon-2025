@@ -248,9 +248,9 @@ class Autopilot {
   async _closes(symbol) {
     try {
       const d = await this.market.daily(symbol);
-      return (d.candles || []).map((c) => c.c);
+      return new Map((d.candles || []).map((c) => [String(c.t).slice(0, 10), c.c]));
     } catch (_) {
-      return [];
+      return new Map();
     }
   }
 
@@ -259,7 +259,13 @@ class Autopilot {
     const cache = new Map();
     cache.set(symbol, await this._closes(symbol));
     for (const o of others) if (!cache.has(o)) cache.set(o, await this._closes(o));
-    return (a, b) => (cache.has(a) && cache.has(b) ? correlation(cache.get(a), cache.get(b)) : null);
+    // day against the same day (31 Dec 2026): counted from the end, one copy a session behind made two stocks that move as one look unrelated
+    return (a, b) => {
+      if (!cache.has(a) || !cache.has(b)) return null;
+      const [x, y] = [cache.get(a), cache.get(b)];
+      const days = [...x.keys()].filter((t) => y.has(t)).sort();
+      return correlation(days.map((t) => x.get(t)), days.map((t) => y.get(t)));
+    };
   }
 
   /* ----------------------------------------------------------------------------------------- the playbook */

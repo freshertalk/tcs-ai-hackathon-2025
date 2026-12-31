@@ -582,3 +582,24 @@ test("after the close each set of AI levels is scored on the day's bars — also
   assert.equal(await d.settleLevels(D), 0, "scored once");
   assert.equal(d.board().levelsRecord.judged, 1);
 });
+
+test("a position held over night reads its previous days again the next morning (31 Dec 2026)", async () => {
+  const { FlightDeck } = require("../flight");
+  let now = Date.parse("2026-11-12T10:00:00+05:30");
+  let asked = 0;
+  const none = async () => null;
+  const self = {
+    now: () => now,
+    market: { minuteBarsBetween: none, verdict: none, pulse: none, daily: async () => ({ candles: [{ t: `2026-11-1${++asked}`, o: 1, h: 2, l: 1, c: 2 }] }) },
+    _map: () => null,
+  };
+  const slot = { symbol: "SBIN", ctx: { at: 0, bars: [] }, daily: [], dailyAt: 0 };
+  const ctx = () => FlightDeck.prototype._context.call(self, slot);
+  await ctx();
+  now += 3600000;
+  await ctx();
+  assert.equal(asked, 1, "once a day");
+  now = Date.parse("2026-11-13T09:16:00+05:30");
+  await ctx();
+  assert.deepEqual([asked, slot.daily[0].t], [2, "2026-11-12"]);
+});

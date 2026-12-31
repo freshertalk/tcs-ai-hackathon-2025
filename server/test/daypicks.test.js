@@ -577,3 +577,35 @@ test("31 Dec 2026: what to watch next session has the session just finished in i
     assert.deepEqual([x.side, x.asOf], ["short", "2026-12-18"], when.join(" "));
   }
 });
+
+test("the morning's history: a stock whose first answer is lost is asked once more; when most fail, nothing is called complete (31 Dec 2026)", async () => {
+  const run = async (fails) => {
+    const f = fake();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"));
+    let clock = f.now();
+    const svc = new DayPicks({ market: f.market, docs: new FileDocs(dir), universe: () => ["ALPHA", "BETA", ...Array.from({ length: 20 }, (_, i) => `X${i}`)], now: () => clock, gapMs: 0, log: { log() {}, error() {} } });
+    const asked = {};
+    const bars = Array.from({ length: 30 }, (_, i) => ({ t: new Date(Date.parse("2026-10-01T00:00:00Z") + i * 86400000).toISOString(), o: 100, h: 102, l: 98, c: 100 + (i % 3), v: 100000 }));
+    svc._daily = async (s) => {
+      asked[s] = (asked[s] || 0) + 1;
+      if (fails(s, asked[s])) throw new Error("too many requests");
+      return bars;
+    };
+    const doc = await svc.prepare();
+    const before = Object.values(asked).reduce((a, n) => a + n, 0);
+    await svc.prepare();
+    const soon = Object.values(asked).reduce((a, n) => a + n, 0) - before;
+    clock += 6 * 60000;
+    fails = () => false;
+    const later = await svc.prepare();
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { doc, soon, later };
+  };
+  const once = await run((s, n) => s === "ALPHA" && n === 1);
+  assert.equal(once.doc.complete, true);
+  assert.ok(once.doc.map.ALPHA, "read at the second ask");
+  const down = await run((s) => s !== "BETA");
+  assert.equal(down.doc.complete, false);
+  assert.equal(down.soon, 0, "not asked again within five minutes");
+  assert.ok(down.later.complete && down.later.map.ALPHA && down.later.map.X19);
+});

@@ -63,10 +63,14 @@ export function useExitCoach(enabled) {
       setRows({});
       return undefined;
     }
+    let at = Date.now();
     const read = () =>
       api("/api/admin/flight")
-        .then((b) => alive && setRows(Object.fromEntries(((b && b.positions) || []).filter((p) => p.advice).map((p) => [p.key, p]))))
-        .catch(() => {});
+        .then((b) => {
+          at = Date.now();
+          if (alive) setRows(Object.fromEntries(((b && b.positions) || []).filter((p) => p.advice).map((p) => [p.key, p])));
+        })
+        .catch(() => alive && Date.now() - at > 30000 && setRows({})); // a "HOLD" of half a minute ago is no advice (31 Dec 2026)
     read();
     const stop = everyVisible(read, 5000, { topics: ["trading"] });
     return () => {

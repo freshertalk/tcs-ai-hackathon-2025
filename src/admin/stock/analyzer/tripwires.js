@@ -40,6 +40,13 @@ export function wiresFrom(v) {
 export function checkWires(cfg, prev, tick, memo, now) {
   const last = tick ? tick.last : null;
   if (!isNum(prev) || !isNum(last) || prev === last) return [];
+  // a page left open over night: the first tick of a new day only sets the marks (yesterday's high is not this morning's)
+  const day = Math.floor((now + 5.5 * 3600000) / 86400000);
+  if (memo.day !== undefined && memo.day !== day) {
+    Object.assign(memo, { day, high: tick.high, low: tick.low, said: {}, near: {} });
+    return [];
+  }
+  memo.day = day;
   const out = [];
   const said = memo.said || (memo.said = {});
   const near = memo.near || (memo.near = {});

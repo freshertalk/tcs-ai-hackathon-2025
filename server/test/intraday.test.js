@@ -698,3 +698,11 @@ test("30 Dec 2026: the 15-minute volume surge counts completed bars, so it does 
   assert.ok(Math.abs(justAfter - 2) < 0.05);
   assert.ok(atEnd > 1.4, `${atEnd}`);
 });
+
+test("the session's phase goes by the exchange's calendar: closed on a holiday, open on a Sunday with trading (31 Dec 2026)", () => {
+  const noon = (date) => sessionAt(Date.parse(`${date}T12:00:00+05:30`));
+  const holiday = noon("2026-01-26"); // Republic Day, a Monday
+  assert.deepEqual([holiday.phase, holiday.open, holiday.entries], ["closed", false, false]);
+  assert.equal(noon("2026-02-01").open, true, "the Budget Sunday traded");
+  assert.equal(noon("2026-02-08").open, false);
+});

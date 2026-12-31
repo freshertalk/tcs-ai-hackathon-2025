@@ -27,6 +27,7 @@ function BoardRow({ r, onUnpin }) {
   const last = tick && isNum(tick.last) ? tick.last : r.last;
   const t = r.trigger;
   const away = t && isNum(last) && last > 0 ? Math.abs((t.price - last) / last) * 100 : null;
+  const past = away !== null && (r.side === "short" ? last < t.price : last > t.price);
   const at = STATES.indexOf(r.state);
   return (
     <li className={`sn-row is-${r.state}`} style={{ viewTransitionName: `sn-${r.symbol.replace(/[^A-Za-z0-9]/g, "_")}` }}>
@@ -46,7 +47,7 @@ function BoardRow({ r, onUnpin }) {
           {isNum(last) ? <b>{rs(last)}</b> : null}
           {t && away !== null ? (
             <small>
-              {away.toFixed(2)}% to {t.name} {rs(t.price)}
+              {away.toFixed(2)}% {past ? "past" : "to"} {t.name} {rs(t.price)}
             </small>
           ) : r.setup ? (
             <small>
