@@ -498,7 +498,7 @@ function backtest(/** @type {Bar[]} */ bars, /** @type {{ symbol?: string, notio
 
 /** @type {[string, number, number][]} */
 const HOURS = [
-  ["9:30–11:00", 570, 660],
+  ["9:20–11:00", 555, 660], // from the first entry on: those before 9:30 were in no row (1 Jan 2027)
   ["11:00–1:30", 660, 810],
   ["1:30–2:45", 810, 886],
 ];

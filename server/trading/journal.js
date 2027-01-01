@@ -693,6 +693,9 @@ function inOrder(/** @type {{ lists: { first: Fill, trips: FinishOut[], aside: A
   return lists.flatMap((l) => l.trips).sort((a, b) => a.entryAt - b.entryAt);
 }
 
+/** Two fills of one second in the order Zerodha numbered them: 999 before 1000 (as text it was the other way round, and a long became a short; 1 Jan 2027). */
+const byId = (/** @type {Fill} */ a, /** @type {Fill} */ b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true });
+
 /**
  * One stock's fills → { lists: [{ first, trips, aside }], tail }. `tail`: something is still open, so the day of the newest fill on
  * record (any stock's) has a say in it; without one the answer never changes until the stock itself trades again.
@@ -705,7 +708,7 @@ function tripsOf(/** @type {Fill[]} */ fills, /** @type {number} */ newest) {
   const apart = misApart(fills);
   const joined = twoExchanges(fills, apart);
   const dayOf = istDay;
-  for (const f of [...fills].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
+  for (const f of [...fills].sort((a, b) => a.at - b.at || byId(a, b))) {
     const k = apart(f) ? `${f.exchange}:${f.symbol}:MIS` : CASH.has(f.exchange) && joined.has(f.symbol) ? `EQ:${f.symbol}` : `${f.exchange}:${f.symbol}`;
     into(by, k).push(f);
   }

@@ -20,7 +20,7 @@ const { EventEmitter } = require("events");
 const path = require("path");
 
 const { KiteClient, KiteError, loginUrl, exchangeToken } = require("./kite");
-const { shared, governors, withPriority } = require("../kite-governor");
+const { shared, currentPriority, governors, withPriority } = require("../kite-governor");
 const { peek } = require("../docs");
 const { analyze, summarize, withToday } = require("./analyze");
 const { runBacktest } = require("./backtest");
@@ -175,6 +175,16 @@ class MarketError extends Error {
   }
 }
 
+/** The answer of `job`, or null when it has not come within `ms`; the job itself carries on. */
+function soon(/** @type {Promise<any>} */ job, /** @type {number} */ ms) {
+  /** @type {NodeJS.Timeout | undefined} */ let timer;
+  const late = new Promise((r) => {
+    timer = setTimeout(() => r(null), ms);
+    if (timer.unref) timer.unref();
+  });
+  return Promise.race([job, late]).finally(() => clearTimeout(timer));
+}
+
 class MarketService {
   /**
    * @param store    the app's Store (settings + watchlist live there)
@@ -241,7 +251,7 @@ class MarketService {
     /** @type {(() => number) | null} */ this.touchScale = null;
     /** @type {Map<string, any> | null} */ this._barFlight = null;
     /** @type {Map<string, { at: number, out: CandlesResult }> | null} */ this._candleAt = null;
-    /** @type {Map<string, SharedOut> | null} */ this._candleBusy = null;
+    /** @type {Map<string, { at: number, job: SharedOut }> | null} */ this._candleBusy = null;
     /** @type {unknown} */ this._tokensFor = null;
     /** @type {Map<string, any> | null} */ this._dailyRefresh = null;
     /** @type {Map<string, any> | null} */ this._quoteFlight = null;
@@ -739,14 +749,7 @@ class MarketService {
     // the next read has it. The page never sits waiting on a top-up of bars it mostly has.
     if (cache && isMarketHours(now) && cache.fetchedAt.slice(0, 10) === new Date(now).toISOString().slice(0, 10) && cache.candles.length >= 30) {
       const job = this._refreshDaily(symbol, cache);
-      /** @type {NodeJS.Timeout | undefined} */ let timer;
-      const late = new Promise((res) => {
-        timer = setTimeout(() => res(null), DAILY_WAIT_MS);
-        if (timer.unref) timer.unref();
-      });
-      const done = await Promise.race([job, late]);
-      clearTimeout(timer);
-      return done || served(cache);
+      return (await soon(job, DAILY_WAIT_MS)) || served(cache);
     }
     return this._fetchDaily(symbol, cache);
   }
@@ -819,6 +822,17 @@ class MarketService {
   }
 
   /**
+   * The price an exit or an order waits for, when a page has already asked for the same stock (1 Jan 2027): that answer, or after a
+   * second without one (or when it fails) a request of its own. An exit waited eight seconds on a page's request that hung, then failed.
+   */
+  async _notStuck(/** @type {string} */ symbol, /** @type {{ join: () => Promise<unknown> }} */ flight) {
+    if (await soon(flight.join().then(() => true, () => false), 1000)) return;
+    const at = this.now();
+    /** @type {QuotesOut} */ const raw = await this._call((k) => k.quotes([quoteKey(symbol)]));
+    this._quoteAt.set(symbol, { at, q: /** @type {Quote | null} */ (raw[quoteKey(symbol)] || null) });
+  }
+
+  /**
    * The benchmark for relative strength. Never fatal: without it the factor is simply dropped.
    * @returns {Promise<{ name: string, candles: DayBar[] } | null>}
    */
@@ -868,7 +882,7 @@ class MarketService {
       /** @type {string[]} */ const ask = [];
       for (const s of need) {
         const f = this._quoteFlight.get(s);
-        if (f) waitOn.add(f.join());
+        if (f) waitOn.add(currentPriority() === "trade" ? this._notStuck(s, f) : f.join());
         else ask.push(s);
       }
       if (ask.length) {
@@ -1293,7 +1307,9 @@ class MarketService {
     const step = interval === "minute" ? 60000 : interval === "3minute" ? 180000 : 300000;
     if (hit && (isMarketHours(now) ? now - hit.at < 15000 && sameBar(hit.at, now, step) : now - hit.at < 600000)) return hit.out;
     if (!this._candleBusy) this._candleBusy = new Map();
-    if (this._candleBusy.has(key)) return /** @type {Promise<CandlesResult>} */ (/** @type {SharedOut} */ (this._candleBusy.get(key)).join());
+    // not one begun before a bar ended: its last bar is unfinished (1 Jan 2027; session.js sameBar, as _oneRead has it)
+    const busy = this._candleBusy.get(key);
+    if (busy && sameBar(busy.at, now, step)) return /** @type {Promise<CandlesResult>} */ (busy.job.join());
     const job = shared(() => (async () => {
       const it = await this._instrument(symbol);
       /** @type {DayBar[][]} */ const parts = [];
@@ -1309,8 +1325,11 @@ class MarketService {
       if (/** @type {Map<string, any>} */ (this._candleAt).size > 120) /** @type {Map<string, any>} */ (this._candleAt).clear();
       /** @type {Map<string, any>} */ (this._candleAt).set(key, { at: now, out });
       return out;
-    })().finally(() => /** @type {Map<string, SharedOut>} */ (this._candleBusy).delete(key)));
-    this._candleBusy.set(key, job);
+    })().finally(() => {
+      const held = /** @type {NonNullable<typeof this._candleBusy>} */ (this._candleBusy);
+      if ((held.get(key) || {}).job === job) held.delete(key);
+    }));
+    this._candleBusy.set(key, { at: now, job });
     return /** @type {Promise<CandlesResult>} */ (job.promise);
   }
 

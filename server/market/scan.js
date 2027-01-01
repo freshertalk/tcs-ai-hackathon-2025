@@ -154,6 +154,8 @@ function addTick(/** @type {NewStateOut} */ st, /** @type {Shape2} */ t, /** @ty
   const m = istMin(at);
   if (m < OPEN_MIN || m >= CLOSE_MIN) return true; // outside the session: the quote only, no bar
   const b = bucket(at);
+  // 1 Jan 2027: a price asked for before the bar changed and answered after it: the quote only. It put the old bar in twice, over the new one
+  if (st.forming && st.forming.t > b) return true;
   const vol = st.tick.volume;
   if (!st.forming || st.forming.t !== b) {
     if (st.forming && st.forming.t < b) {

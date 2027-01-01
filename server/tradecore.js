@@ -649,7 +649,7 @@ class TradeCore {
       this._settledAt.set(r.id, now);
       /** @type {Parameters<typeof T.settle>[1]} */ let bars = [];
       try {
-        bars = /** @type {typeof bars} */ (await withPriority("background", () => this.market.minuteBarsBetween(r.symbol, r.at, Math.min(now, end))));
+        bars = /** @type {typeof bars} */ (await withPriority("background", () => this.market.minuteBarsBetween(r.symbol, r.at - 60000, Math.min(now, end))));
       } catch (_) {
         continue;
       }

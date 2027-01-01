@@ -99,11 +99,13 @@ function settle(/** @type {number} */ raw, /** @type {string} */ side, /** @type
   const buf = Math.max(p.buffer * unit, 2 * tick);
   let stop = raw;
   /** @type {string[]} */ const notes = [];
+  const least = floorOf(ctx, p).value;
   let best = null;
   for (const l of Array.isArray(ctx.levels) ? ctx.levels : []) {
     const target = l.price - s * buf; // just beyond the level
     const wider = (raw - target) * s; // above zero: further from the price than the arithmetic asked for
     if (wider > p.snap * dist || wider < -0.15 * dist) continue;
+    if (wider < 0 && dist + wider < least) continue; // 1 Jan 2027: never nearer than the closest a stop may sit (floorOf), whatever level is there
     if (!best || Math.abs(wider) < Math.abs(best.wider)) best = { target, wider, l };
   }
   if (best) {

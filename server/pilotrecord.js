@@ -8,7 +8,7 @@
 //
 // Pure functions: no clock, no network, no account, and nothing here can place an order.
 
-const { stopFill } = require("./market/since");
+const { barsSince, stopFill } = require("./market/since");
 const { standOf } = require("./market/standing");
 const { gate } = require("./risk-gate");
 const COSTS = require("./market/costs");
@@ -53,12 +53,14 @@ function enterOf(/** @type {Shape} */ r) {
 function follow(/** @type {Shape} */ r, /** @type {Bar[]} */ bars, /** @type {{ over?: boolean }} */ { over = false } = {}) {
   const long = r.side === "long";
   const { entry, risk } = enterOf(r);
-  const after = (bars || []).filter((b) => b.t >= Date.parse(r.createdAt));
+  // the trigger's own minute counts by its close (market/since.js): one that closed through the stop was left out (1 Jan 2027)
+  const from = Date.parse(r.createdAt);
+  const after = barsSince(bars, from);
   if (!(risk > 0) || !after.length) return null;
   const out = (/** @type {string} */ how, /** @type {number} */ price, /** @type {Bar} */ b) => {
     const gross = long ? price - entry : entry - price;
     const cost = COSTS.perShare(entry);
-    return { how, price, gross: r3(gross), net: r3(((gross - cost) / entry) * 100), r: r2((gross - cost) / risk), end: b.t };
+    return { how, price, gross: r3(gross), net: r3(((gross - cost) / entry) * 100), r: r2((gross - cost) / risk), end: Math.max(b.t, from) };
   };
   for (const b of after) {
     if (long ? b.l <= r.stop : b.h >= r.stop) return out("stop", stopFill(b, r.stop, long), b); // a minute that touches both counts as a loss

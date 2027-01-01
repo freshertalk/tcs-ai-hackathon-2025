@@ -19,6 +19,7 @@ const { chargeParts } = require("./journal");
 const TICK = 0.05;
 const EPS = 1e-9;
 const { num, r2, with2 } = require("../figures");
+const { barsSince } = require("../market/since");
 const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, x));
 /** To the exchange's tick: nearest, up, down (in whole ticks, so 1,218.90 never becomes 1,218.8999). */
 const onTick = (/** @type {number} */ x) => r2(Math.round(x / TICK + EPS) * TICK);
@@ -463,7 +464,8 @@ function outcomeOf(/** @type {Pos} */ pos, /** @type {number} */ ref, /** @type 
   const long = pos.side !== "short";
   const s = long ? 1 : -1;
   const qty = Math.abs(pos.qty);
-  const after = (bars || []).filter((b) => b && num(b.c) && b.t >= endAt - 60000 && b.t <= endAt + 16 * 60000);
+  // the exit's own minute counts by its close only (market/since.js): its high and low may be from before the exit (1 Jan 2027)
+  const after = barsSince((bars || []).filter((b) => b && num(b.c) && b.t <= endAt + 16 * 60000), endAt);
   if (!after.length || !num(ref)) return null;
   const at = (/** @type {number} */ mins) => {
     const b = after.filter((x) => x.t <= endAt + mins * 60000).slice(-1)[0];

@@ -168,7 +168,10 @@ class FlightDeck extends EventEmitter {
     if (!this.rec || this.rec.date !== date) {
       if (this.rec && this.dirty) this._save();
       const d = this.docs.read(dayName(date), null);
-      this.rec = d && d.date === date && d.flights ? d : { date, cols: COLS, flights: {} };
+      const rec = /** @type {DayRecord} */ (d && d.date === date && d.flights ? d : { date, cols: COLS, flights: {} });
+      // a position held overnight goes on in the new day's record (1 Jan 2027): its close was written in neither
+      for (const slot of this.slots.values()) if (!rec.flights[slot.id]) rec.flights[slot.id] = slot.flight;
+      this.rec = rec;
     }
     return /** @type {DayRecord} */ (this.rec);
   }
@@ -276,7 +279,7 @@ class FlightDeck extends EventEmitter {
       const side = row.quantity > 0 ? "long" : "short";
       /** @type {Slot | null | undefined} */ let slot = this.slots.get(key);
       if (slot && slot.side !== side) {
-        this._land(slot, null); // the position was reversed: one flight ends, another begins
+        await this._land(slot, null); // the position was reversed: one flight ends, another begins
         slot = null;
       }
       if (!slot) {
@@ -291,7 +294,7 @@ class FlightDeck extends EventEmitter {
     }
     for (const [key, slot] of [...this.slots]) {
       if (seen.has(key)) continue;
-      this._land(slot, net.find((/** @type {Shape} */ x) => keyOf(x) === key) || null);
+      await this._land(slot, net.find((/** @type {Shape} */ x) => keyOf(x) === key) || null);
       changed = true;
     }
     this.last = { at: new Date(this.now()).toISOString(), error: "", positions: this.slots.size };
@@ -330,8 +333,26 @@ class FlightDeck extends EventEmitter {
     this.log.log(`[flight] ${row.symbol} ${side} ${slot.qty} @ ${slot.avg}: on the board`);
   }
 
-  _land(/** @type {Slot} */ slot, /** @type {Shape | null} */ row) {
+  /**
+   * The closed round trip this flight was, from the day's own fills (1 Jan 2027); null when they cannot be read. The positions row
+   * carries the average of ALL the day's sells in the stock, and only the last shares held: a second trade of the day, or one closed
+   * in parts, was written with a wrong exit and a wrong result.
+   */
+  async _tripOf(/** @type {Slot} */ slot) {
+    try {
+      this.trading.journal.ingestKite(/** @type {Parameters<TradingService["journal"]["ingestKite"]>[0]} */ (/** @type {unknown} */ (await this.trading.trades())));
+      const day = istDate(this.now());
+      const mine = this.trading.journal.trips({}).filter((t) => !t.open && t.symbol === slot.symbol && t.exchange === slot.exchange && t.side === slot.side && num(t.exitAvg) && num(t.exitAt) && istDate(Number(t.exitAt)) === day);
+      // the entry time is the trip's own first fill, or (fills not read then) the moment the position was first seen
+      return mine.find((t) => t.entryAt === slot.entryAt) || mine.filter((t) => t.entryAt <= slot.entryAt && Number(t.exitAt) >= slot.entryAt).sort((a, b) => b.entryAt - a.entryAt)[0] || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async _land(/** @type {Slot} */ slot, /** @type {Shape | null} */ row) {
     const now = this.now();
+    const trip = await this._tripOf(slot);
     const s = slot.side === "long" ? 1 : -1;
     const f = slot.flight;
     const lastPx = slot.tick && num(slot.tick.last) ? slot.tick.last : slot.advice ? slot.advice.metrics.last : slot.avg;
@@ -340,6 +361,12 @@ class FlightDeck extends EventEmitter {
     f.exitClock = clock(now);
     f.exitAvg = r2(num(dayExit) && dayExit > 0 && Math.abs(dayExit - lastPx) / lastPx < 0.03 ? dayExit : lastPx);
     f.pnl = r2(s * (f.exitAvg - slot.avg) * slot.qty);
+    if (trip) {
+      f.exitAvg = Number(trip.exitAvg);
+      f.pnl = trip.pnl;
+      f.qty = trip.qty;
+      f.avg = trip.entryAvg;
+    }
     const m = slot.advice ? slot.advice.metrics : null;
     f.final = { state: slot.advice ? slot.advice.state : null, pressure: slot.advice ? slot.advice.pressure : null, peak: m ? m.peak : null, trough: m ? m.trough : null, givebackPct: m ? m.givebackPct : null, minutesIn: Math.round((now - slot.entryAt) / 60000) };
     this._event(slot, "exit", { text: `Closed at about ${rs(f.exitAvg)}: ${signed(f.pnl)}${m && m.peak && m.peak.pnl > 0 ? ` (the best was ${signed(m.peak.pnl)} at ${m.peak.clock})` : ""}.`, price: f.exitAvg });

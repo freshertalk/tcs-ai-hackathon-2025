@@ -55,6 +55,24 @@ function onTick(/** @type {number} */ price, /** @type {number} */ tick, /** @ty
   return (k * t) / 100;
 }
 
+/**
+ * A stop-loss order typed with its trigger and limit the right way round stays so on the tick (1 Jan 2027): the two are rounded
+ * different ways, so 101.03 / 101.03 became trigger 101.05 over limit 101.00 and the card was refused. The trigger goes to the limit.
+ * @param {string} side
+ * @param {number | null} trigger
+ * @param {number | null} price
+ * @param {number | null | undefined} typedTrigger
+ * @param {number | null | undefined} typedPrice
+ * @param {string[]} notes
+ */
+function uncross(side, trigger, price, typedTrigger, typedPrice, notes) {
+  if (trigger === null || price === null) return trigger;
+  const s = side === "BUY" ? 1 : -1;
+  if (!(s * (trigger - price) > 0) || s * (Number(typedTrigger) - Number(typedPrice)) > 0) return trigger;
+  notes.push(`Trigger set at the limit, ${rs(price)}, so that the two do not cross on the tick.`);
+  return price;
+}
+
 const tickOf = (/** @type {Entry | null | undefined} */ entry, /** @type {number} */ price) => (entry && Number(entry.z) > 0 ? { tick: Number(entry.z), assumed: false } : { tick: bandTick(price), assumed: true });
 
 /** A short tag for every order of one card (Kite: letters and digits, 20 at most). Never the Risk Guardian's "RG" form. */
@@ -163,6 +181,7 @@ function preparePlace(/** @type {Call} */ call, /** @type {Shape} */ f) {
     trigger = onTick(Number(call.trigger_price), tick, "near");
     if (trigger !== call.trigger_price) notes.push(`Trigger put on the ${rs(tick)} tick: ${rs(call.trigger_price)} → ${rs(trigger)}.`);
   }
+  if (type === "SL") trigger = uncross(side, trigger, price, call.trigger_price, call.price, notes);
   if (assumed) notes.push(`Tick size ${rs(tick)} assumed from NSE's price bands (Kite's list gave none for this stock today).`);
   // 6 Dec 2026 (the in-depth review): a price under one tick was put on the tick as ₹0 and still got a card
   if (needPrice && !(Number(price) > 0)) return refusal("bad_price", `The limit price ${call.price} is below one tick (${rs(tick)}) of ${symbol}, so no order can carry it. Ask the trader for the price.`);
@@ -361,6 +380,7 @@ function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
   if (needPrice && !(Number(price) > 0)) return question("price", `A ${type} order needs a limit price. What price for order ${id} (${o.side} ${o.symbol})?`, ["Cancel"]);
   if (needTrigger && !(Number(trigger) > 0)) return question("price", `A ${type} order needs a trigger price. What trigger for order ${id} (${o.side} ${o.symbol})?`, ["Cancel"]);
   if (!needPrice && isNum(call.new_price)) return refusal("inconsistent", `A ${type} order takes no limit price.`);
+  const typed = [trigger, price];
   if (price !== null) {
     const p2 = onTick(price, tick, o.side === "BUY" ? "down" : "up");
     if (p2 !== price) notes.push(`Price put on the ${rs(tick)} tick: ${rs(price)} → ${rs(p2)}.`);
@@ -371,6 +391,7 @@ function prepareModify(/** @type {Call2} */ call, /** @type {Shape} */ f) {
     if (t2 !== trigger) notes.push(`Trigger put on the ${rs(tick)} tick: ${rs(trigger)} → ${rs(t2)}.`);
     trigger = t2;
   }
+  if (type === "SL") trigger = uncross(o.side, trigger, price, typed[0], typed[1], notes);
   if (assumed) notes.push(`Tick size ${rs(tick)} assumed from NSE's price bands.`);
   if (price !== null && !(price > 0)) return refusal("bad_price", `The new price is below one tick (${rs(tick)}) of ${o.symbol}, so no order can carry it.`);
   if (trigger !== null && !(trigger > 0)) return refusal("bad_price", `The new trigger is below one tick (${rs(tick)}) of ${o.symbol}, so no order can carry it.`);

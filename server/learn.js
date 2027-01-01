@@ -98,7 +98,7 @@ class LearnWatch {
       stocks: s.symbols,
       tests: s.tests,
       symbol: symbol || null,
-      note: `Held = the price fell back one step (2.5× the stock's average 1-minute range) before closing half a step beyond the level. pct = held ÷ (held + broke): where the price stopped. own = this stock's own record once it has ${OWN_TESTS} tests. money = a trade back from the level on each test, with the desk's one rule for the stop and the target, out by the square-off, after charges and slippage; proven = 20 sessions or more and an average three times its error. Only that says a level is worth a trade.`,
+      note: `Held = the price fell back one step (2.5× the stock's average 1-minute range that day so far) before closing half a step beyond the level. pct = held ÷ (held + broke): where the price stopped. own = this stock's own record once it has ${OWN_TESTS} tests. money = a trade back from the level on each test, with the desk's one rule for the stop and the target, out by the square-off, after charges and slippage; proven = 20 sessions or more and an average three times its error. Only that says a level is worth a trade.`,
       levels: table(s, symbol),
       findings: lessons(s, { aiLevels: ai ? `The AI's exit levels on this desk: ${ai.text}` : "" }),
       aiLevels: ai,

@@ -269,7 +269,9 @@ class KiteClient {
       return this.fetch(`${API}${quotePath(asked)}`, { headers: this._headers(), signal: AbortSignal.timeout(8000) });
     };
     /** @type {Governor} */ (this.governor)
-      .run("quote", send, { drop: () => me.sent })
+      // given up only when ANOTHER request carries it: this one, sent and told "too many requests", is asked again (1 Jan 2027: it was
+      // thrown away then, and everybody in it was answered with no prices at all)
+      .run("quote", send, { drop: () => me.sent && !batch })
       .then(/** @param {Res} [res] */ (res) => (res === undefined ? undefined : parse(res)))
       .then(
         /** @param {ParseOut} [data] */ (data) => {

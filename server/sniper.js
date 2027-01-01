@@ -776,7 +776,7 @@ class Sniper {
       this._lookAt.set(`s:${r.id}`, now);
       let bars;
       try {
-        bars = await withPriority("background", () => this.market.minuteBarsBetween(r.symbol, r.at, Math.min(now, end)));
+        bars = await withPriority("background", () => this.market.minuteBarsBetween(r.symbol, r.at - 60000, Math.min(now, end)));
       } catch (_) {
         if (r.date < istDate(now - 5 * 86400000)) this._save({ ...r, outcome: { how: "unknown", r: null, at: now } });
         continue;

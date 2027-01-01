@@ -74,7 +74,7 @@ const BUCKET_NAME = Object.fromEntries(BUCKETS.map((b) => [b[0], b[2]]));
 };
 const SOURCES = Object.keys(NAME);
 
-const VERSION = 2; // of a day's record: 2 has the money
+const VERSION = 3; // of a day's record: 3 reads each test with the day so far; 2 has the money
 
 /** The usual day's range before `date`: the average true range of 14 sessions, or null. */
 function atrOf(/** @type {DayBar[]} */ hist) {
@@ -134,8 +134,10 @@ function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** 
   if (day.length < 60) return null;
   const date = opts.date || new Date(day[0].t + IST).toISOString().slice(0, 10);
   const open = day[0].o;
-  const avgRange = day.reduce((a, b) => a + (b.h - b.l), 0) / day.length;
-  const unit = clamp(avgRange * 2.5, open * 0.0025, open * 0.008);
+  // 1 Jan 2027: the yardstick of a test is the average minute of the day SO FAR. It was the whole day's: a calm afternoon made a 9:20
+  // test "broken" and set the stop of its replayed trade, which nobody could have known at 9:20
+  let ranges = 0;
+  const units = day.map((b, i) => clamp(((ranges += b.h - b.l) / (i + 1)) * 2.5, open * 0.0025, open * 0.008));
   const tolOf = (/** @type {number} */ p) => Math.max(TICK * 2, p * 0.0006);
   const t15 = day[0].t + 15 * 60000;
 
@@ -146,7 +148,7 @@ function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** 
   };
   const hist = (daily || []).filter((c) => c && num(c.h) && num(c.l) && num(c.c) && String(c.t).slice(0, 10) < date);
   const prev = hist[hist.length - 1];
-  const how = { unit, atr: atrOf(hist), out: sessionFor(date).squareOffMin };
+  const how = { atr: atrOf(hist), out: sessionFor(date).squareOffMin };
   if (prev) {
     put("prev-high", prev.h);
     put("prev-low", prev.l);
@@ -238,6 +240,7 @@ function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** 
       // what followed
       const s = from === "below" ? 1 : -1; // +1: a resistance is being tested
       let outcome = "none";
+      const unit = units[i];
       for (let j = i; j < Math.min(day.length, i + HORIZON + 1); j += 1) {
         const x = day[j];
         if (s * (x.c - p) >= unit * 0.5) {
@@ -261,7 +264,7 @@ function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** 
         clock: clock(b.t),
         from,
         outcome,
-        trade: tradeAt(day, i, p, s, how),
+        trade: tradeAt(day, i, p, s, { unit, ...how }),
         bucket: bucketOf(b.t),
         vol: !num(rel) ? "normal" : rel >= 1.5 ? "high" : rel <= 0.6 ? "low" : "normal",
         stretch: num(r) && ((s > 0 && r >= 70) || (s < 0 && r <= 30)) ? "stretched" : "normal",
@@ -294,7 +297,7 @@ function studyDay(/** @type {Bar[]} */ bars, /** @type {DayBar[]} */ daily, /** 
     add(`d|${t.source}|${t.from}|${t.outcome}`);
     if (t.book) add(`k|${t.book}|${t.outcome}`);
   }
-  return { date, bars: day.length, unit: Math.round(unit * 100) / 100, touches, counts, money };
+  return { date, bars: day.length, unit: Math.round(units[units.length - 1] * 100) / 100, touches, counts, money };
 }
 
 const addInto = (/** @type {Record<string, number>} */ into, /** @type {Record<string, number>} */ counts, /** @type {((k: string) => boolean) | null} */ keep = null) => {

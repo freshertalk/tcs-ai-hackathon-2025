@@ -170,6 +170,7 @@ class KiteGovernor {
         for (const job of b.queues[from]) {
           if (job.store && within(job.store)) {
             job.lane = lane;
+            job.at = this.now(); // its wait starts anew: a page that joined a background read was told it had "waited too long" after a second (1 Jan 2027)
             b.queues[lane].push(job);
             moved = true;
           } else stay.push(job);

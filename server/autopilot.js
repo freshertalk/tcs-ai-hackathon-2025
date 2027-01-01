@@ -401,7 +401,8 @@ class Autopilot {
       let orb = state.orb[symbol] || null;
       if (!orb && minute >= 9 * 60 + 30) {
         orb = openingRange(bars1, dayStart(today));
-        if (orb) state.orb[symbol] = orb;
+        // kept for the day once its last minute (9:29) is in it, or from 9:33 on: a bar that comes late is not left out of it (1 Jan 2027)
+        if (orb && (minute >= 9 * 60 + 33 || bars1.some((/** @type {Bar} */ b) => b.t === dayStart(today) + (9 * 60 + 29) * 60000))) state.orb[symbol] = orb;
       }
       /** @type {Record<string, { state: string, note: string, distancePct?: number }>} */ const states = {};
       for (const sc of entries) {
@@ -435,6 +436,8 @@ class Autopilot {
     let created = 0;
     for (const x of list) {
       if (this._recs().has(`${today}|${x.symbol}|${x.id}`)) continue;
+      // the price is already through the idea's own stop: there is no trade left (1 Jan 2027)
+      if (num(x.price) && (x.side === "long" ? x.price <= x.stop : x.price >= x.stop)) continue;
       const events = eventsOn(await this.events({ days: 2, symbols: [x.symbol] }), today, x.symbol);
       /** @type {Sc} */ const sc = { id: x.id, label: x.label, side: x.side, sizeFactor: events && num(events.sizeFactor) ? events.sizeFactor : 1, sizeNotes: [], why: x.why, measured: x.why, edge: null, near: true };
       const plan = { entry: x.entry, stop: x.stop, targets: [x.target], riskPerShare: r2(Math.abs(x.entry - x.stop)) };
@@ -529,7 +532,7 @@ class Autopilot {
       if (past && (this._gradeTries.get(r.id) || 0) >= 3) continue;
       let bars = [];
       try {
-        bars = await this.market.minuteBarsBetween(r.symbol, Date.parse(r.createdAt), Math.min(now, squareOffAt(dayStart(r.date) + 6 * 3600000)));
+        bars = await this.market.minuteBarsBetween(r.symbol, Date.parse(r.createdAt) - 60000, Math.min(now, squareOffAt(dayStart(r.date) + 6 * 3600000)));
       } catch (_) {
         if (past) this._gradeTries.set(r.id, (this._gradeTries.get(r.id) || 0) + 1);
         continue;

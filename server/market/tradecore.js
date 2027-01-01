@@ -21,6 +21,7 @@
 // evidence, not a promise and not advice; what it has been worth is shown beside it from its own record.
 
 const COSTS = require("./costs");
+const { barsSince } = require("./since");
 const { num, z1: r1, z2: r2, clamp, with2 } = require("../figures");
 const rs = (/** @type {number} */ x) => `₹${num(x) ? Math.round(x).toLocaleString("en-IN") : "—"}`;
 const px = (/** @type {number} */ x) => `₹${num(x) ? with2(x) : "—"}`;
@@ -434,7 +435,8 @@ function gateExtras(/** @type {{ gate: Gate, plan: PlanOfOut, standing?: RiskSta
 function settle(/** @type {Call} */ call, /** @type {Bar[]} */ bars, /** @type {{ done?: boolean, cost?: ((entry: number, exit: number, qty: number, long: boolean) => number) | null, notional?: number }} */ { done = false, cost = null, notional = 100000 } = {}) {
   if (!call || !(call.riskPerShare > 0)) return null;
   const long = call.side === "long";
-  const after = (bars || []).filter((b) => b && num(b.t) && b.t >= call.at && num(b.h) && num(b.l)).sort((a, z) => a.t - z.t);
+  // the call's own minute counts by its close only (since.js): one that closed through the stop was left out (1 Jan 2027)
+  const after = barsSince((bars || []).filter((b) => b && num(b.t) && num(b.h) && num(b.l)), call.at);
   let how = null;
   /** @type {number} */ let price = /** @type {any} */ (null);
   let at = null;
