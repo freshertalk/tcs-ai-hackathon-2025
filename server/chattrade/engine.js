@@ -382,7 +382,7 @@ class ChatTrade {
         t.place(
           {
             ...(reduceOnly ? { reduceOnly: true } : {}),
-            ...(ownStop ? { [OWN_STOP]: true } : {}), // the stop of a confirmed card goes also after the schedule's own OFF at 3:15 PM, as the ticket's does (1 Jan 2027)
+            ...(ownStop ? { [OWN_STOP]: true } : {}), // the stop of a confirmed card goes also after the schedule's own OFF at 3:25 PM, as the ticket's does (1 Jan 2027)
             [INTERNAL]: true,
             exchange: V.EXCHANGE,
             product: V.PRODUCT,

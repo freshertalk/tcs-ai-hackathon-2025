@@ -376,7 +376,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     }));
   // 9 Dec 2026: the daily goal counts only NSE trading days (from 9:00 AM IST); tests keep weekdays unless they pass a calendar
   if (trading && !trading.isTradingDay && !opts.trading) trading.isTradingDay = (/** @type {string} */ d) => nseCalendar.isTradingDay(d);
-  // 9 Dec 2026, the owner: Trading ON at 9:15 AM and OFF at 3:15 PM on each NSE trading day, OFF on weekends and holidays, by
+  // 9 Dec 2026, the owner: Trading ON at 9:15 AM and OFF at 3:25 PM on each NSE trading day, OFF on weekends and holidays, by
   // itself (trading/service.js autoSwitchTick); a change by hand is never undone the same day. Every account: the site's and each
   // person's own (accounts.js). Not under tests unless asked (opts.autoSwitch).
   const autoSwitchAll = () => {

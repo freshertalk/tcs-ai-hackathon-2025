@@ -138,8 +138,9 @@ test("Exit all: a position turned round by a stop meanwhile is closed, not made 
   assert.equal(s.qty(), 0);
 });
 
-test("a Chat Trade entry waiting when the schedule turns Trading off at 3:15 and filled after it gets the stop on its card", async (t) => {
+test("a Chat Trade entry waiting when the schedule turns Trading off at 3:15 (an OFF time of their own) and filled after it gets the stop on its card", async (t) => {
   const s = await desk(t, { clockAt: at("15:05") });
+  s.t.setAutoSwitch({ off: "15:15" }, "owner@example.com"); // an OFF time of the owner's own, before the square-off
   s.t.autoSwitchTick();
   const r = await s.say("buy 20 sbin at 795 stop 785", { calls: [placeCall({ quantity_value: 20, order_type: "LIMIT", price: 795, stop_loss_trigger: 785 })] });
   await s.confirm(r.json.reply.cards[0].id, true);

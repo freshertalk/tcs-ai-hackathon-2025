@@ -131,6 +131,6 @@ export function moneyTiles(account, status) {
     const used = num(e.usedPct) ? e.usedPct : null;
     out.push({ id: "margin", k: "Margin available", v: whole(e.available), tone: "", sub: used === null ? "equity segment" : `${Math.round(used)}% in use`, meter: used === null ? undefined : used, level: used !== null && used >= 80 ? "danger" : "", tip: "The equity margin Zerodha reports as free now, and the share of it in use." });
   }
-  out.push({ id: "switch", k: "Trading switch", v: account.trading ? "ON" : "OFF", tone: "", sub: account.trading ? "orders can be sent" : "no order can be sent", level: account.trading ? "warn" : "", tip: "The master switch for orders from this site. It turns on at 9:15 AM and off at 3:15 PM on trading days by itself, and is changed on the Positions page." });
+  out.push({ id: "switch", k: "Trading switch", v: account.trading ? "ON" : "OFF", tone: "", sub: account.trading ? "orders can be sent" : "no order can be sent", level: account.trading ? "warn" : "", tip: "The master switch for orders from this site. It turns on at 9:15 AM and off at 3:25 PM on trading days by itself, and is changed on the Positions page." });
   return out;
 }

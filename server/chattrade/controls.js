@@ -79,7 +79,7 @@ function prepareSwitch(/** @type {Input} */ input, /** @type {Shape} */ f) {
     flags.push({ level: "danger", text: "From this press, an order card you confirm goes to Zerodha with real money. Chat orders stop being SIMULATED." });
     if (!t.connected) flags.push({ level: "warn", text: "Zerodha is not connected: log in to Kite first. Until then no order can be sent, whatever the switch says." });
     if (f.clock && f.clock.tradingDay === false) flags.push({ level: "warn", text: `The market is closed today${f.clock.holiday ? ` (${f.clock.holiday})` : ""}.` });
-    if (auto) notes.push(`The automatic schedule turns it OFF at ${auto.off || "3:15 PM"}; a change made by hand wins for today.`);
+    if (auto) notes.push(`The automatic schedule turns it OFF at ${auto.off || "3:25 PM"}; a change made by hand wins for today.`);
     notes.push("The Risk Guardian's mode does not change with this switch: Live is switched on by you, on Positions.");
     return card({ control: { type: "switch", on: true }, title: "TURN TRADING ON", lines: ["Confirmed order cards will go to Zerodha (NSE, intraday)."], flags, notes, full: true, why: ["it lets real orders out"], confirmText: "I confirm: turn the Trading switch ON. Orders I confirm will go to Zerodha with real money." }, f);
   }

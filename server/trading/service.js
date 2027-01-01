@@ -79,7 +79,10 @@ const DEFAULTS = { maxQty: 5000, maxValue: 500000, protection: -1 };
 // trading day automatically. let user decide to manual turn on / off as per its own choice. on all weekends, market holidays keep
 // this Trading OFF by default." The schedule moves the switch ONCE at each time (catching up after a restart while the window
 // lasts); a change made by hand after that time is never undone the same day. It sends no order itself.
-const AUTO_SWITCH = { enabled: true, on: "09:15", off: "15:15" };
+// 1 Jan 2027, the owner: "OFF time 3:25 PM karo". At 3:15 the switch went off before the server's own square-off at 3:20 (chattrade/
+// engine.js, eodTick), so a position left open was closed by Zerodha, at a charge for each order. OFF is now Zerodha's own square-off time.
+const AUTO_SWITCH = { enabled: true, on: "09:15", off: "15:25" };
+const OLD_OFF = "15:15"; // the time before that: one kept from then is the old default, not a choice
 const AUTO_BY = "the automatic schedule";
 const hhmmOk = /** @param {string} [x] */ (x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x || ""));
 const clock12 = (/** @type {string} */ hhmm) => {
@@ -304,7 +307,7 @@ class TradingService {
       shield: this._shield(), // 27 Dec 2026: the Loss Shield's limits and its lock, if any (the live standing: shieldStatus())
       shieldLock: this._shieldLock(),
       shieldDay: this._shieldLimits(), // 30 Dec 2026: the same limits in rupees, as far as today's capital is known
-      auto: this.autoSwitch(), // 9 Dec 2026: the 9:15 AM ON / 3:15 PM OFF schedule
+      auto: this.autoSwitch(), // 9 Dec 2026: the 9:15 AM ON / 3:25 PM OFF schedule
     };
   }
 
@@ -313,7 +316,7 @@ class TradingService {
   /** The schedule as the page shows it: { enabled, on, off, words, today: { trading, on, off } }. */
   autoSwitch() {
     const raw = this._state().autoSwitch || {};
-    const cfg = { enabled: raw.enabled === undefined ? AUTO_SWITCH.enabled : Boolean(raw.enabled), on: hhmmOk(raw.on) ? raw.on : AUTO_SWITCH.on, off: hhmmOk(raw.off) ? raw.off : AUTO_SWITCH.off };
+    const cfg = { enabled: raw.enabled === undefined ? AUTO_SWITCH.enabled : Boolean(raw.enabled), on: hhmmOk(raw.on) ? raw.on : AUTO_SWITCH.on, off: hhmmOk(raw.off) && (raw.off !== OLD_OFF || raw.v === 2) ? raw.off : AUTO_SWITCH.off };
     const today = risk.istDay(this.now());
     const done = this._state().autoDone || {};
     return {
@@ -323,15 +326,15 @@ class TradingService {
     };
   }
 
-  /** Switch the schedule on or off (the owner's choice; the times stay 9:15 AM and 3:15 PM unless given). */
+  /** Switch the schedule on or off (the owner's choice; the times stay 9:15 AM and 3:25 PM unless given). */
   setAutoSwitch(/** @type {{ enabled?: boolean, on?: string, off?: string }} */ { enabled, on, off } = {}, /** @type {string} */ by) {
     const cur = this.autoSwitch();
     if (on !== undefined && !hhmmOk(on)) throw new TradingError("Give the time as HH:MM (24-hour), for example 09:15.");
-    if (off !== undefined && !hhmmOk(off)) throw new TradingError("Give the time as HH:MM (24-hour), for example 15:15.");
+    if (off !== undefined && !hhmmOk(off)) throw new TradingError("Give the time as HH:MM (24-hour), for example 15:25.");
     const next = { enabled: enabled === undefined ? cur.enabled : Boolean(enabled), on: on || cur.on, off: off || cur.off };
     if (next.on >= next.off) throw new TradingError("The ON time must come before the OFF time.");
     this.store.update((d) => {
-      d.trading = { ...this._state(), autoSwitch: next };
+      d.trading = { ...this._state(), autoSwitch: { ...next, v: 2 } };
     });
     this._audit(by, "auto-switch", next, { ok: true });
     this.pushStatus();
@@ -1379,7 +1382,7 @@ class TradingService {
 
   /**
    * 1 Jan 2027: `ownStop`, the stop that the press on an entry approved, still goes when it was the schedule that turned the switch off
-   * (3:15 PM): an entry waiting then could fill until the square-off with no stop at all. Turned off by hand, nothing goes.
+   * (3:25 PM): an entry waiting then could fill until the square-off with no stop at all. Turned off by hand, nothing goes.
    */
   _requireOn(/** @type {boolean} */ ownStop = false) {
     const s = this._state();
@@ -2987,7 +2990,7 @@ class TradingService {
   /** @returns {Promise<Swept>} */
   async _sweep(/** @type {string} */ by) {
     /** @type {Swept} */ const out = { cut: [], failed: [], skipped: "" };
-    // turned off by the schedule (3:15 PM), what this server itself still has at the exchange is looked after until it is over
+    // turned off by the schedule (3:25 PM), what this server itself still has at the exchange is looked after until it is over
     if (!this._state().enabled && !(this._state().changedBy === AUTO_BY && this._looksAfter())) return { ...out, skipped: "the Trading switch is OFF" };
     if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return { ...out, skipped: "another DrishtiAI server holds the trading lease" };
     let book;
@@ -3264,7 +3267,7 @@ module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, OW
 /** What was thrown, whoever threw it. @typedef {Error & { code?: string, status?: number, type?: string, uncertain?: boolean, busy?: boolean, tokenExpired?: boolean, cause?: any }} Caught */
 
 /* What is kept of trading in the site's store */
-/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, autoSwitch?: { enabled?: boolean, on?: string, off?: string }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
+/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, autoSwitch?: { enabled?: boolean, on?: string, off?: string, v?: number }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
 /** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number, typed?: boolean }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop>, exitBacks?: Record<string, ExitBack> }} Following */
 /** One day's best and what was kept of it. @typedef {{ day: string, peak: number, peakAt: number | null, pnl: number, at: number, base?: number | null, pledge?: number, choices?: Choice[] }} DayBest */
 /** @typedef {{ at: string, choice: string, pnl: number, pledge?: number }} Choice */

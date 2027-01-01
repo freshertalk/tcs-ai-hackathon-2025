@@ -81,7 +81,7 @@ function SwitchBar({ trade, status, onExitAll }) {
     }
     setBusy(false);
   };
-  // 9 Dec 2026: the switch's schedule (ON 9:15 AM, OFF 3:15 PM on NSE trading days; OFF on weekends and holidays)
+  // 9 Dec 2026: the switch's schedule (ON 9:15 AM, OFF 3:25 PM on NSE trading days; OFF on weekends and holidays)
   const auto = status && status.auto ? status.auto : null;
   const setAuto = async (enabled) => {
     setErr("");
