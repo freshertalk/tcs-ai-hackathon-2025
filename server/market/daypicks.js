@@ -168,9 +168,8 @@ function cumBySlot(/** @type {AnalyseOut} */ A, /** @type {number} */ from, /** 
  * @param mkt - { r15, fromOpen } — the market's move in %, the same way for live and replay
  * @param usual the usual cumulative volume at this slot (or null: the U-shaped share of the average day)
  * @param price the price to decide at (live: the latest tick; replay: the bar's close)
- * @param cumNow the day's volume so far (live: from the quote; replay: from the bars)
  */
-function readAt(/** @type {AnalyseOut} */ A, /** @type {number} */ i, /** @type {DayStatsOut} */ st, /** @type {{ mkt?: { r15: number, fromOpen: number } | null, usual?: number | null, price?: number | null, cumNow?: null, earlier?: CumBySlotOut[] | null }} */ { mkt = null, usual = null, price = null, cumNow = null, earlier = null } = {}) {
+function readAt(/** @type {AnalyseOut} */ A, /** @type {number} */ i, /** @type {DayStatsOut} */ st, /** @type {{ mkt?: { r15: number, fromOpen: number } | null, usual?: number | null, price?: number | null, earlier?: CumBySlotOut[] | null }} */ { mkt = null, usual = null, price = null, earlier = null } = {}) {
   const b = A.bars[i];
   if (!b || !st) return null;
   const slot = A.slot[i];
@@ -179,7 +178,7 @@ function readAt(/** @type {AnalyseOut} */ A, /** @type {number} */ i, /** @type 
   const back = (/** @type {number} */ k) => (i - k >= s0 ? A.bars[i - k].c : A.bars[s0].o);
   const atr = num(A.atr[i]) && A.atr[i] > 0 ? A.atr[i] : (st.atr || px * 0.02) / 8;
   const atrPct5 = (atr / px) * 100;
-  const cum = num(cumNow) && cumNow > 0 ? cumNow : A.cum[i];
+  const cum = A.cum[i]; // to the end of the same candle as the usual volume it is set against (1 Jan 2027: it was the volume up to now)
   const expected = num(usual) && usual > 0 ? usual : (st.avgVol || 0) * CUM_SHARE[clamp(slot, 0, 74)];
   const rvol = expected > 0 ? cum / expected : null;
   // the last three bars' volume against the same slots' usual
@@ -203,9 +202,11 @@ function readAt(/** @type {AnalyseOut} */ A, /** @type {number} */ i, /** @type 
     price: px,
     at: b.t + BAR,
     slot,
-    mom5Pct: pct(px, back(1)),
-    mom15Pct: pct(px, back(3)),
-    mom60Pct: pct(px, back(12)),
+    // 1 Jan 2027: over whole candles, as in training. Measured to the price now, the live "5 minutes" were five to ten of them, and at
+    // 9:35 twice as many stocks passed as under the rule that was tested
+    mom5Pct: pct(b.c, back(1)),
+    mom15Pct: pct(b.c, back(3)),
+    mom60Pct: pct(b.c, back(12)),
     fromOpenPct: pct(px, A.dayOpen[i]),
     gapPct: pct(A.dayOpen[i], st.prevClose),
     changePct: pct(px, st.prevClose),

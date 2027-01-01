@@ -507,7 +507,7 @@ class DayPicks {
       while (z + 1 < bars.length && A.start[z + 1] === k) z += 1;
       earlier.push(D.cumBySlot(A, k, z));
     }
-    const r = D.readAt(A, i, st, /** @type {Parameters<typeof D.readAt>[3]} */ (/** @type {unknown} */ ({ mkt, usual: D.usualCumOf(earlier, A.slot[i]), price: q.last, cumNow: q.volume, earlier })));
+    const r = D.readAt(A, i, st, /** @type {Parameters<typeof D.readAt>[3]} */ (/** @type {unknown} */ ({ mkt, usual: D.usualCumOf(earlier, A.slot[i]), price: q.last, earlier })));
     return r;
   }
 
@@ -774,7 +774,7 @@ class DayPicks {
         const bars = await this.market.minuteBarsBetween(c.symbol, c.at - 60000, endOfDay);
         if (bars && bars.length) {
           const o = D.outcome(bars, { side: c.side, entry: c.entry, stop: c.stop, target: c.target, at: c.at }, { len: 60000, costPct: COSTS.roundTripPct({ symbol: c.symbol, min: minuteOfDay(c.at) }) }); // at the stock's own cost, as it was planned (1 Jan 2027)
-          const fc = (/** @type {H5 | null} */ h, /** @type {number | null | undefined} */ ret) => (h && h.lean && h.lean !== "none" && num(ret) ? (h.lean === "up") === ret * c.side > 0 : null);
+          const fc = (/** @type {H5 | null} */ h, /** @type {number | null | undefined} */ ret) => (h && h.lean && h.lean !== "none" && num(ret) && ret !== 0 /* no move: neither right nor wrong (1 Jan 2027: it counted as right for "down") */ ? (h.lean === "up") === ret * c.side > 0 : null);
           done.push({ ...c, outcome: { ...o, fc5: c.forecast ? fc(c.forecast.h5, o.ret5) : null, fc15: c.forecast ? fc(c.forecast.h15, o.ret15) : null, checkedAt: iso(this.now()) } });
         } else if (c.date < istDate(now - 6 * DAY)) done.push({ ...c, outcome: { result: "unchecked", netR: null, win: null } });
         job.done += 1;

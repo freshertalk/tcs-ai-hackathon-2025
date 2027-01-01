@@ -702,7 +702,9 @@ class Horizon {
     const sumSe = (/** @type {EmptyEvalOut} */ e) => Array.from(e.se).reduce((a, b) => a + b, 0);
     const evs = new Map(dates.map((d) => [d, H.emptyEval()]));
     const counts = new Map(dates.map((d) => [d, 0]));
-    /** @type {Partial<NonNullable<typeof m.stockStat>>} */ const stockStat = m.stockStat || {};
+    /** @type {Partial<NonNullable<typeof m.stockStat>>} */ const stockStat = structuredClone(m.stockStat || {});
+    // 1 Jan 2027: both on a copy until the run is done: one that failed half-way had already counted these sessions in the model in use
+    const profiles = { ...(m.profiles || {}) };
     // recipe 2 (8 Dec 2026): each horizon's band and stated chance are checked as the live forecast states them, and the
     // decision trees are scored on the new sessions with and without their correction (market/boost.js, the nightly guard)
     const perK = Array.isArray(m.bandK);
@@ -714,7 +716,7 @@ class Horizon {
     job.done = 0;
     for (const s of stocks) {
       const days = this._days(s);
-      const prof = (m.profiles || {})[s] || H.buildProfile(days, null);
+      const prof = profiles[s] || H.buildProfile(days, null);
       if (prof) {
         for (let d = 1; d < days.length; d += 1) {
           const date = days[d][0];
@@ -762,7 +764,7 @@ class Horizon {
         }
         // the stock's usual sizes move on (beta stays: it needs the whole market's history)
         const fresh = H.buildProfile(days, null);
-        if (fresh) m.profiles[s] = { ...fresh, beta: prof.beta };
+        if (fresh) profiles[s] = { ...fresh, beta: prof.beta };
       }
       job.done += 1;
       await tick();
@@ -804,6 +806,7 @@ class Horizon {
       dayRecords.push({ id: date, date, at: iso(this.now()), stocks: stocks.length, rows: /** @type {number} */ (counts.get(date)), bandScale: /** @type {number} */ (r4(bandScale)), horizons: H.summariseEval(ev), ...(perK ? { bandK: bandK.map(r4), asShown: H.summariseEval(evk).map((x) => ({ h: x.h, coverage: x.coverage, bins: x.bins })) } : {}) });
     }
     this.docs.putItems(DAYS, dayRecords);
+    m.profiles = profiles;
     m.stats = stats.toJSON();
     m.W = Wn;
     m.Wall = WallNew;

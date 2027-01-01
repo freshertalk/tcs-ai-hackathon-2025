@@ -47,7 +47,7 @@ const TYPES = ["MARKET", "LIMIT", "SL", "SL-M"];
 const PRODUCTS = ["CNC", "MIS", "NRML"];
 const VARIETIES = ["regular", "amo"];
 const ICEBERG = "iceberg"; // placed only by a caller inside the server (Chat Trade); changed and cancelled like the others
-const OWN_STOP = Symbol("the stop an entry's own press approved"); // set by _sendStop alone: see _requireOn
+const OWN_STOP = Symbol("the stop an entry's own press approved"); // set by _sendStop, and by Chat Trade for the stop its confirmed card names: see _requireOn
 const INTERNAL = Symbol.for("vpt.trading.internal"); // the mark that a request comes from code inside the server, not from a page
 const VALIDITIES = ["DAY", "IOC"];
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&_.-]{0,39}$/;
@@ -135,7 +135,7 @@ class TradingService {
     /** @type {Map<string, ExitSent[]>} */ this._exitsSent = new Map(); // "NSE:SBIN:MIS" → [{ at, orderId, quantity, held }] for the last few seconds (6 Dec 2026)
     // 6 Dec 2026, the closing rule: the closing orders sent from here (exits, protective stops), so that once their position is
     // closed another way they are withdrawn before they can fire (sweep()); and how long to wait for Zerodha to show a change
-    /** @type {Map<string, { key: string, side: string, at: number }>} */ this._closers = new Map(); // order id → { key, side, at }
+    /** @type {Map<string, { key: string, side: string, at: number, typed?: boolean }>} */ this._closers = new Map(); // order id → { key, side, at }
     // 28 Dec 2026 (the order audit): exits whose stop-losses were withdrawn, until the exchange has taken them (order id → …); writes
     // whose answer never came back; orders this server knows; entries sent a moment ago with what they can lose
     /** @type {Map<string, ExitBack>} */ this._exitBacks = new Map();
@@ -249,9 +249,11 @@ class TradingService {
       for (const [id, e] of Object.entries(kept.opened || {})) if (e && e.symbol && e.side && e.amo && this.now() - e.at < 5 * 86400000) this._opened.set(id, e);
       return;
     }
-    for (const [id, c] of Object.entries(kept.closers || {})) if (c && c.key && c.side) this._closers.set(id, { key: c.key, side: c.side, at: Number(c.at) || this.now() });
+    for (const [id, c] of Object.entries(kept.closers || {})) if (c && c.key && c.side) this._closers.set(id, { key: c.key, side: c.side, at: Number(c.at) || this.now(), ...(c.typed ? { typed: true } : {}) });
     for (const [id, e] of Object.entries(kept.opened || {})) if (e && e.symbol && e.side) this._opened.set(id, e);
     for (const [id, a] of Object.entries(kept.autoStops || {})) if (a && a.entry) this._autoStops.set(id, a);
+    // 1 Jan 2027: the stops withdrawn for an exit that was still waiting: cancelled after a restart, the shares had none and nothing was said
+    for (const [id, b] of Object.entries(kept.exitBacks || {})) if (b && b.ctx && b.ctx.key && Array.isArray(b.changed) && b.changed.length) this._exitBacks.set(id, b);
     // 1 Jan 2027: a stop that was on its way when the server stopped. It was counted as sent before it went, so after the restart the
     // shares had no stop and nothing was said. What was not finished is tried again: the closing rule refuses a second one.
     for (const [id, x] of Object.entries(kept.stopping || {})) {
@@ -265,7 +267,7 @@ class TradingService {
 
   _keepFollowing() {
     try {
-      const following = { day: shield.istDay(this.now()), closers: Object.fromEntries(this._closers), opened: Object.fromEntries(this._opened), stopping: Object.fromEntries([...this._resume, ...this._stopping]), autoStops: Object.fromEntries(this._autoStops) };
+      const following = { day: shield.istDay(this.now()), closers: Object.fromEntries(this._closers), opened: Object.fromEntries(this._opened), stopping: Object.fromEntries([...this._resume, ...this._stopping]), autoStops: Object.fromEntries(this._autoStops), exitBacks: Object.fromEntries([...this._exitBacks].map(([id, b]) => [id, { ...b, ctx: { ...b.ctx, away: undefined } }])) };
       this.store.update((d) => {
         d.trading = { ...this._state(), following };
       });
@@ -2103,7 +2105,9 @@ class TradingService {
         // what follows an order that went: also done when its answer was lost and the order book shows it a moment later
         const went = async (/** @type {{ orderId?: string } | null | undefined} */ r) => {
           this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
-          if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
+          // 1 Jan 2027: also one typed on the ticket (a stop, a target): its position closed in Kite, it stayed and could open one the other
+          // way. Not delivery: what is sold from holdings is no position here
+          if ((input.reduceOnly === true || (!opens && order.product !== "CNC")) && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side, ...(input.reduceOnly === true ? {} : { typed: true }) });
           // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
           // (31 Dec 2026: also when the shield could not measure the order, the funds unread say: the stop is the owner's all the same)
           const at = order.price || order.trigger || num(input.refPrice) || last;
@@ -2145,7 +2149,9 @@ class TradingService {
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
     };
-    return this._once(input.clientRef, () => (opens ? this._inTurn(run) : run()), { keepUncertain: input.reduceOnly !== true });
+    // 1 Jan 2027: a closing order typed on the ticket takes its turn with the position's exits: pressed beside "Exit", both went and the
+    // long became a short
+    return this._once(input.clientRef, () => (opens ? this._inTurn(run) : input.reduceOnly === true ? run() : this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, run)), { keepUncertain: input.reduceOnly !== true });
   }
 
   /** A stop named with an entry lies where the trade loses: below a buy, above a sell. One on the other side was left out without a word (1 Jan 2027). */
@@ -2222,11 +2228,13 @@ class TradingService {
     } catch (_) {
       return; // unreadable: as before
     }
-    if (!pic.book || !pic.q) return; // delivery holdings: Zerodha itself refuses to sell more than is held
+    if (!pic.book || (!pic.q && order.product === "CNC")) return; // delivery holdings: Zerodha itself refuses to sell more than is held
     const held = Math.abs(pic.adjusted);
     const working = pic.live.filter((o) => o.side === order.side && !this._isStop(o));
     const waiting = working.reduce((n, o) => n + this._pendingOf(o), 0);
-    if (!waiting || order.quantity + waiting <= held) return;
+    if (order.quantity + waiting <= held) return;
+    // 1 Jan 2027: it was weighed as a closing order, and an exit has filled since: what is left of it would open the other way
+    if (!waiting) throw new TradingError(`Not sent: ${held ? `only ${held}` : "no"} ${order.symbol} ${held === 1 ? "is" : "are"} open now (another exit has just filled), and this ${order.side} ${order.quantity} would open a position the other way.`, "would_open", 409);
     throw new TradingError(`Not sent: ${waiting} of the ${held} ${order.symbol} held are already being closed by order ${working.map((o) => o.id).join(", ")}. Cancel or change that order first; both together could open a position the other way.`, "exit_waiting", 409);
   }
 
@@ -2547,11 +2555,11 @@ class TradingService {
   }
 
   /** Remember a closing order sent from here (for sweep()). */
-  _closer(/** @type {string} */ id, /** @type {{ key: string, side: string }} */ { key, side }) {
+  _closer(/** @type {string} */ id, /** @type {{ key: string, side: string, typed?: boolean }} */ { key, side, typed = false }) {
     if (!id) return;
     const now = this.now();
     for (const [k, v] of this._closers) if (now - v.at > 24 * 3600000) this._closers.delete(k);
-    this._closers.set(String(id), { key, side, at: now });
+    this._closers.set(String(id), { key, side, at: now, ...(typed ? { typed } : {}) });
     this._keepFollowing();
   }
 
@@ -2565,7 +2573,10 @@ class TradingService {
     if (!p) throw new TradingError("There is no open position in that symbol and product any more.", "no_position", 409);
     const held = Math.abs(p.quantity);
     const side = p.quantity > 0 ? "SELL" : "BUY";
-    const shown = await this._notYetShown(key, held);
+    // 1 Jan 2027: where both of Zerodha's books agree and the day's own buys and sells add up to what is held, nothing is behind: the
+    // same size bought again within ten seconds of an exit was "just closed", and could not be closed
+    const own = (Number(p.overnight) || 0) + (Number(p.dayBuyQty) || 0) - (Number(p.daySellQty) || 0);
+    const shown = pic.book && pic.adjusted === pic.q && own === pic.q ? 0 : await this._notYetShown(key, held);
     const unseen = pic.book ? held - Math.abs(pic.exec) : 0; // closed already, the positions not caught up (a stop-loss filled, say)
     const gone = Math.max(shown, unseen);
     if (gone >= held) {
@@ -2755,6 +2766,7 @@ class TradingService {
   _backFor(/** @type {string} */ orderId, /** @type {Back} */ back) {
     for (const [id, b] of this._exitBacks) if (this.now() - b.at > 12 * 3600000) this._exitBacks.delete(id);
     this._exitBacks.set(String(orderId), { ...back, at: this.now() });
+    this._keepFollowing();
   }
 
   async _settleBacks(/** @type {KiteOrder[]} */ book) {
@@ -2762,6 +2774,7 @@ class TradingService {
       const o = book.find((x) => String(x.id) === id);
       if (!o || MAY_FILL.has(o.status)) continue;
       this._exitBacks.delete(id);
+      this._keepFollowing();
       if (o.status !== "REJECTED" && o.status !== "CANCELLED") continue; // it filled: nothing to put back
       await this._settleBack(b, o);
     }
@@ -2926,13 +2939,14 @@ class TradingService {
           }
           const qty = plan.want;
           try {
-            const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side, type: "MARKET", quantity: qty });
+            // the side and the size are the plan's, read a moment ago: a position turned round meanwhile was made larger (1 Jan 2027)
+            const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side: plan.side, type: "MARKET", quantity: qty });
             const known = { at: this.now(), last: this._lastNow(order) };
             const went = (/** @type {{ orderId?: string } | null | undefined} */ r) => {
               this._tellSent(r, order, known);
               if (!r || !r.orderId) return;
-              this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
-              this._closer(r.orderId, { key, side });
+              this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: plan.held }]);
+              this._closer(r.orderId, { key, side: plan.side });
               if (changed.length) this._backFor(r.orderId, { by, ctx, changed });
             };
             let r;
@@ -3026,9 +3040,15 @@ class TradingService {
           const held = closes ? Math.abs(pic.adjusted) : 0;
           let excess = this._waitingOn(pic, side) - held;
           if (excess <= 0) continue;
-          const ours = pic.live
-            .filter((o) => o.side === side && this._closers.has(String(o.id)) && o.status !== "CANCEL PENDING")
-            .sort((a, b) => (this._isStop(b) ? 1 : 0) - (this._isStop(a) ? 1 : 0)); // resting stops first, then working exits
+          // 1 Jan 2027: while shares are held, what the owner typed on the ticket is left alone, as it was, but for two: a size larger than
+          // what is held, and a target beside a stop placed here. Of those two the target goes: the stop went, and nobody was told
+          const typed = (/** @type {KiteOrder} */ o) => Boolean((this._closers.get(String(o.id)) || {}).typed);
+          const mine = pic.live.filter((o) => o.side === side && this._closers.has(String(o.id)) && o.status !== "CANCEL PENDING");
+          const guarded = mine.some((o) => this._isStop(o) && !typed(o));
+          const rank = (/** @type {KiteOrder} */ o) => (held && typed(o) && !this._isStop(o) ? 2 : this._isStop(o) ? 1 : 0);
+          const ours = mine
+            .filter((o) => !held || !typed(o) || this._pendingOf(o) > held || (guarded && !this._isStop(o)))
+            .sort((a, b) => rank(b) - rank(a)); // a typed target beside a stop, then resting stops, then working exits
           for (const o of ours) {
             if (excess <= 0) break;
             const pend = this._pendingOf(o);
@@ -3039,6 +3059,7 @@ class TradingService {
                 await this._send(by, "cancel (closing rule: the position is already closed)", { id: o.id, variety, why }, () => this._client().cancel(variety, o.id));
                 out.cut.push({ id: o.id, symbol, kind: "cancel", why });
                 excess -= pend;
+                if (held && typed(o)) this.notice({ level: "warn", symbol, title: `${symbol}: your ${this._isStop(o) ? "stop" : "target"} was withdrawn`, text: `Order ${o.id} (${o.side} ${pend}) and the other closing orders came to more than the ${held} held; both filling would open a position the other way.${this._isStop(o) ? "" : " The stop-loss stays. To close at a limit instead, use Exit: it takes the stop away with it."}` });
               } else {
                 const quantity = (Number(o.filled) || 0) + pend - excess;
                 await this._send(by, "modify (closing rule: cut to what is held)", { id: o.id, variety, quantity: String(quantity), why }, () => this._client().modify(variety, o.id, { quantity: String(quantity) }));
@@ -3225,7 +3246,7 @@ class TradingService {
   }
 }
 
-module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, istMs };
+module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, OWN_STOP, istMs };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs2 */
@@ -3244,7 +3265,7 @@ module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, is
 
 /* What is kept of trading in the site's store */
 /** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, autoSwitch?: { enabled?: boolean, on?: string, off?: string }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
-/** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop> }} Following */
+/** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number, typed?: boolean }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop>, exitBacks?: Record<string, ExitBack> }} Following */
 /** One day's best and what was kept of it. @typedef {{ day: string, peak: number, peakAt: number | null, pnl: number, at: number, base?: number | null, pledge?: number, choices?: Choice[] }} DayBest */
 /** @typedef {{ at: string, choice: string, pnl: number, pledge?: number }} Choice */
 /** The stop named with an entry. @typedef {{ stop: number, side: string, at: number, orderId: string, seen: boolean, prev: { stop: number, side: string, at: number } | null }} NamedStop */

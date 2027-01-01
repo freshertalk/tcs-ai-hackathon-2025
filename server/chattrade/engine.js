@@ -30,7 +30,7 @@ const { systemPrompt, inline } = require("./prompt");
 const { PaperBook } = require("./paper");
 const { VERSION, CONTROL_TOOLS } = require("./tools");
 const C = require("./controls"); // 11 Dec 2026: the desk's controls asked for in chat (the Trading switch, trailing, alerts, the watchlist, the goal)
-const { INTERNAL } = require("../trading/service");
+const { INTERNAL, OWN_STOP } = require("../trading/service");
 const shots = require("./shots"); // 28 Dec 2026: the sniper's press (entry + stop), its timed withdrawal, half, trail, close
 
 const STATE = "chattrade/settings.json";
@@ -378,10 +378,11 @@ class ChatTrade {
       orders: () => t.orders(),
       funds: () => t.funds(),
       // reduceOnly (6 Dec 2026): a stop after a fill, or a stop-type exit, goes only if it still closes what is held
-      place: (leg, card, ref, by, { reduceOnly = false } = {}) =>
+      place: (leg, card, ref, by, { reduceOnly = false, ownStop = false } = {}) =>
         t.place(
           {
             ...(reduceOnly ? { reduceOnly: true } : {}),
+            ...(ownStop ? { [OWN_STOP]: true } : {}), // the stop of a confirmed card goes also after the schedule's own OFF at 3:15 PM, as the ticket's does (1 Jan 2027)
             [INTERNAL]: true,
             exchange: V.EXCHANGE,
             product: V.PRODUCT,
@@ -1999,7 +2000,7 @@ class ChatTrade {
     /** @type {VRow} */ const stopLeg = { n: leg.n, action: "place", symbol: leg.symbol, side: short ? "BUY" : "SELL", type: "SL-M", quantity: qty, price: null, trigger: leg.stop.trigger, variety: "regular", role: "stop", last: q ? q.last : null };
     st.quantity = qty;
     try {
-      const r = await book.place(stopLeg, card, `${card.id}-s${leg.n}${st === leg.stop ? "" : `-${upto}`}`, card.confirmedBy || "", { reduceOnly: true });
+      const r = await book.place(stopLeg, card, `${card.id}-s${leg.n}${st === leg.stop ? "" : `-${upto}`}`, card.confirmedBy || "", { reduceOnly: true, ownStop: true });
       keep();
       st.orderId = String(r.orderId || "");
       st.status = "PLACED";

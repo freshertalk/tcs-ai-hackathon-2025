@@ -537,10 +537,11 @@ class Scanner extends EventEmitter {
     };
     // 31 Dec 2026: by its own plan (target, stop or the square-off), and only on a price that is fresh
     const at = this.now();
-    S.followCalls(/** @type {Record2} */ (this.rec), (s) => {
-      const st = this.states.get(s);
+    const fresh = (/** @type {unknown} */ s) => {
+      const st = this.states.get(/** @type {string} */ (s));
       return st && st.tick && at - st.tick.at <= FRESH_MS ? st.tick.last : null;
-    }, at);
+    };
+    S.followCalls(/** @type {Record2} */ (this.rec), fresh, at);
     // at each 5-minute close every lean is written down, to be checked fifteen minutes on
     const bar = S.bucket(now);
     if (bar !== this.lastBar) {
@@ -552,8 +553,9 @@ class Scanner extends EventEmitter {
       }
       this.lastBar = bar;
     }
-    S.settleLeans(/** @type {Record2} */ (this.rec), /** @type {(s: unknown) => unknown} */ (priceOf), now);
-    S.settleKnowledge(/** @type {Record2} */ (this.rec), /** @type {(s: unknown) => unknown} */ (priceOf), now);
+    // on a fresh price, as the calls above are (1 Jan 2027: a lean was marked on a price from before a break in the feed)
+    S.settleLeans(/** @type {Record2} */ (this.rec), fresh, now);
+    S.settleKnowledge(/** @type {Record2} */ (this.rec), fresh, now);
     const ready = rows.filter((r) => r.ready).length;
     if (ready >= Math.min(20, this.states.size) && this.state !== "live") this._set("live", "");
     if (changed || !this._view) {

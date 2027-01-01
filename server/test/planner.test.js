@@ -96,6 +96,12 @@ test("a target of the idea's own is kept when it pays and is within the day's re
   const half = must(P.planOf({ side: "long", entry: 1000, stop: 990, atr: 30, min: 700, left: 30 }));
   assert.equal(half.ok, true);
   assert.ok(half.targets[0] < must(P.planOf({ side: "long", entry: 1000, stop: 990, atr: 30, min: 700 })).targets[0]);
+  // 1 Jan 2027: a share of three rupees had both targets on its own entry price, and the plan said "ok"
+  const cheap = must(P.planOf({ side: "long", entry: 3.07, atr: 0.064, stop: 3.037, min: 556, left: 0.85, natural: 3.1277, value: 20000 }));
+  assert.equal(cheap.ok, false);
+  assert.ok(cheap.targets.every((t) => t > 3.07));
+  const two = must(P.planOf({ side: "long", entry: 4.38, atr: 0.0338, min: 878, left: 25 }));
+  assert.ok(two.targets.length < 2 || two.targets[1] > two.targets[0], JSON.stringify(two.targets));
   // nothing to work with: no plan, never NaN
   for (const x of [{}, { side: "long" }, { side: "long", entry: 100 }, { side: "both", entry: 100, atr: 2 }, { side: "long", entry: NaN, atr: 2 }, { side: "short", entry: 100, atr: 0 }]) assert.equal(P.planOf(/** @type {any} */ (x)), null, JSON.stringify(x));
 });

@@ -190,7 +190,7 @@
  * @property {() => Promise<Held[]>} positions
  * @property {() => Promise<Waiting[]>} orders
  * @property {() => Promise<{ equity?: { net: number | null, available?: object, used?: Record<string, number | undefined> } | null, simulated?: boolean }>} funds
- * @property {(leg: Leg, card: Card, ref: string, by: string, how?: { reduceOnly?: boolean }) => Promise<Answer>} place
+ * @property {(leg: Leg, card: Card, ref: string, by: string, how?: { reduceOnly?: boolean, ownStop?: boolean }) => Promise<Answer>} place
  * @property {(leg: Pick<Leg, "symbol" | "quantity" | "type" | "price"> & Partial<Leg>, card: Card, ref: string, by: string) => Promise<Answer>} exit
  * @property {(leg: Change, card: Card, ref: string, by: string) => Promise<Answer>} modify
  * @property {(leg: { orderId: string, variety?: string, symbol?: string }, card: Card, ref: string, by: string) => Promise<Answer>} cancel

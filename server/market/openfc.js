@@ -386,9 +386,10 @@ function walkForward(/** @type {DayBar[]} */ daily, /** @type {DayBar[]} */ nift
  */
 function learnFrom(/** @type {SettleOut[]} */ records, /** @type {{ now?: number }} */ { now = Date.now() } = {}) {
   const L = emptyLearning();
+  // 1 Jan 2027: a split or a bonus morning (an "open" 50% down) is left out, as in the history: one taught its stock a fall of 0.6% a day
   // a dividend's drop is arithmetic, not a habit to learn: it is put back on both sides
   const put = (/** @type {Shape3} */ r) => (r.dividend && num(r.dividend.pct) ? { ...r, gapPct: r.gapPct - r.dividend.pct, actual: { ...r.actual, gapPct: r.actual.gapPct - r.dividend.pct } } : r);
-  const scored = records.filter((r) => r && r.actual && num(r.actual.gapPct) && num(r.gapPct)).map(put).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const scored = records.filter((r) => r && r.actual && num(r.actual.gapPct) && num(r.gapPct)).map(put).filter((r) => Math.abs(r.actual.gapPct) <= GAP_CAP).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const stocks = scored.filter((r) => !r.isIndex);
   const idx = scored.filter((r) => r.isIndex);
   L.updatedAt = new Date(now).toISOString();

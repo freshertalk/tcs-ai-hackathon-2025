@@ -83,11 +83,14 @@ function planOf(/** @type {PlanOfArgs} */ { side, entry, stop = null, atr, min =
   // the idea's own target, when it lies between the least reward and the second target
   const nat = num(natural) ? (natural - entry) * s : null;
   const first = num(nat) && enough(nat, risk, cost) && nat <= far[1] ? nat : far[0];
-  const targets = [first, Math.max(far[1], first * 1.25)].map((d) => onBand(entry + s * d)).filter((x) => x > 0);
+  const t1 = onBand(entry + s * first);
+  // 1 Jan 2027: on a share of a few rupees the two fell on one price step, and a trade of minutes could be offered a target at its own entry
+  const t2 = onBand(entry + s * Math.max(far[1], first * 1.25, Math.abs(t1 - entry) + bandTick(t1)));
+  const targets = [t1, t2].filter((x) => x > 0 && (x - entry) * s > 0);
   const rr = targets.length ? Math.abs(targets[0] - entry) / risk : 0;
   const rrNet = (rr * risk - cost) / (risk + cost);
   // a trade held for minutes ends by its clock, not at its target: the reward rule is for one held to the close
-  const ok = num(left) ? targets.length > 0 : enough(rr * risk, risk, cost);
+  const ok = num(left) ? targets.length > 1 : enough(rr * risk, risk, cost);
   // what is to blame: the stock, when the nearest sound stop did not pay at 9:30 either; the hour, when it no longer does; else this stop
   const pays = (/** @type {number | null} */ goes) => enough(/** @type {number} */ (goes) * TARGETS[0] * entry, least, cost);
   // 1 Jan 2027: before 11:00 it is still the stock. One that paid at 9:30 and no longer at 9:40 was told "too little of the day is left"

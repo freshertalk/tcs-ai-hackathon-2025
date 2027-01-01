@@ -397,8 +397,10 @@ class Evidence {
     const asStood = this._curvesOf(m);
     const fade = FADE ** dates.length;
     const gap = E.DECAY_DAY ** Math.max(1, H.daysBetween(m.lastDate, newest));
-    const st = E.KEYS.map((h) => ({ sums: E.Sums.from(m.hz[h].stats).scale(gap), cal: E.calScale(m.hz[h].cal || E.emptyCal(), fade), cal0: E.calScale(m.hz[h].cal0 || E.emptyCal(), fade), ev: E.evScale(m.hz[h].ev || E.emptyEv(), fade), day: new Map(dates.map((d) => [d, E.emptyEv()])) }));
-    const ledger = E.ledgerScale(m.ledger || E.emptyLedger(), gap);
+    // 1 Jan 2027: on a copy. Worked on in place, a run that failed half-way left the model in use already faded, and the next faded it again
+    const old = structuredClone({ hz: m.hz, ledger: m.ledger });
+    const st = E.KEYS.map((h) => ({ sums: E.Sums.from(m.hz[h].stats).scale(gap), cal: E.calScale(old.hz[h].cal || E.emptyCal(), fade), cal0: E.calScale(old.hz[h].cal0 || E.emptyCal(), fade), ev: E.evScale(old.hz[h].ev || E.emptyEv(), fade), day: new Map(dates.map((d) => [d, E.emptyEv()])) }));
+    const ledger = E.ledgerScale(old.ledger || E.emptyLedger(), gap);
     const dayLed = new Map(dates.map((d) => [d, E.emptyDay()]));
     const counts = new Map(dates.map((d) => [d, 0]));
     job.phase = "calling, checking and learning the new sessions";

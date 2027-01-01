@@ -136,7 +136,12 @@ function intraday(/** @type {Bar[]} */ raw, /** @type {Bench | null} */ bench, /
 
 /** The next session's ranges made wider about their middle while they hold less than they promise (market/promises.js, 30 Dec 2026). */
 function widen(/** @type {ForecastNowRow} */ f, /** @type {number} */ by) {
-  if (!f || f.h !== 1 || !(by > 1)) return f;
+  return f && f.h === 1 ? spread(f, by) : f;
+}
+
+/** A forecast's ranges `by` times as wide about their middle. */
+function spread(/** @type {ForecastNowRow} */ f, /** @type {number} */ by) {
+  if (!f || !(by > 1)) return f;
   const out = { ...f };
   const at = /** @type {Record<string, number>} */ (/** @type {unknown} */ (f));
   const to = /** @type {Record<string, number | null>} */ (/** @type {unknown} */ (out));
@@ -144,8 +149,18 @@ function widen(/** @type {ForecastNowRow} */ f, /** @type {number} */ by) {
   return out;
 }
 
+const INTRADAY = 0.75; // of a day's variance, close to close: the rest comes overnight
+
+/** How much of a day's variance is still to come in the session the last bar belongs to: 0 once it has closed. */
+function leftOfDay(/** @type {Bar[]} */ bars, /** @type {number} */ now) {
+  const last = bars[bars.length - 1].t;
+  const min = Math.floor(((now + 19800000) % 86400000) / 60000);
+  if (istDate(last) !== istDate(now) || min >= 930) return 0;
+  return INTRADAY * WALL.paceAt(min) ** 2;
+}
+
 /** Next session, week, month: dailyfc's ranges, with entry, stop and targets read off them. @param tf trend-v1's forecasts now, or null */
-function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /** @type {ForecastNowOut | null} */ tf = null, /** @type {number} */ wider = 1) {
+function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /** @type {ForecastNowOut | null} */ tf = null, /** @type {number} */ wider = 1, /** @type {number} */ left = 0) {
   const model = bench && bench.daily && bench.daily.model;
   if (!model) return [];
   const days = DF.dailyOf(bars);
@@ -157,10 +172,13 @@ function daily(/** @type {Bar[]} */ bars, /** @type {Bench | null} */ bench, /**
   // trend-v1 (4 Dec 2026) takes a horizon only where the bench says it leads there (it beat the usual drift, daily-v1 and
   // daily-v2 on the same unseen forecasts of the long daily history); otherwise the choice below is exactly as before
   const tLeads = (/** @type {string} */ id) => Boolean(((bench.trend && bench.trend.rows) || []).find((r) => r.id === `trend:${id}` && r.leads));
+  // 1 Jan 2027: these ranges run from one close to a later one. In the session's hours the day's last price stands for its close, and
+  // what is left of the day comes on top: opened at 9:30, the "68%" range of the next session held 54 times in 100
+  const more = (/** @type {number} */ h) => (left > 0 ? Math.sqrt((h + left) / h) : 1);
   return fc1.map((f1) => {
     const v3 = tf && tLeads(f1.id) ? (/** @type {ForecastNowRow[]} */ (/** @type {unknown} */ (tf.horizons || []))).find((x) => x.id === f1.id) || null : null;
     const v2 = !v3 && leads(f1.id) ? fc2.find((x) => x.id === f1.id) : null;
-    const f = widen(v3 || v2 || f1, wider);
+    const f = spread(widen(v3 || v2 || f1, wider), more(f1.h));
     const dir = side(f.pUp);
     const said = v3 ? benchSays(bench, `trend:${f.id}`, { daily: true, set: "trend" }) : v2 ? benchSays(bench, `daily2:${f.id}`, { daily: true, set: "daily2" }) : benchSays(bench, `daily:${f.id}`, { daily: true });
     const lead = v3 || v2;
@@ -240,7 +258,7 @@ function compose(/** @type {{ symbol: string, bars: Bar[], days?: Shape2[] | nul
   } catch (_) {
     tf = null;
   }
-  const horizons = /** @type {(IntradayOut | DailyRow)[]} */ ([intraday(ok, bench, now), ...daily(ok, bench, tf, wider)].filter(Boolean));
+  const horizons = /** @type {(IntradayOut | DailyRow)[]} */ ([intraday(ok, bench, now), ...daily(ok, bench, tf, wider, leftOfDay(ok, now))].filter(Boolean));
   let trend = null;
   try {
     trend = trendBlock(tf, bench, Boolean(days && days.length));

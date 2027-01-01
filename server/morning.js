@@ -245,7 +245,8 @@ class Morning {
   /** The correction for the readings with no stored history, from the scored calls. */
   _softFit(/** @type {Model} */ model) {
     const recs = [...this._recs().values()].filter((r) => r.y && r.y.cD !== undefined && r.soft && r.pred && r.engine === "model");
-    const s = M.softFrom(recs.map((r) => ({ date: r.date, soft: r.soft, pred: r.pred, y: r.y })));
+    // 1 Jan 2027: fitted on the call BEFORE the correction. On the corrected one it learned only what was left over, and faded away
+    const s = M.softFrom(recs.map((r) => ({ date: r.date, soft: r.soft, pred: r.corr ? { ...r.pred, c45: r3(r.pred.c45 - r.corr.c45), cD: r3(r.pred.cD - r.corr.cD) } : r.pred, y: r.y })));
     return { ...s, at: new Date(this.now()).toISOString(), from: model ? model.trainedAt : null };
   }
 
@@ -491,12 +492,14 @@ class Morning {
     /** @type {DriversOfRow[]} */ let drivers = [];
     /** @type {ReturnType<typeof M.ruleLean> | null} */ let lean = null;
     /** @type {OwnHabits | null} */ let habits = null;
+    /** @type {{ c45: number, cD: number } | null} */ let corr = null; // what the learned correction added
     if (model) {
       const p = M.predict(model, k, x, soft);
       y = /** @type {Y45} */ (/** @type {unknown} */ (p.y));
       band45 = p.band45;
       chances = { up45: p.up45, up15: p.up15, upDay: p.upDay };
       drivers = M.driversOf(model, k, x);
+      if (p.corr.c45 || p.corr.cD) corr = { c45: r3(p.corr.c45), cD: r3(p.corr.cD) };
       engine = "model";
     } else {
       habits = /** @type {OwnHabits | null} */ (await this._ownHabits(symbol, a, target));
@@ -589,7 +592,7 @@ class Morning {
       habits: habits ? { n: habits.n } : null,
       plan: planOf(/** @type {PlanOfArgs} */ ({ side, L, open: tick2(open), first30, dayLv, at945, stage, k })),
     };
-    return /** @type {MakeResult} */ (/** @type {unknown} */ ({ call, L, open, atr: a, prevClose, x }));
+    return /** @type {MakeResult} */ (/** @type {unknown} */ ({ call, L, open, atr: a, prevClose, x, corr }));
   }
 
   /** Keep the call in the record (only this morning's, only the stages that are scored). */
@@ -618,6 +621,7 @@ class Morning {
       prevClose: made.prevClose,
       openKnown: c.open.known,
       pred: c.pred,
+      ...(made.corr ? { corr: made.corr } : {}),
       p45: c.chances && c.chances.up45 ? c.chances.up45.p : null,
       side: c.side,
       ...(c.would ? { would: c.would } : {}),
@@ -1083,7 +1087,7 @@ module.exports = { Morning, fitFrom, COLLECTION, MODEL, SECTION, slotOfClock };
 /** @typedef {{ stocks: number, running: boolean, to: string, fullTo: string, sessions: number }} Status */
 /** @typedef {{ record: (s: string) => RecordT | null, bars: (s: string) => Bar[], status?: () => Status }} Store */
 /** @typedef {{ market: MarketService, docs: FileDocs, history?: (() => HistoryStore) | null, universe?: () => string[], openForecast?: OpenForecast | null, setup?: TradeSetup | null, guard?: InstanceType<typeof import("./train-guard").TrainGuard> | null, playbook?: Playbook | null, isTradingDay?: (d: string) => boolean, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ id: string, date: string, symbol: string, stage: string, k: number, engine: string, madeAt: string, madeMin: number, L: number, open: number, atr: number, prevClose: number, openKnown: boolean, pred: MakeCallPred, p45: number | null, side: string, band45: number[] | null, levels: Levels3, soFar: MakeCallLevelsSoFar | null, soft: SoftOut, y45?: { c15: number, c45: number, u45: number, d45: number }, right45?: boolean | null, inBand45?: boolean | null, scored45At?: string, y?: Y45, scoredAt?: string, would?: string, void?: string }} Rec */
+/** @typedef {{ id: string, date: string, symbol: string, stage: string, k: number, engine: string, madeAt: string, madeMin: number, L: number, open: number, atr: number, prevClose: number, openKnown: boolean, pred: MakeCallPred, corr?: { c45: number, cD: number }, p45: number | null, side: string, band45: number[] | null, levels: Levels3, soFar: MakeCallLevelsSoFar | null, soft: SoftOut, y45?: { c15: number, c45: number, u45: number, d45: number }, right45?: boolean | null, inBand45?: boolean | null, scored45At?: string, y?: Y45, scoredAt?: string, would?: string, void?: string }} Rec */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Morning["_make"]>>>["call"]>["pred"]>} MakeCallPred */
 /** @typedef {{ at945: number, high30: number, low30: number, dayHigh: number, dayLow: number }} Levels3 */
 /** @typedef {NonNullable<NonNullable<NonNullable<NonNullable<Awaited<ReturnType<Morning["_make"]>>>["call"]>["levels"]>["soFar"]>} MakeCallLevelsSoFar */
@@ -1101,7 +1105,7 @@ module.exports = { Morning, fitFrom, COLLECTION, MODEL, SECTION, slotOfClock };
 /** @typedef {NonNullable<Awaited<ReturnType<Morning["_make"]>>>} MakeOut */
 /** @typedef {{ group: string, label: string, calls: number, sessions: number, called: number, right: number, rate: number | null, inBand: number | null, highMissAtr: number | null, lowMissAtr: number | null }} Shape2 */
 /** @typedef {{ side: string, open: number, first30: { high: number, low: number }, dayLv: { high: number, low: number, close: number }, at945: { price: number, band: number[] | null }, stage: string, k: number }} PlanOfArgs */
-/** @typedef {{ call?: Call, L: number, open: number, atr: number, prevClose: number, x: Float64Array, reason?: string }} MakeResult */
+/** @typedef {{ call?: Call, L: number, open: number, atr: number, prevClose: number, x: Float64Array, corr?: { c45: number, cD: number } | null, reason?: string }} MakeResult */
 /** @typedef {{ engine: string, stage: string, k: number, madeAt: string, at: string, from: { price: number, what: string }, prevClose: number, atr: number, open: Open, market: { gapPct: number | null, source: string, movePct: number | null }, side: string, strength: string, held: HeldOfOut | null, would: string | null, chances: Chances | null, levels: Levels4, pred: Y45, soft: SoftOut, drivers: DriversOfRow[], lean: Lean2 | null, habits: (string | Habit)[] | null, plan: string }} Call */
 /** @typedef {{ price: number, band: number[] | null, source: string, gapPct: number, indicative: number | null, known: boolean }} Open */
 /** @typedef {NonNullable<ReturnType<Morning["_heldOf"]>>} HeldOfOut */

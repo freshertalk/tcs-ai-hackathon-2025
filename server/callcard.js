@@ -23,6 +23,15 @@ const DAY = 86400000;
 const { istDate, num, r2, r3 } = require("./figures");
 const msOf = (/** @type {unknown} */ t) => (num(t) ? t : typeof t === "string" || t instanceof Date ? Date.parse(/** @type {string} */ (t)) : NaN);
 
+/** The scale from a kept call's share to today's: not 1 after a split or a bonus. By the close kept with it; before 1 Jan 2027 none was, and only a plain split shows. */
+function scaleOf(/** @type {ListRow} */ r, /** @type {DayRow[]} */ closes, /** @type {number} */ k) {
+  const ref = r.ref;
+  const then = ref ? closes.find((d) => d.date === ref.date) : null;
+  if (ref && then && ref.c > 0) return Math.abs(then.c / ref.c - 1) > 0.03 ? then.c / ref.c : 1;
+  const x = closes[k].date === r.date ? closes[k].c / r.from : 1;
+  return x < 0.7 || x > 1.43 ? x : 1;
+}
+
 class CallCards {
   /**
    * @param market  the MarketService (candles(symbol, "5minute", { days })) or null
@@ -145,6 +154,9 @@ class CallCards {
     if (!card || !card.available || !bars.length || !this.docs || typeof this.docs.putItems !== "function") return 0;
     const date = istDate(bars[bars.length - 1].t);
     const have = this._idSet();
+    // the last finished close before this session: a split or a bonus later shows in it, and the kept prices follow (1 Jan 2027)
+    const before = bars.reduce((/** @type {Bar | null} */ a, b) => (istDate(b.t) < date ? b : a), null);
+    const ref = before ? { date: istDate(before.t), c: before.c } : undefined;
     /** @type {ListRow[]} */ const out = [];
     for (const f of card.horizons) {
       if (!f.h) continue;
@@ -157,6 +169,7 @@ class CallCards {
         h: f.h,
         horizon: f.id,
         at: card.at,
+        ref,
         from: f.from,
         direction: f.direction,
         pUp: f.pUp,
@@ -177,7 +190,7 @@ class CallCards {
     for (const f of (card.trend && card.trend.available && card.trend.ahead) || []) {
       const id = `${card.symbol}|${date}|T${f.h}`;
       if (have.has(id) || !num(f.from)) continue;
-      out.push({ id, trend: true, symbol: card.symbol, date, h: f.h, horizon: `trend:${f.id}`, at: card.at, from: f.from, direction: f.direction, pUp: f.pUp, predPct: num(f.mid) ? r3((f.mid / f.from - 1) * 100) : null, low68: f.range68 && f.range68.low, high68: f.range68 && f.range68.high, low90: f.range90 && f.range90.low, high90: f.range90 && f.range90.high, stop: null, targets: [], tradeable: false, layer: /** @type {NonNullable<Card["trend"]>} */ (card.trend).layer, proven: Boolean(f.proven) });
+      out.push({ id, trend: true, symbol: card.symbol, date, h: f.h, horizon: `trend:${f.id}`, at: card.at, ref, from: f.from, direction: f.direction, pUp: f.pUp, predPct: num(f.mid) ? r3((f.mid / f.from - 1) * 100) : null, low68: f.range68 && f.range68.low, high68: f.range68 && f.range68.high, low90: f.range90 && f.range90.low, high90: f.range90 && f.range90.high, stop: null, targets: [], tradeable: false, layer: /** @type {NonNullable<Card["trend"]>} */ (card.trend).layer, proven: Boolean(f.proven) });
     }
     if (out.length) {
       this.docs.putItems(COLLECTION, out);
@@ -235,14 +248,19 @@ class CallCards {
         const path = closes.slice(k + 1, k + r.h + 1);
         const end = path[path.length - 1];
         const up = r.direction === "up";
-        const t1 = (r.targets || [])[0];
+        // 1 Jan 2027: the closes are read on today's share; a call kept before a split or a bonus is set on the same scale
+        const x = scaleOf(r, closes, k);
+        const from = r.from * x;
+        const stop = num(r.stop) ? r.stop * x : null;
+        const first = (r.targets || [])[0];
+        const t1 = num(first) ? first * x : null;
         const actual = {
           date: end.date,
           close: end.c,
-          movePct: r3((end.c / r.from - 1) * 100),
-          in68: num(r.low68) ? end.c >= r.low68 && end.c <= Number(r.high68) : null,
-          in90: num(r.low90) ? end.c >= r.low90 && end.c <= Number(r.high90) : null,
-          hitStop: r.direction && num(r.stop) ? path.some((d) => (up ? d.l <= /** @type {number} */ (r.stop) : d.h >= /** @type {number} */ (r.stop))) : null,
+          movePct: r3((end.c / from - 1) * 100),
+          in68: num(r.low68) ? end.c >= r.low68 * x && end.c <= Number(r.high68) * x : null,
+          in90: num(r.low90) ? end.c >= r.low90 * x && end.c <= Number(r.high90) * x : null,
+          hitStop: r.direction && num(stop) ? path.some((d) => (up ? d.l <= stop : d.h >= stop)) : null,
           hitT1: r.direction && num(t1) ? path.some((d) => (up ? d.h >= t1 : d.l <= t1)) : null,
         };
         done.push({ ...r, actual });
@@ -311,7 +329,7 @@ module.exports = { CallCards, COLLECTION };
 /** @typedef {import("./types/market").Bar} Bar */
 /** @typedef {{ docs: FileDocs, market?: MarketService | null, history?: () => HistoryStore | null, bench?: () => Parameters<typeof CC.compose>[0]["bench"], now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ date: string, o: number, h: number, l: number, c: number, v?: number, t?: number, last?: number }} DayRow */
-/** @typedef {{ id: string, symbol: string, date: string, h: number, horizon: string, at: string, from: number, direction: string | null, pUp: number, predPct: number | null, low68: number | null | undefined, high68: number | null | undefined, low90: number | null | undefined, high90: number | null | undefined, stop: number | null | undefined, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual?: Actual, trend?: boolean }} ListRow */
+/** @typedef {{ id: string, symbol: string, date: string, h: number, horizon: string, at: string, ref?: { date: string, c: number }, from: number, direction: string | null, pUp: number, predPct: number | null, low68: number | null | undefined, high68: number | null | undefined, low90: number | null | undefined, high90: number | null | undefined, stop: number | null | undefined, targets: number[], tradeable: boolean, layer: string, proven: boolean, actual?: Actual, trend?: boolean }} ListRow */
 /** @typedef {{ date: string, close: number, movePct: number, in68: boolean | null, in90: boolean | null, hitStop: boolean | null, hitT1: boolean | null }} Actual */
 /** @typedef {{ candles?: { t: unknown, o: number, h: number, l: number, c: number, v: number }[] } | null} Candles */
 /** @typedef {{ low: number | null, high: number | null }} Range */
