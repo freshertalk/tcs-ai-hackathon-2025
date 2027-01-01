@@ -138,16 +138,18 @@ function buildOptionChain(/** @type {BuildOptionChainArgs} */ { spot, future = n
     }
   }
 
-  const top = (/** @type {"ce" | "pe"} */ pick, /** @type {number} */ n = 3) =>
+  const top = (/** @type {"ce" | "pe"} */ pick, /** @type {number} */ n = 3, /** @type {(strike: number) => boolean} */ on = () => true) =>
     table
-      .filter((r) => r[pick] && /** @type {number} */ (/** @type {Ce} */ (r[pick]).oi) > 0)
+      .filter((r) => on(r.strike) && r[pick] && /** @type {number} */ (/** @type {Ce} */ (r[pick]).oi) > 0)
       .sort((a, b) => /** @type {number} */ (/** @type {Ce} */ (b[pick]).oi) - /** @type {number} */ (/** @type {Ce} */ (a[pick]).oi))
       .slice(0, n)
       .map((r) => ({ strike: r.strike, oi: /** @type {number} */ (/** @type {Ce} */ (r[pick]).oi), oiChange: /** @type {Ce} */ (r[pick]).oiChange }));
   const callWalls = top("ce");
   const putWalls = top("pe");
-  const resistance = callWalls.find((w) => w.strike >= spot) || callWalls[0] || null;
-  const support = putWalls.find((w) => w.strike <= spot) || putWalls[0] || null;
+  // the largest on its own side of the price: after a sharp move the three largest may all lie behind it, and a "resistance" below the
+  // price was then shown and voted with (1 Jan 2027)
+  const resistance = top("ce", 1, (k) => k >= spot)[0] || null;
+  const support = top("pe", 1, (k) => k <= spot)[0] || null;
 
   const atmRow = table.find((r) => r.atm);
   const straddle = atmRow && atmRow.ce && atmRow.pe && atmRow.ce.last && atmRow.pe.last ? r2(atmRow.ce.last + atmRow.pe.last) : null;

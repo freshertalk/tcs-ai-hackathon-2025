@@ -118,3 +118,16 @@ test("in the intraday plan, options are one more factor: reasons, a strength nud
   if (must(base.decision).kind === "long") assert.ok(must(must(withOpt.decision).strength) >= must(must(base.decision).strength), "a bullish chain does not weaken a long plan");
   assert.ok(must(withOpt.ladder).some((l) => /wall|Max pain/.test(l.label)));
 });
+
+test("after a sharp move the walls are still on their own side of the price: the largest there, or none", () => {
+  // the three largest call strikes were written below the price it has run to, the three largest put strikes above the one it fell to
+  const calls = (/** @type {number} */ k) => ([980, 990, 1000].includes(k) ? 90000 : k === 1060 ? 40000 : 5000);
+  const up = buildOptionChain({ spot: 1030, expiry: EXP, now: NOW, rows: chain({ ceOi: calls, peOi: () => 5000, spot: 1030 }), lot: 750 });
+  assert.equal(up.resistance.strike, 1060);
+  assert.ok(up.support.strike <= 1030);
+  const puts = (/** @type {number} */ k) => ([1000, 1010, 1020].includes(k) ? 90000 : k === 940 ? 40000 : 5000);
+  const down = buildOptionChain({ spot: 970, expiry: EXP, now: NOW, rows: chain({ ceOi: () => 5000, peOi: puts, spot: 970 }), lot: 750 });
+  assert.equal(down.support.strike, 940);
+  const beyond = buildOptionChain({ spot: 1105, expiry: EXP, now: NOW, rows: chain({ ceOi: calls, peOi: () => 5000, spot: 1105 }), lot: 750 });
+  assert.equal(beyond.resistance, null, "no strike above the price: none, never one below it");
+});

@@ -128,7 +128,7 @@ const metrics = new Metrics();
 module.exports = { Metrics, metrics, nameOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ cache?: string, kind?: string, result?: string, reason?: string, bucket?: string, lane?: string, step?: string, how?: string, what?: string }} Labels */
+/** @typedef {{ feature?: string, cache?: string, kind?: string, result?: string, reason?: string, bucket?: string, lane?: string, step?: string, how?: string, what?: string }} Labels */
 /** @typedef {NonNullable<ReturnType<Metrics["snapshot"]>>} SnapshotOut */
 /** @typedef {{ values: number[], i: number, count: number, sum: number }} Hist */
 /** @typedef {NonNullable<ReturnType<typeof summary>>} SummaryOut */

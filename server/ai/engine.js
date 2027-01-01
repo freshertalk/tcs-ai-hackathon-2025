@@ -26,6 +26,7 @@ const { withOutsideRule, WEB_RULE } = require("./contract");
 const { withHours } = require("./hours");
 const { AiError } = require("./client");
 const { countedCost } = require("./prices");
+const { metrics } = require("../metrics");
 
 const NAME = "ai/engine.json";
 /** @type {Record<string, number>} */ const LANES = { anthropic: 6, nvidia: 3 }; // calls in flight per key; the free NVIDIA models have a low rate limit; every other key: DEFAULT_LANE
@@ -274,6 +275,7 @@ class Engine {
   /* ------------------------------------------------------------------------------ board */
   /** @param {Entry} entry @param {boolean} ok @param {Usage} [usage] @param {AiError2 | Error} [err] */
   _done(entry, ok, usage, err) {
+    metrics.inc("ai.answers", 1, { feature: entry.feature, how: ok ? "ok" : String((err && /** @type {{ code?: string }} */ (err).code) || "failed") });
     const now = this.ai.now ? this.ai.now() : Date.now();
     const date = istDate(now);
     if (this.day.date !== date) this.day = { date, by: {} };
