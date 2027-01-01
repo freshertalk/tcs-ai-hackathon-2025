@@ -725,6 +725,19 @@ test("security headers on the private area, and request text cannot forge a log 
   assert.equal(logSafe("a".repeat(500)).length, 200);
 });
 
+// 1 Jan 2027: "[slow] GET /api/admin/tradeai/job/… took 8.0 s" stood in the live report: the page was waiting for the answer's next step
+test("a slow answer is logged; a stream, and a page waiting for TradeAI's next step, are not slow", () => {
+  const { isSlow } = require("../app");
+  const at = (/** @type {string} */ path, query = {}) => ({ path, query });
+  assert.equal(isSlow(2999, at("/admin/market/board")), false);
+  assert.equal(isSlow(3000, at("/admin/market/board")), true);
+  assert.equal(isSlow(9e6, at("/admin/live"), "text/event-stream; charset=utf-8"), false);
+  assert.equal(isSlow(8100, at("/admin/tradeai/job/ab12", { wait: "1" })), false);
+  assert.equal(isSlow(11000, at("/admin/tradeai/job/ab12", { wait: "1" })), true, "longer than it is ever held");
+  assert.equal(isSlow(4000, at("/admin/tradeai/job/ab12")), true);
+  assert.equal(isSlow(4000, at("/admin/market/board", { wait: "1" })), true);
+});
+
 test("the pre-trade check adds nudges — the breakeven after charges — and still places nothing", async (t) => {
   const s = await boot();
   t.after(s.close);

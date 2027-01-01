@@ -282,6 +282,10 @@ function budget(/** @type {number} */ max, /** @type {number} */ windowMs) {
 }
 
 /** Text from a request, made safe for a log line: no CR/LF (log forging), no control characters. */
+// 30 Dec 2026: an event stream stays open for as long as the page does: "GET /api/admin/live took 3434.2 s" is no slow answer.
+// 1 Jan 2027: nor is a page waiting for the next step of a TradeAI answer, which is held up to eight seconds on purpose
+const isSlow = (/** @type {number} */ ms, /** @type {{ path: string, query: Record<string, unknown> }} */ req, type = "") =>
+  ms >= (req.query.wait && /\/tradeai\/job\//.test(req.path) ? 11000 : 3000) && !/\/stream$/.test(req.path) && !/^text\/event-stream/.test(type);
 const logSafe = /** @param {string} [x] */ (x) => String(x == null ? "" : x).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200);
 
 const normaliseEmail = (/** @type {string} */ e) => String(e || "").trim().toLowerCase();
@@ -777,8 +781,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     const t0 = Date.now();
     res.on("finish", () => {
       const ms = Date.now() - t0;
-      // 30 Dec 2026: an event stream stays open for as long as the page does: "GET /api/admin/live took 3434.2 s" is no slow answer
-      if (ms >= 3000 && !/\/stream$/.test(req.path) && !/^text\/event-stream/.test(String(res.getHeader("Content-Type") || ""))) console.warn(`[slow] ${logSafe(req.method)} ${logSafe(req.baseUrl + req.path)} took ${(ms / 1000).toFixed(1)} s (${res.statusCode})`);
+      if (isSlow(ms, req, String(res.getHeader("Content-Type") || ""))) console.warn(`[slow] ${logSafe(req.method)} ${logSafe(req.baseUrl + req.path)} took ${(ms / 1000).toFixed(1)} s (${res.statusCode})`);
     });
     next();
   });
@@ -4668,7 +4671,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
 module.exports = {
   budget,
-  logSafe, createApp, isLocalHost };
+  logSafe, isSlow, createApp, isLocalHost };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {Req & { user: NonNullable<Req["user"]> & { owner?: boolean, id?: string }, trading: InstanceType<typeof import("./trading/service").TradingService> }} Signed a request past requireAdmin (and requireTrader) */
