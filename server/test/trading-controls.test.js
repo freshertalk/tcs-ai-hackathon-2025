@@ -113,12 +113,12 @@ test("every control has its own description behind the “i” on the page: what
     const words = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../src/admin/controls/about.js"), "utf8");
     const about = /** @type {Record<string, Record<string, unknown>>} */ (new Function(`${words.replace("export const ABOUT =", "return")}`)());
     const ids = items((await s.request("GET", URL, { cookie: s.admin })).json).map((x) => x.id);
-    for (const id of [...ids, "trail-mode", "kill"]) {
+    for (const id of [...ids, "trail-mode", "kill", "desk-ai"]) {
       const a = about[id];
       assert.ok(a, `no description for ${id}`);
       for (const k of ["what", "why", "use", ...(a.lines ? [] : ["on", "off"])]) assert.ok(String(a[k] || "").length > 10, `${id}: ${k}`);
     }
-    assert.deepEqual(Object.keys(about).filter((id) => !ids.includes(id)).sort(), ["kill", "trail-mode"], "none for a control that is gone");
+    assert.deepEqual(Object.keys(about).filter((id) => !ids.includes(id)).sort(), ["desk-ai", "kill", "trail-mode"], "none for a control that is gone");
   } finally {
     await s.close();
   }

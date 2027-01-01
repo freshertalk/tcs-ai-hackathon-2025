@@ -16,6 +16,7 @@ import "./watchlist/watchlist.css";
 import "./analyzer/conn.css";
 import "./analyzer/board.css";
 import "./engine/knowledge.css";
+import "../controls/controls.css";
 import "../motion/motion.css";
 import "./advisor/advisor.css";
 import "./chart/chart.css";

@@ -1,4 +1,4 @@
-// When should the live co-pilot be asked for a new reading? Pure decisions, kept
+// When should Desk AI be asked for a new reading? Pure decisions, kept
 // apart from the hook so they can be tested: the page proposes, the server disposes
 // (it enforces the minimum gap and the daily limit whatever the page asks).
 
@@ -31,7 +31,7 @@ export function readAgeMs(view, fetchedAt, now) {
 
 /**
  * One turn of the pump: what, if anything, to ask for right now.
- * @param s { waiting, nextAt, busy, hidden, live, stopped, configured, refreshMin, ageMs }
+ * @param s { waiting, nextAt, busy, hidden, held, live, stopped, configured, refreshMin, ageMs }
  * @returns { waiting, ask }  ask is { reason, event } or null
  */
 export function pump(s, now) {
@@ -40,9 +40,24 @@ export function pump(s, now) {
   if (waiting && now - waiting.at > STALE_TRIGGER_MS) waiting = null;
   // nothing has happened for a while: look again, if the settings ask for that
   if (!waiting && s.refreshMin > 0 && (s.ageMs === null || s.ageMs >= s.refreshMin * 60000)) waiting = enqueue(null, "refresh", "", now);
-  // a page in a background tab does not spend anything; a request already running is not doubled
-  if (!waiting || s.busy || s.hidden || now < s.nextAt) return { waiting, ask: null };
+  // a page in a background tab does not spend anything, unless a position in this stock is open; a request already running is not doubled
+  if (!waiting || s.busy || (s.hidden && !s.held) || now < s.nextAt) return { waiting, ask: null };
   return { waiting: null, ask: { reason: waiting.reason, event: waiting.event } };
+}
+
+export const TROUBLE_PCT = 0.4; // the open position is worse by this much of its price than at the last reading
+export const MOVE_PCT = 0.6; // the price is this far from where the last reading was made
+
+/**
+ * What the price itself has done since the last reading, when it is worth another.
+ * @param was  { px, gain } at the last reading;  is  { px, gain } now (gain: the open position's, in %, or null)
+ */
+export function priceEvent(was, is) {
+  if (!was || !is || !(was.px > 0) || !(is.px > 0)) return null;
+  const pc = (x) => `${x > 0 ? "+" : ""}${x.toFixed(2)}%`;
+  if (typeof was.gain === "number" && typeof is.gain === "number" && is.gain - was.gain <= -TROUBLE_PCT) return { reason: "trouble", event: `The open position is at ${pc(is.gain)}, it was ${pc(was.gain)} at your last reading.` };
+  const moved = (is.px / was.px - 1) * 100;
+  return Math.abs(moved) >= MOVE_PCT ? { reason: "move", event: `The price has moved ${pc(moved)} since your last reading.` } : null;
 }
 
 export const REASON_LABEL = {
@@ -52,5 +67,8 @@ export const REASON_LABEL = {
   tripwire: "a level broke",
   weakening: "an early warning",
   "flow-flip": "the order book tilted",
+  position: "your position changed",
+  trouble: "your position lost ground",
+  move: "the price moved",
   refresh: "timed look",
 };

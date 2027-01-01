@@ -1,4 +1,4 @@
-import { enqueue, pump, readAgeMs, STALE_TRIGGER_MS } from "./copilotTriggers";
+import { enqueue, priceEvent, pump, readAgeMs, STALE_TRIGGER_MS } from "./deskAiTriggers";
 
 const T = 1_000_000;
 const base = { waiting: null, nextAt: 0, busy: false, hidden: false, live: true, stopped: false, configured: true, refreshMin: 10, ageMs: 60000 };
@@ -18,6 +18,8 @@ test("the pump asks when something is waiting and nothing forbids it", () => {
   expect(pump({ ...base, waiting, nextAt: T + 60000 }, T + 1000)).toEqual({ waiting, ask: null });
   expect(pump({ ...base, waiting, busy: true }, T + 1000).ask).toBeNull();
   expect(pump({ ...base, waiting, hidden: true }, T + 1000).ask).toBeNull();
+  // with a position open in this stock a tab in the background goes on watching it
+  expect(pump({ ...base, waiting, hidden: true, held: true }, T + 1000).ask).toEqual({ reason: "weakening", event: "Dropping fast" });
   // …and when the wait is over it goes
   expect(pump({ ...base, waiting, nextAt: T + 60000 }, T + 60000).ask).toEqual({ reason: "weakening", event: "Dropping fast" });
 });
@@ -51,4 +53,13 @@ test("the age of the last reading is measured on the server's clock, so a wrong 
   expect(readAgeMs(view, 9_000_000, 9_030_000)).toBe(210000);
   expect(readAgeMs({ now: view.now, reads: [] }, 0, 0)).toBeNull();
   expect(readAgeMs(null, 0, 0)).toBeNull();
+});
+
+test("the price itself: a position that lost ground since the last reading comes before a plain move, and a small one is nothing", () => {
+  expect(priceEvent({ px: 100, gain: 0.5 }, { px: 99.6, gain: 0.1 }).reason).toBe("trouble");
+  expect(priceEvent({ px: 100, gain: 0.5 }, { px: 99.8, gain: 0.3 })).toBeNull();
+  expect(priceEvent({ px: 100, gain: null }, { px: 100.7, gain: null })).toEqual({ reason: "move", event: "The price has moved +0.70% since your last reading." });
+  expect(priceEvent({ px: 100, gain: null }, { px: 100.5, gain: 0 })).toBeNull();
+  expect(priceEvent(null, { px: 100, gain: null })).toBeNull();
+  expect(priceEvent({ px: 100, gain: null }, { px: null, gain: null })).toBeNull();
 });

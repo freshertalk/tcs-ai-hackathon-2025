@@ -15,6 +15,7 @@ import { clock, inr, isNum, num, pct, tone, when } from "../analyzer/format";
 import { TickContext, useLiveTicks } from "../analyzer/liveTicks";
 import { useTrade, TradeButtons } from "./TradeContext";
 import ExitDialog, { Dialog } from "./ExitDialog";
+import ModifyDialog from "./ModifyDialog";
 import RiskGuard from "./RiskGuard";
 import { DailyGoalCard } from "./DailyGoal";
 import { CASH, LIVE_STATUSES, holdingNumbers, newRef, positionDayChange, positionPnl, totals } from "./tradeMath";
@@ -144,62 +145,6 @@ function SwitchBar({ trade, status, onExitAll }) {
 }
 
 /* ------------------------------------------------------- small dialogs (Exit has its own file: the Desk opens it too) */
-function ModifyDialog({ order, onClose, onDone }) {
-  const [f, setF] = useState({ quantity: String(order.quantity), price: order.price ? String(order.price) : "", trigger: order.trigger ? String(order.trigger) : "", type: order.type });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [ref] = useState(newRef);
-  const go = async () => {
-    setBusy(true);
-    setErr("");
-    try {
-      const body = { type: f.type, quantity: f.quantity, confirm: true, clientRef: ref };
-      if (f.type === "LIMIT" || f.type === "SL") body.price = f.price;
-      if (f.type === "SL" || f.type === "SL-M") body.trigger = f.trigger;
-      await api(`/api/admin/trading/orders/${order.variety}/${order.id}`, { method: "PUT", body });
-      onDone(`Change sent for order ${order.id}.`);
-    } catch (e) {
-      setErr(e.message);
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog title={`Modify ${order.side} ${order.symbol}`} onClose={onClose}>
-      <div className="tr-grid">
-        <label className="tr-field">
-          <span>Quantity</span>
-          <input type="number" min="1" step="1" value={f.quantity} onChange={(e) => setF((x) => ({ ...x, quantity: e.target.value }))} />
-        </label>
-        <label className="tr-field">
-          <span>Order type</span>
-          <select value={f.type} onChange={(e) => setF((x) => ({ ...x, type: e.target.value }))}>
-            {["LIMIT", "MARKET", "SL", "SL-M"].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </label>
-        <label className="tr-field">
-          <span>Price</span>
-          <input type="number" step="any" value={f.price} disabled={!(f.type === "LIMIT" || f.type === "SL")} onChange={(e) => setF((x) => ({ ...x, price: e.target.value }))} />
-        </label>
-        <label className="tr-field">
-          <span>Trigger price</span>
-          <input type="number" step="any" value={f.trigger} disabled={!(f.type === "SL" || f.type === "SL-M")} onChange={(e) => setF((x) => ({ ...x, trigger: e.target.value }))} />
-        </label>
-      </div>
-      <Alert>{err}</Alert>
-      <footer className="tr-dialog__foot">
-        <button type="button" className="adm-btn adm-btn--solid" disabled={busy} onClick={go}>
-          {busy ? "Sending…" : "Yes, modify order"}
-        </button>
-        <button type="button" className="adm-btn adm-btn--ghost" onClick={onClose} disabled={busy}>
-          Cancel
-        </button>
-      </footer>
-    </Dialog>
-  );
-}
-
 function ExitAllDialog({ positions, openOrders, onClose, onDone }) {
   const [words, setWords] = useState("");
   const [cancelOpen, setCancelOpen] = useState(true);

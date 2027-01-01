@@ -1,25 +1,29 @@
-// The live AI co-pilot for the open stock.
+// Desk AI for the open stock: ON or OFF for each stock, by the trader's own press.
 //
-// "Live" here means event-driven, not a loop: while the switch is on and the page is
-// in front of you, a new reading is asked for when the engine's call changes, when the
-// price breaks one of the call's levels, when an early warning appears against the
-// trade, and — if the settings say so — when a set time has passed with none of those.
-// The server has the last word: it enforces the minimum gap and the daily limit.
-// Switch it off, change stock, or put the tab in the background, and nothing is asked.
+// It is event-driven, not a loop: while the switch is ON for the stock on screen, a new reading is asked for when the engine's call
+// changes, a level of the call breaks, an early warning appears, the price moves sharply, the position in this stock is opened,
+// changed or loses ground, and when a set time has passed with none of those. The server has the last word: it enforces the
+// shortest gap, the readings in a day and the day's money limit. Switch it off, leave the stock or close the page, and nothing is
+// asked. A tab in the background asks only while a position in this stock is open. The choice is kept for each stock until the tab closes.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useAiStatus } from "../../aiStatus";
-import { enqueue, pump, readAgeMs } from "./copilotTriggers";
+import { heldIn } from "../trade/HeldHere";
+import { useLiveBook } from "../trade/liveBook";
+import { openPnlPct } from "../trade/positionMath";
+import { enqueue, priceEvent, pump, readAgeMs } from "./deskAiTriggers";
 
-const KEY = "vpt.desk.copilot";
+const KEY = "vpt.desk.ai";
 const enc = encodeURIComponent;
 
-const storedOn = () => {
+// the stocks it is ON for, in this tab
+const stocksOn = () => {
   try {
-    return window.sessionStorage.getItem(KEY) === "1";
+    const l = JSON.parse(window.sessionStorage.getItem(KEY) || "[]");
+    return Array.isArray(l) ? l : [];
   } catch (_) {
-    return false;
+    return [];
   }
 };
 
@@ -28,19 +32,22 @@ const storedOn = () => {
  * @param log     call changes, newest first (from useVerdict)
  * @param events  level breaks, newest first (from useTripwires)
  * @param active  the session is live: Zerodha connected and the market open
+ * @param px      the live price
  */
-export default function useCopilot(symbol, { day, log, events, active }) {
+export default function useDeskAi(symbol, { day, log, events, active, px }) {
   const [view, setView] = useState(null);
-  const [on, setOn] = useState(storedOn);
+  const [on, setOn] = useState(() => stocksOn().includes(symbol));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState({ kind: "", text: "" });
   const [, redraw] = useState(0); // the "38 s ago" label ticks by itself
 
   const live = Boolean(active && day && day.available);
-  const configured = Boolean(view && view.configured);
-  const r = useRef({ waiting: null, nextAt: 0, busy: false, stopped: false, fetchedAt: 0, greeted: false });
-  const now = useRef({ live, on, view });
-  now.current = { live, on, view };
+  const configured = Boolean(view && view.deskModel);
+  const pos = heldIn(useLiveBook(), symbol).find((p) => p.product === "MIS") || null;
+  const gain = pos ? openPnlPct(pos, px) : null;
+  const r = useRef({ waiting: null, nextAt: 0, busy: false, stopped: false, fetchedAt: 0, greeted: false, at: null });
+  const now = useRef({});
+  now.current = { live, on, view, configured, held: Boolean(pos), px, gain };
 
   const take = useCallback((d) => {
     r.current.fetchedAt = Date.now();
@@ -67,7 +74,9 @@ export default function useCopilot(symbol, { day, log, events, active }) {
   // what it has said so far about this stock — reading it costs nothing
   useEffect(() => {
     let alive = true;
-    r.current = { waiting: null, nextAt: 0, busy: false, stopped: false, fetchedAt: 0, greeted: false };
+    r.current = { waiting: null, nextAt: 0, busy: false, stopped: false, fetchedAt: 0, greeted: false, at: null };
+    setOn(stocksOn().includes(symbol));
+    setBusy(false);
     setView(null);
     setNote({ kind: "", text: "" });
     api(`/api/admin/ai/live/${enc(symbol)}`)
@@ -81,10 +90,12 @@ export default function useCopilot(symbol, { day, log, events, active }) {
   const ask = useCallback(
     (reason, event) => {
       if (r.current.busy) return;
-      r.current.busy = true;
+      const mine = r.current; // another stock opened meanwhile has its own: a late answer leaves that one alone
+      mine.busy = true;
       setBusy(true);
-      api(`/api/admin/ai/live/${enc(symbol)}`, { method: "POST", body: { reason, event } })
+      api(`/api/admin/ai/live/${enc(symbol)}`, { method: "POST", body: { reason, event, desk: true } })
         .then((d) => {
+          if (mine !== r.current) return;
           take(d);
           if (d.skipped) {
             // too soon: keep an event waiting until the server allows the next reading
@@ -92,18 +103,21 @@ export default function useCopilot(symbol, { day, log, events, active }) {
             if (reason !== "manual") r.current.waiting = enqueue(r.current.waiting, reason, event, Date.now());
             setNote(reason === "manual" ? { kind: "info", text: `Asked a moment ago. The next reading is allowed in ${d.waitSec} seconds.` } : { kind: "", text: "" });
           } else {
-            r.current.nextAt = Date.now() + d.settings.minGapSec * 1000;
+            const c = now.current;
+            r.current.nextAt = Date.now() + (c.held && d.held ? d.held.gapSec : d.settings.minGapSec) * 1000;
+            r.current.at = { px: c.px, gain: c.gain };
             setNote({ kind: "", text: "" });
           }
         })
         .catch((e) => {
-          if (e.code === "cap_reached" || e.code === "not_configured" || e.code === "not_asked") r.current.stopped = true; // not_asked: AI credit protection — only "Ask now" asks
+          if (mine !== r.current) return;
+          if (["cap_reached", "daily_limit", "not_configured", "not_asked"].includes(e.code)) r.current.stopped = true; // until it is switched on again
           r.current.nextAt = Date.now() + 30000; // an error is not a reason to ask faster
           setNote({ kind: "error", text: e.message });
         })
         .finally(() => {
-          r.current.busy = false;
-          setBusy(false);
+          mine.busy = false;
+          if (mine === r.current) setBusy(false);
         });
     },
     [symbol, take]
@@ -111,7 +125,7 @@ export default function useCopilot(symbol, { day, log, events, active }) {
 
   const propose = useCallback((reason, event) => {
     const c = now.current;
-    if (!c.on || !c.live || !c.view || !c.view.configured || r.current.stopped) return;
+    if (!c.on || !c.live || !c.configured || r.current.stopped) return;
     r.current.waiting = enqueue(r.current.waiting, reason, event, Date.now());
   }, []);
 
@@ -133,6 +147,15 @@ export default function useCopilot(symbol, { day, log, events, active }) {
     propose("weakening", first ? first.text : "");
   }, [weakening]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the position in this stock was opened, closed, turned or changed in size
+  const posKey = pos ? `${pos.quantity}` : "";
+  const posWas = useRef(null);
+  useEffect(() => {
+    const was = posWas.current;
+    posWas.current = { symbol, posKey };
+    if (was && was.symbol === symbol && was.posKey !== posKey) propose("position", posKey ? "The position was opened or changed." : "The position was closed.");
+  }, [symbol, posKey, propose]);
+
   // switched on (or the session came alive while it was on): one reading to start from
   useEffect(() => {
     if (!on) {
@@ -142,6 +165,11 @@ export default function useCopilot(symbol, { day, log, events, active }) {
     }
     if (r.current.greeted || !live || !configured) return;
     r.current.greeted = true;
+    // back on a stock it was ON for: a reading still fresh is not paid for twice
+    const c = now.current.view;
+    const age = readAgeMs(c, r.current.fetchedAt, Date.now());
+    if (!r.current.pressed && c.reads[0] && c.reads[0].desk && age !== null && age < 5 * 60000) return;
+    r.current.pressed = false;
     propose("switched-on", "");
   }, [on, live, configured, propose]);
 
@@ -151,16 +179,22 @@ export default function useCopilot(symbol, { day, log, events, active }) {
     const id = setInterval(() => {
       const c = now.current;
       const t = Date.now();
+      const e = r.current.busy || r.current.waiting ? null : priceEvent(r.current.at, c);
+      if (e) {
+        r.current.at = { px: c.px, gain: c.gain }; // told once: the next is counted from here
+        propose(e.reason, e.event);
+      }
       const out = pump(
         {
           waiting: r.current.waiting,
           nextAt: r.current.nextAt,
           busy: r.current.busy,
           hidden: typeof document !== "undefined" && document.hidden,
+          held: c.held,
           live: c.live,
           stopped: r.current.stopped,
-          configured: Boolean(c.view && c.view.configured),
-          refreshMin: c.view ? c.view.settings.refreshMin : 0,
+          configured: c.configured,
+          refreshMin: !c.view ? 0 : c.held && c.view.held ? c.view.held.refreshMin : c.view.settings.refreshMin,
           ageMs: readAgeMs(c.view, r.current.fetchedAt, t),
         },
         t
@@ -169,7 +203,7 @@ export default function useCopilot(symbol, { day, log, events, active }) {
       if (out.ask) ask(out.ask.reason, out.ask.event);
     }, 3000);
     return () => clearInterval(id);
-  }, [on, ask]);
+  }, [on, ask, propose]);
 
   // keep "… ago" honest between readings
   useEffect(() => {
@@ -181,17 +215,19 @@ export default function useCopilot(symbol, { day, log, events, active }) {
     setOn((v) => {
       const next = !v;
       try {
-        window.sessionStorage.setItem(KEY, next ? "1" : "0");
+        const rest = stocksOn().filter((s) => s !== symbol);
+        window.sessionStorage.setItem(KEY, JSON.stringify(next ? [...rest, symbol] : rest));
       } catch (_) {
         /* private mode — the choice lasts for this visit */
       }
-      if (next) r.current.stopped = false;
+      if (next) Object.assign(r.current, { stopped: false, pressed: true, nextAt: 0 });
       return next;
     });
-  }, []);
+    setNote({ kind: "", text: "" });
+  }, [symbol]);
 
   const askNow = useCallback(() => ask("manual", ""), [ask]);
   const ageMs = readAgeMs(view, r.current.fetchedAt, Date.now());
 
-  return { view, on, toggle, askNow, busy, note, live, configured, ageMs };
+  return { view, on, toggle, askNow, busy, note, live, ageMs, pos };
 }

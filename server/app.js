@@ -812,7 +812,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
 
   // Which requests are a person pressing a button: a signed-in, state-changing request with the site's header (CSRF above). Whatever such a
   // request starts keeps that. The co-pilot's automatic readings (its Go live mode) come as the same kind of request with a reason other than
-  // "manual": they are NOT a click. A page that is only being read (GET) is not one either.
+  // "manual": they are NOT a click. A page that is only being read (GET) is not one either. With the Desk's AI button ON for the stock
+  // in front of them (`desk: true`, 1 Jan 2027) the page's own readings are allowed in a "desk" context (server/ai/spend.js).
   app.use("/api", (req, res, next) => {
     const g = ai.guard;
     const route = `${req.method} ${logSafe(req.baseUrl + req.path)}`;
@@ -821,7 +822,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     // opening a stock on the Desk is not a click either: it is its own kind of request, which the evidence desk may answer with ONE
     // AI read of that stock when its own test says the AI is needed (the owner's instruction; server/ai/spend.js, server/evidence.js)
     const opened = Boolean(user && req.method === "POST" && /^\/admin\/market\/evidence\/[^/]+\/open$/.test(req.path));
-    g.run(/** @type {{ click: boolean, opened?: boolean, by?: string, route: string }} */ (opened ? { click: false, opened: true, by: /** @type {{ email: string }} */ (user).email, route } : user && !auto ? { click: true, by: user.email, route } : { click: false, route }), /** @type {() => Promise<unknown>} */ (/** @type {unknown} */ (next)));
+    g.run(/** @type {{ click: boolean, opened?: boolean, desk?: boolean, by?: string, route: string }} */ (opened ? { click: false, opened: true, by: /** @type {{ email: string }} */ (user).email, route } : user && !auto ? { click: true, by: user.email, route } : { click: false, ...(auto && req.body.desk === true ? { desk: true } : {}), route }), /** @type {() => Promise<unknown>} */ (/** @type {unknown} */ (next)));
   });
 
   // The live hub (server/live.js): every successful state-changing request under /api/admin tells every open page which topics changed,
@@ -2118,6 +2119,20 @@ function createApp(/** @type {Opts} */ opts = {}) {
   /** @type {Desked} */ (ai).deskConsensus = (/** @type {string} */ symbol) => consensus.view(symbol);
   /** @type {Desked} */ (ai).deskDelivery = (/** @type {string} */ symbol) => delivery.forSymbol(symbol);
   /** @type {Desked} */ (ai).deskDossier = researchOf;
+  // Desk AI (server/ai/deskai.js), switched on by the owner for the stock open on the Desk: the dossier, the filings and headlines,
+  // the open intraday position with the stop that rests for it, and the phone for what can not wait
+  if (ai.copilot)
+    ai.copilot.desk = {
+      dossier: researchOf,
+      filings: (/** @type {string} */ symbol) => deskNews.briefFor(symbol),
+      position: async (/** @type {string} */ symbol) => {
+        const p = await flight.deskRead(symbol);
+        const g = p && riskGuardian ? riskGuardian.state().positions.find((/** @type {{ key: string }} */ x) => x.key === `NSE:${symbol}:MIS`) : null;
+        const c = g && g.cover;
+        return p && { ...p, stop: c ? { at: c.stop, covers: c.covered >= c.qty ? "the whole position" : c.covered > 0 ? "a part of the position" : "nothing: no stop rests at the exchange", trailing: !g.waived, ...(g.waived ? { note: "the trader cancelled the automatic stop on purpose" } : {}) } : null };
+      },
+      urgent: (note) => notifier.send(voice.note(note), "risk"),
+    };
   const csSym = (/** @type {Req} */ req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
   app.get("/api/admin/market/consensus/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (/** @type {Req} */ req) => consensus.view(csSym(req))));
   // 11 Dec 2026: the Desk's combined forecast — one stock (the Desk's panel) and the followed stocks (the Desk's table)

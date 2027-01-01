@@ -73,11 +73,11 @@ function mountAi(/** @type {Application} */ app, /** @type {MountAiArgs} */ { ai
 
   // the live co-pilot: reading what it has said is free; a new reading spends tokens, and the
   // service itself enforces the minimum gap and the daily limit
-  app.get("/api/admin/ai/live/:symbol", requireAdmin, wrap(async (/** @type {Req} */ req) => ai.copilot.view(symbolOf(req))));
+  app.get("/api/admin/ai/live/:symbol", requireAdmin, wrap(async (/** @type {Req} */ req) => ai.copilot.view(symbolOf(req), { mine: isSuper(req) })));
 
   app.post("/api/admin/ai/live/:symbol", requireAdmin, limiter(240, 60 * 60 * 1000), wrap(async (/** @type {Req} */ req) => {
     /** @type {Partial<NonNullable<typeof req.body>>} */ const b = req.body || {};
-    return ai.copilot.read(symbolOf(req), { reason: String(b.reason || "manual"), event: String(b.event || "") });
+    return ai.copilot.read(symbolOf(req), { reason: String(b.reason || "manual"), event: String(b.event || ""), desk: b.desk === true, mine: isSuper(req) });
   }));
 
   // "why is it moving?": the stored news check for free, or a new one (web search + tokens)

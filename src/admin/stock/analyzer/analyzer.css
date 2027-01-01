@@ -3260,43 +3260,150 @@
   color: var(--ink-3);
 }
 
-/* ------------------------------------------------------------ co-pilot */
+/* ------------------------------------------------------------ Desk AI (DeskAi.jsx) */
 .cp {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
   border: 1px solid var(--line-2);
-  border-left-width: 4px;
   background: var(--surface);
 }
-.cp--off {
-  border-style: dashed;
-  border-left-width: 1px;
-}
 .cp--up {
-  border-left-color: var(--up);
+  box-shadow: inset 3px 0 0 var(--up);
 }
 .cp--down {
-  border-left-color: var(--down);
+  box-shadow: inset 3px 0 0 var(--down);
 }
-.cp--unclear {
-  border-left-color: var(--ink-3);
-}
-.cp__top {
+.cp__top,
+.cp__ctl,
+.cp__name {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  gap: 6px 8px;
+}
+.cp__top,
+.cp__pos {
+  flex-wrap: wrap;
   justify-content: space-between;
+}
+.cp__name {
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  margin: 0 !important;
+  font-size: var(--t-base);
+}
+.cp__name .ctl-i {
+  margin-left: 0;
+}
+.cp__name small {
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+.adm .cp__switch {
+  min-width: 58px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface-2, var(--surface));
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+}
+.adm .cp__switch[aria-checked="true"] {
+  border-color: var(--up);
+  background: var(--up);
+  color: var(--on-solid);
+}
+.cp__body {
+  margin-top: 8px;
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+.cp__urgent,
+.cp__pos {
+  margin: 8px 0 0 !important;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  font-size: var(--t-base);
+  line-height: 1.45;
+}
+.cp__urgent,
+.cp__pos.is-exit-now {
+  border-color: var(--down);
+  background: var(--down-bg);
+}
+.cp__pos.is-book-part,
+.cp__pos.is-tighten {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+.cp__pos {
+  display: flex;
+  align-items: center;
   gap: 6px 12px;
 }
-.cp__ctl {
-  display: flex;
-  gap: 6px;
+.cp__pos p {
+  flex: 1 1 260px;
+  margin: 0 !important;
 }
-.cp__switch[aria-pressed="true"] {
-  border-color: var(--up);
+.cp__pos p span {
+  display: block;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+.cp__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.cp__box {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: var(--t-small);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.cp__box h4 {
+  margin: 0 0 4px !important;
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.cp__box p {
+  margin: 0 0 6px !important;
+}
+.cp__box .cp__nums,
+.cp__box b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.cp__box ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .cp__box li.is-up,
+.adm .cp__box li.is-down {
+  color: var(--ink-2);
+}
+.adm .cp__box li.is-up b {
   color: var(--up-ink);
-  background: var(--up-bg);
+}
+.adm .cp__box li.is-down b {
+  color: var(--down);
+}
+.cp__box li.is-high {
+  font-weight: 600;
+  color: var(--ink);
 }
 .cp__head {
   margin-top: 8px !important;
@@ -3338,16 +3445,6 @@
   font-size: var(--t-base);
   line-height: 1.5;
   color: var(--ink);
-}
-.cp__watch {
-  margin: 8px 0 0;
-  padding-left: 1.1em;
-  list-style: disc;
-  display: grid;
-  gap: 3px;
-  font-size: var(--t-mid);
-  line-height: 1.45;
-  color: var(--ink-2);
 }
 .cp__caution {
   margin-top: 8px !important;
@@ -3440,9 +3537,6 @@
   }
   .ob__short {
     display: inline;
-  }
-  .cp {
-    padding: 10px 11px;
   }
 }
 

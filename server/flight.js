@@ -695,6 +695,13 @@ class FlightDeck extends EventEmitter {
     };
   }
 
+  /** The open intraday position in one stock as the AI is shown it (Desk AI, server/ai/deskai.js), or null. `key` changes with its side and size. */
+  async deskRead(/** @type {string} */ symbol) {
+    const slot = [...this.slots.values()].find((s) => s.symbol === symbol && s.exchange === "NSE" && s.product === "MIS" && s.advice);
+    if (!slot) return null;
+    return { key: `${slot.side}|${slot.qty}`, snapshot: await this._withEvidence(this._snapshot(slot), slot) };
+  }
+
   /* ------------------------------------------------------------------- the AI's exit levels */
   /** The AI's record on this desk: how often its first target came before its stop, from the scored sets. */
   levelsRecord() {

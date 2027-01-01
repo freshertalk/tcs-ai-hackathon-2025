@@ -1646,3 +1646,72 @@ test("page and tab opens over HTTP (phase 4, 4 Dec 2026): any admin counts, only
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(r.json.rows.map((/** @type {{ key: any; opens: any; }} */ x) => [x.key, x.opens]), [["/vdesk/desk#chart", 1]]);
 });
+
+test("Desk AI over HTTP: ON asks by itself within its limits, with the position as shares of price only, urgent goes to the phone, and OFF nothing changes", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
+  s.market.minute = minuteTape(78, s.market.last);
+  s.market.flow = flowStub;
+  const L = s.market.last;
+  const phone = /** @type {any[]} */ ([]);
+  let pos = /** @type {any} */ (null);
+  const hooks = /** @type {any} */ (s.made.ai).copilot.desk;
+  assert.equal(typeof hooks.position, "function", "app.js gives it the position, the dossier, the filings and the phone");
+  assert.equal(await hooks.position("SBIN"), null);
+  Object.assign(hooks, { position: async () => pos, filings: async () => ({ filings: [] }), urgent: (/** @type {any} */ n) => phone.push(n) });
+  const deskJson = (/** @type {object} */ over = {}) => ({
+    ...liveJson(), forecast: [{ horizon: "15 min", direction: "up", level: L, why: "x" }], levels: [], plan: { side: "wait", entry: 0, stop: 0, target: 0, target2: 0, why: "Nothing clean." },
+    news: "Nothing filed.", hazards: [], position: { action: "none", stop: 0, exit_price: 0, why: "" }, urgent: { now: false, text: "" }, ...over,
+  });
+  const live = (/** @type {object} */ body, cookie = s.admin) => s.request("POST", "/api/admin/ai/live/SBIN", { cookie, body });
+  const put = (/** @type {object} */ json) => s.claude.queue.push(/** @type {any} */ ({ json, usage: { input_tokens: 9000, output_tokens: 900 } }));
+
+  // the same automatic reading without the button ON is refused, as before
+  assert.equal((await live({ reason: "switched-on" })).json.error, "not_asked");
+  put(deskJson());
+  let r = await live({ reason: "switched-on", desk: true });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.read.desk.full, true);
+  assert.equal(r.json.read.desk.plan.side, "wait");
+  assert.equal(r.json.read.desk.position, null);
+  assert.ok(r.json.deskModel.name);
+  const ask1 = s.claude.requests.at(-1);
+  assert.match(JSON.stringify(ask1.body.messages), /"?fullLook/);
+
+  // the position opens: asked at once, a full look; what leaves has no quantity and no rupees of it
+  s.clock.ms += 30000;
+  pos = { key: "long|9137", snapshot: { position: { symbol: "SBIN", side: "long", quantity: 9137, average: L, product: "MIS", last: L, netPnl: -4321.55 }, deskExitCoach: { signal: "PROTECT", stop: L * 0.99, target: L * 1.01 } }, stop: { at: L * 0.99, covers: "the whole position" } };
+  put(deskJson({ position: { action: "exit-now", stop: 0, exit_price: L, why: "The reason is gone." }, urgent: { now: true, text: "Exit: the price has lost VWAP." } }));
+  r = await live({ reason: "position", event: "opened", desk: true });
+  assert.equal(r.status, 200, r.text);
+  const sent = JSON.stringify(s.claude.requests.at(-1).body.messages);
+  for (const re of [/9,?137/, /4,?321\.5/]) { const m = re.exec(sent); assert.ok(!m, m ? sent.slice(Math.max(0, m.index - 80), m.index + 60) : ""); }
+  assert.match(sent, /restingStop/);
+  assert.equal(r.json.read.desk.position.action, "exit-now");
+  assert.equal(phone.length, 1);
+  assert.match(phone[0].title, /EXIT ADVISED · SBIN/);
+
+  // a short look a minute later, with its own last full look; the same advice is not sent to the phone again
+  s.clock.ms += 61000;
+  put(deskJson({ forecast: [], position: { action: "exit-now", stop: 0, exit_price: L, why: "Still." } }));
+  r = await live({ reason: "trouble", event: "worse", desk: true });
+  assert.equal(r.json.read.desk.full, false);
+  assert.equal(r.json.full.forecast.length, 1, "the full look stays on the page");
+  assert.match(JSON.stringify(s.claude.requests.at(-1).body.messages), /yourLastFullLook/);
+  assert.equal(phone.length, 1);
+
+  // too soon is not asked, and the page is told so
+  s.clock.ms += 20000;
+  const n = s.claude.requests.length;
+  assert.ok((await live({ reason: "move", desk: true })).json.skipped);
+  assert.equal(s.claude.requests.length, n);
+
+  // one whose reading saw the owner's position stays the owner's
+  const own = (await s.request("GET", "/api/admin/ai/live/SBIN", { cookie: s.admin })).json;
+  assert.equal(own.reads.length, 3);
+  const other = await /** @type {any} */ (s.made.ai).copilot.view("SBIN", { mine: false });
+  assert.equal(other.reads.length, 1);
+  assert.equal(other.money, null);
+  assert.ok(!JSON.stringify(other).includes("exit-now"));
+});

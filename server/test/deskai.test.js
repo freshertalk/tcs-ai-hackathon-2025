@@ -1,0 +1,84 @@
+"use strict";
+// Desk AI (server/ai/deskai.js, doc 72): ON for one stock by the owner's press. What it may ask, what it is told, what is shown of its
+// answer, and what goes to the phone.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const D = require("../ai/deskai");
+const spend = require("../ai/spend");
+
+/** @typedef {any} Any */
+const T0 = Date.parse("2026-11-12T05:00:00Z"); // 10:30 IST, a Thursday
+const LAST = 800;
+const position = (over = {}) => ({
+  key: "long|150",
+  snapshot: {
+    position: { symbol: "SBIN", side: "long", quantity: 150, average: 805, product: "MIS", last: LAST, netPnl: -750, pnlPct: -0.62 },
+    deskExitCoach: { signal: "PROTECT", stop: 796, target: 812, headline: "Losing ground" },
+  },
+  stop: { at: 795, covers: "the whole position", trailing: true },
+  ...over,
+});
+const reply = (over = {}) => ({
+  headline: "Selling has not stopped", bias: "down", confidence: "medium", agrees_with_engine: "partly", reading: "Below VWAP 802.", what_changed: "", watch: ["802"], caution: "The market is firm.",
+  forecast: [{ horizon: "15 min", direction: "down", level: 796, why: "Below VWAP." }, { horizon: "5 min", direction: "down", level: 12345, why: "Momentum." }],
+  levels: [{ price: 802, kind: "resistance", why: "VWAP" }, { price: 770.55, kind: "support", why: "Made up" }],
+  plan: { side: "wait", entry: 0, stop: 0, target: 0, target2: 0, why: "Nothing clean." },
+  news: "Nothing filed today.", hazards: [{ text: "The stop is close.", severity: "high" }],
+  position: { action: "tighten", stop: 796, exit_price: 0, why: "The reason is weakening." },
+  urgent: { now: false, text: "" }, ...over,
+});
+test("the plan, the levels and the stop for the position are checked against what was sent", () => {
+  const sent = D.request({ symbol: "SBIN", at: T0, price: { last: LAST, vwap: 802, dayHigh: 812, dayLow: 795 }, session: { time: "10:30" } }, { full: true, dossier: { symbol: "SBIN", quote: { upperCircuit: 880, lowerCircuit: 720 }, session: { levels: [796, 790] } }, position: position().snapshot });
+  assert.deepEqual(sent.clock, { time: "10:30" }, "the clock and the dossier's session stand side by side");
+  assert.deepEqual(/** @type {any} */ (sent).session, { levels: [796, 790] });
+  const ctx = D.contextOf(sent, { last: LAST, atr: 9 });
+  assert.deepEqual(D.problems(reply(), sent, ctx), []);
+  const bad = (/** @type {Any} */ over) => D.problems(reply(over), sent, ctx).join("; ");
+  assert.match(bad({ position: { action: "hold", stop: 790, exit_price: 0, why: "" } }), /further away than the coach's stop 796/, "a stop is never loosened");
+  assert.match(bad({ position: { action: "hold", stop: 802, exit_price: 0, why: "" } }), /wrong side/);
+  assert.match(bad({ plan: { side: "short", entry: 796, stop: 802, target: 790, target2: 0, why: "" } }), /while the trader holds the stock long/);
+  assert.match(bad({ plan: { side: "long", entry: 802, stop: 796, target: 803, target2: 0, why: "" } }), /nearer than the stop/);
+  assert.match(bad({ plan: { side: "long", entry: 0, stop: 0, target: 0, target2: 0, why: "" } }), /needs an entry/);
+  const s = D.shown(reply(), sent, ctx, []);
+  assert.deepEqual(s.forecast.map((f) => [f.horizon, f.level]), [["5 min", null], ["15 min", 796]], "in order of time; a price nobody sent is left out");
+  assert.deepEqual(s.levels.map((l) => l.price), [802]);
+  assert.equal(/** @type {Any} */ (s.position).stop, 796);
+  const loose = { position: { action: "hold", stop: 790, exit_price: 0, why: "x" } };
+  assert.equal(/** @type {Any} */ (D.shown(reply(loose), sent, ctx, D.problems(reply(loose), sent, ctx)).position).stop, null, "a stop that failed twice is not shown");
+  // without a position there is no advice on one, whatever the model says
+  const flat = D.request({ symbol: "SBIN", at: T0, price: { last: LAST } }, { full: false });
+  assert.equal(D.shown(reply(), flat, D.contextOf(flat, { last: LAST }), []).position, null);
+});
+
+test("a full look on switching on, on a press, when the position changes and after half an hour; a short one in between", () => {
+  const last = /** @type {Any} */ ({ at: new Date(T0).toISOString(), held: "" });
+  assert.equal(D.fullDue("call-change", null, "", T0), true);
+  assert.equal(D.fullDue("switched-on", last, "", T0 + 1000), true);
+  assert.equal(D.fullDue("manual", last, "", T0 + 1000), true);
+  assert.equal(D.fullDue("move", last, "", T0 + 60000), false);
+  assert.equal(D.fullDue("position", last, "long|150", T0 + 60000), true);
+  assert.equal(D.fullDue("refresh", last, "", T0 + 31 * 60000), true);
+});
+
+test("the phone: an exit or an urgent word, as an opinion, not the same advice again within half an hour", () => {
+  const shown = (/** @type {Any} */ over) => /** @type {Any} */ ({ position: { side: "long", action: "exit-now", stop: null, exitPrice: 800, why: "The reason is gone." }, urgent: "", ...over });
+  const a = /** @type {Any} */ (D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 }));
+  assert.match(a.title, /DESK AI · EXIT ADVISED · SBIN/);
+  assert.match(a.text, /Open long · price ₹800/);
+  assert.match(a.note, /no order sent/);
+  assert.equal(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 20 * 60000, before: { at: T0, kind: "exit" } }), null);
+  assert.ok(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 11 * 60000, before: { at: T0, kind: "tighten" } }), "new advice after ten minutes");
+  assert.equal(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 5 * 60000, before: { at: T0, kind: "tighten" } }), null);
+  assert.equal(D.phoneNote("SBIN", shown({ position: null }), { last: LAST, now: T0 }), null, "nothing urgent, nothing sent");
+});
+
+test("spending: a page's own reading is allowed only in the desk context; every other automatic request is still refused", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  assert.match(src, /auto && req\.body\.desk === true \? \{ desk: true \}/);
+  const guard = /** @type {Any} */ (new spend.SpendGuard({ enforce: true }));
+  assert.equal(guard.allowed().ok, false);
+  guard.run({ click: false, desk: true, route: "POST /admin/ai/live/SBIN" }, () => assert.equal(guard.allowed().ok, true));
+  guard.run({ click: false, route: "POST /admin/ai/live/SBIN" }, () => assert.equal(guard.allowed().ok, false));
+});

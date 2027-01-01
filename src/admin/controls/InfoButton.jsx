@@ -3,6 +3,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import "./controls.css";
 
 // The words are read on their own, after the switches are on the page, and once for all the buttons.
 let words = null;

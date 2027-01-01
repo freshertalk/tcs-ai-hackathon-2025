@@ -28,6 +28,12 @@
 // trading day, from 7:30 AM, while its switch on the AI page allows it. Such a request runs in a "morning" context, which only
 // that job creates; morningAllowed() says whether today's one request is still unused.
 //
+// A THIRD, by the owner's instruction of 2027-01-01 ("ek button do … jab button se main ON karun … AI live for that particular stock"):
+// while a person keeps Desk AI ON for the stock open in front of them, that page's readings may ask the AI by themselves. Such a request
+// runs in a "desk" context, which only that page's request creates (its button must be ON: `desk: true`); the shortest gap, the
+// readings in a day (ai/copilot.js) and the day's money limit (ai/engine.js) hold as for a press. Switch it off, close the stock or
+// the page, and nothing is asked any more: no timer on the server makes one.
+//
 // ASKING INSTEAD OF FAILING (23 Nov 2026, the owner's request: "whenever you need AI … display a popup requesting"): an automatic
 // feature that would like the AI calls wants({ key, feature, why }, run). When the rule allows it, run() goes at once; otherwise
 // the wish is kept as an ASK — the private area shows it in a popup ("DrishtiAI would like to use the AI for …: Allow once / Not
@@ -195,6 +201,7 @@ class SpendGuard {
     if (this.clicked()) return { ok: true, why: "a click" };
     const c = this.context();
     if (c && c.opened && typeof this.openAllowed === "function" && this.openAllowed()) return { ok: true, why: "a stock was opened, and the owner allowed one AI read of it" };
+    if (c && c.desk) return { ok: true, why: "the owner has Desk AI on for the stock open in front of them" };
     if (c && c.morning && typeof this.morningAllowed === "function" && this.morningAllowed()) return { ok: true, why: "the owner's 7:30 AM analysis (one paid request a trading day)" };
     // 27 Dec 2026: need-based AI (ai/need.js). The gate there opens this only while one of its own requests is in flight: its
     // switch, cool-down, breaker and the owner's optional limit are all checked before it does
@@ -282,7 +289,7 @@ module.exports = { SpendGuard, wantAi };
 /** @typedef {InstanceType<typeof import("../docs").FileDocs>} FileDocs */
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
 /** @typedef {import("../types/http").Log} Log */
-/** @typedef {{ click?: boolean, route: string, by?: string, need?: boolean, morning?: boolean }} Ctx */
+/** @typedef {{ click?: boolean, route: string, by?: string, need?: boolean, desk?: boolean, morning?: boolean }} Ctx */
 /** @typedef {{ what: string, n: number, first: string, last: string }} Shape2 */
 /** @typedef {{ method: string, headers: Record<string, string> | Headers, body?: string, signal: AbortSignal }} Init */
 /** @typedef {{ key: string, feature: string, why: string, page: string, first: string, last: string, n: number, run: () => unknown }} Desc */

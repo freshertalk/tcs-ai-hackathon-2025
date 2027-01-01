@@ -1,5 +1,6 @@
 "use strict";
-// The live co-pilot: the AI, live on the one stock a page has open.
+// The live co-pilot: the AI, live on the one stock a page has open. Since 1 Jan 2027 the Desk's "AI" button asks it as Desk AI
+// (deskai.js): the whole dossier and the open position, and the AI Engine's default model. What follows holds for both.
 //
 // It is not a loop. The page asks for a reading when something happens — the
 // engine's call changes, a level breaks, an early warning appears, the order book
@@ -21,6 +22,11 @@ const crypto = require("crypto");
 const { AiError } = require("./client");
 const { markOutside } = require("./contract");
 const KC = require("../market/situation");
+const D = require("./deskai");
+const G = require("./grounded");
+const { snapshotView } = require("./private");
+const { askDefault } = require("./mixture");
+const { onArrival, gone, goneNote } = require("./arrival");
 
 const IST = 5.5 * 3600 * 1000;
 const SCORE_AFTER_MIN = 10; // a bias is judged on the price this many minutes later
@@ -37,6 +43,9 @@ const KEEP_SYMBOLS = 30;
   tripwire: "the price broke one of the call's levels",
   weakening: "an early warning appeared against the trade in play",
   "flow-flip": "the order book tilted hard to one side",
+  position: "the trader's position in this stock was opened, closed or changed",
+  trouble: "the open position has moved against the trader since the last reading",
+  move: "the price has moved sharply since the last reading",
   refresh: "time has passed since the last reading",
 };
 
@@ -82,7 +91,9 @@ class Copilot {
   /** @param ai  the AiService: the key, the model, the market service and the clock all come from it */
   constructor(/** @type {AiService} */ ai) {
     this.ai = ai;
+    /** What Desk AI (deskai.js) reads beyond the market service, and where its urgent word goes; set by app.js. @type {Desk} */ this.desk = {};
     this.name = "ai/live.json";
+    /** @type {Map<string, { at: number, kind: string }>} */ this._phoned = new Map(); // symbol → the last urgent word sent to the phone
     /** @type {Map<string, unknown>} */ this._busy = new Map(); // symbol → the request in flight, so two tabs do not pay twice
   }
 
@@ -201,8 +212,12 @@ class Copilot {
     return { today, allTime: { ...state.tally, scored: state.tally.right + state.tally.wrong + state.tally.flat }, rule: `A bias is right when the price ${SCORE_AFTER_MIN} minutes later has moved its way by at least ${FLAT_PCT}%, wrong when it has moved the other way by as much, flat otherwise.` };
   }
 
-  _view(/** @type {LoadOut} */ state, /** @type {string} */ symbol) {
+  _view(/** @type {LoadOut} */ state, /** @type {string} */ symbol, /** @type {boolean} */ mine = true) {
     const s = this.settings();
+    const all = state.reads[symbol] || [];
+    // a reading made with the owner's position in it is for the owner alone
+    const reads = mine ? all : all.filter((/** @type {ReadReadsSBINRow} */ r) => !r.held);
+    const full = this._lastFull(reads);
     return {
       configured: this.ai.configured(),
       // the server's clock, so a page can tell how old a reading is without trusting its own
@@ -211,8 +226,23 @@ class Copilot {
       model: s.model || this.ai._model(),
       usage: this._usage(state),
       record: this._record(state),
-      reads: (state.reads[symbol] || []).slice().reverse(),
+      reads: reads.slice().reverse(),
+      full: full ? { at: full.at, time: full.time, ...full.desk } : null,
+      held: { gapSec: Math.min(s.minGapSec, D.HELD_GAP_SEC), refreshMin: s.refreshMin ? Math.min(s.refreshMin, D.HELD_REFRESH_MIN) : 0 },
+      deskModel: this._deskModel(),
+      money: mine ? { usd: this.ai.engine.paidToday().usd, limit: typeof this.ai.paidLimit === "function" ? this.ai.paidLimit() : null } : null,
     };
+  }
+
+  /** The newest full look of Desk AI among these readings. */
+  _lastFull(/** @type {ReadReadsSBINRow[]} */ reads) {
+    return reads.findLast((r) => r.desk && r.desk.full) || null;
+  }
+
+  /** Who answers Desk AI: the AI Engine's default company and model. */
+  _deskModel() {
+    const first = this.ai.modelChain()[0];
+    return first ? { name: first.name, company: first.company || "", free: Boolean(first.free) } : null;
   }
 
   /** Is there a reading whose ten minutes are up? */
@@ -255,7 +285,7 @@ class Copilot {
   }
 
   /** The readings for one stock, with anything that has come due scored. Costs nothing. */
-  async view(/** @type {string} */ symbol) {
+  async view(/** @type {string} */ symbol, /** @type {{ mine?: boolean }} */ { mine = true } = {}) {
     const state = this._load();
     if (this._due(state, symbol) && typeof this.ai.market.tape === "function") {
       try {
@@ -265,7 +295,7 @@ class Copilot {
         /* scored next time */
       }
     }
-    return this._view(state, symbol);
+    return this._view(state, symbol, mine);
   }
 
   /* ----------------------------------------------------------------- read */
@@ -274,29 +304,34 @@ class Copilot {
    * One reading, if it is allowed now.
    * @returns the view, plus { read } for a new reading or { skipped: "too-soon", waitSec } when it is too early
    */
-  async read(/** @type {string} */ symbol, /** @type {{ reason?: string, event?: string }} */ { reason = "manual", event = "" } = {}) {
+  async read(/** @type {string} */ symbol, /** @type {{ reason?: string, event?: string, desk?: boolean, mine?: boolean }} */ { reason = "manual", event = "", desk = false, mine = true } = {}) {
     const why = Object.prototype.hasOwnProperty.call(REASONS, reason) ? reason : "manual";
     const s = this.settings();
-    const client = this.ai._client(s.model || undefined); // fails here, before any data is fetched, when no key is set
-    const running = this._busy.get(symbol);
+    // fails here, before any data is fetched, when no key is set
+    const client = desk && this.ai.modelChain().length ? null : this.ai._client(s.model || undefined);
+    const key = mine ? symbol : `${symbol}|member`;
+    const running = this._busy.get(key);
     if (running) return running;
     // the detail comes from the page: keep it short and plain before it goes into a prompt
     const detail = String(event || "").replace(/[^\x20-\x7E₹–—·’→]/g, " ").trim().slice(0, 240);
-    const job = this._read(symbol, why, detail, s, client).finally(() => this._busy.delete(symbol));
-    this._busy.set(symbol, job);
+    const job = this._read(symbol, why, detail, s, client, mine).finally(() => this._busy.delete(key));
+    this._busy.set(key, job);
     return job;
   }
 
   /** @returns {Promise<ReadResult>} */
-  async _read(/** @type {string} */ symbol, /** @type {string} */ why, /** @type {string} */ detail, /** @type {SettingsOut} */ s, /** @type {AiClient} */ client) {
+  async _read(/** @type {string} */ symbol, /** @type {string} */ why, /** @type {string} */ detail, /** @type {SettingsOut} */ s, /** @type {AiClient | null} */ client, mine = true) {
     const market = this.ai.market;
     let state = this._load();
     const now = this.ai.now();
-    const list = state.reads[symbol] || [];
+    const list = (state.reads[symbol] || []).filter((/** @type {ReadReadsSBINRow} */ r) => mine || !r.held);
     const prev = list[list.length - 1] || null;
-    const gapSec = why === "manual" ? MANUAL_GAP_SEC : s.minGapSec;
+    const desk = !client; // Desk AI: the whole dossier and the open position, asked of the AI Engine's default model
+    const pos = desk && mine && this.desk.position ? await this.desk.position(symbol).catch(() => null) : null;
+    const heldKey = pos ? pos.key : "";
+    const gapSec = why === "manual" || (desk && (why === "position" || why === "switched-on")) ? MANUAL_GAP_SEC : pos ? Math.min(s.minGapSec, D.HELD_GAP_SEC) : s.minGapSec;
     if (prev && now - Date.parse(prev.at) < gapSec * 1000) {
-      return { ...this._view(state, symbol), skipped: "too-soon", waitSec: Math.ceil((gapSec * 1000 - (now - Date.parse(prev.at))) / 1000) };
+      return { ...this._view(state, symbol, mine), skipped: "too-soon", waitSec: Math.ceil((gapSec * 1000 - (now - Date.parse(prev.at))) / 1000) };
     }
     if (state.count >= s.dailyCap) {
       throw new AiError(`The co-pilot has used all ${s.dailyCap} of today's readings. Raise the daily limit in the AI settings, or carry on with the rule engine — it does not need the AI.`, "cap_reached", 429);
@@ -408,7 +443,8 @@ class Copilot {
       knowledge: KC.forVerdict(/** @type {Parameters<typeof KC.forVerdict>[0]} */ (/** @type {unknown} */ (v)), /** @type {Parameters<typeof KC.forVerdict>[1]} */ (india), /** @type {Parameters<typeof KC.forVerdict>[2]} */ ({ plan: day.plan && day.plan.targets && day.plan.targets.length ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, t1: day.plan.targets[0].price } : null })),
     };
 
-    const answer = /** @type {Reply} */ (await client.ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" }));
+    if (desk) return this._desk({ symbol, why, detail, s, now, day, flow, fast, snapshot, prev, pos, heldKey, mine, list });
+    const answer = /** @type {Reply} */ (await /** @type {AiClient} */ (client).ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" }));
     const d = answer.data;
     /** @type {Read} */ const read = {
       id: crypto.randomBytes(6).toString("hex"),
@@ -433,12 +469,19 @@ class Copilot {
       usage: answer.usage,
       outcome: null,
     };
+    this._keep(read, answer.usage);
+    this.ai.log.log(`[ai] co-pilot ${symbol} (${why}) by ${answer.model}: ${answer.usage.inputTokens} in / ${answer.usage.outputTokens} out tokens — ${this._load().count}/${s.dailyCap} today`);
+    return { ...this._view(this._load(), symbol), read };
+  }
 
+  /** One more reading on file. */
+  _keep(/** @type {Read} */ read, /** @type {{ inputTokens: number, outputTokens: number }} */ usage) {
+    const { symbol } = read;
     // another stock's reading may have landed while this one was being written: start from the file
-    state = this._load();
+    const state = this._load();
     state.count += 1;
-    state.inputTokens += answer.usage.inputTokens;
-    state.outputTokens += answer.usage.outputTokens;
+    state.inputTokens += usage.inputTokens;
+    state.outputTokens += usage.outputTokens;
     state.reads[symbol] = [...(state.reads[symbol] || []), read].slice(-KEEP_PER_SYMBOL);
     const symbols = Object.keys(state.reads);
     if (symbols.length > KEEP_SYMBOLS) {
@@ -446,8 +489,85 @@ class Copilot {
       symbols.sort((a, b) => lastAt(a) - lastAt(b)).slice(0, symbols.length - KEEP_SYMBOLS).forEach((k) => delete state.reads[k]);
     }
     this._save(state);
-    this.ai.log.log(`[ai] co-pilot ${symbol} (${why}) by ${answer.model}: ${answer.usage.inputTokens} in / ${answer.usage.outputTokens} out tokens — ${state.count}/${s.dailyCap} today`);
-    return { ...this._view(state, symbol), read };
+  }
+
+  /* -------------------------------------------------------------- Desk AI */
+
+  /** One look of Desk AI (deskai.js): gather, ask the default model, check its prices, keep it, and send what is urgent to the phone. */
+  async _desk(/** @type {DeskJob} */ { symbol, why, detail, s, now, day, flow, fast, snapshot, prev, pos, heldKey, mine, list }) {
+    const lastRead = this._lastFull(list);
+    const last = lastRead ? { at: lastRead.at, held: lastRead.heldKey || "", ...lastRead.desk } : null;
+    const full = D.fullDue(why, last, heldKey, now);
+    const quiet = async (/** @type {(() => unknown) | undefined} */ fn) => {
+      try {
+        return fn ? await fn() : null;
+      } catch (_) {
+        return null; // the look goes on without this part
+      }
+    };
+    const [dossier, filings] = await Promise.all([quiet(full && this.desk.dossier ? () => /** @type {Function} */ (this.desk.dossier)(symbol) : undefined), quiet(this.desk.filings ? () => /** @type {Function} */ (this.desk.filings)(symbol) : undefined)]);
+    const position = pos ? { ...snapshotView(pos.snapshot), restingStop: pos.stop || null } : null;
+    const sent = D.request({ ...snapshot, at: now }, { full, dossier: /** @type {Record<string, any> | null} */ (dossier), filings, position, last });
+    const m = day.movement;
+    const ctx = D.contextOf(sent, { last: m.last, atr: m.atr });
+    const user = `${G.fitText(markOutside(sent), D.MAX_DATA, D.ORDER)}\n\nYour ${full ? "full look" : "short look"} at ${symbol} now.`;
+    const { answer: r, problems } = await G.askTwice(
+      (more) => askDefault(this.ai, { system: D.SYSTEM, user: user + more, schema: D.SCHEMA, maxTokens: full ? 9000 : 5000, effort: full ? "medium" : "low", timeoutSec: full ? 90 : 45, fresh: true, subject: { symbol, last: m.last, own: Boolean(pos) } }),
+      (a) => (a.data ? D.problems(a.data, sent, ctx) : [])
+    );
+    if (!r.data) {
+      const failed = (r.tried || []).at(-1);
+      throw new AiError(`${failed ? `${failed.name}: ${failed.error || "no answer"}` : "No AI model answered"}. The desk's own readings and its safety engine work as before.`, /not asked for this/.test((failed && failed.error) || "") ? "not_asked" : /limit for paid AI/.test((failed && failed.error) || "") ? "daily_limit" : "upstream", 502);
+    }
+    const d = r.data;
+    const text = (/** @type {unknown} */ x, /** @type {number} */ max) => G.markText(str(/** @type {string} */ (x), max), ctx).text;
+    const out = D.shown(d, sent, ctx, problems);
+    const moved = await onArrival(this.ai, { symbol, askedAt: now, last: m.last });
+    // an entry the price has run through while the model was thinking is no entry
+    const late = moved && out.plan && out.plan.entry ? gone({ side: out.plan.side, entry: out.plan.entry, stop: out.plan.stop }, m.last, moved.last) : "";
+    if (late) out.plan = { side: "wait", entry: null, stop: null, target: null, target2: null, rr: null, why: goneNote(late) };
+    const usage = { inputTokens: r.usage.input, outputTokens: r.usage.output };
+    /** @type {Read} */ const read = {
+      id: crypto.randomBytes(6).toString("hex"),
+      at: new Date(now).toISOString(),
+      time: hhmm(now),
+      symbol,
+      reason: why,
+      event: detail,
+      price: m.last,
+      engine: { state: day.state, side: day.side, score: day.score, call: day.headline },
+      bias: ["up", "down", "unclear"].includes(d.bias) ? d.bias : "unclear",
+      confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
+      agrees: ["yes", "partly", "no"].includes(d.agrees_with_engine) ? d.agrees_with_engine : "partly",
+      headline: text(d.headline, 160),
+      reading: [text(d.reading, 900), moved ? moved.note : ""].filter(Boolean).join(" "),
+      whatChanged: prev ? text(d.what_changed, 400) : "",
+      watch: (Array.isArray(d.watch) ? d.watch : []).map((/** @type {string} */ x) => text(x, 200)).filter(Boolean).slice(0, 3),
+      caution: text(d.caution, 400),
+      sawOrderBook: Boolean(flow),
+      sawOneMinute: Boolean(fast),
+      model: r.by[0] || "AI",
+      usage,
+      outcome: null,
+      held: Boolean(pos),
+      heldKey,
+      desk: { full, ...out, ...(r.note ? { answeredBy: r.note } : {}) },
+    };
+    this._keep(read, usage);
+    if (mine) this._phone(read, out, moved ? moved.last : m.last);
+    const state = this._load();
+    this.ai.log.log(`[ai] Desk AI ${symbol} (${why}, ${full ? "full" : "short"} look) by ${read.model}: ${usage.inputTokens} in / ${usage.outputTokens} out tokens, ${state.count}/${s.dailyCap} today`);
+    return { ...this._view(state, symbol, mine), read };
+  }
+
+  /** What can not wait goes to the phone too. */
+  _phone(/** @type {Read} */ read, /** @type {import("./deskai").Shown} */ out, /** @type {number} */ last) {
+    if (typeof this.desk.urgent !== "function") return;
+    const now = this.ai.now();
+    const note = D.phoneNote(read.symbol, out, { last, now, before: this._phoned.get(read.symbol) });
+    if (!note) return;
+    this._phoned.set(read.symbol, { at: now, kind: note.kind });
+    Promise.resolve(this.desk.urgent(note)).catch(() => {});
   }
 }
 
@@ -466,7 +586,7 @@ module.exports = { Copilot, LIVE_SYSTEM, LIVE_SCHEMA, REASONS, FLAT_PCT, DEFAULT
 /** @typedef {NonNullable<ReturnType<Copilot["_load"]>>} LoadOut */
 /** @typedef {NonNullable<ReturnType<Copilot["settings"]>>} SettingsOut */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Shape */
-/** @typedef {{ id: string, at: string, time: string, symbol: string, reason: string, event: string, price: number, engine: ViewReadEngine, bias: string, confidence: string, agrees: string, headline: string, reading: string, whatChanged: string, watch: string[], caution: string, sawOrderBook: boolean, sawOneMinute: boolean, model?: string, usage: Reply["usage"], outcome: null }} Read */
+/** @typedef {{ id: string, at: string, time: string, symbol: string, reason: string, event: string, price: number, engine: ViewReadEngine, bias: string, confidence: string, agrees: string, headline: string, reading: string, whatChanged: string, watch: string[], caution: string, sawOrderBook: boolean, sawOneMinute: boolean, model?: string, usage: Reply["usage"], outcome: null, held?: boolean, heldKey?: string, desk?: import("./deskai").Shown & { full: boolean, answeredBy?: string } }} Read */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Copilot["_view"]>>["reads"]>[number]["engine"]>} ViewReadEngine */
 /** @typedef {{ configured: boolean, now: string, settings: SettingsOut, model: string, usage: UsageOut, record: RecordOut, reads: (ViewRead | ReadReadsSBINRow)[], read?: ViewRead, skipped?: string, waitSec?: number }} ReadResult */
 /** @typedef {NonNullable<ReturnType<Copilot["_usage"]>>} UsageOut */
@@ -478,3 +598,6 @@ module.exports = { Copilot, LIVE_SYSTEM, LIVE_SCHEMA, REASONS, FLAT_PCT, DEFAULT
 /** @typedef {NonNullable<ReturnType<MarketService["flowSnapshot"]>>} FlowSnap */
 /** @typedef {FlowSnap & { lean: NonNullable<FlowSnap["lean"]> }} Flow */
 /** @typedef {import("./client").Answer & { usage: { inputTokens: number, outputTokens: number } }} Reply */
+/** What app.js gives Desk AI. `position`: the trader's open intraday position in a stock (flight.js deskRead) and the stop resting for it.
+ * @typedef {{ position?: (symbol: string) => Promise<{ key: string, snapshot: any, stop?: unknown } | null>, dossier?: (symbol: string) => unknown, filings?: (symbol: string) => unknown, urgent?: (note: NonNullable<ReturnType<typeof D.phoneNote>>) => unknown }} Desk */
+/** @typedef {{ symbol: string, why: string, detail: string, s: SettingsOut, now: number, day: LiveDay, flow: Flow | null, fast: unknown, snapshot: Record<string, any>, prev: ReadReadsSBINRow | null, pos: { key: string, snapshot: any, stop?: unknown } | null, heldKey: string, mine: boolean, list: ReadReadsSBINRow[] }} DeskJob */

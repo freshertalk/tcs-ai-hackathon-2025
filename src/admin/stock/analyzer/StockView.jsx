@@ -20,8 +20,8 @@ import { dailyWords } from "./reading";
 import { exchangeNow } from "../../clock/exchangeClock";
 import useTripwires from "./useTripwires";
 import useTape from "./useTape";
-import useCopilot from "./useCopilot";
-import Copilot from "./Copilot";
+import useDeskAi from "./useDeskAi";
+import DeskAi from "./DeskAi";
 import OrderBook from "./OrderBook";
 import KeyLevels from "./KeyLevels";
 import FastRead from "./FastRead";
@@ -385,13 +385,14 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const live = status.mode === "kite";
   // the 1-minute tape is fetched only while its chart is the one on screen
   const minute = useTape(symbol, 1, live && chartMode === "m1", Boolean(status.marketHours));
-  // the AI co-pilot: asked when something happens on this stock, never on a loop
+  // Desk AI: ON for this stock by a press, asked when something happens, never on a loop
   const callNow = verdict.state.data && verdict.state.data.available && verdict.state.data.day ? verdict.state.data.day : null;
-  const copilot = useCopilot(symbol, {
+  const deskAi = useDeskAi(symbol, {
     day: callNow,
     log: verdict.log,
     events: wireEvents,
     active: live && Boolean(status.marketHours),
+    px: quote && !quoteOld && isNum(quote.last) ? quote.last : null,
   });
   const pickChart = (m) => {
     setChartMode(m);
@@ -530,7 +531,6 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       alerts={verdict.alerts}
       onToggleAlerts={verdict.toggleAlerts}
       onSize={sizeThis}
-      copilot={live ? <Copilot symbol={symbol} co={copilot} /> : null}
       book={live ? <OrderBook symbol={symbol} streaming={streaming} marketHours={Boolean(status.marketHours)} quote={quote} /> : null}
     />
   );
@@ -626,6 +626,8 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         state={cast}
         lead={
           <>
+            {/* 1 Jan 2027: the AI on this stock, ON or OFF by the trader; what it says stands above the plan because it is asked for */}
+            {live && <DeskAi symbol={symbol} co={deskAi} px={px} />}
             <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} planned={planned} parts="call" />
             {/* 27 Dec 2026: the trade plan — one grade, the sized plan, the risk gate and one button — right under the call */}
             {hasPlan && <TradePlan symbol={symbol} state={core} extra={forecastWarns} />}

@@ -13,7 +13,7 @@ import "./ai.css";
 const PARTS = [
   { id: "model", label: "Model" },
   { id: "spend", label: "Credit" },
-  { id: "copilot", label: "Co-pilot" },
+  { id: "copilot", label: "Desk AI" },
   { id: "about", label: "About" },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
@@ -566,9 +566,10 @@ export default function AiSettings() {
 
                 {s.live && live && (
                   <form className="ais-card ais-live" onSubmit={saveLive} aria-labelledby="ais-live">
-                    <h2 id="ais-live">Live co-pilot</h2>
+                    <h2 id="ais-live">Desk AI</h2>
+                    <p className="ais-note">The AI button on the Desk, ON or OFF for each stock there. It asks your default model. These limits hold for it.</p>
                     <label className="ais-field">
-                      <span>Model</span>
+                      <span>Model for single readings by other pages</span>
                       <select id="cp-model" value={activeModels.some((m) => m.id === live.model) ? live.model : ""} onChange={(e) => setLive({ ...live, model: e.target.value })}>
                         <option value="">Same as the default model</option>
                         {activeModels.map((m) => (
@@ -610,7 +611,7 @@ export default function AiSettings() {
                 <ul className="adm-list">
                   <li>
                     <b>Mostly on request.</b> A call is made when you press a button on the <a href={adminPath("/stock-report")}>trading desk</a> (Build strategy, Score &amp; learn, Check the news, Ask now, Write the debrief) or ask TradeAI. Two things ask by themselves, each inside its own limits:
-                    the live co-pilot (only for the stock you have open, while its switch is on) and the <a href={adminPath("/social")}>Social Media</a> digest (new market-related posts and headlines, within its batches an hour).
+                    Desk AI (only for the stock you have open, while its button is ON) and the <a href={adminPath("/social")}>Social Media</a> digest (new market-related posts and headlines, within its batches an hour).
                   </li>
                   <li>
                     <b>What is sent to the AI company.</b> Market data for the one stock, the rule engine’s reading and your trading-skills file. The news check sends the symbol, the company’s name and today’s change. Never your name or email. The strategist, news check, co-pilot and research send

@@ -480,7 +480,7 @@ export default function Dashboard() {
                     icon={<IconChart />}
                     title="AI model"
                     text={ai && ai.configured ? `${ai.providerName} · ${ai.modelName}` : "Any AI company and model; advice only."}
-                    tip="The default AI model every feature uses (Claude Sonnet 5.5 unless you pick another: Anthropic, OpenAI, Gemini, DeepSeek or Kimi), its key, the fallback, the AI credit protection and the live co-pilot’s limits."
+                    tip="The default AI model every feature uses (Claude Sonnet 5.5 unless you pick another: Anthropic, OpenAI, Gemini, DeepSeek or Kimi), its key, the fallback, the AI credit protection and Desk AI’s limits."
                     status={ai && { on: ai.configured, label: ai.configured ? "On" : "Off" }}
                   />
                 )}

@@ -556,7 +556,6 @@ function LongTerm({ lt }) {
  */
 const JUMP_NAMES = [
   [/^live call|^the live call/i, "Live call"],
-  [/co-?pilot/i, "Co-pilot"],
   [/order book|depth/i, "Order book"],
   [/^movement|^how it is moving/i, "Movement"],
   [/^why|factors/i, "Why"],
@@ -577,9 +576,9 @@ function RailJumps({ sig }) {
     if (!root) return;
     const seen = new Set();
     const list = [];
-    root.querySelectorAll(".vd-live, .cp, .ob, .vd-block").forEach((el, i) => {
+    root.querySelectorAll(".vd-live, .ob, .vd-block").forEach((el, i) => {
       const h = el.matches(".vd-live") ? null : el.querySelector("h4, h3");
-      const name = el.matches(".vd-live") ? "Live call" : el.matches(".ob") ? "Order book" : el.matches(".cp") ? "Co-pilot" : jumpName(h ? h.textContent : "");
+      const name = el.matches(".vd-live") ? "Live call" : el.matches(".ob") ? "Order book" : jumpName(h ? h.textContent : "");
       if (!name || seen.has(name)) return;
       seen.add(name);
       el.setAttribute("data-jump", String(i));
@@ -646,7 +645,7 @@ export function SlowHorizons({ vs, onSize }) {
   );
 }
 
-export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], events = [], alerts = false, onToggleAlerts = null, copilot = null, book = null, planAt = "", className = "" }) {
+export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], events = [], alerts = false, onToggleAlerts = null, book = null, planAt = "", className = "" }) {
   const state = vs;
   const live = status.mode === "kite";
   const v = state.data;
@@ -683,11 +682,10 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
   return (
     <section className={`vd an-card ${className}`} aria-labelledby="vd-h">
       {head}
-      <RailJumps sig={`${d.available}|${Boolean(copilot)}|${Boolean(book)}|${i ? i.forSession : ""}`} />
+      <RailJumps sig={`${d.available}|${Boolean(book)}|${i ? i.forSession : ""}`} />
 
       {outdated && <p className="adm-alert adm-alert--error">{OLD_SERVER}</p>}
       <LiveCall d={d} onSize={onSize} fallback={i} planAt={planAt} />
-      {copilot}
       {book}
       {d.available && <CallLog log={log} events={events} alerts={alerts} onToggleAlerts={onToggleAlerts} />}
 

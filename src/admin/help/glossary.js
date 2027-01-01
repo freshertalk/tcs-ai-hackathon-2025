@@ -128,13 +128,12 @@ const ENTRIES = [
   [["Alert me with a sound", "Alerts on — sound"], "Play a sound when the call changes, or when a stop, a target or a trigger is hit. Press again to turn it off."],
   [["Live events · level breaks and call changes"], "A running list, newest first: every time price crosses one of the call’s levels, and every change of the call."],
 
-  /* ------------------------------------------------------------ AI co-pilot */
-  [["AI co-pilot"], "A language model’s short second reading of this stock: whether the engine’s call deserves trust right now, and what to watch. It never gives prices of its own."],
-  [["Go live", "Live · on"], "Let the co-pilot read again by itself when the call changes, a level breaks or a warning appears — within the limits in AI settings. Press again to stop."],
-  [["Ask now"], `Ask the co-pilot for one reading now. ${TOKENS}`],
-  [["UP"], "The co-pilot expects the next 10–15 minutes to be up. It is scored against the price ten minutes later.", ".cp"],
-  [["DOWN"], "The co-pilot expects the next 10–15 minutes to be down. It is scored against the price ten minutes later.", ".cp"],
-  [["UNCLEAR"], "The evidence is mixed or thin, so the co-pilot takes no side. That is a normal, respectable answer.", ".cp"],
+  /* ------------------------------------------------------------ Desk AI */
+  [["Desk AI"], "An AI’s second opinion on the stock that is open, ON or OFF for each stock. It never sends an order. The “i” beside it says everything it reads and does."],
+  [["Look now"], `Ask Desk AI for a full look at once. ${TOKENS}`],
+  [["UP"], "Desk AI expects the next 10–15 minutes to be up. It is scored against the price ten minutes later.", ".cp"],
+  [["DOWN"], "Desk AI expects the next 10–15 minutes to be down. It is scored against the price ten minutes later.", ".cp"],
+  [["UNCLEAR"], "The evidence is mixed or thin, so Desk AI takes no side. That is a normal, respectable answer.", ".cp"],
 
   /* -------------------------------------------------------------- order book */
   [["Order book · live"], "The five best buy prices (bids) and sell prices (offers) right now, with the shares waiting and the number of orders at each."],
@@ -258,7 +257,6 @@ const ENTRIES = [
   [["1 month", "3 months", "6 months", "1 year"], "The price change over that period."],
   [["Costs per round trip"], "Brokerage, taxes and slippage for each buy and sell together. The slippage is assumed until enough of your own orders have been measured. It is taken off every trade’s result."],
   [["Set up the AI strategist", "Set up the AI"], "Opens the AI settings, where the AI company, its model and its API key are chosen."],
-  [["AI co-pilot · off"], "The co-pilot is a language model’s second reading of the live call. It is off because no API key is set for the AI company in use."],
 
   /* ------------------------------------------------------------ position size */
   [["Position size"], "Work out how many shares to trade from the money you are prepared to lose.", ".an-card__head"],
@@ -454,11 +452,11 @@ const ENTRIES = [
   [["Add admin"], "Allow this Google account to sign in to the private area."],
   [["Test the key"], "Send one tiny request to check that the key and the model work."],
   [["Remove the key"], "Delete the stored API key. The AI features switch off; everything else keeps working."],
-  [["Save the co-pilot's limits"], "Store these limits. The desk uses them from the next reading."],
+  [["Save Desk AI's limits"], "Store these limits. The desk uses them from the next reading."],
   [["Model"], "Which of the chosen company's models writes strategies, debriefs and briefs. A change is saved at once and used from the next request. More capable models cost more.", ".ais"],
-  [["Model for the co-pilot"], "The model for live readings. A faster one answers sooner."],
-  [["Shortest time between readings (seconds)"], "However much happens, the co-pilot does not read one stock more often than this."],
-  [["Most readings in a day"], "A hard daily limit across all stocks. When it is reached the co-pilot stops until tomorrow."],
+  [["Model for single readings"], "The model for live readings. A faster one answers sooner."],
+  [["Shortest time between readings (seconds)"], "However much happens, Desk AI does not read one stock more often than this."],
+  [["Most readings in a day"], "A hard daily limit across all stocks. When it is reached Desk AI stops until tomorrow."],
   [["Look again after this many quiet minutes"], "With “Go live” on and nothing happening, read again after this long. 0 means only when something happens."],
   /* ---- Positions & orders (the account and trading) */
   [["Positions & orders"], "Your Zerodha account: positions with live P&L, holdings, orders, trades and funds — and your limits. Every switch of trading is under Controls on the home page. For the account owner only."],

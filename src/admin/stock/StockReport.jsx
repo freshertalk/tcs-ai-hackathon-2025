@@ -73,7 +73,7 @@ const VIEWS = [
   // manage), the live board, the morning's preparation, where ideas are found, the review after the close, practice, and
   // the two reference pages last. `group` (29 Dec 2026): what each is for, set apart in the row and named in the phone's "More". "offNav": opened from /vdesk in its own tab, not shown in the row of workspaces
   { id: "watchlist", group: "Trade", label: "Watchlist", tip: "Your NSE stocks, one row each: price, day and 52-week range, delivery, open interest, RSI and the desk’s bullish or bearish view, with a button to the Desk." },
-  { id: "analyzer", group: "Trade", label: "Desk", tip: "Chart, the live call, order book and co-pilot for one stock, with your positions docked below." },
+  { id: "analyzer", group: "Trade", label: "Desk", tip: "Chart, the live call, order book and Desk AI for one stock, with your positions docked below." },
   // the owner's — and, for a person with their own Zerodha account here (server/accounts.js), THEIR account
   { id: "account", group: "Trade", label: "Positions", superOnly: true, traderOk: true, tip: "Positions, holdings, orders, funds, your limits and the AI coach." },
   { id: "now", group: "Trade", label: "Now", tip: "The command screen: every followed stock with its price as it ticks and its calls for 5 and 15 minutes, your positions with the evidence for or against them, the market, the checks so far and what every automatic system is doing — all live, on one page." },
