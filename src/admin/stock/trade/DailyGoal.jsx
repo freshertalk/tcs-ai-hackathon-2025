@@ -14,6 +14,7 @@ import { bookStore, useLiveBook, useLiveGoal } from "./liveBook";
 import { chargesTip, signedRs } from "./dayCharges";
 import { closeSnack, snack } from "../../ux/snack";
 import { hideAmounts, usePrivacy } from "../../privacy";
+import ControlsLink from "../../controls/ControlsLink";
 import "./goal.css";
 
 // the way the day went, drawn (28 Dec 2026): its own small download, asked for only when there is a path to draw
@@ -264,10 +265,11 @@ export function DailyGoalCard({ goal: given, onSaved }) {
   }, [cfg, open]);
   if (!goal) return null;
   const save = async () => {
+    const { enabled, applyToGuard, ...figures } = form; // those two are switched under Controls (1 Jan 2027)
     setBusy(true);
     setErr("");
     try {
-      await api("/api/admin/trading/discipline", { method: "PUT", body: form });
+      await api("/api/admin/trading/discipline", { method: "PUT", body: figures });
       setOpen(false);
       if (onSaved) onSaved();
     } catch (e) {
@@ -282,7 +284,9 @@ export function DailyGoalCard({ goal: given, onSaved }) {
     <section className={`an-card dg dg--${t}`} aria-label="Daily goal">
       <header className="dg__head">
         <div>
-          <h3>Daily goal and profit protection</h3>
+          <h3>
+            Daily goal and profit protection {cfg && <ControlsLink on={Boolean(cfg.enabled)} />}
+          </h3>
           <p>{g.available ? `Target ${rs(g.target)} · stop ${rs(g.stop)} — ${g.config.targetPct}% and ${g.config.stopPct}% of ${rs(g.base)}, the available margin at the open.` : g.reason}</p>
         </div>
         <div className="dg__tools">
@@ -349,7 +353,7 @@ export function DailyGoalCard({ goal: given, onSaved }) {
           )}
         </>
       )}
-      {g.available && !g.enabled && <p className="adm-alert adm-alert--info">The daily goal is switched off. Turn it on in Settings.</p>}
+      {g.available && !g.enabled && <p className="adm-alert adm-alert--info">The daily goal is switched off. Turn it on under Controls on the home page.</p>}
       {open && form && (
         <div className="dg__set">
           <div className="dg__grid">
@@ -367,14 +371,8 @@ export function DailyGoalCard({ goal: given, onSaved }) {
             <input type="text" maxLength={240} value={form.note || ""} placeholder="For example: one good trade is enough. Book it." onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
           </label>
           <div className="dg__checks">
-            <label className="tr-check">
-              <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} /> Daily goal on
-            </label>
             <label className="tr-check" data-tip="Send each reminder to Telegram and WhatsApp too, when they are set up under Settings.">
               <input type="checkbox" checked={form.notify} onChange={(e) => setForm((f) => ({ ...f, notify: e.target.checked }))} /> Remind me on my phone
-            </label>
-            <label className="tr-check" data-tip="Copy today's target and stop into the risk guard: once either is reached, NEW trades are refused until tomorrow. Exits always go through. Nothing is sold for you.">
-              <input type="checkbox" checked={form.applyToGuard} onChange={(e) => setForm((f) => ({ ...f, applyToGuard: e.target.checked }))} /> Lock new trades at the target and the stop
             </label>
             <label className="tr-check">
               <input

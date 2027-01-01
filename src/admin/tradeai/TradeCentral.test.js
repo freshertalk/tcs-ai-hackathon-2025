@@ -291,11 +291,12 @@ test("a question the order desk hands back is asked of the analyst, once, and is
   expect(posts("/api/admin/chattrade/message").length).toBe(1);
 });
 
-test("the superadmin sees the Trading pill and the quick commands; a press only writes words in the box", async () => {
+test("the superadmin sees the Trading pill, which leads to the controls on /vdesk, and the quick commands; a press only writes words in the box", async () => {
   mockState.status = { now: Date.now(), mode: "live", simulated: false, trading: { enabled: true, connected: true }, locked: null };
   render(page());
   await settle();
-  const pill = screen.getByRole("button", { name: /^Trading is ON/ });
+  const pill = screen.getByRole("link", { name: /^Trading is ON/ });
+  expect(pill.getAttribute("href")).toBe("/vdesk#controls"); // switched there, and nowhere else (1 Jan 2027)
   expect(pill.textContent).toMatch(/LIVE/);
   fireEvent.click(screen.getByRole("button", { name: "Orders, files and more" }));
   const quick = screen.getByRole("group", { name: "Quick commands" });

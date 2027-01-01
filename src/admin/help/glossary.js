@@ -461,7 +461,7 @@ const ENTRIES = [
   [["Most readings in a day"], "A hard daily limit across all stocks. When it is reached the co-pilot stops until tomorrow."],
   [["Look again after this many quiet minutes"], "With “Go live” on and nothing happening, read again after this long. 0 means only when something happens."],
   /* ---- Positions & orders (the account and trading) */
-  [["Positions & orders"], "Your Zerodha account: positions with live P&L, holdings, orders, trades and funds — and the trading switch. For the account owner only."],
+  [["Positions & orders"], "Your Zerodha account: positions with live P&L, holdings, orders, trades and funds — and your limits. Every switch of trading is under Controls on the home page. For the account owner only."],
   [["Positions"], "What you bought or sold today (and F&O carried overnight), with P&L at the live price.", ".tr"],
   [["Holdings"], "Delivery shares in your demat account, with what you paid and what they are worth now.", ".tr"],
   [["Orders"], "Today’s order book: orders still open (they can be changed or cancelled), executed ones, and the trades that filled them.", ".tr"],

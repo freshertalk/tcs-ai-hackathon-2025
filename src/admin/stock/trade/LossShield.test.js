@@ -99,13 +99,15 @@ test("the limits are changed in plain words, with the rupees each share means, a
   expect(day.parentElement.textContent).toContain("= ₹10,000");
   fireEvent.change(day, { target: { value: "1.5" } });
   expect(day.parentElement.textContent).toContain("= ₹7,500");
-  fireEvent.click(screen.getByLabelText("No adding to a losing position"));
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(0); // its switches are under Controls on /vdesk (1 Jan 2027)
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save limits" }));
   });
   expect(mockCalls).toHaveLength(1);
   expect(mockCalls[0]).toMatchObject({ path: "/api/admin/trading/shield", method: "PUT" });
-  expect(mockCalls[0].body).toMatchObject({ enabled: true, exits: true, noAddToLoser: false, dayLossPct: "1.5", tradeLossPct: 1 });
+  expect(mockCalls[0].body).toMatchObject({ dayLossPct: "1.5", tradeLossPct: 1 });
+  // an older copy of a switch is never sent back with the figures
+  for (const k of ["enabled", "exits", "noAddToLoser", "countOpen", "afterCharges"]) expect(mockCalls[0].body).not.toHaveProperty(k);
   expect(onSaved).toHaveBeenCalledTimes(1);
   expect(say).toHaveBeenCalledWith("Loss Shield limits saved.", "ok");
 });
@@ -121,12 +123,12 @@ test("a refused change is shown in the server's own words, and the form stays op
   expect(screen.getByRole("button", { name: "Save limits" })).toBeTruthy();
 });
 
-test("switched off it says that nothing is in force, and offers to switch it on", () => {
+test("switched off it says that nothing is in force, and leads to where it is switched on", () => {
   render(<LossShield data={data({ config: { ...config, enabled: false }, standing: standing({ enabled: false }) })} />);
   const text = screen.getByRole("region", { name: "Loss Shield" }).textContent;
   expect(text).toContain("Loss Shield Off");
   expect(text).toContain("No limit below is in force");
-  expect(screen.getByRole("button", { name: "Switch on" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Controls" }).getAttribute("href")).toBe("/vdesk#controls");
   expect(screen.queryByRole("meter")).toBeNull();
 });
 

@@ -86,7 +86,7 @@ function useReading(row, risk) {
   const ticketTip = off
     ? trade && !trade.connected
       ? "Zerodha is not connected."
-      : "Trading is switched OFF. Turn it on in Positions."
+      : "Trading is switched OFF. Turn it on under Controls on the home page."
     : !usable
       ? still.ok
         ? "A ticket is offered only for a grade A or B reading."

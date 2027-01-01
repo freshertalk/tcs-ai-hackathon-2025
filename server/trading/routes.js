@@ -60,6 +60,8 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   app.put("/api/admin/trading/switch", requireTrader, wrap(async (req) => T(req).setSwitch(Boolean(req.body?.on), by(req))));
   // 9 Dec 2026: the switch's schedule (ON at 9:15 AM, OFF at 3:25 PM on NSE trading days; OFF on weekends and holidays)
   app.put("/api/admin/trading/auto-switch", requireTrader, wrap(async (req) => T(req).setAutoSwitch(req.body || {}, by(req))));
+  // 1 Jan 2027: once a position is closed, whatever still waits of that trade is cancelled (trading/closedtrade.js)
+  app.put("/api/admin/trading/cancel-on-close", requireTrader, wrap(async (req) => T(req).setCancelOnClose(Boolean(req.body?.on), by(req))));
   app.put("/api/admin/trading/limits", requireTrader, wrap(async (req) => T(req).setLimits(req.body || {}, by(req))));
 
   // the pre-trade check: margin and charges by Zerodha's calculator, plus the desk's own rules.
@@ -72,7 +74,7 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   const exits = limiter(300, 60 * 1000);
   app.post("/api/admin/trading/orders", requireTrader, writes, wrap(async (req) => T(req).place(req.body || {}, by(req))));
   app.put("/api/admin/trading/orders/:variety/:id", requireTrader, writes, wrap(async (req) => T(req).modify(req.params.variety, req.params.id, req.body || {}, by(req))));
-  app.delete("/api/admin/trading/orders/:variety/:id", requireTrader, exits, wrap(async (req) => T(req).cancel(req.params.variety, req.params.id, req.body || {}, by(req))));
+  app.delete("/api/admin/trading/orders/:variety/:id", requireTrader, exits, wrap(async (req) => T(req).cancel(req.params.variety, req.params.id, { ...(req.body || {}), asked: true }, by(req))));
   app.post("/api/admin/trading/exit", requireTrader, exits, wrap(async (req) => T(req).exit(req.body || {}, by(req))));
   app.post("/api/admin/trading/exit-all", requireTrader, exits, wrap(async (req) => T(req).exitAll(req.body || {}, by(req))));
 

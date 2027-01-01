@@ -170,6 +170,30 @@ function start(/** @type {Pos} */ pos, /** @type {Ctx} */ ctx, /** @type {CleanP
 }
 
 /**
+ * A position first seen with the price already past its first stop: the stop begins as far behind the price of now as it would have begun
+ * behind the entry, and the trail counts from here.
+ * @returns {State}
+ */
+function startLate(/** @type {State} */ state, /** @type {Ctx} */ ctx, /** @type {CleanParamsOut} */ params = DEFAULT_PARAMS) {
+  const from = start({ side: state.side, entry: ctx.last, qty: state.qty, entryAt: Number(state.entryAt) }, ctx, params);
+  return { ...from, entry: state.entry, entryAt: state.entryAt, peak: ctx.last, gainR: 0, R: Math.max(from.R, Math.abs(state.entry - from.stop)), reason: `the price was already beyond the first stop (₹${money(state.stop)}) when this position was first seen: the stop begins behind the price of now · ${from.reason}` };
+}
+
+/**
+ * The owner's own first stop, in place of the one worked out. One risk (R), from which the trail takes over, is the distance to it, held
+ * between this stock's own first distance and twice that: a stop a few ticks away must not pull the trade to break-even on noise, and one
+ * placed very far must not keep the gain unprotected.
+ * @returns {State | null} null when it is not on the losing side of the entry
+ */
+function withOwn(/** @type {State} */ state, /** @type {number} */ trigger) {
+  const s = sgn(state.side);
+  const away = (state.entry - trigger) * s;
+  if (!(away > 0)) return null;
+  const usual = state.usualR || state.R;
+  return { ...state, own: trigger, usualR: usual, stop: trigger, initialStop: trigger, dist: away, R: M.clamp(away, usual, 2 * usual), stage: "room", reason: `the stop that came with the trade, ₹${money(trigger)}: it stays as it is until the trade is ₹${money(M.clamp(away, usual, 2 * usual))} a share in front, then it is trailed` };
+}
+
+/**
  * One step: the state after this moment's reading. The stop in the answer is at least as protective as the one given.
  * @returns {State} the next state; `book` = { qty } once, when partial booking is on and its level is reached
  */
@@ -231,7 +255,7 @@ function step(/** @type {State} */ state, /** @type {Ctx} */ ctx, /** @type {Cle
     }
   }
   const b = inBand(cand, side, ctx, tick);
-  const better = (b.stop - state.stop) * s > 0;
+  const better = (b.stop - state.stop) * s > 0 && !(state.own && gainR < p.beAt); // the owner's own first stop is left where it is until +1R
   const stage = k < 1 && (faded || late) ? "tight" : gainR >= p.tightenFrom ? "locking" : gainR >= p.beAt ? "breakeven" : "room";
   Object.assign(next, { k, stage, unit: u.unit, band, floor, noise, parts: u.parts, regime: u.regime, illiquid: floor.value > band, fallback: false });
   if (better) Object.assign(next, { stop: b.stop, dist: Math.abs(peak - b.stop), clamped: b.clamped, reason: describe({ noise, p, unit: u.unit, band, k, why, floor, dist, notes, clamped: b.clamped, be }) });
@@ -268,7 +292,7 @@ function sizeFor(/** @type {{ entry: number, stop: number, maxRisk: number, cost
   return Math.floor(Math.floor(maxRisk / per + 1e-9) / l) * l;
 }
 
-module.exports = { VERSION, DEFAULT_PARAMS, LIMITS, cleanParams, unitOf, impliedMove, floorOf, settle, inBand, start, step, hit, money: money2, sizeFor };
+module.exports = { VERSION, DEFAULT_PARAMS, LIMITS, cleanParams, unitOf, impliedMove, floorOf, settle, inBand, start, startLate, withOwn, step, hit, money: money2, sizeFor };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {import("./profile").TableOut} TableOut */
@@ -279,4 +303,4 @@ module.exports = { VERSION, DEFAULT_PARAMS, LIMITS, cleanParams, unitOf, implied
 /** @typedef {import("./profile").Profile} Profile */
 /** @typedef {{ noise: { q: number | null, source: string, n: number }, p: CleanParamsOut, unit: number, band: number, k: number, why: string[], floor: { value: number, why: string, spread: number | null }, dist: number, notes: string[], clamped: boolean, be: boolean }} DescribeArgs */
 /** @typedef {{ side: string, entry: number, qty: number, entryAt: number }} Pos */
-/** @typedef {{ v?: string, side: string, entry: number, qty: number, entryAt?: number | null, peak: number, k: number, gainR?: number, stage?: string, booked?: boolean, at?: number | null, noise?: { q: number | null, source: string, n: number }, held?: boolean, stale?: boolean, initialStop?: number, stop: number, R: number, unit?: number | null, band?: number | null, dist?: number, floor?: { value: number, why: string, spread: number | null }, fallback?: boolean, illiquid?: boolean, clamped?: boolean, parts?: { name: string, value: number, w: number }[], regime?: number, reason?: string, book?: { qty: number } }} State */
+/** @typedef {{ v?: string, side: string, entry: number, qty: number, entryAt?: number | null, peak: number, k: number, gainR?: number, stage?: string, booked?: boolean, at?: number | null, noise?: { q: number | null, source: string, n: number }, held?: boolean, stale?: boolean, initialStop?: number, stop: number, R: number, unit?: number | null, band?: number | null, dist?: number, floor?: { value: number, why: string, spread: number | null }, fallback?: boolean, illiquid?: boolean, clamped?: boolean, parts?: { name: string, value: number, w: number }[], regime?: number, reason?: string, book?: { qty: number }, own?: number, usualR?: number }} State */

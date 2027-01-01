@@ -56,10 +56,6 @@
   border-color: var(--down, #c53f3a);
   color: var(--down, #c53f3a);
 }
-.adm .gdn__kill {
-  margin-left: auto;
-  min-height: 36px;
-}
 .adm .gdn__lead,
 .adm .gdn-hint,
 .adm .gdn-quiet,
@@ -93,14 +89,12 @@
   flex: 1 1 260px;
 }
 
-/* ---------------------------------------------------------------- Off / Paper / Live and the presets */
-.adm .gdn-modes,
+/* ---------------------------------------------------------------- the presets */
 .adm .gdn-presets {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
-.adm .gdn-mode,
 .adm .gdn-preset {
   display: grid;
   gap: 2px;
@@ -115,42 +109,28 @@
   text-align: left;
   cursor: pointer;
 }
-.adm .gdn-mode b,
 .adm .gdn-preset b {
   font-weight: 600;
 }
-.adm .gdn-mode span,
 .adm .gdn-preset span {
   color: var(--ink-2, #555);
   font-size: 12px;
   line-height: 1.4;
 }
-.adm .gdn-mode:hover:not(:disabled),
 .adm .gdn-preset:hover:not(:disabled) {
   border-color: var(--ink-3, #6b6b6b);
 }
-.adm .gdn-mode[aria-checked="true"],
 .adm .gdn-preset[aria-checked="true"] {
   border-color: var(--accent, #0059c1);
   box-shadow: inset 0 0 0 1px var(--accent, #0059c1);
   background: var(--surface-2, #fafafb);
 }
-.adm .gdn-mode.is-live[aria-checked="true"] {
-  border-color: var(--down, #c53f3a);
-  box-shadow: inset 0 0 0 1px var(--down, #c53f3a);
-}
-.adm .gdn-mode.is-off[aria-checked="true"] {
-  border-color: var(--ink-3, #6b6b6b);
-  box-shadow: inset 0 0 0 1px var(--ink-3, #6b6b6b);
-}
-.adm .gdn-mode:focus-visible,
 .adm .gdn-preset:focus-visible,
 .adm .gdn-tabs button:focus-visible,
 .adm .gdn-seg button:focus-visible {
   outline: 2px solid var(--accent, #0059c1);
   outline-offset: 2px;
 }
-.adm .gdn-mode:disabled,
 .adm .gdn-preset:disabled {
   cursor: default;
   opacity: 0.7;
@@ -719,13 +699,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
   /* the three modes in one row; what the chosen one does stands under them */
-  .adm .gdn-mode {
-    place-items: center;
-    align-content: center;
-  }
-  .adm .gdn-mode span {
-    display: none;
-  }
   .adm .gdn-mode__now {
     display: block;
     color: var(--ink-2, #555);
@@ -733,9 +706,6 @@
   }
   .adm .gdn-setup div {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .adm .gdn__kill {
-    margin-left: 0;
   }
 }
 

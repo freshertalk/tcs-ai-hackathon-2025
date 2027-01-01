@@ -184,7 +184,9 @@ test("saving the limits sends them; an admin who is not the owner sees no propos
   await userEvent.type(screen.getByLabelText("Trading capital (₹)"), "2500000");
   mockApi.mockResolvedValue({});
   await userEvent.click(screen.getByRole("button", { name: "Save limits" }));
-  expect(mockApi).toHaveBeenCalledWith("/api/admin/autopilot/settings", expect.objectContaining({ method: "PUT", body: expect.objectContaining({ capital: "2500000", riskPct: 0.5, on: true }) }));
+  expect(mockApi).toHaveBeenCalledWith("/api/admin/autopilot/settings", expect.objectContaining({ method: "PUT", body: expect.objectContaining({ capital: "2500000", riskPct: 0.5 }) }));
+  // its switch is under Controls on /vdesk: an older copy of it is not sent back with the limits (1 Jan 2027)
+  expect(mockApi.mock.calls.find(([, o]) => o && o.method === "PUT")[1].body).not.toHaveProperty("on");
 
   mockApi.mockReset();
   mockApi.mockResolvedValue(board({ proposals: [], settings: { on: true } }));

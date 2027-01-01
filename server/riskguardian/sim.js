@@ -86,6 +86,14 @@ class BrokerSim {
     return res.id;
   }
 
+  /** The owner cancels an order in Kite's own app; `reason` is what Zerodha says when it was not them. */
+  cancelInKite(/** @type {string} */ id, reason = "") {
+    const o = this.orders.find((x) => x.order_id === String(id));
+    if (!o || !(Number(o.pending_quantity) > 0)) throw new Error(`no order ${id} waits`);
+    Object.assign(o, { status: "CANCELLED", cancelled_quantity: o.pending_quantity, pending_quantity: 0, status_message: reason });
+    this._emit(o);
+  }
+
   /** The next matching request(s) fail. after: the request is carried out and THEN its answer is lost. */
   fail(/** @type {{ method?: string | null, path?: RegExp, times?: number, status?: number, message?: string, type?: string, after?: boolean, thrown?: boolean }} */ { method = null, path = /./, times = 1, status = 500, message = "Gateway timeout", type = "NetworkException", after = false, thrown = false } = {}) {
     this.faults.push({ method, path, left: times, status, message, type, after, thrown });

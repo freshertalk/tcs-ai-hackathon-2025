@@ -142,7 +142,7 @@ export function AccountPanel({ status, account, error, positionsHref, deskHref }
       <header className="fs-box__head">
         <h2 id="fs-acct-h">Your account</h2>
         {status && (
-          <span className={`fs-pill ${status.enabled ? "is-live" : ""}`} data-tip="The master switch for orders from this site. It is changed on the Positions page.">
+          <span className={`fs-pill ${status.enabled ? "is-live" : ""}`} data-tip="The master switch for orders from this site. It is changed under Controls, at the top of this page.">
             Trading {status.enabled ? "ON: orders can be sent" : "OFF"}
           </span>
         )}

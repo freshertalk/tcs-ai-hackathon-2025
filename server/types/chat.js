@@ -193,7 +193,7 @@
  * @property {(leg: Leg, card: Card, ref: string, by: string, how?: { reduceOnly?: boolean, ownStop?: boolean }) => Promise<Answer>} place
  * @property {(leg: Pick<Leg, "symbol" | "quantity" | "type" | "price"> & Partial<Leg>, card: Card, ref: string, by: string) => Promise<Answer>} exit
  * @property {(leg: Change, card: Card, ref: string, by: string) => Promise<Answer>} modify
- * @property {(leg: { orderId: string, variety?: string, symbol?: string }, card: Card, ref: string, by: string) => Promise<Answer>} cancel
+ * @property {(leg: { orderId: string, variety?: string, symbol?: string }, card: Card, ref: string, by: string, asked?: boolean) => Promise<Answer>} cancel
  */
 /** @typedef {{ orderId?: string, stopsWithdrawn?: string[], targetsWithdrawn?: string[], repeated?: boolean, stepped?: { step: number, moved: { field: string, from: number, to: number }[] } }} Answer */
 

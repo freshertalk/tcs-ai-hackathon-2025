@@ -220,16 +220,6 @@ export function TradeProvider({ children }) {
     return () => es.close();
   }, [allowed, takeBook, pushGoal, keep]);
 
-  const setSwitch = useCallback(
-    async (on) => {
-      const s = await api("/api/admin/trading/switch", { method: "PUT", body: { on } });
-      setStatus(s);
-      say(on ? "Trading is ON. Orders go to your Zerodha account." : "Trading is OFF. Buy and Sell are disabled.", on ? "warn" : "info");
-      return s;
-    },
-    [say]
-  );
-
   const value = useMemo(
     () =>
       allowed
@@ -239,7 +229,6 @@ export function TradeProvider({ children }) {
             enabled: Boolean(status && status.enabled),
             connected: Boolean(status && status.connected),
             refresh,
-            setSwitch,
             version,
             bump: () => setVersion((v) => v + 1),
             say,
@@ -250,7 +239,7 @@ export function TradeProvider({ children }) {
             openTicket: (prefill) => setTicket({ ...prefill, key: Date.now() }),
           }
         : null,
-    [allowed, owner, status, refresh, setSwitch, version, say, pulse, goal, reloadGoal]
+    [allowed, owner, status, refresh, version, say, pulse, goal, reloadGoal]
   );
 
   const waiting = due(follows);
@@ -403,7 +392,7 @@ export function TradeButtons({ symbol, exchange = "NSE", product, quantity, pric
   if (!t) return null;
   const off = !t.enabled || !t.connected;
   const what = symbol || "any instrument";
-  const why = !t.connected ? "Zerodha is not connected. Log in to Kite first." : !t.enabled ? "Trading is switched OFF. Turn it on in Positions & orders." : "";
+  const why = !t.connected ? "Zerodha is not connected. Log in to Kite first." : !t.enabled ? "Trading is switched OFF. Turn it on under Controls on the home page." : "";
   const open = (side) => !off && t.openTicket({ symbol, exchange, side, product, quantity, price, ...(plans[side] ? { plan: plans[side] } : {}) });
   const quiet = (side) => (!off && lean && lean !== side ? " tr-btn--quiet" : "");
   const unproven = (side) => (quiet(side) ? " No proven call is behind this side now, so the button is outlined: the choice is yours." : "");

@@ -55,7 +55,7 @@ export default function Palette({ views, actions, onView, onOpenStock, onClose }
   const items = useMemo(() => {
     const out = [];
     if (cmd) {
-      const off = !trade ? "Trading is for the account owner." : !trade.connected ? "Zerodha is not connected." : !trade.enabled ? "Trading is switched OFF. Turn it on in Positions." : "";
+      const off = !trade ? "Trading is for the account owner." : !trade.connected ? "Zerodha is not connected." : !trade.enabled ? "Trading is switched OFF. Turn it on under Controls on the home page." : "";
       out.push({
         id: "trade",
         group: "Trade",

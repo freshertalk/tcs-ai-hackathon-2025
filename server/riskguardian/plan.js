@@ -17,7 +17,7 @@ const V = require("./venue");
 
 const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
 const SETTLING = new Set(["OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
-const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0 };
+const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0, moveAll: false };
 
 const pendingOf = (/** @type {Shape} */ o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
 const isStop = (/** @type {Shape} */ o) => o.type === "SL" || o.type === "SL-M";
@@ -150,7 +150,7 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
 
   // 5. covered exactly: trail
   if (!want) return done();
-  const movable = mine.length ? mine : theirs.length === 1 ? theirs : []; // the owner's single stop is adopted — and only ever tightened
+  const movable = mine.length ? (cfg.moveAll ? waiting : mine) : theirs.length === 1 || cfg.moveAll ? theirs : []; // the owner's single stop is adopted — and only ever tightened
   for (const o of movable) {
     if (SETTLING.has(o.status)) continue;
     const better = closeSide === "SELL" ? want.trigger > o.trigger : want.trigger < o.trigger;

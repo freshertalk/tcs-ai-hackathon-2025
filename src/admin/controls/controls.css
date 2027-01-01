@@ -1,0 +1,332 @@
+/* Controls at the top of /vdesk (1 Jan 2027): every switch of trading in one compact card. Three columns on a wide screen, two
+   on a tablet; on a phone each group folds, with how many of its switches are on. State is said in words, never by colour alone. */
+.adm .ctl {
+  margin: 8px 0 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  scroll-margin-top: 70px;
+}
+.adm .ctl.is-wait {
+  min-height: 210px;
+}
+.adm .ctl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+.adm .ctl-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.adm .ctl-note,
+.adm .ctl-lock {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .ctl-kill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.adm .ctl-kill .adm-btn {
+  border-color: var(--down);
+  color: var(--down);
+}
+.adm .ctl-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto 1fr;
+  gap: 8px 26px;
+}
+.adm .ctl-group {
+  min-width: 0;
+}
+.adm .ctl-group:nth-child(2),
+.adm .ctl-group:nth-child(3) {
+  grid-row: 1 / span 2;
+}
+.adm .ctl-group:nth-child(4) {
+  grid-area: 2 / 1;
+}
+.adm .ctl-group h3 {
+  margin: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.adm .ctl-fold {
+  display: none;
+}
+.adm .ctl-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .ctl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line-2) 55%, transparent);
+}
+.adm .ctl-row:last-child {
+  border-bottom: 0;
+}
+.adm .ctl-row.is-sub {
+  padding: 1px 0 1px 12px;
+}
+.adm .ctl-words {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.adm .ctl-name {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.adm .ctl-row.is-main .ctl-name {
+  font-weight: 600;
+}
+.adm .ctl-row.is-sub .ctl-name {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .ctl-words small {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+.adm .ctl-words small.ctl-needs {
+  color: var(--warn-ink, var(--warn));
+}
+.adm .ctl-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 62px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.adm .ctl-switch i {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-3) 60%, transparent);
+  transition: background 0.15s ease;
+}
+.adm .ctl-switch i::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s ease;
+}
+.adm .ctl-switch[aria-checked="true"] {
+  color: var(--ink);
+}
+.adm .ctl-switch[aria-checked="true"] i {
+  background: var(--up-bright, var(--up));
+}
+.adm .ctl-switch[aria-checked="true"] i::after {
+  transform: translateX(14px);
+}
+.adm .ctl-switch:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.adm .ctl-switch:focus-visible {
+  outline: 2px solid var(--focus, var(--ink));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.adm .ctl-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* the "i" and what it opens (InfoButton.jsx); the pressed area is larger than the circle */
+.adm .ctl-i {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0;
+  border: 1px solid var(--ink-3);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+  font: italic 600 11px/1 Georgia, "Times New Roman", serif;
+  vertical-align: 1px;
+  cursor: help;
+}
+.adm .ctl-i::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+}
+.adm .ctl-i:hover,
+.adm .ctl-i[aria-expanded="true"] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.adm .ctl-i:focus-visible {
+  outline: 2px solid var(--focus, var(--ink));
+  outline-offset: 2px;
+}
+.adm .ctl-about {
+  position: fixed;
+  z-index: 1200;
+  width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.adm .ctl-about h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.adm .ctl-about p,
+.adm .ctl-about dd {
+  margin: 0;
+}
+.adm .ctl-about dl {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.adm .ctl-about dt {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.adm .ctl-mode select {
+  max-width: 100%;
+  min-height: 28px;
+  margin-top: 3px;
+  padding: 2px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+.adm .ctl-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .adm .ctl-switch i,
+  .adm .ctl-switch i::after {
+    transition: none;
+  }
+}
+@media (min-width: 641px) and (max-width: 1050px) {
+  .adm .ctl-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+  }
+  .adm .ctl-group:nth-child(2) {
+    grid-area: 2 / 1 / span 2;
+  }
+  .adm .ctl-group:nth-child(3) {
+    grid-area: 1 / 2 / span 2;
+  }
+  .adm .ctl-group:nth-child(4) {
+    grid-area: 3 / 2;
+  }
+}
+@media (max-width: 640px) {
+  .adm .ctl-groups {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .adm .ctl-group:nth-child(n) {
+    grid-area: auto;
+  }
+  .adm .ctl-group h3 {
+    display: none;
+  }
+  .adm .ctl-fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--line-2);
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .adm .ctl-fold b {
+    font-weight: 600;
+  }
+  .adm .ctl-fold small {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .adm .ctl-fold small::after {
+    content: " ▴";
+  }
+  .adm .ctl-group.is-shut .ctl-fold small::after {
+    content: " ▾";
+  }
+  .adm .ctl-group.is-shut ul {
+    display: none;
+  }
+  .adm .ctl-switch {
+    min-height: 36px;
+  }
+}

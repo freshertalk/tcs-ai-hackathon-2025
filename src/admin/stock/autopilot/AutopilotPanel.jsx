@@ -10,6 +10,7 @@ import { inr, when } from "../analyzer/format";
 import { ProposalList, stateOf } from "./Proposals";
 import { useAutopilotBoard } from "./useAutopilot";
 import Trust from "../../Trust";
+import ControlsLink from "../../controls/ControlsLink";
 import "./autopilot.css";
 
 const KINDS = { results: "Company results", rbi: "RBI policy", fed: "US Fed", budget: "Budget", policy: "Policy / data release", other: "Other" };
@@ -32,10 +33,11 @@ function Settings({ board, onSaved }) {
   const [msg, setMsg] = useState({ kind: "", text: "" });
   const save = async (e) => {
     e.preventDefault();
+    const { on, ...rest } = f; // its switch is under Controls: an older copy of it is not sent back (1 Jan 2027)
     setBusy(true);
     setMsg({ kind: "", text: "" });
     try {
-      const r = await api("/api/admin/autopilot/settings", { method: "PUT", body: { ...f, exclude: String(f.exclude || "").split(/[\s,]+/).filter(Boolean) } });
+      const r = await api("/api/admin/autopilot/settings", { method: "PUT", body: { ...rest, exclude: String(f.exclude || "").split(/[\s,]+/).filter(Boolean) } });
       // the limits as the server keeps them: a figure outside its range is brought inside it, and that is what must show
       const kept = r && r.settings;
       const moved = kept ? FIELDS.filter(([k]) => Number(f[k]) !== Number(kept[k])).map(([k, label]) => `${label}: ${kept[k]}`) : [];
@@ -49,9 +51,9 @@ function Settings({ board, onSaved }) {
   };
   return (
     <form className="apx-form" onSubmit={save}>
-      <label className="apx-switch">
-        <input type="checkbox" checked={Boolean(f.on)} onChange={(e) => setF({ ...f, on: e.target.checked })} /> <b>Autopilot on</b> <span className="apx-dim">prepares from 8:45, watches 9:30–2:45, proposes and grades</span>
-      </label>
+      <p className="apx-switch">
+        <ControlsLink on={Boolean(s.on)} label="Autopilot" />
+      </p>
       <label className="apx-switch">
         <input type="checkbox" checked={Boolean(f.notify)} onChange={(e) => setF({ ...f, notify: e.target.checked })} /> <b>Tell me on Telegram</b> <span className="apx-dim">when a proposal is made (the Telegram card on the AI page)</span>
       </label>

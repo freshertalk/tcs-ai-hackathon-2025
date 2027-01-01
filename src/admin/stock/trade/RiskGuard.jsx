@@ -7,6 +7,7 @@ import { api } from "../../api";
 import { Alert } from "../../ui";
 import { num, when } from "../analyzer/format";
 import { everyVisible } from "../../visible";
+import ControlsLink from "../../controls/ControlsLink";
 import LossShield from "./LossShield";
 
 const money = (x) => `₹${num(Math.abs(x || 0), 0)}`;
@@ -51,7 +52,7 @@ export default function RiskGuard({ trade, version }) {
     setBusy(true);
     setErr("");
     try {
-      await api("/api/admin/trading/risk", { method: "PUT", body: { ...form, enabled: Boolean(form.enabled) } });
+      await api("/api/admin/trading/risk", { method: "PUT", body: form });
       setForm(null);
       load();
       trade.refresh();
@@ -66,7 +67,7 @@ export default function RiskGuard({ trade, version }) {
   const c = d.config;
   const s = d.standing;
   const locked = Boolean(d.lock || (s && s.locked));
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
     <>
@@ -75,14 +76,16 @@ export default function RiskGuard({ trade, version }) {
     <section className={`an-card rg ${locked ? "is-locked" : c.enabled ? "is-on" : ""}`} aria-label="Risk guard">
       <header className="rg__head">
         <div>
-          <h3>Risk guard</h3>
+          <h3>
+            Risk guard <ControlsLink on={Boolean(c.enabled)} />
+          </h3>
           <p>
             {c.enabled
               ? "Extra limits of your own, beside the Loss Shield above: a cap on orders and positions, a gain to lock in, or a loss limit in rupees. Whichever limit is reached first stops new trades; exits, cancels and stop changes always go through."
-              : "Off, and it can stay off: the Loss Shield limits a trade, a day and a week. Switch it on for a cap on orders or open positions, or to lock in a day’s gain."}
+              : "Off, and it can stay off: the Loss Shield limits a trade, a day and a week. Set the figures here, then switch it on under Controls, for a cap on orders or open positions, or to lock in a day’s gain."}
           </p>
         </div>
-        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setForm(form ? null : { enabled: c.enabled || !c.dailyLoss ? true : c.enabled, dailyLoss: c.dailyLoss || "", profitLock: c.profitLock || "", maxOrders: c.maxOrders || "", maxOpen: c.maxOpen || "" })} data-tip="Set the daily loss limit, an optional profit lock, and caps on orders and open positions.">
+        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setForm(form ? null : { dailyLoss: c.dailyLoss || "", profitLock: c.profitLock || "", maxOrders: c.maxOrders || "", maxOpen: c.maxOpen || "" })} data-tip="Set the daily loss limit, an optional profit lock, and caps on orders and open positions.">
           {form ? "Close" : "Rules"}
         </button>
       </header>
@@ -114,9 +117,6 @@ export default function RiskGuard({ trade, version }) {
 
       {form && (
         <form className="rg__form" onSubmit={save}>
-          <label className="tr-check">
-            <input type="checkbox" checked={Boolean(form.enabled)} onChange={set("enabled")} /> Risk guard on
-          </label>
           <label className="tr-field">
             <span>Daily loss limit in rupees (optional, beside the Loss Shield’s share of capital)</span>
             <input type="number" min="0" step="500" value={form.dailyLoss} onChange={set("dailyLoss")} placeholder="off" />

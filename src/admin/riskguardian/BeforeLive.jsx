@@ -27,10 +27,10 @@ const SETUP = [
   ["Algo tagging", "Every order through the API is treated as an algo order and Zerodha tags it with its own generic algo ID. There is nothing for you to register for orders under 10 a second. The engine's own ceiling is half of that."],
   ["Zerodha's terms", "The Kite Connect terms say the API is not meant for fully automated trading without manual intervention, and NSE's circular has a category of tech-savvy retail clients with an undertaking. Ask Zerodha support in writing whether automatic protective stops and square-offs on your own account need anything from you. Do this before switching to Live."],
   ["DDPI for delivery", "A GTT that sells shares from your demat account needs DDPI (or a POA) on the account. Without it the sell is refused when the GTT fires. Check that DDPI is active if you carry CNC positions."],
-  ["Trading switch", "The engine can send orders only while the Trading switch on this page is ON. With it OFF the engine alerts and sends nothing."],
+  ["Trading switch", "The engine can send orders only while the Trading switch (Controls, on the home page) is ON. With it OFF the engine alerts and sends nothing."],
   ["Limits", "Read every figure on the Limits tab. While the market is open a limit can be tightened but not loosened."],
   ["Zerodha's own square-off", "Zerodha squares off intraday positions itself (3:25 PM for stocks, 3:26 PM for F&O from 7 December 2026) and charges ₹50 plus GST an order. The engine closes them a few minutes earlier; the lead is on the Limits tab."],
-  ["Zerodha's Kill Switch", "The Kill Switch in Zerodha Console is a different thing and cannot be pressed through the API. The one on this card cancels and closes through ordinary orders."],
+  ["Zerodha's Kill Switch", "The Kill Switch in Zerodha Console is a different thing and cannot be pressed through the API. The one under Controls cancels and closes through ordinary orders."],
   ["Audit trail", "Zerodha keeps its own audit trail of your API orders. DrishtiAI's log is in your data and in the daily backup; keep the backups."],
 ];
 
@@ -38,7 +38,7 @@ export default function BeforeLive({ g }) {
   const checks = [
     [g.connected, "Zerodha is connected today", "Log in to Kite from /vdesk."],
     [g.tradingOn, "The Trading switch is ON", "It is OFF: turn it on when you mean the engine to send orders."],
-    [g.mode !== "off", "The engine is running (Paper or Live)", "It is Off."],
+    [g.mode !== "off", "The engine is running (Paper, trailing stops or Live)", "It is Off."],
     [Boolean(g.day && g.day.capital > 0), "The morning's capital has been read", "Not read yet: Zerodha has not reported funds."],
     [g.health.brokerOk, "Zerodha is answering", "Zerodha is not answering right now."],
   ];

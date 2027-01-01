@@ -87,7 +87,7 @@ function prepareSwitch(/** @type {Input} */ input, /** @type {Shape} */ f) {
   const pending = f.pending || [];
   if (open.length) flags.push({ level: "danger", text: `You have ${open.length} open position${open.length === 1 ? "" : "s"} (${list(open.map((p) => p.symbol))}). With Trading OFF the site refuses every order, exits and cancels included: close them first, or close them in Kite.` });
   if (pending.length) flags.push({ level: "warn", text: `${pending.length} order${pending.length === 1 ? " is" : "s are"} still waiting at Zerodha (${list([...new Set(pending.map((o) => o.symbol))])}). They stay there; the site cannot cancel them while Trading is OFF.` });
-  if (f.guardian && f.guardian.mode === "live") flags.push({ level: "warn", text: "The Risk Guardian is Live: with Trading OFF it cannot place or move its stops." });
+  if (f.guardian && (f.guardian.mode === "live" || f.guardian.mode === "trail")) flags.push({ level: "warn", text: `${f.guardian.mode === "live" ? "The Risk Guardian is Live" : "Trailing stops are on"}: with Trading OFF it cannot place or move its stops.` });
   if (auto) notes.push(`The automatic schedule turns it ON at ${auto.on || "9:15 AM"} on the next trading day; a change made by hand wins for today.`);
   notes.push("After this, chat orders are SIMULATED (a paper book) until the switch is ON again.");
   return card({ control: { type: "switch", on: false }, title: "TURN TRADING OFF", lines: ["No order can leave the site. Chat orders become SIMULATED."], flags, notes, confirmText: "I confirm: turn the Trading switch OFF. The site will send no order, exits included." }, f);
@@ -100,7 +100,7 @@ function prepareTrailing(/** @type {Input} */ input, /** @type {Shape} */ f) {
   const tight = String(input.tightness);
   if (!(tight in TIGHT)) return refusal("bad_setting", "Choose tighter, standard or looser.");
   if (!g) return refusal("guardian_missing", "The Risk Guardian is not available here, so nothing trails a stop by itself. I can place a fixed stop-loss order, or move one: say the price.");
-  if (g.mode === "off") return refusal("guardian_off", "Nothing trails stops right now: the Risk Guardian is Off. It is switched to Paper or Live by you, on Positions → Risk → Risk Guardian. From here I can place a fixed stop-loss order or move an existing stop: say the price.");
+  if (g.mode === "off") return refusal("guardian_off", "Nothing trails stops right now: the Risk Guardian is Off. You switch trailing stops on under Controls on the home page (/vdesk). From here I can place a fixed stop-loss order or move an existing stop: say the price.");
   const tracked = g.positions || [];
   let symbols;
   if (input.symbol) {
@@ -131,10 +131,10 @@ function prepareTrailing(/** @type {Input} */ input, /** @type {Shape} */ f) {
   if (!changes) return refusal("no_change", `${list(symbols)} ${symbols.length === 1 ? "is" : "are"} already trailed ${tight === "standard" ? "at the Guardian's own distance" : tight}. Nothing to change.`);
   /** @type {CardCardFlag[]} */ const flags = [];
   const notes = ["The Guardian works the distance out from the stock's own noise; it moves a stop only in your favour, never away."];
-  if (g.mode === "paper") flags.push({ level: "warn", text: "The Risk Guardian is in PAPER: it works each stop out and records it, and nothing rests at Zerodha. Live is switched on by you, on Positions → Risk → Risk Guardian." });
-  if (g.mode === "live" && !g.tradingOn) flags.push({ level: "warn", text: "The Trading switch is OFF: the Guardian cannot place or move a stop until it is ON." });
+  if (g.mode === "paper") flags.push({ level: "warn", text: "The Risk Guardian is in PAPER: it works each stop out and records it, and nothing rests at Zerodha. You switch trailing stops on under Controls on the home page (/vdesk)." });
+  if ((g.mode === "live" || g.mode === "trail") && !g.tradingOn) flags.push({ level: "warn", text: "The Trading switch is OFF: the Guardian cannot place or move a stop until it is ON." });
   const title = `TRAIL ${list(symbols, 4)} ${tight === "standard" ? "AT THE USUAL DISTANCE" : tight.toUpperCase()}`;
-  return card({ control: { type: "trailing", tightness: tight, set }, title, lines, flags, notes, full: tight === "looser" && g.mode === "live", why: tight === "looser" && g.mode === "live" ? ["it gives live stops more room"] : [], link: { label: "Risk Guardian", href: "/vdesk/stock-report?view=account" } }, f);
+  return card({ control: { type: "trailing", tightness: tight, set }, title, lines, flags, notes, full: tight === "looser" && (g.mode === "live" || g.mode === "trail"), why: tight === "looser" && (g.mode === "live" || g.mode === "trail") ? ["it gives live stops more room"] : [], link: { label: "Risk Guardian", href: "/vdesk/stock-report?view=account" } }, f);
 }
 
 /* ───────────────────────────────────────────────────────────────── a price alert ────────────────────────────────────── */
@@ -205,7 +205,7 @@ function prepareGoal(/** @type {Input} */ input, /** @type {Shape} */ f) {
   /** @type {CardCardFlag[]} */ const flags = [];
   const looser = isNum(cur.stopPct) && Number(next.stopPct) > cur.stopPct;
   if (looser && f.marketOpen) flags.push({ level: "warn", text: "This lets today's loss run further than you had set, in the middle of the session." });
-  if (cur.enabled === false) flags.push({ level: "warn", text: "The daily goal is switched off on the Positions page: the figures are saved, but no reminder is raised until it is on." });
+  if (cur.enabled === false) flags.push({ level: "warn", text: "The daily goal is switched off under Controls on the home page (/vdesk): the figures are saved, but no reminder is raised until it is on." });
   return card({ control: { type: "goal", targetPct: next.targetPct, stopPct: next.stopPct }, title: `SET THE DAY'S GOAL: ${parts.join(", ")}`, lines, flags, notes: ["The goal raises reminders; it places no order by itself."], full: looser && Boolean(f.marketOpen), why: looser && f.marketOpen ? ["it loosens today's loss stop while the market is open"] : [] }, f);
 }
 

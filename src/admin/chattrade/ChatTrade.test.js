@@ -181,14 +181,11 @@ test("the model is down: chat ordering says so and points to the manual order pa
   expect(within(banner).getByRole("link").getAttribute("href")).toBe("/vdesk/trading");
 });
 
-test("the kill switch: the first press arms it, the second sends it", async () => {
-  mockAnswers[`POST ${B}/kill`] = { text: "Kill switch: 0 orders cancelled.", locked: { day: "2026-12-07" } };
+test("1 Jan 2027: no switch of trading on this page: the kill switch, the unlock and the guards are under Controls on /vdesk", async () => {
   await boot();
-  fireEvent.click(screen.getByRole("button", { name: "Kill switch" }));
-  expect(mockCalls.some((c) => c.path === `${B}/kill`)).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: /Press again/ }));
-  await flush();
-  expect(mockCalls.find((c) => c.path === `${B}/kill`).body).toEqual({ confirm: "KILL" });
+  expect(screen.queryByRole("button", { name: /kill switch/i })).toBeNull();
+  expect(screen.getByRole("link", { name: "Controls & Kill Switch" }).getAttribute("href")).toBe("/vdesk#controls");
+  for (const words of [/One press for small/, /before a circuit limit/, /Square off here/]) expect(screen.queryByRole("checkbox", { name: words })).toBeNull();
 });
 
 test("a question's answers are buttons that send the answer as the next message", async () => {

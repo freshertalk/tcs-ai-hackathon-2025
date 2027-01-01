@@ -11,6 +11,7 @@ import React, { useState } from "react";
 import { api } from "../../api";
 import { Alert } from "../../ui";
 import { num } from "../analyzer/format";
+import ControlsLink from "../../controls/ControlsLink";
 import { useLiveBook } from "./liveBook";
 
 const money = (x) => `₹${num(Math.abs(x || 0), 0)}`;
@@ -124,7 +125,7 @@ export default function LossShield({ data, onSaved, say }) {
   const lock = data.lock || (s && (s.lock || s.breach)) || null;
   const cooling = Boolean(s && s.streak && s.streak.cooling);
   const capital = s && isNum(s.capital) ? s.capital : c.capital > 0 ? c.capital : null;
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const rupees = (pct) => (capital && Number(pct) > 0 ? `= ${money((capital * Number(pct)) / 100)}` : Number(pct) > 0 ? "" : "off");
   const offWord = (v) => (Number(v) > 0 ? null : <small className="ls-note">off</small>);
 
@@ -134,10 +135,12 @@ export default function LossShield({ data, onSaved, say }) {
     if (missing) return setErr(`Not saved: enter ${NEEDED[missing]}. This box cannot be left blank.`);
     const figures = { capital: isBlank(form.capital) ? 0 : form.capital }; // blank or 0: this morning's margin
     for (const k of Object.keys(BLANK_IS_OFF)) figures[k] = isBlank(form[k]) ? 0 : form[k];
+    // its switches are under Controls: what this form was opened with must not put one back (1 Jan 2027)
+    const { enabled, exits, noAddToLoser, countOpen, afterCharges, ...rest } = form;
     setBusy(true);
     setErr("");
     try {
-      const r = await api("/api/admin/trading/shield", { method: "PUT", body: { ...form, ...figures, enabled: Boolean(form.enabled), exits: Boolean(form.exits), noAddToLoser: Boolean(form.noAddToLoser), countOpen: Boolean(form.countOpen), afterCharges: Boolean(form.afterCharges) } });
+      const r = await api("/api/admin/trading/shield", { method: "PUT", body: { ...rest, ...figures } });
       setForm(null);
       if (onSaved) onSaved();
       // what is in force now, from the server's own answer: nothing is called saved when nothing changed
@@ -157,7 +160,7 @@ export default function LossShield({ data, onSaved, say }) {
       <header className="rg__head">
         <div>
           <h3>
-            Loss Shield <span className={`ls-chip ${!c.enabled ? "" : lock || cooling ? "is-hold" : "is-on"}`}>{state}</span>
+            Loss Shield <span className={`ls-chip ${!c.enabled ? "" : lock || cooling ? "is-hold" : "is-on"}`}>{state}</span> <ControlsLink />
           </h3>
           <p>
             {c.enabled
@@ -166,7 +169,7 @@ export default function LossShield({ data, onSaved, say }) {
           </p>
         </div>
         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setForm(form ? null : { ...c, capital: c.capital || "" })} aria-expanded={Boolean(form)}>
-          {form ? "Close" : c.enabled ? "Limits" : "Switch on"}
+          {form ? "Close" : "Limits"}
         </button>
       </header>
 
@@ -193,21 +196,6 @@ export default function LossShield({ data, onSaved, say }) {
 
       {form && (
         <form className="rg__form" onSubmit={save}>
-          <label className="tr-check">
-            <input type="checkbox" checked={Boolean(form.enabled)} onChange={set("enabled")} /> Loss Shield on
-          </label>
-          <label className="tr-check">
-            <input type="checkbox" checked={Boolean(form.exits)} onChange={set("exits")} /> Offer a losing position for closing in a popup
-          </label>
-          <label className="tr-check">
-            <input type="checkbox" checked={Boolean(form.noAddToLoser)} onChange={set("noAddToLoser")} /> No adding to a losing position
-          </label>
-          <label className="tr-check">
-            <input type="checkbox" checked={Boolean(form.countOpen)} onChange={set("countOpen")} /> Keep room for what open positions can still lose
-          </label>
-          <label className="tr-check">
-            <input type="checkbox" checked={Boolean(form.afterCharges)} onChange={set("afterCharges")} /> Count today’s charges in the day’s loss
-          </label>
           <label className="tr-field">
             <span>Capital to measure against (₹)</span>
             <input type="number" min="0" step="any" value={form.capital} onChange={set("capital")} placeholder="this morning’s margin" />

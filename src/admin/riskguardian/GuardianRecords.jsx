@@ -280,7 +280,7 @@ export function GuardianRecord() {
                 <tr key={t.id}>
                   <td data-label="Closed">{stamp(t.exitAt)}</td>
                   <td data-label="Position">
-                    <b>{t.symbol}</b> {t.side === "short" ? "Short" : "Long"} {t.qty} · {t.product} · {t.mode === "live" ? "Live" : "Paper"}
+                    <b>{t.symbol}</b> {t.side === "short" ? "Short" : "Long"} {t.qty} · {t.product} · {t.mode === "live" ? "Live" : t.mode === "trail" ? "Trailing stops" : "Paper"}
                   </td>
                   <td className="is-num" data-label="Entry">
                     {rs(t.entry)}
@@ -445,7 +445,7 @@ export function GuardianAudit() {
                     {r.n}
                   </td>
                   <td data-label="When">{stamp(r.at)}</td>
-                  <td data-label="Mode">{r.mode === "live" ? "Live" : r.mode === "paper" ? "Paper" : "Off"}</td>
+                  <td data-label="Mode">{r.mode === "live" ? "Live" : r.mode === "trail" ? "Trailing stops" : r.mode === "paper" ? "Paper" : "Off"}</td>
                   <td data-label="What">
                     <b>{KIND[r.kind] || r.kind}</b>
                     {auditFigures(r) && <small>{auditFigures(r)}</small>}

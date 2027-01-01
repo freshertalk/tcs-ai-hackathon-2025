@@ -1,0 +1,157 @@
+import React from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import Controls from "./Controls";
+
+// 1 Jan 2027 (the owner: every control "at one place in /vdesk together on top"). The server is not here: every answer is made up.
+let mockUser = { role: "superadmin", owner: true };
+let mockCalls = [];
+let mockAnswers = {};
+const mockSnack = jest.fn();
+jest.mock("../api", () => ({
+  api: (path, o = {}) => {
+    const k = `${o.method || "GET"} ${path}`;
+    mockCalls.push([k, o.body]);
+    const a = mockAnswers[k];
+    return a instanceof Error ? Promise.reject(a) : Promise.resolve(typeof a === "function" ? a(o.body) : a || {});
+  },
+}));
+jest.mock("../auth", () => ({ useAuth: () => ({ user: mockUser }) }));
+let mockTopics = null;
+jest.mock("../visible", () => ({ everyVisible: (fn, ms, o) => ((mockTopics = o.topics), () => {}) }));
+jest.mock("../ux/snack", () => ({ snack: (...a) => mockSnack(...a) }));
+
+const URL = "/api/admin/trading/controls";
+const view = (on = {}, over = {}) => ({
+  connected: true,
+  kill: true,
+  chatLocked: null,
+  groups: [
+    { id: "trading", label: "Trading", items: [{ id: "trading", label: "Trading", main: true, on: Boolean(on.trading), text: "Orders can be sent.", ask: "Turn trading ON? Orders will be real." }] },
+    {
+      id: "stops",
+      label: "Stops and exits",
+      items: [
+        { id: "trail", label: "Trailing stop on every position", on: on.trail !== false, mode: on.trail === false ? "off" : "trail", text: "Long and short." },
+        { id: "cancel-on-close", label: "Cancel leftovers", on: true, text: "When a position is closed." },
+      ],
+    },
+    {
+      id: "limits",
+      label: "Limits",
+      items: [
+        { id: "shield", label: "Loss Shield", on: on.shield !== false, text: "" },
+        { id: "shield-no-add", parent: "shield", label: "No adding to a loser", on: true, text: "" },
+        { id: "risk", label: "Risk guard", on: false, locked: true, needs: "Set a limit first.", text: "" },
+      ],
+    },
+  ],
+  ...over,
+});
+const settle = () => act(async () => Promise.resolve());
+const show = async (v = view()) => {
+  mockAnswers[`GET ${URL}`] = v;
+  render(<div className="adm"><Controls /></div>);
+  await settle();
+};
+const sw = (name) => screen.getByRole("switch", { name });
+const sent = () => mockCalls.filter(([k]) => !k.startsWith("GET"));
+
+beforeEach(() => {
+  mockUser = { role: "superadmin", owner: true };
+  mockCalls = [];
+  mockAnswers = {};
+  mockSnack.mockReset();
+});
+
+test("every switch the server lists, as it stands; a switch under one that is OFF is not shown", async () => {
+  await show();
+  expect([sw("Trading"), sw("Loss Shield"), sw("No adding to a loser")].map((x) => x.getAttribute("aria-checked"))).toEqual(["false", "true", "true"]);
+  expect(sw("Risk guard").disabled).toBe(true);
+  expect(screen.getByText("Set a limit first.")).toBeTruthy();
+  expect(mockTopics).toEqual(expect.arrayContaining(["controls", "trading", "riskguardian", "chattrade"]));
+});
+
+test("a switch under one that is OFF is not shown", async () => {
+  await show(view({ shield: false }));
+  expect(screen.queryByRole("switch", { name: "No adding to a loser" })).toBeNull();
+});
+
+test("turning Trading ON is asked once more; turning it OFF is one press", async () => {
+  await show();
+  fireEvent.click(sw("Trading"));
+  expect(sent()).toEqual([]);
+  const ask = screen.getByRole("alertdialog");
+  expect(ask.textContent).toContain("Orders will be real");
+  mockAnswers[`PUT ${URL}/trading`] = ({ on }) => view({ trading: on });
+  fireEvent.click(within(ask).getByRole("button", { name: "Yes, turn trading on" }));
+  await settle();
+  expect(sent()).toEqual([[`PUT ${URL}/trading`, { on: true }]]);
+  expect(sw("Trading").getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fireEvent.click(sw("Trading"));
+  await settle();
+  expect(sent()[1]).toEqual([`PUT ${URL}/trading`, { on: false }]);
+  expect(sw("Trading").getAttribute("aria-checked")).toBe("false");
+});
+
+test("what the server refuses is said in its words, and the switch stays as it stands", async () => {
+  await show();
+  mockAnswers[`PUT ${URL}/shield`] = new Error("It can be tightened, but not switched off until that ends.");
+  fireEvent.click(sw("Loss Shield"));
+  await settle();
+  expect(mockSnack).toHaveBeenCalledWith("It can be tightened, but not switched off until that ends.", expect.objectContaining({ tone: "error" }));
+  expect(sw("Loss Shield").getAttribute("aria-checked")).toBe("true");
+});
+
+test("how the stops are handled: Paper at once, Live only through its own typed confirmation", async () => {
+  await show();
+  const pick = screen.getByLabelText("How the stops are handled");
+  fireEvent.change(pick, { target: { value: "paper" } });
+  await settle();
+  expect(sent()).toEqual([["PUT /api/admin/trading/risk-guardian/mode", { mode: "paper" }]]);
+  mockAnswers["GET /api/admin/trading/risk-guardian"] = { connected: true, tradingOn: true, mode: "trail", settings: { engine: { unprotectedSecs: 5, squareOffLeadMin: 5 }, limits: {} }, health: { limits: {} } };
+  fireEvent.change(pick, { target: { value: "live" } });
+  await settle();
+  expect(screen.getByRole("dialog", { name: "Switch the Risk Guardian to Live" })).toBeTruthy();
+  expect(sent()).toHaveLength(1);
+});
+
+test("the Kill Switch opens its confirmation and sends nothing by itself; a locked TradeAI can be unlocked by the owner", async () => {
+  mockAnswers["GET /api/admin/trading/risk-guardian"] = { connected: true, tradingOn: true, mode: "trail" };
+  await show(view({}, { chatLocked: { at: "2027-01-01T05:00:00.000Z" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Kill Switch" }));
+  await settle();
+  expect(screen.getByRole("dialog", { name: "Kill Switch" })).toBeTruthy();
+  expect(sent()).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+  await settle();
+  expect(sent()).toEqual([["POST /api/admin/chattrade/unlock", { confirm: "UNLOCK" }]]);
+});
+
+test("nobody without a trading account of their own sees it or asks for it", async () => {
+  mockUser = { role: "admin" };
+  await show();
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(mockCalls).toEqual([]);
+});
+
+test("the i beside each control: a press opens what it is, why, ON, OFF and how to use it; Escape or a press elsewhere closes it", async () => {
+  await show();
+  for (const name of ["Trading", "Trailing stop on every position", "How the stops are handled", "Cancel leftovers", "Loss Shield", "No adding to a loser", "Risk guard", "Kill Switch"]) expect(screen.getByRole("button", { name: `About ${name}` })).toBeTruthy();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  const i = screen.getByRole("button", { name: "About Trailing stop on every position" });
+  fireEvent.click(i);
+  const text = screen.getByRole("tooltip").textContent;
+  for (const k of ["Why it is here", "When ON", "When OFF", "How to use it", "Kite's own app", "If you cancel a position's stop yourself"]) expect(text).toContain(k);
+  expect(i.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  // another one's press closes the first
+  fireEvent.click(i);
+  const kill = screen.getByRole("button", { name: "About Kill Switch" });
+  fireEvent.pointerDown(kill);
+  fireEvent.click(kill);
+  expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+  expect(screen.getByRole("tooltip").textContent).toContain("When pressed");
+  expect(sent()).toEqual([]); // reading about a control changes nothing
+});

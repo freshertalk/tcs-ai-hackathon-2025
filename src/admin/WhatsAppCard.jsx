@@ -6,6 +6,7 @@
 
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import ControlsLink from "./controls/ControlsLink";
 import { Alert } from "./ui";
 
 const COMMANDS = [
@@ -76,9 +77,7 @@ export default function WhatsAppCard() {
         <label className="mdr-check">
           <input type="checkbox" checked={st.enabled} disabled={Boolean(busy) || !st.configured} onChange={(e) => run("en", () => api("/api/admin/whatsapp", { method: "PUT", body: { enabled: e.target.checked } }), e.target.checked ? "WhatsApp Trading is on." : "WhatsApp Trading is off.")} /> <b>WhatsApp service on</b>
         </label>
-        <label className="mdr-check">
-          <input type="checkbox" checked={st.allowTrading} disabled={Boolean(busy) || !st.pinSet} onChange={(e) => run("tr", () => api("/api/admin/whatsapp", { method: "PUT", body: { allowTrading: e.target.checked } }), e.target.checked ? "Trading from WhatsApp is allowed (each order needs YES, the code and your PIN)." : "Trading from WhatsApp is not allowed.")} /> Allow trading from WhatsApp {st.pinSet ? "" : "(set a PIN first)"}
-        </label>
+        <ControlsLink on={Boolean(st.allowTrading)} label="Orders from WhatsApp" />
       </div>
       <p className="mdr-dim">
         {st.configured ? `Owner ${st.owner} · ${st.windowOpen ? "chat window open (24 h)" : "chat window closed — send HI to the bot to open it for 24 hours"}${st.lastSent ? ` · last sent ${new Date(st.lastSent).toLocaleString("en-IN")}` : ""}${st.lastReceived ? ` · last command ${new Date(st.lastReceived).toLocaleString("en-IN")}` : ""}${st.lockedUntil ? " · trading locked after wrong PINs" : ""}` : "Fill in the fields below to set it up."}

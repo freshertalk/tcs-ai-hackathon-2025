@@ -1,4 +1,4 @@
-// The Exit Guard's own card on the Positions page (5 Dec 2026): its switch and settings, what it is watching right now and
+// The Exit Guard's own card on the Positions page (5 Dec 2026): its settings (its switch is under Controls on /vdesk), what it is watching right now and
 // how close each position is to a proposal, and its record — every proposal, your answer, and what the price did in the
 // fifteen minutes after (so "was exiting there right?" is counted, not claimed).
 //
@@ -10,6 +10,7 @@ import { api } from "../api";
 import { everyVisible } from "../visible";
 import { snack } from "../ux/snack";
 import { URL, rs } from "./ExitGuard";
+import ControlsLink from "../controls/ControlsLink";
 import "./exitguard.css";
 
 const time = (ms) => (ms ? new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
@@ -67,18 +68,16 @@ export default function ExitGuardCard() {
         <span className={`xgc__state${s.enabled && g.active ? " is-on" : ""}`} role="status">
           {stateWord}
         </span>
+        <ControlsLink />
       </header>
       <p className="xgc__lead">When a position in profit turns back, a popup proposes closing it with a limit order. An order is sent only when you press Approve in the popup, and only while Trading is ON. It never opens a position and never sells at a net loss after charges.</p>
       {s.enabled && !g.active && g.why && <p className="xgc__why">{g.why}</p>}
 
-      <details className="tr-fold" open={!s.enabled}>
+      <details className="tr-fold">
       <summary>
         Settings: {s.sensitivity} · from {rs(s.minProfit)} net · {s.approveSecs} s to answer
       </summary>
       <div className="xgc__form">
-        <label className="xgc__check">
-          <input type="checkbox" checked={s.enabled} disabled={saving} onChange={(e) => save({ enabled: e.target.checked })} /> Exit Guard on
-        </label>
         <label>
           How early it speaks
           <select value={s.sensitivity} disabled={saving} onChange={(e) => save({ sensitivity: e.target.value })}>

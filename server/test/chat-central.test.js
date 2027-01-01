@@ -180,7 +180,7 @@ test("the trailing stop: only tighter, standard or looser; refused with its reas
   const off = C.prepareControl("set_trailing_stop", { symbol: "SBIN", tightness: "tighter" }, F({ guardian: { mode: "off", positions: [] }, resolved: entry("SBIN") }));
   assert.equal(off.type, "refusal");
   assert.match(off.text, /Risk Guardian is Off/);
-  assert.match(off.text, /by you/, "chat never switches it on");
+  assert.match(off.text, /You switch trailing stops on under Controls on the home page/, "chat never switches it on");
   const none = C.prepareControl("set_trailing_stop", { symbol: null, tightness: "tighter" }, F());
   assert.equal(none.type, "refusal");
   const one = C.prepareControl("set_trailing_stop", { symbol: "SBIN", tightness: "tighter" }, F({ resolved: entry("SBIN"), baseMult: { SBIN: 2 }, ownMult: { SBIN: null } }));

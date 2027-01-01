@@ -145,7 +145,7 @@ function Side({ symbol, kind, side, rules, x, atr, last, risk }) {
               className={`tr-btn tr-btn--${side === "long" ? "buy" : "sell"}`}
               disabled={off || !usable}
               onClick={() => trade.openTicket(ticketFor(symbol, kind, side, plan, risk, `Measured odds · ${callLabel(kind, side)} · grade ${x.grade}`))}
-              data-tip={off ? (trade && !trade.connected ? "Zerodha is not connected." : "Trading is switched OFF. Turn it on in Positions.") : !usable ? (still.ok ? "A ticket is offered only for a grade A or B reading." : still.why) : "Open an order ticket with this plan: quantity for your risk, the stop and the target filled in. You confirm before anything is sent."}
+              data-tip={off ? (trade && !trade.connected ? "Zerodha is not connected." : "Trading is switched OFF. Turn it on under Controls on the home page.") : !usable ? (still.ok ? "A ticket is offered only for a grade A or B reading." : still.why) : "Open an order ticket with this plan: quantity for your risk, the stop and the target filled in. You confirm before anything is sent."}
             >
               Ticket
             </button>

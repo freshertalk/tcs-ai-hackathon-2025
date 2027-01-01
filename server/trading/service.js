@@ -32,6 +32,7 @@ const { deadline } = require("../heal");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const risk = require("./risk");
 const discipline = require("./discipline");
+const { ClosedTrade, BY: CLOSED_BY } = require("./closedtrade"); // 1 Jan 2027: what still waits of a trade once it is closed
 const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, on by default
 const { sectorOf } = require("../market/sectors");
 const { correlation } = require("../risk-gate");
@@ -160,6 +161,7 @@ class TradingService {
     /** @type {LostStop[]} */ this._lostStops = []; // closing orders whose answer never came back: the sweeper looks for them in the order book
     /** @type {LostSent[]} */ this._lostSent = []; // the same for entries and exits: what follows a sent order is done when it is found (see _findLostSent)
     /** @type {{ net: Position[], from: number, at: number } | null} */ this._seenNet = null; // the last positions read: { net, from, at } (see _heldAsSeen)
+    /** @type {Set<string>} */ this._withdrawn = new Set(); // the orders DrishtiAI itself cancelled today (see cancelledHere)
     /** @type {Map<string, AutoStop>} */ this._autoStops = new Map(); // a stop's own order id → the entry it protects, until it is known to rest (see _stopRejected)
     // set by the app, each one only where the part of the desk behind it is there
     /** @type {((date: string) => unknown) | null} */ this.isTradingDay = null;
@@ -177,6 +179,22 @@ class TradingService {
     /** @type {((o: Sent) => unknown) | null} */ this.onSent = null;
     /** @type {((symbol: string, side: string) => number | string | null | undefined) | null} */ this.planStop = null;
     /** @type {(() => boolean) | null} */ this.guardianLive = null;
+    /** Does the Risk Guardian put a trailing stop behind every open intraday position (its "trail" mode, or Live)? @type {(() => boolean) | null} */
+    this.guardianTrails = null;
+    /** @type {((key: string) => boolean) | null} */ this.stopWaived = null; // has the owner cancelled this position's stop? (riskguardian/engine.js waived)
+    /** Is a stop that Chat Trade or the sniper places itself still on its way for this stock? @type {((symbol: string) => boolean) | null} */
+    this.stopOwed = null;
+    this.closedTrade = new ClosedTrade({
+      log,
+      mayTidy: () => this._maySweep() === "" && this._state().cancelOnClose !== false,
+      orders: () => this.orders(),
+      waits: (o) => MAY_FILL.has(o.status) && o.status !== "CANCEL PENDING" && !/^AMO/.test(o.status) && o.variety !== "amo" && !o.parentId && this._pendingOf(o) > 0,
+      picture: (p) => this._picture(p),
+      inTurn: (key, fn) => this._oneAtATime(key, fn),
+      cancel: (o, why) => this._send(CLOSED_BY, "cancel (the trade is closed)", { id: o.id, variety: o.variety || "regular", why }, () => this._client().cancel(o.variety || "regular", o.id)),
+      notice: (n) => this.notice(n),
+      ms: istMs,
+    });
     /** @type {((symbol: string) => { text?: string }[] | null) | null} */ this.dayFlags = null;
     /** @type {((symbol: string) => string) | null} */ this.ownLine = null;
     /** @type {((order: PreTrade, by: string) => unknown) | null} */ this.preTrade = null;
@@ -230,6 +248,7 @@ class TradingService {
     this._stopRejected(u);
     this._tellOpened(u);
     if (Number(u.filled) > 0 || u.status === "COMPLETE" || u.status === "CANCELLED" || u.status === "REJECTED") this._sweepSoon();
+    if (this.sweepAuto && Number(u.filled) > 0) this.closedTrade.soon();
   }
 
   /**
@@ -260,6 +279,7 @@ class TradingService {
     }
     for (const [id, c] of Object.entries(kept.closers || {})) if (c && c.key && c.side) this._closers.set(id, { key: c.key, side: c.side, at: Number(c.at) || this.now(), ...(c.typed ? { typed: true } : {}) });
     for (const [id, e] of Object.entries(kept.opened || {})) if (e && e.symbol && e.side) this._opened.set(id, e);
+    for (const id of Array.isArray(kept.withdrawn) ? kept.withdrawn : []) this._withdrawn.add(String(id));
     for (const [id, a] of Object.entries(kept.autoStops || {})) if (a && a.entry) this._autoStops.set(id, a);
     // 1 Jan 2027: the stops withdrawn for an exit that was still waiting: cancelled after a restart, the shares had none and nothing was said
     for (const [id, b] of Object.entries(kept.exitBacks || {})) if (b && b.ctx && b.ctx.key && Array.isArray(b.changed) && b.changed.length) this._exitBacks.set(id, b);
@@ -276,7 +296,7 @@ class TradingService {
 
   _keepFollowing() {
     try {
-      const following = { day: shield.istDay(this.now()), closers: Object.fromEntries(this._closers), opened: Object.fromEntries(this._opened), stopping: Object.fromEntries([...this._resume, ...this._stopping]), autoStops: Object.fromEntries(this._autoStops), exitBacks: Object.fromEntries([...this._exitBacks].map(([id, b]) => [id, { ...b, ctx: { ...b.ctx, away: undefined } }])) };
+      const following = { day: shield.istDay(this.now()), closers: Object.fromEntries(this._closers), opened: Object.fromEntries(this._opened), stopping: Object.fromEntries([...this._resume, ...this._stopping]), autoStops: Object.fromEntries(this._autoStops), withdrawn: [...this._withdrawn], exitBacks: Object.fromEntries([...this._exitBacks].map(([id, b]) => [id, { ...b, ctx: { ...b.ctx, away: undefined } }])) };
       this.store.update((d) => {
         d.trading = { ...this._state(), following };
       });
@@ -314,6 +334,7 @@ class TradingService {
       shieldLock: this._shieldLock(),
       shieldDay: this._shieldLimits(), // 30 Dec 2026: the same limits in rupees, as far as today's capital is known
       auto: this.autoSwitch(), // 9 Dec 2026: the 9:15 AM ON / 3:25 PM OFF schedule
+      cancelOnClose: s.cancelOnClose !== false, // 1 Jan 2027: what still waits of a closed trade is cancelled
     };
   }
 
@@ -441,8 +462,9 @@ class TradingService {
   }
 
   setRisk(/** @type {import("./risk").RiskRules} */ input, /** @type {string} */ by) {
-    const next = risk.cleanConfig(input || {});
     const cur = this._risk();
+    // the page saves figures only since 1 Jan 2027 (its switch is under Controls): on or off stays as it is unless it is named
+    const next = risk.cleanConfig({ ...(input || {}), enabled: input && input.enabled !== undefined ? input.enabled : cur.enabled });
     if (this._riskLock() && risk.loosens(cur, next)) {
       throw new TradingError("The day is locked by the risk guard: limits can be tightened now, but not loosened or switched off until tomorrow.", "risk_locked", 409);
     }
@@ -1604,11 +1626,16 @@ class TradingService {
     throw new TradingError(`Your last ${order.side} ${order.quantity} ${order.symbol} did reach Zerodha: order ${hit.id}, ${hit.status}. Nothing more was sent. To buy or sell the same again, wait two minutes or change the quantity.`, "already_sent", 409);
   }
 
-  /** @template {{ orderId?: string, gttId?: number }} T @param {string} by @param {string} action @param {{ transaction_type?: string, quantity?: string | number, tradingsymbol?: string, id?: string | number, variety?: string, why?: string }} order @param {() => Promise<T>} fn @returns {Promise<T>} */
+  /** @template {{ orderId?: string, gttId?: number }} T @param {string} by @param {string} action @param {{ transaction_type?: string, quantity?: string | number, tradingsymbol?: string, id?: string | number, variety?: string, why?: string, asked?: boolean }} order @param {() => Promise<T>} fn @returns {Promise<T>} */
   async _send(by, action, order, fn) {
     const used = this._login();
+    // 1 Jan 2027: a stop that DrishtiAI withdraws by itself (an exit's way out, a clean-up, the Guardian) is told apart from one the owner
+    // cancelled, here or in Kite: see cancelledHere. Marked before it goes: Zerodha can report the cancel before it answers.
+    const withdrawn = action.startsWith("cancel (") || (action === "cancel" && !order.asked) ? String(order.id) : "";
+    if (withdrawn) this._withdrew(withdrawn);
     try {
       const r = await fn();
+      if (withdrawn) this._keepFollowing();
       if (r && r.orderId) {
         this._sentIds.add(String(r.orderId));
         if (this._sentIds.size > 2000) this._sentIds.delete(String(this._sentIds.values().next().value));
@@ -1618,6 +1645,7 @@ class TradingService {
       return r;
     } catch (err) {
       this._audit(by, action, order, { ok: false, error: err.message });
+      if (withdrawn && err instanceof KiteError && err.status && err.status < 500) this._withdrawn.delete(withdrawn); // refused outright: it still rests
       if (err instanceof KiteError && err.tokenExpired) {
         this._broker = null;
         const cur = this._login();
@@ -1742,6 +1770,8 @@ class TradingService {
       if (!e.auto) this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: filled, the Risk Guardian places the stop`, text: `${quantity} filled${at}. The Risk Guardian (Live) works out a stop for them and sends it now; its page shows where it rests.` });
       return;
     }
+    // 1 Jan 2027: a trailing stop follows by itself: no second press is asked for, and no alarm is raised for the second it takes
+    if (!e.auto && this.guardianTrails && this.guardianTrails() === true) return this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: filled, its trailing stop is being placed`, text: `${quantity} filled${at}. The server works out the stop from the way this stock moves and sends it now; you are told if it could not be placed.` });
     if (e.auto) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, your stop is being placed`, text: `${quantity} filled${at}. Your stop at ₹${at0} is on its way to the exchange: you are told the moment it rests there, or if it could not be placed.` });
     else if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${at0} is not at the exchange yet: “Place the stop” sends it.` });
     else this.notice({ kind: "no-stop", entry, level: "warn", symbol: e.symbol, title: `${e.symbol} is open with no stop-loss`, text: `${quantity} filled${at}, and no stop was named with the entry: nothing limits the loss at the exchange.${e.stop ? ` A stop at ₹${e.stop.price} is ${e.stop.from}.` : ""} “Place the stop” on the page sends one, or use Positions.` });
@@ -1807,6 +1837,7 @@ class TradingService {
     const failed = (/** @type {string} */ why) => this.notice({ kind: "stop-due", entry: { ...entry, quantity: Math.max(e.want || 0, quantity) - (more - send) }, level: "warn", symbol: e.symbol, title: `${e.symbol}: the stop was NOT placed`, text: `${send} ${e.symbol} ${send === 1 ? "has" : "have"} no stop at the exchange: ${why} “Place the stop” sends it, or close the position.` });
     const quiet = (/** @type {string} */ title, /** @type {string} */ text) => this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: ${title}`, text });
     const order = (/** @type {number} */ n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: send, trigger: stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, [OWN_STOP]: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
+    if (this.stopWaived && this.stopWaived(`${e.exchange}:${e.symbol}:${e.product}`)) return quiet("no further stop is placed", `You cancelled the stop of this position, so none is placed for the ${more} that filled since.`);
     if (this._guardianHolds()) return quiet("the stop is left to the Risk Guardian", `The Risk Guardian (Live) places its own stop for the ${more} that filled. A second one beside it could fire as well and open a position the other way.`);
     // the exchange refuses a stop the price has already passed, and says so only after accepting it: said here, before it is sent
     // 1 Jan 2027: the price on the stream, else Zerodha's within 0.7 s: a stop is never held up for a quote that does not come
@@ -2438,11 +2469,22 @@ class TradingService {
     await this._limits({ quantity: qtyNew, price: priceNew > 0 ? priceNew : null, trigger: trigNew > 0 ? trigNew : null, side: o.side, exchange: o.exchange, symbol: o.symbol, product: o.product }, refPrice);
   }
 
-  async cancel(/** @type {string} */ variety, /** @type {string} */ id, /** @type {{ clientRef?: string } | undefined} */ input, /** @type {string} */ by) {
+  _withdrew(/** @type {string} */ id) {
+    this._withdrawn.add(id);
+    if (this._withdrawn.size > 300) this._withdrawn.delete(String(this._withdrawn.values().next().value));
+  }
+
+  /** Was this order cancelled by DrishtiAI itself, and not by the owner's own press here or in Kite? */
+  cancelledHere(/** @type {string} */ id) {
+    return this._withdrawn.has(String(id));
+  }
+
+  /** `asked`: the owner's own press on this order (the Orders page, a card they confirmed), not a step of something DrishtiAI does. */
+  async cancel(/** @type {string} */ variety, /** @type {string} */ id, /** @type {{ clientRef?: string, asked?: boolean } | undefined} */ input, /** @type {string} */ by) {
     this._requireOn();
     if (!VARIETIES.includes(variety) && variety !== ICEBERG) throw new TradingError("The variety must be regular or amo.");
     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
-    const go = () => this._send(by, "cancel", { id, variety }, () => this._client().cancel(variety, id));
+    const go = () => this._send(by, "cancel", { id, variety, ...(input && input.asked === true ? { asked: true } : {}) }, () => this._client().cancel(variety, id));
     return this._once((input && input.clientRef) || "", async () => {
       try {
         return await go();
@@ -3025,9 +3067,8 @@ class TradingService {
   /** @returns {Promise<Swept>} */
   async _sweep(/** @type {string} */ by) {
     /** @type {Swept} */ const out = { cut: [], failed: [], skipped: "" };
-    // turned off by the schedule (3:25 PM), what this server itself still has at the exchange is looked after until it is over
-    if (!this._state().enabled && !(this._state().changedBy === AUTO_BY && this._looksAfter())) return { ...out, skipped: "the Trading switch is OFF" };
-    if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return { ...out, skipped: "another DrishtiAI server holds the trading lease" };
+    const barred = this._maySweep();
+    if (barred) return { ...out, skipped: barred };
     let book;
     const readAt = this.now();
     try {
@@ -3114,6 +3155,31 @@ class TradingService {
     if (out.cut.length) this.log.warn(`[trading] closing rule: ${out.cut.map((/** @type {Cut} */ c) => `${c.symbol} ${c.kind === "cancel" ? "cancelled" : `cut to ${c.quantity}`} ${c.id}`).join("; ")}`);
     if (out.failed.length) this.log.error(`[trading] closing rule: could not withdraw ${out.failed.map((f) => `${f.symbol} ${f.id} (${f.error})`).join("; ")} — check Kite`);
     return out;
+  }
+
+  /** Why nothing may be withdrawn by this server's own clock now; "" when it may. */
+  _maySweep() {
+    // turned off by the schedule (3:25 PM), what this server itself still has at the exchange is looked after until it is over
+    if (!this._state().enabled && !(this._state().changedBy === AUTO_BY && (this._looksAfter() || this.closedTrade.held.size))) return "the Trading switch is OFF";
+    if (this.lease && typeof this.lease.held === "function" && !this.lease.held()) return "another DrishtiAI server holds the trading lease";
+    return "";
+  }
+
+  /** Cancel whatever still waits of a trade once its position is closed (closedtrade.js): on or off. */
+  setCancelOnClose(/** @type {boolean} */ on, /** @type {string} */ by) {
+    this.store.update((d) => {
+      d.trading = { ...this._state(), cancelOnClose: Boolean(on) };
+    });
+    this._audit(by, on ? "cancel-on-close-on" : "cancel-on-close-off", {}, { ok: true });
+    return this.status();
+  }
+
+  /** Is a stop of this desk's own (the ticket's, Chat Trade's, the sniper's) about to go for this position? The Risk Guardian waits for it. */
+  stopComing(/** @type {{ exchange: string, symbol: string, product: string }} */ p) {
+    const same = (/** @type {Opened} */ e) => e.exchange === p.exchange && e.symbol === p.symbol && e.product === p.product;
+    if ([...this._stopping.values(), ...this._resume.values()].some(same)) return true;
+    if ([...this._opened.values()].some((e) => e.auto && same(e))) return true;
+    return Boolean(this.stopOwed && this.stopOwed(p.symbol));
   }
 
   /** Is anything of this server's own at the exchange, or on its way there, that could still need it? */
@@ -3203,6 +3269,7 @@ class TradingService {
       // 31 Dec 2026: and while an entry waits whose stop goes by itself at the fill. Its fill is normally heard on Zerodha's
       // stream; if that word is lost, the order book says it within seconds (see _sweep), not after half a minute.
       if (this._closers.size || this._exitBacks.size || this._resume.size || this._lostStops.length || this._lostSent.length || this._stopWaits(n) || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
+      withPriority("trade", () => this.closedTrade.turn()).catch((err) => this.log.warn(`[trading] closed trade: ${err && err.message ? err.message : err}`));
     }, everyMs);
     if (this._sweepEvery.unref) this._sweepEvery.unref();
   }
@@ -3216,6 +3283,7 @@ class TradingService {
 
   stopSweeper() {
     this.sweepAuto = false;
+    this.closedTrade.stop();
     if (this._sweepEvery) clearInterval(this._sweepEvery);
     this._sweepEvery = null;
     if (this._sweepTimer) clearTimeout(this._sweepTimer);
@@ -3302,8 +3370,8 @@ module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, OW
 /** What was thrown, whoever threw it. @typedef {Error & { code?: string, status?: number, type?: string, uncertain?: boolean, busy?: boolean, tokenExpired?: boolean, cause?: any }} Caught */
 
 /* What is kept of trading in the site's store */
-/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, autoSwitch?: { enabled?: boolean, on?: string, off?: string, v?: number }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
-/** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number, typed?: boolean }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop>, exitBacks?: Record<string, ExitBack> }} Following */
+/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, cancelOnClose?: boolean, autoSwitch?: { enabled?: boolean, on?: string, off?: string, v?: number }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
+/** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number, typed?: boolean }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop>, withdrawn?: string[], exitBacks?: Record<string, ExitBack> }} Following */
 /** One day's best and what was kept of it. @typedef {{ day: string, peak: number, peakAt: number | null, pnl: number, at: number, base?: number | null, pledge?: number, choices?: Choice[] }} DayBest */
 /** @typedef {{ at: string, choice: string, pnl: number, pledge?: number }} Choice */
 /** The stop named with an entry. @typedef {{ stop: number, side: string, at: number, orderId: string, seen: boolean, prev: { stop: number, side: string, at: number } | null }} NamedStop */

@@ -8,10 +8,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lostAnswer } from "../stock/trade/tradeMath";
 import { api } from "../api";
-import { useDialog } from "../dialog/DialogProvider";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
 import { PRESSES } from "../tradeai/thread";
+import ControlsLink from "../controls/ControlsLink";
 import "./chattrade.css";
 
 const BASE = "/api/admin/chattrade";
@@ -600,6 +600,9 @@ function Settings({ st, onSaved }) {
   return (
     <section className="ct-panel" aria-label="Chat Trade settings">
       <h3>Settings</h3>
+      <p className="ct-dim">
+        One press for small orders, the exit before a circuit limit and the square-off are switched under <ControlsLink />
+      </p>
       <h4>The model</h4>
       {pick("provider", "Company (auto = the AI page's default with a key)", ["auto", "anthropic", "openai"])}
       <label className="ct-set__row">
@@ -612,17 +615,14 @@ function Settings({ st, onSaved }) {
       {pick("entryType", "Entries, when no type is said", ["MARKET", "LIMIT"])}
       {pick("exitType", "Exits, when no type is said", ["MARKET", "LIMIT"])}
       {flag("etfs", "Allow ETFs (NSE, intraday)")}
-      {flag("fastConfirm", "One press for small, plain orders")}
       {num("fastMax", "One press up to (₹)", { min: 0, max: 500000, step: 1000 })}
       {num("largeValue", "Large order warning above (₹)", { min: 10000, max: 50000000, step: 10000 })}
       {num("cardSeconds", "A card lasts (seconds)", { min: 20, max: 300 })}
       {num("paperCapital", "Paper account (₹)", { min: 10000, max: 100000000, step: 10000 })}
       <h4>Circuit limits</h4>
-      {flag("circuitGuard", "Close an open intraday position before a circuit limit")}
       {num("circuitExitPct", "How far before the limit (%)", { min: 0.5, max: 3, step: 0.1 })}
       {pick("circuitSides", "Which limit (trap = only the one that locks the position in)", ["both", "trap"])}
       <h4>End of day</h4>
-      {flag("autoSquareOff", "Square off here before Zerodha does")}
       {num("entryCutoffMin", "New entries stop (minutes before Zerodha's square-off)", { min: 5, max: 120 })}
       {num("warnMin", "Warning (minutes before)", { min: 2, max: 60 })}
       {num("squareOffMin", "Square-off here (minutes before)", { min: 1, max: 30 })}
@@ -703,7 +703,6 @@ function Learning({ st, onChanged }) {
 /* ============================================================================================ the screen */
 
 export default function ChatTrade({ onAnalyst = null } = {}) {
-  const ask = useDialog();
   const [st, setSt] = useState(null);
   const [stErr, setStErr] = useState("");
   const [chats, setChats] = useState([]);
@@ -711,7 +710,6 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState(null); // "settings" | "learning" | "chats"
-  const [armed, setArmed] = useState(false);
   // a card expires on the ENGINE's clock: the page keeps the difference between it and this device's clock (from status)
   const skew = useRef(0);
   const serverNow = () => Date.now() + skew.current;
@@ -785,11 +783,6 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [msgs.length]);
-  useEffect(() => {
-    if (!armed) return undefined;
-    const t = setTimeout(() => setArmed(false), 6000);
-    return () => clearTimeout(t);
-  }, [armed]);
 
   const send = async (words, action = "") => {
     const t = String(words || "").trim();
@@ -835,29 +828,6 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
       snack(errText(e), { tone: "error", title: "Not saved" });
     }
   };
-  const kill = async () => {
-    if (!armed) {
-      setArmed(true);
-      return;
-    }
-    setArmed(false);
-    try {
-      const r = await api(`${BASE}/kill`, { method: "POST", body: { confirm: "KILL" } });
-      snack(r && r.text ? r.text : "Kill switch pressed.", { tone: "warn", title: "Kill switch", ms: 0 });
-    } catch (e) {
-      snack(errText(e), { tone: "error", title: "Kill switch failed — check Kite now", ms: 0 });
-    }
-    reloadAll();
-  };
-  const unlock = async () => {
-    const yes = await ask({ tone: "danger", title: "Unlock chat ordering today?", body: "The kill switch locked new positions from chat until the next session. Unlocking lets chat open positions again today.", confirmText: "Unlock", cancelText: "Keep it locked" });
-    if (!yes) return;
-    try {
-      setSt(await api(`${BASE}/unlock`, { method: "POST", body: { confirm: "UNLOCK" } }));
-    } catch (e) {
-      snack(errText(e), { tone: "error" });
-    }
-  };
   const skip = async () => {
     try {
       setSt(await api(`${BASE}/eod/skip`, { method: "POST" }));
@@ -892,9 +862,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
         <button type="button" className={`adm-btn adm-btn--sm adm-btn--ghost ${panel === "settings" ? "is-on" : ""}`} aria-pressed={panel === "settings"} onClick={() => setPanel(panel === "settings" ? null : "settings")}>
           Settings
         </button>
-        <button type="button" className={`adm-btn adm-btn--sm adm-btn--danger ct-kill ${armed ? "is-armed" : ""}`} onClick={kill} aria-label={armed ? "Press again: cancel every intraday order and close every intraday position" : "Kill switch"}>
-          {armed ? "Press again to close everything" : "Kill switch"}
-        </button>
+        <ControlsLink label="Controls & Kill Switch" />
       </div>
 
       {stErr ? <p className="ct-banner is-bad">{stErr}</p> : null}
@@ -906,10 +874,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
       ) : null}
       {st && st.locked ? (
         <p className="ct-banner is-bad">
-          The kill switch locked new positions from chat until the next session (exits, changes and cancels still work).{" "}
-          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={unlock}>
-            Unlock…
-          </button>
+          The kill switch locked new positions from chat until the next session (exits, changes and cancels still work). <ControlsLink />
         </p>
       ) : null}
       {st && st.eod && st.eod.auto && clock && clock.tradingDay && !st.eod.done && !st.eod.skipped && (clock.phase === "exits_only" || st.eod.warned) ? (

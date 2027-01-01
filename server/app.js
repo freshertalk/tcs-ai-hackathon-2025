@@ -166,6 +166,7 @@ const deployRequest = require("./deploy-request");
 const { chargeParts, charges } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
+const controls = require("./trading/controls"); // 1 Jan 2027: every switch of trading in one list
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
 const { TradingLease } = require("./trading/lease");
 const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
@@ -2998,6 +2999,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   /** @type {{ preTrade?: Function }} */ (trading).preTrade = (/** @type {Order} */ order, /** @type {string} */ by) => riskGuardian.preTrade(/** @type {Parameters<typeof riskGuardian.preTrade>[0]} */ (/** @type {unknown} */ (order)), by);
   // an entry's own stop is left to the Guardian while it is Live: it places its own, and two could both fire (trading/service.js _autoStop)
   /** @type {{ guardianLive?: Function }} */ (trading).guardianLive = () => riskGuardian.settings().mode === "live";
+  /** @type {{ guardianTrails?: Function }} */ (trading).guardianTrails = () => ["trail", "live"].includes(riskGuardian.settings().mode);
+  trading.stopWaived = (key) => riskGuardian.waived(key);
+  if (trading.closedTrade) trading.closedTrade.onAct = (/** @type {string} */ what, /** @type {number} */ n) => metrics.inc("trading.closed_trade", n, { what }); // counts only, for the live report
+  if (!underTest && typeof riskGuardian.trailAsAsked === "function") riskGuardian.trailAsAsked(); // once: see there
   // the Exit Guard tells the Risk Guardian when it turns a resting stop into a closing order (and reads which stops are its)
   if (exitGuard && !exitGuard.riskGuardian) exitGuard.riskGuardian = riskGuardian;
   if (opts.riskGuardianWatch !== false && opts.alertWatch !== false && !underTest) riskGuardian.start();
@@ -3224,10 +3229,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     limiter(10, 60 * 1000),
     rgWrap(async (/** @type {Req} */ req) => {
       if (req.body?.confirm !== "KILL") throw new GuardianError("The Kill Switch was not confirmed.", "unconfirmed");
+      // one Kill Switch (1 Jan 2027): it also locks new positions from chat, before anything else, as the one in TradeAI did
+      if (typeof chatTrade.lockForKill === "function") chatTrade.lockForKill(/** @type {Signed} */ (req).user.email);
       return riskGuardian.kill(/** @type {Signed} */ (req).user.email);
     })
   );
   app.post(`${RG}/halt/reset`, requireOwner, limiter(10, 10 * 60 * 1000), rgWrap(async (/** @type {Req} */ req) => ({ settings: riskGuardian.resetHalt(/** @type {Signed} */ (req).user.email) })));
+  // the owner had cancelled a position's stop and wants it trailed again (1 Jan 2027)
+  app.post(`${RG}/trail-again`, requireOwner, limiter(30, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => riskGuardian.trailAgain(String(req.body?.key || ""), /** @type {Signed} */ (req).user.email)));
   app.post(`${RG}/left/cancel`, requireSuper, limiter(10, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => riskGuardian.cancelLeft(/** @type {Signed} */ (req).user.email)));
 
   // ── Chat Trade (5 Dec 2026, docs/architecture/28-chat-trade.md): NSE intraday orders from the owner's typed words. The model
@@ -3333,6 +3342,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });
     if (!x.simulated) Promise.resolve(notifier.send(`🛑 ${x.symbol} has no stop-loss\n${x.text}\n(${BRAND.name})`, "risk")).catch(() => {});
   };
+
+  // ── Every switch of trading in one list (1 Jan 2027; trading/controls.js): /vdesk shows it, and nowhere else is one switched
+  const controlParts = (/** @type {Req} */ req) => /** @type {import("./trading/controls").Parts} */ ({
+    trading: /** @type {Signed} */ (req).trading,
+    desk:
+      /** @type {Signed} */ (req).user.role === "superadmin"
+        ? { guardian: riskGuardian, chat: { settings: () => chatTrade.settings(), setSettings: (patch, by) => chatTrade.setSettings(patch, by), locked: () => chatTrade.lockNow() }, exitGuard, sniper, autopilot, whatsapp }
+        : null,
+  });
+  app.get("/api/admin/trading/controls", requireTrader, limiter(600, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => controls.view(controlParts(req))));
+  app.put("/api/admin/trading/controls/:id", requireTrader, limiter(120, 60 * 1000), rgWrap(async (/** @type {Req} */ req) => controls.put(controlParts(req), String(req.params.id), req.body?.on, { by: /** @type {Signed} */ (req).user.email, owner: Boolean(/** @type {Signed} */ (req).user.owner) })));
 
   const SN = "/api/admin/market/sniper";
   app.get(SN, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => ({ ...(await sniper.view()), factory: factory.view() })));
@@ -4095,12 +4115,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       }),
       sys("exitguard", "Exit Guard", "Every live reading of an open position while the market is open and Trading is ON — it proposes an exit in a popup; an order is sent only when you press Approve", () => {
         const g = exitGuard.state();
-        return g.settings.enabled ? (g.active ? needs("on", `${g.watching.length} position${g.watching.length === 1 ? "" : "s"} watched`) : needs("standing-by", g.why)) : { state: "off", detail: "switched off on the Positions page" };
+        return g.settings.enabled ? (g.active ? needs("on", `${g.watching.length} position${g.watching.length === 1 ? "" : "s"} watched`) : needs("standing-by", g.why)) : { state: "off", detail: "switched off under Controls, on the home page" };
       }),
-      sys("riskguardian", "Risk Guardian", "Every two seconds while the market is open, and at once on every order update: a protective stop for every open position, trailed by that stock's own movement; the day's profit floor and loss limits. Paper: recorded only. Live (your own switch): real stop orders", () => {
+      sys("riskguardian", "Risk Guardian", "Every two seconds while the market is open, and at once on every order update: a protective stop for every open position, trailed by that stock's own movement; the day's profit floor and loss limits. Trailing stops: a real stop behind every open intraday position, and nothing else. Paper: recorded only. Live: the stops and the limits", () => {
         const g = riskGuardian.state();
-        if (g.mode === "off") return { state: "off", detail: "switched Off on the Positions page" };
-        return g.why ? needs("standing-by", g.why) : needs("on", `${g.mode === "live" ? "LIVE" : "Paper"} · ${g.positions.length} position${g.positions.length === 1 ? "" : "s"} watched`);
+        if (g.mode === "off") return { state: "off", detail: "switched Off under Controls, on the home page" };
+        return g.why ? needs("standing-by", g.why) : needs("on", `${g.mode === "live" ? "LIVE" : g.mode === "trail" ? "Trailing stops" : "Paper"} · ${g.positions.length} position${g.positions.length === 1 ? "" : "s"} watched`);
       }),
       sys("robot", "Paper robot", "Trades the live scanner's calls with play money all session; compares, corrects itself and studies the NIFTY 100's levels each evening", () => (robot.settings().on ? needs("on") : { state: "off", detail: "switched off under Trade Analysis → Robot" })),
       sys("scanner", "Live scanner", "Reads the NIFTY 100 from the live stream every two seconds while the market is open", () => needs(scanner.state === "live" ? "on" : "standing-by", scanner.state === "live" ? "streaming" : "starts with the session")),

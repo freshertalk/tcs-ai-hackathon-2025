@@ -31,6 +31,7 @@ import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, orderAwa
 import "./trade.css";
 import PageAi, { usePageReview } from "../review/PageAi";
 import PositionsInsights from "../review/insights/Positions";
+import ControlsLink from "../../controls/ControlsLink";
 import ExitGuardCard from "../../exitguard/ExitGuardCard";
 import RiskGuardianCard from "../../riskguardian/RiskGuardian";
 
@@ -62,37 +63,14 @@ const money = (x) => (isNum(x) ? `${x < 0 ? "−" : ""}₹${num(Math.abs(x))}` :
 const signedMoney = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${num(Math.abs(x))}` : "—");
 const time = (s) => (s ? String(s).slice(11, 19) || String(s) : "—");
 
-/* ------------------------------------------------------------- the switch */
+/* ------------------------------------------- the switch as it stands (turned under Controls on /vdesk), limits, exit all */
 function SwitchBar({ trade, status, onExitAll }) {
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [limits, setLimits] = useState(null);
   const on = Boolean(status && status.enabled);
 
-  const flip = async (next) => {
-    setBusy(true);
-    setErr("");
-    try {
-      await trade.setSwitch(next);
-      setAsking(false);
-    } catch (e) {
-      setErr(e.message);
-    }
-    setBusy(false);
-  };
   // 9 Dec 2026: the switch's schedule (ON 9:15 AM, OFF 3:25 PM on NSE trading days; OFF on weekends and holidays)
   const auto = status && status.auto ? status.auto : null;
-  const setAuto = async (enabled) => {
-    setErr("");
-    try {
-      await api("/api/admin/trading/auto-switch", { method: "PUT", body: { enabled } });
-      await trade.refresh();
-      trade.say(enabled ? "The schedule is on: Trading turns ON and OFF by itself on trading days." : "The schedule is off: the switch moves only when you press it.", "info");
-    } catch (x) {
-      setErr(x.message);
-    }
-  };
   const saveLimits = async (e) => {
     e.preventDefault();
     setErr("");
@@ -114,18 +92,7 @@ function SwitchBar({ trade, status, onExitAll }) {
   return (
     <section className={`tr-switchbar ${on ? "is-on" : "is-off"}`} aria-label="Trading switch">
       <div className="tr-switchbar__main">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          className="tr-switch"
-          disabled={busy}
-          onClick={() => (on ? flip(false) : setAsking(true))}
-          data-tip="The master switch for trading from this site. OFF: Buy, Sell, Exit, Modify and Cancel are greyed out and the server refuses them. ON: they send real orders to your Zerodha account."
-        >
-          <i aria-hidden="true" />
-          <span>Trading {on ? "ON" : "OFF"}</span>
-        </button>
+        <ControlsLink on={on} label="Trading" />
         <p>
           {on ? (
             <>
@@ -146,27 +113,8 @@ function SwitchBar({ trade, status, onExitAll }) {
         <details className="tr-auto">
           <summary>{auto.enabled ? auto.words : "The schedule is off: the switch moves only when you press it."}</summary>
           {limitsButton}
-          <label className="tr-auto__toggle">
-            <input type="checkbox" checked={auto.enabled} onChange={(e) => setAuto(e.target.checked)} />
-            <span>Automatic</span>
-          </label>
           {auto.enabled && <p>{auto.today && auto.today.trading === false ? "No NSE session today. " : ""}When it turns OFF, orders from this site (exits and cancels too) are refused until you turn it on again; Kite itself still works.</p>}
         </details>
-      )}
-      {asking && (
-        <div className="tr-ask" role="alertdialog" aria-label="Turn trading on?">
-          <p>
-            <b>Turn trading on?</b> From now until you turn it off, the Buy, Sell, Exit, Modify and Cancel buttons on this site send <b>real orders</b> to your Zerodha account.
-          </p>
-          <span>
-            <button type="button" className="tr-btn tr-btn--danger" disabled={busy} onClick={() => flip(true)}>
-              Yes, turn trading on
-            </button>
-            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setAsking(false)}>
-              Keep it off
-            </button>
-          </span>
-        </div>
       )}
       {limits && (
         <form className="tr-limits" onSubmit={saveLimits}>

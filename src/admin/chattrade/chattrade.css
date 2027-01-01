@@ -88,13 +88,6 @@
   background: var(--surface-2);
   border-color: var(--line-2);
 }
-.adm .ct .ct-kill {
-  font-weight: 700;
-}
-.adm .ct .ct-kill.is-armed {
-  outline: 2px solid var(--down);
-  outline-offset: 2px;
-}
 
 .adm .ct .ct-banner {
   margin: 8px 16px 0;

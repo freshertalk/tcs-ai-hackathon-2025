@@ -8,6 +8,7 @@ import { SymbolSearch } from "../stock/analyzer/Watchlist";
 import { rs } from "../exitguard/ExitGuard";
 import { URL, refresh, useSniper } from "./store";
 import Setups from "./Setups";
+import ControlsLink from "../controls/ControlsLink";
 import "./sniper.css";
 
 const STATES = ["idle", "forming", "armed", "ready"];
@@ -99,7 +100,8 @@ export function SniperSettings({ s, range, groups, onSave }) {
       className="sn-set"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave(d);
+        const { enabled, ...rest } = d; // its switch is under Controls: an older copy of it is not sent back (1 Jan 2027)
+        onSave(rest);
       }}
     >
       <label>
@@ -132,13 +134,14 @@ export function SniperSettings({ s, range, groups, onSave }) {
           <input type="number" value={d[k]} min={range[k][0]} max={range[k][1]} step={range[k][1] <= 1 ? 0.01 : 1} onChange={(e) => set(k, e.target.value)} />
         </label>
       ))}
-      {[["enabled", "The sniper is on"], ["phone", "Send a ready shot to my phone"], ["practice", "Offer practice shots while the odds are not measured (paper only)"], ["half", "Offer “book half” at 1R on paper before it is measured"]].map(([k, l]) => (
+      {[["phone", "Send a ready shot to my phone"], ["practice", "Offer practice shots while the odds are not measured (paper only)"], ["half", "Offer “book half” at 1R on paper before it is measured"]].map(([k, l]) => (
         <label key={k} className="sn-tick">
           <input type="checkbox" checked={d[k]} onChange={(e) => set(k, e.target.checked)} />
           <span>{l}</span>
         </label>
       ))}
       <p className="sn-note">The risk for one trade and the day’s loss limits are not here: they stay in the Trade plan’s risk settings and in the Loss Shield, and both are checked before a shot is offered.</p>
+      <ControlsLink on={Boolean(s.enabled)} label="Sniper" />
       <button type="submit" className="adm-btn adm-btn--solid">
         Save
       </button>

@@ -1,0 +1,61 @@
+# 69. Trailing stops on every position, orders cleared after a close, and one place for the switches (1 January 2027)
+
+**Asked by the owner.** (1) Every intraday position gets a trailing stop, long or short, opened here or in Kite's own app. (2) Once a
+position is closed, every order that belonged to it is cancelled. (3) A trailing stop the owner cancels, here or in Kite, is not put back.
+(4) Every trading switch in one section at the top of `/vdesk`, obeyed everywhere at once, with no second copy on another page, and an
+"i" beside each that explains it.
+
+## 1. Trailing stops (`server/riskguardian/`, mode `trail`)
+
+The Risk Guardian already worked out and moved stops, in Live mode only, together with limits that close positions. `trail` is its stops
+alone: no size is cut, no entry refused, nothing squared off, no day limit. What ran in Paper becomes `trail` once (`trailAsAsked`); Off
+and Live stay as chosen. Only the owner changes the mode.
+
+- **Covered:** open MIS positions in shares on NSE and BSE, whoever opened them. Delivery, F&O and members' own Zerodha accounts are not.
+- **The first stop** is the one that came with the trade (ticket, chat, Sniper, Kite). Without one: the stock's own noise band times its
+  expected move, beyond the nearest real level and off round numbers (`trail.js`). It is left alone until one risk (R) in front.
+- **Then** entry plus charges at +1R, narrower from +2R, faster when momentum fades and in the last half hour. Only ever closer.
+- **One stop per position.** A stop on its way from the ticket or chat is waited for (`_ownComing`), not doubled.
+- **No order can rest** (Zerodha refuses it, or a target already holds all the shares): the server watches the price and closes the position
+  when it passes the level. A refused stop by itself closes nothing in this mode.
+- **A position found late**, its price already past the stop it would have begun with, is not closed at sight (`startLate`).
+
+### A stop the owner cancels (`_ownerCancelled`, `waived`)
+
+Zerodha's order book does not say who cancelled an order, so it is worked out the other way round: the trading service remembers the id of
+every order DrishtiAI itself withdraws (`_withdrew` / `cancelledHere`, kept over a restart). Two cancels are marked as the owner's own press
+(`asked: true`): the Orders route and a confirmed cancel card in Chat Trade. A stop that guarded the position, seen CANCELLED, not withdrawn
+by DrishtiAI, and with no reason from Zerodha that points elsewhere, is the owner's wish.
+
+- Nothing further is placed for that position, by the Guardian, the ticket's stop or chat's, and it is not closed at the old level.
+- Another stop of ours that still rests is looked after for the shares it covers. The owner's own stops stay where they put them.
+- It is said once, and shown on Positions as "Stop cancelled by you", with **Trail it again**.
+- It lasts as long as the position, also over a restart. A new position, or one turned to the other side, is trailed as usual.
+- The circuit exit, the square-off and the other exits act by their own switches as before.
+- "Both places": the order list here is Zerodha's own book, so a cancel made in Kite shows here with the next order update, and one made
+  here is a cancel at Zerodha.
+- **Limits.** Delivery stops in Live mode (GTT) are not covered by this rule. A cancel made while the server is down and with the day's
+  order book unreadable is seen when the book is read.
+
+## 2. What is left after a close (`server/trading/closedtrade.js`)
+
+On every fill, again 1.2 seconds later, and by the clock. A trade is over when both of Zerodha's books say nothing is held. Orders that waited
+while it was open, or were placed before the closing fill, are cancelled, whoever placed them; one placed afterwards is a new trade. It only
+cancels. Not while Trading is OFF by hand, nor with its own switch off.
+
+## 3. Controls (`server/trading/controls.js`, `src/admin/controls/`)
+
+`GET/PUT /api/admin/trading/controls[/:id]`. The list stores nothing: each entry reads its switch from the part that obeys it and writes it
+through that part's own setter, one field at a time, so it cannot disagree with what is obeyed. Changes reach every open page by the live
+stream. Other pages show the state and link to `/vdesk#controls`. Trading ON asks a second time; Live and the Kill Switch keep their
+dialogs. The figures of a feature stay on its page.
+
+**The "i"** (`InfoButton.jsx`, words in `about.js`): what the control is, why it is there, what ON and OFF do, how to use it. Hover, press or
+keyboard. A server test fails when a control has no description, or a description no control.
+
+## What is not claimed
+
+Built and tested against the simulated Zerodha only. A stop cannot guarantee its price in a gap or a fast market. Trailing stops limit a loss;
+it is not shown that they raise the profit.
+
+Tests: `server/test/trailing-stops.test.js`, `server/test/trading-controls.test.js`, `src/admin/controls/Controls.test.js`.

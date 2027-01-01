@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { SwitchBar } from "./Account";
 
 const mockCalls = [];
@@ -8,23 +8,23 @@ jest.mock("../../api", () => ({ api: (url, o) => (mockCalls.push([url, o]), Prom
 const AUTO = { enabled: true, on: "09:15", off: "15:25", words: "ON at 9:15 AM and OFF at 3:25 PM on NSE trading days; OFF on weekends and market holidays.", today: { day: "2026-12-09", trading: true } };
 const status = (over = {}) => ({ enabled: false, changedAt: null, limits: { maxQty: 5000, maxValue: 500000 }, connected: true, auto: AUTO, ...over });
 
-test("9 Dec 2026: the schedule is shown under the switch, with what OFF means; the box turns it off and on", async () => {
+test("9 Dec 2026: the schedule is shown under the switch, with what OFF means; the switch itself is under Controls on /vdesk", async () => {
   mockCalls.length = 0;
   const said = [];
-  const trade = { setSwitch: jest.fn(), refresh: jest.fn(() => Promise.resolve()), say: (t) => said.push(t) };
+  const trade = { refresh: jest.fn(() => Promise.resolve()), say: (t) => said.push(t) };
   const { rerender } = render(<SwitchBar trade={trade} status={status()} onExitAll={() => {}} />);
   expect(screen.getByText(/ON at 9:15 AM and OFF at 3:25 PM on NSE trading days/)).toBeTruthy();
   expect(screen.getByText(/exits and cancels too\) are refused until you turn it on again; Kite itself still works/)).toBeTruthy();
-  const box = screen.getByRole("checkbox", { name: "Automatic" });
-  expect(box.checked).toBe(true);
-  fireEvent.click(box);
-  await waitFor(() => expect(mockCalls).toContainEqual(["/api/admin/trading/auto-switch", { method: "PUT", body: { enabled: false } }]));
-  await waitFor(() => expect(trade.refresh).toHaveBeenCalled());
+  // 1 Jan 2027: it states and leads there; nothing of trading is switched on this page
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByRole("link", { name: /Trading OFF/ }).getAttribute("href")).toBe("/vdesk#controls");
+  expect(mockCalls).toHaveLength(0);
   rerender(<SwitchBar trade={trade} status={status({ auto: { ...AUTO, enabled: false } })} onExitAll={() => {}} />);
   expect(screen.getByText(/The schedule is off: the switch moves only when you press it/)).toBeTruthy();
   rerender(<SwitchBar trade={trade} status={status({ auto: { ...AUTO, today: { trading: false } } })} onExitAll={() => {}} />);
   expect(screen.getByText(/No NSE session today/)).toBeTruthy();
   // an older server without the schedule: no line
   rerender(<SwitchBar trade={trade} status={status({ auto: undefined })} onExitAll={() => {}} />);
-  expect(screen.queryByRole("checkbox", { name: "Automatic" })).toBeNull();
+  expect(screen.queryByText(/NSE trading days/)).toBeNull();
 });

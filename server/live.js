@@ -55,6 +55,8 @@ const ROUTE_TOPICS = [
   ["/api/admin/market/sniper", ["sniper"]], // 28 Dec 2026: the sniper's board and its popups (server/sniper.js)
   ["/api/admin/market/news", ["news"]], // 27 Dec 2026: News & events on the Desk (an AI read asked for on a press) // the trading core: a call opened as a ticket (tradecore.js)
   ["/api/admin/market", ["market"]],
+  // 1 Jan 2027: any switch of the one list of controls (trading/controls.js): every page that shows or obeys one reads again at once
+  ["/api/admin/trading/controls", ["controls", "trading", "riskguardian", "exitguard", "chattrade", "sniper", "autopilot", "market", "system", "health"]],
   ["/api/admin/trading/risk-guardian", ["riskguardian", "trading"]], // the Risk Guardian's mode, settings and kill switch (riskguardian/engine.js)
   ["/api/admin/trading/exit-guard", ["exitguard", "trading"]], // the Exit Guard's settings and answers (trading/exitguard.js)
   ["/api/admin/chattrade", ["chattrade"]], // Chat Trade: messages, cards, settings, kill switch (chattrade/engine.js)

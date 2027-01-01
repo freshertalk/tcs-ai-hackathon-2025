@@ -39,6 +39,7 @@ import { arrangeViews, usePrefs } from "../prefs";
 import { BOTTOM_NAV, useMedia } from "./terminal/useMedia";
 import "./terminal/terminal.css";
 import "./terminal/compact.css";
+import { CONTROLS_HREF } from "../controls/useControls";
 import "./terminal/pages.css";
 const WatchlistPage = lazyPage(() => import("./watchlist/WatchlistPage"), { name: "WatchlistPage" });
 const Analyzer = lazyPage(() => import("./analyzer/Analyzer"), { name: "Analyzer" });
@@ -75,7 +76,7 @@ const VIEWS = [
   { id: "watchlist", group: "Trade", label: "Watchlist", tip: "Your NSE stocks, one row each: price, day and 52-week range, delivery, open interest, RSI and the desk’s bullish or bearish view, with a button to the Desk." },
   { id: "analyzer", group: "Trade", label: "Desk", tip: "Chart, the live call, order book and co-pilot for one stock, with your positions docked below." },
   // the owner's — and, for a person with their own Zerodha account here (server/accounts.js), THEIR account
-  { id: "account", group: "Trade", label: "Positions", superOnly: true, traderOk: true, tip: "Positions, holdings, orders, funds, the trading switch and the AI coach." },
+  { id: "account", group: "Trade", label: "Positions", superOnly: true, traderOk: true, tip: "Positions, holdings, orders, funds, your limits and the AI coach." },
   { id: "now", group: "Trade", label: "Now", tip: "The command screen: every followed stock with its price as it ticks and its calls for 5 and 15 minutes, your positions with the evidence for or against them, the market, the checks so far and what every automatic system is doing — all live, on one page." },
   { id: "setup", group: "Prepare", label: "Trade setup", tip: "The morning's fifteen readings, kept current by the desk itself: NIFTY and BANKNIFTY key levels, their call and put writing, FII/DII flows, PCR, India VIX, every F&O stock's futures build-up (long build-up, short build-up, short covering, long unwinding), high delivery and the F&O ban — with the setup lean and its record. No AI, no refresh." },
   { id: "research", group: "Prepare", label: "Research", tip: "Pre-market and post-market research for your watchlist." },
@@ -300,11 +301,11 @@ function Terminal() {
       });
     }
     if (hasTrade) {
-      // the palette can switch trading OFF at once; switching it ON stays a deliberate act on its own page
-      list.push(tradeOn ? { id: "a:off", label: "Turn trading OFF", keywords: "switch stop halt kill", run: () => trade.setSwitch(false) } : { id: "a:switch", label: "Open the trading switch", keywords: "turn trading on", run: () => go("account") });
+      // every switch of trading is under Controls on the home page (1 Jan 2027): the palette leads there
+      list.push({ id: "a:switch", label: `Open the trading controls (Trading is ${tradeOn ? "ON" : "OFF"})`, keywords: "turn trading on off switch stop halt kill trailing stop", run: () => window.location.assign(CONTROLS_HREF) });
     }
     return list;
-  }, [hasTrade, bottomNav, tradeOn, trade, toggleTheme, toggleDock, go]);
+  }, [hasTrade, bottomNav, tradeOn, toggleTheme, toggleDock, go]);
 
   // One line until asked for more: a card's description and the long footnotes open on a
   // click or a tap. On a phone or tablet the reference blocks of the verdict and the order

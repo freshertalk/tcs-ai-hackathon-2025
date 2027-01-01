@@ -14,6 +14,7 @@ import { LOGO_SRC } from "../DrishtiLogo";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
 import { ActionCard, DeskLinks, REASONS } from "../chattrade/ChatTrade";
+import { CONTROLS_HREF } from "../controls/useControls";
 import { PRESSES, cardOpen } from "./thread";
 
 const BASE = "/api/admin/chattrade";
@@ -122,24 +123,23 @@ export function useTradeSide(conv, enabled) {
   return { msgs, now, status, busy, say, reload, clear };
 }
 
-/** The Trading switch and the mode, beside the composer: where a confirmed card would go. A press only writes words in the box. */
-export function TradePill({ status, onAsk }) {
+/** The Trading switch and the mode, beside the composer: where a confirmed card would go. A press leads to the one place it is switched (Controls on /vdesk). */
+export function TradePill({ status }) {
   if (!status) return null;
   const on = Boolean(status.trading && status.trading.enabled);
   const locked = Boolean(status.locked);
   return (
-    <button
-      type="button"
+    <a
       className={`tai-tpill ${on ? "is-live" : "is-sim"}`}
-      onClick={() => onAsk(on ? "Turn trading off" : "Turn trading on")}
-      aria-label={`Trading is ${on ? "ON: a confirmed order card goes to Zerodha" : "OFF: order cards are simulated"}. Press to ask for it to be turned ${on ? "off" : "on"}.`}
-      data-tip={on ? "Trading is ON: an order card you confirm goes to Zerodha. Press to ask for it to be turned OFF (a card, nothing changes before your Confirm)." : "Trading is OFF: order cards fill on a paper book and are labelled SIMULATED. Press to ask for it to be turned ON (a card, nothing changes before your Confirm)."}
+      href={CONTROLS_HREF}
+      aria-label={`Trading is ${on ? "ON: a confirmed order card goes to Zerodha" : "OFF: order cards are simulated"}. Open the controls.`}
+      data-tip={on ? "Trading is ON: an order card you confirm goes to Zerodha. Press to open the controls." : "Trading is OFF: order cards fill on a paper book and are labelled SIMULATED. Press to open the controls."}
     >
       <i aria-hidden="true" />
       <b>{on ? "LIVE" : "SIMULATED"}</b>
       <span>Trading {on ? "ON" : "OFF"}</span>
       {locked ? <span className="tai-tpill__lock">locked</span> : null}
-    </button>
+    </a>
   );
 }
 

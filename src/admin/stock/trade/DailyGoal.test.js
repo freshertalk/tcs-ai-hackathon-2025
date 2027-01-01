@@ -18,13 +18,15 @@ test("the top bar's pill shows today against the target, and warns while profits
   expect(pill.textContent).toMatch(/₹3,000/);
 });
 
-test("the card shows the numbers and the settings, with the lock-new-trades switch off by default", () => {
+test("the card shows the numbers and the settings, with its switches left to Controls on /vdesk", () => {
   render(<DailyGoalCard goal={giveback} />);
   expect(screen.getByText("GIVING BACK")).toBeTruthy();
   expect(screen.getByText("Keep at least")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Settings"));
-  expect(screen.getByText(/Lock new trades at the target and the stop/).querySelector("input") || screen.getByLabelText(/Lock new trades/)).toBeTruthy();
-  expect(screen.getByLabelText(/Lock new trades/).checked).toBe(false);
+  expect(screen.queryByLabelText(/Lock new trades/)).toBeNull();
+  expect(screen.queryByLabelText(/Daily goal on/)).toBeNull();
+  expect(screen.getByRole("link", { name: /Controls/ }).getAttribute("href")).toBe("/vdesk#controls");
+  expect(screen.getByLabelText(/Remind me on my phone/)).toBeTruthy(); // the reminders are not a switch of trading: they stay
   expect(screen.getByText("Save the daily goal")).toBeTruthy();
 });
 

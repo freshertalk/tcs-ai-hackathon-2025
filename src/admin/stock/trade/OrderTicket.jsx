@@ -127,7 +127,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   const px = t.type === "LIMIT" || t.type === "SL" ? Number(t.price) : t.type === "SL-M" ? Number(t.trigger) || null : ltp;
   const value = isNum(px) && Number(t.quantity) > 0 ? px * Number(t.quantity) : null;
   const overLimit = limits && ((value && value > limits.maxValue) || Number(t.quantity) > limits.maxQty);
-  const blocked = !enabled ? "Trading is switched OFF. Turn it on in Positions & orders to place orders." : !connected ? "Zerodha is not connected. Log in to Kite on the Trading desk." : "";
+  const blocked = !enabled ? "Trading is switched OFF. Turn it on under Controls on the home page to place orders." : !connected ? "Zerodha is not connected. Log in to Kite on the Trading desk." : "";
   const words = useMemo(() => describe(t), [t]);
   // an intraday share order that opens or adds: its exit plan is always open, and needs a stop or the choice to go without
   // (a way out is known at once from the live book, and never asked for a stop; the server's check says it again)

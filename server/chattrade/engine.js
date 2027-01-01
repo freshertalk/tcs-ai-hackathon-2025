@@ -173,6 +173,7 @@ class ChatTrade {
     /** @type {(() => void) | null} */ this._unsub = null;
     /** An open position without its stop (app.js: a critical alert). @type {((t: { cardId: string, symbol: string, simulated: boolean, text: string }) => void) | null} */
     this.onTrouble = null;
+    if (trading) trading.stopOwed = (symbol) => this._stopsOwed(symbol);
     if (trading) trading.ownSquareOff = (_symbol, zerodhaMin) => this._ownSquareOff(zerodhaMin);
     this.circuit = new CircuitGuard({
       now,
@@ -407,6 +408,23 @@ class ChatTrade {
     return mode === "live" ? this._liveBook() : this._paperBook();
   }
 
+  /** The kill switch's lock on new positions from chat, while it holds (trading/controls.js). */
+  lockNow() {
+    return this._locked() ? this._st.lock : null;
+  }
+
+  /** The Kill Switch: no new position from chat until the next session, and the cards still waiting are withdrawn. */
+  lockForKill(/** @type {string} */ by = "") {
+    this._st.lock = { day: this._day(), by, at: new Date(this.now()).toISOString() };
+    this._save();
+    for (const c of this._cards.values()) {
+      if (c.status !== "waiting" && c.status !== "editing") continue;
+      c.status = "cancelled";
+      this._saveCard(c);
+    }
+    this.publish();
+  }
+
   /** @returns {Book} */
   _liveBook() {
     const t = this.trading;
@@ -459,7 +477,7 @@ class ChatTrade {
           },
           by
         ),
-      cancel: (leg, card, ref, by) => t.cancel(leg.variety || "regular", leg.orderId, { clientRef: ref }, by),
+      cancel: (leg, card, ref, by, asked = false) => t.cancel(leg.variety || "regular", leg.orderId, { clientRef: ref, asked }, by),
     };
   }
 
@@ -879,7 +897,7 @@ class ChatTrade {
       chatOrders: mode === "live" ? "LIVE: a confirmed card goes to Zerodha" : "SIMULATED: the Trading switch is OFF, so cards fill on a paper book",
       killSwitchLocked: this._locked(),
       riskGuardian: g
-        ? { mode: g.mode, meaning: g.mode === "live" ? "it places and trails a real stop for every position by itself" : g.mode === "paper" ? "it works each stop out and records it; nothing rests at Zerodha" : "off: nothing is trailed", changedOn: "Positions → Risk → Risk Guardian, by the owner (not from chat)" }
+        ? { mode: g.mode, meaning: g.mode === "live" ? "it places and trails a real stop for every position by itself" : g.mode === "trail" ? "it places and trails a real stop for every open intraday position by itself, also one opened in Kite" : g.mode === "paper" ? "it works each stop out and records it; nothing rests at Zerodha" : "off: nothing is trailed", changedOn: "Controls on the home page (/vdesk), by the owner (not from chat)" }
         : { mode: "not available" },
       positions: [],
       unprotected: [],
@@ -894,7 +912,7 @@ class ChatTrade {
         const stops = pend.filter((o) => o.symbol === p.symbol && o.side === closing && (o.type === "SL" || o.type === "SL-M"));
         const covered = Math.min(qty, stops.reduce((a, o) => a + Math.max(0, Number(o.quantity) - Number(o.filled || 0)), 0));
         const tr = g ? (g.positions || []).find((x) => x.symbol === p.symbol && x.exchange === V.EXCHANGE) : null;
-        const byGuardian = Boolean(tr && g && g.mode === "live" && tr.protected);
+        const byGuardian = Boolean(tr && g && (g.mode === "live" || g.mode === "trail") && tr.protected);
         out.positions.push({
           symbol: p.symbol,
           side: p.quantity > 0 ? "long" : "short",
@@ -1426,7 +1444,7 @@ class ChatTrade {
         this._saveCard(card);
         try {
           let r;
-          if (leg.action === "cancel") r = await book.cancel(/** @type {import("../types/chat").ModifyLeg} */ (leg), card, ref, by);
+          if (leg.action === "cancel") r = await book.cancel(/** @type {import("../types/chat").ModifyLeg} */ (leg), card, ref, by, true);
           else if (leg.action === "modify") r = await book.modify(/** @type {import("../types/chat").ModifyLeg} */ (leg), card, ref, by);
           else if (leg.action === "exit" && leg.type !== "SL" && leg.type !== "SL-M") r = await this._exitHeld(book, leg, card, ref, by);
           else r = await book.place(leg, card, ref, by, { reduceOnly: leg.action === "exit" }); // a stop-type exit only while it still closes
@@ -1964,8 +1982,22 @@ class ChatTrade {
     if (!leg.stop || leg.stop.by !== "chat") return false;
     if (card.shot) return !leg.stop.orderId && !leg.stop.error && !leg.stop.skipped && !leg.stop.uncertain; // the sniper keeps one stop, and moves it itself
     if (stopsOf(leg).some(noMoreStops)) return false;
+    // 1 Jan 2027: the owner cancelled this position's stop: no further one is placed for it
+    if (!card.simulated && this.trading.stopWaived && this.trading.stopWaived(`${leg.exchange || "NSE"}:${leg.symbol}:${leg.product || "MIS"}`)) return false;
     const filled = Number(leg.filled) || (leg.status === "COMPLETE" ? leg.quantity : 0);
     return filled > stopsFor(leg);
+  }
+
+  /** Is a stop of chat's or the sniper's about to go to Zerodha for this stock? (trading/service.js stopComing) */
+  _stopsOwed(/** @type {string} */ symbol) {
+    for (const card of this._cards.values()) {
+      if (card.simulated || !["sending", "sent", "partly"].includes(card.status)) continue;
+      for (const leg of card.legs || []) {
+        if (leg.symbol !== symbol || leg.action !== "place" || !OPENING.has(leg.role)) continue;
+        if (this._stopBusy.has(`${card.id}-${leg.n}`) || (Number(leg.filled) > 0 && this._stopOwed(leg, card))) return true;
+      }
+    }
+    return false;
   }
 
   async _placeStopNow(/** @type {FinishCard} */ card, /** @type {FinishCardLeg} */ leg, /** @type {number} */ qty) {
@@ -2285,13 +2317,7 @@ class ChatTrade {
   async kill(/** @type {string} */ by = "", /** @type {{ confirm?: string }} */ { confirm } = {}) {
     if (confirm !== "KILL") throw new ChatTradeError("The kill switch was not confirmed.", "unconfirmed");
     // the lock first and at once: a press already on its way sends no new position after this moment (_execute looks)
-    this._st.lock = { day: this._day(), by, at: new Date(this.now()).toISOString() };
-    this._save();
-    for (const c of this._cards.values()) {
-      if (c.status !== "waiting" && c.status !== "editing") continue;
-      c.status = "cancelled";
-      this._saveCard(c);
-    }
+    this.lockForKill(by);
     /** @type {{ live: Result[], paper: Result[] }} */ const res = { live: [], paper: [] };
     let tradingOn = false;
     try {

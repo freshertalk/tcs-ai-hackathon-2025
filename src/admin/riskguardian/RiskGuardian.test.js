@@ -1,6 +1,7 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import RiskGuardianCard, { DayMeter } from "./RiskGuardian";
+import { KillDialog, LiveDialog } from "./GuardianDialogs";
 import { AuthContext } from "../auth";
 import { markAmounts } from "../privacy";
 import { coverWords, meterScale, profileWords, rs, signed } from "./guardianFormat";
@@ -177,18 +178,25 @@ test("a position without a stop at Zerodha is called out in Live, with the secon
   expect(screen.getByRole("table").textContent).toMatch(/Not protected yet No stop at Zerodha yet\./);
 });
 
-test("Live is the owner's alone: a superadmin who is not the owner is told so and nothing is asked of the server", async () => {
-  await show(state(), { role: "superadmin", owner: false });
-  fireEvent.click(screen.getByRole("radio", { name: /^Live/ }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(mockSnacks[0].text).toBe("Only the owner can switch the Risk Guardian to Live.");
-  expect(mockCalls.filter((c) => c.method !== "GET")).toHaveLength(0);
+test("1 Jan 2027: the mode is stated here and switched under Controls on /vdesk, with the Kill Switch", async () => {
+  await show(state());
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Kill Switch|Switch to Live/ })).toBeNull();
+  expect(screen.getByRole("link", { name: "Mode & Kill Switch" }).getAttribute("href")).toBe("/vdesk#controls");
+  cleanup();
+  await show(state({ mode: "trail" }));
+  expect(screen.getByRole("status").textContent).toContain("Trailing stops · 1 position");
 });
 
+const dialog = async (Dlg, g, props = {}) => {
+  render(<Dlg g={g} onClose={() => {}} onDone={() => {}} {...props} />);
+  await settle();
+  return screen.getByRole("dialog");
+};
+
 test("going Live spells out every kind of automatic order and needs the tick and the typed words", async () => {
-  await show(state());
-  fireEvent.click(screen.getByRole("radio", { name: /^Live/ }));
-  const dlg = screen.getByRole("dialog", { name: "Switch the Risk Guardian to Live" });
+  const done = jest.fn();
+  const dlg = await dialog(LiveDialog, state(), { onDone: done });
   for (const words of [/real orders to Zerodha by itself/, /protective stop/, /Changes to that stop/, /when a stop cannot be placed within 5 seconds/, /5 minutes before Zerodha's own intraday square-off/, /cut in size/, /Every pending order cancelled and every position closed/, /It never opens a position/]) expect(dlg.textContent).toMatch(words);
   const go = within(dlg).getByRole("button", { name: "Switch to Live" });
   expect(go.disabled).toBe(true);
@@ -200,32 +208,19 @@ test("going Live spells out every kind of automatic order and needs the tick and
   fireEvent.click(go);
   await settle();
   expect(mockCalls.find((c) => c.method === "PUT")).toEqual({ path: `${URL}/mode`, method: "PUT", body: { mode: "live", confirm: "GO LIVE" } });
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(done).toHaveBeenCalledTimes(1);
 });
 
 test("Live cannot be confirmed while the Trading switch is OFF, and the server's refusal is shown", async () => {
-  await show(state({ tradingOn: false }));
-  fireEvent.click(screen.getByRole("radio", { name: /^Live/ }));
-  const dlg = screen.getByRole("dialog");
+  const dlg = await dialog(LiveDialog, state({ tradingOn: false }));
   expect(dlg.textContent).toContain("The Trading switch is OFF. Turn it on first: without it no stop can be placed.");
   fireEvent.click(within(dlg).getByRole("checkbox"));
   fireEvent.change(within(dlg).getByLabelText("Type GO LIVE to confirm"), { target: { value: "GO LIVE" } });
   expect(within(dlg).getByRole("button", { name: "Switch to Live" }).disabled).toBe(true);
 });
 
-test("Off and Paper switch at once", async () => {
-  await show(state());
-  mockAnswers[`PUT ${URL}/mode`] = { settings: {} };
-  fireEvent.click(screen.getByRole("radio", { name: /^Off/ }));
-  await settle();
-  expect(mockCalls.find((c) => c.method === "PUT").body).toEqual({ mode: "off" });
-  expect(mockSnacks[0].text).toBe("Risk Guardian: Off.");
-});
-
 test("the Kill Switch takes two presses, says what it does, and shows what was sent", async () => {
-  await show(state());
-  fireEvent.click(screen.getByRole("button", { name: "Kill Switch" }));
-  const dlg = screen.getByRole("dialog", { name: "Kill Switch" });
+  const dlg = await dialog(KillDialog, state());
   expect(dlg.textContent).toContain("cancels every pending order");
   expect(dlg.textContent).toContain("These are real orders in every mode, Paper too.");
   expect(mockCalls.filter((c) => c.method === "POST")).toHaveLength(0);
@@ -387,15 +382,14 @@ test("the small words: money, how a position is covered, and the stock's profile
   expect(profileWords(position({ profile: { quality: "none", sessions: null, pullbacks: null }, calibrated: null }))).toMatch(/Too little history for a profile of its own/);
 });
 
-test("8 Dec 2026: Paper with the Trading switch ON and nothing resting at Zerodha says so, with a way to Live for the owner", async () => {
+test("8 Dec 2026: Paper with the Trading switch ON and nothing resting at Zerodha says so, with the way to the controls", async () => {
   const bare = position({ protected: true, cover: { qty: 100, covered: 0, stop: null, by: "none", kind: "stop order" } });
   await show(state({ positions: [bare] }));
   const banner = document.querySelector(".gdn-paper-bare");
   expect(banner).not.toBeNull();
   expect(banner.textContent).toContain("1 open position has no stop at Zerodha.");
   expect(banner.textContent).toContain("the Risk Guardian is in Paper");
-  fireEvent.click(within(banner).getByRole("button", { name: "Switch to Live" }));
-  expect(screen.getByRole("dialog")).not.toBeNull();
+  expect(within(banner).getByRole("link", { name: "Controls" }).getAttribute("href")).toBe("/vdesk#controls");
   expect(mockCalls.filter((c) => c.method !== "GET")).toHaveLength(0);
 });
 
@@ -421,4 +415,17 @@ test("28 Dec 2026: a limit left blank is named and nothing is sent; it is never 
   await settle();
   expect(mockCalls.filter((c) => c.method === "PUT")).toEqual([]);
   expect(screen.getByRole("alert").textContent).toContain("Not saved: enter a figure in Daily loss limit.");
+});
+
+test("1 Jan 2027: a position whose stop the owner cancelled says so, is not called unprotected, and can be trailed again", async () => {
+  const bare = position({ protected: false, waived: "2026-12-07T05:00:00.000Z", cover: { qty: 100, covered: 0, stop: null, by: "none", kind: "stop order" } });
+  await show(state({ mode: "trail", positions: [bare] }));
+  const table = screen.getByRole("table");
+  expect(table.textContent).toContain("Stop cancelled by you");
+  expect(table.textContent).toContain("You cancelled this position's stop, so no further one is placed");
+  expect(screen.queryByText(/The engine is working on it/)).toBeNull();
+  mockAnswers[`POST ${URL}/trail-again`] = { ok: true };
+  fireEvent.click(screen.getByRole("button", { name: "Trail it again" }));
+  await settle();
+  expect(mockCalls.find((c) => c.method === "POST")).toEqual({ path: `${URL}/trail-again`, method: "POST", body: { key: bare.key } });
 });

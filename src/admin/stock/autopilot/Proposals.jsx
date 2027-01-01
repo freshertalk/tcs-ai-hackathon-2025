@@ -51,7 +51,7 @@ export function ProposalCard({ p, onChanged, now = Date.now() }) {
     decide("opened");
   };
   const off = !trade || !trade.enabled || !trade.connected;
-  const why = !trade ? "Placing orders is for the owner." : !trade.connected ? "Zerodha is not connected." : !trade.enabled ? "Trading is switched OFF (Positions & orders). You can still read the proposal." : "Open the order ticket with this trade filled in. Nothing is sent until you place it there.";
+  const why = !trade ? "Placing orders is for the owner." : !trade.connected ? "Zerodha is not connected." : !trade.enabled ? "Trading is switched OFF (Controls, on the home page). You can still read the proposal." : "Open the order ticket with this trade filled in. Nothing is sent until you place it there.";
   return (
     <li className={`apx-prop is-${st.id}`}>
       <div className="apx-prop__top">

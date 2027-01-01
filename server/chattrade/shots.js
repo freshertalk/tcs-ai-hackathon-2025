@@ -91,6 +91,16 @@ const stopRests = (/** @type {FinishCardLeg} */ leg) => Boolean(leg.stop && leg.
 async function moveStop(/** @type {ChatTrade} */ e, /** @type {FinishCard} */ card, /** @type {{ quantity?: number, trigger?: number }} */ after, /** @type {string} */ why) {
   const leg = shotOf(card);
   const book = e._book(card.simulated ? "paper" : "live");
+  // 1 Jan 2027: the Risk Guardian trails this very stop too. What rests at the exchange is where it starts from, and it is never loosened
+  if (!card.simulated) {
+    const o = (await book.orders().catch(() => [])).find((x) => String(x.id) === String(leg.stop.orderId));
+    if (o && Number(o.trigger) > 0) leg.stop.trigger = Number(o.trigger);
+    const looser = after.trigger && (isLong(leg) ? after.trigger <= leg.stop.trigger : after.trigger >= leg.stop.trigger);
+    if (looser) {
+      after = { ...after, trigger: undefined };
+      if (!after.quantity || after.quantity === leg.stop.quantity) return;
+    }
+  }
   leg.stop.moves = (leg.stop.moves || 0) + 1;
   await book.modify(asModify(leg, leg.stop, after), card, `${card.id}-m${leg.stop.moves}`, card.confirmedBy || "");
   if (after.quantity) leg.stop.quantity = after.quantity;

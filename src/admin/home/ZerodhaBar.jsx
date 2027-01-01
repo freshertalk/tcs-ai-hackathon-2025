@@ -5,8 +5,8 @@
 // connects it — without a trip to the Desk:
 //   a superadmin   the SITE's connection: "Log in to Kite" (one press each trading morning; the login comes back to this
 //                  page), "Connect Zerodha" when no key is saved yet, and the same dialog the Desk opens for the details,
-//                  the key and Disconnect. Beside it the Trading switch as it stands (read here; changed on Positions or
-//                  by a card in TradeAI; left out while "Trading now" below already shows it), and "People's accounts" (who may trade on their own Kite ID).
+//                  the key and Disconnect. Beside it "People's accounts" (who may trade on their own Kite ID). The Trading switch
+//                  stands just below, in Controls (1 Jan 2027).
 //   a member whose own account the owner switched on: THEIR connection, with their own "Log in to Kite" and "Manage".
 //   anyone else    whether the site's live prices are connected: words only, no button (the server would refuse one).
 // Zerodha's password and 2FA are typed on Zerodha's own page, never here. This bar reads; it sends no order.
@@ -18,7 +18,6 @@ import { useSearchParams } from "react-router-dom";
 import "./zerodha-bar.css";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { adminPath } from "../paths";
 import { everyVisible } from "../visible";
 import { snack } from "../ux/snack";
 import ConnectDialog from "../stock/analyzer/ConnectDialog";
@@ -26,7 +25,6 @@ import ZerodhaAccounts from "../ZerodhaAccounts";
 
 export const HOME_LOGIN = "/api/admin/market/kite/login?from=home";
 const OWN_LOGIN = "/api/admin/accounts/kite/login";
-const positions = () => `${adminPath("/stock-report")}?view=account`;
 const until = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
 
 /** What the bar says for the site's connection (a superadmin's), from GET /api/admin/market/status. */
@@ -90,8 +88,7 @@ function Sheet({ title, onClose, root, children }) {
   return root ? createPortal(node, root) : node;
 }
 
-/** @param tradingShown  the page already shows the Trading switch while connected (Trading now does): the bar then leaves it out */
-export default function ZerodhaBar({ tradingShown = false } = {}) {
+export default function ZerodhaBar() {
   const { user } = useAuth();
   const isSuper = Boolean(user && user.role === "superadmin");
   const [params, setParams] = useSearchParams();
@@ -116,7 +113,6 @@ export default function ZerodhaBar({ tradingShown = false } = {}) {
 
   const [st, setSt] = useState(null); // the site's connection
   const [me, setMe] = useState(null); // a member's own account
-  const [trade, setTrade] = useState(null); // the Trading switch (superadmins)
   const [err, setErr] = useState("");
   const load = useCallback(() => {
     api("/api/admin/market/status")
@@ -127,8 +123,7 @@ export default function ZerodhaBar({ tradingShown = false } = {}) {
         }
       })
       .catch((e) => setErr(e.message));
-    if (isSuper) api("/api/admin/trading/status").then((t) => t && typeof t.enabled === "boolean" && setTrade(t)).catch(() => {});
-    else api("/api/admin/accounts/me").then((x) => x && typeof x.allowed === "boolean" && setMe(x)).catch(() => {});
+    if (!isSuper) api("/api/admin/accounts/me").then((x) => x && typeof x.allowed === "boolean" && setMe(x)).catch(() => {});
   }, [isSuper]);
   useEffect(() => {
     load();
@@ -189,12 +184,6 @@ export default function ZerodhaBar({ tradingShown = false } = {}) {
             <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" aria-haspopup="dialog" onClick={open("people")}>
               Connect Zerodha
             </button>
-          )}
-          {isSuper && trade && !(tradingShown && live) && (
-            <a className={`zb-chip ${trade.enabled ? "is-live" : "is-off"}`} href={positions()} target="_blank" rel="noopener noreferrer" data-tip={`The master switch for orders from this site is ${trade.enabled ? "ON: an order you confirm goes to Zerodha" : "OFF: no order can be sent"}. It is changed on Positions, or by a card in TradeAI. Opens Positions in a new tab.`}>
-              <i aria-hidden="true" />
-              Trading {trade.enabled ? "ON" : "OFF"}
-            </a>
           )}
           {isSuper && st && (
             <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" aria-haspopup="dialog" onClick={open("connect")} data-tip="The connection in full: demo data, Disconnect, and the Zerodha setup (the key and its steps).">

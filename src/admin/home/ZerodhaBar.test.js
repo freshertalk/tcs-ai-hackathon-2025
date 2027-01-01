@@ -22,18 +22,17 @@ const BARE = { mode: "none", demo: false, kite: { configured: false, connected: 
 const LIVE = { mode: "kite", demo: false, kite: { configured: true, connected: true, user: "Sample Person", expiresAt: "2026-12-12T00:30:00.000Z" } };
 
 /** Draw the bar for a role, with made-up answers by address. */
-const show = async ({ role = "superadmin", status = KEYED, trading = { enabled: false }, me = { allowed: false }, search = "", props = {} } = {}) => {
+const show = async ({ role = "superadmin", status = KEYED, me = { allowed: false }, search = "" } = {}) => {
   mockUser = { role, email: "someone@example.com", owner: role === "superadmin" };
   mockSearch = search;
   mockApi.mockImplementation((url) => {
     if (url === "/api/admin/market/status") return Promise.resolve(status);
-    if (url === "/api/admin/trading/status") return Promise.resolve(trading);
     if (url === "/api/admin/accounts/me") return Promise.resolve(me);
     return Promise.resolve({});
   });
   const view = render(
     <div className="adm">
-      <ZerodhaBar {...props} />
+      <ZerodhaBar />
     </div>
   );
   await act(async () => Promise.resolve());
@@ -67,15 +66,15 @@ test("a superadmin, key saved but not logged in today: one press logs in to Kite
   const login = within(bar()).getByRole("link", { name: "Log in to Kite" });
   expect(HOME_LOGIN).toBe("/api/admin/market/kite/login?from=home");
   expect(login.getAttribute("href")).toBe(HOME_LOGIN);
-  // the Trading switch as it stands: read here, changed on Positions (which it opens) — never from this bar
-  const chip = within(bar()).getByRole("link", { name: /Trading OFF/ });
-  expect([chip.getAttribute("href"), chip.getAttribute("target")]).toEqual(["/vdesk/stock-report?view=account", "_blank"]);
+  // the Trading switch stands just below, in Controls (1 Jan 2027): this bar neither shows nor reads it
+  expect(within(bar()).queryByText(/Trading/)).toBeNull();
   expect(within(bar()).getByRole("button", { name: "Setup" })).toBeTruthy();
   expect(within(bar()).getByRole("button", { name: "People’s accounts" })).toBeTruthy();
   // it reads; it posts nothing
   expect(mockApi.mock.calls.every(([, o]) => !o)).toBe(true);
-  expect(asked()).toEqual(expect.arrayContaining(["/api/admin/market/status", "/api/admin/trading/status"]));
+  expect(asked()).toEqual(expect.arrayContaining(["/api/admin/market/status"]));
   expect(asked()).not.toContain("/api/admin/accounts/me");
+  expect(asked()).not.toContain("/api/admin/trading/status");
 });
 
 test("no key saved yet: “Connect Zerodha” opens the connection dialog on its setup, at the private area's root", async () => {
@@ -100,21 +99,12 @@ test("the dialog's own “Log in to Kite” also returns to this page", async ()
   expect(within(dlg).getByRole("link", { name: /Log in to Kite/ }).getAttribute("href")).toBe(HOME_LOGIN);
 });
 
-test("connected: who and until when, and no login button; the Trading switch is left out while Trading now shows it", async () => {
-  const first = await show({ status: LIVE, trading: { enabled: true } });
+test("connected: who and until when, and no login button", async () => {
+  await show({ status: LIVE });
   expect(bar().className).toMatch(/is-on/);
   expect(bar().textContent).toMatch(/Connected · Sample Person/);
   expect(within(bar()).queryByRole("link", { name: "Log in to Kite" })).toBeNull();
-  expect(within(bar()).getByRole("link", { name: /Trading ON/ })).toBeTruthy();
   expect(within(bar()).getByRole("button", { name: "Details" })).toBeTruthy();
-  first.unmount();
-  await show({ status: LIVE, trading: { enabled: true }, props: { tradingShown: true } });
-  expect(within(bar()).queryByRole("link", { name: /Trading/ })).toBeNull();
-});
-
-test("…but not connected, Trading now has no such tile, so the bar says it", async () => {
-  await show({ status: KEYED, trading: { enabled: true }, props: { tradingShown: true } });
-  expect(within(bar()).getByRole("link", { name: /Trading ON/ })).toBeTruthy();
 });
 
 test("the login comes back as ?kite=connected: a short note, and the address is cleaned", async () => {

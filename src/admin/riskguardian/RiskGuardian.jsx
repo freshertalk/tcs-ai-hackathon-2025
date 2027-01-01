@@ -1,7 +1,7 @@
 // The Risk Guardian's card on the Positions page (5 Dec 2026): the adaptive trailing stop and capital protection engine
 // (server/riskguardian/, docs/architecture/26-risk-guardian.md).
 //
-// What is here: the Off / Paper / Live switch, the Kill Switch, the day's P&L against its profit floor and loss limit, and
+// What is here: the mode as it stands (switched under Controls on /vdesk, with the Kill Switch), the day's P&L against its profit floor and loss limit, and
 // every open position with its entry, stop, stage, rupees at risk and locked in, the distance of its trail and the reason
 // for it. Limits, the per-stock calibration, the record and the audit log are the card's other tabs.
 //
@@ -15,6 +15,7 @@ import { useAuth } from "../auth";
 import { everyVisible } from "../visible";
 import { snack } from "../ux/snack";
 import { MODES, STAGES, URL, clock, coverWords, isNum, meterScale, paperOut, pc, profileWords, rs, signed, stamp, tone } from "./guardianFormat";
+import ControlsLink from "../controls/ControlsLink";
 import GuardianSettings from "./GuardianSettings";
 import { GuardianAudit, GuardianCalibration, GuardianRecord } from "./GuardianRecords";
 import BeforeLive from "./BeforeLive";
@@ -28,154 +29,6 @@ const TABS = [
   { id: "audit", label: "Audit log" },
   { id: "live", label: "Before Live" },
 ];
-
-function Dialog({ title, children, onClose }) {
-  useEffect(() => {
-    const k = (e) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", k);
-    return () => document.removeEventListener("keydown", k);
-  }, [onClose]);
-  return (
-    <div className="tr-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="tr-dialog gdn-dialog">
-        <h3>{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** Going Live: every kind of order the engine will send by itself is spelled out, then the typed words. */
-function LiveDialog({ g, onClose, onDone }) {
-  const [words, setWords] = useState("");
-  const [read, setRead] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const e = g.settings.engine;
-  const ready = g.connected && g.tradingOn;
-  const go = async () => {
-    setBusy(true);
-    setErr("");
-    try {
-      await api(`${URL}/mode`, { method: "PUT", body: { mode: "live", confirm: words.trim().toUpperCase() } });
-      onDone();
-    } catch (x) {
-      setErr(x.message || "That could not be switched.");
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog title="Switch the Risk Guardian to Live" onClose={onClose}>
-      <p>
-        In Live the engine sends <b>real orders to Zerodha by itself</b>, without asking you each time. This switch and the words you type below are your approval for all of them:
-      </p>
-      <ul className="gdn-list">
-        <li>
-          A <b>protective stop</b> for every open position, also for ones you open in Kite: SL-M where the exchange allows it, SL-limit for options and BSE, a GTT for delivery (CNC) and carried F&O.
-        </li>
-        <li>
-          <b>Changes to that stop</b> as the trade develops. It is only ever moved closer, never further away.
-        </li>
-        <li>
-          An <b>exit</b> when a stop cannot be placed within {e.unprotectedSecs} seconds, when a triggered stop has not filled after {e.stuckSecs} seconds, and {e.squareOffLeadMin} minutes before Zerodha's own intraday square-off.
-        </li>
-        <li>
-          A <b>cut in size</b> when a position is larger than your risk per trade allows at its stop.
-        </li>
-        <li>
-          <b>Every pending order cancelled and every position closed</b> when the daily loss limit or the day's profit floor is hit. New entries are then refused for the rest of the day.
-        </li>
-      </ul>
-      <p className="tr-note">It never opens a position. The Exit Guard popup stays as it is: it still asks before each exit it proposes.</p>
-      {!ready && <p className="tr-note is-bad">{!g.connected ? "Zerodha is not connected. Log in to Kite first." : "The Trading switch is OFF. Turn it on first: without it no stop can be placed."}</p>}
-      <label className="tr-check">
-        <input type="checkbox" checked={read} onChange={(x) => setRead(x.target.checked)} /> I have read the Before Live tab and run it in Paper
-      </label>
-      <label className="tr-field tr-field--wide">
-        <span>Type {g.liveWords} to confirm</span>
-        <input value={words} onChange={(x) => setWords(x.target.value)} autoComplete="off" />
-      </label>
-      {err && (
-        <p className="tr-note is-bad" role="alert">
-          {err}
-        </p>
-      )}
-      <footer className="tr-dialog__foot">
-        <button type="button" className="tr-btn tr-btn--danger tr-btn--lg" disabled={busy || !read || !ready || words.trim().toUpperCase() !== g.liveWords} onClick={go}>
-          {busy ? "Switching" : "Switch to Live"}
-        </button>
-        <button type="button" className="adm-btn adm-btn--ghost" onClick={onClose} disabled={busy}>
-          Cancel
-        </button>
-      </footer>
-    </Dialog>
-  );
-}
-
-/** The Kill Switch: one press opens this, one more flattens everything and switches the engine Off. */
-function KillDialog({ g, onClose, onDone }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [result, setResult] = useState(null);
-  const go = async () => {
-    setBusy(true);
-    setErr("");
-    try {
-      const r = await api(`${URL}/kill`, { method: "POST", body: { confirm: "KILL" } });
-      setResult(r);
-      onDone();
-    } catch (x) {
-      setErr(x.message || "The Kill Switch could not be run.");
-    }
-    setBusy(false);
-  };
-  const can = g.connected && g.tradingOn;
-  return (
-    <Dialog title="Kill Switch" onClose={onClose}>
-      {result ? (
-        <>
-          <p className={`tr-note ${result.sent ? "" : "is-bad"}`}>{result.text}</p>
-          {result.results && result.results.length > 0 && (
-            <ul className="tr-results">
-              {result.results.map((r, i) => (
-                <li key={i} className={r.ok ? "is-ok" : "is-bad"}>
-                  {/* a row that waits (its exit is already on the way) sent nothing: its note says so (28 Dec 2026) */}
-                  {r.kind === "cancel" ? "Cancel" : r.kind === "gtt" ? "GTT" : `${r.side || "Exit"} ${r.quantity || ""}`} {r.symbol} {r.ok ? (r.waiting ? r.note || "already on its way out" : `sent${r.orderId ? ` (order ${r.orderId})` : ""}`) : r.error}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="tr-note is-warn">Sent is not filled. Check the Orders and Positions tabs. The Risk Guardian is now Off.</p>
-          <footer className="tr-dialog__foot">
-            <button type="button" className="adm-btn adm-btn--solid" onClick={onClose}>
-              Close
-            </button>
-          </footer>
-        </>
-      ) : (
-        <>
-          <p>
-            This <b>cancels every pending order</b>, <b>closes every open position</b> with a market order with protection, and switches the Risk Guardian <b>Off</b>. These are real orders in every mode, Paper too.
-          </p>
-          {!can && <p className="tr-note is-bad">{g.connected ? "The Trading switch is OFF, so nothing can be sent from here. The engine will be switched Off; close your positions in Kite." : "Zerodha is not connected, so nothing can be sent from here. The engine will be switched Off; close your positions in Kite."}</p>}
-          {err && (
-            <p className="tr-note is-bad" role="alert">
-              {err}
-            </p>
-          )}
-          <footer className="tr-dialog__foot">
-            <button type="button" className="tr-btn tr-btn--danger tr-btn--lg" disabled={busy} onClick={go}>
-              {busy ? "Sending" : "Flatten everything now"}
-            </button>
-            <button type="button" className="adm-btn adm-btn--ghost" onClick={onClose} disabled={busy}>
-              Cancel
-            </button>
-          </footer>
-        </>
-      )}
-    </Dialog>
-  );
-}
 
 /** The day's P&L after charges on one track, with the loss limit, the profit floor and the best figure marked on it. */
 export function DayMeter({ day, mode }) {
@@ -249,7 +102,7 @@ export function DayMeter({ day, mode }) {
 }
 
 /** Every open position: entry, stop, stage, rupees at risk and locked in, the distance of its trail and why. */
-export function GuardianPositions({ positions, mode, connected = true }) {
+export function GuardianPositions({ positions, mode, connected = true, onAgain = null, busy = false }) {
   if (!connected) return <p className="gdn-quiet">Not read: Zerodha is not connected, so any position you hold is not seen or watched from here. Check in Kite.</p>;
   if (!positions.length) return <p className="gdn-quiet">No open position. The moment one fills, also from Kite's own app, it appears here with its stop.</p>;
   return (
@@ -309,7 +162,12 @@ export function GuardianPositions({ positions, mode, connected = true }) {
               <tr className="gdn-pos__why">
                 <td colSpan={7}>
                   <p>
-                    <span className={`gdn-cover ${gone ? "" : p.protected ? "is-ok" : "is-bad"}`}>{gone ? "Out on paper" : p.protected ? "Protected" : mode === "paper" ? "No paper stop yet" : "Not protected yet"}</span> {coverWords(p, mode)}. Last price {rs(p.last)}.
+                    <span className={`gdn-cover ${gone ? "" : p.protected ? "is-ok" : "is-bad"}`}>{gone ? "Out on paper" : p.protected ? "Protected" : p.waived && mode !== "paper" ? "Stop cancelled by you" : mode === "paper" ? "No paper stop yet" : "Not protected yet"}</span> {coverWords(p, mode)}. Last price {rs(p.last)}.{" "}
+                    {p.waived && mode !== "paper" && onAgain && (
+                      <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => onAgain(p)}>
+                        Trail it again
+                      </button>
+                    )}
                   </p>
                   {p.reason && (
                     <p>
@@ -360,7 +218,6 @@ export default function RiskGuardianCard() {
   const owner = superadmin && user.owner !== false;
   const [g, setG] = useState(null);
   const [tab, setTab] = useState("now");
-  const [dialog, setDialog] = useState("");
   const [busy, setBusy] = useState(false);
 
   const read = useCallback(
@@ -381,27 +238,10 @@ export default function RiskGuardianCard() {
   const s = g.settings;
   const mode = g.mode;
 
-  const setMode = async (to) => {
-    if (to === mode || busy) return;
-    if (to === "live") {
-      if (!owner) return snack("Only the owner can switch the Risk Guardian to Live.", { tone: "error" });
-      return setDialog("live");
-    }
+  const post = async (path, ok, body = {}) => {
     setBusy(true);
     try {
-      await api(`${URL}/mode`, { method: "PUT", body: { mode: to } });
-      snack(`Risk Guardian: ${MODES[to].label}.`, { tone: "ok" });
-      await read();
-    } catch (e) {
-      snack(e.message || "That could not be switched.", { tone: "error" });
-    }
-    setBusy(false);
-    return undefined;
-  };
-  const post = async (path, ok) => {
-    setBusy(true);
-    try {
-      const r = await api(`${URL}${path}`, { method: "POST", body: {} });
+      const r = await api(`${URL}${path}`, { method: "POST", body });
       snack(typeof ok === "function" ? ok(r) : ok, { tone: r && r.failed && r.failed.length ? "error" : "ok" });
       await read();
     } catch (e) {
@@ -410,7 +250,7 @@ export default function RiskGuardianCard() {
     setBusy(false);
   };
   const left = g.left ? g.left.orders.length + g.left.gtts.length : 0;
-  const open = g.positions.filter((p) => !p.protected).length;
+  const open = g.positions.filter((p) => !p.protected && !p.waived).length; // one whose stop the owner cancelled is not being worked on
   // 8 Dec 2026: positions with nothing resting at Zerodha (no stop of the engine's, none of yours) — in Paper with Trading ON
   const bare = g.positions.filter((p) => !(p.cover && p.cover.covered >= p.qty)).length;
 
@@ -422,20 +262,10 @@ export default function RiskGuardianCard() {
           {MODES[mode].label}
           {mode !== "off" && g.positions.length > 0 ? ` · ${g.positions.length} position${g.positions.length === 1 ? "" : "s"}` : ""}
         </span>
-        <button type="button" className="tr-btn tr-btn--danger gdn__kill" onClick={() => setDialog("kill")}>
-          Kill Switch
-        </button>
+        <ControlsLink label="Mode & Kill Switch" />
       </header>
       <p className="gdn__lead">Works out a stop for every open position from how that stock moves now, only ever moves it closer, and guards the day with a profit floor and a loss limit.</p>
 
-      <div className="gdn-modes" role="radiogroup" aria-label="Risk Guardian mode">
-        {Object.entries(MODES).map(([k, m]) => (
-          <button key={k} type="button" role="radio" aria-checked={mode === k} className={`gdn-mode is-${k}`} disabled={busy} onClick={() => setMode(k)}>
-            <b>{m.label}</b>
-            <span>{m.text}</span>
-          </button>
-        ))}
-      </div>
       <p className="gdn-mode__now">{MODES[mode].text}</p>
       {g.why && mode !== "off" && <p className="tr-note">{g.why}</p>}
       {mode === "paper" && g.tradingOn && bare > 0 && (
@@ -444,18 +274,14 @@ export default function RiskGuardianCard() {
             <b>
               {bare} open position{bare === 1 ? " has" : "s have"} no stop at Zerodha.
             </b>{" "}
-            The Trading switch lets orders go out, but the Risk Guardian is in <b>Paper</b>: its stops are worked out and recorded only, nothing is sent. Place a stop in Kite yourself, or switch to Live to have stops placed and trailed by the engine.
+            The Trading switch lets orders go out, but the Risk Guardian is in <b>Paper</b>: its stops are worked out and recorded only, nothing is sent. Place a stop in Kite yourself, or switch trailing stops on to have stops placed and trailed by the engine.
           </p>
-          {owner && (
-            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => setMode("live")}>
-              Switch to Live
-            </button>
-          )}
+          <ControlsLink />
         </div>
       )}
-      {mode === "live" && open > 0 && (
+      {(mode === "live" || mode === "trail") && open > 0 && (
         <p className="tr-note is-bad" role="alert">
-          {open} position{open === 1 ? " is" : "s are"} not fully protected at Zerodha right now. The engine is working on it; if a stop cannot be placed within {s.engine.unprotectedSecs} seconds the position is closed.
+          {open} position{open === 1 ? " is" : "s are"} not fully protected at Zerodha right now. The engine is working on it; {mode === "live" ? `if a stop cannot be placed within ${s.engine.unprotectedSecs} seconds the position is closed.` : "until a stop rests there it watches the price itself and closes the position if it passes the stop."}
         </p>
       )}
       {g.halt && (
@@ -516,7 +342,7 @@ export default function RiskGuardianCard() {
               </dl>
             )}
             <h3 className="gdn__sub">Open positions and their stops</h3>
-            {mode === "off" ? <p className="gdn-quiet">The engine is Off: nothing is watched. Stops you placed yourself in Kite are untouched.</p> : <GuardianPositions connected={g.connected} positions={g.positions} mode={mode} />}
+            {mode === "off" ? <p className="gdn-quiet">The engine is Off: nothing is watched. Stops you placed yourself in Kite are untouched.</p> : <GuardianPositions connected={g.connected} positions={g.positions} mode={mode} busy={busy} onAgain={owner ? (p) => post("/trail-again", `${p.symbol}: its stop is being placed again.`, { key: p.key }) : null} />}
             <Health g={g} />
             {g.alerts.length > 0 && (
               <>
@@ -546,18 +372,6 @@ export default function RiskGuardianCard() {
         {tab === "live" && <BeforeLive g={g} />}
       </div>
 
-      {dialog === "live" && (
-        <LiveDialog
-          g={g}
-          onClose={() => setDialog("")}
-          onDone={() => {
-            setDialog("");
-            snack("Risk Guardian is LIVE: protective orders are now sent by the engine.", { tone: "ok", title: "Live" });
-            read();
-          }}
-        />
-      )}
-      {dialog === "kill" && <KillDialog g={g} onClose={() => setDialog("")} onDone={read} />}
     </section>
   );
 }

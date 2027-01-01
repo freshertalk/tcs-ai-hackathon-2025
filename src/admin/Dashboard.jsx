@@ -39,6 +39,7 @@ import { PrivacyToggle } from "./privacy";
 import { Avatar } from "./AccountMenu";
 import NextSession, { useNextSession } from "./NextSession";
 import { exchangeNow, useExchangeNow } from "./clock/exchangeClock";
+import Controls from "./controls/Controls";
 import FirstSight from "./home/FirstSight";
 import TradingDays from "./home/TradingDays";
 import RetroDays from "./home/RetroDays";
@@ -313,7 +314,9 @@ export default function Dashboard() {
           </div>
         </header>
         {/* Zerodha, from here (13 Dec 2026): whether it is connected, and the button that connects it */}
-        <ZerodhaBar tradingShown={Boolean(prefs.home.cockpit)} />
+        <ZerodhaBar />
+        {/* every switch of trading, in this one place (1 Jan 2027): the other pages state them and lead here */}
+        <Controls />
         {/* the sections as Kite's underline tabs, staying on screen as the page scrolls */}
         <HomeTabs tabs={tabs} tab={part} onTab={setPart} />
 

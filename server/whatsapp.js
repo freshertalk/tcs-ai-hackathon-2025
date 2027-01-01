@@ -527,7 +527,7 @@ Daily: ${v.summary}
       this.trading.setSwitch(false, "whatsapp");
       return "🛑 Trading is OFF. No order can be sent from the site until it is turned on again.";
     }
-    if (!d.allowTrading) return "Trading from WhatsApp is not allowed. Turn on “Allow trading from WhatsApp” on the /vdesk card first (it needs a PIN).";
+    if (!d.allowTrading) return "Trading from WhatsApp is not allowed. Turn on “Orders from WhatsApp” under Controls on /vdesk first (it needs a PIN).";
     if (d.lockedUntil && Date.parse(d.lockedUntil) > this.now()) return `WhatsApp trading is locked until ${new Date(d.lockedUntil).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} after wrong PINs.`;
     let action = null;
     let summary = "";

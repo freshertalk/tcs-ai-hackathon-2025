@@ -319,7 +319,7 @@ test("the popup's profit and charges follow the hide-amounts preference; its pri
   expect(hidden).not.toMatch(/Best bid now|Live price/);
 });
 
-test("the Positions card: the switch and settings save at once, with what is watched and the record", async () => {
+test("the Positions card: the settings save at once, its switch is under Controls, with what is watched and the record", async () => {
   mockAnswers[`GET ${URL}`] = {
     ...state([]),
     watching: [{ key: "NSE:SBIN:MIS", symbol: "SBIN", side: "long", qty: 100, avg: 1200, armed: true, best: 1220, run: 20, pull: 0.4, need: 1.5, score: 0, wanted: 2, blocked: null, floor: 1200.9, muted: false }],
@@ -341,10 +341,10 @@ test("the Positions card: the switch and settings save at once, with what is wat
   expect(card.textContent).toMatch(/₹1,211\.80: exiting was better/);
   fireEvent.change(screen.getByLabelText("How early it speaks"), { target: { value: "patient" } });
   await settle();
-  fireEvent.click(screen.getByLabelText("Exit Guard on"));
-  await settle();
+  expect(screen.queryByLabelText("Exit Guard on")).toBeNull();
+  expect(screen.getByRole("link", { name: "Controls" })).toBeTruthy();
   const puts = mockCalls.filter((c) => c.method === "PUT");
-  expect(puts.map((c) => c.body)).toEqual([{ sensitivity: "patient" }, { enabled: false }]);
+  expect(puts.map((c) => c.body)).toEqual([{ sensitivity: "patient" }]);
   // nothing on this card can send an order
   expect(mockCalls.some((c) => c.method === "POST")).toBe(false);
 });

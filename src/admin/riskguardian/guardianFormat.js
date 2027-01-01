@@ -18,6 +18,7 @@ export const dayWord = (at) => (at ? new Date(at).toLocaleDateString("en-IN", { 
 export const MODES = {
   off: { label: "Off", text: "The engine does nothing: no stops, no limits, no checks." },
   paper: { label: "Paper", text: "Everything is worked out and recorded, and nothing is sent to Zerodha." },
+  trail: { label: "Trailing stops", text: "A stop rests at Zerodha behind every open intraday position, also one opened in Kite, and follows the price. No limits, no square-off." },
   live: { label: "Live", text: "Protective stops, exits and the day's limits are sent to Zerodha by the engine itself." },
 };
 
@@ -100,6 +101,7 @@ export const paperOut = (p, mode) => Boolean(mode === "paper" && p.paper && p.pa
 /** How a position is covered right now, in words. */
 export function coverWords(p, mode) {
   const c = p.cover || {};
+  if (p.waived && mode !== "paper") return `You cancelled this position's stop, so no further one is placed${c.covered ? `; ${c.covered} of ${p.qty} are covered by what still rests${isNum(c.stop) ? ` at ${rs(c.stop)}` : ""}` : ""}`;
   if (mode === "paper") {
     const o = (p.paper && p.paper.orders) || [];
     const out = p.paper && p.paper.out;

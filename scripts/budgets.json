@@ -2,11 +2,11 @@
   "_note": "Set on 27 Dec 2026 a little above what was measured that day (docs/architecture/37-intraday-core.md, section 6). Raising a number is a decision: say why in the commit.",
   "source": {
     "serverIntervals": 59,
-    "serverTimeouts": 73,
-    "serverRoutes": 558,
+    "serverTimeouts": 74,
+    "serverRoutes": 562,
     "clientPollers": 96,
     "clientIntervals": 33,
-    "cssFiles": 118,
+    "cssFiles": 119,
     "cssLines": 75450
   },
   "build": {
@@ -14,8 +14,8 @@
     "cssAllKb": 209,
     "jsMainKb": 92,
     "cssMainKb": 18.5,
-    "jsLargestChunkKb": 182,
-    "cssLargestChunkKb": 170,
+    "jsLargestChunkKb": 184,
+    "cssLargestChunkKb": 171,
     "sourceMaps": 0
   }
 }
