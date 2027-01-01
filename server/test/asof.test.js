@@ -4,7 +4,12 @@ const assert = require("node:assert/strict");
 const A = require("../market/asof");
 const { Members, DOC } = require("../members");
 
-/** Weekday bars from a date, each trading `cr(date)` crore of rupees. */
+/**
+ * Weekday bars from a date, each trading `cr(date)` crore of rupees.
+ * @param {string} from
+ * @param {number} n
+ * @param {(...args: any[]) => any} cr
+ */
 function days(from, n, cr) {
   const out = [];
   for (let ms = Date.parse(`${from}T00:00:00Z`); out.length < n; ms += 86400000) {
@@ -16,7 +21,7 @@ function days(from, n, cr) {
 }
 
 test("a month is ranked on the 20 sessions before it, never on its own", () => {
-  const d = days("2026-01-01", 60, (date) => (date < "2026-02-01" ? 10 : 500)); // the stock wakes up in February
+  const d = days("2026-01-01", 60, (/** @type {number} */ date) => (date < "2026-02-01" ? 10 : 500)); // the stock wakes up in February
   const t = A.turnoverBefore(d);
   assert.deepEqual(Object.keys(t), ["2026-02", "2026-03", "2026-04"], "January has nothing behind it; April is known on the last bar");
   assert.equal(t["2026-02"], 10, "February does not know its own rise");
@@ -45,7 +50,7 @@ test("the stocks of each day: the dated list, before it the most traded of the m
   assert.equal(A.said(v, ["2026-12-01", "2026-12-02"]).membership, "as of each day");
   assert.doesNotMatch(A.said(v, ["2026-12-01"]).text, /better than it was/);
   const mixed = A.said(v, ["2026-10-05", "2026-10-06", "2026-12-01"]);
-  assert.deepEqual([mixed.membership, mixed.dated, mixed.liquid], [A.LIQUID, 1, 2]);
+  assert.deepEqual([mixed.membership, /** @type {import("./helpers/surely").With<typeof mixed, "dated">} */ (mixed).dated, /** @type {import("./helpers/surely").With<typeof mixed, "liquid">} */ (mixed).liquid], [A.LIQUID, 1, 2]);
   assert.match(mixed.text, /^1 of 3 sessions on the index's members of that day, 2 on the 100 most traded stocks of that month, as known then\. .*the past looks better than it was\.$/);
   assert.equal(A.said(v, ["2026-09-01", "2026-12-01"]).membership, "today's list");
   assert.equal(A.said(null, ["2026-12-01"]).membership, "today's list");
@@ -57,15 +62,15 @@ test("the months are ranked once from the saved daily bars and stay as they were
   let opened = 0;
   let stored = names.slice(0, 210); // not every stock's bars are there on the first evening
   let boost = 0;
-  const daily = (s) => {
+  const daily = (/** @type {any} */ s) => {
     opened += 1;
     if (!stored.includes(s)) return null;
     const k = Number(s.slice(1));
     return days("2026-01-01", 66, () => 1 + k + (k < 5 ? boost : 0)).filter((d) => d.date <= new Date(now).toISOString().slice(0, 10));
   };
-  const docs = { m: {}, read: (k, d) => (docs.m[k] ? JSON.parse(docs.m[k]) : d), write: (k, v) => (docs.m[k] = JSON.stringify(v)) };
+  const docs = { m: {}, read: (/** @type {string | number} */ k, /** @type {any} */ d = undefined) => (docs.m[k] ? JSON.parse(docs.m[k]) : d), write: (/** @type {string | number} */ k, /** @type {any} */ v) => (docs.m[k] = JSON.stringify(v)) };
   const list = { dated: () => [{ from: "2026-03-05", symbols: ["S1"] }] };
-  const m = new Members({ docs, indexList: () => list, daily, universe: () => names, now: () => now, log: { log() {} } });
+  const m = new Members(/** @type {any} */ ({ docs, indexList: () => list, daily, universe: () => names, now: () => now, log: { log() {} } }));
   await Promise.all([m.refresh(), m.refresh()]);
   assert.equal(opened, 240, "one run, each stock once");
   const first = docs.read(DOC);

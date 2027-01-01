@@ -12,17 +12,18 @@ const { createApp } = require("../app");
 const { FileDocs, COLLECTIONS } = require("../docs");
 const { Expenses, ExpenseError, clean, GROUPS, CATEGORIES, METHODS, NAME } = require("../expenses");
 const { SUPERADMIN_EMAIL } = require("../config");
+const { surely } = require("./helpers/surely");
 
 const NOW = Date.parse("2026-11-20T10:00:00Z"); // 3:30 PM on 20 Nov 2026 in India
 
 function fakeGoogle() {
   let lastNonce = "";
   return () => ({
-    authUrl: ({ state, nonce }) => {
+    authUrl: (/** @type {{ nonce: string, state: any }} */ { state, nonce }) => {
       lastNonce = nonce;
       return `https://accounts.google.com/fake?state=${state}`;
     },
-    exchange: async (code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
+    exchange: async (/** @type {any} */ code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
   });
 }
 
@@ -33,7 +34,7 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -62,12 +63,12 @@ async function boot() {
       if (payload) r.write(payload);
       r.end();
     });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
-    return (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar })).jar;
+    return (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, /** @type {any} */ ({ cookie: start.jar }))).jar;
   };
-  await request("POST", "/api/setup", { body: { token: "setup-token-123", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-super-secret-value" } });
+  await request("POST", "/api/setup", /** @type {any} */ ({ body: { token: "setup-token-123", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-super-secret-value" } }));
   return { dir, made, request, login, close: () => new Promise((r) => server.close(r)) };
 }
 
@@ -85,8 +86,8 @@ test("the classification: every category belongs to one of the groups, ids are u
   for (const want of ["ChatGPT subscription", "Claude subscription", "AI API token cost", "YouTube Premium", "Netflix", "Zerodha Kite API subscription", "Internet broadband", "Mobile recharge", "IT hardware", "Office rent"]) assert.ok(stock.includes(want), want);
   assert.ok(stock.some((l) => /^Office setup/.test(l)));
   // Health is now part of "Health & lifestyle": its categories keep their ids, so old entries keep their category
-  assert.equal(GROUPS.find((g) => g.id === "life").label, "Health & lifestyle");
-  for (const id of ["doctor", "medicine", "fitness"]) assert.equal(CATEGORIES.find((c) => c.id === id).group, "life");
+  assert.equal(surely(GROUPS.find((g) => g.id === "life")).label, "Health & lifestyle");
+  for (const id of ["doctor", "medicine", "fitness"]) assert.equal(surely(CATEGORIES.find((c) => c.id === id)).group, "life");
   for (const g of GROUPS) assert.ok(CATEGORIES.some((c) => c.group === g.id), `${g.id} has a category`);
   assert.ok(METHODS.some((m) => m.id === "upi") && METHODS.some((m) => m.id === "cash"));
   assert.ok(COLLECTIONS.includes(NAME), "kept one record per entry, and in the backup");
@@ -98,7 +99,7 @@ test("an entry is checked on the way in: a real day, an amount above zero, a cat
   // what is left out takes the plain default: the category's own name, paid by UPI, no note
   assert.deepEqual(clean({ date: "2026-11-18", amount: 80, category: "ride" }, NOW), { date: "2026-11-18", amount: 80, category: "ride", title: "Cab, auto & metro", method: "upi", note: "" });
   assert.equal(clean({ date: "2026-11-18", amount: "₹ 2,00,000", category: "rent" }, NOW).amount, 200000);
-  const bad = (b, re) => assert.throws(() => clean(b, NOW), (e) => e instanceof ExpenseError && re.test(e.message), JSON.stringify(b));
+  const bad = (/** @type {any} */ b, /** @type {RegExp} */ re) => assert.throws(() => clean(b, NOW), (e) => e instanceof ExpenseError && re.test(e.message), JSON.stringify(b));
   bad({ amount: 10, category: "rent" }, /Choose the day/);
   bad({ date: "2026-02-30", amount: 10, category: "rent" }, /Choose the day/);
   bad({ date: "18/11/2026", amount: 10, category: "rent" }, /Choose the day/);
@@ -142,10 +143,10 @@ test("the ledger: added, changed and removed one entry at a time; listed newest 
   // a change that is not valid changes nothing
   assert.throws(() => ex.update(a.id, { date: "2026-11-10", amount: 0, category: "grocery" }), /Enter the amount/);
   assert.equal(ex.list().find((x) => x.id === a.id).amount, 500);
-  assert.throws(() => ex.update("nope", { date: "2026-11-10", amount: 1, category: "rent" }), (e) => e.status === 404);
+  assert.throws(() => ex.update("nope", { date: "2026-11-10", amount: 1, category: "rent" }), (/** @type {Error & { status?: number }} */ e) => e.status === 404);
 
   assert.equal(ex.remove(c.id).id, c.id);
-  assert.throws(() => ex.remove(c.id), (e) => e.status === 404);
+  assert.throws(() => ex.remove(c.id), (/** @type {Error & { status?: number }} */ e) => e.status === 404);
   assert.deepEqual(ex.list().map((x) => x.title), ["DMart", "Airport cab"]);
   // it is in the record store, one record per entry
   assert.equal(new FileDocs(dir).items(NAME).length, 2);
@@ -157,12 +158,12 @@ test("the ledger is for superadmins only; a superadmin the owner made sees and k
   const s = await boot();
   t.after(s.close);
   const owner = await s.login(SUPERADMIN_EMAIL);
-  await s.request("POST", "/api/admin/admins", { cookie: owner, body: { email: "helper@example.com", invite: false } });
-  await s.request("POST", "/api/admin/admins", { cookie: owner, body: { email: "partner@example.com", role: "superadmin", invite: false } });
+  await s.request("POST", "/api/admin/admins", /** @type {any} */ ({ cookie: owner, body: { email: "helper@example.com", invite: false } }));
+  await s.request("POST", "/api/admin/admins", /** @type {any} */ ({ cookie: owner, body: { email: "partner@example.com", role: "superadmin", invite: false } }));
   const helper = await s.login("helper@example.com");
   const partner = await s.login("partner@example.com");
 
-  let r = await s.request("POST", "/api/admin/expenses", { cookie: owner, body: { date: "2026-11-18", amount: 1250.5, category: "grocery", title: "Vegetables & milk", method: "cash", note: "weekly" } });
+  let r = await s.request("POST", "/api/admin/expenses", /** @type {any} */ ({ cookie: owner, body: { date: "2026-11-18", amount: 1250.5, category: "grocery", title: "Vegetables & milk", method: "cash", note: "weekly" } }));
   assert.equal(r.status, 201);
   const first = r.json.item;
   assert.deepEqual([first.date, first.amount, first.category, first.title, first.method, first.note, first.by], ["2026-11-18", 1250.5, "grocery", "Vegetables & milk", "cash", "weekly", SUPERADMIN_EMAIL]);
@@ -173,32 +174,32 @@ test("the ledger is for superadmins only; a superadmin the owner made sees and k
     ["PUT", `/api/admin/expenses/${first.id}`, { date: "2026-11-18", amount: 5, category: "snacks" }],
     ["DELETE", `/api/admin/expenses/${first.id}`],
   ]) {
-    assert.equal((await s.request(method, url, { body })).status, 401, `${method} ${url} without a session`);
-    const asAdmin = await s.request(method, url, { cookie: helper, body });
+    assert.equal((await s.request(/** @type {any} */ (method), url, { body })).status, 401, `${method} ${url} without a session`);
+    const asAdmin = await s.request(/** @type {any} */ (method), url, { cookie: helper, body });
     assert.equal(asAdmin.status, 403, `${method} ${url} as an admin`);
     assert.equal(asAdmin.text.includes("Vegetables"), false);
   }
-  assert.equal((await s.request("DELETE", `/api/admin/expenses/${first.id}`, { cookie: owner, csrf: false })).status, 403, "a change needs the request header");
+  assert.equal((await s.request("DELETE", `/api/admin/expenses/${first.id}`, /** @type {any} */ ({ cookie: owner, csrf: false }))).status, 403, "a change needs the request header");
 
   // the page's one read: the entries and the lists it classifies by
-  r = await s.request("GET", "/api/admin/expenses", { cookie: partner });
+  r = await s.request("GET", "/api/admin/expenses", /** @type {any} */ ({ cookie: partner }));
   assert.equal(r.status, 200);
   assert.deepEqual([r.json.items.length, r.json.items[0].title], [1, "Vegetables & milk"]);
   assert.deepEqual([r.json.groups.length, r.json.categories.length, r.json.methods.length], [GROUPS.length, CATEGORIES.length, METHODS.length]);
   assert.match(r.json.today, /^\d{4}-\d{2}-\d{2}$/);
 
   // what is wrong is said in words, and nothing is kept
-  r = await s.request("POST", "/api/admin/expenses", { cookie: owner, body: { date: "2026-11-18", amount: -4, category: "grocery" } });
+  r = await s.request("POST", "/api/admin/expenses", /** @type {any} */ ({ cookie: owner, body: { date: "2026-11-18", amount: -4, category: "grocery" } }));
   assert.deepEqual([r.status, r.json.message], [400, "Enter the amount, above zero."]);
-  r = await s.request("POST", "/api/admin/expenses", { cookie: owner, body: { date: "2026-11-18", amount: 40, category: "nope" } });
+  r = await s.request("POST", "/api/admin/expenses", /** @type {any} */ ({ cookie: owner, body: { date: "2026-11-18", amount: 40, category: "nope" } }));
   assert.deepEqual([r.status, r.json.message], [400, "Choose a category."]);
 
   // changed by the other superadmin, removed by the owner
-  r = await s.request("PUT", `/api/admin/expenses/${first.id}`, { cookie: partner, body: { date: "2026-11-17", amount: 1300, category: "grocery", title: "Vegetables, milk & fruit", method: "upi" } });
+  r = await s.request("PUT", `/api/admin/expenses/${first.id}`, /** @type {any} */ ({ cookie: partner, body: { date: "2026-11-17", amount: 1300, category: "grocery", title: "Vegetables, milk & fruit", method: "upi" } }));
   assert.deepEqual([r.status, r.json.item.amount, r.json.item.date, r.json.item.by], [200, 1300, "2026-11-17", "partner@example.com"]);
-  assert.equal((await s.request("PUT", "/api/admin/expenses/nope", { cookie: owner, body: { date: "2026-11-17", amount: 1, category: "rent" } })).status, 404);
-  r = await s.request("DELETE", `/api/admin/expenses/${first.id}`, { cookie: owner });
+  assert.equal((await s.request("PUT", "/api/admin/expenses/nope", /** @type {any} */ ({ cookie: owner, body: { date: "2026-11-17", amount: 1, category: "rent" } }))).status, 404);
+  r = await s.request("DELETE", `/api/admin/expenses/${first.id}`, /** @type {any} */ ({ cookie: owner }));
   assert.deepEqual([r.status, r.json.removed], [200, first.id]);
-  assert.equal((await s.request("DELETE", `/api/admin/expenses/${first.id}`, { cookie: owner })).status, 404);
-  assert.equal((await s.request("GET", "/api/admin/expenses", { cookie: owner })).json.items.length, 0);
+  assert.equal((await s.request("DELETE", `/api/admin/expenses/${first.id}`, /** @type {any} */ ({ cookie: owner }))).status, 404);
+  assert.equal((await s.request("GET", "/api/admin/expenses", /** @type {any} */ ({ cookie: owner }))).json.items.length, 0);
 });

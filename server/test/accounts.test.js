@@ -19,6 +19,7 @@ const { Accounts, slugOf, DOC } = require("../accounts");
 const { clean, merge, DEFAULTS } = require("../prefs");
 const { FileDocs } = require("../docs");
 const { SUPERADMIN_EMAIL } = require("../config");
+const { surely } = require("./helpers/surely");
 
 const quiet = { log() {}, error() {} };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vpt-acc-"));
@@ -31,24 +32,24 @@ const KEYS = {
 
 /** A Zerodha stand-in for several accounts: which one answers is decided by the session the request carries. */
 function fakeKite() {
-  const k = { log: [], nextId: 500000 };
-  const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
-  const who = (auth) => Object.entries(KEYS).find(([, v]) => auth === `token ${v.key}:${v.token}`);
-  k.fetch = async (url, init = {}) => {
+  const k = /** @type {any} */ ({ log: [], nextId: 500000 });
+  const json = (/** @type {number} */ status, /** @type {{ status: string; message?: string; error_type?: string; data?: never[] | { [k: string]: { instrument_token: number; last_price: number; }; } | { access_token: string; user_id: string; user_name: string; } | { equity: { enabled: boolean; net: number; available: { cash: number; opening_balance: number; live_balance: number; collateral: number; intraday_payin: number; }; utilised: { debits: number; }; }; } | { net: { tradingsymbol: string; exchange: string; instrument_token: number; product: string; quantity: number; overnight_quantity: number; multiplier: number; average_price: number; close_price: number; last_price: number; value: number; pnl: number; m2m: number; unrealised: number; realised: number; buy_quantity: number; buy_price: number; buy_value: number; sell_quantity: number; sell_price: number; sell_value: number; day_buy_quantity: number; day_sell_quantity: number; }[]; day: { tradingsymbol: string; exchange: string; instrument_token: number; product: string; quantity: number; overnight_quantity: number; multiplier: number; average_price: number; close_price: number; last_price: number; value: number; pnl: number; m2m: number; unrealised: number; realised: number; buy_quantity: number; buy_price: number; buy_value: number; sell_quantity: number; sell_price: number; sell_value: number; day_buy_quantity: number; day_sell_quantity: number; }[]; } | { order_id: string; }; }} */ body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  const who = (/** @type {string} */ auth) => Object.entries(KEYS).find(([, v]) => auth === `token ${v.key}:${v.token}`);
+  k.fetch = async (/** @type {any} */ url, /** @type {{ method?: any, body?: any, headers?: Record<string, string> }} */ init = {}) => {
     const u = new URL(url);
     const method = init.method || "GET";
     const form = init.body && typeof init.body === "string" && !init.body.startsWith("[") ? Object.fromEntries(new URLSearchParams(init.body)) : null;
     if (u.pathname === "/session/token") {
-      const hit = Object.entries(KEYS).find(([, v]) => v.key === form.api_key);
-      k.log.push({ method, path: u.pathname, account: hit ? hit[0] : "?" });
+      const hit = Object.entries(KEYS).find(([, v]) => v.key === surely(form).api_key);
+      k.log.push(/** @type {any} */ ({ method, path: u.pathname, account: hit ? hit[0] : "?" }));
       if (!hit) return json(403, { status: "error", message: "Invalid api_key", error_type: "TokenException" });
-      const want = crypto.createHash("sha256").update(hit[1].key + form.request_token + hit[1].secret).digest("hex");
-      if (form.checksum !== want) return json(403, { status: "error", message: "Invalid checksum", error_type: "TokenException" });
+      const want = crypto.createHash("sha256").update(hit[1].key + surely(form).request_token + hit[1].secret).digest("hex");
+      if (surely(form).checksum !== want) return json(403, { status: "error", message: "Invalid checksum", error_type: "TokenException" });
       return json(200, { status: "success", data: { access_token: hit[1].token, user_id: hit[1].id, user_name: `${hit[0]} user` } });
     }
     const auth = (init.headers && (init.headers.Authorization || init.headers.authorization)) || "";
     const acct = who(auth);
-    k.log.push({ method, path: u.pathname, account: acct ? acct[0] : "none", form });
+    k.log.push(/** @type {any} */ ({ method, path: u.pathname, account: acct ? acct[0] : "none", form }));
     if (!acct) return json(403, { status: "error", message: "Incorrect api_key or access_token", error_type: "TokenException" });
     const name = acct[0];
     if (method === "GET" && u.pathname === "/quote/ltp") return json(200, { status: "success", data: Object.fromEntries(u.searchParams.getAll("i").map((i) => [i, { instrument_token: 1, last_price: 1500 }])) });
@@ -66,11 +67,11 @@ function fakeKite() {
     }
     return json(400, { status: "error", message: "Route not found", error_type: "GeneralException" });
   };
-  k.orders = () => k.log.filter((l) => l.method === "POST" && /^\/orders\//.test(l.path));
+  k.orders = () => k.log.filter((/** @type {{ method: string; path: string; }} */ l) => l.method === "POST" && /^\/orders\//.test(l.path));
   return k;
 }
 
-const secrets = { encrypt: (t) => `enc(${Buffer.from(t).toString("base64")})`, decrypt: (b) => Buffer.from(String(b).slice(4, -1), "base64").toString("utf8") };
+const secrets = { encrypt: (/** @type {any} */ t) => `enc(${Buffer.from(t).toString("base64")})`, decrypt: (/** @type {any} */ b) => Buffer.from(String(b).slice(4, -1), "base64").toString("utf8") };
 let refN = 0;
 const ref = () => `ref-${String((refN += 1)).padStart(8, "0")}`;
 const order = (extra = {}) => ({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500, confirm: true, clientRef: ref(), ...extra });
@@ -79,7 +80,7 @@ test("an account: only for someone on the list whom the owner switched on; its o
   const docs = new FileDocs(tmp());
   const kite = fakeKite();
   const admins = new Set(["asha@example.com", "ravi@example.com"]);
-  const acc = new Accounts({ docs, secrets, market: { quotes: async () => ({ quotes: {} }) }, dataDir: docs.dir, isAdmin: (e) => admins.has(e), fetchImpl: kite.fetch, now: () => NOW, log: quiet, gapMs: 0 });
+  const acc = new Accounts(/** @type {any} */ ({ docs, secrets, market: { quotes: async () => (/** @type {any} */ ({ quotes: {} })) }, dataDir: docs.dir, isAdmin: (/** @type {string} */ e) => admins.has(e), fetchImpl: kite.fetch, now: () => NOW, log: quiet, gapMs: 0 }));
 
   // not switched on: nothing works, and nothing is created
   assert.equal(acc.allowed("asha@example.com"), false);
@@ -115,12 +116,12 @@ test("an account: only for someone on the list whom the owner switched on; its o
   assert.equal(t, acc.tradingFor("asha@example.com"), "one service per account");
   assert.equal(t.status().enabled, false);
   assert.equal(t.status().connected, true);
-  await assert.rejects(() => t.place(order(), "asha@example.com"), (e) => e.status === 423);
+  await assert.rejects(() => t.place(order(), "asha@example.com"), (/** @type {Error & { status?: number }} */ e) => e.status === 423);
   assert.equal(kite.orders().length, 0);
   t.setSwitch(true, "asha@example.com");
   const placed = await t.place(order(), "asha@example.com");
   assert.ok(placed.orderId);
-  assert.deepEqual(kite.orders().map((o) => o.account), ["asha"], "the order left on her session");
+  assert.deepEqual(kite.orders().map((/** @type {{ account: any; }} */ o) => o.account), ["asha"], "the order left on her session");
   assert.equal(kite.orders()[0].form.tradingsymbol, "INFY");
   await assert.rejects(() => t.place(order({ confirm: false }), "asha@example.com"), /confirm/i);
   // her positions, in the shape the pages draw
@@ -128,7 +129,7 @@ test("an account: only for someone on the list whom the owner switched on; its o
   assert.equal(book.available, true);
   assert.equal(book.open, 1);
   assert.equal(book.day, 50);
-  assert.equal(book.positions[0].key, "NSE:INFY:MIS");
+  assert.equal(surely(book.positions)[0].key, "NSE:INFY:MIS");
   assert.equal(book.streaming, false);
   // her own audit trail, under her own name in the store
   assert.ok(t.audit(10).some((a) => a.action === "place" || /place|order/i.test(a.action)));
@@ -144,7 +145,7 @@ test("an account: only for someone on the list whom the owner switched on; its o
   assert.equal(r.status().enabled, false, "his switch is his own: hers being on does not turn his on");
   r.setSwitch(true, "ravi@example.com");
   await r.place(order({ symbol: "TCS" }), "ravi@example.com");
-  assert.deepEqual(kite.orders().map((o) => `${o.account}:${o.form.tradingsymbol}`), ["asha:INFY", "ravi:TCS"]);
+  assert.deepEqual(kite.orders().map((/** @type {{ account: any; form: { tradingsymbol: any; }; }} */ o) => `${o.account}:${o.form.tradingsymbol}`), ["asha:INFY", "ravi:TCS"]);
   assert.equal((await acc.book("ravi@example.com")).open, 0, "he sees his positions, not hers");
   r.setLimits({ maxQty: 3, maxValue: 10000 }, "ravi@example.com");
   assert.equal(t.status().limits.maxQty, 5000, "his limits are his own");
@@ -155,7 +156,7 @@ test("an account: only for someone on the list whom the owner switched on; its o
   assert.equal(acc.allowed("asha@example.com"), false);
   assert.equal(acc.state("asha@example.com").connected, false);
   assert.throws(() => acc.tradingFor("asha@example.com"), /has not been switched on/);
-  await assert.rejects(() => t.place(order(), "asha@example.com"), (e) => e.status === 423 || e.status === 409, "even a service someone still held refuses");
+  await assert.rejects(() => t.place(order(), "asha@example.com"), (/** @type {Error & { status?: number }} */ e) => e.status === 423 || e.status === 409, "even a service someone still held refuses");
   assert.equal(kite.orders().length, 2);
   // switched on again: her key is still there, her switch is OFF, and she logs in afresh
   acc.grant("asha@example.com", "owner@x");
@@ -209,7 +210,7 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -238,7 +239,7 @@ async function boot() {
       r.end();
     });
   await request("POST", "/api/setup", { body: { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" } });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
     return (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar })).jar;
@@ -269,7 +270,7 @@ test("over HTTP: the owner grants, the person connects their own Kite ID and tra
 
   const g = await s.request("PUT", "/api/admin/accounts/people/asha%40example.com", { cookie: s.owner, body: { allowed: true } });
   assert.equal(g.status, 200, g.text);
-  assert.deepEqual(g.json.people.map((p) => [p.email, p.allowed, p.configured, p.connected]), [["asha@example.com", true, false, false]]);
+  assert.deepEqual(g.json.people.map((/** @type {{ email: any; allowed: any; configured: any; connected: any; }} */ p) => [p.email, p.allowed, p.configured, p.connected]), [["asha@example.com", true, false, false]]);
   assert.match(g.json.redirectUrl, /\/api\/admin\/accounts\/kite\/callback$/);
   assert.equal((await s.request("GET", "/api/auth/status", { cookie: asha })).json.user.trader, true);
   assert.equal((await s.request("GET", "/api/auth/status", { cookie: s.owner })).json.user.trader, false, "the owner uses the site's own connection");
@@ -285,7 +286,7 @@ test("over HTTP: the owner grants, the person connects their own Kite ID and tra
   const loc = new URL(go.headers.location);
   assert.equal(loc.host, "kite.zerodha.com");
   assert.equal(loc.searchParams.get("api_key"), KEYS.asha.key);
-  const state = new URLSearchParams(loc.searchParams.get("redirect_params")).get("state");
+  const state = new URLSearchParams(surely(loc.searchParams.get("redirect_params"))).get("state");
   // someone else finishing her login (their own session, her state) is refused; so is a made-up state
   assert.match((await s.request("GET", `/api/admin/accounts/kite/callback?status=success&request_token=reqtoken123&state=${state}`, { cookie: `${ravi}; ${go.jar}` })).headers.location, /account=error/);
   assert.match((await s.request("GET", "/api/admin/accounts/kite/callback?status=success&request_token=reqtoken123&state=forged", { cookie: `${asha}; ${go.jar}` })).headers.location, /account=error/);
@@ -304,7 +305,7 @@ test("over HTTP: the owner grants, the person connects their own Kite ID and tra
   assert.equal((await s.request("PUT", "/api/admin/trading/switch", { cookie: asha, body: { on: true } })).json.enabled, true);
   const placed = await s.request("POST", "/api/admin/trading/orders", { cookie: asha, body: order() });
   assert.equal(placed.status, 200, placed.text);
-  assert.deepEqual(s.kite.orders().map((o) => o.account), ["asha"]);
+  assert.deepEqual(s.kite.orders().map((/** @type {{ account: any; }} */ o) => o.account), ["asha"]);
   const pos = await s.request("GET", "/api/admin/trading/positions", { cookie: asha });
   assert.equal(pos.json.net.length, 1);
   const live = await s.request("GET", "/api/admin/trading/live", { cookie: asha });
@@ -314,10 +315,10 @@ test("over HTTP: the owner grants, the person connects their own Kite ID and tra
   // the owner's own trading is the site's connection: not connected here, switch off, and her order is not in its trail
   const ost = await s.request("GET", "/api/admin/trading/status", { cookie: s.owner });
   assert.deepEqual([ost.json.enabled, ost.json.connected], [false, false]);
-  assert.equal((await s.request("GET", "/api/admin/trading/audit", { cookie: s.owner })).json.audit.filter((a) => /place|order/i.test(a.action)).length, 0);
+  assert.equal((await s.request("GET", "/api/admin/trading/audit", { cookie: s.owner })).json.audit.filter((/** @type {{ action: string; }} */ a) => /place|order/i.test(a.action)).length, 0);
   // the owner sees THAT she is connected and trading — and nothing of what is in the account
   const list = await s.request("GET", "/api/admin/accounts", { cookie: s.owner });
-  assert.deepEqual(list.json.people.map((p) => [p.email, p.connected, p.kiteUser, p.tradingOn]), [["asha@example.com", true, KEYS.asha.id, true]]);
+  assert.deepEqual(list.json.people.map((/** @type {{ email: any; connected: any; kiteUser: any; tradingOn: any; }} */ p) => [p.email, p.connected, p.kiteUser, p.tradingOn]), [["asha@example.com", true, KEYS.asha.id, true]]);
   assert.ok(!/TOKEN|secret|ashakey3333/i.test(JSON.stringify(list.json).replace(/"redirectUrl":"[^"]*"/, "")));
 
   // what stays the owner's: the journal, the AI coach; and the vault never serves her records one by one
@@ -343,10 +344,10 @@ test("over HTTP: the owner grants, the person connects their own Kite ID and tra
 test("preferences: each person's own, checked on the way in, never able to widen what they may do", async (t) => {
   // the rules
   assert.deepEqual(clean(null), JSON.parse(JSON.stringify(DEFAULTS)));
-  const odd = clean({ theme: "neon", accent: "rose", text: "huge", density: "compact", motion: "yes", nav: { order: ["journal", "nope", "journal", "analyzer"], hidden: ["analyzer", "paper", 7] }, start: "paper", desk: { board: false, dock: "sideways", chart: "m5" }, home: { today: false }, extra: "<script>" });
+  const odd = clean(/** @type {any} */ ({ theme: "neon", accent: "rose", text: "huge", density: "compact", motion: "yes", nav: { order: ["journal", "nope", "journal", "analyzer"], hidden: ["analyzer", "paper", 7] }, start: "paper", desk: { board: false, dock: "sideways", chart: "m5" }, home: { today: false }, extra: "<script>" }));
   assert.deepEqual(odd, { theme: "dark", accent: "rose", text: "normal", density: "compact", motion: true, privacy: false, nav: { order: ["journal", "analyzer"], hidden: ["paper"] }, start: "analyzer", desk: { board: false, dock: "auto", chart: "m5" }, home: { status: true, today: false, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true, bench: true, cockpit: true } });
-  assert.equal(merge(odd, { desk: { dock: "closed" } }).desk.board, false, "a change moves only what it names");
-  assert.equal(merge(odd, { nav: { hidden: [] }, start: "paper" }).start, "paper");
+  assert.equal(merge(odd, /** @type {any} */ ({ desk: { dock: "closed" } })).desk.board, false, "a change moves only what it names");
+  assert.equal(merge(odd, /** @type {any} */ ({ nav: { hidden: [] }, start: "paper" })).start, "paper");
 
   const s = await boot();
   t.after(s.close);

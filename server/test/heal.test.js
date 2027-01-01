@@ -21,7 +21,7 @@ test("a tick that hangs does not stop the service: the next round starts afresh,
   const g = guardedTick("setup", () => {
     calls += 1;
     return hang ? new Promise(() => {}) : Promise.resolve("ok");
-  }, { ms: 1000, log: quiet, now: () => t });
+  }, /** @type {any} */ ({ ms: 1000, log: quiet, now: () => t }));
   g.tick();
   g.tick();
   await Promise.resolve();
@@ -35,7 +35,7 @@ test("a tick that hangs does not stop the service: the next round starts afresh,
   // an error is caught and kept, never thrown at the timer
   const h = guardedTick("x", () => {
     throw new Error("nope");
-  }, { log: quiet });
+  }, /** @type {any} */ ({ log: quiet }));
   await h.tick();
   assert.equal(h.status().lastError, "nope");
 });
@@ -46,7 +46,7 @@ test("the Zerodha queue is bounded: too many waiting are refused at once, and on
   let release;
   const slow = th.run(() => new Promise((r) => (release = r)));
   const second = th.run(async () => "sent");
-  await assert.rejects(th.run(async () => "x"), (e) => e.code === "busy", "the third is refused at once");
+  await assert.rejects(th.run(async () => "x"), (/** @type {Error & { code?: string }} */ e) => e.code === "busy", "the third is refused at once");
   await new Promise((r) => setTimeout(r, 60));
   release("first");
   assert.equal(await slow, "first");
@@ -58,7 +58,13 @@ test("the Zerodha queue is bounded: too many waiting are refused at once, and on
 test("a price-tick listener that throws is logged and skipped: the others still get the tick, and the process does not die", () => {
   const { KiteTicker } = require("../market/ticker");
   const t = new KiteTicker({ WebSocketImpl: class {} });
-  const got = [];
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const got = [];
+  /**
+   * @type {any[]}
+   */
   const errors = [];
   const keep = console.error;
   console.error = (m) => errors.push(m);
@@ -67,8 +73,8 @@ test("a price-tick listener that throws is logged and skipped: the others still 
       throw new Error("a bug in one listener");
     });
     t.on("tick", (x) => got.push(x.last));
-    t._safeEmit("tick", { last: 101 });
-    t._safeEmit("tick", { last: 102 });
+    t._safeEmit("tick", /** @type {any} */ ({ last: 101 }));
+    t._safeEmit("tick", /** @type {any} */ ({ last: 102 }));
   } finally {
     console.error = keep;
   }

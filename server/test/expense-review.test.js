@@ -6,7 +6,7 @@ const { ExpenseReview, figuresOf } = require("../expense-review");
 const { GROUPS, CATEGORIES, METHODS } = require("../expenses");
 
 const TODAY = "2026-11-20";
-const e = (date, amount, category, title, method = "upi", note = "") => ({ id: `${date}-${category}`, date, amount, category, title, method, note, by: "someone@example.com" });
+const e = (/** @type {string} */ date, /** @type {number} */ amount, /** @type {string} */ category, /** @type {string} */ title, method = "upi", note = "") => ({ id: `${date}-${category}`, date, amount, category, title, method, note, by: "someone@example.com" });
 const ITEMS = [
   e("2026-11-01", 25000, "rent", "Rent to Mr Secret", "netbanking", "account 12345"),
   e("2026-10-01", 25000, "rent", "Rent to Mr Secret"),
@@ -31,12 +31,15 @@ test("only totals go to the AI: never a description, a note, a single entry or w
 
 function setup({ items = ITEMS, keys = ["nvidia"] } = {}) {
   const store = new Map();
-  const docs = { read: (k, d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (k, v) => store.set(k, JSON.stringify(v)) };
+  const docs = { read: (/** @type {any} */ k, /** @type {any} */ d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (/** @type {any} */ k, /** @type {any} */ v) => store.set(k, JSON.stringify(v)) };
+  /**
+   * @type {{ pid: any; feature: any; user: any; system: any; }[]}
+   */
   const asked = [];
   let now = Date.parse("2026-11-20T05:00:00Z");
-  const ai = { _key: (pid) => (keys.includes(pid) ? "k" : ""), modelsFor: (pid) => [{ id: `${pid}-a`, name: "A" }], _modelOf: (pid) => `${pid}-a`, validModel: (pid, id) => String(id).startsWith(pid), _settings: () => ({}), engine: { client: (cfg, m) => ({ ask: async (req) => (asked.push({ pid: cfg.providerId, feature: m.feature, user: req.user, system: req.system }), { data: { summary: `by ${cfg.providerId}` }, model: cfg.model }) }) } };
+  const ai = { _key: (/** @type {string} */ pid) => (keys.includes(pid) ? "k" : ""), modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }], _modelOf: (/** @type {any} */ pid) => `${pid}-a`, validModel: (/** @type {string} */ pid, /** @type {any} */ id) => String(id).startsWith(pid), _settings: () => ({}), engine: { client: (/** @type {{ providerId: any; model: any; }} */ cfg, /** @type {{ feature: any; }} */ m) => ({ ask: async (/** @type {{ user: any; system: any; }} */ req) => (asked.push({ pid: cfg.providerId, feature: m.feature, user: req.user, system: req.system }), { data: { summary: `by ${cfg.providerId}` }, model: cfg.model }) }) } };
   const expenses = { list: () => items, meta: () => meta };
-  return { review: new ExpenseReview({ docs, ai, expenses, now: () => now }), asked, later: (ms) => (now += ms) };
+  return { review: new ExpenseReview({ docs, ai, expenses, now: () => now }), asked, later: (/** @type {number} */ ms) => (now += ms) };
 }
 
 test("a free review starts by itself once a day; a paid model only on a press", async () => {

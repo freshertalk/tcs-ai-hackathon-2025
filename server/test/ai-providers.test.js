@@ -13,6 +13,7 @@ const path = require("path");
 const { AiService } = require("../ai/service");
 const { PROVIDERS, checkKey, readJson, pickChatModels } = require("../ai/providers");
 const { MODELS: ANTHROPIC_MODELS, DEFAULT_MODEL } = require("../ai/client");
+const { surely } = require("./helpers/surely");
 
 // not real keys
 const KEYS = {
@@ -24,39 +25,45 @@ const KEYS = {
 };
 const NVIDIA_KEY = "nvapi-TESTONLYtestonlyTESTONLY1234567890"; // a key of NVIDIA's free hosted models (26 Nov 2026: back, as the free lead)
 
-const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+const json = (/** @type {number} */ status, /** @type {{ error?: { message: string; } | { message: string; } | { message: string; }; model?: any; choices?: { message: { role: string; content: any; }; finish_reason: any; }[]; usage?: { prompt_tokens: number; completion_tokens: number; } | { input_tokens: number; output_tokens: number; }; candidates?: { content: { parts: { text: string; }[]; }; finishReason: string; groundingMetadata: { webSearchQueries: string[]; groundingChunks: { web: { uri: string; title: string; }; }[]; }; }[] | { content: { parts: ({ text: string; thought: boolean; } | { text: string; })[]; }; finishReason: string; }[]; usageMetadata?: { promptTokenCount: number; candidatesTokenCount: number; } | { promptTokenCount: number; candidatesTokenCount: number; thoughtsTokenCount: number; }; status?: string; output?: ({ type: string; status: string; } | { type: string; content: { type: string; text: string; annotations: { type: string; url: string; title: string; }[]; }[]; })[]; data?: { id: string; }[]; }} */ obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
 
 /** One fake for every company: records each request and answers by its address. */
 function fakeWorld() {
-  const f = { requests: [], answers: {} };
-  f.fetch = async (url, init = {}) => {
+  const f = /** @type {any} */ ({ requests: /** @type {any} */ ([]), answers: {} });
+  f.fetch = async (/** @type {any} */ url, /** @type {{ headers?: Record<string, string>, body?: any, method?: any }} */ init = {}) => {
     const u = String(url);
     const headers = new Headers(init.headers || {});
     const body = init.body ? JSON.parse(init.body) : null;
-    f.requests.push({ url: u, method: init.method || "GET", auth: headers.get("authorization") || headers.get("x-goog-api-key") || headers.get("x-api-key"), body });
+    f.requests.push(/** @type {any} */ ({ url: u, method: init.method || "GET", auth: headers.get("authorization") || headers.get("x-goog-api-key") || headers.get("x-api-key"), body }));
     for (const [pattern, fn] of Object.entries(f.answers)) if (u.includes(pattern)) return fn(body, u);
     return json(404, { error: { message: `no fake for ${u}` } });
   };
   return f;
 }
 
-const SECRETS = { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() };
+const SECRETS = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() };
 
 function boot(settings = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-aip-"));
-  const store = { data: { settings }, update(fn) { fn(this.data); } };
+  const store = { data: { settings }, /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ update(fn) { fn(this.data); } };
   const world = fakeWorld();
-  const ai = new AiService({ dir, store, secrets: SECRETS, market: {}, fetchImpl: world.fetch, log: { log() {} } });
+  const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: SECRETS, market: {}, fetchImpl: world.fetch, log: { log() {} } }));
   return { ai, store, world, dir };
 }
 
 const SCHEMA = { type: "object", additionalProperties: false, required: ["mood"], properties: { mood: { type: "string" } } };
-const chat = (content, extra = {}) => json(200, { model: extra.model || "served", choices: [{ message: { role: "assistant", content }, finish_reason: extra.finish || "stop" }], usage: { prompt_tokens: 120, completion_tokens: 30 } });
+const chat = (/** @type {string} */ content, /** @type {{ model?: any, finish?: any }} */ extra = {}) => json(200, { model: extra.model || "served", choices: [{ message: { role: "assistant", content }, finish_reason: extra.finish || "stop" }], usage: { prompt_tokens: 120, completion_tokens: 30 } });
 
 test("the catalogue: NVIDIA's free hosted models first, then five paid companies; Claude Sonnet 5.5 stays the recommended paid default", () => {
   assert.deepEqual(PROVIDERS.map((p) => p.id), ["nvidia", "anthropic", "openai", "gemini", "deepseek", "moonshot"]);
   assert.deepEqual(PROVIDERS.filter((p) => p.free).map((p) => p.id), ["nvidia"], "only NVIDIA is free");
-  assert.ok(PROVIDERS.every((p) => !p.keyOf), "no shared key");
+  assert.ok(PROVIDERS.every((p) => !/** @type {import("./helpers/surely").With<typeof p, "keyOf">} */ (p).keyOf), "no shared key");
   assert.equal(PROVIDERS[0].base, "https://integrate.api.nvidia.com/v1");
   assert.equal(PROVIDERS[0].search, false, "the free models have no web search");
   for (const p of PROVIDERS) {
@@ -80,7 +87,7 @@ test("the catalogue: NVIDIA's free hosted models first, then five paid companies
   assert.equal(st.fallback, true, "the fallback switch is on by default");
   assert.deepEqual(st.chain, []);
   assert.deepEqual(st.providers.filter((p) => p.free).map((p) => p.id), ["nvidia"]);
-  assert.ok(st.providers.every((p) => p.keyOf === undefined));
+  assert.ok(st.providers.every((p) => /** @type {import("./helpers/surely").With<typeof p, "keyOf">} */ (p).keyOf === undefined));
 });
 
 test("keys are checked against the company they are saved for", () => {
@@ -110,8 +117,8 @@ test("switching companies keeps every saved key and each company's model; keys a
   assert.equal(st.provider, "anthropic");
   assert.equal(st.configured, true);
   assert.equal(st.model, "claude-sonnet-5-5");
-  assert.equal(st.providers.find((p) => p.id === "deepseek").configured, true);
-  assert.equal(st.providers.find((p) => p.id === "deepseek").model, "deepseek-v4-flash");
+  assert.equal(surely(st.providers.find((p) => p.id === "deepseek")).configured, true);
+  assert.equal(surely(st.providers.find((p) => p.id === "deepseek")).model, "deepseek-v4-flash");
 
   // a company without a key can be chosen; the AI is then off until its key is added
   st = ai.setSettings({ provider: "moonshot" });
@@ -122,8 +129,8 @@ test("switching companies keeps every saved key and each company's model; keys a
   ai.setSettings({ provider: "deepseek", clear: true, use: false });
   st = ai.status();
   assert.equal(st.provider, "moonshot", "use:false changes a company without switching to it");
-  assert.equal(st.providers.find((p) => p.id === "deepseek").configured, false);
-  assert.equal(st.providers.find((p) => p.id === "anthropic").configured, true);
+  assert.equal(surely(st.providers.find((p) => p.id === "deepseek")).configured, false);
+  assert.equal(surely(st.providers.find((p) => p.id === "anthropic")).configured, true);
 
   const text = JSON.stringify(ai.status()) + JSON.stringify(store.data);
   for (const k of Object.values(KEYS)) assert.ok(!text.includes(k), "no key in clear text anywhere");
@@ -143,9 +150,9 @@ test("an older single-key record still works and moves into the per-company fiel
   assert.equal(st.model, "claude-haiku-5-5");
   assert.equal(st.lastTest.ok, true);
   st = ai.setSettings({ provider: "openai", apiKey: KEYS.openai });
-  assert.equal(store.data.settings.anthropicApiKeyEnc, undefined);
+  assert.equal(/** @type {import("./helpers/surely").With<typeof store.data.settings, "anthropicApiKeyEnc">} */ (store.data.settings).anthropicApiKeyEnc, undefined);
   assert.ok(store.data.settings.aiKeys.anthropic);
-  assert.equal(st.providers.find((p) => p.id === "anthropic").model, "claude-haiku-5-5");
+  assert.equal(surely(st.providers.find((p) => p.id === "anthropic")).model, "claude-haiku-5-5");
 });
 
 test("OpenAI: chat completions with the answer held to the schema", async () => {
@@ -155,6 +162,9 @@ test("OpenAI: chat completions with the answer held to the schema", async () => 
   const r = await ai._client().ask({ system: "sys", user: "hi", schema: SCHEMA, maxTokens: 16000, effort: "high" });
   assert.deepEqual(r.data, { mood: "risk_on" });
   assert.deepEqual(r.usage, { inputTokens: 120, outputTokens: 30, cacheReadTokens: 0 });
+  /**
+   * @type {{ auth: unknown; body: { model: unknown; response_format: { type: unknown; json_schema: { strict: unknown; }; }; max_completion_tokens: unknown; reasoning_effort: unknown; messages: { role: unknown; }[]; }; }}
+   */
   const q = world.requests[0];
   assert.equal(q.auth, `Bearer ${KEYS.openai}`);
   assert.equal(q.body.model, "gpt-5.6-terra");
@@ -177,6 +187,9 @@ test("DeepSeek and Moonshot: JSON mode with the schema in the prompt and their a
   world.answers["api.deepseek.com/chat/completions"] = () => chat('{"mood":"mixed"}');
   const r = await ai._client().ask({ system: "sys", user: "hi", schema: SCHEMA, maxTokens: 16000 });
   assert.equal(r.data.mood, "mixed");
+  /**
+   * @type {{ body: { response_format: unknown; max_tokens: unknown; reasoning_effort: unknown; messages: { content: string; }[]; }; }}
+   */
   const q = world.requests[0];
   assert.deepEqual(q.body.response_format, { type: "json_object" });
   assert.equal(q.body.max_tokens, 8000, "held to DeepSeek's answer limit");
@@ -195,6 +208,9 @@ test("a model that thinks out loud: the answer is read past thinking tags and co
   world.answers["api.moonshot.ai/v1/chat/completions"] = () => chat('<think>weighing it up {not json}</think>\nHere it is:\n```json\n{"mood":"risk_on"}\n```');
   const r = await ai._client().ask({ system: "s", user: "u", schema: SCHEMA });
   assert.equal(r.data.mood, "risk_on");
+  /**
+   * @type {{ body: { model: unknown; response_format: unknown; }; }}
+   */
   const q = world.requests[0];
   assert.equal(q.body.model, "kimi-k3");
   assert.deepEqual(q.body.response_format, { type: "json_object" });
@@ -205,7 +221,7 @@ test("a model that thinks out loud: the answer is read past thinking tags and co
 test("Gemini: generateContent with JSON output, and web search by grounding", async () => {
   const { ai, world } = boot();
   ai.setSettings({ provider: "gemini", apiKey: KEYS.gemini });
-  world.answers[":generateContent"] = (body) =>
+  world.answers[":generateContent"] = (/** @type {{ tools: any; }} */ body) =>
     body.tools
       ? json(200, {
           candidates: [{ content: { parts: [{ text: "Nikkei up 1%." }] }, finishReason: "STOP", groundingMetadata: { webSearchQueries: ["nikkei", "gift nifty"], groundingChunks: [{ web: { uri: "https://example.com/a", title: "example.com" } }] } }],
@@ -215,6 +231,9 @@ test("Gemini: generateContent with JSON output, and web search by grounding", as
   const r = await ai._client().ask({ system: "s", user: "u", schema: SCHEMA, maxTokens: 6000 });
   assert.equal(r.data.mood, "mixed");
   assert.equal(r.usage.outputTokens, 15);
+  /**
+   * @type {{ url: string | string[]; auth: unknown; body: { generationConfig: { responseMimeType: unknown; }; }; }}
+   */
   const q = world.requests[0];
   assert.match(q.url, /\/v1beta\/models\/gemini-pro-latest:generateContent$/);
   assert.equal(q.auth, KEYS.gemini, "the key travels in a header, never in the address");
@@ -224,7 +243,7 @@ test("Gemini: generateContent with JSON output, and web search by grounding", as
   const s = await ai._client().search({ system: "s", user: "u" });
   assert.equal(s.text, "Nikkei up 1%.");
   assert.equal(s.usage.searches, 2);
-  assert.deepEqual(s.sources.map((x) => x.url), ["https://example.com/a"]);
+  assert.deepEqual(s.sources.map((/** @type {{ url: any; }} */ x) => x.url), ["https://example.com/a"]);
   assert.deepEqual(world.requests[1].body.tools, [{ google_search: {} }]);
 });
 
@@ -265,9 +284,9 @@ test("the live model list: read with the saved key, filtered to text models, the
   const ids = st.models.map((m) => m.id);
   assert.ok(ids.includes("gpt-6-astra") && ids.includes("o9-mini") && ids.includes("gpt-5.6-sol"));
   assert.ok(!ids.some((id) => /embedding|whisper|realtime|dall-e/.test(id)));
-  assert.equal(st.models.find((m) => m.id === "gpt-5.6-sol").note, "OpenAI's recommended production model", "catalogue notes kept");
+  assert.equal(surely(st.models.find((m) => m.id === "gpt-5.6-sol")).note, "OpenAI's recommended production model", "catalogue notes kept");
   assert.ok(!ids.includes("gpt-5.6-luna"), "a catalogue model the company no longer lists is dropped");
-  assert.equal(world.requests.at(-1).method, "GET");
+  assert.equal(surely(world.requests.at(-1)).method, "GET");
   assert.equal(ai.setSettings({ provider: "openai", model: "gpt-6-astra" }).model, "gpt-6-astra");
 
   // other companies' lists drop embedding, image and audio models; newest-looking names first
@@ -285,7 +304,7 @@ test("Test checks the chosen company's key and keeps the result per company", as
   r = await ai.test();
   assert.equal(r.test.ok, false);
   assert.match(r.test.message, /DeepSeek's rate limit/);
-  assert.equal(r.providers.find((p) => p.id === "deepseek").lastTest.ok, false);
+  assert.equal(surely(r.providers.find((p) => p.id === "deepseek")).lastTest.ok, false);
   r = await ai.test("openai");
   assert.equal(r.test.ok, false);
   assert.match(r.test.message, /No OpenAI API key is saved/);
@@ -304,13 +323,13 @@ test("once: a record on a free NVIDIA model moves to Anthropic with Sonnet 5.5; 
   };
   const { ai, store, dir } = boot(old);
   const s = store.data.settings;
-  assert.equal(s.aiDefaultModelV2, true);
-  assert.equal(s.aiProvider, "anthropic");
+  assert.equal(/** @type {import("./helpers/surely").With<typeof s, "aiDefaultModelV2">} */ (s).aiDefaultModelV2, true);
+  assert.equal(/** @type {import("./helpers/surely").With<typeof s, "aiProvider">} */ (s).aiProvider, "anthropic");
   assert.equal(s.aiModels.anthropic, "claude-sonnet-5-5", "Sonnet 5.5 becomes the default model");
   for (const k of ["aiKeys", "aiModels", "aiTests", "aiModelLists"]) for (const g of ["nvidia", "nv-mistral", "nv-deepseek", "nv-gemma"]) assert.equal(s[k][g], undefined, `${k}.${g}`);
   assert.ok(s.aiKeys.anthropic, "the Anthropic key stays");
-  assert.deepEqual(s.aiEnsemble, { usePaid: true, paidDailyCap: 25 }, "the free-model settings are dropped, the rest kept");
-  assert.ok(s.aiVersion > 7, "open pages see the change");
+  assert.deepEqual(/** @type {import("./helpers/surely").With<typeof s, "aiEnsemble">} */ (s).aiEnsemble, { usePaid: true, paidDailyCap: 25 }, "the free-model settings are dropped, the rest kept");
+  assert.ok(/** @type {import("./helpers/surely").With<typeof s, "aiVersion">} */ (s).aiVersion > 7, "open pages see the change");
   assert.ok(!JSON.stringify(s).includes(nv), "no trace of the NVIDIA key");
   let st = ai.status();
   assert.equal(st.provider, "anthropic");
@@ -319,7 +338,7 @@ test("once: a record on a free NVIDIA model moves to Anthropic with Sonnet 5.5; 
 
   // the owner then picks another default; a restart (a new service on the same store) keeps it
   ai.setSettings({ provider: "anthropic", model: "claude-opus-5-5" });
-  const again = new AiService({ dir, store, secrets: SECRETS, market: {}, fetchImpl: async () => json(404, {}), log: { log() {} } });
+  const again = new AiService(/** @type {any} */ ({ dir, store, secrets: SECRETS, market: {}, fetchImpl: async () => json(404, {}), log: { log() {} } }));
   st = again.status();
   assert.equal(st.model, "claude-opus-5-5", "the migration runs once only");
   assert.equal(st.defaultModel.name, "Claude Opus 5.5");

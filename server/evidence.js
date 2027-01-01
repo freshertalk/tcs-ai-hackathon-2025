@@ -236,7 +236,11 @@ class Evidence {
     const run = this._run(() => this._train());
     return this.guard ? this.guard.track("evidence-train", trigger, run) : run;
   }
-  _run(/** @type {() => Promise<unknown>} */ fn) {
+  /**
+   * @template T
+   * @param {() => Promise<T>} fn
+   */
+  _run(fn) {
     return fn()
       .catch((err) => {
         /** @type {Prog} */ (this._job).error = err.message || String(err);

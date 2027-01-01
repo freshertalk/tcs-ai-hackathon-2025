@@ -12,17 +12,21 @@ const http = require("node:http");
 const { EventEmitter } = require("node:events");
 
 const { stats, installCrashHandlers, makeShutdown, watchStalls, stallCause, lastCrash, pm2Facts } = require("../lifecycle");
+const { surely } = require("./helpers/surely");
 
 const quiet = { log() {}, error() {} };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vpt-life-"));
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = (/** @type {number | undefined} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 test("an uncaught exception is written down, the database flushed, and the process exits with 1", async () => {
   const proc = new EventEmitter();
   const file = path.join(tmp(), "last-crash.json");
-  const exits = [];
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const exits = [];
   let flushed = false;
-  installCrashHandlers({ proc, log: quiet, exit: (c) => exits.push(c), crashFile: file, beforeExit: async () => (flushed = true) });
+  installCrashHandlers(/** @type {any} */ ({ proc, log: quiet, exit: (/** @type {any} */ c) => exits.push(c), crashFile: file, beforeExit: async () => (flushed = true) }));
   proc.emit("uncaughtException", new Error("boom in a handler"));
   proc.emit("uncaughtException", new Error("a second one while leaving")); // ignored: already leaving
   await wait(20);
@@ -36,8 +40,11 @@ test("an uncaught exception is written down, the database flushed, and the proce
 
 test("a flush that hangs cannot keep a crashed process alive", async () => {
   const proc = new EventEmitter();
-  const exits = [];
-  installCrashHandlers({ proc, log: quiet, exit: (c) => exits.push(c), beforeExit: () => new Promise(() => {}), flushMs: 30 });
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const exits = [];
+  installCrashHandlers(/** @type {any} */ ({ proc, log: quiet, exit: (/** @type {any} */ c) => exits.push(c), beforeExit: () => new Promise(() => {}), flushMs: 30 }));
   proc.emit("uncaughtException", new Error("x"));
   await wait(80);
   assert.deepEqual(exits, [1]);
@@ -45,14 +52,17 @@ test("a flush that hangs cannot keep a crashed process alive", async () => {
 
 test("one unhandled rejection is logged and counted, not fatal; a burst exits", async () => {
   const proc = new EventEmitter();
-  const exits = [];
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const exits = [];
   const before = stats.rejections.count;
-  installCrashHandlers({ proc, log: quiet, exit: (c) => exits.push(c), burst: 3, burstMs: 1000 });
+  installCrashHandlers(/** @type {any} */ ({ proc, log: quiet, exit: (/** @type {any} */ c) => exits.push(c), burst: 3, burstMs: 1000 }));
   proc.emit("unhandledRejection", new Error("forgot a catch"));
   await wait(10);
   assert.deepEqual(exits, []);
   assert.equal(stats.rejections.count, before + 1);
-  assert.match(stats.rejections.last.message, /forgot a catch/);
+  assert.match(surely(stats.rejections.last).message, /forgot a catch/);
   for (let i = 0; i < 3; i += 1) proc.emit("unhandledRejection", new Error(`again ${i}`));
   await wait(1600);
   assert.deepEqual(exits, [1], "more than 3 within a second: leave and let pm2 restart");
@@ -68,13 +78,19 @@ test("a stop closes the server — a live stream included — runs the closers, 
     res.end("ok");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const port = server.address().port;
+  const port = surely(server.address()).port;
   await new Promise((resolve) => {
     http.get(`http://127.0.0.1:${port}/stream`, (res) => res.once("data", resolve));
   });
-  const exits = [];
-  const closed = [];
-  const shutdown = makeShutdown({ server, closers: [async () => closed.push("db")], log: quiet, exit: (c) => exits.push(c), graceMs: 50, deadlineMs: 3000 });
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const exits = [];
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const closed = [];
+  const shutdown = makeShutdown(/** @type {any} */ ({ server, closers: [async () => closed.push("db")], log: quiet, exit: (/** @type {any} */ c) => exits.push(c), graceMs: 50, deadlineMs: 3000 }));
   const p = shutdown("SIGTERM");
   assert.equal(shutdown("SIGTERM"), p, "a second signal waits for the same close");
   await p;
@@ -84,8 +100,11 @@ test("a stop closes the server — a live stream included — runs the closers, 
 });
 
 test("a closer that never finishes cannot hold a restart: the deadline exits with 1", async () => {
-  const exits = [];
-  const shutdown = makeShutdown({ server: null, closers: [() => new Promise(() => {})], log: quiet, exit: (c) => exits.push(c), deadlineMs: 60 });
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const exits = [];
+  const shutdown = makeShutdown(/** @type {any} */ ({ server: null, closers: [() => new Promise(() => {})], log: quiet, exit: (/** @type {any} */ c) => exits.push(c), deadlineMs: 60 }));
   shutdown("SIGTERM");
   await wait(120);
   assert.deepEqual(exits, [1]);
@@ -93,9 +112,12 @@ test("a closer that never finishes cannot hold a restart: the deadline exits wit
 
 test("a blocked event loop is noticed and kept for the health check", async () => {
   const before = stats.stalls.count;
+  /**
+   * @type {any[]}
+   */
   const said = [];
   stats.stalls.maxMs = 0;
-  const stop = watchStalls({ everyMs: 20, warnMs: 100, log: { log() {}, error: (m) => said.push(m) }, during: () => "bench" });
+  const stop = watchStalls(/** @type {any} */ ({ everyMs: 20, warnMs: 100, log: { log() {}, error: (/** @type {any} */ m) => said.push(m) }, during: () => "bench" }));
   await wait(40);
   const until = Date.now() + 250;
   while (Date.now() < until) {
@@ -114,14 +136,17 @@ test("31 Dec 2026: a stall says what it was made of: memory clearing, or a machi
   let used = 0;
   let tell = null;
   class Observer {
+    /**
+     * @param {(arg0: { getEntries: () => any; }) => any} fn
+     */
     constructor(fn) {
-      tell = (entries) => fn({ getEntries: () => entries });
+      tell = (/** @type {any} */ entries) => fn({ getEntries: () => entries });
     }
     observe() {}
     disconnect() {}
   }
   const c = stallCause({ perf: { now: () => at }, cpu: () => ({ user: used * 1000, system: 0 }), Observer });
-  const beat = (ms, cpuMs) => ((at += ms), (used += cpuMs), c.mark());
+  const beat = (/** @type {number} */ ms, /** @type {number} */ cpuMs) => ((at += ms), (used += cpuMs), c.mark());
   // it worked all the while, and 0.9 s of the 2 s went to clearing memory; one clearing half inside counts for its half
   tell([{ startTime: 500, duration: 800 }, { startTime: 1900, duration: 200 }, { startTime: 100, duration: 5 }]);
   assert.equal(c.made(beat(2000, 1950)), "0.9 s of it clearing memory");
@@ -132,8 +157,11 @@ test("31 Dec 2026: a stall says what it was made of: memory clearing, or a machi
   assert.equal(c.made(beat(2000, 2000)), "");
   assert.equal(c.made(null), "");
   // in the log line, with the real clock: held by its own work
-  const said = [];
-  const stop = watchStalls({ everyMs: 20, warnMs: 100, log: { error: (m) => said.push(m) }, cause: { mark: () => 1, made: () => "why", stop: () => said.push("stopped") } });
+  /**
+   * @type {unknown[]}
+   */
+  const said = /** @type {any} */ ([]);
+  const stop = watchStalls(/** @type {any} */ ({ everyMs: 20, warnMs: 100, log: { error: (/** @type {unknown} */ m) => said.push(m) }, cause: { mark: () => 1, made: () => "why", stop: () => said.push("stopped") } }));
   await wait(40);
   const until = Date.now() + 200;
   while (Date.now() < until) {
@@ -162,12 +190,15 @@ test("a restart does not wait for the live streams: they end at once, a request 
     }
     return setTimeout(() => res.end("done"), 250);
   });
-  const left = [];
-  const shutdown = makeShutdown({ server, log: { log() {}, error() {} }, exit: (c) => left.push(c), graceMs: 3000, deadlineMs: 8000 });
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const left = [];
+  const shutdown = makeShutdown(/** @type {any} */ ({ server, log: { log() {}, error() {} }, exit: (/** @type {any} */ c) => left.push(c), graceMs: 3000, deadlineMs: 8000 }));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address();
   const agent = new http.Agent({ keepAlive: true });
-  const get = (url) => new Promise((resolve, reject) => http.get({ port, host: "127.0.0.1", path: url, agent }, (res) => { let t = ""; res.on("data", (d) => { t += d; if (url === "/live") resolve({ res }); }); res.on("end", () => resolve(t)); }).on("error", reject));
+  const get = (/** @type {string} */ url) => new Promise((resolve, reject) => http.get({ port, host: "127.0.0.1", path: url, agent }, (res) => { let t = ""; res.on("data", (d) => { t += d; if (url === "/live") resolve({ res }); }); res.on("end", () => resolve(t)); }).on("error", reject));
   await get("/live");
   const order = get("/order");
   await new Promise((r) => setTimeout(r, 60));

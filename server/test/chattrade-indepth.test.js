@@ -12,23 +12,27 @@ const V = require("../chattrade/validate");
 const { clockFor } = require("../chattrade/clock");
 const { userBlock, inline, fenced } = require("../chattrade/prompt");
 const { PaperBook } = require("../chattrade/paper");
+const { surely } = require("./helpers/surely");
 
 const quiet = { log() {}, error() {}, warn() {} };
 const settle = async (n = 40) => {
   for (let i = 0; i < n; i += 1) await new Promise((r) => setImmediate(r));
 };
 /** Lets the event loop run (timers too) until `fn()` holds, or gives up after `ms`. */
-const until = async (fn, ms = 2000) => {
+const until = async (/** @type {(...args: any[]) => any} */ fn, ms = 2000) => {
   const end = Date.now() + ms;
   while (!fn() && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
 };
-const chatOf = (s) => s.ct._chats.get(s.chatId);
-const serverLines = (s) => chatOf(s).messages.filter((m) => m.role === "server").map((m) => m.text);
-const owner = (s, id) => s.ct._cards.get(id).by;
-const press = (s, id) => s.ct.confirm(id, { ack: true }, owner(s, id));
-const RG_STOP = (symbol, qty, trigger) => ({ exchange: "NSE", tradingsymbol: symbol, transaction_type: "SELL", order_type: "SL-M", product: "MIS", quantity: String(qty), trigger_price: String(trigger), validity: "DAY", tag: "RGABC1234" });
+const chatOf = (/** @type {{ ct: { _chats: { get: (arg0: any) => any; }; }; chatId: any; }} */ s) => s.ct._chats.get(s.chatId);
+const serverLines = (/** @type {{ ct: { _chats: { get: (arg0: any) => any; }; }; chatId: any; }} */ s) => chatOf(s).messages.filter((/** @type {{ role: string; }} */ m) => m.role === "server").map((/** @type {{ text: any; }} */ m) => m.text);
+const owner = (/** @type {{ ct: { _cards: { get: (arg0: any) => (...args: any[]) => any; }; }; }} */ s, /** @type {any} */ id) => s.ct._cards.get(id).by;
+const press = (/** @type {any} */ s, /** @type {any} */ id) => s.ct.confirm(id, { ack: true }, owner(s, id));
+const RG_STOP = (/** @type {string} */ symbol, /** @type {number} */ qty, /** @type {number} */ trigger) => ({ exchange: "NSE", tradingsymbol: symbol, transaction_type: "SELL", order_type: "SL-M", product: "MIS", quantity: String(qty), trigger_price: String(trigger), validity: "DAY", tag: "RGABC1234" });
 const GATEWAY = { method: "POST", path: /^\/orders\//, status: 504, message: "Gateway timeout", type: "NetworkException" };
 
+/**
+ * @param {{ say: (arg0: string, arg1: { calls: { name: string; input: { symbol: string; side: string; purpose: string; quantity_mode: string; quantity_value: number; order_type: string; price: null; trigger_price: null; iceberg_legs: null; stop_loss_trigger: null; inferred_fields: never[]; }; }[]; }) => any; }} s
+ */
 async function cardFor(s, o = {}, text = "buy") {
   const r = await s.say(text, { calls: [placeCall(o)] });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -45,16 +49,16 @@ test("1. Zerodha takes the order, then answers 504 Gateway timeout: found by its
     const c = await cardFor(s, { quantity_value: 10, stop_loss_trigger: 790 }, "buy 10 sbin sl 790");
     s.sim.fail({ ...GATEWAY, after: true });
     await press(s, c.id);
-    await until(() => Boolean(s.ct._cards.get(c.id).legs[0].stop.orderId));
+    await until(() => Boolean(surely(surely(s.ct._cards.get(c.id)).legs[0].stop).orderId));
     const k = s.ct._cards.get(c.id);
-    assert.equal(k.status, "sent");
-    assert.equal(k.legs[0].ok, true);
-    assert.match(k.legs[0].note, /found in the order book by its tag/);
-    assert.equal(s.sim.orders.filter((o) => o.tag === c.tag && o.transaction_type === "BUY").length, 1);
-    assert.ok(serverLines(s).every((t) => !/Not sent/.test(t)), serverLines(s).join(" | "));
-    assert.ok(k.legs[0].stop.orderId, `the stop followed the fill: ${JSON.stringify(k.legs[0].stop)}`);
-    assert.equal(s.sim.order(k.legs[0].stop.orderId).order_type, "SL-M");
-    assert.equal(s.sim.order(k.legs[0].stop.orderId).quantity, 10);
+    assert.equal(surely(k).status, "sent");
+    assert.equal(surely(k).legs[0].ok, true);
+    assert.match(surely(surely(k).legs[0].note), /found in the order book by its tag/);
+    assert.equal(s.sim.orders.filter((/** @type {{ tag: any; transaction_type: string; }} */ o) => o.tag === c.tag && o.transaction_type === "BUY").length, 1);
+    assert.ok(serverLines(s).every((/** @type {string} */ t) => !/Not sent/.test(t)), serverLines(s).join(" | "));
+    assert.ok(surely(surely(k).legs[0].stop).orderId, `the stop followed the fill: ${JSON.stringify(surely(k).legs[0].stop)}`);
+    assert.equal(s.sim.order(surely(surely(k).legs[0].stop).orderId).order_type, "SL-M");
+    assert.equal(s.sim.order(surely(surely(k).legs[0].stop).orderId).quantity, 10);
   } finally {
     await s.close();
   }
@@ -68,25 +72,25 @@ test("1. no answer and nothing in the book: the leg is UNCERTAIN (never 'Not sen
     s.sim.fail(GATEWAY);
     await press(s, c.id);
     const k = s.ct._cards.get(c.id);
-    assert.equal(k.status, "failed");
-    assert.equal(k.legs[0].uncertain, true);
-    assert.equal(k.legs[0].status, "UNCERTAIN");
-    assert.match(k.legs[0].error, /not certain/);
-    assert.match(k.legs[0].error, /Do NOT send it again/);
+    assert.equal(surely(k).status, "failed");
+    assert.equal(surely(k).legs[0].uncertain, true);
+    assert.equal(surely(k).legs[0].status, "UNCERTAIN");
+    assert.match(surely(surely(k).legs[0].error), /not certain/);
+    assert.match(surely(surely(k).legs[0].error), /Do NOT send it again/);
     const said = serverLines(s).pop();
     assert.match(said, /NOT CONFIRMED/);
     assert.doesNotMatch(said, /^Not sent/);
     // the owner asks again: the card names the order that may be at Zerodha and needs the full confirmation
     const again = await cardFor(s, { symbol: "INFY", quantity_value: 10 }, "buy 10 infy");
     assert.equal(again.confirm, "full");
-    assert.ok(again.flags.some((f) => f.level === "danger" && /got no answer from Zerodha/.test(f.text)), JSON.stringify(again.flags));
+    assert.ok(again.flags.some((/** @type {{ level: string; text: string; }} */ f) => f.level === "danger" && /got no answer from Zerodha/.test(f.text)), JSON.stringify(again.flags));
     // two minutes on, still not in the book: most likely not sent, and the chat says so
     s.later(2 * 60000 + 1000);
     await s.ct.recover({ force: true });
     const k2 = s.ct._cards.get(c.id);
-    assert.equal(k2.legs[0].uncertain, false);
-    assert.equal(k2.legs[0].status, "NOT FOUND");
-    assert.ok(serverLines(s).some((t) => /not found at Zerodha/.test(t)), serverLines(s).join(" | "));
+    assert.equal(surely(k2).legs[0].uncertain, false);
+    assert.equal(surely(k2).legs[0].status, "NOT FOUND");
+    assert.ok(serverLines(s).some((/** @type {string} */ t) => /not found at Zerodha/.test(t)), serverLines(s).join(" | "));
     assert.equal(s.placed().length, 1, "only the one attempt reached Zerodha");
   } finally {
     await s.close();
@@ -101,22 +105,22 @@ test("1. the book lags behind the write: the exit waits as UNCERTAIN, a second e
     const c = await cardFor(s, { side: "SELL", purpose: "close_or_reduce", quantity_value: 100, order_type: "LIMIT", price: 820 }, "sell my sbin at 820");
     let hide = true;
     const real = s.made.trading.orders.bind(s.made.trading);
-    s.made.trading.orders = async (...a) => {
+    s.made.trading.orders = async (/** @type {any} */ ...a) => {
       const list = await real(...a);
-      return hide ? list.filter((o) => o.tag !== c.tag) : list;
+      return hide ? list.filter((/** @type {{ tag: any; }} */ o) => o.tag !== c.tag) : list;
     };
     s.sim.fail({ ...GATEWAY, after: true });
     await press(s, c.id);
-    assert.equal(s.ct._cards.get(c.id).legs[0].uncertain, true);
+    assert.equal(surely(s.ct._cards.get(c.id)).legs[0].uncertain, true);
     const r = await s.say("sell 100 sbin", { calls: [placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 100 })] }, { text: "One is already waiting." });
     assert.equal(r.json.reply.cards.length, 0, "no second exit while the first may be at Zerodha");
     hide = false;
     await s.ct.recover({ force: true });
     const k = s.ct._cards.get(c.id);
-    assert.equal(k.legs[0].ok, true);
-    assert.equal(k.status, "sent");
-    assert.equal(k.legs[0].orderId, s.sim.orders.find((o) => o.tag === c.tag).order_id);
-    assert.ok(serverLines(s).some((t) => /WAS sent/.test(t)), serverLines(s).join(" | "));
+    assert.equal(surely(k).legs[0].ok, true);
+    assert.equal(surely(k).status, "sent");
+    assert.equal(surely(k).legs[0].orderId, s.sim.orders.find((/** @type {{ tag: any; }} */ o) => o.tag === c.tag).order_id);
+    assert.ok(serverLines(s).some((/** @type {string} */ t) => /WAS sent/.test(t)), serverLines(s).join(" | "));
     s.sim.price("NSE", "SBIN", 821);
     assert.equal(s.sim.position("SBIN").quantity, 0, "flat, not short");
   } finally {
@@ -135,15 +139,15 @@ for (const how of ["kill", "eod"]) {
       const c = await cardFor(s, { quantity_value: 100, stop_loss_trigger: 790 }, "buy 100 sbin sl 790");
       await press(s, c.id);
       await settle();
-      assert.equal(s.ct._cards.get(c.id).legs[0].filled, 30);
+      assert.equal(surely(s.ct._cards.get(c.id)).legs[0].filled, 30);
       if (how === "kill") await s.ct.kill(owner(s, c.id), { confirm: "KILL" });
       else {
         s.clock.t = at("15:20");
         assert.equal(await s.ct.eodTick(), "squared");
       }
-      const leg = s.ct._cards.get(c.id).legs[0];
+      const leg = surely(s.ct._cards.get(c.id)).legs[0];
       // 1 Jan 2027: the 30 that filled have their stop at once; it goes with the position, and none is placed after
-      await until(() => Boolean(leg.stop.skipped) || leg.stop.status === "CANCELLED");
+      await until(() => Boolean(surely(leg.stop).skipped) || surely(leg.stop).status === "CANCELLED");
       assert.equal(s.sim.position("SBIN").quantity, 0);
       assert.equal(s.sim.live("SBIN").length, 0, "no stop waits at Zerodha");
       await s.ct.recover({ force: true });
@@ -165,11 +169,11 @@ test("2. a chat stop that reaches the book while the kill switch runs is cancell
     s.sim._place("regular", { exchange: "NSE", tradingsymbol: "SBIN", transaction_type: "SELL", order_type: "SL-M", product: "MIS", quantity: "10", trigger_price: "790", validity: "DAY", tag: "CT0A1B2C3D" });
     const real = s.made.trading.orders.bind(s.made.trading);
     let first = true;
-    s.made.trading.orders = async (...a) => {
+    s.made.trading.orders = async (/** @type {any} */ ...a) => {
       const list = await real(...a);
       if (!first) return list;
       first = false;
-      return list.filter((o) => o.tag !== "CT0A1B2C3D"); // the flatten's first read does not see it yet
+      return list.filter((/** @type {{ tag: string; }} */ o) => o.tag !== "CT0A1B2C3D"); // the flatten's first read does not see it yet
     };
     await cardFor(s, { symbol: "INFY", quantity_value: 1 }); // a chat to write in
     await s.ct.kill(s.ct._latestChat("").by, { confirm: "KILL" });
@@ -180,10 +184,10 @@ test("2. a chat stop that reaches the book while the kill switch runs is cancell
     await s.close();
   }
   let t = Date.parse("2026-12-07T05:00:00Z");
-  const p = new PaperBook({ docs: null, now: () => t, quotes: async () => ({ SBIN: { last: 800 } }) });
-  await assert.rejects(() => p.place({ symbol: "SBIN", side: "SELL", type: "SL-M", quantity: 10, trigger: 790, reduceOnly: true }), (e) => e.code === "would_open");
+  const p = new PaperBook({ docs: /** @type {any} */ (null), now: () => t, quotes: async () => (/** @type {any} */ ({ SBIN: { last: 800 } })) });
+  await assert.rejects(() => p.place({ symbol: "SBIN", side: "SELL", type: "SL-M", quantity: 10, trigger: 790, reduceOnly: true }), (/** @type {Error & { code?: string }} */ e) => e.code === "would_open");
   await p.place({ symbol: "SBIN", side: "BUY", type: "MARKET", quantity: 5, opening: true });
-  await assert.rejects(() => p.place({ symbol: "SBIN", side: "SELL", type: "SL-M", quantity: 10, trigger: 790, reduceOnly: true }), (e) => e.code === "would_open", "never larger than what is held");
+  await assert.rejects(() => p.place({ symbol: "SBIN", side: "SELL", type: "SL-M", quantity: 10, trigger: 790, reduceOnly: true }), (/** @type {Error & { code?: string }} */ e) => e.code === "would_open", "never larger than what is held");
   const ok = await p.place({ symbol: "SBIN", side: "SELL", type: "SL-M", quantity: 5, trigger: 790, reduceOnly: true });
   assert.ok(ok.orderId);
   t += 1;
@@ -221,8 +225,11 @@ test("3. the kill switch pressed while a press is between its re-check and its s
     await s.switchOn();
     const c = await cardFor(s, { symbol: "INFY", quantity_value: 10 });
     const real = s.made.trading.preview.bind(s.made.trading);
+    /**
+     * @type {Promise<{ text: string; locked: any; live: import("../chattrade/engine").Result[]; paper: import("../chattrade/engine").Result[]; }> | null}
+     */
     let killed = null;
-    s.made.trading.preview = async (input) => {
+    s.made.trading.preview = async (/** @type {any} */ input) => {
       const out = await real(input);
       if (!killed) killed = s.ct.kill(owner(s, c.id), { confirm: "KILL" }); // pressed while Zerodha's margin calculator answers
       return out;
@@ -242,35 +249,38 @@ test("3. the kill switch pressed while a press is between its re-check and its s
 
 test("4. a restart while a card is being sent: the fresh server finds the order by its tag, places the stop owed, and never sends it again", async () => {
   const s1 = await boot();
+  /**
+   * @type {{ ct: { _recovering: any; recover: (arg0: { force: boolean; }) => any; _cards: { get: (arg0: any) => (...args: any[]) => any; }; confirm: (arg0: any, arg1: { ack: boolean; }, arg2: any) => any; }; close: () => any; } | null}
+   */
   let s2 = null;
   try {
     await s1.switchOn();
     const c = await cardFor(s1, { quantity_value: 10, stop_loss_trigger: 790 }, "buy 10 sbin sl 790");
     const realPlace = s1.made.trading.place.bind(s1.made.trading);
-    s1.made.trading.place = async (input, who) => {
+    s1.made.trading.place = async (/** @type {any} */ input, /** @type {any} */ who) => {
       await realPlace(input, who); // Zerodha takes and fills it…
       return new Promise(() => {}); // …and the process dies before the answer comes back
     };
     s1.ct.confirm(c.id, { ack: true }, owner(s1, c.id)).catch(() => {});
-    await until(() => s1.sim.orders.some((o) => o.tag === c.tag));
+    await until(() => s1.sim.orders.some((/** @type {{ tag: any; }} */ o) => o.tag === c.tag));
     await settle();
-    const kept = s1.made.store.docs.items("ct_cards").find((x) => x.id === c.id);
+    const kept = s1.made.store.docs.items("ct_cards").find((/** @type {{ id: any; }} */ x) => x.id === c.id);
     assert.equal(kept.status, "sending");
     assert.equal(kept.legs[0].trying, true, "the leg was marked as on its way before the request");
     await s1.close();
 
-    s2 = await boot({ again: { dir: s1.dir, sim: s1.sim, clock: s1.clock } });
-    await until(() => !s2.ct._recovering);
-    await s2.ct.recover({ force: true });
-    await until(() => Boolean(s2.ct._cards.get(c.id).legs[0].stop.orderId));
-    const k = s2.ct._cards.get(c.id);
-    assert.equal(k.status, "sent");
-    assert.equal(k.legs[0].orderId, s1.sim.orders.find((o) => o.tag === c.tag && o.transaction_type === "BUY").order_id);
-    assert.match(k.legs[0].note, /restarted/);
-    assert.ok(k.legs[0].stop.orderId, `the stop owed after the fill: ${JSON.stringify(k.legs[0].stop)}`);
-    const again = await s2.ct.confirm(c.id, { ack: true }, k.by);
+    s2 = await boot(/** @type {any} */ ({ again: { dir: s1.dir, sim: s1.sim, clock: s1.clock } }));
+    await until(() => !surely(s2).ct._recovering);
+    await surely(s2).ct.recover({ force: true });
+    await until(() => Boolean(surely(s2).ct._cards.get(c.id).legs[0].stop.orderId));
+    const k = surely(s2).ct._cards.get(c.id);
+    assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof k>, "status">} */ (surely(k)).status, "sent");
+    assert.equal(surely(k).legs[0].orderId, s1.sim.orders.find((/** @type {{ tag: any; transaction_type: string; }} */ o) => o.tag === c.tag && o.transaction_type === "BUY").order_id);
+    assert.match(surely(surely(k).legs[0].note), /restarted/);
+    assert.ok(surely(surely(k).legs[0].stop).orderId, `the stop owed after the fill: ${JSON.stringify(surely(k).legs[0].stop)}`);
+    const again = await surely(s2).ct.confirm(c.id, { ack: true }, /** @type {import("./helpers/surely").With<NonNullable<typeof k>, "by">} */ (surely(k)).by);
     assert.equal(again.repeated, true);
-    assert.equal(s1.sim.sent("place").filter((p) => p.form.transaction_type === "BUY").length, 1, "the entry went once");
+    assert.equal(s1.sim.sent("place").filter((/** @type {{ form: { transaction_type: string; }; }} */ p) => p.form.transaction_type === "BUY").length, 1, "the entry went once");
     assert.equal(s1.sim.live("SBIN").length, 1, "one stop waits");
   } finally {
     if (s2) await s2.close();
@@ -279,25 +289,28 @@ test("4. a restart while a card is being sent: the fresh server finds the order 
 
 test("4. a restart while the entry waits; it fills while the server is down: the fresh server sees the fill and places the stop", async () => {
   const s1 = await boot();
+  /**
+   * @type {{ ct: { _recovering: any; recover: (arg0: { force: boolean; }) => any; _cards: { get: (arg0: any) => (...args: any[]) => any; }; }; close: () => any; } | null}
+   */
   let s2 = null;
   try {
     await s1.switchOn();
     const c = await cardFor(s1, { quantity_value: 10, order_type: "LIMIT", price: 795, stop_loss_trigger: 785 }, "buy 10 sbin at 795 sl 785");
     await press(s1, c.id);
     await settle();
-    const id = s1.ct._cards.get(c.id).legs[0].orderId;
+    const id = surely(s1.ct._cards.get(c.id)).legs[0].orderId;
     assert.equal(s1.sim.order(id).status, "OPEN");
     await s1.close();
     s1.sim.price("NSE", "SBIN", 794); // fills while nobody listens
     assert.equal(s1.sim.order(id).status, "COMPLETE");
-    s2 = await boot({ again: { dir: s1.dir, sim: s1.sim, clock: s1.clock } });
-    await until(() => !s2.ct._recovering);
-    await s2.ct.recover({ force: true });
-    await until(() => Boolean(s2.ct._cards.get(c.id).legs[0].stop.orderId));
-    const leg = s2.ct._cards.get(c.id).legs[0];
+    s2 = await boot(/** @type {any} */ ({ again: { dir: s1.dir, sim: s1.sim, clock: s1.clock } }));
+    await until(() => !surely(s2).ct._recovering);
+    await surely(s2).ct.recover({ force: true });
+    await until(() => Boolean(surely(s2).ct._cards.get(c.id).legs[0].stop.orderId));
+    const leg = surely(surely(s2).ct._cards.get(c.id)).legs[0];
     assert.equal(leg.status, "COMPLETE");
-    assert.ok(leg.stop.orderId, JSON.stringify(leg.stop));
-    const st = s1.sim.order(leg.stop.orderId);
+    assert.ok(surely(leg.stop).orderId, JSON.stringify(leg.stop));
+    const st = s1.sim.order(surely(leg.stop).orderId);
     assert.equal(st.order_type, "SL-M");
     assert.equal(st.transaction_type, "SELL");
     assert.equal(st.trigger_price, 785);
@@ -313,14 +326,14 @@ test("4. a card left 'sending' with a part never tried: that part is 'not sent' 
     await s.switchOn();
     const c = await cardFor(s, { symbol: "INFY", quantity_value: 10 });
     const card = s.ct._cards.get(c.id);
-    card.status = "sending"; // as a restart in the middle would leave it, before this leg was tried
-    card.confirmedAt = new Date(s.clock.t).toISOString();
-    s.ct._saveCard(card);
+    surely(card).status = "sending"; // as a restart in the middle would leave it, before this leg was tried
+    surely(card).confirmedAt = new Date(s.clock.t).toISOString();
+    s.ct._saveCard(surely(card));
     await s.ct.recover({ force: true });
-    assert.equal(card.status, "failed");
-    assert.equal(card.legs[0].ok, false);
-    assert.match(card.legs[0].error, /restarted before this part was sent/);
-    assert.ok(serverLines(s).some((t) => /not sent \(the server restarted first\)/.test(t)), serverLines(s).join(" | "));
+    assert.equal(surely(card).status, "failed");
+    assert.equal(surely(card).legs[0].ok, false);
+    assert.match(surely(surely(card).legs[0].error), /restarted before this part was sent/);
+    assert.ok(serverLines(s).some((/** @type {string} */ t) => /not sent \(the server restarted first\)/.test(t)), serverLines(s).join(" | "));
     assert.equal(s.placed().length, 0);
   } finally {
     await s.close();
@@ -338,12 +351,12 @@ test("5. a square-off card with a stop the Guardian left behind (not Live): canc
     const close = { name: "square_off", input: { scope: "symbol", symbol: "SBIN", percent: null, order_type: null, price: null } };
     s.ct._rgMode = () => "live";
     const live = (await s.say("close my sbin", { calls: [close] })).json.reply.cards[0];
-    assert.deepEqual(live.legs.map((l) => l.action), ["exit"], "the Guardian (Live) withdraws its own stop");
+    assert.deepEqual(live.legs.map((/** @type {{ action: any; }} */ l) => l.action), ["exit"], "the Guardian (Live) withdraws its own stop");
     s.ct._rgMode = () => "paper";
     const c = (await s.say("close my sbin", { calls: [close] })).json.reply.cards[0];
-    assert.deepEqual(c.legs.map((l) => l.action), ["cancel", "exit"]);
+    assert.deepEqual(c.legs.map((/** @type {{ action: any; }} */ l) => l.action), ["cancel", "exit"]);
     assert.match(c.legs[0].roleText, /left-over/);
-    assert.ok(c.flags.some((f) => f.level === "danger" && /managed by nobody/.test(f.text)));
+    assert.ok(c.flags.some((/** @type {{ level: string; text: string; }} */ f) => f.level === "danger" && /managed by nobody/.test(f.text)));
     assert.equal(c.confirm, "full");
     await press(s, c.id);
     assert.equal(s.sim.position("SBIN").quantity, 0);
@@ -397,10 +410,10 @@ test("5. one left-over Guardian stop may be cancelled by its id when the Guardia
     assert.equal(now.json.reply.cards.length, 1);
     const exit = await s.say("sell 20 sbin at 830", { calls: [placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 20, order_type: "LIMIT", price: 830 })] }, { text: "A stop waits." });
     assert.equal(exit.json.reply.cards.length, 0);
-    const why = s.script.seen.flatMap((x) => x.transcript.filter((e) => e.role === "tool").flatMap((e) => e.results)).filter((x) => x.isError).pop();
+    const why = s.script.seen.flatMap((/** @type {{ transcript: any[]; }} */ x) => x.transcript.filter((/** @type {{ role: string; }} */ e) => e.role === "tool").flatMap((/** @type {{ results: any; }} */ e) => e.results)).filter((/** @type {{ isError: any; }} */ x) => x.isError).pop();
     assert.match(why.content, /Risk Guardian left at Zerodha/);
     const c = (await s.say("cancel it", { calls: [one] })).json.reply.cards[0];
-    assert.ok(c.flags.some((f) => f.level === "danger" && /left at Zerodha/.test(f.text)));
+    assert.ok(c.flags.some((/** @type {{ level: string; text: string; }} */ f) => f.level === "danger" && /left at Zerodha/.test(f.text)));
     assert.equal(c.confirm, "full");
     await press(s, c.id);
     assert.equal(s.sim.live("SBIN").length, 0);
@@ -415,16 +428,16 @@ test("the square-off is an automatic order: it waits while another server holds 
     await s.switchOn();
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 20 });
     const real = s.ct.lease;
-    s.ct.lease = { held: () => false, why: () => "Another DrishtiAI server is running on this account (host-b)." };
+    s.ct.lease = /** @type {any} */ ({ held: () => false, why: () => "Another DrishtiAI server is running on this account (host-b)." });
     // a press goes without the lease
     const c = await cardFor(s, { symbol: "INFY", quantity_value: 10 });
     assert.equal((await press(s, c.id)).card.status, "sent");
     s.clock.t = at("15:20");
     assert.equal(await s.ct.eodTick(), "standby");
     assert.equal(s.sim.position("SBIN").quantity, 20, "not closed here: the other server squares off");
-    assert.ok(serverLines(s).some((t) => /another DrishtiAI server/i.test(t)));
+    assert.ok(serverLines(s).some((/** @type {string} */ t) => /another DrishtiAI server/i.test(t)));
     assert.equal(await s.ct.eodTick(), null, "said once");
-    s.ct.lease = { held: () => true };
+    s.ct.lease = /** @type {any} */ ({ held: () => true });
     s.clock.t = at("15:21");
     assert.equal(await s.ct.eodTick(), "squared", "the other server has gone: this one squares off");
     assert.equal(s.sim.position("SBIN").quantity, 0);
@@ -500,10 +513,10 @@ test("7. the Guardian turned Live between the card and the press: a new card (th
     await press(s, w.id);
     s.ct._rgMode = () => "live";
     s.sim.price("NSE", "SBIN", 794);
-    await until(() => Boolean(s.ct._cards.get(w.id).legs[0].stop.skipped));
-    const leg = s.ct._cards.get(w.id).legs[0];
-    assert.equal(leg.stop.skipped, "guardian");
-    assert.equal(s.sim.orders.filter((o) => o.tag === w.tag && o.order_type === "SL-M").length, 0, "chat placed no second stop");
+    await until(() => Boolean(surely(surely(s.ct._cards.get(w.id)).legs[0].stop).skipped));
+    const leg = surely(s.ct._cards.get(w.id)).legs[0];
+    assert.equal(surely(leg.stop).skipped, "guardian");
+    assert.equal(s.sim.orders.filter((/** @type {{ tag: any; order_type: string; }} */ o) => o.tag === w.tag && o.order_type === "SL-M").length, 0, "chat placed no second stop");
   } finally {
     await s.close();
   }
@@ -522,7 +535,7 @@ test("8. Edit and Confirm pressed together: exactly one of them goes through, wh
       let release;
       const gate = new Promise((r) => (release = r));
       let slow = true;
-      s.ct._prepare = async (...a) => {
+      s.ct._prepare = async (/** @type {any} */ ...a) => {
         if (slow) {
           slow = false;
           await gate; // the first press's re-check is slow (a slow quote, say)
@@ -532,7 +545,7 @@ test("8. Edit and Confirm pressed together: exactly one of them goes through, wh
       const one = first === "edit" ? s.ct.edit(c.id, { quantity: 12 }, by) : s.ct.confirm(c.id, { ack: true }, by);
       await settle(4);
       const two = first === "edit" ? s.ct.confirm(c.id, { ack: true }, by) : s.ct.edit(c.id, { quantity: 12 }, by);
-      await assert.rejects(two, (e) => e.code === "not_waiting", `${first}: the second press finds the card busy`);
+      await assert.rejects(two, (/** @type {Error & { code?: string }} */ e) => e.code === "not_waiting", `${first}: the second press finds the card busy`);
       release();
       const out = await one;
       if (first === "edit") {
@@ -542,10 +555,10 @@ test("8. Edit and Confirm pressed together: exactly one of them goes through, wh
         assert.equal(s.placed().length, 1);
         assert.equal(s.placed()[0].form.quantity, "12");
       } else {
-        assert.equal(out.card.status, "sent");
+        assert.equal(surely(out.card).status, "sent");
         assert.equal(s.placed().length, 1);
         assert.equal(s.placed()[0].form.quantity, "10");
-        assert.equal(s.ct._cards.get(c.id).replacedBy, undefined, "no edited card came out of a sent one");
+        assert.equal(surely(s.ct._cards.get(c.id)).replacedBy, undefined, "no edited card came out of a sent one");
       }
     } finally {
       await s.close();
@@ -558,7 +571,7 @@ test("8. Edit and Confirm pressed together: exactly one of them goes through, wh
 test("9. prices below one tick, sizes that are not whole numbers, and a far limit with no live price never become a one-press card", () => {
   const clock = clockFor(T0);
   const resolved = { ok: true, entry: { s: "SBIN", n: "STATE BANK", z: 0.05, lev: 5 }, mis: { day: "2026-12-07", stale: false } };
-  const call = (o) => ({ symbol: "SBIN", side: "BUY", purpose: "open_or_add", quantity_mode: "shares", quantity_value: 10, order_type: "MARKET", price: null, trigger_price: null, iceberg_legs: null, stop_loss_trigger: null, inferred_fields: [], ...o });
+  const call = (/** @type {{ order_type?: string; price?: number; quantity_mode?: string; quantity_value?: number; trigger_price?: number; }} */ o) => ({ symbol: "SBIN", side: "BUY", purpose: "open_or_add", quantity_mode: "shares", quantity_value: 10, order_type: "MARKET", price: null, trigger_price: null, iceberg_legs: null, stop_loss_trigger: null, inferred_fields: [], ...o });
   const base = { positions: [], orders: [], clock, settings: {}, mode: "live", rgLive: false, usualValue: 0, now: T0, resolved };
   const a1 = V.preparePlace(call({ order_type: "LIMIT", price: 0.04 }), { ...base, quote: null });
   assert.equal(a1.type, "refusal");
@@ -586,7 +599,7 @@ test("9. prices below one tick, sizes that are not whole numbers, and a far limi
 /* ------------------------------------------------------------------ 10. the frame and the saved names */
 
 test("10. the owner's message cannot open or close the frame however the tag is written; saved names are one plain line inside the server's block", async () => {
-  const facts = (aliases = []) => ({ clock: { nowClock: "10:30 AM", date: "2026-12-07", message: "open" }, mode: "live", defaults: { entryType: "MARKET", exitType: "MARKET" }, aliases, sizes: [] });
+  const facts = (aliases = []) => (/** @type {any} */ ({ clock: { nowClock: "10:30 AM", date: "2026-12-07", message: "open" }, mode: "live", defaults: { entryType: "MARKET", exitType: "MARKET" }, aliases, sizes: [] }));
   const zw = String.fromCharCode(0x200b);
   const slash = String.fromCharCode(0x2215);
   const wideL = String.fromCharCode(0xff1c);
@@ -650,7 +663,7 @@ test("11. the record store stays bounded: old cards and chats leave it, old thin
   const s = await boot();
   try {
     const docs = s.made.store.docs;
-    const ago = (days) => new Date(s.clock.t - days * 86400000).toISOString();
+    const ago = (/** @type {number} */ days) => new Date(s.clock.t - days * 86400000).toISOString();
     docs.putItems("ct_cards", [
       { id: "cold", createdAt: ago(40), status: "sent", legs: [] },
       { id: "warm", createdAt: ago(10), status: "sent", legs: [] },
@@ -659,14 +672,14 @@ test("11. the record store stays bounded: old cards and chats leave it, old thin
       { id: "tcold", by: "x", startedAt: ago(120), updatedAt: ago(100), transcript: [], messages: [] },
       { id: "twarm", by: "x", startedAt: ago(3), updatedAt: ago(2), transcript: [{ role: "assistant", text: "hi", calls: [], raw: [{ type: "thinking", thinking: "…" }] }], messages: [] },
     ]);
-    const ct2 = new ChatTrade({ docs, market: s.made.market, trading: s.made.trading, ai: null, toolClient: () => s.script.client, now: () => s.clock.t, log: quiet });
+    const ct2 = new ChatTrade({ docs, market: s.made.market, trading: s.made.trading, ai: /** @type {any} */ (null), toolClient: () => s.script.client, now: () => s.clock.t, log: quiet });
     try {
-      const cards = docs.items("ct_cards").map((c) => c.id);
+      const cards = docs.items("ct_cards").map((/** @type {{ id: any; }} */ c) => c.id);
       assert.ok(!cards.includes("cold"), "a card past 30 days left the store");
       assert.ok(cards.includes("warm"));
       const chats = docs.items("ct_chats");
-      assert.ok(!chats.some((c) => c.id === "tcold"), "a chat untouched for 90 days left the store");
-      assert.equal(chats.find((c) => c.id === "twarm").transcript[0].raw, null, "the provider's own copy of an old answer is dropped");
+      assert.ok(!chats.some((/** @type {{ id: string; }} */ c) => c.id === "tcold"), "a chat untouched for 90 days left the store");
+      assert.equal(chats.find((/** @type {{ id: string; }} */ c) => c.id === "twarm").transcript[0].raw, null, "the provider's own copy of an old answer is dropped");
       assert.ok(!ct2._cards.has("warm"), "memory keeps a week of cards");
     } finally {
       ct2.stop();

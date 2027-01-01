@@ -153,4 +153,5 @@ module.exports = { dossier, ladder };
 /** @typedef {import("./types/records").Stored} View one service's view, as it comes: read field by field into the brief */
 /** @typedef {{ view: (symbol: string, o?: { full?: boolean }) => unknown }} Viewer */
 /** @typedef {{ market: MarketService, horizon?: Viewer | null, evidence?: Viewer | null, ahead?: Viewer | null, consensus?: Viewer | null, delivery?: { forSymbol: (symbol: string, o: { days: number }) => View } | null, ensemble?: { forecast?: () => unknown } | null, setup?: { forStock?: (symbol: string) => unknown } | null, now?: () => number }} Deps */
-/** @typedef {Record<string, unknown> & { symbol: string, asOf: string, missing: string[], note?: string }} Out */
+// the parts are what each service gave, copied for the model to read: their shapes are the services' own
+/** @typedef {Record<string, import("./types/records").Stored> & { symbol: string, asOf: string, missing: string[], note?: string }} Out */

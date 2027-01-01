@@ -4,8 +4,8 @@ const assert = require("node:assert/strict");
 const { istDate, istMin } = require("../market/istclock");
 
 test("the kept Indian date and minute are what Date itself says, at every edge of a day", () => {
-  const date = (ms) => new Date(ms + 19800000).toISOString().slice(0, 10);
-  const min = (ms) => {
+  const date = (/** @type {number} */ ms) => new Date(ms + 19800000).toISOString().slice(0, 10);
+  const min = (/** @type {number} */ ms) => {
     const d = new Date(ms + 19800000);
     return d.getUTCHours() * 60 + d.getUTCMinutes();
   };
@@ -16,5 +16,5 @@ test("the kept Indian date and minute are what Date itself says, at every edge o
     assert.equal(istMin(t), min(t));
   }
   assert.throws(() => istDate(NaN), RangeError);
-  assert.ok(Number.isNaN(istMin(undefined)));
+  assert.ok(Number.isNaN(istMin(/** @type {any} */ (undefined))));
 });

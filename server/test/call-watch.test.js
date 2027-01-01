@@ -11,15 +11,15 @@ const { nseOpen } = require("../alert-watch");
 const { FileDocs } = require("../docs");
 const { bootDay } = require("../perf/day");
 
-const at = (hms, day = "2026-12-30") => Date.parse(`${day}T${hms}+05:30`);
+const at = (/** @type {string} */ hms, day = "2026-12-30") => Date.parse(`${day}T${hms}+05:30`);
 const docsOf = () => new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-calls-")));
-const call = (state, more = {}) => ({ available: true, state, ...more });
+const call = (/** @type {string} */ state, more = {}) => ({ available: true, state, ...more });
 
 function desk({ docs = docsOf(), kinds = ["calls", "stops"], t = at("10:00:00"), ...rest } = {}) {
-  const x = { t, calls: {}, px: {}, pos: [], sent: [], asked: 0 };
-  x.make = () => new CallWatch({ docs, isOpen: nseOpen, now: () => x.t, wanted: (k) => kinds.includes(k), calls: async () => ((x.asked += 1), x.calls), prices: (s) => x.px[s] || null, positions: () => x.pos, send: async (m, k) => x.sent.push([k, m]), ...rest });
+  const x = /** @type {any} */ ({ t, calls: /** @type {any} */ ({}), px: {}, pos: [], sent: [], asked: 0 });
+  x.make = () => new CallWatch({ docs, isOpen: nseOpen, now: () => x.t, wanted: (k) => kinds.includes(k), calls: async () => ((x.asked += 1), x.calls), prices: (s) => x.px[s] || null, positions: () => x.pos, send: async (m, k) => x.sent.push(/** @type {any} */ ([k, m])), ...rest });
   x.w = x.make();
-  x.look = async (min = 0) => ((x.t += min * 60000), (await x.w.look()).map((m) => m.split("\n")[0]));
+  x.look = async (min = 0) => ((x.t += min * 60000), (await x.w.look()).map((/** @type {string} */ m) => m.split("\n")[0]));
   return x;
 }
 
@@ -41,7 +41,7 @@ test("a call that turns to a real side is told once, with its plan and its hones
   assert.deepEqual(await d.look(20), ["▼ SBIN: the live call turned SHORT"]);
   d.calls.SBIN = { available: false, reason: "old" };
   assert.deepEqual(await d.look(30), []);
-  const own = desk({ callWord: () => "right 6 of 10, +0.1R after costs" });
+  const own = desk(/** @type {any} */ ({ callWord: () => "right 6 of 10, +0.1R after costs" }));
   own.calls = { A: call("wait") };
   await own.look();
   own.calls = { A: call("short") };
@@ -63,17 +63,17 @@ test("a waiting call's own trigger, touched between two looks, is told once a da
 test("a position near its stop: once on coming near, again only after it had room, also for a short and past the stop", async () => {
   const d = desk();
   const p = { key: "k1", symbol: "SBIN", side: "long", last: 797, stop: 796, risk: 4 };
-  d.pos = [{ ...p, last: 797.5 }];
+  d.pos = /** @type {any} */ ([{ ...p, last: 797.5 }]);
   assert.deepEqual(await d.look(), []);
-  d.pos = [p];
+  d.pos = /** @type {any} */ ([p]);
   assert.deepEqual(await d.look(1), ["⚠️ SBIN (long) is ₹1 from its stop"]);
   assert.deepEqual(await d.look(30), [], "it stays there");
-  d.pos = [{ ...p, last: 799 }];
+  d.pos = /** @type {any} */ ([{ ...p, last: 799 }]);
   await d.look(1);
-  d.pos = [
+  d.pos = /** @type {any} */ ([
     { ...p, last: 795.5 },
     { key: "k2", symbol: "TCS", side: "short", last: 3009.5, stop: 3010, risk: 10 },
-  ];
+  ]);
   assert.deepEqual(await d.look(1), ["⚠️ SBIN (long) is at or past its stop", "⚠️ TCS (short) is ₹0.5 from its stop"]);
 });
 
@@ -84,7 +84,7 @@ test("twelve a day of each kind; calls never use up the messages about stops; no
   await d.look();
   d.calls = Object.fromEntries(all.map((s) => [s, call("long")]));
   assert.equal((await d.look(1)).length, 12);
-  d.pos = [{ key: "k", symbol: "S1", side: "long", last: 100, stop: 99.9, risk: 1 }];
+  d.pos = /** @type {any} */ ([{ key: "k", symbol: "S1", side: "long", last: 100, stop: 99.9, risk: 1 }]);
   assert.equal((await d.look(1)).length, 1);
   d.t = at("10:00:00", "2026-12-31");
   d.pos = [];
@@ -101,9 +101,12 @@ test("twelve a day of each kind; calls never use up the messages about stops; no
 });
 
 test("the switches: stops on, calls off until proven or switched on; WhatsApp follows them", async () => {
-  const n = new Notifier({ docs: docsOf(), secrets: { encrypt: (x) => x, decrypt: (x) => x }, log: { log() {} } });
-  const also = [];
-  n.also = (text, kind) => also.push(kind);
+  const n = new Notifier(/** @type {any} */ ({ docs: docsOf(), secrets: { encrypt: (/** @type {any} */ x) => x, decrypt: (/** @type {any} */ x) => x }, log: { log() {} } }));
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const also = [];
+  n.also = (/** @type {any} */ text, /** @type {any} */ kind) => also.push(kind);
   assert.deepEqual([n.on("stops"), n.on("calls")], [true, false]);
   assert.deepEqual(await n.send("x", "calls"), { sent: false, reason: "switched_off" });
   n.callsProven = () => true;
@@ -141,7 +144,7 @@ test("wired into the app: the watchlist's own calls, the stream's prices and the
 });
 
 test("a touch never keeps back the turn that follows it, a turn never the opposite one, and a trigger the price stands past is not \"touched\"", async () => {
-  const W = (state) => call(state, { triggers: { long: 805, short: 790 } });
+  const W = (/** @type {string} */ state) => call(state, { triggers: { long: 805, short: 790 } });
   const d = desk();
   d.calls = { SBIN: W("wait-long") };
   d.px = { SBIN: { last: 802, high: 802, low: 800 } };

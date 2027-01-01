@@ -3832,9 +3832,11 @@
   background: var(--surface);
   border-radius: 10px;
 }
+.db-calls :is(th, td) {
+  white-space: nowrap;
+}
 .db-calls th {
   font-weight: 600;
-  white-space: nowrap;
 }
 .db-calls th small {
   white-space: normal;
@@ -3899,10 +3901,38 @@
 @media (max-width: 560px) {
   /* a phone: stock, calls and the bar — the day's figures are in the opened row */
   .db-c-stock {
-    width: 46%;
+    width: 32%;
   }
   .db-c-calls {
-    width: 16%;
+    width: 30%;
+  }
+  /* each call is a small card, three figures to a line, so nothing waits off the side */
+  .adm .db-calls thead {
+    display: none;
+  }
+  .adm .db-calls tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .adm.adm .tm .db-detail .db-calls :is(th, td) {
+    min-width: 0;
+    padding: 0 8px;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .adm .db-calls :is(th, [data-label="How it ended"]) {
+    grid-column: 1 / -1;
+  }
+  .db-calls td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--t-small);
+    font-weight: 400;
   }
   .db-toggle {
     gap: 6px;

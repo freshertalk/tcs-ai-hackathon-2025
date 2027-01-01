@@ -13,14 +13,15 @@ const { parseNseHolidayMaster, parseNseDate, cleanName } = require("../holidays/
 const { NseHolidayService, NSE_API_URL } = require("../holidays/nse-service");
 const cal = require("../market/nse-holidays");
 const { nextSession } = require("../market/next-session");
+const { surely } = require("./helpers/surely");
 
 const BODY = fs.readFileSync(path.join(__dirname, "fixtures", "nse-holiday-master.json"), "utf8");
 const DATA = JSON.parse(BODY);
 const quiet = { log() {}, warn() {} };
 const IST = 5.5 * 3600 * 1000;
-const ist = (s) => Date.parse(`${s}:00Z`) - IST; // "2026-11-23T19:35" IST → ms
+const ist = (/** @type {string} */ s) => Date.parse(`${s}:00Z`) - IST; // "2026-11-23T19:35" IST → ms
 
-test.afterEach(() => cal.setOfficial(null));
+test.afterEach(() => cal.setOfficial(/** @type {any} */ (null)));
 
 /* --------------------------------------------------------------- parser */
 
@@ -34,9 +35,9 @@ test("reads NSE's real 2026 equity list: 20 days, in order, with NSE's names", (
   const gurpurb = list.find((e) => e.date === "2026-11-24");
   assert.deepEqual(gurpurb, { date: "2026-11-24", weekday: "Tuesday", name: "Prakash Gurpurb Sri Guru Nanak Dev", kind: "closed", note: "" });
   const diwali = list.find((e) => e.date === "2026-11-08");
-  assert.equal(diwali.kind, "muhurat", "NSE's asterisk marks the Muhurat day");
-  assert.equal(diwali.name, "Diwali Laxmi Pujan");
-  assert.match(diwali.note, /Muhurat/);
+  assert.equal(surely(diwali).kind, "muhurat", "NSE's asterisk marks the Muhurat day");
+  assert.equal(surely(diwali).name, "Diwali Laxmi Pujan");
+  assert.match(surely(diwali).note, /Muhurat/);
   assert.deepEqual(derivatives, { same: true, onlyEquity: [], onlyDerivatives: [] }, "F&O closes on the same days");
 });
 
@@ -49,8 +50,8 @@ test("refuses anything that is not NSE's list, with a reason", () => {
   assert.throws(() => parseNseHolidayMaster(""), /empty/);
   assert.throws(() => parseNseHolidayMaster("<html><body>Access Denied</body></html>"), /web page/);
   assert.throws(() => parseNseHolidayMaster("{not json"), /not valid JSON/);
-  assert.throws(() => parseNseHolidayMaster({}), /CM list is missing/);
-  assert.throws(() => parseNseHolidayMaster({ CM: DATA.CM.slice(0, 3) }), /broken list/);
+  assert.throws(() => parseNseHolidayMaster(/** @type {any} */ ({})), /CM list is missing/);
+  assert.throws(() => parseNseHolidayMaster(/** @type {any} */ ({ CM: DATA.CM.slice(0, 3) })), /broken list/);
 
   const wrongDay = JSON.parse(BODY);
   wrongDay.CM[18].weekDay = "Monday"; // 24 Nov 2026 is a Tuesday
@@ -67,10 +68,10 @@ test("refuses anything that is not NSE's list, with a reason", () => {
 
 test("a differing derivatives list is reported, never fatal", () => {
   const d = JSON.parse(BODY);
-  d.FO = d.FO.filter((e) => e.tradingDate !== "25-Dec-2026");
+  d.FO = d.FO.filter((/** @type {{ tradingDate: string; }} */ e) => e.tradingDate !== "25-Dec-2026");
   const { derivatives } = parseNseHolidayMaster(d);
-  assert.equal(derivatives.same, false);
-  assert.deepEqual(derivatives.onlyEquity, ["2026-12-25"]);
+  assert.equal(surely(derivatives).same, false);
+  assert.deepEqual(surely(derivatives).onlyEquity, ["2026-12-25"]);
 });
 
 test("dates and names", () => {
@@ -104,28 +105,37 @@ test("setOfficial: a year NSE published is read from NSE's list; the table stays
   assert.equal(cal.sourceOf(2027), "table");
   assert.equal(cal.sourceOf(2028), "none");
 
-  cal.setOfficial(null);
+  cal.setOfficial(/** @type {any} */ (null));
   assert.equal(cal.sourceOf(2026), "table");
   assert.equal(cal.isTradingDay("2026-12-31"), true);
 });
 
 /* -------------------------------------------------------------- service */
 
+/**
+ * @param {string | any[]} answers
+ */
 function rig(answers, opts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-nse-"));
   let clock = Date.parse("2026-11-23T10:00:00Z");
   let calls = 0;
+  /**
+   * @type {{ url: any; init: any; }[]}
+   */
   const seen = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {any} */ init) => {
     seen.push({ url, init });
     const next = answers[Math.min(calls, answers.length - 1)];
     calls += 1;
     if (next instanceof Error) throw next;
     return { ok: next.ok !== false, status: next.status || 200, text: async () => next.body };
   };
+  /**
+   * @type {{ sourceName: string; sourceUrl: string; apiUrl: string; segment: string; years: Record<string, import("../holidays/nse-service").Year>; derivatives: { same: boolean; onlyEquity: unknown[]; onlyDerivatives: unknown[]; } | null; lastAttemptAt: string | null; lastSuccessAt: string | null; lastError: string; changes: { at: string; year: number; text: string; }[]; schedule: string; daily: import("../holidays/nse-service").Daily | null; verify: import("../holidays/nse-service").OutRow[]; }[]}
+   */
   const changes = [];
-  const make = () => new NseHolidayService({ dir, fetchImpl, now: () => clock, log: quiet, onChange: (s) => changes.push(s), ...opts });
-  return { dir, make, svc: make(), calls: () => calls, seen, changes, advance: (ms) => (clock += ms) };
+  const make = () => new NseHolidayService(/** @type {any} */ ({ dir, fetchImpl, now: () => clock, log: quiet, onChange: (/** @type {{ sourceName: string; sourceUrl: string; apiUrl: string; segment: string; years: Record<string, import("../holidays/nse-service").Year>; derivatives: { same: boolean; onlyEquity: unknown[]; onlyDerivatives: unknown[]; } | null; lastAttemptAt: string | null; lastSuccessAt: string | null; lastError: string; changes: { at: string; year: number; text: string; }[]; schedule: string; daily: import("../holidays/nse-service").Daily | null; verify: import("../holidays/nse-service").OutRow[]; }} */ s) => changes.push(s), ...opts }));
+  return { dir, make, svc: make(), calls: () => calls, seen, changes, advance: (/** @type {number} */ ms) => (clock += ms) };
 }
 
 test("first check stores NSE's list, hands it to the rules, and survives a restart", async () => {
@@ -138,7 +148,7 @@ test("first check stores NSE's list, hands it to the rules, and survives a resta
   assert.deepEqual(snap.verify, [{ year: 2026, holidays: 20, status: "match", onlyNse: [], onlyTable: [] }]);
   assert.equal(r.changes.length, 1, "the first copy is a change (the live channel is told)");
 
-  cal.setOfficial(null);
+  cal.setOfficial(/** @type {any} */ (null));
   const again = r.make(); // a restart: the copy on disk is applied before any network
   assert.equal(again.snapshot().years["2026"].entries.length, 20);
   assert.equal(cal.sourceOf(2026), "nse");
@@ -216,7 +226,7 @@ test("Monday 23 Nov after the close: tomorrow is Guru Nanak Jayanti, so the next
   assert.equal(r.next.openClock, "9:15 AM");
   assert.equal(r.next.closeClock, "3:30 PM");
   assert.equal(r.next.opensAt, ist("2026-11-25T09:15"));
-  assert.match(r.next.closingAuction.text, /F&O stocks: continuous trading till 3:15 PM, closing auction 3:15 PM–3:35 PM/);
+  assert.match(surely(r.next.closingAuction).text, /F&O stocks: continuous trading till 3:15 PM, closing auction 3:15 PM–3:35 PM/);
   assert.deepEqual(r.skipped, [{ date: "2026-11-24", weekday: "Tuesday", short: "Tue 24 Nov", reason: "holiday", name: "Prakash Gurpurb Sri Guru Nanak Dev" }]);
   assert.equal(r.calendar.source, "nse");
   assert.equal(r.verify.status, "match");
@@ -290,7 +300,7 @@ test("2027: ten weekday closures, as in NSE's circular of 22 December 2026", () 
 
 test("NSE is read once a weekday after the 3:30 PM close — never on Saturday or Sunday, never twice a day", async () => {
   const r = rig([{ body: BODY }]);
-  const at = (s) => ist(s);
+  const at = (/** @type {string} */ s) => ist(s);
   assert.equal(r.svc.dailyDue(at("2026-11-23T15:29")), false, "before the close");
   assert.equal(r.svc.dailyDue(at("2026-11-23T15:30")), true, "Monday after the close");
   await r.svc.tickDaily(at("2026-11-23T15:30"));

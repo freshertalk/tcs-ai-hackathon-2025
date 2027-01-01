@@ -6,18 +6,22 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { assess, cleanDiscipline, baseOf, DISCIPLINE_DEFAULTS } = require("../trading/discipline");
+const { surely } = require("./helpers/surely");
 
-const at = (hhmm) => Date.parse(`2026-11-16T${hhmm}:00+05:30`);
+const at = (/** @type {string} */ hhmm) => Date.parse(`2026-11-16T${hhmm}:00+05:30`);
 const funds = (opening = 100000, collateral = 0) => ({ equity: { net: 90000, available: { opening, collateral } } });
-const pos = (symbol, quantity, average, pnl, m2m = pnl) => ({ exchange: "NSE", symbol, product: "MIS", quantity, average, pnl, m2m, multiplier: 1 });
+const pos = (/** @type {string} */ symbol, /** @type {number} */ quantity, /** @type {number} */ average, /** @type {number} */ pnl, m2m = pnl) => ({ exchange: "NSE", symbol, product: "MIS", quantity, average, pnl, m2m, multiplier: 1 });
 const cfg = cleanDiscipline({});
 
-/** Run the day through a list of (time, positions) steps; returns every standing and every reminder. */
+/**
+ * Run the day through a list of (time, positions) steps; returns every standing and every reminder.
+ * @param {(string | { equity: { net: number; available: { opening: number; collateral: number; }; }; } | { exchange: string; symbol: any; product: string; quantity: any; average: any; pnl: any; m2m: any; multiplier: number; }[])[][]} steps
+ */
 function day(steps, c = cfg) {
   let rec = null;
   const all = [];
   for (const [t, net, f] of steps) {
-    const out = assess({ cfg: c, day: rec, now: at(t), funds: f === undefined ? funds() : f, positions: { net } });
+    const out = assess(/** @type {any} */ ({ cfg: c, day: rec, now: at(/** @type {any} */ (t)), funds: f === undefined ? funds() : f, positions: { net } }));
     rec = out.day;
     all.push(out);
   }
@@ -34,7 +38,7 @@ test("the target is 3% and the stop 1.5% of the morning's available margin, and 
   assert.equal(a.standing.stop, 1800);
   assert.equal(b.standing.base, 120000, "the target is fixed for the day");
   assert.equal(b.standing.state, "ok");
-  assert.equal(baseOf({ equity: { net: 50000, available: {} } }), 50000, "without an opening balance, the live margin");
+  assert.equal(baseOf(/** @type {any} */ ({ equity: { net: 50000, available: {} } })), 50000, "without an opening balance, the live margin");
   assert.equal(DISCIPLINE_DEFAULTS.targetPct, 3);
 });
 
@@ -105,15 +109,15 @@ test("a position that gave back half its best gain: a reminder with the price th
     ["10:30", [pos("TATASTEEL", 1000, 150, 500), pos("SBIN", 100, 800, 0)]],
   ]);
   const a = steps[1].standing.positions;
-  assert.equal(a.length, 1);
-  assert.equal(a[0].symbol, "TATASTEEL");
-  assert.equal(a[0].peak, 1200);
-  assert.equal(a[0].keepPrice, 150.6, "average 150 + half of ₹1,200 over 1,000 shares");
+  assert.equal(surely(a).length, 1);
+  assert.equal(surely(a)[0].symbol, "TATASTEEL");
+  assert.equal(surely(a)[0].peak, 1200);
+  assert.equal(surely(a)[0].keepPrice, 150.6, "average 150 + half of ₹1,200 over 1,000 shares");
   assert.ok(steps[1].fresh.some((e) => e.kind === "position-giveback" && e.symbol === "TATASTEEL"));
-  const short = day([
+  const short = surely(day([
     ["10:00", [pos("RELIANCE", -100, 1300, 1000)]],
     ["10:30", [pos("RELIANCE", -100, 1300, 300)]],
-  ])[1].standing.positions[0];
+  ])[1].standing.positions)[0];
   assert.equal(short.keepPrice, 1295, "a short keeps half below its average");
 });
 
@@ -126,8 +130,8 @@ test("a new day starts fresh; switched off, nothing is raised; settings are held
   assert.equal(odd.targetPct, 20);
   assert.equal(odd.stopPct, 0.25);
   assert.equal(odd.keepPct, 95);
-  const first = assess({ cfg, day: null, now: at("10:00"), funds: funds(), positions: { net: [pos("SBIN", 100, 800, 2000)] } });
-  const next = assess({ cfg, day: first.day, now: Date.parse("2026-11-17T09:20:00+05:30"), funds: funds(200000), positions: { net: [] } });
+  const first = assess(/** @type {any} */ ({ cfg, day: null, now: at("10:00"), funds: funds(), positions: { net: [pos("SBIN", 100, 800, 2000)] } }));
+  const next = assess(/** @type {any} */ ({ cfg, day: first.day, now: Date.parse("2026-11-17T09:20:00+05:30"), funds: funds(200000), positions: { net: [] } }));
   assert.equal(next.standing.peak, 0);
   assert.equal(next.standing.base, 200000);
   const none = assess({ cfg, day: null, now: at("10:00"), funds: null, positions: { net: [] } });
@@ -143,26 +147,26 @@ test("the watcher looks only in NSE hours while Zerodha is connected, and never 
   const day = new DisciplineWatch({ trading, now: () => Date.parse("2026-11-16T11:00:00+05:30") });
   assert.deepEqual(await day.tick(), { state: "ok" });
   assert.equal(asked, 1);
-  const off = new DisciplineWatch({ trading: { ...trading, status: () => ({ connected: false }) }, now: () => Date.parse("2026-11-16T11:00:00+05:30") });
+  const off = new DisciplineWatch(/** @type {any} */ ({ trading: { ...trading, status: () => (/** @type {any} */ ({ connected: false })) }, now: () => Date.parse("2026-11-16T11:00:00+05:30") }));
   assert.equal(await off.tick(), null);
   assert.equal(Object.keys(trading).some((k) => /place|order|exit/i.test(k)), false, "it is handed no way to trade");
 });
 
 test("9 Dec 2026: before 9:00 AM Zerodha's positions are still the last session's — they are not today's best", () => {
   const D = "2026-12-09";
-  const t = (hhmm) => Date.parse(`${D}T${hhmm}:00+05:30`);
+  const t = (/** @type {string} */ hhmm) => Date.parse(`${D}T${hhmm}:00+05:30`);
   // 00:30 and 07:00: the last session's closed trades (+₹20,263) are still in Zerodha's positions
   const y = [pos("PAYTM", 0, 1700, 20263)];
-  let out = assess({ cfg, day: null, now: t("00:30"), funds: funds(), positions: { net: y } });
+  let out = assess(/** @type {any} */ ({ cfg, day: null, now: t("00:30"), funds: funds(), positions: { net: y } }));
   assert.equal(out.standing.available, false);
   assert.equal(out.standing.waiting, true);
   assert.match(out.standing.reason, /has not started.*9:00 AM/);
   assert.equal(out.fresh.length, 0);
   assert.equal(out.day.peak, 0, "nothing recorded");
-  out = assess({ cfg, day: out.day, now: t("07:00"), funds: funds(), positions: { net: y } });
+  out = assess(/** @type {any} */ ({ cfg, day: out.day, now: t("07:00"), funds: funds(), positions: { net: y } }));
   assert.equal(out.day.peak, 0);
   // 9:20: Zerodha has reset; today's own trades
-  out = assess({ cfg, day: out.day, now: t("09:20"), funds: funds(200000), positions: { net: [pos("SBIN", 0, 800, 3218)] } });
+  out = assess(/** @type {any} */ ({ cfg, day: out.day, now: t("09:20"), funds: funds(200000), positions: { net: [pos("SBIN", 0, 800, 3218)] } }));
   assert.equal(out.standing.available, true);
   assert.equal(out.standing.peak, 3218);
   assert.equal(out.standing.state, "protect");
@@ -171,42 +175,42 @@ test("9 Dec 2026: before 9:00 AM Zerodha's positions are still the last session'
 
 test("9 Dec 2026: an old record whose best was taken before 9:00 AM is cleared, with its reminders; the margin is read again", () => {
   const D = "2026-12-09";
-  const t = (hhmm) => Date.parse(`${D}T${hhmm}:00+05:30`);
+  const t = (/** @type {string} */ hhmm) => Date.parse(`${D}T${hhmm}:00+05:30`);
   const old = { day: D, base: 50000, peak: 20263, peakAt: t("00:30"), trough: 0, pos: {}, events: [{ id: "x", at: new Date(t("10:00")).toISOString(), kind: "giveback" }, { id: "y", at: new Date(t("01:00")).toISOString(), kind: "giveback" }], last: { giveback: new Date(t("10:00")).toISOString() } };
-  const out = assess({ cfg, day: old, now: t("11:00"), funds: funds(200000), positions: { net: [pos("SBIN", 0, 800, 3218)] } });
+  const out = assess(/** @type {any} */ ({ cfg, day: old, now: t("11:00"), funds: funds(200000), positions: { net: [pos("SBIN", 0, 800, 3218)] } }));
   assert.equal(out.standing.peak, 3218, "today's own best");
   assert.equal(out.standing.state, "protect", "not 'given back 84%'");
   assert.equal(out.standing.base, 200000, "the margin read in the session");
   assert.ok(!out.day.events.some((e) => e.id === "y"), "a reminder raised before 9:00 AM is dropped");
   // a later read with a failed funds call keeps the margin
-  const again = assess({ cfg, day: out.day, now: t("11:05"), funds: null, positions: { net: [pos("SBIN", 0, 800, 3300)] } });
+  const again = assess(/** @type {any} */ ({ cfg, day: out.day, now: t("11:05"), funds: null, positions: { net: [pos("SBIN", 0, 800, 3300)] } }));
   assert.equal(again.standing.base, 200000);
   assert.equal(again.standing.peak, 3300);
 });
 
 test("9 Dec 2026: a day without an NSE session (a holiday, a weekend) records nothing", () => {
   const sat = Date.parse("2026-12-12T11:00:00+05:30");
-  const a = assess({ cfg, day: null, now: sat, funds: funds(), positions: { net: [pos("SBIN", 0, 800, 20263)] } });
+  const a = assess(/** @type {any} */ ({ cfg, day: null, now: sat, funds: funds(), positions: { net: [pos("SBIN", 0, 800, 20263)] } }));
   assert.equal(a.standing.available, false);
   assert.equal(a.day.peak, 0);
   const hol = Date.parse("2026-12-25T11:00:00+05:30");
-  const b = assess({ cfg, day: null, now: hol, funds: funds(), positions: { net: [pos("SBIN", 0, 800, 20263)] }, session: false });
-  assert.match(b.standing.reason, /No NSE session today/);
+  const b = assess(/** @type {any} */ ({ cfg, day: null, now: hol, funds: funds(), positions: { net: [pos("SBIN", 0, 800, 20263)] }, session: false }));
+  assert.match(surely(b.standing.reason), /No NSE session today/);
   assert.equal(b.fresh.length, 0);
 });
 
 test("the day's path: one point every three minutes from the first trade, never rewritten, session hours only", () => {
   const cfg = cleanDiscipline({});
-  const run = (day, hhmm, net) => assess({ cfg, day, now: at(hhmm), funds: funds(), positions: { net } });
+  const run = (/** @type {{ day: string; base: number | null; peak: number; trough: number; pos: Record<string, { peak: number; at: string; }>; events: import("../trading/discipline").EventT[]; last: Record<string, string>; baseAt: number | undefined; path: number[][] | undefined; peakAt: number | null | undefined; cleared: string | undefined; } | null} */ day, /** @type {string} */ hhmm, /** @type {{ exchange: string; symbol: any; product: string; quantity: any; average: any; pnl: any; m2m: any; multiplier: number; }[]} */ net) => assess(/** @type {any} */ ({ cfg, day, now: at(hhmm), funds: funds(), positions: { net } }));
   let out = run(null, "09:20", []);
   assert.deepEqual(out.standing.path, [], "nothing traded, no path");
-  out = run(out.day, "09:30", [pos("SBIN", 100, 800, 300)]);
-  out = run(out.day, "09:31", [pos("SBIN", 100, 800, 900)]);
-  out = run(out.day, "09:33", [pos("SBIN", 100, 800, -200)]);
+  out = run(/** @type {any} */ (out.day), "09:30", [pos("SBIN", 100, 800, 300)]);
+  out = run(/** @type {any} */ (out.day), "09:31", [pos("SBIN", 100, 800, 900)]);
+  out = run(/** @type {any} */ (out.day), "09:33", [pos("SBIN", 100, 800, -200)]);
   assert.deepEqual(out.standing.path, [[570, 300], [573, -200]]);
   assert.equal(out.standing.peak, 900, "the best is still the true best, between the points too");
-  out = run(out.day, "15:45", [pos("SBIN", 0, 800, -500)]);
-  assert.equal(out.standing.path.length, 2, "nothing is added after the close");
+  out = run(/** @type {any} */ (out.day), "15:45", [pos("SBIN", 0, 800, -500)]);
+  assert.equal(surely(out.standing.path).length, 2, "nothing is added after the close");
 });
 
 test("28 Dec 2026: coming back from the target is said as that, once, not as “close to the target”", () => {
@@ -225,23 +229,29 @@ test("28 Dec 2026: coming back from the target is said as that, once, not as “
 
 test("28 Dec 2026: the price that keeps half counts what was already booked today", () => {
   // 200 bought at 100 and at 110 up ₹2,000; 100 of them booked there (₹1,000 in hand), the rest now at 99
-  const one = (q, last, pnl) => ({ ...pos("X", q, 100, pnl), last });
-  const a = day([
+  const one = (/** @type {number} */ q, /** @type {number} */ last, /** @type {number} */ pnl) => ({ ...pos("X", q, 100, pnl), last });
+  const a = surely(day([
     ["10:00", [one(200, 110, 2000)]],
     ["10:30", [one(100, 99, 900)]],
-  ])[1].standing.positions[0];
+  ])[1].standing.positions)[0];
   assert.equal(a.keepPrice, 100, "₹1,000 booked and nothing on the rest is half of ₹2,000; it said 110, far above the market");
   assert.match(a.text, /already past it: book what is left/);
 });
 
 test("a P&L that hovers at a line is told of once in ten minutes, not at every look", () => {
+  /**
+   * @type {import("../trading/discipline").Day | null}
+   */
   let rec = null;
   let t = at("10:00");
+  /**
+   * @type {never[]}
+   */
   const sent = [];
-  const look = (pnl) => {
-    const o = assess({ cfg, day: rec, now: t, funds: funds(), positions: { net: [pos("SBIN", 100, 800, pnl)] }, session: true });
+  const look = (/** @type {number} */ pnl) => {
+    const o = assess(/** @type {any} */ ({ cfg, day: rec, now: t, funds: funds(), positions: { net: [pos("SBIN", 100, 800, pnl)] }, session: true }));
     rec = o.day;
-    sent.push(...o.fresh.map((e) => e.kind));
+    sent.push(.../** @type {any} */ (o.fresh.map((e) => e.kind)));
     t += 15000;
   };
   look(0);

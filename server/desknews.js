@@ -490,7 +490,6 @@ class DeskNews {
 
   /**
    * A press on "Get AI news". A read younger than the reuse window is returned as it is: the same news is not paid for twice.
-   * @returns {Promise<Read | Promise<unknown>>}
    */
   async ask(/** @type {string} */ symbol) {
     const have = this.readOf(symbol);

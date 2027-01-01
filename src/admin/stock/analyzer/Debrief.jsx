@@ -102,21 +102,21 @@ function Calls({ row }) {
                   {t.score} · {TREND[t.withDaily] || ""}
                 </small>
               </th>
-              <td>{num(t.entry)}</td>
-              <td>
+              <td data-label="Entry">{num(t.entry)}</td>
+              <td data-label="Stop">
                 {num(t.stop)}
                 <small>{num(t.riskPct)}% away</small>
               </td>
-              <td>{isNum(t.target) ? num(t.target) : "—"}</td>
-              <td>
+              <td data-label="Target">{isNum(t.target) ? num(t.target) : "—"}</td>
+              <td data-label="How it ended">
                 {WHY[t.why].mark} {WHY[t.why].label}
                 <small>
                   {t.exitAt} at {num(t.exit)}
                 </small>
               </td>
-              <td className={`is-${rTone(t.r)}`}>{fmtR(t.r)}</td>
-              <td>{fmtR(-t.costR)}</td>
-              <td className={`is-${rTone(t.netR)}`}>
+              <td data-label="Before costs" className={`is-${rTone(t.r)}`}>{fmtR(t.r)}</td>
+              <td data-label="Cost">{fmtR(-t.costR)}</td>
+              <td data-label="After costs" className={`is-${rTone(t.netR)}`}>
                 <b>{fmtR(t.netR)}</b>
               </td>
             </tr>

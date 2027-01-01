@@ -6,7 +6,10 @@
 
 const { rng, gauss } = require("./synthbars");
 
-/** Weekday dates from `start`, oldest first. */
+/**
+ * Weekday dates from `start`, oldest first.
+ * @param {number} n
+ */
 function weekdays(n, start = "2021-01-04") {
   const out = [];
   const d = new Date(`${start}T00:00:00Z`);
@@ -18,11 +21,14 @@ function weekdays(n, start = "2021-01-04") {
 }
 
 /**
- * One stock. @param mode "none" | "vol" (volatility in bursts) | "dir" (the next open-to-close follows the close's place in
- * the range) | "shape" (it follows the last hour's move, which only the 5-minute shape knows)
- * @returns { days: [{ date, o, h, l, c, v }], shapes: Map(date → [lastHour, vwap, late, first, eff]) }
+ * One stock.
+ * @param mode "none" | "vol" (volatility in bursts) | "dir" (the next open-to-close follows the close's place in
+the range) | "shape" (it follows the last hour's move, which only the 5-minute shape knows)
+ * @returns {days} : [{ date, o, h, l, c, v }], shapes: Map(date → [lastHour, vwap, late, first, eff]) }
+ * @param {number} n
+ * @param {number} seed
  */
-function stock(n, seed, { mode = "none", base = null, price = null, volume = 2e6, shapesFor = 260, start = "2021-01-04" } = {}) {
+function stock(n, seed, { mode = "none", base = null, price = null, volume = 2e6, shapesFor = 260, start = "2021-01-04" } = /** @type {any} */ ({})) {
   const r = rng(seed);
   const b = base === null ? 0.008 + 0.012 * r() : base;
   let c = price === null ? 200 + 800 * r() : price;

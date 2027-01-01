@@ -21,25 +21,35 @@ const { AiService } = require("../ai/service");
 const { FileDocs, COLLECTIONS } = require("../docs");
 const { topicsForDoc, topicsForRoute } = require("../live");
 const { fakeCompanies, sample, spoil, NV_KEY, OA_KEY } = require("./helpers/academy-fake");
+const { surely } = require("./helpers/surely");
 
 const quiet = { log() {}, warn() {}, error() {} };
-const SECRETS = { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() };
+const SECRETS = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() };
 const me = { email: "owner@example.com", role: "superadmin" };
 
 /** An Academy on a temporary store, with the fake companies. `paid` also saves an OpenAI key. */
 function rig({ behave, paid = true, free = true, dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-academy-")), world = fakeCompanies({ behave }), start = "2026-11-29T05:00:00Z", guard = true } = {}) {
   const clock = { t: Date.parse(start) };
   const docs = new FileDocs(dir);
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const ai = new AiService({ dir, store, secrets: SECRETS, market: {}, docs, fetchImpl: world.fetch, now: () => clock.t, log: quiet });
+  const store = { data: { settings: {} }, /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ update(fn) { fn(this.data); } };
+  const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: SECRETS, market: {}, docs, fetchImpl: world.fetch, now: () => clock.t, log: quiet }));
   if (free) ai.setSettings({ provider: "nvidia", apiKey: NV_KEY });
   if (paid) ai.setSettings({ provider: "openai", apiKey: OA_KEY, use: false });
   if (guard) ai.guard.enforce = true;
+  /**
+   * @type {any[]}
+   */
   const waits = [];
-  const academy = new AcademyService({ docs, ai, now: () => clock.t, log: quiet, gapMs: 0, sleep: async (ms) => void waits.push(ms) });
+  const academy = new AcademyService(/** @type {any} */ ({ docs, ai, now: () => clock.t, log: quiet, gapMs: 0, sleep: async (/** @type {any} */ ms) => void waits.push(ms) }));
   /** Start a job as a person's click does, and wait until it stops. */
-  const write = async (opts) => {
-    ai.guard.run({ click: true }, () => academy.generator.start(opts));
+  const write = async (/** @type {{ scope?: { type: string; id?: string | number; }; mode?: string; provider?: string; rewrite?: boolean; by?: string; } | undefined} */ opts) => {
+    ai.guard.run(/** @type {any} */ ({ click: true }), () => academy.generator.start(opts));
     await academy.generator.idle();
     return academy.generator.status();
   };
@@ -96,18 +106,18 @@ test("the course is cut into writing parts in course order, and every module end
   for (const c of curriculum.CHAPTERS) {
     assert.ok(unitOf(`lesson:${c.id}`) && unitOf(`extras:${c.id}`));
     assert.deepEqual(unitsIn({ type: "chapter", id: c.id }).flatMap((u) => u.terms || []), c.terms);
-    assert.deepEqual(unitsIn({ type: "chapter", id: c.id }).flatMap((u) => (u.kind === "scen" ? u.items.map((s) => s.n) : [])), (c.scenarios || []).map((s) => s.n));
+    assert.deepEqual(unitsIn({ type: "chapter", id: c.id }).flatMap((u) => (u.kind === "scen" ? surely(u.items).map((s) => s.n) : [])), (c.scenarios || []).map((s) => s.n));
   }
 });
 
 test("official links: every card points at a listed official address with an as-of date, and changing facts are flagged", () => {
   for (const c of curriculum.CHAPTERS) for (const id of c.rules) assert.ok(official.RULES[id], `rule ${id}`);
-  for (const r of Object.values(official.RULES)) for (const id of r.links) assert.ok(official.LINKS[id], `link ${id}`);
+  for (const r of Object.values(official.RULES)) for (const id of r.links) assert.ok(official.LINKS[/** @type {keyof typeof official.LINKS} */ (id)], `link ${id}`);
   for (const l of Object.values(official.LINKS)) {
     assert.match(l.url, /^https:\/\//);
     assert.ok(["loaded", "unchecked"].includes(l.checked));
   }
-  assert.equal(official.cardsFor(curriculum.chapterOf("m7c1"))[0].asOf, official.AS_OF);
+  assert.equal(official.cardsFor(surely(curriculum.chapterOf("m7c1")))[0].asOf, official.AS_OF);
   assert.ok(official.needsCheck("The lot size of the contract is 75."));
   assert.ok(official.needsCheck("STT is 0.1% on delivery."));
   assert.ok(official.needsCheck("Weekly contracts expire every Tuesday."));
@@ -116,52 +126,52 @@ test("official links: every card points at a listed official address with an as-
 
 /* ----------------------------------------------------------------------------------------- the quality gate */
 
-const answerFor = (unit) => sample(SYSTEMS[unit.kind], userFor(unit, {}));
+const answerFor = (/** @type {import("../academy/units").Unit | null} */ unit) => sample(SYSTEMS[surely(unit).kind], userFor(surely(unit), {}));
 
 test("the quality gate passes complete work and refuses incomplete work, for every kind of part", () => {
   for (const id of ["lesson:m1c1", "extras:m1c1", "terms:m1c1:1", "mcq:m1", "cases:m1", "scen:m16c3:1", "lesson:m16c3"]) {
     const unit = unitOf(id);
-    const good = checkUnit(unit, answerFor(unit));
+    const good = checkUnit(surely(unit), answerFor(unit));
     assert.deepEqual(good.problems, [], id);
-    const bad = checkUnit(unit, spoil(unit.kind, answerFor(unit)));
+    const bad = checkUnit(surely(unit), spoil(surely(unit).kind, answerFor(unit)));
     if (id !== "lesson:m16c3" || !bad.ok) assert.equal(bad.ok, false, `${id} spoiled`);
   }
-  assert.equal(checkUnit(unitOf("mcq:m1"), null).ok, false);
+  assert.equal(checkUnit(surely(unitOf("mcq:m1")), null).ok, false);
 });
 
 test("the quality gate refuses cut-off text, placeholders, ragged tables, promises, invented history and live data; web addresses are removed", () => {
   const unit = unitOf("lesson:m1c1");
-  const tryWith = (change) => {
+  const tryWith = (/** @type {(...args: any[]) => any} */ change) => {
     const d = answerFor(unit);
     change(d);
-    return checkUnit(unit, d);
+    return checkUnit(surely(unit), d);
   };
-  const problem = (change, re) => {
+  const problem = (/** @type {(...args: any[]) => any} */ change, /** @type {RegExp} */ re) => {
     const r = tryWith(change);
     assert.equal(r.ok, false);
     assert.match(r.problems.join(" | "), re);
   };
-  problem((d) => (d.sections[0].explanation = `${d.sections[0].explanation} and then the price of the`), /cut off/);
-  problem((d) => (d.introduction += " TODO: finish this."), /placeholder/);
-  problem((d) => (d.sections[0].why += " This setup gives guaranteed profit."), /promises a certain result/);
-  problem((d) => (d.basics[0] = "On 4 June 2024 the index fell 1,379 points in one day."), /dated price move/);
-  problem((d) => (d.sections[0].why += " The share is currently trading at ₹412."), /live or current data/);
-  problem((d) => (d.examples = d.examples.slice(0, 1)), /at least 2 practical examples/);
+  problem((/** @type {{ sections: { explanation: any; }[]; }} */ d) => (d.sections[0].explanation = `${d.sections[0].explanation} and then the price of the`), /cut off/);
+  problem((/** @type {{ introduction: string; }} */ d) => (d.introduction += " TODO: finish this."), /placeholder/);
+  problem((/** @type {{ sections: { why: string; }[]; }} */ d) => (d.sections[0].why += " This setup gives guaranteed profit."), /promises a certain result/);
+  problem((/** @type {{ basics: string[]; }} */ d) => (d.basics[0] = "On 4 June 2024 the index fell 1,379 points in one day."), /dated price move/);
+  problem((/** @type {{ sections: { why: string; }[]; }} */ d) => (d.sections[0].why += " The share is currently trading at ₹412."), /live or current data/);
+  problem((/** @type {{ examples: string | any[]; }} */ d) => (d.examples = d.examples.slice(0, 1)), /at least 2 practical examples/);
   // saying that something is NOT guaranteed is exactly what the course should say
-  assert.equal(tryWith((d) => (d.sections[0].why += " No indicator is a guaranteed buy signal.")).ok, true);
-  const urls = tryWith((d) => (d.sections[0].why += " Read https://made-up.example/rules for more."));
+  assert.equal(tryWith((/** @type {{ sections: { why: string; }[]; }} */ d) => (d.sections[0].why += " No indicator is a guaranteed buy signal.")).ok, true);
+  const urls = tryWith((/** @type {{ sections: { why: string; }[]; }} */ d) => (d.sections[0].why += " Read https://made-up.example/rules for more."));
   assert.ok(!JSON.stringify(urls.data).includes("made-up.example"));
 
   const extras = unitOf("extras:m1c1");
   const x = answerFor(extras);
-  x.tables[0].rows[1] = ["only", "two"];
-  assert.match(checkUnit(extras, x).problems.join(" "), /number of cells/);
+  surely(x.tables)[0].rows[1] = ["only", "two"];
+  assert.match(checkUnit(surely(extras), x).problems.join(" "), /number of cells/);
   const mcq = unitOf("mcq:m1");
   const q = answerFor(mcq);
-  q.questions[2].options[1] = q.questions[2].options[0];
-  q.questions[3].answer = 4;
-  q.questions[4].explanation = "Option A is right because it matches the definition that was taught in the chapter earlier.";
-  const probs = checkUnit(mcq, q).problems.join(" ");
+  surely(q.questions)[2].options[1] = surely(q.questions)[2].options[0];
+  surely(q.questions)[3].answer = 4;
+  surely(q.questions)[4].explanation = "Option A is right because it matches the definition that was taught in the chapter earlier.";
+  const probs = checkUnit(surely(mcq), q).problems.join(" ");
   assert.match(probs, /repeats an option/);
   assert.match(probs, /no valid answer/);
   assert.match(probs, /by letter or number/);
@@ -169,16 +179,16 @@ test("the quality gate refuses cut-off text, placeholders, ragged tables, promis
 
 test("shuffling a test's options keeps the right answer right, and does not leave it always first", () => {
   const qs = Array.from({ length: 10 }, (_, i) => ({ question: `Question ${i}?`, options: ["right", "b", "c", "d"], answer: 0 }));
-  const out = shuffleOptions(qs);
+  const out = shuffleOptions(/** @type {any} */ (qs));
   for (const q of out) assert.equal(q.options[q.answer], "right");
   assert.ok(new Set(out.map((q) => q.answer)).size > 1);
-  assert.deepEqual(shuffleOptions(qs), out, "the same every time");
+  assert.deepEqual(shuffleOptions(/** @type {any} */ (qs)), out, "the same every time");
 });
 
 /* --------------------------------------------------------------------------------------------- writing */
 
 test("free writing uses NVIDIA only: even inside a click, with a paid key saved and every free model failing, no paid company is asked", async () => {
-  const { write, world, ai, academy, waits } = rig({ behave: () => 503 });
+  const { write, world, ai, academy, waits } = rig(/** @type {any} */ ({ behave: () => 503 }));
   assert.ok(freeModels(ai).length >= 2);
   assert.ok(freeModels(ai).every((m) => m.provider === "nvidia"));
   const job = await write({ scope: { type: "chapter", id: "m1c1" }, mode: "free" });
@@ -191,13 +201,16 @@ test("free writing uses NVIDIA only: even inside a click, with a paid key saved 
 });
 
 test("a rate limit moves to the next free model and the work carries on; a rejected key stops at once", async () => {
+  /**
+   * @type {null}
+   */
   let first = null;
-  const a = rig({ behave: (c) => { first = first || c.model; return c.model === first ? 429 : "ok"; } });
+  const a = rig(/** @type {any} */ ({ behave: (/** @type {{ model: any; }} */ c) => { first = first || c.model; return c.model === first ? 429 : "ok"; } }));
   const job = await a.write({ scope: { type: "chapter", id: "m1c1" } });
   assert.equal(job.status, "done", job.why);
   assert.equal(job.failed.length, 0);
   assert.equal(a.academy.studio().parts.ready, unitsIn({ type: "chapter", id: "m1c1" }).length);
-  const b = rig({ behave: () => 401 });
+  const b = rig(/** @type {any} */ ({ behave: () => 401 }));
   const stopped = await b.write({ scope: { type: "chapter", id: "m1c1" } });
   assert.equal(stopped.status, "paused");
   assert.match(stopped.why, /rejected the API key/);
@@ -205,8 +218,11 @@ test("a rate limit moves to the next free model and the work carries on; a rejec
 });
 
 test("an incomplete answer is asked again, told what was wrong; if it never passes the part is listed as failed and nothing is saved", async () => {
+  /**
+   * @type {never[]}
+   */
   const seen = [];
-  const a = rig({ behave: (c) => { seen.push(c); return c.kind === "lesson" && seen.filter((x) => x.kind === "lesson").length === 1 ? "bad" : "ok"; } });
+  const a = rig(/** @type {any} */ ({ behave: (/** @type {any} */ c) => { seen.push(/** @type {any} */ (c)); return c.kind === "lesson" && seen.filter((x) => x.kind === "lesson").length === 1 ? "bad" : "ok"; } }));
   const job = await a.write({ scope: { type: "unit", id: "lesson:m1c1" } });
   assert.equal(job.status, "done", job.why);
   assert.equal(a.world.calls.length, 2);
@@ -214,7 +230,7 @@ test("an incomplete answer is asked again, told what was wrong; if it never pass
   assert.match(a.world.calls[1].user, /subchapter 1\.1\.4/);
   assert.notEqual(a.world.calls[1].model, a.world.calls[0].model, "the next model takes the retry");
 
-  const b = rig({ behave: (c) => (c.kind === "terms" ? "cut" : "ok") });
+  const b = rig(/** @type {any} */ ({ behave: (/** @type {{ kind: string; }} */ c) => (c.kind === "terms" ? "cut" : "ok") }));
   const j = await b.write({ scope: { type: "chapter", id: "m1c1" } });
   assert.equal(j.status, "done");
   assert.equal(j.failed.length, unitsIn({ type: "chapter", id: "m1c1" }).filter((u) => u.kind === "terms").length);
@@ -225,8 +241,11 @@ test("an incomplete answer is asked again, told what was wrong; if it never pass
 });
 
 test("writing is resumable: a pause or a restart loses nothing, saved parts are never asked again, and a free job restarts by itself", async () => {
+  /**
+   * @type {{ academy: any; write: any; dir: any; ai?: InstanceType<typeof AiService>; world?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>; docs?: InstanceType<typeof FileDocs>; waits?: any[]; clock?: { t: number; }; } | null}
+   */
   let rigA = null;
-  rigA = rig({ behave: (c) => { if (c.n === 1) rigA.academy.generator.pause(); return "ok"; } });
+  rigA = rig(/** @type {any} */ ({ behave: (/** @type {{ n: number; }} */ c) => { if (c.n === 1) surely(rigA).academy.generator.pause(); return "ok"; } }));
   const all = unitsIn({ type: "module", id: 1 }).length;
   const paused = await rigA.write({ scope: { type: "module", id: 1 } });
   assert.equal(paused.status, "paused");
@@ -237,12 +256,12 @@ test("writing is resumable: a pause or a restart loses nothing, saved parts are 
   const rigB = rig({ dir: rigA.dir, world });
   assert.equal(rigB.academy.studio().parts.ready, saved);
   assert.equal(rigB.academy.generator.resumeIfWanted(), false);
-  rigB.ai.guard.run({ click: true }, () => rigB.academy.generator.resume());
+  rigB.ai.guard.run(/** @type {any} */ ({ click: true }), () => rigB.academy.generator.resume());
   await rigB.academy.generator.idle();
   assert.equal(rigB.academy.generator.status().status, "done", rigB.academy.generator.status().why);
   assert.equal(rigB.academy.studio().parts.ready, all);
-  assert.equal(world.calls.filter((c) => c.kind !== "solve").length, all - saved, "only what was missing");
-  assert.ok(!world.calls.some((c) => c.kind === "lesson" && /Chapter 1\.1:/.test(c.user)));
+  assert.equal(world.calls.filter((/** @type {{ kind: string; }} */ c) => c.kind !== "solve").length, all - saved, "only what was missing");
+  assert.ok(!world.calls.some((/** @type {{ kind: string; user: string; }} */ c) => c.kind === "lesson" && /Chapter 1\.1:/.test(c.user)));
   // …and one that was running when the server stopped carries on, as nobody's click, with free models only
   rigB.docs.write("academy/job.json", { status: "running", scope: { type: "chapter", id: "m2c1" }, mode: "free", done: [], failed: {}, log: [] });
   const rigC = rig({ dir: rigA.dir });
@@ -261,9 +280,9 @@ test("a paid company writes only when asked by name, one chapter at a time, stop
   assert.equal(job.status, "done", job.why);
   assert.equal(a.world.paidCalls().length, 1);
   const v = a.academy.content.current("extras:m1c1");
-  assert.equal(v.free, false);
-  assert.equal(v.company, "OpenAI");
-  const b = rig({ behave: () => 429 });
+  assert.equal(surely(v).free, false);
+  assert.equal(surely(v).company, "OpenAI");
+  const b = rig(/** @type {any} */ ({ behave: () => 429 }));
   const stopped = await b.write({ scope: { type: "chapter", id: "m1c1" }, mode: "paid" });
   assert.equal(stopped.status, "paused");
   assert.match(stopped.why, /no more is spent/);
@@ -278,7 +297,7 @@ test("a paid company writes only when asked by name, one chapter at a time, stop
 
 test("a rewrite never destroys good text: a failing one changes nothing, a passing one keeps the old version, which can be put back", async () => {
   let mode = "ok";
-  const a = rig({ behave: () => mode });
+  const a = rig(/** @type {any} */ ({ behave: () => mode }));
   await a.write({ scope: { type: "unit", id: "lesson:m1c1" } });
   const original = a.academy.content.current("lesson:m1c1");
   assert.equal((await a.write({ scope: { type: "unit", id: "lesson:m1c1" } })).why, "Everything there is already written.", "writing again leaves it alone");
@@ -292,15 +311,15 @@ test("a rewrite never destroys good text: a failing one changes nothing, a passi
   a.clock.t += 60000;
   await a.write({ scope: { type: "unit", id: "lesson:m1c1" }, rewrite: true });
   const second = a.academy.content.current("lesson:m1c1");
-  assert.notEqual(second.at, original.at);
-  assert.deepEqual(a.academy.content.versions("lesson:m1c1").map((v) => v.at), [second.at, original.at]);
-  a.academy.restore("lesson:m1c1", original.at, "owner");
-  assert.equal(a.academy.content.current("lesson:m1c1").at, original.at);
+  assert.notEqual(surely(second).at, surely(original).at);
+  assert.deepEqual(a.academy.content.versions("lesson:m1c1").map((v) => v.at), [surely(second).at, surely(original).at]);
+  a.academy.restore("lesson:m1c1", surely(original).at, "owner");
+  assert.equal(surely(a.academy.content.current("lesson:m1c1")).at, surely(original).at);
   assert.equal(a.academy.content.versions("lesson:m1c1").length, 2, "and the one it replaced is still there");
   assert.throws(() => a.academy.generator.start({ scope: { type: "all" }, rewrite: true }), /never rewritten at once/);
   // the database holds it: a new server reads the same text with no AI
   const b = rig({ dir: a.dir });
-  assert.equal(b.academy.content.current("lesson:m1c1").at, original.at);
+  assert.equal(surely(b.academy.content.current("lesson:m1c1")).at, surely(original).at);
   assert.equal(b.world.calls.length, 0);
 });
 
@@ -308,14 +327,14 @@ test("a module test's answer key is put to a second free model; many disagreemen
   const a = rig();
   await a.write({ scope: { type: "unit", id: "mcq:m1" } });
   const v = a.academy.content.current("mcq:m1");
-  assert.equal(v.verified.disputed, 0);
-  assert.match(v.note, /agreed with the whole answer key/);
-  assert.equal(a.world.calls.filter((c) => c.kind === "solve").length, 1);
+  assert.equal(surely(surely(v).verified).disputed, 0);
+  assert.match(surely(surely(v).note), /agreed with the whole answer key/);
+  assert.equal(a.world.calls.filter((/** @type {{ kind: string; }} */ c) => c.kind === "solve").length, 1);
   assert.notEqual(a.world.calls[1].model, a.world.calls[0].model);
   assert.ok(!a.world.calls[1].user.includes("answer:"), "the checker is not told the answers");
   const wrong = rig();
   const real = wrong.world.fetch;
-  wrong.ai.fetch = wrong.ai.guard.wrapFetch(async (url, init) => {
+  wrong.ai.fetch = wrong.ai.guard.wrapFetch(async (/** @type {any} */ url, /** @type {{ body: any; }} */ init) => {
     if (/You answer multiple-choice/.test(String(init && init.body))) return new Response(JSON.stringify({ model: "x", choices: [{ message: { content: JSON.stringify({ answers: Array.from({ length: 10 }, (_, index) => ({ index, choice: index % 4 })) }) }, finish_reason: "stop" }] }), { status: 200, headers: { "content-type": "application/json" } });
     return real(url, init);
   });
@@ -336,7 +355,7 @@ test("reading asks no AI; a test is marked from the saved key; wrong answers com
   assert.equal(overview.modules[0].written.ready, overview.modules[0].written.total);
   const ch = academy.chapter("m1c1", me);
   assert.ok(ch.lesson && ch.extras && ch.terms.every((t) => t.card));
-  assert.equal(ch.next.id, "m1c2");
+  assert.equal(surely(ch.next).id, "m1c2");
   assert.equal(academy.glossary().terms.length, curriculum.ALL_TERMS.length);
   const term = academy.term("stock", me);
   assert.equal(term.card.term, "Stock");
@@ -348,13 +367,13 @@ test("reading asks no AI; a test is marked from the saved key; wrong answers com
   assert.ok(!/<script/i.test(html) && !/src=/.test(html), "one file, no script, nothing from outside");
 
   const quiz = academy.quiz(1, me);
-  const answers = Object.fromEntries(quiz.mcq.questions.map((q, i) => [q.key, i < 7 ? q.answer : (q.answer + 1) % 4]));
+  const answers = Object.fromEntries(surely(quiz.mcq).questions.map((/** @type {{ key: any; answer: number; }} */ q, /** @type {number} */ i) => [q.key, i < 7 ? q.answer : (q.answer + 1) % 4]));
   const result = academy.submitQuiz(1, answers, me);
   assert.deepEqual([result.score, result.total], [7, 10]);
   let rev = academy.revision(me);
   assert.equal(rev.dueCount, 3);
-  assert.equal(rev.due[0].kind, "mcq");
-  const key = rev.due[0].key;
+  assert.equal(surely(rev.due[0]).kind, "mcq");
+  const key = surely(rev.due[0]).key;
   academy.mark(key, "got", me);
   assert.equal(academy.revision(me).dueCount, 2, "answered well: it comes back later");
   a.clock.t += 86400000 + 1000;
@@ -364,11 +383,11 @@ test("reading asks no AI; a test is marked from the saved key; wrong answers com
   // weak chapters come from the record, and a rewrite of the test does not lose a revision card
   academy.mark(ch.extras.questions[0].key, "missed", me);
   academy.mark(ch.extras.questions[1].key, "missed", me);
-  assert.equal(academy.revision(me).weak[0].id === undefined, true);
-  assert.equal(academy.revision(me).weak[0].chapter, "m1c1");
-  const card = academy.revision(me).due.find((d) => d.kind === "mcq");
-  academy.content.save("mcq:m1", { ...academy.content.current("mcq:m1"), at: "2026-12-01T00:00:00.000Z", data: { questions: [] } });
-  assert.ok(academy.resolve(card.key), "found in the earlier version");
+  assert.equal(surely(academy.revision(me).weak[0]).id === undefined, true);
+  assert.equal(surely(academy.revision(me).weak[0]).chapter, "m1c1");
+  const card = academy.revision(me).due.find((d) => surely(d).kind === "mcq");
+  academy.content.save("mcq:m1", /** @type {any} */ ({ ...academy.content.current("mcq:m1"), at: "2026-12-01T00:00:00.000Z", data: { questions: [] } }));
+  assert.ok(academy.resolve(surely(card).key), "found in the earlier version");
   assert.throws(() => academy.mark("q:m1c1:nope", "got", me), /not in the saved course/);
   assert.equal(a.world.calls.length, asked, "not one request to any AI while reading or learning");
 

@@ -14,9 +14,10 @@ const { FlightDeck } = require("../flight");
 const { labDay } = require("../analysis/lab");
 const { compareDay } = require("../analysis/compare");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const D = "2026-11-13"; // a Friday
-const at = (hhmm, sec = 0) => Date.parse(`${D}T${hhmm}:00+05:30`) + sec * 1000;
+const at = (/** @type {string} */ hhmm, sec = 0) => Date.parse(`${D}T${hhmm}:00+05:30`) + sec * 1000;
 /** A day that climbs from 100 to 103 by 11:00 and slides to 101 by the close (1-minute bars). */
 function dayBars(until = "15:29") {
   const out = [];
@@ -70,7 +71,7 @@ test("the book, the pulse, the tide and the news each add to the pressure; a sho
   assert.ok(a.reasons.exit.some((r) => /High-impact news against/.test(r)));
   assert.ok(a.reasons.exit.some((r) => /wall of 25,000 shares waits at ₹101\.40/.test(r)));
   assert.ok(["book-part", "exit-now"].includes(a.state));
-  assert.equal(a.metrics.book.buyersPct, 25);
+  assert.equal(surely(a.metrics.book).buyersPct, 25);
   // the same tape for a short is a trade that is going against it
   const short = coach({ ...POS, side: "short" }, bars, { last: 101.2, bid: 101.15, ask: 101.25 }, { now: at("10:00", 30) });
   assert.ok(short.metrics.pnl < 0);
@@ -95,30 +96,33 @@ test("a finished trade replayed: the coach's signals minute by minute and where 
 /* ------------------------------------------------------------------ the lab's exit timing */
 
 test("the lab gives the best moment to have left, with its time — the least loss when the trade never paid", () => {
-  const trip = (key, side, inAt, outAt, e, x) => ({ key, symbol: "SBIN", side, entryAt: at(inAt), exitAt: at(outAt), entryAvg: e, exitAvg: x, maxQty: 100, pnl: (side === "long" ? x - e : e - x) * 100, charges: 20, net: (side === "long" ? x - e : e - x) * 100 - 20, intraday: true });
-  const lab = labDay({ date: D, trips: [trip("w", "long", "09:30", "12:00", 100.43, 102.53), trip("l", "short", "09:40", "10:10", 100.6, 101.57)], bars: { SBIN: dayBars() } });
-  const w = lab.trades.find((t) => t.key === "w").read;
-  assert.equal(w.bestExit.clock, "11:00");
-  assert.equal(w.bestExit.kind, "profit");
-  assert.ok(w.bestExit.pnl > 255);
-  assert.equal(w.timing.gapMin, 60, "you stayed an hour past the best moment");
-  assert.ok(w.timing.leftOnTable > 40);
-  assert.ok(w.timing.efficiency > 70 && w.timing.efficiency < 90);
-  assert.equal(w.coach.exit.clock, "11:21");
-  assert.equal(w.coach.exit.said, true);
-  assert.ok(w.coach.vsYours > 0, "the coach's exit beat yours");
-  assert.ok(w.path.length > 100);
-  const l = lab.trades.find((t) => t.key === "l").read;
-  assert.equal(l.bestExit.kind, "least-loss", "a short into a rising day never paid");
-  assert.equal(l.bestExit.clock, "09:40");
-  assert.ok(l.bestExit.pnl <= 0 && l.bestExit.pnl > -20, "the least loss was right at the entry");
-  assert.equal(l.worst.clock, "10:09", "you left as 10:10 began: that minute was not yours (28 Dec 2026)");
+  const trip = (/** @type {string} */ key, /** @type {string} */ side, /** @type {string} */ inAt, /** @type {string} */ outAt, /** @type {number} */ e, /** @type {number} */ x) => ({ key, symbol: "SBIN", side, entryAt: at(inAt), exitAt: at(outAt), entryAvg: e, exitAvg: x, maxQty: 100, pnl: (side === "long" ? x - e : e - x) * 100, charges: 20, net: (side === "long" ? x - e : e - x) * 100 - 20, intraday: true });
+  const lab = labDay(/** @type {any} */ ({ date: D, trips: [trip("w", "long", "09:30", "12:00", 100.43, 102.53), trip("l", "short", "09:40", "10:10", 100.6, 101.57)], bars: { SBIN: dayBars() } }));
+  const w = surely(lab.trades.find((t) => t.key === "w")).read;
+  assert.equal(surely(surely(w).bestExit).clock, "11:00");
+  assert.equal(surely(surely(w).bestExit).kind, "profit");
+  assert.ok(surely(surely(w).bestExit).pnl > 255);
+  assert.equal(surely(surely(w).timing).gapMin, 60, "you stayed an hour past the best moment");
+  assert.ok(surely(surely(w).timing).leftOnTable > 40);
+  assert.ok(surely(surely(surely(w).timing).efficiency) > 70 && surely(surely(surely(w).timing).efficiency) < 90);
+  assert.equal(surely(surely(w).coach).exit.clock, "11:21");
+  assert.equal(surely(surely(w).coach).exit.said, true);
+  assert.ok(surely(surely(surely(w).coach).vsYours) > 0, "the coach's exit beat yours");
+  assert.ok(surely(surely(w).path).length > 100);
+  const l = surely(lab.trades.find((t) => t.key === "l")).read;
+  assert.equal(surely(surely(l).bestExit).kind, "least-loss", "a short into a rising day never paid");
+  assert.equal(surely(surely(l).bestExit).clock, "09:40");
+  assert.ok(surely(surely(l).bestExit).pnl <= 0 && surely(surely(l).bestExit).pnl > -20, "the least loss was right at the entry");
+  assert.equal(surely(surely(l).worst).clock, "10:09", "you left as 10:10 began: that minute was not yours (28 Dec 2026)");
   // the day: hindsight's ceiling, the share taken, and the coach on the same entries
-  assert.ok(lab.summary.bestPossible > 255);
+  assert.ok(surely(lab.summary.bestPossible) > 255);
   assert.ok(num(lab.summary.efficiency));
   assert.ok(lab.rules.some((r) => r.id === "coach" && r.trades === 2));
   assert.ok(num(lab.summary.coachVsYours));
 });
+/**
+ * @param {unknown} x
+ */
 function num(x) {
   return typeof x === "number" && Number.isFinite(x);
 }
@@ -129,37 +133,46 @@ function deck({ positions, ai = null, connected = true } = {}) {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-flight-")));
   const clock = { ms: at("10:30", 30) };
   const state = { positions: positions || [{ exchange: "NSE", symbol: "SBIN", product: "MIS", token: 779521, quantity: 100, average: 100.43, last: 102.1, pnl: 167, sellPrice: 0, buyPrice: 100.43 }] };
+  /**
+   * @type {{ text: string; kind: string; }[]}
+   */
   const sent = [];
+  /**
+   * @type {any[]}
+   */
   const released = [];
-  const trading = {
+  const trading = /** @type {any} */ ({
     status: () => ({ connected }),
     positions: async () => ({ net: state.positions, day: [] }),
     trades: async () => [],
     journal: { ingestKite() {}, trips: () => [{ open: true, symbol: "SBIN", exchange: "NSE", entryAt: at("09:30") }] },
-  };
+  });
   const market = {
     ticker: null,
     flow: { snapshot: () => null },
-    followBook: (token) => () => released.push(token),
-    minuteBarsBetween: async (s, from, to) => dayBars().filter((b) => b.t >= from && b.t <= to),
+    followBook: (/** @type {any} */ token) => () => released.push(token),
+    minuteBarsBetween: async (/** @type {any} */ s, /** @type {number} */ from, /** @type {number} */ to) => dayBars().filter((b) => b.t >= from && b.t <= to),
     verdict: async () => ({ available: true, ladder: [{ label: "R1", price: 102.6, kind: "pivot" }, { label: "Upper circuit", price: 110, kind: "circuit" }], day: { available: true, state: "long", side: "long", headline: "LONG — in play", score: 70 } }),
     pulse: async () => ({ available: true, score: 35, lean: "up", call: "long", headline: "Leans up", window: { low: 101.5, high: 102.9 } }),
     context: async () => ({ available: true, tide: { score: 40, label: "Rising", summary: "Rising tide" } }),
     marketForecast: async () => ({ available: true, lean: { score: 20, word: "up", firm: false }, headline: "NSE leans up" }),
-    quotes: async (syms) => ({ quotes: Object.fromEntries(syms.map((s) => [s, { last: 102.1 }])) }),
+    quotes: async (/** @type {{ map: (arg0: (s: any) => any[]) => Iterable<readonly [PropertyKey, any]>; }} */ syms) => ({ quotes: Object.fromEntries(syms.map((/** @type {any} */ s) => [s, { last: 102.1 }])) }),
     social: { forSymbol: () => null, signal: () => ({ mood: { label: "Positive", score: 30 }, items: 12 }) },
   };
-  const d = new FlightDeck({ trading, market, ai, docs, notifier: { send: async (text, kind) => sent.push({ text, kind }) }, goal: () => "ok", now: () => clock.ms, log: { log() {}, error() {} } });
+  const d = new FlightDeck(/** @type {any} */ ({ trading, market, ai, docs, notifier: { send: async (/** @type {any} */ text, /** @type {any} */ kind) => sent.push({ text, kind }) }, goal: () => "ok", now: () => clock.ms, log: { log() {}, error() {} } }));
   return { d, docs, clock, state, sent, released, market, trading };
 }
 
 test("31 Dec 2026: the stop named with the entry reaches the coach, for the position on its own side only", async () => {
   const flat = [{ exchange: "NSE", symbol: "SBIN", product: "MIS", token: 779521, quantity: 100, average: 102, last: 102.1, pnl: 10, sellPrice: 0, buyPrice: 102 }];
-  const first = async (named) => {
-    const x = deck({ positions: flat });
+  const first = async (/** @type {{ stop: number; side: string; } | null | undefined} */ named = undefined) => {
+    const x = deck(/** @type {any} */ ({ positions: flat }));
+    /**
+     * @type {any[]}
+     */
     const asked = [];
     if (named !== undefined) {
-      x.trading.namedStop = (key) => {
+      x.trading.namedStop = (/** @type {any} */ key) => {
         asked.push(key);
         return named;
       };
@@ -210,7 +223,7 @@ test("every tick is a look (at most four a second); a change to EXIT NOW is reco
   const heard = [];
   d.on("pos", (v) => heard.push(v));
   const v = d._look(slot, { last: 102.72, bid: 102.7, ask: 102.75 }, { force: true });
-  assert.equal(v.advice.state, "exit-now");
+  assert.equal(surely(surely(v).advice).state, "exit-now");
   assert.equal(heard.length, 1);
   await new Promise((r) => setImmediate(r)); // the message leaves on the next turn of the loop
   assert.equal(sent.length, 1);
@@ -243,16 +256,16 @@ test("closing the position lands the flight: the exit is recorded and the day is
   const f = Object.values(saved.flights)[0];
   assert.equal(f.events[f.events.length - 1].kind, "exit");
   assert.deepEqual(d.days(), [D]);
-  assert.equal(d.day(D).flights.length, 1);
+  assert.equal(surely(d.day(D).flights).length, 1);
   assert.equal(d.day("2026-11-12").available, false);
   // a restart on the same day carries on from the record
-  const again = new FlightDeck({ trading: d.trading, market: d.market, docs, now: () => clock.ms, log: { log() {}, error() {} } });
+  const again = new FlightDeck(/** @type {any} */ ({ trading: d.trading, market: d.market, docs, now: () => clock.ms, log: { log() {}, error() {} } }));
   assert.equal(again.board().landed.length, 1);
 });
 
 test("the AI Engine's second opinion: sparingly — on request every 30 seconds, by itself every five minutes, within the daily limit", async () => {
   let asked = 0;
-  const ai = { modelChain: () => [{ name: "Claude Sonnet 5.5" }], exitAdvisor: { ready: () => true, advise: async (snap) => {
+  const ai = { modelChain: () => [{ name: "Claude Sonnet 5.5" }], exitAdvisor: { ready: () => true, advise: async (/** @type {{ position: { symbol: unknown; }; deskExitCoach: { signal: unknown; }; tape: { last20OneMinuteBars: { rows: string | any[]; }; }; }} */ snap) => {
     asked += 1;
     assert.equal(snap.position.symbol, "SBIN");
     assert.ok(snap.deskExitCoach.signal);
@@ -263,9 +276,9 @@ test("the AI Engine's second opinion: sparingly — on request every 30 seconds,
   await d.sync();
   const key = [...d.slots.keys()][0];
   const op = await d.askAi(key);
-  assert.equal(op.action, "tighten");
-  assert.equal(op.deskSaid, "hold");
-  assert.equal(op.agrees, false);
+  assert.equal(surely(op).action, "tighten");
+  assert.equal(surely(op).deskSaid, "hold");
+  assert.equal(surely(op).agrees, false);
   assert.equal(d.settings().aiToday, 1);
   await assert.rejects(d.askAi(key), /a moment ago/);
   assert.equal(await d.askAi(key, { auto: true }), op, "by itself: the opinion of the last five minutes stands");
@@ -275,7 +288,7 @@ test("the AI Engine's second opinion: sparingly — on request every 30 seconds,
   d.setSettings({ aiDailyCap: 2 });
   clock.ms += 31000;
   await assert.rejects(d.askAi(key), /AI opinions are used up/);
-  assert.equal(d.board().positions[0].ai.action, "tighten");
+  assert.equal(surely(d.board().positions[0].ai).action, "tighten");
   // without a key the board still works and says what is missing
   const none = deck();
   await none.d.sync();
@@ -289,7 +302,7 @@ test("not connected to Zerodha: an empty board that says so; derivatives are lis
   assert.equal(b.connected, false);
   assert.equal(b.positions.length, 0);
   assert.match(b.watch.error, /not connected/);
-  const fo = deck({ positions: [{ exchange: "NFO", symbol: "NIFTY26NOVFUT", product: "NRML", token: 1, quantity: 75, average: 25200, last: 25250, pnl: 3750 }] });
+  const fo = deck(/** @type {any} */ ({ positions: [{ exchange: "NFO", symbol: "NIFTY26NOVFUT", product: "NRML", token: 1, quantity: 75, average: 25200, last: 25250, pnl: 3750 }] }));
   const b2 = await fo.d.sync();
   assert.equal(b2.positions.length, 0);
   assert.equal(b2.other.length, 1);
@@ -299,28 +312,28 @@ test("not connected to Zerodha: an empty board that says so; derivatives are lis
 
 test("today against your own history: what to prevent (with what it cost and a rule), what to keep, and the days and trades like it", () => {
   const bars = dayBars();
-  const trip = (key, side, inAt, outAt, e, x, day = D) => {
+  const trip = (/** @type {string} */ key, /** @type {string} */ side, /** @type {string} */ inAt, /** @type {string} */ outAt, /** @type {number} */ e, /** @type {number} */ x, day = D) => {
     const shift = Date.parse(`${day}T00:00:00Z`) - Date.parse(`${D}T00:00:00Z`);
     return { key, symbol: "SBIN", side, entryAt: at(inAt) + shift, exitAt: at(outAt) + shift, entryAvg: e, exitAvg: x, maxQty: 100, pnl: (side === "long" ? x - e : e - x) * 100, charges: 5, net: (side === "long" ? x - e : e - x) * 100 - 5, intraday: true };
   };
-  const barsOn = (day) => {
+  const barsOn = (/** @type {string} */ day) => {
     const shift = Date.parse(`${day}T00:00:00Z`) - Date.parse(`${D}T00:00:00Z`);
     return bars.map((b) => ({ ...b, t: b.t + shift }));
   };
   // four earlier days: a good long with VWAP, then a short against the rise and a quick re-entry (a revenge trade that happened to pay)
   const history = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"].map((day) =>
-    labDay({ date: day, trips: [trip("a", "long", "09:45", "10:30", 100.86, 102.1, day), trip("b", "short", "10:35", "10:50", 102.29, 102.7, day), trip("c", "long", "10:55", "11:00", 102.86, 103.0, day)], bars: { SBIN: barsOn(day) } })
+    labDay(/** @type {any} */ ({ date: day, trips: [trip("a", "long", "09:45", "10:30", 100.86, 102.1, day), trip("b", "short", "10:35", "10:50", 102.29, 102.7, day), trip("c", "long", "10:55", "11:00", 102.86, 103.0, day)], bars: { SBIN: barsOn(day) } }))
   );
-  const today = labDay({ date: D, trips: [trip("a", "long", "09:45", "10:30", 100.86, 102.1), trip("b", "short", "10:35", "10:50", 102.29, 102.7), trip("c", "long", "10:55", "11:00", 102.86, 103.0)], bars: { SBIN: bars } });
+  const today = labDay(/** @type {any} */ ({ date: D, trips: [trip("a", "long", "09:45", "10:30", 100.86, 102.1), trip("b", "short", "10:35", "10:50", 102.29, 102.7), trip("c", "long", "10:55", "11:00", 102.86, 103.0)], bars: { SBIN: bars } }));
   const c = compareDay(today, history);
   assert.equal(c.enough, true);
   assert.equal(c.baseline.days, 4);
-  assert.equal(c.versus.find((v) => v.id === "score").usual, c.today.score, "the same day five times: today equals the usual");
-  assert.equal(c.versus.find((v) => v.id === "score").better, null, "no real gap: neither better nor worse");
+  assert.equal(surely(c.versus.find((v) => v.id === "score")).usual, c.today.score, "the same day five times: today equals the usual");
+  assert.equal(surely(c.versus.find((v) => v.id === "score")).better, null, "no real gap: neither better nor worse");
   const rev = c.prevent.find((p) => p.id === "revenge");
   assert.ok(rev, "the revenge trade is first to prevent");
   assert.equal(rev.kind, "again");
-  assert.equal(rev.today.count, 1);
+  assert.equal(surely(rev.today).count, 1);
   assert.equal(rev.history.count, 4);
   assert.equal(rev.history.days, 4);
   assert.match(rev.evidence, /4 times on 4 of your last 4 trading days/);
@@ -340,20 +353,20 @@ test("today against your own history: what to prevent (with what it cost and a r
 
 test("the word is steady: it steps up at once, steps down only after a minute and only when the pressure is clearly lower", () => {
   const bars = dayBars("10:00");
-  const flow = (p) => ({ available: true, pressure: p, buyTotal: 5000, sellTotal: 5000, deltaRatio60Pct: 0, volume60: 0, delta60: 0, lean: { dir: "none", trained: false }, wall: null, label: "", spread: 0.05 });
-  const look = (now, memory, extra) => coach(POS, bars, { last: 101.2, bid: 101.15, ask: 101.25 }, { now, memory, ...extra });
+  const flow = (/** @type {number} */ p) => ({ available: true, pressure: p, buyTotal: 5000, sellTotal: 5000, deltaRatio60Pct: 0, volume60: 0, delta60: 0, lean: { dir: "none", trained: false }, wall: null, label: "", spread: 0.05 });
+  const look = (/** @type {number} */ now, /** @type {{ peak: number; peakAt: number; trough: number; troughAt: number; trail: number | null; state: string; stateAt: number; seeded: boolean; trailKind: string | undefined; why: string | undefined; } | undefined} */ memory, /** @type {import("../trading/exitcoach").Opts | undefined} */ extra) => coach(POS, bars, { last: 101.2, bid: 101.15, ask: 101.25 }, { now, memory, ...extra });
   // pulse against (10) + the book against (14) + the tide (5) = 29: TIGHTEN
-  const a = look(at("10:00", 30), undefined, { flow: flow(-65), pulse: { score: -40 }, tide: { score: -50 } });
+  const a = look(at("10:00", 30), undefined, /** @type {any} */ ({ flow: flow(-65), pulse: { score: -40 }, tide: { score: -50 } }));
   assert.equal(a.state, "tighten");
   // ten seconds later the book eases (pressure 19): it does not flip back at once…
-  const b = look(at("10:00", 40), a.memory, { flow: flow(-35), pulse: { score: -40 }, tide: { score: 0 } });
+  const b = look(at("10:00", 40), /** @type {any} */ (a.memory), /** @type {any} */ ({ flow: flow(-35), pulse: { score: -40 }, tide: { score: 0 } }));
   assert.equal(b.pressure, 20);
   assert.equal(b.state, "tighten");
   // …nor after a minute while the pressure sits just under the line (20 is within 8 of 25)
-  const c = look(at("10:02"), b.memory, { flow: flow(-35), pulse: { score: -40 }, tide: { score: 0 } });
+  const c = look(at("10:02"), /** @type {any} */ (b.memory), /** @type {any} */ ({ flow: flow(-35), pulse: { score: -40 }, tide: { score: 0 } }));
   assert.equal(c.state, "tighten");
   // clearly calmer, and a minute has passed: HOLD again
-  const d = look(at("10:03"), c.memory, { flow: flow(0), pulse: { score: 0 } });
+  const d = look(at("10:03"), /** @type {any} */ (c.memory), /** @type {any} */ ({ flow: flow(0), pulse: { score: 0 } }));
   assert.equal(d.state, "hold");
 });
 
@@ -362,7 +375,7 @@ test("the word is steady: it steps up at once, steps down only after a minute an
 const { levelMap, verify, track, settle, record, touchOdds } = require("../trading/exitlevels");
 
 function mapAt(hhmm = "10:30", last = 102.1) {
-  return levelMap(POS, dayBars(hhmm), {
+  return levelMap(POS, dayBars(hhmm), /** @type {any} */ ({
     now: at(hhmm, 30),
     last,
     daily: [
@@ -374,39 +387,39 @@ function mapAt(hhmm = "10:30", last = 102.1) {
     wall: { side: "ask", price: 102.9, qty: 42000 }, // the order-flow engine names the sides bid and ask
     pulse: { window: { low: 101.5, high: 102.9 } },
     peak: 102.19,
-  });
+  }));
 }
 
 test("the level map: every level is a real price from the desk's data, merged where they sit together, numbered above and below", () => {
   const m = mapAt();
   assert.equal(m.last, 102.1);
   assert.equal(m.minutesLeft, 282, "to the 3:12 PM square-off of a closing-auction stock (since 3 August 2026)");
-  assert.ok(m.sigma1 > 0);
+  assert.ok(surely(m.sigma1) > 0);
   const ids = m.anchors.map((a) => a.id);
   assert.ok(ids.includes("A1") && ids.includes("B1"));
   assert.ok(m.anchors.every((a) => (a.id[0] === "A") === a.price > m.last), "A is above the price, B below it");
   assert.deepEqual(m.anchors.map((a) => a.price), m.anchors.map((a) => a.price).slice().sort((x, y) => y - x), "listed from the highest down");
   assert.ok(m.anchors.every((a) => Math.abs(Math.round(a.price / 0.01) * 0.01 - a.price) < 1e-6), "on the tick of a stock under 250 rupees");
   const r1 = m.anchors.find((a) => /R1/.test(a.label));
-  assert.equal(r1.price, 102.6);
-  assert.match(r1.label, /Previous day's high/, "yesterday's high and the desk's R1 are one level");
-  assert.ok(r1.strength >= 5, "several kinds of evidence at one price");
-  assert.ok(r1.touchPct > 25 && r1.touchPct < 100);
+  assert.equal(surely(r1).price, 102.6);
+  assert.match(surely(r1).label, /Previous day's high/, "yesterday's high and the desk's R1 are one level");
+  assert.ok(surely(r1).strength >= 5, "several kinds of evidence at one price");
+  assert.ok(surely(surely(r1).touchPct) > 25 && surely(surely(r1).touchPct) < 100);
   const wall = m.anchors.find((a) => /Wall of sell orders/.test(a.label));
-  assert.equal(wall.price, 102.9);
-  assert.match(wall.label, /pulse/, "the wall sits at the top of the pulse's window");
+  assert.equal(surely(wall).price, 102.9);
+  assert.match(surely(wall).label, /pulse/, "the wall sits at the top of the pulse's window");
   assert.ok(m.anchors.some((a) => a.label === "VWAP" && a.side === "below"));
   assert.ok(m.anchors.some((a) => /Your entry/.test(a.label)));
   assert.ok(!m.anchors.some((a) => Math.abs(a.price - m.last) / m.last > 0.03), "nothing further than 3% away");
   // the yardstick: nearer is likelier, and no time left means no reach
-  assert.ok(touchOdds(0.2, 0.06, 285) > touchOdds(1.5, 0.06, 285));
+  assert.ok(surely(touchOdds(0.2, 0.06, 285)) > surely(touchOdds(1.5, 0.06, 285)));
   assert.equal(touchOdds(1, 0.06, 0), null);
 });
 
 test("the check on the AI's answer: only levels from the map, at the desk's price, on the right side, worth the costs, within reach — the rest is left out with the reason", () => {
   const m = mapAt();
-  const id = (re) => m.anchors.find((a) => re.test(a.label)).id;
-  const px = (re) => m.anchors.find((a) => re.test(a.label)).price;
+  const id = (/** @type {RegExp} */ re) => surely(m.anchors.find((a) => re.test(a.label))).id;
+  const px = (/** @type {RegExp} */ re) => surely(m.anchors.find((a) => re.test(a.label))).price;
   const answer = {
     targets: [
       { anchor: id(/Today's high/), price: px(/Today's high/), why: "the high" }, // 0.1% away: inside the costs
@@ -422,17 +435,17 @@ test("the check on the AI's answer: only levels from the map, at the desk's pric
   const t = v.targets[0];
   assert.equal(t.n, 1);
   assert.equal(t.level, 102.6, "the desk's price, whatever the model wrote");
-  assert.ok(t.price < 102.6 && t.price >= 102.5, "the limit sits a touch before the level");
+  assert.ok(surely(t.price) < 102.6 && surely(t.price) >= 102.5, "the limit sits a touch before the level");
   assert.equal(t.r, 2.5, "reward against the risk to the stop, worked out by the desk");
   assert.equal(t.firstPct, 29, "no trend: the odds the target comes before the stop");
   assert.equal(t.reach, "within reach");
   assert.equal(t.status, "open");
   assert.equal(v.rejected.length, 3);
   assert.match(v.rejected.map((r) => r.why).join(" | "), /closer than the costs.*quoted ₹105\.40.*“A9” is not a level on the desk's map/);
-  assert.equal(v.stop.price, 101.9, "never further than the coach's stop");
-  assert.equal(v.stop.clamped, true);
-  assert.match(v.stop.note, /only ever moved towards the price/);
-  assert.equal(v.reversal.price, 102.6);
+  assert.equal(surely(v.stop).price, 101.9, "never further than the coach's stop");
+  assert.equal(surely(v.stop).clamped, true);
+  assert.match(surely(surely(v.stop).note), /only ever moved towards the price/);
+  assert.equal(surely(v.reversal).price, 102.6);
   assert.equal(v.checks.asked, 5);
   assert.equal(v.checks.passed, 1);
   assert.equal(v.checks.corrected, 0);
@@ -440,42 +453,42 @@ test("the check on the AI's answer: only levels from the map, at the desk's pric
   const behind = verify({ targets: [{ anchor: id(/VWAP/), price: px(/VWAP/), why: "" }], stop: null, reversal: null }, m, POS, { last: 102.1, coachStop: 101.9, unit: 0.25 });
   assert.equal(behind.targets.length, 0);
   assert.match(behind.rejected.map((r) => r.why).join(" | "), /No level from the desk's map was named.*VWAP ₹101\.20 is not ahead of the price/);
-  assert.equal(behind.stop.anchor, "coach");
-  assert.match(behind.stop.note, /the coach's stop stands/);
+  assert.equal(surely(behind.stop).anchor, "coach");
+  assert.match(surely(surely(behind.stop).note), /the coach's stop stands/);
   // a level out of reach before the square-off is left out; a stop of its own, nearer than the coach's, is kept just beyond the level
   const late = levelMap(POS, dayBars("15:00"), { now: at("15:00", 30), last: 101.1, ladder: [{ label: "R2", price: 103.4 }, { label: "S1", price: 100.95 }] });
-  const far = verify({ targets: [{ anchor: late.anchors.find((a) => /R2/.test(a.label)).id, price: 103.4, why: "" }], stop: { anchor: late.anchors.find((a) => /S1/.test(a.label)).id, price: 100.95, why: "" }, reversal: { anchor: "", sign: "" } }, late, POS, { last: 101.1, coachStop: 100.5, unit: 0.25 });
+  const far = verify({ targets: [{ anchor: surely(late.anchors.find((a) => /R2/.test(a.label))).id, price: 103.4, why: "" }], stop: { anchor: surely(late.anchors.find((a) => /S1/.test(a.label))).id, price: 100.95, why: "" }, reversal: { anchor: "", sign: "" } }, late, POS, { last: 101.1, coachStop: 100.5, unit: 0.25 });
   assert.equal(far.targets.length, 0);
   assert.match(far.rejected[0].why, /out of reach before 3:12 PM/);
-  assert.equal(far.stop.clamped, false);
-  assert.equal(far.stop.level, 100.95);
-  assert.equal(far.stop.price, 100.85, "two ticks beyond the level");
+  assert.equal(surely(far.stop).clamped, false);
+  assert.equal(surely(far.stop).level, 100.95);
+  assert.equal(surely(far.stop).price, 100.85, "two ticks beyond the level");
   // "coach" keeps the coach's stop; a short is read the other way round
   const sh = verify({ targets: [{ anchor: id(/Bottom of the pulse/), price: px(/Bottom of the pulse/), why: "" }], stop: { anchor: "coach", price: 102.4, why: "" }, reversal: null }, m, { ...POS, side: "short", avg: 102.5 }, { last: 102.1, coachStop: 102.4, unit: 0.25 });
   assert.equal(sh.targets[0].level, 101.5);
-  assert.ok(sh.targets[0].price > sh.targets[0].level, "a short's limit sits just above the level");
-  assert.equal(sh.stop.anchor, "coach");
+  assert.ok(surely(sh.targets[0].price) > sh.targets[0].level, "a short's limit sits just above the level");
+  assert.equal(surely(sh.stop).anchor, "coach");
   assert.equal(sh.checks.passed, 2);
 });
 
 test("a level is marked the moment the price reaches it; after the close each set is scored on the bars and the record is counted", () => {
-  const set = () => ({ at: at("10:30"), targets: [{ n: 1, level: 102.6, status: "open", reachedAt: null }, { n: 2, level: 103.4, status: "open", reachedAt: null }], stop: { price: 101.9, status: "open", hitAt: null } });
+  const set = () => (/** @type {any} */ ({ at: at("10:30"), targets: [{ n: 1, level: 102.6, status: "open", reachedAt: null }, { n: 2, level: 103.4, status: "open", reachedAt: null }], stop: { price: 101.9, status: "open", hitAt: null } }));
   const live = set();
-  assert.deepEqual(track(live, POS, { last: 102.4, now: at("10:40") }), []);
-  assert.deepEqual(track(live, POS, { last: 102.6, now: at("10:47") }), [{ kind: "target", n: 1, price: 102.6, after: false }]);
+  assert.deepEqual(track(live, POS, /** @type {any} */ ({ last: 102.4, now: at("10:40") })), []);
+  assert.deepEqual(track(live, POS, /** @type {any} */ ({ last: 102.6, now: at("10:47") })), [{ kind: "target", n: 1, price: 102.6, after: false }]);
   assert.equal(live.targets[0].status, "reached");
-  assert.deepEqual(track(live, POS, { last: 102.7, now: at("10:48") }), [], "told once");
-  assert.equal(track(live, POS, { last: 101.85, now: at("12:55") })[0].kind, "stop");
-  assert.equal(track(live, POS, { last: 103.5, now: at("13:10") })[0].after, true, "a target after the stop does not count");
+  assert.deepEqual(track(live, POS, /** @type {any} */ ({ last: 102.7, now: at("10:48") })), [], "told once");
+  assert.equal(track(live, POS, /** @type {any} */ ({ last: 101.85, now: at("12:55") }))[0].kind, "stop");
+  assert.equal(track(live, POS, /** @type {any} */ ({ last: 103.5, now: at("13:10") }))[0].after, true, "a target after the stop does not count");
   // the day's bars: 102.6 is reached at 10:46, 103.4 never, and the slide takes the stop out after noon
   const out = settle(set(), POS, dayBars());
   assert.equal(out.t1, "reached");
-  assert.equal(new Date(out.t1At + 5.5 * 3600000).toISOString().slice(11, 16), "10:46");
+  assert.equal(new Date(surely(out.t1At) + 5.5 * 3600000).toISOString().slice(11, 16), "10:46");
   assert.equal(out.t2, "stopped");
   assert.equal(out.stop, "hit");
   assert.equal(out.judged, true);
   // a short into the same rising day: the stop comes first
-  const sh = settle({ at: at("09:40"), targets: [{ n: 1, level: 100.2, status: "open" }], stop: { price: 101.2, status: "open" } }, { ...POS, side: "short" }, dayBars());
+  const sh = settle(/** @type {any} */ ({ at: at("09:40"), targets: [{ n: 1, level: 100.2, status: "open" }], stop: { price: 101.2, status: "open" } }), { ...POS, side: "short" }, dayBars());
   assert.equal(sh.t1, "stopped");
   const rec = record([{ t1: "reached", t2: "stopped" }, { t1: "stopped", t2: null }, { t1: "neither", t2: null }, { t1: null }]);
   assert.equal(rec.judged, 3);
@@ -492,9 +505,9 @@ function levelsAi(log = []) {
     exitAdvisor: {
       ready: () => true,
       advise: async () => ({ action: "hold", exitPrice: 102.6, stop: 101.9, confidence: "medium", reason: "r", watch: "w", by: "Claude Sonnet 5.5", cached: false }),
-      research: async (snap) => {
+      research: async (/** @type {{ levelMap: any[]; }} */ snap) => {
         log.push(snap);
-        const lv = (re) => snap.levelMap.find((l) => re.test(l.what));
+        const lv = (/** @type {RegExp} */ re) => snap.levelMap.find((/** @type {{ what: any; }} */ l) => re.test(l.what));
         return {
           targets: [
             { anchor: lv(/R1/).id, price: lv(/R1/).price, why: "R1 102.60 with the pulse's window ending at 102.90." },
@@ -514,12 +527,15 @@ function levelsAi(log = []) {
 }
 
 test("the AI Engine researches the exit levels from the desk's map; only what passes the check reaches the board, and a level reached is told once", async () => {
+  /**
+   * @type {string | any[] | undefined}
+   */
   const seen = [];
-  const { d, clock, sent } = deck({ ai: levelsAi(seen) });
+  const { d, clock, sent } = deck(/** @type {any} */ ({ ai: levelsAi(seen) }));
   await d.sync();
   const key = [...d.slots.keys()][0];
   const slot = d.slots.get(key);
-  assert.equal(d._levelsNeed(slot, clock.ms), "the position came onto the board", "by itself: once, when the position opens");
+  assert.equal(d._levelsNeed(surely(slot), clock.ms), "the position came onto the board", "by itself: once, when the position opens");
   const set = await d.researchLevels(key, { auto: true, why: "the position came onto the board" });
   // what the model was shown: the map with ids and odds, the session, and nothing it could not check
   const snap = seen[0];
@@ -530,38 +546,41 @@ test("the AI Engine researches the exit levels from the desk's map; only what pa
   assert.equal(snap.yourRecordOnThisDesk, null, "no record yet");
   assert.equal(snap.minutesLeftToSquareOff, 282);
   // what came out
-  assert.equal(set.by, "Claude Sonnet 5.5");
-  assert.equal(set.failed, false);
-  assert.equal(set.targets.length, 1);
-  assert.equal(set.targets[0].level, 102.6);
-  assert.equal(set.rejected.length, 1);
-  assert.match(set.rejected[0].why, /“A9” is not a level/);
-  assert.equal(set.stop.clamped, true, "the entry is further away than the coach's trailing stop");
-  assert.equal(set.stop.price, slot.advice.stop);
-  assert.deepEqual(set.checks, { asked: 3, passed: 1, corrected: 0 });
+  assert.equal(surely(set).by, "Claude Sonnet 5.5");
+  assert.equal(surely(set).failed, false);
+  assert.equal(surely(set).targets.length, 1);
+  assert.equal(surely(set).targets[0].level, 102.6);
+  assert.equal(surely(set).rejected.length, 1);
+  assert.match(surely(set).rejected[0].why, /“A9” is not a level/);
+  assert.equal(surely(surely(set).stop).clamped, true, "the entry is further away than the coach's trailing stop");
+  assert.equal(surely(surely(set).stop).price, surely(surely(slot).advice).stop);
+  assert.deepEqual(surely(set).checks, { asked: 3, passed: 1, corrected: 0 });
   assert.equal(d.settings().aiToday, 1, "counted against the same daily limit");
   const p = d.board().positions[0];
-  assert.equal(p.levels.targets[0].level, 102.6);
-  assert.ok(p.map.anchors.length >= 4, "the desk's own map is on the board too");
-  assert.match(slot.flight.events[slot.flight.events.length - 1].text, /^AI levels \(Claude Sonnet 5\.5\): target 1 ₹102\.60 .* — 1 of 3 passed the desk's check\.$/);
-  assert.equal(d._levelsNeed(slot, clock.ms + 9 * 60000), "", "nothing changed: it is not asked again");
+  assert.equal(surely(p.levels).targets[0].level, 102.6);
+  assert.ok(surely(p.map).anchors.length >= 4, "the desk's own map is on the board too");
+  assert.match(surely(slot).flight.events[surely(slot).flight.events.length - 1].text, /^AI levels \(Claude Sonnet 5\.5\): target 1 ₹102\.60 .* — 1 of 3 passed the desk's check\.$/);
+  assert.equal(d._levelsNeed(surely(slot), clock.ms + 9 * 60000), "", "nothing changed: it is not asked again");
   await assert.rejects(d.researchLevels(key), /a moment ago/);
   // the price reaches the target: written down, pushed in full, and sent to the phone as a reminder
   clock.ms = at("10:47", 5);
+  /**
+   * @type {any[]}
+   */
   const heard = [];
   d.on("pos", (v) => heard.push(v));
-  d._look(slot, { last: 102.62, bid: 102.6, ask: 102.65 }, { force: true });
-  assert.equal(slot.levels.targets[0].status, "reached");
+  d._look(surely(slot), { last: 102.62, bid: 102.6, ask: 102.65 }, { force: true });
+  assert.equal(surely(surely(slot).levels).targets[0].status, "reached");
   assert.ok(heard[0].levels, "a change of a level is pushed with the whole strip");
-  const ev = slot.flight.events.filter((e) => e.kind === "level");
+  const ev = surely(slot).flight.events.filter((e) => e.kind === "level");
   assert.equal(ev.length, 1);
   assert.match(ev[0].text, /The AI's target 1 ₹102\.60 is reached .*the plan was to take profit here/);
   await new Promise((r) => setImmediate(r));
   assert.equal(sent.filter((m) => /AI target 1 reached/.test(m.text)).length, 1);
   assert.match(sent[0].text, /nothing was traded/);
-  d._look(slot, { last: 102.7 }, { force: true });
-  assert.equal(slot.flight.events.filter((e) => e.kind === "level").length, 1, "told once");
-  assert.equal(d._levelsNeed(slot, clock.ms + 1000), "its targets were reached", "now the rest of the trade needs new levels");
+  d._look(surely(slot), { last: 102.7 }, { force: true });
+  assert.equal(surely(slot).flight.events.filter((e) => e.kind === "level").length, 1, "told once");
+  assert.equal(d._levelsNeed(surely(slot), clock.ms + 1000), "its targets were reached", "now the rest of the trade needs new levels");
   // only when the AI is asked by itself: "Only when I ask" keeps it to the button
   d.setSettings({ aiMode: "ask" });
   assert.equal(await d.researchLevels(key, { auto: true }), null);
@@ -569,7 +588,7 @@ test("the AI Engine researches the exit levels from the desk's map; only what pa
   clock.ms += 61000;
   await d.researchLevels(key);
   assert.equal(seen.length, 2);
-  assert.equal(slot.flight.levels.length, 2);
+  assert.equal(surely(slot).flight.levels.length, 2);
   d.setSettings({ aiDailyCap: 2 });
   clock.ms += 61000;
   await assert.rejects(d.researchLevels(key), /AI requests are used up/);
@@ -577,12 +596,15 @@ test("the AI Engine researches the exit levels from the desk's map; only what pa
   const none = deck();
   await none.d.sync();
   await assert.rejects(none.d.researchLevels([...none.d.slots.keys()][0]), /No AI key is saved/);
-  assert.ok(none.d.board().positions[0].map.anchors.length >= 4);
+  assert.ok(surely(none.d.board().positions[0].map).anchors.length >= 4);
 });
 
 test("after the close each set of AI levels is scored on the day's bars — also when you left before the target — and the record is kept", async () => {
+  /**
+   * @type {any[] | undefined}
+   */
   const seen = [];
-  const { d, clock, state } = deck({ ai: levelsAi(seen) });
+  const { d, clock, state } = deck(/** @type {any} */ ({ ai: levelsAi(seen) }));
   await d.sync();
   const key = [...d.slots.keys()][0];
   await d.researchLevels(key);
@@ -595,13 +617,13 @@ test("after the close each set of AI levels is scored on the day's bars — also
   clock.ms = at("15:40");
   assert.equal(await d.settleLevels(D), 1);
   const day = d.day(D);
-  const out = day.flights[0].levels[0].outcome;
-  assert.equal(out.t1, "reached");
-  assert.equal(out.t1Clock, "10:46", "eleven minutes after you left");
-  assert.equal(out.stop, "hit", "and the afternoon's slide took the stop out later");
-  assert.equal(day.levelsRecord.judged, 1);
-  assert.equal(day.levelsRecord.t1Pct, 100);
-  assert.match(day.levelsRecord.text, /1 of 1 sets \(100%\).*Too few to judge yet/);
+  const out = surely(day.flights)[0].levels[0].outcome;
+  assert.equal(surely(out).t1, "reached");
+  assert.equal(surely(out).t1Clock, "10:46", "eleven minutes after you left");
+  assert.equal(surely(out).stop, "hit", "and the afternoon's slide took the stop out later");
+  assert.equal(surely(day.levelsRecord).judged, 1);
+  assert.equal(surely(day.levelsRecord).t1Pct, 100);
+  assert.match(surely(day.levelsRecord).text, /1 of 1 sets \(100%\).*Too few to judge yet/);
   assert.equal(await d.settleLevels(D), 0, "scored once");
   assert.equal(d.board().levelsRecord.judged, 1);
 });
@@ -616,7 +638,7 @@ test("a position held over night reads its previous days again the next morning 
     market: { minuteBarsBetween: none, verdict: none, pulse: none, daily: async () => ({ candles: [{ t: `2026-11-1${++asked}`, o: 1, h: 2, l: 1, c: 2 }] }) },
     _map: () => null,
   };
-  const slot = { symbol: "SBIN", ctx: { at: 0, bars: [] }, daily: [], dailyAt: 0 };
+  const slot = /** @type {any} */ ({ symbol: "SBIN", ctx: { at: 0, bars: [] }, daily: /** @type {any} */ ([]), dailyAt: 0 });
   const ctx = () => FlightDeck.prototype._context.call(self, slot);
   await ctx();
   now += 3600000;

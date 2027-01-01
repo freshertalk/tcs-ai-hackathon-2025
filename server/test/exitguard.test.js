@@ -15,6 +15,7 @@ const { createApp } = require("../app");
 const { ExitGuard, NAME } = require("../trading/exitguard");
 const { SUPERADMIN_EMAIL } = require("../config");
 const { FileDocs, COLLECTIONS } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const API_KEY = "abcd1234efgh5678";
 const API_SECRET = "zyxw9876vuts5432";
@@ -22,9 +23,9 @@ const T0 = Date.parse("2026-12-07T05:00:00Z"); // Monday 10:30 AM IST: the marke
 
 /* ------------------------------------------------------------ a fake Zerodha with a memory */
 function fakeKite() {
-  const k = {
+  const k = /** @type {any} */ ({
     log: [],
-    orders: [],
+    orders: /** @type {any} */ ([]),
     net: [
       { tradingsymbol: "SBIN", exchange: "NSE", instrument_token: 779521, product: "MIS", quantity: 100, overnight_quantity: 0, multiplier: 1, average_price: 1200, close_price: 1195, last_price: 1220, pnl: 2000 },
       { tradingsymbol: "INFY", exchange: "NSE", instrument_token: 408065, product: "MIS", quantity: -100, overnight_quantity: 0, multiplier: 1, average_price: 1200, close_price: 1205, last_price: 1180, pnl: 2000 },
@@ -32,59 +33,59 @@ function fakeKite() {
     nextId: 260000,
     fill: "complete", // what happens to a new order: complete | open | partial | reject
     fillOnModify: false,
-  };
-  const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
-  const ok = (data) => json(200, { status: "success", data });
-  k.writes = () => k.log.filter((l) => l.method !== "GET" && l.path !== "/session/token");
-  k.posted = () => k.log.filter((l) => l.method === "POST" && /^\/orders\//.test(l.path));
-  k.puts = () => k.log.filter((l) => l.method === "PUT");
-  k.deletes = () => k.log.filter((l) => l.method === "DELETE");
-  const settle = (o, qty, price) => {
+  });
+  const json = (/** @type {number} */ status, /** @type {{ status: string; data?: any; message?: string; error_type?: string; }} */ body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  const ok = (/** @type {never[]} */ data) => json(200, { status: "success", data });
+  k.writes = () => k.log.filter((/** @type {{ method: string; path: string; }} */ l) => l.method !== "GET" && l.path !== "/session/token");
+  k.posted = () => k.log.filter((/** @type {{ method: string; path: string; }} */ l) => l.method === "POST" && /^\/orders\//.test(l.path));
+  k.puts = () => k.log.filter((/** @type {{ method: string; }} */ l) => l.method === "PUT");
+  k.deletes = () => k.log.filter((/** @type {{ method: string; }} */ l) => l.method === "DELETE");
+  const settle = (/** @type {any} */ o, /** @type {number} */ qty, /** @type {number} */ price) => {
     o.filled_quantity += qty;
     o.pending_quantity -= qty;
     o.average_price = price;
-    const p = k.net.find((x) => x.tradingsymbol === o.tradingsymbol && x.product === o.product);
+    const p = k.net.find((/** @type {{ tradingsymbol: any; product: any; }} */ x) => x.tradingsymbol === o.tradingsymbol && x.product === o.product);
     if (p) p.quantity += o.transaction_type === "BUY" ? qty : -qty;
     if (o.pending_quantity === 0) o.status = "COMPLETE";
   };
-  k.fetch = async (url, init = {}) => {
+  k.fetch = async (/** @type {any} */ url, /** @type {{ method?: any, body?: any }} */ init = {}) => {
     const u = new URL(url);
     const method = init.method || "GET";
     const form = init.body ? Object.fromEntries(new URLSearchParams(init.body)) : null;
-    k.log.push({ method, path: u.pathname, form });
+    k.log.push(/** @type {any} */ ({ method, path: u.pathname, form }));
     if (u.pathname === "/session/token") {
-      const want = crypto.createHash("sha256").update(API_KEY + form.request_token + API_SECRET).digest("hex");
-      if (form.checksum !== want) return json(403, { status: "error", message: "Invalid checksum", error_type: "TokenException" });
-      return ok({ access_token: "ACCESS-TOKEN-XYZ", user_id: "AB1234", user_name: "Test User" });
+      const want = crypto.createHash("sha256").update(API_KEY + surely(form).request_token + API_SECRET).digest("hex");
+      if (surely(form).checksum !== want) return json(403, { status: "error", message: "Invalid checksum", error_type: "TokenException" });
+      return ok(/** @type {any} */ ({ access_token: "ACCESS-TOKEN-XYZ", user_id: "AB1234", user_name: "Test User" }));
     }
-    if (method === "GET" && u.pathname === "/portfolio/positions") return ok({ net: k.net, day: k.net });
+    if (method === "GET" && u.pathname === "/portfolio/positions") return ok(/** @type {any} */ ({ net: k.net, day: k.net }));
     if (method === "GET" && u.pathname === "/orders") return ok(k.orders);
     let m = u.pathname.match(/^\/orders\/(regular|amo)$/);
     if (method === "POST" && m) {
       k.nextId += 1;
-      const qty = Number(form.quantity);
-      const o = { order_id: String(k.nextId), status: "OPEN", status_message: "", variety: m[1], exchange: form.exchange, tradingsymbol: form.tradingsymbol, transaction_type: form.transaction_type, order_type: form.order_type, product: form.product, validity: form.validity, quantity: qty, pending_quantity: qty, filled_quantity: 0, cancelled_quantity: 0, price: Number(form.price || 0), trigger_price: Number(form.trigger_price || 0), average_price: 0, tag: form.tag || "" };
+      const qty = Number(surely(form).quantity);
+      const o = /** @type {any} */ ({ order_id: String(k.nextId), status: "OPEN", status_message: "", variety: m[1], exchange: surely(form).exchange, tradingsymbol: surely(form).tradingsymbol, transaction_type: surely(form).transaction_type, order_type: surely(form).order_type, product: surely(form).product, validity: surely(form).validity, quantity: qty, pending_quantity: qty, filled_quantity: 0, cancelled_quantity: 0, price: Number(surely(form).price || 0), trigger_price: Number(surely(form).trigger_price || 0), average_price: 0, tag: surely(form).tag || "" });
       k.orders.push(o);
       if (k.fill === "complete") settle(o, qty, o.price);
       else if (k.fill === "partial") settle(o, 40, o.price);
       else if (k.fill === "reject") Object.assign(o, { status: "REJECTED", status_message: "Insufficient funds", pending_quantity: 0 });
-      return ok({ order_id: o.order_id });
+      return ok(/** @type {any} */ ({ order_id: o.order_id }));
     }
     m = u.pathname.match(/^\/orders\/(regular|amo)\/(\w+)$/);
     if (m && method === "PUT") {
-      const o = k.orders.find((x) => x.order_id === m[2]);
+      const o = k.orders.find((/** @type {{ order_id: string; }} */ x) => x.order_id === m[2]);
       if (!o) return json(400, { status: "error", message: "Order not found", error_type: "OrderException" });
-      if (form.order_type) o.order_type = form.order_type;
-      if (form.price) o.price = Number(form.price);
-      if (form.trigger_price) o.trigger_price = Number(form.trigger_price);
+      if (surely(form).order_type) o.order_type = surely(form).order_type;
+      if (surely(form).price) o.price = Number(surely(form).price);
+      if (surely(form).trigger_price) o.trigger_price = Number(surely(form).trigger_price);
       o.status = o.order_type === "SL" || o.order_type === "SL-M" ? "TRIGGER PENDING" : "OPEN";
       if (k.fillOnModify && o.order_type === "LIMIT") settle(o, o.pending_quantity, o.price);
-      return ok({ order_id: o.order_id });
+      return ok(/** @type {any} */ ({ order_id: o.order_id }));
     }
     if (m && method === "DELETE") {
-      const o = k.orders.find((x) => x.order_id === m[2]);
+      const o = k.orders.find((/** @type {{ order_id: string; }} */ x) => x.order_id === m[2]);
       if (o && o.status !== "COMPLETE") Object.assign(o, { status: "CANCELLED", cancelled_quantity: o.pending_quantity, pending_quantity: 0 });
-      return ok({ order_id: m[2] });
+      return ok(/** @type {any} */ ({ order_id: m[2] }));
     }
     return json(400, { status: "error", message: "Route not found", error_type: "GeneralException" });
   };
@@ -124,7 +125,7 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -154,7 +155,7 @@ async function boot() {
       r.end();
     });
   await request("POST", "/api/setup", { body: { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" } });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
     return (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar })).jar;
@@ -162,7 +163,7 @@ async function boot() {
   const admin = await login(SUPERADMIN_EMAIL);
   await request("PUT", "/api/admin/market/kite", { cookie: admin, body: { apiKey: API_KEY, apiSecret: API_SECRET } });
   const go = await request("GET", "/api/admin/market/kite/login", { cookie: admin });
-  const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+  const st = new URLSearchParams(surely(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
   await request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   const close = () =>
     new Promise((r) => {
@@ -171,11 +172,11 @@ async function boot() {
       server.close(r);
     });
   let refN = 0;
-  const s = { dir, kite, made, guard: made.exitGuard, request, admin, login, close, clock, port };
+  const s = /** @type {any} */ ({ dir, kite, made, guard: made.exitGuard, request, admin, login, close, clock, port });
   s.ref = () => `xg-test-${Date.now()}-${(refN += 1)}`;
   s.switchOn = () => request("PUT", "/api/admin/trading/switch", { cookie: admin, body: { on: true } });
   /** One reading of one position, as the flight deck would hand it over. */
-  s.look = (symbol, last, { side = "long", qty = 100, avg = 1200, rsi = 55, peak = null, bid, ask, step = 1000, product = "MIS", state = "hold", why = [] } = {}) => {
+  s.look = (/** @type {any} */ symbol, /** @type {number} */ last, /** @type {{ why: any }} */ { side = "long", qty = 100, avg = 1200, rsi = 55, peak = null, bid, ask, step = 1000, product = "MIS", state = "hold", why = [] } = /** @type {any} */ ({})) => {
     clock.t += step;
     s.guard.onLook({ key: `NSE:${symbol}:${product}`, symbol, exchange: "NSE", product, side, qty, avg, entryAt: T0 - 30 * 60000, advice: { state, word: state === "exit-now" ? "Exit now" : "Hold", pressure: 20, reasons: { exit: why, hold: [] }, metrics: { last, bid: bid === undefined ? Math.round((last - 0.05) * 100) / 100 : bid, ask: ask === undefined ? Math.round((last + 0.05) * 100) / 100 : ask, unit: 2.5, rsi1: rsi, peak } } });
   };
@@ -191,9 +192,9 @@ async function boot() {
     for (const px of [1180.4, 1180.8, 1181.5, 1181.55, 1181.6]) s.look(symbol, px, { side: "short", rsi: 30 });
     return s.live(symbol);
   };
-  s.live = (symbol) => s.guard.state().proposals.find((p) => p.symbol === symbol && p.state === "live") || null;
-  s.get = (id) => s.guard.state().proposals.find((p) => p.id === id) || null;
-  s.approve = (id, body = {}) => request("POST", `/api/admin/trading/exit-guard/${id}/approve`, { cookie: admin, body: { clientRef: s.ref(), ...body } });
+  s.live = (/** @type {string} */ symbol) => s.guard.state().proposals.find((/** @type {{ symbol: string; state: string; }} */ p) => p.symbol === symbol && p.state === "live") || null;
+  s.get = (/** @type {string} */ id) => s.guard.state().proposals.find((/** @type {{ id: string; }} */ p) => p.id === id) || null;
+  s.approve = (/** @type {any} */ id, body = {}) => request("POST", `/api/admin/trading/exit-guard/${id}/approve`, { cookie: admin, body: { clientRef: s.ref(), ...body } });
   s.tick = async (ms = 800) => {
     clock.t += ms;
     await s.guard.tick();
@@ -280,14 +281,14 @@ test("LONG: bought 100 at 1,200, up to 1,220, turning — the popup's figures, t
   assert.equal(done.order.filled, 100);
   assert.equal(done.result.price, 1218.35);
   assert.equal(done.result.net, p.money.net);
-  assert.equal(s.kite.net.find((x) => x.tradingsymbol === "SBIN").quantity, 0, "the position is closed, not reversed");
+  assert.equal(surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "SBIN")).quantity, 0, "the position is closed, not reversed");
   assert.equal(s.kite.writes().length, 1, "nothing else was sent");
 
   // the same press sent twice, or a second press: never a second order
   assert.equal((await s.approve(p.id)).status, 409);
   assert.equal(s.kite.posted().length, 1);
   // the audit log has the proposal, the approval, the order and the end
-  const audit = (await s.request("GET", "/api/admin/trading/audit", { cookie: s.admin })).json.audit.map((a) => a.action);
+  const audit = (await s.request("GET", "/api/admin/trading/audit", { cookie: s.admin })).json.audit.map((/** @type {{ action: any; }} */ a) => a.action);
   for (const a of ["exit guard: proposed", "exit guard: approved", "exit", "exit guard: filled"]) assert.ok(audit.includes(a), a);
   const rec = (await s.request("GET", "/api/admin/trading/exit-guard/record", { cookie: s.admin })).json;
   assert.equal(rec.stats.approved, 1);
@@ -315,9 +316,9 @@ test("SHORT: sold 100 at 1,200, down to 1,180, turning up — one BUY LIMIT at t
   assert.deepEqual(sent[0].form, { exchange: "NSE", tradingsymbol: "INFY", transaction_type: "BUY", order_type: "LIMIT", product: "MIS", quantity: "100", validity: "DAY", tag: "vptdesk", price: "1181.65" });
   await s.tick();
   assert.equal(s.get(p.id).state, "filled");
-  assert.equal(s.kite.net.find((x) => x.tradingsymbol === "INFY").quantity, 0);
+  assert.equal(surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "INFY")).quantity, 0);
   // the other position was never touched
-  assert.equal(s.kite.net.find((x) => x.tradingsymbol === "SBIN").quantity, 100);
+  assert.equal(surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "SBIN")).quantity, 100);
 });
 
 test("only the position that turned is proposed and closed: there is no bulk square-off", async (t) => {
@@ -330,12 +331,12 @@ test("only the position that turned is proposed and closed: there is no bulk squ
   const p = s.turnLong();
   s.look("INFY", 1180, { side: "short", rsi: 26 });
   const st = s.guard.state();
-  assert.deepEqual(st.proposals.map((x) => x.symbol), ["SBIN"]);
-  assert.deepEqual(st.watching.map((w) => w.symbol).sort(), ["INFY", "SBIN"]);
+  assert.deepEqual(st.proposals.map((/** @type {{ symbol: any; }} */ x) => x.symbol), ["SBIN"]);
+  assert.deepEqual(st.watching.map((/** @type {{ symbol: any; }} */ w) => w.symbol).sort(), ["INFY", "SBIN"]);
   await s.approve(p.id);
   await s.tick();
-  assert.deepEqual(s.kite.posted().map((l) => l.form.tradingsymbol), ["SBIN"]);
-  assert.equal(s.kite.net.find((x) => x.tradingsymbol === "INFY").quantity, -100);
+  assert.deepEqual(s.kite.posted().map((/** @type {{ form: { tradingsymbol: any; }; }} */ l) => l.form.tradingsymbol), ["SBIN"]);
+  assert.equal(surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "INFY")).quantity, -100);
   const src = fs.readFileSync(path.join(__dirname, "..", "trading", "exitguard.js"), "utf8");
   assert.doesNotMatch(src, /exitAll|exit-all/);
 });
@@ -383,7 +384,7 @@ test("28 Dec 2026 (audit L7): after a price moved and came back, Approve at the 
   const p = s.turnLong();
   const shown = p.price.touch;
   // the page's own reference: the proposal and the price it shows, sent as the Idempotency-Key too
-  const press = (q) => {
+  const press = (/** @type {{ id: any; price: any; }} */ q) => {
     const clientRef = `xg-${q.id}-${Math.round(q.price.touch * 100)}`;
     return fetch(`http://127.0.0.1:${s.port}/api/admin/trading/exit-guard/${q.id}/approve`, { method: "POST", headers: { cookie: s.admin, "x-requested-with": "vpt", "content-type": "application/json", "Idempotency-Key": `ref-${clientRef}` }, body: JSON.stringify({ clientRef, seen: q.price.touch }) }).then((r) => r.json());
   };
@@ -450,7 +451,7 @@ test("Not now silences that position for the snooze time; an unanswered proposal
   assert.equal(r.json.state, "dismissed");
   for (const px of [1218.3, 1218.2, 1218.1, 1218.0]) s.look("SBIN", px, { rsi: 68 });
   assert.equal(s.live("SBIN"), null, "quiet during the three minutes");
-  assert.equal(s.guard.state().watching.find((w) => w.symbol === "SBIN").muted, true);
+  assert.equal(surely(s.guard.state().watching.find((/** @type {{ symbol: string; }} */ w) => w.symbol === "SBIN")).muted, true);
   // three minutes later, still turning: it asks again
   s.clock.t += 3 * 60000;
   for (const px of [1217.9, 1217.8, 1217.7]) s.look("SBIN", px, { rsi: 66 });
@@ -476,19 +477,19 @@ test("not filled: the order follows the best price inside the band, then gives u
   // the bid steps down 10 paise: inside the band (1,218.10 at most) → the order is moved there
   s.look("SBIN", 1218.3, { rsi: 70, step: 100 });
   await s.tick(700);
-  assert.deepEqual(s.kite.puts().map((l) => [l.path, l.form.price]), [[`/orders/regular/${id}`, "1218.25"]]);
+  assert.deepEqual(s.kite.puts().map((/** @type {{ path: any; form: { price: any; }; }} */ l) => [l.path, l.form.price]), [[`/orders/regular/${id}`, "1218.25"]]);
   assert.equal(s.get(p.id).order.moves.length, 1);
   // the bid falls out of the band: it is not chased; the rest is cancelled
   s.look("SBIN", 1217.6, { rsi: 66, step: 100 });
   await s.tick(1500);
   assert.equal(s.kite.puts().length, 1, "no further move");
-  assert.deepEqual(s.kite.deletes().map((l) => l.path), [`/orders/regular/${id}`]);
+  assert.deepEqual(s.kite.deletes().map((/** @type {{ path: any; }} */ l) => l.path), [`/orders/regular/${id}`]);
   await s.tick(800);
   const done = s.get(p.id);
   assert.equal(done.state, "unfilled");
   // 7 Dec 2026: the reason follows as its own sentence (it read "cancelled (The price left … ₹1,217.55).)")
   assert.match(done.why, /^Not filled: the order was cancelled\. The price left the band you approved \(₹1,218\.10 at most; it is ₹1,217\.55\)\. The position is still open\.$/);
-  assert.equal(s.kite.net.find((x) => x.tradingsymbol === "SBIN").quantity, 100, "still open");
+  assert.equal(surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "SBIN")).quantity, 100, "still open");
   assert.equal(s.kite.posted().length, 1, "and no second order was placed by itself");
   // a fresh proposal may follow, and needs a fresh approval
   s.clock.t += 16000;
@@ -515,7 +516,7 @@ test("partly filled, or rejected by Zerodha: said as it is", async (t) => {
   assert.equal(part.order.filled, 40);
   assert.equal(part.result.filled, 40);
   assert.match(part.alert, /60 SBIN are still open/);
-  assert.equal(s.kite.net.find((x) => x.tradingsymbol === "SBIN").quantity, 60);
+  assert.equal(surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "SBIN")).quantity, 60);
 
   s.kite.fill = "reject";
   const q = s.turnShort();
@@ -524,21 +525,21 @@ test("partly filled, or rejected by Zerodha: said as it is", async (t) => {
   const rej = s.get(q.id);
   assert.equal(rej.state, "rejected");
   assert.match(rej.why, /Zerodha rejected the order: Insufficient funds/);
-  assert.equal(s.kite.net.find((x) => x.tradingsymbol === "INFY").quantity, -100);
+  assert.equal(surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "INFY")).quantity, -100);
 });
 
 test("a stop-loss already waiting is CHANGED into the exit (never a second closing order), and put back if the exit is not filled", async (t) => {
   const s = await boot();
   t.after(s.close);
   await s.switchOn();
-  const stop = { order_id: "250777", status: "TRIGGER PENDING", status_message: "", variety: "regular", exchange: "NSE", tradingsymbol: "SBIN", transaction_type: "SELL", order_type: "SL", product: "MIS", validity: "DAY", quantity: 100, pending_quantity: 100, filled_quantity: 0, cancelled_quantity: 0, price: 1194, trigger_price: 1195, average_price: 0, tag: "" };
+  const stop = /** @type {any} */ ({ order_id: "250777", status: "TRIGGER PENDING", status_message: "", variety: "regular", exchange: "NSE", tradingsymbol: "SBIN", transaction_type: "SELL", order_type: "SL", product: "MIS", validity: "DAY", quantity: 100, pending_quantity: 100, filled_quantity: 0, cancelled_quantity: 0, price: 1194, trigger_price: 1195, average_price: 0, tag: "" });
   s.kite.orders.push(stop);
   const p = s.turnLong();
   await new Promise((r) => setImmediate(r));
   assert.match(s.get(p.id).plan.notes[0], /Your waiting stop-loss \(SELL 100 SL, trigger ₹1,195\.00, price ₹1,194\.00\) will be changed into this exit/);
   await s.approve(p.id, { seen: p.price.touch });
   assert.equal(s.kite.posted().length, 0, "no new order");
-  assert.deepEqual(s.kite.puts().map((l) => [l.path, l.form]), [["/orders/regular/250777", { order_type: "LIMIT", price: "1218.35" }]]);
+  assert.deepEqual(s.kite.puts().map((/** @type {{ path: any; form: any; }} */ l) => [l.path, l.form]), [["/orders/regular/250777", { order_type: "LIMIT", price: "1218.35" }]]);
   // not filled, and the price leaves the band: the stop is put back exactly as it was
   s.look("SBIN", 1217.6, { rsi: 66, step: 100 });
   await s.tick(700);
@@ -554,7 +555,7 @@ test("two closing orders waiting, a different quantity, or a changed position: t
   const s = await boot();
   t.after(s.close);
   await s.switchOn();
-  const order = (id, qty, extra = {}) => ({ order_id: id, status: "OPEN", status_message: "", variety: "regular", exchange: "NSE", tradingsymbol: "SBIN", transaction_type: "SELL", order_type: "LIMIT", product: "MIS", validity: "DAY", quantity: qty, pending_quantity: qty, filled_quantity: 0, cancelled_quantity: 0, price: 1230, trigger_price: 0, average_price: 0, tag: "", ...extra });
+  const order = (/** @type {string} */ id, /** @type {number} */ qty, extra = {}) => (/** @type {any} */ ({ order_id: id, status: "OPEN", status_message: "", variety: "regular", exchange: "NSE", tradingsymbol: "SBIN", transaction_type: "SELL", order_type: "LIMIT", product: "MIS", validity: "DAY", quantity: qty, pending_quantity: qty, filled_quantity: 0, cancelled_quantity: 0, price: 1230, trigger_price: 0, average_price: 0, tag: "", ...extra }));
   s.kite.orders.push(order("250801", 100), order("250802", 100));
   let p = s.turnLong();
   let r = await s.approve(p.id, { seen: p.price.touch });
@@ -568,7 +569,7 @@ test("two closing orders waiting, a different quantity, or a changed position: t
   assert.match(r.json.message, /different quantity/);
   // the position was part-closed elsewhere (in Kite) a moment ago
   s.kite.orders.length = 0;
-  s.kite.net.find((x) => x.tradingsymbol === "SBIN").quantity = 60;
+  surely(s.kite.net.find((/** @type {{ tradingsymbol: string; }} */ x) => x.tradingsymbol === "SBIN")).quantity = 60;
   r = await s.approve(p.id, { seen: p.price.touch });
   assert.equal(r.json.error, "position_changed");
   assert.equal(s.get(p.id).state, "withdrawn");
@@ -590,11 +591,11 @@ test("a stale price cannot price an order; a missing reference is refused", asyn
 });
 
 test("a CNC sale of holdings (a 'short' in CNC) and F&O are never the guard's business", () => {
-  assert.equal(ExitGuard.eligible({ exchange: "NSE", product: "MIS", side: "short" }), true);
-  assert.equal(ExitGuard.eligible({ exchange: "BSE", product: "CNC", side: "long" }), true);
-  assert.equal(ExitGuard.eligible({ exchange: "NSE", product: "CNC", side: "short" }), false);
-  assert.equal(ExitGuard.eligible({ exchange: "NFO", product: "NRML", side: "long" }), false);
-  assert.equal(ExitGuard.eligible({ exchange: "MCX", product: "MIS", side: "long" }), false);
+  assert.equal(ExitGuard.eligible(/** @type {any} */ ({ exchange: "NSE", product: "MIS", side: "short" })), true);
+  assert.equal(ExitGuard.eligible(/** @type {any} */ ({ exchange: "BSE", product: "CNC", side: "long" })), true);
+  assert.equal(ExitGuard.eligible(/** @type {any} */ ({ exchange: "NSE", product: "CNC", side: "short" })), false);
+  assert.equal(ExitGuard.eligible(/** @type {any} */ ({ exchange: "NFO", product: "NRML", side: "long" })), false);
+  assert.equal(ExitGuard.eligible(/** @type {any} */ ({ exchange: "MCX", product: "MIS", side: "long" })), false);
 });
 
 test("afterwards the price is read and the proposal scored, whether it was approved or refused", async () => {
@@ -603,8 +604,8 @@ test("afterwards the price is read and the proposal scored, whether it was appro
   const bars = Array.from({ length: 17 }, (_, i) => ({ t: T0 + i * 60000, o: 1218, h: 1218.5 - i * 0.4, l: 1217.5 - i * 0.4, c: 1218 - i * 0.4 }));
   const trading = { status: () => ({ enabled: true, connected: true }), orders: async () => [], note() {} };
   const market = { minuteBarsBetween: async () => bars };
-  const g = new ExitGuard({ trading, market, docs: new FileDocs(dir), now: () => clock.t, log: { log() {}, error() {} } }).manual();
-  const look = (last, rsi) => {
+  const g = new ExitGuard(/** @type {any} */ ({ trading, market, docs: new FileDocs(dir), now: () => clock.t, log: { log() {}, error() {} } })).manual();
+  const look = (/** @type {number} */ last, /** @type {number} */ rsi) => {
     clock.t += 1000;
     g.onLook({ key: "NSE:SBIN:MIS", symbol: "SBIN", exchange: "NSE", product: "MIS", side: "long", qty: 100, avg: 1200, entryAt: T0 - 1800000, advice: { state: "hold", word: "Hold", pressure: 10, metrics: { last, bid: Math.round((last - 0.05) * 100) / 100, ask: Math.round((last + 0.05) * 100) / 100, unit: 2.5, rsi1: rsi, peak: null } } });
   };
@@ -630,7 +631,7 @@ test("after a restart an unanswered proposal has expired and a followed order is
     { id: "xgold2", symbol: "INFY", state: "working", createdAt: T0 - 4000, price: { limit: 1181.65 }, order: { id: "260009" } },
     { id: "xgold3", symbol: "TCS", state: "filled", createdAt: T0 - 9000, price: { limit: 4000 }, order: { id: "260001" }, result: { net: 500 } },
   ]);
-  const g = new ExitGuard({ trading: { status: () => ({ enabled: false, connected: false }), note() {} }, docs, now: () => T0, log: { log() {}, error() {} } }).manual();
+  const g = new ExitGuard(/** @type {any} */ ({ trading: { status: () => (/** @type {any} */ ({ enabled: false, connected: false })), note() {} }, docs, now: () => T0, log: { log() {}, error() {} } })).manual();
   const rec = g.record();
   const by = Object.fromEntries(rec.proposals.map((p) => [p.id, p]));
   assert.equal(by.xgold1.state, "expired");
@@ -671,9 +672,9 @@ test("the guard's file has no way to the broker of its own: every order goes thr
 
 /* ------------------------------------------------------------------ the loss side: the Loss Shield's popups (27 Dec 2026) */
 
-const shieldOn = (s, patch = {}) => s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 500000, ...patch } });
+const shieldOn = (/** @type {{ request: (arg0: string, arg1: string, arg2: { cookie: any; body: { capital: number; }; }) => any; admin: any; }} */ s, patch = {}) => s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 500000, ...patch } });
 /** The long 100 SBIN at 1,200 falling to `px`: three looks, so the breach has held. */
-const fall = (s, px, opts = {}) => {
+const fall = (/** @type {{ look: (arg0: string, arg1: number, arg2: {}) => void; live: (arg0: string) => any; }} */ s, /** @type {number} */ px, opts = {}) => {
   for (let i = 0; i < 3; i += 1) s.look("SBIN", px, opts);
   return s.live("SBIN");
 };

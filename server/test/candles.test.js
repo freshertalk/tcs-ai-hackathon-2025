@@ -6,6 +6,9 @@ const assert = require("node:assert/strict");
 const { MarketService } = require("../market/service");
 
 function desk({ open = true } = {}) {
+  /**
+   * @type {{ interval: any; days: number; }[]}
+   */
   const asked = [];
   const now = open ? Date.parse("2026-11-12T05:00:00Z") : Date.parse("2026-11-12T12:00:00Z");
   const m = Object.create(MarketService.prototype);
@@ -14,9 +17,9 @@ function desk({ open = true } = {}) {
     mode: () => "kite",
     _instrument: async () => ({ t: 123 }),
     daily: async () => ({ candles: [{ t: "2026-11-11", o: 1, h: 2, l: 1, c: 2, v: 5 }], source: "kite", stale: false }),
-    _call: async (fn) =>
+    _call: async (/** @type {(arg0: { historical: (token: any, interval: any, from: any, to: any) => Promise<{ t: string; o: number; h: number; l: number; c: number; v: number; }[]>; }) => any} */ fn) =>
       fn({
-        historical: async (token, interval, from, to) => {
+        historical: async (/** @type {any} */ token, /** @type {any} */ interval, /** @type {number} */ from, /** @type {number} */ to) => {
           asked.push({ interval, days: Math.round((to - from) / 86400000) });
           return [{ t: `${to.toISOString().slice(0, 10)}T09:15:00+0530`, o: 10, h: 11, l: 9, c: 10.5, v: 100 }];
         },

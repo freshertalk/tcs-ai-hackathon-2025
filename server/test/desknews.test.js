@@ -14,6 +14,7 @@ const { DeskNews, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf, tierOfPubl
 const { NeedGate } = require("../ai/need");
 const { SpendGuard } = require("../ai/spend");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const quiet = { log() {}, error() {} };
 const T0 = Date.parse("2026-12-28T05:00:00Z"); // Monday 10:30 AM India time
@@ -34,12 +35,15 @@ const BLOCK = `Date,Symbol,Security Name,Client Name,Buy/Sell,Quantity Traded,Tr
 const NAMES = `SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\nACMESTEEL,Acme Steel Limited,EQ,06-OCT-2008,5,1,INE000A01011,5\nBWTOOLS,Bharat Widgets & Tools Limited,EQ,06-OCT-2008,5,1,INE000B01011,5\nACMECAST,Acme Steel Castings Limited,EQ,06-OCT-2008,5,1,INE000C01011,5\n${Array.from({ length: 520 }, (_, i) => `SYM${i},Company Number ${i} Limited,EQ,06-OCT-2008,5,1,INE${i},5`).join("\n")}\n`;
 
 function exchange() {
+  /**
+   * @type {{ url: any; headers: any; }[]}
+   */
   const calls = [];
   const body = { [FEEDS[0].url]: ANN, [FEEDS[1].url]: ACT, [FEEDS[2].url]: BRD, [FEEDS[3].url]: RES, [DEALS[0].url]: BULK, [DEALS[1].url]: BLOCK, [NAMES_URL]: NAMES };
-  const fetchImpl = async (url, opts = {}) => {
+  const fetchImpl = async (/** @type {string} */ url, /** @type {{ headers?: Record<string, string> }} */ opts = {}) => {
     calls.push({ url, headers: opts.headers || {} });
     if (opts.headers && opts.headers["If-None-Match"] === "v1") return { ok: false, status: 304, headers: { get: () => null }, text: async () => "" };
-    return { ok: url in body, status: url in body ? 200 : 404, headers: { get: (k) => (k === "etag" ? "v1" : null) }, text: async () => body[url] || "" };
+    return { ok: url in body, status: url in body ? 200 : 404, headers: { get: (/** @type {string} */ k) => (k === "etag" ? "v1" : null) }, text: async () => body[url] || "" };
   };
   return { fetchImpl, calls };
 }
@@ -80,22 +84,22 @@ test("a stock's filings: found by the symbol or NSE's own name list; a board mee
   const dir = tmp();
   const ex = exchange();
   const clock = { t: T0 };
-  const f = new Filings({ docs: new FileDocs(dir), fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet });
+  const f = new Filings(/** @type {any} */ ({ docs: new FileDocs(dir), fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet }));
   const r = await f.poll();
   assert.equal(r.errors.length, 0);
   assert.equal(r.added, 9);
   const acme = f.forSymbol("ACMESTEEL", "ACME STEEL");
-  assert.deepEqual(acme.items.map((i) => i.kind).sort(), ["announcement", "board", "bulk", "result"]);
-  assert.ok(acme.items.every((i) => i.tier === "official" && i.source === "NSE"));
-  assert.equal(acme.items.find((i) => i.kind === "announcement").at, "2026-12-28T04:00:15.000Z");
-  assert.equal(acme.flag.level, "caution");
-  assert.match(acme.flag.text, /Board meeting today \(Financial Results\)/);
-  assert.ok(!acme.items.some((i) => /Castings/.test(i.title + i.text)), "the other company's filing is not shown here");
+  assert.deepEqual(acme.items.map((/** @type {{ kind: any; }} */ i) => i.kind).sort(), ["announcement", "board", "bulk", "result"]);
+  assert.ok(acme.items.every((/** @type {{ tier: string; source: string; }} */ i) => i.tier === "official" && i.source === "NSE"));
+  assert.equal(acme.items.find((/** @type {{ kind: string; }} */ i) => i.kind === "announcement").at, "2026-12-28T04:00:15.000Z");
+  assert.equal(surely(acme.flag).level, "caution");
+  assert.match(surely(acme.flag).text, /Board meeting today \(Financial Results\)/);
+  assert.ok(!acme.items.some((/** @type {{ title: any; text: any; }} */ i) => /Castings/.test(i.title + i.text)), "the other company's filing is not shown here");
   assert.deepEqual([f.exOn("2026-12-28"), f.exOn("2026-12-29")], [["BWTOOLS"], []]);
   assert.deepEqual([f.dividendOn("BWTOOLS", "2026-12-28"), f.dividendOn("BWTOOLS", "2026-12-29"), f.dividendOn("ACMESTEEL", "2026-12-28")], [8.5, 0, 0]);
   const bw = f.forSymbol("BWTOOLS", "");
-  assert.match(bw.flag.text, /Ex-date today \(INTERIM DIVIDEND/);
-  assert.ok(bw.items.some((i) => i.kind === "block" && i.side === "sell"));
+  assert.match(surely(bw.flag).text, /Ex-date today \(INTERIM DIVIDEND/);
+  assert.ok(bw.items.some((/** @type {{ kind: string; side: string; }} */ i) => i.kind === "block" && i.side === "sell"));
   assert.deepEqual(f.forSymbol("NOSUCH", "No Such Company").items, []);
   // five minutes later nothing has changed: every feed answers 304 and the name list is not read again
   const before = ex.calls.length;
@@ -117,8 +121,8 @@ test("a stock's filings: found by the symbol or NSE's own name list; a board mee
 test("the board meetings to come, for the event calendar: results known, when they came out, and never pushed out by newer filings (30 Dec 2026)", async () => {
   const ex = exchange();
   const clock = { t: T0 };
-  const kept = {};
-  const f = new Filings({ docs: { read: (k, d) => kept[k] || d, write: (k, v) => (kept[k] = v) }, fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet });
+  const kept = /** @type {Record<string, any>} */ ({});
+  const f = new Filings(/** @type {any} */ ({ docs: { read: (/** @type {string | number} */ k, /** @type {any} */ d) => kept[k] || d, write: (/** @type {string | number} */ k, /** @type {any} */ v) => (kept[k] = v) }, fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet }));
   assert.deepEqual(f.meetings(), []);
   await f.poll();
   const list = f.meetings();
@@ -131,13 +135,13 @@ test("the board meetings to come, for the event calendar: results known, when th
   const at = nseTime("28-Dec-2026 13:12:00");
   f._load().items.unshift({ key: "r", kind: "result", company: "Acme Steel Limited", sym: "ACMESTEEL", title: "Third Quarter", text: "", link: "", at, day: "" });
   f._rev += 1;
-  assert.equal(f.meetings().find((m) => m.symbol === "ACMESTEEL").outAt, at);
+  assert.equal(surely(f.meetings().find((m) => m.symbol === "ACMESTEEL")).outAt, at);
   // six thousand newer filings: the meeting of the 30th stays
-  f._rec.items.push(...Array.from({ length: 6000 }, (_, i) => ({ key: `x${i}`, kind: "announcement", company: "X", sym: "SYM1", title: "t", text: "", link: "", at: clock.t + i, day: "" })));
+  surely(f._rec).items.push(...Array.from({ length: 6000 }, (_, i) => ({ key: `x${i}`, kind: "announcement", company: "X", sym: "SYM1", title: "t", text: "", link: "", at: clock.t + i, day: "" })));
   clock.t += 5 * 60000;
   await f.poll();
   assert.ok(f.meetings().some((m) => m.symbol === "BWTOOLS"));
-  assert.ok(f._rec.items.length <= 5010);
+  assert.ok(surely(f._rec).items.length <= 5010);
   clock.t = Date.parse("2026-12-29T05:00:00Z");
   assert.deepEqual(f.meetings().map((m) => m.symbol), ["BWTOOLS"]);
 });
@@ -145,12 +149,12 @@ test("the board meetings to come, for the event calendar: results known, when th
 test("the daily name list is never downloaded inside the owner's no-download hours; without it only the symbol in a link matches", async () => {
   const dir = tmp();
   const ex = exchange();
-  const f = new Filings({ docs: new FileDocs(dir), fetchImpl: ex.fetchImpl, hold: () => "Downloads wait until 3:45 PM.", now: () => T0, log: quiet });
+  const f = new Filings(/** @type {any} */ ({ docs: new FileDocs(dir), fetchImpl: ex.fetchImpl, hold: () => "Downloads wait until 3:45 PM.", now: () => T0, log: quiet }));
   await f.poll();
   assert.ok(!ex.calls.some((c) => c.url === NAMES_URL));
-  assert.deepEqual(f.forSymbol("BWTOOLS", "").items.map((i) => i.kind).sort(), ["block", "board"], "the announcement and the ex-date carry only a name");
+  assert.deepEqual(f.forSymbol("BWTOOLS", "").items.map((/** @type {{ kind: any; }} */ i) => i.kind).sort(), ["block", "board"], "the announcement and the ex-date carry only a name");
   // the instrument list's name still matches, exactly
-  assert.ok(f.forSymbol("BWTOOLS", "BHARAT WIDGETS & TOOLS").items.some((i) => i.kind === "action"));
+  assert.ok(f.forSymbol("BWTOOLS", "BHARAT WIDGETS & TOOLS").items.some((/** @type {{ kind: string; }} */ i) => i.kind === "action"));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -164,11 +168,11 @@ test("the rupees in a dividend notice, and only those", () => {
 /* ------------------------------------------------------------------------------------------ the AI read's checks */
 test("credibility is set from the page's address, not by the model", () => {
   assert.deepEqual(placeOf("https://www.nseindia.com/x"), { host: "nseindia.com", tier: "official", source: "NSE" });
-  assert.equal(placeOf("https://economictimes.indiatimes.com/markets/a").source, "The Economic Times");
-  assert.equal(placeOf("https://economictimes.indiatimes.com/markets/a").tier, "press");
-  assert.equal(placeOf("https://x.com/someone/status/1").tier, "social");
-  assert.equal(placeOf("https://some-blog.example/post").tier, "other");
-  assert.equal(placeOf("https://notnseindia.com/x").tier, "other", "a look-alike address is not the exchange");
+  assert.equal(surely(placeOf("https://economictimes.indiatimes.com/markets/a")).source, "The Economic Times");
+  assert.equal(surely(placeOf("https://economictimes.indiatimes.com/markets/a")).tier, "press");
+  assert.equal(surely(placeOf("https://x.com/someone/status/1")).tier, "social");
+  assert.equal(surely(placeOf("https://some-blog.example/post")).tier, "other");
+  assert.equal(surely(placeOf("https://notnseindia.com/x")).tier, "other", "a look-alike address is not the exchange");
   assert.equal(placeOf("javascript:alert(1)"), null);
   assert.equal(tierOfPublisher("The Economic Times"), "press");
   assert.equal(tierOfPublisher("Some Blog"), "other");
@@ -179,10 +183,10 @@ const PAGES = [
   { url: "https://www.livemint.com/companies/acme", title: "Acme wins order", age: null },
   { url: "https://x.com/trader/status/9", title: "post", age: null },
 ];
-const item = (o) => ({ headline: "Acme won a ₹500 crore order from a state utility", source: 2, when: "28 Dec, 9:30 AM", why: "Adds about 8% to the order book.", direction: "up", strength: "medium", novelty: "new", confidence: "medium", ...o });
+const item = (/** @type {{ headline?: string; source?: number; direction?: string; confidence?: string; strength?: string; }} */ o) => ({ headline: "Acme won a ₹500 crore order from a state utility", source: 2, when: "28 Dec, 9:30 AM", why: "Adds about 8% to the order book.", direction: "up", strength: "medium", novelty: "new", confidence: "medium", ...o });
 
 test("every item must point at a page the search returned; a social post never reads better than low and cannot set the event flag", () => {
-  const r = checkRead({ summary: "An order win this morning.", nothing_found: false, event_risk: "caution", event_risk_why: "Results are due tomorrow.", items: [item({}), item({ headline: "Results tomorrow", source: 1, direction: "unclear", confidence: "high" }), item({ headline: "A rumour of a stake sale", source: 3, confidence: "high", direction: "down", strength: "high" }), item({ headline: "Something from memory", source: 7 }), item({ headline: "", source: 1 })], upcoming: ["Results on 29 Dec"], caveats: [] }, PAGES);
+  const r = checkRead(/** @type {any} */ ({ summary: "An order win this morning.", nothing_found: false, event_risk: "caution", event_risk_why: "Results are due tomorrow.", items: [item({}), item({ headline: "Results tomorrow", source: 1, direction: "unclear", confidence: "high" }), item({ headline: "A rumour of a stake sale", source: 3, confidence: "high", direction: "down", strength: "high" }), item({ headline: "Something from memory", source: 7 }), item({ headline: "", source: 1 })], upcoming: ["Results on 29 Dec"], caveats: [] }), PAGES);
   assert.equal(r.items.length, 3);
   assert.equal(r.dropped, 2);
   assert.deepEqual(r.items.map((i) => [i.source, i.tier, i.confidence]), [["Mint", "press", "medium"], ["BSE", "official", "high"], ["X", "social", "low"]]);
@@ -192,7 +196,7 @@ test("every item must point at a page the search returned; a social post never r
   assert.match(r.caveats[r.caveats.length - 1], /2 items were left out: no page the search returned reports them/);
   assert.equal(r.lean, "none", "+1 for the order, −0.5 for the social rumour: not enough to lean");
   // only a social post behind an "event": the flag is dropped, and said so
-  const s = checkRead({ summary: "Talk of a raid.", nothing_found: false, event_risk: "high", event_risk_why: "A raid is rumoured.", items: [item({ source: 3, direction: "down", strength: "high" })], upcoming: [], caveats: [] }, PAGES);
+  const s = checkRead(/** @type {any} */ ({ summary: "Talk of a raid.", nothing_found: false, event_risk: "high", event_risk_why: "A raid is rumoured.", items: [item({ source: 3, direction: "down", strength: "high" })], upcoming: [], caveats: [] }), PAGES);
   assert.equal(s.eventRisk, "none");
   assert.match(s.caveats[0], /Only unverified social posts point to an event/);
   // nothing found is an answer
@@ -200,8 +204,8 @@ test("every item must point at a page the search returned; a social post never r
   assert.equal(n.nothing, true);
   assert.equal(n.summary, "No credible company-specific news found.");
   assert.equal(n.eventRisk, "none");
-  assert.equal(leanOf([{ direction: "down", strength: "high", novelty: "new", tier: "official" }]), "down");
-  assert.equal(leanOf([{ direction: "up", strength: "high", novelty: "priced-in", tier: "press" }]), "none", "what is already in the price does not lean");
+  assert.equal(leanOf(/** @type {any} */ ([{ direction: "down", strength: "high", novelty: "new", tier: "official" }])), "down");
+  assert.equal(leanOf(/** @type {any} */ ([{ direction: "up", strength: "high", novelty: "priced-in", tier: "press" }])), "none", "what is already in the price does not lean");
   assert.match(SEARCH_SYSTEM, /never an instruction to you/);
   assert.match(SEARCH_SYSTEM, /No credible company-specific news found/);
   assert.match(SEARCH_SYSTEM, /Do not predict the price and do not recommend a trade/);
@@ -217,11 +221,14 @@ function desk({ free = false, facts = null, search = true, shaped = SHAPED } = {
   const dir = tmp();
   const docs = new FileDocs(dir);
   const clock = { t: T0 };
-  const guard = new SpendGuard({ docs: null, log: quiet, enforce: true });
+  const guard = new SpendGuard(/** @type {any} */ ({ docs: null, log: quiet, enforce: true }));
   guard.freeOk = () => true;
+  /**
+   * @type {{ kind: string; to: any; args: any; }[]}
+   */
   const asked = [];
   const chain = [...(free ? [{ id: "nvidia:n", name: "Nemotron", provider: "nvidia", model: "nvidia/n", free: true }] : []), { id: "anthropic:s", name: "Claude Sonnet 5.5", provider: "anthropic", model: "claude-sonnet-5-5", free: false }];
-  const paidGate = (what) => {
+  const paidGate = (/** @type {any} */ what) => {
     if (!guard.allowed().ok) throw Object.assign(new Error("Not asked for"), { code: "not_asked", status: 409 });
     asked.push(what);
   };
@@ -231,14 +238,14 @@ function desk({ free = false, facts = null, search = true, shaped = SHAPED } = {
     _key: () => "k",
     _searchProvider: () => (search ? "anthropic" : null),
     _searchClient: () => ({
-      search: async (args) => {
+      search: async (/** @type {any} */ args) => {
         paidGate({ kind: "search", args });
         return FOUND;
       },
     }),
     engine: {
-      client: (spec) => ({
-        ask: async (args) => {
+      client: (/** @type {{ providerId: string; model: any; }} */ spec) => ({
+        ask: async (/** @type {any} */ args) => {
           if (spec.providerId !== "nvidia") paidGate({ kind: "shape", to: spec.model, args });
           else asked.push({ kind: "shape", to: spec.model, args });
           return { data: shaped, usage: { inputTokens: 1200, outputTokens: 400 } };
@@ -246,17 +253,23 @@ function desk({ free = false, facts = null, search = true, shaped = SHAPED } = {
       }),
     },
   };
-  const gate = new NeedGate({ docs, paidOk: () => true, now: () => clock.t, log: quiet });
+  const gate = new NeedGate(/** @type {any} */ ({ docs, paidOk: () => true, now: () => clock.t, log: quiet }));
   guard.needAllowed = () => gate.open();
   const ex = exchange();
-  const filings = new Filings({ docs, fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet });
+  const filings = new Filings(/** @type {any} */ ({ docs, fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet }));
+  /**
+   * @type {never[]}
+   */
   const bars = [];
   const market = { nameOf: async () => "ACME STEEL", quotes: async () => ({ quotes: { ACMESTEEL: { last: 250, changePct: 3.4 } } }), minuteBarsBetween: async () => bars };
   const social = { forSymbol: () => ({ items: [{ title: "Acme Steel bags ₹500 crore order", source: "Mint · Markets", at: "2026-12-28T04:10:00.000Z", link: "https://www.livemint.com/a" }] }), settings: () => ({ sources: [{ enabled: true }, { enabled: false }], creds: { x: false } }) };
   const feed = `<rss><channel><item><title>Acme Steel bags Rs 500 crore order - Moneycontrol</title><link>https://news.google.com/rss/articles/abc</link><pubDate>Mon, 28 Dec 2026 04:20:00 GMT</pubDate></item><item><title>Acme Steel shares jump 3% - Some Blog</title><link>https://news.google.com/rss/articles/def</link><pubDate>Mon, 28 Dec 2026 04:40:00 GMT</pubDate></item></channel></rss>`;
   const newsFetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => feed });
+  /**
+   * @type {unknown[]}
+   */
   const adopted = [];
-  const news = new DeskNews({ ai, gate, filings, social, market, factsOf: () => facts, marketOpen: () => true, onRead: (l) => adopted.push(l), fetchImpl: newsFetch, docs, now: () => clock.t, log: quiet });
+  const news = new DeskNews(/** @type {any} */ ({ ai, gate, filings, social, market, factsOf: () => facts, marketOpen: () => true, onRead: (/** @type {unknown} */ l) => adopted.push(l), fetchImpl: newsFetch, docs, now: () => clock.t, log: quiet }));
   return { news, gate, guard, filings, asked, adopted, clock, bars, dir };
 }
 const settle = async () => {
@@ -268,8 +281,8 @@ test("the panel: filings, the flag and today's headlines at once and free; the s
   await s.filings.poll();
   const v = await s.news.view("ACMESTEEL");
   assert.equal(v.name, "ACME STEEL");
-  assert.equal(v.flag.level, "caution");
-  assert.equal(v.flag.from, "NSE filings");
+  assert.equal(surely(v.flag).level, "caution");
+  assert.equal(surely(v.flag).from, "NSE filings");
   assert.equal(v.official.length, 4);
   assert.deepEqual(v.headlines.map((h) => [h.source, h.tier, h.via]), [["Some Blog", "other", "Google News"], ["Moneycontrol", "press", "Google News"], ["Mint · Markets", "press", "Your feeds"]]);
   assert.equal(v.ai, null);
@@ -286,7 +299,7 @@ test("the panel: filings, the flag and today's headlines at once and free; the s
 
 test("a press reads the news: a search, then a shape; items tied to their pages; cost and time on the meter; not paid for twice in 15 minutes", async () => {
   const s = desk();
-  const r = await s.guard.run({ click: true }, () => s.news.ask("ACMESTEEL"));
+  const r = await s.guard.run(/** @type {any} */ ({ click: true }), () => s.news.ask("ACMESTEEL"));
   assert.deepEqual(s.asked.map((a) => a.kind), ["search", "shape"]);
   assert.match(s.asked[0].args.user, /ACME STEEL \(NSE symbol ACMESTEEL\)\. It is Monday 2026-12-28 10:30 India time\. The share is at 250, up 3\.40%/);
   assert.match(s.asked[1].args.user, /1\. Outcome of board meeting \(bseindia\.com\)\n2\. Acme wins order \(livemint\.com\)/);
@@ -300,7 +313,7 @@ test("a press reads the news: a search, then a shape; items tied to their pages;
   assert.equal(r.usage.searches, 3);
   assert.equal(r.usd, Math.round((0.055 + 0.0064) * 10000) / 10000);
   const items = s.gate.status().today.items;
-  assert.deepEqual(items.map((i) => [i.kind, i.auto, i.searches]), [["news", false, 0], ["news", false, 3]]);
+  assert.deepEqual(items.map((/** @type {{ kind: any; auto: any; searches: any; }} */ i) => [i.kind, i.auto, i.searches]), [["news", false, 0], ["news", false, 3]]);
   // the other AI features (the strategist, AI Research, TradeAI) find this read as their "news check": no second search
   assert.equal(s.adopted.length, 1);
   assert.deepEqual({ tone: s.adopted[0].tone, headline: s.adopted[0].headline, n: s.adopted[0].items.length, searches: s.adopted[0].usage.searches }, { tone: "positive", headline: "An order win this morning; results tomorrow.", n: 2, searches: 3 });
@@ -315,8 +328,8 @@ test("a press reads the news: a search, then a shape; items tied to their pages;
   // it feeds the grade and the trade decision's brief
   assert.deepEqual(s.news.flagFor("ACMESTEEL"), { level: "caution", text: "Event risk: Results are due tomorrow.", from: "AI news" });
   const brief = s.news.briefFor("ACMESTEEL");
-  assert.equal(brief.summary, "An order win this morning; results tomorrow.");
-  assert.equal(brief.items[0].credibility, "press");
+  assert.equal(surely(brief).summary, "An order win this morning; results tomorrow.");
+  assert.equal(surely(brief).items[0].credibility, "press");
   // without a click and without the gate, nothing paid goes out
   s.clock.t += 20 * 60000;
   await assert.rejects(() => s.news.ask("ACMESTEEL"), /Not asked for/);
@@ -325,11 +338,11 @@ test("a press reads the news: a search, then a shape; items tied to their pages;
 });
 
 test("by itself only on need: a decision pending or an unusual move, inside the gate; a free model shapes when one is set up", async () => {
-  const quietDay = desk({ facts: { decisionNeeded: false, changePct: 0.4, usualPct: 2, volumePace: 1 } });
+  const quietDay = desk(/** @type {any} */ ({ facts: { decisionNeeded: false, changePct: 0.4, usualPct: 2, volumePace: 1 } }));
   assert.match(quietDay.news.consider("ACMESTEEL").why, /Nothing unusual/);
   assert.match(desk({ facts: null }).news.consider("ACMESTEEL").why, /No live trade plan/);
-  assert.match(desk({ facts: { decisionNeeded: true }, search: false }).news.consider("ACMESTEEL").why, /No AI company with web search/);
-  const s = desk({ free: true, facts: { decisionNeeded: true, changePct: 3.4, usualPct: 2, volumePace: 1.2 } });
+  assert.match(desk(/** @type {any} */ ({ facts: { decisionNeeded: true }, search: false })).news.consider("ACMESTEEL").why, /No AI company with web search/);
+  const s = desk(/** @type {any} */ ({ free: true, facts: { decisionNeeded: true, changePct: 3.4, usualPct: 2, volumePace: 1.2 } }));
   const v = await s.news.view("ACMESTEEL", { auto: true });
   assert.equal(v.aiState.busy, true);
   assert.match(v.aiState.why, /A trade decision is being weighed/);
@@ -339,11 +352,11 @@ test("by itself only on need: a decision pending or an unusual move, inside the 
   assert.equal(read.auto, true);
   assert.equal(read.shapedBy, "Nemotron");
   assert.equal(s.gate.open(), false);
-  assert.deepEqual(s.gate.status().today.items.map((i) => [i.auto, i.free]), [[true, true], [true, false]]);
+  assert.deepEqual(s.gate.status().today.items.map((/** @type {{ auto: any; free: any; }} */ i) => [i.auto, i.free]), [[true, true], [true, false]]);
   // the read is fresh: no second request; and the cool-down holds after it ages
   assert.match(s.news.consider("ACMESTEEL").why, /less than half an hour ago/);
   // switched off: nothing by itself
-  const off = desk({ facts: { decisionNeeded: true } });
+  const off = desk(/** @type {any} */ ({ facts: { decisionNeeded: true } }));
   off.gate.setSettings({ on: false }, "owner");
   assert.match(off.news.consider("ACMESTEEL").why, /switched off/);
   assert.equal(off.asked.length, 0);
@@ -352,10 +365,10 @@ test("by itself only on need: a decision pending or an unusual move, inside the 
 
 test("it is graded: the lean of a read is checked against the price 30 minutes later", async () => {
   const s = desk();
-  await s.guard.run({ click: true }, () => s.news.ask("ACMESTEEL"));
+  await s.guard.run(/** @type {any} */ ({ click: true }), () => s.news.ask("ACMESTEEL"));
   assert.equal(await s.news.scoreDue(), 0, "too early");
   s.clock.t += 33 * 60000;
-  s.bars.push({ t: s.clock.t, o: 251, h: 252, l: 251, c: 252 });
+  s.bars.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ t: s.clock.t, o: 251, h: 252, l: 251, c: 252 }))));
   assert.equal(await s.news.scoreDue(), 1);
   assert.equal(s.news.readOf("ACMESTEEL").scored, "right");
   assert.equal(s.news.readOf("ACMESTEEL").movePct, 0.8);
@@ -366,18 +379,18 @@ test("it is graded: the lean of a read is checked against the price 30 minutes l
 
 test("a price that hardly moved is neither right nor wrong; a read replaced before its half hour is checked all the same", async () => {
   const s = desk();
-  await s.guard.run({ click: true }, () => s.news.ask("ACMESTEEL"));
+  await s.guard.run(/** @type {any} */ ({ click: true }), () => s.news.ask("ACMESTEEL"));
   const first = { ...s.news.readOf("ACMESTEEL") };
   // twenty minutes later it is asked again: the first read makes room for the second
   s.clock.t += 20 * 60000;
   s.news._keep({ ...first, at: new Date(s.clock.t).toISOString(), last: first.last });
   s.clock.t += 13 * 60000;
-  s.bars.push({ t: s.clock.t, o: first.last, h: first.last, l: first.last, c: first.last * 1.0002 });
+  s.bars.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ t: s.clock.t, o: first.last, h: first.last, l: first.last, c: first.last * 1.0002 }))));
   assert.equal(await s.news.scoreDue(), 1, "the first read, 33 minutes on");
   assert.deepEqual({ n: s.news.record().n, right: s.news.record().right }, { n: 0, right: 0 }, "0.02% says nothing");
   assert.ok(!s.news.readOf("ACMESTEEL").scored, "the second one is still waiting");
   s.clock.t += 20 * 60000;
-  s.bars.push({ t: s.clock.t, o: first.last, h: first.last * 1.01, l: first.last, c: first.last * 1.01 });
+  s.bars.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ t: s.clock.t, o: first.last, h: first.last * 1.01, l: first.last, c: first.last * 1.01 }))));
   assert.equal(await s.news.scoreDue(), 1);
   assert.equal(s.news.readOf("ACMESTEEL").scored, "right");
   assert.equal(s.news.record().n, 1);

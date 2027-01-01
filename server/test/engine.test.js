@@ -12,29 +12,39 @@ const path = require("node:path");
 const { AiService } = require("../ai/service");
 const { Engine } = require("../ai/engine");
 const tradeai = require("../ai/tradeai");
+const { surely } = require("./helpers/surely");
 
 function boot() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-eng-"));
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const ai = new AiService({ dir, store, secrets: { encrypt: (x) => `enc:${x}`, decrypt: (x) => x.slice(4) }, market: { watchlist: () => [] }, fetchImpl: async () => new Response("{}"), now: () => Date.now(), log: { log() {}, error() {} } });
+  const store = { data: { settings: {} }, /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ update(fn) { fn(this.data); } };
+  const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${x}`, decrypt: (/** @type {string | any[]} */ x) => x.slice(4) }, market: { watchlist: () => [] }, fetchImpl: async () => new Response("{}"), now: () => Date.now(), log: { log() {}, error() {} } }));
   return ai;
 }
 
 test("one door: the brains of the feature go out with every request, and the board counts it", async () => {
   const ai = boot();
   await ai.brains.save({ title: "Midday", text: "Between 11:30 and 13:30 prefer no trade.", scopes: ["tradeai"] }, "owner");
+  /**
+   * @type {any[]}
+   */
   const seen = [];
-  const fake = { provider: "anthropic", model: "claude-sonnet-5-5", ask: async (a) => (seen.push(a.system), { data: { ok: true }, usage: { prompt_tokens: 10, completion_tokens: 4 } }) };
+  const fake = { provider: "anthropic", model: "claude-sonnet-5-5", ask: async (/** @type {{ system: any; }} */ a) => (seen.push(a.system), { data: { ok: true }, usage: { prompt_tokens: 10, completion_tokens: 4 } }) };
   const c = ai.engine.wrap(fake, { providerId: "anthropic" });
-  await c.ask({ system: tradeai.SYSTEM, user: "u" });
-  await c.ask({ system: "unregistered", user: "u" });
+  await c.ask(/** @type {any} */ ({ system: tradeai.SYSTEM, user: "u" }));
+  await c.ask(/** @type {any} */ ({ system: "unregistered", user: "u" }));
   assert.match(seen[0], /THE OWNER'S AI BRAINS[\s\S]*Midday/);
   assert.equal(seen[1], "unregistered", "no brains for a request that is not a feature");
   const st = ai.engine.status();
   const row = st.today.features.find((f) => f.id === "tradeai");
-  assert.equal(row.calls, 1);
-  assert.equal(row.input, 10);
-  assert.equal(row.brains, 1);
+  assert.equal(surely(row).calls, 1);
+  assert.equal(surely(row).input, 10);
+  assert.equal(surely(row).brains, 1);
   assert.equal(st.recent[0].feature, "other");
   assert.equal(st.running.length, 0);
   assert.equal(ai.engine.wrap(c), c, "never wrapped twice");
@@ -45,10 +55,13 @@ test("shared lanes: features using the same key at once queue instead of floodin
   const eng = new Engine(ai);
   let inFlight = 0;
   let peak = 0;
-  const release = [];
+  /**
+   * @type {(...args: any[]) => any[]}
+   */
+  const release = /** @type {any} */ ([]);
   const fake = { provider: "anthropic", model: "claude-sonnet-5-5", ask: () => new Promise((r) => { inFlight += 1; peak = Math.max(peak, inFlight); release.push(() => { inFlight -= 1; r({ data: {} }); }); }) };
   const c = eng.wrap(fake, { providerId: "anthropic" });
-  const all = Array.from({ length: 10 }, (_, i) => c.ask({ system: "s", user: `question ${i}` }));
+  const all = Array.from({ length: 10 }, (_, i) => c.ask(/** @type {any} */ ({ system: "s", user: `question ${i}` })));
   await new Promise((r) => setImmediate(r));
   assert.equal(peak, 6, "six calls in flight on the default model's key");
   const st = eng.status();
@@ -71,9 +84,9 @@ test("a failed request is counted and still frees its place in the lane", async 
   const ai = boot();
   const eng = new Engine(ai);
   const c = eng.wrap({ provider: "openai", model: "x", ask: async () => { throw new Error("down"); } }, { providerId: "openai" });
-  await assert.rejects(c.ask({ system: tradeai.SYSTEM }), /down/);
+  await assert.rejects(c.ask(/** @type {any} */ ({ system: tradeai.SYSTEM })), /down/);
   const st = eng.status();
-  assert.equal(st.today.features.find((f) => f.id === "tradeai").failed, 1);
+  assert.equal(surely(st.today.features.find((f) => f.id === "tradeai")).failed, 1);
   assert.equal(st.recent[0].error, "down");
   assert.equal(st.lanes[0].busy, 0);
 });
@@ -82,7 +95,7 @@ test("every AI feature in the service gets its client from the engine", () => {
   const ai = boot();
   ai.setSettings({ provider: "anthropic", apiKey: "sk-ant-api03-TESTONLYtestonlyTESTONLY1234567890abcd" });
   assert.equal(ai._client().__engine, true, "the default model");
-  const read = (f) => fs.readFileSync(path.join(__dirname, "..", "ai", f), "utf8");
+  const read = (/** @type {string} */ f) => fs.readFileSync(path.join(__dirname, "..", "ai", f), "utf8");
   // the files that build their own clients build them through the engine
   for (const f of ["ensemble.js", "mixture.js", "brains.js"]) assert.match(read(f), /ai\.engine\.client\(/, f);
   // the rest ask the default model through the mixture's door, never with a client of their own
@@ -111,7 +124,7 @@ test("no credit spent twice: the identical request within 15 minutes is answered
   const f = await c.ask({ system: "s", user: "the same data", schema: { type: "object" }, fresh: true });
   assert.equal(calls, 3, "fresh asks again");
   assert.equal(f.cached, undefined);
-  const [x, y] = await Promise.all([c.ask({ system: "s", user: "at once" }), c.ask({ system: "s", user: "at once" })]);
+  const [x, y] = await Promise.all([c.ask(/** @type {any} */ ({ system: "s", user: "at once" })), c.ask(/** @type {any} */ ({ system: "s", user: "at once" }))]);
   assert.equal(calls, 4, "two identical requests at the same moment share one call");
   assert.deepEqual(x.data, y.data);
   const st = ai.engine.status();

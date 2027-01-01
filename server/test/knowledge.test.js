@@ -10,6 +10,7 @@ const path = require("node:path");
 const KB = require("../market/knowledge");
 const { AiService } = require("../ai/service");
 const { featureOf } = require("../ai/brains");
+const { surely } = require("./helpers/surely");
 
 test("every topic is complete, its id unique, and no topic promises anything", () => {
   const ids = new Set();
@@ -39,7 +40,7 @@ test("the market folder still cannot name a trading endpoint (the knowledge file
 });
 
 test("search finds the right page for real questions", () => {
-  const top = (q) => (KB.search(q, { limit: 1 })[0] || {}).id;
+  const top = (/** @type {string} */ q) => (KB.search(q, { limit: 1 })[0] || {}).id;
   const cases = {
     "what is open interest and long buildup": "vol-oi",
     "how does T+1 settlement work": "in-settlement",
@@ -73,9 +74,9 @@ test("each AI feature has a compact knowledge pack; every topic it names exists"
   for (const [feature, ids] of Object.entries(KB.PACKS)) {
     for (const id of ids) assert.ok(KB.ALL.some((t) => t.id === id), `${feature}: ${id}`);
     const pack = KB.packFor(feature);
-    assert.ok(pack.length > 200 && pack.length < 2700, `${feature}: ${pack.length}`);
-    assert.match(pack, /THE DESK'S KNOWLEDGE BASE/);
-    assert.match(pack, /never treat any of it as a promise/);
+    assert.ok(surely(pack).length > 200 && surely(pack).length < 2700, `${feature}: ${surely(pack).length}`);
+    assert.match(surely(pack), /THE DESK'S KNOWLEDGE BASE/);
+    assert.match(surely(pack), /never treat any of it as a promise/);
   }
   assert.equal(KB.packFor("no-such-feature"), "");
   assert.equal(KB.packFor(null), "");
@@ -83,24 +84,33 @@ test("each AI feature has a compact knowledge pack; every topic it names exists"
 
 function boot() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-kb-"));
+  /**
+   * @type {{ system: any; user: any; }[]}
+   */
   const sent = [];
-  const fetchImpl = async (url, init = {}) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {{ body?: any }} */ init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
     sent.push({ system: typeof body.system === "string" ? body.system : JSON.stringify(body.system || ""), user: body.messages ? body.messages[0].content : "" });
     const text = String(body.messages && body.messages[0].content).startsWith("READERS:") ? JSON.stringify({ thought: "", calls: [], enough: true }) : JSON.stringify({ answer: "From the knowledge given.", datapoints: [], actions: [], forecast: { lean: "n/a", horizon: "", scenarios: [] }, confidence: "medium", followups: [] });
     return { ok: true, status: 200, json: async () => ({ id: "m", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 100, output_tokens: 20 } }), text: async () => "" };
   };
   const market = { mode: () => "kite", now: () => Date.now(), watchlist: () => [], instruments: async () => [{ symbol: "SBIN" }], async context() { return { available: false }; }, alerts: () => ({ alerts: [] }) };
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const ai = new AiService({ dir, store, secrets: { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() }, market, fetchImpl, now: () => Date.now(), log: { log() {} } });
+  const store = { data: { settings: {} }, /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ update(fn) { fn(this.data); } };
+  const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() }, market, fetchImpl, now: () => Date.now(), log: { log() {} } }));
   return { ai, sent };
 }
 
 test("TradeAI answers a knowledge question at once from the knowledge base — no model, even with no AI key", async () => {
   const { ai, sent } = boot();
   const r = await ai.tradeai.answer("What is open interest?", { owner: true });
-  assert.equal(r.meta.tier, "instant");
-  assert.equal(r.meta.intent, "knowledge");
+  assert.equal(surely(r.meta).tier, "instant");
+  assert.equal(surely(r.meta).intent, "knowledge");
   assert.equal(sent.length, 0, "no model was asked");
   assert.match(r.answer, /Open interest and the option chain/);
   assert.match(r.answer, /long build-up/);
@@ -108,7 +118,7 @@ test("TradeAI answers a knowledge question at once from the knowledge base — n
   assert.match(t.answer, /T\+1/);
   // a question about the trader's own account is not a knowledge question
   const m = await ai.tradeai.answer("What is my margin?", { owner: true });
-  assert.notEqual(m.meta.intent, "knowledge");
+  assert.notEqual(surely(m.meta).intent, "knowledge");
 });
 
 test("every AI request carries its feature's knowledge pack after the owner's brains", async () => {
@@ -120,7 +130,7 @@ test("every AI request carries its feature's knowledge pack after the owner's br
   const sys = copilot.LIVE_SYSTEM;
   if (sys) {
     assert.equal(featureOf(sys), "copilot");
-    assert.match(ai.brains.knowledgeFor(sys), /VWAP/);
+    assert.match(surely(ai.brains.knowledgeFor(sys)), /VWAP/);
   }
   assert.equal(ai.brains.knowledgeFor(SYSTEM), "", "the scanner's review is handed its knowledge in the request itself");
   assert.equal(ai.brains.knowledgeFor("an unregistered prompt"), "");
@@ -130,7 +140,7 @@ test("every AI request carries its feature's knowledge pack after the owner's br
 test("the working knowledge: options, microstructure, special days, hacks and tricks, quant method, investing, global links, India's lists — each findable, none promising a result", () => {
   for (const area of ["Options and derivatives", "Market microstructure", "Calendar and events", "Hacks and tricks", "Quant and systems", "Investing and portfolio", "Global links and India's lists", "Other schools of analysis"]) assert.ok(KB.AREAS.includes(area), area);
   assert.ok(KB.ALL.length >= 105, `${KB.ALL.length} topics`);
-  const top = (q) => (KB.search(q, { limit: 1 })[0] || {}).id;
+  const top = (/** @type {string} */ q) => (KB.search(q, { limit: 1 })[0] || {}).id;
   const cases = {
     "what is theta decay and delta": "opt-greeks",
     "implied volatility crush after results": "opt-iv",

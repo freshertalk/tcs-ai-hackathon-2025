@@ -6,8 +6,9 @@ const assert = require("node:assert/strict");
 const { bootDay, DAY } = require("../perf/day");
 const { sameBar, settled } = require("../market/session");
 const E = require("../market/edge");
+const { surely } = require("./helpers/surely");
 
-const at = (hms) => Date.parse(`${DAY}T${hms}+05:30`);
+const at = (/** @type {string} */ hms) => Date.parse(`${DAY}T${hms}+05:30`);
 
 test("a kept read ends with its bar, and once more after Zerodha has settled it", () => {
   assert.equal(sameBar(at("10:27:10"), at("10:27:25")), true);
@@ -25,7 +26,7 @@ test("a forecast made in the second its bar ends is shown but not kept: the sett
   const kept = new Map();
   const h = Object.create(Horizon.prototype);
   Object.assign(h, { _anchor: new Map(), _recs: () => kept });
-  const r = (price) => ({ fc: { anchor: { end: at("10:30:00"), price, slot: 14 }, horizons: {}, reach: {}, sigma: 1, bucket: 0 }, evidence: {} });
+  const r = (/** @type {number} */ price) => ({ fc: { anchor: { end: at("10:30:00"), price, slot: 14 }, horizons: {}, reach: {}, sigma: 1, bucket: 0 }, evidence: {} });
   h._keep("SBIN", r(100), at("10:30:01"));
   assert.equal(kept.size, 0);
   h._keep("SBIN", r(101), at("10:30:12"));
@@ -40,7 +41,7 @@ test("bars read seconds before a bar ends are not taken as that finished bar; ca
     const m = d.made.market;
     let reads = 0;
     const real = m._call.bind(m);
-    m._call = (fn) => real((k) => fn(new Proxy(k, { get: (o, p) => (p === "historical" ? (...a) => ((reads += 1), o.historical(...a)) : typeof o[p] === "function" ? o[p].bind(o) : o[p]) })));
+    m._call = (fn) => real((k) => fn(new Proxy(k, { get: (o, p) => (p === "historical" ? (/** @type {any} */ ...a) => ((reads += 1), o.historical(...a)) : typeof o[/** @type {keyof typeof o} */ (p)] === "function" ? surely(o[/** @type {keyof typeof o} */ (p)]).bind(o) : o[/** @type {keyof typeof o} */ (p)]) })));
     d.setTime("10:29");
     d.clock.t = at("10:29:50");
     const before = await m._recentBars("SBIN");
@@ -51,7 +52,7 @@ test("bars read seconds before a bar ends are not taken as that finished bar; ca
     const all = await Promise.all([1, 2, 3, 4].map(() => m._recentBars("SBIN")));
     assert.equal(reads, 2, "four callers, one request");
     assert.ok(all.every((x) => x === all[0]));
-    const last = (r) => r.today.find((b) => String(b.t).includes("T10:25"));
+    const last = (/** @type {{ today: any[]; }} */ r) => r.today.find((/** @type {{ t: any; }} */ b) => String(b.t).includes("T10:25"));
     assert.ok(last(all[0]).v > last(before).v, "the finished bar holds its last minute's trades");
   } finally {
     await d.close();
@@ -61,8 +62,8 @@ test("bars read seconds before a bar ends are not taken as that finished bar; ca
 test("the measured odds keep, and a plan from the latest price follows it", async () => {
   const d = await bootDay();
   try {
-    await d.req("PUT", "/api/admin/market/watchlist", { cookie: d.admin, body: { symbols: d.symbols } });
-    const get = async (u) => (await d.req("GET", u, { cookie: d.admin })).json;
+    await d.req("PUT", "/api/admin/market/watchlist", /** @type {any} */ ({ cookie: d.admin, body: { symbols: d.symbols } }));
+    const get = async (/** @type {string} */ u) => (await d.req("GET", u, { cookie: d.admin })).json;
     d.setTime("10:30");
     const a = await get("/api/admin/market/edge/SBIN");
     assert.equal(a.available, true);
@@ -70,7 +71,7 @@ test("the measured odds keep, and a plan from the latest price follows it", asyn
     const last = (await get("/api/admin/market/quotes?symbols=SBIN")).quotes.SBIN.last;
     assert.notEqual(last, a.last);
     const b = await get("/api/admin/market/edge/SBIN");
-    const row = (await get("/api/admin/market/edge")).rows.find((r) => r.symbol === "SBIN");
+    const row = (await get("/api/admin/market/edge")).rows.find((/** @type {{ symbol: string; }} */ r) => r.symbol === "SBIN");
     for (const x of [b, row]) {
       assert.equal(x.last, last);
       assert.equal(x.builtAt, a.builtAt, "the odds themselves are kept");
@@ -90,8 +91,8 @@ test("the measured odds keep, and a plan from the latest price follows it", asyn
 });
 
 test("a reading that is not available, or no price, is left as it is", () => {
-  const r = { available: false, reason: "x" };
+  const r = /** @type {any} */ ({ available: false, reason: "x" });
   assert.equal(E.atPrice(r, 100), r);
-  const ok = { available: true, atr: 2, kinds: {} };
+  const ok = /** @type {any} */ ({ available: true, atr: 2, kinds: {} });
   assert.equal(E.atPrice(ok, null), ok);
 });

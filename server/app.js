@@ -2046,7 +2046,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   app.get("/api/admin/daypicks", requireAdmin, limiter(240, 60 * 1000), dpWrap(async (/** @type {Req} */ req) => daypicks.view({ group: /** @type {string | undefined} */ (req.query.group) })));
   app.post("/api/admin/daypicks/refresh", requireSuper, limiter(12, 10 * 60 * 1000), dpWrap(async () => dpStart(() => (daypicks.phase().id === "open" ? daypicks.scan({ trigger: "you asked" }) : daypicks.prepare()))));
-  app.post("/api/admin/daypicks/learn", requireSuper, limiter(6, 60 * 60 * 1000), dpWrap(async () => dpStart(() => daypicks.settle().then(() => daypicks.train({ trigger: "you asked" })))));
+  app.post("/api/admin/daypicks/learn", requireSuper, limiter(6, 60 * 60 * 1000), dpWrap(async () => dpStart(() => daypicks.settle().then(async () => daypicks.train({ trigger: "you asked" })))));
   /** @type {Desked} */ (ai).deskSetupFor = (/** @type {string} */ symbol) => setup.forStock(symbol);
   /** @type {Watching} */ (/** @type {unknown} */ (live)).watch("setup", () => setup.fingerprint());
   // the morning call (server/morning.js): for the stock on the Desk, the open, 9:45 and the day's high and low — before the

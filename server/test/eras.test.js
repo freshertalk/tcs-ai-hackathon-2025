@@ -11,16 +11,23 @@ const path = require("path");
 const { compareEras, welch, twoProp, wilson, tP, normCdf, SPLIT } = require("../trading/eras");
 const { summarize, TradeJournal } = require("../trading/journal");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
-const at = (day, hhmm) => Date.parse(`${day}T${hhmm}:00+05:30`);
+const at = (/** @type {string} */ day, /** @type {string} */ hhmm) => Date.parse(`${day}T${hhmm}:00+05:30`);
 let seq = 0;
-/** A closed intraday trip: entered at `inAt`, held `hold` minutes, net result `net` (charges 20 on top of it). */
+/**
+ * A closed intraday trip: entered at `inAt`, held `hold` minutes, net result `net` (charges 20 on top of it).
+ * @param {string} day
+ * @param {string} inAt
+ * @param {number} hold
+ * @param {number} net
+ */
 function trip(day, inAt, hold, net, { symbol = "SBIN", side = "long", value = 100000, setup = "" } = {}) {
   seq += 1;
   const entryAt = at(day, inAt);
   return { key: `t${seq}`, symbol, exchange: "NSE", side, intraday: true, open: false, entryAt, exitAt: entryAt + hold * 60000, entryAvg: value / 100, qty: 100, maxQty: 100, pnl: net + 20, charges: 20, brokerage: 10, net, holdMin: hold, tags: setup ? { setup } : null };
 }
-const days = (from, n) => {
+const days = (/** @type {string} */ from, /** @type {number} */ n) => {
   const out = [];
   for (let t = Date.parse(`${from}T00:00:00Z`); out.length < n; t += 86400000) {
     const w = new Date(t).getUTCDay();
@@ -31,15 +38,15 @@ const days = (from, n) => {
 
 test("the tests against chance give the textbook answers", () => {
   assert.ok(Math.abs(normCdf(1.96) - 0.975) < 1e-4);
-  assert.ok(Math.abs(tP(2.306, 8) - 0.05) < 2e-3, "t = 2.306 with 8 degrees of freedom is the 5% line");
-  assert.ok(Math.abs(welch([1, 2, 3, 4, 5], [6, 7, 8, 9, 10]) - 0.00105) < 2e-4);
-  assert.ok(Math.abs(twoProp(50, 100, 70, 100) - 0.0039) < 3e-4);
+  assert.ok(Math.abs(surely(tP(2.306, 8)) - 0.05) < 2e-3, "t = 2.306 with 8 degrees of freedom is the 5% line");
+  assert.ok(Math.abs(surely(welch([1, 2, 3, 4, 5], [6, 7, 8, 9, 10])) - 0.00105) < 2e-4);
+  assert.ok(Math.abs(surely(twoProp(50, 100, 70, 100)) - 0.0039) < 3e-4);
   assert.equal(welch([1], [2, 3]), null, "too little to test");
   assert.deepEqual(wilson(50, 100), [40.4, 59.6]);
 });
 
 test("two eras split on 1 Nov 2026 by the day a trade closed, each measured as the Journal measures a period, and the habits read", () => {
-  const trips = [];
+  const trips = /** @type {any} */ ([]);
   // before: 2017 to Oct 2026 — many trades a day, the opening rush, re-entries straight after a loss, losers held long
   for (const d of days("2017-04-03", 30)) {
     trips.push(trip(d, "09:16", 40, -900), trip(d, "09:20", 5, 300), trip(d, "09:58", 30, -700), trip(d, "10:05", 6, 200), trip(d, "13:30", 20, 250, { side: "short", symbol: "INFY" }));
@@ -55,11 +62,11 @@ test("two eras split on 1 Nov 2026 by the day a trade closed, each measured as t
   assert.equal(r.before.trades, 30 * 5 + 20 * 3);
   assert.equal(r.after.trades, 12 * 2 + 1);
   assert.equal(r.before.fromDay, "2017-04-03");
-  assert.equal(r.before.toDay < "2026-11-01", true);
+  assert.equal(surely(r.before.toDay) < "2026-11-01", true);
   assert.equal(r.after.fromDay, "2026-11-02");
   // the same figures the Journal shows for a period, and its health score
-  assert.deepEqual(r.after.summary, summarize(trips.filter((t) => t.exitAt >= at("2026-11-01", "00:00"))));
-  assert.ok(r.after.health.score > r.before.health.score);
+  assert.deepEqual(r.after.summary, summarize(trips.filter((/** @type {{ exitAt: number; }} */ t) => t.exitAt >= at("2026-11-01", "00:00"))));
+  assert.ok(surely(r.after.health).score > surely(r.before.health).score);
   // the habits
   const hb = r.before.habits;
   const ha = r.after.habits;
@@ -70,12 +77,12 @@ test("two eras split on 1 Nov 2026 by the day a trade closed, each measured as t
   assert.deepEqual([hb.again.trades, ha.again.trades], [30 * 2 + 20, 0]); // SBIN again after an SBIN loss
   assert.deepEqual([hb.holdLoss, hb.holdWin, ha.holdLoss, ha.holdWin], [40, 8, 4, 35]);
   assert.equal(ha.setups.top[0].key, "VWAP pullback");
-  assert.equal(ha.kinds.find((k) => k.key === "delivery").trades, 1);
+  assert.equal(surely(ha.kinds.find((k) => k.key === "delivery")).trades, 1);
   // the changes: results tested against chance, habits judged as behaviour
   const c = Object.fromEntries(r.changes.map((x) => [x.key, x]));
   assert.equal(c.expectancy.verdict, "better");
   assert.equal(c.expectancy.sure, "clear");
-  assert.ok(c.expectancy.p < 0.05);
+  assert.ok(surely(c.expectancy.p) < 0.05);
   assert.equal(c.winRate.verdict, "worse"); // 62% before, 52% now: fewer wins, bigger ones
   assert.deepEqual([c.quickShare.verdict, c.quickShare.sure], ["better", "real"]);
   assert.deepEqual([c.holdLoss.verdict, c.holdWin.verdict, c.tradesPerDay.verdict], ["better", "better", "better"]);
@@ -90,7 +97,7 @@ test("two eras split on 1 Nov 2026 by the day a trade closed, each measured as t
 });
 
 test("too few trades after the split: the results are too early to judge, the read says so; another split day can be asked for", () => {
-  const trips = [];
+  const trips = /** @type {any} */ ([]);
   for (const d of days("2025-01-06", 40)) trips.push(trip(d, "10:00", 10, d.endsWith("2") ? -400 : 300));
   for (const d of days("2026-11-03", 3)) trips.push(trip(d, "10:30", 12, 500));
   const r = compareEras(trips, { summarize, now: Date.parse("2026-12-06T12:00:00+05:30") });
@@ -103,7 +110,7 @@ test("too few trades after the split: the results are too early to judge, the re
   assert.equal(r2.split, "2025-02-01");
   assert.ok(r2.after.trades > 3);
   // nothing after the split yet
-  const none = compareEras(trips.filter((t) => t.exitAt < at("2026-11-01", "00:00")), { summarize });
+  const none = compareEras(trips.filter((/** @type {{ exitAt: number; }} */ t) => t.exitAt < at("2026-11-01", "00:00")), { summarize });
   assert.equal(none.after.trades, 0);
   assert.deepEqual(none.changes, []);
   assert.match(none.verdict.line, /No trade has closed since Trading 2\.0 began/);
@@ -112,7 +119,7 @@ test("too few trades after the split: the results are too early to judge, the re
 test("the journal compares every trade on record, whatever the period, and kind narrows both eras", () => {
   const j = new TradeJournal(new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-eras-"))));
   let n = 0;
-  const fill = (time, side, qty, price, symbol, product = "MIS") => ({ id: `f${(n += 1)}`, exchange: "NSE", symbol, side, qty, price, at: Date.parse(`${time}+05:30`), product, source: "kite" });
+  const fill = (/** @type {string} */ time, /** @type {string} */ side, /** @type {number} */ qty, /** @type {number} */ price, /** @type {string} */ symbol, product = "MIS") => ({ id: `f${(n += 1)}`, exchange: "NSE", symbol, side, qty, price, at: Date.parse(`${time}+05:30`), product, source: "kite" });
   j.add([fill("2018-01-24T09:30:00", "BUY", 100, 250, "SBIN"), fill("2018-01-24T10:00:00", "SELL", 100, 248, "SBIN")], "kite");
   j.add([fill("2026-11-20T09:45:00", "BUY", 10, 1500, "INFY"), fill("2026-11-20T10:30:00", "SELL", 10, 1512, "INFY")], "kite");
   j.add([fill("2026-11-23T09:45:00", "BUY", 5, 3000, "TCS", "CNC"), fill("2026-11-25T10:30:00", "SELL", 5, 3050, "TCS", "CNC")], "kite");

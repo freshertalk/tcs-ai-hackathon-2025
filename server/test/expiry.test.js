@@ -13,11 +13,15 @@ const X = require("../market/expiry");
 const nse = require("../market/nse-holidays");
 const { ExpiryCalendar, NAME } = require("../expiry");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const cal = { isTradingDay: nse.isTradingDay, holidayName: nse.holidayName, known: nse.known };
 const quiet = { log() {}, error() {} };
 const HEAD = "instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange";
-/** A contract file as the exchange publishes it: { NAME: { o: [option dates], f: [future dates] } } → CSV. */
+/**
+ * A contract file as the exchange publishes it: { NAME: { o: [option dates], f: [future dates] } } → CSV.
+ * @param {{ [s: string]: any; } | ArrayLike<any>} book
+ */
 function csv(book, exchange = "NFO") {
   const rows = [HEAD];
   let n = 1;
@@ -40,13 +44,13 @@ const BFO = () => ({
   BANKEX: { f: ["2026-11-26", "2026-12-31", "2027-01-28"], o: ["2026-11-26", "2026-12-31", "2027-01-28"] },
 });
 const TODAY = "2026-11-20";
-const row = (b, date) => b.rows.find((r) => r.date === date);
+const row = (/** @type {{ exchange?: string; main?: string; weekday?: string; dow?: number | null; fromList?: boolean; rows: any; listedTo?: string | null; }} */ b, /** @type {string} */ date) => b.rows.find((/** @type {{ date: any; }} */ r) => r.date === date);
 
 test("the exchange's contract file is read for what matters: each underlying's option dates and future dates", () => {
   const p = X.parseList(csv(NFO()));
   assert.deepEqual(Object.keys(p).sort(), ["BANKNIFTY", "M&M", "NIFTY", "RELIANCE"]);
-  assert.deepEqual(p.NIFTY.f, MONTHLY);
-  assert.deepEqual(p.NIFTY.o, ["2026-11-23", "2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22", "2026-12-29", "2027-01-25", "2027-03-30"], "each date once, oldest first");
+  assert.deepEqual(surely(p).NIFTY.f, MONTHLY);
+  assert.deepEqual(surely(p).NIFTY.o, ["2026-11-23", "2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22", "2026-12-29", "2027-01-25", "2027-03-30"], "each date once, oldest first");
   // a name with a comma inside quotes is one field
   assert.deepEqual(X.splitCsv('1,2,X,"MAHINDRA & MAHINDRA, LTD",0,2026-12-29'), ["1", "2", "X", "MAHINDRA & MAHINDRA, LTD", "0", "2026-12-29"]);
   // anything that is not the list — an error page, a half download, a file with other columns — is refused, not half-read
@@ -55,7 +59,7 @@ test("the exchange's contract file is read for what matters: each underlying's o
   assert.equal(X.parseList("a,b,c\n1,2,3"), null);
   assert.equal(X.parseList(`${HEAD}\n1,2,NIFTYFUT,"NIFTY",0,2026-12-29,0,0.05,50,FUT,NFO-FUT,NFO`), null, "one underlying is not an exchange's list");
   // an underlying's monthly dates: its futures', and the last option date of a month that has no future yet
-  assert.deepEqual(X.monthlyOf(p.NIFTY), ["2026-11-23", "2026-12-29", "2027-01-25", "2027-03-30"]);
+  assert.deepEqual(X.monthlyOf(surely(p).NIFTY), ["2026-11-23", "2026-12-29", "2027-01-25", "2027-03-30"]);
 });
 
 test("NSE: the listed dates are the exchange's own, the holiday shift included; the rest of the year follows the weekday read from the list", () => {
@@ -146,15 +150,15 @@ test("to the end of the year — and from 24 December to the end of the next, by
   assert.equal(next.filter((r) => r.kind === "monthly").length, 12);
   // the January monthly is already the exchange's own date: Monday the 25th (Tuesday is Republic Day), as the holiday list says too
   const jan = next.find((r) => r.kind === "monthly");
-  assert.deepEqual([jan.date, jan.day, jan.status, jan.moved, jan.uncertain], ["2027-01-25", "Monday", "listed", true, false]);
-  assert.match(jan.why, /Republic Day/);
+  assert.deepEqual([surely(jan).date, surely(jan).day, surely(jan).status, surely(jan).moved, surely(jan).uncertain], ["2027-01-25", "Monday", "listed", true, false]);
+  assert.match(surely(jan).why, /Republic Day/);
   // a date the exchange has not listed yet, in a year whose holidays are known, is taken as it is
   const feb = next.find((r) => r.date === "2027-02-23");
-  assert.deepEqual([feb.kind, feb.status, feb.uncertain], ["monthly", "scheduled", false]);
-  assert.deepEqual(next.find((r) => r.date === "2027-03-30").status, "listed", "a quarterly contract the exchange lists far ahead is that month's own date");
+  assert.deepEqual([surely(feb).kind, surely(feb).status, surely(feb).uncertain], ["monthly", "scheduled", false]);
+  assert.deepEqual(surely(next.find((r) => r.date === "2027-03-30")).status, "listed", "a quarterly contract the exchange lists far ahead is that month's own date");
   // a year nobody has listed: such a date says it may still move
   const far = X.build({ exchange: "NSE", parsed: X.parseList(csv(NFO())), today: "2027-12-24", from: "2027-12-24", until: "2028-02-29", cal }).rows.find((r) => r.date >= "2028-02-01");
-  assert.deepEqual([far.status, far.uncertain], ["scheduled", true]);
+  assert.deepEqual([surely(far).status, surely(far).uncertain], ["scheduled", true]);
   // before the last week, what the exchange already lists for next year is offered as a line, not a calendar
   assert.deepEqual(X.beyond(X.parseList(csv(NFO())), "NSE", "2026-12-31"), [{ exchange: "NSE", date: "2027-01-25", day: "Monday", kind: "monthly" }]);
   assert.deepEqual(X.beyond(X.parseList(csv(BFO(), "BFO")), "BSE", "2026-12-31").map((x) => [x.date, x.kind]), [["2027-01-07", "weekly"], ["2027-01-28", "monthly"]]);
@@ -173,14 +177,14 @@ function setup({ nfo = NFO(), bfo = BFO(), at = "2026-11-20T03:30:00Z" } = {}) {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-expiry-")));
   const clock = { ms: Date.parse(at) };
   const net = { nfo, bfo, calls: [], fail: "" };
-  const fetchImpl = async (url, init) => {
-    net.calls.push({ url, method: init.method, headers: init.headers });
+  const fetchImpl = async (/** @type {string} */ url, /** @type {{ method: any; headers: any; }} */ init) => {
+    net.calls.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ url, method: init.method, headers: init.headers }))));
     if (net.fail === "down") throw new Error("getaddrinfo ENOTFOUND api.kite.trade");
     if (net.fail === "429") return { ok: false, status: 429, text: async () => "Too many requests" };
     if (net.fail === "html") return { ok: true, status: 200, text: async () => "<html>maintenance</html>" };
     return { ok: true, status: 200, text: async () => (url.endsWith("/BFO") ? csv(net.bfo, "BFO") : csv(net.nfo)) };
   };
-  const service = new ExpiryCalendar({ docs, cal, fetchImpl, now: () => clock.ms, log: quiet });
+  const service = new ExpiryCalendar(/** @type {any} */ ({ docs, cal, fetchImpl, now: () => clock.ms, log: quiet }));
   return { docs, clock, net, service };
 }
 
@@ -189,7 +193,7 @@ test("the service reads the two public lists by itself, shows the calendar, and 
   // before the first read the calendar is already there, by the rule, and says where it comes from
   const first = service.view();
   assert.deepEqual([first.source.checkedAt, first.source.on, first.exchanges.map((x) => x.fromList)], [null, true, [false, false]]);
-  assert.equal(first.exchanges[0].next.date, "2026-11-23");
+  assert.equal(surely(first.exchanges[0].next).date, "2026-11-23");
   assert.deepEqual(service.status().due, true, "never read: a read is due");
 
   assert.deepEqual(await service.refresh({ trigger: "test" }), { ok: true, changed: 0, error: "" });
@@ -200,10 +204,10 @@ test("the service reads the two public lists by itself, shows the calendar, and 
   assert.ok(v.source.checkedAt && !v.source.error);
   const [n, s] = v.exchanges;
   assert.deepEqual([n.id, n.weekday, n.fromList, s.id, s.weekday], ["NSE", "Tuesday", true, "BSE", "Thursday"]);
-  assert.deepEqual([n.next.date, n.next.daysLeft, n.next.kind, n.nextMonthly.date], ["2026-11-23", 3, "monthly", "2026-11-23"]);
-  assert.deepEqual([s.next.date, s.next.daysLeft], ["2026-11-26", 6]);
+  assert.deepEqual([surely(n.next).date, surely(n.next).daysLeft, surely(n.next).kind, surely(n.nextMonthly).date], ["2026-11-23", 3, "monthly", "2026-11-23"]);
+  assert.deepEqual([surely(s.next).date, surely(s.next).daysLeft], ["2026-11-26", 6]);
   assert.ok(n.rows.every((r) => Number.isInteger(r.daysLeft) && r.past === r.daysLeft < 0));
-  assert.deepEqual(v.ahead.map((a) => `${a.exchange} ${a.date}`), ["NSE 2027-01-25", "BSE 2027-01-07", "BSE 2027-01-28"]);
+  assert.deepEqual(v.ahead.map((a) => `${/** @type {import("./helpers/surely").Having<typeof a, "exchange">} */ (a).exchange} ${/** @type {import("./helpers/surely").Having<typeof a, "date">} */ (a).date}`), ["NSE 2027-01-25", "BSE 2027-01-07", "BSE 2027-01-28"]);
   assert.deepEqual(v.changes, []);
   assert.equal(v.holidaysKnown, true);
   assert.match(v.note, /added by themselves on 24 December/);
@@ -226,8 +230,8 @@ test("when the exchange moves a date, or the day of the week itself, the calenda
   assert.notEqual(service.fingerprint(), fp, "every open page is told");
   const v = service.view();
   const moved = v.exchanges[0].rows.find((x) => x.nominal === "2026-12-22");
-  assert.deepEqual([moved.date, moved.day, moved.status, moved.moved], ["2026-12-21", "Monday", "listed", true]);
-  assert.match(moved.why, /the exchange lists this contract for Monday, not the usual Tuesday/);
+  assert.deepEqual([surely(moved).date, surely(moved).day, surely(moved).status, surely(moved).moved], ["2026-12-21", "Monday", "listed", true]);
+  assert.match(surely(moved).why, /the exchange lists this contract for Monday, not the usual Tuesday/);
   assert.equal(v.changes.length, 1);
   assert.deepEqual([v.changes[0].exchange, v.changes[0].kind, v.changes[0].was, v.changes[0].now], ["NSE", "date", "2026-12-22", "2026-12-21"]);
   assert.equal(v.changes[0].text, "NSE: the expiry of the week of 2026-12-22 is now 2026-12-21 (it was 2026-12-22).");
@@ -264,7 +268,7 @@ test("a failed read changes nothing but what the page says about the last check;
     assert.deepEqual(v.changes, []);
   }
   // where the network must not be touched (a test, an air-gapped server) nothing is fetched and the rule's calendar is shown
-  const none = new ExpiryCalendar({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-expiry-"))), cal, fetchImpl: null, now: () => clock.ms, log: quiet });
+  const none = new ExpiryCalendar(/** @type {any} */ ({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-expiry-"))), cal, fetchImpl: null, now: () => clock.ms, log: quiet }));
   assert.deepEqual(await none.refresh(), { ok: false, skipped: "no network here", changed: 0 });
   assert.deepEqual([none.view().source.on, none.status().due, none.view().exchanges[0].weekday], [false, false, "Tuesday"]);
 });
@@ -306,9 +310,9 @@ test("it listens by itself: at once, every morning, every twelve hours, half an 
   }
   assert.equal((await service.tickOnce()).ok, true);
   const gone = service.view().exchanges[0].rows.find((x) => x.nominal === "2026-11-24");
-  assert.deepEqual([gone.date, gone.past, gone.status, gone.moved], ["2026-11-23", true, "passed", true]);
+  assert.deepEqual([surely(gone).date, surely(gone).past, surely(gone).status, surely(gone).moved], ["2026-11-23", true, "passed", true]);
   assert.equal(service.view().changes.length, 0, "a contract that expired is not a change");
-  assert.equal(service.view().exchanges[0].next.date, "2026-12-01");
+  assert.equal(surely(service.view().exchanges[0].next).date, "2026-12-01");
 });
 
 test("in the last week of December the next year is there by itself", async () => {
@@ -324,6 +328,6 @@ test("in the last week of December the next year is there by itself", async () =
   const next = v.exchanges[0].rows.filter((r) => r.date >= "2027-01-01");
   assert.equal(next.length, 52);
   assert.deepEqual([next[0].date, next[0].status, next[0].uncertain], ["2027-01-05", "scheduled", false]);
-  assert.equal(next.find((r) => r.kind === "monthly").date, "2027-01-25");
+  assert.equal(surely(next.find((r) => r.kind === "monthly")).date, "2027-01-25");
   assert.equal(v.exchanges[1].rows.filter((r) => r.date >= "2027-01-01").length, 52);
 });

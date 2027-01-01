@@ -5,17 +5,32 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { LiveHub, topicsForRoute } = require("../live");
+const { surely } = require("./helpers/surely");
 
 const quiet = { log() {}, error() {} };
 const fakeRes = () => {
-  const out = { chunks: [], head: null, write(c) { out.chunks.push(String(c)); return true; }, writeHead(code, h) { out.head = { code, h }; }, end() { out.ended = true; } };
+  const out = /** @type {any} */ ({ chunks: [], head: null, /**
+     * @param {any} c
+     */
+ /**
+     * @param {any} c
+     */
+ write(c) { out.chunks.push(String(c)); return true; }, /**
+     * @param {any} code
+     * @param {any} h
+     */
+ /**
+  * @param {any} code
+  * @param {any} h
+  */
+ writeHead(code, h) { out.head = /** @type {any} */ ({ code, h }); }, end() { out.ended = true; } });
   return out;
 };
 const fakeReq = (query = {}, headers = {}) => {
-  const handlers = {};
-  return { query, headers, on: (e, f) => { handlers[e] = f; }, close: () => handlers.close && handlers.close() };
+  const handlers = /** @type {any} */ ({});
+  return /** @type {any} */ ({ query, headers, on: (/** @type {string | number} */ e, /** @type {any} */ f) => { handlers[e] = f; }, close: () => handlers.close && handlers.close() });
 };
-const events = (res) => res.chunks.join("").split("\n\n").filter((b) => b.includes("event: change")).map((b) => ({ id: Number((b.match(/id: (\d+)/) || [])[1]), ...JSON.parse(b.match(/data: (.*)/)[1]) }));
+const events = (/** @type {{ chunks: any; head?: null; write?: (c: any) => boolean; writeHead?: (code: any, h: any) => void; end?: () => void; }} */ res) => res.chunks.join("").split("\n\n").filter((/** @type {string | string[]} */ b) => b.includes("event: change")).map((/** @type {string} */ b) => ({ id: Number((b.match(/id: (\d+)/) || [])[1]), ...JSON.parse(surely(b.match(/data: (.*)/))[1]) }));
 
 test("a request belongs to the topics of its route, longest prefix first; anything unknown is 'misc'", () => {
   assert.deepEqual(topicsForRoute("/api/admin/market/horizon/train"), ["horizon"]);
@@ -34,19 +49,19 @@ test("a request belongs to the topics of its route, longest prefix first; anythi
 test("events are numbered and reach every open page; a page that reconnects gets what it missed, or a resync", () => {
   // 6 Dec 2026: the hub now keeps 5,000 events by default; this test keeps its original ring of 300 so "missed more than is
   // kept → resync" is still checked with the same numbers (realtime.test.js checks the 5,000)
-  const hub = new LiveHub({ log: quiet, keep: 300 });
+  const hub = new LiveHub(/** @type {any} */ ({ log: quiet, keep: 300 }));
   const a = fakeRes();
   hub.handler()(fakeReq(), a);
-  assert.equal(a.head.code, 200);
-  assert.match(a.head.h["Content-Type"], /text\/event-stream/);
+  assert.equal(surely(a.head).code, 200);
+  assert.match(surely(a.head).h["Content-Type"], /text\/event-stream/);
   assert.match(a.chunks.join(""), /event: hello/);
   hub.publish("horizon");
   hub.publish("trading");
-  assert.deepEqual(events(a).map((e) => [e.id, e.topic]), [[1, "horizon"], [2, "trading"]]);
+  assert.deepEqual(events(a).map((/** @type {{ id: any; topic: any; }} */ e) => [e.id, e.topic]), [[1, "horizon"], [2, "trading"]]);
   // reconnects having seen 1: gets 2 only
   const b = fakeRes();
   hub.handler()(fakeReq({ last: "1", boot: hub.boot }), b);
-  assert.deepEqual(events(b).map((e) => e.id), [2]);
+  assert.deepEqual(events(b).map((/** @type {{ id: any; }} */ e) => e.id), [2]);
   assert.doesNotMatch(b.chunks.join(""), /resync/);
   // another server run: told to re-read everything
   const c = fakeRes();
@@ -67,8 +82,8 @@ test("events are numbered and reach every open page; a page that reconnects gets
 });
 
 test("a watcher publishes when its fingerprint changes — and says nothing while nothing does", () => {
-  const hub = new LiveHub({ log: quiet });
-  let v = { a: 1, t: [1, 2] };
+  const hub = new LiveHub(/** @type {any} */ ({ log: quiet }));
+  let v = /** @type {any} */ ({ a: 1, t: [1, 2] });
   hub.watch("market", () => v);
   hub.watch("broken", () => {
     throw new Error("a watcher must never break the hub");
@@ -84,7 +99,7 @@ test("a watcher publishes when its fingerprint changes — and says nothing whil
 });
 
 test("with no page connected the watchers are not read; the first look after a page connects publishes what changed meanwhile (4 Dec 2026)", async () => {
-  const hub = new LiveHub({ log: quiet, watchMs: 10, beatMs: 100000 });
+  const hub = new LiveHub(/** @type {any} */ ({ log: quiet, watchMs: 10, beatMs: 100000 }));
   let reads = 0;
   let v = 1;
   hub.watch("market", () => ((reads += 1), v));
@@ -93,22 +108,22 @@ test("with no page connected the watchers are not read; the first look after a p
   hub.start();
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(reads, 0, "nobody connected: not read");
-  assert.ok(hub.stats.idleTicks > 0);
+  assert.ok(/** @type {import("./helpers/surely").With<typeof hub.stats, "idleTicks">} */ (hub.stats).idleTicks > 0);
   v = 2; // changed while nobody watched
   const res = fakeRes();
   hub.handler()(fakeReq(), res);
   await new Promise((r) => setTimeout(r, 60));
   hub.stop();
   assert.ok(reads > 0, "a page connected: read again");
-  assert.deepEqual(events(res).map((e) => e.topic), ["market"], "the change made while nobody watched is published once");
+  assert.deepEqual(events(res).map((/** @type {{ topic: any; }} */ e) => e.topic), ["market"], "the change made while nobody watched is published once");
 });
 
 test("a successful state-changing request publishes its topics; a refused one and a read do not", () => {
-  const hub = new LiveHub({ log: quiet });
-  const run = (method, path, status) => {
-    const handlers = {};
-    const res = { statusCode: status, on: (e, f) => { handlers[e] = f; } };
-    hub.middleware()({ method, baseUrl: "/api/admin", path }, res, () => {});
+  const hub = new LiveHub(/** @type {any} */ ({ log: quiet }));
+  const run = (/** @type {string} */ method, /** @type {string} */ path, /** @type {number} */ status) => {
+    const handlers = /** @type {any} */ ({});
+    const res = /** @type {any} */ ({ statusCode: status, on: (/** @type {string | number} */ e, /** @type {any} */ f) => { handlers[e] = f; } });
+    hub.middleware()(/** @type {any} */ ({ method, baseUrl: "/api/admin", path }), res, () => {});
     handlers.finish && handlers.finish();
   };
   run("GET", "/market/horizon", 200);
@@ -121,16 +136,19 @@ test("a successful state-changing request publishes its topics; a refused one an
 
 test("every saved record publishes its topic: gathered for a moment, caches and noisy records left out, the save itself untouched", async () => {
   const { watchDocs, topicsForDoc } = require("../live");
-  const published = [];
-  const hub = { publish: (t, via) => published.push(`${t}:${via}`) };
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const published = [];
+  const hub = /** @type {any} */ ({ publish: (/** @type {any} */ t, /** @type {any} */ via) => published.push(`${t}:${via}`) });
   const saved = [];
-  const docs = {
-    write: (n, v) => {
+  const docs = /** @type {any} */ ({
+    write: (/** @type {any} */ n, /** @type {any} */ v) => {
       saved.push([n, v]);
       return "written";
     },
-    putItems: (n, list) => saved.push([n, list.length]),
-  };
+    putItems: (/** @type {any} */ n, /** @type {string | any[]} */ list) => saved.push([n, list.length]),
+  });
   const undo = watchDocs(docs, hub, { gap: 20 });
   assert.equal(docs.write("paper/state.json", { a: 1 }), "written", "the save returns what it always did");
   docs.write("paper/state.json", { a: 2 });
@@ -149,9 +167,9 @@ test("every saved record publishes its topic: gathered for a moment, caches and 
   assert.deepEqual(topicsForDoc("review/pages"), ["review"]);
   // a hub that throws can never fail a save
   undo();
-  const angry = { publish: () => {
+  const angry = /** @type {any} */ ({ publish: () => {
     throw new Error("down");
-  } };
+  } });
   watchDocs(docs, angry, { gap: 5 });
   assert.equal(docs.write("paper/state.json", {}), "written");
   await new Promise((r) => setTimeout(r, 20));

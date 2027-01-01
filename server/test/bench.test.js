@@ -12,12 +12,13 @@ const B = require("../market/bench");
 const DP = require("../market/daypicks");
 const { Bench } = require("../bench");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const IST = 5.5 * 3600 * 1000;
-const at = (date, hm) => Date.parse(`${date}T${hm}:00Z`) - IST;
+const at = (/** @type {string} */ date, /** @type {string} */ hm) => Date.parse(`${date}T${hm}:00Z`) - IST;
 /** One session of bars from [hm, o, h, l, c] rows. */
-const day = (date, rows) => rows.map(([hm, o, h, l, c]) => ({ t: at(date, hm), o, h, l, c, v: 1000 }));
-const flat = (date, from, to, p = 100) => {
+const day = (/** @type {string} */ date, /** @type {(string | number)[][] | [any, any, any, any, any][]} */ rows) => rows.map(([hm, o, h, l, c]) => ({ t: at(date, hm), o, h, l, c, v: 1000 }));
+const flat = (/** @type {string} */ date, /** @type {number} */ from, /** @type {number} */ to, p = 100) => {
   const out = [];
   for (let m = from; m <= to; m += 5) out.push([`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, p, p, p, p]);
   return day(date, out);
@@ -58,23 +59,23 @@ test("the square-off: out at the open of the last 5-minute mark before the broke
   const now = "2026-11-20";
   for (const [D, hm] of [[old, "15:15"], [now, "15:10"]]) {
     const bars = flat(D, 14 * 60, 15 * 60 + 25);
-    const i = bars.findIndex((b) => b.t === at(D, "14:00"));
+    const i = bars.findIndex((/** @type {{ t: number; }} */ b) => b.t === at(D, "14:00"));
     const t = B.simulate(B.frame(bars), [{ i, side: "long", stop: 99, rr: 1.5 }], { cost: () => 0 }).trades[0];
     assert.equal(t.how, "time");
     assert.equal(t.outMin, Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3)), `${D}: out at ${hm}`);
   }
   // a call whose next bar is already at the square-off is not traded
   const late = flat(now, 15 * 60, 15 * 60 + 25);
-  const k = late.findIndex((b) => b.t === at(now, "15:05"));
-  assert.equal(B.simulate(B.frame(late), [{ i: k, side: "long", stop: 99 }], { cost: () => 0 }).trades.length, 0);
+  const k = late.findIndex((/** @type {{ t: number; }} */ b) => b.t === at(now, "15:05"));
+  assert.equal(B.simulate(B.frame(late), /** @type {any} */ ([{ i: k, side: "long", stop: 99 }]), { cost: () => 0 }).trades.length, 0);
   // one trade per key and day
   const two = flat(now, 10 * 60, 11 * 60);
-  const tr = B.simulate(B.frame(two), [{ i: 0, side: "long", stop: 99, key: "a" }, { i: 2, side: "long", stop: 99, key: "a" }, { i: 3, side: "long", stop: 99, key: "b" }], { cost: () => 0 }).trades;
+  const tr = B.simulate(B.frame(two), /** @type {any} */ ([{ i: 0, side: "long", stop: 99, key: "a" }, { i: 2, side: "long", stop: 99, key: "a" }, { i: 3, side: "long", stop: 99, key: "b" }]), { cost: () => 0 }).trades;
   assert.equal(tr.length, 2);
 });
 
 test("the figures: hit rate with its range, R, profit factor, the deepest fall, false signals, months, and a t over sessions", () => {
-  const T = (date, R, how = "time", mfeR = 0.2) => ({ symbol: "X", date, R, how, mfeR, at: 0 });
+  const T = (/** @type {string} */ date, /** @type {number} */ R, how = "time", mfeR = 0.2) => ({ symbol: "X", date, R, how, mfeR, at: 0 });
   const acc = B.accOf([T("2026-01-05", 1.5, "target", 1.5), T("2026-01-05", -1, "stop", 0.1), T("2026-01-06", -1, "stop", 0.7), T("2026-02-02", 0.5), T("2026-02-03", -0.25)]);
   const c = B.core(acc);
   assert.equal(c.n, 5);
@@ -84,18 +85,22 @@ test("the figures: hit rate with its range, R, profit factor, the deepest fall, 
   assert.equal(c.profitFactor, 0.89);
   assert.equal(c.falsePct, 20, "one stop never 0.5R in profit; the other was");
   assert.equal(c.maxDrawdownR, 1, "the day-end curve: +0.5, −0.5 → a fall of 1");
-  assert.deepEqual(c.months.map((m) => [m.month, m.totalR]), [["2026-01", -0.5], ["2026-02", 0.25]]);
+  assert.deepEqual(surely(c.months).map((m) => [m.month, m.totalR]), [["2026-01", -0.5], ["2026-02", 0.25]]);
   assert.equal(c.monthsUpPct, 50);
   assert.ok(Number.isFinite(c.t));
   const [lo, hi] = B.wilson(40, 100);
-  assert.ok(lo > 30 && lo < 40 && hi > 40 && hi < 50);
+  assert.ok(surely(lo) > 30 && surely(lo) < 40 && surely(hi) > 40 && surely(hi) < 50);
   assert.equal(B.cutOf(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]), "h", "the latest 30% begins at the 8th of 10");
   // the parts: [from, to)
   assert.equal(B.core(acc, { to: "2026-02-01" }).n, 3);
   assert.equal(B.core(acc, { from: "2026-02-01" }).n, 2);
 });
 
-/** Weekday sessions of a seeded random walk; `trend` makes each day go on the way its first half hour went. */
+/**
+ * Weekday sessions of a seeded random walk; `trend` makes each day go on the way its first half hour went.
+ * @param {number} seed
+ * @param {number} days
+ */
 function walk(seed, days, { trend = 0 } = {}) {
   const r = B.rng(seed);
   const out = [];
@@ -127,28 +132,28 @@ test("no edge in a random walk: no engine passes, and each is no better than its
   const data = syms.map((s, i) => walk(i + 11, 160));
   const proxy = new Map();
   for (const b of data) DP.addToMarket(proxy, DP.analyse(b));
-  const accs = {};
+  const accs = /** @type {any} */ ({});
   syms.forEach((s, i) => B.benchStock(accs, s, data[i], { proxy }));
   const rep = B.report(accs);
   assert.equal(rep.sessions, 160);
-  assert.ok(rep.cut > rep.from && rep.cut <= rep.to);
+  assert.ok(surely(rep.cut) > surely(rep.from) && surely(rep.cut) <= surely(rep.to));
   assert.ok(rep.rows.length >= 4);
   assert.deepEqual(rep.rows.filter((r) => r.verdict === "passes the bench").map((r) => r.id), [], "nothing passes on noise");
   const naive = rep.rows.find((r) => r.id === "naive");
-  assert.ok(naive.n > 100 && naive.coin.n > naive.n, "the coin is traded several times over");
+  assert.ok(surely(naive).n > 100 && surely(naive).coin.n > surely(naive).n, "the coin is traded several times over");
   assert.match(rep.rules.costs, /charges/);
 });
 
 test("a planted edge is found: days that go on the way their first half hour went make the yardstick pass, and its coin does not", () => {
   const syms = ["AAA", "BBB", "CCC"];
-  const accs = {};
+  const accs = /** @type {any} */ ({});
   syms.forEach((s, i) => B.benchStock(accs, s, walk(i + 21, 160, { trend: 0.0012 })));
   const rep = B.report(accs);
   const naive = rep.rows.find((r) => r.id === "naive");
-  assert.equal(naive.verdict, "passes the bench", naive.why);
-  assert.ok(naive.avgR > naive.coin.avgR + 0.05);
-  assert.ok(naive.earlier.avgR > 0 && naive.latest.avgR > 0);
-  assert.match(naive.why, /not a promise/);
+  assert.equal(surely(naive).verdict, "passes the bench", surely(naive).why);
+  assert.ok(surely(naive).avgR > surely(naive).coin.avgR + 0.05);
+  assert.ok(surely(naive).earlier.avgR > 0 && surely(naive).latest.avgR > 0);
+  assert.match(surely(naive).why, /not a promise/);
 });
 
 test("the runner: reads the stored year (whole sessions only), writes one record, and is due again after the next session", async () => {
@@ -158,8 +163,8 @@ test("the runner: reads the stored year (whole sessions only), writes one record
   const data = { AAA: walk(31, 120), BBB: walk(32, 120) };
   // a session still being written today is left out
   data.AAA.push({ t: at("2026-12-04", "09:15"), o: 1, h: 1, l: 1, c: 1, v: 1 });
-  const store = { bars: (s) => data[s] || [], status: () => ({ stocks: 2, running: false }) };
-  const bench = new Bench({ docs, history: () => store, universe: () => ["AAA", "BBB", "ZZZ"], now: () => now, log: { log() {}, error() {} } });
+  const store = /** @type {any} */ ({ bars: (/** @type {string | number} */ s) => data[/** @type {keyof typeof data} */ (s)] || [], status: () => ({ stocks: 2, running: false }) });
+  const bench = new Bench(/** @type {any} */ ({ docs, history: () => store, universe: () => ["AAA", "BBB", "ZZZ"], now: () => now, log: { log() {}, error() {} } }));
   assert.equal(bench.view().available, false);
   assert.equal(bench.behind("2026-12-04"), true, "never measured");
   const rec = await bench.run({ trigger: "test" });
@@ -174,7 +179,7 @@ test("the runner: reads the stored year (whole sessions only), writes one record
   store.status = () => ({ stocks: 2, running: true });
   assert.equal(bench.behind("2026-12-05"), false);
   // with no history at all, only the forecast bench runs (server/test/forecastbench.test.js)
-  const none = new Bench({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-bench0-"))), history: () => null, universe: () => [], log: { log() {}, error() {} } });
+  const none = new Bench(/** @type {any} */ ({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-bench0-"))), history: () => /** @type {any} */ (null), universe: () => [], log: { log() {}, error() {} } }));
   assert.equal(none.behind("2026-12-05"), false, "nothing to measure: not due");
   assert.equal(rec.forecasts.rows.length, 0, "no forecasts kept in this test");
   // the level map and the day's range are measured in the same run (4 Dec 2026) and kept in the same record
@@ -182,7 +187,7 @@ test("the runner: reads the stored year (whole sessions only), writes one record
   assert.equal(rec.levels.available, true);
   assert.equal(rec.levels.stocks, 2);
   assert.ok(rec.levels.rows.length > 40 && rec.levels.zones.length >= 1);
-  assert.ok(rec.levels.rows.every((r) => r.verdict && r.strict && typeof r.strict.pass === "boolean"));
+  assert.ok(rec.levels.rows.every((/** @type {{ verdict: any; strict: { pass: any; }; }} */ r) => r.verdict && r.strict && typeof r.strict.pass === "boolean"));
   assert.equal(rec.range.version, "range-v1");
   assert.equal(rec.range.available, false, "two stocks are too few to draw the lines");
   assert.ok(JSON.stringify(rec.levels).length < 120000, "the level figures stay small in the record");
@@ -206,9 +211,12 @@ test("the trend layer is measured on the saved long daily bars, and again when t
   const now = Date.parse("2026-12-04T12:00:00Z");
   const names = Array.from({ length: 22 }, (_, j) => `S${j}`);
   const kept = new Map();
+  /**
+   * @type {number | null}
+   */
   let filledAt = null;
   const quiet = { log() {}, error() {} };
-  const bench = new Bench({ docs, history: () => null, universe: () => names, long: (s) => kept.get(s) || null, longAt: () => filledAt, now: () => now, log: quiet });
+  const bench = new Bench(/** @type {any} */ ({ docs, history: () => /** @type {any} */ (null), universe: () => names, long: (/** @type {any} */ s) => kept.get(s) || null, longAt: () => filledAt, now: () => now, log: quiet }));
   const first = await bench.run({ trigger: "test" });
   assert.equal(first.trend.available, false);
   assert.equal(bench.behind("2026-12-04"), false, "measured today, and nothing new to read");
@@ -222,11 +230,11 @@ test("the trend layer is measured on the saved long daily bars, and again when t
   assert.equal(rec.trend.stocks, 21);
   assert.equal(rec.trend.sessions, 1010);
   assert.equal(rec.trend.folds, 2);
-  assert.deepEqual(rec.trend.rows.map((r) => r.id), ["trend:day", "trend:week", "trend:month", "trend:2month"]);
-  assert.ok(rec.trend.rows.every((r) => r.verdict && r.strict && r.leads === false));
+  assert.deepEqual(rec.trend.rows.map((/** @type {{ id: any; }} */ r) => r.id), ["trend:day", "trend:week", "trend:month", "trend:2month"]);
+  assert.ok(rec.trend.rows.every((/** @type {{ verdict: any; strict: any; leads: boolean; }} */ r) => r.verdict && r.strict && r.leads === false));
   assert.ok(rec.trend.model && rec.trend.model.beta[21].length === 23);
   assert.equal(bench.behind("2026-12-04"), false);
   // a fault in the reader costs the trend layer only
-  const broken = new Bench({ docs, history: () => null, universe: () => names, long: () => { throw new Error("disk"); }, now: () => now, log: quiet });
+  const broken = new Bench(/** @type {any} */ ({ docs, history: () => /** @type {any} */ (null), universe: () => names, long: () => { throw new Error("disk"); }, now: () => now, log: quiet }));
   assert.equal((await broken.run({ trigger: "test" })).trend.available, false);
 });

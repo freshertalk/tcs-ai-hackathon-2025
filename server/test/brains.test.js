@@ -11,20 +11,24 @@ const path = require("node:path");
 
 const { AiService } = require("../ai/service");
 const { FEATURE_IDS, featureOf, cleanScopes } = require("../ai/brains");
+const { surely } = require("./helpers/surely");
 
 const KEYS = { openai: "sk-TESTONLYtestonlyTESTONLY1234567890abcd", anthropic: "sk-ant-api03-TESTONLYtestonlyTESTONLY1234567890abcd" };
-const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+const json = (/** @type {number} */ status, /** @type {{ error?: { message: string; } | { type: string; message: string; } | { message: string; }; model?: any; choices?: { message: { role: string; content: string; }; finish_reason: string; }[]; usage?: { prompt_tokens: number; completion_tokens: number; } | { input_tokens: number; output_tokens: number; }; type?: string; id?: string; role?: string; content?: { type: string; text: string; }[]; stop_reason?: string; stop_sequence?: null; }} */ obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
 
 function boot({ failAnthropic = false, failOpenai = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-brains-"));
+  /**
+   * @type {{ to: any; system: any; }[]}
+   */
   const seen = [];
-  const fetchImpl = async (url, init = {}) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {{ body?: any }} */ init = {}) => {
     const u = String(url);
     const body = init.body ? JSON.parse(init.body) : {};
-    const version = (by) => ({ title: `Stand aside at midday (${by})`, text: `Between 11:30 AM and 1:30 PM IST prefer "no trade" unless the tape score is at least 45 — ${by}.`, scopes: ["strategist", "copilot", "nonsense"], conflicts: [], rationale: `${by} tightened it.` });
+    const version = (/** @type {any} */ by) => ({ title: `Stand aside at midday (${by})`, text: `Between 11:30 AM and 1:30 PM IST prefer "no trade" unless the tape score is at least 45 — ${by}.`, scopes: ["strategist", "copilot", "nonsense"], conflicts: [], rationale: `${by} tightened it.` });
     if (u.includes("api.openai.com")) {
       // the fallback company (OpenAI-style chat completions)
-      const sys = (body.messages || []).find((m) => m.role === "system");
+      const sys = (body.messages || []).find((/** @type {{ role: string; }} */ m) => m.role === "system");
       seen.push({ to: body.model, system: sys ? sys.content : "" });
       if (failOpenai) return json(500, { error: { message: "down" } });
       const reply = { title: "Midday: stand aside", text: "From 11:30 AM to 1:30 PM IST, prefer no trade unless the tape score is 45 or more.", scopes: ["copilot", "strategist"], conflicts: [], rationale: "Written by the fallback." };
@@ -38,8 +42,14 @@ function boot({ failAnthropic = false, failOpenai = false } = {}) {
     }
     return json(404, { error: { message: `no fake for ${u}` } });
   };
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const ai = new AiService({ dir, store, secrets: { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() }, market: { mode: () => "kite", now: () => Date.now() }, fetchImpl, now: () => Date.parse("2026-11-15T10:00:00+05:30"), log: { log() {} } });
+  const store = { data: { settings: {} }, /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ update(fn) { fn(this.data); } };
+  const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() }, market: { mode: () => "kite", now: () => Date.now() }, fetchImpl, now: () => Date.parse("2026-11-15T10:00:00+05:30"), log: { log() {} } }));
   return { ai, seen };
 }
 
@@ -55,8 +65,8 @@ test("every AI feature's instructions are registered, so a brain can find its wa
 
 test("a brain is added to exactly the features in its scope; switched off, it is added nowhere", async () => {
   const { ai } = boot();
-  const copilotSystem = ai.brains.prompts().find((p) => p.id === "copilot").prompts[0].text;
-  const coachSystem = ai.brains.prompts().find((p) => p.id === "coach").prompts[0].text;
+  const copilotSystem = surely(ai.brains.prompts().find((p) => p.id === "copilot")).prompts[0].text;
+  const coachSystem = surely(ai.brains.prompts().find((p) => p.id === "coach")).prompts[0].text;
   const r = await ai.brains.save({ title: "No chasing", text: "Never suggest an entry more than 0.5 ATR away from VWAP.", scopes: ["copilot"] }, "owner@example.com");
   assert.equal(r.brain.original, null, "saved as written");
   assert.match(ai.brains.compose(copilotSystem), /THE OWNER'S AI BRAINS[\s\S]*1\. No chasing: Never suggest an entry/);
@@ -64,10 +74,10 @@ test("a brain is added to exactly the features in its scope; switched off, it is
   assert.equal(ai.brains.compose("unknown prompt"), "unknown prompt");
   // a wrapped client sends the composed instructions
   let sent = null;
-  const fake = { ask: async (a) => ((sent = a), { data: {} }), other: () => "kept" };
+  const fake = { ask: async (/** @type {any} */ a) => ((sent = a), { data: {} }), other: () => "kept" };
   const w = ai.brains.wrap(fake);
   await w.ask({ system: copilotSystem, user: "x" });
-  assert.match(sent.system, /No chasing/);
+  assert.match(surely(sent).system, /No chasing/);
   assert.equal(w.other(), "kept", "everything else on the client still works");
   // "all" reaches every feature
   await ai.brains.save({ title: "Plain words", text: "Write in short, plain sentences with the actual numbers.", scopes: ["all"] });
@@ -82,7 +92,7 @@ test("the strategist's real request carries the brains of its feature", async ()
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   await ai.brains.save({ title: "Midday rule", text: "Prefer no trade between 11:30 AM and 1:30 PM IST.", scopes: ["learn"] });
   const client = ai._client();
-  await client.ask({ system: ai.brains.prompts().find((p) => p.id === "learn").prompts[0].text, user: "{}", schema: { type: "object", additionalProperties: false, required: ["title", "text", "scopes", "conflicts", "rationale"], properties: { title: { type: "string" }, text: { type: "string" }, scopes: { type: "array", items: { type: "string" } }, conflicts: { type: "array", items: { type: "string" } }, rationale: { type: "string" } } }, maxTokens: 500 });
+  await client.ask({ system: surely(ai.brains.prompts().find((p) => p.id === "learn")).prompts[0].text, user: "{}", schema: { type: "object", additionalProperties: false, required: ["title", "text", "scopes", "conflicts", "rationale"], properties: { title: { type: "string" }, text: { type: "string" }, scopes: { type: "array", items: { type: "string" } }, conflicts: { type: "array", items: { type: "string" } }, rationale: { type: "string" } } }, maxTokens: 500 });
   assert.match(seen[seen.length - 1].system, /Midday rule: Prefer no trade/);
 });
 
@@ -110,8 +120,8 @@ test("refine: the default model writes the final version and places it; the owne
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   assert.deepEqual(ai.brains.teamStatus(), { lead: "Claude Sonnet 5.5 (Anthropic)", fallbacks: [] });
   const r = await ai.brains.save({ title: "midday", text: "dont trade in lunch time unless strong", scopes: ["all"], refine: true }, "owner@example.com");
-  assert.equal(r.refine.versions.length, 1, "one model writes it");
-  assert.equal(r.refine.mergedBy, "Claude Sonnet 5.5");
+  assert.equal(surely(r.refine).versions.length, 1, "one model writes it");
+  assert.equal(surely(r.refine).mergedBy, "Claude Sonnet 5.5");
   assert.equal(r.brain.title, "Midday discipline");
   assert.deepEqual(r.brain.scopes, ["strategist", "copilot", "ensemble-live"], "placed where the model decided");
   assert.deepEqual(r.brain.original, { title: "midday", text: "dont trade in lunch time unless strong", scopes: ["all"] });
@@ -136,10 +146,10 @@ test("when the default model fails, the fallback company writes it; with no key 
   ai.setSettings({ provider: "openai", apiKey: KEYS.openai, use: false });
   assert.equal(ai.brains.teamStatus().fallbacks.length, 1);
   const r = await ai.brains.save({ title: "x rule", text: "a rule to refine here", refine: true });
-  assert.equal(r.refine.versions.length, 2);
-  assert.equal(r.refine.versions[0].ok, false);
+  assert.equal(surely(r.refine).versions.length, 2);
+  assert.equal(surely(r.refine).versions[0].ok, false);
   assert.equal(r.brain.title, "Midday: stand aside");
-  assert.notEqual(r.refine.mergedBy, "Claude Sonnet 5.5");
+  assert.notEqual(surely(r.refine).mergedBy, "Claude Sonnet 5.5");
   // the default model first (the SDK retries a 500 once), then the fallback
   const order = seen.map((x) => (x.to.startsWith("claude") ? "anthropic" : "openai")).filter((x, i, all) => i === 0 || all[i - 1] !== x);
   assert.deepEqual(order, ["anthropic", "openai"]);

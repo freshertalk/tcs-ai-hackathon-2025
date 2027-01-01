@@ -7,11 +7,12 @@ const assert = require("node:assert/strict");
 const B = require("../market/bench");
 const DF = require("../market/dailyfc");
 const CC = require("../market/callcard");
+const { surely } = require("./helpers/surely");
 
 test("a p-value from t matches the familiar values", () => {
-  assert.ok(Math.abs(B.pOfT(1.96, 5000) - 0.025) < 0.001);
-  assert.ok(Math.abs(B.pOfT(2, 30) - 0.0275) < 0.002);
-  assert.ok(B.pOfT(-3, 50) > 0.99);
+  assert.ok(Math.abs(surely(B.pOfT(1.96, 5000)) - 0.025) < 0.001);
+  assert.ok(Math.abs(surely(B.pOfT(2, 30)) - 0.0275) < 0.002);
+  assert.ok(surely(B.pOfT(-3, 50)) > 0.99);
 });
 
 test("Holm: a lone t of 2.1 among twenty engines no longer counts; a t of 5 still does; plain verdicts are untouched", () => {
@@ -43,6 +44,9 @@ test("the ship gate also needs the stricter pass, no deeper drawdown and no lowe
 });
 
 test("daily: twenty identical stocks give the same t-sample as one — a day counts once, however many stocks moved", () => {
+  /**
+   * @type {{ date: string; o: number; h: number; l: number; c: number; v: number; }[]}
+   */
   const days = [];
   let c = 100;
   const d = new Date("2025-01-01T00:00:00Z");
@@ -55,13 +59,13 @@ test("daily: twenty identical stocks give the same t-sample as one — a day cou
     days.push({ date: d.toISOString().slice(0, 10), o: c, h: c, l: c, c, v: 1 });
   }
   const one = DF.bench([{ symbol: "A", days }]);
-  const many = DF.bench(Array.from({ length: 20 }, (_, j) => ({ symbol: `S${j}`, days })));
+  const many = DF.bench(/** @type {any} */ (Array.from({ length: 20 }, (_, j) => ({ symbol: `S${j}`, days }))));
   for (const h of [1, 5]) {
-    const a = one.rows.find((r) => r.h === h).model;
-    const b = many.rows.find((r) => r.h === h).model;
-    assert.equal(b.tSample, a.tSample, `h ${h}`);
+    const a = surely(one.rows.find((r) => r.h === h)).model;
+    const b = surely(many.rows.find((r) => r.h === h)).model;
+    assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof b>, "tSample">} */ (surely(b)).tSample, /** @type {import("./helpers/surely").With<NonNullable<typeof a>, "tSample">} */ (surely(a)).tSample, `h ${h}`);
   }
-  for (const r of many.rows) assert.ok(r.strict && r.strict.family >= 0);
+  for (const r of many.rows) assert.ok(r.strict && /** @type {import("./helpers/surely").With<typeof r.strict, "family">} */ (r.strict).family >= 0);
 });
 
 test("the call card: below 1.5× reward-to-risk is watch only; the proven flag needs the stricter pass too", () => {
@@ -116,7 +120,7 @@ test("ensemble v2: weights come from earlier months only, shrink small samples, 
   const score = B.stackScores(tally);
   assert.equal(score("edge:zone-trend", "trend·normal", "2026-01"), 0); // nothing before January
   assert.equal(score("edge:zone-trend", "trend·normal", "2026-02"), 0.1); // 8 / (40 + 40)
-  assert.ok(Math.abs(score("setup:orb", "trend·normal", "2026-02") - 4 / 44) < 1e-9); // shrunk from 1R to about 0.09R
-  assert.ok(score("edge:zone-trend", "trend·normal", "2026-04") < 0); // after the bad month
+  assert.ok(Math.abs(surely(score("setup:orb", "trend·normal", "2026-02")) - 4 / 44) < 1e-9); // shrunk from 1R to about 0.09R
+  assert.ok(surely(score("edge:zone-trend", "trend·normal", "2026-04")) < 0); // after the bad month
   assert.equal(B.STACK2.bar, 0.08);
 });

@@ -12,16 +12,26 @@ const { buildDay, analytics, chargeSet } = require("../analysis/day");
 const { DayAnalysis } = require("../analysis/service");
 const { chargeParts, charges } = require("../trading/journal");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const IST = 5.5 * 3600 * 1000;
-const at = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
+const at = (/** @type {string} */ date, /** @type {string} */ hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const D = "2026-11-13";
 
-/** A closed round trip as the journal makes one (intraday, NSE). */
+/**
+ * A closed round trip as the journal makes one (intraday, NSE).
+ * @param {string} symbol
+ * @param {string} side
+ * @param {number} qty
+ * @param {number} entry
+ * @param {number} exit
+ * @param {string} entryHM
+ * @param {string} exitHM
+ */
 function trip(symbol, side, qty, entry, exit, entryHM, exitHM, date = D) {
   const long = side === "long";
   const pnl = Math.round((long ? exit - entry : entry - exit) * qty * 100) / 100;
-  const t = { key: `${symbol}:${date}:${entryHM}`, symbol, exchange: "NSE", side, qty, maxQty: qty, entryAvg: entry, exitAvg: exit, entryAt: at(date, entryHM), exitAt: at(date, exitHM), turnoverBuy: (long ? entry : exit) * qty, turnoverSell: (long ? exit : entry) * qty, pnl, open: false, intraday: true, product: "MIS" };
+  const t = /** @type {any} */ ({ key: `${symbol}:${date}:${entryHM}`, symbol, exchange: "NSE", side, qty, maxQty: qty, entryAvg: entry, exitAvg: exit, entryAt: at(date, entryHM), exitAt: at(date, exitHM), turnoverBuy: (long ? entry : exit) * qty, turnoverSell: (long ? exit : entry) * qty, pnl, open: false, intraday: true, product: "MIS" });
   t.holdMin = Math.round((t.exitAt - t.entryAt) / 60000);
   t.parts = chargeParts(t);
   t.charges = charges(t);
@@ -35,7 +45,7 @@ test("charges: broken into brokerage, STT, exchange fee, SEBI fee, GST, stamp du
   const t = trip("SBIN", "long", 100, 1000, 1010, "10:00", "11:00");
   const p = chargeParts(t);
   assert.deepEqual(Object.keys(p), ["brokerage", "stt", "exchange", "sebi", "gst", "stamp", "dp"]);
-  assert.equal(Math.round((p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + p.dp) * 100) / 100, charges(t));
+  assert.equal(Math.round((p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + surely(p.dp)) * 100) / 100, charges(t));
   assert.ok(p.brokerage > 0 && p.stt > 0 && p.gst > 0 && p.stamp > 0);
   assert.equal(p.dp, 0, "no DP charge on an intraday trade");
   const set = chargeSet(p);
@@ -58,9 +68,9 @@ test("a day: profit, loss, charges and net are separate figures, and the percent
   assert.ok(Math.abs(s.charges.total - trips.reduce((a, t) => a + t.charges, 0)) < 0.05, "the day's total is the sum of the kinds; each trade's own figure is rounded separately");
   assert.equal(s.chargesPctOfGross, Math.round((s.charges.total / 500) * 1000) / 10);
   assert.equal(s.netPctOfMargin, Math.round((s.net / 100000) * 10000) / 100, "net as a share of the opening margin");
-  assert.equal(day.margin.available, 92500);
-  assert.equal(day.margin.opening, 100000);
-  assert.equal(day.margin.source, "kite");
+  assert.equal(surely(day.margin).available, 92500);
+  assert.equal(surely(day.margin).opening, 100000);
+  assert.equal(surely(day.margin).source, "kite");
   assert.equal(s.profitFactor, Math.round((1400 / 900) * 100) / 100);
   assert.equal(day.weekday, "Fri");
   assert.equal(day.trades.length, 4);
@@ -82,7 +92,7 @@ test("practices: overtrading, a big loss, losers held longer, entries outside th
   assert.ok(bad.window && /first 15 minutes \(1\)/.test(bad.window.detail) && /after 2:45 PM \(1\)/.test(bad.window.detail));
   assert.equal(bad.window.impact, 0, "the two off-window trades happened to net a little; the rule is breached either way");
   assert.ok(day.advice.length >= 3, "each bad practice brings a piece of advice");
-  assert.ok(day.score < 50, `a day with this many mistakes scores low: ${day.score}`);
+  assert.ok(surely(day.score) < 50, `a day with this many mistakes scores low: ${day.score}`);
 });
 
 test("practices: a calm, disciplined day shows what was done well, and no bad ones", () => {
@@ -91,8 +101,8 @@ test("practices: a calm, disciplined day shows what was done well, and no bad on
   assert.deepEqual(day.practices.bad.map((p) => p.id), []);
   const good = day.practices.good.map((p) => p.id);
   for (const id of ["window", "payoff", "flat"]) assert.ok(good.includes(id), `${id} in ${good}`);
-  assert.ok(day.score >= 76);
-  assert.match(day.advice[0], /process was sound/);
+  assert.ok(surely(day.score) >= 76);
+  assert.match(surely(day.advice[0]), /process was sound/);
 });
 
 test("practices: revenge trading, and trading on after two losses in a row", () => {
@@ -102,22 +112,22 @@ test("practices: revenge trading, and trading on after two losses in a row", () 
   assert.ok(ids.includes("revenge"), `4 minutes after a loss, same stock, double the size: ${ids}`);
   assert.ok(ids.includes("stop-rule"));
   const sr = day.practices.bad.find((p) => p.id === "stop-rule");
-  assert.match(sr.detail, /2 more trades after the second straight loss \(at 10:30\)/);
+  assert.match(surely(sr).detail, /2 more trades after the second straight loss \(at 10:30\)/);
   assert.ok(day.practices.bad.find((p) => p.id === "oversized"));
 });
 
 test("practices: charges that turn a gross profit into a net loss; an intraday position left open", () => {
   const tiny = Array.from({ length: 10 }, (_, i) => trip("SBIN", "long", 100, 1000, 1000.6, `10:${String(i * 5).padStart(2, "0")}`, `10:${String(i * 5 + 3).padStart(2, "0")}`));
-  const day = buildDay({ date: D, trips: tiny, openPositions: [{ symbol: "ITC", quantity: 100, product: "MIS" }] });
+  const day = buildDay(/** @type {any} */ ({ date: D, trips: tiny, openPositions: [{ symbol: "ITC", quantity: 100, product: "MIS" }] }));
   assert.ok(day.summary.gross > 0 && day.summary.net < 0, `${day.summary.gross} gross, ${day.summary.net} net`);
   const ids = day.practices.bad.map((p) => p.id);
   assert.ok(ids.includes("costs"));
   assert.ok(ids.includes("left-open"));
-  assert.match(day.practices.bad.find((p) => p.id === "costs").detail, /Before charges the day made/);
+  assert.match(surely(day.practices.bad.find((p) => p.id === "costs")).detail, /Before charges the day made/);
 });
 
 test("a day is built only from the trades: figures passed by hand are ignored", () => {
-  const day = buildDay({ date: D, trips: [], overrides: { trades: 6, grossProfit: 5000 } });
+  const day = buildDay(/** @type {any} */ ({ date: D, trips: [], overrides: { trades: 6, grossProfit: 5000 } }));
   assert.deepEqual([day.summary.trades, day.summary.gross, day.edited], [0, 0, false]);
 });
 
@@ -130,10 +140,13 @@ test("an empty day is reported as such, not invented", () => {
 
 /* ------------------------------------------------------------------------------- analytics */
 
+/**
+ * @param {any[]} nets
+ */
 function makeDays(nets) {
-  return nets.map((n, i) => {
+  return nets.map((/** @type {number} */ n, /** @type {number} */ i) => {
     const date = new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10);
-    return buildDay({ date, trips: n === 0 ? [] : [trip("SBIN", "long", 100, 1000, 1000 + n / 100, "10:00", "10:30", date)], overrides: n === 0 ? { trades: 1, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0 } : null });
+    return buildDay(/** @type {any} */ ({ date, trips: n === 0 ? [] : [trip("SBIN", "long", 100, 1000, 1000 + n / 100, "10:00", "10:30", date)], overrides: n === 0 ? { trades: 1, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0 } : null }));
   });
 }
 
@@ -152,8 +165,8 @@ test("analytics: totals, the equity curve, drawdown, streaks, weekday and hour t
   assert.equal(t.greenDays + t.redDays, 8);
   assert.equal(t.greenDays, 4);
   assert.equal(t.greenDaysPct, 50);
-  assert.equal(t.bestDay.date, "2026-10-03");
-  assert.equal(t.worstDay.date, "2026-10-04");
+  assert.equal(surely(t.bestDay).date, "2026-10-03");
+  assert.equal(surely(t.worstDay).date, "2026-10-04");
   assert.ok(t.maxDrawdown > 1000, `the fall from the peak after day 3: ${t.maxDrawdown}`);
   assert.equal(all.series.length, 8);
   assert.equal(all.series[7].cumNet, t.net);
@@ -161,35 +174,38 @@ test("analytics: totals, the equity curve, drawdown, streaks, weekday and hour t
   assert.ok(all.weekday.length >= 5);
   assert.equal(all.hours[0].key, "10:00");
   assert.equal(all.composition.profit, t.grossProfit);
-  assert.equal(all.charges.find((c) => c.key === "stt").pct > 0, true);
+  assert.equal(surely(all.charges.find((c) => c.key === "stt")).pct > 0, true);
   assert.equal(Math.round(all.charges.reduce((s, c) => s + c.pct, 0)), 100);
   // the previous period: the same number of days just before
   const cmp = analytics(days, { from: "2026-10-05", to: "2026-10-08" });
-  assert.equal(cmp.previous.days, 4);
-  assert.equal(cmp.previous.from, "2026-10-01");
+  assert.equal(surely(cmp.previous).days, 4);
+  assert.equal(surely(cmp.previous).from, "2026-10-01");
   assert.equal(analytics(days, { from: "2026-10-01", to: "2026-10-08" }).previous, null, "nothing before the first day");
 });
 
 test("analytics: which bad practices recur, and what those days netted against the others", () => {
-  const over = (date) => buildDay({ date, trips: Array.from({ length: 8 }, (_, i) => trip("SBIN", "long", 100, 1000, 1000.2, `10:${String(i * 6).padStart(2, "0")}`, `10:${String(i * 6 + 4).padStart(2, "0")}`, date)), history: Array.from({ length: 6 }, (_, i) => ({ date: `2026-09-0${i + 1}`, summary: { trades: 2, net: 100 } })) });
-  const calm = (date) => buildDay({ date, trips: [trip("SBIN", "long", 100, 1000, 1010, "10:00", "11:00", date)] });
+  const over = (/** @type {string | undefined} */ date) => buildDay(/** @type {any} */ ({ date, trips: Array.from({ length: 8 }, (_, i) => trip("SBIN", "long", 100, 1000, 1000.2, `10:${String(i * 6).padStart(2, "0")}`, `10:${String(i * 6 + 4).padStart(2, "0")}`, date)), history: Array.from({ length: 6 }, (_, i) => ({ date: `2026-09-0${i + 1}`, summary: { trades: 2, net: 100 } })) }));
+  const calm = (/** @type {string | undefined} */ date) => buildDay(/** @type {any} */ ({ date, trips: [trip("SBIN", "long", 100, 1000, 1010, "10:00", "11:00", date)] }));
   const days = [over("2026-10-01"), over("2026-10-02"), calm("2026-10-03"), calm("2026-10-05")];
   const a = analytics(days, {});
   const o = a.practices.bad.find((p) => p.id === "overtrading");
-  assert.equal(o.days, 2);
-  assert.equal(o.pctDays, 50);
-  assert.ok(o.avgOnOtherDays > o.avgOnThoseDays, "the overtrading days did worse than the calm ones");
+  assert.equal(surely(o).days, 2);
+  assert.equal(surely(o).pctDays, 50);
+  assert.ok(surely(surely(o).avgOnOtherDays) > surely(o).avgOnThoseDays, "the overtrading days did worse than the calm ones");
 });
 
 /* ---------------------------------------------------------------------------- the service */
 
-function boot({ trips = [], now = at(D, "15:50"), funds = FUNDS, ai = null, failTrips = false } = {}) {
+function boot(/** @type {{ trips: any }} */ { trips = [], now = at(D, "15:50"), funds = FUNDS, ai = null, failTrips = false } = /** @type {any} */ ({})) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-an-"));
   const docs = new FileDocs(dir);
   const clock = { ms: now };
+  /**
+   * @type {string[]}
+   */
   const calls = [];
   const source = {
-    closedTrips: async (date) => {
+    closedTrips: async (/** @type {string} */ date) => {
       calls.push(`trips ${date}`);
       if (failTrips) throw new Error("Zerodha is not connected");
       return trips.filter((t) => new Date(t.exitAt + IST).toISOString().slice(0, 10) === date);
@@ -198,7 +214,7 @@ function boot({ trips = [], now = at(D, "15:50"), funds = FUNDS, ai = null, fail
     positions: async () => [],
     market: async () => ({ niftyChangePct: 0.4 }),
   };
-  const svc = new DayAnalysis({ docs, source, ai, now: () => clock.ms, log: { log() {} } });
+  const svc = new DayAnalysis(/** @type {any} */ ({ docs, source, ai, now: () => clock.ms, log: { log() {} } }));
   return { svc, clock, calls, docs };
 }
 
@@ -268,33 +284,33 @@ test("days whose figures were typed in by hand earlier are rebuilt from the jour
 
 test("3:45 PM: on a trading day the report saves itself once, and not before, not on a weekend, not twice", async () => {
   const trips = [trip("SBIN", "long", 100, 1000, 1012, "09:45", "10:20")];
-  const { svc, clock, calls } = boot({ trips, now: at(D, "15:44") });
+  const { svc, clock, calls } = boot(/** @type {any} */ ({ trips, now: at(D, "15:44") }));
   assert.equal(await svc.tick(), null, "15:44: too early");
   assert.equal(svc.list({}).length, 0);
   clock.ms = at(D, "15:45");
   const r = await svc.tick();
-  assert.equal(r.date, D);
-  assert.equal(r.source, "auto");
+  assert.equal(surely(r).date, D);
+  assert.equal(surely(r).source, "auto");
   assert.equal(svc.list({}).length, 1);
   const seen = calls.length;
   clock.ms = at(D, "16:30");
   assert.equal(await svc.tick(), null, "done for the day");
   assert.equal(calls.length, seen);
   // Saturday
-  const sat = boot({ trips, now: at("2026-11-14", "16:00") });
+  const sat = boot(/** @type {any} */ ({ trips, now: at("2026-11-14", "16:00") }));
   assert.equal(await sat.svc.tick(), null);
   // there is no switch for the saving: an old "auto: false" is ignored and every day is saved by itself
-  const off = boot({ trips, now: at(D, "16:00") });
+  const off = boot(/** @type {any} */ ({ trips, now: at(D, "16:00") }));
   off.svc.setSettings({ auto: false });
-  assert.equal((await off.svc.tick()).source, "auto");
+  assert.equal(surely((await off.svc.tick())).source, "auto");
   assert.equal("auto" in off.svc.settings(), false);
 });
 
 test("missed days are saved by themselves on the hourly sweep: every day with closed trades and no record, newest first, without the AI", async () => {
   const days = ["2026-11-09", "2026-11-10", "2026-11-11"];
-  const mk = (date, i) => ({ symbol: "SBIN", exchange: "NSE", side: "long", product: "MIS", intraday: true, entryAt: Date.parse(`${date}T04:00:00Z`), exitAt: Date.parse(`${date}T05:00:00Z`), entryAvg: 800, exitAvg: 804, maxQty: 10, qty: 10, pnl: 40 + i, charges: 12, net: 28 + i, holdMin: 60, key: `k${i}`, parts: { brokerage: 0, stt: 2, exchange: 1, sebi: 0, gst: 1, stamp: 0, dp: 0 } });
+  const mk = (/** @type {any} */ date, /** @type {number} */ i) => ({ symbol: "SBIN", exchange: "NSE", side: "long", product: "MIS", intraday: true, entryAt: Date.parse(`${date}T04:00:00Z`), exitAt: Date.parse(`${date}T05:00:00Z`), entryAvg: 800, exitAvg: 804, maxQty: 10, qty: 10, pnl: 40 + i, charges: 12, net: 28 + i, holdMin: 60, key: `k${i}`, parts: { brokerage: 0, stt: 2, exchange: 1, sebi: 0, gst: 1, stamp: 0, dp: 0 } });
   const trips = days.map(mk);
-  const b = boot({ trips, now: at("2026-11-12", "11:00") });
+  const b = boot(/** @type {any} */ ({ trips, now: at("2026-11-12", "11:00") }));
   b.svc.source.daysWithTrips = async (from, to) => days.filter((d) => d >= from && d <= to);
   const saved = await b.svc.backfill();
   assert.deepEqual(saved, ["2026-11-11", "2026-11-10", "2026-11-09"]);
@@ -302,21 +318,21 @@ test("missed days are saved by themselves on the hourly sweep: every day with cl
   assert.ok(b.svc.list({}).every((d) => d.source === "auto" && !d.hasAi));
   assert.deepEqual(await b.svc.backfill(), [], "nothing left to save");
   // the minute timer runs the sweep at most once an hour, outside the 3:45 window too
-  const c = boot({ trips, now: at("2026-11-12", "11:00") });
+  const c = boot(/** @type {any} */ ({ trips, now: at("2026-11-12", "11:00") }));
   c.svc.source.daysWithTrips = async (from, to) => days.filter((d) => d >= from && d <= to);
   await c.svc.tick();
   assert.equal(c.svc.list({}).length, 3);
 });
 
 test("3:45 PM with no trades saves nothing; with the broker unreachable it tries again, a few times", async () => {
-  const none = boot({ trips: [], now: at(D, "15:50") });
+  const none = boot(/** @type {any} */ ({ trips: [], now: at(D, "15:50") }));
   const r = await none.svc.tick();
-  assert.equal(r.skipped, "no trades");
+  assert.equal(surely(r).skipped, "no trades");
   assert.equal(none.svc.list({}).length, 0);
   assert.equal(await none.svc.tick(), null, "no trades is an answer: it does not keep asking");
 
-  const down = boot({ trips: [], failTrips: true, now: at(D, "15:50") });
-  assert.equal((await down.svc.tick()).skipped, "no trades");
+  const down = boot(/** @type {any} */ ({ trips: [], failTrips: true, now: at(D, "15:50") }));
+  assert.equal(surely((await down.svc.tick())).skipped, "no trades");
   assert.equal(await down.svc.tick(), null, "not again within ten minutes");
   down.clock.ms += 11 * 60000;
   assert.ok(await down.svc.tick(), "a second try");
@@ -331,29 +347,29 @@ test("3:45 PM with no trades saves nothing; with the broker unreachable it tries
 test("the AI write-up is optional: used when a model is saved and asked for, and its absence or failure never loses the report", async () => {
   const trips = [trip("SBIN", "long", 100, 1000, 1012, "09:45", "10:20")];
   const review = { at: "x", model: "m", headline: "A small win", why: "…", worked: [], hurt: [], advice: ["Stop after two losses."], tomorrow: [], caveat: "" };
-  const ai = { configured: () => true, dayReview: { write: async (d) => ({ ...review, headline: `Net ${d.summary.net}` }) } };
+  const ai = { configured: () => true, dayReview: { write: async (/** @type {{ summary: { net: any; }; }} */ d) => ({ ...review, headline: `Net ${d.summary.net}` }) } };
   const a = boot({ trips, ai, now: at(D, "15:50") });
   const auto = await a.svc.tick();
-  assert.match(auto.ai.headline, /^Net /, "written automatically at 3:45 when AI is on");
+  assert.match(surely(auto).ai.headline, /^Net /, "written automatically at 3:45 when AI is on");
   // switched off for the automatic run
   const b = boot({ trips, ai, now: at(D, "15:50") });
   b.svc.setSettings({ withAi: false });
   const manual = await b.svc.tick();
-  assert.equal(manual.ai, null);
+  assert.equal(surely(manual).ai, null);
   const w = await b.svc.writeAi(D);
   assert.match(w.ai.headline, /^Net /, "and on a press of the button");
   // a failing model leaves the report whole
   const bad = { configured: () => true, dayReview: { write: async () => { throw new Error("rate limited"); } } };
-  const c = boot({ trips, ai: bad, now: at(D, "15:50") });
+  const c = boot(/** @type {any} */ ({ trips, ai: bad, now: at(D, "15:50") }));
   const r = await c.svc.tick();
-  assert.equal(r.summary.trades, 1);
-  assert.equal(r.ai, null);
-  assert.match(r.aiError, /rate limited/);
+  assert.equal(surely(r).summary.trades, 1);
+  assert.equal(surely(r).ai, null);
+  assert.match(surely(surely(r).aiError), /rate limited/);
   // no key at all
-  const d = boot({ trips, ai: { configured: () => false, dayReview: {} }, now: at(D, "15:50") });
+  const d = boot(/** @type {any} */ ({ trips, ai: { configured: () => false, dayReview: {} }, now: at(D, "15:50") }));
   const q = await d.svc.tick();
-  assert.match(q.aiError, /No AI key/);
-  assert.equal(q.summary.trades, 1);
+  assert.match(surely(surely(q).aiError), /No AI key/);
+  assert.equal(surely(q).summary.trades, 1);
 });
 
 test("Trade Analysis reads and reports; the folder holds no broker and no order code", () => {
@@ -370,19 +386,22 @@ test("Trade Analysis reads and reports; the folder holds no broker and no order 
 test("the Execution Lab: a day replayed from the journal and that day's 1-minute bars, kept once worked out, and added up over a period", async () => {
   const day = "2026-11-12";
   const t0 = Date.parse(`${day}T09:15:00+05:30`);
+  /**
+   * @type {{ t: number; o: number; h: number; l: number; c: number; v: number; }[]}
+   */
   const bars = [];
   for (let i = 0; i <= 375; i += 1) {
     const px = 800 + Math.sin(i / 40) * 6 + i * 0.02;
     bars.push({ t: t0 + i * 60000, o: px, h: px + 0.4, l: px - 0.4, c: px, v: 500 });
   }
-  const mk = (k, inMin, outMin, side) => {
+  const mk = (/** @type {string} */ k, /** @type {number} */ inMin, /** @type {number} */ outMin, /** @type {string} */ side) => {
     const e = bars[inMin].c;
     const x = bars[outMin].c;
     const pnl = (side === "long" ? x - e : e - x) * 50;
     return { key: k, symbol: "SBIN", exchange: "NSE", side, product: "MIS", intraday: true, entryAt: bars[inMin].t, exitAt: bars[outMin].t, entryAvg: e, exitAvg: x, maxQty: 50, qty: 50, pnl, charges: 30, net: pnl - 30, holdMin: outMin - inMin, parts: { brokerage: 0, stt: 10, exchange: 5, sebi: 0, gst: 2, stamp: 1, dp: 0 } };
   };
   const trips = [mk("a", 20, 50, "long"), mk("b", 60, 70, "short"), mk("c", 75, 120, "long")];
-  const b = boot({ trips, now: at("2026-11-13", "11:00") });
+  const b = boot(/** @type {any} */ ({ trips, now: at("2026-11-13", "11:00") }));
   let fetched = 0;
   b.svc.source.minuteBars = async (sym, from, to) => {
     fetched += 1;
@@ -392,11 +411,11 @@ test("the Execution Lab: a day replayed from the journal and that day's 1-minute
   b.svc.source.daysWithTrips = async () => [day];
   const lab = await b.svc.lab(day);
   assert.equal(lab.available, true);
-  assert.equal(lab.summary.trades, 3);
-  assert.equal(lab.summary.replayed, 3);
+  assert.equal(surely(lab.summary).trades, 3);
+  assert.equal(surely(lab.summary).replayed, 3);
   assert.equal(fetched, 1, "one stock: one read of its bars");
-  assert.ok(lab.rules.length === 6 && lab.best, "your exits, four fixed rules and the exit coach");
-  assert.ok(lab.trades.find((t) => t.key === "c").flags.includes("revenge") || lab.trades.find((t) => t.key === "b").net >= 0);
+  assert.ok(surely(lab.rules).length === 6 && lab.best, "your exits, four fixed rules and the exit coach");
+  assert.ok(surely(surely(lab.trades).find((t) => t.key === "c")).flags.includes("revenge") || surely(surely(lab.trades).find((t) => t.key === "b")).net >= 0);
   await b.svc.lab(day);
   assert.equal(fetched, 1, "kept once worked out: no second read");
   await b.svc.lab(day, { refresh: true });
@@ -406,7 +425,7 @@ test("the Execution Lab: a day replayed from the journal and that day's 1-minute
   assert.equal(r.summary.trades, 3);
   assert.equal((await b.svc.lab("2026-11-11")).available, false, "a day without trades says so");
   // the sweep replays the recent days by itself
-  const c = boot({ trips, now: at("2026-11-13", "11:00") });
+  const c = boot(/** @type {any} */ ({ trips, now: at("2026-11-13", "11:00") }));
   c.svc.source.minuteBars = async (sym, from, to) => bars.filter((x) => x.t >= from && x.t <= to);
   c.svc.source.daysWithTrips = async () => [day];
   assert.deepEqual(await c.svc.labBackfill(), [day]);

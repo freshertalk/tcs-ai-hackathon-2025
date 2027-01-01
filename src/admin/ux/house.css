@@ -824,10 +824,10 @@
 }
 /* a finger (31 Dec 2026): a small control keeps its compact look and answers in 44 pixels around it, the size phones ask for */
 @media (max-width: 760px) and (pointer: coarse) {
-  .adm.adm :is(.tm-cmd, .tm-icon, .tm-pill--btn, .acm__btn, .adm-btn--sm, .wb-pick__btn, .wb-new, .wb-own button, .wb-seg button, .wb-grip, .wb-stock a, .wb-desk, .wb-rm, .tr-bs button, .nw-chip, .nw-sym, .pj button, .ck-launch a, .fs-box__head a, .ipl-sym, .nm-link, .dg-link, .bya__more, .sv__odds, .mo-sky__fold, .adm-foot__tips):not(:disabled) {
+  .adm.adm :is(.tm-cmd, .tm-icon, .tm-pill--btn, .acm__btn, .adm-btn--sm, .wb-pick__btn, .wb-new, .wb-own button, .wb-seg button, .wb-grip, .wb-stock a, .wb-desk, .wb-rm, .tr-bs button, .nw-chip, .nw-sym, .pj button, .ck-launch a, .fs-box__head a, .ipl-sym, .nm-link, .dg-link, .bya__more, .sv__odds, .mo-sky__fold, .adm-foot__tips, .db-toggle, .sv__add, .pd-link, .jr-link, .ais-link, .ais-chip, .jl-cal__arrow, .cs-x, .ex-step button, .av-seg button, .tai-icon, .tai-tpill, .tai-mm__btn, .tai-send, .tai-morep, .tai-title):not(:disabled) {
     position: relative;
   }
-  .adm.adm :is(.tm-cmd, .tm-icon, .tm-pill--btn, .acm__btn, .adm-btn--sm, .wb-pick__btn, .wb-new, .wb-own button, .wb-seg button, .wb-grip, .wb-stock a, .wb-desk, .wb-rm, .tr-bs button, .nw-chip, .nw-sym, .pj button, .ck-launch a, .fs-box__head a, .ipl-sym, .nm-link, .dg-link, .bya__more, .sv__odds, .mo-sky__fold, .adm-foot__tips):not(:disabled)::after {
+  .adm.adm :is(.tm-cmd, .tm-icon, .tm-pill--btn, .acm__btn, .adm-btn--sm, .wb-pick__btn, .wb-new, .wb-own button, .wb-seg button, .wb-grip, .wb-stock a, .wb-desk, .wb-rm, .tr-bs button, .nw-chip, .nw-sym, .pj button, .ck-launch a, .fs-box__head a, .ipl-sym, .nm-link, .dg-link, .bya__more, .sv__odds, .mo-sky__fold, .adm-foot__tips, .db-toggle, .sv__add, .pd-link, .jr-link, .ais-link, .ais-chip, .jl-cal__arrow, .cs-x, .ex-step button, .av-seg button, .tai-icon, .tai-tpill, .tai-mm__btn, .tai-send, .tai-morep, .tai-title):not(:disabled)::after {
     position: absolute;
     inset: min(0px, calc(50% - 22px));
     content: "";
@@ -835,7 +835,10 @@
   .adm.adm .wb-grip {
     z-index: 1;
   }
-  .adm.adm :is(.wb-filters, .nw-filter, .wb-seg) > *,
+  .adm.adm :is(.wk-tabs, .jr-tabs, .tai-tabs) > button {
+    min-height: 40px;
+  }
+  .adm.adm :is(.wb-filters, .nw-filter, .wb-seg, .jr-parts) > *,
   .adm.adm .wb-sort select,
   .adm.adm summary {
     min-height: 44px;

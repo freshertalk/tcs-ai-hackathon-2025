@@ -6,11 +6,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const LM = require("../market/levelmap");
 const { bars5 } = require("./helpers/synthbars");
+const { surely } = require("./helpers/surely");
 
-const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
-const istDate = (ms) => new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+const near = (/** @type {number} */ a, /** @type {number} */ b, tol = 1e-6) => Math.abs(a - b) <= tol;
+const istDate = (/** @type {number} */ ms) => new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
-/** Sessions of three bars each with a chosen open, high, low and close; `scale(date, index)` moves a session's prices. */
+/**
+ * Sessions of three bars each with a chosen open, high, low and close; `scale(date, index)` moves a session's prices.
+ * @param {number} n
+ */
 function shaped(n, scale = () => 1) {
   const out = [];
   const d = new Date("2026-03-02T00:00:00Z"); // a Monday
@@ -27,14 +31,14 @@ function shaped(n, scale = () => 1) {
   }
   return out;
 }
-const priceOf = (levels, kind) => levels.filter((x) => x.kind === kind).map((x) => x.price);
+const priceOf = (/** @type {any[]} */ levels, /** @type {string} */ kind) => levels.filter((/** @type {{ kind: any; }} */ x) => x.kind === kind).map((/** @type {{ price: any; }} */ x) => x.price);
 
 test("the standard formulas: floor, Fibonacci, Camarilla, Woodie, DeMark and the central pivot range", () => {
   const S = LM.sessionsOf(shaped(30));
   const k = S.length; // the next session: yesterday is open 102, high 110, low 100, close 104
   const { adr, levels } = LM.levelsFor(S, k, "2026-04-13", null);
   assert.ok(near(adr, 10));
-  const one = (kind) => {
+  const one = (/** @type {any} */ kind) => {
     const p = priceOf(levels, kind);
     assert.equal(p.length, 1, kind);
     return p[0];
@@ -51,7 +55,7 @@ test("the standard formulas: floor, Fibonacci, Camarilla, Woodie, DeMark and the
   assert.ok(near(one("h20"), 110) && near(one("l20"), 100));
   // no open yet: no projection from it
   assert.equal(priceOf(levels, "adru").length, 0);
-  const withOpen = LM.levelsFor(S, k, "2026-04-13", 103).levels;
+  const withOpen = surely(LM.levelsFor(S, k, "2026-04-13", 103)).levels;
   assert.ok(near(priceOf(withOpen, "adru")[0], 108) && near(priceOf(withOpen, "adr1d")[0], 93));
   // every name has a family, and every family a source
   for (const [id, [name, fam]] of Object.entries(LM.KINDS)) assert.ok(name && LM.FAMILIES[fam] && LM.SOURCE[fam], id);
@@ -59,8 +63,8 @@ test("the standard formulas: floor, Fibonacci, Camarilla, Woodie, DeMark and the
 
 test("last week and last month are the completed ones; round numbers step with the price", () => {
   // each calendar week trades 1% higher than the one before
-  const weekNo = (date) => Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse("2026-03-02T00:00:00Z")) / (7 * 86400000));
-  const S = LM.sessionsOf(shaped(33, (date) => 1 + 0.01 * weekNo(date)));
+  const weekNo = (/** @type {string} */ date) => Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse("2026-03-02T00:00:00Z")) / (7 * 86400000));
+  const S = LM.sessionsOf(shaped(33, (/** @type {any} */ date) => 1 + 0.01 * weekNo(date)));
   const k = S.length - 1; // a Wednesday in the seventh week
   const day = S[k];
   const { levels } = LM.levelsFor(S, k, day.date, day.o);
@@ -92,8 +96,8 @@ test("a session's levels use nothing from that session or after it (only its ope
 
 test("the first touch: held, broken, undecided, never reached, and nothing after 2:30 PM", () => {
   const mins = Array.from({ length: 75 }, (_, i) => 9 * 60 + 15 + 5 * i);
-  const flat = (c) => ({ o: c, h: c + 0.1, l: c - 0.1, c });
-  const day = (edits, base = 102) => {
+  const flat = (/** @type {number} */ c) => ({ o: c, h: c + 0.1, l: c - 0.1, c });
+  const day = (/** @type {ArrayLike<any> | { [s: string]: any; }} */ edits, base = 102) => {
     const bars = Array.from({ length: 75 }, () => flat(base));
     for (const [i, b] of Object.entries(edits)) bars[i] = b;
     return bars;
@@ -101,18 +105,18 @@ test("the first touch: held, broken, undecided, never reached, and nothing after
   const L = 100;
   const U = 1;
   // from above (a support test)
-  assert.equal(LM.test(day({ 5: { o: 102, h: 102, l: 99.8, c: 100.5 }, 6: flat(101.2) }), mins, L, 3, U), 0); // held
-  assert.equal(LM.test(day({ 5: { o: 102, h: 102, l: 99.8, c: 100.5 }, 6: flat(98.9) }), mins, L, 3, U), 1); // broke
+  assert.equal(LM.test(/** @type {any} */ (day({ 5: { o: 102, h: 102, l: 99.8, c: 100.5 }, 6: flat(101.2) })), mins, L, 3, U), 0); // held
+  assert.equal(LM.test(/** @type {any} */ (day({ 5: { o: 102, h: 102, l: 99.8, c: 100.5 }, 6: flat(98.9) })), mins, L, 3, U), 1); // broke
   // from below (a resistance test)
-  assert.equal(LM.test(day({ 5: { o: 98, h: 100.2, l: 98, c: 99.6 }, 6: flat(98.9) }, 98), mins, L, 3, U), 3); // held
-  assert.equal(LM.test(day({ 5: { o: 98, h: 100.2, l: 98, c: 99.6 }, 6: flat(101.1) }, 98), mins, L, 3, U), 4); // broke
+  assert.equal(LM.test(/** @type {any} */ (day({ 5: { o: 98, h: 100.2, l: 98, c: 99.6 }, 6: flat(98.9) }, 98)), mins, L, 3, U), 3); // held
+  assert.equal(LM.test(/** @type {any} */ (day({ 5: { o: 98, h: 100.2, l: 98, c: 99.6 }, 6: flat(101.1) }, 98)), mins, L, 3, U), 4); // broke
   // touched, then two hours inside the unit either way
   const quiet = day({ 5: { o: 102, h: 102, l: 99.8, c: 100.5 } });
   for (let i = 6; i < 75; i += 1) quiet[i] = flat(100.4);
-  assert.equal(LM.test(quiet, mins, L, 3, U), 2);
-  assert.equal(LM.test(day({}), mins, L, 3, U), -1); // never reached
-  assert.equal(LM.test(day({ 2: { o: 102, h: 102, l: 99.8, c: 102 } }), mins, L, 3, U), -1); // a touch before the test starts does not count
-  assert.equal(LM.test(day({ 66: { o: 102, h: 102, l: 99.8, c: 100.5 }, 67: flat(101.2) }), mins, L, 3, U), -1); // 2:45 PM is too late
+  assert.equal(LM.test(/** @type {any} */ (quiet), mins, L, 3, U), 2);
+  assert.equal(LM.test(/** @type {any} */ (day({})), mins, L, 3, U), -1); // never reached
+  assert.equal(LM.test(/** @type {any} */ (day({ 2: { o: 102, h: 102, l: 99.8, c: 102 } })), mins, L, 3, U), -1); // a touch before the test starts does not count
+  assert.equal(LM.test(/** @type {any} */ (day({ 66: { o: 102, h: 102, l: 99.8, c: 100.5 }, 67: flat(101.2) })), mins, L, 3, U), -1); // 2:45 PM is too late
 });
 
 test("a zone counts independent sources: formulas from the same yesterday are one source", () => {
@@ -143,14 +147,14 @@ test("a zone counts independent sources: formulas from the same yesterday are on
 test("on noise no kind of level is proven, whether volatility is steady or changes from day to day", () => {
   for (const volMode of ["flat", "cluster"]) {
     const acc = LM.newAcc();
-    for (let j = 0; j < 12; j += 1) LM.benchStock(acc, `S${j}`, bars5(150, 300 + j, { volMode }));
+    for (let j = 0; j < 12; j += 1) LM.benchStock(acc, `S${j}`, bars5(150, 300 + j, /** @type {any} */ ({ volMode })));
     const rep = LM.report(acc);
     assert.equal(rep.available, true);
     assert.equal(rep.stocks, 12);
     const all = [...rep.rows, ...rep.zones];
     assert.ok(all.length > 50, `${all.length} kinds`);
     assert.deepEqual(
-      all.filter((r) => r.strict.pass).map((r) => r.id),
+      all.filter((r) => surely(r.strict).pass).map((r) => r.id),
       [],
       volMode
     );
@@ -160,26 +164,26 @@ test("on noise no kind of level is proven, whether volatility is steady or chang
     assert.ok(Math.abs(mean) < 0.6, `${volMode}: mean t ${mean}`);
     assert.ok(ts.filter((t) => Math.abs(t) >= 2).length / ts.length < 0.2, volMode);
     // mirrors hold alike from above and from below in a symmetric world
-    assert.ok(Math.abs(rep.control.asSupportPct - rep.control.asResistancePct) < 4);
+    assert.ok(Math.abs(surely(surely(rep.control).asSupportPct) - surely(surely(rep.control).asResistancePct)) < 4);
   }
 });
 
 test("a planted effect is found: yesterday's high and low hold better than their mirror prices, and say so with figures", () => {
   const acc = LM.newAcc();
-  const stocks = Array.from({ length: 12 }, (_, j) => bars5(150, 500 + j, { sticky: true }));
+  const stocks = Array.from({ length: 12 }, (_, j) => bars5(150, 500 + j, /** @type {any} */ ({ sticky: true })));
   stocks.forEach((b, j) => LM.benchStock(acc, `S${j}`, b));
   const rep = LM.report(acc);
   for (const id of ["pdh", "pdl"]) {
     const r = rep.rows.find((x) => x.id === id);
-    assert.equal(r.verdict, LM.HOLDS, `${id}: ${r.why}`);
-    assert.equal(r.strict.pass, true, id);
-    assert.ok(r.edgePct > 10 && r.earlier.edgePct > 0 && r.latest.edgePct > 0);
-    assert.ok(r.holdPct > r.mirrorPct && r.holdRange[0] <= r.holdPct && r.holdPct <= r.holdRange[1]);
-    assert.match(r.why, /mirror price/);
-    assert.match(r.strict.why, /kinds of level tried/);
+    assert.equal(surely(r).verdict, LM.HOLDS, `${id}: ${surely(r).why}`);
+    assert.equal(surely(surely(r).strict).pass, true, id);
+    assert.ok(surely(r).edgePct > 10 && surely(surely(r).earlier).edgePct > 0 && surely(r).latest.edgePct > 0);
+    assert.ok(surely(surely(r).holdPct) > surely(surely(r).mirrorPct) && surely(surely(r).holdRange)[0] <= surely(surely(r).holdPct) && surely(surely(r).holdPct) <= surely(surely(r).holdRange)[1]);
+    assert.match(surely(surely(r).why), /mirror price/);
+    assert.match(surely(surely(r).strict).why, /kinds of level tried/);
   }
   // a kind nothing was planted for stays unproven
-  assert.notEqual(rep.rows.find((x) => x.id === "rnd").strict.pass, true);
+  assert.notEqual(surely(surely(rep.rows.find((x) => x.id === "rnd")).strict).pass, true);
 
   // the map now: a live session (cut mid-way), supports below the price, resistances above, the nearest first
   const bars = stocks[0];
@@ -189,10 +193,10 @@ test("a planted effect is found: yesterday's high and low hold better than their
   assert.equal(map.available, true);
   assert.equal(map.forSession, "today");
   assert.equal(map.measured, true);
-  assert.ok(map.supports.length && map.resistances.length);
-  assert.ok(map.supports.every((z) => z.price < map.price && z.side === "support" && z.awayPct < 0));
-  assert.ok(map.resistances.every((z) => z.price >= map.price && z.side === "resistance"));
-  for (const list of [map.supports, map.resistances]) for (let i = 1; i < list.length; i += 1) assert.ok(list[i].awayAdr >= list[i - 1].awayAdr);
+  assert.ok(surely(map.supports).length && surely(map.resistances).length);
+  assert.ok(surely(map.supports).every((z) => z.price < surely(map.price) && z.side === "support" && z.awayPct < 0));
+  assert.ok(surely(map.resistances).every((z) => z.price >= surely(map.price) && z.side === "resistance"));
+  for (const list of [map.supports, map.resistances]) for (let i = 1; i < surely(list).length; i += 1) assert.ok(surely(list)[i].awayAdr >= surely(list)[i - 1].awayAdr);
   const zones = [...map.supports, ...map.resistances];
   for (const z of zones) {
     assert.ok(z.names.length >= 1 && z.sources >= 1 && z.sources <= z.families);
@@ -200,18 +204,18 @@ test("a planted effect is found: yesterday's high and low hold better than their
     else assert.equal(z.holdPct, null);
   }
   // every zone that has yesterday's high or low in it is proven, and names it first
-  const mine = zones.filter((z) => z.names.some((n) => /^Yesterday's (high|low)$/.test(n)));
+  const mine = zones.filter((z) => z.names.some((/** @type {string} */ n) => /^Yesterday's (high|low)$/.test(n)));
   assert.ok(mine.every((z) => z.proven));
   // without a bench record the same levels are drawn, with nothing claimed for them
   const bare = LM.mapNow(liveBars, null, { today });
   assert.equal(bare.measured, false);
   assert.ok([...bare.supports, ...bare.resistances].every((z) => !z.proven && z.holdPct === null));
-  assert.deepEqual(bare.supports.map((z) => z.price), map.supports.map((z) => z.price));
-  assert.match(bare.note, /Not measured yet/);
+  assert.deepEqual(surely(bare.supports).map((z) => z.price), surely(map.supports).map((z) => z.price));
+  assert.match(surely(bare.note), /Not measured yet/);
   // after the close the map is for the next session: nothing that needs its open
   const next = LM.mapNow(bars, rep, { today: "2099-01-01" });
   assert.equal(next.forSession, "the next session");
-  assert.ok([...next.supports, ...next.resistances].every((z) => z.names.every((n) => !/^Open |Opening-range|Initial/.test(n))));
+  assert.ok([...next.supports, ...next.resistances].every((z) => z.names.every((/** @type {string} */ n) => !/^Open |Opening-range|Initial/.test(n))));
 });
 
 test("too little history says so, and too few sessions gives no verdicts", () => {
@@ -220,11 +224,14 @@ test("too little history says so, and too few sessions gives no verdicts", () =>
   LM.benchStock(acc, "S", bars5(40, 3));
   const rep = LM.report(acc);
   assert.equal(rep.available, false);
-  assert.match(rep.reason, /Too few sessions/);
+  assert.match(surely(rep.reason), /Too few sessions/);
 });
 
 test("30 Dec 2026: on a weekend the map for the next session counts last week and last month from that session, not from the calendar day", () => {
   // every session flat at a base with one bar a rupee higher and one a rupee lower: September 1018, October 1022, its last week 1030
+  /**
+   * @type {import("../types/market").Bar[] | null}
+   */
   const bars = [];
   for (let t = Date.parse("2026-08-17T00:00:00Z"); t <= Date.parse("2026-10-30T00:00:00Z"); t += 86400000) {
     const d = new Date(t).toISOString().slice(0, 10);
@@ -232,7 +239,7 @@ test("30 Dec 2026: on a weekend the map for the next session counts last week an
     const base = d >= "2026-10-26" ? 1030 : d >= "2026-10-01" ? 1022 : 1018;
     for (let i = 0; i < 75; i += 1) bars.push({ t: Date.parse(`${d}T09:15:00+05:30`) + i * 300000, o: base, h: base + (i === 20 ? 1 : 0) + 0.1, l: base - (i === 40 ? 1 : 0) - 0.1, c: base, v: 1000 });
   }
-  const priceOf = (today, name) => {
+  const priceOf = (/** @type {string | undefined} */ today, /** @type {string} */ name) => {
     const m = LM.mapNow(bars, null, { today });
     assert.equal(m.forSession, "the next session");
     const z = [...m.resistances, ...m.supports].find((x) => x.names.includes(name));

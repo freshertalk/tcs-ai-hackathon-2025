@@ -382,7 +382,7 @@
   vertical-align: top;
   border-bottom: 1px solid var(--line);
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .doc-table th {
   position: sticky;

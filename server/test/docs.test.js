@@ -15,14 +15,20 @@ const { TradingService } = require("../trading/service");
 /** A tiny MongoDB stand-in: just the calls server/docs.js makes. Writes are slow on purpose. */
 function fakeDb() {
   const cols = new Map();
+  /**
+   * @type {string[]}
+   */
   const ops = [];
-  const later = (v) => new Promise((r) => setTimeout(() => r(v), 5));
-  const col = (name) => {
+  const later = (/** @type {undefined} */ v = undefined) => new Promise((r) => setTimeout(() => r(v), 5));
+  const col = (/** @type {any} */ name) => {
     if (!cols.has(name)) cols.set(name, []);
     const rows = cols.get(name);
-    const match = (q) => (r) => Object.entries(q).every(([k, v]) => r[k] === v);
-    const cursor = (list) => {
+    const match = (/** @type {ArrayLike<any> | { [s: string]: any; }} */ q) => (/** @type {{ [x: string]: any; }} */ r) => Object.entries(q).every(([k, v]) => r[k] === v);
+    const cursor = (/** @type {string | any[]} */ list) => {
       const c = {
+        /**
+         * @param {ArrayLike<any> | { [s: string]: any; }} spec
+         */
         sort(spec) {
           // every key in turn, as MongoDB does (ties on "at" are broken by _id)
           const keys = Object.entries(spec);
@@ -32,6 +38,9 @@ function fakeDb() {
           });
           return c;
         },
+        /**
+         * @param {any} n
+         */
         limit(n) {
           list = list.slice(0, n);
           return c;
@@ -42,6 +51,11 @@ function fakeDb() {
     };
     return {
       find: (q = {}) => cursor(rows.filter(match(q))),
+      /**
+       * @param {{ _id: any; }} q
+       * @param {{ $set: any; }} u
+       * @param {{ upsert: any; }} o
+       */
       async updateOne(q, u, o) {
         ops.push(`update ${name} ${q._id}`);
         await later();
@@ -49,27 +63,36 @@ function fakeDb() {
         if (r) Object.assign(r, JSON.parse(JSON.stringify(u.$set)));
         else if (o && o.upsert) rows.push({ ...q, ...JSON.parse(JSON.stringify(u.$set)) });
       },
+      /**
+       * @param {{ _id: any; }} q
+       */
       async deleteOne(q) {
         ops.push(`delete ${name} ${q._id}`);
         await later();
         const i = rows.findIndex(match(q));
         if (i >= 0) rows.splice(i, 1);
       },
+      /**
+       * @param {any} d
+       */
       async insertOne(d) {
         ops.push(`insert ${name}`);
         await later();
         rows.push({ _id: rows.length + 1, ...JSON.parse(JSON.stringify(d)) });
       },
+      /**
+       * @param {any} ds
+       */
       async insertMany(ds) {
         for (const d of ds) rows.push({ _id: rows.length + 1, ...JSON.parse(JSON.stringify(d)) });
       },
       createIndex: async () => "ok",
     };
   };
-  return { db: { collection: col }, rows: (name) => cols.get(name) || [], ops };
+  return { db: { collection: col }, rows: (/** @type {any} */ name) => cols.get(name) || [], ops };
 }
 const quiet = { log() {}, error() {} };
-const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const tmp = (/** @type {string} */ p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
 test("file store: JSON and text records, logs, and a damaged file kept aside", () => {
   const dir = tmp("vpt-docs-f-");
@@ -96,7 +119,7 @@ test("MongoDB store: imports the files once, serves from memory, writes through 
   files.append("trading/audit", { at: "2026-11-12T05:00:00Z", action: "switch-on" });
   const fake = fakeDb();
 
-  const m = new MongoDocs({ db: fake.db, dir, log: quiet });
+  const m = new MongoDocs(/** @type {any} */ ({ db: fake.db, dir, log: quiet }));
   await m.load();
   assert.equal(m.read("db.json").admins[0].email, "a@b.c", "imported from the file");
   assert.equal(m.read("ai/trading-skills.md"), "# my rules\n");
@@ -112,17 +135,17 @@ test("MongoDB store: imports the files once, serves from memory, writes through 
   v.push(99);
   assert.deepEqual(m.read("ai/coach.json"), [1, 2], "a caller cannot change the store by editing what it read");
   await m.flush();
-  assert.deepEqual(fake.rows("docs").find((r) => r._id === "ai/coach.json").v, [1, 2]);
+  assert.deepEqual(fake.rows("docs").find((/** @type {{ _id: string; }} */ r) => r._id === "ai/coach.json").v, [1, 2]);
   m.remove("ai/trading-skills.md");
   await m.flush();
 
   // a restart reads it all back from the database — and does not import the files again
   fs.rmSync(dir, { recursive: true, force: true });
-  const again = new MongoDocs({ db: fake.db, dir: tmp("vpt-docs-m2-"), log: quiet });
+  const again = new MongoDocs(/** @type {any} */ ({ db: fake.db, dir: tmp("vpt-docs-m2-"), log: quiet }));
   await again.load();
   assert.deepEqual(again.read("ai/coach.json"), [1, 2]);
   assert.equal(again.read("ai/trading-skills.md", "gone"), "gone");
-  assert.deepEqual(again.tail("trading/audit").map((x) => x.action), ["switch-on", "place"]);
+  assert.deepEqual(again.tail("trading/audit").map((/** @type {{ action: any; }} */ x) => x.action), ["switch-on", "place"]);
 });
 
 test("a failed database write is logged, kept in memory, and does not stop later writes", async () => {
@@ -137,9 +160,12 @@ test("a failed database write is logged, kept in memory, and does not stop later
     }
     return real(...a);
   };
-  const db = { collection: (n) => (n === "docs" ? col : fake.db.collection(n)) };
+  const db = { collection: (/** @type {string} */ n) => (n === "docs" ? col : fake.db.collection(n)) };
+  /**
+   * @type {any[]}
+   */
   const errors = [];
-  const m = new MongoDocs({ db, log: { log() {}, error: (e) => errors.push(e) } });
+  const m = new MongoDocs(/** @type {any} */ ({ db, log: { log() {}, error: (/** @type {any} */ e) => errors.push(e) } }));
   await m.load();
   m.write("ai/news.json", { a: 1 });
   m.write("ai/news.json", { a: 2 });
@@ -147,24 +173,24 @@ test("a failed database write is logged, kept in memory, and does not stop later
   assert.match(errors[0], /connection reset/);
   assert.equal(m.lastError, "", "it was saved after all: nothing to show any more");
   assert.deepEqual(m.read("ai/news.json"), { a: 2 });
-  assert.deepEqual(fake.rows("docs").find((r) => r._id === "ai/news.json").v, { a: 2 });
+  assert.deepEqual(fake.rows("docs").find((/** @type {{ _id: string; }} */ r) => r._id === "ai/news.json").v, { a: 2 });
 });
 
 test("the trading switch, limits and audit log live in the database across a restart", async () => {
   const fake = fakeDb();
   const dir = tmp("vpt-docs-t-");
   const market = { ticker: null, kiteState: () => ({ connected: false }), kiteAuth: () => null };
-  const m1 = new MongoDocs({ db: fake.db, dir, log: quiet });
+  const m1 = new MongoDocs(/** @type {any} */ ({ db: fake.db, dir, log: quiet }));
   await m1.load();
-  const t1 = new TradingService({ dir, store: new Store(dir, m1), market, docs: m1, log: quiet });
+  const t1 = new TradingService(/** @type {any} */ ({ dir, store: new Store(dir, /** @type {any} */ (m1)), market, docs: m1, log: quiet }));
   t1.setSwitch(true, "me");
   t1.setLimits({ maxQty: 300, maxValue: 90000 }, "me");
   await m1.flush();
   assert.ok(!fs.existsSync(path.join(dir, "db.json")), "nothing written to files");
 
-  const m2 = new MongoDocs({ db: fake.db, dir, log: quiet });
+  const m2 = new MongoDocs(/** @type {any} */ ({ db: fake.db, dir, log: quiet }));
   await m2.load();
-  const t2 = new TradingService({ dir, store: new Store(dir, m2), market, docs: m2, log: quiet });
+  const t2 = new TradingService(/** @type {any} */ ({ dir, store: new Store(dir, /** @type {any} */ (m2)), market, docs: m2, log: quiet }));
   assert.equal(t2.status().enabled, true);
   assert.deepEqual(t2.status().limits, { maxQty: 300, maxValue: 90000 });
   assert.deepEqual(t2.audit().map((a) => a.action), ["limits", "switch-on"]);
@@ -175,7 +201,7 @@ test("the main record survives a restart whole: the named watchlists, the open l
   const s1 = new Store(dir);
   const lists = [{ id: "main", name: "Main", symbols: ["SBIN", "TCS"] }, { id: "l1", name: "Banks", symbols: ["HDFCBANK"] }];
   s1.update((d) => {
-    d.market.watchlist = ["HDFCBANK"];
+    d.market.watchlist = /** @type {any} */ (["HDFCBANK"]);
     d.market.lists = lists;
     d.market.activeList = "l1";
     d.signedOut = [{ h: "abc", until: 9e12 }];
@@ -200,7 +226,7 @@ test("the main record survives a restart whole: the named watchlists, the open l
 });
 
 test("without MONGO_URI the server keeps using files", async () => {
-  const d = await openDocs({ env: {}, dir: tmp("vpt-docs-o-"), log: quiet });
+  const d = await openDocs(/** @type {any} */ ({ env: {}, dir: tmp("vpt-docs-o-"), log: quiet }));
   assert.equal(d.kind, "files");
 });
 
@@ -213,13 +239,13 @@ test("big lists are kept one record per item: in a file, and in MongoDB read onc
   f.removeItems("journal_fills", ["b"]);
   assert.deepEqual(f.items("journal_fills"), [{ id: "a", v: 3 }]);
   const fake = fakeDb();
-  const m = new MongoDocs({ db: fake.db, log: quiet });
+  const m = new MongoDocs(/** @type {any} */ ({ db: fake.db, log: quiet }));
   await m.load();
   m.putItems("journal_fills", [{ id: "x1", qty: 5 }, { id: "x2", qty: 7 }]);
   assert.equal(m.items("journal_fills").length, 2, "in memory at once");
   await m.flush();
   assert.equal(fake.rows("journal_fills").length, 2, "and one document each in the database");
-  const again = new MongoDocs({ db: fake.db, log: quiet });
+  const again = new MongoDocs(/** @type {any} */ ({ db: fake.db, log: quiet }));
   await again.load();
   assert.deepEqual(again.items("journal_fills").map((x) => [x.id, x.qty]).sort(), [["x1", 5], ["x2", 7]]);
   m.removeItems("journal_fills", ["x1"]);
@@ -230,7 +256,7 @@ test("big lists are kept one record per item: in a file, and in MongoDB read onc
 test("peek gives the record without a copy: MongoDB's own value, the file store's frozen, a stand-in's read()", async () => {
   const { peek } = require("../docs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-peek-"));
-  const m = new MongoDocs({ db: fakeDb().db, dir, log: quiet });
+  const m = new MongoDocs(/** @type {any} */ ({ db: fakeDb().db, dir, log: quiet }));
   await m.load();
   m.write("a/b.json", { big: [1, { x: 2 }] });
   assert.equal(m.peek("a/b.json"), m.peek("a/b.json"));
@@ -251,7 +277,7 @@ test("the largest records in memory are named, with their size about right, with
   const said = roughSize(rows);
   assert.ok(said > real * 0.8 && said < real * 1.25, `${said} for ${real}`);
   for (const v of [null, undefined, 5, "", [], {}, [[]], { a: null }]) assert.ok(roughSize(v) >= 0);
-  const m = new MongoDocs({ db: { collection: () => ({}) }, log: quiet });
+  const m = new MongoDocs(/** @type {any} */ ({ db: { collection: () => ({}) }, log: quiet }));
   m._items.set("big", new Map(rows.map((r) => [r.id, r])));
   m._items.set("small", new Map([["a", { id: "a" }]]));
   assert.deepEqual(m.sizes().map((x) => [x.name, x.n]), [["big", 5000]]);

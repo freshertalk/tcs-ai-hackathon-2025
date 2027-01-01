@@ -14,17 +14,21 @@ const A = require("../market/ahead");
 const { Horizon } = require("../horizon");
 const { Ahead, CALLS, DAYS } = require("../ahead");
 const { FileDocs, COLLECTIONS } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const IST = 5.5 * 3600 * 1000;
 const quiet = { log() {}, error() {} };
 const mkdocs = () => new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ahead-")));
 
+/**
+ * @param {number} seed
+ */
 function rng(seed) {
   let s = seed >>> 0;
   const u = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
   return { u, n: () => Math.sqrt(-2 * Math.log(u() + 1e-12)) * Math.cos(2 * Math.PI * u()) };
 }
-const weekdays = (from, n) => {
+const weekdays = (/** @type {string} */ from, /** @type {number} */ n) => {
   const out = [];
   let t = Date.parse(`${from}T00:00:00Z`);
   while (out.length < n) {
@@ -34,13 +38,15 @@ const weekdays = (from, n) => {
   }
   return out;
 };
-const openMs = (date) => Date.parse(`${date}T09:15:00Z`) - IST;
+const openMs = (/** @type {string} */ date) => Date.parse(`${date}T09:15:00Z`) - IST;
 
 /**
  * Sessions with what is planted: `phi` — each 5-minute return follows the one before it (a move carries on);
  * `volOf(i)` — how wide the bars are at each time of day (1 everywhere = no pattern in the size of moves).
+ * @param {string[]} dates
+ * @param {number} nStocks
  */
-function world(dates, nStocks, { phi = 0, seed = 7, volOf = () => 1 } = {}) {
+function world(dates, nStocks, { phi = 0, seed = 7, volOf = (/** @type {unknown[]} */ ..._args) => 1 } = {}) {
   const R = rng(seed);
   const mkt = new Map();
   for (const d of dates) mkt.set(d, Array.from({ length: 75 }, () => 0.0006 * R.n()));
@@ -48,7 +54,7 @@ function world(dates, nStocks, { phi = 0, seed = 7, volOf = () => 1 } = {}) {
   for (let s = 0; s < nStocks; s += 1) {
     const beta = 0.6 + 0.8 * R.u();
     let close = 100 + s * 37;
-    const days = [];
+    const days = /** @type {any} */ ([]);
     for (const d of dates) {
       let price = close * (1 + 0.003 * R.n());
       let prev = 0;
@@ -67,23 +73,26 @@ function world(dates, nStocks, { phi = 0, seed = 7, volOf = () => 1 } = {}) {
   }
   return { stocks };
 }
+/**
+ * @param {{ days: string | any[]; }[]} stocks
+ */
 function fakeHistory(stocks) {
-  const by = new Map(stocks.map((s) => [s.symbol, s.days.flatMap(([, bars]) => bars)]));
+  const by = new Map(stocks.map((/** @type {{ symbol: any; days: [any, any][]; }} */ s) => [s.symbol, s.days.flatMap(([, bars]) => bars)]));
   let to = stocks[0].days[stocks[0].days.length - 1][0];
-  return {
-    record: (s) => (by.has(s) ? { id: s } : null),
-    bars: (s) => by.get(s) || [],
+  return /** @type {any} */ ({
+    record: (/** @type {any} */ s) => (by.has(s) ? { id: s } : null),
+    bars: (/** @type {any} */ s) => by.get(s) || [],
     status: () => ({ stocks: by.size, expected: by.size, sessions: 120, to }),
     needs: () => [],
     sync: async () => ({}),
-    append: (s, date, bars) => {
-      by.set(s, by.get(s).concat(bars));
+    append: (/** @type {any} */ s, /** @type {any} */ date, /** @type {any} */ bars) => {
+      by.set(s, surely(by.get(s)).concat(bars));
       to = date;
     },
-  };
+  });
 }
 /** A row as the forecaster gives it, with only what the early calls read. */
-const row = (s, price, set = {}) => {
+const row = (/** @type {number} */ s, /** @type {number} */ price, set = {}) => {
   const x = new Float64Array(H.D);
   x[0] = 1;
   for (const [k, v] of Object.entries(set)) x[H.FEATURES.indexOf(k)] = v;
@@ -94,7 +103,7 @@ const row = (s, price, set = {}) => {
 
 test("a bar is read facing the move: its direction, whether a move is on, and what counts as turned, carried on, large and quiet", () => {
   // a usual 5-minute move is 0.2% (sigma); a move is ON when the last 15 minutes covered 0.8 × √3 of it
-  const rows = [
+  const rows = /** @type {any} */ ([
     row(10, 100.0, { r1: 0.9, r3: 2.4, vwap: 1.5, dHigh: 0.2, dLow: 3 }),
     row(11, 100.3, { r1: 1.5, r3: 3.0, vwap: 1.8, dHigh: 0.1, dLow: 3 }), // +0.30% in 5 minutes = 1.5 usual moves: large, carried on
     row(12, 100.3, { r1: 0, r3: 2.4 }),
@@ -102,7 +111,7 @@ test("a bar is read facing the move: its direction, whether a move is on, and wh
     row(14, 99.85, { r1: -0.25, r3: -1.5 }),
     row(15, 99.85, { r1: 0, r3: -0.9 }),
     row(16, 99.85, { r1: 0, r3: -0.1 }),
-  ];
+  ]);
   const out = A.aheadRows(rows);
   // the first three rows have the next 20 minutes in the session; the rest do not, and are left out
   assert.deepEqual(out.map((r) => r.s), [10, 11, 12]);
@@ -110,15 +119,15 @@ test("a bar is read facing the move: its direction, whether a move is on, and wh
   assert.equal(a.d, 1, "the last 15 minutes rose");
   assert.equal(a.run, true, "2.4 usual moves in 15 minutes is a move");
   // 5 minutes on: +0.30% = +1.5 usual moves → carried on, large, not quiet, did not turn
-  assert.deepEqual([...a.y.run.slice(0, 2)], [0, 1]);
-  assert.deepEqual([...a.y.all.slice(0, 2)], [1, 0]);
+  assert.deepEqual([...surely(a.y).run.slice(0, 2)], [0, 1]);
+  assert.deepEqual([...surely(a.y).all.slice(0, 2)], [1, 0]);
   // 15 minutes on (99.9): −0.10% = −0.5 of a usual move ÷ √3 = −0.29 → neither turned nor carried on; quiet
-  assert.deepEqual([...a.y.run.slice(4, 6)], [0, 0]);
-  assert.deepEqual([...a.y.all.slice(4, 6)], [0, 1]);
+  assert.deepEqual([...surely(a.y).run.slice(4, 6)], [0, 0]);
+  assert.deepEqual([...surely(a.y).all.slice(4, 6)], [0, 1]);
   // from 100.3 (row 11): 99.9 two bars on is −0.40% = −2 ÷ √2 = −1.41 usual moves → it turned, and it was large
   const b = out[1];
-  assert.deepEqual([...b.y.run.slice(2, 4)], [1, 0]);
-  assert.deepEqual([...b.y.all.slice(2, 4)], [1, 0]);
+  assert.deepEqual([...surely(b.y).run.slice(2, 4)], [1, 0]);
+  assert.deepEqual([...surely(b.y).all.slice(2, 4)], [1, 0]);
   // the inputs face the move: stretched above VWAP in an up-move is +; the room ahead is the room to the day's HIGH
   assert.equal(a.z[A.IX.a_vwap], 1.5);
   assert.equal(a.z[A.IX.roomAhead], 0.2);
@@ -126,19 +135,19 @@ test("a bar is read facing the move: its direction, whether a move is on, and wh
   assert.ok(Math.abs(a.z[A.IX.nearX] - 0.8) < 1e-9, "the day's high is just ahead");
   assert.equal(out[1].streak, 2, "two bars in a row closed the move's way");
   // the same bar in a down-move reads the same, mirrored
-  const down = A.aheadRows([row(20, 100, { r1: -0.9, r3: -2.4, vwap: -1.5, dHigh: 3, dLow: 0.2 }), row(21, 99.7, {}), row(22, 99.7, {}), row(23, 99.7, {}), row(24, 99.7, {})])[0];
+  const down = A.aheadRows(/** @type {any} */ ([row(20, 100, { r1: -0.9, r3: -2.4, vwap: -1.5, dHigh: 3, dLow: 0.2 }), row(21, 99.7, {}), row(22, 99.7, {}), row(23, 99.7, {}), row(24, 99.7, {})]))[0];
   assert.equal(down.d, -1);
   assert.equal(down.z[A.IX.a_vwap], 1.5);
   assert.equal(down.z[A.IX.roomAhead], 0.2);
-  assert.deepEqual([...down.y.run.slice(0, 2)], [0, 1], "falling further is carrying on");
+  assert.deepEqual([...surely(down.y).run.slice(0, 2)], [0, 1], "falling further is carrying on");
   // no move on: nothing about turning or carrying on is asked
-  const still = A.aheadRows([row(30, 100, { r1: 0.1, r3: 0.3 }), row(31, 100, {}), row(32, 100, {}), row(33, 100, {}), row(34, 100, {})])[0];
+  const still = A.aheadRows(/** @type {any} */ ([row(30, 100, { r1: 0.1, r3: 0.3 }), row(31, 100, {}), row(32, 100, {}), row(33, 100, {}), row(34, 100, {})]))[0];
   assert.equal(still.run, false);
-  assert.equal(still.y.run, null);
+  assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof still.y>, "run">} */ (surely(still.y)).run, null);
   // for the live call nothing is known of what follows: every bar is read, the last one included
   assert.equal(A.aheadRows(rows, { labels: false }).length, rows.length);
   // a gap in the session (a missing bar) is not bridged
-  assert.equal(A.aheadRows([row(40, 100, {}), row(41, 100, {}), row(43, 100, {}), row(44, 100, {}), row(45, 100, {}), row(46, 100, {})]).length, 0);
+  assert.equal(A.aheadRows(/** @type {any} */ ([row(40, 100, {}), row(41, 100, {}), row(43, 100, {}), row(44, 100, {}), row(45, 100, {}), row(46, 100, {})])).length, 0);
 });
 
 test("the sums add; the calibration is the measured frequency, never falls as the score rises, and says nothing on too little", () => {
@@ -159,8 +168,8 @@ test("the sums add; the calibration is the measured frequency, never falls as th
   };
   for (let i = 0; i < 4000; i += 1) {
     const { z, y } = draw();
-    whole.add(z, y, 1);
-    (i % 2 ? half1 : half2).add(z, y, 1);
+    whole.add(z, /** @type {any} */ (y), 1);
+    (i % 2 ? half1 : half2).add(z, /** @type {any} */ (y), 1);
   }
   // rows the weights never saw: one lot sets the calibration, another gives the evidence
   const items = Array.from({ length: 4000 }, draw);
@@ -218,18 +227,18 @@ test("proof counts whole sessions: one good day proves nothing, and a side is na
   // a turn and a carry-on, both scored by one input: high in every other row, low in the rest
   const w = new Array(A.D).fill(0);
   w[0] = 1;
-  const model = { W: [w, w], base: [0.35, 0.35], curves: null };
-  const row1 = (on) => Array.from({ length: A.D }, (_, a) => (a === 0 && on ? 1 : 0));
-  const fill = (ev, sessions, yOf) => {
+  const model = /** @type {any} */ ({ W: [w, w], base: [0.35, 0.35], curves: null });
+  const row1 = (/** @type {number} */ on) => Array.from({ length: A.D }, (_, a) => (a === 0 && on ? 1 : 0));
+  const fill = (/** @type {{ sn: any[]; sd: any[]; sq: any[]; scur: any[]; qb: any[]; cur: any[]; days: number[]; n: any[]; y: any[]; se: any[]; se0: any[]; saidN: any[]; saidY: any[]; lowN: any[]; lowY: any[]; }} */ ev, /** @type {number} */ sessions, /** @type {(...args: any[]) => any} */ yOf) => {
     for (let d = 0; d < sessions; d += 1) {
       const items = Array.from({ length: 2500 }, (_, i) => ({ z: row1(i % 2), y: yOf(d, i) }));
-      A.evAdd(ev, model, items, (it) => it.y);
+      A.evAdd(ev, model, /** @type {any} */ (items), (it) => it.y);
       A.evClose(ev);
     }
     return ev;
   };
   // a turn follows the high score in every session (about 60 times in 100), a carry-on never does
-  const good = (d, i) => [i % 2 && i % 20 < 12 - 2 * (d % 2) ? 1 : 0, 0];
+  const good = (/** @type {number} */ d, /** @type {number} */ i) => [i % 2 && i % 20 < 12 - 2 * (d % 2) ? 1 : 0, 0];
   const many = fill(A.emptyEv(2), 12, good);
   assert.equal(many.days[0], 12);
   assert.equal(many.n[0], 30000, "every bar is counted once");
@@ -237,11 +246,11 @@ test("proof counts whole sessions: one good day proves nothing, and a side is na
   const few = fill(A.emptyEv(2), 8, good);
   assert.equal(A.provenOf(few, 0), false, "eight sessions are not enough, however many bars they hold");
   // the same total gain, all of it from one session: luck is not told from skill
-  const one = fill(A.emptyEv(2), 12, (d, i) => (d === 0 ? [i % 2, 0] : [i % 20 < 7 ? 1 : 0, 0]));
+  const one = fill(A.emptyEv(2), 12, (/** @type {number} */ d, /** @type {number} */ i) => (d === 0 ? [i % 2, 0] : [i % 20 < 7 ? 1 : 0, 0]));
   assert.equal(A.provenOf(one, 0), false);
   // warned turns that come no more often than carry-ons name no side
   assert.equal(A.sidedOf(many, 0), true);
-  const both = fill(A.emptyEv(2), 12, (d, i) => { const y = good(d, i)[0]; return [y, y]; });
+  const both = fill(A.emptyEv(2), 12, (/** @type {any} */ d, /** @type {any} */ i) => { const y = good(d, i)[0]; return [y, y]; });
   assert.equal(A.sidedOf(both, 0), false);
   // records join without losing the spread; one kept before 28 Dec 2026 has none to give
   const joined = A.evMerge(fill(A.emptyEv(2), 8, good), fill(A.emptyEv(2), 8, good));
@@ -270,7 +279,7 @@ test("a kept call is settled from the session's bars: 5 and 15 minutes on, in us
   const t0 = openMs("2026-03-02");
   const bars = [100, 100.2, 100.5, 100.4, 100.0, 99.8].map((c, i) => ({ t: t0 + i * 300000, o: c, h: c + 0.1, l: c - 0.1, c, v: 1 }));
   // made at the close of the first bar (100), in an up-move
-  const got = A.settle({ anchorEnd: t0 + 300000, price: 100, sigma: 0.002, d: 1 }, bars);
+  const got = A.settle(/** @type {any} */ ({ anchorEnd: t0 + 300000, price: 100, sigma: 0.002, d: 1 }), bars);
   assert.equal(got[1].price, 100.2);
   assert.deepEqual({ turn: got[1].turn, go: got[1].go, big: got[1].big, calm: got[1].calm }, { turn: false, go: true, big: true, calm: false });
   assert.equal(got[3].price, 100.4);
@@ -278,14 +287,17 @@ test("a kept call is settled from the session's bars: 5 and 15 minutes on, in us
   assert.equal(got[4].price, 100.0);
   assert.ok(got[4].calm && !got[4].turn);
   // the same prices after a DOWN-move: the rise is a turn
-  assert.equal(A.settle({ anchorEnd: t0 + 300000, price: 100, sigma: 0.002, d: -1 }, bars)[1].turn, true);
+  assert.equal(A.settle(/** @type {any} */ ({ anchorEnd: t0 + 300000, price: 100, sigma: 0.002, d: -1 }), bars)[1].turn, true);
   // a bar the session does not hold is not settled
-  assert.equal(A.settle({ anchorEnd: t0 + 5 * 300000, price: 100, sigma: 0.002, d: 1 }, bars)[3], undefined);
+  assert.equal(A.settle(/** @type {any} */ ({ anchorEnd: t0 + 5 * 300000, price: 100, sigma: 0.002, d: 1 }), bars)[3], undefined);
 });
 
 /* ------------------------------------------------------------------------------------------------ the service */
 
-/** A forecaster trained on a made-up market, and the early calls beside it, with a session "today" after the history. */
+/**
+ * A forecaster trained on a made-up market, and the early calls beside it, with a session "today" after the history.
+ * @param {any} opts
+ */
 async function setup(opts) {
   const all = weekdays("2026-01-05", 124);
   const dates = all.slice(0, 120);
@@ -294,29 +306,29 @@ async function setup(opts) {
   const history = fakeHistory(stocks);
   const docs = mkdocs();
   const clock = { ms: openMs(all[121]) + (11 * 60 + 3 - (9 * 60 + 15)) * 60000 + 10000 }; // 11:03:10 on a session after the history
-  const dayOf = (s, i) => full.stocks.find((x) => x.symbol === s).days[i];
+  const dayOf = (/** @type {string} */ s, /** @type {string | number} */ i) => surely(full.stocks.find((x) => x.symbol === s)).days[i];
   const market = {
     mode: () => "kite",
     watchlist: () => ["T00", "T01"],
-    daily: async (s) => ({ candles: full.stocks.find((x) => x.symbol === s).days.slice(0, 121).map(([d, bars]) => ({ t: d, o: bars[0].o, h: Math.max(...bars.map((b) => b.h)), l: Math.min(...bars.map((b) => b.l)), c: bars[bars.length - 1].c })) }),
-    _recentBars: async (s) => {
+    daily: async (/** @type {string} */ s) => ({ candles: surely(full.stocks.find((x) => x.symbol === s)).days.slice(0, 121).map((/** @type {[string, any]} */ [d, bars]) => ({ t: d, o: bars[0].o, h: Math.max(...bars.map((/** @type {{ h: any; }} */ b) => b.h)), l: Math.min(...bars.map((/** @type {{ l: any; }} */ b) => b.l)), c: bars[bars.length - 1].c })) }),
+    _recentBars: async (/** @type {string} */ s) => {
       if (s === "NIFTY 50") {
         const d = full.stocks.map((x) => x.days[121][1]);
-        const bars = d[0].map((b, i) => ({ t: b.t, o: d.reduce((a, x) => a + x[i].o, 0) / d.length, h: d.reduce((a, x) => a + x[i].h, 0) / d.length, l: d.reduce((a, x) => a + x[i].l, 0) / d.length, c: d.reduce((a, x) => a + x[i].c, 0) / d.length, v: 1 }));
-        return { today: bars.filter((b) => b.t <= clock.ms), prior: [] };
+        const bars = d[0].map((/** @type {{ t: any; }} */ b, /** @type {string | number} */ i) => ({ t: b.t, o: d.reduce((a, x) => a + x[i].o, 0) / d.length, h: d.reduce((a, x) => a + x[i].h, 0) / d.length, l: d.reduce((a, x) => a + x[i].l, 0) / d.length, c: d.reduce((a, x) => a + x[i].c, 0) / d.length, v: 1 }));
+        return { today: bars.filter((/** @type {{ t: number; }} */ b) => b.t <= clock.ms), prior: [] };
       }
-      const days = full.stocks.find((x) => x.symbol === s).days;
-      return { today: days[121][1].filter((b) => b.t <= clock.ms), prior: days[120][1] };
+      const days = surely(full.stocks.find((x) => x.symbol === s)).days;
+      return { today: days[121][1].filter((/** @type {{ t: number; }} */ b) => b.t <= clock.ms), prior: days[120][1] };
     },
   };
-  const horizon = new Horizon({ market, docs, history: () => history, universe: () => stocks.map((s) => s.symbol), now: () => clock.ms, log: quiet });
-  const ahead = new Ahead({ horizon, docs, now: () => clock.ms, log: quiet });
+  const horizon = new Horizon(/** @type {any} */ ({ market, docs, history: () => history, universe: () => stocks.map((s) => s.symbol), now: () => clock.ms, log: quiet }));
+  const ahead = new Ahead(/** @type {any} */ ({ horizon, docs, now: () => clock.ms, log: quiet }));
   return { all, dates, full, stocks, history, docs, clock, dayOf, horizon, ahead };
 }
 
 test("the service learns through the forecaster, calls 5 and 15 minutes ahead, keeps and checks every call, and learns the next day", async () => {
   // planted: a move carries on (each bar follows the last), and the opening hour's bars are twice as wide as midday's
-  const w = await setup({ phi: 0.35, seed: 11, volOf: (i) => (i < 12 ? 1.9 : i >= 33 && i < 51 ? 0.6 : 1) });
+  const w = await setup(/** @type {any} */ ({ phi: 0.35, seed: 11, volOf: (/** @type {number} */ i) => (i < 12 ? 1.9 : i >= 33 && i < 51 ? 0.6 : 1) }));
   const { horizon, ahead, clock, docs } = w;
 
   // before anything is learned it says so, and waits for the forecaster
@@ -327,39 +339,39 @@ test("the service learns through the forecaster, calls 5 and 15 minutes ahead, k
   assert.equal(ahead.pending().train, true, "the forecaster is ready: the first training is due");
 
   const out = await ahead.train({ trigger: "test" });
-  assert.ok(out.rows > 60000, `${out.rows} bars`);
+  assert.ok(/** @type {import("./helpers/surely").Having<typeof out, "rows">} */ (out).rows > 60000, `${/** @type {import("./helpers/surely").Having<typeof out, "rows">} */ (out).rows} bars`);
   assert.equal(ahead.pending().train, false);
   const m = ahead.model();
   assert.equal(m.forecaster, H.MODEL_VERSION);
   assert.ok(m.sets.run.rows > 15000 && m.sets.run.rows < m.sets.all.rows, "a move is on in part of the bars only");
-  const T = (name) => out.validation.targets.find((t) => t.target === name);
+  const T = (/** @type {string} */ name) => /** @type {import("./helpers/surely").Having<typeof out, "validation">} */ (out).validation.targets.find((/** @type {{ target: any; }} */ t) => t.target === name);
   // measured on rows that chose nothing: the planted carry-on and the planted wide/quiet hours are found…
-  assert.ok(T("go1").proven && T("go1").skill > 0.01, `carry-on, 5 min: ${JSON.stringify(T("go1"))}`);
-  assert.ok(T("go1").saidRate > T("go1").usual + 0.05, "after a carry-on call the move carried on clearly more often than usual");
-  assert.ok(T("turn1").proven && T("turn1").lowRate < T("turn1").usual - 0.04, `where a turn was called unlikely it came less often: ${JSON.stringify(T("turn1"))}`);
-  assert.ok(T("big3").proven && T("big3").saidRate > T("big3").usual + 0.05, `a called large move: ${JSON.stringify(T("big3"))}`);
-  assert.ok(T("calm3").proven && T("calm3").saidRate > T("calm3").usual + 0.05, `a called quiet stretch: ${JSON.stringify(T("calm3"))}`);
+  assert.ok(surely(T("go1")).proven && surely(surely(T("go1")).skill) > 0.01, `carry-on, 5 min: ${JSON.stringify(T("go1"))}`);
+  assert.ok(surely(surely(T("go1")).saidRate) > surely(surely(T("go1")).usual) + 0.05, "after a carry-on call the move carried on clearly more often than usual");
+  assert.ok(surely(T("turn1")).proven && surely(surely(T("turn1")).lowRate) < surely(surely(T("turn1")).usual) - 0.04, `where a turn was called unlikely it came less often: ${JSON.stringify(T("turn1"))}`);
+  assert.ok(surely(T("big3")).proven && surely(surely(T("big3")).saidRate) > surely(surely(T("big3")).usual) + 0.05, `a called large move: ${JSON.stringify(T("big3"))}`);
+  assert.ok(surely(T("calm3")).proven && surely(surely(T("calm3")).saidRate) > surely(surely(T("calm3")).usual) + 0.05, `a called quiet stretch: ${JSON.stringify(T("calm3"))}`);
   // …and every usual rate is a real share
-  for (const t of out.validation.targets) assert.ok(t.usual > 0.05 && t.usual < 0.7 && t.n > 3000, JSON.stringify(t));
+  for (const t of /** @type {import("./helpers/surely").Having<typeof out, "validation">} */ (out).validation.targets) assert.ok(surely(t.usual) > 0.05 && surely(t.usual) < 0.7 && t.n > 3000, JSON.stringify(t));
 
   // the calls for now: one for about 5 minutes, one for at least 15, each beside the forecaster's trend call
   const v = await ahead.view("T00");
   assert.equal(v.available, true, v.reason);
-  assert.deepEqual(v.horizons.map((h) => h.key), ["5", "15"]);
+  assert.deepEqual(surely(v.horizons).map((h) => h.key), ["5", "15"]);
   const [h5, h15] = v.horizons;
   assert.ok(h5.minutesAhead >= 2 && h5.minutesAhead <= 8, `${h5.minutesAhead} minutes ahead`);
   assert.ok(h15.minutesAhead >= 15 && h15.minutesAhead <= 20, `${h15.minutesAhead} minutes ahead`);
-  assert.ok(["up", "down"].includes(v.move.dir) && typeof v.move.on === "boolean" && Number.isFinite(v.move.pct15));
-  for (const h of v.horizons) {
+  assert.ok(["up", "down"].includes(surely(v.move).dir) && typeof surely(v.move).on === "boolean" && Number.isFinite(surely(v.move).pct15));
+  for (const h of surely(v.horizons)) {
     assert.ok(h.trend && ["UP", "DOWN", "LEANS UP", "LEANS DOWN", "NO CLEAR LEAN"].includes(h.trend.word), "the trend call is the forecaster's");
     assert.ok(["building", "steady", "fading"].includes(h.momentum.state));
     assert.ok(h.momentum.big.p > 0 && h.momentum.big.p < 1 && h.momentum.big.usual > 0);
-    assert.equal(Boolean(h.reversal), v.move.on, "a reversal is only spoken of while a move is on");
+    assert.equal(Boolean(h.reversal), surely(v.move).on, "a reversal is only spoken of while a move is on");
     if (h.reversal) assert.ok(["likely", "raised", "usual", "low"].includes(h.reversal.tier) && h.reversal.p > 0 && h.follow.p > 0);
     assert.ok(h.read.length > 20 && Array.isArray(h.why.momentum));
   }
-  assert.match(v.rule, /A reversal is never certain/);
-  assert.equal(v.record.own.calls, 0, "nothing has been checked yet");
+  assert.match(surely(v.rule), /A reversal is never certain/);
+  assert.equal(surely(v.record).own.calls, 0, "nothing has been checked yet");
 
   // the call was kept once for the bar, and a second look inside the same bar keeps nothing more
   assert.equal(docs.items(CALLS).length, 1);
@@ -387,12 +399,12 @@ test("the service learns through the forecaster, calls 5 and 15 minutes ahead, k
   assert.equal(live.n, 2);
   assert.ok(live.stocks.T00.big3.n === 1 && Number.isFinite(live.stocks.T00.big3.sp), "the stock's own record of a large move against the call");
   const after = await ahead.view("T00");
-  assert.equal(after.record.own.calls, 1);
-  assert.equal(after.record.all.calls, 2);
-  assert.equal(after.record.last.length, 1);
-  assert.ok(after.record.last[0].move15 !== null && Array.isArray(after.record.last[0].c15));
-  for (const s of after.record.last[0].c15) assert.equal(s.ok, s.said === "warned" ? s.happened : !s.happened, "a warning is right when it happened; an unlikely is right when it did not");
-  assert.match(after.checkRule, /WARNING .* counts as right when the thing happened/);
+  assert.equal(surely(after.record).own.calls, 1);
+  assert.equal(surely(after.record).all.calls, 2);
+  assert.equal(surely(after.record).last.length, 1);
+  assert.ok(surely(after.record).last[0].move15 !== null && Array.isArray(surely(after.record).last[0].c15));
+  for (const s of surely(after.record).last[0].c15) assert.equal(s.ok, s.said === "warned" ? s.happened : !s.happened, "a warning is right when it happened; an unlikely is right when it did not");
+  assert.match(surely(after.checkRule), /WARNING .* counts as right when the thing happened/);
 
   // the evening: a new stored session is called with the model as it stood, checked, then learned
   assert.equal(ahead.pending().learn, false, "nothing new is stored");
@@ -407,9 +419,9 @@ test("the service learns through the forecaster, calls 5 and 15 minutes ahead, k
   assert.equal((await ahead.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
   const board = ahead.board();
   assert.equal(board.days.length, 1);
-  assert.ok(board.days[0].big15.n > 1000 && board.days[0].turn15.n > 300, `the day was checked on every stock: ${JSON.stringify(board.days[0].big15)}`);
+  assert.ok(surely(board.days[0].big15).n > 1000 && surely(board.days[0].turn15).n > 300, `the day was checked on every stock: ${JSON.stringify(board.days[0].big15)}`);
   assert.equal(docs.items(DAYS).length, 1);
-  assert.ok(board.trained && board.learning.targets.length === 8 && board.learning.targets.every((t) => t.h === 1 || t.h === 3));
+  assert.ok(board.trained && surely(board.learning.targets).length === 8 && surely(board.learning.targets).every((t) => t.h === 1 || t.h === 3));
   assert.ok(board.trend && board.trend[3], "the forecaster's own check of the trend call is beside it");
 
   // a model kept before its proof counted sessions still serves, and is trained again once by itself
@@ -417,14 +429,14 @@ test("the service learns through the forecaster, calls 5 and 15 minutes ahead, k
     const m0 = JSON.parse(JSON.stringify(ahead.model()));
     for (const k of ["all", "run"]) for (const f of ["qb", "cur", "days", "sn", "sd", "sq", "scur"]) delete m0.sets[k].ev[f];
     docs.write("market/ahead-model.json", m0);
-    const before = new Ahead({ horizon, docs, now: () => clock.ms, log: quiet });
+    const before = new Ahead(/** @type {any} */ ({ horizon, docs, now: () => clock.ms, log: quiet }));
     assert.equal((await before.view("T00")).available, true);
     assert.equal(before.pending().train, true);
   }
 
   // a model made for other inputs is not used: it is trained again by itself
   docs.write("market/ahead-model.json", { ...ahead.model(), forecaster: H.MODEL_VERSION + 1 });
-  const fresh = new Ahead({ horizon, docs, now: () => clock.ms, log: quiet });
+  const fresh = new Ahead(/** @type {any} */ ({ horizon, docs, now: () => clock.ms, log: quiet }));
   assert.equal((await fresh.view("T00")).available, false);
   assert.equal(fresh.pending().train, true);
 });
@@ -433,10 +445,10 @@ test("honest: in a market with nothing to find, no call is proven and none is ma
   const w = await setup({ phi: 0, seed: 23 });
   await w.horizon.train({ trigger: "test" });
   const out = await w.ahead.train({ trigger: "test" });
-  for (const t of out.validation.targets) assert.equal(t.proven, false, `nothing was planted, yet ${t.target} claims an edge: ${JSON.stringify(t)}`);
+  for (const t of /** @type {import("./helpers/surely").Having<typeof out, "validation">} */ (out).validation.targets) assert.equal(t.proven, false, `nothing was planted, yet ${t.target} claims an edge: ${JSON.stringify(t)}`);
   const v = await w.ahead.view("T00");
   assert.equal(v.available, true, v.reason);
-  for (const h of v.horizons) {
+  for (const h of surely(v.horizons)) {
     assert.equal(h.momentum.state, "steady");
     assert.equal(h.momentum.big.tier, "usual");
     if (h.reversal) assert.equal(h.reversal.tier, "usual");

@@ -1,7 +1,11 @@
 "use strict";
+const { surely } = require("./surely");
 // Made-up 5-minute sessions for the level map's and the range forecast's tests. They check mechanics only: no accuracy
 // figure from these prices means anything.
 
+/**
+ * @param {number} seed
+ */
 function rng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -9,7 +13,7 @@ function rng(seed) {
     return s / 4294967296;
   };
 }
-const gauss = (r) => {
+const gauss = (/** @type {(...args: any[]) => any} */ r) => {
   let u = 0;
   for (let i = 0; i < 6; i += 1) u += r();
   return (u - 3) / Math.sqrt(0.5);
@@ -18,9 +22,11 @@ const gauss = (r) => {
 /**
  * n weekday sessions of 75 five-minute bars from 9:15 IST.
  * @param volMode "flat": one volatility every day; "cluster": the day's volatility follows yesterday's (an AR(1) in logs)
- * @param sticky  true: a move that would cross yesterday's high or low is turned back 6 times in 10
+ * @param sticky true: a move that would cross yesterday's high or low is turned back 6 times in 10
+ * @param {number} n
+ * @param {number} seed
  */
-function bars5(n, seed, { volMode = "flat", sticky = false, start = "2025-11-03" } = {}) {
+function bars5(n, seed, { volMode = "flat", sticky = false, start = "2025-11-03" } = /** @type {any} */ ({})) {
   const r = rng(seed);
   const out = [];
   let c = 500 + (seed % 50) * 7;
@@ -42,9 +48,9 @@ function bars5(n, seed, { volMode = "flat", sticky = false, start = "2025-11-03"
         let nx = c * (1 + gauss(r) * sd);
         if (sticky && pdh && k >= 3) {
           if (o < pdh && nx >= pdh && r() < 0.6) nx = pdh * (1 - 0.0015 * (0.5 + r()));
-          else if (o > pdl && nx <= pdl && r() < 0.6) nx = pdl * (1 + 0.0015 * (0.5 + r()));
+          else if (o > surely(pdl) && nx <= surely(pdl) && r() < 0.6) nx = surely(pdl) * (1 + 0.0015 * (0.5 + r()));
           if (o > pdh && nx <= pdh && r() < 0.6) nx = pdh * (1 + 0.0015 * (0.5 + r()));
-          else if (o < pdl && nx >= pdl && r() < 0.6) nx = pdl * (1 - 0.0015 * (0.5 + r()));
+          else if (o < surely(pdl) && nx >= surely(pdl) && r() < 0.6) nx = surely(pdl) * (1 - 0.0015 * (0.5 + r()));
         }
         c = Math.max(1, nx);
         let h = Math.max(o, c) * (1 + Math.abs(gauss(r)) * sd * 0.3);
@@ -67,9 +73,11 @@ function bars5(n, seed, { volMode = "flat", sticky = false, start = "2025-11-03"
 
 /**
  * n weekday DAILY bars (for the trend layer's tests). Every stock made with the same `start` shares one calendar.
- * @param drift   "none": a random walk; "regime": the drift keeps one sign for about `hold` sessions, `size` usual moves a day
- * @param common  the market's own daily moves (a list of n log returns) added to every stock, or null
- * @param jumpAt  from this session on, the volatility is `jump` times larger (−1: never)
+ * @param drift "none": a random walk; "regime": the drift keeps one sign for about `hold` sessions, `size` usual moves a day
+ * @param common the market's own daily moves (a list of n log returns) added to every stock, or null
+ * @param jumpAt from this session on, the volatility is `jump` times larger (−1: never)
+ * @param {number} n
+ * @param {number} seed
  */
 function days(n, seed, { drift = "none", hold = 150, size = 0.08, sd = 0.015, start = "2016-01-04", common = null, jumpAt = -1, jump = 3 } = {}) {
   const r = rng(seed);

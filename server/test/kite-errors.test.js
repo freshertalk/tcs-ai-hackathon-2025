@@ -18,8 +18,11 @@ test("an expired login is told apart from a call the account may not make", () =
 });
 
 test("the broker reads last prices by Zerodha's own keys, and places nothing doing so", async () => {
+  /**
+   * @type {any[][]}
+   */
   const seen = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {{ method: any; }} */ init) => {
     seen.push([init.method, url]);
     return { ok: true, status: 200, json: async () => ({ status: "success", data: { "NSE:INFY": { instrument_token: 1, last_price: 1512.5 }, "NFO:NIFTY26DECFUT": { instrument_token: 2, last_price: 0 } } }) };
   };

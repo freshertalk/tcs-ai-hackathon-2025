@@ -12,12 +12,17 @@ const { MarketService } = require("../market/service");
 const { Decision, slimProfile } = require("../ai/decision");
 const { checkPlan } = require("../ai/service");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const DAY_MS = 86400000;
 
-/** Weekday bars from a price path: path(i) → close; opens gap by gapAt(i) percent. */
-function series(n, path, { gapAt = () => 0, vol = () => 100000 } = {}) {
-  const out = [];
+/**
+ * Weekday bars from a price path: path(i) → close; opens gap by gapAt(i) percent.
+ * @param {number} n
+ * @param {(...args: any[]) => any} path
+ */
+function series(n, path, { gapAt = (/** @type {unknown[]} */ ..._args) => 0, vol = (/** @type {unknown[]} */ ..._args) => 100000 } = {}) {
+  const out = /** @type {any} */ ([]);
   let t = Date.UTC(2025, 0, 1);
   let prev = path(0);
   for (let i = 0; out.length < n; i += 1) {
@@ -34,25 +39,25 @@ function series(n, path, { gapAt = () => 0, vol = () => 100000 } = {}) {
 }
 
 test("a steady climb reads as an uptrend", () => {
-  const p = buildProfile("UP", series(400, (k) => 100 * Math.pow(1.0012, k) * (1 + 0.012 * Math.sin(k / 4))));
+  const p = buildProfile("UP", series(400, (/** @type {number} */ k) => 100 * Math.pow(1.0012, k) * (1 + 0.012 * Math.sin(k / 4))));
   assert.equal(p.available, true);
-  assert.equal(p.trend.now, "uptrend");
-  assert.ok(p.trend.shareUp > 60, `share up ${p.trend.shareUp}`);
+  assert.equal(surely(p.trend).now, "uptrend");
+  assert.ok(surely(surely(p.trend).shareUp) > 60, `share up ${surely(p.trend).shareUp}`);
   assert.equal(p.days, 252);
-  assert.ok(p.price.changePct.y1 > 20);
-  assert.ok(p.facts[0].startsWith("Trend now: uptrend"));
+  assert.ok(surely(surely(p.price).changePct.y1) > 20);
+  assert.ok(surely(p.facts)[0].startsWith("Trend now: uptrend"));
   assert.ok(Array.isArray(p.log));
   assert.equal(buildProfile("X", series(60, () => 100)).available, false);
 });
 
 test("gaps are counted and their same-day fills measured", () => {
   // every 10th day gaps up 2% and closes back below the prior close (a filled gap)
-  const bars = series(300, (k) => 100 + (k % 10 === 0 ? -0.5 : 0.05 * (k % 10)), { gapAt: (k) => (k % 10 === 0 ? 2 : 0) });
+  const bars = series(300, (/** @type {number} */ k) => 100 + (k % 10 === 0 ? -0.5 : 0.05 * (k % 10)), /** @type {any} */ ({ gapAt: (/** @type {number} */ k) => (k % 10 === 0 ? 2 : 0) }));
   const p = buildProfile("GAP", bars);
-  assert.ok(p.gaps.up.n >= 20, `gaps up ${p.gaps.up.n}`);
-  assert.equal(p.gaps.up.fillRatePct, 100);
-  assert.ok(p.log.some((x) => x.events.some((e) => /gap up 2%.*filled/.test(e))));
-  assert.ok(p.facts.some((f) => /Gaps up .* filled the same day 100%/.test(f)));
+  assert.ok(surely(p.gaps).up.n >= 20, `gaps up ${surely(p.gaps).up.n}`);
+  assert.equal(surely(p.gaps).up.fillRatePct, 100);
+  assert.ok(surely(p.log).some((x) => x.events.some((e) => /gap up 2%.*filled/.test(e))));
+  assert.ok(surely(p.facts).some((f) => /Gaps up .* filled the same day 100%/.test(f)));
 });
 
 test("28 Dec 2026: a habit seen a few times is said to be chance; one that never fails is not", () => {
@@ -60,14 +65,14 @@ test("28 Dec 2026: a habit seen a few times is said to be chance; one that never
   const next = rng(5);
   let p = 100;
   const noise = buildProfile("RND", series(400, () => (p *= 1 + (next() + next() + next() - 1.5) * 0.03)));
-  const said = noise.facts.filter((f) => /next day averaged|days later/.test(f));
+  const said = surely(noise.facts).filter((f) => /next day averaged|days later/.test(f));
   assert.ok(said.length >= 1);
   assert.ok(said.filter((f) => /no more than chance/.test(f)).length >= said.length - 1, said.join(" "));
   // a jump every 20th day, always followed by a rise
   let q = 100;
-  const sure = buildProfile("SURE", series(400, (k) => (q *= k % 20 === 0 ? 1.08 : k % 20 === 1 ? 1.01 : 0.995)));
-  const f = sure.facts.find((x) => /After a big up day/.test(x));
-  assert.match(f, /up 100% of the time\.$/);
+  const sure = buildProfile("SURE", series(400, (/** @type {number} */ k) => (q *= k % 20 === 0 ? 1.08 : k % 20 === 1 ? 1.01 : 0.995)));
+  const f = surely(sure.facts).find((x) => /After a big up day/.test(x));
+  assert.match(surely(f), /up 100% of the time\.$/);
 });
 
 test("the profile is stored in the database once a day, with a growing daily history", async () => {
@@ -75,7 +80,7 @@ test("the profile is stored in the database once a day, with a growing daily his
   const docs = new FileDocs(dir);
   let now = Date.parse("2026-11-12T10:00:00Z");
   let calls = 0;
-  const bars = series(400, (k) => 100 + k * 0.1);
+  const bars = series(400, (/** @type {number} */ k) => 100 + k * 0.1);
   const fake = { store: { docs }, now: () => now, daily: async () => ((calls += 1), { candles: bars, source: "kite" }) };
   const behaviour = MarketService.prototype.behaviour;
   const a = await behaviour.call(fake, "INFY");
@@ -96,10 +101,10 @@ test("the daily refresh with no page open: stale watchlist stocks are found, reb
   const docs = new FileDocs(dir);
   let now = Date.parse("2026-12-04T11:00:00Z");
   let calls = 0;
-  const bars = series(400, (k) => 100 + k * 0.1);
+  const bars = series(400, (/** @type {number} */ k) => 100 + k * 0.1);
   const P = MarketService.prototype;
-  const fake = { store: { docs }, now: () => now, watchlist: () => ["INFY", "SBIN"], daily: async () => ((calls += 1), { candles: bars, source: "kite" }) };
-  for (const m of ["behaviour", "learnWatchlist", "behaviourStale", "refreshBehaviour"]) fake[m] = P[m];
+  const fake = /** @type {any} */ ({ store: { docs }, now: () => now, watchlist: () => ["INFY", "SBIN"], daily: async () => ((calls += 1), { candles: bars, source: "kite" }) });
+  for (const m of ["behaviour", "learnWatchlist", "behaviourStale", "refreshBehaviour"]) fake[m] = P[/** @type {keyof typeof P} */ (m)];
   assert.deepEqual(fake.behaviourStale(), ["INFY", "SBIN"], "nothing built yet");
   await fake.behaviour("INFY");
   assert.deepEqual(fake.behaviourStale(), ["SBIN"], "INFY was opened today");
@@ -107,7 +112,7 @@ test("the daily refresh with no page open: stale watchlist stocks are found, reb
   assert.equal(fake.refreshBehaviour(), run, "a second call while it runs joins the same run");
   assert.deepEqual(fake.behaviourStale(), [], "while it runs, nothing is reported as due");
   const r = await run;
-  assert.deepEqual(r.learned.map((x) => x.symbol), ["INFY", "SBIN"]);
+  assert.deepEqual(r.learned.map((/** @type {{ symbol: any; }} */ x) => x.symbol), ["INFY", "SBIN"]);
   assert.equal(calls, 2, "INFY was already from today: only SBIN was read again");
   assert.deepEqual(fake.behaviourStale(), []);
   assert.equal(fake._learning, null, "the lock is let go");
@@ -115,11 +120,17 @@ test("the daily refresh with no page open: stale watchlist stocks are found, reb
   assert.deepEqual(fake.behaviourStale(), ["INFY", "SBIN"], "a new day: both are due again");
 });
 
+/**
+ * @param {{ decision: string; entry: number; stop: number; targets: never[] | number[]; horizon: string; heading: string; confidence: string; thesis: string; live_evidence: string[]; habit_evidence: string[]; conflicts: never[]; level_notes: string; invalidation: string; watch: string[]; }} answer
+ */
 function aiStub(answer, { last = 100, atr = 2 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dec-"));
+  /**
+   * @type {any[]}
+   */
   const asked = [];
-  const profile = buildProfile("INFY", series(400, (k) => 80 + k * 0.05));
-  return {
+  const profile = buildProfile("INFY", series(400, (/** @type {number} */ k) => 80 + k * 0.05));
+  return /** @type {any} */ ({
     asked,
     docs: new FileDocs(dir),
     now: () => Date.parse("2026-11-12T05:00:00Z"),
@@ -127,9 +138,9 @@ function aiStub(answer, { last = 100, atr = 2 } = {}) {
     configured: () => true,
     playbook: { forPrompt: () => "(skills)" },
     brief: async () => ({ brief: { symbol: "INFY", price: { last } }, verdict: { last, quoteLive: true, movement: { atr }, circuit: { upper: 110, lower: 90 }, day: { available: true, state: "long", session: null }, direction: "bullish" } }),
-    market: { behaviour: async () => profile },
-    _client: () => ({ ask: async (q) => (asked.push(q), { data: answer, usage: { inputTokens: 9, outputTokens: 3 }, model: "claude-opus-5-5" }) }),
-  };
+    market: /** @type {any} */ ({ behaviour: async () => profile }),
+    _client: () => ({ ask: async (/** @type {any} */ q) => (asked.push(q), { data: answer, usage: { inputTokens: 9, outputTokens: 3 }, model: "claude-opus-5-5" }) }),
+  });
 }
 
 test("the decision weighs today against the stored habits, and its plan is checked like any other", async () => {
@@ -138,9 +149,9 @@ test("the decision weighs today against the stored habits, and its plan is check
   const d = new Decision(ai, checkPlan);
   const out = await d.decide("INFY");
   assert.equal(out.decision, "buy");
-  assert.equal(out.plan.side, "long");
-  assert.ok(out.plan.checks.length > 1);
-  assert.notEqual(out.plan.checkStatus, "rejected", JSON.stringify(out.plan.checks));
+  assert.equal(surely(out.plan).side, "long");
+  assert.ok(surely(out.plan).checks.length > 1);
+  assert.notEqual(surely(out.plan).checkStatus, "rejected", JSON.stringify(surely(out.plan).checks));
   assert.match(ai.asked[0].user, /ITS HABITS/);
   assert.match(ai.asked[0].user, /habits/, "the profile's plain-language habits are sent");
   assert.equal(d.list("INFY").decisions.length, 1);
@@ -163,21 +174,21 @@ test("the decision weighs today against the stored habits, and its plan is check
   slow.now = () => t;
   slow.market.quotes = async () => ({ quotes: { INFY: { last: 100.8 } } });
   const quick = slow._client();
-  slow._client = () => ({ ask: async (q) => ((t += 60000), quick.ask(q)) });
+  slow._client = () => ({ ask: async (/** @type {any} */ q) => ((t += 60000), quick.ask(q)) });
   const late = await new Decision(slow, checkPlan).decide("INFY");
   assert.deepEqual([late.decision, late.plan, late.moved, late.planNote], ["buy", null, "The price has moved +0.80% since it was asked (₹100 then, ₹100.8 now).", "Its plan is not shown: the price has already passed its entry of 100."]);
 
   // wait / avoid carry no plan
   const wait = await new Decision(aiStub({ ...base, decision: "wait", entry: 0, stop: 0, targets: [] }), checkPlan).decide("INFY");
   assert.equal(wait.plan, null);
-  assert.equal(slimProfile({ available: false, reason: "x" }).available, false);
+  assert.equal(slimProfile(/** @type {any} */ ({ available: false, reason: "x" })).available, false);
 });
 
 /* ------------------------------------------------------------- speed guards */
 
 test("a slow Zerodha does not hold the page: today's saved bars are shown after 2.5 s at most", async () => {
   const now = Date.parse("2026-11-12T05:00:00Z"); // 10:30 IST, market hours
-  const cache = { fetchedAt: new Date(now - 10 * 60000).toISOString(), fullAt: new Date(now - DAY_MS).toISOString(), candles: series(60, (k) => 100 + k) };
+  const cache = { fetchedAt: new Date(now - 10 * 60000).toISOString(), fullAt: new Date(now - DAY_MS).toISOString(), candles: series(60, (/** @type {number} */ k) => 100 + k) };
   const m = Object.create(MarketService.prototype);
   Object.assign(m, { now: () => now, mode: () => "kite", _readCache: () => cache });
   // a refresh that takes 20 seconds

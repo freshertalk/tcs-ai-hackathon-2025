@@ -6,8 +6,11 @@ const assert = require("node:assert/strict");
 const { dossier, ladder } = require("../dossier");
 
 const market = {
+  /**
+   * @param {{ map: (arg0: (s: any) => any[]) => Iterable<readonly [PropertyKey, any]>; }} list
+   */
   async quotes(list) {
-    return { quotes: Object.fromEntries(list.map((s) => [s, { last: 806, prevClose: 800, changePct: 0.75, open: 801, high: 809, low: 799, avgPrice: 803.2, volume: 1200000, buyQty: 300000, sellQty: 200000 }])) };
+    return { quotes: Object.fromEntries(list.map((/** @type {any} */ s) => [s, { last: 806, prevClose: 800, changePct: 0.75, open: 801, high: 809, low: 799, avgPrice: 803.2, volume: 1200000, buyQty: 300000, sellQty: 200000 }])) };
   },
   async verdict() {
     return { available: true, stance: "Bullish", conviction: 62, summary: "Up on the day.", frames: [{ name: "Daily", label: "Up" }], day: { available: true, state: "long", headline: "LONG", score: 55, movement: { vwap: 803.2, vsVwapPct: 0.35, rsi5: 61 } } };
@@ -22,7 +25,10 @@ const market = {
 };
 const consensus = { async view() { return { available: true, headline: "SBIN in 14 min", horizons: [{ key: "15", minutesAhead: 14, at: "t", price: 808.5, low: 805, high: 812, pct: 0.3, pUp: 0.64, lean: "up", tier: "clear", leads: "forecaster", forecaster: {}, blend: {}, parts: { evidence: null, early: null }, record: { checks: 0 } }], firstUp: { name: "Day high", price: 809 }, firstDown: null, rule: "r" }; } };
 const evidence = {
-  async view(s, { full }) {
+  /**
+   * @param {any} s
+   */
+  async view(s, /** @type {{ full: any }} */ { full }) {
     assert.equal(full, true, "one stock, read in full: BSE, the option chain and the overseas indices too");
     return { available: true, calls: [{ minutes: 15, lean: "up", pUp: 0.6 }], first: null, regime: { name: "trend" }, count: { up: 5, down: 2 }, witnesses: [{ id: "orb", name: "Opening range break", state: 1, record: { 15: { verdict: "works", right: 0.58, n: 900 } } }, { id: "quiet", name: "Quiet one", state: 0, record: {} }], live: [{ id: "gift", name: "GIFT NIFTY", state: 1, value: "+0.4%", record: { 15: { verdict: "thin" } } }], book: { nse: { bids: [{ price: 805.9, qty: 1200, orders: 9 }], asks: [{ price: 806.1, qty: 800, orders: 5 }], bidQty: 9000, askQty: 6000, buyTotal: 300000, sellTotal: 200000, spreadPct: 0.02, imbalance: 0.2, wall: null }, bse: null }, volume: { today: 1200000 }, indicators: { rsi5: 61 }, levels: [] };
   },
@@ -48,7 +54,7 @@ test("every reading on one stock, in one read", async () => {
 
 test("what could not be read is listed, never guessed; a slow part does not hold the rest up", async () => {
   const slow = { view: () => new Promise(() => {}) };
-  const d = await dossier("SBIN", { market: { quotes: async () => ({ quotes: {} }) }, consensus: { view: async () => ({ available: false, reason: "The session is over." }) }, evidence: { view: async () => { throw new Error("broker down"); } }, horizon: slow, ahead: null, delivery: { forSymbol: () => ({ available: false, reason: "not read yet" }) } });
+  const d = await dossier("SBIN", /** @type {any} */ ({ market: { quotes: async () => (/** @type {any} */ ({ quotes: {} })) }, consensus: { view: async () => ({ available: false, reason: "The session is over." }) }, evidence: { view: async () => { throw new Error("broker down"); } }, horizon: slow, ahead: null, delivery: { forSymbol: () => ({ available: false, reason: "not read yet" }) } }));
   assert.ok(d.missing.includes("The session is over."));
   assert.ok(d.missing.some((m) => /evidence desk.*broker down/.test(m)));
   assert.ok(d.missing.some((m) => /15-minute forecaster took too long/.test(m)));

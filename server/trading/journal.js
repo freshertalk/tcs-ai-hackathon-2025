@@ -223,8 +223,9 @@ function fromRows(/** @type {string[][]} */ rows, /** @type {{ file?: string }} 
 /**
  * Zerodha Console tradebook CSV → fills (see fromRows).
  * @returns {FromRowsResult}
+ * @param {{ file?: string }} [opts]
  */
-function fromConsoleCsv(/** @type {string} */ text, /** @type {{ file?: string }} */ opts) {
+function fromConsoleCsv(/** @type {string} */ text, opts) {
   const rows = csvRows(text);
   if (rows.length < 2) return { fills: [], skipped: 0, error: "The file has no trades in it.", segments: [], rows: 0 };
   return fromRows(rows, opts);

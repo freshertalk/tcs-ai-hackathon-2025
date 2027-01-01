@@ -12,12 +12,13 @@ const { boot, placeCall, T0 } = require("./chattrade-helpers");
 const S = require("../riskguardian/synthetic");
 const V = require("../riskguardian/venue");
 const { LIVE_WORDS } = require("../riskguardian/engine");
+const { surely } = require("./helpers/surely");
 
 const OPEN = Date.parse("2026-12-07T03:45:00Z"); // 9:15 AM IST
 const RG = "/api/admin/trading/risk-guardian";
 
 /** A calm morning of 1-minute bars ending at T0, so the Guardian has an ATR to work from. */
-const calmBars = (price) => {
+const calmBars = (/** @type {number} */ price) => {
   const n = Math.floor((T0 - OPEN) / 60000);
   const closes = Array.from({ length: n }, (_, i) => Math.round(price * (1 + 0.0012 * Math.sin(i / 3)) * 20) / 20);
   return S.fromCloses(closes, { minutes: 1, start: OPEN, wiggle: price * 0.0004 });
@@ -31,7 +32,7 @@ let refs = 0;
 const ref = (p = "xf") => `${p}-${process.pid}-${(refs += 1).toString().padStart(6, "0")}`;
 
 /** The whole app, with price history for the Guardian and helpers for all three features. */
-async function start(o = {}) {
+async function start(/** @type {{ again?: any }} */ o = {}) {
   const s = await boot(o);
   if (!o.again) for (const [sym, it] of s.sim.inst) if (sym.startsWith("NSE:")) s.sim.history("NSE", it.symbol, calmBars(it.last));
   s.rg = s.made.riskGuardian;
@@ -46,11 +47,11 @@ async function start(o = {}) {
     const r = await s.request("PUT", `${RG}/mode`, { cookie: s.admin, body: { mode: "live", confirm: LIVE_WORDS } });
     assert.equal(r.status, 200, JSON.stringify(r.json));
   };
-  s.stops = (symbol) => s.sim.live(symbol).filter((x) => x.status === "TRIGGER PENDING");
-  s.rgStops = (symbol) => s.stops(symbol).filter((x) => V.isOurs(x.tag));
-  s.qty = (symbol) => (s.sim.position(symbol) ? s.sim.position(symbol).quantity : 0);
-  s.exit = (symbol, extra = {}) => s.trading.exit({ confirm: true, exchange: "NSE", symbol, product: "MIS", clientRef: ref(), ...extra }, "owner@test");
-  s.card = async (call, text = "x") => {
+  s.stops = (/** @type {any} */ symbol) => s.sim.live(symbol).filter((/** @type {{ status: string; }} */ x) => x.status === "TRIGGER PENDING");
+  s.rgStops = (/** @type {any} */ symbol) => s.stops(symbol).filter((/** @type {{ tag: string; }} */ x) => V.isOurs(x.tag));
+  s.qty = (/** @type {any} */ symbol) => (s.sim.position(symbol) ? s.sim.position(symbol).quantity : 0);
+  s.exit = (/** @type {any} */ symbol, extra = {}) => s.trading.exit({ confirm: true, exchange: "NSE", symbol, product: "MIS", clientRef: ref(), ...extra }, "owner@test");
+  s.card = async (/** @type {any} */ call, text = "x") => {
     const r = await s.say(text, { calls: [call] });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.equal(r.json.reply.cards.length, 1, `expected a card, got ${JSON.stringify(r.json.reply).slice(0, 500)}`);
@@ -86,7 +87,7 @@ test("a LIMIT exit is waiting (the Exit Guard's kind): a second limit for the sa
     const lim = await s.exit("INFY", { type: "LIMIT", price: 1510 });
     assert.equal(lim.quantity, 50);
     assert.equal(s.qty("INFY"), 50, "the limit waits above the market");
-    await assert.rejects(() => s.exit("INFY", { type: "LIMIT", price: 1511 }), (err) => /already waiting/i.test(err.message) && err.message.includes(lim.orderId) && err.status === 409);
+    await assert.rejects(() => s.exit("INFY", { type: "LIMIT", price: 1511 }), (/** @type {Error & { status?: number }} */ err) => /already waiting/i.test(err.message) && err.message.includes(lim.orderId) && err.status === 409);
     await assert.rejects(() => s.exit("INFY", { type: "LIMIT", price: 1511, quantity: 10 }), /already waiting/i);
     s.sim.price("NSE", "INFY", 1512);
     assert.equal(s.qty("INFY"), 0, "the limit closed it; nothing else was sold");
@@ -117,7 +118,7 @@ test("exit all without cancelling first: a position already covered by a waiting
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 100 });
     await s.exit("INFY", { type: "LIMIT", price: 1510 });
     const r = await s.trading.exitAll({ confirm: "EXIT ALL", cancelOpen: false, clientRef: ref() }, "owner@test");
-    const infy = r.results.find((x) => x.symbol === "INFY");
+    const infy = r.results.find((/** @type {{ symbol: string; }} */ x) => x.symbol === "INFY");
     assert.ok(infy && infy.waiting, `INFY is left to its waiting exit: ${JSON.stringify(r.results)}`);
     assert.equal(s.qty("SBIN"), 0);
     s.sim.price("NSE", "INFY", 1512);
@@ -170,7 +171,7 @@ test("Zerodha's positions lag a moment behind a fill: a second exit right after 
     const real = s.trading.positions.bind(s.trading);
     s.trading.positions = async () => {
       const r = await real();
-      return { ...r, net: r.net.map((p) => (p.symbol === "SBIN" ? { ...p, quantity: 60 } : p)) };
+      return { ...r, net: r.net.map((/** @type {{ symbol: string; }} */ p) => (p.symbol === "SBIN" ? { ...p, quantity: 60 } : p)) };
     };
     await assert.rejects(() => s.exit("SBIN"), /already|no open position|just closed/i);
     s.trading.positions = real;
@@ -198,7 +199,7 @@ test("the real Risk Guardian in Live: a chat entry gets a stop at the broker on 
     assert.ok(st[0].trigger_price < 800);
 
     const sell = await s.card(placeCall({ symbol: "SBIN", side: "SELL", purpose: "close_or_reduce", quantity_value: 20 }), "sell my sbin");
-    assert.ok(sell.notes.concat(sell.flags.map((f) => f.text)).some((t) => /Risk Guardian/.test(t)), "the card says what happens to the Guardian's stop");
+    assert.ok(sell.notes.concat(sell.flags.map((/** @type {{ text: any; }} */ f) => f.text)).some((/** @type {string} */ t) => /Risk Guardian/.test(t)), "the card says what happens to the Guardian's stop");
     assert.equal((await s.confirm(sell.id, true)).status, 200);
     await settle();
     assert.equal(s.qty("SBIN"), 0);
@@ -241,7 +242,7 @@ test("the chat kill switch with the Guardian Live: the Guardian's stops are canc
 });
 
 test("the Guardian's daily loss lock reaches Chat Trade: a new entry is refused before any card", async () => {
-  const s = await start({ funds: 100000 });
+  const s = await start(/** @type {any} */ ({ funds: 100000 }));
   try {
     await s.goLive();
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 100 });
@@ -293,16 +294,19 @@ test("restart in the middle of the day: a fresh server on the same data adopts t
 
 test("two servers on the same data (a pm2 overlap, a second start by hand): only one trades â€” the other's Guardian stays in standby, so a gap through the stop is closed once, not twice", async () => {
   const a = await start();
+  /**
+   * @type {{ switchOn: () => any; request: (arg0: string, arg1: string, arg2: { cookie: any; body: { mode: string; confirm: string; }; }) => any; admin: any; rg: { tick: () => any; }; close: () => any; } | null}
+   */
   let b = null;
   try {
     await a.goLive();
     b = await start({ again: { dir: a.dir, sim: a.sim, clock: a.clock } });
-    await b.switchOn();
-    await b.request("PUT", `${RG}/mode`, { cookie: b.admin, body: { mode: "live", confirm: LIVE_WORDS } });
+    await surely(b).switchOn();
+    await surely(b).request("PUT", `${RG}/mode`, { cookie: surely(b).admin, body: { mode: "live", confirm: LIVE_WORDS } });
     a.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 100 });
     const both = async () => {
       a.clock.t += 3000;
-      await Promise.all([a.rg.tick(), b.rg.tick()]);
+      await Promise.all([a.rg.tick(), surely(b).rg.tick()]);
       await settle();
     };
     for (let i = 0; i < 3; i += 1) await both();
@@ -310,7 +314,7 @@ test("two servers on the same data (a pm2 overlap, a second start by hand): only
     a.sim.price("NSE", "SBIN", 700); // a gap far through the stop and its price protection: the stop fires but cannot fill
     for (let i = 0; i < 4; i += 1) await both();
     assert.equal(a.qty("SBIN"), 0, "closed once â€” not short 100");
-    const standby = [a, b].filter((s) => s.rg.state().alerts.some((x) => /another DrishtiAI server/i.test(`${x.title} ${x.text}`)));
+    const standby = [a, b].filter((s) => s.rg.state().alerts.some((/** @type {{ title: any; text: any; }} */ x) => /another DrishtiAI server/i.test(`${x.title} ${x.text}`)));
     assert.equal(standby.length, 1, "exactly one of the two says it is standing by");
   } finally {
     if (b) await b.close();
@@ -352,7 +356,7 @@ test("soak: 12 positions and 150 looks of moving prices with the Guardian Live â
         const q = s.qty(n);
         assert.ok(q >= 0, `${n}: the Guardian never sells more than is held (position ${q})`);
         const mine = s.rgStops(n);
-        const covered = mine.reduce((a, o) => a + o.pending_quantity, 0);
+        const covered = mine.reduce((/** @type {any} */ a, /** @type {{ pending_quantity: any; }} */ o) => a + o.pending_quantity, 0);
         assert.ok(covered <= q, `${n}: stops cover ${covered}, more than the ${q} held`);
         if (q > 0 && mine.length === 1) {
           const k = `${n}:${q}`;
@@ -362,7 +366,7 @@ test("soak: 12 positions and 150 looks of moving prices with the Guardian Live â
         }
       }
     }
-    const unprotected = names.filter((n) => s.qty(n) > 0 && s.rgStops(n).reduce((a, o) => a + o.pending_quantity, 0) !== s.qty(n));
+    const unprotected = names.filter((n) => s.qty(n) > 0 && s.rgStops(n).reduce((/** @type {any} */ a, /** @type {{ pending_quantity: any; }} */ o) => a + o.pending_quantity, 0) !== s.qty(n));
     assert.deepEqual(unprotected, [], "after the last look every open position is covered exactly");
     took.sort((a, b) => a - b);
     const p95 = took[Math.floor(took.length * 0.95)];

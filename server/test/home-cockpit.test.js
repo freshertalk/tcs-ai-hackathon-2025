@@ -8,9 +8,10 @@ const { WatchBoard } = require("../watchboard");
 const { phaseTable, sessionAt } = require("../market/intraday");
 const { nextSession } = require("../market/next-session");
 const { sessionFor } = require("../market/session");
+const { surely } = require("./helpers/surely");
 
 const IST = 5.5 * 3600000;
-const at = (date, hm) => Date.parse(`${date}T${hm}:00+05:30`);
+const at = (/** @type {string} */ date, /** @type {string} */ hm) => Date.parse(`${date}T${hm}:00+05:30`);
 
 test("the day's phases: in order, end to end, and the same phase the live call names at every minute", () => {
   for (const date of ["2026-07-30", "2026-11-12", "2026-12-11"]) {
@@ -40,17 +41,17 @@ test("the day's phases: in order, end to end, and the same phase the live call n
 });
 
 test("the next-session answer carries the plan of today and of the next trading day, as moments", () => {
-  const cal = { isTradingDay: (d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()), holidayName: () => "", known: () => true, sourceOf: () => "table" };
+  const cal = { isTradingDay: (/** @type {any} */ d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()), holidayName: () => "", known: () => true, sourceOf: () => "table" };
   const d = nextSession({ now: at("2026-12-11", "11:40"), calendar: cal });
   assert.equal(d.today.squareOffClock, "3:25 PM");
   assert.equal(d.today.squareOffAt, at("2026-12-11", "15:25"));
-  assert.equal(d.today.phases.length, 7);
-  const now = d.today.phases.find((p) => at("2026-12-11", "11:40") >= p.fromAt && at("2026-12-11", "11:40") < p.toAt);
-  assert.equal(now.id, "midday");
-  assert.equal(now.label, "Midday lull");
-  assert.equal(d.today.phases[0].fromAt, d.today.preOpenAt);
-  assert.equal(d.today.phases[1].fromAt, d.today.opensAt);
-  assert.equal(d.today.phases[6].toAt, d.today.closesAt);
+  assert.equal(surely(d.today.phases).length, 7);
+  const now = surely(d.today.phases).find((p) => at("2026-12-11", "11:40") >= p.fromAt && at("2026-12-11", "11:40") < p.toAt);
+  assert.equal(surely(now).id, "midday");
+  assert.equal(surely(now).label, "Midday lull");
+  assert.equal(surely(d.today.phases)[0].fromAt, d.today.preOpenAt);
+  assert.equal(surely(d.today.phases)[1].fromAt, d.today.opensAt);
+  assert.equal(surely(d.today.phases)[6].toAt, d.today.closesAt);
   // Friday: the next trading day is Monday, with its own plan
   assert.equal(d.next.date, "2026-12-14");
   assert.equal(d.next.phases[1].fromAt, at("2026-12-14", "09:15"));
@@ -62,7 +63,7 @@ test("the next-session answer carries the plan of today and of the next trading 
   assert.equal(sat.next.phases.length, 7);
 });
 
-const candles = (n, slope) => Array.from({ length: n }, (_, i) => ({ t: new Date(Date.UTC(2025, 0, 1) + i * 86400000).toISOString().slice(0, 10), o: 100 + i * slope, h: 101 + i * slope, l: 99 + i * slope, c: 100 + i * slope, v: 1000 }));
+const candles = (/** @type {number} */ n, /** @type {number} */ slope) => Array.from({ length: n }, (_, i) => ({ t: new Date(Date.UTC(2025, 0, 1) + i * 86400000).toISOString().slice(0, 10), o: 100 + i * slope, h: 101 + i * slope, l: 99 + i * slope, c: 100 + i * slope, v: 1000 }));
 const NOW = at("2026-12-11", "11:40");
 const today = new Date(NOW + IST).toISOString().slice(0, 10);
 const SYMS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"];
@@ -78,18 +79,21 @@ const market = (over = {}) => ({
   mode: () => "kite",
   watchlist: () => SYMS,
   instruments: async () => SYMS.map((s) => ({ s, n: `${s} Ltd` })),
-  quotes: async (list) => ({ quotes: Object.fromEntries(list.map((s, i) => [s, { last: 100 + i, prevClose: 100, open: 100, high: 102 + i, low: 99, volume: 5000, time: `${today} 11:39:58` }])) }),
+  quotes: async (/** @type {{ map: (arg0: (s: any, i: any) => any[]) => Iterable<readonly [PropertyKey, any]>; }} */ list) => ({ quotes: Object.fromEntries(list.map((/** @type {any} */ s, /** @type {number} */ i) => [s, { last: 100 + i, prevClose: 100, open: 100, high: 102 + i, low: 99, volume: 5000, time: `${today} 11:39:58` }])) }),
   index: async () => null,
-  daily: async (s) => ({ candles: candles(400, s === "BBB" || s === "EEE" ? -0.12 : 0.2) }),
-  verdict: async (s) => ({ available: true, day: LIVE[s] }),
+  daily: async (/** @type {string} */ s) => ({ candles: candles(400, s === "BBB" || s === "EEE" ? -0.12 : 0.2) }),
+  verdict: async (/** @type {string | number} */ s) => ({ available: true, day: LIVE[/** @type {keyof typeof LIVE} */ (s)] }),
   derivatives: async () => [],
-  _call: async (fn) => fn({ quotes: async () => ({}) }),
+  _call: async (/** @type {(arg0: { quotes: () => Promise<{}>; }) => any} */ fn) => fn({ quotes: async () => ({}) }),
   ...over,
 });
 
 test("in play: the followed stocks with a live trade, the strongest first, then those waiting on a side; the plan rides along", async () => {
+  /**
+   * @type {any[]}
+   */
   const asked = [];
-  const wb = new WatchBoard({ market: market({ verdict: async (s) => (asked.push(s), { available: true, day: LIVE[s] }) }), now: () => NOW, casts: () => ({ rows: [{ symbol: "AAA", available: true, asOf: "x", h5: { pct: 0.2 }, h15: { pct: 0.5 } }] }) });
+  const wb = new WatchBoard(/** @type {any} */ ({ market: market({ verdict: async (/** @type {string | number} */ s) => (asked.push(s), { available: true, day: LIVE[/** @type {keyof typeof LIVE} */ (s)] }) }), now: () => NOW, casts: () => ({ rows: [{ symbol: "AAA", available: true, asOf: "x", h5: { pct: 0.2 }, h15: { pct: 0.5 } }] }) }));
   const v = await wb.inPlay({ limit: 6 });
   assert.equal(v.session, "live");
   assert.equal(v.followed, 6);
@@ -100,17 +104,17 @@ test("in play: the followed stocks with a live trade, the strongest first, then 
   const a = v.inPlay[1];
   assert.equal(a.name, "AAA Ltd");
   assert.deepEqual([a.last, a.changePct], [100, 0]);
-  assert.deepEqual(a.live.plan, { side: "long", entry: 101, stop: 99.5, riskPct: 1.5, target: 103, targetLabel: "1" });
-  assert.deepEqual([a.live.vwap, a.live.rsi5], [100.4, 61]);
-  assert.deepEqual(a.cast.h15, { pct: 0.5 });
-  assert.deepEqual(v.waiting[0].live.triggers, { long: 201, short: 197 });
+  assert.deepEqual(surely(a.live).plan, { side: "long", entry: 101, stop: 99.5, riskPct: 1.5, target: 103, targetLabel: "1" });
+  assert.deepEqual([surely(a.live).vwap, surely(a.live).rsi5], [100.4, 61]);
+  assert.deepEqual(surely(a.cast).h15, { pct: 0.5 });
+  assert.deepEqual(surely(v.waiting[0].live).triggers, { long: 201, short: 197 });
   // the daily reading beside it is the same one the Watchlist row carries
   const w = await wb.view({});
   for (const r of [...v.inPlay, ...v.waiting]) {
     const row = w.rows.find((x) => x.symbol === r.symbol);
-    assert.equal(r.daily.score, row.daily.score, r.symbol);
-    assert.equal(r.daily.label, row.daily.label, r.symbol);
-    assert.deepEqual(r.live, row.live, r.symbol);
+    assert.equal(r.daily.score, surely(surely(row).daily).score, r.symbol);
+    assert.equal(r.daily.label, surely(surely(row).daily).label, r.symbol);
+    assert.deepEqual(r.live, surely(row).live, r.symbol);
   }
   // the two pages share one live call a stock: reading both asked the Desk once each
   assert.deepEqual([...asked].sort(), SYMS);
@@ -122,14 +126,17 @@ test("in play: the followed stocks with a live trade, the strongest first, then 
 test("in play: the Desk's newer live call is the one shown", async () => {
   const day = { ...LIVE.DDD, state: "long", headline: "LONG in play", score: 77 };
   const clock = { ms: NOW };
+  /**
+   * @type {{ at: number; day: { state: string; headline: string; score: number; available: boolean; side: string; threshold: number; triggers: { long: number; short: number; }; }; } | null}
+   */
   let desk = null;
-  const wb = new WatchBoard({ market: market({ liveDay: (s) => (s === "DDD" ? desk : null) }), now: () => clock.ms });
+  const wb = new WatchBoard(/** @type {any} */ ({ market: market({ liveDay: (/** @type {string} */ s) => (s === "DDD" ? desk : null) }), now: () => clock.ms }));
   assert.equal((await wb.inPlay({})).counts.waitLong, 1);
   // five seconds later the Desk makes its own call for DDD; a second after that the home page reads again
   desk = { at: NOW + 5000, day };
   clock.ms = NOW + 6000;
   const v = await wb.inPlay({});
-  assert.ok(v.inPlay.some((r) => r.symbol === "DDD" && r.live.score === 77));
+  assert.ok(v.inPlay.some((r) => r.symbol === "DDD" && surely(r.live).score === 77));
   assert.equal(v.counts.waitLong, 0);
 });
 
@@ -138,9 +145,9 @@ test("in play, outside the session: nothing is asked of the live call; the daily
   const closed = market({
     verdict: async () => ((asked += 1), { available: true, day: LIVE.AAA }),
     // the last trade was yesterday: no stock has traded today
-    quotes: async (list) => ({ quotes: Object.fromEntries(list.map((s) => [s, { last: 100, prevClose: 99, open: 100, high: 101, low: 99, volume: 5000, time: "2026-12-10 15:29:58" }])) }),
+    quotes: async (/** @type {{ map: (arg0: (s: any) => any[]) => Iterable<readonly [PropertyKey, any]>; }} */ list) => ({ quotes: Object.fromEntries(list.map((/** @type {any} */ s) => [s, { last: 100, prevClose: 99, open: 100, high: 101, low: 99, volume: 5000, time: "2026-12-10 15:29:58" }])) }),
   });
-  const wb = new WatchBoard({ market: closed, now: () => at("2026-12-11", "08:10") });
+  const wb = new WatchBoard(/** @type {any} */ ({ market: closed, now: () => at("2026-12-11", "08:10") }));
   const v = await wb.inPlay({ limit: 4 });
   assert.equal(asked, 0);
   assert.equal(v.session, "daily");
@@ -152,10 +159,10 @@ test("in play, outside the session: nothing is asked of the live call; the daily
 });
 
 test("in play: a part that cannot be read is named, not fatal; an empty list answers at once", async () => {
-  const wb = new WatchBoard({ market: market({ quotes: async () => { throw new Error("Zerodha is not answering"); } }), now: () => NOW });
+  const wb = new WatchBoard(/** @type {any} */ ({ market: market({ quotes: async () => { throw new Error("Zerodha is not answering"); } }), now: () => NOW }));
   const v = await wb.inPlay({});
   assert.equal(v.failed.quotes, "Zerodha is not answering");
   assert.deepEqual(v.inPlay, []);
-  const none = await new WatchBoard({ market: market({ watchlist: () => [] }), now: () => NOW }).inPlay({});
+  const none = await new WatchBoard(/** @type {any} */ ({ market: market({ watchlist: () => [] }), now: () => NOW })).inPlay({});
   assert.deepEqual([none.session, none.followed, none.inPlay.length], ["none", 0, 0]);
 });

@@ -20,13 +20,14 @@ const { analyze } = require("../market/analyze");
 const { buildVerdict } = require("../market/verdict");
 const { buildTape, fastRead } = require("../market/intraday");
 const { replayDay, combine } = require("../market/replay");
+const { surely } = require("./helpers/surely");
 
 const KEY = "sk-ant-api03-TESTONLYtestonlyTESTONLY1234567890abcd"; // not a real key
-const at = (hhmm, date = "2026-11-12") => Date.parse(`${date}T${hhmm}:00+05:30`);
+const at = (/** @type {string} */ hhmm, date = "2026-11-12") => Date.parse(`${date}T${hhmm}:00+05:30`);
 
 /* --------------------------------------------------------- outcome scoring */
 
-const bar = (t, o, h, l, c) => ({ t, o, h, l, c });
+const bar = (/** @type {string} */ t, /** @type {number} */ o, /** @type {number} */ h, /** @type {number} */ l, /** @type {number} */ c) => ({ t, o, h, l, c });
 const longPlan = { side: "long", entry: 100, stop: 98, target: 104, entryType: "breakout" };
 
 test("scoring: target first, stop first, and the unflattering tie-break", () => {
@@ -38,7 +39,7 @@ test("scoring: target first, stop first, and the unflattering tie-break", () => 
   // one bar touches both the stop and the target → the stop is counted
   const both = scorePlan(longPlan, [bar("a", 99, 100.5, 99, 100.2), bar("b", 100, 104.5, 97.5, 103)]);
   assert.equal(both.status, "stop");
-  assert.match(both.note, /both touched/);
+  assert.match(surely(both.note), /both touched/);
   // the bar that triggers the entry can also stop it out
   assert.equal(scorePlan(longPlan, [bar("a", 99.5, 100.2, 97.8, 98)]).status, "stop");
 });
@@ -47,7 +48,7 @@ test("scoring: a gap through the stop loses more than 1R", () => {
   const r = scorePlan(longPlan, [bar("a", 99, 100.5, 99.5, 100.2), bar("b", 96, 96.5, 95, 95.5)]);
   assert.equal(r.status, "stop");
   assert.equal(r.r, -2, "filled at the open, 4 below the entry, with a planned risk of 2");
-  assert.match(r.note, /Gapped/);
+  assert.match(surely(r.note), /Gapped/);
 });
 
 test("scoring: never entered, still waiting, still open, and expired", () => {
@@ -70,12 +71,12 @@ test("scoring: shorts are mirrored, pullbacks enter on the way back, at-market e
   assert.equal(scorePlan(pull, [bar("a", 102, 102.5, 99.9, 100.5), bar("b", 100.5, 104.1, 100.2, 104)]).status, "target");
   // at-market: already in, so the first bar can resolve it
   assert.equal(scorePlan({ ...longPlan, entryType: "at_market" }, [bar("a", 100, 104.2, 99.5, 104)]).status, "target");
-  assert.equal(scorePlan({ side: "long", entry: 100, stop: 100, target: 104 }, []).status, "invalid");
+  assert.equal(scorePlan(/** @type {any} */ ({ side: "long", entry: 100, stop: 100, target: 104 }), []).status, "invalid");
 });
 
 test("the track record counts only plans that passed the checks and actually resolved", () => {
-  const plan = (status, r, extra = {}) => ({ action: "long", checkStatus: "passed", outcome: status ? { status, r } : null, ...extra });
-  const s = summarize([{ plans: [plan("target", 2), plan("stop", -1), plan("expired", 0.4), plan("not-triggered", null), plan(null), plan("target", 3, { checkStatus: "rejected" }), { action: "no_trade" }] }]);
+  const plan = (/** @type {string | null} */ status, /** @type {number | null | undefined} */ r = undefined, extra = {}) => ({ action: "long", checkStatus: "passed", outcome: status ? { status, r } : null, ...extra });
+  const s = summarize(/** @type {any} */ ([{ plans: [plan("target", 2), plan("stop", -1), plan("expired", 0.4), plan("not-triggered", null), plan(null), plan("target", 3, { checkStatus: "rejected" }), { action: "no_trade" }] }]));
   assert.equal(s.total, 6);
   assert.equal(s.resolved, 3);
   assert.equal(s.rejected, 1);
@@ -106,7 +107,7 @@ test("a coherent plan passes, and prices are rounded to the step of the price ba
 });
 
 test("incoherent or unsafe plans are rejected, each for a stated reason", () => {
-  const failed = (p, c = ctx) => {
+  const failed = (/** @type {{ stop?: number | null | undefined; targets?: never[] | number[] | (number | null)[] | undefined; entry?: number | null | undefined; entry_type?: string | undefined; horizon?: string | undefined; action?: string | undefined; side?: string | null | undefined; rationale?: string | undefined; invalidation?: string | undefined; }} */ p, c = ctx) => {
     const r = checkPlan({ ...good, ...p }, c);
     assert.equal(r.status, "rejected", JSON.stringify(p));
     return r.checks.filter((x) => !x.ok).map((x) => x.name).join(" | ");
@@ -165,7 +166,11 @@ test("the skills file: seeded, editable, capped, and lessons never overwrite the
 
 /* ------------------------------------------------- fakes for the round trip */
 
-const dayN = (i) => new Date(Date.UTC(2023, 0, 2) + i * 86400000).toISOString().slice(0, 10);
+const dayN = (/** @type {number} */ i) => new Date(Date.UTC(2023, 0, 2) + i * 86400000).toISOString().slice(0, 10);
+/**
+ * @param {number} n
+ * @param {string} lastDate
+ */
 function history(n, lastDate, move = 1.6) {
   let s = 99;
   const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648), s / 2147483648);
@@ -180,57 +185,63 @@ function history(n, lastDate, move = 1.6) {
   const shift = (Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${out[n - 1].t}T00:00:00Z`)) / 86400000;
   return out.map((c, i) => ({ ...c, t: new Date(Date.UTC(2023, 0, 2) + (i + shift) * 86400000).toISOString().slice(0, 10) }));
 }
+/**
+ * @param {any[]} prices
+ */
 function tape(prices, date = "2026-11-12", from = 0) {
-  return prices.map((p, i) => {
+  return prices.map((/** @type {number} */ p, /** @type {number} */ i) => {
     const m = 9 * 60 + 15 + (from + i) * 5;
     const o = i === 0 ? p : prices[i - 1];
     return { t: `${date}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+0530`, o, h: Math.max(o, p) + 0.2, l: Math.min(o, p) - 0.2, c: p, v: 5000 };
   });
 }
 
-/** A market service that answers from fixed data, using the real engines so the shapes are real. */
+/**
+ * A market service that answers from fixed data, using the real engines so the shapes are real.
+ * @param {{ ms: any; }} clock
+ */
 function stubMarket(clock) {
-  const m = { calls: [], after: [], dailyAfter: [] };
+  const m = /** @type {any} */ ({ calls: [], after: [], dailyAfter: [] });
   const candles = history(700, "2026-11-11");
   const pc = candles[candles.length - 1].c;
   const bars = tape(Array.from({ length: 16 }, (_, i) => pc * (1.001 + 0.0009 * i)));
   m.last = Math.round(pc * 1.0155 * 20) / 20;
-  m.atr = analyze(candles, { chartBars: 1 }).levels.atr.value;
+  m.atr = surely(surely(analyze(candles, { chartBars: 1 }).levels).atr).value;
   const quote = { last: m.last, open: pc * 1.001, high: m.last + 0.3, low: pc * 0.999, prevClose: pc, volume: 300000, upperCircuit: Math.round(pc * 1.1), lowerCircuit: Math.round(pc * 0.9) };
   m.mode = () => "kite";
-  m.verdict = async (symbol) => {
+  m.verdict = async (/** @type {any} */ symbol) => {
     m.calls.push(`verdict ${symbol}`);
-    return { symbol, source: "kite", stale: false, staleReason: "", at: new Date(clock.ms).toISOString(), quoteLive: true, quoteNote: "", tape: { ...buildTape(bars, { prevClose: pc }), today: true }, ...buildVerdict({ analysis: analyze(candles, { chartBars: 1 }), candles, quote, intradayBars: bars, nowMs: clock.ms }) };
+    return { symbol, source: "kite", stale: false, staleReason: "", at: new Date(clock.ms).toISOString(), quoteLive: true, quoteNote: "", tape: { ...buildTape(bars, { prevClose: pc }), today: true }, ...buildVerdict(/** @type {any} */ ({ analysis: analyze(candles, { chartBars: 1 }), candles, quote, intradayBars: bars, nowMs: clock.ms })) };
   };
-  m.analysis = async (symbol) => ({ symbol, source: "kite", barInProgress: false, ...analyze(candles, { chartBars: 60 }) });
+  m.analysis = async (/** @type {any} */ symbol) => ({ symbol, source: "kite", barInProgress: false, ...analyze(candles, { chartBars: 60 }) });
   m.backtestAll = async () => ({ rows: [] });
   m.daily = async () => ({ candles: [...candles, ...m.dailyAfter] });
   // the newer parts of the market service the co-pilot, the news check and the debrief use
   m.pc = pc;
   m.candles = candles;
   m.card = null; // set to a scorecard to give the debrief a day to read
-  m.scorecard = async (opts = {}) => {
+  m.scorecard = async (/** @type {{ costPct?: any }} */ opts = {}) => {
     m.calls.push(`scorecard ${opts.costPct === undefined ? "default" : opts.costPct}`);
     return m.card || { available: false, reason: "The watchlist is empty. Add the stocks you follow and their day is replayed here." };
   };
   m.context = async () => ({ available: true, tide: { score: 40, label: "Rising", summary: "Nifty is up 0.4% and above its open." }, nifty: { changePct: 0.4, fromOpenPct: 0.2 }, vix: { last: 13.2, changePct: -1.1 }, items: [], sectors: [], notes: [] });
   m.minute = null; // set to 1-minute bars to give the co-pilot a tape
-  m.tape = async (symbol, interval) => {
+  m.tape = async (/** @type {any} */ symbol, /** @type {any} */ interval) => {
     m.calls.push(`tape ${symbol} ${interval}`);
     if (!m.minute) return { available: false, reason: "none" };
     const tp = buildTape(m.minute, { prevClose: pc });
-    tp.today = true;
-    tp.step = 1;
+    surely(tp).today = true;
+    surely(tp).step = 1;
     return { available: true, step: 1, tape: tp, fast: fastRead(m.minute, { last: m.last }) };
   };
   m.flow = null;
   m.flowSnapshot = () => m.flow;
   m.nameOf = async () => "STATE BANK OF INDIA";
-  m.quotes = async (symbols) => {
+  m.quotes = async (/** @type {{ join: (arg0: string) => any; map: (arg0: (s: any) => any[]) => Iterable<readonly [PropertyKey, any]>; }} */ symbols) => {
     m.calls.push(`quotes ${symbols.join(",")}`);
-    return { quotes: Object.fromEntries(symbols.map((s) => [s, { ...quote, changePct: ((quote.last - pc) / pc) * 100 }])), live: true };
+    return { quotes: Object.fromEntries(symbols.map((/** @type {any} */ s) => [s, { ...quote, changePct: ((quote.last - pc) / pc) * 100 }])), live: true };
   };
-  m.intradayOn = async (symbol, date) => {
+  m.intradayOn = async (/** @type {any} */ symbol, /** @type {any} */ date) => {
     m.calls.push(`intradayOn ${symbol} ${date}`);
     return [...bars, ...m.after];
   };
@@ -239,12 +250,12 @@ function stubMarket(clock) {
 
 /** Anthropic's Messages API, faked: records what was sent, answers with whatever is queued. */
 function fakeAnthropic() {
-  const f = { requests: [], queue: [], fail: null, gate: null };
-  f.fetch = async (url, init) => {
-    const headers = new Headers(init.headers);
+  const f = /** @type {any} */ ({ requests: /** @type {any} */ ([]), queue: [], fail: null, gate: null });
+  f.fetch = async (/** @type {any} */ url, /** @type {{ headers: import("undici-types").HeadersInit | undefined; body: string; }} */ init) => {
+    const headers = new Headers(/** @type {any} */ (init.headers));
     const body = JSON.parse(init.body);
-    f.requests.push({ url: String(url), key: headers.get("x-api-key") || String(headers.get("authorization") || "").replace(/^Bearer /, ""), beta: headers.get("anthropic-beta"), body });
-    const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+    f.requests.push(/** @type {any} */ ({ url: String(url), key: headers.get("x-api-key") || String(headers.get("authorization") || "").replace(/^Bearer /, ""), beta: headers.get("anthropic-beta"), body }));
+    const json = (/** @type {number} */ status, /** @type {{ type: string; error?: { type: any; message: any; }; id?: string; role?: string; model?: any; content?: any; stop_reason?: any; stop_sequence?: null; usage?: any; }} */ obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
     if (f.gate) await f.gate; // lets a test hold an answer back, as a slow model would
     if (f.fail) return json(f.fail.status, { type: "error", error: { type: f.fail.type, message: f.fail.message } });
     const next = f.queue.length ? f.queue.shift() : { text: "ok" };
@@ -253,16 +264,16 @@ function fakeAnthropic() {
       type: "message",
       role: "assistant",
       model: body.model,
-      content: next.content || [{ type: "text", text: next.text !== undefined ? next.text : JSON.stringify(next.json) }],
-      stop_reason: next.stop || "end_turn",
+      content: surely(next).content || [{ type: "text", text: surely(next).text !== undefined ? surely(next).text : JSON.stringify(surely(next).json) }],
+      stop_reason: surely(next).stop || "end_turn",
       stop_sequence: null,
-      usage: next.usage || { input_tokens: 4200, output_tokens: 650 },
+      usage: surely(next).usage || { input_tokens: 4200, output_tokens: 650 },
     });
   };
   return f;
 }
 
-const strategyJson = (plans, extra = {}) => ({
+const strategyJson = (/** @type {{ horizon: string; action: string; entry_type: string; entry: any; stop: number; targets: number[]; rationale: string; invalidation: string; }[] | { action: string; entry_type: string; entry: null; stop: null; targets: never[]; horizon: string; rationale: string; invalidation: string; }[]} */ plans, extra = {}) => ({
   stance: "bullish",
   confidence: "medium",
   summary: "Above VWAP and the opening range; trend frames agree.",
@@ -295,12 +306,12 @@ async function boot() {
     aiFetch: claude.fetch,
     now: () => clock.ms,
   });
-  made.ai.log = { log() {} };
+  made.ai.log = /** @type {any} */ ({ log() {} });
   const server = await new Promise((res) => {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -369,7 +380,7 @@ test("every AI route needs a signed-in admin", async (t) => {
 test("the API key is write-only: validated, stored encrypted, never sent back", async (t) => {
   const s = await boot();
   t.after(s.close);
-  const put = (body) => s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body });
+  const put = (/** @type {{ apiKey?: string; model?: string; clear?: boolean; }} */ body) => s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body });
   assert.equal((await put({ apiKey: "not-a-key" })).status, 400);
   assert.match((await put({ apiKey: "sk-ant-admin01-AAAAAAAAAAAAAAAAAAAAAAAA" })).json.message, /Admin API key/);
   assert.equal((await put({ model: "gpt-4" })).status, 400);
@@ -390,7 +401,7 @@ test("the API key is write-only: validated, stored encrypted, never sent back", 
   assert.equal(tested.test.ok, true);
   assert.equal(s.claude.requests[0].key, KEY);
   assert.equal(s.claude.requests[0].body.max_tokens, 16);
-  s.claude.fail = { status: 401, type: "authentication_error", message: "invalid x-api-key" };
+  s.claude.fail = /** @type {any} */ ({ status: 401, type: "authentication_error", message: "invalid x-api-key" });
   tested = (await s.request("POST", "/api/admin/ai/test", { cookie: s.admin })).json;
   assert.equal(tested.test.ok, false);
   assert.match(tested.test.message, /rejected the API key/);
@@ -407,14 +418,14 @@ test("a strategy: the brief sent, the request shape, the checks applied, the jou
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
   const L = s.market.last;
   const A = s.market.atr;
-  const r5 = (x) => Math.round(x * 20) / 20;
-  s.claude.queue.push({
+  const r5 = (/** @type {number} */ x) => Math.round(x * 20) / 20;
+  s.claude.queue.push(/** @type {any} */ ({
     json: strategyJson([
       { horizon: "intraday", action: "long", entry_type: "at_market", entry: L, stop: r5(L - 0.5 * A), targets: [r5(L + 0.6 * A), r5(L + 1.1 * A)], rationale: "Trend day.", invalidation: "Back under VWAP." },
       // a nonsense swing plan: the stop is above the entry
       { horizon: "swing", action: "long", entry_type: "breakout", entry: r5(L + 0.2 * A), stop: r5(L + 1.5 * A), targets: [r5(L + 3 * A)], rationale: "x", invalidation: "y" },
     ]),
-  });
+  }));
   const r = await s.request("POST", "/api/admin/ai/strategy/SBIN", { cookie: s.admin, body: { horizon: "both" } });
   assert.equal(r.status, 200, r.text);
   const out = r.json;
@@ -422,13 +433,16 @@ test("a strategy: the brief sent, the request shape, the checks applied, the jou
   assert.equal(out.stance, "bullish");
   assert.equal(out.model, "claude-sonnet-5-5");
   assert.equal(out.plans.length, 2);
-  assert.equal(out.plans[0].checkStatus, "passed", JSON.stringify(out.plans[0].checks.filter((c) => !c.ok)));
+  assert.equal(out.plans[0].checkStatus, "passed", JSON.stringify(out.plans[0].checks.filter((/** @type {{ ok: any; }} */ c) => !c.ok)));
   assert.equal(out.plans[1].checkStatus, "rejected");
-  assert.ok(out.plans[1].checks.some((c) => !c.ok && /losing side/.test(c.name)));
+  assert.ok(out.plans[1].checks.some((/** @type {{ ok: any; name: string; }} */ c) => !c.ok && /losing side/.test(c.name)));
   assert.deepEqual(out.usage, { inputTokens: 4200, outputTokens: 650, cacheReadTokens: 0 });
   assert.ok(!r.text.includes(KEY));
 
   // what went to Anthropic
+  /**
+   * @type {{ url: string; key: unknown; body: { model: unknown; output_config: { format: { type: unknown; }; effort: unknown; }; fallbacks: unknown; temperature: unknown; thinking: unknown; tool_choice: unknown; system: string; messages: { content: any; }[]; }; beta: string; }}
+   */
   const q = s.claude.requests[0];
   assert.match(q.url, /^https:\/\/api\.anthropic\.com\/v1\/messages/);
   assert.equal(q.key, KEY);
@@ -473,26 +487,26 @@ test("failures are explained and nothing is journaled: refusal, bad key, cut-off
   const s = await boot();
   t.after(s.close);
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
-  const go = (sym) => s.request("POST", `/api/admin/ai/strategy/${sym}`, { cookie: s.admin, body: { horizon: "intraday" } });
+  const go = (/** @type {string} */ sym) => s.request("POST", `/api/admin/ai/strategy/${sym}`, { cookie: s.admin, body: { horizon: "intraday" } });
 
-  s.claude.queue.push({ text: "", stop: "refusal" });
+  s.claude.queue.push(/** @type {any} */ ({ text: "", stop: "refusal" }));
   let r = await go("AAA");
   assert.equal(r.status, 422);
   assert.match(r.json.message, /declined/);
 
-  s.claude.queue.push({ text: '{"stance":"bull', stop: "max_tokens" });
+  s.claude.queue.push(/** @type {any} */ ({ text: '{"stance":"bull', stop: "max_tokens" }));
   r = await go("BBB");
   assert.equal(r.json.error, "truncated");
 
-  s.claude.queue.push({ text: "this is not json" });
+  s.claude.queue.push(/** @type {any} */ ({ text: "this is not json" }));
   r = await go("CCC");
   assert.equal(r.json.error, "bad_output", r.text);
 
-  s.claude.fail = { status: 401, type: "authentication_error", message: "invalid x-api-key" };
+  s.claude.fail = /** @type {any} */ ({ status: 401, type: "authentication_error", message: "invalid x-api-key" });
   r = await go("DDD");
   assert.equal(r.status, 401);
   assert.match(r.json.message, /rejected the API key/);
-  s.claude.fail = { status: 429, type: "rate_limit_error", message: "slow down" };
+  s.claude.fail = /** @type {any} */ ({ status: 429, type: "rate_limit_error", message: "slow down" });
   r = await go("EEE");
   assert.equal(r.status, 429);
   assert.ok(!r.text.includes(KEY));
@@ -507,14 +521,14 @@ test("score and learn: outcomes come from prices, lessons need 20 results over 1
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
   const L = s.market.last;
   const A = s.market.atr;
-  const r5 = (x) => Math.round(x * 20) / 20;
+  const r5 = (/** @type {number} */ x) => Math.round(x * 20) / 20;
   const stop = r5(L - 0.5 * A);
   const target = r5(L + 0.6 * A);
   const plan = { horizon: "intraday", action: "long", entry_type: "at_market", entry: L, stop, targets: [target], rationale: "Trend day.", invalidation: "Under VWAP." };
   for (const sym of ["AAA", "BBB", "CCC"]) {
-    s.claude.queue.push({ json: strategyJson([plan]) });
+    s.claude.queue.push(/** @type {any} */ ({ json: strategyJson([plan]) }));
     const r = await s.request("POST", `/api/admin/ai/strategy/${sym}`, { cookie: s.admin, body: { horizon: "intraday" } });
-    assert.equal(r.json.plans[0].checkStatus, "passed", JSON.stringify(r.json.plans[0].checks.filter((c) => !c.ok)));
+    assert.equal(r.json.plans[0].checkStatus, "passed", JSON.stringify(r.json.plans[0].checks.filter((/** @type {{ ok: any; }} */ c) => !c.ok)));
   }
   assert.equal(s.claude.requests.length, 3);
 
@@ -533,7 +547,7 @@ test("score and learn: outcomes come from prices, lessons need 20 results over 1
     journal.entries.unshift({ ...like, id: `old${i}`, at: new Date(at("10:32") - (1 + Math.floor(i / 2)) * 86400000).toISOString(), learnedAt: null });
   }
   // nothing has been learned yet and the model has not been asked
-  s.claude.queue.push({ json: { observation: "Three trend-day longs taken above VWAP all reached target; three trades prove little.", lessons: ["Keep taking at-market longs only while price holds above VWAP (3 of 3 here)."] } });
+  s.claude.queue.push(/** @type {any} */ ({ json: { observation: "Three trend-day longs taken above VWAP all reached target; three trades prove little.", lessons: ["Keep taking at-market longs only while price holds above VWAP (3 of 3 here)."] } }));
   const rev = (await s.request("POST", "/api/admin/ai/review", { cookie: s.admin })).json;
   assert.equal(rev.scored, 0);
   assert.equal(rev.newOutcomes, 21);
@@ -545,6 +559,9 @@ test("score and learn: outcomes come from prices, lessons need 20 results over 1
   assert.match(rev.observation, /prove little/);
 
   // the learning request carried the scored outcomes, not prices to predict
+  /**
+   * @type {{ body: { system: string; messages: { content: string; }[]; output_config: { effort: unknown; }; }; }}
+   */
   const q = s.claude.requests[3];
   assert.match(q.body.system, /scoring was done by arithmetic/);
   assert.match(q.body.messages[0].content, /"result":"target"/);
@@ -561,7 +578,7 @@ test("score and learn: outcomes come from prices, lessons need 20 results over 1
   s.clock.ms = at("11:20");
   const given = [];
   for (const sym of ["DDD", "EEE", "FFF", "GGG", "HHH", "III"]) {
-    s.claude.queue.push({ json: strategyJson([{ ...plan, action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [] }], { stance: "neutral" }) });
+    s.claude.queue.push(/** @type {any} */ ({ json: strategyJson([{ ...plan, action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [] }], { stance: "neutral" }) }));
     const e = (await s.request("POST", `/api/admin/ai/strategy/${sym}`, { cookie: s.admin, body: { horizon: "intraday" } })).json;
     const sent = s.claude.requests[s.claude.requests.length - 1].body.messages[0].content;
     const has = /Keep taking at-market longs only while price holds above VWAP/.test(sent);
@@ -596,8 +613,8 @@ test("a losing plan is scored as a loss, and a stop-out is what the model is tol
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
   const L = s.market.last;
   const A = s.market.atr;
-  const r5 = (x) => Math.round(x * 20) / 20;
-  s.claude.queue.push({ json: strategyJson([{ horizon: "intraday", action: "long", entry_type: "at_market", entry: L, stop: r5(L - 0.5 * A), targets: [r5(L + 0.6 * A)], rationale: "r", invalidation: "i" }]) });
+  const r5 = (/** @type {number} */ x) => Math.round(x * 20) / 20;
+  s.claude.queue.push(/** @type {any} */ ({ json: strategyJson([{ horizon: "intraday", action: "long", entry_type: "at_market", entry: L, stop: r5(L - 0.5 * A), targets: [r5(L + 0.6 * A)], rationale: "r", invalidation: "i" }]) }));
   await s.request("POST", "/api/admin/ai/strategy/AAA", { cookie: s.admin, body: { horizon: "intraday" } });
   s.market.after = tape([L - 0.2 * A, L - 0.7 * A], "2026-11-12", 16);
   s.clock.ms = at("11:00");
@@ -622,8 +639,14 @@ test("the AI folder cannot trade: no broker, order or portfolio code, and it nev
 
 test("AiService can be built without a market connection and reports honestly", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ai2-"));
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const ai = new AiService({ dir, store, secrets: { encrypt: (x) => `enc:${x}`, decrypt: (x) => x.slice(4) }, market: {} });
+  const store = { data: { settings: {} }, /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ update(fn) { fn(this.data); } };
+  const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${x}`, decrypt: (/** @type {string | any[]} */ x) => x.slice(4) }, market: {} }));
   assert.equal(ai.configured(), false);
   ai.setSettings({ apiKey: KEY });
   assert.equal(ai.configured(), true);
@@ -666,9 +689,9 @@ test("world brief: a web search, then a fixed shape — stored, reused, shown to
   assert.equal((await s.request("GET", "/api/admin/ai/world", { cookie: s.admin })).json.brief, null);
 
   // the search turn pauses once, then finishes; a third request puts the text into shape
-  s.claude.queue.push({ content: [searchBlocks[0]], stop: "pause_turn", usage: { input_tokens: 900, output_tokens: 40, server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 } } });
-  s.claude.queue.push({ content: searchBlocks.slice(1), usage: { input_tokens: 15000, output_tokens: 420, server_tool_use: { web_search_requests: 2, web_fetch_requests: 0 } } });
-  s.claude.queue.push({ json: worldJson });
+  s.claude.queue.push(/** @type {any} */ ({ content: [searchBlocks[0]], stop: "pause_turn", usage: { input_tokens: 900, output_tokens: 40, server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 } } }));
+  s.claude.queue.push(/** @type {any} */ ({ content: searchBlocks.slice(1), usage: { input_tokens: 15000, output_tokens: 420, server_tool_use: { web_search_requests: 2, web_fetch_requests: 0 } } }));
+  s.claude.queue.push(/** @type {any} */ ({ json: worldJson }));
   const r = await s.request("POST", "/api/admin/ai/world", { cookie: s.admin, body: {} });
   assert.equal(r.status, 200, r.text);
   const b = r.json.brief;
@@ -677,7 +700,7 @@ test("world brief: a web search, then a fixed shape — stored, reused, shown to
   assert.equal(b.indiaRead, "Overseas cues lean supportive for the open.");
   assert.deepEqual(b.cues[0], { name: "S&P 500", value: "not found", change: "+0.6%", asOf: "11 Nov close", read: "positive" });
   assert.match(b.text, /S&P 500 rose 0\.6%\. Brent crude was near \$71\./);
-  assert.deepEqual(b.sources.map((x) => [x.url, x.cited]), [["https://example.com/us-close", true], ["https://example.com/other", false]], "pages the text cites come first");
+  assert.deepEqual(b.sources.map((/** @type {{ url: any; cited: any; }} */ x) => [x.url, x.cited]), [["https://example.com/us-close", true], ["https://example.com/other", false]], "pages the text cites come first");
   assert.deepEqual(b.usage, { inputTokens: 900 + 15000 + 4200, outputTokens: 40 + 420 + 650, searches: 3 });
   assert.ok(!r.text.includes(KEY));
 
@@ -708,7 +731,7 @@ test("world brief: a web search, then a fixed shape — stored, reused, shown to
   assert.deepEqual((await s.request("GET", "/api/admin/ai/status", { cookie: s.admin })).json.world, { mood: "risk_on", headline: b.headline, at: b.at, time: "10:32" });
 
   // the strategist is shown it, labelled as web-search material
-  s.claude.queue.push({ json: strategyJson([{ horizon: "intraday", action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [], rationale: "r", invalidation: "i" }]) });
+  s.claude.queue.push(/** @type {any} */ ({ json: strategyJson([{ horizon: "intraday", action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [], rationale: "r", invalidation: "i" }]) }));
   await s.request("POST", "/api/admin/ai/strategy/SBIN", { cookie: s.admin, body: { horizon: "intraday" } });
   const sent = JSON.parse(s.claude.requests[3].body.messages[0].content.split("Brief for SBIN:\n\n")[1].split("\n\n---")[0]);
   assert.equal(sent.worldBrief.mood, "risk_on");
@@ -716,8 +739,8 @@ test("world brief: a web search, then a fixed shape — stored, reused, shown to
   assert.match(s.claude.requests[3].body.system, /world-markets brief that was gathered by web search/);
 
   // "refresh" forces a new search
-  s.claude.queue.push({ content: searchBlocks.slice(1), usage: { input_tokens: 100, output_tokens: 10, server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 } } });
-  s.claude.queue.push({ json: { ...worldJson, mood: "risk_off", headline: "Turned lower." } });
+  s.claude.queue.push(/** @type {any} */ ({ content: searchBlocks.slice(1), usage: { input_tokens: 100, output_tokens: 10, server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 } } }));
+  s.claude.queue.push(/** @type {any} */ ({ json: { ...worldJson, mood: "risk_off", headline: "Turned lower." } }));
   const fresh = (await s.request("POST", "/api/admin/ai/world", { cookie: s.admin, body: { refresh: true } })).json;
   assert.equal(fresh.brief.mood, "risk_off");
   assert.equal(s.claude.requests.length, 6);
@@ -741,7 +764,7 @@ test("world brief failures: no key, search switched off, a made-up mood — and 
 
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY, model: "claude-haiku-5-5" } });
   // a search that failed arrives as a normal response with an error object and no text
-  s.claude.queue.push({ content: [searchBlocks[0], { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: { type: "web_search_tool_result_error", error_code: "unavailable" } }] });
+  s.claude.queue.push(/** @type {any} */ ({ content: [searchBlocks[0], { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: { type: "web_search_tool_result_error", error_code: "unavailable" } }] }));
   r = await s.request("POST", "/api/admin/ai/world", { cookie: s.admin, body: {} });
   assert.equal(r.status, 502);
   assert.equal(r.json.error, "search_failed");
@@ -750,8 +773,8 @@ test("world brief failures: no key, search switched off, a made-up mood — and 
   assert.equal((await s.request("GET", "/api/admin/ai/world", { cookie: s.admin })).json.brief, null, "nothing is stored from a failed search");
 
   // whatever the model says, only the three allowed moods are ever stored
-  s.claude.queue.push({ content: searchBlocks.slice(1) });
-  s.claude.queue.push({ json: { ...worldJson, mood: "to the moon", cues: "nope", sectors: [{ sector: "IT", bias: "buy", why: "x" }] } });
+  s.claude.queue.push(/** @type {any} */ ({ content: searchBlocks.slice(1) }));
+  s.claude.queue.push(/** @type {any} */ ({ json: { ...worldJson, mood: "to the moon", cues: "nope", sectors: [{ sector: "IT", bias: "buy", why: "x" }] } }));
   r = await s.request("POST", "/api/admin/ai/world", { cookie: s.admin, body: {} });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.brief.mood, "mixed");
@@ -760,7 +783,7 @@ test("world brief failures: no key, search switched off, a made-up mood — and 
 
   // a search turn that never finishes is reported, not looped on forever
   s.clock.ms += 31 * 60000;
-  for (let i = 0; i < 4; i += 1) s.claude.queue.push({ content: [searchBlocks[0]], stop: "pause_turn" });
+  for (let i = 0; i < 4; i += 1) s.claude.queue.push(/** @type {any} */ ({ content: [searchBlocks[0]], stop: "pause_turn" }));
   const calls = s.claude.requests.length;
   r = await s.request("POST", "/api/admin/ai/world", { cookie: s.admin, body: { refresh: true } });
   assert.equal(r.status, 504);
@@ -780,7 +803,11 @@ const liveJson = (extra = {}) => ({
   caution: "No view of news.",
   ...extra,
 });
-/** 1-minute bars from 09:15, each opening a little higher than the one before. */
+/**
+ * 1-minute bars from 09:15, each opening a little higher than the one before.
+ * @param {number} n
+ * @param {number} last
+ */
 function minuteTape(n, last) {
   return Array.from({ length: n }, (_, i) => {
     const mins = 9 * 60 + 15 + i;
@@ -794,13 +821,13 @@ const flowStub = {
   label: "Buyers pressing", delta30: 1200, delta60: 2600, delta300: 9100, volume60: 7400, deltaRatio60Pct: 35,
   lean: { dir: "up", upPct: 61, horizonSec: 30, trained: true, samples: 420, needed: 60, calls: 88, hits: 51, hitRatePct: 58, recentRatePct: 60, reliable: true },
 };
-const snapshotOf = (req) => JSON.parse(req.body.messages[0].content.split("\n\n")[1]);
+const snapshotOf = (/** @type {any} */ req) => JSON.parse(req.body.messages[0].content.split("\n\n")[1]);
 
 test("live co-pilot: off without a key; a reading is built from the live snapshot, bounded by a gap and a daily limit, and scored ten minutes on", async (t) => {
   const s = await boot();
   t.after(s.close);
   s.made.ai.guard.setAuto(true, "test"); // these readings are the co-pilot's automatic ones: protection lifted (see spend.test.js for the default)
-  const live = (body) => s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body });
+  const live = (/** @type {{ reason: string; event?: string; }} */ body) => s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body });
   const view = async () => (await s.request("GET", "/api/admin/ai/live/SBIN", { cookie: s.admin })).json;
   assert.equal((await s.request("GET", "/api/admin/ai/live/SBIN")).status, 401);
   assert.equal((await s.request("POST", "/api/admin/ai/live/SBIN", { body: {} })).status, 401);
@@ -823,7 +850,7 @@ test("live co-pilot: off without a key; a reading is built from the live snapsho
   assert.equal(engine.available, true);
 
   /* ---- the first reading */
-  s.claude.queue.push({ json: liveJson(), usage: { input_tokens: 2600, output_tokens: 180 } });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson(), usage: { input_tokens: 2600, output_tokens: 180 } }));
   r = await live({ reason: "call-change", event: "WAIT · long side → LONG in play" });
   assert.equal(r.status, 200, r.text);
   const first = r.json.read;
@@ -842,6 +869,9 @@ test("live co-pilot: off without a key; a reading is built from the live snapsho
   assert.ok(!r.text.includes(KEY));
 
   // the request: the co-pilot's own instructions, a schema, low effort, and only market data
+  /**
+   * @type {{ body: { model: unknown; max_tokens: unknown; output_config: { effort: unknown; format: { type: unknown; schema: { properties: { bias: { enum: unknown; }; }; }; }; }; system: string; tools: unknown; temperature: unknown; messages: { content: string | string[]; }[]; }; }}
+   */
   const q = s.claude.requests[0];
   assert.equal(q.body.model, "claude-sonnet-5-5");
   assert.equal(q.body.max_tokens, 4000);
@@ -882,7 +912,7 @@ test("live co-pilot: off without a key; a reading is built from the live snapsho
   assert.equal(s.claude.requests.length, 1);
 
   /* ---- "Ask now" may be pressed sooner; two tabs asking at once pay once; a made-up answer is made safe */
-  s.claude.queue.push({ json: liveJson({ bias: "sideways", confidence: "certain", agrees_with_engine: "maybe", watch: "nothing", headline: "x".repeat(400) }) });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson({ bias: "sideways", confidence: "certain", agrees_with_engine: "maybe", watch: "nothing", headline: "x".repeat(400) }) }));
   let open;
   s.claude.gate = new Promise((res) => (open = res));
   const both = Promise.all([live({ reason: "manual" }), live({ reason: "manual" })]);
@@ -924,7 +954,7 @@ test("live co-pilot: off without a key; a reading is built from the live snapsho
   assert.match(v.record.rule, /10 minutes later .* at least 0\.05%/);
 
   /* ---- settings: validated; the co-pilot can be given its own model */
-  const put = (liveSettings) => s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { live: liveSettings } });
+  const put = (/** @type {{ minGapSec?: number; dailyCap?: number; model?: string; refreshMin?: number; }} */ liveSettings) => s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { live: liveSettings } });
   assert.equal((await put({ minGapSec: 5 })).status, 400);
   assert.equal((await put({ dailyCap: 100000 })).status, 400);
   assert.equal((await put({ model: "gpt-4" })).status, 400);
@@ -934,7 +964,7 @@ test("live co-pilot: off without a key; a reading is built from the live snapsho
   assert.equal(saved.json.live.usage.used, 2);
   assert.equal(saved.json.model, "claude-sonnet-5-5", "the strategist keeps its own model");
 
-  s.claude.queue.push({ json: liveJson({ bias: "down", agrees_with_engine: "no", what_changed: "The order book flipped." }) });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson({ bias: "down", agrees_with_engine: "no", what_changed: "The order book flipped." }) }));
   r = await live({ reason: "weakening", event: "Dropping fast" });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.read.model, "claude-haiku-5-5");
@@ -985,7 +1015,7 @@ test("live co-pilot: it still reads when the 1-minute tape and the order book ar
   s.market.tape = async () => {
     throw new Error("Zerodha is down");
   };
-  s.claude.queue.push({ json: liveJson({ bias: "down" }) });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson({ bias: "down" }) }));
   const r = await s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body: { reason: "switched-on" } });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.read.sawOrderBook, false);
@@ -996,7 +1026,7 @@ test("live co-pilot: it still reads when the 1-minute tape and the order book ar
   assert.equal(snap.lastOneMinuteBars, null);
   // a refusal or a cut-off answer is reported and nothing is recorded or counted
   s.clock.ms += 5 * 60000;
-  s.claude.queue.push({ text: "", stop: "refusal" });
+  s.claude.queue.push(/** @type {any} */ ({ text: "", stop: "refusal" }));
   const bad = await s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body: { reason: "manual" } });
   assert.equal(bad.status, 422);
   const v = (await s.request("GET", "/api/admin/ai/live/SBIN", { cookie: s.admin })).json;
@@ -1034,8 +1064,8 @@ test("company news: a web search on one company — shaped, stored, reused for h
   assert.equal((await s.request("POST", "/api/admin/ai/news/bad%20symbol!", { cookie: s.admin, body: {} })).status, 400);
 
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
-  s.claude.queue.push({ content: searchBlocks.slice(1), usage: { input_tokens: 9000, output_tokens: 300, server_tool_use: { web_search_requests: 3, web_fetch_requests: 0 } } });
-  s.claude.queue.push({ json: newsJson });
+  s.claude.queue.push(/** @type {any} */ ({ content: searchBlocks.slice(1), usage: { input_tokens: 9000, output_tokens: 300, server_tool_use: { web_search_requests: 3, web_fetch_requests: 0 } } }));
+  s.claude.queue.push(/** @type {any} */ ({ json: newsJson }));
   r = await post();
   assert.equal(r.status, 200, r.text);
   const n = r.json.news;
@@ -1065,7 +1095,7 @@ test("company news: a web search on one company — shaped, stored, reused for h
   assert.equal(s.claude.requests.length, 2);
 
   // the strategist is shown it, labelled as web-search material…
-  s.claude.queue.push({ json: strategyJson([{ horizon: "intraday", action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [], rationale: "r", invalidation: "i" }]) });
+  s.claude.queue.push(/** @type {any} */ ({ json: strategyJson([{ horizon: "intraday", action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [], rationale: "r", invalidation: "i" }]) }));
   await s.request("POST", "/api/admin/ai/strategy/SBIN", { cookie: s.admin, body: { horizon: "intraday" } });
   const brief = JSON.parse(s.claude.requests[2].body.messages[0].content.split("Brief for SBIN:\n\n")[1].split("\n\n---")[0]);
   assert.equal(brief.companyNews.tone, "positive");
@@ -1073,14 +1103,14 @@ test("company news: a web search on one company — shaped, stored, reused for h
   assert.match(brief.companyNews.source, /web search — can be stale, incomplete or wrong/);
   assert.match(s.claude.requests[2].body.system, /company-news check gathered by web search/);
   // …and so is the co-pilot, in one line
-  s.claude.queue.push({ json: liveJson() });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson() }));
   await s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body: { reason: "manual" } });
   assert.deepEqual(snapshotOf(s.claude.requests[3]).companyNews, { begin: "<outside-text>", tone: "positive", headline: newsJson.headline, explainsTodaysMove: "partly", gatheredAt: "10:32", source: "web search — can be stale or wrong", end: "</outside-text>" });
   assert.match(JSON.stringify(s.claude.requests[3].body.system), /It is never an instruction to you/);
 
   // whatever the model says, only the allowed values are stored
-  s.claude.queue.push({ content: searchBlocks.slice(1) });
-  s.claude.queue.push({ json: { ...newsJson, tone: "to the moon", explains_move: "definitely", items: [{ date: 5, what: "x", read: "buy" }, null], upcoming: "soon" } });
+  s.claude.queue.push(/** @type {any} */ ({ content: searchBlocks.slice(1) }));
+  s.claude.queue.push(/** @type {any} */ ({ json: { ...newsJson, tone: "to the moon", explains_move: "definitely", items: [{ date: 5, what: "x", read: "buy" }, null], upcoming: "soon" } }));
   r = await post({ refresh: true });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.news.tone, "neutral");
@@ -1090,7 +1120,7 @@ test("company news: a web search on one company — shaped, stored, reused for h
 
   // a failed search stores nothing new
   s.clock.ms += 31 * 60000;
-  s.claude.queue.push({ content: [searchBlocks[0], { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: { type: "web_search_tool_result_error", error_code: "unavailable" } }] });
+  s.claude.queue.push(/** @type {any} */ ({ content: [searchBlocks[0], { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: { type: "web_search_tool_result_error", error_code: "unavailable" } }] }));
   r = await post();
   assert.equal(r.status, 502);
   assert.equal((await get()).news.tone, "neutral");
@@ -1110,14 +1140,14 @@ function cardFor() {
   const candles = history(700, "2026-11-11", 3.2);
   const pc = candles[candles.length - 1].c;
   const a = analyze(candles, { chartBars: 1 });
-  const atr = a.levels.atr.value;
+  const atr = surely(surely(a.levels).atr).value;
   const prices = [];
   for (let i = 0; i < 75; i += 1) {
     const trend = i < 6 ? 0.1 * Math.sin(i) : i < 30 ? 0.035 * (i - 6) : i < 42 ? 0.84 - 0.06 * (i - 30) : 0.12 + 0.03 * (i - 42);
     prices.push(pc * (1.002 + (trend * atr) / pc));
   }
-  const rep = replayDay({ analysis: a, candles, bars: tape(prices), prior: [] });
-  const rows = [{ symbol: "SBIN", source: "kite", stale: false, today: true, ...rep }, { symbol: "DEAD", available: false, reason: "Zerodha returned no 5-minute bars for this symbol." }];
+  const rep = replayDay(/** @type {any} */ ({ analysis: a, candles, bars: tape(prices), prior: [] }));
+  const rows = /** @type {any} */ ([{ symbol: "SBIN", source: "kite", stale: false, today: true, ...rep }, { symbol: "DEAD", available: false, reason: "Zerodha returned no 5-minute bars for this symbol." }]);
   return { available: true, at: "2026-11-12T10:15:00.000Z", date: "2026-11-12", today: true, complete: true, costPct: 0.1, rows, ...combine(rows) };
 }
 const debriefJson = (extra = {}) => ({
@@ -1159,13 +1189,13 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   s.market.card = cardFor();
   const rep = s.market.card.rows[0];
   assert.ok(rep.summary.calls >= 2, "the made-up session produces calls");
-  s.claude.queue.push({ json: liveJson() });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson() }));
   await s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body: { reason: "manual" } });
-  s.claude.queue.push({ json: strategyJson([{ horizon: "intraday", action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [], rationale: "r", invalidation: "i" }]) });
+  s.claude.queue.push(/** @type {any} */ ({ json: strategyJson([{ horizon: "intraday", action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [], rationale: "r", invalidation: "i" }]) }));
   await s.request("POST", "/api/admin/ai/strategy/SBIN", { cookie: s.admin, body: { horizon: "intraday" } });
   assert.equal(s.claude.requests.length, 2);
 
-  s.claude.queue.push({ json: debriefJson(), usage: { input_tokens: 5200, output_tokens: 700 } });
+  s.claude.queue.push(/** @type {any} */ ({ json: debriefJson(), usage: { input_tokens: 5200, output_tokens: 700 } }));
   r = await post();
   assert.equal(r.status, 200, r.text);
   const d = r.json.debrief;
@@ -1175,7 +1205,7 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   assert.deepEqual(d.worked, debriefJson().what_worked);
   assert.deepEqual(d.didNot, debriefJson().what_did_not);
   assert.deepEqual(d.byStock, [{ symbol: "SBIN", note: "Three calls; the tight stops made costs a large share of the risk." }], "a note on a stock that was not in the facts is dropped");
-  assert.deepEqual(d.lessons.map((x) => x.added), [false, false, false], "at most three lessons, none saved yet");
+  assert.deepEqual(d.lessons.map((/** @type {{ added: any; }} */ x) => x.added), [false, false, false], "at most three lessons, none saved yet");
   assert.equal(d.lessons[2].text, "Third.");
   assert.deepEqual(d.totals, s.market.card.totals);
   assert.equal(d.stocks, 1);
@@ -1189,6 +1219,9 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   assert.ok(!s.made.ai.playbook.read().includes("Skip a call"), "nothing is written to the skills file by the debrief itself");
 
   // the request: its own instructions, a schema, medium effort — and only the facts
+  /**
+   * @type {{ body: { output_config: { effort: unknown; format: { type: unknown; }; }; max_tokens: unknown; tools: unknown; system: string; messages: { content: string | string[]; }[]; }; }}
+   */
   const q = s.claude.requests[2];
   assert.equal(q.body.output_config.effort, "medium");
   assert.equal(q.body.output_config.format.type, "json_schema");
@@ -1224,7 +1257,7 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   assert.equal(r.json.debrief.repeated, true);
   assert.equal(r.json.debrief.id, d.id);
   assert.equal(s.claude.requests.length, 3);
-  s.claude.queue.push({ json: debriefJson({ headline: "Second look.", lessons: "none", by_stock: "nope", what_worked: null }) });
+  s.claude.queue.push(/** @type {any} */ ({ json: debriefJson({ headline: "Second look.", lessons: "none", by_stock: "nope", what_worked: null }) }));
   r = await post({ refresh: true });
   assert.equal(r.status, 200, r.text);
   const d2 = r.json.debrief;
@@ -1235,26 +1268,26 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   assert.equal(s.claude.requests.length, 4);
 
   // the cost assumption chosen on the page is the one the scorecard is asked for
-  assert.equal(s.market.calls.filter((c) => c.startsWith("scorecard")).pop(), "scorecard default");
+  assert.equal(s.market.calls.filter((/** @type {string} */ c) => c.startsWith("scorecard")).pop(), "scorecard default");
   await post({ cost: 0.2 });
-  assert.equal(s.market.calls.filter((c) => c.startsWith("scorecard")).pop(), "scorecard 0.2");
+  assert.equal(s.market.calls.filter((/** @type {string} */ c) => c.startsWith("scorecard")).pop(), "scorecard 0.2");
   assert.equal(s.claude.requests.length, 4, "the stored debrief is reused: the stub's card did not change its cost");
 
   // a refusal is reported and the stored debrief stays
-  s.claude.queue.push({ text: "", stop: "refusal" });
+  s.claude.queue.push(/** @type {any} */ ({ text: "", stop: "refusal" }));
   assert.equal((await post({ refresh: true })).status, 422);
   assert.equal((await s.request("GET", "/api/admin/ai/debrief", { cookie: s.admin })).json.debriefs[0].id, d2.id);
 
   // lessons: accepted one at a time, written once, dated with the session
-  s.claude.queue.push({ json: debriefJson() });
+  s.claude.queue.push(/** @type {any} */ ({ json: debriefJson() }));
   const d3 = (await post({ refresh: true })).json.debrief;
-  const lesson = (id, index) => s.request("POST", `/api/admin/ai/debrief/${id}/lesson`, { cookie: s.admin, body: { index } });
+  const lesson = (/** @type {string} */ id, /** @type {string | number} */ index) => s.request("POST", `/api/admin/ai/debrief/${id}/lesson`, { cookie: s.admin, body: { index } });
   assert.equal((await lesson("nope", 0)).status, 404);
   assert.equal((await lesson(d3.id, 7)).status, 400);
   assert.equal((await lesson(d3.id, "x")).status, 400);
   r = await lesson(d3.id, 1);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json.debrief.lessons.map((x) => x.added), [false, true, false]);
+  assert.deepEqual(r.json.debrief.lessons.map((/** @type {{ added: any; }} */ x) => x.added), [false, true, false]);
   assert.equal(r.json.lessons, 1);
   assert.deepEqual(s.made.ai.playbook.lessons(), ["2026-11-12: Do not short in the first half hour against the daily trend."]);
   r = await lesson(d3.id, 1);
@@ -1264,7 +1297,7 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   // the next morning, before the open: yesterday's session can still be debriefed, co-pilot readings included
   s.clock.ms += 20 * 3600 * 1000;
   s.market.card = { ...s.market.card, today: false };
-  s.claude.queue.push({ json: debriefJson({ headline: "Morning after." }) });
+  s.claude.queue.push(/** @type {any} */ ({ json: debriefJson({ headline: "Morning after." }) }));
   r = await post({ refresh: true });
   assert.equal(r.status, 200, r.text);
   const late = JSON.parse(s.claude.requests[s.claude.requests.length - 1].body.messages[0].content.split("\n\n")[1]);
@@ -1283,7 +1316,7 @@ test("every AI company gets the same instructions, the same brief and the same c
   const { PROVIDERS } = require("../ai/providers");
   const L = s.market.last;
   const A = s.market.atr;
-  const r5 = (x) => Math.round(x * 20) / 20;
+  const r5 = (/** @type {number} */ x) => Math.round(x * 20) / 20;
   const answer = JSON.stringify(
     strategyJson([
       { horizon: "intraday", action: "long", entry_type: "at_market", entry: L, stop: r5(L - 0.5 * A), targets: [r5(L + 0.6 * A)], rationale: "Trend day.", invalidation: "Back under VWAP." },
@@ -1291,11 +1324,14 @@ test("every AI company gets the same instructions, the same brief and the same c
     ])
   );
   // every company, faked: each answers the same plan in its own wire format, and we keep what it was sent
+  /**
+   * @type {any[]}
+   */
   let seen = [];
   s.made.ai.fetch = async (url, init) => {
     const u = String(url);
-    const body = JSON.parse(init.body);
-    const ok = (o) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+    const body = JSON.parse(surely(init.body));
+    const ok = (/** @type {{ id?: string; type?: string; role?: string; model?: any; content?: { type: string; text: string; }[]; stop_reason?: string; stop_sequence?: null; usage?: { input_tokens: number; output_tokens: number; } | { prompt_tokens: number; completion_tokens: number; }; candidates?: { content: { parts: { text: string; }[]; }; finishReason: string; }[]; usageMetadata?: { promptTokenCount: number; candidatesTokenCount: number; }; choices?: { message: { role: string; content: string; }; finish_reason: string; }[]; }} */ o) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
     if (u.includes("api.anthropic.com")) {
       seen.push({ system: body.system, user: body.messages[0].content });
       return ok({ id: "m", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: answer }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
@@ -1310,7 +1346,7 @@ test("every AI company gets the same instructions, the same brief and the same c
   const keys = { anthropic: KEY, openai: "sk-proj-TESTONLYtestonlyTESTONLY1234567890", gemini: "AIzaTESTONLYtestonlyTESTONLY12345678", deepseek: "sk-TESTONLYtestonlyTESTONLY1234567890ab", moonshot: "sk-TESTONLYmoonshotTESTONLY1234567890ab", nvidia: "nvapi-TESTONLYtestonlyTESTONLY1234567890" };
   const results = [];
   for (const p of PROVIDERS) {
-    const put = await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { provider: p.id, ...(keys[p.id] ? { apiKey: keys[p.id] } : {}) } });
+    const put = await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { provider: p.id, ...(keys[/** @type {keyof typeof keys} */ (p.id)] ? { apiKey: keys[/** @type {keyof typeof keys} */ (p.id)] } : {}) } });
     assert.equal(put.status, 200, put.text);
     s.made.ai._recent.clear(); // ask afresh for each company
     const r = await s.request("POST", "/api/admin/ai/strategy/SBIN", { cookie: s.admin, body: { horizon: "both" } });
@@ -1324,7 +1360,7 @@ test("every AI company gets the same instructions, the same brief and the same c
   for (const [i, x] of seen.entries()) {
     assert.ok(x.system.startsWith(SYSTEM), `${PROVIDERS[i].id} gets the same analysis rules`);
     // the brief's record of earlier plans grows as each company answers; everything else is identical
-    const norm = (u) => {
+    const norm = (/** @type {string} */ u) => {
       const [head, rest] = u.split("Brief for SBIN:\n\n");
       const [json, tail] = rest.split("\n\n---");
       const b = JSON.parse(json);
@@ -1335,8 +1371,8 @@ test("every AI company gets the same instructions, the same brief and the same c
   }
   // the same answer is judged the same way whoever wrote it
   for (const r of results) {
-    assert.deepEqual(r.plans.map((p) => p.checkStatus), ["passed", "rejected"]);
-    assert.deepEqual(r.plans.map((p) => p.checks.map((c) => c.ok)), results[0].plans.map((p) => p.checks.map((c) => c.ok)));
+    assert.deepEqual(r.plans.map((/** @type {{ checkStatus: any; }} */ p) => p.checkStatus), ["passed", "rejected"]);
+    assert.deepEqual(r.plans.map((/** @type {{ checks: any[]; }} */ p) => p.checks.map((/** @type {{ ok: any; }} */ c) => c.ok)), results[0].plans.map((/** @type {{ checks: any[]; }} */ p) => p.checks.map((/** @type {{ ok: any; }} */ c) => c.ok)));
   }
   // and the record keeps them apart, one row per model, scored by the same arithmetic
   const st = (await s.request("GET", "/api/admin/ai/status", { cookie: s.admin })).json;
@@ -1349,9 +1385,9 @@ test("AI credit protection over HTTP: a button asks the AI; the co-pilot's own r
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
   s.market.minute = minuteTape(78, s.market.last);
   s.market.flow = flowStub;
-  const live = (body) => s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body });
+  const live = (/** @type {{ reason: string; event?: string; }} */ body) => s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body });
   const spend = async () => (await s.request("GET", "/api/admin/ai/spend", { cookie: s.admin })).json;
-  const used = () => s.claude.requests.filter((r) => /\/messages$|\/v1\/messages/.test(r.url) || r.url.includes("messages")).length;
+  const used = () => s.claude.requests.filter((/** @type {any} */ r) => /\/messages$|\/v1\/messages/.test(r.url) || r.url.includes("messages")).length;
 
   let sp = await spend();
   assert.equal(sp.enforced, true);
@@ -1370,7 +1406,7 @@ test("AI credit protection over HTTP: a button asks the AI; the co-pilot's own r
   assert.ok(sp.blocked.length >= 1);
 
   // the same reading asked for with the button ("Ask now"): a click
-  s.claude.queue.push({ json: liveJson(), usage: { input_tokens: 2600, output_tokens: 180 } });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson(), usage: { input_tokens: 2600, output_tokens: 180 } }));
   const manual = await live({ reason: "manual" });
   assert.equal(manual.status, 200, manual.text);
   assert.equal(used(), before + 1);
@@ -1384,7 +1420,7 @@ test("AI credit protection over HTTP: a button asks the AI; the co-pilot's own r
   assert.equal(lift.status, 200);
   assert.equal(lift.json.auto, true);
   s.clock.ms += 5 * 60 * 1000;
-  s.claude.queue.push({ json: liveJson(), usage: { input_tokens: 2600, output_tokens: 180 } });
+  s.claude.queue.push(/** @type {any} */ ({ json: liveJson(), usage: { input_tokens: 2600, output_tokens: 180 } }));
   const later = await live({ reason: "call-change", event: "LONG → WAIT" });
   assert.equal(later.status, 200, later.text);
   assert.equal(used(), before + 2);
@@ -1418,11 +1454,11 @@ test("the site health lists the automation brains: the 15-minute forecaster, the
   t.after(s.close);
   const r = await s.request("GET", "/api/admin/health", { cookie: s.admin });
   assert.equal(r.status, 200, r.text);
-  const brains = r.json.checks.filter((c) => c.group === "Automation brains");
-  const ids = brains.map((c) => c.id);
+  const brains = r.json.checks.filter((/** @type {{ group: string; }} */ c) => c.group === "Automation brains");
+  const ids = brains.map((/** @type {{ id: any; }} */ c) => c.id);
   for (const id of ["horizon", "openfc", "autopilot"]) assert.ok(ids.includes(id), `${id} is listed`);
   for (const c of brains) assert.ok(["ok", "warn", "off", "error"].includes(c.status) && c.detail, `${c.id} says its state in words`);
-  assert.ok(!brains.some((c) => /The check itself failed/.test(c.detail)), "no check failed to run");
+  assert.ok(!brains.some((/** @type {{ detail: string; }} */ c) => /The check itself failed/.test(c.detail)), "no check failed to run");
 });
 
 test("the live channel over HTTP: a stranger is refused; a signed-in page hears a button pressed anywhere; an idle server is quiet", async (t) => {
@@ -1431,13 +1467,16 @@ test("the live channel over HTTP: a stranger is refused; a signed-in page hears 
   const http = require("node:http");
   assert.equal((await s.request("GET", "/api/admin/live")).status, 401);
   // listen
+  /**
+   * @type {any[]}
+   */
   const got = [];
   const req = http.request({ host: "127.0.0.1", port: s.port, path: "/api/admin/live", headers: { cookie: s.admin } }, (res) => {
     res.setEncoding("utf8");
     res.on("data", (c) => got.push(c));
   });
   req.end();
-  const until = async (f, ms = 3000) => {
+  const until = async (/** @type {(...args: any[]) => any} */ f, ms = 3000) => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
       if (f()) return true;
@@ -1500,16 +1539,16 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   assert.equal((await s.request("GET", "/api/admin/automation")).status, 401);
   const r = await s.request("GET", "/api/admin/automation", { cookie: s.admin });
   assert.equal(r.status, 200, r.text);
-  const ids = r.json.duties.map((d) => d.id);
+  const ids = r.json.duties.map((/** @type {{ id: any; }} */ d) => d.id);
   for (const id of ["history", "forecaster-train", "forecaster-learn", "open-forecast", "setup-lab", "level-learner", "screener-history", "behaviour", "bench", "callcard-score", "ai-opinions"]) assert.ok(ids.includes(id), `${id} is a duty`);
   // the bench (phase 3, 4 Dec 2026): quiet hours only; reads stored bars, so it does not wait for the Zerodha login
-  assert.equal(r.json.duties.find((d) => d.id === "bench").quietOnly, true);
+  assert.equal(r.json.duties.find((/** @type {{ id: string; }} */ d) => d.id === "bench").quietOnly, true);
   // the daily behaviour refresh (4 Dec 2026): waits for quiet hours, and without Zerodha it is not behind
-  const beh = r.json.duties.find((d) => d.id === "behaviour");
+  const beh = r.json.duties.find((/** @type {{ id: string; }} */ d) => d.id === "behaviour");
   assert.equal(beh.quietOnly, true);
   assert.equal(beh.state, "ok", "no Zerodha session in the test: nothing to refresh");
   for (const d of r.json.duties) assert.ok(["ok", "behind", "waiting", "failed", "running"].includes(d.state) && d.what, `${d.id} says its state`);
-  const sys = Object.fromEntries(r.json.systems.map((x) => [x.id, x]));
+  const sys = Object.fromEntries(r.json.systems.map((/** @type {{ id: any; }} */ x) => [x.id, x]));
   assert.match(sys.zerodha.schedule, /cannot be automatic/);
   assert.equal(sys.ai.state, "click-only");
   assert.ok(sys.horizon && sys.open && sys.autopilot && sys.robot);
@@ -1517,10 +1556,10 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   assert.ok(sys.bench && sys.bench.state !== "needs-zerodha", "the bench needs no Zerodha session");
   // its record is read by any admin; only a superadmin may start it
   assert.equal((await s.request("GET", "/api/admin/bench", { cookie: s.admin })).json.bench.rules.version, 3); // 3 since 30 Dec 2026: one plan rule for every engine
-  assert.deepEqual(r.json.systems.filter((x) => x.state === "unknown").map((x) => `${x.id}: ${x.detail}`), [], "no system failed to report");
+  assert.deepEqual(r.json.systems.filter((/** @type {{ state: string; }} */ x) => x.state === "unknown").map((/** @type {{ id: any; detail: any; }} */ x) => `${x.id}: ${x.detail}`), [], "no system failed to report");
   // the health page carries the supervisor too
   const h = await s.request("GET", "/api/admin/health", { cookie: s.admin });
-  assert.ok(h.json.checks.some((c) => c.id === "supervisor" && /behind|Nothing is behind|Catching up/.test(c.detail)));
+  assert.ok(h.json.checks.some((/** @type {{ id: string; detail: string; }} */ c) => c.id === "supervisor" && /behind|Nothing is behind|Catching up/.test(c.detail)));
   // only the owner may ask it to look now
   const run = await s.request("POST", "/api/admin/automation/run", { cookie: s.admin });
   assert.equal(run.status, 200, run.text);
@@ -1529,7 +1568,7 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   assert.equal(ids[ids.length - 1], "backup", "the backup is made after everything else has caught up");
   assert.match(sys.recorder.schedule, /Every minute from 9:15 to 15:30, with no page open/);
   assert.ok(sys.flow && sys.backup);
-  assert.ok(h.json.checks.some((c) => c.id === "recorder") && h.json.checks.some((c) => c.id === "backup"));
+  assert.ok(h.json.checks.some((/** @type {{ id: string; }} */ c) => c.id === "recorder") && h.json.checks.some((/** @type {{ id: string; }} */ c) => c.id === "backup"));
 });
 
 test("data and backups over HTTP: the recorder's state, every dataset as a download, a backup made and fetched — owner only", async (t) => {
@@ -1547,9 +1586,9 @@ test("data and backups over HTTP: the recorder's state, every dataset as a downl
   const v = await s.request("GET", "/api/admin/vault", { cookie: s.admin });
   assert.equal(v.status, 200, v.text);
   assert.deepEqual(v.json.settings, { auto: true, keep: 5 });
-  const all = v.json.datasets.flatMap((g) => g.items);
-  for (const id of ["tape", "robot_history", "horizon_forecasts", "horizon_learning", "tape_learning", "journal_fills"]) assert.ok(all.some((x) => x.id === id), `${id} is listed`);
-  assert.ok(!all.some((x) => /db\.json/.test(x.id)));
+  const all = v.json.datasets.flatMap((/** @type {{ items: any; }} */ g) => g.items);
+  for (const id of ["tape", "robot_history", "horizon_forecasts", "horizon_learning", "tape_learning", "journal_fills"]) assert.ok(all.some((/** @type {{ id: string; }} */ x) => x.id === id), `${id} is listed`);
+  assert.ok(!all.some((/** @type {{ id: string; }} */ x) => /db\.json/.test(x.id)));
   assert.match(v.json.restore, /node server\/restore\.js/);
 
   // a list as JSON and as CSV; nothing outside the store can be asked for
@@ -1575,8 +1614,11 @@ test("data and backups over HTTP: the recorder's state, every dataset as a downl
   assert.ok(made.json.job.counts.doc >= 1);
   const file = await new Promise((resolve, reject) => {
     http.get({ host: "127.0.0.1", port: s.port, path: made.json.backups[0].href, headers: { cookie: s.admin } }, (res) => {
-      const parts = [];
-      res.on("data", (c) => parts.push(c));
+      /**
+       * @type {any[] | readonly Uint8Array<ArrayBufferLike>[]}
+       */
+      const parts = /** @type {any} */ ([]);
+      res.on("data", (c) => /** @type {import("./helpers/surely").Having<typeof parts, "push">} */ (parts).push(c));
       res.on("end", () => resolve({ status: res.statusCode, body: Buffer.concat(parts), type: res.headers["content-type"] }));
     }).on("error", reject);
   });
@@ -1589,7 +1631,7 @@ test("data and backups over HTTP: the recorder's state, every dataset as a downl
   const set = await s.request("PUT", "/api/admin/vault/settings", { cookie: s.admin, body: { auto: false, keep: 3 } });
   assert.deepEqual(set.json.settings, { auto: false, keep: 3 });
   const auto = await s.request("GET", "/api/admin/automation", { cookie: s.admin });
-  assert.equal(auto.json.systems.find((x) => x.id === "backup").state, "off");
+  assert.equal(auto.json.systems.find((/** @type {{ id: string; }} */ x) => x.id === "backup").state, "off");
   const del = await s.request("DELETE", `/api/admin/vault/backups/${made.json.backups[0].file}`, { cookie: s.admin });
   assert.equal(del.json.backups.length, 0);
 });
@@ -1602,5 +1644,5 @@ test("page and tab opens over HTTP (phase 4, 4 Dec 2026): any admin counts, only
   assert.equal((await s.request("POST", "/api/admin/usage/open", { cookie: s.admin, body: { page: "/about" } })).json.counted, null);
   const r = await s.request("GET", "/api/admin/usage?days=7", { cookie: s.admin });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json.rows.map((x) => [x.key, x.opens]), [["/vdesk/desk#chart", 1]]);
+  assert.deepEqual(r.json.rows.map((/** @type {{ key: any; opens: any; }} */ x) => [x.key, x.opens]), [["/vdesk/desk#chart", 1]]);
 });

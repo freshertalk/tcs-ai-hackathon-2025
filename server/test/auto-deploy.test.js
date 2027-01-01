@@ -11,19 +11,22 @@ const D = require("../deploy-request");
 
 const DEPLOY = path.join(__dirname, "..", "..", "deploy");
 const skip = process.platform === "win32" ? "bash and cron are the server's" : false;
-const ist = (s) => String(Date.parse(`${s}:00+05:30`) / 1000);
+const ist = (/** @type {string} */ s) => String(Date.parse(`${s}:00+05:30`) / 1000);
 const SUNDAY = ist("2026-12-27T12:00");
 
+/**
+ * @param {test.TestContext} t
+ */
 function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "auto-deploy-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const env = { ...process.env, HOME: root, XDG_STATE_HOME: path.join(root, "state"), GIT_CONFIG_NOSYSTEM: "1" };
   for (const who of ["AUTHOR", "COMMITTER"]) Object.assign(env, { [`GIT_${who}_NAME`]: "t", [`GIT_${who}_EMAIL`]: "t@example.com" });
-  const run = (cmd, args, extra = {}, cwd = root) => {
+  const run = (/** @type {string} */ cmd, /** @type {any[] | readonly string[]} */ args, extra = {}, cwd = root) => {
     const r = spawnSync(cmd, args, { cwd, env: { ...env, ...extra }, encoding: "utf8" });
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
   };
-  const git = (cwd, ...args) => {
+  const git = (/** @type {string | undefined} */ cwd, /** @type {string[]} */ ...args) => {
     const r = run("git", args, {}, cwd);
     assert.equal(r.code, 0, r.out);
     return r.out.trim();
@@ -37,14 +40,14 @@ function setup(t) {
   fs.copyFileSync(path.join(DEPLOY, "auto-deploy.sh"), path.join(dev, "deploy", "auto-deploy.sh"));
   // the stand-in: counts its runs; fails while the file "broken" exists; else does what a deploy does to git
   fs.writeFileSync(path.join(dev, "deploy", "stock-deploy.sh"), 'echo run >> "$HOME/runs"\n[ -e "$HOME/broken" ] && exit 1\ngit merge -q --ff-only origin/main && git rev-parse HEAD > .git/stock-deploy-last\n');
-  const push = (msg) => {
+  const push = (/** @type {string} */ msg) => {
     git(dev, "add", "-A");
     git(dev, "commit", "-q", "--allow-empty", "-m", msg);
     git(dev, "push", "-q", hub, "main");
   };
   push("first");
   git(root, "clone", "-q", hub, vps);
-  const auto = (now, ...args) => run("bash", [path.join(vps, "deploy", "auto-deploy.sh"), ...args], { AUTO_DEPLOY_NOW: now });
+  const auto = (/** @type {any} */ now, /** @type {any[]} */ ...args) => run("bash", [path.join(vps, "deploy", "auto-deploy.sh"), ...args], { AUTO_DEPLOY_NOW: now });
   const runs = () => (fs.existsSync(path.join(root, "runs")) ? fs.readFileSync(path.join(root, "runs"), "utf8").trim().split("\n").length : 0);
   return { root, vps, run, push, auto, runs };
 }
@@ -60,8 +63,8 @@ test("a push is deployed once, then it is silent", { skip }, (t) => {
 
 test("in market hours: the site's files go live at once, the server's own code waits until 3:40 PM", { skip }, (t) => {
   const s = setup(t);
-  const at = (hm, day = "2026-12-28") => ist(`${day}T${hm}`); // a Monday
-  const file = (name) => {
+  const at = (/** @type {string} */ hm, day = "2026-12-28") => ist(`${day}T${hm}`); // a Monday
+  const file = (/** @type {string} */ name) => {
     fs.mkdirSync(path.dirname(path.join(s.root, "dev", name)), { recursive: true });
     fs.appendFileSync(path.join(s.root, "dev", name), "x\n");
   };
@@ -134,7 +137,7 @@ test("--auto-on adds one line and keeps the others; --auto-off takes only its ow
   fs.writeFileSync(path.join(bin, "pm2"), "#!/bin/sh\n", { mode: 0o755 });
   fs.writeFileSync(tab, "* * * * * bash deploy/watchdog.sh\n");
   fs.copyFileSync(path.join(DEPLOY, "stock-deploy.sh"), path.join(s.vps, "deploy", "stock-deploy.sh"));
-  const cmd = (arg) => s.run("bash", [path.join(s.vps, "deploy", "stock-deploy.sh"), arg], { PATH: `${bin}:${process.env.PATH}` });
+  const cmd = (/** @type {string} */ arg) => s.run("bash", [path.join(s.vps, "deploy", "stock-deploy.sh"), arg], { PATH: `${bin}:${process.env.PATH}` });
   for (let i = 0; i < 2; i++) {
     const r = cmd("--auto-on");
     assert.equal(r.code, 0, r.out);

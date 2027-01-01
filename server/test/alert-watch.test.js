@@ -11,11 +11,16 @@ const path = require("node:path");
 const { AlertWatch, nseOpen } = require("../alert-watch");
 const { Notifier } = require("../notify");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
-const at = (s) => Date.parse(`${s}+05:30`);
-const secrets = { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() };
+const at = (/** @type {string} */ s) => Date.parse(`${s}+05:30`);
+const secrets = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() };
 const TOKEN = "123456789:AAtestonlyTESTONLYtestonlyTESTONLY12345";
 
+/**
+ * @param {{ id: string; symbol: string; dir: string; price: number; firedAt: null; }[]} alerts
+ * @param {{ [x: string]: any; SBIN?: number; INFY?: number; TCS?: number; }} prices
+ */
 function fakeMarket(alerts, prices, mode = "kite") {
   return {
     list: alerts,
@@ -23,15 +28,22 @@ function fakeMarket(alerts, prices, mode = "kite") {
     alerts() {
       return { alerts: this.list };
     },
+    /**
+     * @param {{ filter: (arg0: (s: any) => any) => (...args: any[]) => any; }} symbols
+     */
     async quotes(symbols) {
-      return { quotes: Object.fromEntries(symbols.filter((s) => prices[s]).map((s) => [s, { last: prices[s] }])) };
+      return { quotes: Object.fromEntries(symbols.filter((/** @type {string | number} */ s) => prices[s]).map((/** @type {string | number} */ s) => [s, { last: prices[s] }])) };
     },
+    /**
+     * @param {string} id
+     * @param {number} price
+     */
     fireAlert(id, price) {
-      const a = this.list.find((x) => x.id === id);
-      const first = !a.firedAt;
+      const a = this.list.find((/** @type {{ id: any; }} */ x) => x.id === id);
+      const first = !surely(a).firedAt;
       if (first) {
-        a.firedAt = "now";
-        a.firedPrice = price;
+        surely(a).firedAt = "now";
+        surely(a).firedPrice = price;
       }
       return { alert: a, first };
     },
@@ -39,15 +51,18 @@ function fakeMarket(alerts, prices, mode = "kite") {
 }
 
 function fakeTelegram() {
+  /**
+   * @type {{ url: string; body: any; }[]}
+   */
   const sent = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {{ body: string; }} */ init) => {
     sent.push({ url: String(url), body: JSON.parse(init.body) });
     return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200, headers: { "content-type": "application/json" } });
   };
   return { sent, fetchImpl };
 }
 
-const notifierWith = (fetchImpl) => new Notifier({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-notify-"))), secrets, fetchImpl, log: { log() {} } });
+const notifierWith = (/** @type {(...args: any[]) => any} */ fetchImpl) => new Notifier(/** @type {any} */ ({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-notify-"))), secrets, fetchImpl, log: { log() {} } }));
 
 test("the NSE clock: weekdays 9:15 to 3:30 only", () => {
   assert.equal(nseOpen(at("2026-11-13T09:14:00")), false);
@@ -63,11 +78,11 @@ test("a crossing fires once on the server, and the owner gets one Telegram messa
   const tg = fakeTelegram();
   const n = notifierWith(tg.fetchImpl);
   n.set({ token: TOKEN, chatId: "123456789" });
-  const alerts = [
+  const alerts = /** @type {any} */ ([
     { id: "a1", symbol: "SBIN", dir: "above", price: 800, note: "breakout", firedAt: null },
     { id: "a2", symbol: "INFY", dir: "below", price: 1400, firedAt: null },
     { id: "a3", symbol: "TCS", dir: "above", price: 4000, firedAt: null },
-  ];
+  ]);
   const market = fakeMarket(alerts, { SBIN: 801.5, INFY: 1450, TCS: 3990 });
   const w = new AlertWatch({ market, notifier: n, now: () => at("2026-11-13T10:30:00") });
   const fired = await w.tick();
@@ -91,14 +106,17 @@ test("outside market hours, without Zerodha, or with nothing waiting, nothing is
   const m = fakeMarket([{ id: "a1", symbol: "SBIN", dir: "above", price: 1, firedAt: null }], { SBIN: 5 });
   const q = m.quotes.bind(m);
   m.quotes = async (s) => ((reads += 1), q(s));
-  assert.deepEqual(await new AlertWatch({ market: m, now: () => at("2026-11-13T16:00:00") }).tick(), []);
-  assert.deepEqual(await new AlertWatch({ market: { ...m, mode: () => "none" }, now: () => at("2026-11-13T10:00:00") }).tick(), []);
+  assert.deepEqual(await new AlertWatch(/** @type {any} */ ({ market: m, now: () => at("2026-11-13T16:00:00") })).tick(), []);
+  assert.deepEqual(await new AlertWatch(/** @type {any} */ ({ market: { ...m, mode: () => "none" }, now: () => at("2026-11-13T10:00:00") })).tick(), []);
   assert.equal(reads, 0);
   const empty = fakeMarket([], {});
-  assert.deepEqual(await new AlertWatch({ market: empty, now: () => at("2026-11-13T10:00:00") }).tick(), []);
+  assert.deepEqual(await new AlertWatch(/** @type {any} */ ({ market: empty, now: () => at("2026-11-13T10:00:00") })).tick(), []);
 });
 
 test("a touch between two looks is not missed: the day's high and low tell it, and yesterday's are not taken for today's", async () => {
+  /**
+   * @type {string[]}
+   */
   const told = [];
   const quote = { SBIN: { last: 795, high: 803, low: 790, time: "2026-11-13 10:30:00" }, INFY: { last: 1450, high: 1460, low: 1440, time: "2026-11-12 15:29:59" } };
   const alerts = [
@@ -128,12 +146,12 @@ test("a touch between two looks is not missed: the day's high and low tell it, a
 
 test("the stream's own ticks fire an alert at once, and only its stocks are asked of the stream", async () => {
   const { EventEmitter } = require("node:events");
-  const ticker = new EventEmitter();
+  const ticker = /** @type {any} */ (new EventEmitter());
   const asked = new Set();
-  ticker.subscribe = (l) => l.forEach((x) => asked.add(x));
-  ticker.unsubscribe = (l) => l.forEach((x) => asked.delete(x));
-  const alerts = [{ id: "a1", symbol: "SBIN", dir: "above", price: 800, firedAt: null }];
-  const market = { ...fakeMarket(alerts, { SBIN: 799 }), ticker, events: new EventEmitter(), _token: (s) => ({ SBIN: 1, INFY: 2 })[s] };
+  ticker.subscribe = (/** @type {any[]} */ l) => l.forEach((/** @type {any} */ x) => asked.add(x));
+  ticker.unsubscribe = (/** @type {any[]} */ l) => l.forEach((/** @type {any} */ x) => asked.delete(x));
+  const alerts = /** @type {any} */ ([{ id: "a1", symbol: "SBIN", dir: "above", price: 800, firedAt: null }]);
+  const market = { ...fakeMarket(alerts, { SBIN: 799 }), ticker, events: new EventEmitter(), _token: (/** @type {string | number} */ s) => ({ SBIN: 1, INFY: 2 })[s] };
   const told = [];
   let t = at("2026-11-13T10:30:00");
   const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => t, every: 1e6 });
@@ -162,13 +180,19 @@ test("the stream's own ticks fire an alert at once, and only its stocks are aske
 test("a message Telegram did not take is kept through a restart and tried again, five times at most; the alert says how it ended", async () => {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-alerts-")));
   const alerts = [{ id: "a1", symbol: "SBIN", dir: "above", price: 800, firedAt: null }];
-  const ends = [];
-  const market = { ...fakeMarket(alerts, { SBIN: 805 }), alertSent: (id, error) => ends.push([id, error]) };
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const ends = [];
+  const market = { ...fakeMarket(alerts, { SBIN: 805 }), alertSent: (/** @type {any} */ id, /** @type {any} */ error) => ends.push([id, error]) };
   let t = at("2026-11-13T15:29:50");
   let up = false;
+  /**
+   * @type {any[][]}
+   */
   const sends = [];
-  const notifier = { send: async (x, kind, o) => (sends.push([t, o.again]), up ? { sent: true } : { sent: false, reason: "no network" }) };
-  const make = () => new AlertWatch({ market, notifier, docs, now: () => t, log: { log() {}, error() {} } });
+  const notifier = { send: async (/** @type {any} */ x, /** @type {any} */ kind, /** @type {{ again: any; }} */ o) => (sends.push([t, o.again]), up ? { sent: true } : { sent: false, reason: "no network" }) };
+  const make = () => new AlertWatch(/** @type {any} */ ({ market, notifier, docs, now: () => t, log: { log() {}, error() {} } }));
   let w = make();
   await w.tick();
   assert.equal(w.status().unsent, 1);
@@ -231,7 +255,10 @@ test("a failing Telegram is recorded without the token, and never throws into th
 test("an alert that an open page marks first still reaches the phone, once", async () => {
   const { EventEmitter } = require("node:events");
   const events = new EventEmitter();
-  const market = fakeMarket([{ id: "p1", symbol: "SBIN", dir: "above", price: 805, note: "breakout", firedAt: null }], { SBIN: 812 });
+  const market = fakeMarket(/** @type {any} */ ([{ id: "p1", symbol: "SBIN", dir: "above", price: 805, note: "breakout", firedAt: null }]), { SBIN: 812 });
+  /**
+   * @type {string[]}
+   */
   const told = [];
   const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => at("2026-11-13T09:08:00") });
   events.on("alerts", w._onAlerts);
@@ -249,7 +276,7 @@ test("an alert that an open page marks first still reaches the phone, once", asy
   await w.tick();
   assert.equal(told.length, 1);
   // and the watch's own find is one message, not two
-  market.list.push({ id: "p2", symbol: "SBIN", dir: "above", price: 810, note: "", firedAt: null });
+  market.list.push(/** @type {any} */ ({ id: "p2", symbol: "SBIN", dir: "above", price: 810, note: "", firedAt: null }));
   await w.tick();
   await w.tick();
   assert.equal(told.length, 2);

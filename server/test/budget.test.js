@@ -29,7 +29,7 @@ test("a build is weighed by its compressed size, and source maps are counted", (
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "budget-"));
   fs.mkdirSync(path.join(dir, "static", "js"), { recursive: true });
   fs.mkdirSync(path.join(dir, "static", "css"), { recursive: true });
-  const noise = (n) => require("node:crypto").randomBytes(n); // does not compress, so the weight is its length
+  const noise = (/** @type {number} */ n) => require("node:crypto").randomBytes(n); // does not compress, so the weight is its length
   fs.writeFileSync(path.join(dir, "static", "js", "main.abc12345.js"), noise(40000));
   fs.writeFileSync(path.join(dir, "static", "js", "77.abc12345.chunk.js"), noise(90000));
   fs.writeFileSync(path.join(dir, "static", "js", "77.abc12345.chunk.js.map"), "{}");

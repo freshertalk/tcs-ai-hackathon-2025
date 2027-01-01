@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const G = require("../ai/grounded");
+const { surely } = require("./helpers/surely");
 
 const DATA = { quote: { last: 1000, high: 1012, low: 991, vwap: 1002.4, volume: 1025500, changePct: 1.2 }, levels: { supports: [{ price: 996 }, { price: 985 }], resistances: [{ price: 1018 }, { price: 1030 }] }, record: { trades: 42, winPct: 57 }, notes: ["Opening range high 1008.5"] };
 const ctx = G.contextOf(DATA, { last: 1000, atr: 20 });
@@ -55,6 +56,9 @@ test("a price in a sentence that was not sent is marked; one that was sent, and 
 });
 
 test("a failed plan is asked for once more with the reason, and never a third time", async () => {
+  /**
+   * @type {string[]}
+   */
   const asks = [];
   const bad = { stop: 2 };
   const r = await G.askTwice(
@@ -128,13 +132,13 @@ const { StockDesk } = require("../ai/stockdesk");
 const { ExitAdvisor, exitProblems } = require("../ai/exitadvisor");
 const { voteProblems, groundedVote, cleanVote } = require("../ai/ensemble");
 
-const deskAi = (answers, seen) => ({
+const deskAi = (/** @type {string | any[]} */ answers, /** @type {any[]} */ seen) => ({
   _key: () => "k",
   _modelOf: () => "m",
   _settings: () => ({}),
   validModel: () => true,
   modelsFor: () => [],
-  engine: { client: () => ({ ask: async (req) => (seen.push(req), { data: answers[Math.min(seen.length, answers.length) - 1] }) }) },
+  engine: { client: () => ({ ask: async (/** @type {any} */ req) => (seen.push(req), { data: answers[Math.min(seen.length, answers.length) - 1] }) }) },
 });
 const DOSSIER = { symbol: "ALPHA", quote: { last: 1000, high: 1012, low: 991, vwap: 1002.4, upperCircuit: 1100, lowerCircuit: 900 }, daily: { atrPct: 2, supports: [{ price: 985 }], resistances: [{ price: 1018 }] } };
 const REVIEW = {
@@ -153,27 +157,39 @@ const REVIEW = {
 };
 
 test("the Research page's reading: a good plan passes at once, an invented level goes, an unknown success rate is marked", async () => {
+  /**
+   * @type {string | any[]}
+   */
   const seen = [];
-  const r = await new StockDesk({ ai: deskAi([REVIEW], seen) }).review({ dossier: DOSSIER, events: [], yourRecord: null });
+  const r = await new StockDesk(/** @type {any} */ ({ ai: deskAi([REVIEW], seen) })).review({ dossier: DOSSIER, events: [], yourRecord: null });
   assert.equal(seen.length, 1);
-  assert.deepEqual([r.data.plan.long, r.data.planNote, r.data.levels.map((l) => l.price), r.data.risks[0]], [REVIEW.plan.long, undefined, ["985"], "Wins 80% (not in the data) of the time."]);
+  assert.deepEqual([r.data.plan.long, r.data.planNote, r.data.levels.map((/** @type {{ price: any; }} */ l) => l.price), r.data.risks[0]], [REVIEW.plan.long, undefined, ["985"], "Wins 80% (not in the data) of the time."]);
 });
 
 test("the Research page's reading: a plan out of order is asked for again; what still fails is not shown", async () => {
   const bad = { ...REVIEW, plan: { long: "Above 1012, stop 1018, target 1030", short: "Below 991, stop 1002.4, target 985", standAside: "z" } };
+  /**
+   * @type {string | any[]}
+   */
   const seen = [];
-  const r = await new StockDesk({ ai: deskAi([bad, bad], seen) }).review({ dossier: DOSSIER });
+  const r = await new StockDesk(/** @type {any} */ ({ ai: deskAi([bad, bad], seen) })).review(/** @type {any} */ ({ dossier: DOSSIER }));
   assert.equal(seen.length, 2);
   assert.match(seen[1].user, /stop 1018 is on the wrong side of the entry 1012 for a long/);
   assert.deepEqual([r.data.plan.long, r.data.plan.short, r.data.planNote], ["not shown", bad.plan.short, G.PLAN_NOTE], "the side that passed stays");
+  /**
+   * @type {never[]}
+   */
   const mended = [];
-  const ok = await new StockDesk({ ai: deskAi([bad, REVIEW], mended) }).review({ dossier: DOSSIER });
+  const ok = await new StockDesk(/** @type {any} */ ({ ai: deskAi([bad, REVIEW], mended) })).review(/** @type {any} */ ({ dossier: DOSSIER }));
   assert.deepEqual([ok.data.plan.long, ok.data.planNote], [REVIEW.plan.long, undefined]);
 });
 
 test("the Research page's data is cut by whole sections, the price and the plan first", async () => {
+  /**
+   * @type {{ user: string; }[]}
+   */
   const seen = [];
-  await new StockDesk({ ai: deskAi([REVIEW], seen) }).review({ dossier: { news: Array.from({ length: 200 }, (_, i) => `${i} ${"n".repeat(500)}`), ...DOSSIER } });
+  await new StockDesk(/** @type {any} */ ({ ai: deskAi([REVIEW], seen) })).review(/** @type {any} */ ({ dossier: { news: Array.from({ length: 200 }, (_, i) => `${i} ${"n".repeat(500)}`), ...DOSSIER } }));
   assert.ok(seen[0].user.length < 61000);
   assert.match(seen[0].user, /"quote":\{"last":1000/);
   assert.match(seen[0].user, /Left out because the data was too long: news\./);
@@ -191,13 +207,13 @@ test("an exit opinion's stop: on the losing side of the price, no wider than the
 test("an exit opinion whose stop fails twice keeps its words and loses its prices", async () => {
   const snap = { position: { symbol: "ALPHA", side: "long", last: 1000 }, deskExitCoach: { stop: 994 }, levels: [] };
   const seen = [];
-  const ai = {
+  const ai = /** @type {any} */ ({
     modelChain: () => [{ id: "a|m", name: "A", provider: "anthropic", model: "m" }],
     _key: () => "k",
-    engine: { client: () => ({ ask: async (r) => (seen.push(r), { data: { action: "tighten", exit_price: 1000, stop: 1040, confidence: "low", reason: "The tape turned.", watch: "994" } }) }) },
-  };
+    engine: { client: () => ({ ask: async (/** @type {any} */ r) => (seen.push(r), { data: { action: "tighten", exit_price: 1000, stop: 1040, confidence: "low", reason: "The tape turned.", watch: "994" } }) }) },
+  });
   const r = await new ExitAdvisor(ai).advise(snap);
-  assert.deepEqual([seen.length, r.action, r.stop, r.exitPrice, r.reason], [2, "tighten", null, null, `The tape turned. ${G.PLAN_NOTE}`]);
+  assert.deepEqual([seen.length, surely(r).action, surely(r).stop, surely(r).exitPrice, surely(r).reason], [2, "tighten", null, null, `The tape turned. ${G.PLAN_NOTE}`]);
 });
 
 test("an analyst's vote keeps its bias when its plan fails; only the failing side is left out", () => {

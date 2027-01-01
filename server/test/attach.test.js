@@ -13,6 +13,7 @@ const { makeXlsx, zip } = require("./helpers/xlsx-maker");
 const { canSee } = require("../ai/providers");
 const { AiService } = require("../ai/service");
 const { askDefault } = require("../ai/mixture");
+const { surely } = require("./helpers/surely");
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]);
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40)]);
@@ -23,33 +24,33 @@ test("text, CSV, JSON: read as they are; a long CSV is cut at 400 rows and says 
   const rows = ["symbol,qty,price", ...Array.from({ length: 500 }, (_, i) => `S${i},${i},${i * 2}`)].join("\n");
   const c = readAttachment("orders.csv", Buffer.from(rows));
   assert.equal(c.truncated, true);
-  assert.match(c.text, /…\(100 more rows are not included\)/);
-  assert.equal(c.text.split("\n").length, 402);
+  assert.match(surely(c.text), /…\(100 more rows are not included\)/);
+  assert.equal(surely(c.text).split("\n").length, 402);
   assert.equal(readAttachment("a.json", Buffer.from('{"a":1}')).text, '{"a":1}');
   assert.equal(readAttachment("u.txt", Buffer.from([0xff, 0xfe, ...Buffer.from("hi", "utf16le")])).text, "hi", "UTF-16 as Excel saves it");
   const huge = readAttachment("big.txt", Buffer.from("x".repeat(60000)));
   assert.equal(huge.truncated, true);
-  assert.ok(huge.text.length < 40100 && huge.chars === 60000);
+  assert.ok(surely(huge.text).length < 40100 && huge.chars === 60000);
 });
 
 test("Excel: every sheet's rows, the first rows of a long one", () => {
   const buf = makeXlsx([["Symbol", "Qty", "Avg"], ["SBIN", 40, 800.5], [], ["INFY", 10, 1500]]);
   const x = readAttachment("positions.xlsx", buf);
-  assert.match(x.text, /### Sheet: .*\(3 rows\)/);
-  assert.match(x.text, /Symbol \| Qty \| Avg/);
-  assert.match(x.text, /SBIN \| 40 \| 800.5/);
+  assert.match(surely(x.text), /### Sheet: .*\(3 rows\)/);
+  assert.match(surely(x.text), /Symbol \| Qty \| Avg/);
+  assert.match(surely(x.text), /SBIN \| 40 \| 800.5/);
 });
 
 test("Word: paragraphs and table rows; PowerPoint: slide by slide", () => {
   const doc = '<?xml version="1.0"?><w:document xmlns:w="x"><w:body><w:p><w:r><w:t>My trading plan</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Risk 1% &amp; no revenge </w:t></w:r><w:r><w:t>trades</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Stock</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Stop</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
   const d = readAttachment("plan.docx", zip([["word/document.xml", doc, true], ["[Content_Types].xml", "<x/>", true]]));
-  assert.match(d.text, /^My trading plan\nRisk 1% & no revenge trades/);
-  assert.match(d.text, /\nStock \| Stop \|$/);
-  const slide = (t) => `<p:sld xmlns:a="y"><a:p><a:r><a:t>${t}</a:t></a:r></a:p></p:sld>`;
+  assert.match(surely(d.text), /^My trading plan\nRisk 1% & no revenge trades/);
+  assert.match(surely(d.text), /\nStock \| Stop \|$/);
+  const slide = (/** @type {string} */ t) => `<p:sld xmlns:a="y"><a:p><a:r><a:t>${t}</a:t></a:r></a:p></p:sld>`;
   const p = readAttachment("deck.pptx", zip([["ppt/slides/slide2.xml", slide("Second"), true], ["ppt/slides/slide1.xml", slide("First"), true]]));
   assert.equal(p.text, "### Slide 1\nFirst\n\n### Slide 2\nSecond");
   // by content, whatever the name
-  assert.match(readAttachment("renamed", zip([["word/document.xml", doc, true]])).text, /My trading plan/);
+  assert.match(surely(readAttachment("renamed", zip([["word/document.xml", doc, true]])).text), /My trading plan/);
 });
 
 test("images: kept as bytes (png, jpg), checked by their first bytes; a fake image is refused", () => {
@@ -105,42 +106,51 @@ test("which models can look at a picture", () => {
 });
 
 /* -------------------------------------------------- a picture goes only to a model that can see it */
-const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+const json = (/** @type {number} */ status, /** @type {{ model: any; choices: { message: { role: string; content: string; }; finish_reason: string; }[]; usage: { prompt_tokens: number; completion_tokens: number; }; }} */ obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
 const NV = "nvapi-TESTONLYtestonlyTESTONLY1234567890";
 const OA = "sk-proj-TESTONLYtestonlyTESTONLY1234567890";
 test("a question with a picture: the free text model is not sent it (it cannot see); the paid model is, and the same request without it works", async () => {
+  /**
+   * @type {{ host: string; content: any; }[]}
+   */
   const seen = [];
-  const fetchImpl = async (url, init = {}) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {{ body?: any }} */ init = {}) => {
     const u = String(url);
     const body = init.body ? JSON.parse(init.body) : {};
     seen.push({ host: new URL(u).host, content: body.messages && body.messages[1] && body.messages[1].content });
     return json(200, { model: body.model, choices: [{ message: { role: "assistant", content: JSON.stringify({ mood: `by ${new URL(u).host}` }) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-att-"));
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const SECRETS = { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() };
-  const ai = new AiService({ dir, store, secrets: SECRETS, market: {}, fetchImpl, log: { log() {} } });
+  const store = { data: { settings: {} }, /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
+ update(fn) { fn(this.data); } };
+  const SECRETS = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() };
+  const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: SECRETS, market: {}, fetchImpl, log: { log() {} } }));
   ai.setSettings({ provider: "openai", apiKey: OA, use: false });
   ai.setSettings({ provider: "nvidia", apiKey: NV, use: true, fallbackProvider: "openai" });
   const schema = { type: "object", additionalProperties: false, required: ["mood"], properties: { mood: { type: "string" } } };
   const images = [{ mediaType: "image/png", data: Buffer.from("png").toString("base64") }];
   await askDefault(ai, { system: "s", user: "u", schema, maxTokens: 100, images, fresh: true });
   const nv = seen.find((x) => x.host === "integrate.api.nvidia.com");
-  assert.equal(typeof nv.content, "string", "the free model got text only");
+  assert.equal(typeof surely(nv).content, "string", "the free model got text only");
   // the OpenAI-style request with a picture: a text part and an image_url part
   ai.setSettings({ provider: "openai", use: true });
   seen.length = 0;
   await askDefault(ai, { system: "s", user: "u2", schema, maxTokens: 100, images, fresh: true });
   const oa = seen.find((x) => x.host === "api.openai.com");
-  assert.ok(Array.isArray(oa.content));
-  assert.deepEqual(oa.content.map((c) => c.type), ["text", "image_url"]);
-  assert.match(oa.content[1].image_url.url, /^data:image\/png;base64,/);
+  assert.ok(Array.isArray(surely(oa).content));
+  assert.deepEqual(surely(oa).content.map((/** @type {{ type: any; }} */ c) => c.type), ["text", "image_url"]);
+  assert.match(surely(oa).content[1].image_url.url, /^data:image\/png;base64,/);
 });
 
 /* ------------------------------------------------------------------------------------------------ PDF */
 const zlib = require("node:zlib");
 /** A small PDF from objects: { n, dict, stream? (string), deflate? } — no cross-reference table (the reader scans for objects). */
-const makePdf = (objs, tail = "") => {
+const makePdf = (/** @type {any[]} */ objs, tail = "") => {
   let out = "%PDF-1.7\n";
   for (const o of objs) {
     if (o.stream !== undefined) {
@@ -150,7 +160,7 @@ const makePdf = (objs, tail = "") => {
   }
   return Buffer.from(`${out}trailer\n<< /Root 1 0 R ${tail} >>\n%%EOF`, "latin1");
 };
-const base = (content, font, extra = []) => [
+const base = (/** @type {{ n: number; stream: string; deflate?: boolean; }} */ content, /** @type {{ n: number; dict: string; }} */ font, extra = []) => [
   { n: 1, dict: "<< /Type /Catalog /Pages 2 0 R >>" },
   { n: 2, dict: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
   { n: 3, dict: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>" },

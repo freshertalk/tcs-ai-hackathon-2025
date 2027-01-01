@@ -5,8 +5,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const DF = require("../market/dailyfc");
+const { surely } = require("./helpers/surely");
 
 const IST = 5.5 * 3600 * 1000;
+/**
+ * @param {number} seed
+ */
 function rng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -14,12 +18,16 @@ function rng(seed) {
     return s / 4294967296;
   };
 }
-const gauss = (r) => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r());
+const gauss = (/** @type {(...args: any[]) => any} */ r) => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r());
 
-/** Weekday sessions from 2025-01-01, one close each; `drift(i, prevReturns)` adds a push. */
+/**
+ * Weekday sessions from 2025-01-01, one close each; `drift(i, prevReturns)` adds a push.
+ * @param {number} n
+ * @param {number} seed
+ */
 function days(n, seed, drift = () => 0) {
   const r = rng(seed);
-  const out = [];
+  const out = /** @type {any} */ ([]);
   let c = 100;
   const rets = [];
   const d = new Date("2025-01-01T00:00:00Z");
@@ -49,7 +57,7 @@ test("dailyOf: 5-minute bars become one bar per IST session", () => {
 
 test("a forecast made at a session uses nothing after it", () => {
   const all = days(200, 3);
-  const model = DF.fit([{ days: all.slice(0, 120) }], all[120].date);
+  const model = DF.fit(/** @type {any} */ ([{ days: all.slice(0, 120) }]), all[120].date);
   const full = DF.forecastAt(all, DF.states(all), 150, model, 5);
   const cut = all.slice(0, 151);
   const part = DF.forecastAt(cut, DF.states(cut), 150, model, 5);
@@ -62,34 +70,34 @@ test("on a random walk the drift is shrunk towards none, the bands hold, and not
   assert.equal(rep.available, true);
   assert.equal(rep.rows.length, 3);
   for (const row of rep.rows) {
-    assert.ok(row.k <= 0.35, `k ${row.k} for h ${row.h}`);
+    assert.ok(surely(row.k) <= 0.35, `k ${row.k} for h ${row.h}`);
     assert.notEqual(row.verdict, "beats the random walk", `${row.id}: ${row.why}`);
   }
   const day = rep.rows.find((r) => r.h === 1);
-  assert.ok(day.model.band68Pct > 60 && day.model.band68Pct < 76, `68% band held ${day.model.band68Pct}%`);
-  assert.ok(day.model.band90Pct > 84 && day.model.band90Pct < 95, `90% band held ${day.model.band90Pct}%`);
-  assert.ok(day.walk.maePct > 0 && day.model.rmsePct > 0);
+  assert.ok(surely(surely(day).model).band68Pct > 60 && surely(surely(day).model).band68Pct < 76, `68% band held ${surely(surely(day).model).band68Pct}%`);
+  assert.ok(surely(surely(day).model).band90Pct > 84 && surely(surely(day).model).band90Pct < 95, `90% band held ${surely(surely(day).model).band90Pct}%`);
+  assert.ok(surely(surely(day).walk).maePct > 0 && surely(surely(day).model).rmsePct > 0);
   // the record carries a small model for today's forecasts
-  assert.equal(rep.model.z[1].length, 201);
-  const now = DF.forecastNow(stocks[0].days, rep.model);
-  assert.equal(now.length, 3);
-  for (const f of now) assert.ok(f.low90 <= f.low68 && f.low68 <= f.high68 && f.high68 <= f.high90 && f.pUp >= 0 && f.pUp <= 1);
+  assert.equal(surely(rep.model).z[1].length, 201);
+  const now = DF.forecastNow(stocks[0].days, surely(rep.model));
+  assert.equal(surely(now).length, 3);
+  for (const f of surely(now)) assert.ok(f.low90 <= f.low68 && f.low68 <= f.high68 && f.high68 <= f.high90 && f.pUp >= 0 && f.pUp <= 1);
 });
 
 test("where momentum really carries on, the model finds it and beats the random walk", () => {
   // each session's push follows the last 20 sessions' average return (a strong, made-up persistence)
-  const push = (i, rets) => (rets.length >= 20 ? 0.9 * (rets.slice(-20).reduce((a, x) => a + x, 0) / 20) + 0.002 * Math.sin(i / 15) : 0);
-  const stocks = Array.from({ length: 40 }, (_, j) => ({ symbol: `M${j}`, days: days(300, 500 + j, push) }));
+  const push = (/** @type {number} */ i, /** @type {any[]} */ rets) => (rets.length >= 20 ? 0.9 * (rets.slice(-20).reduce((/** @type {any} */ a, /** @type {any} */ x) => a + x, 0) / 20) + 0.002 * Math.sin(i / 15) : 0);
+  const stocks = Array.from({ length: 40 }, (_, j) => ({ symbol: `M${j}`, days: days(300, 500 + j, /** @type {any} */ (push)) }));
   const rep = DF.bench(stocks);
   const month = rep.rows.find((r) => r.h === 21);
-  assert.ok(month.k > 0.2, `k ${month.k}`);
-  assert.ok(month.model.rmseSkill > 0, `skill ${month.model.rmseSkill}`);
+  assert.ok(surely(surely(month).k) > 0.2, `k ${surely(month).k}`);
+  assert.ok(surely(surely(month).model).rmseSkill > 0, `skill ${surely(surely(month).model).rmseSkill}`);
 });
 
 test("too little history says so", () => {
-  const rep = DF.bench([{ symbol: "X", days: days(50, 1) }]);
+  const rep = DF.bench(/** @type {any} */ ([{ symbol: "X", days: days(50, 1) }]));
   assert.equal(rep.available, false);
-  assert.match(rep.reason, /Too little/);
+  assert.match(surely(rep.reason), /Too little/);
 });
 
 test("8 Dec 2026: a fixed cut scores on the same sessions; fitOn fits on more stocks than are scored; the default is unchanged", () => {
@@ -104,7 +112,7 @@ test("8 Dec 2026: a fixed cut scores on the same sessions; fitOn fits on more st
   const wide = DF.bench(stocks, { cut, fitOn: stocks.concat(more) });
   assert.equal(wide.fittedOn, 12);
   assert.equal(wide.stocks, 6);
-  assert.equal(wide.rows[0].model.n, fixed.rows[0].model.n, "scored on the same forecasts");
+  assert.equal(surely(wide.rows[0].model).n, surely(fixed.rows[0].model).n, "scored on the same forecasts");
   const DF2 = require("../market/dailyfc2");
   const w2 = DF2.bench(stocks, { cut, fitOn: stocks.concat(more) });
   assert.equal(w2.trainedTo, cut);
@@ -114,7 +122,7 @@ test("8 Dec 2026: a fixed cut scores on the same sessions; fitOn fits on more st
 
 test("8 Dec 2026: the bench publishes a longer-history daily model only when it is at least as good on every horizon", async () => {
   const { Bench, notAsGood } = require("../bench");
-  const row = (h, skill, verdict = "not proven") => ({ h, name: `${h} d`, model: { rmseSkill: skill }, verdict });
+  const row = (/** @type {number} */ h, /** @type {number} */ skill, verdict = "not proven") => ({ h, name: `${h} d`, model: { rmseSkill: skill }, verdict });
   const year = { available: true, to: "2026-12-04", trainedTo: "2026-08-01", rows: [row(1, 0.01), row(5, 0.02, "beats the random walk")] };
   assert.equal(notAsGood({ available: true, to: "2026-12-04", rows: [row(1, 0.01), row(5, 0.03, "beats the random walk")] }, year), "");
   assert.match(notAsGood({ available: true, to: "2026-12-04", rows: [row(1, 0.0), row(5, 0.05, "beats the random walk")] }, year), /1 d: miss skill/);
@@ -126,17 +134,17 @@ test("8 Dec 2026: the bench publishes a longer-history daily model only when it 
   assert.equal(notAsGood({ available: true, to: "2026-12-04", rows: [] }, { available: false }), "");
 
   // a strong, made-up persistence over 4 years: the long history (and the extra stocks) can only help or tie
-  const push = (i, rets) => (rets.length >= 20 ? 0.9 * (rets.slice(-20).reduce((a, x) => a + x, 0) / 20) : 0);
-  const longs = Array.from({ length: 12 }, (_, j) => ({ symbol: `L${j}`, days: days(1000, 900 + j, push) }));
-  const extra = new Map(Array.from({ length: 8 }, (_, j) => [`E${j}`, days(600, 1900 + j, push)]));
-  const shortOf = (s) => ({ symbol: s.symbol, days: s.days.slice(-250) });
+  const push = (/** @type {any} */ i, /** @type {any[]} */ rets) => (rets.length >= 20 ? 0.9 * (rets.slice(-20).reduce((/** @type {any} */ a, /** @type {any} */ x) => a + x, 0) / 20) : 0);
+  const longs = Array.from({ length: 12 }, (_, j) => ({ symbol: `L${j}`, days: days(1000, 900 + j, /** @type {any} */ (push)) }));
+  const extra = new Map(Array.from({ length: 8 }, (_, j) => [`E${j}`, days(600, 1900 + j, /** @type {any} */ (push))]));
+  const shortOf = (/** @type {{ symbol: any; days: string | any[]; }} */ s) => ({ symbol: s.symbol, days: s.days.slice(-250) });
   const DF2 = require("../market/dailyfc2");
-  const y1 = DF.bench(longs.map(shortOf));
-  const y2 = DF2.bench(longs.map(shortOf));
-  const bench = new Bench({ docs: null, history: () => null, universe: () => [], wide: (s) => extra.get(s) || null, wideSymbols: () => [...extra.keys(), "L0"], log: { log() {}, error() {} } });
+  const y1 = DF.bench(/** @type {any} */ (longs.map(shortOf)));
+  const y2 = DF2.bench(/** @type {any} */ (longs.map(shortOf)));
+  const bench = new Bench(/** @type {any} */ ({ docs: /** @type {any} */ (null), history: () => /** @type {any} */ (null), universe: () => [], wide: (/** @type {string} */ s) => extra.get(s) || null, wideSymbols: () => [...extra.keys(), "L0"], log: { log() {}, error() {} } }));
   const out = await bench._dailyLong(longs, y1, y2);
   // windows shortest first (5 years cannot be filled by this 4-year history), then the NIFTY 500's extra stocks once
-  assert.deepEqual(out.pick.tried.map((x) => x.id.replace(/^long-?\w*\+500$/, "+500")), ["long-2y", "long-3y", "long", "+500"]);
+  assert.deepEqual(out.pick.tried.map((/** @type {{ id: string; }} */ x) => x.id.replace(/^long-?\w*\+500$/, "+500")), ["long-2y", "long-3y", "long", "+500"]);
   assert.match(out.pick.tried[3].label, /8 more NIFTY 500 stocks/);
   assert.ok(out.pick.tried[0].from > out.pick.tried[1].from && out.pick.tried[1].from > out.pick.tried[2].from);
   for (const d of [out.daily, out.daily2].filter(Boolean)) {
@@ -153,9 +161,9 @@ test("8 Dec 2026: the bench publishes a longer-history daily model only when it 
   assert.match(won.daily.source.id, /^long/);
   assert.ok(won.daily.source.window && won.daily.source.from, JSON.stringify(won.daily.source));
   // the shortest window that passes wins unless a longer one is better by more than rounding
-  const passed = won.pick.tried.filter((x) => x.daily === "at least as good");
+  const passed = won.pick.tried.filter((/** @type {{ daily: string; }} */ x) => x.daily === "at least as good");
   const first = passed[0];
-  const chosen = won.pick.tried.find((x) => x.id === won.daily.source.id);
+  const chosen = won.pick.tried.find((/** @type {{ id: any; }} */ x) => x.id === won.daily.source.id);
   assert.ok(chosen === first || chosen.skill > first.skill + 0.005, JSON.stringify(won.pick.tried));
   assert.equal(won.daily.model.trainedTo, "every session");
   assert.match(won.pick.used, /daily-v1: long/);

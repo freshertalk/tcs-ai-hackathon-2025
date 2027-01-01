@@ -5,6 +5,9 @@ const { barTimer } = require("../heal");
 
 test("a clock lined up with the bars: every 30 seconds, and once as soon as the work after a bar is due", (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-12-07T10:29:17+05:30") });
+  /**
+   * @type {string[]}
+   */
   const ran = [];
   const timer = barTimer(() => ran.push(new Date(Date.now() + 19800000).toISOString().slice(11, 19)), 10000);
   for (let i = 0; i < 6 * 60; i += 1) t.mock.timers.tick(1000);
@@ -14,7 +17,7 @@ test("a clock lined up with the bars: every 30 seconds, and once as soon as the 
     const first = ran.find((x) => x >= `${bar}:10`);
     assert.ok(first && first <= `${bar}:12`, `${bar}: ${first}`);
   }
-  const s = ran.map((x) => x.split(":").reduce((a, b) => a * 60 + Number(b), 0));
+  const s = ran.map((x) => x.split(":").reduce((/** @type {number} */ a, /** @type {any} */ b) => a * 60 + Number(b), 0));
   for (let i = 1; i < s.length; i += 1) assert.ok(s[i] - s[i - 1] <= 32, "never quieter than the old clock");
   const n = ran.length;
   for (let i = 0; i < 60; i += 1) t.mock.timers.tick(1000);

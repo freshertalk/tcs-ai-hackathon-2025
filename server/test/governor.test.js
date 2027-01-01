@@ -11,15 +11,21 @@ const { KiteBroker } = require("../trading/broker");
 const { Flags, setCurrent, getCurrent } = require("../flags");
 const { Metrics } = require("../metrics");
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (/** @type {number | undefined} */ ms) => new Promise((r) => setTimeout(r, ms));
 const resp = (status = 200, data = {}) => ({ ok: status < 300, status, json: async () => (status < 300 ? { status: "success", data } : { status: "error", message: `HTTP ${status}`, error_type: status === 429 ? "GeneralException" : "NetworkException" }) });
 const small = { quote: { perSecond: 2, inFlight: 1 }, historical: { perSecond: 3, inFlight: 3 }, other: { perSecond: 4, inFlight: 4 }, order: { perSecond: 4, perMinute: 400, perDay: 3, inFlight: 4 } };
 
 test("lanes: orders and protection first, then pages, then background jobs; the window never passes the limit", async () => {
   const g = new KiteGovernor({ limits: small, metrics: new Metrics() });
+  /**
+   * @type {any[]}
+   */
   const order = [];
+  /**
+   * @type {number[]}
+   */
   const starts = [];
-  const job = (name) => () => {
+  const job = (/** @type {string} */ name) => () => {
     order.push(name);
     starts.push(Date.now());
     return Promise.resolve(resp());
@@ -45,8 +51,11 @@ test("the market client and the broker on one API key share one budget, quotes i
   setCurrent(new Flags({ docs: null, env: {} }));
   try {
     const g = new KiteGovernor({ limits: small, metrics: new Metrics() });
+    /**
+     * @type {{ t: number; path: string; }[]}
+     */
     const seen = [];
-    const fetchImpl = async (url) => {
+    const fetchImpl = async (/** @type {any} */ url) => {
       seen.push({ t: Date.now(), path: new URL(url).pathname });
       if (url.includes("/quote/ltp")) return resp(200, { "NSE:SBIN": { last_price: 800 } });
       if (url.includes("/quote")) return resp(200, { "NSE:SBIN": { last_price: 800, ohlc: {} } });
@@ -89,8 +98,8 @@ test("circuit breaker: after failures in a row, page and background reads fail a
   assert.equal(g.silent(), true, "said as: Zerodha is not answering");
   let sent = 0;
   const ok = () => Promise.resolve((sent += 1, resp(200)));
-  await assert.rejects(g.run("other", ok, { priority: "interactive" }), (e) => e.code === "circuit_open" && e.status === 503);
-  await assert.rejects(g.run("other", ok, { priority: "background" }), (e) => e.code === "circuit_open");
+  await assert.rejects(g.run("other", ok, { priority: "interactive" }), (/** @type {Error & { code?: string, status?: number }} */ e) => e.code === "circuit_open" && e.status === 503);
+  await assert.rejects(g.run("other", ok, { priority: "background" }), (/** @type {Error & { code?: string }} */ e) => e.code === "circuit_open");
   assert.equal(sent, 0, "nothing was sent for those reads");
   assert.equal((await g.run("other", ok, { priority: "trade" })).status, 200, "a protection read still goes");
   // that success closed the breaker again (a working answer is proof enough)
@@ -107,14 +116,14 @@ test("Zerodha's daily order cap; a background job that waited too long is skippe
   const g = new KiteGovernor({ limits: small, metrics: new Metrics(), maxWaitMs: 150 });
   const ok = () => Promise.resolve(resp(200));
   for (let i = 0; i < 3; i += 1) await g.run("order", ok, { write: true });
-  await assert.rejects(g.run("order", ok, { write: true }), (e) => e.code === "daily_cap");
+  await assert.rejects(g.run("order", ok, { write: true }), (/** @type {Error & { code?: string }} */ e) => e.code === "daily_cap");
   assert.equal(g.snapshot().buckets.order.today, 3);
   // fill the quote window, then queue a background read behind it: it waits past maxWaitMs and is refused
   await g.run("quote", ok);
   await g.run("quote", ok);
   const late = g.run("quote", ok, { priority: "background" });
   const guard = g.run("quote", ok, { priority: "trade" });
-  await assert.rejects(late, (e) => e.code === "busy");
+  await assert.rejects(late, (/** @type {Error & { code?: string }} */ e) => e.code === "busy");
   assert.equal((await guard).status, 200);
 });
 
@@ -134,7 +143,7 @@ test("switch off: both clients go back to their own throttles, the governor sees
 
 /* 28 Dec 2026: opening a stock on the Desk asked for its prices one by one, a second apart, and behind background jobs */
 
-const withFlags = async (fn) => {
+const withFlags = async (/** @type {(...args: any[]) => any} */ fn) => {
   const prev = getCurrent();
   setCurrent(new Flags({ docs: null, env: {} }));
   try {
@@ -144,8 +153,8 @@ const withFlags = async (fn) => {
   }
 };
 const slow = { quote: { perSecond: 1, inFlight: 1 }, historical: { perSecond: 1, inFlight: 1 }, other: small.other, order: small.order };
-const keysOf = (url) => new URL(url).searchParams.getAll("i");
-const quoteFetch = (seen, refuse = () => false) => async (url) => {
+const keysOf = (/** @type {any} */ url) => new URL(url).searchParams.getAll("i");
+const quoteFetch = (/** @type {any[]} */ seen, refuse = (/** @type {unknown[]} */ ..._args) => false) => async (/** @type {any} */ url) => {
   const keys = keysOf(url);
   seen.push(keys);
   if (refuse(keys)) return resp(400);
@@ -154,8 +163,11 @@ const quoteFetch = (seen, refuse = () => false) => async (url) => {
 
 test("prices that wait for the same turn go in one request, and each caller gets only its own", () =>
   withFlags(async () => {
+    /**
+     * @type {string | any[]}
+     */
     const seen = [];
-    const client = new KiteClient({ apiKey: "m", accessToken: "t", fetchImpl: quoteFetch(seen), governor: new KiteGovernor({ limits: slow, metrics: new Metrics() }) });
+    const client = new KiteClient(/** @type {any} */ ({ apiKey: "m", accessToken: "t", fetchImpl: quoteFetch(seen), governor: new KiteGovernor({ limits: slow, metrics: new Metrics() }) }));
     const t0 = Date.now();
     const out = await Promise.all(["A", "B", "C", "D", "B"].map((s) => client.quotes([`NSE:${s}`])));
     assert.ok(Date.now() - t0 < 2000, "five callers no longer take five seconds");
@@ -167,9 +179,12 @@ test("prices that wait for the same turn go in one request, and each caller gets
 
 test("a long background list never rides with the protection logic's price, and no request passes 500 instruments", () =>
   withFlags(async () => {
+    /**
+     * @type {any[]}
+     */
     const seen = [];
-    const client = new KiteClient({ apiKey: "m2", accessToken: "t", fetchImpl: quoteFetch(seen), governor: new KiteGovernor({ limits: slow, metrics: new Metrics() }) });
-    const list = (p, n) => Array.from({ length: n }, (_, i) => `NSE:${p}${i}`);
+    const client = new KiteClient(/** @type {any} */ ({ apiKey: "m2", accessToken: "t", fetchImpl: quoteFetch(seen), governor: new KiteGovernor({ limits: slow, metrics: new Metrics() }) }));
+    const list = (/** @type {string} */ p, /** @type {number} */ n) => Array.from({ length: n }, (_, i) => `NSE:${p}${i}`);
     await Promise.all([client.quotes(["NSE:FIRST"]), client.quotes(list("X", 450)), client.quotes(list("Y", 80)), withPriority("trade", () => client.quotes(["NSE:GUARD"]))]);
     assert.equal(seen[1][0], "NSE:GUARD", "protection goes first");
     assert.equal(seen[1].length, 81, "with the short list, not the long one");
@@ -179,9 +194,12 @@ test("a long background list never rides with the protection logic's price, and 
 
 test("a request Zerodha refuses because of one caller's instrument does not fail the others", () =>
   withFlags(async () => {
+    /**
+     * @type {never[]}
+     */
     const seen = [];
     const fast = { ...slow, quote: { perSecond: 4, inFlight: 1 } };
-    const client = new KiteClient({ apiKey: "m3", accessToken: "t", fetchImpl: quoteFetch(seen, (k) => k.includes("NSE:BAD")), governor: new KiteGovernor({ limits: fast, metrics: new Metrics() }) });
+    const client = new KiteClient(/** @type {any} */ ({ apiKey: "m3", accessToken: "t", fetchImpl: quoteFetch(seen, (/** @type {string | string[]} */ k) => k.includes("NSE:BAD")), governor: new KiteGovernor({ limits: fast, metrics: new Metrics() }) }));
     const [first, bad, good] = await Promise.allSettled([client.quotes(["NSE:A"]), client.quotes(["NSE:BAD"]), client.quotes(["NSE:GOOD"])]);
     assert.equal(first.status, "fulfilled");
     assert.equal(bad.status, "rejected");
@@ -191,10 +209,16 @@ test("a request Zerodha refuses because of one caller's instrument does not fail
 
 test("a price already on its way in another request is not reported as skipped when its own place in the queue is given up", () =>
   withFlags(async () => {
+    /**
+     * @type {string | any[]}
+     */
     const seen = [];
-    const jobs = [];
-    const governor = { run: (bucket, send) => new Promise((resolve, reject) => jobs.push({ send, resolve, reject })) };
-    const client = new KiteClient({ apiKey: "m9", accessToken: "t", fetchImpl: quoteFetch(seen), governor });
+    /**
+     * @type {{ resolve: (arg0: any) => void; }[]}
+     */
+    const jobs = /** @type {any} */ ([]);
+    const governor = { run: (/** @type {any} */ bucket, /** @type {any} */ send) => new Promise((resolve, reject) => jobs.push({ send, resolve, reject })) };
+    const client = new KiteClient(/** @type {any} */ ({ apiKey: "m9", accessToken: "t", fetchImpl: quoteFetch(seen), governor }));
     const both = [client.quotes(["NSE:A"]), client.quotes(["NSE:B"])];
     const answer = await jobs[0].send(); // the first request carries both
     jobs[1].reject(new Error("busy"));
@@ -206,15 +230,18 @@ test("a price already on its way in another request is not reported as skipped w
 
 test("the same candles are fetched once, and a page that wants them lifts the request over other background work", () =>
   withFlags(async () => {
-    const seen = [];
-    const fetchImpl = async (url) => {
+    /**
+     * @type {unknown}
+     */
+    /** @type {any[]} */ const seen = [];
+    const fetchImpl = async (/** @type {any} */ url) => {
       seen.push(new URL(url).pathname.split("/")[3]);
       return resp(200, { candles: [["2026-12-07T09:15:00+0530", 1, 2, 1, 2, 5]] });
     };
-    const client = new KiteClient({ apiKey: "h", accessToken: "t", fetchImpl, governor: governorFor("h-test", { limits: { ...slow, historical: { perSecond: 2, inFlight: 1 } }, metrics: new Metrics() }) });
+    const client = new KiteClient({ apiKey: "h", accessToken: "t", fetchImpl, governor: governorFor("h-test", /** @type {any} */ ({ limits: { ...slow, historical: { perSecond: 2, inFlight: 1 } }, metrics: new Metrics() })) });
     const from = new Date(1765000000000);
     const to = new Date(1765080000000);
-    const ask = (token) => client.historical(token, "5minute", from, to);
+    const ask = (/** @type {number} */ token) => client.historical(token, "5minute", from, to);
     const jobs = [ask(1), ask(2), ask(3), ask(4)]; // all in the background lane
     const page = await withPriority("interactive", () => ask(4));
     assert.deepEqual(seen, ["1", "4"], "the page's candles came before the background's second and third");
@@ -225,7 +252,10 @@ test("the same candles are fetched once, and a page that wants them lifts the re
   }));
 
 test("shared work: a caller in a better lane lifts what the work asks from then on; one in a worse lane changes nothing", async () => {
-  const lanes = [];
+  /**
+   * @type {unknown}
+   */
+  /** @type {any[]} */ const lanes = [];
   let go;
   const gate = new Promise((r) => (go = r));
   const work = shared(async () => {

@@ -6,10 +6,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { Captcha, powOk, zeroBits, makeText, drawSvg, BASE_BITS, GATE_USES, FLOOD_MAX, ALPHABET } = require("../captcha");
+const { surely } = require("./helpers/surely");
 
 const KEY = crypto.randomBytes(32);
 const fixed = (show = "ABCDE", answer = show) => () => ({ kind: "text", show, answer });
-/** What a browser does: find the number. */
+/**
+ * What a browser does: find the number.
+ * @param {{ salt: any; bits: any; }} pow
+ */
 function work(pow) {
   for (let n = 0; ; n += 1) if (powOk(pow.salt, String(n), pow.bits)) return String(n);
 }
@@ -77,10 +81,10 @@ test("a right answer and the work earn a pass; a wrong answer, a missing proof, 
   assert.equal(r.ok, true);
   assert.equal(typeof r.gate, "string");
   // the pass is for that visitor only
-  assert.equal(cap.checkGate(r.gate, "9.9.9.9"), false);
+  assert.equal(cap.checkGate(surely(r.gate), "9.9.9.9"), false);
   assert.equal(cap.checkGate("nonsense", "1.1.1.1"), false);
-  for (let i = 0; i < GATE_USES; i += 1) assert.equal(cap.checkGate(r.gate, "1.1.1.1"), true);
-  assert.equal(cap.checkGate(r.gate, "1.1.1.1"), false, "a pass carries a limited number of requests");
+  for (let i = 0; i < GATE_USES; i += 1) assert.equal(cap.checkGate(surely(r.gate), "1.1.1.1"), true);
+  assert.equal(cap.checkGate(surely(r.gate), "1.1.1.1"), false, "a pass carries a limited number of requests");
 });
 
 test("the proof of work gets harder as traffic rises, and for a visitor who has been refused", () => {

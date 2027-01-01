@@ -141,7 +141,13 @@ class SpendGuard {
 
   /* ----------------------------------------------------------------------------------- the context */
   /** Run `fn` as a click (or as not-a-click): everything it starts keeps the answer. */
-  run(/** @type {Ctx} */ ctx, /** @type {() => Promise<unknown>} */ fn) {
+  /**
+   * @template T
+   * @param {Ctx} ctx
+   * @param {() => T} fn
+   * @returns {T}
+   */
+  run(ctx, fn) {
     return this.als.run({ click: false, ...ctx }, fn);
   }
   context() {

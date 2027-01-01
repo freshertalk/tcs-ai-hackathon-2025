@@ -311,7 +311,7 @@ export function DailyGoalCard({ goal: given, onSaved }) {
               </div>
               <div>
                 <dt>Keep at least</dt>
-                <dd>{g.floor ? rs(g.floor) : `from +${rs(g.protectFrom)}`}</dd>
+                <dd>{g.floor ? rs(g.floor) : `from +\u2060${rs(g.protectFrom)}`}</dd>
               </div>
               <div>
                 <dt>Of the target</dt>

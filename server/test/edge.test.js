@@ -7,9 +7,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const E = require("../market/edge");
+const { surely } = require("./helpers/surely");
 
 /* ------------------------------------------------------------ made-up series */
 
+/**
+ * @param {number} seed
+ */
 function rng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -20,16 +24,20 @@ function rng(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const gauss = (r) => {
+const gauss = (/** @type {(...args: any[]) => any} */ r) => {
   let u = 0;
   let v = 0;
   while (u === 0) u = r();
   while (v === 0) v = r();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 };
-const day = (i) => new Date(Date.UTC(2015, 0, 1) + i * 86400000).toISOString().slice(0, 10);
+const day = (/** @type {number} */ i) => new Date(Date.UTC(2015, 0, 1) + i * 86400000).toISOString().slice(0, 10);
 
-/** Bars from each day's open-to-close log return. The gap is part of the move, never a hint about it. */
+/**
+ * Bars from each day's open-to-close log return. The gap is part of the move, never a hint about it.
+ * @param {string | any[]} rets
+ * @param {(...args: any[]) => any} r
+ */
 function barsFrom(rets, r, vol = 0.012) {
   const bars = [];
   let prev = 500;
@@ -44,7 +52,11 @@ function barsFrom(rets, r, vol = 0.012) {
   return bars;
 }
 
-/** Pure noise: tomorrow owes nothing to today. */
+/**
+ * Pure noise: tomorrow owes nothing to today.
+ * @param {number} n
+ * @param {number} seed
+ */
 function noise(n, seed) {
   const r = rng(seed);
   const rets = [];
@@ -52,7 +64,11 @@ function noise(n, seed) {
   return barsFrom(rets, r);
 }
 
-/** A planted pattern: trends that persist for weeks, ending in an uptrend. */
+/**
+ * A planted pattern: trends that persist for weeks, ending in an uptrend.
+ * @param {number} n
+ * @param {number} seed
+ */
 function trends(n, seed, drift = 0.004) {
   const r = rng(seed);
   const rets = [];
@@ -74,16 +90,19 @@ function trends(n, seed, drift = 0.004) {
 
 /* ------------------------------------------------------------ the trade rules */
 
-/** Five quiet bars, then whatever the test appends: arrays for outcome(). */
+/**
+ * Five quiet bars, then whatever the test appends: arrays for outcome().
+ * @param {any} rows
+ */
 function tape(rows) {
   const all = [[100, 100.5, 99.5, 100], ...rows];
   return { o: all.map((x) => x[0]), h: all.map((x) => x[1]), l: all.map((x) => x[2]), c: all.map((x) => x[3]), n: all.length };
 }
-const run = (kind, side, rows, atr = 2) => {
+const run = (/** @type {string} */ kind, /** @type {string} */ side, /** @type {number[][]} */ rows, atr = 2) => {
   const t = tape(rows);
-  return E.outcome(E.KINDS[kind], side, t.o, t.h, t.l, t.c, t.n, 0, atr);
+  return E.outcome(E.KINDS[/** @type {keyof typeof E.KINDS} */ (kind)], side, /** @type {any} */ (t.o), t.h, t.l, t.c, t.n, 0, atr);
 };
-const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg || ""} got ${a}, wanted ${b}`);
+const near = (/** @type {number | null} */ a, /** @type {number} */ b, /** @type {string | undefined} */ msg = undefined) => assert.ok(Math.abs(surely(a) - b) < 1e-9, `${msg || ""} got ${a}, wanted ${b}`);
 
 test("a swing trade: the next open is the entry, 1.5 ATR the stop, 2.25 ATR the target, costs come off", () => {
   // ATR 2 → risk 3, stop 97, target 104.5; cost 0.25% of 100 = 0.25 → 0.0833R
@@ -144,27 +163,27 @@ test("a planted pattern is found, proved forward, and graded A", () => {
   assert.equal(out.available, true);
   const long = out.kinds.swing.long;
   assert.ok(long.oos.trades >= 80, `trades ${long.oos.trades}`);
-  assert.ok(long.oos.t >= 3.5, `t ${long.oos.t}`);
-  assert.ok(long.oos.expR > 0.25, `expectancy ${long.oos.expR}`);
-  assert.ok(long.oos.winPct > 58, `won ${long.oos.winPct}%`);
-  assert.ok(long.oos.winPct > long.oos.base.winPct + 10, "far better than taking every day");
-  assert.ok(long.oos.recent.expR > 0, "and still working in the last two years");
+  assert.ok(surely(long.oos.t) >= 3.5, `t ${long.oos.t}`);
+  assert.ok(surely(long.oos.expR) > 0.25, `expectancy ${long.oos.expR}`);
+  assert.ok(surely(long.oos.winPct) > 58, `won ${long.oos.winPct}%`);
+  assert.ok(surely(long.oos.winPct) > surely(long.oos.base.winPct) + 10, "far better than taking every day");
+  assert.ok(surely(long.oos.recent.expR) > 0, "and still working in the last two years");
   // it ends in an uptrend: today reads favourable for a long, and the record backs it
-  assert.equal(long.live.fires, true, JSON.stringify(long.live));
+  assert.equal(surely(long.live).fires, true, JSON.stringify(long.live));
   assert.equal(long.grade, "A");
   assert.match(long.why, /held up/);
-  assert.equal(out.best.kind, "swing");
-  assert.equal(out.best.side, "long");
-  assert.equal(out.best.grade, "A");
+  assert.equal(surely(out.best).kind, "swing");
+  assert.equal(surely(out.best).side, "long");
+  assert.equal(surely(out.best).grade, "A");
   // the plan is in prices, on the tick, with the stop under and the target over
   const p = long.plan;
-  assert.ok(p.stop < p.entryRef && p.target > p.entryRef);
-  near(p.rr, 1.5);
-  near(Math.round(p.stop * 20), p.stop * 20, "stop on the 5-paise tick");
+  assert.ok(surely(surely(p).stop) < surely(surely(p).entryRef) && surely(surely(p).target) > surely(surely(p).entryRef));
+  near(surely(p).rr, 1.5);
+  near(Math.round(surely(surely(p).stop) * 20), surely(surely(p).stop) * 20, "stop on the 5-paise tick");
   // the days it resembles are listed, with what a long did after each
   assert.equal(out.kinds.swing.analogs.length, 6);
   assert.match(out.kinds.swing.analogs[0].date, /^\d{4}-\d\d-\d\d$/);
-  assert.ok(out.kinds.swing.forward.d5.upPct > 55);
+  assert.ok(surely(surely(out.kinds.swing.forward).d5.upPct) > 55);
   // calibration: the days it called above 60% did win more often than the days it called under 40%
   const cal = long.oos.calibration;
   assert.ok(cal.length >= 2);
@@ -177,7 +196,7 @@ test("on pure noise it proves nothing — whatever today's odds look like", () =
     const out = E.read(E.buildModel(noise(2500, seed), null), {});
     for (const kind of ["swing", "day"]) {
       for (const side of E.SIDES) {
-        const x = out.kinds[kind][side];
+        const x = surely(out.kinds[/** @type {keyof typeof out.kinds} */ (kind)])[side];
         assert.ok(x.oos.t === null || x.oos.t < E.PROOF.B.t, `seed ${seed} ${kind}/${side}: t ${x.oos.t}`);
         assert.ok(x.oos.expR === null || x.oos.expR < 0.1, `seed ${seed} ${kind}/${side}: ${x.oos.expR}R`);
         assert.ok(x.grade === null || x.grade === "C", `seed ${seed} ${kind}/${side} graded ${x.grade}`);
@@ -199,8 +218,8 @@ test("costs are what noise loses", () => {
   // taking every day at random: about minus the cost, in R
   for (const kind of ["swing", "day"]) {
     for (const side of E.SIDES) {
-      const b = out.kinds[kind][side].oos.base;
-      assert.ok(b.expR < 0.03 && b.expR > -0.3, `${kind}/${side} base ${b.expR}R`);
+      const b = surely(out.kinds[/** @type {keyof typeof out.kinds} */ (kind)])[side].oos.base;
+      assert.ok(surely(b.expR) < 0.03 && surely(b.expR) > -0.3, `${kind}/${side} base ${b.expR}R`);
     }
   }
 });
@@ -244,17 +263,17 @@ test("before the open the day reading says so; once the open is known it is used
   const model = E.buildModel(bars, null);
   const last = bars[bars.length - 1];
   const pre = E.read(model, {});
-  assert.equal(pre.kinds.day.preOpen, true);
-  assert.equal(pre.kinds.day.long.plan, null, "no entry price before the open");
+  assert.equal(surely(pre.kinds.day).preOpen, true);
+  assert.equal(surely(pre.kinds.day).long.plan, null, "no entry price before the open");
   assert.equal(pre.open, null);
   const open = last.c * 1.004;
   const post = E.read(model, { open, last: last.c * 1.01 });
-  assert.equal(post.kinds.day.preOpen, false);
-  near(post.kinds.day.long.plan.entryRef, Math.round(open / 0.05) * 0.05, "the day plan starts from the open");
-  assert.equal(post.kinds.day.long.plan.target, null, "a day trade has no target: it is out at the close");
-  assert.ok(post.gapAtr > 0);
+  assert.equal(surely(post.kinds.day).preOpen, false);
+  near(surely(surely(post.kinds.day).long.plan).entryRef, Math.round(open / 0.05) * 0.05, "the day plan starts from the open");
+  assert.equal(surely(surely(post.kinds.day).long.plan).target, null, "a day trade has no target: it is out at the close");
+  assert.ok(surely(post.gapAtr) > 0);
   // the swing plan follows the latest price
-  near(post.kinds.swing.long.plan.entryRef, Math.round((last.c * 1.01) / 0.05) * 0.05, "swing entry reference");
+  near(surely(post.kinds.swing.long.plan).entryRef, Math.round((last.c * 1.01) / 0.05) * 0.05, "swing entry reference");
   assert.equal(post.asOf, last.t);
   assert.equal(post.bars, 1200);
 });
@@ -262,7 +281,7 @@ test("before the open the day reading says so; once the open is known it is used
 test("too little history: it says so instead of guessing", () => {
   const out = E.read(E.buildModel(noise(200, 2), null), {});
   assert.equal(out.available, false);
-  assert.match(out.reason, /not enough history/i);
+  assert.match(surely(out.reason), /not enough history/i);
   // enough bars to describe today but too few to test forward: no grade above C is possible
   const thin = E.read(E.buildModel(noise(600, 2), null), {});
   assert.equal(thin.available, true);
@@ -309,12 +328,15 @@ const { buildProfile } = require("../market/profile");
 
 const IST = 5.5 * 3600 * 1000;
 /** A moment on calendar day i of the made-up series, at hh:mm IST. */
-const at = (i, hh, mm = 0) => Date.parse(`${day(i)}T00:00:00Z`) + (hh * 60 + mm) * 60000 - IST;
+const at = (/** @type {number} */ i, /** @type {number} */ hh, mm = 0) => Date.parse(`${day(i)}T00:00:00Z`) + (hh * 60 + mm) * 60000 - IST;
 
 /** 1503 bars that end thirty days into an uptrend: today reads favourable for a swing long. */
 const uptrendNow = () => trends(1517, 3).slice(0, 1503);
 
-/** A market service with made-up bars: `upTo` says how many bars exist "now". */
+/**
+ * A market service with made-up bars: `upTo` says how many bars exist "now".
+ * @param {string | any[]} full
+ */
 function desk(full, { watch = ["AAA"] } = {}) {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-edge-")));
   const m = Object.create(MarketService.prototype);
@@ -326,7 +348,7 @@ function desk(full, { watch = ["AAA"] } = {}) {
     watchlist: () => watch,
     _liveQuote: () => null,
     index: async () => ((st.indexCalls += 1), null),
-    daily: async (symbol) => {
+    daily: async (/** @type {any} */ symbol) => {
       st.dailyCalls += 1;
       if (st.fail.has(symbol)) throw new Error("Zerodha did not answer.");
       return { candles: full.slice(0, st.upTo), source: "kite", stale: false };
@@ -357,13 +379,13 @@ test("a reading is stored for its part of the day, the open is used once known, 
 
   // the favourable swing reading was written down, once, with its plan
   let log = m.signals();
-  const swing = log.signals.find((s) => s.kind === "swing" && s.side === "long");
+  const swing = log.signals.find((/** @type {{ kind: string; side: string; }} */ s) => s.kind === "swing" && s.side === "long");
   assert.equal(swing.id, `AAA|swing|long|${day(n - 1)}`);
   assert.equal(swing.grade, "A");
   assert.ok(swing.stop < swing.entryRef && swing.target > swing.entryRef);
   assert.equal(swing.r, undefined);
-  assert.ok(!log.signals.some((s) => s.kind === "day"), "no day call before the open is known");
-  assert.equal(log.summary.find((g) => g.key === "grade A").open >= 1, true);
+  assert.ok(!log.signals.some((/** @type {{ kind: string; }} */ s) => s.kind === "day"), "no day call before the open is known");
+  assert.equal(log.summary.find((/** @type {{ key: string; }} */ g) => g.key === "grade A").open >= 1, true);
 
   // 10:00: today's bar is forming — it is left out of the history, and its open is used
   st.now = at(n, 10);
@@ -374,7 +396,7 @@ test("a reading is stored for its part of the day, the open is used once known, 
   assert.equal(open.open, Math.round(full[n].o * 100) / 100);
   assert.equal(open.phase, `${day(n)}|open`);
   assert.equal(st.indexCalls, 1, "the learned model is reused while the history is unchanged");
-  assert.equal(m.signals().signals.filter((s) => s.kind === "swing" && s.side === "long").length, 1, "not written down twice");
+  assert.equal(m.signals().signals.filter((/** @type {{ kind: string; side: string; }} */ s) => s.kind === "swing" && s.side === "long").length, 1, "not written down twice");
 
   // a fortnight on: the swing call's outcome is known and scored by the engine's own rules
   st.now = at(n + 14, 8);
@@ -382,19 +404,19 @@ test("a reading is stored for its part of the day, the open is used once known, 
   const later = await m.edge("AAA");
   assert.equal(later.asOf, day(n + 13));
   log = m.signals();
-  const scored = log.signals.find((s) => s.id === swing.id);
+  const scored = log.signals.find((/** @type {{ id: any; }} */ s) => s.id === swing.id);
   assert.equal(typeof scored.r, "number");
   assert.ok(["target", "stop", "time"].includes(scored.how));
   assert.ok(scored.exitDate > day(n - 1) && scored.exitDate <= day(n + 10));
   const P = E.prepare(full.slice(0, n + 14), null);
   const want = E.outcome(E.KINDS.swing, "long", P.o, P.h, P.l, P.c, P.n, n - 1, P.atr[n - 1]);
   near(scored.r, Math.round(want.r * 100) / 100, "scored by the same rule");
-  const all = log.summary.find((g) => g.key === "all");
+  const all = log.summary.find((/** @type {{ key: string; }} */ g) => g.key === "all");
   assert.ok(all.scored >= 1 && all.calls >= all.scored);
   assert.equal(m.signals({ symbol: "ZZZ" }).signals.length, 0);
   // while that call was open, no second swing long was logged for the stock
-  const longs = log.signals.filter((s) => s.kind === "swing" && s.side === "long");
-  assert.ok(longs.every((s) => s.asOf === day(n - 1) || s.asOf >= scored.exitDate), JSON.stringify(longs.map((s) => s.asOf)));
+  const longs = log.signals.filter((/** @type {{ kind: string; side: string; }} */ s) => s.kind === "swing" && s.side === "long");
+  assert.ok(longs.every((/** @type {{ asOf: string | number; }} */ s) => s.asOf === day(n - 1) || s.asOf >= scored.exitDate), JSON.stringify(longs.map((/** @type {{ asOf: any; }} */ s) => s.asOf)));
 });
 
 test("the board shows the watchlist from the database and builds what is missing behind it", async () => {
@@ -405,18 +427,18 @@ test("the board shows the watchlist from the database and builds what is missing
   st.fail.add("BAD");
   const first = m.edgeBoard();
   assert.equal(first.rows.length, 3);
-  assert.ok(first.rows.every((r) => r.pending), "nothing measured yet");
+  assert.ok(first.rows.every((/** @type {{ pending: any; }} */ r) => r.pending), "nothing measured yet");
   assert.ok(first.building >= 1);
   await m._edgeRunning;
   const second = m.edgeBoard();
   assert.equal(second.building, 0);
-  const a = second.rows.find((r) => r.symbol === "AAA");
+  const a = second.rows.find((/** @type {{ symbol: string; }} */ r) => r.symbol === "AAA");
   assert.equal(a.available, true);
   assert.equal(a.fresh, true);
   // an intraday desk: a graded day trade leads the headline, even when the swing reading grades higher
   assert.equal(a.best.kind, "day");
   assert.ok(["A", "B", "C"].includes(a.best.grade));
-  const bad = second.rows.find((r) => r.symbol === "BAD");
+  const bad = second.rows.find((/** @type {{ symbol: string; }} */ r) => r.symbol === "BAD");
   assert.match(bad.error, /did not answer/);
   assert.equal(m._edgeRunning, null, "a failing stock is not retried at once");
   // the method's record pooled across the stocks that have one
@@ -430,7 +452,7 @@ test("the board shows the watchlist from the database and builds what is missing
   st.now += 6 * 60 * 1000;
   m.edgeBoard();
   await m._edgeRunning;
-  assert.equal(m.edgeBoard().rows.find((r) => r.symbol === "BAD").available, true);
+  assert.equal(m.edgeBoard().rows.find((/** @type {{ symbol: string; }} */ r) => r.symbol === "BAD").available, true);
 });
 
 test("a short history is reported, not guessed at", async () => {
@@ -446,17 +468,20 @@ test("a short history is reported, not guessed at", async () => {
 
 test("the AI decision is given the measured odds as a third input, and works without them", async () => {
   const report = E.read(E.buildModel(uptrendNow(), null), {});
-  const slim = slimEdge(report);
+  const slim = slimEdge(/** @type {any} */ (report));
   assert.equal(slim.available, true);
   assert.equal(slim.swing.long.grade, "A");
   assert.ok(slim.swing.long.forwardTest.trades > 40);
   assert.equal(slim.day.openNotYetKnown, true);
   assert.equal(slimEdge(null).available, false);
-  assert.equal(slimEdge({ available: false, reason: "x" }).reason, "x");
+  assert.equal(slimEdge(/** @type {any} */ ({ available: false, reason: "x" })).reason, "x");
 
   const answer = { decision: "wait", horizon: "swing", heading: "up", confidence: "low", thesis: "t", live_evidence: ["a"], habit_evidence: ["b"], odds_evidence: ["50 similar days, 64% won"], conflicts: [], entry: 0, stop: 0, targets: [], level_notes: "", invalidation: "i", watch: [] };
+  /**
+   * @type {any[]}
+   */
   const asked = [];
-  const ai = (market) => ({
+  const ai = (/** @type {{ behaviour: (() => Promise<import("../market/profile").BuildProfileResult>) | (() => Promise<import("../market/profile").BuildProfileResult>) | (() => Promise<import("../market/profile").BuildProfileResult>); edge?: (() => Promise<E.Rec>) | (() => Promise<never>); }} */ market) => (/** @type {any} */ ({
     docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dec2-"))),
     now: () => Date.parse("2026-11-12T05:00:00Z"),
     log: { log() {}, error() {} },
@@ -464,15 +489,15 @@ test("the AI decision is given the measured odds as a third input, and works wit
     playbook: { forPrompt: () => "(skills)" },
     brief: async () => ({ brief: { symbol: "AAA" }, verdict: { last: 100, quoteLive: true, movement: { atr: 2 }, circuit: { upper: 110, lower: 90 }, day: { available: false }, direction: "bullish" } }),
     market,
-    _client: () => ({ ask: async (q) => (asked.push(q), { data: answer, usage: { inputTokens: 9, outputTokens: 3 }, model: "claude-opus-5-5" }) }),
-  });
+    _client: () => ({ ask: async (/** @type {any} */ q) => (asked.push(q), { data: answer, usage: { inputTokens: 9, outputTokens: 3 }, model: "claude-opus-5-5" }) }),
+  }));
   const profile = buildProfile("AAA", trends(400, 2));
   const withOdds = await new Decision(ai({ behaviour: async () => profile, edge: async () => report }), checkPlan).decide("AAA");
   assert.match(asked[0].user, /MEASURED ODDS/);
   assert.match(asked[0].user, /"forwardTest"/);
   assert.match(asked[0].system, /past frequencies with a sample size, not a probability of profit/);
   assert.deepEqual(withOdds.oddsEvidence, ["50 similar days, 64% won"]);
-  assert.equal(withOdds.odds.best.kind, "day", "the day trade leads: an intraday desk");
+  assert.equal(surely(withOdds.odds).best.kind, "day", "the day trade leads: an intraday desk");
   // the engine failing, or missing altogether, never stops a decision
   const broken = await new Decision(ai({ behaviour: async () => profile, edge: async () => Promise.reject(new Error("down")) }), checkPlan).decide("AAA");
   assert.equal(broken.odds, null);
@@ -502,7 +527,7 @@ test("a price alert is kept, takes its side from the price now, and fires once",
 
   // no live quote: the last saved close decides; with nothing at all, the side must be given
   m.quotes = async () => ({ quotes: {} });
-  m._readCache = (s) => (s === "INFY" ? { candles: [{ c: 1500 }] } : null);
+  m._readCache = (/** @type {string} */ s) => (s === "INFY" ? { candles: [{ c: 1500 }] } : null);
   assert.equal((await m.addAlert({ symbol: "INFY", price: 1450 })).alert.dir, "below");
   await assert.rejects(() => m.addAlert({ symbol: "TCS", price: 4000 }), /above or below/);
   assert.equal((await m.addAlert({ symbol: "TCS", price: 4000, dir: "above" })).alert.dir, "above");
@@ -532,7 +557,7 @@ test("when the edge is only the stock's own drift, the reading says so", () => {
   for (let i = 0; i < 1500; i += 1) rets.push(0.003 + gauss(r) * 0.011);
   const out = E.read(E.buildModel(barsFrom(rets, r), null), {});
   const long = out.kinds.swing.long;
-  assert.ok(long.oos.base.expR > 0.2, `every day: ${long.oos.base.expR}R`);
+  assert.ok(surely(long.oos.base.expR) > 0.2, `every day: ${long.oos.base.expR}R`);
   assert.equal(long.grade, "A", long.why);
   assert.match(long.why, /Choosing the days added little/);
   assert.match(long.why, /lasts only as long as/);

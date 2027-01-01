@@ -11,24 +11,25 @@ const { judge, byDay } = require("../market/promises");
 const { DailyCheck } = require("../dailycheck");
 const { buildHealth } = require("../health");
 const { FileDocs } = require("../docs");
+const { surely } = require("./helpers/surely");
 
 const quiet = { log() {}, error() {}, warn() {} };
-const days = (n, held) => Array.from({ length: n }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, n: 100, held: held(i) }));
+const days = (/** @type {number} */ n, /** @type {(...args: any[]) => any} */ held) => Array.from({ length: n }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, n: 100, held: held(i) }));
 
 test("a promise: broken only when it is under it by more than luck; a storm of one day does not break it", () => {
-  const at = (f, promise = 70, n = 20) => judge({ id: "x", name: "X", promise, days: days(n, f) }).verdict;
-  assert.equal(at((i) => 70 + (i % 5) * 2 - 4), "kept");
-  assert.equal(at((i) => 58 + (i % 5) * 2 - 4), "broken");
-  assert.equal(at((i) => (i === 4 ? 5 : 71 + (i % 3))), "kept", "one day of panic");
-  assert.equal(at((i) => 90 + (i % 3)), "too wide");
+  const at = (/** @type {(...args: any[]) => any} */ f, promise = 70, n = 20) => judge({ id: "x", name: "X", promise, days: days(n, f) }).verdict;
+  assert.equal(at((/** @type {number} */ i) => 70 + (i % 5) * 2 - 4), "kept");
+  assert.equal(at((/** @type {number} */ i) => 58 + (i % 5) * 2 - 4), "broken");
+  assert.equal(at((/** @type {number} */ i) => (i === 4 ? 5 : 71 + (i % 3))), "kept", "one day of panic");
+  assert.equal(at((/** @type {number} */ i) => 90 + (i % 3)), "too wide");
   assert.equal(at(() => 40, 70, 5), "learning");
-  assert.equal(at((i) => 97 + (i % 3) * 0.3, 99), "broken");
-  assert.equal(at((i) => 99.2 + (i % 3) * 0.2, 99), "kept");
+  assert.equal(at((/** @type {number} */ i) => 97 + (i % 3) * 0.3, 99), "broken");
+  assert.equal(at((/** @type {number} */ i) => 99.2 + (i % 3) * 0.2, 99), "kept");
   const r = B.rng(7);
   let wrong = 0;
   for (let k = 0; k < 200; k += 1) if (at(() => 70 + (r() + r() + r() - 1.5) * 25) === "broken") wrong += 1;
   assert.ok(wrong <= 10, `${wrong} of 200 honest ranges called broken`);
-  assert.deepEqual(byDay([{ date: "a", ok: true }, { date: "a", ok: false }, { date: "b", ok: null }]), [{ date: "a", n: 2, held: 50 }]);
+  assert.deepEqual(byDay([{ date: "a", ok: true }, { date: "a", ok: false }, { date: "b", ok: /** @type {any} */ (null) }]), [{ date: "a", n: 2, held: 50 }]);
 });
 
 test("the morning report: at 8:50, once; again from 9:05 only when something was missing; never on a holiday or later in the day", () => {
@@ -36,9 +37,12 @@ test("the morning report: at 8:50, once; again from 9:05 only when something was
   let now = Date.parse("2026-12-29T08:49:00+05:30");
   let login = false;
   let open = true;
-  const told = [];
+  /**
+   * @type {unknown[]}
+   */
+  const told = /** @type {any} */ ([]);
   const c = new DailyCheck({ docs, now: () => now, log: quiet, lastSession: () => "2026-12-28", isTradingDay: () => open, tell: (x) => told.push(x), checks: () => [{ id: "z", name: "Zerodha", read: () => ({ ok: login, text: login ? "logged in" : "not logged in", fix: "Log in" }) }, { id: "b", name: "Data", read: () => ({ ok: true, text: "complete" }) }], notes: () => [() => "Expiry today", () => { throw new Error("x"); }, () => ""] });
-  const go = (hm) => { now = Date.parse(`2026-12-29T${hm}:00+05:30`); return c.morningDue(); };
+  const go = (/** @type {string} */ hm) => { now = Date.parse(`2026-12-29T${hm}:00+05:30`); return c.morningDue(); };
   assert.equal(go("08:49"), "");
   open = false;
   assert.equal(go("08:50"), "");
@@ -66,16 +70,19 @@ test("the evening report: from 7 PM or the next day, names what broke and what c
   let now = Date.parse("2026-12-28T18:00:00+05:30");
   let last = "2026-12-28";
   let level = 55;
+  /**
+   * @type {string[]}
+   */
   const told = [];
-  const c = new DailyCheck({ docs, now: () => now, log: quiet, lastSession: () => last, tell: (x) => { told.push(x); throw new Error("no phone"); }, promises: () => [{ id: "r", name: "15-minute range", promise: 70, days: days(20, (i) => level + (i % 3)) }, { id: "n", name: "New", promise: 70, days: [] }] });
+  const c = new DailyCheck({ docs, now: () => now, log: quiet, lastSession: () => last, tell: (x) => { told.push(x); throw new Error("no phone"); }, promises: () => [{ id: "r", name: "15-minute range", promise: 70, days: days(20, (/** @type {number} */ i) => level + (i % 3)) }, { id: "n", name: "New", promise: 70, days: [] }] });
   assert.equal(c.eveningDue(), "");
   now = Date.parse("2026-12-28T19:00:00+05:30");
   assert.ok(c.eveningDue());
   c.evening();
   assert.match(told[0], /1 of 1 broke its promise\n✕ 15-minute range: held 56% over 20 sessions, promised 70%/);
   assert.equal(c.eveningDue(), "");
-  const h = await buildHealth({ docs, dailyCheck: c, now: () => now }, {}).catch(() => null);
-  if (h) assert.equal(h.checks.find((x) => x.id === "daily-evening").status, "warn");
+  const h = await buildHealth(/** @type {any} */ ({ docs, dailyCheck: c, now: () => now }), {}).catch(() => null);
+  if (h) assert.equal(surely(h.checks.find((x) => x.id === "daily-evening")).status, "warn");
   last = "2026-12-29";
   now = Date.parse("2026-12-30T07:00:00+05:30");
   level = 70;
@@ -96,7 +103,7 @@ test("wired into the app: every check, note and promise can really be read", asy
     assert.equal(typeof r.ok, "boolean", x.id);
     assert.ok(r.text && !/undefined|null|NaN/.test(r.text + (r.fix || "")), `${x.id}: ${r.text} ${r.fix}`);
   }
-  assert.equal(c.checks().find((x) => x.id === "limits").read().text, "1% a trade, 2% a day, 5% a week");
+  assert.equal(surely(c.checks().find((x) => x.id === "limits")).read().text, "1% a trade, 2% a day, 5% a week");
   for (const f of c.notes()) assert.equal(typeof f(), "string");
   assert.deepEqual(c.promises().map((p) => [p.id, p.days.length]), [["f15", 0], ["f30", 0], ["open", 0], ["day", 0], ["wall", 0]]);
   // the record as the learner writes it
@@ -118,6 +125,9 @@ test("with the real supervisor: both looks are made on time, also while a long d
   const { Supervisor } = require("../supervisor");
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dc-")));
   let now = Date.parse("2026-12-29T08:20:00+05:30");
+  /**
+   * @type {string[]}
+   */
   const told = [];
   let release;
   let downloads = 0;
@@ -133,7 +143,7 @@ test("with the real supervisor: both looks are made on time, also while a long d
   assert.equal(told.length, 2, "8:50 and 9:05");
   assert.match(told[1], /Now ready/);
   assert.equal(downloads, 1, "no second heavy duty beside the first");
-  assert.equal(s.running.id, "long", "the light duty leaves the heavy one's mark alone");
+  assert.equal(surely(s.running).id, "long", "the light duty leaves the heavy one's mark alone");
   release();
   await long;
   assert.equal(s.running, null);

@@ -8,11 +8,20 @@ const { encodeTicks } = require("../../market/ticker");
 
 /** A WebSocket class whose instances are collected in `.sockets` and driven by the test. */
 function fakeSocket() {
+  /**
+   * @type {any[]}
+   */
   const sockets = [];
   class FakeWS extends EventEmitter {
+    /**
+     * @param {any} url
+     */
     constructor(url) {
       super();
       this.url = url;
+      /**
+       * @type {any[]}
+       */
       this.sent = [];
       this.closed = false;
       sockets.push(this);
@@ -23,6 +32,9 @@ function fakeSocket() {
       });
     }
 
+    /**
+     * @param {string} text
+     */
     send(text) {
       this.sent.push(JSON.parse(text));
     }
@@ -33,7 +45,10 @@ function fakeSocket() {
       setImmediate(() => this.emit("close"));
     }
 
-    /** Deliver ticks the way Zerodha does: one binary frame. */
+    /**
+     * Deliver ticks the way Zerodha does: one binary frame.
+     * @param {import("../../market/ticker").Tick[]} ticks
+     */
     push(ticks) {
       this.emit("message", encodeTicks(ticks), true);
     }
@@ -44,11 +59,22 @@ function fakeSocket() {
   return FakeWS;
 }
 
-/** Open an SSE response and collect its events; `next(predicate)` waits for one. */
+/**
+ * Open an SSE response and collect its events; `next(predicate)` waits for one.
+ * @param {any} port
+ * @param {any} pathname
+ * @param {any} cookie
+ */
 function openStream(port, pathname, cookie) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: "127.0.0.1", port, path: pathname, headers: { cookie: cookie || "", accept: "text/event-stream" } }, (res) => {
+      /**
+       * @type {{}[]}
+       */
       const events = [];
+      /**
+       * @type {(() => void)[]}
+       */
       const waiting = [];
       let buf = "";
       res.setEncoding("utf8");
@@ -58,7 +84,7 @@ function openStream(port, pathname, cookie) {
         while ((i = buf.indexOf("\n\n")) >= 0) {
           const block = buf.slice(0, i);
           buf = buf.slice(i + 2);
-          const ev = {};
+          const ev = /** @type {any} */ ({});
           for (const line of block.split("\n")) {
             if (line.startsWith("event: ")) ev.event = line.slice(7);
             if (line.startsWith("data: ")) ev.data = JSON.parse(line.slice(6));
@@ -74,7 +100,7 @@ function openStream(port, pathname, cookie) {
         status: res.statusCode,
         headers: res.headers,
         events,
-        next: (pred, ms = 3000) =>
+        next: (/** @type {(value: any, index: number, obj: any[]) => value is any} */ pred, ms = 3000) =>
           new Promise((ok, fail) => {
             const timer = setTimeout(() => fail(new Error(`no matching event within ${ms} ms; got ${JSON.stringify(events).slice(0, 300)}`)), ms);
             const check = () => {
@@ -89,12 +115,15 @@ function openStream(port, pathname, cookie) {
         close: () => req.destroy(),
       });
     });
-    req.on("error", (err) => (err.code === "ECONNRESET" ? null : reject(err)));
+    req.on("error", (err) => (/** @type {import("./surely").With<typeof err, "code">} */ (err).code === "ECONNRESET" ? null : reject(err)));
     req.end();
   });
 }
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = (/** @type {number | undefined} */ ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * @param {() => any} fn
+ */
 async function until(fn, ms = 3000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {

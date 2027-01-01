@@ -8,18 +8,28 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { TradingService } = require("../trading/service");
+const { surely } = require("./helpers/surely");
 
-const at = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
+const at = (/** @type {string} */ date, /** @type {string} */ hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const WED = "2026-12-09";
 const HOL = "2026-12-25"; // Christmas, an NSE holiday (taken so here)
 
 function boot() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-auto-"));
-  const store = { data: {}, update(fn) { fn(this.data); } };
+  const store = { data: {}, /**
+     * @param {(arg0: {}) => void} fn
+     */
+ /**
+     * @param {(arg0: {}) => void} fn
+     */
+ update(fn) { fn(this.data); } };
   const market = { ticker: null, kiteState: () => ({ connected: true, user: null }), kiteAuth: () => null };
   const clock = { ms: at(WED, "08:00") };
-  const t = new TradingService({ dir, store, market, now: () => clock.ms, log: { log() {}, error() {} } });
+  const t = new TradingService(/** @type {any} */ ({ dir, store, market, now: () => clock.ms, log: { log() {}, error() {} } }));
   t.isTradingDay = (d) => d !== HOL && ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+  /**
+   * @type {import("../trading/service").Notice[]}
+   */
   const notes = [];
   t.onNotice = (n) => notes.push(n);
   return { t, clock, notes };
@@ -42,7 +52,7 @@ test("ON at 9:15 AM and OFF at 3:15 PM on a trading day, each once, with a note 
   assert.equal(t.autoSwitchTick(), "off");
   assert.equal(t.status().enabled, false);
   assert.deepEqual(notes.map((n) => n.title), ["Trading is ON", "Trading is OFF"]);
-  assert.match(notes[1].text, /Kite itself still works/);
+  assert.match(surely(notes[1].text), /Kite itself still works/);
   assert.ok(t.audit(10).some((a) => a.action === "switch-on" && a.by === "the automatic schedule"));
 });
 

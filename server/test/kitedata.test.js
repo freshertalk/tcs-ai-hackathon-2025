@@ -9,8 +9,9 @@ const { tickQuote } = require("../market/service");
 const { openingRange, liveCall } = require("../market/intraday");
 const { analyze } = require("../market/analyze");
 const { buildVerdict } = require("../market/verdict");
+const { surely } = require("./helpers/surely");
 
-const bar = (hhmm, o, h, l, c, v = 1000) => ({ t: `2026-11-12T${hhmm}:00+0530`, o, h, l, c, v });
+const bar = (/** @type {string} */ hhmm, /** @type {number} */ o, /** @type {number} */ h, /** @type {number} */ l, /** @type {number} */ c, v = 1000) => ({ t: `2026-11-12T${hhmm}:00+0530`, o, h, l, c, v });
 
 test("the live stream keeps a contract's open interest and its day's high and low; a share carries none", () => {
   const FUT = 0x00d00102; // an NFO token (segment 2)
@@ -49,13 +50,13 @@ const daily = Array.from({ length: 300 }, (_, i) => {
 });
 
 test("a day's usual range (ATR) comes from completed sessions while today's bar is forming", () => {
-  const done = analyze(daily, { chartBars: 1 }).levels.atr.value;
+  const done = surely(surely(analyze(daily, { chartBars: 1 }).levels).atr).value;
   const today = { t: "2025-10-28", o: 106, h: 106.2, l: 105.9, c: 106.1, v: 20000 }; // 9:20 AM: thirty paise of range so far
-  const forming = analyze([...daily, today], { chartBars: 1, inProgress: true }).levels.atr;
-  assert.equal(forming.value, done, "the forming bar's small range does not pull it down");
-  assert.equal(forming.basedOn, daily[daily.length - 1].t);
+  const forming = surely(analyze([...daily, today], { chartBars: 1, inProgress: true }).levels).atr;
+  assert.equal(surely(forming).value, done, "the forming bar's small range does not pull it down");
+  assert.equal(surely(forming).basedOn, daily[daily.length - 1].t);
   const last = daily[daily.length - 1].c;
-  assert.ok(Math.abs(forming.nextDayLow - (last - done)) < 0.02 && Math.abs(forming.nextDayHigh - (last + done)) < 0.02, "the expected range stands around the last full close");
+  assert.ok(Math.abs(surely(forming).nextDayLow - (last - done)) < 0.02 && Math.abs(surely(forming).nextDayHigh - (last + done)) < 0.02, "the expected range stands around the last full close");
 });
 
 test("ONE VWAP: the exchange's own average price on the ladder and in the live call; the range rows wait for 9:30", () => {
@@ -64,19 +65,19 @@ test("ONE VWAP: the exchange's own average price on the ladder and in the live c
   const bars = [bar("09:15", 106, 106.5, 105.5, 106.2, 5000), bar("09:20", 106.2, 106.8, 106, 106.6, 4000), bar("09:25", 106.6, 107, 106.4, 106.9, 3000), bar("09:30", 106.9, 107, 106.5, 106.6, 2000)];
   const quote = { last: 106.6, prevClose: daily[daily.length - 1].c, open: 106, high: 107, low: 105.5, avgPrice: 106.44, volume: 14000, upperCircuit: 117, lowerCircuit: 96 };
   const nowMs = Date.parse("2026-11-12T09:36:00+05:30");
-  const v = buildVerdict({ analysis: a, candles, quote, intradayBars: bars, inProgress: true, nowMs });
+  const v = buildVerdict(/** @type {any} */ ({ analysis: a, candles, quote, intradayBars: bars, inProgress: true, nowMs }));
   assert.equal(v.available, true);
-  const row = (label) => v.ladder.find((r) => r.label === label);
-  assert.equal(row("VWAP").price, 106.44);
-  assert.equal(v.day.movement.vwap, 106.44, "the live call shows the same figure");
-  assert.equal(row("Opening range high").price, 107);
-  assert.equal(row("Opening range low").price, 105.5);
+  const row = (/** @type {string} */ label) => surely(v.ladder).find((r) => r.label === label);
+  assert.equal(surely(row("VWAP")).price, 106.44);
+  assert.equal(surely(surely(v.day).movement).vwap, 106.44, "the live call shows the same figure");
+  assert.equal(surely(row("Opening range high")).price, 107);
+  assert.equal(surely(row("Opening range low")).price, 105.5);
   // 9:27: the quarter-hour is not over — the ladder has no opening-range rows and the live call says the range is forming
-  const early = buildVerdict({ analysis: a, candles, quote, intradayBars: [...bars.slice(0, 3), bar("09:10", 106, 106, 106, 106, 0)].sort((x, y) => (x.t < y.t ? -1 : 1)), inProgress: true, nowMs: Date.parse("2026-11-12T09:27:00+05:30") });
-  assert.equal(early.ladder.some((r) => /Opening range/.test(r.label)), false);
-  assert.equal(early.day.movement.orSet, false);
+  const early = buildVerdict(/** @type {any} */ ({ analysis: a, candles, quote, intradayBars: [...bars.slice(0, 3), bar("09:10", 106, 106, 106, 106, 0)].sort((x, y) => (x.t < y.t ? -1 : 1)), inProgress: true, nowMs: Date.parse("2026-11-12T09:27:00+05:30") }));
+  assert.equal(surely(early.ladder).some((r) => /Opening range/.test(r.label)), false);
+  assert.equal(surely(surely(early.day).movement).orSet, false);
   // without the exchange's figure the 5-minute bars stand in
-  const noAvg = buildVerdict({ analysis: a, candles, quote: { ...quote, avgPrice: undefined }, intradayBars: bars, inProgress: true, nowMs });
-  assert.ok(Math.abs(noAvg.ladder.find((r) => r.label === "VWAP").price - 106.3) < 0.3);
+  const noAvg = buildVerdict(/** @type {any} */ ({ analysis: a, candles, quote: { ...quote, avgPrice: undefined }, intradayBars: bars, inProgress: true, nowMs }));
+  assert.ok(Math.abs(surely(surely(noAvg.ladder).find((r) => r.label === "VWAP")).price - 106.3) < 0.3);
   void liveCall;
 });

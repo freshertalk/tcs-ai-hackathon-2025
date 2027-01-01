@@ -127,7 +127,7 @@ class Decision {
   }
 
   async decide(/** @type {string} */ symbol) {
-    if (this._busy.has(symbol)) return this._busy.get(symbol);
+    if (this._busy.has(symbol)) return /** @type {typeof job} */ (this._busy.get(symbol));
     const client = this.ai._client();
     const job = (async () => {
       // the measured odds are an extra: without them the decision is made as before

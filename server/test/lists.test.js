@@ -7,7 +7,13 @@ const { MarketService } = require("../market/service");
 function svc(watchlist = ["SBIN", "INFY"]) {
   const m = Object.create(MarketService.prototype);
   let t = 1000;
-  m.store = { data: { market: { watchlist } }, update(fn) { fn(this.data); } };
+  m.store = { data: { market: { watchlist } }, /**
+     * @param {(arg0: any) => void} fn
+     */
+ /**
+     * @param {(arg0: any) => void} fn
+     */
+ update(fn) { fn(this.data); } };
   m.mode = () => "kite";
   m.now = () => (t += 1);
   return m;
@@ -16,7 +22,7 @@ function svc(watchlist = ["SBIN", "INFY"]) {
 test("the first look shows one list, Main, holding the watchlist", () => {
   const m = svc();
   const l = m.lists();
-  assert.deepEqual(l.lists.map((x) => [x.id, x.name, x.count]), [["main", "Main", 2]]);
+  assert.deepEqual(l.lists.map((/** @type {{ id: any; name: any; count: any; }} */ x) => [x.id, x.name, x.count]), [["main", "Main", 2]]);
   assert.equal(l.active, "main");
 });
 
@@ -27,7 +33,7 @@ test("a new list opens empty; switching back brings the old symbols back; edits 
   assert.equal(r.active, r.lists[1].id);
   assert.deepEqual(r.watchlist, []);
   m.setWatchlist(["TCS"]);
-  assert.deepEqual(m.lists().lists.find((x) => x.name === "Swing ideas").symbols, ["TCS"]);
+  assert.deepEqual(m.lists().lists.find((/** @type {{ name: string; }} */ x) => x.name === "Swing ideas").symbols, ["TCS"]);
   r = m.listAction({ action: "open", id: "main" });
   assert.deepEqual(r.watchlist, ["SBIN", "INFY"]);
   r = m.listAction({ action: "open", id: r.lists[1].id });

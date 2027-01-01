@@ -9,6 +9,7 @@ const path = require("node:path");
 const { createApp } = require("../app");
 const D = require("../deploy-request");
 const { SUPERADMIN_EMAIL } = require("../config");
+const { surely } = require("./helpers/surely");
 
 test("only a superadmin sees or asks for a deploy; the note holds only a date", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dep-"));
@@ -29,15 +30,15 @@ test("only a superadmin sees or asks for a deploy; the note holds only a date", 
     }),
   });
   const server = await new Promise((res) => { const s = made.app.listen(0, "127.0.0.1", () => res(s)); });
-  t.after(() => { server.closeAllConnections(); server.close(); if (made.stop) made.stop(); if (made.close) made.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const call = async (method, url, cookie, body) => {
+  t.after(() => { server.closeAllConnections(); server.close(); if (/** @type {import("./helpers/surely").With<typeof made, "stop">} */ (made).stop) made.stop(); if (/** @type {import("./helpers/surely").With<typeof made, "close">} */ (made).close) made.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const call = async (/** @type {string} */ method, /** @type {string} */ url, /** @type {string | undefined} */ cookie = undefined, /** @type {{ token?: string; googleClientId?: string; googleClientSecret?: string; email?: string; cmd?: string; } | undefined} */ body = undefined) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, redirect: "manual", headers: { "x-requested-with": "vpt", ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     return { status: r.status, at: r.headers.get("location"), jar: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; "), json: await r.json().catch(() => null) };
   };
   await call("POST", "/api/setup", "", { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const s = await call("GET", "/api/auth/google/start");
-    return (await call("GET", `/api/auth/google/callback?state=${new URL(s.at).searchParams.get("state")}&code=${encodeURIComponent(email)}`, s.jar)).jar;
+    return (await call("GET", `/api/auth/google/callback?state=${new URL(surely(s.at)).searchParams.get("state")}&code=${encodeURIComponent(email)}`, s.jar)).jar;
   };
   const owner = await login(SUPERADMIN_EMAIL);
   await call("POST", "/api/admin/admins", owner, { email: "helper@example.com" });

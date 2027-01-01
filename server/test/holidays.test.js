@@ -10,6 +10,7 @@ const path = require("node:path");
 
 const { parseNasdaqTrader, parseUsDate } = require("../holidays/nasdaq");
 const { HolidayService } = require("../holidays/service");
+const { surely } = require("./helpers/surely");
 
 const PAGE = fs.readFileSync(path.join(__dirname, "fixtures", "nasdaqtrader-2026.html"), "utf8");
 const quiet = { log() {}, warn() {} };
@@ -70,6 +71,9 @@ test("date parsing accepts real dates only", () => {
 
 /* -------------------------------------------------------------- service */
 
+/**
+ * @param {string | any[]} pages
+ */
 function rig(pages) {
   // pages: array of responses, consumed in order; the last one repeats
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hol-"));
@@ -81,13 +85,13 @@ function rig(pages) {
     if (next instanceof Error) throw next;
     return { ok: next.ok !== false, status: next.status || 200, text: async () => next.body };
   };
-  const make = () => new HolidayService({ dir, fetchImpl, now: () => clock, log: quiet });
+  const make = () => new HolidayService(/** @type {any} */ ({ dir, fetchImpl, now: () => clock, log: quiet }));
   return {
     dir,
     make,
     svc: make(),
     calls: () => calls,
-    advance: (ms) => {
+    advance: (/** @type {number} */ ms) => {
       clock += ms;
     },
   };
@@ -187,17 +191,20 @@ test("simultaneous checks share one request", async () => {
 
 test("asks politely: identifies itself and only ever requests the one official URL", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hol-"));
+  /**
+   * @type {{ ua: string; }[] | { url: string | URL | Request; ua: any; }[]}
+   */
   const seen = [];
-  const svc = new HolidayService({
+  const svc = new HolidayService(/** @type {any} */ ({
     dir,
     log: quiet,
-    fetchImpl: async (url, init) => {
-      seen.push({ url, ua: init.headers["User-Agent"] });
+    fetchImpl: async (/** @type {any} */ url, /** @type {any} */ init) => {
+      seen.push({ url, ua: surely(surely(init).headers)["User-Agent"] });
       return { ok: true, status: 200, text: async () => PAGE };
     },
-  });
+  }));
   await svc.refresh({ force: true });
-  assert.deepEqual(seen.map((s) => s.url), ["https://www.nasdaqtrader.com/trader.aspx?id=Calendar"]);
+  assert.deepEqual(seen.map((s) => /** @type {import("./helpers/surely").Having<typeof s, "url">} */ (s).url), ["https://www.nasdaqtrader.com/trader.aspx?id=Calendar"]);
   assert.match(seen[0].ua, /vinaytiwari\.org-holiday-sync/);
 });
 
@@ -207,15 +214,15 @@ test("a list that does not answer is asked for twice a day at most, also over re
   let asked = 0;
   const said = [];
   const make = () =>
-    new HolidayService({
+    new HolidayService(/** @type {any} */ ({
       dir,
-      log: { log() {}, warn: (x) => said.push(x) },
+      log: { log() {}, warn: (/** @type {any} */ x) => said.push(x) },
       now: () => t,
       fetchImpl: async () => {
         asked += 1;
         throw new Error("The operation was aborted due to timeout");
       },
-    });
+    }));
   const boot = async () => {
     const svc = make();
     svc.start();
@@ -238,6 +245,6 @@ test("a list that does not answer is asked for twice a day at most, also over re
 test("a corrupt data file does not stop the service from starting", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hol-"));
   fs.writeFileSync(path.join(dir, "holidays.json"), "{ not json");
-  const svc = new HolidayService({ dir, fetchImpl: async () => ({}), log: quiet });
+  const svc = new HolidayService(/** @type {any} */ ({ dir, fetchImpl: async () => ({}), log: quiet }));
   assert.deepEqual(svc.snapshot().nasdaq.years, {});
 });

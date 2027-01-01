@@ -8,34 +8,40 @@ const { countedCost } = require("../ai/prices");
 const { DECISION_SYSTEM } = require("../ai/decision");
 
 const quiet = { log() {}, error() {}, warn() {} };
-const clone = (x) => JSON.parse(JSON.stringify(x));
+const clone = (/** @type {any} */ x) => JSON.parse(JSON.stringify(x));
 const schema = { type: "object", additionalProperties: false, required: ["a"], properties: { a: { type: "string" } } };
 
 function boot({ stored = null } = {}) {
   const kept = stored ? { "ai/need.json": stored } : {};
-  const docs = { read: (k, d) => (k in kept ? clone(kept[k]) : d), write: (k, v) => (kept[k] = clone(v)), remove: (k) => delete kept[k] };
+  const docs = { read: (/** @type {string} */ k, /** @type {any} */ d) => (k in kept ? clone(kept[/** @type {keyof typeof kept} */ (k)]) : d), write: (/** @type {string | number} */ k, /** @type {any} */ v) => (kept[/** @type {keyof typeof kept} */ (k)] = clone(v)), remove: (/** @type {string | number} */ k) => delete kept[/** @type {keyof typeof kept} */ (k)] };
   const clock = { ms: Date.parse("2026-12-30T11:00:00+05:30") };
   const store = {
     data: { settings: {} },
+    /**
+     * @param {(arg0: { settings: {}; }) => void} fn
+     */
     update(fn) {
       fn(this.data);
     },
   };
+  /**
+   * @type {string[]}
+   */
   const asked = [];
   const usage = { value: { input_tokens: 100000, output_tokens: 80000 } }; // $1.00 on the default model
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {any} */ init) => {
     const host = new URL(String(url)).host;
     asked.push(host);
-    const reply = (o) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+    const reply = (/** @type {{ id?: string; type?: string; role?: string; model?: string; stop_reason?: string; content?: { type: string; text: string; }[]; usage: { input_tokens: number; output_tokens: number; } | { prompt_tokens: number; completion_tokens: number; }; choices?: { message: { content: string; }; finish_reason: string; }[]; }} */ o) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
     if (/anthropic/.test(host)) return reply({ id: "m", type: "message", role: "assistant", model: "claude-sonnet-5-5", stop_reason: "end_turn", content: [{ type: "text", text: '{"a":"paid"}' }], usage: usage.value });
     return reply({ choices: [{ message: { content: '{"a":"free"}' }, finish_reason: "stop" }], usage: { prompt_tokens: 100000, completion_tokens: 80000 } });
   };
-  const ai = new AiService({ dir: "/nonexistent", store, docs, secrets: { encrypt: (x) => `enc:${x}`, decrypt: (x) => x.slice(4) }, market: {}, fetchImpl, now: () => clock.ms, log: quiet });
+  const ai = new AiService(/** @type {any} */ ({ dir: "/nonexistent", store, docs, secrets: { encrypt: (/** @type {any} */ x) => `enc:${x}`, decrypt: (/** @type {string | any[]} */ x) => x.slice(4) }, market: {}, fetchImpl, now: () => clock.ms, log: quiet }));
   const gate = new NeedGate({ docs, spent: () => ai.engine.paidToday(), now: () => clock.ms, log: quiet });
   ai.paidLimit = () => gate.settings().limitUsd;
   ai.setSettings({ provider: "anthropic", apiKey: `sk-ant-${"x".repeat(40)}` });
   asked.length = 0;
-  const ask = (feature, user, system = "s") => ai.engine.client({ providerId: "anthropic", apiKey: "TESTONLY", model: "claude-sonnet-5-5" }, { feature }).ask({ system, user, schema, maxTokens: 100 });
+  const ask = (/** @type {any} */ feature, /** @type {any} */ user, system = "s") => ai.engine.client({ providerId: "anthropic", apiKey: "TESTONLY", model: "claude-sonnet-5-5" }, { feature }).ask({ system, user, schema, maxTokens: 100 });
   return { ai, gate, clock, asked, ask, usage };
 }
 
@@ -47,7 +53,7 @@ test("the default is $3 a day; presses count too; when it is reached the request
   assert.deepEqual(gate.status().limit, { usd: 3, used: 2, assumed: 0, reached: false });
   await ask("decision", "three");
   assert.equal(gate.status().limit.reached, true);
-  await assert.rejects(ask("decision", "four"), (e) => e.code === "daily_limit" && e.status === 429 && /about \$3\.00 of \$3 used\. The desk's own reading needs no AI and still stands/.test(e.message));
+  await assert.rejects(ask("decision", "four"), (/** @type {Error & { code?: string, status?: number }} */ e) => e.code === "daily_limit" && e.status === 429 && /about \$3\.00 of \$3 used\. The desk's own reading needs no AI and still stands/.test(e.message));
   assert.equal(asked.length, 3, "nothing was sent for the fourth");
   assert.equal((await ask("decision", "one")).cached, true, "an answer already paid for is still served");
   assert.match(gate.may("decision", "SBIN").why, /Today's limit of \$3 for paid AI is reached/);
@@ -80,7 +86,7 @@ test("a free model still answers when the limit is reached, and the answer says 
 });
 
 test("a limit nobody chose becomes the new default; a model without a price is counted at the dearest price on file", () => {
-  assert.equal(boot({ stored: { settings: { on: true, gapMin: 15, limitUsd: null, limitCalls: null } } }).gate.settings().limitUsd, 3);
+  assert.equal(boot(/** @type {any} */ ({ stored: { settings: { on: true, gapMin: 15, limitUsd: null, limitCalls: null } } })).gate.settings().limitUsd, 3);
   assert.deepEqual(countedCost({ provider: "openai", model: "unknown", usage: { input: 100000, output: 10000 } }), { usd: 1.2, assumed: true });
   assert.deepEqual(countedCost({ provider: "nvidia", model: "x", usage: { input: 1e6 } }), { usd: 0, assumed: false });
 });
@@ -93,7 +99,7 @@ test("31 Dec 2026: an answer that was paid for and could not be used counts agai
     asked.push(new URL(String(url)).host);
     return new Response(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "claude-sonnet-5-5", stop_reason: said.stop_reason, content: [{ type: "text", text: said.text }], usage: usage.value }), { status: 200, headers: { "content-type": "application/json" } });
   };
-  const ask = (user) => ai.engine.client({ providerId: "anthropic", apiKey: "TESTONLY", model: "claude-sonnet-5-5" }, { feature: "decision" }).ask({ system: "s", user, schema, maxTokens: 100 }).then(() => "ok", (e) => e.code);
+  const ask = (/** @type {string} */ user) => ai.engine.client({ providerId: "anthropic", apiKey: "TESTONLY", model: "claude-sonnet-5-5" }, { feature: "decision" }).ask({ system: "s", user, schema, maxTokens: 100 }).then(() => "ok", (e) => e.code);
   assert.equal(await ask("one"), "truncated");
   assert.equal(ai.engine.paidToday().usd, 1);
   Object.assign(said, { stop_reason: "end_turn", text: "no json here" });
@@ -111,8 +117,8 @@ test("31 Dec 2026: an answer asked for twice and wrong twice carries what both c
   const { AiError } = require("../ai/client");
   const u = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 1 };
   const c = enforce({ ask: async () => ({ data: { b: 1 }, usage: u }) }, { AiError });
-  await assert.rejects(c.ask({ system: "s", user: "u", schema }), (e) => e.code === "bad_output" && e.usage.inputTokens === 20 && e.usage.outputTokens === 10);
+  await assert.rejects(c.ask({ system: "s", user: "u", schema }), (/** @type {Error & { code?: string, usage?: unknown }} */ e) => e.code === "bad_output" && e.usage.inputTokens === 20 && e.usage.outputTokens === 10);
   let n = 0;
   const d = enforce({ ask: async () => { if (n++) throw Object.assign(new AiError("cut", "truncated"), { usage: u }); return { data: { b: 1 }, usage: u }; } }, { AiError });
-  await assert.rejects(d.ask({ system: "s", user: "u", schema }), (e) => e.code === "truncated" && e.usage.inputTokens === 20);
+  await assert.rejects(d.ask({ system: "s", user: "u", schema }), (/** @type {Error & { code?: string, usage?: unknown }} */ e) => e.code === "truncated" && e.usage.inputTokens === 20);
 });

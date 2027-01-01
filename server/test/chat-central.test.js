@@ -17,8 +17,9 @@ const L = require("../ai/lingo");
 const T = require("../chattrade/tools");
 const C = require("../chattrade/controls");
 const { boot, placeCall } = require("./chattrade-helpers");
+const { surely } = require("./helpers/surely");
 
-const to = (text, pending) => L.desk(text, { pending }).to;
+const to = (/** @type {string} */ text, /** @type {{ question?: boolean; card?: boolean; } | undefined} */ pending = undefined) => L.desk(text, { pending }).to;
 
 /* ───────────────────────────────────────────────────────────────── the signpost ─────────────────────────────────────── */
 test("a command goes to the order desk and a question to the analyst, in English, Hinglish and Hindi", () => {
@@ -87,7 +88,7 @@ test("the order desk asked something: the next message is its answer; a short fo
 
 test("Hindi and Hinglish are read as the router's English; English is left exactly as typed", () => {
   for (const t of ["What is SBIN doing?", "Compare SBIN and INFY", "buy 10 sbin", "Brief me"]) assert.equal(L.gloss(t), t);
-  const g = (t) => L.gloss(t).toLowerCase();
+  const g = (/** @type {string} */ t) => L.gloss(t).toLowerCase();
   assert.match(g("sbin ka bhav kya hai"), /sbin.*price/);
   assert.match(g("रिलायंस का भाव क्या है"), /reliance.*price/);
   assert.match(g("aaj kitna kamaya"), /p&l/);
@@ -111,7 +112,7 @@ test("Hindi and Hinglish are read as the router's English; English is left exact
 
 test("a company named in words is its symbol, only when today's list has it", () => {
   const list = new Set(["SBIN", "HDFCBANK", "TATASTEEL", "RELIANCE", "INFY", "TCS"]);
-  const has = (s) => list.has(s);
+  const has = (/** @type {string} */ s) => list.has(s);
   assert.deepEqual(L.namedSymbols("sbi kaisa hai", has), ["SBIN"]);
   assert.deepEqual(L.namedSymbols("hdfc bank ke baare me batao", has), ["HDFCBANK"]);
   assert.deepEqual(L.namedSymbols("tata steel aur reliance", has).sort(), ["RELIANCE", "TATASTEEL"]);
@@ -146,13 +147,13 @@ test("the new tools: strict shapes; the four order tools are still the only ones
   assert.equal(T.checkCall("open_screen", { screen: "admin", symbol: null }).ok, false);
   assert.equal(T.checkCall("ask_analyst", { question: "should I buy SBIN?" }).ok, true);
   // no control tool can carry an order's fields
-  for (const n of T.CONTROL_TOOLS) for (const k of ["quantity", "side", "order_type", "exchange", "product"]) assert.ok(!(k in T.BY_NAME.get(n).schema.properties), `${n}.${k}`);
+  for (const n of T.CONTROL_TOOLS) for (const k of ["quantity", "side", "order_type", "exchange", "product"]) assert.ok(!(k in surely(T.BY_NAME.get(n)).schema.properties), `${n}.${k}`);
 });
 
 /* ───────────────────────────────────────────────────────────────── the checks, as arithmetic ────────────────────────── */
 const NOW = Date.parse("2026-12-07T05:00:00Z");
-const F = (o = {}) => ({ now: NOW, settings: { cardSeconds: 60 }, clock: { tradingDay: true, exitsOpen: true }, trading: { enabled: false, connected: true }, guardian: { mode: "paper", positions: [] }, ...o });
-const entry = (s, n) => ({ entry: { s, n: n || `${s} LIMITED` } });
+const F = (o = {}) => (/** @type {any} */ ({ now: NOW, settings: { cardSeconds: 60 }, clock: { tradingDay: true, exitsOpen: true }, trading: { enabled: false, connected: true }, guardian: { mode: "paper", positions: [] }, ...o }));
+const entry = (/** @type {string} */ s, /** @type {undefined} */ n = undefined) => ({ entry: { s, n: n || `${s} LIMITED` } });
 
 test("the Trading switch: ON is always the full confirmation; OFF names what it would leave open; no change is refused", () => {
   const on = C.prepareControl("set_trading_switch", { on: true }, F());
@@ -165,13 +166,13 @@ test("the Trading switch: ON is always the full confirmation; OFF names what it 
   assert.match(on.card.confirmText, /real money/);
   assert.equal(C.prepareControl("set_trading_switch", { on: true }, F({ trading: { enabled: true, connected: true } })).type, "refusal");
   const notConnected = C.prepareControl("set_trading_switch", { on: true }, F({ trading: { enabled: false, connected: false } }));
-  assert.ok(notConnected.card.flags.some((x) => /not connected/.test(x.text)));
+  assert.ok(surely(notConnected.card).flags.some((x) => /not connected/.test(x.text)));
   const off = C.prepareControl("set_trading_switch", { on: false }, F({ trading: { enabled: true, connected: true }, positions: [{ symbol: "SBIN", quantity: 10 }], pending: [{ symbol: "INFY" }] }));
-  assert.equal(off.card.confirm, "full", "open positions: the warning must be ticked");
-  assert.ok(off.card.flags.some((x) => x.level === "danger" && /SBIN/.test(x.text) && /exits/.test(x.text)));
-  assert.ok(off.card.flags.some((x) => /INFY/.test(x.text)));
+  assert.equal(surely(off.card).confirm, "full", "open positions: the warning must be ticked");
+  assert.ok(surely(off.card).flags.some((x) => x.level === "danger" && /SBIN/.test(x.text) && /exits/.test(x.text)));
+  assert.ok(surely(off.card).flags.some((x) => /INFY/.test(x.text)));
   const quiet = C.prepareControl("set_trading_switch", { on: false }, F({ trading: { enabled: true, connected: true }, positions: [], pending: [] }));
-  assert.equal(quiet.card.confirm, "fast");
+  assert.equal(surely(quiet.card).confirm, "fast");
   assert.equal(C.prepareControl("set_trading_switch", { on: false }, F()).type, "refusal");
 });
 
@@ -187,54 +188,54 @@ test("the trailing stop: only tighter, standard or looser; refused with its reas
   assert.deepEqual(one.card.control, { type: "trailing", tightness: "tighter", set: { SBIN: 1.4 } });
   assert.ok(one.card.flags.some((x) => /PAPER/.test(x.text)));
   const floor = C.prepareControl("set_trailing_stop", { symbol: "SBIN", tightness: "tighter" }, F({ resolved: entry("SBIN"), baseMult: { SBIN: 0.6 }, ownMult: { SBIN: null } }));
-  assert.equal(floor.card.control.set.SBIN, 0.5, "never under the Guardian's own floor");
+  assert.equal(surely(surely(surely(floor.card).control).set).SBIN, 0.5, "never under the Guardian's own floor");
   const same = C.prepareControl("set_trailing_stop", { symbol: "SBIN", tightness: "standard" }, F({ resolved: entry("SBIN"), baseMult: { SBIN: 2 }, ownMult: { SBIN: null } }));
   assert.equal(same.type, "refusal");
   const all = C.prepareControl("set_trailing_stop", { symbol: null, tightness: "looser" }, F({ guardian: { mode: "live", tradingOn: true, positions: [{ symbol: "SBIN", exchange: "NSE", stop: 790, last: 800, distance: { rs: 10 } }, { symbol: "INFY", exchange: "NSE", stop: 1480, last: 1500, distance: { rs: 20 } }] }, baseMult: { SBIN: 1, INFY: 1 }, ownMult: {} }));
-  assert.deepEqual(Object.keys(all.card.control.set).sort(), ["INFY", "SBIN"]);
-  assert.equal(all.card.confirm, "full", "more room for live stops is ticked");
+  assert.deepEqual(Object.keys(surely(surely(all.card).control).set).sort(), ["INFY", "SBIN"]);
+  assert.equal(surely(all.card).confirm, "full", "more room for live stops is ticked");
   assert.equal(C.prepareControl("set_trailing_stop", { symbol: "SBIN", tightness: "10 rupees" }, F({ resolved: entry("SBIN") })).type, "refusal");
 });
 
 test("an alert, the watchlist and the day's goal: each a card, each refused when it would change nothing or is out of range", () => {
   const up = C.prepareControl("set_price_alert", { symbol: "SBIN", price: 810, direction: null }, F({ resolved: entry("SBIN"), quote: { last: 800 }, alerts: [] }));
-  assert.deepEqual(up.card.control, { type: "alert", symbol: "SBIN", price: 810, dir: "above" });
-  assert.equal(up.card.confirm, "fast");
+  assert.deepEqual(surely(up.card).control, { type: "alert", symbol: "SBIN", price: 810, dir: "above" });
+  assert.equal(surely(up.card).confirm, "fast");
   const down = C.prepareControl("set_price_alert", { symbol: "SBIN", price: 790, direction: null }, F({ resolved: entry("SBIN"), quote: { last: 800 }, alerts: [] }));
-  assert.equal(down.card.control.dir, "below");
+  assert.equal(surely(surely(down.card).control).dir, "below");
   assert.equal(C.prepareControl("set_price_alert", { symbol: "SBIN", price: 810, direction: null }, F({ resolved: entry("SBIN"), quote: null, alerts: [] })).type, "question", "no price: the side is asked, never guessed");
   assert.equal(C.prepareControl("set_price_alert", { symbol: "SBIN", price: 810, direction: "above" }, F({ resolved: entry("SBIN"), quote: { last: 800 }, alerts: [{ symbol: "SBIN", price: 810, dir: "above" }] })).type, "refusal");
   assert.equal(C.prepareControl("set_price_alert", { symbol: "SBI", price: 810, direction: null }, F({ resolved: { entry: null, message: "\"SBI\" is not an NSE symbol." } })).type, "refusal");
   assert.equal(C.prepareControl("set_price_alert", { symbol: "SBIN", price: -5, direction: null }, F({ resolved: entry("SBIN") })).type, "refusal");
 
   const add = C.prepareControl("change_watchlist", { action: "add", symbol: "TCS" }, F({ resolved: entry("TCS"), watchlist: ["SBIN"], watchlistMax: 40 }));
-  assert.deepEqual(add.card.control, { type: "watchlist", action: "add", symbol: "TCS" });
+  assert.deepEqual(surely(add.card).control, { type: "watchlist", action: "add", symbol: "TCS" });
   assert.equal(C.prepareControl("change_watchlist", { action: "add", symbol: "SBIN" }, F({ resolved: entry("SBIN"), watchlist: ["SBIN"] })).type, "refusal");
   assert.equal(C.prepareControl("change_watchlist", { action: "remove", symbol: "TCS" }, F({ resolved: entry("TCS"), watchlist: ["SBIN"] })).type, "refusal");
   assert.equal(C.prepareControl("change_watchlist", { action: "add", symbol: "TCS" }, F({ resolved: entry("TCS"), watchlist: ["A", "B"], watchlistMax: 2 })).type, "refusal");
 
   const goal = { targetPct: 3, stopPct: 1.5, enabled: true };
   const g = C.prepareControl("set_daily_goal", { target_percent: 4, stop_percent: null }, F({ goal, capital: 200000, marketOpen: true }));
-  assert.deepEqual(g.card.control, { type: "goal", targetPct: 4, stopPct: 1.5 });
-  assert.ok(g.card.lines.some((l) => /8,000/.test(l)));
-  assert.equal(g.card.confirm, "fast");
+  assert.deepEqual(surely(g.card).control, { type: "goal", targetPct: 4, stopPct: 1.5 });
+  assert.ok(surely(surely(g.card).lines).some((l) => /8,000/.test(l)));
+  assert.equal(surely(g.card).confirm, "fast");
   const loose = C.prepareControl("set_daily_goal", { target_percent: null, stop_percent: 3 }, F({ goal, marketOpen: true }));
-  assert.equal(loose.card.confirm, "full", "a looser loss stop in the middle of the session is ticked");
+  assert.equal(surely(loose.card).confirm, "full", "a looser loss stop in the middle of the session is ticked");
   assert.equal(C.prepareControl("set_daily_goal", { target_percent: 5000, stop_percent: null }, F({ goal })).type, "refusal", "rupees are not a percent");
   assert.equal(C.prepareControl("set_daily_goal", { target_percent: null, stop_percent: null }, F({ goal })).type, "refusal");
   assert.equal(C.prepareControl("set_daily_goal", { target_percent: 3, stop_percent: 1.5 }, F({ goal })).type, "refusal");
 });
 
 test("a button to a screen: only the desk's own pages, the symbol only when it is a symbol", () => {
-  assert.equal(C.screenLink({ screen: "positions", symbol: null }).href, "/vdesk/stock-report?view=account");
-  assert.equal(C.screenLink({ screen: "desk", symbol: "SBIN" }).href, "/vdesk/stock-report?s=SBIN");
-  assert.equal(C.screenLink({ screen: "desk", symbol: "x\" onload=" }).href, "/vdesk/stock-report");
+  assert.equal(surely(C.screenLink({ screen: "positions", symbol: null })).href, "/vdesk/stock-report?view=account");
+  assert.equal(surely(C.screenLink({ screen: "desk", symbol: "SBIN" })).href, "/vdesk/stock-report?s=SBIN");
+  assert.equal(surely(C.screenLink({ screen: "desk", symbol: "x\" onload=" })).href, "/vdesk/stock-report");
   assert.equal(C.screenLink({ screen: "https://example.com", symbol: null }), null);
-  for (const s of T.SCREENS) assert.match(C.screenLink({ screen: s, symbol: null }).href, /^\/vdesk/, s);
+  for (const s of T.SCREENS) assert.match(surely(C.screenLink({ screen: s, symbol: null })).href, /^\/vdesk/, s);
 });
 
 /* ───────────────────────────────────────────────────────────────── through the whole app ────────────────────────────── */
-const call = (name, input) => ({ calls: [{ name, input }] });
+const call = (/** @type {string} */ name, /** @type {{ on?: boolean; symbol?: string; price?: number; direction?: null; action?: string; target_percent?: number; stop_percent?: null; tightness?: string; screen?: string; question?: string; }} */ input) => ({ calls: [{ name, input }] });
 
 test("Trading OFF from chat: a card, nothing changes before the press, the press turns it off through the trading service", async () => {
   const s = await boot();
@@ -253,7 +254,7 @@ test("Trading OFF from chat: a card, nothing changes before the press, the press
     assert.equal(done.json.card.status, "done");
     assert.equal(s.made.trading.status().enabled, false);
     assert.equal(s.placed().length, 0, "a control sends no order");
-    const kinds = s.audit().map((a) => a.kind);
+    const kinds = s.audit().map((/** @type {{ kind: any; }} */ a) => a.kind);
     assert.ok(kinds.includes("confirm") && kinds.includes("control_done"));
     // a second press finds it done, and does nothing again
     const again = await s.confirm(card.id, true);
@@ -283,7 +284,7 @@ test("Trading ON from chat: the tick box is required; with open positions OFF wa
     const off = await s.say("trading off", call("set_trading_switch", { on: false }));
     const k = off.json.reply.cards[0];
     assert.equal(k.confirm, "full");
-    assert.ok(k.flags.some((x) => x.level === "danger" && /SBIN/.test(x.text)));
+    assert.ok(k.flags.some((/** @type {{ level: string; text: string; }} */ x) => x.level === "danger" && /SBIN/.test(x.text)));
   } finally {
     await s.close();
   }
@@ -399,7 +400,7 @@ test("how the positions are protected, a screen's button, and a question handed 
 test("one chat: TradeAI's ask route hands a command to the order desk's door, which links the two chats; a question stays", async () => {
   const s = await boot();
   try {
-    const ask = (body, cookie = s.admin) => s.request("POST", "/api/admin/tradeai/ask", { cookie, body });
+    const ask = (/** @type {{ text: string; conv?: any; as?: string; }} */ body, cookie = s.admin) => s.request("POST", "/api/admin/tradeai/ask", { cookie, body });
     const h = await ask({ text: "100 sbin kharid lo" });
     assert.equal(h.status, 200);
     assert.equal(h.json.handoff, "trade");
@@ -421,7 +422,7 @@ test("one chat: TradeAI's ask route hands a command to the order desk's door, wh
     const conv = await s.request("GET", `/api/admin/tradeai/convs/${m.json.conv}`, { cookie: s.admin });
     assert.equal(conv.json.trade.chat, m.json.chat.id);
     const listed = await s.request("GET", "/api/admin/tradeai/convs", { cookie: s.admin });
-    assert.ok(listed.json.convs.some((c) => c.id === m.json.conv), "it is in the chat list");
+    assert.ok(listed.json.convs.some((/** @type {{ id: any; }} */ c) => c.id === m.json.conv), "it is in the chat list");
 
     // the next command in the same conversation runs in the same order-desk chat
     s.script.say({ calls: [{ name: "ask_user", input: { about: "quantity", question: "How many shares?", options: ["10", "50"] } }] });
@@ -509,7 +510,7 @@ test("1 Jan 2027: a plain question with a trading verb goes straight to the anal
 test("1 Jan 2027: an order typed in the chat is never refused for the number of questions asked before it", async () => {
   const s = await boot();
   try {
-    const ask = (text) => s.request("POST", "/api/admin/tradeai/ask", { cookie: s.admin, body: { text, temp: true } });
+    const ask = (/** @type {string} */ text) => s.request("POST", "/api/admin/tradeai/ask", { cookie: s.admin, body: { text, temp: true } });
     let refused = 0;
     for (let i = 0; i < 75; i += 1) if ((await ask("what is VWAP")).json.error === "rate_limited") refused += 1;
     assert.ok(refused > 0, "questions are still counted");
@@ -526,7 +527,7 @@ test("1 Jan 2027: an exit does not wait for the conversation's record: deleted, 
   try {
     await s.switchOn();
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
-    const press = (conv) => s.request("POST", `${s.CT}/message`, { cookie: s.admin, body: { conv, action: "exit_all" } });
+    const press = (/** @type {string} */ conv) => s.request("POST", `${s.CT}/message`, { cookie: s.admin, body: { conv, action: "exit_all" } });
     const ai = s.made.ai.tradeai;
     // deleted in another window: a new conversation takes the card
     let r = await press("abcdef123456");

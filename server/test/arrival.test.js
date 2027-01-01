@@ -4,21 +4,22 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { onArrival, gone } = require("../ai/arrival");
 const { combine } = require("../ai/ensemble");
+const { surely } = require("./helpers/surely");
 
-const ai = (ms, last) => ({ now: () => ms, market: { quotes: async ([s]) => ({ quotes: { [s]: { last } } }) } });
+const ai = (/** @type {number} */ ms, /** @type {number} */ last) => (/** @type {any} */ ({ now: () => ms, market: { quotes: async (/** @type {string[]} */ [s]) => ({ quotes: { [s]: { last } } }) } }));
 
 test("an answer within twenty seconds is shown as it is; a slower one says how far the price moved", async () => {
   assert.equal(await onArrival(ai(20000, 1010), { symbol: "SBIN", askedAt: 0, last: 1000 }), null);
   assert.deepEqual(await onArrival(ai(35000, 1006), { symbol: "SBIN", askedAt: 0, last: 1000 }), { last: 1006, movedPct: 0.6, note: "The price has moved +0.60% since it was asked (₹1000 then, ₹1006 now)." });
-  assert.match((await onArrival(ai(35000, 1000), { symbol: "SBIN", askedAt: 0, last: 1000 })).note, /has not moved/);
-  const down = {
+  assert.match(surely((await onArrival(ai(35000, 1000), { symbol: "SBIN", askedAt: 0, last: 1000 }))).note, /has not moved/);
+  const down = /** @type {any} */ ({
     now: () => 35000,
     market: {
       quotes: async () => {
         throw new Error("not connected");
       },
     },
-  };
+  });
   assert.equal(await onArrival(down, { symbol: "SBIN", askedAt: 0, last: 1000 }), null);
 });
 
@@ -31,16 +32,16 @@ test("a plan is gone when the price has run past its entry or reached its stop, 
   assert.match(gone(short, 1000, 995), /already passed its entry of 998/);
   assert.match(gone(short, 1000, 1007), /beyond its stop/);
   assert.equal(gone({ side: "long", entry: 990, stop: 982 }, 1000, 1001), "", "a pullback still waits");
-  assert.equal(gone(null, 1000, 1010), "");
+  assert.equal(gone(/** @type {any} */ (null), 1000, 1010), "");
 });
 
 test("AI Live does not call a side whose entry went by while the model was thinking", () => {
   const plan = { side: "long", entry: 1000, stop: 996, targets: [1006, 1010] };
   const det = { lean: "up", confidence: 90, gates: [], last: 1000, window: { low: 990, high: 1010 }, plans: { long: plan } };
   const checkPlan = () => ({ status: "passed", checks: [] });
-  const run = (now) => combine({ kind: "live", det, votes: [], ctx: { last: 1000, atr: 20, checkPlan, now } });
+  const run = (/** @type {number | null} */ now) => combine({ kind: "live", det, votes: [], ctx: { last: 1000, atr: 20, checkPlan, now } });
   assert.equal(run(null).call, "long");
   const late = run(1003);
   assert.equal(late.call, "wait");
-  assert.match(late.plans.long.checks[0].detail, /already passed its entry/);
+  assert.match(surely(late.plans.long.checks)[0].detail, /already passed its entry/);
 });

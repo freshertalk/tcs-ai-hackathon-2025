@@ -8,8 +8,8 @@ const assert = require("node:assert/strict");
 const { coach } = require("../trading/exitcoach");
 
 const D = "2026-11-13"; // a Friday
-const at = (hhmm, sec = 0) => Date.parse(`${D}T${hhmm}:00+05:30`) + sec * 1000;
-const flat = (until) => {
+const at = (/** @type {string} */ hhmm, sec = 0) => Date.parse(`${D}T${hhmm}:00+05:30`) + sec * 1000;
+const flat = (/** @type {string} */ until) => {
   const out = [];
   for (let t = at("09:15"); t <= at(until); t += 60000) out.push({ t, o: 100, h: 100, l: 100, c: 100, v: 1000 });
   return out;
@@ -52,10 +52,13 @@ test("a word with reasons of its own still leads with them, and a fresh reason r
 
 test("28 Dec 2026: what the entry minute did BEFORE the entry is not a gain given back; the break-even stop covers this order's charges", () => {
   const T = Date.parse("2026-12-28T05:00:00Z");
+  /**
+   * @type {{ t: number; o: number; h: number; l: number; c: number; v: number; }[]}
+   */
   const bars = [];
   for (let i = 20; i > 0; i -= 1) bars.push({ t: T - i * 60000, o: 1000, h: 1001, l: 999, c: 1000, v: 1000 });
   bars.push({ t: T, o: 1000, h: 1009, l: 999, c: 1003, v: 5000 }); // it ran to 1,009 first, and came back
-  const at = (side, avg, last, more = [], qty = 50) => coach({ symbol: "X", side, qty, avg, entryAt: T + 45000, product: "MIS" }, [...bars, ...more], { last, bid: last, ask: last }, { now: T + 70000 + more.length * 60000 });
+  const at = (/** @type {string} */ side, /** @type {number} */ avg, /** @type {number} */ last, more = [], qty = 50) => coach({ symbol: "X", side, qty, avg, entryAt: T + 45000, product: "MIS" }, [...bars, ...more], { last, bid: last, ask: last }, { now: T + 70000 + more.length * 60000 });
   const long = at("long", 1003, 1003.1);
   assert.notEqual(long.state, "exit-now", long.headline);
   assert.equal(long.metrics.peak.price, 1003.1);

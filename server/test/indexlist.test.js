@@ -8,15 +8,16 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { IndexList, parseIndexCsv, CATALOG, RSI_INDEX, BASE, SNAP } = require("../market/indexlist");
+const { surely } = require("./helpers/surely");
 
-const csv = (n, extra = "") => ["Company Name,Industry,Symbol,Series,ISIN Code", ...Array.from({ length: n }, (_, i) => `Co ${i},X,SYM${i},EQ,INE${i}`), extra].filter(Boolean).join("\r\n");
+const csv = (/** @type {number} */ n, extra = "") => ["Company Name,Industry,Symbol,Series,ISIN Code", ...Array.from({ length: n }, (_, i) => `Co ${i},X,SYM${i},EQ,INE${i}`), extra].filter(Boolean).join("\r\n");
 
 test("the catalogue: NSE's derivative indices first, then broad and sectoral ones, each with a bundled list", () => {
   const derivs = CATALOG.filter((c) => c.group === "Indices eligible in derivatives").map((c) => c.name);
   assert.deepEqual(derivs, ["NIFTY 50", "NIFTY BANK", "NIFTY FINANCIAL SERVICES", "NIFTY MIDCAP SELECT", "NIFTY NEXT 50"]);
   for (const name of ["NIFTY 100", "NIFTY 500", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250", "NIFTY IT", "NIFTY PSU BANK"]) assert.ok(CATALOG.some((c) => c.name === name), name);
   for (const c of CATALOG) {
-    assert.ok(SNAP.indices[c.id] && SNAP.indices[c.id].length >= 10, `${c.id} has a bundled copy`);
+    assert.ok(SNAP.indices[/** @type {keyof typeof SNAP.indices} */ (c.id)] && SNAP.indices[/** @type {keyof typeof SNAP.indices} */ (c.id)].length >= 10, `${c.id} has a bundled copy`);
     assert.match(c.file, /^ind_.+list\.csv$/);
     assert.ok(c.kite.length >= 1);
   }
@@ -39,9 +40,12 @@ test("NSE's CSV is read by its Symbol column, EQ series only, and must look like
 test("a weekly re-read per index from NSE, an honest User-Agent, and the last copy kept when it fails", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-"));
   let now = Date.parse("2026-11-14T05:00:00Z");
-  const asked = [];
+  /**
+   * @type {{ ua: string; }[] | { url: string | URL | Request; ua: any; }[]}
+   */
+  const asked = /** @type {any} */ ([]);
   let answer = { ok: true, status: 200, text: async () => csv(50) };
-  const list = new IndexList({ dir, now: () => now, log: { log() {} }, fetchImpl: async (url, init) => (asked.push({ url, ua: init.headers["User-Agent"] }), answer) });
+  const list = new IndexList(/** @type {any} */ ({ dir, now: () => now, log: { log() {} }, fetchImpl: async (/** @type {any} */ url, /** @type {any} */ init) => (asked.push({ url, ua: surely(surely(init).headers)["User-Agent"] }), answer) }));
   assert.equal(list.status("nifty50").source, "snapshot");
   assert.ok(list.list("nifty50").includes("RELIANCE"), "the bundled copy until NSE has been read");
   await list._busy.get("nifty50");
@@ -68,19 +72,19 @@ test("a weekly re-read per index from NSE, an honest User-Agent, and the last co
 });
 
 test("with no fetch (tests, simulators) it never reaches out, uses the bundled lists, and the download covers every index", async () => {
-  const list = new IndexList({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-")), fetchImpl: null, log: { log() {} } });
+  const list = new IndexList(/** @type {any} */ ({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-")), fetchImpl: null, log: { log() {} } }));
   assert.equal(list.symbols().size, SNAP.indices.nifty500.length, "the RSI search: the Nifty 500");
   const all = list.allSymbols();
-  for (const c of CATALOG) for (const s of SNAP.indices[c.id]) assert.ok(all.has(s), `${s} (${c.id}) is downloaded`);
+  for (const c of CATALOG) for (const s of SNAP.indices[/** @type {keyof typeof SNAP.indices} */ (c.id)]) assert.ok(all.has(s), `${s} (${c.id}) is downloaded`);
   assert.equal((await list.refresh("nifty50")).source, "snapshot");
-  assert.equal(list.catalog().find((c) => c.id === "niftybank").count, SNAP.indices.niftybank.length);
+  assert.equal(surely(list.catalog().find((c) => c.id === "niftybank")).count, SNAP.indices.niftybank.length);
 });
 
 test("who was in the index when: a dated list each time the membership differs, and before the first one it is not known (30 Dec 2026)", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-"));
   let now = Date.parse("2026-11-14T05:00:00Z");
   let text = csv(100);
-  const make = () => new IndexList({ dir, now: () => now, log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => text }) });
+  const make = () => new IndexList(/** @type {any} */ ({ dir, now: () => now, log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => text }) }));
   let list = make();
   assert.equal(list.membersOn("2026-11-14").known, false, "nothing read yet");
   assert.equal(list.membership("2026-11-14"), "today's list");
@@ -92,7 +96,7 @@ test("who was in the index when: a dated list each time the membership differs, 
   text = csv(100, "New Co,X,NEWCO,EQ,INE9").replace(/Co 0,X,SYM0,EQ,INE0\r\n/, "");
   await list.refresh("nifty100");
   list = make(); // and it survives a restart
-  assert.deepEqual(list.dated("nifty100").map((x) => x.from), ["2026-11-14", "2026-11-30"]);
+  assert.deepEqual(list.dated("nifty100").map((/** @type {{ from: any; }} */ x) => x.from), ["2026-11-14", "2026-11-30"]);
   const before = list.membersOn("2026-11-29");
   assert.deepEqual([before.known, before.from, before.symbols.includes("SYM0"), before.symbols.includes("NEWCO")], [true, "2026-11-14", true, false]);
   const after = list.membersOn("2026-11-30");
@@ -109,20 +113,20 @@ test("a list read before lists were dated is the first dated one (30 Dec 2026)",
   fs.mkdirSync(path.join(dir, "indices"));
   const syms = Array.from({ length: 100 }, (_, i) => `SYM${i}`);
   fs.writeFileSync(path.join(dir, "indices", "nifty100.json"), JSON.stringify({ fetchedAt: "2026-12-20T05:00:00.000Z", symbols: [...syms.slice(1), "OLDCO"] }));
-  const list = new IndexList({ dir, now: () => Date.parse("2026-12-30T05:00:00Z"), log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => csv(100) }) });
+  const list = new IndexList(/** @type {any} */ ({ dir, now: () => Date.parse("2026-12-30T05:00:00Z"), log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => csv(100) }) }));
   await list.refresh("nifty100");
-  assert.deepEqual(list.dated("nifty100").map((x) => [x.from, x.symbols.includes("OLDCO")]), [
+  assert.deepEqual(list.dated("nifty100").map((/** @type {{ from: any; symbols: string | string[]; }} */ x) => [x.from, x.symbols.includes("OLDCO")]), [
     ["2026-12-20", true],
     ["2026-12-30", false],
   ]);
 });
 
 test("who came and who left, and a copy in the database that outlives the disk (30 Dec 2026)", async () => {
-  const kept = {};
-  const docs = { read: (k, d) => (kept[k] ? JSON.parse(kept[k]) : d), write: (k, v) => (kept[k] = JSON.stringify(v)) };
+  const kept = /** @type {Record<string, any>} */ ({});
+  const docs = { read: (/** @type {string | number} */ k, /** @type {any} */ d) => (kept[k] ? JSON.parse(kept[k]) : d), write: (/** @type {string | number} */ k, /** @type {any} */ v) => (kept[k] = JSON.stringify(v)) };
   let now = Date.parse("2026-11-14T05:00:00Z");
   let text = csv(100);
-  const on = (dir) => new IndexList({ dir, docs: () => docs, now: () => now, log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => text }) });
+  const on = (/** @type {string} */ dir) => new IndexList(/** @type {any} */ ({ dir, docs: () => docs, now: () => now, log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => text }) }));
   const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-"));
   let list = on(tmp());
   await list.refresh("nifty100");
@@ -137,5 +141,5 @@ test("who came and who left, and a copy in the database that outlives the disk (
   list = on(tmp());
   assert.equal(list.membersOn("2026-11-15").known, true);
   await list.refresh("nifty100");
-  assert.deepEqual(JSON.parse(kept["market/members-nifty100.json"]).map((x) => x.from), ["2026-11-14", "2026-11-22", "2026-11-30"]);
+  assert.deepEqual(JSON.parse(kept["market/members-nifty100.json"]).map((/** @type {{ from: any; }} */ x) => x.from), ["2026-11-14", "2026-11-22", "2026-11-30"]);
 });

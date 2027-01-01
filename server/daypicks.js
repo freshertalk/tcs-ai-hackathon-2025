@@ -199,7 +199,12 @@ class DayPicks {
     this.job = { kind, step, done: 0, total, startedAt: iso(this.now()), finishedAt: null, error: "" };
     return this.job;
   }
-  async _once(/** @type {string} */ key, /** @type {() => Promise<unknown>} */ fn) {
+  /**
+   * @template T
+   * @param {string} key
+   * @param {() => Promise<T>} fn
+   */
+  async _once(key, fn) {
     if (this._busy.has(key)) return null;
     this._busy.add(key);
     try {

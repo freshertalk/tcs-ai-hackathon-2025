@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { calendarYear } = require("../calendar-print");
 const cal = require("../market/nse-holidays");
+const { surely } = require("./helpers/surely");
 
 test("one year day by day: closures, the session before each, month-ends, expiries (listed or worked out) and the owner's events", () => {
   const y = calendarYear({
@@ -22,8 +23,8 @@ test("one year day by day: closures, the session before each, month-ends, expiri
   assert.ok(y.days["2026-12-24"].events.some((e) => e.kind === "pre-holiday"), "the session before it");
   assert.ok(y.days["2026-12-31"].events.some((e) => e.kind === "month-end"));
   assert.deepEqual(y.days["2026-12-29"].events.filter((e) => e.kind === "expiry-monthly").map((e) => [e.label, e.scheduled]), [["NSE monthly", true]]);
-  assert.equal(y.days["2026-12-01"].events.find((e) => e.kind === "expiry-weekly").scheduled, false);
-  assert.equal(y.days["2026-12-10"].events.find((e) => e.kind === "results").label, "Results · TCS");
+  assert.equal(surely(y.days["2026-12-01"].events.find((e) => e.kind === "expiry-weekly")).scheduled, false);
+  assert.equal(surely(y.days["2026-12-10"].events.find((e) => e.kind === "results")).label, "Results · TCS");
   const dec = y.months[11];
   assert.deepEqual([dec.weekly, dec.monthly, dec.events], [1, 1, 2]);
   assert.equal(dec.tradingDays, 22, "23 weekdays in December 2026 less Christmas");
@@ -46,7 +47,7 @@ test("a new year opens by itself the day NSE publishes its holiday list, and its
     [2028, "nse", "2027-12-15T16:00:00Z"],
     [2027, "table", null],
   ]);
-  assert.equal(y.newest.year, 2028);
+  assert.equal(surely(y.newest).year, 2028);
   // an empty or nonsensical entry never opens a year
   assert.equal(calendarYears({ thisYear: 2026, nseYears: { 2099: { entries: [{}] }, 2029: { entries: [] } } }).max, 2027);
   // the year's own page carries where its holidays come from

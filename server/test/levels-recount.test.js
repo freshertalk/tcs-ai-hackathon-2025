@@ -10,13 +10,18 @@ const { openingRange } = require("../market/intraday");
 const { pivots: floorPivots } = require("../market/setup");
 const { parseTicks, encodeTicks } = require("../market/ticker");
 const { tickQuote } = require("../market/service");
+const { surely } = require("./helpers/surely");
 
 let seed = 20261228;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} against ${b}`);
-const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const near = (/** @type {number | null} */ a, /** @type {number} */ b, /** @type {number} */ tol, /** @type {string} */ what) => assert.ok(Math.abs(surely(a) - b) <= tol, `${what}: ${a} against ${b}`);
+const hhmm = (/** @type {number} */ m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** A session of `mins`-minute bars from 9:15; some bars are missing, as on a stock that does not trade every minute. */
+/**
+ * A session of `mins`-minute bars from 9:15; some bars are missing, as on a stock that does not trade every minute.
+ * @param {number} mins
+ * @param {boolean} gaps
+ */
 function session(mins, gaps) {
   const out = [];
   let c = 50 + rand() * 4000;
@@ -74,16 +79,16 @@ test("pivots, CPR, yesterday's high and low: both places that work them out agre
     const c = bars[bars.length - 1].c;
     const P = (h + l + c) / 3;
     const want = { r1: P + (P - l), s1: P - (h - P), r2: P + h - l, s2: P - h + l, r3: h + 2 * P - 2 * l, s3: l - 2 * h + 2 * P };
-    const a = I.pivots({ h, l, c });
+    const a = I.pivots(/** @type {any} */ ({ h, l, c }));
     const b = floorPivots({ h, l, c });
     near(a.p, P, 1e-6, "pivot");
-    near(b.pivot, P, 0.0051, "pivot, setup");
+    near(surely(b).pivot, P, 0.0051, "pivot, setup");
     for (const [key, v] of Object.entries(want)) {
-      near(a[key], v, 1e-6, key);
-      near(b[key], v, 0.0051, `${key}, setup`);
+      near(a[/** @type {keyof typeof a} */ (key)], v, 1e-6, key);
+      near(surely(b)[key], v, 0.0051, `${key}, setup`);
     }
-    near(b.prevHigh, h, 0.0051, "yesterday's high");
-    near(b.prevLow, l, 0.0051, "yesterday's low");
+    near(surely(b).prevHigh, h, 0.0051, "yesterday's high");
+    near(surely(b).prevLow, l, 0.0051, "yesterday's low");
     const mid = (h + l) / 2;
     near(a.cprTop, Math.max(mid, 2 * P - mid), 1e-6, "CPR top");
     near(a.cprBottom, Math.min(mid, 2 * P - mid), 1e-6, "CPR bottom");

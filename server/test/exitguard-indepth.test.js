@@ -22,56 +22,56 @@ const uncertainError = () => Object.assign(new Error("Zerodha did not confirm it
 
 /* ------------------------------------------------------------ a fake trading service with a memory */
 function fakeTrading() {
-  const t = {
+  const t = /** @type {any} */ ({
     on: true,
     connected: true,
     net: [{ exchange: "NSE", symbol: "SBIN", product: "MIS", quantity: 100, average: 1200, overnight: 0 }],
-    book: [],
+    book: /** @type {any} */ ([]),
     seq: 260000,
     log: [],
     fill: "open", // what a new exit does at once: open | complete
     lose: "", // "exit-after" | "exit-before" | "modify-after": the answer of that write never comes back
     failRestores: 0, // how many changes back into a stop are refused
     positionsDown: false,
-  };
-  const err = (message, code, status) => Object.assign(new Error(message), { code, status });
+  });
+  const err = (/** @type {string | undefined} */ message, /** @type {string} */ code, /** @type {number} */ status) => Object.assign(new Error(message), { code, status });
   const requireOn = () => {
     if (!t.on) throw err("Trading is switched OFF. Turn the trading switch on to place, change or cancel orders.", "trading_off", 423);
   };
-  t.position = (symbol = "SBIN") => t.net.find((x) => x.symbol === symbol) || null;
-  t.settle = (o, qty = o.pending, price = o.price) => {
+  t.position = (symbol = "SBIN") => t.net.find((/** @type {{ symbol: string; }} */ x) => x.symbol === symbol) || null;
+  t.settle = (/** @type {{ pending: number; price: any; filled: any; average: any; symbol: string; product: string; side: string; status: string; }} */ o, qty = o.pending, price = o.price) => {
     o.filled += qty;
     o.pending -= qty;
     o.average = price;
-    const p = t.net.find((x) => x.symbol === o.symbol && x.product === o.product);
+    const p = t.net.find((/** @type {{ symbol: string; product: string; }} */ x) => x.symbol === o.symbol && x.product === o.product);
     if (p) p.quantity += o.side === "BUY" ? qty : -qty;
     if (o.pending === 0) o.status = "COMPLETE";
   };
   t.status = () => ({ enabled: t.on, connected: t.connected });
   t.positions = async () => {
     if (t.positionsDown) throw err("Kite did not answer", "kite", 502);
-    return { net: t.net.map((x) => ({ ...x })) };
+    return { net: t.net.map((/** @type {any} */ x) => ({ ...x })) };
   };
-  t.orders = async () => t.book.map((o) => ({ ...o }));
-  t.exit = async (input, by) => {
+  t.orders = async () => t.book.map((/** @type {any} */ o) => ({ ...o }));
+  t.exit = async (/** @type {{ exchange: string; symbol: string; product: string; quantity: any; price: any; tag: any; }} */ input, /** @type {any} */ by) => {
     requireOn();
-    t.log.push({ kind: "exit", input, by });
+    t.log.push(/** @type {any} */ ({ kind: "exit", input, by }));
     if (t.lose === "exit-before") throw uncertainError();
-    const p = t.net.find((x) => x.exchange === input.exchange && x.symbol === input.symbol && x.product === input.product && x.quantity !== 0);
+    const p = t.net.find((/** @type {{ exchange: string; symbol: string; product: string; quantity: number; }} */ x) => x.exchange === input.exchange && x.symbol === input.symbol && x.product === input.product && x.quantity !== 0);
     if (!p) throw err("There is no open position in that symbol and product any more.", "no_position", 409);
     const qty = Number(input.quantity);
     if (qty > Math.abs(p.quantity)) throw err("more than held", "invalid", 400);
     t.seq += 1;
-    const o = { id: String(t.seq), status: "OPEN", variety: "regular", exchange: input.exchange, symbol: input.symbol, product: input.product, side: p.quantity > 0 ? "SELL" : "BUY", type: "LIMIT", quantity: qty, pending: qty, filled: 0, cancelled: 0, price: Number(input.price), trigger: 0, average: 0, tag: input.tag || "vptdesk" };
+    const o = /** @type {any} */ ({ id: String(t.seq), status: "OPEN", variety: "regular", exchange: input.exchange, symbol: input.symbol, product: input.product, side: p.quantity > 0 ? "SELL" : "BUY", type: "LIMIT", quantity: qty, pending: qty, filled: 0, cancelled: 0, price: Number(input.price), trigger: 0, average: 0, tag: input.tag || "vptdesk" });
     t.book.push(o);
     if (t.fill === "complete") t.settle(o);
     if (t.lose === "exit-after") throw uncertainError();
     return { orderId: o.id };
   };
-  t.modify = async (variety, id, input, by) => {
+  t.modify = async (/** @type {any} */ variety, /** @type {any} */ id, /** @type {{ type: string; price: undefined; trigger: undefined; quantity: undefined; }} */ input, /** @type {any} */ by) => {
     requireOn();
-    t.log.push({ kind: "modify", id, input, by });
-    const o = t.book.find((x) => x.id === id);
+    t.log.push(/** @type {any} */ ({ kind: "modify", id, input, by }));
+    const o = t.book.find((/** @type {{ id: any; }} */ x) => x.id === id);
     if (!o || !LIVE.has(o.status)) throw err("Zerodha refused it: Order cannot be modified", "kite_refused", 422);
     if (input.type && input.type !== "LIMIT" && t.failRestores > 0) {
       t.failRestores -= 1;
@@ -91,20 +91,20 @@ function fakeTrading() {
     }
     return { orderId: id };
   };
-  t.cancel = async (variety, id, input, by) => {
+  t.cancel = async (/** @type {any} */ variety, /** @type {any} */ id, /** @type {any} */ input, /** @type {any} */ by) => {
     requireOn();
-    t.log.push({ kind: "cancel", id, by });
-    const o = t.book.find((x) => x.id === id);
+    t.log.push(/** @type {any} */ ({ kind: "cancel", id, by }));
+    const o = t.book.find((/** @type {{ id: any; }} */ x) => x.id === id);
     if (o && LIVE.has(o.status)) Object.assign(o, { status: "CANCELLED", cancelled: o.pending, pending: 0 });
     return { orderId: id };
   };
   t.note = () => {};
-  t.writes = (kind) => t.log.filter((l) => !kind || l.kind === kind);
+  t.writes = (/** @type {any} */ kind) => t.log.filter((/** @type {{ kind: any; }} */ l) => !kind || l.kind === kind);
   return t;
 }
 
 function stopOrder(extra = {}) {
-  return { id: "250777", status: "TRIGGER PENDING", variety: "regular", exchange: "NSE", symbol: "SBIN", side: "SELL", type: "SL", product: "MIS", quantity: 100, pending: 100, filled: 0, cancelled: 0, price: 1194, trigger: 1195, average: 0, tag: "", ...extra };
+  return /** @type {any} */ ({ id: "250777", status: "TRIGGER PENDING", variety: "regular", exchange: "NSE", symbol: "SBIN", side: "SELL", type: "SL", product: "MIS", quantity: 100, pending: 100, filled: 0, cancelled: 0, price: 1194, trigger: 1195, average: 0, tag: "", ...extra });
 }
 
 /* --------------------------------------------------------------- harness */
@@ -113,21 +113,21 @@ function harness({ trading = fakeTrading(), market = null, rg = null, lease = nu
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-xg-indepth-"));
   const d = docs || new FileDocs(dir);
   const m = market || { quotes: async () => ({ quotes: {} }) };
-  const g = new ExitGuard({ trading, market: m, docs: d, flight, lease, riskGuardian: rg, now: () => clock.t, log: quiet }).manual();
-  const s = { g, trading, clock, docs: d, dir };
-  s.look = (last, { symbol = "SBIN", side = "long", qty = 100, avg = 1200, rsi = 55, bid, ask, step = 1000, product = "MIS", exchange = "NSE", entryAt = T0 - 30 * 60000, at } = {}) => {
+  const g = new ExitGuard(/** @type {any} */ ({ trading, market: m, docs: d, flight, lease, riskGuardian: rg, now: () => clock.t, log: quiet })).manual();
+  const s = /** @type {any} */ ({ g, trading, clock, docs: d, dir });
+  s.look = (/** @type {number} */ last, { symbol = "SBIN", side = "long", qty = 100, avg = 1200, rsi = 55, bid, ask, step = 1000, product = "MIS", exchange = "NSE", entryAt = T0 - 30 * 60000, at } = {}) => {
     clock.t += step;
     g.onLook({ key: `${exchange}:${symbol}:${product}`, symbol, exchange, product, side, qty, avg, entryAt, ...(at !== undefined ? { at } : {}), advice: { state: "hold", word: "Hold", pressure: 20, metrics: { last, bid: bid === undefined ? Math.round((last - 0.05) * 100) / 100 : bid, ask: ask === undefined ? Math.round((last + 0.05) * 100) / 100 : ask, unit: 2.5, rsi1: rsi, peak: null } } });
   };
-  s.turnLong = (o = {}) => {
+  s.turnLong = (/** @type {{ symbol?: any }} */ o = {}) => {
     s.look(1220, { rsi: 76, ...o });
     for (const px of [1219.6, 1219.2, 1218.5, 1218.45, 1218.4]) s.look(px, { rsi: 70, ...o });
     return s.live(o.symbol || "SBIN");
   };
   s.live = (symbol = "SBIN") => g.state().proposals.find((p) => p.symbol === symbol && p.state === "live") || null;
-  s.get = (id) => g.state().proposals.find((p) => p.id === id) || g.record({ limit: 300 }).proposals.find((p) => p.id === id) || null;
+  s.get = (/** @type {string} */ id) => g.state().proposals.find((p) => p.id === id) || g.record({ limit: 300 }).proposals.find((p) => p.id === id) || null;
   let n = 0;
-  s.approve = async (p, body = {}) => {
+  s.approve = async (/** @type {{ id: string; price: { touch: any; }; }} */ p, body = {}) => {
     try {
       return { ok: true, view: await g.approve(p.id, { clientRef: `xg-indepth-${(n += 1).toString().padStart(4, "0")}`, seen: p.price.touch, ...body }, "owner@test") };
     } catch (err) {
@@ -171,11 +171,11 @@ test("closed elsewhere with a re-used stop-loss: the stop is NOT put back on the
   const p = s.turnLong();
   const r = await s.approve(p);
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.deepEqual(t.writes("modify").map((l) => l.input.type), ["LIMIT"]);
+  assert.deepEqual(t.writes("modify").map((/** @type {{ input: { type: any; }; }} */ l) => l.input.type), ["LIMIT"]);
   t.position().quantity = 0;
   s.look(1217.6, { rsi: 66, step: 100 }); // out of the band: before, the stop was restored here — on a flat position
   await s.tick(700);
-  assert.deepEqual(t.writes("modify").map((l) => l.input.type), ["LIMIT"], "no change back into a stop");
+  assert.deepEqual(t.writes("modify").map((/** @type {{ input: { type: any; }; }} */ l) => l.input.type), ["LIMIT"], "no change back into a stop");
   assert.equal(t.writes("cancel").length, 1);
   await s.tick(800);
   const done = s.get(p.id);
@@ -257,7 +257,7 @@ test("Zerodha takes the exit but the answer never comes back: not 'nothing sent'
 
 test("the answer never comes back and the order is not in the book: said as 'not confirmed — check Kite', never 'nothing sent', and not sent again", async () => {
   const t = fakeTrading();
-  t.book.push({ ...stopOrder({ id: "250100", side: "BUY", type: "LIMIT", status: "COMPLETE", quantity: 100, pending: 0, filled: 100, price: 1200, trigger: 0 }) }); // this morning's entry
+  t.book.push(/** @type {any} */ ({ ...stopOrder({ id: "250100", side: "BUY", type: "LIMIT", status: "COMPLETE", quantity: 100, pending: 0, filled: 100, price: 1200, trigger: 0 }) })); // this morning's entry
   t.lose = "exit-before";
   const s = harness({ trading: t });
   const p = s.turnLong();
@@ -281,7 +281,7 @@ test("a re-used stop whose change was not confirmed: the order book shows the ch
   assert.equal(r.code, "uncertain");
   assert.doesNotMatch(r.message, /is as it was/);
   await s.tick(700);
-  assert.match(s.get(p.id).events.map((e) => e.text).join(" "), /order book shows the change/);
+  assert.match(s.get(p.id).events.map((/** @type {{ text: any; }} */ e) => e.text).join(" "), /order book shows the change/);
   s.look(1217.6, { rsi: 66, step: 100 });
   await s.tick(1500);
   await s.tick(800);
@@ -304,7 +304,7 @@ test("putting the stop back is retried until it is back, and meanwhile a new app
   await s.tick(700); // give up → the change back is refused → the follow-up takes over
   let v = s.get(p.id);
   assert.equal(v.state, "unknown");
-  assert.match(v.events.map((e) => e.text).join(" "), /keeps trying to put your stop-loss back/);
+  assert.match(v.events.map((/** @type {{ text: any; }} */ e) => e.text).join(" "), /keeps trying to put your stop-loss back/);
   assert.equal(t.book[0].type, "LIMIT");
   // a fresh turn on the same position while the stop is still a LIMIT: approving it re-uses nothing
   s.clock.t += 16000;
@@ -314,7 +314,7 @@ test("putting the stop back is retried until it is back, and meanwhile a new app
   const r = await s.approve(q);
   assert.equal(r.code, "restoring", JSON.stringify(r));
   assert.match(r.message, /being put back first. Nothing was sent/);
-  assert.equal(t.writes("modify").filter((l) => l.input.type === "LIMIT").length, 1, "the LIMIT was not taken for the owner's order");
+  assert.equal(t.writes("modify").filter((/** @type {{ input: { type: string; }; }} */ l) => l.input.type === "LIMIT").length, 1, "the LIMIT was not taken for the owner's order");
   // the follow-up tries again (refused once more), then puts it back
   await s.tick(1600);
   assert.equal(t.book[0].type, "LIMIT");
@@ -323,21 +323,30 @@ test("putting the stop back is retried until it is back, and meanwhile a new app
   v = s.get(p.id);
   assert.equal(v.restored, true);
   assert.equal(v.alert, "");
-  assert.match(v.events.map((e) => e.text).join(" "), /was put back as it was, after \d+ tries/);
+  assert.match(v.events.map((/** @type {{ text: any; }} */ e) => e.text).join(" "), /was put back as it was, after \d+ tries/);
 });
 
 /* ------------------------------------------------------------ 4. the Risk Guardian's stop */
 
+/**
+ * @param {any[]} seq
+ */
 function stubGuardian(seq, { ok = true } = {}) {
   return {
     calls: [],
+    /**
+     * @param {{ orderId: any; }} x
+     */
     exitInProgress(x) {
-      this.calls.push(["exitInProgress", x]);
+      this.calls.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ (["exitInProgress", x]))));
       seq.push(`rg:in:${x.orderId || "-"}`);
       return { ok };
     },
+    /**
+     * @param {any} id
+     */
     exitDone(id) {
-      this.calls.push(["exitDone", id]);
+      this.calls.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ (["exitDone", id]))));
       seq.push(`rg:done:${id}`);
       return { ok: true };
     },
@@ -345,10 +354,13 @@ function stubGuardian(seq, { ok = true } = {}) {
 }
 
 test("a Risk Guardian stop: the Guardian is told BEFORE it is changed into the exit, and gets it back when the stop is restored", async () => {
+  /**
+   * @type {string[]}
+   */
   const seq = [];
   const t = fakeTrading();
   const modify = t.modify;
-  t.modify = async (...a) => {
+  t.modify = async (/** @type {{ type: any; }[]} */ ...a) => {
     seq.push(`modify:${a[2].type || "price"}`);
     return modify(...a);
   };
@@ -359,6 +371,9 @@ test("a Risk Guardian stop: the Guardian is told BEFORE it is changed into the e
   const r = await s.approve(p);
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(seq.slice(0, 2), ["rg:in:250777", "modify:LIMIT"], "hand-over first, then the change");
+  /**
+   * @type {{ exchange: any; symbol: any; product: any; orderId: any; until: number; }}
+   */
   const hand = rg.calls[0][1];
   assert.deepEqual([hand.exchange, hand.symbol, hand.product, hand.orderId], ["NSE", "SBIN", "MIS", "250777"]);
   assert.ok(hand.until > s.clock.t && hand.until - s.clock.t <= 40000, "for the follow window");
@@ -377,8 +392,11 @@ test("a Risk Guardian stop and no hand-over (or a refused one): the stop is not 
   assert.match(r.message, /Risk Guardian's.*Nothing was sent/);
   assert.equal(t.writes().length, 0);
 
-  const seq = [];
-  const rg = stubGuardian(seq, { ok: false });
+  /**
+   * @type {unknown}
+   */
+  const seq = /** @type {any} */ ([]);
+  const rg = stubGuardian(/** @type {any} */ (seq), { ok: false });
   s = harness({ trading: t, rg });
   p = s.turnLong();
   r = await s.approve(p);
@@ -394,14 +412,17 @@ test("a Risk Guardian stop and no hand-over (or a refused one): the stop is not 
 });
 
 test("a fresh closing LIMIT: the Guardian hears of it before it is sent and again with its order id, and is released when it fills", async () => {
-  const seq = [];
+  /**
+   * @type {unknown}
+   */
+  const seq = /** @type {any} */ ([]);
   const t = fakeTrading();
   const exit = t.exit;
-  t.exit = async (...a) => {
+  t.exit = async (/** @type {any} */ ...a) => {
     seq.push("exit");
     return exit(...a);
   };
-  const rg = stubGuardian(seq);
+  const rg = stubGuardian(/** @type {any} */ (seq));
   const s = harness({ trading: t, rg });
   const p = s.turnLong();
   await s.approve(p);
@@ -480,7 +501,7 @@ test("a BSE position is priced from its own BSE tick, never from the market serv
   const clockRef = {};
   let nseAsked = 0;
   const tick = { last: 1218.4, bid: 1218.2, ask: 1218.6, at: 0 };
-  const market = { quotes: async () => ((nseAsked += 1), { quotes: { SBIN: { last: 1230, depth: { b: [[1229.95, 100, 1]], a: [[1230.05, 100, 1]] } } } }), ticker: { get: (token) => (token === 532123 ? { ...tick, at: clockRef.now() } : null) } };
+  const market = { quotes: async () => ((nseAsked += 1), { quotes: { SBIN: { last: 1230, depth: { b: [[1229.95, 100, 1]], a: [[1230.05, 100, 1]] } } } }), ticker: { get: (/** @type {number} */ token) => (token === 532123 ? { ...tick, at: clockRef.now() } : null) } };
   const flight = { slots: new Map([["BSE:SBIN:MIS", { token: 532123 }]]) };
   const s = harness({ trading: t, market, flight });
   clockRef.now = () => s.clock.t;
@@ -522,13 +543,13 @@ test("written down before Zerodha is asked: a restart in that second finds the o
   const t = fakeTrading();
   let letGo;
   const exit = t.exit;
-  t.exit = (...a) => exit(...a).then((r) => new Promise((res) => (letGo = () => res(r)))); // the answer is on its way…
+  t.exit = (/** @type {any} */ ...a) => exit(...a).then((/** @type {any} */ r) => new Promise((res) => (letGo = () => res(r)))); // the answer is on its way…
   const s = harness({ trading: t });
   const p = s.turnLong();
   const pending = s.approve(p);
   await new Promise((res) => setImmediate(res));
   await new Promise((res) => setImmediate(res));
-  const rec = s.docs.items(NAME).find((x) => x.id === p.id);
+  const rec = s.docs.items(NAME).find((/** @type {{ id: any; }} */ x) => x.id === p.id);
   assert.equal(rec.state, "placing", "saved before the send");
   assert.equal(rec.sending.qty, 100);
   assert.equal(t.book.length, 1, "…and the order reached Zerodha");
@@ -536,7 +557,7 @@ test("written down before Zerodha is asked: a restart in that second finds the o
   const lease = { ok: false, held() {
     return this.ok;
   } };
-  const g2 = new ExitGuard({ trading: t, market: { quotes: async () => ({ quotes: {} }) }, docs: s.docs, lease, now: () => s.clock.t, log: quiet }).manual();
+  const g2 = new ExitGuard(/** @type {any} */ ({ trading: t, market: { quotes: async () => (/** @type {any} */ ({ quotes: {} })) }, docs: s.docs, lease, now: () => s.clock.t, log: quiet })).manual();
   const after = g2.record().proposals.find((x) => x.id === p.id);
   assert.equal(after.state, "unknown");
   assert.match(after.alert, /reading the order book for it/);
@@ -552,7 +573,7 @@ test("written down before Zerodha is asked: a restart in that second finds the o
   }
   assert.equal(t.writes("cancel").length, 1);
   assert.equal(t.book[0].status, "CANCELLED");
-  const evs = g2.record().proposals.find((x) => x.id === p.id).events.map((e) => e.text).join(" ");
+  const evs = g2.record().proposals.find((x) => x.id === p.id).events.map((/** @type {{ text: any; }} */ e) => e.text).join(" ");
   assert.match(evs, /found in the order book/);
   assert.match(evs, /cancelled: its follow-up had stopped/);
   letGo();
@@ -567,7 +588,7 @@ test("after a restart, a stop the last run had turned into an exit is put back (
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-xg-indepth-r-"));
     const docs = new FileDocs(dir);
     docs.putItems(NAME, [{ id: "xgold9", key: "NSE:SBIN:MIS", symbol: "SBIN", exchange: "NSE", product: "MIS", side: "long", action: "SELL", qty: 100, state: "working", createdAt: T0 - 9000, price: { limit: 1218.35 }, approval: { by: "owner@test" }, order: { id: "250777", price: 1218.35, qty: 100, reused: { kind: "stop-loss", type: "SL", trigger: 1195, price: 1194 } }, events: [] }]);
-    const g = new ExitGuard({ trading: t, docs, lease: { held: () => true }, now: () => T0, log: quiet }).manual();
+    const g = new ExitGuard(/** @type {any} */ ({ trading: t, docs, lease: { held: () => true }, now: () => T0, log: quiet })).manual();
     const rec = g.record().proposals[0];
     assert.equal(rec.state, "unknown");
     assert.match(rec.alert, /It was your stop-loss \(SL, trigger ₹1,195\.00\), turned into the exit: the Exit Guard puts it back/);

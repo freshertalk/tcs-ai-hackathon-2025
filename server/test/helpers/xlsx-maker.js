@@ -4,6 +4,9 @@
 
 const zlib = require("node:zlib");
 
+/**
+ * @param {string | any[]} entries
+ */
 function zip(entries) {
   const locals = [];
   const central = [];
@@ -42,13 +45,19 @@ function zip(entries) {
   return Buffer.concat([...locals, cd, end]);
 }
 
-const colName = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
-const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const colName = (/** @type {number} */ i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
+const esc = (/** @type {string} */ s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** rows: arrays of strings or numbers (numbers are written as number cells, strings as shared strings) */
+/**
+ * rows: arrays of strings or numbers (numbers are written as number cells, strings as shared strings)
+ * @param {any[]} rows
+ */
 function makeXlsx(rows, { sheetName = "Equity" } = {}) {
+  /**
+   * @type {any[]}
+   */
   const strings = [];
-  const sid = (s) => {
+  const sid = (/** @type {string} */ s) => {
     let i = strings.indexOf(s);
     if (i < 0) {
       strings.push(s);
@@ -57,7 +66,7 @@ function makeXlsx(rows, { sheetName = "Equity" } = {}) {
     return i;
   };
   const sheetRows = rows
-    .map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => (v === "" || v === null || v === undefined ? "" : typeof v === "number" ? `<c r="${colName(ci)}${ri + 1}"><v>${v}</v></c>` : `<c r="${colName(ci)}${ri + 1}" t="s"><v>${sid(String(v))}</v></c>`)).join("")}</row>`)
+    .map((/** @type {any[]} */ r, /** @type {number} */ ri) => `<row r="${ri + 1}">${r.map((/** @type {string | null | undefined} */ v, /** @type {any} */ ci) => (v === "" || v === null || v === undefined ? "" : typeof v === "number" ? `<c r="${colName(ci)}${ri + 1}"><v>${v}</v></c>` : `<c r="${colName(ci)}${ri + 1}" t="s"><v>${sid(String(v))}</v></c>`)).join("")}</row>`)
     .join("");
   return zip([
     ["[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>', false],
