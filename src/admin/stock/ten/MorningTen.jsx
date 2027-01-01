@@ -473,7 +473,7 @@ export default function MorningTen({ data, error, reload, onOpen, group = "", se
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
   const d = data;
-  // 8 Dec 2026: the AI review of the list shown (NVIDIA's free models by themselves; a paid model on a press)
+  // 8 Dec 2026: the AI review of the list shown (the default model)
   const tenSyms = useMemo(() => (d && d.list && Array.isArray(d.list.picks) ? d.list.picks.map((p) => p.symbol) : []), [d]);
   const [review, reloadReview] = usePageReview(tenSyms.length ? "ten" : "", { index: group || "nifty100", symbols: tenSyms });
 

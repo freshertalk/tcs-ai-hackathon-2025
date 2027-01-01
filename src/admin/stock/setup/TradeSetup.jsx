@@ -310,7 +310,7 @@ export default function TradeSetup({ onOpen }) {
   const [s, setS] = useState(() => ({ d: peek(URL, 5 * 60000), error: "" }));
   const [which, setWhich] = useState("now");
   const [part, setPart] = usePageTab("setup", PART_IDS);
-  // 28 Nov 2026: the AI's review of the setup (NVIDIA's free models by themselves; a paid model on a press)
+  // 28 Nov 2026: the AI's review of the setup (the default model)
   const [review, reloadReview] = usePageReview("setup");
   useEffect(() => {
     let alive = true;

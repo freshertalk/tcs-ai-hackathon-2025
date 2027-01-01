@@ -1,7 +1,7 @@
 // Research → Stocks of the Day (29 Nov 2026, the owner: "the top most eligible stocks, long or short, for intraday with high price
 // action, volatility and momentum … from NIFTY 500 … keep the record of your calls, verify them, keep learning day by day"). The
 // server (server/daypicks.js) scans, records, checks and learns; this page shows it, live on Zerodha's tick stream, with Google-like
-// charts and the AI review (NVIDIA's free models by themselves, a paid model on a press). It reads only: no order is placed here.
+// charts and the AI review (the default model). It reads only: no order is placed here.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";

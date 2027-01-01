@@ -38,6 +38,7 @@ test("each page's free review starts by itself once per page, index and phase; a
    */
   const asked = [];
   const ai = {
+    _provider: () => "nvidia",
     _key: (/** @type {string} */ pid) => (pid === "nvidia" || pid === "openai" ? "k" : ""),
     modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }],
     _modelOf: (/** @type {any} */ pid) => `${pid}-a`,
@@ -81,6 +82,7 @@ test("Trade setup and Positions: the setup's brief and each trader's own account
    */
   const seen = [];
   const ai = {
+    _provider: () => "nvidia",
     _key: (/** @type {string} */ pid) => (pid === "nvidia" ? "k" : ""),
     modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }],
     _modelOf: (/** @type {any} */ pid) => `${pid}-a`,
@@ -120,7 +122,7 @@ test("the Calendar: your results by kind of day and weekday, and a free review o
   const store = new Map();
   const docs = { read: (/** @type {any} */ k, /** @type {any} */ d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (/** @type {any} */ k, /** @type {any} */ v) => store.set(k, JSON.stringify(v)) };
   let read = "";
-  const ai = { _key: (/** @type {string} */ pid) => (pid === "nvidia" ? "k" : ""), modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a` }], _modelOf: (/** @type {any} */ pid) => `${pid}-a`, validModel: () => true, _settings: () => ({}), engine: { client: (/** @type {any} */ cfg, /** @type {any} */ meta) => ({ ask: async (/** @type {any} */ req) => ((read = req.user), { data: { summary: meta.feature }, model: cfg.model }) }) } };
+  const ai = { _provider: () => "nvidia", _key: (/** @type {string} */ pid) => (pid === "nvidia" ? "k" : ""), modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a` }], _modelOf: (/** @type {any} */ pid) => `${pid}-a`, validModel: () => true, _settings: () => ({}), engine: { client: (/** @type {any} */ cfg, /** @type {any} */ meta) => ({ ask: async (/** @type {any} */ req) => ((read = req.user), { data: { summary: meta.feature }, model: cfg.model }) }) } };
   const calendar = () => ({ today: "2026-11-28", expiries: [{ date: "2026-12-02", kind: "weekly", exchange: "NSE", daysLeft: 4 }], holidays: [{ date: "2026-12-25", name: "Christmas" }], stats: s });
   const pr = new PageReview({ docs: /** @type {any} */ (docs), ai: /** @type {any} */ (ai), market: /** @type {any} */ ({}), calendar, now: () => Date.parse("2026-11-28T05:00:00Z") });
   const v = await pr.view("calendar", { isOwner: false });
@@ -141,6 +143,7 @@ test("8 Dec 2026: the Ten at 8 AM has its own free review, one per stock group; 
    */
   const asked = [];
   const ai = {
+    _provider: () => "nvidia",
     _key: (/** @type {string} */ pid) => (pid === "nvidia" ? "k" : ""),
     modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }],
     _modelOf: (/** @type {any} */ pid) => `${pid}-a`,

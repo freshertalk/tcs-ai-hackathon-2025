@@ -1,24 +1,20 @@
 "use strict";
-// The AI analyst of the Research page's one-stock view (28 Nov 2026, the owner: "implement the NVIDIA free AI to do the analysis
-// by default automatically and suggest the best; also keep the option to choose paid models").
+// The AI analyst of the Research page's one-stock view (28 Nov 2026).
 //
-//   FREE FIRST   by default NVIDIA's free hosted models (the chosen one, then the free backup); a free request may run by itself
-//                while the AI page's "free models may run on their own" is on (the spend guard decides).
-//   PAID ON A PRESS  any company with a saved key, and any of its models, chosen on the page; that request is a press, so the AI
-//                credit rule holds: paid credit only when the owner asks.
+//   THE DEFAULT MODEL  (1 Jan 2027) the model chosen on the AI page answers; its fallbacks only when it fails and that switch is on.
+//                Any other company with a saved key can be chosen on the page and is asked alone (ai/lead.js).
+//   CREDIT       a reading starts by itself only where the credit guard lets the default model run on its own; else on a press.
 //   THE DESK'S FIGURES ONLY  it reads the desk's own research dossier for the stock (prices, levels, indicators, forecasts with
 //                their records, the stock's events) and the trader's own record on it. No numbers of its own.
 //   NOT ADVICE   a reading of the evidence with its risks; no promise of a result.
 
-const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
-const { AiError } = require("./client");
-const { tag, askInTurn } = require("./engine");
+const { tag } = require("./engine");
+const { choicesOf, askLead } = require("./lead");
 const G = require("./grounded");
 const { markOutside } = require("./contract");
 const { tell, trackOf } = require("./opinions");
 const { onArrival, gone, goneNote } = require("./arrival");
 
-const FREE = "nvidia";
 const TIMEOUT = 150000;
 const limitOf = (/** @type {AiService} */ ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
@@ -95,24 +91,9 @@ class StockDesk {
     this.ai = ai;
   }
 
-  _has(/** @type {string} */ pid) {
-    return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
-  }
-
-  /**
-   * The companies that can be chosen: NVIDIA's free models first, then every company with a saved key.
-   * @returns {ChoicesResult}
-   */
+  /** The companies that can be chosen, the default model first. */
   choices() {
-    if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
-    /** @type {Shape[]} */ const companies = [];
-    for (const pid of COMPANY_ORDER) {
-      const p = providerOf(pid);
-      if (!p || !this._has(pid)) continue;
-      companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
-    }
-    const free = companies.find((/** @type {Shape} */ c) => c.free) || null;
-    return { ready: companies.length > 0, free: free ? { id: free.id, name: free.name, model: free.model } : null, companies, setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the analysis then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there." };
+    return choicesOf(this.ai);
   }
 
   /** Its stance as an opinion on the coming session, followed after costs every evening (server/ai/opinions.js). */
@@ -128,43 +109,29 @@ class StockDesk {
     return trackOf(this.ai, "stock-research", by);
   }
 
-  async review(/** @type {FiguresOut} */ figures, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
-    const pid = provider || FREE;
-    if (!this._has(pid)) throw new AiError(pid === FREE ? /** @type {string} */ (this.choices().setup) : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
-    /** @type {string[]} */ const models = [];
-    if (model && this.ai.validModel(pid, model)) models.push(model);
-    else {
-      models.push(this.ai._modelOf(pid));
-      const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
-      if (back && this.ai.validModel(pid, back)) models.push(back);
-    }
+  async review(/** @type {FiguresOut} */ figures, /** @type {{ provider?: string, model?: string, freeOnly?: boolean }} */ { provider = "", model = "", freeOnly = false } = {}) {
     // the dossier's own parts, the events and the record side by side, so that what does not fit is left out whole
     /** @type {Partial<NonNullable<typeof figures>>} */ const { dossier, ...rest } = figures || {};
     /** @type {Sections} */ const sections = { ...(dossier && typeof dossier === "object" ? dossier : {}), ...rest };
     const ctx = checkedAgainst(sections);
-    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(markOutside(sections), MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
-    // the company's models in turn, through the engine's one loop (phase 5)
-    let last = null;
+    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(markOutside(sections), MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high", about: String(sections.symbol || "") };
     const askedAt = typeof this.ai.now === "function" ? this.ai.now() : 0;
-    try {
-      let m = "";
-      const { answer: r } = await G.askTwice(
-        async (more) => {
-          const x = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: limitOf(this.ai) }, models, more ? { ...request, user: request.user + more } : request, { feature: "stock-research", brains: false });
-          m = x.model;
-          return x.r;
-        },
-        (x) => planProblems(x.data, ctx)
-      );
-      const by = r.askedOf || `${pid}|${m}`;
-      const late = await onArrival(this.ai, { symbol: sections.symbol, askedAt, last: ctx.last });
-      const data = arrived(shown(r.data, ctx), ctx.last, late);
-      this._tell(data, sections, by);
-      return { data, by, provider: pid, company: /** @type {Provider} */ (providerOf(pid)).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
-    } catch (err) {
-      last = err;
-    }
-    throw new AiError(`${/** @type {Provider} */ (providerOf(pid)).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The desk's own figures above still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
+    /** @type {import("./lead").Asked | null} */ let x = null;
+    const { answer: r } = await G.askTwice(
+      async (more) => {
+        // asked again about its prices: the model that gave them
+        const who = x ? { provider: x.provider, model: x.model } : { provider, model };
+        x = await askLead(this.ai, { ...who, freeOnly, timeoutMs: limitOf(this.ai), feature: "stock-research", tail: "The desk's own figures above still stand." }, more ? { ...request, user: request.user + more } : request);
+        return x.r;
+      },
+      (a) => planProblems(a.data, ctx)
+    );
+    const { provider: pid, model: m, company, free } = /** @type {import("./lead").Asked} */ (/** @type {unknown} */ (x));
+    const by = r.askedOf || `${pid}|${m}`;
+    const late = await onArrival(this.ai, { symbol: sections.symbol, askedAt, last: ctx.last });
+    const data = arrived(shown(r.data, ctx), ctx.last, late);
+    this._tell(data, sections, by);
+    return { data, by, provider: pid, company, model: r.servedBy || r.model || m, free };
   }
 }
 
@@ -175,8 +142,5 @@ module.exports = { StockDesk, SYSTEM, SCHEMA };
 /** @typedef {import("../stock-research").FiguresOut} FiguresOut */
 /** @typedef {import("./grounded").ContextOfOut} ContextOfOut */
 /** @typedef {import("./grounded").MarkAllAnswer} MarkAllAnswer */
-/** @typedef {NonNullable<ReturnType<typeof providerOf>>} Provider */
 /** The research dossier for the stock, as stock-research.js gathered it. @typedef {Record<string, any>} Sections */
-/** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Shape */
-/** @typedef {{ ready: boolean, free: { id: string, name: string, model: string } | null, companies: Shape[], setup?: string }} ChoicesResult */
 /** @typedef {NonNullable<ReturnType<typeof obj>>} ObjOut */

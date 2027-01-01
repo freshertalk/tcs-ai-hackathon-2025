@@ -1,9 +1,9 @@
 // The Desk's charts and AI analyst for the open stock (28 Nov 2026, the owner: "Desk … NVIDIA free AI by default automatically,
 // the option to choose paid models; Google-like charts; vibrant colours"). The charts come from the Desk's own analysis of the
 // stock; the AI analyst is the same one as Research → Stock research (server/stock-research.js), so a reading written on either
-// page shows on both: NVIDIA's free models read the stock by themselves once per session phase, a paid model only on a press.
+// page shows on both: the default model reads the stock once per session phase, by itself only where it may run on its own.
 // Below the analyst, your record on the stock with its repeated mistakes (owner only).
-// 30 Dec 2026: a tab of the Desk ("At a glance"). It is still read when a stock is opened, because that read is what starts the free
+// 30 Dec 2026: a tab of the Desk ("At a glance"). It is still read when a stock is opened, because that read is what may start the
 // analyst; the Desk holds it (useDeskReview) and only its drawing waits for the tab.
 import React, { useEffect } from "react";
 import { Analyst, RecordDonut } from "../trade/StockResearch";

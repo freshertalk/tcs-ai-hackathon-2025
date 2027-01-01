@@ -516,7 +516,7 @@ export default function MarketBoard({ onOpen, onBoard }) {
         </div>
       )}
 
-      {/* 28 Nov 2026: the AI's review of the index (NVIDIA's free models by themselves; a paid model on a press) */}
+      {/* 28 Nov 2026: the AI's review of the index (the default model) */}
       <PageAi page="screener" title={`AI review · ${ix ? ix.name : "the index"}`} index={ix ? ix.id : index} data={review} onDone={reloadReview} onOpen={onOpen} />
 
       <div className="mb-ai-bar">

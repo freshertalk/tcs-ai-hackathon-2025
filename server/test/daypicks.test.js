@@ -316,7 +316,7 @@ test("the AI review reads only the listed stocks; the route needs a signed-in ad
   const { PageReview } = require("../page-review");
   const docs = { read: (/** @type {any} */ k, /** @type {any} */ d) => d, write() {} };
   let read = "";
-  const ai = { _key: (/** @type {string} */ p) => (p === "nvidia" ? "k" : ""), modelsFor: () => [{ id: "nvidia-a" }], _modelOf: () => "nvidia-a", validModel: () => true, _settings: () => ({}), engine: { client: (/** @type {{ model: any; }} */ cfg, /** @type {{ feature: any; }} */ meta) => ({ ask: async (/** @type {{ user: string; }} */ req) => ((read = req.user), { data: { summary: meta.feature }, model: cfg.model }) }) } };
+  const ai = { _provider: () => "nvidia", _key: (/** @type {string} */ p) => (p === "nvidia" ? "k" : ""), modelsFor: () => [{ id: "nvidia-a" }], _modelOf: () => "nvidia-a", validModel: () => true, _settings: () => ({}), engine: { client: (/** @type {{ model: any; }} */ cfg, /** @type {{ feature: any; }} */ meta) => ({ ask: async (/** @type {{ user: string; }} */ req) => ((read = req.user), { data: { summary: meta.feature }, model: cfg.model }) }) } };
   const daypicks = { brief: () => ({ picks: [{ symbol: "ALPHA", side: "long" }], watchBeforeOpen: [] }) };
   const pr = new PageReview(/** @type {any} */ ({ docs, ai, market: {}, daypicks, now: () => at("2026-11-30", "10:00") }));
   const r = await pr.analyse("daypicks");

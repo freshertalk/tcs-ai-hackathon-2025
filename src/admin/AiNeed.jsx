@@ -71,7 +71,7 @@ export default function AiNeed() {
       ) : (
         <p className="ais-note">
           <b>On.</b> For a stock you have open or hold, the AI is asked <b>only when a second opinion is needed</b>: the engines disagree on a call, an event raises the risk, or the stock moves unusually. One request per stock every {s.gapMin} minutes, never twice for the same facts.
-          {!d.configured ? " No paid model is set up, so nothing paid is asked." : ""}
+          {!d.configured ? " No AI model is set up, so nothing is asked." : ""}
         </p>
       )}
       {paused && !stopped && s.on && (

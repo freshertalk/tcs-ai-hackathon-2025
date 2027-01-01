@@ -265,7 +265,7 @@ function TagEditor({ trip, setups, mistakes, onSaved, onClose }) {
   );
 }
 
-/** The AI's review of the open book (from Positions, 1 Jan 2027): NVIDIA's free models by themselves; a paid model on a press. */
+/** The AI's review of the open book (from Positions, 1 Jan 2027): the default model, only on a press. */
 function BookReview() {
   const [review, reload] = usePageReview("positions");
   return review ? <PageAi page="positions" title="AI review of your book" data={review} onDone={reload} /> : null;
@@ -415,7 +415,7 @@ export default function Journal({ onOpenDay }) {
         <button type="button" role="tab" aria-selected={part === "green"} onClick={() => pick("green")} data-tip="Every day you were in profit: the day's best, where it ended, and what you gave back.">
           Green days <small>kept or given back</small>
         </button>
-        <button type="button" role="tab" aria-selected={part === "retro"} onClick={() => pick("retro")} data-tip="Each day's best moments against what you booked, with the times; the event of the day; the mistakes that repeat, counted; and the AI coach's review (NVIDIA's free AI by itself, or a model you choose).">
+        <button type="button" role="tab" aria-selected={part === "retro"} onClick={() => pick("retro")} data-tip="Each day's best moments against what you booked, with the times; the event of the day; the mistakes that repeat, counted; and the AI coach's review (the default model, or one you choose).">
           Retrospective <small>learn, don't repeat</small>
         </button>
       </div>

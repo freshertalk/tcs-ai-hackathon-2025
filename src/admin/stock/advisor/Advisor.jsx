@@ -900,7 +900,7 @@ export default function Advisor({ onOpen }) {
             </section>
           )}
 
-          {/* 28 Nov 2026: the AI's review of the board (NVIDIA's free models by themselves; a paid model on a press) */}
+          {/* 28 Nov 2026: the AI's review of the board (the default model) */}
           {board && rows.length > 0 && <PageAi page="advisor" title="AI review of the board" data={review} onDone={reloadReview} onOpen={showRow} />}
         </div>
 

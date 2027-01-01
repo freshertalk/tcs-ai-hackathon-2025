@@ -754,7 +754,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         <div role="tabpanel" key={tab} id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === "verdict" && !wide && panel}
           {tab === "overview" && <ScoreCard score={a.score} cautions={a.cautions} />}
-          {/* 28 Nov 2026: the stock in charts, the AI analyst (NVIDIA free by itself, a paid model on a press) and your record on it */}
+          {/* 28 Nov 2026: the stock in charts, the AI analyst (the default model) and your record on it */}
           {tab === "glance" && <DeskReview symbol={symbol} a={a} price={px} review={review} />}
           {tab === "setups" && <Setups setups={a.setups} bearish={a.bearish} patterns={a.patterns} fullHistory={a.fullHistory} onSize={sizeThis} />}
           {tab === "levels" && <Levels levels={a.levels} last={px} intraday={intraday} />}

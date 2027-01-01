@@ -133,7 +133,7 @@ const { ExitAdvisor, exitProblems } = require("../ai/exitadvisor");
 const { voteProblems, groundedVote, cleanVote } = require("../ai/ensemble");
 
 const deskAi = (/** @type {string | any[]} */ answers, /** @type {any[]} */ seen) => ({
-  _key: () => "k",
+  _provider: () => "nvidia", _key: () => "k",
   _modelOf: () => "m",
   _settings: () => ({}),
   validModel: () => true,
@@ -209,7 +209,7 @@ test("an exit opinion whose stop fails twice keeps its words and loses its price
   const seen = [];
   const ai = /** @type {any} */ ({
     modelChain: () => [{ id: "a|m", name: "A", provider: "anthropic", model: "m" }],
-    _key: () => "k",
+    _provider: () => "nvidia", _key: () => "k",
     engine: { client: () => ({ ask: async (/** @type {any} */ r) => (seen.push(r), { data: { action: "tighten", exit_price: 1000, stop: 1040, confidence: "low", reason: "The tape turned.", watch: "994" } }) }) },
   });
   const r = await new ExitAdvisor(ai).advise(snap);

@@ -239,7 +239,7 @@ class Research {
           // 30 Dec 2026: its levels and triggers must be prices that were sent (server/ai/grounded.js)
           const sent = G.contextOf({ brief, direction: row.direction }, { last: verdict.last, atr: verdict.movement ? verdict.movement.atr : null, circuit: job.phase === "pre" ? verdict.circuit : null });
           const triggers = (/** @type {any} */ x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
-          const { answer, problems } = await G.askTwice((more) => client.ask({ system: RESEARCH_SYSTEM, user: user + more, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => triggers(a.data));
+          const { answer, problems } = await G.askTwice((more) => client.ask({ system: RESEARCH_SYSTEM, user: user + more, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000, about: symbol }), (a) => triggers(a.data));
           const d = G.markAll(answer.data, sent, { skip: ["bias", "conviction"] }).answer;
           /** @type {Partial<NonNullable<typeof d.key_levels>>} */ const kl = d.key_levels || {};
           const pl = problems.length ? { ...(d.plan || {}), long_trigger: "", short_trigger: "" } : d.plan || {};

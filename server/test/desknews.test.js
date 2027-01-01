@@ -253,7 +253,7 @@ function desk({ free = false, facts = null, search = true, shaped = SHAPED } = {
       }),
     },
   };
-  const gate = new NeedGate(/** @type {any} */ ({ docs, paidOk: () => true, now: () => clock.t, log: quiet }));
+  const gate = new NeedGate(/** @type {any} */ ({ docs, modelOk: () => true, now: () => clock.t, log: quiet }));
   guard.needAllowed = () => gate.open();
   const ex = exchange();
   const filings = new Filings(/** @type {any} */ ({ docs, fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet }));

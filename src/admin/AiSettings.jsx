@@ -6,22 +6,23 @@ import { Alert, Loading } from "./ui";
 import { publishAiStatus, useAiStatus, loadAiStatus } from "./aiStatus";
 import AiSpend from "./AiSpend";
 import AiNeed from "./AiNeed";
+import AiUsage from "./AiUsage";
 import { PageBar, PagePart, usePageTab } from "./ux/PageKit";
 import "./ai.css";
 
 // 30 Dec 2026: one long column of five cards became four parts
 const PARTS = [
   { id: "model", label: "Model" },
+  { id: "usage", label: "Usage" },
   { id: "spend", label: "Credit" },
   { id: "copilot", label: "Desk AI" },
   { id: "about", label: "About" },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
-const SETUP_ACTIONS = ["setup", "fbco", "fbmodel", "freeauto"];
 
 /**
- * The default model: the one AI company and model every AI feature uses (Claude Sonnet 5.5 unless
- * another is picked here), its API key, and the fallback switch (the other saved companies, tried in
+ * The default model: the one AI company and model that answers on every page, free or paid (Claude Sonnet 5.5 unless
+ * another is picked here; until 1 Jan 2027 the free models went first), its API key, and the fallback switch (the other saved companies, tried in
  * turn when the default model fails).
  *
  * Each company keeps its own key and its own model on the server, so switching back to a company
@@ -38,10 +39,7 @@ export default function AiSettings() {
   const [askKey, setAskKey] = useState(false); // "Replace key" pressed, or the last test failed
   const [msg, setMsg] = useState({ kind: "", text: "" });
   const [busy, setBusy] = useState("");
-  const [msgFor, setMsgFor] = useState(""); // which action the message belongs to: the setup card or the default-model card
   const [live, setLive] = useState(null); // the co-pilot's limits, as typed
-  const [nvKey, setNvKey] = useState(""); // the NVIDIA key, as typed (the one-time setup)
-  const [nvOpen, setNvOpen] = useState(false); // "Replace key" / "Set up again" pressed
   const [liveMsg, setLiveMsg] = useState({ kind: "", text: "" });
 
   // follow the shared copy: a change made in another tab shows here too
@@ -67,7 +65,6 @@ export default function AiSettings() {
 
   const run = async (what, fn, okText) => {
     setBusy(what);
-    setMsgFor(what);
     setMsg({ kind: "", text: "" });
     try {
       const d = await fn();
@@ -165,31 +162,16 @@ export default function AiSettings() {
     setBusy("");
   };
   const liveSame = s && s.live && live && ["model", "minGapSec", "dailyCap", "refreshMin"].every((k) => String(live[k]) === String(s.live.settings[k]));
-  // the one-time setup: one NVIDIA key → the best free models chosen and tested → a paid company named for what they cannot do
-  const setup = s && s.setup;
-  const paid = s ? s.providers.filter((p) => !p.free) : [];
-  const nv = s ? s.providers.find((p) => p.id === "nvidia") : null;
-  const fbId = setup ? setup.fallbackProvider : "anthropic";
-  const runSetup = async (e) => {
-    if (e) e.preventDefault();
-    const k = nvKey.trim();
-    const d = await run(
-      "setup",
-      () => api("/api/admin/ai/setup-free", { method: "POST", body: { ...(k ? { apiKey: k } : {}), fallbackProvider: fbId } }),
-      (x) => `Done. ${x.setup.primary.name} is the default${x.setup.backup ? `, ${x.setup.backup.name} stands in for it` : ""}, and ${x.setup.fallbackName} is the fallback for what they cannot do.`
-    );
-    if (d) {
-      setNvKey("");
-      setNvOpen(false);
-      setPick("nvidia");
-    }
-  };
+  // who may stand in when the default model fails: the paid companies, the default one apart
+  const paid = s ? s.providers.filter((p) => !p.free && p.id !== s.provider) : [];
+  const freeKey = Boolean(s && s.providers.some((p) => p.free && p.configured));
   const activeModels = s ? s.models : [];
   const note = co ? (co.models.find((m) => m.id === co.model) || {}).note : "";
   const dm = s && s.defaultModel;
   const rec = s && s.recommended;
   const isRec = Boolean(dm && rec && dm.provider === rec.provider && dm.model === rec.model);
   const chain = (s && s.chain) || [];
+  const nextUp = s && paid.some((p) => p.id === s.fallbackProvider) ? s.fallbackProvider : (chain.find((c) => paid.some((p) => p.id === c.provider)) || { provider: "" }).provider;
   // back to the recommended default (Claude Sonnet 5.5); without its key the AI waits for one
   const useRecommended = () => {
     setPick(rec.provider);
@@ -207,7 +189,7 @@ export default function AiSettings() {
         <header className="ais-head">
           <div>
             <h1 className="adm-h1">AI model</h1>
-            <p className="ais-lead">One default model answers every AI feature. Free NVIDIA models go first; a paid one only where they cannot. It can never place an order.</p>
+            <p className="ais-lead">The default model you pick here answers on every page of DrishtiAI. It can never place an order.</p>
           </div>
           {s && (
             <p className={`ais-pill ${s.configured ? "is-on" : ""}`} role="status" aria-live="polite">
@@ -230,147 +212,6 @@ export default function AiSettings() {
             <PageBar tabs={PARTS} tab={part} onTab={setPart} tabsLabel="The parts of this page" clock={false} />
             <PagePart id="model" tab={part}>
               <div className="ais-grid">
-                <section className="ais-card ais-setup" aria-labelledby="ais-setup">
-                  <h2 id="ais-setup">Free models first · paid only for the rest</h2>
-                  {setup && setup.done && !nvOpen ? (
-                    <>
-                      <ol className="ais-route" aria-label="The order every AI request follows">
-                        <li className="is-free">
-                          <b>{setup.primary.name}</b>
-                          <small>NVIDIA · free · answers first</small>
-                        </li>
-                        {setup.backup && (
-                          <li className="is-free">
-                            <b>{setup.backup.name}</b>
-                            <small>NVIDIA · free · if the first cannot</small>
-                          </li>
-                        )}
-                        <li className={`is-paid ${setup.fallbackReady ? "" : "is-missing"}`}>
-                          <b>{setup.fallbackModelName}</b>
-                          <small>
-                            {setup.fallbackName} · paid · web search, and when both free models fail{setup.fallbackReady ? "" : " — key not saved yet"}
-                          </small>
-                        </li>
-                      </ol>
-                      <p className="ais-note">
-                        Every request goes down this list by itself — a rate limit, a timeout, an outage or an answer that breaks the rules moves it to the next model, and a model that has just been rate-limited steps back for a few minutes. Paid tokens are used only at the last step.
-                      </p>
-                      <div className="ais-row2">
-                        <label className="ais-field">
-                          <span>Paid company for the fallback</span>
-                          <select
-                            id="ai-fallback-co"
-                            value={fbId}
-                            onChange={(e) =>
-                              run(
-                                "fbco",
-                                () => put({ fallbackProvider: e.target.value }),
-                                (d) => `${d.setup.fallbackName} is the paid fallback now.`
-                              )
-                            }
-                            disabled={Boolean(busy)}
-                          >
-                            {paid.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                                {p.configured ? " — key saved" : " — no key yet"}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="ais-field">
-                          <span>Second free model</span>
-                          <select id="ai-free-backup" value={setup.backup ? setup.backup.model : ""} onChange={(e) => run("fbmodel", () => put({ freeBackup: e.target.value }), "Saved. It answers when the first free model cannot.")} disabled={Boolean(busy) || !nv}>
-                            <option value="">None</option>
-                            {(nv ? nv.models : [])
-                              .filter((m) => m.id !== setup.primary.model)
-                              .map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.name}
-                                </option>
-                              ))}
-                          </select>
-                        </label>
-                      </div>
-                      {!setup.fallbackReady && (
-                        <p className="ais-note is-warn">
-                          The paid fallback has no key yet, so a failed free request has nowhere to go and web searches cannot run.{" "}
-                          <button type="button" className="ais-link" onClick={() => chooseCompany(fbId)}>
-                            Add the {setup.fallbackName} key
-                          </button>
-                        </p>
-                      )}
-                      <label className="ais-check">
-                        <input
-                          type="checkbox"
-                          checked={setup.freeAuto}
-                          disabled={Boolean(busy)}
-                          onChange={(e) => run("freeauto", () => put({ freeAuto: e.target.checked }), e.target.checked ? "The free models may now work on their own (morning research, digests, reviews). No credit is used; paid models still need a click." : "The free models now need a click too.")}
-                        />
-                        <span>
-                          <b>Let the free models work on their own</b> — automatic reviews and digests run without asking, because they cost no credit. A paid model is still used only when you press a button.
-                        </span>
-                      </label>
-                      <span className="ais-btns">
-                        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy)} onClick={() => runSetup()}>
-                          {busy === "setup" ? "Choosing…" : "Choose the best again"}
-                        </button>
-                        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy)} onClick={() => setNvOpen(true)}>
-                          Replace the NVIDIA key
-                        </button>
-                      </span>
-                    </>
-                  ) : (
-                    <form className="ais-keyform" onSubmit={runSetup}>
-                      <p className="ais-note ais-span">
-                        One time only. Paste one NVIDIA key (free: build.nvidia.com → Get API Key). DrishtiAI reads the models your key can use, tests the strongest, and makes the best one the default with a second as its stand-in. A paid company you pick below answers only what the free models
-                        cannot do.
-                      </p>
-                      <label className="ais-field">
-                        <span>{nv && nv.configured ? "New NVIDIA API key (optional)" : "NVIDIA API key"}</span>
-                        <input id="nv-key" type="password" value={nvKey} onChange={(e) => setNvKey(e.target.value)} placeholder="nvapi-…" spellCheck="false" autoComplete="off" />
-                      </label>
-                      <label className="ais-field">
-                        <span>Paid fallback company</span>
-                        <select
-                          id="nv-fallback"
-                          value={fbId}
-                          onChange={(e) =>
-                            run(
-                              "fbco",
-                              () => put({ fallbackProvider: e.target.value }),
-                              (d) => `${d.setup.fallbackName} is the paid fallback.`
-                            )
-                          }
-                          disabled={Boolean(busy)}
-                        >
-                          {paid.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                              {p.configured ? " — key saved" : " — no key yet"}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button className="adm-btn adm-btn--solid" disabled={Boolean(busy) || (!nvKey.trim() && !(nv && nv.configured))}>
-                        {busy === "setup" ? "Testing the free models…" : "Set up the free models"}
-                      </button>
-                      {setup && setup.done && (
-                        <button type="button" className="adm-btn adm-btn--ghost" onClick={() => setNvOpen(false)} disabled={Boolean(busy)}>
-                          Cancel
-                        </button>
-                      )}
-                      <p className="ais-note ais-span">
-                        Encrypted on the server, never shown again. Only the paid fallback needs its own key (add it under Default model below).{" "}
-                        <a href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener noreferrer">
-                          Get a free key at build.nvidia.com ↗
-                        </a>
-                      </p>
-                    </form>
-                  )}
-                  {SETUP_ACTIONS.includes(msgFor) && <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>}
-                </section>
-
                 <section className="ais-card ais-main" aria-labelledby="ais-conn">
                   <h2 id="ais-conn">Default model</h2>
                   {dm && (
@@ -380,7 +221,7 @@ export default function AiSettings() {
                         <span>
                           <b>{dm.name}</b> · {dm.company}
                           {dm.free ? <em className="ais-free">free</em> : null}
-                          <small>{dm.ready ? "used by every AI feature" : `no ${dm.company} key saved yet — the AI is off${chain.length ? `; ${chain[0].name} stands in` : ""}`}</small>
+                          <small>{dm.ready ? "answers on every page" : `no ${dm.company} key saved yet — the AI is off${chain.length ? `; ${chain[0].name} stands in` : ""}`}</small>
                         </span>
                       </span>
                       {isRec ? (
@@ -518,8 +359,40 @@ export default function AiSettings() {
                       <b>Fallback</b> — when the default model fails, try the other companies whose keys are saved, one at a time
                     </span>
                   </label>
+                  {s.fallback !== false && (
+                    <label className="ais-field">
+                      <span>Asked first when the default model fails</span>
+                      <select
+                        id="ai-fallback-co"
+                        value={nextUp}
+                        onChange={(e) => run("fbco", () => put({ fallbackProvider: e.target.value }), `${(paid.find((p) => p.id === e.target.value) || {}).name} is asked first when the default model fails.`)}
+                        disabled={Boolean(busy)}
+                      >
+                        {!nextUp && <option value="">No other key saved</option>}
+                        {paid.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                            {p.configured ? " — key saved" : " — no key yet"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {freeKey && (
+                    <label className="ais-check">
+                      <input
+                        type="checkbox"
+                        checked={s.freeAuto !== false}
+                        disabled={Boolean(busy)}
+                        onChange={(e) => run("freeauto", () => put({ freeAuto: e.target.checked }), e.target.checked ? "A free model may work on its own: no credit is used." : "A free model now needs a click too.")}
+                      />
+                      <span>
+                        <b>A free model may work on its own</b> — reviews start without a press while the default model is a free one. A paid default model waits for your press (see Credit).
+                      </span>
+                    </label>
+                  )}
                   <p className="ais-note">{chain.length ? `Order now: ${chain.map((c) => `${c.name} (${c.company})`).join(" → ")}.` : "No key is saved yet, so there is no model to ask: the desk's own arithmetic answers."}</p>
-                  {!SETUP_ACTIONS.includes(msgFor) && <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>}
+                  <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
                 </section>
 
                 <details className="ais-card ais-more">
@@ -538,6 +411,9 @@ export default function AiSettings() {
                 </details>
               </div>
             </PagePart>
+            <PagePart id="usage" tab={part}>
+              <AiUsage />
+            </PagePart>
             <PagePart id="spend" tab={part}>
               <div className="ais-pair">
                 <AiSpend />
@@ -552,7 +428,7 @@ export default function AiSettings() {
                     {s.searchBy ? (
                       <>
                         The world brief and the news check search the web with <b>{s.searchByName}</b>
-                        {s.searchBy !== s.provider && s.configured ? `, because ${s.providerName} has none in its API — this is the paid fallback at work` : ""}.
+                        {s.searchBy !== s.provider && s.configured ? `, because ${s.providerName} has none in its API` : ""}.
                       </>
                     ) : s.configured ? (
                       <>

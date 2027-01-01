@@ -26,6 +26,7 @@ const { withOutsideRule, WEB_RULE } = require("./contract");
 const { withHours } = require("./hours");
 const { AiError } = require("./client");
 const { countedCost } = require("./prices");
+const { Ledger } = require("./ledger");
 const { metrics } = require("../metrics");
 
 const NAME = "ai/engine.json";
@@ -66,6 +67,14 @@ class Engine {
     this.day = saved && saved.day && saved.day.date ? saved.day : { date: "", by: {} };
     this._recount();
     this.recent = Array.isArray(saved && saved.recent) ? saved.recent.slice(0, RECENT) : [];
+    // the record by day, place, stock and model, for good (ledger.js); what this board counted before there was one goes in once
+    this.ledger = new Ledger({ docs: /** @type {ConstructorParameters<typeof Ledger>[0]["docs"]} */ (ai.docs || null), now: () => (typeof ai.now === "function" ? ai.now() : Date.now()), nameOf, trading: forTrading, modelName: (p, m) => (typeof ai.modelsFor === "function" && ai.modelsFor(p).find((/** @type {{ id: string }} */ x) => x.id === m)?.name) || m });
+    try {
+      const live = ai.docs ? ai.docs.read("ai/live.json", null) : null;
+      this.ledger.seed(this.day, live && live.day === this.day.date && live.reads ? /** @type {any[]} */ (Object.values(live.reads).flat()) : []);
+    } catch (_) {
+      /* the record starts from now instead */
+    }
     this.startedAt = new Date(ai.now ? ai.now() : Date.now()).toISOString();
     /** @type {Map<string, { at: number, r: Answer }>} */ this.cache = new Map(); // request key → { at, r }
     /** @type {Map<string, Promise<any>>} */ this.inflight = new Map(); // request key → promise (identical requests at the same moment share one call)
@@ -77,6 +86,7 @@ class Engine {
 
   /** An answer served from the cache: counted on the board as a call (and its tokens) saved. */
   _saved(/** @type {string} */ feature, /** @type {Usage | undefined} */ usage) {
+    this.ledger.reused();
     const now = this.ai.now ? this.ai.now() : Date.now();
     const date = istDate(now);
     if (this.day.date !== date) this.day = { date, by: {} };
@@ -177,7 +187,7 @@ class Engine {
     const clock = () => (typeof this.ai.now === "function" ? this.ai.now() : Date.now());
     w.__brains = Boolean(client.__brains || brains);
     const pid = providerId || client.provider || "anthropic";
-    const run = async (/** @type {string} */ kind, /** @type {any} */ args, /** @type {(a: any) => Promise<any>} */ fn) => {
+    const run = async (/** @type {string} */ kind, /** @type {any} */ args, /** @type {(a: any) => Promise<any>} */ fn, /** @type {string} */ symbol = "") => {
       const system = (args && args.system) || "";
       const extra = EXTRA.get(system);
       const feat = featureOf(system) || (extra && extra.id) || feature || "other";
@@ -185,7 +195,7 @@ class Engine {
       if (this.ai.guard) this.ai.guard.check(nameOf(feat), { free: isFree(pid) });
       if (!isFree(pid)) this._withinLimit(feat);
       const id = ++this.seq;
-      /** @type {Entry} */ const entry = { id, feature: feat, model: model || client.model || "", provider: pid, kind, queuedAt: Date.now(), startedAt: null };
+      /** @type {Entry} */ const entry = { id, feature: feat, model: model || client.model || "", provider: pid, kind, symbol, queuedAt: Date.now(), startedAt: null };
       this.running.set(id, entry);
       let release = null;
       try {
@@ -205,8 +215,9 @@ class Engine {
       }
     };
     w.ask = async (/** @type {AskRequest} */ args = /** @type {AskRequest} */ ({})) => {
-      // subject: { symbol, last, by } — what the request is about, for the shared research (never sent to the model)
-      /** @type {AskRequest} */ const { fresh = false, subject = null, ...a } = args || {};
+      // subject: { symbol, last, by } — what the request is about, for the shared research; about: the stock, for the record of use alone
+      // (neither is sent to the model)
+      /** @type {AskRequest} */ const { fresh = false, subject = null, about = "", ...a } = args || {};
       // the owner's brains and the desk's knowledge base for this feature go with every request
       const sent = compose && this.ai.brains ? { ...a, system: this.ai.brains.compose(a.system || "") + (typeof this.ai.brains.knowledgeFor === "function" ? this.ai.brains.knowledgeFor(a.system || "") : "") } : { ...a };
       // text written by others is marked where the prompt is built; the sentence that says what it is goes with it from here
@@ -225,7 +236,7 @@ class Engine {
         return { ...hit.r, cached: true, cachedAt: new Date(hit.at).toISOString() };
       }
       if (!fresh && this.inflight.has(key)) return this.inflight.get(key);
-      const p = run("ask", a, () => client.ask(sent)).then((x) => {
+      const p = run("ask", a, () => client.ask(sent), (subject && subject.symbol) || about).then((x) => {
         // which company and model answered: kept beside the opinion it gave (ai/opinions.js) and named when it was not the first asked
         const r = { ...x, provider: pid, askedOf: `${pid}|${model || client.model || ""}` };
         // what was just paid for is kept where every other feature can read it (ai/shared.js)
@@ -248,7 +259,7 @@ class Engine {
         this.inflight.delete(key);
       }
     };
-    if (typeof client.search === "function") w.search = (/** @type {SearchArgs} */ args = /** @type {SearchArgs} */ ({})) => run("search", args, (/** @type {SearchArgs} */ a) => /** @type {NonNullable<Client["search"]>} */ (client.search)({ ...a, system: `${withHours(a.system || "", clock())}\n\n${WEB_RULE}` }));
+    if (typeof client.search === "function") w.search = (/** @type {SearchArgs} */ { about = "", ...args } = /** @type {SearchArgs} */ ({})) => run("search", args, (/** @type {SearchArgs} */ a) => /** @type {NonNullable<Client["search"]>} */ (client.search)({ ...a, system: `${withHours(a.system || "", clock())}\n\n${WEB_RULE}` }), about);
     // 5 Dec 2026, Chat Trade: one round of a tool-using conversation. Through the same guard, lane and board as every request,
     // but never cached or shared (each round answers a live conversation) and never given brains (its instructions are frozen
     // for the whole conversation).
@@ -288,12 +299,13 @@ class Engine {
       g.input += usage.input_tokens || usage.inputTokens || usage.prompt_tokens || 0;
       g.output += usage.output_tokens || usage.outputTokens || usage.completion_tokens || 0;
       if (!isFree(entry.provider) && forTrading(entry.feature)) {
-        const c = countedCost({ provider: entry.provider, model: entry.model, usage: { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, searches: usage.searches } });
+        const c = countedCost({ provider: entry.provider, model: entry.model, usage: { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, cacheWrite: usage.cacheWriteTokens, searches: usage.searches } });
         const p = this.day.paid || { usd: 0, assumed: 0, calls: 0 };
         const r4 = (/** @type {number} */ x) => Math.round(x * 10000) / 10000;
         this.day.paid = { usd: r4(p.usd + c.usd), assumed: r4(p.assumed + (c.assumed ? c.usd : 0)), calls: p.calls + 1 };
       }
     }
+    this.ledger.add({ ...entry, ok, usage, ms });
     g.ms += ms;
     g.waitMs += waitMs;
     const m = entry.model || entry.provider;
@@ -365,8 +377,8 @@ module.exports = { Engine, tag, LANES, askInTurn };
 /** @typedef {{ providerId: string, apiKey: string, model: string, timeoutMs?: number, repair?: boolean, fetchImpl?: FetchImpl }} Spec */
 /** The same without the model: askInTurn names one after the other. @typedef {{ providerId: string, apiKey: string, timeoutMs?: number, repair?: boolean }} TurnSpec */
 /** @typedef {{ feature?: string | null, brains?: boolean }} EngineOpts */
-/** @typedef {{ system: string, user: string, maxTokens?: number, maxUses?: number, effort?: string }} SearchArgs */
-/** @typedef {{ id: number, feature: string, model: string, provider: string, kind: string, queuedAt: number, startedAt: number | null }} Entry */
+/** @typedef {{ system: string, user: string, maxTokens?: number, maxUses?: number, effort?: string, about?: string }} SearchArgs */
+/** @typedef {{ id: number, feature: string, model: string, provider: string, kind: string, symbol?: string, queuedAt: number, startedAt: number | null }} Entry */
 /** @typedef {{ at: string, feature: string, model: string, provider: string, kind: string, ok: boolean, ms: number, waitMs: number, error?: string }} Recent */
 /** @typedef {NonNullable<ReturnType<Engine["paidToday"]>>} PaidTodayOut */
 /** @typedef {any} AskInTurnRData */

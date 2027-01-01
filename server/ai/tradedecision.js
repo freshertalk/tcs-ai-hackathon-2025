@@ -5,8 +5,7 @@
 //   · it never places, changes or cancels an order, and cannot change the plan's prices or its size
 //   · its answer can only LOWER the grade (avoid → C at most, wait → B at most); a "take" lifts nothing (market/tradecore.js)
 //   · the engines' card is shown at once; the answer arrives after and the card is drawn again
-//   · free models first: a free hosted model answers when one is set up, and passes the question on to the paid model only
-//     when it judges the call finely balanced. With no free model, the owner's own paid model is asked
+//   · the default model of the AI page answers; its fallbacks only when it fails and that switch is on (1 Jan 2027)
 //   · the instructions are cached, the answer must fit a schema, no model is named in this file
 //   · nothing of the account is sent: no funds, no positions, no quantity
 //   · every answer is kept on the call it was about, so the review can say whether the AI helped (need.js aiVerdict)
@@ -41,20 +40,18 @@ How to write the answer:
 - "why": at most two short plain-English sentences. The single most important reason first. No jargon the brief did not use.
 - "risks": up to three short phrases, each one thing that could go wrong with this plan today.
 - "unless": one observable thing that would change your answer (for a take: what would make you stand aside; for a wait or avoid: what would make the plan worth taking).
-- "confidence": low, medium or high. Use high only when several independent readings in the brief agree.
-- "escalate": true only when the evidence is so finely balanced, or an event so hard to weigh, that a stronger model's judgement is worth paying for. Otherwise false.`;
+- "confidence": low, medium or high. Use high only when several independent readings in the brief agree.`;
 
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["action", "confidence", "why", "risks", "unless", "escalate"],
+  required: ["action", "confidence", "why", "risks", "unless"],
   properties: {
     action: { type: "string", enum: ["take", "wait", "avoid"] },
     confidence: { type: "string", enum: ["low", "medium", "high"] },
     why: { type: "string" },
     risks: { type: "array", items: { type: "string" } },
     unless: { type: "string" },
-    escalate: { type: "boolean" },
   },
 };
 tag(SYSTEM, "tradedecision", "Trade decision (need basis)");
@@ -94,7 +91,6 @@ function clean(/** @type {Shape} */ d) {
     why,
     risks: (Array.isArray(d.risks) ? d.risks : []).map((/** @type {string} */ x) => str(x, 140)).filter(Boolean).slice(0, 3),
     unless: str(d.unless, 200),
-    escalate: Boolean(d.escalate),
   };
 }
 
@@ -131,12 +127,11 @@ class TradeDecider {
   }
 
   _chain() {
-    const chain = this.ai && typeof this.ai.modelChain === "function" ? this.ai.modelChain() : [];
-    return { free: chain.filter((m) => m.free), paid: chain.filter((m) => !m.free) };
+    return this.ai && typeof this.ai.modelChain === "function" ? this.ai.modelChain().slice(0, 3) : [];
   }
   ready() {
     const c = this._chain();
-    return c.free.length + c.paid.length > 0;
+    return c.length > 0;
   }
 
   /**
@@ -191,7 +186,6 @@ class TradeDecider {
   }
 
   async _run(/** @type {string} */ symbol, /** @type {Card} */ card, /** @type {string[]} */ why, /** @type {boolean} */ auto) {
-    const { free, paid } = this._chain();
     let name = "";
     try {
       name = typeof this.nameOf === "function" ? await this.nameOf(symbol) : "";
@@ -213,29 +207,15 @@ class TradeDecider {
     };
     let d = /** @type {ReturnType<typeof clean>} */ (null);
     let by = /** @type {import("./mixture").AskOneResult["spec"] | null} */ (null);
-    // 1. a free model, when one is set up and may run on its own (or on a press)
-    const freeOk = free.length && (!auto || (this.ai.guard && typeof this.ai.guard.freeOk === "function" && this.ai.guard.freeOk()));
-    if (freeOk) {
-      const t0 = this.now();
-      const r = await askOne(this.ai, free.slice(0, 2), request).catch(() => null);
-      const c = r && r.data ? clean(r.data) : null;
-      noteOf("triage", r, t0, c ? "" : "no usable answer");
-      if (c && (!c.escalate || !paid.length)) {
-        d = c;
-        by = /** @type {NonNullable<typeof r>} */ (r).spec;
-      }
-    }
-    // 2. the owner's paid model: when there is no free model, it failed, or it passed the question on
-    if (!d && paid.length) {
-      const t0 = this.now();
-      const run = () => askOne(this.ai, paid.slice(0, 2), request);
-      const r = /** @type {import("./mixture").AskOneResult | null} */ (await (auto && this.ai.guard ? this.ai.guard.run({ need: true, route: "the trade decision" }, run) : run()).catch(() => null));
-      const c = r && r.data ? clean(r.data) : null;
-      noteOf("decision", r, t0, c ? "" : (r && r.tried && r.tried.length && r.tried[r.tried.length - 1].error) || "no usable answer");
-      if (c) {
-        d = c;
-        by = /** @type {NonNullable<typeof r>} */ (r).spec;
-      }
+    // an automatic question runs in the "need" context: the gate's switch, cool-down and the day's limit were checked before it
+    const t0 = this.now();
+    const run = () => askOne(this.ai, this._chain(), request);
+    const r = /** @type {import("./mixture").AskOneResult | null} */ (await (auto && this.ai.guard ? this.ai.guard.run({ need: true, route: "the trade decision" }, run) : run()).catch(() => null));
+    const c = r && r.data ? clean(r.data) : null;
+    noteOf("decision", r, t0, c ? "" : (r && r.tried && r.tried.length && r.tried[r.tried.length - 1].error) || "no usable answer");
+    if (c) {
+      d = c;
+      by = /** @type {NonNullable<typeof r>} */ (r).spec;
     }
     if (!d) {
       const e = /** @type {Failure} */ (new Error("No AI model answered."));
@@ -267,11 +247,8 @@ module.exports = { TradeDecider, SYSTEM, SCHEMA, briefOf, clean };
 /** @typedef {import("../market/standing").StandingOut} StandingOut */
 /** @typedef {import("../types/http").Log} Log */
 /** @typedef {import("./need").Card} Card */
-/** @typedef {{ action: string, confidence: string, why: string, risks: string[], unless: string, escalate: boolean }} Shape */
+/** @typedef {{ action: string, confidence: string, why: string, risks: string[], unless: string }} Shape */
 /** @typedef {{ ai: AiService, gate: NeedGate, attach?: ((id: string, d: RunOut) => unknown) | null, news?: ((symbol: string) => NewsBrief | null) | null, nameOf?: ((symbol: string) => string | Promise<string>) | null, now?: () => number, log?: Log }} ConstructorArgs */
-/** @typedef {{ data: Shape | null, by: string[], spec?: ChainPaidRow | ChainFreeRow, note?: string, mergedBy: string | null, answers: Answer[], tried: Answer[], fallback: boolean, usage: { input: number, output: number, cacheRead: number } }} Shape2 */
-/** @typedef {NonNullable<NonNullable<ReturnType<TradeDecider["_chain"]>>["paid"]>[number]} ChainPaidRow */
-/** @typedef {NonNullable<NonNullable<ReturnType<TradeDecider["_chain"]>>["free"]>[number]} ChainFreeRow */
 /** @typedef {{ id: string, name: string, ok: boolean, ms: number, error?: string }} Answer */
 /** @typedef {NonNullable<Awaited<ReturnType<TradeDecider["_run"]>>>} RunOut */
 /** @typedef {Error & { status?: number, code?: string }} Failure */

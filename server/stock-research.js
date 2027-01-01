@@ -1,11 +1,12 @@
 "use strict";
 // The Research page's one-stock view (28 Nov 2026): the stock's event days and the AI analyst's reading of the desk's research
 // dossier. The dossier itself (server/dossier.js) and the trader's record on the stock (analysis/retro-days.js) are read
-// through what is handed in. A free reading (NVIDIA) is started by itself once per stock and session phase; a paid one only
-// on a press. No order, no timer.
+// through what is handed in. The default model of the AI page reads it, once per stock and session phase: by itself only where the
+// credit guard lets that model run on its own, else on a press. No order, no timer.
 
 const crypto = require("node:crypto");
 const { StockDesk } = require("./ai/stockdesk");
+const { forMember, mayChoose, mayStart } = require("./ai/lead");
 
 const DOC = "research/stock-ai";
 const KEEP = 80;
@@ -42,15 +43,6 @@ function stockEvents(/** @type {{ symbol: string, expiries?: Expiry[], custom?: 
     out.push({ date: c.date, kind: c.kind === "results" ? "results" : "yours", label: `${c.title || "Event"}${c.time ? ` · ${c.time}` : ""}`, daysAway: Math.round((Date.parse(`${c.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY), impact: c.impact || null });
   }
   return out.sort((/** @type {Shape} */ a, /** @type {Shape} */ b) => (a.date < b.date ? -1 : 1));
-}
-
-// 3 Dec 2026 (safety review): the free review is open to every member, but only a superadmin may choose a paid company. The
-// page showed the paid choices to everyone and the route trusted whatever the browser sent.
-const freeOnly = (/** @type {Choices} */ choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
-function mayChoose(/** @type {Choices} */ choices, /** @type {string} */ provider, /** @type {boolean} */ isOwner) {
-  if (!provider || isOwner) return;
-  const c = (choices.companies || []).find((x) => x.id === provider);
-  if (!(c && c.free)) throw Object.assign(new Error("Only a superadmin can choose a paid AI model. The free review is open to you."), { status: 403, code: "forbidden" });
 }
 
 class StockResearch {
@@ -114,8 +106,8 @@ class StockResearch {
   }
 
   /**
-   * The stock's events, your record and the AI's reading. Without a reading for this stock and session phase, a free one is
-   * started by itself when NVIDIA's key is saved (never a paid one).
+   * The stock's events, your record and the AI's reading. Without a reading for this stock and session phase, one is
+   * started by itself when the AI may run on its own (ai/lead.js).
    */
   view(/** @type {string} */ symbol, /** @type {{ isOwner?: boolean }} */ { isOwner = false } = {}) {
     const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
@@ -123,12 +115,12 @@ class StockResearch {
     const last = have && have.review ? have : Object.values(this._doc().items).filter((x) => x.symbol === symbol && x.review).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
     const choices = this.desk.choices();
     const tried = have && !have.review && have.error && Date.parse(have.at) > this.now() - RETRY_MS;
-    if (!(have && have.review) && !tried && choices.free && !this.busy.has(key)) {
+    if (!(have && have.review) && !tried && mayStart(choices, isOwner) && !this.busy.has(key)) {
       this.busy.add(key);
       this._figures(symbol)
-        .then((f) => this.desk.review(f))
+        .then((f) => this.desk.review(f, { freeOnly: !isOwner }))
         .then((x) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true, id: x.by } }))
-        .catch((err) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
+        .catch((err) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The AI could not answer." }))
         .finally(() => this.busy.delete(key));
     }
     return {
@@ -143,16 +135,16 @@ class StockResearch {
         current: Boolean(have && have.review),
         running: this.busy.has(key),
         error: have && !have.review ? have.error || null : null,
-        choices: isOwner ? choices : freeOnly(choices),
+        choices: isOwner ? choices : forMember(choices),
       },
     };
   }
 
-  /** A reading on request (a press): NVIDIA's free models by default, or (a superadmin only) the company and model chosen. */
+  /** A reading on request (a press): the default model, or the company and model chosen; one that costs credit for a superadmin only. */
   async analyse(/** @type {string} */ symbol, /** @type {{ provider?: string, model?: string, isOwner?: boolean }} */ { provider = "", model = "", isOwner = false } = {}) {
     mayChoose(this.desk.choices(), String(provider || "").slice(0, 20), isOwner);
     const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
-    const x = await this.desk.review(await this._figures(symbol), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
+    const x = await this.desk.review(await this._figures(symbol), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120), freeOnly: !isOwner });
     const rec = { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false, id: x.by } };
     this._put(key, rec);
     return { review: this._seen(rec.review, isOwner), by: rec.by, at: rec.at, current: true };
@@ -170,7 +162,6 @@ module.exports = { StockResearch, stockEvents, phaseOf, sig: (/** @type {unknown
 /** @typedef {{ name?: string, date: string, kind: string, index?: boolean, exchange?: string, status?: string, what?: string }} Expiry */
 /** @typedef {{ date: string, kind: string, title: string, symbols?: string[], time?: string, impact?: string | null }} CustomRow */
 /** @typedef {{ date: string, kind: string, label: string, daysAway: number, impact?: string | null }} Shape */
-/** @typedef {ReturnType<InstanceType<typeof StockDesk>["choices"]>} Choices */
 /** @typedef {{ totals: { trades: number, wins: number, capture: number | null, repeats: number }, habits: unknown, outcomes: Shape2[] }} History  your record on one stock */
 /** @typedef {{ docs: FileDocs, ai: AiService, dossier: (symbol: string) => unknown, events: () => { expiries: Expiry[], custom: CustomRow[] } | null, history?: ((symbol: string) => History | null) | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ symbol: string, at: string, review?: { summary: string, yourRecord?: string }, by?: By, error?: string }} Value */

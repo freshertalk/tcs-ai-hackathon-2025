@@ -54,7 +54,8 @@ function explain(/** @type {any} */ err) {
 
 const usageOf = (/** @type {Message} */ m) => {
   /** @type {Partial<SdkUsage>} */ const u = (m && m.usage) || {};
-  return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0 };
+  const written = u.cache_creation_input_tokens || 0; // writing the cache is paid for too, above the input price (1 Jan 2027: it went uncounted)
+  return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0, ...(written ? { cacheWriteTokens: written } : {}) };
 };
 /**
  * These models always think, and what they think counts against the same limit as the answer: a limit sized for the answer
@@ -168,7 +169,7 @@ class AiClient {
       user_location: { type: "approximate", country: "IN", timezone: "Asia/Kolkata" },
     };
     const messages = [{ role: "user", content: user }];
-    const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, searches: 0 };
+    /** @type {{ inputTokens: number, outputTokens: number, cacheReadTokens: number, searches: number, cacheWriteTokens?: number }} */ const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, searches: 0 };
     /** @type {ContentRow[]} */ const blocks = [];
     /** @type {Message | undefined} */ let message;
     try {
@@ -179,6 +180,7 @@ class AiClient {
         usage.inputTokens += u.inputTokens;
         usage.outputTokens += u.outputTokens;
         usage.cacheReadTokens += u.cacheReadTokens;
+        if (u.cacheWriteTokens) usage.cacheWriteTokens = (usage.cacheWriteTokens || 0) + u.cacheWriteTokens;
         usage.searches += (message.usage && message.usage.server_tool_use && message.usage.server_tool_use.web_search_requests) || 0;
         blocks.push(...(message.content || []));
         if (message.stop_reason !== "pause_turn") break;
@@ -285,9 +287,9 @@ module.exports = { AiClient, AiError, MODELS, DEFAULT_MODEL, explain };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** A JSON schema, as sent to the companies (and checked by contract.js). @typedef {{ type?: any, additionalProperties?: boolean | object, required?: string[], properties?: Record<string, any>, items?: any, enum?: unknown[], anyOf?: any[], description?: string }} Schema */
 /** @typedef {{ mediaType: string, data: string }} Image */
-/** What one request to a model carries, whichever company answers. @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, loose?: boolean, effort?: string, images?: Image[] | null, maxUses?: number, temperature?: number, cache?: boolean, stream?: boolean, limitMs?: number, fallback?: boolean, fresh?: boolean, subject?: any }} AskRequest */
+/** What one request to a model carries, whichever company answers. @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, loose?: boolean, effort?: string, images?: Image[] | null, maxUses?: number, temperature?: number, cache?: boolean, stream?: boolean, limitMs?: number, fallback?: boolean, fresh?: boolean, subject?: any, about?: string }} AskRequest */
 /** @typedef {AskRequest} AskArgs */
-/** Tokens as this desk counts them. A company's own names are read where an older answer still has them. @typedef {{ inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, searches?: number, input_tokens?: number, output_tokens?: number, prompt_tokens?: number, completion_tokens?: number }} Usage */
+/** Tokens as this desk counts them. A company's own names are read where an older answer still has them. @typedef {{ inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, cacheWriteTokens?: number, searches?: number, input_tokens?: number, output_tokens?: number, prompt_tokens?: number, completion_tokens?: number }} Usage */
 /** A model's answer. `data` is the JSON the model wrote: parsed text of an outside service. @typedef {{ data: any, usage?: Usage, model?: string, servedBy?: string, provider?: string, askedOf?: string, contract?: string, cached?: boolean, cachedAt?: string }} Answer */
 /** @typedef {{ url: string, title: string, age?: string | null, cited: boolean }} Source */
 /** @typedef {{ text: string, sources: Source[], searchErrors: string[], usage?: Usage, model?: string, provider?: string, askedOf?: string, cached?: boolean, cachedAt?: string }} SearchAnswer */
@@ -295,7 +297,7 @@ module.exports = { AiClient, AiError, MODELS, DEFAULT_MODEL, explain };
 /** @typedef {{ stop: string, text: string, calls: ToolCall[], raw: any, provider: string, usage?: Usage, model?: string, servedBy?: string }} TurnAnswer */
 /** Any company's client, as the features use it. @typedef {{ ask: (a: AskRequest) => Promise<Answer>, search?: (a: any) => Promise<SearchAnswer>, turn?: (a: TurnArgs) => Promise<TurnAnswer>, ping?: () => Promise<{ ok: boolean, model: string, usage?: Usage }>, listModels?: () => Promise<{ id: string, name: string }[]>, provider?: string, model?: string, client?: any, __engine?: boolean, __brains?: boolean }} Client */
 /** How a request leaves the server: fetch, or a test's stand-in. @typedef {(url: any, init?: any) => Promise<any>} FetchImpl */
-/** @typedef {{ input_tokens: number, output_tokens: number, cache_read_input_tokens?: number, server_tool_use?: { web_search_requests: number, web_fetch_requests: number } }} SdkUsage */
+/** @typedef {{ input_tokens: number, output_tokens: number, cache_read_input_tokens?: number, cache_creation_input_tokens?: number, server_tool_use?: { web_search_requests: number, web_fetch_requests: number } }} SdkUsage */
 /** The part of Anthropic's answer that is read. @typedef {{ model: string, content: ContentRow[], stop_reason: string, usage: SdkUsage, stop_details?: { explanation?: string } }} Message */
 /** @typedef {{ type: string, error_code: string }} SearchFailure */
 /** @typedef {{ type: string, text?: string, id?: string, name?: string, input?: any, tool_use_id?: string, content?: string | ContentRow2[] | SearchFailure, citations?: Citation[], thinking?: string, signature?: string, is_error?: boolean }} ContentRow */

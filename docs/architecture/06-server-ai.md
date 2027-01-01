@@ -173,8 +173,8 @@ prefix belongs to another company, an Anthropic Admin key, and a key without the
   the owner's choice, else the first of anthropic, openai, gemini, then the other providers, that has a
   key — `service.js:492-496`); (4) every other company with a saved key, in the order anthropic, openai,
   gemini, nvidia, deepseek, moonshot. A model that failed with `rate_limited`, `timeout`, `upstream` or
-  `unreachable` "cools off" for 3 minutes (`service.js:499-509`) and is moved to the back of the chain
-  (`service.js:535-539`).
+  `unreachable` "cools off" for 3 minutes (`service.js:499-509`); a cooling fallback waits behind the others, the
+  default model keeps its place (1 Jan 2027).
 - **`_client(model)`** (`service.js:677-687`) is the client most features use. It throws
   `not_configured` 409 when the default company has no key; it builds the lead client through the engine;
   when fallback is on it wraps it with `_withFallback` (`service.js:690-715`): each `ask` is tried on the
@@ -184,10 +184,8 @@ prefix belongs to another company, an Anthropic Admin key, and a key without the
 - **Web search routing.** `_searchProvider()` is the company in use if it has search and a key, else the
   first of anthropic, openai, gemini with a key (`service.js:544-548`). No searching company →
   `AiError("no_search", 409)` (`service.js:722, 729`).
-- **One-time free setup** (`setupFree`, `service.js:770-834`): saves the NVIDIA key, reads the live model
-  list, pings models from `FREE_PREFERENCE` (45 s each) until two from different publishers answer,
-  then sets `aiProvider = "nvidia"`, the primary and backup model, `aiFallbackProvider`, `aiFallback =
-  true` and `aiSetup`. A key NVIDIA rejects (`bad_key`) is removed again (`service.js:783-786, 805-808`).
+- **The one-time free setup was removed on 1 Jan 2027** (`setupFree`, `POST /api/admin/ai/setup-free`). The default model
+  chosen on the AI page leads everywhere, free or paid; see `server/ai/lead.js` for the review pages.
 - **Test and model refresh.** `test(provider)` pings the chosen model and stores `{ ok, at, model,
   message }` in `aiTests[pid]` (`service.js:836-852`). `refreshModels` stores up to 300 model ids
   (`service.js:656-669`). Both use `makeClient` directly, not the engine, so they are not counted on the
@@ -696,10 +694,9 @@ touches the broker.
 - `learnai.js`: `lesson` (`:90-119`) uses `ai._client()` (the default model with fallback), 5,000 tokens, effort
   medium, and keeps only reading ids it was given (`:115`); `digest` (`:122-145`) 3,000 tokens, keeps only updates
   it was handed.
-- `stockdesk.js`, `pagedesk.js`, `retrodesk.js`: three copies of one pattern. The page picks a company (default
-  NVIDIA); the models are the chosen model, else the company's saved model plus, for NVIDIA, `aiFreeBackup`; each
-  is asked in turn through `ai.engine.client({ timeoutMs: 150000 }, { feature, brains: false })`; the loop stops on
-  `not_asked` or `bad_key` (`stockdesk.js:81-90`, `pagedesk.js:87-96`, `retrodesk.js:93-102`). Figures are cut to
+- `stockdesk.js`, `pagedesk.js`, `retrodesk.js`: one pattern, asked through `lead.js` (1 Jan 2027): the default model,
+  then its fallbacks when that switch is on; a company picked on the page is asked alone; the loop stops on
+  `not_asked`. Figures are cut to
   60,000 characters; effort is `high`; tokens 4,000 / 3,500 / 4,500. They bypass the owner's brains and the
   knowledge pack on purpose (`brains: false`). `PageDesk.PROMPTS` holds eight prompts (`pagedesk.js:23-40`) including
   one that reads a private household expense ledger (`expenses`); `expense-review.js:~118-130` starts that free
@@ -788,7 +785,6 @@ All need a signed-in admin (`requireAdmin`); "super" = superadmin (`requireSuper
 |---|---|---|---|
 | `GET /api/admin/ai/status` | admin | `:32` | `AiService.status()`: providers, models, chain, setup, stats, version |
 | `PUT /api/admin/ai/settings` | super, 30 / 15 min | `:34` | status; key is write-only, log line has company and model only |
-| `POST /api/admin/ai/setup-free` | super, 10 / 10 min | `:44` | status after choosing NVIDIA primary and backup |
 | `POST /api/admin/ai/test` | admin, 10 / 10 min | `:52` | status + `test` result |
 | `POST /api/admin/ai/models` | admin, 30 / 10 min | `:55` | status after model list refresh |
 | `POST /api/admin/ai/strategy/:symbol` | admin, 30 / h | `:58` | journal entry |

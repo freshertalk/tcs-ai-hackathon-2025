@@ -1549,7 +1549,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
     }
   };
   // AI credit protection on the AI page: the rule, what it has held back today, what the AI has used
-  app.get("/api/admin/ai/spend", requireAdmin, aWrap(() => ({ ...ai.guard.status(), today: ai.engine.status().today, saved: ai.engine.status().saved, open: evidence.aiStatus() })));
+  // ?days=: the record of use instead (1 Jan 2027, ai/ledger.js): the stocks and the single requests are the owner's alone
+  app.get("/api/admin/ai/spend", requireAdmin, aWrap((/** @type {Req} */ req) => req.query.days ? ai.engine.ledger.report({ days: Number(req.query.days), day: String(req.query.day || ""), full: /** @type {Signed} */ (req).user.role === "superadmin", limit: typeof ai.paidLimit === "function" ? ai.paidLimit() : null }) : ({ ...ai.guard.status(), today: ai.engine.status().today, saved: ai.engine.status().saved, open: evidence.aiStatus() })));
   app.put("/api/admin/ai/spend", requireSuper, limiter(20, 15 * 60 * 1000), aWrap((/** @type {Req} */ req) => ai.guard.setAuto(Boolean(req.body?.auto), /** @type {Signed} */ (req).user.email)));
   // The AI asks (23 Nov 2026): what an automatic feature would like the AI for — shown as a popup on every private page for the
   // superadmin. "Allow once" runs it inside this request's click (credit is spent only now, by the owner's press); "Not now" snoozes it.
@@ -2218,7 +2219,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   app.get("/api/admin/market/expiries", requireAdmin, limiter(120, 60 * 1000), hWrap(async () => expiryCal.view()));
 
   // The Research page's one-stock view (28 Nov 2026): the stock's event days, your record on it, and the AI analyst's reading of the
-  // desk's dossier — NVIDIA's free models by themselves (once per stock and session phase), a paid model only on a press.
+  // desk's dossier — the AI page's default model (once per stock and session phase; by itself only where it may run on its own).
   const stockResearch = new StockResearch({
     docs: store.docs,
     ai,
@@ -2231,8 +2232,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
     now: opts.now,
     log: opts.log || console,
   });
-  // The Advisor's and the Screener's AI review and your record on their stocks (28 Nov 2026): NVIDIA's free models by themselves (once per
-  // page, index and session phase), a paid model only on a press; the record for the owner only.
+  // The Advisor's and the Screener's AI review and your record on their stocks (28 Nov 2026): the default model, by itself
+  // only where it may run on its own (once per page, index and session phase), else on a press; the record for the owner only.
   const pageReview = new PageReview({
     ten: (/** @type {string} */ group) => morningTen.brief({ group }), // 8 Dec 2026: the Ten at 8 AM's AI review (free by itself, paid on a press)
     docs: store.docs,
@@ -2296,7 +2297,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   const whoOf = (/** @type {Req} */ req) => require("crypto").createHash("sha256").update(String(/** @type {Signed} */ (req).user.email || /** @type {Signed} */ (req).user.id || "")).digest("hex").slice(0, 12);
   app.get("/api/admin/review/positions", requireTrader, limiter(120, 60 * 1000), hWrap(async (/** @type {Req} */ req) => pageReview.view("positions", { symbols: reviewSyms(req.query.symbols), isOwner: /** @type {Signed} */ (req).user.role === "superadmin", trading: /** @type {Signed} */ (req).trading, who: whoOf(req) })));
   app.post("/api/admin/review/positions/ai", requireTrader, limiter(20, 60 * 60 * 1000), hWrap(async (/** @type {Req} */ req) => pageReview.analyse("positions", { provider: req.body?.provider, model: req.body?.model, trading: /** @type {Signed} */ (req).trading, who: whoOf(req), isOwner: /** @type {Signed} */ (req).user.role === "superadmin" })));
-  // 8 Dec 2026 (the owner): the 7:30 AM analysis — NVIDIA's free models, then one paid request each trading morning (switchable)
+  // 8 Dec 2026 (the owner): the 7:30 AM analysis — one request to the default model each trading morning (switchable)
   const morningAi =
     opts.morningAi ||
     new MorningAI({ docs: store.docs, review: pageReview, ai, ten: () => morningTen.brief(), kiteOn: () => kiteOn(), isTradingDay: (/** @type {string} */ d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
@@ -3083,7 +3084,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
     opts.needGate ||
     new NeedGate({
       docs: store.docs,
-      paidOk: () => ai.modelChain().some((m) => !m.free),
+      modelOk: () => ai.modelChain().length > 0,
       // has the AI helped? Its "take" calls against its "wait" and "avoid" calls, from the day the owner last pressed Resume
       verdict: () => {
         const from = store.docs.read("ai/need.json", null)?.judgedFrom || "";

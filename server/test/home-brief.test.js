@@ -33,7 +33,7 @@ test("the free briefing starts by itself once per phase, and again once Zerodha 
    * @type {any[][]}
    */
   const asked = [];
-  const ai = { _key: (/** @type {string} */ pid) => (pid === "nvidia" ? "k" : ""), modelsFor: () => [{ id: "nvidia-a" }], _modelOf: () => "nvidia-a", validModel: () => true, _settings: () => ({}), engine: { client: (/** @type {{ model: any; }} */ cfg, /** @type {{ feature: any; }} */ meta) => ({ ask: async (/** @type {{ user: any; }} */ req) => (asked.push([meta.feature, req.user]), { data: { summary: "brief" }, model: cfg.model }) }) } };
+  const ai = { _provider: () => "nvidia", _key: (/** @type {string} */ pid) => (pid === "nvidia" ? "k" : ""), modelsFor: () => [{ id: "nvidia-a" }], _modelOf: () => "nvidia-a", validModel: () => true, _settings: () => ({}), engine: { client: (/** @type {{ model: any; }} */ cfg, /** @type {{ feature: any; }} */ meta) => ({ ask: async (/** @type {{ user: any; }} */ req) => (asked.push([meta.feature, req.user]), { data: { summary: "brief" }, model: cfg.model }) }) } };
   let mode = "off";
   const m = market({ mode: () => mode });
   const pr = new PageReview(/** @type {any} */ ({ docs, ai, market: m, daypicks, home: () => (mode === "kite" ? homeBrief(/** @type {any} */ ({ market: m, daypicks })) : homeBrief(/** @type {any} */ ({ market: market({ context: async () => null, screenerBoard: async () => null }) }))), now: () => Date.parse("2026-03-10T05:00:00Z") }));

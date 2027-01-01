@@ -19,6 +19,7 @@ const { isFree } = require("./providers");
   "deepseek-v4-pro": [1.32, 3.96, 0.044], // published figures differ (1 Jan 2027): the highest is used, so the day's limit errs early, never late
 };
 // $ per web search the model runs (the search tool is billed per search, on top of the tokens)
+const CACHE_WRITE = 1.25; // putting a prompt in the company's cache costs a quarter more than reading it in
 const SEARCH_USD = { anthropic: 0.01 };
 
 const { num } = require("../figures");
@@ -39,7 +40,7 @@ function costOf(/** @type {{ provider?: string, model?: string, usage?: Usage }}
   const searches = num(usage.searches) ? usage.searches : 0;
   const perSearch = /** @type {Record<string, number>} */ (SEARCH_USD)[provider];
   if (!p || (searches > 0 && !num(perSearch))) return { usd: null, priced: false, free: false };
-  const usd = ((usage.input || 0) * p[0] + (usage.output || 0) * p[1] + (usage.cacheRead || 0) * p[2]) / 1e6 + searches * (perSearch || 0);
+  const usd = ((usage.input || 0) * p[0] + (usage.cacheWrite || 0) * p[0] * CACHE_WRITE + (usage.output || 0) * p[1] + (usage.cacheRead || 0) * p[2]) / 1e6 + searches * (perSearch || 0);
   return { usd: Math.round(usd * 10000) / 10000, priced: true, free: false };
 }
 
@@ -52,11 +53,11 @@ function countedCost(/** @type {{ provider?: string, model?: string, usage?: Usa
   const c = costOf({ provider, model, usage });
   if (c.priced) return { usd: c.usd, assumed: false };
   const top = Object.values(PRICES).reduce((a, p) => (p[1] > a[1] ? p : a), [0, 0, 0]);
-  const usd = ((usage.input || 0) * top[0] + (usage.output || 0) * top[1] + (usage.cacheRead || 0) * top[2]) / 1e6 + (usage.searches || 0) * Math.max(...Object.values(SEARCH_USD));
+  const usd = ((usage.input || 0) * top[0] + (usage.cacheWrite || 0) * top[0] * CACHE_WRITE + (usage.output || 0) * top[1] + (usage.cacheRead || 0) * top[2]) / 1e6 + (usage.searches || 0) * Math.max(...Object.values(SEARCH_USD));
   return { usd: Math.round(usd * 10000) / 10000, assumed: true };
 }
 
 module.exports = { countedCost, PRICES, priceOf, costOf };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {{ input?: number, output?: number, cacheRead?: number, searches?: number }} Usage */
+/** @typedef {{ input?: number, output?: number, cacheRead?: number, cacheWrite?: number, searches?: number }} Usage */

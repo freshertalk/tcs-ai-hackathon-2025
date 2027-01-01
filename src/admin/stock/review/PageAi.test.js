@@ -18,7 +18,7 @@ const data = {
     at: "2026-11-28T04:00:00Z",
     current: true,
     choices: {
-      free: { id: "nvidia" },
+      lead: { id: "nvidia", name: "NVIDIA", model: "m1", free: true }, auto: true,
       companies: [
         { id: "nvidia", name: "NVIDIA", free: true, model: "m1", models: [{ id: "m1", name: "Model one" }] },
         { id: "anthropic", name: "Anthropic", free: false, model: "c1", models: [{ id: "c1", name: "Claude" }] },
@@ -38,6 +38,26 @@ test("the review shows the AI's picks, repeats with counts, and a paid model run
   fireEvent.click(screen.getByRole("button", { name: /paid/ }));
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(mockApi).toHaveBeenCalledWith("/api/admin/review/advisor/ai", { method: "POST", body: { index: "", provider: "anthropic", model: "c1" } });
+});
+
+test("1 Jan 2027: a paid default model is the one chosen; it waits for a press, and the press names no company", async () => {
+  const [nv, an] = data.ai.choices.companies;
+  const lead = { id: "anthropic", name: "Anthropic", model: "c1", free: false };
+  const d = { ai: { review: null, running: false, choices: { ready: true, lead, auto: false, companies: [{ ...an, models: [...an.models, { id: "c2", name: "Claude two" }] }, nv] } } };
+  const onDone = jest.fn();
+  mockApi.mockClear();
+  render(<PageAi page="advisor" data={d} onDone={onDone} />);
+  expect(screen.getByLabelText("Company").value).toBe("anthropic");
+  expect(screen.getByRole("option", { name: "Anthropic · default (paid)" })).toBeTruthy();
+  expect(screen.getByText("Press the button to have the AI read this board.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /paid/ }));
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  expect(mockApi).toHaveBeenLastCalledWith("/api/admin/review/advisor/ai", { method: "POST", body: { index: "" } });
+  // another model of the same company is asked by name
+  fireEvent.change(screen.getByLabelText("Model"), { target: { value: "c2" } });
+  fireEvent.click(screen.getByRole("button", { name: /paid/ }));
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(2));
+  expect(mockApi).toHaveBeenLastCalledWith("/api/admin/review/advisor/ai", { method: "POST", body: { index: "", provider: "anthropic", model: "c2" } });
 });
 
 test("the charts count breadth and RSI from the board", () => {

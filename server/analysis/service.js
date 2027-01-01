@@ -25,10 +25,11 @@ const { wantAi } = require("../ai/spend"); // an automatic AI wish becomes an as
 const { retroDays, eventsByDate } = require("./retro-days");
 const { insights } = require("./insights");
 const { RetroDesk } = require("../ai/retrodesk");
+const { mayStart } = require("../ai/lead");
 const crypto = require("node:crypto");
 const RETRO_AI = "analysis/retro-ai"; // the AI's retrospective reviews, by range, with the figures' signature they were written on
 const RETRO_KEEP = 24;
-const RETRO_RETRY_MS = 30 * 60000; // a free review that could not run is tried again after this
+const RETRO_RETRY_MS = 30 * 60000; // a review that could not run is tried again after this
 // Replay old days (6 Dec 2026, the owner: "Yes, add it" — a button on Exit timing that replays every day of the chosen period
 // that has not been replayed): one day after another on Zerodha's 1-minute prices, in the background, with progress and a stop.
 const REPLAY = "analysis/replay"; // the days the replay tried, and what came of each
@@ -807,8 +808,8 @@ const RETRO_METHODS = /** @satisfies {ThisType<DayAnalysis & RetroCalls>} */ ({
   },
 
   /**
-   * The Retrospective with the AI's review. When no review was written on these very figures and NVIDIA's free AI is ready, a
-   * free review is started by itself (never a paid one); the page reads it when it is done.
+   * The Retrospective with the AI's review. When no review was written on these very figures and the AI may run on its own
+   * (ai/lead.js), one is started by itself; the page reads it when it is done.
    */
   async retro(/** @type {Range} */ range = {}) {
     const r = await this.retroRange(range);
@@ -822,12 +823,12 @@ const RETRO_METHODS = /** @satisfies {ThisType<DayAnalysis & RetroCalls>} */ ({
     if (!this._retroBusy) this._retroBusy = new Set();
     const tried = have && have.sig === sig && have.error && Date.parse(have.at) > this.now() - RETRO_RETRY_MS;
     // not while old days are being replayed: the figures change with every day (the review follows once it is done)
-    if (!fresh && !tried && r.totals.trades > 0 && choices.free && !this._retroBusy.has(key) && !(this._replay && this._replay.running)) {
+    if (!fresh && !tried && r.totals.trades > 0 && mayStart(choices, true) && !this._retroBusy.has(key) && !(this._replay && this._replay.running)) {
       this._retroBusy.add(key);
       desk
         .review(figures)
         .then((/** @type {ReviewOut} */ x) => this._retroPut(key, { sig, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
-        .catch((/** @type {Error | undefined} */ err) => this._retroPut(key, { ...(have || {}), sig: have && have.review ? have.sig : sig, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
+        .catch((/** @type {Error | undefined} */ err) => this._retroPut(key, { ...(have || {}), sig: have && have.review ? have.sig : sig, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The AI could not answer." }))
         .finally(() => /** @type {Set<string>} */ (this._retroBusy).delete(key));
     }
     return {
@@ -845,7 +846,7 @@ const RETRO_METHODS = /** @satisfies {ThisType<DayAnalysis & RetroCalls>} */ ({
     };
   },
 
-  /** A review on request (a press on the page): NVIDIA's free models by default, or the company and model chosen. */
+  /** A review on request (a press on the page): the default model, or the company and model chosen. */
   async retroAi(/** @type {Range} */ range = {}, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const r = await this.retroRange(range);
     if (!r.totals.trades) throw new AnalysisError("There are no trades in this range to review.", "empty", 400);

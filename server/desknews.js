@@ -532,7 +532,7 @@ class DeskNews {
     const searchSpec = { provider: this.ai._searchProvider(), model: "", name: "" };
     try {
       const searcher = this.ai._searchClient();
-      found = await inNeed(() => searcher.search({ system: SEARCH_SYSTEM, user: `Company: ${who}. It is ${weekday} ${stamp} India time.${moving} Gather the news.`, maxUses: 5, maxTokens: 5000 }));
+      found = await inNeed(() => searcher.search({ system: SEARCH_SYSTEM, user: `Company: ${who}. It is ${weekday} ${stamp} India time.${moving} Gather the news.`, maxUses: 5, maxTokens: 5000, about: symbol }));
     } catch (err) {
       this.gate.note({ kind: "news", symbol, why: why[0], auto, provider: searchSpec.provider, ms: this.now() - t0, ok: false, error: err && err.message });
       throw err;
@@ -540,22 +540,18 @@ class DeskNews {
     const sUsage = { input: found.usage.inputTokens || 0, output: found.usage.outputTokens || 0, cacheRead: found.usage.cacheReadTokens || 0, searches: found.usage.searches || 0 };
     const sNote = this.gate.note({ kind: "news", symbol, why: why[0], auto, provider: searchSpec.provider, model: found.model, name: found.model, usage: sUsage, ms: this.now() - t0 });
 
-    // 2. the shape: a free model when one is set up, else the owner's own model. The pages are numbered so that every item
+    // 2. the shape: the default model (its fallbacks only when it fails). The pages are numbered so that every item
     //    can be tied to one of them here, not on the model's word
     const pages = (found.sources || []).slice(0, 12);
     const list = pages.map((/** @type {{ url: string, title: string, age: string | null }} */ p, /** @type {number} */ i) => `${i + 1}. ${str(p.title, 140)} (${(placeOf(p.url) || { host: "?" }).host})`).join("\n");
-    const chain = typeof this.ai.modelChain === "function" ? this.ai.modelChain() : [];
-    const free = chain.filter((m) => m.free);
-    const paid = chain.filter((m) => !m.free);
-    const freeOk = free.length && (!auto || (guard && typeof guard.freeOk === "function" && guard.freeOk()));
+    const chain = typeof this.ai.modelChain === "function" ? this.ai.modelChain().slice(0, 3) : [];
     const request = { system: SHAPE_SYSTEM, user: `The brief:\n\n${outsideText(found.text)}\n\nThe pages the search returned:\n${list ? outsideText(list, 6000) : "(none)"}`, schema: SHAPE_SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh: true, cache: true, subject: { symbol, last: move ? move.last : null } };
     /** @type {Shaped | null} */
     let shaped = null;
     let usd = sNote.usd;
     const t1 = this.now();
-    for (const [models, isFree] of /** @type {[typeof chain, boolean][]} */ ([[freeOk ? free.slice(0, 2) : [], true], [paid.slice(0, 2), false]])) {
-      if (shaped || !models.length) continue;
-      const r = /** @type {Shaped | null} */ (await (isFree ? askOne(this.ai, models, /** @type {Ask} */ (/** @type {unknown} */ (request))) : inNeed(() => askOne(this.ai, models, /** @type {Ask} */ (/** @type {unknown} */ (request))))).catch(() => null));
+    if (chain.length) {
+      const r = /** @type {Shaped | null} */ (await inNeed(() => askOne(this.ai, chain, /** @type {Ask} */ (/** @type {unknown} */ (request)))).catch(() => null));
       const n = this.gate.note({ kind: "news", symbol, why: "Putting the search into a fixed shape.", auto, provider: r && r.spec ? /** @type {string} */ (r.spec.provider) : "", model: r && r.spec ? /** @type {string} */ (r.spec.model) : "", name: r && r.spec ? r.spec.name : "", usage: /** @type {NonNullable<Shaped["usage"]>} */ ((r && r.usage) || {}), ms: this.now() - t1, ok: Boolean(r && r.data), error: r && r.data ? "" : "no usable answer" });
       if (r && r.data) {
         shaped = r;

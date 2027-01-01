@@ -33,7 +33,8 @@ const status = (model) => ({
   lastTest: null,
   live: null,
   version: 3,
-  setup: { done: false, freeConfigured: false, freeLead: false, primary: { model: "nvidia/nemotron-3-ultra-550b-a55b", name: "Nemotron 3 Ultra 550B" }, backup: null, fallbackProvider: "anthropic", fallbackName: "Anthropic", fallbackModel: "claude-sonnet-5-5", fallbackModelName: "Claude Sonnet 5.5", fallbackReady: true, freeAuto: true },
+  fallbackProvider: "anthropic",
+  freeAuto: true,
 });
 const freeStatus = () => ({
   ...status("claude-sonnet-5-5"),
@@ -47,7 +48,6 @@ const freeStatus = () => ({
     { provider: "nvidia", model: "deepseek-ai/deepseek-v4-pro", name: "DeepSeek V4 Pro", company: "NVIDIA", free: true },
     { provider: "anthropic", model: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", company: "Anthropic", free: false },
   ],
-  setup: { done: true, at: "2026-11-26T05:00:00Z", freeConfigured: true, freeLead: true, primary: { model: "nvidia/nemotron-3-ultra-550b-a55b", name: "Nemotron 3 Ultra 550B" }, backup: { model: "deepseek-ai/deepseek-v4-pro", name: "DeepSeek V4 Pro" }, fallbackProvider: "anthropic", fallbackName: "Anthropic", fallbackModel: "claude-sonnet-5-5", fallbackModelName: "Claude Sonnet 5.5", fallbackReady: true, freeAuto: true },
 });
 let mockStatus;
 const mockCalls = [];
@@ -58,13 +58,13 @@ jest.mock("./api", () => ({
       const b = opts.body || {};
       if (b.model) mockStatus = status(b.model);
       if (typeof b.fallback === "boolean") mockStatus = { ...mockStatus, fallback: b.fallback };
-      if (b.fallbackProvider) mockStatus = { ...mockStatus, setup: { ...mockStatus.setup, fallbackProvider: b.fallbackProvider, fallbackName: b.fallbackProvider === "openai" ? "OpenAI" : "Anthropic" } };
-      if (typeof b.freeAuto === "boolean") mockStatus = { ...mockStatus, setup: { ...mockStatus.setup, freeAuto: b.freeAuto } };
+      if (b.fallbackProvider) mockStatus = { ...mockStatus, fallbackProvider: b.fallbackProvider };
+      if (typeof b.freeAuto === "boolean") mockStatus = { ...mockStatus, freeAuto: b.freeAuto };
     }
-    if (url === "/api/admin/ai/setup-free") mockStatus = freeStatus();
     return Promise.resolve(mockStatus);
   },
 }));
+jest.mock("./AiUsage", () => () => null); // it reads another address and has its own test
 jest.mock("./Shell", () => ({ children }) => <div>{children}</div>);
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
 beforeEach(() => {
@@ -77,7 +77,7 @@ test("the default model: Claude Sonnet 5.5, marked recommended, with the fallbac
   await settle();
   expect(screen.getByRole("heading", { name: "Default model" })).toBeTruthy();
   expect(screen.getByText("Recommended default")).toBeTruthy();
-  expect(screen.getByText(/used by every AI feature/)).toBeTruthy();
+  expect(screen.getByText("answers on every page")).toBeTruthy();
   expect(screen.getByText(/Order now: Claude Sonnet 5.5 \(Anthropic\) → GPT-5.6 Sol \(OpenAI\)/)).toBeTruthy();
   expect(screen.getByRole("option", { name: "Claude Sonnet 5.5 (recommended)" })).toBeTruthy();
 });
@@ -105,52 +105,39 @@ test("the fallback switch is saved", async () => {
   expect(mockCalls.some(([u, m, b]) => u === "/api/admin/ai/settings" && m === "PUT" && b.fallback === false)).toBe(true);
 });
 
-test("before the one-time setup: one NVIDIA key and a paid fallback company; nothing is sent without a key", async () => {
+test("no free-first setup: the default model card alone, with the company asked first when it fails", async () => {
   mockStatus = status("claude-sonnet-5-5");
   render(<AiSettings />);
   await settle();
-  expect(screen.getByRole("heading", { name: "Free models first · paid only for the rest" })).toBeTruthy();
-  const go = screen.getByRole("button", { name: "Set up the free models" });
-  expect(go.disabled).toBe(true);
-  fireEvent.change(document.getElementById("nv-key"), { target: { value: "nvapi-TESTONLYtestonlyTESTONLY1234567890" } });
-  fireEvent.change(document.getElementById("nv-fallback"), { target: { value: "openai" } });
-  await settle();
-  fireEvent.click(screen.getByRole("button", { name: "Set up the free models" }));
-  await settle();
-  const post = mockCalls.find(([u, m]) => u === "/api/admin/ai/setup-free" && m === "POST");
-  expect(post[2]).toEqual({ apiKey: "nvapi-TESTONLYtestonlyTESTONLY1234567890", fallbackProvider: "openai" });
-  // the answer: the route is shown, in order, free first
-  expect([...document.querySelectorAll(".ais-route li b")].map((b) => b.textContent)).toEqual(["Nemotron 3 Ultra 550B", "DeepSeek V4 Pro", "Claude Sonnet 5.5"]);
-  expect(screen.getByText(/NVIDIA · free · answers first/)).toBeTruthy();
-  expect(screen.getByText(/Anthropic · paid · web search, and when both free models fail/)).toBeTruthy();
-  expect(screen.getByText(/Done\. Nemotron 3 Ultra 550B is the default/)).toBeTruthy();
-});
-
-test("after the setup: the paid fallback company, the free allowance and choosing again are saved", async () => {
-  mockStatus = freeStatus();
-  render(<AiSettings />);
-  await settle();
-  expect(document.querySelectorAll(".ais-route li").length).toBe(3);
-  expect(screen.getByText(/Order now: Nemotron 3 Ultra 550B \(NVIDIA\) → DeepSeek V4 Pro \(NVIDIA\) → Claude Sonnet 5.5 \(Anthropic\)/)).toBeTruthy();
-  fireEvent.change(document.getElementById("ai-fallback-co"), { target: { value: "openai" } });
+  expect(screen.queryByText(/Free models first/)).toBeNull();
+  expect(screen.queryByText(/Free NVIDIA models go first/)).toBeNull();
+  expect(document.getElementById("nv-key")).toBeNull();
+  expect([...document.getElementById("ai-company").options].some((o) => o.value === "nvidia")).toBe(true); // a company like the others
+  // the stand-in is a paid company
+  const fb = document.getElementById("ai-fallback-co");
+  expect([...fb.options].some((o) => o.value === "nvidia")).toBe(false);
+  expect([...fb.options].some((o) => o.value === "anthropic")).toBe(false); // the default itself
+  expect(fb.value).toBe("openai"); // the next in the order, as the server has it
+  fireEvent.change(fb, { target: { value: "openai" } });
   await settle();
   expect(mockCalls.some(([u, m, b]) => u === "/api/admin/ai/settings" && m === "PUT" && b.fallbackProvider === "openai")).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: /Let the free models work on their own/ }));
+  expect(screen.getByText("OpenAI is asked first when the default model fails.")).toBeTruthy();
+  // no free company has a key: its switch is not shown; with the fallback off there is no stand-in to choose
+  expect(screen.queryByRole("checkbox", { name: /A free model may work on its own/ })).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Fallback/ }));
   await settle();
-  expect(mockCalls.some(([u, m, b]) => u === "/api/admin/ai/settings" && m === "PUT" && b.freeAuto === false)).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Choose the best again" }));
-  await settle();
-  expect(mockCalls.some(([u, m, b]) => u === "/api/admin/ai/setup-free" && m === "POST" && b.fallbackProvider === "openai")).toBe(true);
-  // a paid fallback without a key is said, with the way to add it
+  expect(document.getElementById("ai-fallback-co")).toBeNull();
 });
 
-test("a paid fallback with no key is said, with the way to add it", async () => {
+test("a free company with a key: whether it may work on its own is saved", async () => {
   mockStatus = freeStatus();
-  mockStatus.setup = { ...mockStatus.setup, fallbackProvider: "deepseek", fallbackName: "DeepSeek", fallbackModelName: "DeepSeek V4 Pro", fallbackReady: false };
+  mockStatus.providers = mockStatus.providers.map((p) => (p.id === "nvidia" ? { ...p, configured: true } : p));
   render(<AiSettings />);
   await settle();
-  expect(screen.getByText(/The paid fallback has no key yet/)).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Add the DeepSeek key" })).toBeTruthy();
+  expect(screen.getByText(/Order now: Nemotron 3 Ultra 550B \(NVIDIA\) → DeepSeek V4 Pro \(NVIDIA\) → Claude Sonnet 5.5 \(Anthropic\)/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: /A free model may work on its own/ }));
+  await settle();
+  expect(mockCalls.some(([u, m, b]) => u === "/api/admin/ai/settings" && m === "PUT" && b.freeAuto === false)).toBe(true);
 });
 
 test("28 Dec 2026: a failed test does not hide Use, Test and Remove for a key that is saved", async () => {

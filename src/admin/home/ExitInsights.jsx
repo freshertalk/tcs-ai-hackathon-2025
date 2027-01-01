@@ -1,15 +1,16 @@
 // The analysis under "Exit timing, day by day" (3 Dec 2026, the owner: "AI will analyse everything … trading behaviour, timings,
 // win rate, suggestions, what to continue, what to avoid; analytics like Google; free AI by default and paid to select; on the
-// filtered data only"). It follows the table's range and filter exactly: pick December 2026 and every figure, chart and the AI's
+// filtered data only"; 1 Jan 2027: the AI page's default model answers). It follows the table's range and filter exactly: pick December 2026 and every figure, chart and the AI's
 // review are December's alone.
 //
 //   Figures and charts   worked out by the journal itself (server/analysis/insights.js): no AI, always there
 //   Continue / avoid     plain rules on the record (a group needs a few trades), not predictions
-//   AI review            NVIDIA's free models by themselves; any other company with a saved key on a press (paid)
+//   AI review            the default model (by itself only where it may run on its own); any other company with a saved key on a press
 // It advises on habits only: it never names a stock to buy or sell, and places nothing.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { askWho, companyLabel, companyOf, SETUP } from "../stock/review/aiChoice";
 import { everyVisible } from "../visible";
 import "./exit-insights.css";
 
@@ -140,7 +141,7 @@ function Coach({ ai, body, onDone }) {
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const company = choices.companies.find((c) => c.id === (pid || (choices.free ? choices.free.id : (choices.companies[0] || {}).id))) || null;
+  const company = companyOf(choices, pid);
   useEffect(() => {
     if (company && !company.models.some((m) => m.id === model)) setModel(company.model);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,7 +150,7 @@ function Coach({ ai, body, onDone }) {
     setBusy(true);
     setErr("");
     try {
-      await api("/api/admin/analysis/retro/ai", { method: "POST", body: { ...body, provider: company.id, model } });
+      await api("/api/admin/analysis/retro/ai", { method: "POST", body: { ...body, ...askWho(choices, company, model) } });
       onDone();
     } catch (e) {
       setErr(e.message || "The AI could not answer.");
@@ -174,8 +175,7 @@ function Coach({ ai, body, onDone }) {
             <select value={company.id} onChange={(e) => setPid(e.target.value)}>
               {choices.companies.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.free ? " (free)" : " (paid)"}
+                  {companyLabel(choices, c)}
                 </option>
               ))}
             </select>
@@ -195,15 +195,15 @@ function Coach({ ai, body, onDone }) {
           </button>
         </div>
       ) : (
-        <p className="xi-dim">{choices.setup || "Add your free NVIDIA key on the AI page to get the review."}</p>
+        <p className="xi-dim">{choices.setup || SETUP}</p>
       )}
       {(err || (ai && ai.error)) && (
         <p className="xi-warn" role="alert">
           {err || ai.error}
         </p>
       )}
-      {ai && ai.running && <p className="xi-dim">NVIDIA’s free AI is reviewing these days… it appears here by itself.</p>}
-      {r && ai && !ai.current && <p className="xi-dim">Written on earlier figures; a new one is on its way.</p>}
+      {ai && ai.running && <p className="xi-dim">The AI is reviewing these days… it appears here by itself.</p>}
+      {r && ai && !ai.current && <p className="xi-dim">Written on earlier figures; {choices.auto ? "a new one is on its way." : "press the button for a new one."}</p>}
       {r && (
         <div className="xi-review">
           <p className="xi-sum">{r.summary}</p>

@@ -13,7 +13,7 @@
 //   add / change, the entries (searched, sorted, subtotalled by month), and every month or year of the whole ledger
 //
 // Since 29 Nov 2026 (redesigned as Zerodha Kite lays out its screens, with room around everything): an AI review of the totals
-// (NVIDIA's free models by themselves, a paid model on a press; server/expense-review.js), this month's pace, the month as a
+// (the AI page's default model; server/expense-review.js), this month's pace, the month as a
 // calendar, what changed, the costs that come round and fixed against flexible (insights.jsx; look in expenses-kite.css).
 //
 // The arithmetic is in ledger.js, the charts in charts.jsx. The eight groups wear eight colours checked for colour-blind
@@ -47,9 +47,11 @@ const AI_WORDS = {
   rules: "Rules for the coming month",
   checklist: "To do this month",
   foot: "An AI’s reading of your totals — check it before acting on it; not financial advice.",
-  running: "NVIDIA’s free AI is reading your totals… the review appears here by itself.",
+  running: "The AI is reading your totals… the review appears here by itself.",
   waiting: "The review appears here once there are expenses to read.",
-  earlier: "Written on an earlier day; today’s free review is on its way.",
+  waitingPress: "Press the button to have the AI read your totals.",
+  earlier: "Written on an earlier day; today’s review is on its way.",
+  earlierPress: "Written on an earlier day. Press the button for today’s review.",
   fold: "Rules, repeating costs and to-dos",
 };
 // 30 Dec 2026: real tabs (they were jumps down one page of seven phone screens); the period and the filters above serve them all

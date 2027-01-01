@@ -2,10 +2,11 @@
 // trader can learn and grow and don't make the same mistake again; and if it happens again, show that it is getting repeated,
 // with the count"). Day by day: each trade's best moment while held (the most it was up, or the least it was down) with its
 // time, against what was booked and when; the day's events (expiries, results, your own); every costly habit with which time
-// it is in your whole record. Above it, the period in charts, and the AI coach's review — NVIDIA's free models by themselves,
+// it is in your whole record. Above it, the period in charts, and the AI coach's review by the AI page's default model,
 // or any model you choose on a press. Server: server/analysis/retro-days.js, the AI in server/ai/retrodesk.js.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
+import { askWho, companyLabel, companyOf, SETUP } from "../review/aiChoice";
 import { everyVisible } from "../../visible";
 import { DateRangeField } from "../../DatePicker";
 import "./retrospective.css";
@@ -222,7 +223,7 @@ function Coach({ ai, range, onDone }) {
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const company = choices.companies.find((c) => c.id === (pid || (choices.free ? choices.free.id : (choices.companies[0] || {}).id))) || null;
+  const company = companyOf(choices, pid);
   useEffect(() => {
     if (company && !company.models.some((m) => m.id === model)) setModel(company.model);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -232,7 +233,7 @@ function Coach({ ai, range, onDone }) {
     setBusy(true);
     setErr("");
     try {
-      await api("/api/admin/analysis/retro/ai", { method: "POST", body: { from: range.from, to: range.to, provider: company.id, model } });
+      await api("/api/admin/analysis/retro/ai", { method: "POST", body: { from: range.from, to: range.to, ...askWho(choices, company, model) } });
       onDone();
     } catch (e) {
       setErr(e.message || "The AI could not answer.");
@@ -260,8 +261,7 @@ function Coach({ ai, range, onDone }) {
               <select value={company ? company.id : ""} onChange={(e) => setPid(e.target.value)}>
                 {choices.companies.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.free ? " (free)" : " (paid)"}
+                    {companyLabel(choices, c)}
                   </option>
                 ))}
               </select>
@@ -281,12 +281,12 @@ function Coach({ ai, range, onDone }) {
             </button>
           </>
         ) : (
-          <p className="rt-dim">{choices.setup || "Add your free NVIDIA key on the AI page to get the review."}</p>
+          <p className="rt-dim">{choices.setup || SETUP}</p>
         )}
       </div>
       {(err || (ai && ai.error)) && <p className="rt-warn">{err || ai.error}</p>}
-      {ai && ai.running && <p className="rt-dim">NVIDIA's free AI is reviewing these figures… it appears here by itself.</p>}
-      {ai && ai.review && !ai.current && <p className="rt-dim">This review was written on earlier figures: a new free one is on its way.</p>}
+      {ai && ai.running && <p className="rt-dim">The AI is reviewing these figures… it appears here by itself.</p>}
+      {ai && ai.review && !ai.current && <p className="rt-dim">This review was written on earlier figures: {choices.auto ? "a new one is on its way." : "press the button for a new one."}</p>}
       {r ? (
         <div className="rt-coach__body">
           <p className="rt-coach__sum">{r.summary}</p>
@@ -358,7 +358,7 @@ function Coach({ ai, range, onDone }) {
           <p className="rt-dim">A review of your own habits from the journal's figures — not a forecast and not financial advice.</p>
         </div>
       ) : (
-        !(ai && ai.running) && choices.companies.length > 0 && <p className="rt-dim">The review appears here once the AI has read this range.</p>
+        !(ai && ai.running) && choices.companies.length > 0 && <p className="rt-dim">{choices.auto ? "The review appears here once the AI has read this range." : "Press the button to have the AI read this range."}</p>
       )}
     </section>
   );
@@ -517,7 +517,7 @@ export default function Retrospective() {
     const stop = everyVisible(load, 60000, { topics: ["analysis", "trading"] });
     return stop;
   }, [load]);
-  // while the free review is being written, look again a little more often
+  // while the review is being written, look again a little more often
   const running = Boolean(state.data && state.data.ai && state.data.ai.running);
   useEffect(() => {
     if (!running) return undefined;

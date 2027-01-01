@@ -29,7 +29,7 @@ const PART_IDS = PARTS.map((p) => p.id);
 
 export default function CalendarView() {
   const [part, setPart] = usePageTab("calendar", PART_IDS);
-  // 28 Nov 2026: the coming 30 days in charts, your results by kind of day, and the AI's plan (NVIDIA free by itself; paid on a press)
+  // 28 Nov 2026: the coming 30 days in charts, your results by kind of day, and the AI's plan (the default model)
   const [review, reloadReview] = usePageReview("calendar");
   const ns = useNextSession();
   const d = ns.data;

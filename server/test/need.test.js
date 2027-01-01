@@ -1,6 +1,6 @@
 "use strict";
 // Paid AI on a need basis: the need tests, the gate (switch, cool-down, same facts, breaker, the owner's optional limit, the
-// "has not helped" pause), the meter, the spend guard's named context, and the trade decision (free first, paid when needed,
+// "has not helped" pause), the meter, the spend guard's named context, and the trade decision (the default model, its fallbacks when it fails,
 // schema-checked, nothing of the account sent, never an order). No network: the models are stand-ins.
 
 const test = require("node:test");
@@ -106,7 +106,7 @@ function gateAt({ paid = true, verdict = null } = {}) {
    * @type {string[]}
    */
   const trips = [];
-  const gate = new NeedGate({ docs: new FileDocs(dir), paidOk: () => paid, verdict, onTrip: (w) => trips.push(w), now: () => clock.t, log: /** @type {any} */ (quiet) });
+  const gate = new NeedGate({ docs: new FileDocs(dir), modelOk: () => paid, verdict, onTrip: (w) => trips.push(w), now: () => clock.t, log: /** @type {any} */ (quiet) });
   return { gate, clock, trips, dir };
 }
 
@@ -133,8 +133,8 @@ test("the gate: on by default with a limit of $5 a day; one off switch; a cool-d
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("the gate: no paid model, the owner's optional limits, and the pause when the AI has not helped", () => {
-  assert.match(gateAt({ paid: false }).gate.may("decision", "SBIN").why, /No paid AI model/);
+test("the gate: no model, the owner's optional limits, and the pause when the AI has not helped", () => {
+  assert.match(gateAt({ paid: false }).gate.may("decision", "SBIN").why, /No AI model/);
   const { gate, dir } = gateAt();
   const paidCall = { kind: "decision", symbol: "SBIN", why: "x", auto: true, provider: "anthropic", model: "claude-sonnet-5-5", usage: { input: 100000, output: 10000 } };
   gate.note(/** @type {any} */ (paidCall)); // $0.30
@@ -219,7 +219,7 @@ test("the spend guard: an automatic request passes only inside the 'need' contex
 });
 
 /* -------------------------------------------------------------------------------------------- the decision */
-function desk({ free = true, paid = true, freeAnswer = null, paidAnswer = null } = {}) {
+function desk({ free = true, paid = true, lead = "free", freeAnswer = null, paidAnswer = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dec-"));
   const clock = { t: Date.parse("2026-12-28T04:40:00Z") };
   const guard = new SpendGuard({ docs: null, log: /** @type {any} */ (quiet), enforce: true });
@@ -229,6 +229,7 @@ function desk({ free = true, paid = true, freeAnswer = null, paidAnswer = null }
    */
   const asked = [];
   const chain = [...(free ? [{ id: "nvidia:n", name: "Nemotron", provider: "nvidia", model: "nvidia/n", free: true }] : []), ...(paid ? [{ id: "anthropic:s", name: "Claude Sonnet 5.5", provider: "anthropic", model: "claude-sonnet-5-5", free: false }] : [])];
+  if (lead === "paid") chain.reverse();
   const ai = {
     guard,
     modelChain: () => chain,
@@ -247,7 +248,7 @@ function desk({ free = true, paid = true, freeAnswer = null, paidAnswer = null }
       }),
     },
   };
-  const gate = new NeedGate({ docs: new FileDocs(dir), paidOk: () => paid, now: () => clock.t, log: /** @type {any} */ (quiet) });
+  const gate = new NeedGate({ docs: new FileDocs(dir), modelOk: () => chain.length > 0, now: () => clock.t, log: /** @type {any} */ (quiet) });
   guard.needAllowed = () => gate.open();
   /**
    * @type {string[][]}
@@ -257,9 +258,9 @@ function desk({ free = true, paid = true, freeAnswer = null, paidAnswer = null }
   return { decider, gate, guard, asked, attached, clock, dir };
 }
 const settle = () => new Promise((r) => setImmediate(r));
-const TAKE = { action: "take", confidence: "medium", why: "Volume and the set-up agree; the market is only mildly against.", risks: ["The market turns down further"], unless: "NIFTY loses the day's low", escalate: false };
+const TAKE = { action: "take", confidence: "medium", why: "Volume and the set-up agree; the market is only mildly against.", risks: ["The market turns down further"], unless: "NIFTY loses the day's low" };
 
-test("the decision: a free model answers first and costs nothing; the paid model is not asked", async () => {
+test("the decision: a free default model answers and costs nothing; no other model is asked", async () => {
   const s = desk({ freeAnswer: /** @type {any} */ (TAKE), paidAnswer: /** @type {any} */ ({ ...TAKE, action: "avoid" }) });
   const r = s.decider.consider("SBIN", CARD, { source: "desk" });
   assert.equal(r.asked, true);
@@ -274,28 +275,28 @@ test("the decision: a free model answers first and costs nothing; the paid model
   assert.equal(d.free, true);
   assert.equal(d.auto, true);
   assert.deepEqual(s.attached, [["2026-12-28|SBIN|long|orb", "take"]]);
-  assert.equal(s.gate.status().today.items[0].kind, "triage");
+  assert.equal(s.gate.status().today.items[0].kind, "decision");
   assert.equal(s.gate.status().today.usd, 0);
   assert.equal(s.decider.busy("SBIN"), false);
   assert.equal(s.gate.open(), false);
   fs.rmSync(s.dir, { recursive: true, force: true });
 });
 
-test("the decision: the free model passes a finely balanced call on; the paid model then answers inside the need context", async () => {
-  const s = desk({ freeAnswer: /** @type {any} */ ({ ...TAKE, escalate: true }), paidAnswer: /** @type {any} */ ({ action: "avoid", confidence: "high", why: "The trade fights the market and the range is nearly spent.", risks: [], unless: "The market turns up", escalate: false }) });
+test("the decision: a paid default model is asked first, inside the need context; the free one behind it is not asked", async () => {
+  const s = desk({ lead: "paid", freeAnswer: /** @type {any} */ (TAKE), paidAnswer: /** @type {any} */ ({ action: "avoid", confidence: "high", why: "The trade fights the market and the range is nearly spent.", risks: [], unless: "The market turns up", escalate: false }) });
   s.decider.consider("SBIN", CARD, { source: "desk" });
   await settle();
   await settle();
   await settle();
-  assert.deepEqual(s.asked.map((/** @type {any} */ a) => a.to), ["nvidia/n", "claude-sonnet-5-5"]);
+  assert.deepEqual(s.asked.map((/** @type {any} */ a) => a.to), ["claude-sonnet-5-5"]);
   const d = present(s.decider.latest("SBIN"));
   assert.equal(d.action, "avoid");
   assert.equal(d.model, "Claude Sonnet 5.5");
   const items = s.gate.status().today.items;
-  assert.deepEqual(items.map((/** @type {any} */ i) => i.kind), ["decision", "triage"]);
+  assert.deepEqual(items.map((/** @type {any} */ i) => i.kind), ["decision"]);
   assert.ok(items[0].usd > 0 && items[0].cacheRead === 1100);
   // the request: cached instructions, a schema, and nothing of the account
-  const req = s.asked[1].args;
+  const req = s.asked[0].args;
   assert.equal(req.cache, true);
   assert.equal(req.system, SYSTEM);
   assert.deepEqual(req.schema, SCHEMA);
@@ -334,11 +335,11 @@ test("the decision: not asked without need, for a stock nobody has open, twice f
 test("the answer is checked against the schema's meaning: an unusable one is dropped, a long one is trimmed", () => {
   assert.equal(clean(/** @type {any} */ ({ action: "buy now", why: "x" })), null);
   assert.equal(clean(/** @type {any} */ ({ action: "take", why: "  " })), null);
-  const c = present(clean({ action: "wait", confidence: "certain", why: "a".repeat(900), risks: ["one", "", "two", "three", "four"], unless: "x", escalate: /** @type {any} */ (1) }));
+  const c = present(clean({ action: "wait", confidence: "certain", why: "a".repeat(900), risks: ["one", "", "two", "three", "four"], unless: "x"}));
   assert.equal(c.confidence, "low");
   assert.equal(c.why.length, 320);
   assert.deepEqual(c.risks, ["one", "two", "three"]);
-  assert.equal(c.escalate, true);
+  assert.ok(!("escalate" in c));
   const b = briefOf(CARD, { name: "State Bank of India", news: null, why: ["x"] });
   assert.equal(b.news, "not read");
   assert.equal(b.plan.rewardAfterCharges, 1.23);

@@ -24,7 +24,7 @@ const { onArrival, gone } = require("./arrival");
 const crypto = require("crypto");
 
 const { AiError, MODELS: ANTHROPIC_MODELS, DEFAULT_MODEL } = require("./client");
-const { PROVIDERS, FREE_PREFERENCE, isFree, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient } = require("./providers");
+const { PROVIDERS, isFree, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient } = require("./providers");
 const { Lessons, PLANS: LESSON_PLANS, DAYS: LESSON_DAYS } = require("./lessons");
 const { Playbook } = require("./playbook");
 const { Brains } = require("./brains");
@@ -327,7 +327,7 @@ class AiService {
     // built with this guarded fetch, so no feature can reach a model around it. (Not enforced until the app turns it on.)
     this.guard = new SpendGuard({ docs: this.docs, now, log });
     this.fetch = this.guard.wrapFetch(fetchImpl);
-    // FREE MODELS: they cost no credit, so the guard lets the default model run on its own while it is a free one (and the owner's switch is on)
+    // A FREE default model costs no credit, so the guard lets it run on its own (while the owner's switch is on)
     this.guard.freeOk = () => this.freeAutoOn();
     this.guard.leadFree = () => isFree(this._provider()) && Boolean(this._key(this._provider()));
     /** @type {Map<string, number>} */ this._cool = new Map(); // "company|model" → until (ms): a model that was rate-limited or timed out steps back for a few minutes
@@ -574,7 +574,7 @@ class AiService {
     return this._settings().aiFreeAuto !== false;
   }
 
-  /** The second free model, asked when the first fails (another publisher's, so one outage does not take both). */
+  /** With a free default model: the second free one (another publisher's), if one was chosen. */
   _freeBackupSpec() {
     const pid = this._provider();
     if (!isFree(pid) || !this._key(pid)) return null;
@@ -583,7 +583,7 @@ class AiService {
     return this._modelSpec(pid, m);
   }
 
-  /** The paid company that stands in for what the free models cannot do (searches, a failed or unusable answer). */
+  /** The paid company asked first when the default model fails: the owner's choice, else the first with a saved key. */
   paidFallbackId() {
     const chosen = this._settings().aiFallbackProvider;
     if (chosen && providerOf(chosen) && !isFree(chosen)) return chosen;
@@ -604,10 +604,9 @@ class AiService {
   }
 
   /**
-   * The models to ask, in order. With the default model free (NVIDIA): the best free model, a second free model (another
-   * publisher), then the paid company chosen as the fallback, then any other saved company. With a paid default: it, then the
-   * chosen fallback, then the other saved companies. A model that is cooling off (rate-limited a moment ago) goes to the back
-   * while others can answer. Empty when no key is saved; only the first entry when the fallback switch is off.
+   * The models to ask, in order: the default model, always first whatever it costs (1 Jan 2027), then the company chosen as the
+   * fallback, then the other saved companies. A fallback that is cooling off (rate-limited a moment ago) waits behind the others;
+   * the default model is never put behind one. Empty when no key is saved; only the default model when the fallback switch is off.
    */
   modelChain() {
     const pid = this._provider();
@@ -629,13 +628,9 @@ class AiService {
     // a company that refused its key is left out while another can be asked
     const keyed = out.filter((m) => !this.keyRefused(m.provider));
     const list = keyed.length ? keyed : out;
-    // a model that is cooling off waits at the back (it is still tried if nothing else answers)
-    if (list.length > 1) {
-      const warm = list.filter((m) => !this._cooling(m));
-      const cold = list.filter((m) => this._cooling(m));
-      if (warm.length && cold.length) return [...warm, ...cold];
-    }
-    return list;
+    const first = list[0] && list[0].provider === pid ? 1 : 0;
+    const rest = list.slice(first);
+    return [...list.slice(0, first), ...rest.filter((m) => !this._cooling(m)), ...rest.filter((m) => this._cooling(m))];
   }
 
   /** The company that answers web searches: the one in use if it can, else another with a saved key. */
@@ -694,7 +689,8 @@ class AiService {
       recommended: { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, name: ANTHROPIC_MODELS.find((m) => m.id === DEFAULT_MODEL)?.name || DEFAULT_MODEL },
       fallback: this.fallbackOn(),
       chain: this.modelChain().map((m) => ({ provider: m.provider, model: m.model, name: m.name, company: m.company, free: Boolean(m.free), cooling: this._cooling(m) })),
-      setup: this.setupState(),
+      fallbackProvider: this.paidFallbackId(),
+      freeAuto: this.freeAutoOn(),
       lastTest: this._testOf(pid),
       stats: summarize(this.journal.all().filter((e) => e.source === "kite")),
       byModel: summarizeByModel(this.journal.all().filter((e) => e.source === "kite")),
@@ -711,14 +707,13 @@ class AiService {
    * @param model     a model of that company
    * @param clear     remove that company's key
    */
-  setSettings(/** @type {SetSettingsArgs} */ { provider, apiKey, model, clear, live, use, fallback, freeBackup, fallbackProvider, freeAuto } = {}) {
+  setSettings(/** @type {SetSettingsArgs} */ { provider, apiKey, model, clear, live, use, fallback, fallbackProvider, freeAuto } = {}) {
     const pid = provider ? String(provider) : this._provider();
     if (!providerOf(pid)) throw new AiError("Unknown AI company.", "invalid", 400);
     const key = String(apiKey || "").trim();
     if (key) checkKey(pid, key);
     if (model !== undefined && model !== null && model !== "" && !this.validModel(pid, model)) throw new AiError("Unknown model for this company. Press “Refresh models” to read its current list.", "invalid", 400);
-    if (fallbackProvider !== undefined && fallbackProvider !== null && fallbackProvider !== "" && (!providerOf(String(fallbackProvider)) || isFree(String(fallbackProvider)))) throw new AiError("Pick a paid company as the fallback; the free models are the first choice already.", "invalid", 400);
-    if (freeBackup !== undefined && freeBackup !== null && freeBackup !== "" && !this.validModel("nvidia", /** @type {string} */ (freeBackup))) throw new AiError("Unknown NVIDIA model. Press “Refresh models” to read the current list.", "invalid", 400);
+    if (fallbackProvider !== undefined && fallbackProvider !== null && fallbackProvider !== "" && (!providerOf(String(fallbackProvider)) || isFree(String(fallbackProvider)))) throw new AiError("Pick a paid company as the fallback.", "invalid", 400);
     this.store.update((d) => {
       const s = /** @type {Stored} */ (d.settings);
       // move an older single-key record into the per-company fields
@@ -747,7 +742,6 @@ class AiService {
       if (typeof fallback === "boolean") s.aiFallback = fallback;
       if (typeof freeAuto === "boolean") s.aiFreeAuto = freeAuto;
       if (fallbackProvider) s.aiFallbackProvider = String(fallbackProvider);
-      if (freeBackup !== undefined && freeBackup !== null) s.aiFreeBackup = String(freeBackup);
       s.aiVersion = (s.aiVersion || 0) + 1; // pages compare this to know the choice changed
     });
     if (live && typeof live === "object") this.copilot.setSettings(live);
@@ -772,8 +766,7 @@ class AiService {
 
   /**
    * A client for the company in use — with the fallback built in: when the default model fails (a rate limit, a timeout, an outage,
-   * a key problem, an answer that breaks the schema), the same request goes on, by itself, to the next model in modelChain() — the
-   * second free model, then the paid company chosen for the purpose. Nothing has to be picked by hand while it works.
+   * a key problem, an answer that breaks the schema), the same request goes on, by itself, to the next model in modelChain().
    * @param model  a model other than the strategist's (the co-pilot can be given a faster one)
    * @param job    true for work in the background: it keeps the long time limit (screenLimitMs)
    */
@@ -802,7 +795,7 @@ class AiService {
     const tryAll = async (/** @type {Args} */ args) => {
       /** @type {AiError2[]} */ const errors = [];
       // a company that refused its key is not asked again while another can be (the chain has already left the others out)
-      const order = self.keyRefused(leadSpec.provider) && rest.some((m) => !self.keyRefused(m.provider)) ? rest : self._cooling(leadSpec) && rest.some((m) => !self._cooling(m)) ? [...rest.filter((m) => !self._cooling(m)), leadSpec, ...rest.filter((m) => self._cooling(m))] : [leadSpec, ...rest];
+      const order = self.keyRefused(leadSpec.provider) && rest.some((m) => !self.keyRefused(m.provider)) ? rest : [leadSpec, ...rest];
       for (const spec of order) {
         const client = spec === leadSpec ? lead : self.engine.client({ providerId: spec.provider, apiKey: self._key(spec.provider), model: spec.model, timeoutMs: self._limitFor(spec.provider, job) });
         try {
@@ -850,111 +843,8 @@ class AiService {
   /** The engine client of the company that answers web searches (never the default model's wrapper: no loop). */
   _searchEngineClient() {
     const by = this._searchProvider();
-    if (!by) throw new AiError("A web search needs a company with search in its API (Anthropic, OpenAI or Gemini): save its key in the AI settings. The free NVIDIA models have no search.", "no_search", 409);
+    if (!by) throw new AiError("A web search needs a company with search in its API (Anthropic, OpenAI or Gemini): save its key in the AI settings. NVIDIA's models have no search.", "no_search", 409);
     return this.engine.client({ providerId: by, apiKey: this._key(by), model: this._modelOf(by), timeoutMs: SEARCH_MS });
-  }
-
-  /* ------------------------------------------------------ the one-time setup: free models first, paid for the rest */
-
-  /** What the one-time setup holds now, for the AI page. */
-  setupState() {
-    const s = this._settings();
-    const free = this._key("nvidia") ? true : false;
-    const names = (/** @type {string} */ pid, /** @type {string} */ id) => {
-      const m = this.modelsFor(pid).find((x) => x.id === id);
-      return m ? m.name : id;
-    };
-    const primary = this._modelOf("nvidia");
-    const backup = s.aiFreeBackup && this.validModel("nvidia", s.aiFreeBackup) ? s.aiFreeBackup : "";
-    const fb = this.paidFallbackId();
-    return {
-      done: Boolean(s.aiSetup),
-      at: s.aiSetup ? s.aiSetup.at : null,
-      freeConfigured: free,
-      freeLead: isFree(this._provider()) && free,
-      primary: { model: primary, name: names("nvidia", primary) },
-      backup: backup ? { model: backup, name: names("nvidia", backup) } : null,
-      fallbackProvider: fb,
-      fallbackName: /** @type {Prov} */ (providerOf(fb)).name,
-      fallbackModel: this._modelOf(fb),
-      fallbackModelName: names(fb, this._modelOf(fb)),
-      fallbackReady: Boolean(this._key(fb)),
-      freeAuto: this.freeAutoOn(),
-    };
-  }
-
-  /**
-   * The one-time setup (26 Nov 2026): one NVIDIA key; the best free models it can really use become the default (the strongest from
-   * FREE_PREFERENCE that answers a test, and a second from another publisher as its stand-in); a paid company is set as the fallback
-   * for what the free models cannot do. After that no model is picked by hand during work: every request goes to the free model
-   * first and moves on by itself (see _client). Reads the live model list and spends no credit (NVIDIA's models are free).
-   * @param apiKey  the NVIDIA key (omit to redo the choice with the key already saved)
-   * @param fallbackProvider  the paid company for the fallback (default: the first with a saved key, else Anthropic)
-   */
-  async setupFree(/** @type {{ apiKey?: string, fallbackProvider?: string }} */ { apiKey, fallbackProvider } = {}) {
-    const p = /** @type {Prov} */ (providerOf("nvidia"));
-    const key = String(apiKey || "").trim();
-    if (key) checkKey("nvidia", key);
-    if (fallbackProvider && (!providerOf(String(fallbackProvider)) || isFree(String(fallbackProvider)))) throw new AiError("Pick a paid company as the fallback.", "invalid", 400);
-    if (key) this.setSettings({ provider: "nvidia", apiKey: key, use: false });
-    const k = this._key("nvidia");
-    if (!k) throw new AiError("Paste your NVIDIA API key first (build.nvidia.com → Get API Key).", "not_configured", 409);
-    // the models this key can really use (a failure to read the list is not fatal: the preference list is tried as it is)
-    /** @type {ListModel[]} */ let live = [];
-    try {
-      live = await /** @type {Required<ReturnType<typeof makeClient>>} */ (makeClient({ providerId: "nvidia", apiKey: k, model: p.models[0].id, fetchImpl: this.fetch })).listModels();
-    } catch (err) {
-      if (err && err.code === "bad_key") {
-        if (key) this.setSettings({ provider: "nvidia", clear: true, use: false }); // a key NVIDIA rejects is not kept
-        throw err;
-      }
-    }
-    if (live.length) {
-      this.store.update((d) => {
-        /** @type {Stored} */ (d.settings).aiModelLists = { ...(/** @type {Stored} */ (d.settings).aiModelLists || {}), nvidia: { at: new Date(this.now()).toISOString(), models: live.slice(0, 300) } };
-      });
-    }
-    const have = new Set(live.map((/** @type {ListModel} */ m) => m.id));
-    const order = FREE_PREFERENCE.filter((id) => !live.length || have.has(id));
-    const publisher = (/** @type {string} */ id) => String(id).split("/")[0];
-    /** @type {string[]} */ const works = [];
-    let spare = null;
-    let lastErr = null;
-    for (const id of order) {
-      if (works.length >= 2) break;
-      try {
-        await /** @type {Required<ReturnType<typeof makeClient>>} */ (makeClient({ providerId: "nvidia", apiKey: k, model: id, fetchImpl: this.fetch, timeoutMs: 45000 })).ping();
-      } catch (err) {
-        lastErr = err;
-        if (err && err.code === "bad_key") {
-          if (key) this.setSettings({ provider: "nvidia", clear: true, use: false });
-          throw err;
-        }
-        if (err && err.code === "not_asked") throw err;
-        continue;
-      }
-      if (works.length === 1 && publisher(id) === publisher(works[0])) {
-        spare = spare || id; // the same publisher: kept only if no other publisher answers
-        continue;
-      }
-      works.push(id);
-    }
-    if (works.length === 1 && spare) works.push(spare);
-    if (!works.length) throw new AiError(`None of NVIDIA's free models answered the test${lastErr ? ` (${lastErr.message})` : ""}. The key may be new — wait a minute and try again.`, "upstream", 502);
-    const fb = fallbackProvider ? String(fallbackProvider) : this.paidFallbackId();
-    const at = new Date(this.now()).toISOString();
-    this.store.update((d) => {
-      const s = /** @type {Stored} */ (d.settings);
-      s.aiProvider = "nvidia";
-      s.aiModels = { ...(s.aiModels || {}), nvidia: works[0] };
-      s.aiFreeBackup = works[1] || "";
-      s.aiFallbackProvider = fb;
-      s.aiFallback = true;
-      s.aiTests = { ...(s.aiTests || {}), nvidia: { ok: true, at, model: works[0], message: "The key works." } };
-      s.aiSetup = { at, primary: works[0], backup: works[1] || "", fallbackProvider: fb };
-      s.aiVersion = (s.aiVersion || 0) + 1;
-    });
-    return this.status();
   }
 
   /** @param {string} [provider] */
@@ -1084,8 +974,8 @@ class AiService {
     const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][ist.getUTCDay()];
     const moving = move ? ` The share is at ${move.last}, ${move.changePct >= 0 ? "up" : "down"} ${Math.abs(move.changePct).toFixed(2)}% against the previous close.` : "";
     const who = name && name.toUpperCase() !== symbol ? `${name} (NSE symbol ${symbol})` : `the company with NSE symbol ${symbol}`;
-    const found = await searcher.search({ system: NEWS_SYSTEM, user: `Company: ${who}. It is ${weekday} ${stamp} India time.${moving} Check the news.`, maxUses: 5, maxTokens: 6000 });
-    const shaped = await client.ask({ system: NEWS_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: NEWS_SCHEMA, maxTokens: 4000, effort: "low", fresh: refresh });
+    const found = await searcher.search({ system: NEWS_SYSTEM, user: `Company: ${who}. It is ${weekday} ${stamp} India time.${moving} Check the news.`, maxUses: 5, maxTokens: 6000, about: symbol });
+    const shaped = await client.ask({ system: NEWS_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: NEWS_SCHEMA, maxTokens: 4000, effort: "low", fresh: refresh, about: symbol });
     const d = shaped.data;
     const str = (/** @type {string | number | null} */ x, /** @type {number} */ n) => String(x == null ? "" : x).slice(0, n);
     const out = {
@@ -1281,7 +1171,7 @@ class AiService {
     };
     const plansOf = (/** @type {Properties} */ x) => (Array.isArray(x.plans) ? x.plans : []).filter((p) => p && wanted.includes(p.horizon)).slice(0, 2);
     const failedOn = (/** @type {Checked} */ c) => c.checks.filter((/** @type {{ name: string, ok: boolean, detail: string }} */ x) => !x.ok && x.name !== "Inside the day's entry window").map((/** @type {{ name: string, ok: boolean, detail: string }} */ x) => `${c.plan.horizon}: ${x.name.toLowerCase()}: ${x.detail}`);
-    const { answer } = await G.askTwice((more) => client.ask({ system: SYSTEM, user: user + more, schema: STRATEGY_SCHEMA }), (a) => plansOf(a.data).flatMap((p) => failedOn(checked(p))));
+    const { answer } = await G.askTwice((more) => client.ask({ system: SYSTEM, user: user + more, schema: STRATEGY_SCHEMA, about: symbol }), (a) => plansOf(a.data).flatMap((p) => failedOn(checked(p))));
     const d = G.markAll(answer.data, sent, { skip: ["stance", "confidence", "skills_used", "plans"] }).answer;
     const late = await onArrival(this, { symbol, askedAt, last: verdict.last });
     const plans = plansOf(d).map((p) => {
@@ -1515,7 +1405,7 @@ module.exports = { AiService, AiError, checkPlan, SYSTEM, HORIZONS };
 /** A plan as a model wrote it, or one already in the journal. @typedef {{ horizon?: string, action?: string, side?: string | null, entry_type?: string, entry?: number | null, stop?: number | null, targets?: (number | null)[], rationale?: string, invalidation?: string }} Raw */
 /** @typedef {{ horizon: string, action: string, side: string | null, entryType: string, entry: number | null, stop: number | null, targets: number[], target: number | null, rationale: string, invalidation: string, riskPerShare?: number, riskPct?: number, rewardToRisk?: number }} CheckedPlan */
 /** What checkPlan says of one plan. @typedef {{ plan: CheckedPlan, checks: { name: string, ok: boolean, detail: string }[], status: string, notes: string[] }} Checked */
-/** @typedef {{ provider?: string, apiKey?: string, model?: string, clear?: boolean, live?: Live, use?: boolean, fallback?: unknown, freeBackup?: unknown, fallbackProvider?: unknown, freeAuto?: unknown }} SetSettingsArgs */
+/** @typedef {{ provider?: string, apiKey?: string, model?: string, clear?: boolean, live?: Live, use?: boolean, fallback?: unknown, fallbackProvider?: unknown, freeAuto?: unknown }} SetSettingsArgs */
 /** @typedef {import("./journal").Entry} Entry */
 /** @typedef {import("./journal").Plan2} Plan2 */
 /** @typedef {import("./journal").Outcome} Outcome */

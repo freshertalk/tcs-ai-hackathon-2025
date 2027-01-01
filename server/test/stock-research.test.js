@@ -45,6 +45,7 @@ test("the free reading starts by itself once per stock and phase; a press can ch
    */
   const asked = [];
   const ai = {
+    _provider: () => "nvidia",
     _key: (/** @type {string} */ pid) => (pid === "nvidia" || pid === "anthropic" ? "k" : ""),
     modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }],
     _modelOf: (/** @type {any} */ pid) => `${pid}-a`,

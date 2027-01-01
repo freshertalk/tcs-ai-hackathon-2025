@@ -1324,6 +1324,8 @@ class Evidence {
   }
 }
 
+require("./ai/engine").tag(AI_SYSTEM, "evidence", "Evidence desk (second opinion)");
+
 module.exports = { Evidence, MODEL, LIVE, CALLS, DAYS, RULE, CHECK_RULE };
 
 // ---------------------------------------------------------------- shapes, for the type check only

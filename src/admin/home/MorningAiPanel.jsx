@@ -1,7 +1,6 @@
 // The 7:30 AM AI analysis on /vdesk (8 Dec 2026, the owner: "run once paid AI in morning 7:30 AM IST to do proper AI analysis and
-// display the results"). The server runs it by itself on each trading day (server/morning-ai.js): NVIDIA's free models first,
-// then one paid request when the owner's switch says so. This panel shows both answers; the owner can change the switch or run
-// it again (a press: paid credit is used then). The desk's own lists never depend on it.
+// display the results"). The server runs it by itself on each trading day (server/morning-ai.js): one request to the
+// AI page's default model (1 Jan 2027; before that a free answer and a paid one). The owner can switch it off or run it again. The desk's own lists never depend on it.
 
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
@@ -10,7 +9,7 @@ import useRead from "../useRead";
 import "../stock/review/review.css";
 
 const URL = "/api/admin/morning-ai";
-const MODE_WORDS = { paid: "Paid once each trading morning", fallback: "Paid only if the free answer failed", off: "Free only (no paid request)" };
+const MODE_WORDS = { paid: "Once, by the default model", off: "Off (only on a press)" };
 const timeWords = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }) : "");
 
 function Review({ r, onOpen }) {
@@ -71,7 +70,6 @@ export default function MorningAiPanel({ onOpen }) {
   const owner = Boolean(user && user.role === "superadmin"); // may run it again
   const mayset = Boolean(user && user.owner); // the switch is the site owner's alone (the server refuses other superadmins)
   const { data: d, reload: load, set: setD } = useRead(URL, { topics: ["review"] });
-  const [tab, setTab] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -81,9 +79,7 @@ export default function MorningAiPanel({ onOpen }) {
   }, [d, load]);
   if (!d) return null;
   const run = d.today || d.last;
-  const paid = run && run.paid && run.paid.review ? run.paid : null;
-  const free = run && run.free && run.free.review ? run.free : null;
-  const show = tab === "free" ? free || paid : tab === "paid" ? paid || free : paid || free;
+  const show = run && run.review ? run : null;
   const s = d.settings || {};
 
   const press = async () => {
@@ -118,19 +114,10 @@ export default function MorningAiPanel({ onOpen }) {
         )}
       </header>
       <div className="rv-ai__bar">
-        {paid && free && (
-          <label>
-            <span>Answer</span>
-            <select value={show === free ? "free" : "paid"} onChange={(e) => setTab(e.target.value)} aria-label="Which answer">
-              <option value="paid">Paid model</option>
-              <option value="free">Free model</option>
-            </select>
-          </label>
-        )}
         {mayset && s.modes && (
           <label>
             <span>Each trading morning</span>
-            <select value={s.mode} onChange={(e) => setMode(e.target.value)} aria-label="Paid request at 7:30 AM">
+            <select value={s.mode} onChange={(e) => setMode(e.target.value)} aria-label="The AI at 7:30 AM">
               {s.modes.map((m) => (
                 <option key={m} value={m}>
                   {MODE_WORDS[m] || m}
@@ -141,15 +128,14 @@ export default function MorningAiPanel({ onOpen }) {
         )}
         {owner && (
           <button type="button" className="rv-go" onClick={press} disabled={busy || d.running}>
-            {busy || d.running ? "Analysing…" : "Run again now (paid)"}
+            {busy || d.running ? "Analysing…" : "Run again now"}
           </button>
         )}
       </div>
       {err && <p className="rv-warn">{err}</p>}
       {run && run.zerodha === false && <p className="rv-dim">Zerodha was not connected yet at {timeWords(run.at)}: this reads the stored data of the last session.</p>}
-      {run && run.paid && run.paid.error && <p className="rv-warn">Paid model: {run.paid.error}</p>}
-      {run && run.free && run.free.error && !paid && <p className="rv-warn">Free model: {run.free.error}</p>}
-      {show ? <Review r={show.review} onOpen={onOpen} /> : <p className="rv-dim">{run ? "No answer came back this morning." : "It runs by itself at 7:30 AM on each trading day."}</p>}
+      {run && run.error && <p className="rv-warn">{run.error}</p>}
+      {show ? <Review r={show.review} onOpen={onOpen} /> : <p className="rv-dim">{run ? "No answer came back this morning." : s.mode === "off" ? "Switched off: it runs only when you press the button." : "It runs by itself at 7:30 AM on each trading day."}</p>}
       <p className="rv-dim">{d.note}</p>
     </section>
   );

@@ -146,7 +146,7 @@ class Decision {
       // 30 Dec 2026 (server/ai/grounded.js): the plan's prices go through the strategist's mechanical checks and must be prices
       // that were sent; a plan that fails is asked for once more with the reasons, and is not shown when it fails again
       const sent = G.contextOf({ brief, profile: slimProfile(profile), edge: slimEdge(edge) }, ctx);
-      const { answer, problems } = await G.askTwice((more) => client.ask({ system: DECISION_SYSTEM, user: user + more, schema: DECISION_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => G.checkedPlanProblems(checked(a.data), sent));
+      const { answer, problems } = await G.askTwice((more) => client.ask({ system: DECISION_SYSTEM, user: user + more, schema: DECISION_SCHEMA, effort: "medium", maxTokens: 12000, about: symbol }), (a) => G.checkedPlanProblems(checked(a.data), sent));
       const d = G.markAll(answer.data, sent, { skip: ["decision", "horizon", "heading", "confidence"] }).answer;
       const decision = ["buy", "sell", "hold", "wait", "avoid"].includes(d.decision) ? d.decision : "wait";
       const horizon = d.horizon === "swing" ? "swing" : "intraday";

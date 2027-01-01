@@ -1,10 +1,11 @@
 "use strict";
 // The AI review and your record for the Advisor and the Screener (28 Nov 2026). The board each page shows is read here again
 // (the measured-odds board, or one index's market board), trimmed to what a reader needs, and handed to the AI reviewer
-// (server/ai/pagedesk.js): NVIDIA's free models by themselves, once per page, index and session phase; a paid model only on a
-// press. Your record on the board's stocks (analysis/retro-days.js) comes with it for the owner. No order, no timer.
+// (server/ai/pagedesk.js): the default model of the AI page, once per page, index and session phase. It starts by itself only where
+// the credit guard lets that model run on its own; else it waits for a press. Your record on the board's stocks (analysis/retro-days.js) comes with it for the owner. No order, no timer.
 
 const { PageDesk } = require("./ai/pagedesk");
+const { forMember, mayChoose, mayStart } = require("./ai/lead");
 const { phaseOf } = require("./stock-research");
 
 const DOC = "review/pages";
@@ -14,7 +15,7 @@ const IST = 5.5 * 3600000;
 const PAGES = ["advisor", "screener", "setup", "positions", "calendar", "daypicks", "home", "ten"]; // Ten at 8 AM since 8 Dec 2026 // Stocks of the Day since 29 Nov 2026
 // (the AI reads only the listed stocks and their figures: it cannot add one) // Trade setup and Positions since 28 Nov 2026 (later the same day)
 // Your own account goes to an AI company only on a press (phase 8, 4 Dec 2026): the Positions review carries positions, holdings
-// and funds, so it never starts by itself, not even on the free models. The market pages' free reviews still start by themselves.
+// and funds, so it never starts by itself, not even on a free model.
 const PRESS_ONLY = new Set(["positions"]);
 // "home" (29 Nov 2026): /vdesk's market briefing — the market only, never an account (server/home-brief.js)
 const { num, r2, istDate } = require("./figures");
@@ -23,15 +24,6 @@ const cleanIndex = (/** @type {string} */ x) => (/^[a-z0-9-]{2,40}$/.test(String
 // never the NIFTY 50's)
 /** @type {Record<string, string>} */ const PAGE_INDEX = { daypicks: "nifty500", ten: "nifty100" };
 const indexFor = (/** @type {string} */ page, /** @type {string} */ x) => (x === undefined || x === null || x === "" ? PAGE_INDEX[page] || "nifty50" : cleanIndex(x));
-
-// 3 Dec 2026 (safety review): the free review is open to every member, but only a superadmin may choose a paid company. The
-// page showed the paid choices to everyone and the route trusted whatever the browser sent.
-const freeOnly = (/** @type {Choices} */ choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
-function mayChoose(/** @type {Choices} */ choices, /** @type {string} */ provider, /** @type {boolean} */ isOwner) {
-  if (!provider || isOwner) return;
-  const c = (choices.companies || []).find((x) => x.id === provider);
-  if (!(c && c.free)) throw Object.assign(new Error("Only a superadmin can choose a paid AI model. The free review is open to you."), { status: 403, code: "forbidden" });
-}
 
 class PageReview {
   constructor(/** @type {ConstructorArgs} */ { docs, ai, market, records = null, setup = null, calendar = null, daypicks = null, home = null, ten = null, now = () => Date.now(), log = console }) {
@@ -180,7 +172,7 @@ class PageReview {
     return `${page}|${page === "screener" ? index : page === "positions" ? who : page === "daypicks" && index && index !== "nifty500" ? `${stage}:${index}` : page === "ten" ? index || "nifty100" : stage}|${istDate(this.now())}|${phaseOf(this.now())}`;
   }
 
-  /** Your record on the page's stocks and the AI's review; a free review starts by itself when none is in for this session phase. */
+  /** Your record on the page's stocks and the AI's review; a review starts by itself when none is in for this session phase and the AI may run on its own. */
   async view(/** @type {string} */ page, /** @type {{ index?: string, symbols?: string[] | null, isOwner?: boolean, trading?: TradingService | null, who?: string }} */ { index = "", symbols = null, isOwner = false, trading = null, who = "" } = {}) {
     if (!PAGES.includes(page)) throw Object.assign(new Error("There is no review for that page."), { status: 404, code: "not_found" });
     const ix = indexFor(page, index);
@@ -188,14 +180,14 @@ class PageReview {
     const items = this._doc().items;
     const have = items[key] || null;
     const last = have && have.review ? have : Object.values(items).filter((x) => x.page === page && (page !== "screener" || x.index === ix) && (page !== "daypicks" || (x.index || "nifty500") === ix || (ix === "nifty500" && !x.index)) && (page !== "ten" || x.index === ix) && (page !== "positions" || x.who === who) && x.review).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
-    const choices = /** @type {Choices} */ (/** @type {unknown} */ (this.desk.choices()));
+    const choices = this.desk.choices();
     const tried = have && !have.review && have.error && Date.parse(have.at) > this.now() - RETRY_MS;
-    if (!PRESS_ONLY.has(page) && !(have && have.review) && !tried && choices.free && !this.busy.has(key)) {
+    if (!PRESS_ONLY.has(page) && !(have && have.review) && !tried && mayStart(choices, isOwner) && !this.busy.has(key)) {
       this.busy.add(key);
       this._figures(page, ix, { trading })
-        .then((f) => this.desk.review(page, f))
+        .then((f) => this.desk.review(page, f, { freeOnly: !isOwner }))
         .then((x) => this._put(key, { page, index: ix, who, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
-        .catch((err) => this._put(key, { page, index: ix, who, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
+        .catch((err) => this._put(key, { page, index: ix, who, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The AI could not answer." }))
         .finally(() => this.busy.delete(key));
     }
     const wanted = Array.isArray(symbols) && symbols.length ? symbols.slice(0, 600) : null;
@@ -213,17 +205,17 @@ class PageReview {
         running: this.busy.has(key),
         pressOnly: PRESS_ONLY.has(page),
         error: have && !have.review ? have.error || null : null,
-        choices: isOwner ? choices : freeOnly(choices),
+        choices: isOwner ? choices : forMember(choices),
       },
     };
   }
 
-  /** A review on request (a press): NVIDIA's free models by default, or (a superadmin only) the company and model chosen. */
+  /** A review on request (a press): the default model, or the company and model chosen; one that costs credit for a superadmin only. */
   async analyse(/** @type {string} */ page, /** @type {{ index?: string, provider?: string, model?: string, trading?: TradingService | null, who?: string, isOwner?: boolean }} */ { index = "", provider = "", model = "", trading = null, who = "", isOwner = false } = {}) {
     if (!PAGES.includes(page)) throw Object.assign(new Error("There is no review for that page."), { status: 404, code: "not_found" });
-    mayChoose(/** @type {Choices} */ (/** @type {unknown} */ (this.desk.choices())), String(provider || "").slice(0, 20), isOwner);
+    mayChoose(this.desk.choices(), String(provider || "").slice(0, 20), isOwner);
     const ix = indexFor(page, index);
-    const x = await this.desk.review(page, await this._figures(page, ix, { trading }), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
+    const x = await this.desk.review(page, await this._figures(page, ix, { trading }), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120), freeOnly: !isOwner });
     const rec = { page, index: ix, who, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
     this._put(this._key(page, ix, who), rec);
     return { review: this._seen(page, rec.review, isOwner), by: rec.by, at: rec.at, current: true };
@@ -247,8 +239,6 @@ module.exports = { PageReview, PAGES };
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<PageReview["_figures"]>>>["yourRecord"]>[number]["habits"]>} FiguresYourRecordRowHabits */
 /** @typedef {NonNullable<Awaited<ReturnType<PageReview["_figures"]>>> & { currency?: string, thisMonth?: FiguresOfThisMonth, lastMonth?: FiguresOfLastMonth, last12Months?: string[], last12MonthsByGroup?: string[], last12MonthsByCategory?: string[], costsThatComeRound?: string[], last90DaysByWeekday?: string[], last90DaysByWayOfPaying?: string[], moneyUnit?: string }} FiguresOut */
 /** @typedef {NonNullable<NonNullable<NonNullable<Awaited<ReturnType<PageReview["_account"]>>>["figures"]>["positions"]>[number]} AccountFiguresPosition */
-/** @typedef {{ ready?: boolean, free: { id: string, name?: string, model?: string }, companies: Company[], setup?: string }} Choices */
-/** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} Company */
 /** @typedef {{ docs: FileDocs, ai: AiService, market: MarketService, records?: ((symbols: unknown) => unknown) | null, setup?: TradeSetup | null, calendar?: (() => unknown) | null, daypicks?: DayPicks | null, home?: (() => unknown) | null, ten?: ((group: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {{ page: string, index: string, who: string, at: string, review?: { summary: string, best?: unknown[], repeating?: RepeatingRow[] }, by?: By, error?: string }} Value */
 /** @typedef {{ symbol: string, habit: string, times: string, fix: string }} RepeatingRow */

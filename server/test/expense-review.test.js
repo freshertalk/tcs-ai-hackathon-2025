@@ -29,7 +29,7 @@ test("only totals go to the AI: never a description, a note, a single entry or w
   assert.equal(f.last12Months.length, 12);
 });
 
-function setup({ items = ITEMS, keys = ["nvidia"] } = {}) {
+function setup({ items = ITEMS, keys = ["nvidia"], lead = "nvidia" } = {}) {
   const store = new Map();
   const docs = { read: (/** @type {any} */ k, /** @type {any} */ d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (/** @type {any} */ k, /** @type {any} */ v) => store.set(k, JSON.stringify(v)) };
   /**
@@ -37,12 +37,12 @@ function setup({ items = ITEMS, keys = ["nvidia"] } = {}) {
    */
   const asked = [];
   let now = Date.parse("2026-11-20T05:00:00Z");
-  const ai = { _key: (/** @type {string} */ pid) => (keys.includes(pid) ? "k" : ""), modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }], _modelOf: (/** @type {any} */ pid) => `${pid}-a`, validModel: (/** @type {string} */ pid, /** @type {any} */ id) => String(id).startsWith(pid), _settings: () => ({}), engine: { client: (/** @type {{ providerId: any; model: any; }} */ cfg, /** @type {{ feature: any; }} */ m) => ({ ask: async (/** @type {{ user: any; system: any; }} */ req) => (asked.push({ pid: cfg.providerId, feature: m.feature, user: req.user, system: req.system }), { data: { summary: `by ${cfg.providerId}` }, model: cfg.model }) }) } };
+  const ai = { _provider: () => lead, _key: (/** @type {string} */ pid) => (keys.includes(pid) ? "k" : ""), modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }], _modelOf: (/** @type {any} */ pid) => `${pid}-a`, validModel: (/** @type {string} */ pid, /** @type {any} */ id) => String(id).startsWith(pid), _settings: () => ({}), engine: { client: (/** @type {{ providerId: any; model: any; }} */ cfg, /** @type {{ feature: any; }} */ m) => ({ ask: async (/** @type {{ user: any; system: any; }} */ req) => (asked.push({ pid: cfg.providerId, feature: m.feature, user: req.user, system: req.system }), { data: { summary: `by ${cfg.providerId}` }, model: cfg.model }) }) } };
   const expenses = { list: () => items, meta: () => meta };
   return { review: new ExpenseReview({ docs: /** @type {any} */ (docs), ai: /** @type {any} */ (ai), expenses: /** @type {any} */ (expenses), now: () => now }), asked, later: (/** @type {number} */ ms) => (now += ms) };
 }
 
-test("a free review starts by itself once a day; a paid model only on a press", async () => {
+test("a free default model's review starts by itself once a day; another company only on a press", async () => {
   const s = setup({ keys: ["nvidia", "anthropic"] });
   assert.equal(s.review.view().ai.running, true);
   await new Promise((r) => setTimeout(r, 10));
@@ -59,15 +59,17 @@ test("a free review starts by itself once a day; a paid model only on a press", 
   s.review.view();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(s.asked.length, 3);
-  assert.equal(s.asked[2].pid, "nvidia", "by itself it is only ever the free one");
+  assert.equal(s.asked[2].pid, "nvidia", "by itself it is the default model");
 });
 
-test("no free key or an empty ledger: nothing is sent", async () => {
-  const a = setup({ keys: ["anthropic"] });
+test("a paid default model waits for a press and then answers; an empty ledger sends nothing", async () => {
+  const a = setup({ keys: ["anthropic"], lead: "anthropic" });
   assert.equal(a.review.view().ai.running, false);
   const b = setup({ items: [] });
   assert.equal(b.review.view().ai.running, false);
   await assert.rejects(b.review.analyse(), /once there are expenses/);
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(a.asked.length + b.asked.length, 0);
+  const done = await a.review.analyse();
+  assert.deepEqual([done.by.company, done.by.free], ["Anthropic", false], "no company named: the default model");
 });

@@ -3,10 +3,11 @@
 // from Zerodha's NSE instrument list (search) or your watchlist (dropdown); everything the desk knows about it comes up in one
 // screen, in Kite's look: the price and its ranges, the verdict and live call, the plan and the levels, the chart, the indicators,
 // returns against the NIFTY, delivery and futures, the order book, the market around it, the news, the stock's event days, your
-// own record on it with the mistakes that repeat (counted), and the AI analyst's reading — NVIDIA's free models by themselves, a
-// paid model only on a press. Server: server/dossier.js (the desk's figures), server/stock-research.js (events, record, AI).
+// own record on it with the mistakes that repeat (counted), and the AI analyst's reading by the AI page's default model (by
+// itself only where that model may run on its own, else on a press). Server: server/dossier.js (the desk's figures), server/stock-research.js (events, record, AI).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
+import { askWho, companyLabel, companyOf, SETUP } from "../review/aiChoice";
 import { everyVisible } from "../../visible";
 import ConsensusCard from "../analyzer/ConsensusCard";
 import HorizonCard from "../analyzer/HorizonCard";
@@ -349,7 +350,7 @@ export function Analyst({ ai, symbol, onDone }) {
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const company = choices.companies.find((c) => c.id === (pid || (choices.free ? choices.free.id : (choices.companies[0] || {}).id))) || null;
+  const company = companyOf(choices, pid);
   useEffect(() => {
     if (company && !company.models.some((m) => m.id === model)) setModel(company.model);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -358,7 +359,7 @@ export function Analyst({ ai, symbol, onDone }) {
     setBusy(true);
     setErr("");
     try {
-      await api(`/api/admin/research/stock/${encodeURIComponent(symbol)}/ai`, { method: "POST", body: { provider: company.id, model } });
+      await api(`/api/admin/research/stock/${encodeURIComponent(symbol)}/ai`, { method: "POST", body: askWho(choices, company, model) });
       onDone();
     } catch (e) {
       setErr(e.message || "The AI could not answer.");
@@ -386,7 +387,7 @@ export function Analyst({ ai, symbol, onDone }) {
               <select value={company ? company.id : ""} onChange={(e) => setPid(e.target.value)}>
                 {choices.companies.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} {c.free ? "(free)" : "(paid)"}
+                    {companyLabel(choices, c)}
                   </option>
                 ))}
               </select>
@@ -406,11 +407,11 @@ export function Analyst({ ai, symbol, onDone }) {
             </button>
           </>
         ) : (
-          <p className="rx-dim">{choices.setup || "Add your free NVIDIA key on the AI page to get the analysis."}</p>
+          <p className="rx-dim">{choices.setup || SETUP}</p>
         )}
       </div>
       {(err || (ai && ai.error)) && <p className="rx-warn">{err || ai.error}</p>}
-      {ai && ai.running && <p className="rx-dim">NVIDIA's free AI is reading {symbol}'s research… it appears here by itself.</p>}
+      {ai && ai.running && <p className="rx-dim">The AI is reading {symbol}'s research… it appears here by itself.</p>}
       {r ? (
         <div className="rx-ai__body">
           <p className="rx-ai__head">
@@ -562,7 +563,7 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
       b();
     };
   }, [symbol, loadDossier, loadExtra, gate]);
-  // while the free reading is being written, look again a little more often
+  // while the reading is being written, look again a little more often
   const running = Boolean(extra.ai && extra.ai.running);
   useEffect(() => {
     if (!running) return undefined;

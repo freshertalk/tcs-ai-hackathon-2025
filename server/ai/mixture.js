@@ -92,6 +92,7 @@ async function askOne(/** @type {AiService} */ ai, /** @type {Shape[]} */ candid
       // hasty: the limit was short on purpose, so running into it says nothing about the model (it would be put behind the others)
       if (typeof ai.noteFailure === "function" && !(opts.hasty && err && err.code === "timeout")) ai.noteFailure(a, err);
       tried.push({ id: a.id, name: a.name, ok: false, ms: Date.now() - t0, error: err && err.message ? err.message.slice(0, 160) : "failed" });
+      if (err && err.code === "not_asked") break; // the credit guard (1 Jan 2027): a question the default model may not be asked goes to no other model either
     }
   }
   return { data: null, by: [], mergedBy: null, answers: tried, tried, fallback: candidates.length > 1, usage };

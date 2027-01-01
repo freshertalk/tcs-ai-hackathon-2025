@@ -39,7 +39,7 @@ test("a stock's reading: the free company gets counts and never a rupee; another
   /** @type {any} */
   let asked = null;
   const s = new StockResearch({ docs: /** @type {any} */ (mem()), ai: /** @type {any} */ ({ now: () => Date.now(), docs: mem() }), dossier: async () => ({ symbol: "SBIN" }), events: () => ({ expiries: [], custom: [] }), history: (x) => stockHistory({ rows: /** @type {any} */ (rows), symbol: x }) });
-  s.desk = /** @type {any} */ ({ choices: () => ({ ready: true, free: { id: "nvidia" }, companies: [{ id: "nvidia", free: true }] }), track: () => null, review: async (/** @type {any} */ f) => (((asked = f), { data: { summary: "s", yourRecord: "3 trades, none won" }, company: "NVIDIA", model: "m", free: true, by: "nvidia|m" })) });
+  s.desk = /** @type {any} */ ({ choices: () => ({ ready: true, lead: { id: "nvidia", free: true }, auto: true, companies: [{ id: "nvidia", free: true }] }), track: () => null, review: async (/** @type {any} */ f) => (((asked = f), { data: { summary: "s", yourRecord: "3 trades, none won" }, company: "NVIDIA", model: "m", free: true, by: "nvidia|m" })) });
   s.view("SBIN", { isOwner: false });
   await soon();
   const sent = JSON.stringify(must(asked).yourRecord);
@@ -61,7 +61,7 @@ test("a page's review: where the owner's mistakes repeat, and the calendar's rea
     calendar: () => ({ today: "2026-12-31", expiries: [], holidays: [], stats: { byKind: [] } }),
     records: () => ({ SBIN: { trades: 12, wins: 3, repeats: 7, habits: [{ title: "Held a loser", onThisStock: 5, ever: 9 }] } }),
   });
-  p.desk = /** @type {any} */ ({ choices: () => (({ free: { id: "nvidia" }, companies: [] })), review: async () => (({ data: { summary: "s", best: [], repeating: [{ symbol: "SBIN", habit: "Held a loser", times: "5", fix: "x" }] }, company: "NVIDIA", model: "m", free: true })) });
+  p.desk = /** @type {any} */ ({ choices: () => (({ lead: { id: "nvidia", free: true }, auto: true, companies: [] })), review: async () => (({ data: { summary: "s", best: [], repeating: [{ symbol: "SBIN", habit: "Held a loser", times: "5", fix: "x" }] }, company: "NVIDIA", model: "m", free: true })) });
   await p.view("advisor", { isOwner: false });
   await p.view("calendar", { isOwner: false });
   await soon();

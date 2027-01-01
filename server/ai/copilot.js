@@ -449,7 +449,7 @@ class Copilot {
     };
 
     if (desk) return this._desk({ symbol, why, detail, s, now, day, flow, fast, snapshot, prev, pos, heldKey, mine, list });
-    const answer = /** @type {Reply} */ (await /** @type {AiClient} */ (client).ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" }));
+    const answer = /** @type {Reply} */ (await /** @type {AiClient} */ (client).ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low", about: symbol }));
     const d = answer.data;
     /** @type {Read} */ const read = {
       id: crypto.randomBytes(6).toString("hex"),

@@ -65,6 +65,7 @@ test("the service starts a free review by itself, keeps it by its figures, and a
    */
   const asked = [];
   const fakeAi = {
+    _provider: () => "nvidia",
     _key: (/** @type {string} */ pid) => (pid === "nvidia" || pid === "openai" ? "k" : ""),
     modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-m1`, name: "M1" }, { id: `${pid}-m2`, name: "M2" }],
     _modelOf: (/** @type {any} */ pid) => `${pid}-m1`,

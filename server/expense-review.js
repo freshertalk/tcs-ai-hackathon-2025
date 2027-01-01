@@ -4,11 +4,12 @@
 //
 //   PRIVATE BY DESIGN  only totals leave the server: by month, group, category and way of paying, and the costs that come round,
 //                      under the page's own fixed category names. Never a description, a note, a single entry or who entered it.
-//   FREE FIRST         NVIDIA's free models by themselves, once a day (the spend guard decides); a paid model only on a press.
+//   THE DEFAULT MODEL  the AI page's default model answers: once a day by itself where the credit guard lets it, else on a press.
 //
 // Nothing here changes an entry. The page's own figures are worked out in the browser (src/admin/expenses/ledger.js).
 
 const { PageDesk } = require("./ai/pagedesk");
+const { mayStart } = require("./ai/lead");
 
 const DOC = "expenses/review.json";
 const RETRY_MS = 30 * 60000;
@@ -119,12 +120,11 @@ class ExpenseReview {
     const choices = this.desk.choices();
     const fresh = have.day === today && Boolean(have.review);
     const tried = have.day === today && have.error && Date.parse(have.errorAt || 0) > this.now() - RETRY_MS;
-    if (!fresh && !tried && choices.free && !this.busy && this.expenses.list().length) {
-      const free = () => this.desk.review("expenses", this._figures());
+    if (!fresh && !tried && mayStart(choices, true) && !this.busy && this.expenses.list().length) {
       this.busy = Promise.resolve()
-        .then(free)
+        .then(() => this.desk.review("expenses", this._figures()))
         .then((x) => this._write(x.data, { company: x.company, model: x.model, free: x.free, auto: true }))
-        .catch((err) => this.docs.write(DOC, { ...this._doc(), day: today, error: err && err.message ? err.message : "The free AI could not answer.", errorAt: new Date(this.now()).toISOString() }))
+        .catch((err) => this.docs.write(DOC, { ...this._doc(), day: today, error: err && err.message ? err.message : "The AI could not answer.", errorAt: new Date(this.now()).toISOString() }))
         .finally(() => {
           this.busy = null;
         });
@@ -136,7 +136,7 @@ class ExpenseReview {
     };
   }
 
-  /** A review on a press: NVIDIA's free models by default, or the company and model chosen. */
+  /** A review on a press: the default model, or the company and model chosen. */
   async analyse(/** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
     const x = await this.desk.review("expenses", this._figures(), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
     const rec = this._write(x.data, { company: x.company, model: x.model, free: x.free, auto: false });

@@ -109,14 +109,14 @@ function aiVerdict(/** @type {Graded[]} */ byAi = []) {
 class NeedGate {
   /**
    * @param docs     the record store
-   * @param paidOk   () => boolean — is a paid model set up?
+   * @param modelOk  () => boolean — is any model set up? (1 Jan 2027: the default model answers, whatever it costs)
    * @param verdict  () => aiVerdict(...) — has the AI helped on the record? (optional)
    * @param spent    () => { usd, assumed } — what all paid AI for trading has cost today (ai/engine.js); optional: this meter's own
    * @param onTrip   (why) => void — tell the owner the breaker has stopped the automatic AI (optional)
    */
-  constructor(/** @type {ConstructorArgs} */ { docs, paidOk = () => true, verdict = null, spent = null, onTrip = null, now = () => Date.now(), log = console }) {
+  constructor(/** @type {ConstructorArgs} */ { docs, modelOk = () => true, verdict = null, spent = null, onTrip = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
-    this.paidOk = paidOk;
+    this.modelOk = modelOk;
     this.verdict = verdict;
     this.spent = spent;
     this.onTrip = onTrip;
@@ -203,7 +203,7 @@ class NeedGate {
     const s = this.settings();
     const now = this.now();
     if (!s.on) return { ok: false, why: "Need-based AI is switched off." };
-    if (!this.paidOk()) return { ok: false, why: "No paid AI model is set up." };
+    if (!this.modelOk()) return { ok: false, why: "No AI model is set up." };
     if (r.breaker.tripped) return { ok: false, why: `Stopped by the breaker: ${r.breaker.why} Press Resume to start it again.` };
     const paid = r.day.items.filter((/** @type {NoteOut} */ i) => i.auto && !i.free);
     if (num(s.limitCalls) && paid.length >= s.limitCalls) return { ok: false, why: `Your limit of ${s.limitCalls} automatic requests a day is reached.` };
@@ -297,7 +297,7 @@ class NeedGate {
     }
     return {
       settings: this.settings(),
-      configured: Boolean(this.paidOk()),
+      configured: Boolean(this.modelOk()),
       breaker: r.breaker,
       limit: { usd: this.settings().limitUsd, used: this.used().usd, assumed: this.used().assumed, reached: num(this.settings().limitUsd) && this.used().usd >= this.settings().limitUsd },
       today: {
@@ -336,7 +336,7 @@ module.exports = { NeedGate, tradeNeed, newsNeed, factsKey, aiVerdict, DEFAULTS,
 /** @typedef {{ symbol: string, exchange: string, side: string, product: string, type: string, quantity: number, price: number, tick: number, plan: Plan2, proven: boolean, note: string }} Ticket */
 /** @typedef {{ stop: number, target: number, risk: number, source: string }} Plan2 */
 /** @typedef {NonNullable<ReturnType<typeof aiVerdict>>} AiVerdictOut */
-/** @typedef {{ docs: FileDocs, paidOk?: () => boolean, verdict?: (() => AiVerdictOut) | null, spent?: (() => PaidTodayOut) | null, onTrip?: ((why: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
+/** @typedef {{ docs: FileDocs, modelOk?: () => boolean, verdict?: (() => AiVerdictOut) | null, spent?: (() => PaidTodayOut) | null, onTrip?: ((why: string) => unknown) | null, now?: () => number, log?: Log }} ConstructorArgs */
 /** @typedef {NonNullable<ReturnType<NeedGate["note"]>>} NoteOut */
 /** @typedef {{ limitUsd?: number | null, on?: boolean, gapMin?: number, limitCalls?: string | number | null }} Patch */
 /** @typedef {{ kind: string, symbol: string, why: string, auto: boolean, provider: string, model?: string, name?: string, usage?: Partial<Usage>, ms: number, ok?: boolean, error?: string }} Shape */

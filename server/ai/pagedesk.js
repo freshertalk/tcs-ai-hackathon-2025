@@ -1,22 +1,19 @@
 "use strict";
-// The AI reviewer of the Advisor and the Screener (28 Nov 2026, the owner: "implement the NVIDIA free AI to do the analysis by
-// default automatically and suggest the best; also keep the option to choose paid models").
+// The AI reviewer of the Advisor, the Screener and the other pages with a review (28 Nov 2026).
 //
-//   FREE FIRST   NVIDIA's free hosted models by default (the chosen one, then the free backup); a free request may run by itself
-//                while the AI page's "free models may run on their own" is on (the spend guard decides).
-//   PAID ON A PRESS  any company with a saved key and any of its models, chosen on the page; a press, so paid credit is spent only
-//                when the owner asks.
+//   THE DEFAULT MODEL  (1 Jan 2027) the model chosen on the AI page answers; its fallbacks only when it fails and that switch is on.
+//                Any other company with a saved key can be chosen on the page and is asked alone (ai/lead.js).
+//   CREDIT       a review starts by itself only where the credit guard lets the default model run on its own; else on a press.
 //   THE PAGE'S FIGURES ONLY  the board the page shows (the desk's measured odds, or the market board of an index) and the trader's own
 //                record on those stocks. No numbers of its own; never a promise.
 
-const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
-const { tag, askInTurn } = require("./engine");
+const { tag } = require("./engine");
+const { choicesOf, askLead } = require("./lead");
 const { fitText, markAll, contextOf } = require("./grounded");
 const { markOutside } = require("./contract");
 const { accountView, PRIVATE_NOTE } = require("./private");
 
-const FREE = "nvidia";
 const TIMEOUT = 150000;
 const limitOf = (/** @type {{ screenLimitMs?: () => number }} */ ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
@@ -60,46 +57,17 @@ class PageDesk {
     this.ai = ai;
   }
 
-  _has(/** @type {string} */ pid) {
-    return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
-  }
-
-  /** @returns {ChoicesResult} */
   choices() {
-    if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
-    /** @type {PageCompany[]} */ const companies = [];
-    for (const pid of COMPANY_ORDER) {
-      const p = providerOf(pid);
-      if (!p || !this._has(pid)) continue;
-      companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
-    }
-    const free = companies.find((c) => c.free) || null;
-    return { ready: companies.length > 0, free: free ? { id: free.id, name: free.name, model: free.model } : null, companies, setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the review then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there." };
+    return choicesOf(this.ai);
   }
 
-  async review(/** @type {string} */ page, /** @type {unknown} */ figures, /** @type {{ provider?: string, model?: string }} */ { provider = "", model = "" } = {}) {
+  async review(/** @type {string} */ page, /** @type {unknown} */ figures, /** @type {{ provider?: string, model?: string, freeOnly?: boolean }} */ { provider = "", model = "", freeOnly = false } = {}) {
     const system = PROMPTS[page];
     if (!system) throw new AiError("There is no review for that page.", "invalid", 400);
-    const pid = provider || FREE;
-    if (!this._has(pid)) throw new AiError(pid === FREE ? /** @type {string} */ (this.choices().setup) : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
-    /** @type {string[]} */ const models = [];
-    if (model && this.ai.validModel(pid, model)) models.push(model);
-    else {
-      models.push(this.ai._modelOf(pid));
-      const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
-      if (back && this.ai.validModel(pid, back)) models.push(back);
-    }
     const request = { system, user: `THE PAGE'S FIGURES (data):\n${fitText(markOutside(accountView(page, figures)), 60000)}`, schema: SCHEMA, maxTokens: 3500, effort: "high" };
-    // the company's models in turn, through the engine's one loop (phase 5)
-    let last = null;
-    try {
-      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: limitOf(this.ai) }, models, request, { feature: `review-${page}`, brains: false });
-      // a success rate the page never gave is marked as such (30 Dec 2026, grounded.js)
-      return { data: markAll(r.data, contextOf(figures), { prices: false }).answer, provider: pid, company: /** @type {Provider} */ (providerOf(pid)).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
-    } catch (err) {
-      last = err;
-    }
-    throw new AiError(`${/** @type {Provider} */ (providerOf(pid)).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The page's own figures still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
+    const x = await askLead(this.ai, { provider, model, freeOnly, timeoutMs: limitOf(this.ai), feature: `review-${page}`, tail: "The page's own figures still stand." }, request);
+    // a success rate the page never gave is marked as such (30 Dec 2026, grounded.js)
+    return { data: markAll(x.r.data, contextOf(figures), { prices: false }).answer, provider: x.provider, company: x.company, model: x.r.servedBy || x.r.model || x.model, free: x.free };
   }
 }
 
@@ -107,6 +75,3 @@ module.exports = { PageDesk, SCHEMA };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
-/** @typedef {NonNullable<ReturnType<typeof providerOf>>} Provider */
-/** @typedef {{ id: string, name: string, free: boolean, model: string, models: { id: string, name: string }[] }} PageCompany */
-/** @typedef {{ ready: boolean, free: { id: string, name: string, model: string } | null, companies: PageCompany[], setup?: string }} ChoicesResult */

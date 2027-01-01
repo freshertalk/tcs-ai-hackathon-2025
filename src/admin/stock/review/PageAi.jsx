@@ -1,11 +1,12 @@
 // The AI review of the Advisor and the Screener (28 Nov 2026, the owner: "implement the NVIDIA free AI to do the analysis by default
-// automatically and suggest the best; also keep the option to choose paid models"). The server (server/page-review.js) starts a
-// review on NVIDIA's free models by itself, once per page, index and session phase; here the owner can choose any company with a
-// saved key and any of its models and press — that is the only way paid credit is spent. Below it, your record on the page's
+// automatically and suggest the best; also keep the option to choose paid models"; 1 Jan 2027: the AI page's default model answers on
+// every page). The server (server/page-review.js) starts a review by itself, once per page, index and session phase, only where the
+// default model may run on its own; else it waits for a press. Any company with a saved key can be chosen here. Below it, your record on the page's
 // stocks: where a costly habit keeps repeating, with its count (owner only).
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { everyVisible } from "../../visible";
+import { askWho, companyLabel, companyOf, SETUP } from "./aiChoice";
 import "./review.css";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
@@ -31,10 +32,12 @@ const LABELS = {
   rules: "Rules for today",
   checklist: "Before any entry",
   foot: "A reading of the board's evidence — not financial advice and not a promise.",
-  running: "NVIDIA's free AI is reading this board… the review appears here by itself.",
+  running: "The AI is reading this board… the review appears here by itself.",
   waiting: "The review appears here once the AI has read this board.",
-  earlier: "Written in an earlier session; a fresh free review comes with the next phase.",
-  setup: "Add your free NVIDIA key on the AI page to get the review.",
+  waitingPress: "Press the button to have the AI read this board.",
+  earlier: "Written in an earlier session; a fresh review comes with the next phase.",
+  earlierPress: "Written in an earlier session. Press the button for a fresh review.",
+  setup: SETUP,
   fold: "Rules for today, checks before entry",
 };
 
@@ -85,7 +88,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const company = choices.companies.find((c) => c.id === (pid || (choices.free ? choices.free.id : (choices.companies[0] || {}).id))) || null;
+  const company = companyOf(choices, pid);
   useEffect(() => {
     if (company && !company.models.some((m) => m.id === model)) setModel(company.model);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -95,7 +98,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
     setBusy(true);
     setErr("");
     try {
-      await api(`${endpoint || `/api/admin/review/${page}`}/ai`, { method: "POST", body: { index, provider: company.id, model } });
+      await api(`${endpoint || `/api/admin/review/${page}`}/ai`, { method: "POST", body: { index, ...askWho(choices, company, model) } });
       onDone && onDone();
     } catch (e) {
       setErr(e.message || "The AI could not answer.");
@@ -132,7 +135,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
               <select value={company ? company.id : ""} onChange={(e) => setPid(e.target.value)} aria-label="Company">
                 {choices.companies.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} {c.free ? "(free)" : "(paid)"}
+                    {companyLabel(choices, c)}
                   </option>
                 ))}
               </select>
@@ -159,7 +162,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
       {ai && ai.running && <p className="rv-dim">{words.running}</p>}
       {r ? (
         <div className="rv-ai__body">
-          {ai && !ai.current && <p className="rv-dim">{words.earlier}</p>}
+          {ai && !ai.current && <p className="rv-dim">{choices.auto ? words.earlier : words.earlierPress}</p>}
           <p className="rv-ai__sum">{r.summary}</p>
           <div className="rv-cols">
             {r.best && r.best.length > 0 && (
@@ -227,7 +230,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
         </div>
       ) : (
         // with no key yet the line above says what to do; "appears here once…" under it only said the same again
-        !(ai && ai.running) && choices.companies.length > 0 && <p className="rv-dim">{ai && ai.pressOnly ? "Your own account goes to an AI company only when you press: nothing is sent until then." : words.waiting}</p>
+        !(ai && ai.running) && choices.companies.length > 0 && <p className="rv-dim">{ai && ai.pressOnly ? "Your own account goes to an AI company only when you press: nothing is sent until then." : choices.auto ? words.waiting : words.waitingPress}</p>
       )}
       {records.length > 0 && (
         <div className="rv-rec">

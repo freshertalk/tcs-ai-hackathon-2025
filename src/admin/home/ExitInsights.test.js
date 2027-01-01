@@ -20,7 +20,7 @@ const ANSWER = {
   },
   hours: [{ hour: 15, trades: 8, net: -1200 }],
   outcomes: [],
-  ai: { review: { summary: "You give back gains.", behaviour: "You hold losers longer.", keep: [], avoid: [{ what: "Late shorts", why: "they lost" }], rules: [], repeating: [], next: [] }, by: { company: "NVIDIA", model: "x/free-model", free: true }, current: true, running: false, choices: { free: { id: "nvidia" }, companies: [{ id: "nvidia", name: "NVIDIA", free: true, model: "x/free-model", models: [{ id: "x/free-model", name: "Free model" }] }, { id: "anthropic", name: "Anthropic", free: false, model: "c", models: [{ id: "c", name: "Claude" }] }] } },
+  ai: { review: { summary: "You give back gains.", behaviour: "You hold losers longer.", keep: [], avoid: [{ what: "Late shorts", why: "they lost" }], rules: [], repeating: [], next: [] }, by: { company: "NVIDIA", model: "x/free-model", free: true }, current: true, running: false, choices: { lead: { id: "nvidia", name: "NVIDIA", model: "x/free-model", free: true }, auto: true, companies: [{ id: "nvidia", name: "NVIDIA", free: true, model: "x/free-model", models: [{ id: "x/free-model", name: "Free model" }] }, { id: "anthropic", name: "Anthropic", free: false, model: "c", models: [{ id: "c", name: "Claude" }] }] } },
 };
 const settle = async () => {
   for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());

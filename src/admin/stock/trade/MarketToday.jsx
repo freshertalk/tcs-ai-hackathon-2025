@@ -1,6 +1,6 @@
 // The market in full, on the Research page (1 Jan 2027; it stood on /vdesk's home, which has one line of it now and a link here): what to
 // know before a trade, the charts, the AI analysis of 7:30 AM and the market briefing. The panels are the home's own (home/*): the same
-// reads, the same figures. Nothing here places an order; the briefing runs on free models by itself, a paid model only on a press.
+// reads, the same figures. Nothing here places an order; the briefing is written by the AI page's default model.
 import React from "react";
 import "../../home-kite.css";
 import "../../home-soft.css";

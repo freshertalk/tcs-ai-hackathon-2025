@@ -10,8 +10,8 @@
     "cssLines": 75450
   },
   "build": {
-    "jsAllKb": 1550,
-    "cssAllKb": 209,
+    "jsAllKb": 1560,
+    "cssAllKb": 211,
     "jsMainKb": 92,
     "cssMainKb": 18.5,
     "jsLargestChunkKb": 184,
