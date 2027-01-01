@@ -2169,7 +2169,8 @@ module.exports = { Horizon, COLLECTION, DAYS, MODEL, LEARNING, SECTION, keepOldM
 /** @typedef {{ h: number, minutes: number, up: { pct: number, price: number, sd: number }, down: { pct: number, price: number, sd: number } }} Reach */
 /** @typedef {{ name: string, price: number, side: string, distPct: number, p15: number, p30: number }} Level */
 /** @typedef {NonNullable<NonNullable<Awaited<ReturnType<Horizon["_todayBars"]>>>["today"]>[number]} TodayBarsTodayRow */
-/** @typedef {{ symbol: string, trained?: boolean, live?: LiveStatsOut, own?: LiveStatsOut, stock?: BaseViewStock | null, history?: RowOut[], checks?: ChecksOut, learning?: Learning, rule?: string, available: boolean, reason: string, closed: boolean, studied?: boolean, asOf?: string, anchor: { at: string, price: number }, sigmaPct?: number, headline?: Headline, headline5?: Headline, horizons?: HorizonT2[], reach: Reach2[], levels?: Level[], day?: { high: number, low: number, vwap: number }, why?: WhyRow[], why5?: WhyRow[], evidence: Evidence, flow?: Flow | null, notes?: string[] }} View */
+/** @typedef {{ leads: boolean, available: boolean, reason: string, at?: string | null, price?: number | null, moveSincePct?: number | null, elapsedMin?: number | null, record?: import("./types/records").Stored, horizons: { minutes: number, price: number, high: number, low: number }[] }} NowcastShown the live update as the view carries it */
+/** @typedef {{ symbol: string, trained?: boolean, live?: LiveStatsOut, own?: LiveStatsOut, stock?: BaseViewStock | null, history?: RowOut[], checks?: ChecksOut, learning?: Learning, rule?: string, available: boolean, reason: string, closed: boolean, studied?: boolean, asOf?: string, anchor: { at: string, price: number }, sigmaPct?: number, headline?: Headline, headline5?: Headline, horizons?: HorizonT2[], reach: Reach2[], levels?: Level[], day?: { high: number, low: number, vwap: number }, why?: WhyRow[], why5?: WhyRow[], evidence: Evidence, flow?: Flow | null, notes?: string[] , livePrice?: { price: number, at: string, tradeAt: string | null, streamed?: boolean, stale: boolean } | null, nowcast?: NowcastShown, barHeadline?: Headline | null, barHeadline5?: Headline | null }} View */
 /** @typedef {NonNullable<ReturnType<Horizon["_liveStats"]>>} LiveStatsOut */
 /** @typedef {NonNullable<NonNullable<ReturnType<Horizon["_baseView"]>>["stock"]>} BaseViewStock */
 /** @typedef {NonNullable<ReturnType<Horizon["_row"]>>} RowOut */
@@ -2179,7 +2180,7 @@ module.exports = { Horizon, COLLECTION, DAYS, MODEL, LEARNING, SECTION, keepOldM
 /** @typedef {NonNullable<ReturnType<Horizon["_contest"]>>} ContestOut */
 /** @typedef {{ n: number, tilt: { news?: number, aiLive?: number }, tiltTest: { news: News, aiLive: News } | null, corrected: Corrected }} Live2 */
 /** @typedef {{ stocks: number, at15: number, at5: number, sessionsMost: number }} Corrected */
-/** @typedef {{ minutesAhead: number, at: string, h: number, price: number, pct: number, low: number, high: number, pUp: number, sdPct: number, call: CallOfOut, reach: Reach2, grade: GradeLineOut, cost: CostOfOut }} Headline */
+/** @typedef {{ minutesAhead: number, at: string, h: number, price: number, pct: number, low: number, high: number, pUp: number, sdPct: number, call: CallOfOut, reach: Reach2, grade: GradeLineOut, cost: CostOfOut, basis?: string, from?: { price: number, at: string } }} Headline */
 /** @typedef {{ minutes: number, up: { pct: number, price: number, sd: number }, down: { pct: number, price: number, sd: number } }} Reach2 */
 /** @typedef {NonNullable<ReturnType<Horizon["_gradeLine"]>>} GradeLineOut */
 /** @typedef {NonNullable<ReturnType<typeof costOf>>} CostOfOut */

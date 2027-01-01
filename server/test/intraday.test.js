@@ -646,7 +646,7 @@ test("the quick 1-minute read: trend, momentum and structure", () => {
   assert.ok(surely(z.swingLow) < surely(z.swingHigh), "the last swing low and high are reported for the chart");
   assert.equal(fastRead(zigBars.map((b) => ({ ...b, h: 200 - b.l, l: 200 - b.h, c: 200 - b.c, o: 200 - b.o }))).structure, "lower highs and lower lows");
   // volume in the last five minutes against the session average
-  const busy = fastRead(minuteBars(ramp(100, 0.01, 40), (/** @type {number} */ i) => (i >= 35 ? 5000 : 1000)));
+  const busy = fastRead(minuteBars(ramp(100, 0.01, 40), /** @type {any} */ ((/** @type {number} */ i) => (i >= 35 ? 5000 : 1000))));
   assert.ok(surely(busy.volumeSurge) > 3);
   // too little to read, and early in the session
   assert.equal(fastRead(minuteBars([100, 100.1, 100.2])).available, false);

@@ -21,3 +21,4 @@
 - Code nothing reached is gone: some 450 names nobody imported, functions and components nobody called, and the styles of elements that are no longer drawn. Trading logic that nothing calls was kept.
 - The set-ups are read with plain number columns per minute of the day (`market/setups.js prep`), not with small lists made and thrown away for every bar: the same numbers, compared one by one, in about two thirds of the time.
 - Money is written by `figures.upTo2` and `figures.with2`. Calling `toLocaleString` with options builds a new formatter for every figure.
+- RSI, ADX and the Bollinger bands carry their averages along instead of making an array for every step: 61 million values compared, none different; the scanner's reading of 100 stocks between two bar closes takes about a quarter less time.

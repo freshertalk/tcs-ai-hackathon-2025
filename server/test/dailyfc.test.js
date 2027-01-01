@@ -25,7 +25,7 @@ const gauss = (/** @type {(...args: any[]) => any} */ r) => Math.sqrt(-2 * Math.
  * @param {number} n
  * @param {number} seed
  */
-function days(n, seed, drift = () => 0) {
+function days(n, seed, /** @type {(i: number, rets: number[]) => number} */ drift = () => 0) {
   const r = rng(seed);
   const out = /** @type {any} */ ([]);
   let c = 100;
@@ -34,7 +34,7 @@ function days(n, seed, drift = () => 0) {
   while (out.length < n) {
     d.setUTCDate(d.getUTCDate() + 1);
     if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
-    const x = drift(out.length, rets) + 0.015 * gauss(r);
+    /** @type {number} */ const x = drift(out.length, rets) + 0.015 * gauss(r);
     rets.push(x);
     c *= Math.exp(x);
     out.push({ date: d.toISOString().slice(0, 10), o: c, h: c * 1.005, l: c * 0.995, c, v: 1000 });
@@ -69,12 +69,12 @@ test("on a random walk the drift is shrunk towards none, the bands hold, and not
   const rep = DF.bench(stocks);
   assert.equal(rep.available, true);
   assert.equal(rep.rows.length, 3);
-  for (const row of rep.rows) {
+  for (const row of /** @type {import("../market/dailyfc").DailyRow[]} */ (/** @type {unknown} */ (rep.rows))) {
     assert.ok(surely(row.k) <= 0.35, `k ${row.k} for h ${row.h}`);
     assert.notEqual(row.verdict, "beats the random walk", `${row.id}: ${row.why}`);
   }
-  const day = rep.rows.find((r) => r.h === 1);
-  assert.ok(surely(surely(day).model).band68Pct > 60 && surely(surely(day).model).band68Pct < 76, `68% band held ${surely(surely(day).model).band68Pct}%`);
+  const day = /** @type {import("../market/dailyfc").DailyRow[]} */ (/** @type {unknown} */ (rep.rows)).find((r) => r.h === 1);
+  assert.ok(surely(surely(surely(day).model).band68Pct) > 60 && surely(surely(day).model).band68Pct < 76, `68% band held ${surely(surely(day).model).band68Pct}%`);
   assert.ok(surely(surely(day).model).band90Pct > 84 && surely(surely(day).model).band90Pct < 95, `90% band held ${surely(surely(day).model).band90Pct}%`);
   assert.ok(surely(surely(day).walk).maePct > 0 && surely(surely(day).model).rmsePct > 0);
   // the record carries a small model for today's forecasts
@@ -89,9 +89,9 @@ test("where momentum really carries on, the model finds it and beats the random 
   const push = (/** @type {number} */ i, /** @type {any[]} */ rets) => (rets.length >= 20 ? 0.9 * (rets.slice(-20).reduce((/** @type {any} */ a, /** @type {any} */ x) => a + x, 0) / 20) + 0.002 * Math.sin(i / 15) : 0);
   const stocks = Array.from({ length: 40 }, (_, j) => ({ symbol: `M${j}`, days: days(300, 500 + j, /** @type {any} */ (push)) }));
   const rep = DF.bench(stocks);
-  const month = rep.rows.find((r) => r.h === 21);
+  const month = /** @type {import("../market/dailyfc").DailyRow[]} */ (/** @type {unknown} */ (rep.rows)).find((r) => r.h === 21);
   assert.ok(surely(surely(month).k) > 0.2, `k ${surely(month).k}`);
-  assert.ok(surely(surely(month).model).rmseSkill > 0, `skill ${surely(surely(month).model).rmseSkill}`);
+  assert.ok(surely(surely(surely(month).model).rmseSkill) > 0, `skill ${surely(surely(month).model).rmseSkill}`);
 });
 
 test("too little history says so", () => {
@@ -112,7 +112,7 @@ test("8 Dec 2026: a fixed cut scores on the same sessions; fitOn fits on more st
   const wide = DF.bench(stocks, { cut, fitOn: stocks.concat(more) });
   assert.equal(wide.fittedOn, 12);
   assert.equal(wide.stocks, 6);
-  assert.equal(surely(wide.rows[0].model).n, surely(fixed.rows[0].model).n, "scored on the same forecasts");
+  assert.equal(surely(/** @type {import("../market/dailyfc").DailyRow} */ (/** @type {unknown} */ (wide.rows[0])).model).n, surely(/** @type {import("../market/dailyfc").DailyRow} */ (/** @type {unknown} */ (fixed.rows[0])).model).n, "scored on the same forecasts");
   const DF2 = require("../market/dailyfc2");
   const w2 = DF2.bench(stocks, { cut, fitOn: stocks.concat(more) });
   assert.equal(w2.trainedTo, cut);
@@ -142,7 +142,7 @@ test("8 Dec 2026: the bench publishes a longer-history daily model only when it 
   const y1 = DF.bench(/** @type {any} */ (longs.map(shortOf)));
   const y2 = DF2.bench(/** @type {any} */ (longs.map(shortOf)));
   const bench = new Bench(/** @type {any} */ ({ docs: /** @type {any} */ (null), history: () => /** @type {any} */ (null), universe: () => [], wide: (/** @type {string} */ s) => extra.get(s) || null, wideSymbols: () => [...extra.keys(), "L0"], log: { log() {}, error() {} } }));
-  const out = await bench._dailyLong(longs, y1, y2);
+  const out = await /** @type {import("../bench").Later} */ (/** @type {unknown} */ (bench))._dailyLong(longs, y1, y2);
   // windows shortest first (5 years cannot be filled by this 4-year history), then the NIFTY 500's extra stocks once
   assert.deepEqual(out.pick.tried.map((/** @type {{ id: string; }} */ x) => x.id.replace(/^long-?\w*\+500$/, "+500")), ["long-2y", "long-3y", "long", "+500"]);
   assert.match(out.pick.tried[3].label, /8 more NIFTY 500 stocks/);
@@ -155,8 +155,8 @@ test("8 Dec 2026: the bench publishes a longer-history daily model only when it 
   if (out.daily2) assert.equal(notAsGood(out.daily2, y2), "");
   assert.match(out.pick.why, /same sessions/);
   // a weak one-year run (it missed by more than "no move" everywhere): the longer history is published, tagged with its source
-  const weak = { ...y1, rows: y1.rows.map((r) => ({ ...r, verdict: "worse than the random walk", model: { ...r.model, rmseSkill: -0.5 } })) };
-  const won = await bench._dailyLong(longs, weak, y2);
+  const weak = { ...y1, rows: y1.rows.map((r) => ({ ...r, verdict: "worse than the random walk", model: { ...surely(/** @type {import("../market/dailyfc").DailyRow} */ (/** @type {unknown} */ (r)).model), rmseSkill: -0.5 } })) };
+  const won = await /** @type {import("../bench").Later} */ (/** @type {unknown} */ (bench))._dailyLong(longs, weak, y2);
   assert.ok(won.daily, JSON.stringify(won.pick.tried));
   assert.match(won.daily.source.id, /^long/);
   assert.ok(won.daily.source.window && won.daily.source.from, JSON.stringify(won.daily.source));
@@ -164,19 +164,19 @@ test("8 Dec 2026: the bench publishes a longer-history daily model only when it 
   const passed = won.pick.tried.filter((/** @type {{ daily: string; }} */ x) => x.daily === "at least as good");
   const first = passed[0];
   const chosen = won.pick.tried.find((/** @type {{ id: any; }} */ x) => x.id === won.daily.source.id);
-  assert.ok(chosen === first || chosen.skill > first.skill + 0.005, JSON.stringify(won.pick.tried));
+  assert.ok(chosen === first || surely(chosen).skill > first.skill + 0.005, JSON.stringify(won.pick.tried));
   assert.equal(won.daily.model.trainedTo, "every session");
   assert.match(won.pick.used, /daily-v1: long/);
   assert.match(won.pick.why, /at least as well/);
 
   // a one-year run that cannot be matched: the one-year models stay
-  const strong = { ...y1, rows: y1.rows.map((r) => ({ ...r, model: { ...r.model, rmseSkill: 0.99 } })) };
-  const strong2 = { ...y2, rows: y2.rows.map((r) => ({ ...r, model: { ...r.model, rmseSkill: 0.99 } })) };
-  const kept = await bench._dailyLong(longs, strong, strong2);
+  const strong = { ...y1, rows: y1.rows.map((r) => ({ ...r, model: { ...surely(/** @type {import("../market/dailyfc").DailyRow} */ (/** @type {unknown} */ (r)).model), rmseSkill: 0.99 } })) };
+  const strong2 = { ...y2, rows: y2.rows.map((r) => ({ ...r, model: { ...surely(/** @type {import("../market/dailyfc").DailyRow} */ (/** @type {unknown} */ (r)).model), rmseSkill: 0.99 } })) };
+  const kept = await /** @type {import("../bench").Later} */ (/** @type {unknown} */ (bench))._dailyLong(longs, strong, strong2);
   assert.equal(kept.daily, undefined);
   assert.equal(kept.daily2, undefined);
   assert.equal(kept.pick.used, "year");
   assert.match(kept.pick.why, /one-year models stay/);
   // nothing saved yet
-  assert.match((await bench._dailyLong([], y1, y2)).pick.why, /no long daily history/);
+  assert.match((await /** @type {import("../bench").Later} */ (/** @type {unknown} */ (bench))._dailyLong([], y1, y2)).pick.why, /no long daily history/);
 });

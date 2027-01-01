@@ -290,7 +290,7 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   const shown = await svc.view("T00");
   assert.equal(shown.available, true, shown.reason);
   assert.deepEqual({ inUse: surely(shown.flow).inUse, tilt: surely(shown.flow).tilt, buyShare: surely(shown.flow).buyShare, position: surely(shown.flow).position, scored: surely(shown.flow).scored }, { inUse: false, tilt: 0, buyShare: 0.7, position: "long build-up", scored: 120 });
-  svc.flow = () => ({ tiltFor: () => ({ read, on: true, tilts: [0.3, 0.3, 0.3, 0.3, 0.3], gain: 0.012, evidence: 30000 }) });
+  svc.flow = /** @type {any} */ (() => ({ tiltFor: () => ({ read, on: true, tilts: [0.3, 0.3, 0.3, 0.3, 0.3], gain: 0.012, evidence: 30000 }) }));
   svc._cache.clear();
   const used = await svc.view("T00");
   assert.equal(surely(used.flow).inUse, true);

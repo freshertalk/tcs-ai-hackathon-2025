@@ -208,6 +208,25 @@ test("an intraday entry opens with a stop filled in and said where it is from; t
     expect(sent[0].autoStop).toBe(true);
   }));
 
+test("1 Jan 2027: a stop field being cleared to type another is not filled in under the finger; left empty, it is", () =>
+  timed(async () => {
+    entryDesk();
+    open({ symbol: "SBIN", side: "BUY", quantity: 10, plan: { stop: 790, target: 820 } });
+    await flush();
+    await afterCheck();
+    const stop = screen.getByLabelText("Stop");
+    fireEvent.focus(stop);
+    fireEvent.change(stop, { target: { value: "" } });
+    await afterCheck();
+    expect(stop.value).toBe("");
+    expect(buy().disabled).toBe(true);
+    // why it cannot go stands in the same bar as the button
+    expect(screen.getByRole("alert").closest("footer")).toBe(buy().closest("footer"));
+    fireEvent.blur(stop);
+    await flush();
+    expect(stop.value).toBe("784");
+  }));
+
 test("1 Jan 2027: an after-market entry does not promise a stop that goes by itself", () =>
   timed(async () => {
     entryDesk();

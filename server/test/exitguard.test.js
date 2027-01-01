@@ -125,7 +125,7 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any }} */ { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -176,7 +176,7 @@ async function boot() {
   s.ref = () => `xg-test-${Date.now()}-${(refN += 1)}`;
   s.switchOn = () => request("PUT", "/api/admin/trading/switch", { cookie: admin, body: { on: true } });
   /** One reading of one position, as the flight deck would hand it over. */
-  s.look = (/** @type {any} */ symbol, /** @type {number} */ last, /** @type {{ why: any }} */ { side = "long", qty = 100, avg = 1200, rsi = 55, peak = null, bid, ask, step = 1000, product = "MIS", state = "hold", why = [] } = /** @type {any} */ ({})) => {
+  s.look = (/** @type {any} */ symbol, /** @type {number} */ last, /** @type {{ side?: string, qty?: number, avg?: number, rsi?: number, peak?: number | null, bid?: number, ask?: number, step?: number, product?: string, state?: string, why?: string[] }} */ { side = "long", qty = 100, avg = 1200, rsi = 55, peak = null, bid, ask, step = 1000, product = "MIS", state = "hold", why = [] } = {}) => {
     clock.t += step;
     s.guard.onLook({ key: `NSE:${symbol}:${product}`, symbol, exchange: "NSE", product, side, qty, avg, entryAt: T0 - 30 * 60000, advice: { state, word: state === "exit-now" ? "Exit now" : "Hold", pressure: 20, reasons: { exit: why, hold: [] }, metrics: { last, bid: bid === undefined ? Math.round((last - 0.05) * 100) / 100 : bid, ask: ask === undefined ? Math.round((last + 0.05) * 100) / 100 : ask, unit: 2.5, rsi1: rsi, peak } } });
   };
@@ -390,10 +390,10 @@ test("28 Dec 2026 (audit L7): after a price moved and came back, Approve at the 
   };
   const first = { id: p.id, price: { touch: shown } };
   s.look("SBIN", 1217.0, { rsi: 68, step: 500 });
-  assert.equal((await press(first)).repriced, true);
+  assert.equal(/** @type {any} */ (await press(first)).repriced, true);
   s.look("SBIN", 1218.4, { rsi: 69, step: 500 });
   assert.equal(s.live("SBIN").price.touch, shown, "back where it was");
-  assert.equal((await press(first)).state, "working");
+  assert.equal(/** @type {any} */ (await press(first)).state, "working");
   assert.equal(s.kite.posted().length, 1);
 });
 

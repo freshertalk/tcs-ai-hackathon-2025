@@ -202,8 +202,8 @@ test("the main record survives a restart whole: the named watchlists, the open l
   const lists = [{ id: "main", name: "Main", symbols: ["SBIN", "TCS"] }, { id: "l1", name: "Banks", symbols: ["HDFCBANK"] }];
   s1.update((d) => {
     d.market.watchlist = /** @type {any} */ (["HDFCBANK"]);
-    d.market.lists = lists;
-    d.market.activeList = "l1";
+    d.market.lists = /** @type {any} */ (lists);
+    d.market.activeList = /** @type {any} */ ("l1");
     d.signedOut = [{ h: "abc", until: 9e12 }];
     d.somethingNew = { a: 1 };
   });
@@ -217,9 +217,9 @@ test("the main record survives a restart whole: the named watchlists, the open l
   assert.deepEqual(new Store(dir).data.signedOut.length, 1);
   // a damaged field still becomes its empty self
   s2.update((d) => {
-    d.admins = "x";
-    d.market = "y";
-    d.trading = 5;
+    d.admins = /** @type {any} */ ("x");
+    d.market = /** @type {any} */ ("y");
+    d.trading = /** @type {any} */ (5);
   });
   const s3 = new Store(dir);
   assert.deepEqual([s3.data.admins, s3.data.market, "trading" in s3.data], [[], { watchlist: [], demo: false }, false]);

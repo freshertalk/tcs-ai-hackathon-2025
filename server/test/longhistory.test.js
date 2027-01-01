@@ -69,7 +69,7 @@ test("without Zerodha the fill stops at once and says so", async () => {
     daily: async () => {
       calls += 1;
       const e = new Error("Zerodha is not connected.");
-      e.code = "not_connected";
+      e.code = /** @type {any} */ ("not_connected");
       throw e;
     },
   };

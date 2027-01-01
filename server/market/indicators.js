@@ -54,22 +54,28 @@ function wilder(/** @type {number[]} */ values, /** @type {number} */ n, /** @ty
   return out;
 }
 
-/** Relative Strength Index (Wilder). */
+/** Relative Strength Index (Wilder). The two averages are carried along, with no array of gains and losses made on the way. */
 function rsi(/** @type {number[]} */ closes, /** @type {number} */ n = 14) {
   const out = new Array(closes.length).fill(null);
   if (closes.length <= n) return out;
-  const gains = [0];
-  const losses = [0];
+  let ag = 0;
+  let al = 0;
   for (let i = 1; i < closes.length; i += 1) {
     const d = closes[i] - closes[i - 1];
-    gains.push(d > 0 ? d : 0);
-    losses.push(d < 0 ? -d : 0);
-  }
-  const ag = wilder(gains, n, 1);
-  const al = wilder(losses, n, 1);
-  for (let i = n; i < closes.length; i += 1) {
-    if (al[i] === 0) out[i] = ag[i] === 0 ? 50 : 100;
-    else out[i] = 100 - 100 / (1 + ag[i] / al[i]);
+    const gain = d > 0 ? d : 0;
+    const loss = d < 0 ? -d : 0;
+    if (i <= n) {
+      ag += gain;
+      al += loss;
+      if (i < n) continue;
+      ag /= n;
+      al /= n;
+    } else {
+      ag = (ag * (n - 1) + gain) / n;
+      al = (al * (n - 1) + loss) / n;
+    }
+    if (al === 0) out[i] = ag === 0 ? 50 : 100;
+    else out[i] = 100 - 100 / (1 + ag / al);
   }
   return out;
 }
@@ -97,13 +103,16 @@ function bollinger(/** @type {number[]} */ closes, /** @type {number} */ n = 20,
   const width = new Array(closes.length).fill(null);
   const pctB = new Array(closes.length).fill(null);
   for (let i = n - 1; i < closes.length; i += 1) {
+    const m = mid[i];
     let ss = 0;
-    for (let j = i - n + 1; j <= i; j += 1) ss += (closes[j] - mid[i]) ** 2;
+    for (let j = i - n + 1; j <= i; j += 1) ss += (closes[j] - m) ** 2;
     const sd = Math.sqrt(ss / n);
-    upper[i] = mid[i] + mult * sd;
-    lower[i] = mid[i] - mult * sd;
-    width[i] = mid[i] ? (upper[i] - lower[i]) / mid[i] : null;
-    pctB[i] = upper[i] === lower[i] ? 0.5 : (closes[i] - lower[i]) / (upper[i] - lower[i]);
+    const up = m + mult * sd;
+    const lo = m - mult * sd;
+    upper[i] = up;
+    lower[i] = lo;
+    width[i] = m ? (up - lo) / m : null;
+    pctB[i] = up === lo ? 0.5 : (closes[i] - lo) / (up - lo);
   }
   return { mid, upper, lower, width, pctB };
 }
@@ -121,30 +130,44 @@ function atr(/** @type {Candle[]} */ candles, /** @type {number} */ n = 14) {
   return wilder(trueRange(candles), n, 1);
 }
 
-/** ADX with +DI / −DI (Wilder). */
+/** ADX with +DI / −DI (Wilder). The three averages are carried along, with no array made for each. */
 function adx(/** @type {Candle[]} */ candles, /** @type {number} */ n = 14) {
   const len = candles.length;
-  const plusDM = [0];
-  const minusDM = [0];
-  for (let i = 1; i < len; i += 1) {
-    const up = candles[i].h - candles[i - 1].h;
-    const down = candles[i - 1].l - candles[i].l;
-    plusDM.push(up > down && up > 0 ? up : 0);
-    minusDM.push(down > up && down > 0 ? down : 0);
-  }
-  const trS = wilder(trueRange(candles), n, 1);
-  const pS = wilder(plusDM, n, 1);
-  const mS = wilder(minusDM, n, 1);
   const plusDI = new Array(len).fill(null);
   const minusDI = new Array(len).fill(null);
   const dx = new Array(len).fill(0);
   let firstDx = -1;
-  for (let i = 0; i < len; i += 1) {
-    if (!isNum(trS[i]) || trS[i] === 0) continue;
-    plusDI[i] = (100 * pS[i]) / trS[i];
-    minusDI[i] = (100 * mS[i]) / trS[i];
-    const sum = plusDI[i] + minusDI[i];
-    dx[i] = sum === 0 ? 0 : (100 * Math.abs(plusDI[i] - minusDI[i])) / sum;
+  let trS = 0;
+  let pS = 0;
+  let mS = 0;
+  for (let i = 1; i < len && len > n; i += 1) {
+    const c = candles[i];
+    const was = candles[i - 1];
+    const tr = Math.max(c.h - c.l, Math.abs(c.h - was.c), Math.abs(c.l - was.c));
+    const up = c.h - was.h;
+    const down = was.l - c.l;
+    const plus = up > down && up > 0 ? up : 0;
+    const minus = down > up && down > 0 ? down : 0;
+    if (i <= n) {
+      trS += tr;
+      pS += plus;
+      mS += minus;
+      if (i < n) continue;
+      trS /= n;
+      pS /= n;
+      mS /= n;
+    } else {
+      trS = (trS * (n - 1) + tr) / n;
+      pS = (pS * (n - 1) + plus) / n;
+      mS = (mS * (n - 1) + minus) / n;
+    }
+    if (!isNum(trS) || trS === 0) continue;
+    const pdi = (100 * pS) / trS;
+    const mdi = (100 * mS) / trS;
+    plusDI[i] = pdi;
+    minusDI[i] = mdi;
+    const sum = pdi + mdi;
+    dx[i] = sum === 0 ? 0 : (100 * Math.abs(pdi - mdi)) / sum;
     if (firstDx < 0) firstDx = i;
   }
   const out = firstDx < 0 ? new Array(len).fill(null) : wilder(dx, n, firstDx);

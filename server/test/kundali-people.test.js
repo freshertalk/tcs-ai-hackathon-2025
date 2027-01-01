@@ -23,6 +23,7 @@ const HINDI = "इस कुंडली में ग्रहों की स
  * An answer of the asked shape, in Hindi, with the keys the data holds.
  * @param {{ type: string; items: any; properties: { [s: string]: any; } | ArrayLike<any>; }} schema
  * @param {{ [x: string]: any; }} facts
+ * @returns {any} the JSON the schema asks for
  */
 function answer(schema, facts, word = HINDI, at = "") {
   if (schema.type === "string") return word.repeat(2).trim();
@@ -60,7 +61,7 @@ function fakeAi(reply) {
     validModel: (/** @type {any} */ pid, /** @type {string} */ id) => [`${pid}-default`, `${pid}-big`].includes(id),
   };
 }
-function make(reply = (/** @type {{ m: any }} */ { make: m }) => m()) {
+function make(reply = (/** @type {{ req: any, facts: any, n: number, make: (word?: string) => any }} */ { make: m }) => m()) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-people-"));
   const docs = new FileDocs(dir);
   let now = NOW;
@@ -228,7 +229,7 @@ test("a child is written of to the parents, without marriage, debts or trade; an
 });
 
 test("a reading cut off by a restart is shown as stopped, not as running for ever; a chart taken away mid-way ends quietly", async () => {
-  let open;
+  /** @type {((v?: unknown) => void) | undefined} */ let open;
   const gate = new Promise((r) => (open = r));
   const { people, docs, ai } = make(async ({ make: m }) => {
     await gate;
@@ -239,10 +240,10 @@ test("a reading cut off by a restart is shown as stopped, not as running for eve
   assert.equal(people.view(id).reading.running, true);
   assert.throws(() => people.read(id, { provider: "anthropic" }), /पहले से/);
   await assert.rejects(people.create({ ...FORM, id }), /लिखा जा रहा है/);
-  const after = new People({ docs, ai, now: () => NOW, build: async (b, t) => buildChart(b, t) });
+  const after = new People({ docs, ai: /** @type {any} */ (ai), now: () => NOW, build: async (b, t) => buildChart(b, t) });
   assert.deepEqual([after.view(id).reading.running, after.view(id).reading.parts[0].state], [false, "stopped"]);
   people.remove(id);
-  open();
+  surely(open)();
   await done;
   assert.equal(docs.items(NAME).length, 0, "a removed Kundali does not come back with its last part");
 });
@@ -342,7 +343,7 @@ test("Claude is asked by stream: the whole answer is read, only the picked model
   const schema = { type: "object", properties: { ok: { type: "string" } }, required: ["ok"], additionalProperties: false };
   const r = await c.ask({ system: "S", user: "U", schema, maxTokens: 48000, effort: "high", stream: true, limitMs: 60000, fallback: false });
   assert.deepEqual([r.data, r.servedBy, r.usage], [{ ok: "हाँ" }, "claude-fable-5-2", { inputTokens: 900, outputTokens: 420, cacheReadTokens: 0 }]);
-  const b = sent[0].body;
+  const b = /** @type {import("./helpers/surely").With<(typeof sent)[number], "body">} */ (sent[0]).body;
   assert.deepEqual([b.stream, b.model, b.max_tokens, b.output_config.effort, b.output_config.format.type], [true, "claude-fable-5-2", 48000, "high", "json_schema"]);
   assert.equal(b.fallbacks, undefined, "no other model may answer in its place");
   assert.equal(sent[0].headers.get("anthropic-beta"), null);
@@ -350,7 +351,7 @@ test("Claude is asked by stream: the whole answer is read, only the picked model
   assert.equal(b.temperature, undefined);
   // elsewhere in the desk the same model keeps the hand-over it had
   await c.ask({ system: "S", user: "U", schema, stream: true });
-  assert.deepEqual([sent[1].body.fallbacks, sent[1].headers.get("anthropic-beta")], ["default", "server-side-fallback-2026-07-01"]);
+  assert.deepEqual([/** @type {any} */ (sent[1]).body.fallbacks, sent[1].headers.get("anthropic-beta")], ["default", "server-side-fallback-2026-07-01"]);
   // a declined request is reported as declined
   reply = () => sse([stream[0], { type: "message_delta", delta: { stop_reason: "refusal", stop_sequence: null }, usage: { output_tokens: 1 } }, { type: "message_stop" }]);
   await assert.rejects(() => c.ask({ system: "S", user: "U", schema, stream: true, fallback: false }), (/** @type {Error & { code?: string }} */ e) => e.code === "refused");

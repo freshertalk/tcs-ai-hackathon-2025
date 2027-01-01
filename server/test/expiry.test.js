@@ -48,7 +48,7 @@ const row = (/** @type {{ exchange?: string; main?: string; weekday?: string; do
 
 test("the exchange's contract file is read for what matters: each underlying's option dates and future dates", () => {
   const p = X.parseList(csv(NFO()));
-  assert.deepEqual(Object.keys(p).sort(), ["BANKNIFTY", "M&M", "NIFTY", "RELIANCE"]);
+  assert.deepEqual(Object.keys(/** @type {object} */ (p)).sort(), ["BANKNIFTY", "M&M", "NIFTY", "RELIANCE"]);
   assert.deepEqual(surely(p).NIFTY.f, MONTHLY);
   assert.deepEqual(surely(p).NIFTY.o, ["2026-11-23", "2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22", "2026-12-29", "2027-01-25", "2027-03-30"], "each date once, oldest first");
   // a name with a comma inside quotes is one field
@@ -176,9 +176,9 @@ test("a change is a week whose date is no longer what it was — not a week that
 function setup({ nfo = NFO(), bfo = BFO(), at = "2026-11-20T03:30:00Z" } = {}) {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-expiry-")));
   const clock = { ms: Date.parse(at) };
-  const net = { nfo, bfo, calls: [], fail: "" };
+  const net = { nfo, bfo, calls: /** @type {any[]} */ ([]), fail: "" };
   const fetchImpl = async (/** @type {string} */ url, /** @type {{ method: any; headers: any; }} */ init) => {
-    net.calls.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ url, method: init.method, headers: init.headers }))));
+    net.calls.push(((/** @type {any} */ ({ url, method: init.method, headers: init.headers }))));
     if (net.fail === "down") throw new Error("getaddrinfo ENOTFOUND api.kite.trade");
     if (net.fail === "429") return { ok: false, status: 429, text: async () => "Too many requests" };
     if (net.fail === "html") return { ok: true, status: 200, text: async () => "<html>maintenance</html>" };
@@ -256,14 +256,14 @@ test("a failed read changes nothing but what the page says about the last check;
   await service.refresh();
   const good = service.view();
   for (const [how, said] of [["down", /ENOTFOUND/], ["429", /HTTP 429/], ["html", /not in the expected form/]]) {
-    net.fail = how;
+    net.fail = /** @type {any} */ (how);
     clock.ms += 13 * 3600000;
     const r = await service.refresh();
     assert.equal(r.ok, false);
-    assert.match(r.error, said);
+    assert.match(/** @type {{ error: string }} */ (r).error, /** @type {RegExp} */ (said));
     const v = service.view();
     assert.equal(v.source.checkedAt, good.source.checkedAt, "the last good read is still the one shown");
-    assert.match(v.source.error, said);
+    assert.match(v.source.error, /** @type {RegExp} */ (said));
     assert.deepEqual(v.exchanges[0].rows.filter((x) => x.status === "listed").map((x) => x.date), good.exchanges[0].rows.filter((x) => x.status === "listed").map((x) => x.date));
     assert.deepEqual(v.changes, []);
   }
@@ -275,15 +275,15 @@ test("a failed read changes nothing but what the page says about the last check;
 
 test("it listens by itself: at once, every morning, every twelve hours, half an hour after a failure — and a passed week keeps its real date", async () => {
   const { service, net, clock } = setup({ at: "2026-11-20T03:30:00Z" }); // 9:00 AM IST
-  assert.equal((await service.tickOnce()).ok, true, "never read: read at the first tick");
+  assert.equal(surely(await service.tickOnce()).ok, true, "never read: read at the first tick");
   assert.equal(net.calls.length, 2);
   clock.ms += 3 * 3600000;
   assert.equal(await service.tickOnce(), null, "three hours on nothing is due");
   clock.ms += 10 * 3600000; // 10 PM: twelve hours since the read
-  assert.equal((await service.tickOnce()).ok, true);
+  assert.equal(surely(await service.tickOnce()).ok, true);
   // next morning before 8:00 AM nothing; from 8:00 AM the day's list
   clock.ms = Date.parse("2026-11-23T01:30:00Z"); // Monday 7:00 AM IST… but twelve hours have long passed
-  assert.equal((await service.tickOnce()).ok, true);
+  assert.equal(surely(await service.tickOnce()).ok, true);
   clock.ms = Date.parse("2026-11-24T01:00:00Z"); // Tuesday 6:30 AM IST, five and a half hours after… the last read was yesterday 7:00 AM: due by age
   await service.tickOnce();
   clock.ms = Date.parse("2026-11-24T20:00:00Z"); // 1:30 AM IST on the 25th
@@ -292,12 +292,12 @@ test("it listens by itself: at once, every morning, every twelve hours, half an 
   clock.ms = Date.parse("2026-11-25T01:30:00Z"); // 7:00 AM IST the same day: before the morning's list
   assert.equal(await service.tickOnce(), null);
   clock.ms = Date.parse("2026-11-25T02:35:00Z"); // 8:05 AM IST: the morning's list, though only six hours have passed
-  assert.equal((await service.tickOnce()).ok, true);
+  assert.equal(surely(await service.tickOnce()).ok, true);
   assert.equal(net.calls.length, n0 + 2);
   // a failure is tried again in half an hour, not sooner
   net.fail = "down";
   clock.ms += 13 * 3600000;
-  assert.equal((await service.tickOnce()).ok, false);
+  assert.equal(surely(await service.tickOnce()).ok, false);
   clock.ms += 10 * 60000;
   assert.equal(await service.tickOnce(), null);
   clock.ms += 25 * 60000;
@@ -308,7 +308,7 @@ test("it listens by itself: at once, every morning, every twelve hours, half an 
     u.f = u.f.filter((d) => d !== "2026-11-23");
     u.o = u.o.filter((d) => d !== "2026-11-23");
   }
-  assert.equal((await service.tickOnce()).ok, true);
+  assert.equal(surely(await service.tickOnce()).ok, true);
   const gone = service.view().exchanges[0].rows.find((x) => x.nominal === "2026-11-24");
   assert.deepEqual([surely(gone).date, surely(gone).past, surely(gone).status, surely(gone).moved], ["2026-11-23", true, "passed", true]);
   assert.equal(service.view().changes.length, 0, "a contract that expired is not a change");

@@ -77,7 +77,7 @@ function world(dates, nStocks, { phi = 0, seed = 7, volOf = (/** @type {unknown[
  * @param {{ days: string | any[]; }[]} stocks
  */
 function fakeHistory(stocks) {
-  const by = new Map(stocks.map((/** @type {{ symbol: any; days: [any, any][]; }} */ s) => [s.symbol, s.days.flatMap(([, bars]) => bars)]));
+  const by = new Map(stocks.map(/** @type {any} */ ((/** @type {{ symbol: any; days: [any, any][]; }} */ s) => [s.symbol, s.days.flatMap(([, bars]) => bars)])));
   let to = stocks[0].days[stocks[0].days.length - 1][0];
   return /** @type {any} */ ({
     record: (/** @type {any} */ s) => (by.has(s) ? { id: s } : null),
@@ -119,15 +119,15 @@ test("a bar is read facing the move: its direction, whether a move is on, and wh
   assert.equal(a.d, 1, "the last 15 minutes rose");
   assert.equal(a.run, true, "2.4 usual moves in 15 minutes is a move");
   // 5 minutes on: +0.30% = +1.5 usual moves → carried on, large, not quiet, did not turn
-  assert.deepEqual([...surely(a.y).run.slice(0, 2)], [0, 1]);
-  assert.deepEqual([...surely(a.y).all.slice(0, 2)], [1, 0]);
+  assert.deepEqual([...surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.y>, "run">} */ (a.y).run).slice(0, 2)], [0, 1]);
+  assert.deepEqual([...surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.y>, "all">} */ (a.y).all).slice(0, 2)], [1, 0]);
   // 15 minutes on (99.9): −0.10% = −0.5 of a usual move ÷ √3 = −0.29 → neither turned nor carried on; quiet
-  assert.deepEqual([...surely(a.y).run.slice(4, 6)], [0, 0]);
-  assert.deepEqual([...surely(a.y).all.slice(4, 6)], [0, 1]);
+  assert.deepEqual([...surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.y>, "run">} */ (a.y).run).slice(4, 6)], [0, 0]);
+  assert.deepEqual([...surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.y>, "all">} */ (a.y).all).slice(4, 6)], [0, 1]);
   // from 100.3 (row 11): 99.9 two bars on is −0.40% = −2 ÷ √2 = −1.41 usual moves → it turned, and it was large
   const b = out[1];
-  assert.deepEqual([...surely(b.y).run.slice(2, 4)], [1, 0]);
-  assert.deepEqual([...surely(b.y).all.slice(2, 4)], [1, 0]);
+  assert.deepEqual([...surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof b.y>, "run">} */ (b.y).run).slice(2, 4)], [1, 0]);
+  assert.deepEqual([...surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof b.y>, "all">} */ (b.y).all).slice(2, 4)], [1, 0]);
   // the inputs face the move: stretched above VWAP in an up-move is +; the room ahead is the room to the day's HIGH
   assert.equal(a.z[A.IX.a_vwap], 1.5);
   assert.equal(a.z[A.IX.roomAhead], 0.2);
@@ -139,7 +139,7 @@ test("a bar is read facing the move: its direction, whether a move is on, and wh
   assert.equal(down.d, -1);
   assert.equal(down.z[A.IX.a_vwap], 1.5);
   assert.equal(down.z[A.IX.roomAhead], 0.2);
-  assert.deepEqual([...surely(down.y).run.slice(0, 2)], [0, 1], "falling further is carrying on");
+  assert.deepEqual([...surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof down.y>, "run">} */ (down.y).run).slice(0, 2)], [0, 1], "falling further is carrying on");
   // no move on: nothing about turning or carrying on is asked
   const still = A.aheadRows(/** @type {any} */ ([row(30, 100, { r1: 0.1, r3: 0.3 }), row(31, 100, {}), row(32, 100, {}), row(33, 100, {}), row(34, 100, {})]))[0];
   assert.equal(still.run, false);
@@ -256,7 +256,7 @@ test("proof counts whole sessions: one good day proves nothing, and a side is na
   const joined = A.evMerge(fill(A.emptyEv(2), 8, good), fill(A.emptyEv(2), 8, good));
   assert.equal(joined.days[0], 16);
   const old = A.emptyEv(2);
-  delete old.sq;
+  delete /** @type {Partial<typeof old>} */ (old).sq;
   assert.equal(A.sidedOf(old, 0), null);
 });
 
@@ -358,7 +358,7 @@ test("the service learns through the forecaster, calls 5 and 15 minutes ahead, k
   const v = await ahead.view("T00");
   assert.equal(v.available, true, v.reason);
   assert.deepEqual(surely(v.horizons).map((h) => h.key), ["5", "15"]);
-  const [h5, h15] = v.horizons;
+  const [h5, h15] = /** @type {NonNullable<typeof v.horizons>[number][]} */ (v.horizons);
   assert.ok(h5.minutesAhead >= 2 && h5.minutesAhead <= 8, `${h5.minutesAhead} minutes ahead`);
   assert.ok(h15.minutesAhead >= 15 && h15.minutesAhead <= 20, `${h15.minutesAhead} minutes ahead`);
   assert.ok(["up", "down"].includes(surely(v.move).dir) && typeof surely(v.move).on === "boolean" && Number.isFinite(surely(v.move).pct15));

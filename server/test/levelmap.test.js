@@ -15,7 +15,7 @@ const istDate = (/** @type {number} */ ms) => new Date(ms + 5.5 * 3600 * 1000).t
  * Sessions of three bars each with a chosen open, high, low and close; `scale(date, index)` moves a session's prices.
  * @param {number} n
  */
-function shaped(n, scale = () => 1) {
+function shaped(n, /** @type {(date: string, made: number) => number} */ scale = () => 1) {
   const out = [];
   const d = new Date("2026-03-02T00:00:00Z"); // a Monday
   let made = 0;
@@ -36,7 +36,7 @@ const priceOf = (/** @type {any[]} */ levels, /** @type {string} */ kind) => lev
 test("the standard formulas: floor, Fibonacci, Camarilla, Woodie, DeMark and the central pivot range", () => {
   const S = LM.sessionsOf(shaped(30));
   const k = S.length; // the next session: yesterday is open 102, high 110, low 100, close 104
-  const { adr, levels } = LM.levelsFor(S, k, "2026-04-13", null);
+  const { adr, levels } = surely(LM.levelsFor(S, k, "2026-04-13", null));
   assert.ok(near(adr, 10));
   const one = (/** @type {any} */ kind) => {
     const p = priceOf(levels, kind);
@@ -64,10 +64,10 @@ test("the standard formulas: floor, Fibonacci, Camarilla, Woodie, DeMark and the
 test("last week and last month are the completed ones; round numbers step with the price", () => {
   // each calendar week trades 1% higher than the one before
   const weekNo = (/** @type {string} */ date) => Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse("2026-03-02T00:00:00Z")) / (7 * 86400000));
-  const S = LM.sessionsOf(shaped(33, (/** @type {any} */ date) => 1 + 0.01 * weekNo(date)));
+  const S = LM.sessionsOf(shaped(33, /** @type {any} */ ((/** @type {any} */ date) => 1 + 0.01 * weekNo(date))));
   const k = S.length - 1; // a Wednesday in the seventh week
   const day = S[k];
-  const { levels } = LM.levelsFor(S, k, day.date, day.o);
+  const { levels } = surely(LM.levelsFor(S, k, day.date, day.o));
   const lastWeek = S.filter((s) => weekNo(s.date) === weekNo(day.date) - 1);
   assert.equal(lastWeek.length, 5);
   assert.ok(near(priceOf(levels, "pwh")[0], Math.max(...lastWeek.map((s) => s.h))));
@@ -99,7 +99,7 @@ test("the first touch: held, broken, undecided, never reached, and nothing after
   const flat = (/** @type {number} */ c) => ({ o: c, h: c + 0.1, l: c - 0.1, c });
   const day = (/** @type {ArrayLike<any> | { [s: string]: any; }} */ edits, base = 102) => {
     const bars = Array.from({ length: 75 }, () => flat(base));
-    for (const [i, b] of Object.entries(edits)) bars[i] = b;
+    for (const [i, b] of Object.entries(edits)) bars[/** @type {number} */ (/** @type {unknown} */ (i))] = b;
     return bars;
   };
   const L = 100;
@@ -197,7 +197,7 @@ test("a planted effect is found: yesterday's high and low hold better than their
   assert.ok(surely(map.supports).every((z) => z.price < surely(map.price) && z.side === "support" && z.awayPct < 0));
   assert.ok(surely(map.resistances).every((z) => z.price >= surely(map.price) && z.side === "resistance"));
   for (const list of [map.supports, map.resistances]) for (let i = 1; i < surely(list).length; i += 1) assert.ok(surely(list)[i].awayAdr >= surely(list)[i - 1].awayAdr);
-  const zones = [...map.supports, ...map.resistances];
+  const zones = [...surely(map.supports), ...surely(map.resistances)];
   for (const z of zones) {
     assert.ok(z.names.length >= 1 && z.sources >= 1 && z.sources <= z.families);
     if (z.proven) assert.ok(typeof z.holdPct === "number" && typeof z.mirrorPct === "number" && z.provenBy && z.tests > 0);
@@ -209,13 +209,13 @@ test("a planted effect is found: yesterday's high and low hold better than their
   // without a bench record the same levels are drawn, with nothing claimed for them
   const bare = LM.mapNow(liveBars, null, { today });
   assert.equal(bare.measured, false);
-  assert.ok([...bare.supports, ...bare.resistances].every((z) => !z.proven && z.holdPct === null));
+  assert.ok([...surely(bare.supports), ...surely(bare.resistances)].every((z) => !z.proven && z.holdPct === null));
   assert.deepEqual(surely(bare.supports).map((z) => z.price), surely(map.supports).map((z) => z.price));
   assert.match(surely(bare.note), /Not measured yet/);
   // after the close the map is for the next session: nothing that needs its open
   const next = LM.mapNow(bars, rep, { today: "2099-01-01" });
   assert.equal(next.forSession, "the next session");
-  assert.ok([...next.supports, ...next.resistances].every((z) => z.names.every((/** @type {string} */ n) => !/^Open |Opening-range|Initial/.test(n))));
+  assert.ok([...surely(next.supports), ...surely(next.resistances)].every((z) => z.names.every((/** @type {string} */ n) => !/^Open |Opening-range|Initial/.test(n))));
 });
 
 test("too little history says so, and too few sessions gives no verdicts", () => {
@@ -242,11 +242,11 @@ test("30 Dec 2026: on a weekend the map for the next session counts last week an
   const priceOf = (/** @type {string | undefined} */ today, /** @type {string} */ name) => {
     const m = LM.mapNow(bars, null, { today });
     assert.equal(m.forSession, "the next session");
-    const z = [...m.resistances, ...m.supports].find((x) => x.names.includes(name));
+    const z = [...surely(m.resistances), ...surely(m.supports)].find((x) => x.names.includes(name));
     return z ? z.price : null;
   };
   // Friday 30 October was the last session; Monday 2 November is the next
   const monday = [priceOf("2026-11-02", "Last week's high"), priceOf("2026-11-02", "Last month's high")];
-  assert.ok(monday[0] > 1030 && monday[0] < 1032 && monday[1] > 1030 && monday[1] < 1032, `the week of 26–30 October and October itself (${monday})`);
+  assert.ok(surely(surely(monday)[0]) > 1030 && surely(surely(monday)[0]) < 1032 && surely(surely(monday)[1]) > 1030 && surely(surely(monday)[1]) < 1032, `the week of 26–30 October and October itself (${monday})`);
   for (const day of ["2026-10-31", "2026-11-01", undefined]) assert.deepEqual([priceOf(day, "Last week's high"), priceOf(day, "Last month's high")], monday, `${day}: the same levels as on Monday morning`);
 });

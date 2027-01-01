@@ -199,7 +199,7 @@ test("a request Zerodha refuses because of one caller's instrument does not fail
      */
     const seen = [];
     const fast = { ...slow, quote: { perSecond: 4, inFlight: 1 } };
-    const client = new KiteClient(/** @type {any} */ ({ apiKey: "m3", accessToken: "t", fetchImpl: quoteFetch(seen, (/** @type {string | string[]} */ k) => k.includes("NSE:BAD")), governor: new KiteGovernor({ limits: fast, metrics: new Metrics() }) }));
+    const client = new KiteClient(/** @type {any} */ ({ apiKey: "m3", accessToken: "t", fetchImpl: quoteFetch(seen, /** @type {any} */ ((/** @type {string | string[]} */ k) => k.includes("NSE:BAD"))), governor: new KiteGovernor({ limits: fast, metrics: new Metrics() }) }));
     const [first, bad, good] = await Promise.allSettled([client.quotes(["NSE:A"]), client.quotes(["NSE:BAD"]), client.quotes(["NSE:GOOD"])]);
     assert.equal(first.status, "fulfilled");
     assert.equal(bad.status, "rejected");

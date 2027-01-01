@@ -1,4 +1,5 @@
 "use strict";
+const { surely } = require("./helpers/surely");
 // The Exit Guard, in depth (6 Dec 2026): what happens AFTER the owner presses Approve, when the world does not hold still —
 // the position closed elsewhere while the exit follows the price, Zerodha not answering, a stop that cannot be put back at
 // once, a restart in the middle, the Risk Guardian owning the stop, a slow history read, a carried delivery position, a BSE
@@ -108,14 +109,14 @@ function stopOrder(extra = {}) {
 }
 
 /* --------------------------------------------------------------- harness */
-function harness({ trading = fakeTrading(), market = null, rg = null, lease = null, docs = null, flight = null } = {}) {
+function harness(/** @type {{ trading?: any, market?: any, rg?: any, lease?: any, docs?: any, flight?: any }} */ { trading = fakeTrading(), market = null, rg = null, lease = null, docs = null, flight = null } = {}) {
   const clock = { t: T0 };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-xg-indepth-"));
   const d = docs || new FileDocs(dir);
   const m = market || { quotes: async () => ({ quotes: {} }) };
   const g = new ExitGuard(/** @type {any} */ ({ trading, market: m, docs: d, flight, lease, riskGuardian: rg, now: () => clock.t, log: quiet })).manual();
   const s = /** @type {any} */ ({ g, trading, clock, docs: d, dir });
-  s.look = (/** @type {number} */ last, { symbol = "SBIN", side = "long", qty = 100, avg = 1200, rsi = 55, bid, ask, step = 1000, product = "MIS", exchange = "NSE", entryAt = T0 - 30 * 60000, at } = {}) => {
+  s.look = (/** @type {number} */ last, /** @type {{ symbol?: string, side?: string, qty?: number, avg?: number, rsi?: number, bid?: number, ask?: number, step?: number, product?: string, exchange?: string, entryAt?: number, at?: number }} */ { symbol = "SBIN", side = "long", qty = 100, avg = 1200, rsi = 55, bid, ask, step = 1000, product = "MIS", exchange = "NSE", entryAt = T0 - 30 * 60000, at = undefined } = {}) => {
     clock.t += step;
     g.onLook({ key: `${exchange}:${symbol}:${product}`, symbol, exchange, product, side, qty, avg, entryAt, ...(at !== undefined ? { at } : {}), advice: { state: "hold", word: "Hold", pressure: 20, metrics: { last, bid: bid === undefined ? Math.round((last - 0.05) * 100) / 100 : bid, ask: ask === undefined ? Math.round((last + 0.05) * 100) / 100 : ask, unit: 2.5, rsi1: rsi, peak: null } } });
   };
@@ -333,12 +334,12 @@ test("putting the stop back is retried until it is back, and meanwhile a new app
  */
 function stubGuardian(seq, { ok = true } = {}) {
   return {
-    calls: [],
+    calls: /** @type {any[]} */ ([]),
     /**
      * @param {{ orderId: any; }} x
      */
     exitInProgress(x) {
-      this.calls.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ (["exitInProgress", x]))));
+      this.calls.push(((/** @type {any} */ (["exitInProgress", x]))));
       seq.push(`rg:in:${x.orderId || "-"}`);
       return { ok };
     },
@@ -346,7 +347,7 @@ function stubGuardian(seq, { ok = true } = {}) {
      * @param {any} id
      */
     exitDone(id) {
-      this.calls.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ (["exitDone", id]))));
+      this.calls.push(((/** @type {any} */ (["exitDone", id]))));
       seq.push(`rg:done:${id}`);
       return { ok: true };
     },
@@ -395,7 +396,7 @@ test("a Risk Guardian stop and no hand-over (or a refused one): the stop is not 
   /**
    * @type {unknown}
    */
-  const seq = /** @type {any} */ ([]);
+  /** @type {any[]} */ const seq = [];
   const rg = stubGuardian(/** @type {any} */ (seq), { ok: false });
   s = harness({ trading: t, rg });
   p = s.turnLong();
@@ -415,7 +416,7 @@ test("a fresh closing LIMIT: the Guardian hears of it before it is sent and agai
   /**
    * @type {unknown}
    */
-  const seq = /** @type {any} */ ([]);
+  /** @type {any[]} */ const seq = [];
   const t = fakeTrading();
   const exit = t.exit;
   t.exit = async (/** @type {any} */ ...a) => {
@@ -439,7 +440,7 @@ test("a fresh closing LIMIT: the Guardian hears of it before it is sent and agai
 test("scoring an old proposal (Kite's minute history, slow or stuck) does not stop the follow-up of a working exit", async () => {
   const t = fakeTrading();
   t.net.push({ exchange: "NSE", symbol: "TCS", product: "MIS", quantity: 100, average: 1200, overnight: 0 });
-  let release = null;
+  /** @type {((v?: unknown) => void) | null} */ let release = null;
   const market = { quotes: async () => ({ quotes: {} }), minuteBarsBetween: () => new Promise((res) => (release = () => res([]))) };
   const s = harness({ trading: t, market });
   const a = s.turnLong();
@@ -452,7 +453,7 @@ test("scoring an old proposal (Kite's minute history, slow or stuck) does not st
   assert.equal(s.get(b.id).state, "unfilled", "B was followed, given up and cancelled in time");
   assert.equal(t.book[0].status, "CANCELLED");
   assert.equal(typeof release, "function", "the score did start");
-  release();
+  /** @type {() => void} */ (/** @type {unknown} */ (release))();
 });
 
 /* ------------------------------------------------------------ 6. the same position, or a new trade? */
@@ -541,7 +542,7 @@ test("the flight deck hands the same look over again (an AI answer arrived): not
 
 test("written down before Zerodha is asked: a restart in that second finds the order by what it is, and withdraws it — only while holding the lease", async () => {
   const t = fakeTrading();
-  let letGo;
+  /** @type {((v?: unknown) => void) | undefined} */ let letGo;
   const exit = t.exit;
   t.exit = (/** @type {any} */ ...a) => exit(...a).then((/** @type {any} */ r) => new Promise((res) => (letGo = () => res(r)))); // the answer is on its way…
   const s = harness({ trading: t });
@@ -576,7 +577,7 @@ test("written down before Zerodha is asked: a restart in that second finds the o
   const evs = g2.record().proposals.find((x) => x.id === p.id).events.map((/** @type {{ text: any; }} */ e) => e.text).join(" ");
   assert.match(evs, /found in the order book/);
   assert.match(evs, /cancelled: its follow-up had stopped/);
-  letGo();
+  surely(letGo)();
   await pending;
 });
 

@@ -136,7 +136,7 @@ test("thirty stocks that miss together do not throw the band about; a price that
 test("the service: one forecast per horizon from the views, kept once per bar, checked against its target bar, shown in the table", async () => {
   const items = /** @type {any} */ ({});
   const docs = {
-    files: {},
+    files: /** @type {Record<string, any>} */ ({}),
     /**
      * @param {string | number} n
      * @param {any} d
@@ -294,10 +294,10 @@ test("the size of the move is calibrated on the record: moves the outcomes do no
   assert.equal(B.betaOf(far.h["5"]), 1);
   // a record kept before 15 Dec 2026 has none of the new counters: it gets them and keeps its checks
   const old = B.emptyModel();
-  delete old.h["5"].mz;
-  delete old.h["5"].ph;
-  delete old.h["5"].scaleBy;
-  delete old.h["5"].comb.lead;
+  delete /** @type {Partial<typeof old.h["5"]>} */ (old.h["5"]).mz;
+  delete /** @type {Partial<typeof old.h["5"]>} */ (old.h["5"]).ph;
+  delete /** @type {Partial<typeof old.h["5"]>} */ (old.h["5"]).scaleBy;
+  delete /** @type {Partial<NonNullable<typeof old.h["5"]["comb"]>>} */ (old.h["5"].comb).lead;
   old.h["5"].scale = 1.3;
   old.h["5"].checks = 77;
   assert.equal(B.betaOf(old.h["5"]), 1);
@@ -310,7 +310,7 @@ test("the size of the move is calibrated on the record: moves the outcomes do no
 test("a stock open on the Desk is checked in each third of the bar; the table carries a kept forecast onto the price now", async () => {
   const items = /** @type {any} */ ({});
   const docs = {
-    files: {},
+    files: /** @type {Record<string, any>} */ ({}),
     /**
      * @param {string | number} n
      * @param {any} d
@@ -432,8 +432,8 @@ test("30 Dec 2026: a strength of lean the record speaks against is held back, ju
 
 test("30 Dec 2026: a record kept before starts its fading record from the stated one", () => {
   const model = B.emptyModel();
-  delete model.h["15"].leanSh;
-  delete model.h["15"].leanHold;
+  delete /** @type {Partial<typeof model.h["15"]>} */ (model.h["15"]).leanSh;
+  delete /** @type {Partial<typeof model.h["15"]>} */ (model.h["15"]).leanHold;
   model.h["15"].leanBy = { slight: [670, 332], clear: [71, 25], strong: [0, 0] }; // the live record of 30 Dec 2026
   const s = B.summaryOf(model, "15");
   assert.deepEqual(surely(s).leanHeld, ["slight", "clear", "strong"]);
@@ -441,7 +441,7 @@ test("30 Dec 2026: a record kept before starts its fading record from the stated
   assert.equal(surely(s).leanLately.clear.right, 0.3521);
   // a good record holds nothing back; a strength with few calls of its own goes by all of them
   const m2 = B.emptyModel();
-  delete m2.h["5"].leanSh;
+  delete /** @type {Partial<typeof m2.h["5"]>} */ (m2.h["5"]).leanSh;
   m2.h["5"].leanBy = { slight: [200, 112], clear: [10, 3], strong: [0, 0] };
   assert.deepEqual(surely(B.summaryOf(m2, "5")).leanHeld, []);
 });
@@ -449,7 +449,7 @@ test("30 Dec 2026: a record kept before starts its fading record from the stated
 test("30 Dec 2026: the service states no lean the record holds back, says on what record, and goes on judging it", async () => {
   const items = /** @type {any} */ ({});
   const docs = {
-    files: {},
+    files: /** @type {Record<string, any>} */ ({}),
     /**
      * @param {string | number} n
      * @param {any} d
@@ -482,7 +482,7 @@ test("30 Dec 2026: the service states no lean the record holds back, says on wha
   const bars = [];
   for (let s = 0; s < 14; s += 1) bars.push({ t: Date.parse("2026-12-11T09:15:00+05:30") + s * 300000, o: 100, h: 100.6, l: 99.8, c: s === 9 ? 100.5 : 100.2, v: 1000 });
   const svc = new Bestcast(/** @type {any} */ ({ horizon: { view: async () => hvOf(), watching: () => ["SBIN"], barsFor: async () => bars }, consensus: { view: async () => cvOf() }, market: { mode: () => "kite" }, docs, now: () => clock, log: { log() {}, error() {} } }));
-  const free = (await svc.view("SBIN", { keep: false })).horizons[0];
+  const free = /** @type {any} */ (await svc.view("SBIN", { keep: false })).horizons[0];
   assert.equal(free.lean, "up");
   assert.equal(free.held, null);
   // the record so far: leans of that strength right 40% of 100 calls
@@ -509,7 +509,7 @@ test("30 Dec 2026: the service states no lean the record holds back, says on wha
   svc.consensus = /** @type {any} */ ({ view: async () => (/** @type {any} */ ({ ...cvOf(), horizons: cvOf().horizons.map((/** @type {any} */ x) => ({ ...x, parts: { evidence: { lean: "up", tier: "slight", pUp: 0.4, pDown: 0.3 } } })) })) });
   svc.model().h["5"].help = { seeded: true, on: true, days: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`2026-11-${10 + i}`, [40, 23]])) };
   svc._cache.clear();
-  const e5 = (await svc.view("SBIN")).horizons[0];
+  const e5 = /** @type {any} */ (await svc.view("SBIN")).horizons[0];
   assert.deepEqual([e5.lean, e5.tier, e5.held, e5.helped.calls, e5.tierRecord], ["up", "slight", null, 480, null]);
   assert.equal(surely(svc.board().rows[0].h5).lean, "up");
   const kept2 = Object.values(items.bestcast_calls).filter((r) => r.key === "5").pop();

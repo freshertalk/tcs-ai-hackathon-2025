@@ -230,8 +230,8 @@ function stubMarket(clock) {
     m.calls.push(`tape ${symbol} ${interval}`);
     if (!m.minute) return { available: false, reason: "none" };
     const tp = buildTape(m.minute, { prevClose: pc });
-    surely(tp).today = true;
-    surely(tp).step = 1;
+    surely(tp).today = /** @type {any} */ (true);
+    surely(tp).step = /** @type {any} */ (1);
     return { available: true, step: 1, tape: tp, fast: fastRead(m.minute, { last: m.last }) };
   };
   m.flow = null;

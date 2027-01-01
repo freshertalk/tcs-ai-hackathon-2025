@@ -544,7 +544,7 @@ test("a call outside the schema (exchange, product, delivery) does nothing", asy
       assert.match(err.content, /does not fit the tool's schema/);
     }
     const missing = { ...placeCall().input };
-    delete missing.inferred_fields;
+    delete /** @type {Partial<typeof missing>} */ (missing).inferred_fields;
     const err = await refused(s, { name: "place_order", input: missing });
     assert.match(err.content, /inferred_fields: is missing/);
     assert.equal(s.ct._cards.size, 0);

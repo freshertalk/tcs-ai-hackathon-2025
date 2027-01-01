@@ -326,6 +326,10 @@
 .tr-ticket__ex {
   display: inline-flex;
   gap: 12px;
+  vertical-align: middle;
+}
+.tr-ticket__ltp {
+  vertical-align: middle;
 }
 .tr-ticket__ex label {
   display: inline-flex;
@@ -389,6 +393,9 @@
   padding: 12px 18px;
   border-top: 1px solid var(--line);
   background: var(--surface-2);
+}
+.tr-ticket__why {
+  flex: 1 0 100%;
 }
 .tr-ticket__foot small {
   color: var(--ink-2);

@@ -182,16 +182,19 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
       clearTimeout(id);
     };
   }, [checkBody, offerFor]);
-  // the offered stop fills the empty field, and follows the side and the price of the order until the field is typed in
+  // the offered stop fills the empty field, and follows the side and the price of the order until the field is typed in.
+  // 1 Jan 2027: never while the field is being typed in: cleared to write another price, it was filled again under the finger
   const filled = useRef(null);
+  const [typing, setTyping] = useState(false);
   useEffect(() => {
-    if (!offer || offer.for !== offerFor || (filled.current && filled.current.for === offer.for)) return;
+    if (typing || !offer || offer.for !== offerFor || (filled.current && filled.current.for === offer.for)) return;
     setPlan((p) => {
       if (p.stop !== "" && !(filled.current && filled.current.text === p.stop)) return p;
       filled.current = { for: offer.for, text: String(offer.price) };
       return { ...p, stop: String(offer.price) };
     });
-  }, [offer, offerFor]);
+  }, [offer, offerFor, typing]);
+  const nudges = (check && check.nudges) || [];
   const failed = check ? check.checks.filter((c) => !c.ok && c.id !== "switch") : [];
   // 27 Dec 2026: the Loss Shield's verdict when it ALLOWS the order, in the server's own words: what it could lose at the
   // stop, of what one trade may lose. (A refusal is among the failed checks above, with the size that fits.)
@@ -362,7 +365,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 <div className="tr-grid">
                   <label className="tr-field">
                     <span>Stop</span>
-                    <input type="number" inputMode="decimal" min="0" step={tickStep} value={plan.stop} onChange={(e) => setPlan((p) => ({ ...p, stop: e.target.value }))} />
+                    <input type="number" inputMode="decimal" min="0" step={tickStep} value={plan.stop} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} onChange={(e) => setPlan((p) => ({ ...p, stop: e.target.value }))} />
                   </label>
                   <label className="tr-field">
                     <span>Target</span>
@@ -429,25 +432,23 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 </div>
               </dl>
             )}
-            {stepNote && <p className="tr-note">{stepNote.text}</p>}
-            {shielded && <p className="tr-note">{shielded.text}</p>}
             {failed.map((c) => (
               <p key={c.id} className="tr-note is-warn">
                 {c.text}
               </p>
             ))}
-            {check && (check.nudges || []).map((x) => (
-              <p key={x.text} className={`tr-note ${x.level === "warn" ? "is-warn" : ""}`} data-tip="A reminder at the moment of the order. It never blocks it.">
-                {x.level === "warn" ? "⚠ " : ""}
+            {nudges.filter((x) => x.level === "warn").map((x) => (
+              <p key={x.text} className="tr-note is-warn" data-tip="A reminder at the moment of the order. It never blocks it.">
+                ⚠ {x.text}
+              </p>
+            ))}
+            {stepNote && <p className="tr-note">{stepNote.text}</p>}
+            {shielded && <p className="tr-note">{shielded.text}</p>}
+            {nudges.filter((x) => x.level !== "warn").map((x) => (
+              <p key={x.text} className="tr-note" data-tip="A reminder at the moment of the order. It never blocks it.">
                 {x.text}
               </p>
             ))}
-
-            {(problem || blocked || (overLimit && !check) || error || noStop) && (
-              <p className={`tr-note ${error || blocked ? "is-bad" : "is-warn"}`} role="alert">
-                {error || blocked || problem || noStop || `Over your per-order limit (${limits.maxQty} shares / ₹${num(limits.maxValue, 0)}). The server will refuse it unless it only closes an existing position.`}
-              </p>
-            )}
           </div>
         ) : (
           <div className="tr-ticket__body tr-confirm">
@@ -467,7 +468,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 {c.text}
               </p>
             ))}
-            {check && (check.nudges || []).filter((x) => x.level === "warn").map((x) => (
+            {nudges.filter((x) => x.level === "warn").map((x) => (
               <p key={x.text} className="tr-note is-warn">
                 ⚠ {x.text}
               </p>
@@ -489,6 +490,12 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
         )}
 
         <footer className="tr-ticket__foot">
+          {/* why the order cannot go stands with the button it stops, in sight however long the ticket is */}
+          {step === "edit" && (problem || blocked || (overLimit && !check) || error || noStop) && (
+            <p className={`tr-ticket__why tr-note ${error || blocked ? "is-bad" : "is-warn"}`} role="alert">
+              {error || blocked || problem || noStop || `Over your per-order limit (${limits.maxQty} shares / ₹${num(limits.maxValue, 0)}). The server will refuse it unless it only closes an existing position.`}
+            </p>
+          )}
           <small>{value ? <>Approx. {inr(value)}</> : " "}</small>
           <span>
             {step === "edit" ? (

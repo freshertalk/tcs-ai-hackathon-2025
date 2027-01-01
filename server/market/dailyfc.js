@@ -330,4 +330,5 @@ module.exports = { VERSION, H, dailyOf, states, fit, compact, forecastAt, walkAt
 /** @typedef {{ id: string, h: number, name: string, k: number, model: FiguresOut, walk: FiguresOut, verdict: string, why: string }} Shape2 */
 /** @typedef {{ n: number, leaning?: number, hitPct: number | null, t: number | null, tSample?: number, maePct: number, rmsePct: number, rmseSkill: number | null, band68Pct: number | null, band90Pct: number, brier?: number, brierSkill?: number | null, calibration?: CalibrationRow[] }} FiguresResult */
 /** @typedef {{ from: number, to: number, n: number, hitPct: number | null }} CalibrationRow */
+/** @typedef {Shape2 & { verdict: string, why: string }} DailyRow what a row of `bench` holds */
 /** @typedef {{ version: string, available: boolean, sessions?: number, from?: string, to?: string, trainedTo?: string, stocks?: number, rows: HolmRow[], model?: CompactOut, fittedOn?: number, reason?: string }} BenchResult */

@@ -634,7 +634,7 @@ test("a stock's results day is known from the companies' own filings, without ty
   assert.deepEqual([l.top, l.noOvernight, l.avoidNew], ["Results", true, false], "results tomorrow: nothing carried over tonight");
   assert.deepEqual((await on("SBIN")).events, []);
   assert.equal((await t.ap.events({ days: 5 })).filter((e) => e.source === "filing").length, 3, "without a name: every stock's");
-  out.at = istMs(DAY, "10:20");
+  out.at = /** @type {any} */ (istMs(DAY, "10:20"));
   assert.deepEqual([(await on("ABC")).sizeFactor, (await on("ABC")).top], [0.5, "Results out at 10:20"]);
   // the owner's own entry for the same stock and day is the one that counts
   t.ap.addEvent({ date: DAY, kind: "results", symbols: ["ABC"], time: "15:45" }, "owner");

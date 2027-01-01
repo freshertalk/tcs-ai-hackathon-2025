@@ -174,7 +174,7 @@ test("the eligible stocks come first with their plan, the flat one is not eligib
 
 test("31 Dec 2026: a stock no intraday order would be taken for is not called, and the row says why", async () => {
   const r = rig();
-  r.sc.barOf = (/** @type {string} */ s) => (s === "UPCO" ? { text: "Not on Zerodha's list of stocks for intraday (MIS) today: an intraday order in it would be refused." } : null);
+  r.sc.barOf = /** @type {any} */ ((/** @type {string} */ s) => (s === "UPCO" ? { text: "Not on Zerodha's list of stocks for intraday (MIS) today: an intraday order in it would be refused." } : null));
   await fill(r);
   const v = r.sc.view();
   assert.deepEqual(v.picks.map((p) => p.symbol), ["DNCO"]);

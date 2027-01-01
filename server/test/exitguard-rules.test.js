@@ -27,7 +27,7 @@ function play(pos, path, { settings = R.DEFAULTS, bars = quiet(), memory = null,
   const out = [];
   for (const [sec, last, extra] of path) {
     const r = R.detect(pos, { now: T0 + sec * 1000, last, bid: R.onTick(last - 0.05), ask: R.onTick(last + 0.05), bars, ...base, ...(extra || {}) }, mem, settings);
-    mem = r.memory;
+    mem = /** @type {any} */ (r.memory);
     out.push({ sec, last, ...r });
   }
   return out;
@@ -91,18 +91,18 @@ test("the limit is the best bid for a long and the best offer for a short, insid
   assert.equal(/** @type {import("./helpers/surely").Having<typeof thin, "limit">} */ (thin).limit, 1218.9, "the next level is outside the band: it is not taken, the order waits at the best bid");
   assert.equal(/** @type {import("./helpers/surely").Having<typeof thin, "swept">} */ (thin).swept, false);
   // every price it returns is one the book itself quotes — so a stock that trades in 1-paisa or 10-paise steps is priced right
-  assert.equal(R.priceFor({ ...LONG, avg: 240, qty: 500 }, { bid: 245.37, ask: 245.38 }, { floor: 240.3, band: 0.12, depth: { b: [[245.37, 100], [245.36, 200], [245.33, 900]], a: [] } }).limit, 245.33);
-  assert.equal(R.priceFor({ ...SHORT, avg: 3000 }, { bid: 2950.2, ask: 2950.3 }, { floor: 2997, band: 0.7, depth: { b: [], a: [[2950.3, 20], [2950.4, 30], [2950.6, 500]] } }).limit, 2950.6);
+  assert.equal(/** @type {import("./helpers/surely").With<ReturnType<typeof R.priceFor>, "limit">} */ (R.priceFor({ ...LONG, avg: 240, qty: 500 }, { bid: 245.37, ask: 245.38 }, { floor: 240.3, band: 0.12, depth: { b: [[245.37, 100], [245.36, 200], [245.33, 900]], a: [] } })).limit, 245.33);
+  assert.equal(/** @type {import("./helpers/surely").With<ReturnType<typeof R.priceFor>, "limit">} */ (R.priceFor({ ...SHORT, avg: 3000 }, { bid: 2950.2, ask: 2950.3 }, { floor: 2997, band: 0.7, depth: { b: [], a: [[2950.3, 20], [2950.4, 30], [2950.6, 500]] } })).limit, 2950.6);
   // after approval the band is measured from the approved price (the anchor), not from wherever the price has gone
-  assert.equal(R.priceFor(LONG, { bid: 1218.7, ask: 1218.8 }, { ...o, anchor: 1218.9 }).limit, 1218.7);
+  assert.equal(/** @type {import("./helpers/surely").With<ReturnType<typeof R.priceFor>, "limit">} */ (R.priceFor(LONG, { bid: 1218.7, ask: 1218.8 }, { ...o, anchor: 1218.9 })).limit, 1218.7);
   assert.deepEqual(R.priceFor(LONG, { bid: 1218.6, ask: 1218.7 }, { ...o, anchor: 1218.9 }), { ok: false, reason: "out_of_band", touch: 1218.6, worst: 1218.65 });
-  assert.equal(R.priceFor(SHORT, { bid: 1181.4, ask: 1181.5 }, { floor: 1199.1, band: 0.25, anchor: 1181.1 }).reason, "out_of_band");
+  assert.equal(/** @type {import("./helpers/surely").With<ReturnType<typeof R.priceFor>, "reason">} */ (R.priceFor(SHORT, { bid: 1181.4, ask: 1181.5 }, { floor: 1199.1, band: 0.25, anchor: 1181.1 })).reason, "out_of_band");
 });
 
 test("an exit that would not be a net profit is never priced", () => {
-  assert.equal(R.priceFor(LONG, { bid: 1200.85, ask: 1200.9 }, { floor: 1200.9, band: 0.25 }).reason, "below_floor");
-  assert.equal(R.priceFor(SHORT, { bid: 1199.1, ask: 1199.15 }, { floor: 1199.1, band: 0.25 }).reason, "below_floor");
-  assert.equal(R.priceFor(LONG, { bid: null, ask: 1219 }, { floor: 1200.9, band: 0.25 }).reason, "no_quote");
+  assert.equal(/** @type {import("./helpers/surely").With<ReturnType<typeof R.priceFor>, "reason">} */ (R.priceFor(LONG, { bid: 1200.85, ask: 1200.9 }, { floor: 1200.9, band: 0.25 })).reason, "below_floor");
+  assert.equal(/** @type {import("./helpers/surely").With<ReturnType<typeof R.priceFor>, "reason">} */ (R.priceFor(SHORT, { bid: 1199.1, ask: 1199.15 }, { floor: 1199.1, band: 0.25 })).reason, "below_floor");
+  assert.equal(/** @type {import("./helpers/surely").With<ReturnType<typeof R.priceFor>, "reason">} */ (R.priceFor(LONG, { bid: null, ask: 1219 }, { floor: 1200.9, band: 0.25 })).reason, "no_quote");
   // at the floor itself it is still a profit, and the band cannot push the limit under it
   const edge = R.priceFor(LONG, { bid: 1201, ask: 1201.05 }, { floor: 1200.9, band: 0.25, depth: { b: [[1201, 5], [1200.5, 500]], a: [] } });
   assert.equal(/** @type {import("./helpers/surely").Having<typeof edge, "limit">} */ (edge).limit, 1201, "the level under the floor is not taken");
@@ -202,7 +202,7 @@ test("a sudden jump is watched more tightly than a slow climb", () => {
   assert.ok(first.last >= 1218.95);
   assert.match(first.reasons.join(" "), /sudden jump/);
   // the same turn after a slow climb needs the full ₹1.50, so it has not fired yet at 1,218.95
-  const slow = play(LONG, [...line(0, 1200, 1200, 1220, { rsi: 82 }), ...turn.map(([s, p, e]) => [s - 91, p, e])]);
+  const slow = play(LONG, [...line(0, 1200, 1200, 1220, { rsi: 82 }), ...turn.map((/** @type {any} */ [s, p, e]) => [s - 91, p, e])]);
   assert.equal(slow.some((l) => l.fire), false);
 });
 

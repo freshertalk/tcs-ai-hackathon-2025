@@ -42,8 +42,8 @@ function fakeMarket(alerts, prices, mode = "kite") {
       const a = this.list.find((/** @type {{ id: any; }} */ x) => x.id === id);
       const first = !surely(a).firedAt;
       if (first) {
-        surely(a).firedAt = "now";
-        surely(a).firedPrice = price;
+        surely(a).firedAt = /** @type {any} */ ("now");
+        surely(a).firedPrice = /** @type {any} */ (price);
       }
       return { alert: a, first };
     },

@@ -133,7 +133,7 @@ test("a forecast for 5 and 15 minutes, led by the forecaster until the blend has
   w.setNow(at("2026-11-19", "10:05"));
   const v = await cs.view("AAA");
   assert.equal(v.available, true);
-  assert.deepEqual(surely(/** @type {import("./helpers/surely").Having<typeof v, "horizons">} */ (v).horizons).map((/** @type {{ key: any; minutes: any; leads: any; }} */ h) => [h.key, h.minutes, h.leads]), [["5", 5, "forecaster"], ["15", 15, "forecaster"]]);
+  assert.deepEqual(surely(/** @type {import("./helpers/surely").Having<typeof v, "horizons">} */ (v).horizons).map(/** @type {any} */ ((/** @type {{ key: any; minutes: any; leads: any; }} */ h) => [h.key, h.minutes, h.leads])), [["5", 5, "forecaster"], ["15", 15, "forecaster"]]);
   const h15 = surely(/** @type {import("./helpers/surely").Having<typeof v, "horizons">} */ (v).horizons)[1];
   assert.equal(h15.price, h15.forecaster.price, "the forecaster's numbers lead");
   assert.equal(surely(surely(h15.parts).book).buyShare, 0.5);

@@ -32,7 +32,7 @@ function fakeGoogle() {
 /** A mail server that writes nothing anywhere: every message is kept in `outbox`. */
 function fakeMailer({ on = true } = {}) {
   const m = {
-    outbox: [],
+    outbox: /** @type {any[]} */ ([]),
     on,
     failNext: false,
     configured: () => m.on,
@@ -72,7 +72,7 @@ async function boot(/** @type {{ realMailer?: any, mailer?: any, origin?: any, e
   });
   const port = server.address().port;
 
-  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body, headers = {} } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string> }} */ { cookie, body, headers = {} } = {}) =>
     new Promise((resolve, reject) => {
       const h = /** @type {any} */ ({ ...headers });
       if (cookie) h.cookie = cookie;
@@ -175,7 +175,7 @@ test("the mailer reads its settings, hides the password, and turns library error
   /**
    * @type {{ msg: { subject: string; }; }[] | { cfg: any; msg: any; }[]}
    */
-  const sent = /** @type {any} */ ([]);
+  /** @type {any[]} */ const sent = [];
   const data = { settings: /** @type {any} */ ({}) };
   const store = { data };
   const secrets = { encrypt: (/** @type {any} */ t) => `enc:${t}`, decrypt: (/** @type {any} */ b) => String(b).replace(/^enc:/, "") };
@@ -341,7 +341,7 @@ test("six refusals pause a visitor for thirty minutes — for addresses that are
   assert.match(alert.text, /Nothing was sent to those addresses/);
   for (const [url, body] of [["/api/auth/email/check", { email: "stranger@corp.org" }], ["/api/auth/email/code", { email: "stranger@corp.org" }], ["/api/auth/email/link", { email: "stranger@corp.org" }]]) {
     const r = await s.request("POST", /** @type {any} */ (url), { body });
-    assert.equal(r.status, 429, url);
+    assert.equal(r.status, 429, /** @type {string} */ (url));
     assert.equal(r.json.error, "not_authorized");
     assert.match(r.json.message, /paused for 30 minutes/);
     assert.ok(r.json.retryAfter > 1700 && r.json.retryAfter <= 1800);
@@ -520,10 +520,10 @@ test("signing out is recorded, 'don't keep me signed in' gives a session cookie,
   await s.person("short@corp.org");
   const keep = await s.request("POST", "/api/auth/email/login", /** @type {any} */ ({ body: { email: "short@corp.org", password: STRONG, remember: false } }));
   assert.equal(keep.status, 200);
-  const cookieLine = [].concat(keep.headers["set-cookie"]).find((c) => c.startsWith("vpt_session="));
+  const cookieLine = /** @type {string[]} */ ([]).concat(keep.headers["set-cookie"]).find((c) => c.startsWith("vpt_session="));
   assert.ok(!/Max-Age/i.test(surely(cookieLine)), "no Max-Age: gone when the browser closes");
   const long = await s.login("short@corp.org", STRONG);
-  assert.match(surely([].concat(long.headers["set-cookie"]).find((c) => c.startsWith("vpt_session="))), /Max-Age=604800/);
+  assert.match(surely(/** @type {string[]} */ ([]).concat(long.headers["set-cookie"]).find((c) => c.startsWith("vpt_session="))), /Max-Age=604800/);
 
   await s.request("POST", "/api/auth/logout", /** @type {any} */ ({ cookie: long.jar }));
   // 28 Dec 2026: the signed-out cookie itself stops working (a copy taken earlier is useless); other devices stay in
@@ -548,7 +548,7 @@ test("Email & sign-in settings: superadmin only, validated, the password is encr
   /**
    * @type {(...args: any[]) => any[]}
    */
-  const sent = /** @type {any} */ ([]);
+  /** @type {any[]} */ const sent = [];
   const s = await boot({
     realMailer: true,
     app: {
@@ -571,7 +571,7 @@ test("Email & sign-in settings: superadmin only, validated, the password is encr
   assert.deepEqual(r.json.signIn, { google: true, password: true, code: true });
 
   const body = (over = {}) => ({ smtp: { host: "smtp.example.org", port: 587, security: "starttls", user: "mailer@example.org", pass: "app-password-123", fromEmail: "noreply@example.org", fromName: "DrishtiAI", ...over } });
-  for (const [what, over] of [["host", { host: "bad host!" }], ["port", { port: 70000 }], ["security", { security: "weird" }], ["from", { fromEmail: "nope" }], ["pass", { pass: "" }]]) {
+  for (const [what, over] of /** @type {[string, object][]} */ ([["host", { host: "bad host!" }], ["port", { port: 70000 }], ["security", { security: "weird" }], ["from", { fromEmail: "nope" }], ["pass", { pass: "" }]])) {
     const x = await s.request("PUT", "/api/admin/settings/email", /** @type {any} */ ({ cookie: s.boss, body: body(over) }));
     assert.equal(x.status, 400, what);
   }
@@ -779,14 +779,14 @@ test("with the gate on, every email sign-in route refuses without a pass — bef
   const s = await boot({ captcha: gated() });
   t.after(s.close);
   await s.request("POST", "/api/admin/admins", /** @type {any} */ ({ cookie: s.boss, body: { email: "listed@corp.org", invite: false } }));
-  for (const [url, body] of [
+  for (const [url, body] of /** @type {[string, object][]} */ ([
     ["/api/auth/email/check", { email: "listed@corp.org" }],
     ["/api/auth/email/login", { email: "listed@corp.org", password: STRONG }],
     ["/api/auth/email/link", { email: "listed@corp.org" }],
     ["/api/auth/email/code", { email: "listed@corp.org" }],
     ["/api/auth/email/code/verify", { email: "listed@corp.org", code: "123456" }],
     ["/api/auth/email/signup", { name: "A B", email: "x@y.org" }],
-  ]) {
+  ])) {
     const none = await s.request("POST", /** @type {any} */ (url), { body });
     assert.equal(none.status, 403, url);
     assert.equal(none.json.error, "gate_required");

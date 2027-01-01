@@ -128,7 +128,7 @@ test("per-horizon band and calibrated chance: forecastFrom uses each horizon's o
   const plain = H.scoreRows(H.emptyEval(), W, rows, { resSd: base.resSd, z70: base.z70 });
   const live = H.scoreRows(H.emptyEval(), W, rows, { resSd: base.resSd, z70: base.z70, bandK: [3, 3, 3, 3, 3], temp: [1, 1, 1, 1, 1], liveP: true });
   assert.ok(live.cover[0] >= plain.cover[0], "a wider band holds more");
-  const strong = (/** @type {{ n?: Float64Array<ArrayBuffer>; hit?: Float64Array<ArrayBuffer>; moved?: Float64Array<ArrayBuffer>; se?: Float64Array<ArrayBuffer>; se0?: Float64Array<ArrayBuffer>; ae?: Float64Array<ArrayBuffer>; ae0?: Float64Array<ArrayBuffer>; cover?: Float64Array<ArrayBuffer>; bin: any; res?: number[][][]; zs?: number[][]; zp?: number[][][]; held?: number[][][]; pp?: Float64Array<ArrayBuffer>; pa?: Float64Array<ArrayBuffer>; touch?: number[][][][]; }} */ ev) => ev.bin[0].slice(2).reduce((/** @type {any} */ x, [n]) => x + n, 0);
+  const strong = (/** @type {{ n?: Float64Array<ArrayBuffer>; hit?: Float64Array<ArrayBuffer>; moved?: Float64Array<ArrayBuffer>; se?: Float64Array<ArrayBuffer>; se0?: Float64Array<ArrayBuffer>; ae?: Float64Array<ArrayBuffer>; ae0?: Float64Array<ArrayBuffer>; cover?: Float64Array<ArrayBuffer>; bin: any; res?: number[][][]; zs?: number[][]; zp?: number[][][]; held?: number[][][]; pp?: Float64Array<ArrayBuffer>; pa?: Float64Array<ArrayBuffer>; touch?: number[][][][]; }} */ ev) => ev.bin[0].slice(2).reduce((/** @type {any} */ x, /** @type {number[]} */ [n]) => x + n, 0);
   assert.ok(strong(live) <= strong(plain), "and a wider spread states fewer strong chances");
 });
 
@@ -191,10 +191,10 @@ test("a model of the old recipe keeps serving and retrains itself once; the hone
   const svc = new Horizon(/** @type {any} */ ({ market: { mode: () => "off" }, docs, history: () => fakeHistory(w.stocks, /** @type {any} */ ({ status: { stocks: 100, sessions: 250, to: "2026-12-04", running: false } })), universe: () => [], now: () => Date.parse("2026-12-08T12:00:00Z"), log: quiet }));
   assert.ok(svc._usable(), "the old model is still usable: forecasts go on while the new one trains");
   let asked = 0;
-  svc.train = () => {
+  svc.train = /** @type {any} */ (() => {
     asked += 1;
     return Promise.resolve({});
-  };
+  });
   await svc.tickOnce();
   assert.equal(asked, 1, "recipe 1 → trained again, by itself");
   docs.write(MODEL, { ...docs.read(MODEL), recipe: H.RECIPE });
@@ -262,7 +262,7 @@ test("evening learning with the honest recipe: each horizon's band moves with it
 
 /* --------------------------------------------------------------------------- live: the safety checks and the update */
 
-async function liveRig({ quote = null, lagMin = 0, frozen = false, noIndex = false, nowcast = null } = {}) {
+async function liveRig(/** @type {{ quote?: ((nowMs: number, bars: any[]) => unknown) | null, lagMin?: number, frozen?: boolean, noIndex?: boolean, nowcast?: object | null }} */ { quote = null, lagMin = 0, frozen = false, noIndex = false, nowcast = null } = {}) {
   const dates = weekdays("2026-01-05", 84);
   const w = world(dates, 12, { seed: 31 });
   const history = fakeHistory(w.stocks.map((s) => ({ ...s, days: s.days.slice(0, 82) })));
@@ -288,7 +288,7 @@ async function liveRig({ quote = null, lagMin = 0, frozen = false, noIndex = fal
   };
   const svc = new Horizon(/** @type {any} */ ({ market, docs: mkdocs(), history: () => history, universe: () => w.stocks.map((s) => s.symbol), now: () => nowMs, log: quiet }));
   await svc.train({ trigger: "test" });
-  if (nowcast) svc.nowcast = nowcast;
+  if (nowcast) /** @type {import("./helpers/surely").With<typeof svc, "nowcast">} */ (svc).nowcast = /** @type {any} */ (nowcast);
   return { svc, symbol: stock.symbol, setNow: (/** @type {number} */ ms) => (nowMs = ms), now: () => nowMs, bars: stock.days[todayIdx][1] };
 }
 
@@ -324,31 +324,31 @@ test("the live-price update on the Desk: shown beside the bar's forecast until p
   const rig = await liveRig(/** @type {any} */ ({ quote, nowcast: svcStub }));
   const v = await rig.svc.view(rig.symbol);
   assert.equal(v.available, true, v.reason);
-  assert.equal(v.nowcast.available, true, v.nowcast.reason);
-  assert.equal(v.nowcast.leads, false);
+  assert.equal(surely(v.nowcast).available, true, surely(v.nowcast).reason);
+  assert.equal(surely(v.nowcast).leads, false);
   assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof v.headline>, "basis">} */ (surely(v.headline)).basis, undefined, "until proven the bar's forecast leads");
-  assert.ok(v.nowcast.record && v.nowcast.record.need.rows === N.MIN_EVIDENCE);
-  assert.ok(/** @type {import("./helpers/surely").With<typeof v, "livePrice">} */ (v).livePrice && v.livePrice.price > v.anchor.price);
+  assert.ok(surely(v.nowcast).record && surely(v.nowcast).record.need.rows === N.MIN_EVIDENCE);
+  assert.ok(/** @type {import("./helpers/surely").With<typeof v, "livePrice">} */ (v).livePrice && surely(v.livePrice).price > v.anchor.price);
   assert.ok(v.live && typeof v.live.n === "number", "the live record keeps its own name");
   // proven: the update leads the headline; the bar's forecasts stay beside it
   leads = true;
   rig.setNow(rig.now() + 16000); // past the view's 15-second cache: the update is worked out on every read anyway
   const u = await rig.svc.view(rig.symbol);
-  assert.equal(u.nowcast.leads, true);
+  assert.equal(surely(u.nowcast).leads, true);
   assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof u.headline>, "basis">} */ (surely(u.headline)).basis, "live");
   assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof u.headline5>, "basis">} */ (surely(u.headline5)).basis, "live");
-  assert.equal(surely(u.headline).from.price, u.livePrice.price);
+  assert.equal(surely(surely(u.headline).from).price, surely(u.livePrice).price);
   assert.ok(u.barHeadline && u.barHeadline.basis === undefined && u.barHeadline5);
   assert.ok(surely(u.headline).minutesAhead >= 15 && surely(u.headline5).minutesAhead >= 2 && surely(u.headline5).minutesAhead <= 8);
   assert.ok(surely(u.headline).low <= surely(u.headline).price && surely(u.headline).price <= surely(u.headline).high);
-  assert.ok(Math.abs(surely(u.headline5).price - u.livePrice.price) < Math.abs(u.barHeadline5.price - u.livePrice.price) + 1e-9, "the updated 5-minute forecast starts from where the price is");
+  assert.ok(Math.abs(surely(u.headline5).price - surely(u.livePrice).price) < Math.abs(u.barHeadline5.price - surely(u.livePrice).price) + 1e-9, "the updated 5-minute forecast starts from where the price is");
   assert.ok(surely(u.headline).grade && /Updated with the live price/.test(surely(u.headline).grade.text));
   assert.deepEqual(u.horizons, v.horizons, "the bar's path is unchanged (the consensus blend reads it)");
   // a price with no trade for minutes is not used
   const stale = await liveRig(/** @type {any} */ ({ quote: (/** @type {number} */ nowMs, /** @type {any} */ bars) => ({ ...quote(nowMs, bars), time: istTime(nowMs - 5 * 60000) }), nowcast: svcStub }));
   const s = await stale.svc.view(stale.symbol);
-  assert.equal(s.nowcast.available, false);
-  assert.match(s.nowcast.reason, /No trade for 5 minutes/);
+  assert.equal(surely(s.nowcast).available, false);
+  assert.match(surely(s.nowcast).reason, /No trade for 5 minutes/);
   assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof s.headline>, "basis">} */ (surely(s.headline)).basis, undefined);
   // at the upper price band: said, and nothing forecast above it
   const band = await liveRig(/** @type {any} */ ({ quote: (/** @type {any} */ nowMs, /** @type {any} */ bars) => {
@@ -357,7 +357,7 @@ test("the live-price update on the Desk: shown beside the bar's forecast until p
   }, nowcast: svcStub }));
   const b = await band.svc.view(band.symbol);
   assert.ok(surely(b.notes).some((n) => /At its upper price band/.test(n)));
-  assert.ok(b.nowcast.horizons.every((/** @type {{ high: number; }} */ x) => x.high <= b.livePrice.price + 1e-9));
+  assert.ok(surely(b.nowcast).horizons.every((/** @type {{ high: number; }} */ x) => x.high <= surely(b.livePrice).price + 1e-9));
 });
 
 test("a price that ended where it began is no direction: it is neither right nor wrong (28 Dec 2026)", () => {

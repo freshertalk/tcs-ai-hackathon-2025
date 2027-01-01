@@ -460,7 +460,7 @@ function world(dates, nStocks, { phi = 0, seed = 7 } = {}) {
  * @param {{ days: string | any[]; }[]} stocks
  */
 function fakeHistory(stocks) {
-  const by = new Map(stocks.map((/** @type {{ symbol: any; days: [any, any][]; }} */ s) => [s.symbol, s.days.flatMap(([, bars]) => bars)]));
+  const by = new Map(stocks.map(/** @type {any} */ ((/** @type {{ symbol: any; days: [any, any][]; }} */ s) => [s.symbol, s.days.flatMap(([, bars]) => bars)])));
   let to = stocks[0].days[stocks[0].days.length - 1][0];
   return /** @type {any} */ ({
     record: (/** @type {any} */ s) => (by.has(s) ? { id: s } : null),
