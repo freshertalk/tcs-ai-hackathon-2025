@@ -22,6 +22,7 @@
 // It reads the market. It never trades, and it asks no AI model.
 
 const M = require("./market/morning");
+const { metrics } = require("./metrics");
 const { sessions: historySessions } = require("./robot/history");
 const { levelled } = require("./robot/rescale");
 const { sessionFor } = require("./market/session");
@@ -419,7 +420,9 @@ class Morning {
     }
     // 1 Jan 2027: until a stock has traded today Zerodha's quote is the last session's: its last trade was called the auction's price, and its
     // open "today's open"
-    const q = target === today && tradedOn(qs[symbol], today, prior[prior.length - 1]) ? qs[symbol] || null : null;
+    const now1 = target === today && tradedOn(qs[symbol], today, prior[prior.length - 1]);
+    const q = now1 ? qs[symbol] || null : null;
+    if (target === today && qs[symbol] && stage !== "pre") metrics.inc("morning.quotes", 1, { step: stage, what: now1 ? "today" : "last session" }); // the live report: does the auction carry today's time?
     const qi = target === today ? qs[INDEX] || null : null;
     const prevClose = prior[prior.length - 1].official || ctx.prevClose; // what is shown, and what a quote's own prevClose is
 

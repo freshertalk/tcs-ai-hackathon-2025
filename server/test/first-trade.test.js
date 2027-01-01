@@ -11,6 +11,7 @@ const { made, ist, sessions } = require("./made-exchange");
 const { Morning } = require("../morning");
 const { OpenForecast } = require("../open-forecast");
 const { Filings } = require("../filings");
+const { metrics } = require("../metrics");
 const { createApp } = require("../app");
 
 /** @typedef {any} Any */
@@ -56,6 +57,9 @@ test("a stock with no trade yet today: its last session's quote is not the aucti
     assert.ok(!v.call || !/auction|today's open/.test(v.call.open.source), `${hms}: ${v.call && v.call.open.source}`);
     assert.deepEqual([f.preopen, f.todayOpen], [null, null], hms);
   }
+  const counted = [...metrics.counters.keys()].filter((k) => /^morning.quotes/.test(k)).join(" ");
+  assert.match(counted, /last session/);
+  assert.match(counted, /what=today/);
 });
 
 test("a stock that first trades at 9:30 has no call 'at 9:20 AM'; one whose newest bar is a moment late keeps the one before", async (t) => {
