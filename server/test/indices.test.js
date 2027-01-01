@@ -185,10 +185,10 @@ function boot({ mode = "kite", ai = null, today = "2026-11-13", time = "16:00" }
   const data = { NIFTY: series("2008-01-01", today, { start: 5000, seed: 5 }), SENSEX: series("2008-01-01", today, { start: 17000, seed: 5 }) };
   const market = {
     mode: () => mode,
-    indexDaily: async (/** @type {string | number} */ id, { fromMs } = {}) => {
+    indexDaily: async (/** @type {string | number} */ id, /** @type {{ fromMs?: number }} */ { fromMs } = {}) => {
       reads.push({ id, from: fromMs ? new Date(fromMs).toISOString().slice(0, 10) : "first" });
       const cut = new Date(clock.ms + 5.5 * 3600000).toISOString().slice(0, 10);
-      return data[/** @type {keyof typeof data} */ (id)].filter((/** @type {{ d: number; }} */ c) => c.d <= cut && (!fromMs || Date.parse(`${c.d}T00:00:00Z`) >= fromMs)).map((/** @type {{ d: any; o: any; h: any; l: any; c: any; }} */ c) => ({ t: c.d, o: c.o, h: c.h, l: c.l, c: c.c }));
+      return data[/** @type {keyof typeof data} */ (id)].filter((/** @type {any} */ c) => c.d <= cut && (!fromMs || Date.parse(`${c.d}T00:00:00Z`) >= fromMs)).map((/** @type {{ d: any; o: any; h: any; l: any; c: any; }} */ c) => ({ t: c.d, o: c.o, h: c.h, l: c.l, c: c.c }));
     },
     social: { signal: () => ({ mood: { label: "Positive", score: 22 } }) },
     marketForecast: async () => ({ available: true, lean: { word: "up", score: 30 }, headline: "NSE leans up" }),
@@ -231,8 +231,8 @@ test("the page's data: the history read once from Zerodha and topped up after, t
   // SENSEX has its own history and ledger; side by side reads both
   const c = await ix.compare();
   assert.equal(c.available, true);
-  assert.deepEqual([c.a.name, c.b.name], ["NIFTY 50", "SENSEX"]);
-  assert.ok(c.months.n > 200);
+  assert.deepEqual([surely(c.a).name, surely(c.b).name], ["NIFTY 50", "SENSEX"]);
+  assert.ok(surely(c.months).n > 200);
 });
 
 test("without Zerodha: the saved history with a note, or a clear message; in demo mode two synthetic series, named as such, never in the ledger", async () => {
@@ -254,7 +254,7 @@ test("without Zerodha: the saved history with a note, or a clear message; in dem
 /**
  * @param {(...args: any[]) => any} answer
  */
-function fakeAi(answer, seen = []) {
+function fakeAi(answer, seen = /** @type {any[]} */ ([])) {
   return { modelChain: () => [{ name: "Claude Sonnet 5.5" }], indexAi: { ready: () => true, project: async (/** @type {any} */ snap) => (seen.push(snap), typeof answer === "function" ? answer(snap) : answer) } };
 }
 
@@ -332,9 +332,9 @@ test("by itself: after the close the day is read and recorded; the AI's month pr
   // the reading TradeAI's agent gets
   const b = await ix.brief("NIFTY");
   assert.equal(surely(b).index, "NIFTY 50");
-  assert.ok(surely(b).thisCalendarMonthInHistory.years >= 17);
-  assert.ok(surely(b).deskProjection.month.range68.length === 2);
-  assert.equal(surely(b).aiProjection.month.by, "Claude Sonnet 5.5");
+  assert.ok(surely(surely(surely(b).thisCalendarMonthInHistory).years) >= 17);
+  assert.ok(surely(surely(surely(surely(b).deskProjection).month).range68).length === 2);
+  assert.equal(surely(surely(surely(b).aiProjection).month).by, "Claude Sonnet 5.5");
 });
 
 test("the 5-minute bars of the market, its fear index and the sectors are kept and topped up, and read by name (30 Dec 2026)", async () => {

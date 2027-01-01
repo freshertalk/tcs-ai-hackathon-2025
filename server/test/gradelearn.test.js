@@ -167,7 +167,7 @@ test("the AI: asked on need only, once a week, on the meter, and what it says st
   assert.equal(asked, 1);
   assert.equal(kept.length, 1);
   assert.equal(lab.forGrade().ideas.length, 0);
-  assert.equal(surely(surely(lab.view().ideas).find((i) => /** @type {import("./helpers/surely").With<typeof i, "by">} */ (i).by === "AI")).state, "trial");
+  assert.equal(/** @type {{ state?: string }} */ (surely(surely(lab.view().ideas).find((i) => /** @type {import("./helpers/surely").With<typeof i, "by">} */ (i).by === "AI"))).state, "trial");
   await lab.consult();
   assert.equal(asked, 1, "not twice in a week");
   at += 8 * 86400000;
@@ -187,7 +187,7 @@ test("the card: the plan's odds, the set-up's own record beside them, and learne
   const docs = { ...memory(), items: () => [], putItems() {} };
   const make = (/** @type {{ table: () => number[][][]; forGrade: () => { weights: { daily: number; }; ideas: never[]; }; setup: () => { n: number; hitPct: number; usualPct: number; word: string; }; } | null} */ lab) => {
     const c = new TradeCore(/** @type {any} */ ({ market, scanner: { detail: () => ({ setups: [/** @type {any} */ ({ id: "orb", name: "ORB", side: "long", entry: 500, stop: 496, target: 508 })] }) }, settings: () => ({ capital: 500000, riskPct: 0.5 }), docs, now: () => Date.parse("2026-12-29T10:05:00+05:30"), log: quiet }));
-    c.lab = lab;
+    c.lab = /** @type {any} */ (lab);
     return c.card("SBIN", { trading: null });
   };
   const plain = await make(null);
@@ -217,7 +217,7 @@ test("a stop or target nearer than the table goes by the distances: never a coin
 test("the gate: a trade-to-trade share is refused, and an order is held to a tenth of what trades in five minutes", () => {
   const gate = { allowed: true, qty: 500, reasons: [{ level: "ok", text: "x" }] };
   const plan = { side: "long", entry: 100, stop: 99, riskPerShare: 1 };
-  const g = (/** @type {{ gate: T.Gate; plan: T.PlanOfOut; standing?: T.RiskStatusOut | null; min?: number | null; symbol?: string; fiveMin?: number | null; } | undefined} */ x) => T.gateExtras({ gate, plan, min: 620, ...x });
+  const g = (/** @type {{ gate: T.Gate; plan: T.PlanOfOut; standing?: T.RiskStatusOut | null; min?: number | null; symbol?: string; fiveMin?: number | null; } | undefined} */ x) => T.gateExtras(/** @type {any} */ ({ gate, plan, min: 620, ...x }));
   assert.equal(g(/** @type {any} */ ({ symbol: "SBIN", fiveMin: 90000 })).qty, 500);
   assert.equal(g(/** @type {any} */ ({ symbol: "SBIN" })).qty, 500, "no volume read: nothing is guessed");
   const thin = g(/** @type {any} */ ({ symbol: "SMALLCO", fiveMin: 1200 }));

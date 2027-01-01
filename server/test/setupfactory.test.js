@@ -3,6 +3,16 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -16,15 +26,16 @@ const { FileDocs } = require("../docs");
 const { work } = require("../factory-job");
 
 const quiet = { log() {}, error() {}, warn() {} };
-const at = (date, m) => Date.parse(`${date}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+05:30`);
+const at = (/** @type {string} */ date, /** @type {number} */ m) => Date.parse(`${date}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+05:30`);
 const mkdocs = () => new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-fac-")));
 /** Random stocks; one that gapped drifts on the gap's way by `edge` a day. */
 function market({ stocks = 14, days = 150, seed = 1, edge = 0 }) {
-  const out = {};
+  /** @type {Record<string, any>} */ const out = {};
   for (let s = 0; s < stocks; s += 1) {
     const next = B.rng(seed * 1000 + s);
     const z = () => next() + next() + next() + next() - 2;
     let p = 500 + s * 20;
+    /** @type {any[]} */
     const list = [];
     let n = 0;
     for (let t = Date.parse("2025-12-01T00:00:00Z"); n < days; t += 86400000) {
@@ -44,32 +55,32 @@ function market({ stocks = 14, days = 150, seed = 1, edge = 0 }) {
   }
   return out;
 }
-const datesOf = (data) => W.daysOf(data.S00).map((d) => d.date);
-const upTo = (data, date) => Object.fromEntries(Object.entries(data).map(([s, l]) => [s, l.filter((b) => b.t < at(date, 0) + 86400000)]));
-const opener = (data) => async () => ({ rows: new Map(Object.keys(data).map((s) => [s, s])), unpack: (s) => data[s], slip: null, kind: "files" });
-const days = (n, R, wobble = 0.3, from = 0) => Array.from({ length: n }, (_, i) => ({ date: `d${String(from + i).padStart(4, "0")}`, n: 1, R: R + (i % 2 ? wobble : -wobble), stress: R - 0.03 + (i % 2 ? wobble : -wobble) }));
+const datesOf = (/** @type {any} */ data) => W.daysOf(data.S00).map((d) => d.date);
+const upTo = (/** @type {any} */ data, /** @type {string} */ date) => Object.fromEntries(Object.entries(data).map(([s, l]) => [s, l.filter((/** @type {any} */ b) => b.t < at(date, 0) + 86400000)]));
+const opener = (/** @type {any} */ data) => async () => ({ rows: new Map(Object.keys(data).map((s) => [s, s])), unpack: (/** @type {string | number} */ s) => data[s], slip: null, kind: "files" });
+const days = (/** @type {number} */ n, /** @type {number} */ R, wobble = 0.3, from = 0) => Array.from({ length: n }, (_, i) => ({ date: `d${String(from + i).padStart(4, "0")}`, n: 1, R: R + (i % 2 ? wobble : -wobble), stress: R - 0.03 + (i % 2 ? wobble : -wobble) }));
 
 test("the proof: judged only at its fixed looks, on exactly those days", () => {
   const e = { group: "passed", k: 0 };
-  assert.equal(P.judge({ ...e, days: days(19, 1) }).stage, "trial");
-  assert.equal(P.judge({ ...e, days: days(19, 1) }).next, 1);
-  const good = P.judge({ ...e, days: days(20, 0.3) });
+  assert.equal(P.judge({ ...e, days: /** @type {any} */ (days(19, 1)) }).stage, "trial");
+  assert.equal(P.judge({ ...e, days: /** @type {any} */ (days(19, 1)) }).next, 1);
+  const good = P.judge({ ...e, days: /** @type {any} */ (days(20, 0.3)) });
   assert.equal(good.stage, "proven");
   assert.match(good.why, /20 trading days it had never seen/);
-  assert.equal(P.judge({ ...e, days: days(20, -0.1) }).stage, "dropped");
+  assert.equal(P.judge({ ...e, days: /** @type {any} */ (days(20, -0.1)) }).stage, "dropped");
   // a brilliant stretch between two looks proves nothing: day 25 is not a look
   const late = [...days(20, 0.02, 1), ...days(5, 2, 0, 20)];
-  assert.equal(P.judge({ ...e, days: late }).stage, "trial");
+  assert.equal(P.judge({ ...e, days: /** @type {any} */ (late) }).stage, "trial");
   // a deep fall ends it at once; a proven one that stops paying is retired
-  assert.match(P.judge({ ...e, days: days(12, -0.8, 0) }).why, /fell 8R/);
-  const died = P.judge({ ...e, days: [...days(20, 0.5), ...days(60, -0.05, 0.3, 20)] });
+  assert.match(P.judge({ ...e, days: /** @type {any} */ (days(12, -0.8, 0)) }).why, /fell 8R/);
+  const died = P.judge({ ...e, days: /** @type {any} */ ([...days(20, 0.5), ...days(60, -0.05, 0.3, 20)]) });
   assert.equal(died.stage, "retired");
   // with worse slippage it must still pay
-  assert.notEqual(P.judge({ ...e, days: days(20, 0.02, 0.01) }).stage, "proven");
+  assert.notEqual(P.judge({ ...e, days: /** @type {any} */ (days(20, 0.02, 0.01)) }).stage, "proven");
 });
 
 test("the more set-ups are tried, the harder the next one's proof; the false alarms of all of them share one 5%", () => {
-  const share = (k) => P.allowed({ group: "watch", k });
+  const share = (/** @type {number} */ k) => P.allowed(/** @type {any} */ ({ group: "watch", k }));
   assert.ok(share(1) > share(2) && share(2) > share(9));
   let sum = 0;
   for (let k = 1; k < 5000; k += 1) sum += share(k) * P.RULE.looksWatch.length;
@@ -82,34 +93,38 @@ test("the more set-ups are tried, the harder the next one's proof; the false ala
       const R = (next() + next() + next() + next() - 2) * 1.2;
       return { date: `d${String(d).padStart(4, "0")}`, n: 1, R, stress: R };
     });
-    if (P.judge({ group: "watch", k: 1 + (i % 8), days: list }).stage === "proven") proven += 1;
+    if (P.judge({ group: "watch", k: 1 + (i % 8), days: /** @type {any} */ (list) }).stage === "proven") proven += 1;
   }
   assert.ok(proven / 3000 < 0.02, `${proven} of 3000`);
 });
 
 test("places: the passed ones always, then the best of the rest, one an idea; nothing tried comes back; a day on record is never rewritten", () => {
-  const row = (id, idea, over = {}) => ({ id, name: id, idea, level: 0, ti: 0, market: "any", side: "both", top: 3, stop: "wide", exit: "hold", older: { n: 90, avgR: 0.1, stressR: 0.05, firstHalf: 0.1, secondHalf: 0.1, t: 2 }, newest: null, pass: false, ...over });
+  const row = (/** @type {string} */ id, /** @type {string} */ idea, over = {}) => ({ id, name: id, idea, level: 0, ti: 0, market: "any", side: "both", top: 3, stop: "wide", exit: "hold", older: { n: 90, avgR: 0.1, stressR: 0.05, firstHalf: 0.1, secondHalf: 0.1, t: 2 }, newest: null, pass: false, ...over });
   const s1 = P.enrol({ entries: [], tried: 0 }, { rows: [row("a", "x"), row("b", "x"), row("c", "y", { pass: true, newest: { n: 20 } }), row("d", "z", { older: { avgR: -0.1 } }), row("e", "w", { newest: { n: 9 } })] }, "d0000");
-  assert.deepEqual(s1.entries.map((e) => [e.id, e.group, e.k]), [["c", "passed", 0], ["a", "watch", 1]]);
-  const gone = { ...s1, entries: s1.entries.map((e) => ({ ...e, stage: "dropped" })) };
-  assert.deepEqual(P.enrol(gone, { rows: [row("a", "x"), row("b", "x")] }, "d0001").entries.map((e) => e.id), ["c", "a", "b"]);
+  assert.deepEqual(s1.entries.map((/** @type {any} */ e) => [e.id, e.group, e.k]), [["c", "passed", 0], ["a", "watch", 1]]);
+  const gone = { ...s1, entries: s1.entries.map((/** @type {any} */ e) => ({ ...e, stage: "dropped" })) };
+  assert.deepEqual(P.enrol(gone, { rows: [row("a", "x"), row("b", "x")] }, "d0001").entries.map((/** @type {any} */ e) => e.id), ["c", "a", "b"]);
   const s2 = P.settle(s1, { a: [{ date: "d0000", n: 1, R: 9, stress: 9 }, { date: "d0001", n: 1, R: 1, stress: 1 }] });
-  assert.deepEqual(s2.entries[1].days.map((d) => d.date), ["d0001"], "the day it was chosen on does not count");
+  assert.deepEqual(s2.entries[1].days.map((/** @type {any} */ d) => d.date), ["d0001"], "the day it was chosen on does not count");
   assert.equal(P.settle(s2, { a: [{ date: "d0001", n: 1, R: -5, stress: -5 }] }).entries[1].days[0].R, 1);
 });
 
 test("evening after evening: a real edge is found, proves itself on new sessions, and is announced once; noise never is", { timeout: 600000 }, async () => {
   for (const [edge, wanted] of [[0.02, true], [0, false]]) {
-    const data = market({ days: 185, edge });
+    const data = market({ days: 185, edge: /** @type {any} */ (edge) });
     const all = datesOf(data);
     const docs = mkdocs();
+    /**
+     * @type {any}
+     */
+    /** @type {any[]} */
     const told = [];
     let day = all[124];
-    const f = new SetupFactory({ docs, newest: () => day, before: () => day, tell: (x) => told.push(x), log: quiet, now: () => at(day, 1000), job: (input) => work({ ...input, flips: 200 }, { open: opener(upTo(data, day)), now: at(day, 1000) }) });
+    const f = new SetupFactory({ docs, newest: () => day, before: () => day, tell: (x) => told.push(x), log: quiet, now: () => at(day, 1000), job: (input) => work(/** @type {Parameters<typeof work>[0]} */ ({ .../** @type {object} */ (input), flips: 200 }), { open: opener(upTo(data, day)), now: at(day, 1000) }) });
     assert.match(f.behind(), /not on the set-ups' record/);
     assert.equal((await f.night()).searched, true);
     assert.equal(f.behind(), "");
-    assert.ok(f.state().entries.every((e) => e.since === day && e.days.length === 0));
+    assert.ok(f.state().entries.every((/** @type {any} */ e) => e.since === day && e.days.length === 0));
     for (const k of [150, 184]) {
       day = all[k];
       await f.night({ search: false });
@@ -117,7 +132,7 @@ test("evening after evening: a real edge is found, proves itself on new sessions
     const v = f.view();
     if (wanted) {
       assert.ok(v.proven >= 1, JSON.stringify(v.setups.map((s) => [s.name, s.stage, s.now])));
-      assert.ok(v.setups.find((s) => s.stage === "proven").now.R > 0.1);
+      assert.ok(present(present(v.setups.find((s) => s.stage === "proven")).now.R) > 0.1);
       assert.equal(told.filter((x) => /proved itself/.test(x.title)).length, v.proven);
     } else {
       assert.equal(v.proven, 0);
@@ -129,14 +144,15 @@ test("evening after evening: a real edge is found, proves itself on new sessions
 test("31 Dec 2026: a session only half downloaded is not scored: the evening stops at the one nine stocks in ten hold", async () => {
   const data = market({ days: 40 });
   const all = datesOf(data);
-  const half = Object.fromEntries(Object.entries(data).map(([s, l], i) => [s, i < 7 ? l : l.filter((b) => b.t < at(all[39], 0))]));
-  const r = await work({ entries: [], search: false, to: all[38] }, { open: opener(half), now: at(all[39], 1000) });
+  const half = Object.fromEntries(Object.entries(data).map(([s, l], i) => [s, i < 7 ? l : l.filter((/** @type {any} */ b) => b.t < at(all[39], 0))]));
+  const r = await work(/** @type {any} */ ({ entries: [], search: false, to: all[38] }), { open: opener(half), now: at(all[39], 1000) });
   assert.equal(r.newest, all[38]);
-  assert.equal((await work({ entries: [], search: false }, { open: opener(half), now: at(all[39], 1000) })).newest, all[39], "without the limit it was the half one");
+  assert.equal((await work(/** @type {any} */ ({ entries: [], search: false }), { open: opener(half), now: at(all[39], 1000) })).newest, all[39], "without the limit it was the half one");
+  /** @type {any} */
   let sent = null;
   const f = new SetupFactory({ docs: mkdocs(), newest: () => all[38], before: () => all[37], tell() {}, log: quiet, now: () => at(all[39], 1000), job: async (input) => ((sent = input), { empty: true }) });
   await assert.rejects(f.night({ search: false }));
-  assert.equal(sent.to, all[38]);
+  assert.equal(present(sent).to, all[38]);
 });
 
 test("live picks are the search's own: same stocks, same sides, same stop distance as the evening finds for that day", async () => {
@@ -146,26 +162,30 @@ test("live picks are the search's own: same stocks, same sides, same stop distan
   const before = all[37];
   const docs = mkdocs();
   const c = { idea: "gap-go", level: 0, ti: 0, market: "any", side: "both", top: 3, stop: "wide", exit: "target" };
-  const { tails } = await work({}, { open: opener(upTo(data, before)) });
+  const { tails } = await work(/** @type {any} */ ({}), { open: opener(upTo(data, before)) });
   docs.write(TAIL, { to: before, stocks: tails });
   const entry = { id: "e1", name: "The gap carries on", c, group: "passed", k: 0, since: before, days: [], stage: "proven", why: "" };
   docs.write(DOC, { entries: [entry, { ...entry, id: "e2", stage: "dropped" }], tried: 0, scored: before });
   // the scanner has today's bars only up to 9:30, and a live price
-  const states = new Map(Object.entries(data).map(([s, l]) => [s, { bars: l.filter((b) => b.t < at(today, 570)), tick: null }]));
+  const states = new Map(Object.entries(data).map(([s, l]) => [s, { bars: l.filter((/** @type {any} */ b) => b.t < at(today, 570)), tick: null }]));
+  /**
+   * @type {any}
+   */
+  /** @type {any[]} */
   const told = [];
   let now = at(today, 569);
-  const f = new SetupFactory({ docs, scanner: { states }, newest: () => before, before: () => before, tell: (x) => told.push(x), log: quiet, now: () => now });
+  const f = new SetupFactory({ docs, scanner: /** @type {any} */ ({ states: states }), newest: () => before, before: () => before, tell: (x) => told.push(x), log: quiet, now: () => now });
   assert.equal(f.minute(), null, "9:29 is not the time");
   now = at(today, 570) + 20000;
-  const n = f.minute();
+  const n = present(f.minute());
   assert.ok(n > 0);
   assert.equal(f.minute(), null, "once a day each");
   const world = await W.worldOf({ symbols: Object.keys(data), bars: (s) => upTo(data, today)[s], cost: () => 0 });
   const replay = W.picksOf(c, world.lists, world.dates.indexOf(today), world.dates.indexOf(today) + 1);
   const v = f.view();
-  assert.deepEqual(v.picks.map((p) => [p.symbol, p.side]), replay.map((p) => [p.x.symbol, p.s > 0 ? "long" : "short"]));
-  v.picks.forEach((p, i) => {
-    const pct = Math.min(2.5, Math.max(1, 0.5 * replay[i].x.atr));
+  assert.deepEqual(v.picks.map((/** @type {any} */ p) => [p.symbol, p.side]), replay.map((p) => [p.x.symbol, p.s > 0 ? "long" : "short"]));
+  v.picks.forEach((/** @type {any} */ p, /** @type {string | number} */ i) => {
+    const pct = Math.min(2.5, Math.max(1, 0.5 * /** @type {any} */ (replay)[i].x.atr));
     assert.ok(Math.abs((Math.abs(p.entry - p.stop) / p.entry) * 100 - pct) < 0.03, `${p.stop} at ${pct}%`);
     assert.ok(p.side === "long" ? p.target > p.entry && p.stop < p.entry : p.target < p.entry && p.stop > p.entry);
   });
@@ -180,6 +200,10 @@ test("live picks are the search's own: same stocks, same sides, same stop distan
 
 test("the search runs again only for a reason, a failure keeps the record and says why", async () => {
   const docs = mkdocs();
+  /**
+   * @type {any}
+   */
+  /** @type {any} */
   let deep = null;
   const f = new SetupFactory({ docs, newest: () => "2026-12-24", deep: () => deep, before: () => "", log: quiet, job: async () => { throw new Error("the evening search ended early (stopped)"); } });
   const base = { entries: [], tried: 3, scored: "2026-12-24", nights: 4, search: { version: W.VERSION, sessions: 280 } };
@@ -205,19 +229,19 @@ test("the search runs again only for a reason, a failure keeps the record and sa
 test("the older bars: five years in 90-day steps, saved on the way, held in the owner's hours, extended without a request", async () => {
   const docs = mkdocs();
   const now = at("2026-12-26", 1000);
-  const bar = (t) => ({ t, o: 100, h: 101, l: 99, c: 100, v: 10 });
-  const session = (d) => Array.from({ length: 75 }, (_, i) => bar(at(d, 555 + i * 5)));
+  const bar = (/** @type {number} */ t) => ({ t, o: 100, h: 101, l: 99, c: 100, v: 10 });
+  const session = (/** @type {string} */ d) => Array.from({ length: 75 }, (_, i) => bar(at(d, 555 + i * 5)));
   const year = session("2025-12-24");
   let asked = 0;
   let hold = "";
   let stopAfter = Infinity;
   const store = { record: () => ({ from: "2025-12-24", to: "2026-12-24" }), bars: () => year };
-  const market = { _instrument: async () => ({ t: 1 }), _call: async (fn) => fn({ historical: async (_t, _i, from) => {
+  const market = { _instrument: async () => ({ t: 1 }), _call: async (/** @type {any} */ fn) => fn({ historical: async (/** @type {any} */ _t, /** @type {any} */ _i, /** @type {any} */ from) => {
     asked += 1;
     if (asked >= stopAfter) hold = "market hours";
     return session(new Date(from.getTime() + 5 * 86400000).toISOString().slice(0, 10));
   } }) };
-  const d = new DeepHistory({ docs, market, base: () => store, universe: () => ["M&M"], hold: () => hold, now: () => now, log: quiet, gapMs: 0 });
+  const d = new DeepHistory({ docs, market: /** @type {any} */ (market), base: () => /** @type {any} */ (store), universe: () => ["M&M"], hold: () => hold, now: () => now, log: quiet, gapMs: 0 });
   stopAfter = 4;
   await assert.rejects(d.sync(), /market hours/);
   assert.equal(d.needs().length, 0, "it waits before trying again");
@@ -246,11 +270,12 @@ test("the older bars: five years in 90-day steps, saved on the way, held in the 
 const DR = require("../market/dayrank");
 /** Stocks whose day drifts, from 10:15 on, against the move of the first hour by `edge` of it. */
 function world({ stocks = 20, days = 150, seed = 1, edge = 0 }) {
-  const out = {};
+  /** @type {Record<string, any>} */ const out = {};
   for (let s = 0; s < stocks; s += 1) {
     const next = B.rng(seed * 977 + s * 13 + 1);
     const z = () => next() + next() + next() + next() - 2;
     let p = 400 + s * 25;
+    /** @type {any[]} */
     const list = [];
     for (let n = 0, t = Date.parse("2025-10-01T00:00:00Z"); n < days; t += 86400000) {
       if ([0, 6].includes(new Date(t).getUTCDay())) continue;
@@ -271,7 +296,7 @@ function world({ stocks = 20, days = 150, seed = 1, edge = 0 }) {
   return out;
 }
 const WALK = { first: 40, block: 25, seeds: 1, trees: 30, tree: { minLeaf: 60, l2: 20, lr: 0.1 } };
-const small = async (fn) => {
+const small = async (/** @type {any} */ fn) => {
   const was = DR.RULE.minStocks;
   DR.RULE.minStocks = 10;
   try {
@@ -281,20 +306,20 @@ const small = async (fn) => {
   }
 };
 const free = () => 0;
-const rowsFor = (data) => Object.entries(data).flatMap(([s, bars]) => DR.rowsOf(s, W.daysOf(bars), free).rows);
+const rowsFor = (/** @type {any} */ data) => Object.entries(data).flatMap(([s, bars]) => DR.rowsOf(s, /** @type {any} */ (W.daysOf(bars)), free).rows);
 
 test("the learned ranking finds an order that is there, calls none where there is none, and never sees its own day", async () => {
   await small(async () => {
     const real = await DR.walk(DR.sessionsOf(rowsFor(world({ edge: 1.2 })), 0), WALK);
     const good = DR.sum(real);
-    assert.ok(good.days >= 45 && good.ic > 0.15 && good.icT > 5, JSON.stringify(good));
+    assert.ok(good.days >= 45 && /** @type {NonNullable<typeof good.ic>} */ (good.ic) > 0.15 && /** @type {NonNullable<typeof good.icT>} */ (good.icT) > 5, JSON.stringify(good));
     const none = DR.sum(await DR.walk(DR.sessionsOf(rowsFor(world({ edge: 0, seed: 5 })), 0), WALK));
-    assert.ok(Math.abs(none.icT) < 3, JSON.stringify(none));
+    assert.ok(Math.abs(/** @type {NonNullable<typeof none.icT>} */ (none.icT)) < 3, JSON.stringify(none));
     assert.equal(DR.passed(none), false);
     // what happens after a session does not change how it was ranked
     const data = world({ edge: 1.2 });
     const cut = W.daysOf(data.S00).map((d) => d.date)[125];
-    const spoiled = Object.fromEntries(Object.entries(data).map(([s, l]) => [s, l.map((b) => (b.t > at(cut, 1000) ? { ...b, o: b.o * 3, h: b.h * 3, l: b.l * 3, c: b.c * 3 } : b))]));
+    const spoiled = Object.fromEntries(Object.entries(data).map(([s, l]) => [s, l.map((/** @type {any} */ b) => (b.t > at(cut, 1000) ? { ...b, o: b.o * 3, h: b.h * 3, l: b.l * 3, c: b.c * 3 } : b))]));
     const again = await DR.walk(DR.sessionsOf(rowsFor(spoiled), 0), WALK);
     const same = real.filter((d) => d.date <= cut);
     assert.ok(same.length > 20);
@@ -309,32 +334,37 @@ test("the learned ranking learns in the evening, is on paper from the next sessi
     const docs = mkdocs();
     let day = all[119];
     let now = at(day, 1000);
+    /**
+     * @type {any[]}
+     */
+    /** @type {any[]} */
     const asked = [];
     const states = new Map();
+    /** @type {any[]} */
     const told = [];
-    const job = (input) => {
+    const job = (/** @type {any} */ input) => {
       asked.push(input.rank);
       return work({ ...input, search: false, rank: { ...input.rank, walk: WALK } }, { open: opener(upTo(data, day)), now });
     };
-    const f = new SetupFactory({ docs, scanner: { states }, newest: () => day, before: (d) => all[all.indexOf(d) - 1], tell: (x) => told.push(x), log: quiet, now: () => now, job });
+    const f = new SetupFactory({ docs, scanner: /** @type {any} */ ({ states }), newest: () => day, before: /** @type {any} */ ((/** @type {string} */ d) => all[all.indexOf(d) - 1]), tell: (x) => told.push(x), log: quiet, now: () => now, job });
     assert.equal(f.rankView(day), null);
     await f.night({ search: false });
     assert.equal(asked[0].learn, true);
     let v = f.rankView(day);
-    assert.deepEqual(v.forms.map((x) => [x.at, x.stage, x.now.days]), [["10:15 AM", "trial", 0], ["11:15 AM", "trial", 0]]);
-    assert.ok(v.forms[0].past.ic > 0.1 && v.leans.length === 6);
+    assert.deepEqual(present(v).forms.map((/** @type {any} */ x) => [x.at, x.stage, x.now.days]), [["10:15 AM", "trial", 0], ["11:15 AM", "trial", 0]]);
+    assert.ok(present(v).forms[0].past.ic > 0.1 && present(v).leans.length === 6);
     // the next day at 10:15, on the bars there are by then
     const today = all[120];
-    for (const [s, l] of Object.entries(data)) states.set(s, { bars: l.filter((b) => b.t < at(today, 615)), tick: null });
+    for (const [s, l] of Object.entries(data)) states.set(s, { bars: l.filter((/** @type {any} */ b) => b.t < at(today, 615)), tick: null });
     now = at(today, 614);
     f.minute();
-    assert.equal(f.rankView(today).picks.length, 0);
+    assert.equal(present(f.rankView(today)).picks.length, 0);
     now = at(today, 615) + 30000;
     f.minute();
     f.minute();
     v = f.rankView(today);
-    assert.deepEqual(v.picks.map((p) => p.side), ["long", "short"]);
-    assert.ok(v.picks[0].stop < v.picks[0].entry && v.picks[1].stop > v.picks[1].entry && v.picks[0].expected > v.picks[1].expected);
+    assert.deepEqual(present(v).picks.map((/** @type {any} */ p) => p.side), ["long", "short"]);
+    assert.ok(present(v).picks[0].stop < present(v).picks[0].entry && present(v).picks[1].stop > present(v).picks[1].entry && present(v).picks[0].expected > present(v).picks[1].expected);
     assert.equal(told.length, 0, "on paper: nobody is told to trade it");
     // the evening's record names the same two stocks
     day = today;
@@ -342,11 +372,11 @@ test("the learned ranking learns in the evening, is on paper from the next sessi
     await f.night({ search: false });
     assert.equal(asked[1].learn, false);
     const kept = docs.read(RANK, null).forms[0].days;
-    assert.deepEqual(kept.map((d) => [d.date, d.long, d.short]), [[today, v.picks[0].symbol, v.picks[1].symbol]]);
+    assert.deepEqual(kept.map((/** @type {any} */ d) => [d.date, d.long, d.short]), [[today, present(v).picks[0].symbol, present(v).picks[1].symbol]]);
     assert.equal(docs.read(RANK_MODEL, null).to, today);
     // yesterday's evening missing: it says so and ranks nothing
     now = at(all[122], 616);
     f.minute();
-    assert.match(f.rankView(all[122]).note, /not on record yet/);
+    assert.match(present(f.rankView(all[122])).note, /not on record yet/);
   });
 });

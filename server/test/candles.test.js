@@ -21,7 +21,7 @@ function desk({ open = true } = {}) {
       fn({
         historical: async (/** @type {any} */ token, /** @type {any} */ interval, /** @type {number} */ from, /** @type {number} */ to) => {
           asked.push({ interval, days: Math.round((to - from) / 86400000) });
-          return [{ t: `${to.toISOString().slice(0, 10)}T09:15:00+0530`, o: 10, h: 11, l: 9, c: 10.5, v: 100 }];
+          return [{ t: `${/** @type {Date} */ (/** @type {unknown} */ (to)).toISOString().slice(0, 10)}T09:15:00+0530`, o: 10, h: 11, l: 9, c: 10.5, v: 100 }];
         },
       }),
   });

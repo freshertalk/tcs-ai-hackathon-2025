@@ -17,6 +17,9 @@ const CLIENT_ID = "1234567890-abcdefgh.apps.googleusercontent.com";
 
 /** A stand-in for the service: it answers what it is asked and notes what it was told to do. */
 function fakeTen() {
+  /**
+   * @type {any[][]}
+   */
   const told = [];
   let busy = false;
   const list = { session: "2026-12-07", stage: "draft", barsTo: "2026-12-04", picks: [{ symbol: "ALPHA" }] };
@@ -25,12 +28,12 @@ function fakeTen() {
     view: () => ({ layer: "ten-v1", session: "2026-12-07", list, why: "", record: { sessions: 0 }, job: busy ? { what: "night", step: "learning" } : null }),
     brief: () => ({ layer: "ten-v1", session: "2026-12-07", stage: "draft", picks: [{ rank: 1, symbol: "ALPHA" }], record: null }),
     running: () => busy,
-    night: async (o) => {
+    night: async (/** @type {any} */ o) => {
       told.push(["night", o]);
       busy = true;
       return {};
     },
-    refreshCues: async (o) => {
+    refreshCues: async (/** @type {any} */ o) => {
       told.push(["cues", o]);
       return list;
     },
@@ -46,11 +49,11 @@ async function boot() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ten-"));
   let lastNonce = "";
   const google = () => ({
-    authUrl: ({ state, nonce }) => {
+    authUrl: (/** @type {any} */ { state, nonce }) => {
       lastNonce = nonce;
       return `https://accounts.google.com/fake?state=${state}`;
     },
-    exchange: async (code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
+    exchange: async (/** @type {any} */ code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
   });
   const ten = fakeTen();
   const made = createApp({
@@ -60,7 +63,7 @@ async function boot() {
     google,
     alertWatch: false,
     socialWatch: false,
-    morningTenService: ten,
+    morningTenService: /** @type {any} */ (ten),
     holidayFetch: async () => {
       throw new Error("no network in tests");
     },
@@ -69,14 +72,14 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: any, csrf?: any }} */ { cookie, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
       if (csrf && method !== "GET") h["x-requested-with"] = "vpt";
       const r = http.request({ host: "127.0.0.1", port, method, path: url, headers: h }, (res) => {
         let text = "";
-        res.on("data", (c) => (text += c));
+        res.on("data", (/** @type {any} */ c) => (text += c));
         res.on("end", () => {
           let json = null;
           try {
@@ -84,7 +87,7 @@ async function boot() {
           } catch (_) {
             /* not JSON */
           }
-          const jar = (res.headers["set-cookie"] || []).map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ");
+          const jar = (res.headers["set-cookie"] || []).map((/** @type {any} */ c) => c.split(";")[0]).filter((/** @type {any} */ c) => !/=$/.test(c)).join("; ");
           resolve({ status: res.statusCode, json, text, jar, headers: res.headers });
         });
       });
@@ -98,7 +101,7 @@ async function boot() {
     r.write(payload);
     r.end();
   });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
     const cb = await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar });
@@ -147,12 +150,12 @@ test("the Automation page lists the new duties, in order before the backup, and 
   const boss = await s.login(SUPERADMIN_EMAIL);
   const r = await s.request("GET", "/api/admin/automation", { cookie: boss });
   assert.equal(r.status, 200);
-  const ids = r.json.duties.map((d) => d.id);
-  const at = (id) => ids.indexOf(id);
+  const ids = r.json.duties.map((/** @type {any} */ d) => d.id);
+  const at = (/** @type {string} */ id) => ids.indexOf(id);
   for (const id of ["daily-500", "wide-history", "ten-night", "ten-publish"]) assert.ok(at(id) >= 0, `${id} is a duty`);
   assert.ok(at("daily-500") < at("wide-history") && at("wide-history") < at("ten-night") && at("ten-night") < at("ten-publish") && at("ten-publish") < at("backup"), ids.join(","));
-  const systems = r.json.systems.map((x) => x.id);
+  const systems = r.json.systems.map((/** @type {any} */ x) => x.id);
   assert.ok(systems.includes("wide-history") && systems.includes("ten"), systems.join(","));
-  const ten = r.json.systems.find((x) => x.id === "ten");
+  const ten = r.json.systems.find((/** @type {any} */ x) => x.id === "ten");
   assert.match(JSON.stringify(ten), /prepared for 2026-12-07 from bars to 2026-12-04/);
 });

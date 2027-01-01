@@ -7,12 +7,12 @@ const { bootDay } = require("../perf/day");
 test("before the open, in the first 15 minutes, mid-morning, after 2:45 PM and in the square-off window", async () => {
   const d = await bootDay();
   try {
-    await d.req("PUT", "/api/admin/market/watchlist", { cookie: d.admin, body: { symbols: d.symbols } });
+    await d.req("PUT", "/api/admin/market/watchlist", { cookie: d.admin, body: /** @type {any} */ ({ symbols: d.symbols }) });
     const desk = async () => (await d.req("GET", "/api/admin/market/verdict/SBIN", { cookie: d.admin })).json.picture;
     const row = async () => {
       let r;
       for (let i = 0; i < 20; i += 1) {
-        r = (await d.req("GET", "/api/admin/market/watchboard", { cookie: d.admin })).json.rows.find((x) => x.symbol === "SBIN");
+        r = (await d.req("GET", "/api/admin/market/watchboard", { cookie: d.admin })).json.rows.find((/** @type {any} */ x) => x.symbol === "SBIN");
         if (r.live && r.live.at && Date.parse(r.live.at) >= d.made.market.now() - 1000) break;
         await new Promise((z) => setTimeout(z, 50));
       }

@@ -39,7 +39,7 @@ test("AI Live does not call a side whose entry went by while the model was think
   const plan = { side: "long", entry: 1000, stop: 996, targets: [1006, 1010] };
   const det = { lean: "up", confidence: 90, gates: [], last: 1000, window: { low: 990, high: 1010 }, plans: { long: plan } };
   const checkPlan = () => ({ status: "passed", checks: [] });
-  const run = (/** @type {number | null} */ now) => combine({ kind: "live", det, votes: [], ctx: { last: 1000, atr: 20, checkPlan, now } });
+  const run = (/** @type {number | null} */ now) => combine({ kind: "live", det: /** @type {any} */ (det), votes: [], ctx: /** @type {any} */ ({ last: 1000, atr: 20, checkPlan, now }) });
   assert.equal(run(null).call, "long");
   const late = run(1003);
   assert.equal(late.call, "wait");

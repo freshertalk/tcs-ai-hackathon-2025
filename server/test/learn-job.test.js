@@ -92,7 +92,7 @@ async function desk(log = quiet) {
   const recorder = new Recorder(/** @type {any} */ ({ market: {}, docs, universe: () => STOCKS, horizon, now: () => NOW, log }));
   recorder._idx = { days: Object.fromEntries([DAYS[DAYS.length - 2], LAST].map((d) => [d, { date: d, taken: 375 }])) };
   recorder.day = TODAY;
-  const nowcast = new Nowcast({ docs, recorder, horizon, now: () => NOW, log });
+  const nowcast = new Nowcast({ docs, recorder, horizon, now: () => NOW, log: /** @type {any} */ (log) });
   const morning = new Morning(/** @type {any} */ ({ market: {}, docs, history: () => store, universe: () => [...STOCKS, "NOBARS"], now: () => NOW, log }));
   return /** @type {any} */ ({ docs, horizon, recorder, nowcast, morning });
 }
@@ -130,7 +130,7 @@ test("the forecaster was trained again meanwhile: nothing is kept, and the sessi
   const d = await desk();
   const fresh = await model();
   d.nowcast.apart = async (/** @type {any} */ ...a) => {
-    const run = L.live(...a);
+    const run = /** @type {any} */ (L).live(...a);
     setTimeout(() => (d.horizon._model = fresh), 5);
     return run;
   };
@@ -146,9 +146,9 @@ test("a process that fails is an error of that run only: the old record stays, a
   fs.writeFileSync(file, 'process.stdin.resume(); console.error("FATAL ERROR: Reached heap limit"); setTimeout(() => process.exit(134), 30);');
   const d = await desk();
   const want = /own process ended early \(code 134\): FATAL ERROR: Reached heap limit/;
-  d.morning.apart = (/** @type {any} */ ...a) => L.morning(...a, { file });
-  d.recorder.apart = (/** @type {any} */ ...a) => L.flow(...a, { file });
-  d.nowcast.apart = (/** @type {any} */ ...a) => L.live(...a, { file });
+  d.morning.apart = (/** @type {any} */ ...a) => /** @type {any} */ (L).morning(...a, { file });
+  d.recorder.apart = (/** @type {any} */ ...a) => /** @type {any} */ (L).flow(...a, { file });
+  d.nowcast.apart = (/** @type {any} */ ...a) => /** @type {any} */ (L).live(...a, { file });
   await Promise.all([assert.rejects(d.morning.train({ trigger: "t" }), want), assert.rejects(d.recorder.learn({ trigger: "t" }), want), assert.rejects(d.nowcast.learn({ trigger: "t" }), want)]);
   assert.match(d.morning.status().error, want);
   assert.match(surely(d.recorder.jobView()).error, want);

@@ -242,7 +242,7 @@ class FileDocs {
   }
 
   /** Every record kept here, one entry at a time (caches, keys, media and backups are not records). `light`: documents and logs only. */
-  async dump(/** @type {(e: { kind: string, name: string, id?: string, v: Stored }) => Promise<void>} */ emit, /** @type {{ light?: boolean }} */ { light = false } = {}) {
+  async dump(/** @type {(e: { kind: string, name: string, id?: string, v: Stored }) => Promise<unknown>} */ emit, /** @type {{ light?: boolean }} */ { light = false } = {}) {
     const walk = (/** @type {string} */ rel) => {
       let names = [];
       try {
@@ -637,7 +637,7 @@ class MongoDocs {
   }
 
   /** Every record kept here, one entry at a time: the documents, the whole of each log, every list and every big record. `light`: documents and logs only. */
-  async dump(/** @type {(e: { kind: string, name: string, id?: string, v: Stored }) => Promise<void>} */ emit, /** @type {{ light?: boolean }} */ { light = false } = {}) {
+  async dump(/** @type {(e: { kind: string, name: string, id?: string, v: Stored }) => Promise<unknown>} */ emit, /** @type {{ light?: boolean }} */ { light = false } = {}) {
     await this.flush();
     for (const name of [...this._cache.keys()].sort()) await emit({ kind: "doc", name, v: this._cache.get(name) });
     for (const name of Object.keys(LOGS)) {

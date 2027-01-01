@@ -4,6 +4,8 @@
 - TypeScript reads the plain JavaScript of `server/` with its strict rules. The files stay `.js`; nothing is built, nothing changes in how the app runs or is deployed. TypeScript is a development tool: the live server installs without it (`npm run server:install` leaves it out).
 - `npm run types` in `server/` runs it (`server/typecheck.js`). GitHub runs it on every push to `main` as its own job, `types`.
 - `server/types/todo.json` is the list of files that still have errors, each with its count. A file that is not on the list must have none, and a file on it may not get more. The list only gets shorter: after files are brought to zero, `node typecheck.js --write` writes it anew. A new file has to pass from its first day.
+- Since 1 January 2027 the list is empty: every file of `server/` passes, 45,619 errors on the first day.
+- Passing is not the same as knowing every shape. The tests hand in small stand-ins for whole services, and say so with `any` (some 5,000 times); in the program itself `any` stands in about 180 places, most of them in the AI code, where an answer's shape is not promised. Four `@ts-expect-error` carry their reason. `test/helpers/surely.js` says "this is there" for the check only.
 - One rule of "strict" is off: what a `catch` receives is not `unknown` (`useUnknownInCatchVariables`), because nearly every `catch` here reads `err.message`.
 
 ## Where the shapes are

@@ -95,11 +95,11 @@ function boot() {
     return { ok: true, status: 200, json: async () => ({ id: "m", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 100, output_tokens: 20 } }), text: async () => "" };
   };
   const market = { mode: () => "kite", now: () => Date.now(), watchlist: () => [], instruments: async () => [{ symbol: "SBIN" }], async context() { return { available: false }; }, alerts: () => ({ alerts: [] }) };
-  const store = { data: { settings: {} }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+  const store = { data: { settings: /** @type {Record<string, any>} */ ({}) }, /**
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() }, market, fetchImpl, now: () => Date.now(), log: { log() {} } }));

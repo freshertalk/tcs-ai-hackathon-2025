@@ -21,7 +21,7 @@ function days(from, n, cr) {
 }
 
 test("a month is ranked on the 20 sessions before it, never on its own", () => {
-  const d = days("2026-01-01", 60, (/** @type {number} */ date) => (date < "2026-02-01" ? 10 : 500)); // the stock wakes up in February
+  const d = days("2026-01-01", 60, (/** @type {string} */ date) => (date < "2026-02-01" ? 10 : 500)); // the stock wakes up in February
   const t = A.turnoverBefore(d);
   assert.deepEqual(Object.keys(t), ["2026-02", "2026-03", "2026-04"], "January has nothing behind it; April is known on the last bar");
   assert.equal(t["2026-02"], 10, "February does not know its own rise");
@@ -68,7 +68,7 @@ test("the months are ranked once from the saved daily bars and stay as they were
     const k = Number(s.slice(1));
     return days("2026-01-01", 66, () => 1 + k + (k < 5 ? boost : 0)).filter((d) => d.date <= new Date(now).toISOString().slice(0, 10));
   };
-  const docs = { m: {}, read: (/** @type {string | number} */ k, /** @type {any} */ d = undefined) => (docs.m[k] ? JSON.parse(docs.m[k]) : d), write: (/** @type {string | number} */ k, /** @type {any} */ v) => (docs.m[k] = JSON.stringify(v)) };
+  const docs = { m: /** @type {Record<string, string>} */ ({}), read: (/** @type {string | number} */ k, /** @type {any} */ d = undefined) => (docs.m[k] ? JSON.parse(docs.m[k]) : d), write: (/** @type {string | number} */ k, /** @type {any} */ v) => (docs.m[k] = JSON.stringify(v)) };
   const list = { dated: () => [{ from: "2026-03-05", symbols: ["S1"] }] };
   const m = new Members(/** @type {any} */ ({ docs, indexList: () => list, daily, universe: () => names, now: () => now, log: { log() {} } }));
   await Promise.all([m.refresh(), m.refresh()]);

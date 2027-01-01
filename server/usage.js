@@ -14,7 +14,11 @@ const IST = 5.5 * 3600 * 1000;
 const { istDate } = require("./figures");
 
 /** "/vdesk/research/x?y" + "Stocks of the Day" → "/vdesk/research#stocks-of-the-day" (or null when it is not a private page). */
-function keyOf(/** @type {string} */ page, /** @type {string} */ tab) {
+/**
+ * @param {string} page
+ * @param {string} [tab]
+ */
+function keyOf(page, tab) {
   const p = String(page || "").split(/[?#]/)[0].toLowerCase();
   if (!/^\/vdesk(\/|$)/.test(p)) return null;
   // the first two levels only: an id or a symbol further down is never counted

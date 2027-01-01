@@ -10,52 +10,69 @@ const net = require("node:net");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { createApp } = require("../app");
 const { createShield, hardenServer, inspect, allowedHostsFrom, PUBLIC_CSP, PRIVATE_CSP, API_CSP } = require("../shield");
 
-const req = (method, url, host = "vinaytiwari.org") => ({ method, url, headers: { host } });
+const req = (/** @type {string} */ method, /** @type {string} */ url, host = "vinaytiwari.org") => ({ method, url, headers: { host } });
 
 test("inspect: CR/LF, NUL and other control characters in the address are refused, raw or encoded", () => {
   for (const url of ["/api/x%0d%0aSet-Cookie:%20a=b", "/x%0A", "/x?q=a%0db", "/x%00.js", "/x?y=%1b[31m", "/a%7f", "/a\r\nb", "/a\tb"]) {
-    assert.deepEqual(inspect(req("GET", url)), [400, "control_characters"], url);
+    assert.deepEqual(inspect(/** @type {any} */ (req("GET", url))), [400, "control_characters"], url);
   }
-  assert.equal(inspect(req("GET", "/api/admin/social/feed?q=tata%20motors&limit=80")), null, "ordinary %-codes pass");
-  assert.equal(inspect(req("GET", "/vdesk/stock-report?view=journal")), null);
+  assert.equal(inspect(/** @type {any} */ (req("GET", "/api/admin/social/feed?q=tata%20motors&limit=80"))), null, "ordinary %-codes pass");
+  assert.equal(inspect(/** @type {any} */ (req("GET", "/vdesk/stock-report?view=journal"))), null);
 });
 
 test("inspect: path tricks are 'not found'; malformed codes, long addresses and unused methods are refused", () => {
   for (const url of ["/api/admin/vault/collection/..%2Fdb", "/../etc/passwd", "/static/..", "/a%5c..%5cb", "/x/%2e%2e/y", "/x/%252e%252e/y"]) {
-    assert.equal(inspect(req("GET", url))[0], 404, url);
+    assert.equal(present(inspect(/** @type {any} */ (req("GET", url))))[0], 404, url);
   }
-  assert.deepEqual(inspect(req("GET", "/%E0%A4%A")), [400, "malformed"]);
-  assert.deepEqual(inspect(req("GET", `/x?${"a".repeat(17000)}`)), [414, "too_long"]);
-  for (const m of ["TRACE", "TRACK", "CONNECT", "PROPFIND", "DEBUG"]) assert.deepEqual(inspect(req(m, "/")), [405, "method"], m);
-  for (const m of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) assert.equal(inspect(req(m, "/")), null, m);
-  assert.equal(inspect(req("GET", "/Do-Kulhad-Chai.v2.min.js")), null, "dots in a name are fine");
+  assert.deepEqual(inspect(/** @type {any} */ (req("GET", "/%E0%A4%A"))), [400, "malformed"]);
+  assert.deepEqual(inspect(/** @type {any} */ (req("GET", `/x?${"a".repeat(17000)}`))), [414, "too_long"]);
+  for (const m of ["TRACE", "TRACK", "CONNECT", "PROPFIND", "DEBUG"]) assert.deepEqual(inspect(/** @type {any} */ (req(m, "/"))), [405, "method"], m);
+  for (const m of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) assert.equal(inspect(/** @type {any} */ (req(m, "/"))), null, m);
+  assert.equal(inspect(/** @type {any} */ (req("GET", "/Do-Kulhad-Chai.v2.min.js"))), null, "dots in a name are fine");
 });
 
 test("inspect: only the site's own host names (and this machine) when they are known", () => {
   const allowedHosts = allowedHostsFrom({ PUBLIC_ORIGIN: "https://vinaytiwari.org" });
   assert.deepEqual(allowedHosts, ["vinaytiwari.org", "www.vinaytiwari.org"]);
-  assert.equal(inspect(req("GET", "/", "vinaytiwari.org"), { allowedHosts }), null);
-  assert.equal(inspect(req("GET", "/", "WWW.VinayTiwari.org:443"), { allowedHosts }), null);
-  assert.equal(inspect(req("GET", "/", "127.0.0.1:5100"), { allowedHosts }), null, "the deploy doctor asks the port directly");
-  assert.equal(inspect(req("GET", "/", "localhost"), { allowedHosts }), null);
-  assert.deepEqual(inspect(req("GET", "/", "evil.example"), { allowedHosts }), [421, "host"]);
-  assert.deepEqual(inspect(req("GET", "/", 'evil"><script>.example'), { allowedHosts }), [400, "host"]);
-  assert.deepEqual(inspect(req("GET", "/", 'evil"><script>.example')), [400, "host"], "a Host that is not a name is refused even without a list");
+  assert.equal(inspect(/** @type {any} */ (req("GET", "/", "vinaytiwari.org")), { allowedHosts }), null);
+  assert.equal(inspect(/** @type {any} */ (req("GET", "/", "WWW.VinayTiwari.org:443")), { allowedHosts }), null);
+  assert.equal(inspect(/** @type {any} */ (req("GET", "/", "127.0.0.1:5100")), { allowedHosts }), null, "the deploy doctor asks the port directly");
+  assert.equal(inspect(/** @type {any} */ (req("GET", "/", "localhost")), { allowedHosts }), null);
+  assert.deepEqual(inspect(/** @type {any} */ (req("GET", "/", "evil.example")), { allowedHosts }), [421, "host"]);
+  assert.deepEqual(inspect(/** @type {any} */ (req("GET", "/", 'evil"><script>.example')), { allowedHosts }), [400, "host"]);
+  assert.deepEqual(inspect(/** @type {any} */ (req("GET", "/", 'evil"><script>.example'))), [400, "host"], "a Host that is not a name is refused even without a list");
   assert.deepEqual(allowedHostsFrom({ ALLOWED_HOSTS: " a.org, B.org ", PUBLIC_ORIGIN: "https://c.org" }), ["a.org", "b.org"]);
   assert.deepEqual(allowedHostsFrom({}), []);
 });
 
 /* ---- through a real server */
 
+/**
+ * @param {any} handler
+ */
 function serve(handler) {
   return new Promise((resolve) => {
     const s = http.createServer(handler).listen(0, "127.0.0.1", () => resolve(s));
   });
 }
+/**
+ * @param {any} port
+ * @param {string} p
+ */
 function get(port, p, headers = {}, method = "GET") {
   return new Promise((resolve, reject) => {
     const r = http.request({ host: "127.0.0.1", port, path: p, method, headers }, (res) => {
@@ -68,6 +85,10 @@ function get(port, p, headers = {}, method = "GET") {
   });
 }
 // a raw request, as an attacker would type it
+/**
+ * @param {number} port
+ * @param {string | Uint8Array<ArrayBufferLike>} text
+ */
 function raw(port, text, { ms = 1500 } = {}) {
   return new Promise((resolve) => {
     const sock = net.connect(port, "127.0.0.1");
@@ -85,12 +106,12 @@ function raw(port, text, { ms = 1500 } = {}) {
 
 test("overload: visitors who are not signed in get a quick 503 first; the signed-in person and the health check go on", async (t) => {
   let lag = 0;
-  const shield = createShield({ lag: () => lag, who: (r) => (r.headers.cookie === "me" ? { email: "o@x" } : null) });
-  const s = await serve((rq, rs) => {
-    rq.path = rq.url.split("?")[0];
+  const shield = createShield(/** @type {any} */ ({ lag: () => lag, who: (/** @type {any} */ r) => ((r.headers.cookie === "me" ? { email: "o@x" } : null)) }));
+  const s = await serve((/** @type {import("../types/http").Req} */ rq, /** @type {import("express").Response<any, Record<string, any>>} */ rs) => {
+    /** @type {{ path: string }} */ (rq).path = rq.url.split("?")[0];
     shield.middleware(rq, rs, () => rs.end("ok"));
   });
-  t.after(() => new Promise((r) => s.close(r)));
+  t.after(() => new Promise((/** @type {(v?: unknown) => void} */ r) => s.close(r)));
   const port = s.address().port;
   assert.equal((await get(port, "/api/x")).status, 200);
   lag = 600; // behind: the anonymous wait, the owner does not
@@ -104,7 +125,7 @@ test("overload: visitors who are not signed in get a quick 503 first; the signed
   assert.equal((await get(port, "/api/x", { cookie: "me" })).status, 503);
   assert.equal((await get(port, "/api/live")).status, 200);
   // 1 Jan 2027: but never a signed-in person's way out (or a stop, or a cancel): that is when it is needed
-  const press = (path, cookie) => fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: cookie ? { cookie } : {} }).then((r) => r.status);
+  const press = (/** @type {string} */ path, /** @type {string | undefined} */ cookie = undefined) => fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: cookie ? { cookie } : {} }).then((r) => r.status);
   for (const path of ["/api/admin/trading/exit", "/api/admin/trading/exit-all", "/api/admin/trading/risk-guardian/kill", "/api/admin/chattrade/kill", "/api/admin/trading/exit-guard/x/approve"]) {
     assert.equal(await press(path, "me"), 200, path);
     assert.equal(await press(path), 503, `${path} without a sign-in`);
@@ -116,13 +137,16 @@ test("overload: visitors who are not signed in get a quick 503 first; the signed
 });
 
 test("one address cannot hold more than its share of requests open at once", async (t) => {
-  const shield = createShield({ lag: () => 0, env: { SHIELD_PER_ADDRESS: "3" } });
+  const shield = createShield(/** @type {any} */ ({ lag: () => 0, env: { SHIELD_PER_ADDRESS: "3" } }));
+  /**
+   * @type {any[]}
+   */
   const held = [];
-  const s = await serve((rq, rs) => {
-    rq.path = rq.url.split("?")[0];
+  const s = await serve((/** @type {import("../types/http").Req} */ rq, /** @type {import("express").Response<any, Record<string, any>>} */ rs) => {
+    /** @type {{ path: string }} */ (rq).path = rq.url.split("?")[0];
     shield.middleware(rq, rs, () => held.push(rs)); // never answered until released
   });
-  t.after(() => new Promise((r) => s.close(r)));
+  t.after(() => new Promise((/** @type {(v?: unknown) => void} */ r) => s.close(r)));
   const port = s.address().port;
   const agent = new http.Agent({ keepAlive: false, maxSockets: 10 });
   const open = [0, 1, 2].map(() => new Promise((resolve) => http.get({ host: "127.0.0.1", port, path: "/x", agent }, (r) => { r.resume(); r.on("end", () => resolve(r.statusCode)); })));
@@ -140,9 +164,9 @@ test("one address cannot hold more than its share of requests open at once", asy
 
 test("hardenServer: a request whose headers never finish is cut off; a malformed one is answered 400 and closed", async (t) => {
   const s = hardenServer(http.createServer((rq, rs) => rs.end("ok")), { headersTimeout: 400, requestTimeout: 800 });
-  await new Promise((r) => s.listen(0, "127.0.0.1", r));
-  t.after(() => new Promise((r) => s.close(r)));
-  const port = s.address().port;
+  await new Promise((r) => s.listen(0, "127.0.0.1", /** @type {any} */ (r)));
+  t.after(() => new Promise((/** @type {(v?: unknown) => void} */ r) => s.close(r)));
+  const port = /** @type {import("node:net").AddressInfo} */ (s.address()).port;
   assert.equal(s.headersTimeout, 400);
   assert.equal(s.maxHeadersCount, 100);
   const slow = await raw(port, "GET / HTTP/1.1\r\nHost: x\r\nX-Slow: 1", { ms: 3000 }); // headers never end
@@ -162,7 +186,7 @@ test("through the app: CR/LF refused, foreign hosts refused, public pages carry 
   const s = await new Promise((r) => {
     const x = made.app.listen(0, "127.0.0.1", () => r(x));
   });
-  t.after(() => new Promise((r) => s.close(() => { made.shield.stop(); r(); })));
+  t.after(() => new Promise((/** @type {(v?: unknown) => void} */ r) => s.close(() => { present(made.shield).stop(); r(); })));
   const port = s.address().port;
   const site = { host: "vinaytiwari.org" };
 
@@ -184,7 +208,7 @@ test("through the app: CR/LF refused, foreign hosts refused, public pages carry 
   assert.match(PRIVATE_CSP, /script-src 'self';/);
   assert.match(PRIVATE_CSP, /connect-src 'self';/);
   assert.match(PRIVATE_CSP, /form-action 'self'/);
-  assert.doesNotMatch(PRIVATE_CSP.split("; ").find((x) => x.startsWith("script-src")), /unsafe|https:|\*/);
+  assert.doesNotMatch(present(PRIVATE_CSP.split("; ").find((x) => x.startsWith("script-src"))), /unsafe|https:|\*/);
   // the same control characters encoded twice, and Unicode's line breaks
   assert.equal((await get(port, "/?a=%250d%250aSet-Cookie:x", site)).status, 400);
   assert.equal((await get(port, "/x%e2%80%a8y", site)).status, 400);
@@ -227,7 +251,7 @@ test("the deploy recognises its own rules: the shield and speed marks match the 
   // The checks looked for "# shield v1" / "# speed v1" while the rules print "# ---- shield v1 (…)" / "# ---- speed v1 (…)":
   // every deploy thought the rules were old, and --nginx-apply refused its own rules ("the rules this script prints look wrong").
   const sh = fs.readFileSync(path.join(__dirname, "..", "..", "deploy", "stock-deploy.sh"), "utf8");
-  const mark = (name) => {
+  const mark = (/** @type {string} */ name) => {
     const m = new RegExp(`${name}='([^']+)'`).exec(sh);
     assert.ok(m, `stock-deploy.sh defines ${name}`);
     return new RegExp(m[1], "m"); // the same extended regular expression grep -E reads
@@ -237,8 +261,8 @@ test("the deploy recognises its own rules: the shield and speed marks match the 
   // the lines the rules print (heredoc lines start at the left edge)
   const printed = sh.split(/\r?\n/).filter((l) => /^# ---- (shield|speed) v1 /.test(l));
   assert.equal(printed.length, 2, "the rules print one shield line and one speed line");
-  assert.ok(shield.test(printed.find((l) => l.includes("shield"))), "the shield mark finds the printed shield line");
-  assert.ok(speed.test(printed.find((l) => l.includes("speed"))), "the speed mark finds the printed speed line");
+  assert.ok(shield.test(present(printed.find((l) => l.includes("shield")))), "the shield mark finds the printed shield line");
+  assert.ok(speed.test(present(printed.find((l) => l.includes("speed")))), "the speed mark finds the printed speed line");
   // a rules file from the shield's day (no speed) is seen as needing speed v1, and not as unshielded
   const shieldOnly = "# ---- shield v1 (5 Dec 2026): …\nlocation ^~ /api/ {\n}\n";
   assert.ok(shield.test(shieldOnly));
@@ -285,7 +309,7 @@ test("28 Dec 2026: limits count an IPv6 visitor by its /64; a feed address canno
   assert.equal(addressKey("203.0.113.7"), "203.0.113.7");
   assert.equal(addressKey("2001:db8:1:2:aaaa::1"), addressKey("2001:db8:1:2:bbbb:1:2:3"));
   assert.notEqual(addressKey("2001:db8:1:2::1"), addressKey("2001:db8:1:3::1"));
-  assert.equal(addressKey(undefined), "?");
+  assert.equal(addressKey(/** @type {any} */ (undefined)), "?");
   const { privateAddress } = require("../social/feeds");
   for (const a of ["::ffff:7f00:1", "::ffff:a9fe:a9fe", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "10.0.0.1", "::1"]) assert.equal(privateAddress(a), true, a);
   for (const a of ["8.8.8.8", "2606:4700::1111", "::ffff:808:808"]) assert.equal(privateAddress(a), false, a);

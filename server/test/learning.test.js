@@ -55,14 +55,14 @@ function sessionBars(symbol, date, base = 100) {
  * @param {string[]} symbols
  * @param {string} lastDate
  */
-function fakeMarket(symbols, lastDate, calls = []) {
+function fakeMarket(symbols, lastDate, calls = /** @type {any[]} */ ([])) {
   const k = (/** @type {any} */ token, /** @type {undefined} */ interval, /** @type {any} */ from, /** @type {any} */ to) => {
     calls.push({ token, interval, days: (surely(to) - surely(from)) / 86400000 });
     const a = new Date(surely(from).getTime() + IST).toISOString().slice(0, 10);
     const b = new Date(Math.min(surely(to).getTime(), at(lastDate, "23:00")) + IST).toISOString().slice(0, 10);
     return weekdays(a, b).flatMap((d) => sessionBars(token, d)).filter((x) => x.t >= surely(from).getTime() && x.t <= surely(to).getTime()).map((x) => ({ ...x, t: new Date(x.t + IST).toISOString().replace("Z", "+0530").replace(/\.\d+/, "") }));
   };
-  return { mode: () => "kite", instruments: async () => {}, _instrument: async (/** @type {any} */ s) => ({ t: s }), _call: async (/** @type {(arg0: { historical: (...a: any[]) => Promise<{ t: string; o: number; h: number; l: number; c: number; v: number; }[]>; }) => any} */ fn) => fn({ historical: async (/** @type {any} */ ...a) => k(...a) }), indexList: { list: () => symbols } };
+  return { mode: () => "kite", instruments: async () => {}, _instrument: async (/** @type {any} */ s) => ({ t: s }), _call: async (/** @type {(arg0: { historical: (...a: any[]) => Promise<{ t: string; o: number; h: number; l: number; c: number; v: number; }[]>; }) => any} */ fn) => fn({ historical: async (/** @type {any} */ ...a) => /** @type {any} */ (k)(...a) }), indexList: { list: () => symbols } };
 }
 
 /* ------------------------------------------------------------------------------ the store */
@@ -96,7 +96,7 @@ test("the last session that should be stored: today after 3:35 PM on a weekday, 
   assert.equal(H.expectedSession(at("2026-11-17", "08:00")), "2026-11-16");
 });
 
-function boot(/** @type {{ calls: any }} */ { symbols = ["AAA", "BBB", "CCC"], lastDate = "2026-11-13", now = at("2026-11-14", "12:00"), calls = [] } = /** @type {any} */ ({})) {
+function boot(/** @type {{ symbols?: string[], lastDate?: string, now?: number, calls?: any[] }} */ { symbols = ["AAA", "BBB", "CCC"], lastDate = "2026-11-13", now = at("2026-11-14", "12:00"), calls = [] } = /** @type {any} */ ({})) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hist-"));
   const docs = new FileDocs(dir);
   const clock = { ms: now };
@@ -111,7 +111,7 @@ test("a year of 5-minute bars is read in windows Zerodha allows, one stock at a 
   assert.ok(b.store.needs().every((x) => x.mode === "year"));
   const r = await b.store.sync();
   assert.equal(/** @type {import("./helpers/surely").Having<typeof r, "stocks">} */ (r).stocks, 3);
-  assert.ok(b.calls.every((c) => c.days <= 90.01), "no window over 90 days (the limit is 100)");
+  assert.ok(b.calls.every((/** @type {any} */ c) => c.days <= 90.01), "no window over 90 days (the limit is 100)");
   assert.ok(b.calls.length >= 3 * 4, "a year takes four or five windows a stock");
   const st = b.store.status();
   assert.equal(st.stocks, 3);

@@ -230,7 +230,7 @@ test("after the close the desk studies the day by itself, catches up on the days
   const v = w.view("SBIN");
   assert.deepEqual([v.available, v.days, v.symbol], [true, 4, "SBIN"]);
   assert.ok(surely(v.levels).length >= 4 && surely(v.findings).length >= 3);
-  assert.equal(v.aiLevels.judged, 12);
+  assert.equal(surely(v.aiLevels).judged, 12);
   // ten minutes later: three more earlier days; once nothing is due it rests
   clock.ms += 11 * 60000;
   await w.tick();
@@ -266,7 +266,7 @@ test("the learner waits for the close and for Zerodha; a day whose bars could no
   assert.equal(off.asked.length, 0, "the bars need the Zerodha connection");
   const bad = learnBoot({ failing: true });
   const r = await bad.w.run();
-  assert.ok(r.studied.every((/** @type {{ failed: any; symbols: number; }} */ x) => x.failed && x.symbols === 0));
+  assert.ok(r.studied.every((/** @type {any} */ x) => x.failed && x.symbols === 0));
   assert.equal(bad.w.status().studied, 0, "nothing is marked as done");
   assert.equal(bad.written.length, 0);
 });

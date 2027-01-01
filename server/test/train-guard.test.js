@@ -8,6 +8,16 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { TrainGuard, NAME } = require("../train-guard");
 const { Supervisor } = require("../supervisor");
 const { FileDocs } = require("../docs");
@@ -23,7 +33,7 @@ const T0 = Date.parse("2026-11-21T04:00:00Z"); // a Saturday: quiet all day
 test("right after a start automatic training waits; the owner's own click never does", () => {
   const docs = new FileDocs(tmp());
   let now = T0;
-  const g = new TrainGuard({ docs, now: () => now, log: quiet });
+  const g = new TrainGuard({ docs, now: () => now, log: /** @type {any} */ (quiet) });
   assert.match(g.wait("horizon-train", "itself"), /started 0 s ago.*waits 5 minutes/);
   assert.match(g.wait("horizon-train", "the supervisor"), /waits 5 minutes/);
   assert.equal(g.wait("horizon-train", "you asked"), "", "a click is never refused");
@@ -36,7 +46,7 @@ test("right after a start automatic training waits; the owner's own click never 
 test("a run the server did not live through is paused 30 min, then 1 h, 2 h … — across restarts — and a finished run clears it", () => {
   const dir = tmp();
   let now = T0 + 10 * MIN;
-  const start = (at) => new TrainGuard({ docs: new FileDocs(dir), now: () => now, startedAt: at, log: quiet });
+  const start = (/** @type {number} */ at) => new TrainGuard({ docs: new FileDocs(dir), now: () => now, startedAt: at, log: /** @type {any} */ (quiet) });
 
   // process 1 begins a training and is killed during it (no end)
   let g = start(T0);
@@ -79,13 +89,13 @@ test("a run the server did not live through is paused 30 min, then 1 h, 2 h … 
 });
 
 test("the pause doubles and stops at a day", () => {
-  const g = new TrainGuard({ docs: null, log: quiet });
+  const g = new TrainGuard({ docs: /** @type {any} */ (null), log: /** @type {any} */ (quiet) });
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => g.pauseAfter(n) / MIN), [30, 60, 120, 240, 480, 960, 1440, 1440]);
 });
 
 test("track() records the end of a run whether it succeeds or fails", async () => {
   const docs = new FileDocs(tmp());
-  const g = new TrainGuard({ docs, now: () => T0 + 10 * MIN, startedAt: T0, log: quiet });
+  const g = new TrainGuard({ docs, now: () => T0 + 10 * MIN, startedAt: T0, log: /** @type {any} */ (quiet) });
   assert.equal(await g.track("evidence-learn", "itself", Promise.resolve(7)), 7);
   assert.equal(g.record("evidence-learn").ok, true);
   await assert.rejects(g.track("evidence-train", "itself", Promise.reject(new Error("short history"))), /short history/);
@@ -99,17 +109,17 @@ test("track() records the end of a run whether it succeeds or fails", async () =
 test("the forecaster with a guard: no automatic training in the first minutes, the supervisor's request waits, a click goes through", async () => {
   const docs = new FileDocs(tmp());
   let now = T0;
-  const guard = new TrainGuard({ docs, now: () => now, log: quiet });
+  const guard = new TrainGuard({ docs, now: () => now, log: /** @type {any} */ (quiet) });
   let trained = 0;
   const history = { record: () => ({ z: "" }), bars: () => [], status: () => ({ stocks: 100, sessions: 250 }), needs: () => [] };
-  const hz = new Horizon({ market: { mode: () => "kite" }, docs, history: () => history, universe: () => ["A"], guard, now: () => now, log: quiet });
-  hz._train = async () => {
+  const hz = new Horizon({ market: /** @type {any} */ ({ mode: () => "kite" }), docs, history: () => /** @type {any} */ (history), universe: () => ["A"], guard: /** @type {any} */ (guard), now: () => now, log: /** @type {any} */ (quiet) });
+  hz._train = /** @type {any} */ (async () => {
     trained += 1;
     return { rows: 1 };
-  };
+  });
   await hz.tickOnce();
   assert.equal(trained, 0, "30 s after a start: no training (this is what restarted the server every minute)");
-  await assert.rejects(hz.train({ trigger: "the supervisor" }), (err) => err.code === "deferred" && /waits 5 minutes/.test(err.message));
+  await assert.rejects(hz.train({ trigger: "the supervisor" }), (/** @type {any} */ err) => err.code === "deferred" && /waits 5 minutes/.test(err.message));
   assert.equal(trained, 0);
   await hz.train({ trigger: "you asked" });
   assert.equal(trained, 1, "the owner's click is not held back");
@@ -125,11 +135,11 @@ test("without a guard the forecaster behaves exactly as before", async () => {
   const docs = new FileDocs(tmp());
   let trained = 0;
   const history = { record: () => ({ z: "" }), bars: () => [], status: () => ({ stocks: 100, sessions: 250 }), needs: () => [] };
-  const hz = new Horizon({ market: { mode: () => "kite" }, docs, history: () => history, universe: () => ["A"], now: () => T0, log: quiet });
-  hz._train = async () => {
+  const hz = new Horizon({ market: /** @type {any} */ ({ mode: () => "kite" }), docs, history: () => /** @type {any} */ (history), universe: () => ["A"], now: () => T0, log: /** @type {any} */ (quiet) });
+  hz._train = /** @type {any} */ (async () => {
     trained += 1;
     return { rows: 1 };
-  };
+  });
   await hz.tickOnce();
   await new Promise((r) => setImmediate(r));
   assert.equal(trained, 1);
@@ -143,14 +153,14 @@ test("the supervisor: a duty the server died during is counted as failed and pau
   const duties = () => [{ id: "forecaster-train", name: "15-minute forecaster: training", what: "", due: () => state, run: async () => ran.push(now) }];
 
   // process 1 starts the duty; the server stops before it ends (the run never resolves)
-  const s1 = new Supervisor({ docs: new FileDocs(dir), duties: [{ ...duties()[0], run: () => new Promise(() => {}) }], now: () => now, log: quiet });
+  const s1 = new Supervisor({ docs: new FileDocs(dir), duties: [{ ...duties()[0], run: () => new Promise(() => {}) }], now: () => now, log: /** @type {any} */ (quiet) });
   s1.tick();
   await new Promise((r) => setImmediate(r));
   assert.ok(new FileDocs(dir).read("automation/supervisor.json", null).duties["forecaster-train"].inFlight, "marked as running in the record");
 
   // process 2 finds the mark
   now = T0 + 2 * MIN;
-  const s2 = new Supervisor({ docs: new FileDocs(dir), duties: duties(), now: () => now, log: quiet });
+  const s2 = new Supervisor({ docs: new FileDocs(dir), duties: duties(), now: () => now, log: /** @type {any} */ (quiet) });
   const st = s2.status();
   const d = st.duties[0];
   assert.equal(d.state, "failed");
@@ -166,7 +176,7 @@ test("the supervisor: a duty the server died during is counted as failed and pau
   assert.equal(rec.died, 0);
 });
 
-const isoAt = (ms) => new Date(ms).toISOString();
+const isoAt = (/** @type {string | number | Date} */ ms) => new Date(ms).toISOString();
 const NOT_PLAIN = [
   { at: isoAt(T0 + 20000), signal: "SIGINT", rssMB: 900, heapMB: 300, upS: 600 }, // pm2's memory limit
   { at: isoAt(T0 + 20000), signal: "SIGTERM", rssMB: 600, heapMB: 720, upS: 600 }, // the memory governor: the heap
@@ -178,9 +188,9 @@ const NOT_PLAIN = [
 
 test("30 Dec 2026: the training guard excuses a run a deploy cut short, twice in a row at most, and never one lost to memory", () => {
   const lims = { limitMB: 1024, heapLimitMB: 800 };
-  const plain = (ms) => ({ at: isoAt(ms), signal: "SIGINT", rssMB: 420, heapMB: 260, upS: 600 });
+  const plain = (/** @type {number} */ ms) => ({ at: isoAt(ms), signal: "SIGINT", rssMB: 420, heapMB: 260, upS: 600 });
   let now = T0;
-  const start = (dir, stop) => new TrainGuard({ docs: new FileDocs(dir), now: () => now, startedAt: now - 5 * MIN, log: quiet, stoppedPlainly: (since) => lifecycle.plainStop(stop, since, lims) });
+  const start = (/** @type {string} */ dir, /** @type {any} */ stop) => new TrainGuard({ docs: new FileDocs(dir), now: () => now, startedAt: now - 5 * MIN, log: /** @type {any} */ (quiet), stoppedPlainly: (since) => lifecycle.plainStop(stop, since, lims) });
 
   const dir = tmp();
   let g = start(dir, null);
@@ -223,15 +233,15 @@ test("30 Dec 2026: the training guard excuses a run a deploy cut short, twice in
 });
 
 test("30 Dec 2026: a duty cut short by a deploy starts again at once; one lost to memory still waits", async () => {
-  const start = async (dir) => {
-    const s1 = new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => "behind", run: () => new Promise(() => {}) }], now: () => T0, log: quiet });
+  const start = async (/** @type {string} */ dir) => {
+    const s1 = new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => "behind", run: () => new Promise(() => {}) }], now: () => T0, log: /** @type {any} */ (quiet) });
     s1.tick();
     await new Promise((r) => setImmediate(r));
   };
-  const after = (dir, stop) => {
+  const after = (/** @type {string} */ dir, /** @type {any} */ stop) => {
     let done = false;
     const lims = { limitMB: 1024, heapLimitMB: 800 };
-    return new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => (done ? "" : "behind"), run: async () => (done = true) }], now: () => T0 + MIN, log: quiet, stoppedPlainly: (since) => lifecycle.plainStop(stop, since, lims) });
+    return new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => (done ? "" : "behind"), run: async () => (done = true) }], now: () => T0 + MIN, log: /** @type {any} */ (quiet), stoppedPlainly: (since) => lifecycle.plainStop(stop, since, lims) });
   };
   const deploy = tmp();
   await start(deploy);
@@ -259,7 +269,7 @@ test("30 Dec 2026: a duty cut short by a deploy starts again at once; one lost t
 test("the supervisor waits out its grace after a start", async () => {
   let now = T0;
   const ran = [];
-  const s = new Supervisor({ docs: new FileDocs(tmp()), graceMs: 5 * MIN, now: () => now, log: quiet, duties: [{ id: "x", name: "x", what: "", due: () => (ran.length ? "" : "behind"), run: async () => ran.push(1) }] });
+  const s = new Supervisor({ docs: new FileDocs(tmp()), graceMs: 5 * MIN, now: () => now, log: /** @type {any} */ (quiet), duties: [{ id: "x", name: "x", what: "", due: () => (ran.length ? "" : "behind"), run: async () => ran.push(1) }] });
   assert.equal(await s.tick(), null);
   now = T0 + 4 * MIN;
   assert.equal(await s.tick(), null);
@@ -269,7 +279,7 @@ test("the supervisor waits out its grace after a start", async () => {
 
 test("a stop is written down with its memory, and pm2's limit is read from the environment", () => {
   const file = path.join(tmp(), "last-stop.json");
-  lifecycle.recordStop(file, "SIGINT", { memoryUsage: () => ({ rss: 640 * 1048576, heapUsed: 300 * 1048576 }), uptime: () => 59.4, pid: 42 });
+  lifecycle.recordStop(file, "SIGINT", { memoryUsage: /** @type {any} */ (() => ({ rss: 640 * 1048576, heapUsed: 300 * 1048576 })), uptime: () => 59.4, pid: 42 });
   const st = lifecycle.lastStop(file);
   assert.equal(st.signal, "SIGINT");
   assert.equal(st.rssMB, 640);
@@ -285,10 +295,10 @@ test("the health check says when the last restart was pm2's memory limit, and wh
   const docs = new FileDocs(dataDir);
   const now = Date.now();
   fs.writeFileSync(path.join(dataDir, "last-stop.json"), JSON.stringify({ at: new Date(now - 2 * MIN).toISOString(), signal: "SIGINT", rssMB: 990, heapMB: 700, upS: 59 }));
-  const guard = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: quiet });
+  const guard = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: /** @type {any} */ (quiet) });
   docs.write(NAME, { "horizon-train": { startedAt: new Date(now - 5 * MIN).toISOString(), endedAt: null, trigger: "itself", died: 0 } });
-  const list = (await buildHealth({ now: () => now, docs, dataDir, trainGuard: guard })).checks;
-  const server = list.find((c) => c.id === "server");
+  const list = (await buildHealth(/** @type {any} */ ({ now: () => now, docs, dataDir, trainGuard: guard }))).checks;
+  const server = must(list.find((c) => c.id === "server"));
   assert.equal(server.status, "warn");
   assert.match(server.detail, /the last restart \(2 min ago\) came when it used 990 MB after 59 s — pm2's memory limit/);
   assert.match(server.detail, /automatic horizon train did not finish once \(the server stopped during it\); tried again in about 25 min/);
@@ -296,16 +306,16 @@ test("the health check says when the last restart was pm2's memory limit, and wh
   // a deploy's restart (little memory in use) is not taken for one
   fs.writeFileSync(path.join(dataDir, "last-stop.json"), JSON.stringify({ at: new Date(now - 2 * MIN).toISOString(), signal: "SIGINT", rssMB: 310, heapMB: 150, upS: 7200 }));
   docs.write(NAME, {});
-  const calm = (await buildHealth({ now: () => now, docs, dataDir, trainGuard: guard })).checks.find((c) => c.id === "server");
+  const calm = must((await buildHealth(/** @type {any} */ ({ now: () => now, docs, dataDir, trainGuard: guard }))).checks.find((c) => c.id === "server"));
   assert.doesNotMatch(calm.detail, /memory limit|did not finish/);
 });
 
 test("30 Dec 2026: a run that never ended stops being a trouble two days after its pause is over, if nothing has started it again", () => {
   const docs = new FileDocs(tmp());
   let now = Date.parse("2026-12-08T22:36:50Z");
-  const first = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: quiet });
+  const first = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: /** @type {any} */ (quiet) });
   first.begin("ten-groups", "the supervisor"); // …and the server stops during it
-  const g = new TrainGuard({ docs, now: () => now, startedAt: now, log: quiet });
+  const g = new TrainGuard({ docs, now: () => now, startedAt: now, log: /** @type {any} */ (quiet) });
   now += 10 * MIN;
   assert.deepEqual(g.troubles().map((t) => [t.id, t.died, t.waiting]), [["ten-groups", 1, true]], "while it waits");
   now += 24 * 60 * MIN;
@@ -315,6 +325,6 @@ test("30 Dec 2026: a run that never ended stops being a trouble two days after i
   assert.equal(g.wait("ten-groups", "the supervisor"), "", "…and it may still run when it is due");
   // dying again brings the trouble back
   g.begin("ten-groups", "the supervisor");
-  const again = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: quiet });
+  const again = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: /** @type {any} */ (quiet) });
   assert.deepEqual(again.troubles().map((t) => [t.id, t.died, t.waiting]), [["ten-groups", 2, true]]);
 });

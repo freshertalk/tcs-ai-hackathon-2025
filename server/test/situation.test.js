@@ -7,6 +7,23 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 const KB = require("../market/knowledge");
 const KC = require("../market/situation");
 const S = require("../market/scan");
@@ -46,14 +63,14 @@ test("every check names a topic that exists in the knowledge base, under a uniqu
 });
 
 test("a stretched, fading long on thin volume near its upper band: the rules argue against it", () => {
-  const r = KC.check(STRETCHED_LONG);
-  assert.ok(r.vote < 0, `vote ${r.vote}`);
+  const r = KC.check(/** @type {any} */ (STRETCHED_LONG));
+  assert.ok(/** @type {NonNullable<typeof r.vote>} */ (r.vote) < 0, `vote ${r.vote}`);
   const against = r.notes.filter((n) => n.stance === "against" && n.side === "long").map((n) => n.id);
   for (const id of ["vwap-stretch", "chase", "gap", "break-volume", "price-band", "rsi-context", "costs"]) assert.ok(against.includes(id), id);
   // costs speak but never vote: they say whether a trade pays, not where the stock goes
-  assert.equal(r.notes.find((n) => n.id === "costs").counts, false);
+  assert.equal(must(r.notes.find((n) => n.id === "costs")).counts, false);
   // the market's tide is the engines' own reading: shown, not counted again
-  assert.equal(r.notes.find((n) => n.id === "market-tide").counts, false);
+  assert.equal(must(r.notes.find((n) => n.id === "market-tide")).counts, false);
   assert.ok(r.cautions >= 3, "VIX, liquidity, reward against risk");
   assert.match(r.voteWhy, /knowledge base/);
   // the warnings come first
@@ -63,7 +80,7 @@ test("a stretched, fading long on thin volume near its upper band: the rules arg
 
 test("a clean breakout with the trend and volume behind it: the rules agree", () => {
   const r = KC.check({ horizon: "intraday", live: true, minsIn: 40, last: 100, chgPct: 1.2, rangePos: 0.8, vsVwapPct: 0.6, vsVwapAtr: 0.8, rsi: 66, adx: 28, plusDI: 30, minusDI: 14, orb: "above", relVol: 2.1, market: -25, rsNifty: 1.8, dailyTrend: 1, cprWidthPct: 0.2 });
-  assert.ok(r.vote > 0, `vote ${r.vote}`);
+  assert.ok(/** @type {NonNullable<typeof r.vote>} */ (r.vote) > 0, `vote ${r.vote}`);
   const g = KC.forSide(r, "long");
   const ids = g.agree.map((n) => n.id);
   for (const id of ["break-volume", "leader", "vwap-side", "opening-range", "adx-regime", "higher-timeframe"]) assert.ok(ids.includes(id), id);
@@ -74,22 +91,22 @@ test("a clean breakout with the trend and volume behind it: the rules agree", ()
 });
 
 test("RSI is read against the trend's strength: overbought in a trend is not a short, in a range it fades", () => {
-  const trend = KC.check({ rsi: 74, adx: 30, plusDI: 28, minusDI: 12 }).notes.find((n) => n.id === "rsi-context");
+  const trend = must(KC.check({ rsi: 74, adx: 30, plusDI: 28, minusDI: 12 }).notes.find((n) => n.id === "rsi-context"));
   assert.equal(trend.stance, "for");
   assert.equal(trend.side, "long");
-  const range = KC.check({ rsi: 74, adx: 15 }).notes.find((n) => n.id === "rsi-context");
+  const range = must(KC.check({ rsi: 74, adx: 15 }).notes.find((n) => n.id === "rsi-context"));
   assert.equal(range.stance, "against");
   assert.equal(range.side, "long");
-  const oversoldRange = KC.check({ rsi: 26, adx: 14 }).notes.find((n) => n.id === "rsi-context");
+  const oversoldRange = must(KC.check({ rsi: 26, adx: 14 }).notes.find((n) => n.id === "rsi-context"));
   assert.equal(oversoldRange.side, "short");
 });
 
 test("the time of day, from the desk's own session phases", () => {
-  const at = (minsIn) => KC.check({ horizon: "intraday", live: true, minsIn }).notes.find((n) => n.id === "time-of-day");
-  assert.match(at(5).text, /first 15 minutes/);
+  const at = (/** @type {number} */ minsIn) => KC.check({ horizon: "intraday", live: true, minsIn }).notes.find((n) => n.id === "time-of-day");
+  assert.match(must(at(5)).text, /first 15 minutes/);
   assert.equal(at(60), undefined);
-  assert.match(at(150).text, /midday/);
-  assert.match(at(340).text, /2:45 PM/);
+  assert.match(must(at(150)).text, /midday/);
+  assert.match(must(at(340)).text, /2:45 PM/);
   // a swing reading has no time of day
   assert.equal(KC.check({ horizon: "swing", live: true, minsIn: 5 }).notes.length, 0);
 });
@@ -100,12 +117,12 @@ test("nothing to read says nothing, and broken facts never throw", () => {
   assert.equal(r.vote, null);
   assert.equal(KC.brief(r), null);
   assert.equal(KC.forAi(r), null);
-  assert.doesNotThrow(() => KC.check({ circuit: "x", plan: { side: "sideways", entry: "a" }, events: 5, rsi: NaN }));
-  assert.doesNotThrow(() => KC.check(null));
+  assert.doesNotThrow(() => KC.check({ circuit: "x", plan: /** @type {any} */ ({ side: "sideways", entry: "a" }), events: 5, rsi: NaN }));
+  assert.doesNotThrow(() => KC.check(/** @type {any} */ (null)));
 });
 
 test("what an AI request is given: how to use the checks, the checks, and the full rules behind them", () => {
-  const a = KC.forAi(KC.check(STRETCHED_LONG), { maxTopicChars: 1500 });
+  const a = must(KC.forAi(KC.check(/** @type {any} */ (STRETCHED_LONG)), { maxTopicChars: 1500 }));
   assert.match(a.how, /the measurement wins/);
   assert.ok(a.checks.length >= 8);
   assert.ok(a.checks.every((c) => c.says && c.from && c.stance));
@@ -124,7 +141,7 @@ test("the AI brief's own numbers become facts (the daily picture and the live se
     todayTape5min: { rows: [["10:10", 101.5, 102, 101.4, 101.9, 1000, 101.2]] },
     companyNews: { scheduled: ["Q2 results on 18 Nov"] },
   };
-  const f = KC.fromBrief(brief);
+  const f = KC.fromBrief(/** @type {any} */ (brief));
   assert.equal(f.minsIn, 60);
   assert.equal(f.chgPct, 2);
   assert.equal(f.rsNifty, 1.7);
@@ -135,65 +152,66 @@ test("the AI brief's own numbers become facts (the daily picture and the live se
 
 test("the live scanner: the checks are in each reading, and their vote counts in the score only once it is proven to pay", () => {
   const f = { last: 100, vwap: 99.5, atr5: 0.2, vsVwapPct: 0.5, vsVwapAtr: 2.5, rsi: 60, knowledge: { vote: -1, voteWhy: "the knowledge base: stretched" } };
-  const proven = { knowledge: { proof: "proven" } };
-  for (const e of [null, {}, { knowledge: { proof: "not proven" } }, { knowledge: { proof: "losing" } }]) assert.equal(S.votes(f, null, e).some((v) => v.id === "knowledge"), false, "a textbook's word alone moves no score");
-  const vs = S.votes(f, null, proven);
+  const proven = /** @type {any} */ ({ knowledge: { proof: "proven" } });
+  for (const e of /** @type {any[]} */ ([null, {}, { knowledge: { proof: "not proven" } }, { knowledge: { proof: "losing" } }])) assert.equal(S.votes(/** @type {any} */ (f), null, e).some((v) => v.id === "knowledge"), false, "a textbook's word alone moves no score");
+  const vs = S.votes(/** @type {any} */ (f), null, proven);
   const kn = vs.find((v) => v.id === "knowledge");
   assert.ok(kn);
   assert.equal(kn.w, 8);
   assert.equal(kn.v, -1);
   // without checks the votes are exactly as before
-  assert.equal(S.votes({ ...f, knowledge: null }, null, proven).some((v) => v.id === "knowledge"), false);
-  assert.equal(S.votes({ ...f, knowledge: { vote: null } }, null, proven).some((v) => v.id === "knowledge"), false);
+  assert.equal(S.votes(/** @type {any} */ ({ ...f, knowledge: null }), null, proven).some((v) => v.id === "knowledge"), false);
+  assert.equal(S.votes(/** @type {any} */ ({ ...f, knowledge: { vote: null } }), null, proven).some((v) => v.id === "knowledge"), false);
 });
 
 test("the knowledge vote's own record: a trade of fifteen minutes after costs, whole sessions as the unit of error", () => {
   const rec = S.newRecord("2026-11-16");
   const t0 = Date.UTC(2026, 10, 16, 5, 0);
-  const row = (symbol, vote, last = 100, more = {}) => ({ symbol, ready: true, f: { last, knowledge: { vote }, ...more } });
-  S.addKnowledge(rec, [row("A", 0.5), row("B", -0.5), row("C", 0.1), row("D", 1, 100, { tickAge: 200 }), { symbol: "E", ready: false }, row("F", 0.6)], t0);
-  assert.equal(rec.kbOpen.length, 3, "a faint lean and a silent stock are not written down");
+  const row = (/** @type {string} */ symbol, /** @type {number} */ vote, last = 100, more = {}) => ({ symbol, ready: true, f: { last, knowledge: { vote }, ...more } });
+  S.addKnowledge(rec, [/** @type {any} */ (row("A", 0.5)), row("B", -0.5), row("C", 0.1), row("D", 1, 100, { tickAge: 200 }), { symbol: "E", ready: false }, row("F", 0.6)], t0);
+  assert.equal(must(rec.kbOpen).length, 3, "a faint lean and a silent stock are not written down");
+  /** @type {Record<string, number | null>} */
   const px = { A: 101, B: 101, F: null };
-  S.settleKnowledge(rec, (s) => px[s], t0 + 14 * 60000, 0.1);
-  assert.equal(rec.kb, undefined, "not before its fifteen minutes");
-  S.settleKnowledge(rec, (s) => px[s], t0 + 15 * 60000, 0.1);
-  assert.equal(rec.kb.n, 2);
-  assert.ok(Math.abs(rec.kb.sum - (1 - 0.1 + (-1 - 0.1))) < 1e-9, "the right one made 0.9%, the wrong one lost 1.1%");
+  S.settleKnowledge(rec, (s) => px[/** @type {string} */ (s)], t0 + 14 * 60000, 0.1);
+  assert.equal(rec.kb, /** @type {typeof rec.kb} */ (undefined), "not before its fifteen minutes");
+  S.settleKnowledge(rec, (s) => px[/** @type {string} */ (s)], t0 + 15 * 60000, 0.1);
+  assert.equal(must(rec.kb).n, 2);
+  assert.ok(Math.abs(must(rec.kb).sum - (1 - 0.1 + (-1 - 0.1))) < 1e-9, "the right one made 0.9%, the wrong one lost 1.1%");
   assert.deepEqual(rec.kbOpen, [], "no price: dropped, never counted");
   assert.deepEqual(S.recordSummary(rec).knowledge, { n: 2, net: -0.1 });
-  const days = (n, f) => Array.from({ length: n }, (_, i) => ({ date: `d${i}`, n: 50, net: f(i) }));
+  const days = (/** @type {number} */ n, /** @type {any} */ f) => Array.from({ length: n }, (_, i) => ({ date: `d${i}`, n: 50, net: f(i) }));
   assert.equal(S.knowledgeTrust([]).proof, "not proven");
-  assert.equal(S.knowledgeTrust(days(19, (i) => 0.1 + (i % 2) * 0.02)).proof, "not proven", "nineteen sessions are not twenty");
-  assert.equal(S.knowledgeTrust(days(25, (i) => 0.1 + (i % 2) * 0.02)).proof, "proven");
-  assert.equal(S.knowledgeTrust(days(26, (i) => 0.01 + (i % 2 ? 0.3 : -0.3))).proof, "not proven", "made money, but no clearer than chance");
+  assert.equal(S.knowledgeTrust(days(19, (/** @type {number} */ i) => 0.1 + (i % 2) * 0.02)).proof, "not proven", "nineteen sessions are not twenty");
+  assert.equal(S.knowledgeTrust(days(25, (/** @type {number} */ i) => 0.1 + (i % 2) * 0.02)).proof, "proven");
+  assert.equal(S.knowledgeTrust(days(26, (/** @type {number} */ i) => 0.01 + (i % 2 ? 0.3 : -0.3))).proof, "not proven", "made money, but no clearer than chance");
   assert.equal(S.knowledgeTrust(days(25, () => -0.08)).proof, "losing");
 });
 
-const IST_UTC = (h, m) => Date.UTC(2026, 10, 16, h - 5, m - 30);
+const IST_UTC = (/** @type {number} */ h, /** @type {number} */ m) => Date.UTC(2026, 10, 16, h - 5, m - 30);
 
 test("the live scanner's eligibility: a first target too close to clear costs, and the midday lull, block an entry", () => {
   const base = { last: 100, vwap: 99.6, atr5: 0.1, adx: 26, orb: "above", relVol: 1.4, turnoverCr: 800, rsi: 62, vsVwapAtr: 1, swingLow: 99.9, supertrend: 1, supertrendLine: 99.5, dayHigh: 100.05, pdh: 101, tickAge: 2 };
   const s = { score: 50, agree: 0.8 };
   const nm = { dir: "up" };
-  const tight = S.eligibility({ ...base, at: IST_UTC(10, 30) }, s, nm);
+  const tight = S.eligibility(/** @type {any} */ ({ ...base, at: IST_UTC(10, 30) }), /** @type {any} */ (s), /** @type {any} */ (nm));
   assert.ok(tight.blocks.some((b) => /moves too little in a day/.test(b)), tight.blocks.join(" | "));
-  const roomy = S.eligibility({ ...base, dayAtr: 3, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, dayHigh: 100.1, at: IST_UTC(10, 30) }, s, nm);
+  const roomy = S.eligibility(/** @type {any} */ ({ ...base, dayAtr: 3, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, dayHigh: 100.1, at: IST_UTC(10, 30) }), /** @type {any} */ (s), /** @type {any} */ (nm));
   assert.ok(!roomy.blocks.some((b) => /moves too little|too little of the day/.test(b)), roomy.blocks.join(" | "));
-  const midday = S.eligibility({ ...base, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, at: IST_UTC(12, 15) }, { score: 40, agree: 0.8 }, nm);
+  const midday = S.eligibility(/** @type {any} */ ({ ...base, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, at: IST_UTC(12, 15) }), /** @type {any} */ ({ score: 40, agree: 0.8 }), /** @type {any} */ (nm));
   assert.ok(midday.blocks.some((b) => /midday lull/.test(b)), midday.blocks.join(" | "));
-  const strong = S.eligibility({ ...base, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, at: IST_UTC(12, 15) }, { score: 50, agree: 0.8 }, nm);
+  const strong = S.eligibility(/** @type {any} */ ({ ...base, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, at: IST_UTC(12, 15) }), /** @type {any} */ ({ score: 50, agree: 0.8 }), /** @type {any} */ (nm));
   assert.ok(!strong.blocks.some((b) => /midday lull/.test(b)));
   // a caller's own rules without the new keys keep the old behaviour
   const old = { ...S.RULES };
   delete old.middayExtra;
-  assert.ok(!S.eligibility({ ...base, at: IST_UTC(12, 15) }, { score: 40, agree: 0.8 }, nm, null, old).blocks.some((b) => /midday/.test(b)));
+  assert.ok(!S.eligibility(/** @type {any} */ ({ ...base, at: IST_UTC(12, 15) }), /** @type {any} */ ({ score: 40, agree: 0.8 }), /** @type {any} */ (nm), null, old).blocks.some((b) => /midday/.test(b)));
 });
 
 test("the Top 10: a rule against a side takes points from it, never gives them to the other side", () => {
   const df = { close: 100, ret1: 3, vsEma20: 2, vsEma50: 3, vsEma200: 8, ema20Slope: 0.5, rsi14: 64, atrPct: 2, turnoverCr: 300, toHi20Pct: 1.5, toLo20Pct: 8, fromHi52Pct: -10, fromLo52Pct: 40, relVol: 1, nr7: false, inside: false, closeLoc: 0.6, avgVol: 1e6 };
-  const quiet = P.score(df, null, {});
+  const quiet = harness(P.score(/** @type {any} */ (df), null, /** @type {any} */ ({})));
   const lf = { last: 104, changePct: 4, gapPct: 0.4, vsOpenPct: 3.6, vsVwapPct: 3, rangePos: 0.95, relVolNow: 1.1 };
-  const chase = P.score(df, lf, { live: true, niftyChangePct: 0.2, minutesIn: 90 });
+  const chase = harness(P.score(/** @type {any} */ (df), /** @type {any} */ (lf), /** @type {any} */ ({ live: true, niftyChangePct: 0.2, minutesIn: 90 })));
   const kb = chase.parts.long.filter((x) => x.id === "kb");
   assert.ok(kb.length >= 2, "a stretch from VWAP and a chase");
   assert.ok(kb.every((x) => x.pts < 0));
@@ -203,26 +221,26 @@ test("the Top 10: a rule against a side takes points from it, never gives them t
   assert.ok(quiet.knowledge === null || Array.isArray(quiet.knowledge.notes));
   assert.ok(P.TAG_NAME.kb);
   // the second pass keeps them
-  assert.equal(P.deepen(chase, {}).knowledge, chase.knowledge);
+  assert.equal(P.deepen(chase, /** @type {any} */ ({})).knowledge, chase.knowledge);
 });
 
 test("the direction has a knowledge-base lens that weighs only what the other lenses do not", () => {
   const sheet = { price: { last: 100 }, atr: 2, indicators: { rsi14: 74, adx: 14, atrPct: 2, relVolume: 0.6, high20: 99 }, movingAverages: { ema20: 97, ema50: 95, sma200: 90 }, week52: { fromHighPct: -1, fromLowPct: 40 }, liquidity: { turnoverCr: 300 } };
   const d = buildDirection({ sheet });
-  const kb = d.lenses.find((l) => l.id === "knowledge");
+  const kb = must(d.lenses).find((l) => l.id === "knowledge");
   assert.ok(kb && kb.available);
   assert.ok(kb.weight > 0, "RSI overbought in a range and a break on thin volume vote");
   assert.equal(kb.view, "bearish");
   assert.ok(kb.evidence.some((e) => /range/.test(e)));
   // with nothing directional to say it weighs nothing
   const calm = buildDirection({ sheet: { price: { last: 100 }, indicators: { atrPct: 5 } } });
-  const k2 = calm.lenses.find((l) => l.id === "knowledge");
+  const k2 = must(must(calm.lenses).find((l) => l.id === "knowledge"));
   assert.equal(k2.weight, 0);
 });
 
 test("every AI feature that is shown the checks is told how to weigh them", () => {
-  for (const f of ["decision", "strategist", "copilot", "ensemble-live", "ensemble-research", "research", "coach", "exit", "exit-levels", "tradeai"]) assert.match(KB.packFor(f), /the measurement wins\./, f);
-  assert.doesNotMatch(KB.packFor("review"), /knowledgeChecks/);
+  for (const f of ["decision", "strategist", "copilot", "ensemble-live", "ensemble-research", "research", "coach", "exit", "exit-levels", "tradeai"]) assert.match(must(KB.packFor(f)), /the measurement wins\./, f);
+  assert.doesNotMatch(must(KB.packFor("review")), /knowledgeChecks/);
 });
 
 test("the checks are market text and arithmetic: no trading module, no clock, no network", () => {
@@ -241,6 +259,6 @@ test("two more checks from the working knowledge: a round number close by, and a
   const cl = up.notes.find((n) => n.id === "climax");
   assert.ok(cl && cl.stance === "against" && cl.side === "long" && /exhaustion/.test(cl.text));
   const dn = KC.check({ horizon: "intraday", live: true, last: 100, relVol: 4.2, vsVwapAtr: -3, minsIn: 90 });
-  assert.equal(dn.notes.find((n) => n.id === "climax").side, "short");
+  assert.equal(must(dn.notes.find((n) => n.id === "climax")).side, "short");
   assert.equal(KC.check({ horizon: "intraday", live: true, last: 100, relVol: 1.2, vsVwapAtr: 3 }).notes.find((n) => n.id === "climax"), undefined, "ordinary volume is not a climax");
 });

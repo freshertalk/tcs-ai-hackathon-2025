@@ -181,7 +181,7 @@ test("the sums add; the calibration is the measured frequency, never falls as th
   assert.ok(W[0][3] > 0.08, `the planted input was found (${W[0][3]})`);
   assert.equal(A.fit(whole), null, "too few rows: no model");
 
-  const cal = A.calAdd(A.emptyCal(2), W, items, (it) => it.y);
+  const cal = A.calAdd(A.emptyCal(2), W, items, (it) => /** @type {any} */ (it.y));
   const base = whole.base();
   assert.equal(A.calCurve(cal.n[0].map((v) => v / 10), cal.hit[0].map((v) => v / 10), base[0]), null, "too little counted: no curve");
   const curve = A.calCurve(cal.n[0], cal.hit[0], base[0]);
@@ -211,10 +211,10 @@ test("the sums add; the calibration is the measured frequency, never falls as th
 
   // the evidence: the coin (outcome 1) is not proven however many rows there are; "proven" needs a real edge
   const curves = W.map((_, k) => A.calCurve(cal.n[k], cal.hit[k], base[k]));
-  const ev = A.evAdd(A.emptyEv(2), { W, base, curves }, unseen, (it) => it.y);
+  const ev = A.evAdd(A.emptyEv(2), { W, base, curves: /** @type {any} */ (curves) }, /** @type {any} */ (unseen), (it) => /** @type {any} */ (it.y));
   // "proven" needs many unseen rows AND a smaller miss than the usual rate: the planted outcome earns it, the coin never does
   const many = A.emptyEv(2);
-  for (let d = 0; d < 32; d += 1) A.evClose(A.evAdd(many, { W, base, curves }, unseen.slice((d % 8) * 500, (d % 8) * 500 + 500), (it) => it.y));
+  for (let d = 0; d < 32; d += 1) A.evClose(A.evAdd(many, { W, base, curves: /** @type {any} */ (curves) }, /** @type {any} */ (unseen.slice((d % 8) * 500, (d % 8) * 500 + 500)), (it) => /** @type {any} */ (it.y)));
   assert.equal(A.provenOf(ev, 0), false, "4,000 rows are too few to call anything proven");
   assert.equal(A.provenOf(many, 0), true);
   assert.equal(A.provenOf(many, 1), false);
@@ -232,7 +232,7 @@ test("proof counts whole sessions: one good day proves nothing, and a side is na
   const fill = (/** @type {{ sn: any[]; sd: any[]; sq: any[]; scur: any[]; qb: any[]; cur: any[]; days: number[]; n: any[]; y: any[]; se: any[]; se0: any[]; saidN: any[]; saidY: any[]; lowN: any[]; lowY: any[]; }} */ ev, /** @type {number} */ sessions, /** @type {(...args: any[]) => any} */ yOf) => {
     for (let d = 0; d < sessions; d += 1) {
       const items = Array.from({ length: 2500 }, (_, i) => ({ z: row1(i % 2), y: yOf(d, i) }));
-      A.evAdd(ev, model, /** @type {any} */ (items), (it) => it.y);
+      A.evAdd(ev, model, /** @type {any} */ (items), (it) => /** @type {any} */ (it.y));
       A.evClose(ev);
     }
     return ev;
@@ -416,7 +416,7 @@ test("the service learns through the forecaster, calls 5 and 15 minutes ahead, k
   const learned = await ahead.learnDays({ trigger: "test" });
   assert.deepEqual(learned, { days: 1, to: w.all[120] });
   assert.ok(ahead.model().sets.all.rows > rowsBefore + 1000 && ahead.model().learned.days === 1);
-  assert.equal((await ahead.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
+  assert.equal(/** @type {{ days?: number }} */ (await ahead.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
   const board = ahead.board();
   assert.equal(board.days.length, 1);
   assert.ok(surely(board.days[0].big15).n > 1000 && surely(board.days[0].turn15).n > 300, `the day was checked on every stock: ${JSON.stringify(board.days[0].big15)}`);

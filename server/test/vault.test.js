@@ -8,6 +8,16 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const zlib = require("node:zlib");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { FileDocs, MongoDocs } = require("../docs");
 const { Vault, restore, inspect, toCsv, FILE_RE } = require("../vault");
@@ -20,12 +30,15 @@ const tmp = (p = "vpt-vault-") => fs.mkdtempSync(path.join(os.tmpdir(), p));
 /** The same small MongoDB stand-in as docs.test.js, with the two calls the cold shelf adds. */
 function fakeDb() {
   const cols = new Map();
-  const col = (name) => {
+  const col = (/** @type {any} */ name) => {
     if (!cols.has(name)) cols.set(name, []);
     const rows = cols.get(name);
-    const match = (q) => (r) => Object.entries(q).every(([k, v]) => r[k] === v);
-    const cursor = (list) => {
+    const match = (/** @type {any} */ q) => (/** @type {any} */ r) => Object.entries(q).every(([k, v]) => r[k] === v);
+    const cursor = (/** @type {string | any[]} */ list) => {
       const c = {
+        /**
+         * @param {any} spec
+         */
         sort(spec) {
           const keys = Object.entries(spec);
           list = [...list].sort((a, b) => {
@@ -34,6 +47,9 @@ function fakeDb() {
           });
           return c;
         },
+        /**
+         * @param {any} n
+         */
         limit(n) {
           list = list.slice(0, n);
           return c;
@@ -44,28 +60,45 @@ function fakeDb() {
     };
     return {
       find: (q = {}) => cursor(rows.filter(match(q))),
+      /**
+       * @param {any} q
+       * @param {any} u
+       * @param {any} o
+       */
       async updateOne(q, u, o) {
         const r = rows.find(match(q));
         if (r) Object.assign(r, JSON.parse(JSON.stringify(u.$set)));
         else if (o && o.upsert) rows.push({ ...q, ...JSON.parse(JSON.stringify(u.$set)) });
       },
+      /**
+       * @param {any} q
+       */
       async deleteOne(q) {
         const i = rows.findIndex(match(q));
         if (i >= 0) rows.splice(i, 1);
       },
       async deleteMany() {},
+      /**
+       * @param {any} d
+       */
       async insertOne(d) {
         rows.push({ _id: rows.length + 1, ...JSON.parse(JSON.stringify(d)) });
       },
+      /**
+       * @param {any} ds
+       */
       async insertMany(ds) {
         for (const d of ds) rows.push({ _id: rows.length + 1, ...JSON.parse(JSON.stringify(d)) });
       },
       createIndex: async () => "ok",
     };
   };
-  return { db: { collection: col }, rows: (name) => cols.get(name) || [] };
+  return { db: { collection: col }, rows: (/** @type {any} */ name) => cols.get(name) || [] };
 }
 
+/**
+ * @param {InstanceType<typeof FileDocs> | InstanceType<typeof MongoDocs>} docs
+ */
 function fill(docs) {
   docs.write("db.json", {
     settings: { kiteApiSecretEnc: "enc:abc" },
@@ -137,6 +170,10 @@ test("the cold shelf and the dump: files", async () => {
   fs.mkdirSync(path.join(dir, "market", "candles"), { recursive: true });
   fs.writeFileSync(path.join(dir, "market", "candles", "INFY.json"), "[1]");
   fs.writeFileSync(path.join(dir, "market", "instruments.json"), "[1]");
+  /**
+   * @type {any}
+   */
+  /** @type {string[]} */
   const seen = [];
   await d.dump(async (e) => seen.push(`${e.kind}:${e.name}${e.id ? `:${e.id}` : ""}`));
   assert.deepEqual(seen.filter((x) => x.startsWith("doc:")).sort(), ["doc:ai/trading-skills.md", "doc:db.json", "doc:market/horizon-model.json"]);
@@ -146,6 +183,9 @@ test("the cold shelf and the dump: files", async () => {
     seen.filter((x) => x.startsWith("cold:")),
     ["cold:market_tape:2026-11-18", "cold:market_tape:2026-11-19"],
   );
+  /**
+   * @type {any}
+   */
   const light = [];
   await d.dump(async (e) => light.push(e.kind), { light: true });
   assert.ok(!light.includes("item") && !light.includes("cold"));
@@ -155,7 +195,7 @@ test("the cold shelf and the dump: files", async () => {
 
 test("the cold shelf and the dump: MongoDB (the big records are not kept in memory)", async () => {
   const fake = fakeDb();
-  const m = new MongoDocs({ db: fake.db, dir: null, log: quiet });
+  const m = new MongoDocs({ db: fake.db, dir: /** @type {any} */ (null), log: /** @type {any} */ (quiet) });
   await m.load();
   fill(m);
   await m.coldPut("market_tape", "2026-11-19", {
@@ -168,6 +208,10 @@ test("the cold shelf and the dump: MongoDB (the big records are not kept in memo
   const l = await m.coldList("market_tape");
   assert.equal(l[0].id, "2026-11-19");
   assert.ok(l[0].bytes > 10);
+  /**
+   * @type {Iterable<any> | null | undefined}
+   */
+  /** @type {string[]} */
   const seen = [];
   await m.dump(async (e) => seen.push(e.kind));
   assert.deepEqual([...new Set(seen)].sort(), ["cold", "doc", "item", "log"]);
@@ -185,9 +229,9 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
     z: "defg",
   });
   let now = Date.parse("2026-11-19T16:30:00+05:30");
-  const vault = new Vault({ docs, dataDir: dir, now: () => now, log: quiet });
+  const vault = new Vault({ docs, dataDir: dir, now: () => now, log: /** @type {any} */ (quiet) });
   assert.equal(vault.due(), "no backup has been made yet");
-  const b = await vault.backup({ trigger: "test" });
+  const b = /** @type {any} */ (await vault.backup({ trigger: "test" }));
   assert.match(b.file, FILE_RE);
   assert.equal(b.file, "drishtiai-backup-2026-11-19-163000.ndjson.gz");
   assert.deepEqual(b.counts, { doc: 3, log: 2, item: 3, cold: 1, own: 0 });
@@ -199,10 +243,10 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
   // a backup is not itself backed up, and the key is never in one
   fs.writeFileSync(path.join(dir, "settings.key"), "the-key");
   now += 60000;
-  const b2 = await vault.backup({ trigger: "test" });
-  const text = zlib.gunzipSync(fs.readFileSync(vault.pathOf(b2.file))).toString("utf8");
+  const b2 = /** @type {any} */ (await vault.backup({ trigger: "test" }));
+  const text = zlib.gunzipSync(fs.readFileSync(must(vault.pathOf(b2.file)))).toString("utf8");
   assert.ok(!text.includes("the-key") && !text.includes("drishtiai-backup"));
-  assert.deepEqual(JSON.parse(text.trim().split("\n").pop()), {
+  assert.deepEqual(JSON.parse(must(text.trim().split("\n").pop())), {
     kind: "end",
     counts: b.counts,
   });
@@ -241,9 +285,9 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
   assert.equal(into.tail("trading/audit").length, 2);
   assert.equal(into.items("horizon_forecasts").length, 2);
   const fake = fakeDb();
-  const mongo = new MongoDocs({ db: fake.db, dir: null, log: quiet });
+  const mongo = new MongoDocs({ db: fake.db, dir: /** @type {any} */ (null), log: /** @type {any} */ (quiet) });
   await mongo.load();
-  await restore(file, mongo, { only: ["doc", "cold"] });
+  await restore(file, mongo, { only: /** @type {any} */ (["doc", "cold"]) });
   assert.equal(mongo.read("db.json").admins[0].email, "a@b.c");
   assert.equal(mongo.items("horizon_forecasts").length, 0, "only what was asked for");
   assert.equal(fake.rows("cold_market_tape").length, 1);
@@ -256,6 +300,9 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
   await assert.rejects(() => restore(cut, empty), /incomplete/);
   assert.equal(empty.read("db.json", null), null);
   // the command line: a dry run by default reports and changes nothing
+  /**
+   * @type {string[]}
+   */
   const out = [];
   const log = console.log;
   console.log = (...a) => out.push(a.join(" "));
@@ -273,12 +320,12 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
   assert.equal(vault.list().length, 2);
   now += 21 * 3600000;
   assert.match(vault.due(), /the newest backup is from/);
-  vault.setSettings({ keep: 1 });
+  vault.setSettings(/** @type {any} */ ({ keep: 1 }));
   assert.equal(vault.list().length, 1, "the older one was removed at once");
-  vault.setSettings({ auto: false });
+  vault.setSettings(/** @type {any} */ ({ auto: false }));
   assert.equal(vault.due(), "");
   assert.deepEqual(vault.settings(), { auto: false, keep: 1 });
-  vault.setSettings({ keep: 99 });
+  vault.setSettings(/** @type {any} */ ({ keep: 99 }));
   assert.equal(vault.settings().keep, 1, "an absurd number is ignored");
   assert.equal(vault.remove(vault.list()[0].file), true);
   assert.equal(vault.list().length, 0);
@@ -290,35 +337,35 @@ test("the newest backup is opened and read about once a week; one that is no goo
   const docs = new FileDocs(dir);
   fill(docs);
   let now = Date.parse("2026-11-19T16:30:00+05:30");
-  const vault = new Vault({ docs, dataDir: dir, now: () => now, log: quiet });
-  const health = async () => (await buildHealth({ now: () => now, docs, vault })).checks.find((c) => c.id === "backup");
+  const vault = new Vault({ docs, dataDir: dir, now: () => now, log: /** @type {any} */ (quiet) });
+  const health = async () => (await buildHealth(/** @type {any} */ ({ now: () => now, docs, vault }))).checks.find((c) => c.id === "backup");
   assert.equal(await vault.rehearse(), null, "no backup yet");
-  const b = await vault.backup();
-  assert.match((await health()).detail, /has not been opened and read yet/);
+  const b = /** @type {any} */ (await vault.backup());
+  assert.match(must((await health())).detail, /has not been opened and read yet/);
   assert.deepEqual(await vault.rehearse(), { file: b.file, at: new Date(now).toISOString(), ok: true, text: "8 records read" });
   assert.equal(await vault.rehearse(), null, "not again the same week");
-  assert.equal((await health()).status, "ok");
-  assert.match((await health()).detail, /Last opened and read .*: 8 records read\. They are on this server's own disk/);
+  assert.equal(must((await health())).status, "ok");
+  assert.match(must((await health())).detail, /Last opened and read .*: 8 records read\. They are on this server's own disk/);
   now += 7 * 86400000;
-  const b2 = await vault.backup();
+  const b2 = /** @type {any} */ (await vault.backup());
   const file = vault.pathOf(b2.file);
-  const good = fs.readFileSync(file);
+  const good = fs.readFileSync(/** @type {NonNullable<typeof file>} */ (file));
   for (const [bytes, why] of [
     [good.subarray(0, good.length - 40), /could not be read|cut short/],
     [Buffer.concat([good.subarray(0, 30), Buffer.alloc(60, 7), good.subarray(90)]), /could not be read/],
     [zlib.gzipSync('{"kind":"meta","format":1}\n{"kind":"doc","name":"a","v":1}\n'), /cut short/],
     [zlib.gzipSync('{"kind":"meta","format":1}\n{"kind":"end","counts":{}}\n'), /holds nothing/],
   ]) {
-    fs.writeFileSync(file, bytes);
-    const r = await vault.rehearse({ force: true });
+    fs.writeFileSync(/** @type {NonNullable<typeof file>} */ (file), /** @type {any} */ (bytes));
+    const r = must(await vault.rehearse({ force: true }));
     assert.equal(r.ok, false);
-    assert.match(r.text, why);
+    assert.match(r.text, /** @type {RegExp} */ (why));
   }
   assert.match(vault.due(), /the newest backup is no good/);
-  assert.equal((await health()).status, "error");
+  assert.equal(must((await health())).status, "error");
   now += 60000;
   await vault.backup();
-  assert.equal((await vault.rehearse()).ok, true, "after a bad one the next is read at once");
+  assert.equal(must((await vault.rehearse())).ok, true, "after a bad one the next is read at once");
   assert.equal(vault.due(), "");
 });
 
@@ -336,37 +383,37 @@ test("the downloads: every dataset is listed; lists as CSV and JSON; the account
       ],
     }),
   };
-  const vault = new Vault({ docs, dataDir: dir, recorder, log: quiet });
+  const vault = new Vault({ docs, dataDir: dir, recorder: /** @type {any} */ (recorder), log: /** @type {any} */ (quiet) });
   const groups = await vault.datasets();
   const all = groups.flatMap((g) => g.items);
   assert.deepEqual(
     groups.map((g) => g.group),
     ["Recorded market data", "The learning brain", "Forecasts and their scores", "Trading records", "Other records"],
   );
-  const tape = all.find((x) => x.id === "tape");
+  const tape = must(all.find((x) => x.id === "tape"));
   assert.equal(tape.rows, 2);
-  assert.equal(tape.days[0].href, "/api/admin/vault/tape/2026-11-19");
-  const hist = all.find((x) => x.id === "robot_history");
+  assert.equal(/** @type {{ href: string }[]} */ (must(tape.days))[0].href, "/api/admin/vault/tape/2026-11-19");
+  const hist = must(all.find((x) => x.id === "robot_history"));
   assert.equal(hist.rows, 2);
   assert.deepEqual(hist.stocks, ["INFY"]);
-  const fc = all.find((x) => x.id === "horizon_forecasts");
+  const fc = must(all.find((x) => x.id === "horizon_forecasts"));
   assert.equal(fc.rows, 2);
   assert.deepEqual(
     fc.links.map((l) => l.label),
     ["CSV", "JSON"],
   );
-  assert.equal(all.find((x) => x.id === "open_forecasts").links.length, 0, "an empty list has nothing to download");
+  assert.equal(must(all.find((x) => x.id === "open_forecasts")).links.length, 0, "an empty list has nothing to download");
   assert.ok(all.find((x) => x.id === "doc:market/horizon-model.json"));
-  assert.ok(all.find((x) => x.id === "doc:ai/trading-skills.md").links[0].label === "Text");
-  assert.equal(all.find((x) => x.id === "log:trading/audit").rows, 2);
+  assert.ok(must(all.find((x) => x.id === "doc:ai/trading-skills.md")).links[0].label === "Text");
+  assert.equal(must(all.find((x) => x.id === "log:trading/audit")).rows, 2);
   assert.ok(!all.some((x) => /db\.json/.test(x.id)), "the accounts and settings are only in a full backup");
   assert.equal(vault.doc("db.json"), null);
   assert.equal(vault.doc("../settings.key"), null);
-  assert.equal(vault.doc("market/horizon-model.json").type, "application/json; charset=utf-8");
-  assert.equal(vault.doc("ai/trading-skills.md").body, "# rules\n- cut losses\n");
+  assert.equal(must(vault.doc("market/horizon-model.json")).type, "application/json; charset=utf-8");
+  assert.equal(must(vault.doc("ai/trading-skills.md")).body, "# rules\n- cut losses\n");
   assert.equal(vault.items("Not A Name"), null);
   // CSV: nested records become columns, lists stay whole in one cell, quotes are doubled
-  const csv = vault.collectionCsv("horizon_forecasts").trim().split("\n");
+  const csv = must(vault.collectionCsv("horizon_forecasts")).trim().split("\n");
   assert.equal(csv[0], "id,symbol,horizons.3.price,horizons.3.pUp,tags,note");
   assert.equal(csv[1], 'f1,INFY,1500,0.6,"[""a"",""b""]",');
   assert.equal(csv[2], 'f2,TCS,,,,"said ""wait"", then went"');
@@ -375,6 +422,6 @@ test("the downloads: every dataset is listed; lists as CSV and JSON; the account
   assert.deepEqual(vault.historySymbols(), ["INFY"]);
   assert.equal(vault.historyCsv("INFY"), "symbol,date,time,open,high,low,close,volume\nINFY,2026-11-18,09:15,1,2,0.5,1.5,10\nINFY,2026-11-18,09:20,1.5,2,1,1.8,20\n");
   assert.equal(vault.historyCsv("NOPE"), null);
-  assert.equal(vault.log_("trading/audit").split("\n").length, 2);
+  assert.equal(must(vault.log_("trading/audit")).split("\n").length, 2);
   assert.equal(vault.log_("anything/else"), null);
 });

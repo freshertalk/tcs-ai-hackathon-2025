@@ -59,7 +59,7 @@ test("the pieces: bins by quantile, a tree read without bins, a fair reservoir, 
   const r = new B.Reservoir(100, 3);
   for (let i = 0; i < 10000; i += 1) r.add(i);
   assert.equal(r.items.length, 100);
-  const mean = r.items.reduce((a, b) => a + b, 0) / 100;
+  const mean = /** @type {number[]} */ (r.items).reduce((a, b) => a + b, 0) / 100;
   assert.ok(mean > 3500 && mean < 6500, `a fair sample: mean ${mean}`);
   assert.deepEqual(B.addTo(/** @type {any} */ ([0.5]), /** @type {any} */ (null), /** @type {any} */ ({ x: [1, 2], s: 1, bucket: 0 })), [0.5]);
   assert.deepEqual(B.addTo(/** @type {any} */ ([0.5]), /** @type {any} */ ({ on: [true], trees: [[t]], features: 99 }), /** @type {any} */ ({ x: [1, 2], s: 1, bucket: 0 })), [0.5], "another list of inputs: ignored");

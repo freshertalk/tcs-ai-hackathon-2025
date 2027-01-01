@@ -18,11 +18,11 @@ function boot() {
    * @type {any[]}
    */
   const entries = [];
-  const playbook = new Playbook({ docs });
+  const playbook = new Playbook({ docs: /** @type {any} */ (docs) });
   const lessons = new Lessons(/** @type {any} */ ({ docs, playbook, journal: { all: () => entries }, now: () => clock.ms }));
   playbook.trials = lessons;
   // n plans, two a day, ending at `end`
-  const plans = (/** @type {number} */ n, /** @type {number} */ r, /** @type {{ ids: string[] }} */ { end = clock.ms, ids = [], perDay = 2, ...more } = /** @type {any} */ ({})) => {
+  const plans = (/** @type {number} */ n, /** @type {number} */ r, /** @type {any} */ { end = clock.ms, ids = [], perDay = 2, ...more } = /** @type {any} */ ({})) => {
     for (let i = 0; i < n; i += 1) entries.push({ source: "kite", at: new Date(end - Math.floor(i / perDay) * DAY).toISOString(), lessons: ids, plans: [{ checkStatus: "passed", action: "long", outcome: { status: r > 0 ? "target" : "stop", r } }], ...more });
   };
   return { docs, clock, entries, playbook, lessons, plans };

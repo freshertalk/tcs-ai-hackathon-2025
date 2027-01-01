@@ -28,14 +28,14 @@ const SECRETS = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toStr
 const me = { email: "owner@example.com", role: "superadmin" };
 
 /** An Academy on a temporary store, with the fake companies. `paid` also saves an OpenAI key. */
-function rig({ behave, paid = true, free = true, dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-academy-")), world = fakeCompanies({ behave }), start = "2026-11-29T05:00:00Z", guard = true } = {}) {
+function rig(/** @type {{ behave?: any, paid?: boolean, free?: boolean, dir?: string, world?: any, start?: string, guard?: boolean }} */ { behave, paid = true, free = true, dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-academy-")), world = fakeCompanies({ behave }), start = "2026-11-29T05:00:00Z", guard = true } = {}) {
   const clock = { t: Date.parse(start) };
   const docs = new FileDocs(dir);
-  const store = { data: { settings: {} }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+  const store = { data: { settings: /** @type {Record<string, any>} */ ({}) }, /**
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: SECRETS, market: {}, docs, fetchImpl: world.fetch, now: () => clock.t, log: quiet }));
@@ -221,7 +221,7 @@ test("an incomplete answer is asked again, told what was wrong; if it never pass
   /**
    * @type {never[]}
    */
-  const seen = [];
+  /** @type {any[]} */ const seen = [];
   const a = rig(/** @type {any} */ ({ behave: (/** @type {any} */ c) => { seen.push(/** @type {any} */ (c)); return c.kind === "lesson" && seen.filter((x) => x.kind === "lesson").length === 1 ? "bad" : "ok"; } }));
   const job = await a.write({ scope: { type: "unit", id: "lesson:m1c1" } });
   assert.equal(job.status, "done", job.why);
@@ -383,7 +383,7 @@ test("reading asks no AI; a test is marked from the saved key; wrong answers com
   // weak chapters come from the record, and a rewrite of the test does not lose a revision card
   academy.mark(ch.extras.questions[0].key, "missed", me);
   academy.mark(ch.extras.questions[1].key, "missed", me);
-  assert.equal(surely(academy.revision(me).weak[0]).id === undefined, true);
+  assert.equal(/** @type {any} */ (surely(academy.revision(me).weak[0])).id === undefined, true);
   assert.equal(surely(academy.revision(me).weak[0]).chapter, "m1c1");
   const card = academy.revision(me).due.find((d) => surely(d).kind === "mcq");
   academy.content.save("mcq:m1", /** @type {any} */ ({ ...academy.content.current("mcq:m1"), at: "2026-12-01T00:00:00.000Z", data: { questions: [] } }));

@@ -74,7 +74,7 @@ test("on a random walk the drift is shrunk towards none, the bands hold, and not
     assert.notEqual(row.verdict, "beats the random walk", `${row.id}: ${row.why}`);
   }
   const day = /** @type {import("../market/dailyfc").DailyRow[]} */ (/** @type {unknown} */ (rep.rows)).find((r) => r.h === 1);
-  assert.ok(surely(surely(surely(day).model).band68Pct) > 60 && surely(surely(day).model).band68Pct < 76, `68% band held ${surely(surely(day).model).band68Pct}%`);
+  assert.ok(surely(surely(surely(day).model).band68Pct) > 60 && surely(surely(surely(day).model).band68Pct) < 76, `68% band held ${surely(surely(day).model).band68Pct}%`);
   assert.ok(surely(surely(day).model).band90Pct > 84 && surely(surely(day).model).band90Pct < 95, `90% band held ${surely(surely(day).model).band90Pct}%`);
   assert.ok(surely(surely(day).walk).maePct > 0 && surely(surely(day).model).rmsePct > 0);
   // the record carries a small model for today's forecasts

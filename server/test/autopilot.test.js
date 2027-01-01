@@ -97,7 +97,7 @@ test("expiries come from the NFO list: index weeklies and monthlies, and only th
 });
 
 test("1 Jan 2027: a weekend holiday closes nothing; two in a row have one session before; the Budget, the RBI and the Fed are known", () => {
-  const of = (/** @type {string} */ today, /** @type {number} */ days, typed = []) => ev.autoEvents({ today, days, typed });
+  const of = (/** @type {string} */ today, /** @type {number} */ days, typed = /** @type {any[]} */ ([])) => ev.autoEvents({ today, days, typed });
   assert.equal(ev.eventsOn(of("2027-03-01", 10), "2027-03-05").sizeFactor, 1, "Mahashivratri is on a Saturday");
   assert.equal(ev.eventsOn(of("2027-04-12", 10), "2027-04-13").sizeFactor, 0.85, "14 and 15 April: once");
   assert.equal(ev.eventsOn(of("2027-01-20", 10), "2027-01-25").sizeFactor, 0.85, "the session before Republic Day, as before");
@@ -252,7 +252,7 @@ test("the day's script: every window, this stock's own numbers in it, and the ev
 test("watching a break live: waiting, armed, breaking, held, late, spoiled — and the opening range", () => {
   const long = sc.buildScenarios(/** @type {any} */ ({ symbol: "ABC", plan: planFor(), events: noEvents, dayRs: 10 })).find((s) => s.id === "break-long");
   const bar = (/** @type {number} */ min, /** @type {number} */ c) => ({ t: Date.parse("2026-11-17T00:00:00Z") - 19800000 + min * 60000, o: c, h: c + 0.2, l: c - 0.2, c });
-  const live = (/** @type {number} */ minute, /** @type {number} */ price, closes = [], extra = {}) => (/** @type {any} */ ({ minute, price, bars1: closes.map((c, i) => bar(570 + i, c)), orb: null, fired: false, ...extra }));
+  const live = (/** @type {number} */ minute, /** @type {number} */ price, closes = /** @type {number[]} */ ([]), extra = {}) => (/** @type {any} */ ({ minute, price, bars1: closes.map((c, i) => bar(570 + i, c)), orb: null, fired: false, ...extra }));
   assert.equal(sc.evaluate(surely(long), live(9 * 60 + 20, 500)).state, "waiting");
   assert.equal(sc.evaluate(surely(long), live(15 * 60, 503)).state, "expired");
   const armed = sc.evaluate(surely(long), live(10 * 60, 500));
@@ -408,7 +408,7 @@ function desk({ capital = 1000000 } = {}) {
   const daily = { ABC: series({ days: 330, seed: 21, drift: 0.1, noise: 1, start: "2025-07-01" }), "NIFTY 50": series({ days: 330, seed: 22, noise: 0.7, start: "2025-07-01" }) };
   // the last completed bar is the evening before DAY, so DAY's plan is for DAY
   for (const k of Object.keys(daily)) {
-    const keep = daily[/** @type {keyof typeof daily} */ (k)].filter((/** @type {{ t: number; }} */ b) => b.t < DAY);
+    const keep = daily[/** @type {keyof typeof daily} */ (k)].filter((/** @type {any} */ b) => b.t < DAY);
     daily[/** @type {keyof typeof daily} */ (k)] = keep;
   }
   const clock = { t: istMs(DAY, "08:50") };
@@ -436,13 +436,13 @@ function desk({ capital = 1000000 } = {}) {
   /**
    * @type {never[]}
    */
-  const written = [];
+  /** @type {any[]} */ const written = [];
   const ap = new Autopilot(/** @type {any} */ ({
     market: m,
     docs,
     trading: { positions: async () => (/** @type {any} */ ({ net: [] })), riskStatus: async () => (/** @type {any} */ ({ standing: { locked: false, dayPnl: 0, room: { loss: 20000, open: 5 } } })) },
     notifier: { send: async (/** @type {any} */ t) => (sent.push(t), true) },
-    playbook: { setSection: (/** @type {any} */ head, /** @type {any} */ body) => written.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ head, body })))) },
+    playbook: { setSection: (/** @type {any} */ head, /** @type {any} */ body) => written.push(/** @type {any} */ ({ head, body })) },
     now: () => clock.t,
     log: { log() {}, error() {} },
   }));
@@ -696,7 +696,7 @@ test("a setup whose recent proposals lost money is paused, and what it has measu
     recs.push({ id: `${day}|ABC|break-long`, date: day, createdAt: `${day}T04:30:00.000Z`, symbol: "ABC", scenario: "break-long", label: "x", side: "long", status: "new", entry: 500, stop: 495, targets: [510], riskPerShare: 5, qty: 100, outcome: { how: "stop", price: 495, r: i < 2 ? 1.5 : -1.1, at: `${day}T08:00:00.000Z` } });
   }
   s.docs.putItems(COLLECTION, recs);
-  const fresh = new Autopilot(/** @type {any} */ ({ market: s.m, docs: s.docs, playbook: { setSection: (/** @type {any} */ h, /** @type {any} */ b) => s.written.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ h, b })))) }, now: () => s.clock.t, log: { log() {}, error() {} } }));
+  const fresh = new Autopilot(/** @type {any} */ ({ market: s.m, docs: s.docs, playbook: { setSection: (/** @type {any} */ h, /** @type {any} */ b) => s.written.push(/** @type {any} */ ({ h, b })) }, now: () => s.clock.t, log: { log() {}, error() {} } }));
   const L = fresh.relearn();
   assert.equal(L.byScenario["break-long"].n, 14);
   assert.equal(L.byScenario["break-long"].paused, true);
@@ -853,7 +853,7 @@ test("practice money keeps the gate's limits and pays the charges of small order
   assert.deepEqual(surely(REC.practise(many, /** @type {any} */ ({ ...require("../risk-gate").DEFAULTS, capital: 20000 }))).left, { quota: 3 });
   assert.deepEqual(surely(REC.practise([past("2026-10-01", "BIG", /** @type {any} */ ({ entry: 9000, price: 9000, stop: 8950, targets: [9100], would: res(1, 90, 0) }))], /** @type {any} */ ({ ...require("../risk-gate").DEFAULTS, capital: 20000 }))).left, { share: 1 });
   const s = desk({ capital: 0 });
-  s.docs.putItems(COLLECTION, list.map((r, i) => ({ ...r, would: { .../** @type {import("./helpers/surely").With<typeof r, "would">} */ (r).would, r: i % 2 ? -0.2 : 0.1, net: i % 2 ? -0.1 : 0.05 } })));
+  s.docs.putItems(COLLECTION, list.map((r, i) => ({ ...r, would: { .../** @type {any} */ (r).would, r: i % 2 ? -0.2 : 0.1, net: i % 2 ? -0.1 : 0.05 } })));
   const L = new Autopilot(/** @type {any} */ ({ market: s.m, docs: s.docs, now: () => s.clock.t, log: { log() {}, error() {} } })).relearn();
   assert.deepEqual([L.byScenario["break-long"].proof, L.byScenario["break-long"].paused], ["losing", true], "a small loss, but on 22 sessions");
 });

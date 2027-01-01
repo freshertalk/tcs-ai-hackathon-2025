@@ -9,7 +9,7 @@ const SNAP = require("../market/index-snapshots.json");
 
 test("every stock of the NIFTY 200 has a sector", () => {
   for (const id of ["nifty50", "nifty100", "nifty200"]) {
-    const none = SNAP.indices[id].filter((s) => sectorOf(s) === "Other");
+    const none = SNAP.indices[/** @type {keyof typeof SNAP.indices} */ (id)].filter((/** @type {string} */ s) => sectorOf(s) === "Other");
     assert.deepEqual(none, [], `${id}: ${none.join(" ")}`);
   }
 });
@@ -29,5 +29,5 @@ test("the hand table goes first; NSE's own sector indices say the rest, the narr
   for (const s of fromIndex) assert.equal(sectorOf(s), "Pharma", s);
   assert.equal(sectorOf("NOSUCHSTOCK"), "Other");
   assert.equal(sectorOf("sbin"), "Banks");
-  assert.equal(sectorOf(null), "Other");
+  assert.equal(sectorOf(/** @type {any} */ (null)), "Other");
 });

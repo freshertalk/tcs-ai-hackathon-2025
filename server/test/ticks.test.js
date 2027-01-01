@@ -2,11 +2,21 @@
 // NSE's price steps by band (market/ticks.js) and the readings that quote a price: each one names a price the exchange takes.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { bandTick, onBand, onStep, stepOf } = require("../market/ticks");
 const { coach, newMemory } = require("../trading/exitcoach");
 const { buildOutlook } = require("../market/outlook");
 
-const onIts = (p) => Math.abs(p / bandTick(p) - Math.round(p / bandTick(p))) < 1e-6;
+const onIts = (/** @type {number} */ p) => Math.abs(p / bandTick(p) - Math.round(p / bandTick(p))) < 1e-6;
 
 test("the step follows the price band; an index, a future and an option keep their 5 paise", () => {
   assert.deepEqual([249.99, 250, 999.95, 1000, 4999.9, 5000, 10000, 20000].map(bandTick), [0.01, 0.05, 0.05, 0.1, 0.1, 0.5, 1, 5]);
@@ -30,10 +40,10 @@ test("the exit coach's stop and target for a dear stock are prices of its band",
 
 test("the outlook's plan and pivots stand on the stock's step, an index's on 5 paise", () => {
   const candles = Array.from({ length: 80 }, (_, i) => ({ t: new Date(Date.UTC(2026, 6, 1) + i * 86400000).toISOString().slice(0, 10), o: 1500 + i * 3.17, h: 1512.33 + i * 3.17, l: 1493.21 + i * 3.17, c: 1506.77 + i * 3.17, v: 1e6 }));
-  const o = buildOutlook({ candles, direction: "up" });
-  const prices = [o.range.low, o.range.high, ...Object.values(o.pivots), ...Object.values(o.plans).flatMap((p) => (p ? [p.entry, p.stop, ...p.targets] : []))].filter((x) => typeof x === "number");
+  const o = buildOutlook({ candles, direction: /** @type {any} */ ("up") });
+  const prices = [must(o.range).low, must(o.range).high, ...Object.values(/** @type {NonNullable<typeof o.pivots>} */ (o.pivots)), ...Object.values(/** @type {NonNullable<typeof o.plans>} */ (o.plans)).flatMap((p) => (p ? [p.entry, p.stop, ...p.targets] : []))].filter((x) => typeof x === "number");
   assert.ok(prices.length > 8);
   assert.deepEqual(prices.filter((p) => !onIts(p)), []);
   const ix = buildOutlook({ candles, index: true });
-  assert.ok(Object.values(ix.pivots).some((p) => !onIts(p)), "an index level is not forced onto a stock's step");
+  assert.ok(Object.values(/** @type {NonNullable<typeof ix.pivots>} */ (ix.pivots)).some((p) => !onIts(p)), "an index level is not forced onto a stock's step");
 });

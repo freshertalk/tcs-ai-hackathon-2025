@@ -7,6 +7,16 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const hours = require("../market/hours");
 const { groupsOf, oneSector, cleanGroup } = require("../market/groups");
 const { TrainGuard, guardHeavyDuties, HEAVY } = require("../train-guard");
@@ -15,10 +25,10 @@ const { FileDocs } = require("../docs");
 
 const quiet = { log() {}, error() {} };
 const IST = 5.5 * 3600 * 1000;
-const at = (date, hhmm) => Date.parse(`${date}T${hhmm}:00Z`) - IST;
+const at = (/** @type {string} */ date, /** @type {string} */ hhmm) => Date.parse(`${date}T${hhmm}:00Z`) - IST;
 const TUE = "2026-12-08";
 const HOLIDAY = "2026-12-09"; // taken as a holiday here
-const cal = (d) => {
+const cal = (/** @type {string} */ d) => {
   const wd = new Date(`${d}T00:00:00Z`).getUTCDay();
   return wd !== 0 && wd !== 6 && d !== HOLIDAY;
 };
@@ -49,7 +59,7 @@ test("the training guard holds automatic runs in those hours; downloads by the d
   try {
     let now = at(TUE, "11:00");
     const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hours-")));
-    const g = new TrainGuard({ docs, now: () => now, startedAt: now - 3600000, log: quiet, hold: hours.heavyHold, downloadHold: hours.downloadHold });
+    const g = new TrainGuard({ docs, now: () => now, startedAt: now - 3600000, log: /** @type {any} */ (quiet), hold: hours.heavyHold, downloadHold: hours.downloadHold });
     assert.match(g.wait("horizon-train", "itself"), /heavy learning waits/);
     assert.match(g.wait("horizon-learn", "the supervisor"), /historical downloads wait/);
     assert.equal(g.wait("horizon-train", "you asked"), "", "the owner's press is never held");
@@ -59,7 +69,7 @@ test("the training guard holds automatic runs in those hours; downloads by the d
     now = at(TUE, "15:50");
     assert.equal(g.wait("horizon-learn", "itself"), "");
     // without the rule (tests, old installs) nothing changes
-    const plain = new TrainGuard({ docs, now: () => at(TUE, "11:00"), startedAt: at(TUE, "09:00"), log: quiet });
+    const plain = new TrainGuard({ docs, now: () => at(TUE, "11:00"), startedAt: at(TUE, "09:00"), log: /** @type {any} */ (quiet) });
     assert.equal(plain.wait("horizon-train", "itself"), "");
   } finally {
     hours.setCalendar(null);
@@ -72,8 +82,9 @@ test("guarded heavy duties are held by the hours rule, the new ten-groups duty a
     assert.equal(HEAVY["ten-groups"], "ten-groups");
     const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hours-")));
     const now = at(TUE, "11:00");
-    const g = new TrainGuard({ docs, now: () => now, startedAt: now - 3600000, log: quiet, hold: hours.heavyHold });
+    const g = new TrainGuard({ docs, now: () => now, startedAt: now - 3600000, log: /** @type {any} */ (quiet), hold: hours.heavyHold });
     let ran = 0;
+    /** @type {{ id: string, name: string, due: () => string, run: () => Promise<number>, waitFor?: any }[]} */
     const duties = [{ id: "ten-groups", name: "Ten groups", due: () => "behind", run: async () => (ran += 1) }];
     guardHeavyDuties(duties, g);
     assert.match(duties[0].waitFor(), /^waits because .*heavy learning waits/);
@@ -84,11 +95,11 @@ test("guarded heavy duties are held by the hours rule, the new ten-groups duty a
 });
 
 test("the supervisor's quiet hours can follow the owner's hours", () => {
-  const s = new Supervisor({ isTradingDay: cal, log: quiet, quietFrom: hours.HEAVY_FROM, quietTo: hours.HEAVY_TO });
+  const s = new Supervisor({ isTradingDay: cal, log: /** @type {any} */ (quiet), quietFrom: hours.HEAVY_FROM, quietTo: hours.HEAVY_TO });
   assert.equal(s.quiet(at(TUE, "07:40")), true);
   assert.equal(s.quiet(at(TUE, "07:50")), false, "7:45 on is kept for the desk");
   assert.equal(s.quiet(at(TUE, "15:36")), true);
-  const old = new Supervisor({ isTradingDay: cal, log: quiet });
+  const old = new Supervisor({ isTradingDay: cal, log: /** @type {any} */ (quiet) });
   assert.equal(old.quiet(at(TUE, "08:00")), true, "the old quiet hours unchanged when not asked");
 });
 
@@ -110,16 +121,16 @@ test("stock groups: broad indices first, then sectors by name; small lists left 
       { id: "nifty50", name: "NIFTY 50", group: "Broad market indices" },
       { id: "tiny", name: "TINY", group: "Broad market indices" },
     ],
-    list: (id) => lists[id],
+    list: (/** @type {keyof typeof lists} */ id) => lists[id],
   };
-  const gs = groupsOf(indexList);
+  const gs = groupsOf(/** @type {any} */ (indexList));
   assert.deepEqual(gs.map((g) => g.id), ["nifty50", "nifty500", "niftybank", "niftyauto", "niftyit"]);
   assert.deepEqual(gs[0].symbols, ["A", "B", "C", "D", "E"], "symbols upper-cased");
-  assert.equal(oneSector(gs.find((g) => g.id === "niftyit")), true);
-  assert.equal(oneSector(gs.find((g) => g.id === "niftybank")), true);
+  assert.equal(oneSector(must(gs.find((g) => g.id === "niftyit"))), true);
+  assert.equal(oneSector(must(gs.find((g) => g.id === "niftybank"))), true);
   assert.equal(oneSector(gs[0]), false);
-  assert.deepEqual(groupsOf(null), []);
-  assert.deepEqual(groupsOf({ catalog: () => { throw new Error("x"); } }), []);
+  assert.deepEqual(groupsOf(/** @type {any} */ (null)), []);
+  assert.deepEqual(groupsOf(/** @type {any} */ ({ catalog: () => { throw new Error("x"); } })), []);
   assert.equal(cleanGroup("NIFTYIT"), "niftyit");
   assert.equal(cleanGroup("nifty it"), "");
   assert.equal(cleanGroup("../etc"), "");

@@ -242,7 +242,7 @@ test("saved views, the daily snapshot of every period, captured days and the gap
   assert.equal(s1.saved, true);
   assert.equal(j.snapshot(NOW).saved, false, "nothing changed: nothing written");
   const snaps = j.snapshots();
-  assert.ok(snaps.days["2026-11-16"].rows.some((/** @type {number[]} */ r) => r[0] === "fy" && r[4] === 2));
+  assert.ok(snaps.days["2026-11-16"].rows.some((/** @type {any[]} */ r) => r[0] === "fy" && r[4] === 2));
   // captured days and gaps: June to November has nothing on record but the two trades
   j.markCaptured("2026-11-13", 0);
   const per = j.periods(NOW);
@@ -569,7 +569,7 @@ test("1 Jan 2027: a new fill works out its own stock only, and the journal is th
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   const pick = (/** @type {string | any[]} */ xs) => xs[Math.floor(rnd() * xs.length)];
   const t0 = Date.parse("2026-11-02T09:20:00+05:30");
-  const docs = () => ({ d: {}, /**
+  const docs = () => ({ d: /** @type {Record<string, any>} */ ({}), /**
      * @param {string | number} n
      * @param {any} f
      */

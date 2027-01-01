@@ -10,6 +10,23 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { EventEmitter } = require("node:events");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 const { createApp } = require("../app");
 const { TradingService } = require("../trading/service");
@@ -23,8 +40,8 @@ const API_SECRET = "zyxw9876vuts5432";
 
 /* ------------------------------------------------------------ fake Kite */
 function fakeKite() {
-  const k = {
-    log: [],
+  const k = harness({
+    log: /** @type {any[]} */ ([]),
     orders: [
       { order_id: "250001", status: "OPEN", variety: "regular", exchange: "NSE", tradingsymbol: "INFY", transaction_type: "BUY", order_type: "LIMIT", product: "CNC", validity: "DAY", quantity: 5, pending_quantity: 5, filled_quantity: 0, price: 1400, trigger_price: 0, average_price: 0, order_timestamp: "2026-11-12 09:20:00", tag: "" },
       { order_id: "250002", status: "COMPLETE", variety: "regular", exchange: "NSE", tradingsymbol: "TCS", transaction_type: "BUY", order_type: "MARKET", product: "MIS", validity: "DAY", quantity: 10, pending_quantity: 0, filled_quantity: 10, price: 0, trigger_price: 0, average_price: 3950, order_timestamp: "2026-11-12 09:30:00", tag: "" },
@@ -37,15 +54,15 @@ function fakeKite() {
     holdings: [{ tradingsymbol: "INFY", exchange: "NSE", instrument_token: 408065, isin: "INE009A01021", product: "CNC", quantity: 40, t1_quantity: 2, used_quantity: 0, average_price: 1300, last_price: 1512.5, close_price: 1500, pnl: 8925, day_change: 12.5, day_change_percentage: 0.83 }],
     nextId: 260000,
     expired: false,
-    ltp: {}, // "NSE:INFY" → last price; anything not listed trades at 1,512.50
+    ltp: /** @type {Record<string, any>} */ ({}), // "NSE:INFY" → last price; anything not listed trades at 1,512.50
     ltpDown: false,
-  };
-  const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  });
+  const json = (/** @type {number} */ status, /** @type {any} */ body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
   k.writes = () => k.log.filter((l) => l.method !== "GET" && l.path !== "/session/token");
-  k.fetch = async (url, init = {}) => {
+  k.fetch = async (/** @type {any} */ url, /** @type {any} */ init = {}) => {
     const u = new URL(url);
     const method = init.method || "GET";
-    const form = init.body ? Object.fromEntries(new URLSearchParams(init.body)) : null;
+    const form = /** @type {any} */ (init.body ? Object.fromEntries(new URLSearchParams(init.body)) : null);
     k.log.push({ method, path: u.pathname, form });
     if (u.pathname === "/session/token") {
       const want = crypto.createHash("sha256").update(API_KEY + form.request_token + API_SECRET).digest("hex");
@@ -78,7 +95,7 @@ function fakeKite() {
       if (k.marginsDown) return json(500, { status: "error", message: "calculator down", error_type: "GeneralException" });
       const legs = JSON.parse(init.body);
       k.marginLegs = legs;
-      return json(200, { status: "success", data: legs.map((l) => {
+      return json(200, { status: "success", data: legs.map((/** @type {any} */ l) => {
         const total = l.quantity * (l.price || 1500) * (l.product === "MIS" ? 0.2 : 1);
         return { type: "equity", tradingsymbol: l.tradingsymbol, exchange: l.exchange, var: total, span: 0, exposure: 0, option_premium: 0, leverage: l.product === "MIS" ? 5 : 1, charges: { transaction_tax: 1.5, transaction_tax_type: "stt", exchange_turnover_charge: 0.05, sebi_turnover_charge: 0.01, brokerage: 20, stamp_duty: 0.2, gst: { igst: 3.6, total: 3.6 }, total: 25.36 }, total };
       }) });
@@ -115,7 +132,7 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: any, body?: any }} */ { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -136,7 +153,7 @@ async function boot() {
           } catch (_) {
             /* not JSON */
           }
-          const jar = (res.headers["set-cookie"] || []).map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ");
+          const jar = (res.headers["set-cookie"] || []).map((/** @type {any} */ c) => c.split(";")[0]).filter((/** @type {any} */ c) => !/=$/.test(c)).join("; ");
           resolve({ status: res.statusCode, headers: res.headers, json: j, jar });
         });
       });
@@ -145,7 +162,7 @@ async function boot() {
       r.end();
     });
   await request("POST", "/api/setup", { body: { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" } });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
     return (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar })).jar;
@@ -154,7 +171,7 @@ async function boot() {
   const connectKite = async () => {
     await request("PUT", "/api/admin/market/kite", { cookie: admin, body: { apiKey: API_KEY, apiSecret: API_SECRET } });
     const go = await request("GET", "/api/admin/market/kite/login", { cookie: admin });
-    const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+    const st = new URLSearchParams(present(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
     await request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   };
   const close = () =>
@@ -167,9 +184,12 @@ async function boot() {
   return { dir, kite, made, request, admin, login, connectKite, close, ref, port };
 }
 
-const on = (s) => s.request("PUT", "/api/admin/trading/switch", { cookie: s.admin, body: { on: true } });
+const on = (/** @type {any} */ s) => s.request("PUT", "/api/admin/trading/switch", { cookie: s.admin, body: { on: true } });
 // a Console tradebook sent the way the Journal page sends it: announced, sent in one part, then finished
-async function uploadCsv(s, csv, name = "tradebook.csv") {
+/**
+ * @param {string} csv
+ */
+async function uploadCsv(/** @type {any} */ s, csv, name = "tradebook.csv") {
   const buf = Buffer.from(csv);
   const st = await s.request("POST", "/api/admin/trading/journal/upload", { cookie: s.admin, body: { name, size: buf.length } });
   assert.equal(st.status, 200, JSON.stringify(st.json));
@@ -222,7 +242,7 @@ test("while the switch is OFF every write is refused and nothing reaches Zerodha
     ["POST", "/api/admin/trading/exit-all", { confirm: "EXIT ALL", clientRef: s.ref() }],
   ];
   for (const [m, p, body] of tries) {
-    const r = await s.request(m, p, { cookie: s.admin, body });
+    const r = await s.request(/** @type {any} */ (m), /** @type {any} */ (p), { cookie: s.admin, body });
     assert.equal(r.status, 423, `${m} ${p}`);
     assert.equal(r.json.error, "trading_off");
   }
@@ -279,7 +299,7 @@ test("doubtful orders are refused before they reach Zerodha", async (t) => {
     [{ type: "MARKET", protection: 150 }, "invalid"],
   ];
   for (const [patch, code] of bad) {
-    const r = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { ...base, clientRef: s.ref(), ...patch } });
+    const r = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { ...base, clientRef: s.ref(), .../** @type {object} */ (patch) } });
     assert.equal(r.status, 400, JSON.stringify(patch));
     assert.equal(r.json.error, code, JSON.stringify(patch));
   }
@@ -313,7 +333,7 @@ test("a market order is valued at Zerodha's own price: the page's word alone nev
   await s.connectKite();
   await on(s);
   await s.request("PUT", "/api/admin/trading/limits", { cookie: s.admin, body: { maxQty: 1000, maxValue: 50000 } });
-  const market = (extra) => s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", side: "BUY", type: "MARKET", product: "CNC", confirm: true, clientRef: s.ref(), ...extra } });
+  const market = (/** @type {any} */ extra) => s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", side: "BUY", type: "MARKET", product: "CNC", confirm: true, clientRef: s.ref(), ...extra } });
   // 40 × ₹1,512.50 = ₹60,500: over the ₹50,000 limit, with no price from the page, and with one that understates it
   const bare = await market({ quantity: 40 });
   assert.equal(bare.status, 422, JSON.stringify(bare.json));
@@ -347,7 +367,7 @@ test("a change to a waiting order is held to the value limit; making it smaller 
   await on(s);
   // order 250001 waits at Zerodha: BUY 5 INFY at ₹1,400 = ₹7,000
   await s.request("PUT", "/api/admin/trading/limits", { cookie: s.admin, body: { maxQty: 1000, maxValue: 10000 } });
-  const change = (body) => s.request("PUT", "/api/admin/trading/orders/regular/250001", { cookie: s.admin, body: { confirm: true, clientRef: s.ref(), ...body } });
+  const change = (/** @type {any} */ body) => s.request("PUT", "/api/admin/trading/orders/regular/250001", { cookie: s.admin, body: { confirm: true, clientRef: s.ref(), ...body } });
   assert.equal((await change({ quantity: 6, price: 1401 })).status, 200, "₹8,406 is inside ₹10,000");
   const more = await change({ quantity: 8 });
   assert.equal(more.status, 422, "8 × ₹1,400 = ₹11,200 is over the limit");
@@ -360,7 +380,7 @@ test("a change to a waiting order is held to the value limit; making it smaller 
   await s.request("PUT", "/api/admin/trading/limits", { cookie: s.admin, body: { maxQty: 1000, maxValue: 5000 } });
   assert.equal((await change({ price: 1390 })).status, 200);
   assert.equal((await change({ quantity: 4 })).status, 200);
-  assert.deepEqual(s.kite.writes().map((w) => w.method), ["PUT", "PUT", "PUT"]);
+  assert.deepEqual(s.kite.writes().map((/** @type {any} */ w) => w.method), ["PUT", "PUT", "PUT"]);
 });
 
 test("exit, partial exit, modify and cancel send the right requests", async (t) => {
@@ -381,7 +401,7 @@ test("exit, partial exit, modify and cancel send the right requests", async (t) 
   const can = await s.request("DELETE", "/api/admin/trading/orders/regular/250001", { cookie: s.admin, body: { clientRef: s.ref() } });
   assert.equal(can.status, 200);
   const w = s.kite.writes();
-  assert.deepEqual(w.map((x) => `${x.method} ${x.path}`), ["POST /orders/regular", "PUT /orders/regular/250001", "DELETE /orders/regular/250001"]);
+  assert.deepEqual(w.map((/** @type {any} */ x) => `${x.method} ${x.path}`), ["POST /orders/regular", "PUT /orders/regular/250001", "DELETE /orders/regular/250001"]);
   assert.deepEqual(w[1].form, { quantity: "6", price: "1405" });
 });
 
@@ -394,7 +414,7 @@ test("exit all asks for the words, cancels pending orders when told, then exits 
   const r = await s.request("POST", "/api/admin/trading/exit-all", { cookie: s.admin, body: { confirm: "EXIT ALL", cancelOpen: true, clientRef: s.ref() } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.ok, true);
-  assert.deepEqual(r.json.results.map((x) => `${x.kind} ${x.symbol}`), ["cancel INFY", "exit TCS", "exit SBIN"], "the flat ITC position and the finished TCS order are left alone");
+  assert.deepEqual(r.json.results.map((/** @type {any} */ x) => `${x.kind} ${x.symbol}`), ["cancel INFY", "exit TCS", "exit SBIN"], "the flat ITC position and the finished TCS order are left alone");
   const w = s.kite.writes();
   assert.equal(w[0].method, "DELETE");
   assert.equal(w[1].form.transaction_type, "SELL");
@@ -413,7 +433,7 @@ test("every change and every order is written to the audit log, those Zerodha re
   assert.match(refused.json.message, /Insufficient funds/);
   await s.request("PUT", "/api/admin/trading/switch", { cookie: s.admin, body: { on: false } });
   const a = (await s.request("GET", "/api/admin/trading/audit", { cookie: s.admin })).json.audit;
-  assert.deepEqual(a.map((x) => x.action), ["switch-off", "place", "place", "place", "switch-on"]);
+  assert.deepEqual(a.map((/** @type {any} */ x) => x.action), ["switch-off", "place", "place", "place", "switch-on"]);
   assert.equal(a[1].result.ok, false);
   assert.match(a[1].result.error, /Insufficient funds/);
   assert.equal(a[0].by, SUPERADMIN_EMAIL);
@@ -434,11 +454,17 @@ test("a dead Kite session is forgotten and asks for a fresh login", async (t) =>
 
 test("order updates from Zerodha's stream reach the trading status", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-trade-u-"));
-  const ticker = new EventEmitter();
+  const ticker = harness(new EventEmitter());
   ticker.isLive = () => true;
-  const store = { data: {}, update(fn) { fn(this.data); } };
+  const store = { data: {}, /**
+     * @param {any} fn
+     */
+ update(/** @type {any} */ fn) { fn(this.data); } };
   const market = { ticker, kiteState: () => ({ connected: true, user: "X" }), kiteAuth: () => null };
-  const t = new TradingService({ dir, store, market, log: { log() {}, error() {} } });
+  const t = new TradingService({ dir, store: /** @type {any} */ (store), market: /** @type {any} */ (market), log: /** @type {any} */ ({ log() {}, error() {} }) });
+  /**
+   * @type {any}
+   */
   const seen = [];
   const off = t.stream((ev) => seen.push(ev.type));
   ticker.emit("text", { type: "message", data: "hello" });
@@ -451,7 +477,7 @@ test("order updates from Zerodha's stream reach the trading status", () => {
 
 test("only server/trading/broker.js can send an order; the AI and market folders cannot reach it", () => {
   const root = path.join(__dirname, "..");
-  const strip = (src) => src.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  const strip = (/** @type {string} */ src) => src.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
   for (const folder of ["ai", "market"]) {
     for (const f of fs.readdirSync(path.join(root, folder)).filter((x) => x.endsWith(".js"))) {
       const src = strip(fs.readFileSync(path.join(root, folder, f), "utf8"));
@@ -467,8 +493,14 @@ test("only server/trading/broker.js can send an order; the AI and market folders
 
 /* -------------------------------------------------- AI: coach and research */
 
+/**
+ * @param {any[]} answers
+ */
 function aiStub(answers) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ai-c-"));
+  /**
+   * @type {any[]}
+   */
   const asked = [];
   return {
     asked,
@@ -479,22 +511,22 @@ function aiStub(answers) {
     configured: () => true,
     worldSummary: () => null,
     playbook: { forPrompt: () => "(skills)" },
-    _client: () => ({ ask: async (q) => { asked.push(q); return { data: answers.shift(), usage: { inputTokens: 10, outputTokens: 5 }, model: "claude-opus-5-5" }; } }),
+    _client: () => ({ ask: async (/** @type {any} */ q) => { asked.push(q); return { data: answers.shift(), usage: { inputTokens: 10, outputTokens: 5 }, model: "claude-opus-5-5" }; } }),
     market: {
       watchlist: () => ["TCS", "INFY"],
       context: async () => ({ available: false }),
-      verdict: async (s) => ({ available: true, last: s === "TCS" ? 3960 : 1512.5, movement: { atr: 40 }, stance: "neutral", composite: 0, ladder: [{ label: "S1", price: 3900, awayPct: -1.5 }], day: { available: true, headline: "Wait", state: "wait", score: -10 } }),
+      verdict: async (/** @type {string} */ s) => ({ available: true, last: s === "TCS" ? 3960 : 1512.5, movement: { atr: 40 }, stance: "neutral", composite: 0, ladder: [{ label: "S1", price: 3900, awayPct: -1.5 }], day: { available: true, headline: "Wait", state: "wait", score: -10 } }),
     },
   };
 }
 
 test("the coach reads the book as plain data and flags a stop on the wrong side", async () => {
   const ai = aiStub([{ overview: "o", positions: [{ symbol: "TCS", product: "MIS", action: "hold", urgency: "watch", confidence: "low", reasoning: "r", stop: 3990, target: 4000, invalidation: "i" }], holdings: [{ symbol: "INFY", action: "hold", reasoning: "r" }], risk_note: "x", caveat: "c" }]);
-  const c = new Coach(ai);
+  const c = new Coach(/** @type {any} */ (ai));
   const account = { positions: { net: [{ exchange: "NSE", symbol: "TCS", product: "MIS", quantity: 10, average: 3950, last: 3960, pnl: 100, multiplier: 1 }, { exchange: "NSE", symbol: "ITC", product: "MIS", quantity: 0, last: 402 }] }, holdings: [{ exchange: "NSE", symbol: "INFY", quantity: 40, t1: 2, average: 1300, last: 1512.5, pnl: 1, dayChangePct: 0.8 }], funds: null, orders: [] };
-  const r = await c.read(account);
+  const r = await c.read(/** @type {any} */ (account));
   const facts = JSON.parse(ai.asked[0].user.split("The book now:\n\n")[1].split("\n\n---")[0]);
-  assert.deepEqual(facts.positions.map((p) => p.symbol), ["TCS"], "flat positions are left out");
+  assert.deepEqual(facts.positions.map((/** @type {any} */ p) => p.symbol), ["TCS"], "flat positions are left out");
   assert.equal(facts.positions[0].engine.available, true);
   assert.equal(r.positions[0].stop, null, "a long's stop above the price is dropped");
   assert.match(r.positions[0].notes[0], /wrong side/);
@@ -502,16 +534,16 @@ test("the coach reads the book as plain data and flags a stop on the wrong side"
 });
 
 test("research without an AI key still produces a data sheet for each stock", async () => {
-  const ai = aiStub([]);
+  const ai = harness(aiStub([]));
   ai.configured = () => false;
-  ai.brief = async (s) => ({ brief: { price: { last: 1 }, atr: 2, daily: { indicators: { rsi14: 55 }, levels: { pivots: { p: 1 }, supports: [], resistances: [] }, setups: [] }, ruleEngine: {}, backtestsOnThisStock: [] }, verdict: { circuit: null } });
-  const r = new Research(ai);
+  ai.brief = async (/** @type {any} */ s) => ({ brief: { price: { last: 1 }, atr: 2, daily: { indicators: { rsi14: 55 }, levels: { pivots: { p: 1 }, supports: [], resistances: [] }, setups: [] }, ruleEngine: {}, backtestsOnThisStock: [] }, verdict: { circuit: null } });
+  const r = new Research(/** @type {any} */ (ai));
   r.start({ symbols: ["TCS", "INFY", "bad symbol!"], phase: "post" });
-  while (!r.job.finishedAt) await new Promise((res) => setImmediate(res));
-  assert.equal(r.job.error, "");
-  const rep = r.report(r.job.reportId);
+  while (!present(r.job).finishedAt) await new Promise((res) => setImmediate(res));
+  assert.equal(present(r.job).error, "");
+  const rep = r.report(present(present(r.job).reportId));
   assert.deepEqual(rep.stocks.map((x) => x.symbol), ["TCS", "INFY"]);
-  assert.equal(rep.stocks[0].sheet.indicators.rsi14, 55);
+  assert.equal(present(rep.stocks[0].sheet).indicators.rsi14, 55);
   assert.equal(rep.stocks[0].note, null);
   assert.equal(rep.model, null);
 });
@@ -521,10 +553,10 @@ test("the trading switch and limits survive a server restart", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-trade-r-"));
   const market = { ticker: null, kiteState: () => ({ connected: false }), kiteAuth: () => null };
   const quiet = { log() {}, error() {} };
-  const a = new TradingService({ dir, store: new Store(dir), market, log: quiet });
+  const a = new TradingService({ dir, store: new Store(dir), market: /** @type {any} */ (market), log: /** @type {any} */ (quiet) });
   a.setSwitch(true, "me");
   a.setLimits({ maxQty: 250, maxValue: 75000 }, "me");
-  const b = new TradingService({ dir, store: new Store(dir), market, log: quiet });
+  const b = new TradingService({ dir, store: new Store(dir), market: /** @type {any} */ (market), log: /** @type {any} */ (quiet) });
   assert.equal(b.status().enabled, true);
   assert.deepEqual(b.status().limits, { maxQty: 250, maxValue: 75000 });
 });
@@ -558,7 +590,7 @@ test("risk guard through the routes: a breach locks the day, blocks new risk, st
   assert.equal((await s.request("PUT", "/api/admin/trading/risk", { cookie: s.admin, body: { enabled: true, dailyLoss: 8000, maxOpen: 5 } })).status, 409);
   assert.equal((await s.request("PUT", "/api/admin/trading/risk", { cookie: s.admin, body: { enabled: false } })).status, 409);
   assert.equal((await s.request("PUT", "/api/admin/trading/risk", { cookie: s.admin, body: { enabled: true, dailyLoss: 4000, maxOpen: 3 } })).status, 200);
-  const audit = (await s.request("GET", "/api/admin/trading/audit", { cookie: s.admin })).json.audit.map((a) => a.action);
+  const audit = (await s.request("GET", "/api/admin/trading/audit", { cookie: s.admin })).json.audit.map((/** @type {any} */ a) => a.action);
   assert.ok(audit.includes("risk-lock"));
 });
 
@@ -574,7 +606,7 @@ test("journal through the routes: today's fills are captured, a Console CSV impo
   assert.equal(res.status, 200, JSON.stringify(res.json));
   assert.equal(res.json.added, 2);
   const after = (await s.request("GET", "/api/admin/trading/journal?range=all", { cookie: s.admin })).json;
-  const rel = after.trips.find((x) => x.symbol === "RELIANCE");
+  const rel = after.trips.find((/** @type {any} */ x) => x.symbol === "RELIANCE");
   assert.equal(rel.pnl, 50);
   assert.ok(rel.charges > 0 && rel.net < 50);
   const tag = await s.request("PUT", "/api/admin/trading/journal/tags", { cookie: s.admin, body: { key: rel.key, setup: "Opening range", mistakes: ["Exited too early"] } });
@@ -590,7 +622,7 @@ test("the pre-trade check gives margin, charges and the desk's verdict, and plac
   t.after(s.close);
   assert.equal((await s.request("POST", "/api/admin/trading/preview", { body: {} })).status, 401);
   await s.connectKite();
-  const ask = (body) => s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body });
+  const ask = (/** @type {any} */ body) => s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body });
 
   // the switch is off: the check still answers, and says the order would be refused
   const off = await ask({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "CNC", quantity: 10, price: 1500 });
@@ -602,24 +634,24 @@ test("the pre-trade check gives margin, charges and the desk's verdict, and plac
   assert.equal(off.json.enough, true);
   assert.equal(off.json.value, 15000);
   assert.equal(off.json.ok, false);
-  assert.match(off.json.checks.find((c) => c.id === "switch").text, /OFF/);
+  assert.match(off.json.checks.find((/** @type {any} */ c) => c.id === "switch").text, /OFF/);
   assert.deepEqual(s.kite.marginLegs, [{ exchange: "NSE", tradingsymbol: "INFY", transaction_type: "BUY", variety: "regular", product: "CNC", order_type: "LIMIT", quantity: 10, price: 1500, trigger_price: 0 }]);
 
   await on(s);
   const fine = await ask({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "CNC", quantity: 10, price: 1500 });
   assert.equal(fine.json.ok, true, JSON.stringify(fine.json.checks));
   // 27 Dec 2026: the Loss Shield's verdict is the fifth check (on by default)
-  assert.deepEqual(fine.json.checks.map((c) => c.id), ["switch", "funds", "limits", "risk", "shield"]);
+  assert.deepEqual(fine.json.checks.map((/** @type {any} */ c) => c.id), ["switch", "funds", "limits", "risk", "shield"]);
 
   // more than the account has
   const poor = await ask({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "CNC", quantity: 100, price: 1500 });
   assert.equal(poor.json.enough, false);
-  assert.match(poor.json.checks.find((c) => c.id === "funds").text, /Not enough margin/);
+  assert.match(poor.json.checks.find((/** @type {any} */ c) => c.id === "funds").text, /Not enough margin/);
   assert.equal(poor.json.ok, false);
 
   // above the per-order limit
   const fat = await ask({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "MARKET", product: "MIS", quantity: 6000, refPrice: 1500 });
-  assert.equal(fat.json.checks.find((c) => c.id === "limits").ok, false);
+  assert.equal(fat.json.checks.find((/** @type {any} */ c) => c.id === "limits").ok, false);
   assert.equal(fat.json.value, 9000000);
 
   // an order that only closes what is held is never short of funds
@@ -637,10 +669,10 @@ test("the pre-trade check gives margin, charges and the desk's verdict, and plac
   assert.equal(blind.status, 200);
   assert.equal(blind.json.margin, null);
   assert.match(blind.json.marginNote, /did not answer/);
-  assert.ok(blind.json.checks.some((c) => c.id === "limits" && c.ok));
+  assert.ok(blind.json.checks.some((/** @type {any} */ c) => c.id === "limits" && c.ok));
 
   // nothing was placed, changed or cancelled by any of it
-  assert.ok(s.kite.writes().every((w) => w.path === "/margins/orders"), JSON.stringify(s.kite.writes().map((w) => w.path)));
+  assert.ok(s.kite.writes().every((/** @type {any} */ w) => w.path === "/margins/orders"), JSON.stringify(s.kite.writes().map((/** @type {any} */ w) => w.path)));
   assert.equal(s.kite.writes().length, 6);
 });
 
@@ -697,16 +729,16 @@ test("the pre-trade check adds nudges — the breakeven after charges — and st
   const s = await boot();
   t.after(s.close);
   await s.connectKite();
-  const ask = (body) => s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body });
+  const ask = (/** @type {any} */ body) => s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body });
   const r = await ask({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "CNC", quantity: 10, price: 1500 });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.ok(Array.isArray(r.json.nudges));
-  const be = r.json.nudges.find((n) => /Breakeven after charges/.test(n.text));
+  const be = r.json.nudges.find((/** @type {any} */ n) => /Breakeven after charges/.test(n.text));
   assert.ok(be, JSON.stringify(r.json.nudges));
   assert.match(be.text, /₹2\.54 a share/); // 25.36 of charges over 10 shares
   // an order that only closes what you hold gets no nudges: nothing should slow an exit
-  assert.ok(r.json.nudges.every((n) => n.level === "info" || n.level === "warn"));
-  assert.ok(s.kite.writes().every((w) => w.path === "/margins/orders"), "nothing but the margin calculator was asked");
+  assert.ok(r.json.nudges.every((/** @type {any} */ n) => n.level === "info" || n.level === "warn"));
+  assert.ok(s.kite.writes().every((/** @type {any} */ w) => w.path === "/margins/orders"), "nothing but the margin calculator was asked");
 });
 
 test("tradebook upload in parts: .xlsx and .csv read into the journal, the files kept as they came", async (t) => {
@@ -715,7 +747,7 @@ test("tradebook upload in parts: .xlsx and .csv read into the journal, the files
   const { makeXlsx } = require("./helpers/xlsx-maker");
   const base = `http://127.0.0.1:${s.port}`;
   const H = { cookie: s.admin, "x-requested-with": "vpt" };
-  const upload = async (name, buf, partSize = null) => {
+  const upload = async (/** @type {string} */ name, /** @type {Buffer<ArrayBuffer>} */ buf, partSize = null) => {
     const st = await s.request("POST", "/api/admin/trading/journal/upload", { cookie: s.admin, body: { name, size: buf.length } });
     assert.equal(st.status, 200, JSON.stringify(st.json));
     const size = partSize || st.json.partSize;
@@ -729,12 +761,12 @@ test("tradebook upload in parts: .xlsx and .csv read into the journal, the files
   const rows = [["Tradebook for Equity"], [], head];
   for (let d = 1; d <= 20; d += 1) {
     const day = `2025-05-${String(d).padStart(2, "0")}`;
-    rows.push(["ITC", "INE154A01025", day, "NSE", "EQ", "EQ", "buy", "false", 100, 400, `TX${d}a`, `OX${d}a`, `${day}T09:40:00`]);
-    rows.push(["ITC", "INE154A01025", day, "NSE", "EQ", "EQ", "sell", "false", 100, 402, `TX${d}b`, `OX${d}b`, `${day}T13:10:00`]);
+    rows.push(["ITC", "INE154A01025", day, "NSE", "EQ", "EQ", "buy", "false", /** @type {any} */ (100), 400, `TX${d}a`, `OX${d}a`, `${day}T09:40:00`]);
+    rows.push(["ITC", "INE154A01025", day, "NSE", "EQ", "EQ", "sell", "false", /** @type {any} */ (100), 402, `TX${d}b`, `OX${d}b`, `${day}T13:10:00`]);
   }
   const xlsx = makeXlsx(rows);
   // in small parts, to go through the joining
-  const a = await upload("tradebook-EQ-2025.xlsx", xlsx, 700);
+  const a = await upload("tradebook-EQ-2025.xlsx", xlsx, /** @type {any} */ (700));
   assert.equal(a.status, 200, JSON.stringify(a.json));
   assert.deepEqual([a.json.kind, a.json.added, a.json.read, a.json.duplicate], ["xlsx", 40, 40, false]);
   assert.match(a.json.file.id, /^[a-f0-9]{16}$/);
@@ -754,7 +786,7 @@ test("tradebook upload in parts: .xlsx and .csv read into the journal, the files
   const dl = await fetch(`${base}/api/admin/trading/journal/files/${a.json.file.id}`, { headers: H });
   assert.equal(dl.status, 200);
   assert.ok(Buffer.from(await dl.arrayBuffer()).equals(xlsx), "the original bytes");
-  assert.match(dl.headers.get("content-disposition"), /tradebook-EQ-2025\.xlsx/);
+  assert.match(present(dl.headers.get("content-disposition")), /tradebook-EQ-2025\.xlsx/);
   const re = await s.request("POST", `/api/admin/trading/journal/files/${a.json.file.id}/reimport`, { cookie: s.admin, body: {} });
   assert.deepEqual([re.status, re.json.added, re.json.read], [200, 0, 40]);
   const del = await s.request("DELETE", `/api/admin/trading/journal/files/${c.json.file.id}`, { cookie: s.admin });
@@ -808,7 +840,7 @@ test("the live book: one read gives every position with the day's totals, for th
   assert.equal(r.json.open, 2);
   assert.equal(r.json.pnl, 40150); // Zerodha's own P&L on each: 100 + 40 000 + 50
   assert.equal(r.json.day, 40100); // the day's M2M, as the daily goal counts it (ITC reports no M2M)
-  assert.ok(r.json.positions.every((p) => p.key && p.live === false), "no stream in the test: Zerodha's prices stand");
+  assert.ok(r.json.positions.every((/** @type {any} */ p) => p.key && p.live === false), "no stream in the test: Zerodha's prices stand");
   // the same figures feed the daily goal's check
   const g = await s.request("GET", "/api/admin/trading/discipline", { cookie: s.admin });
   assert.equal(g.status, 200);
@@ -825,12 +857,15 @@ test("every open page is told at once: the switch and the session (status), the 
   const s = await boot();
   t.after(s.close);
   await s.connectKite();
+  /**
+   * @type {any}
+   */
   const pushed = [];
   const off = s.made.trading.watchPush((ev) => pushed.push(ev));
   t.after(off);
   await on(s);
   await new Promise((r) => setImmediate(r));
-  const st = pushed.filter((e) => e.type === "status");
+  const st = pushed.filter((/** @type {any} */ e) => e.type === "status");
   assert.ok(st.length >= 1, "a status push after the switch changed");
   assert.equal(st[st.length - 1].status.enabled, true);
   // the Zerodha session ending changes every page's status too
@@ -841,12 +876,15 @@ test("every open page is told at once: the switch and the session (status), the 
   assert.equal(pushed[pushed.length - 1].status.connected, false);
   // a notice: cleaned, with a level
   s.made.trading.notice({ level: "danger", title: "EXIT NOW — SBIN long 10", text: "x".repeat(1000), symbol: "SBIN" });
-  const n = pushed.find((e) => e.type === "notice");
+  const n = pushed.find((/** @type {any} */ e) => e.type === "notice");
   assert.equal(n.notice.level, "danger");
   assert.equal(n.notice.text.length, 400);
   s.made.trading.notice({ level: "weird", title: "", text: "" });
-  assert.equal(pushed.filter((e) => e.type === "notice").length, 1, "an empty note is not sent");
+  assert.equal(pushed.filter((/** @type {any} */ e) => e.type === "notice").length, 1, "an empty note is not sent");
   // price alerts: set and removed, told on the market's events
+  /**
+   * @type {any}
+   */
   const alerts = [];
   s.made.market.events.on("alerts", (e) => alerts.push(e.what));
   const made = await s.request("POST", "/api/admin/market/alerts", { cookie: s.admin, body: { symbol: "INFY", price: 1600, dir: "above" } });
@@ -858,7 +896,7 @@ test("every open page is told at once: the switch and the session (status), the 
 
 /* ------------------------------------------------------------- loss shield (27 Dec 2026) */
 
-const buyInfy = (s, patch = {}) => ({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 300, price: 1500, confirm: true, clientRef: s.ref(), ...patch });
+const buyInfy = (/** @type {any} */ s, patch = {}) => ({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 300, price: 1500, confirm: true, clientRef: s.ref(), ...patch });
 
 test("loss shield through the routes: on by default, it refuses an entry that could lose too much and says the size that fits", async (t) => {
   const s = await boot();
@@ -878,13 +916,13 @@ test("loss shield through the routes: on by default, it refuses an entry that co
   assert.equal(s.kite.log.slice(before).filter((l) => l.method !== "GET").length, 0, "nothing reached Zerodha");
   // the ticket's check says the same before the press, with the size that fits
   const pre = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s) })).json;
-  const check = pre.checks.find((c) => c.id === "shield");
+  const check = pre.checks.find((/** @type {any} */ c) => c.id === "shield");
   assert.equal(check.ok, false);
   assert.equal(pre.shield.risk.maxQty, 140); // 28 Dec 2026: room is left for what TCS and SBIN, held without a stop, can still lose
   assert.equal(pre.ok, false);
   // with the stop named ₹10 away the same 300 shares can lose ₹3,000: allowed, and the check says so
   const named = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s, { stop: 1490 }) })).json;
-  assert.match(named.checks.find((c) => c.id === "shield").text, /^Loss Shield: At your stop it would lose about ₹3,000 of the ₹4,208 allowed\./);
+  assert.match(named.checks.find((/** @type {any} */ c) => c.id === "shield").text, /^Loss Shield: At your stop it would lose about ₹3,000 of the ₹4,208 allowed\./);
   const yes = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s, { stop: 1490 }) });
   assert.equal(yes.status, 200, JSON.stringify(yes.json));
   // the refusal is in the audit, in words
@@ -958,7 +996,7 @@ test("loss shield: switched off by the owner it refuses nothing, and only a trad
   const yes = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s) });
   assert.equal(yes.status, 200, JSON.stringify(yes.json));
   const pre = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s) })).json;
-  assert.equal(pre.checks.find((c) => c.id === "shield"), undefined);
+  assert.equal(pre.checks.find((/** @type {any} */ c) => c.id === "shield"), undefined);
 });
 
 test("30 Dec 2026: a price between two of NSE's steps goes on the step: never a worse limit, never a later stop, and it says so", async (t) => {
@@ -967,9 +1005,9 @@ test("30 Dec 2026: a price between two of NSE's steps goes on the step: never a 
   await s.connectKite();
   await on(s);
   const steps = { INFY: 0.1, TCS: 0.1, MRF: 5, SBIN: 0.05, IDEA: 0.01 };
-  s.made.trading.market.tickOf = async (symbol) => steps[symbol] || null;
-  const send = async (body) => (await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", product: "MIS", confirm: true, clientRef: s.ref(), ...body } })).json;
-  const last = () => s.kite.writes().filter((w) => /^\/orders/.test(w.path)).slice(-1)[0].form;
+  s.made.trading.market.tickOf = async (symbol) => /** @type {Record<string, any>} */ (steps)[symbol] || null;
+  const send = async (/** @type {any} */ body) => (await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", product: "MIS", confirm: true, clientRef: s.ref(), ...body } })).json;
+  const last = () => s.kite.writes().filter((/** @type {any} */ w) => /^\/orders/.test(w.path)).slice(-1)[0].form;
 
   // a buy limit goes down to the step, a protective sell stop goes up to it
   const buy = await send({ symbol: "INFY", side: "BUY", type: "LIMIT", quantity: 1, price: 1500.05 });
@@ -987,7 +1025,7 @@ test("30 Dec 2026: a price between two of NSE's steps goes on the step: never a 
 
   // the check before the press names the price that will go
   const check = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500.05 } })).json;
-  assert.match(check.checks.find((c) => c.id === "step").text, /steps of ₹0\.10: the price goes as ₹1,500, not ₹1,500\.05/);
+  assert.match(check.checks.find((/** @type {any} */ c) => c.id === "step").text, /steps of ₹0\.10: the price goes as ₹1,500, not ₹1,500\.05/);
   assert.equal(s.kite.marginLegs[0].price, 1500);
 
   // a change to a waiting order follows the same rule, by the order's own side (INFY 250001 is a buy)
@@ -995,7 +1033,7 @@ test("30 Dec 2026: a price between two of NSE's steps goes on the step: never a 
   assert.equal(last().price, "1398.1");
 
   // the step is not known, or its reading fails: the price goes as it was asked, as before
-  delete steps.TCS;
+  delete /** @type {Record<string, unknown>} */ (steps).TCS;
   await send({ symbol: "TCS", side: "SELL", type: "LIMIT", quantity: 1, price: 3970.03 });
   assert.equal(last().price, "3970.03");
   s.made.trading.market.tickOf = () => {

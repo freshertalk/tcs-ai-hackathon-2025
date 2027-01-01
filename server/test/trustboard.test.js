@@ -1,6 +1,16 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { trustBoard } = require("../market/trustboard");
 
 const bench = () => ({
@@ -26,12 +36,12 @@ test("one line an engine with its result after charges, the losing ones last, an
   assert.equal(by["day:shorts"].proof, "not proven"); // 17 sessions: too few, whatever they made
   assert.equal(by["best:15"].proof, "not proven"); // 27 judged calls are no record, at any t
   assert.equal(by["best:15"].note, "too few to judge"); // and their hit rate is not shown as if it were one
-  assert.equal(t.rows.filter((r) => r.proof === "not proven").pop().id, "best:15"); // nor do they stand above a real record
+  assert.equal(must(t.rows.filter((r) => r.proof === "not proven").pop()).id, "best:15"); // nor do they stand above a real record
   assert.equal(by.open.note, "right 64% of the time");
   assert.equal(by.setups.note, "none of the 2 proven on its own");
   assert.equal(by["consensus:5"], undefined); // not a figure anybody sees on its own
   const order = t.rows.map((r) => r.proof);
-  assert.deepEqual(order, [...order].sort((a, b) => (a === "losing") - (b === "losing")));
+  assert.deepEqual(order, [...order].sort((a, b) => Number(a === "losing") - Number(b === "losing")));
   assert.equal(t.proven, 0);
   assert.match(t.text, /^Nothing here is proven to make money after charges yet, and \d of 8 have lost\. .*do not enter on it alone\.$/);
 });

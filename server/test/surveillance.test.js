@@ -5,10 +5,27 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 const { Surveillance, parse, stageOf, URLS, DOC } = require("../market/surveillance");
 const { TradeSetup } = require("../setup");
 
-const at = (date, hm) => Date.parse(`${date}T${hm}:00+05:30`);
+const at = (/** @type {string} */ date, /** @type {string} */ hm) => Date.parse(`${date}T${hm}:00+05:30`);
 const quiet = { log() {}, error() {} };
 const ASM = {
   longterm: {
@@ -28,16 +45,16 @@ const GSM = [{ symbol: "GAMMA", companyName: "Gamma Stage Productions", series: 
 
 function memDocs() {
   const m = new Map();
-  return { m, read: (n, f = null) => (m.has(n) ? JSON.parse(m.get(n)) : f), write: (n, v) => m.set(n, JSON.stringify(v)) };
+  return { m, read: (/** @type {any} */ n, f = null) => (m.has(n) ? JSON.parse(m.get(n)) : f), write: (/** @type {any} */ n, /** @type {any} */ v) => m.set(n, JSON.stringify(v)) };
 }
 function world(now = at("2026-12-29", "20:00")) {
-  const w = { now, asm: ASM, gsm: GSM, asked: [], docs: memDocs() };
-  w.fetch = async (url) => {
+  const w = harness({ now, asm: ASM, gsm: GSM, asked: /** @type {any[]} */ ([]), docs: memDocs() });
+  w.fetch = async (/** @type {string} */ url) => {
     w.asked.push(url);
     const body = url === URLS.asm ? w.asm : url === URLS.gsm ? w.gsm : null;
     return body instanceof Error ? { ok: false, status: 403 } : { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) };
   };
-  w.make = () => new Surveillance({ docs: w.docs, fetchImpl: w.fetch, now: () => w.now, log: quiet });
+  w.make = () => new Surveillance({ docs: /** @type {any} */ (w.docs), fetchImpl: w.fetch, now: () => w.now, log: /** @type {any} */ (quiet) });
   return w;
 }
 
@@ -69,14 +86,14 @@ test("a flag says the list, the stage and since when; a stock off the list has n
   assert.deepEqual([s.flagOf("GAMMA"), s.flagOf("NEWCO").since, s.flagOf("DELTA").since], [null, "2026-12-30", null]);
   // GSM cannot be read any more, ASM can: each stands on its own, and after a week the old one says nothing
   w.now = at("2027-01-07", "20:00");
-  w.gsm = new Error("refused");
+  w.gsm = /** @type {any} */ (new Error("refused"));
   await assert.rejects(s.refresh(), /GSM list could not be read: NSE answered HTTP 403/);
   assert.equal(s.flagOf("NEWCO"), null);
   assert.equal(s.flagOf("ALPHA").list, "ASM");
   assert.deepEqual([s.status().read, s.status().text], [false, "GSM: list not read"]);
   // a restart reads what was kept; an answer without a stock never replaces it
   const again = w.make();
-  w.asm = { data: [] };
+  w.asm = /** @type {any} */ ({ data: [] });
   await assert.rejects(again.refresh(), /names no stock/);
   assert.equal(again.flagOf("ALPHA").stage, "II");
   assert.equal(Object.keys(w.docs.read(DOC).asm.stocks).length, 3);
@@ -86,9 +103,9 @@ test("read on the trade setup's clock: once in the morning, once in the evening,
   const w = world(at("2026-12-29", "07:00"));
   const s = w.make();
   const none = async () => ({ available: false });
-  const setup = new TradeSetup({ market: { mode: () => "none", daily: none }, surveillance: s, docs: null, fetchImpl: async () => ({ ok: false, status: 0 }), now: () => w.now, log: quiet, isTradingDay: (d) => d !== "2026-12-31" });
+  const setup = new TradeSetup({ market: /** @type {any} */ ({ mode: () => "none", daily: none }), surveillance: s, docs: /** @type {any} */ (null), fetchImpl: /** @type {any} */ (async () => ({ ok: false, status: 0 })), now: () => w.now, log: /** @type {any} */ (quiet), isTradingDay: (d) => d !== "2026-12-31" });
   s.isTradingDay = setup.isTradingDay;
-  const until = async (to) => {
+  const until = async (/** @type {number} */ to) => {
     for (; w.now < to; w.now += 5 * 60000) await setup.tickOnce();
   };
   await until(at("2026-12-29", "07:25"));
@@ -97,10 +114,10 @@ test("read on the trade setup's clock: once in the morning, once in the evening,
   assert.equal(w.asked.length, 4, "from 7:30 AM");
   await until(at("2026-12-30", "00:00"));
   assert.equal(w.asked.length, 6, "from 7:30 PM");
-  assert.equal(setup.forStock("ALPHA").surveillance.list, "ASM");
+  assert.equal(present(setup.forStock("ALPHA").surveillance).list, "ASM");
   assert.equal(setup.forStock("SBIN").surveillance, null);
-  assert.equal(setup.view().surveillance.read, true);
-  w.asm = new Error("refused");
+  assert.equal(present(setup.view().surveillance).read, true);
+  w.asm = /** @type {any} */ (new Error("refused"));
   await until(at("2026-12-30", "19:00"));
   assert.equal(w.asked.length, 6 + 6 * 2);
   assert.match(setup.view().errors.surveillance, /ASM list could not be read/);

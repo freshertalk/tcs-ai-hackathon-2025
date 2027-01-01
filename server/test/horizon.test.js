@@ -61,7 +61,7 @@ function world(dates, nStocks, { phi = 0.35, seed = 7, phiOf = null } = {}) {
       let prev = 0;
       const bars = [];
       for (let i = 0; i < 75; i += 1) {
-        const r = (phiOf ? phiOf(i) : phi) * prev + beta * mkt.get(d)[i] + 0.0011 * R.n();
+        const r = (phiOf ? /** @type {(i: number) => number} */ (phiOf)(i) : phi) * prev + beta * mkt.get(d)[i] + 0.0011 * R.n();
         prev = r;
         const o = price;
         price *= 1 + r;
@@ -173,7 +173,7 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   const market = {
     mode: () => "kite",
     watchlist: () => ["T00", "T01"],
-    daily: async (/** @type {string} */ s) => ({ candles: surely(extra.stocks.find((x) => x.symbol === s)).days.slice(0, 121).map(([d, bars]) => ({ t: d, o: bars[0].o, h: Math.max(...bars.map((/** @type {{ h: any; }} */ b) => b.h)), l: Math.min(...bars.map((/** @type {{ l: any; }} */ b) => b.l)), c: bars[bars.length - 1].c })) }),
+    daily: async (/** @type {string} */ s) => ({ candles: surely(extra.stocks.find((x) => x.symbol === s)).days.slice(0, 121).map((/** @type {[string, any]} */ [d, bars]) => ({ t: d, o: bars[0].o, h: Math.max(...bars.map((/** @type {{ h: any; }} */ b) => b.h)), l: Math.min(...bars.map((/** @type {{ l: any; }} */ b) => b.l)), c: bars[bars.length - 1].c })) }),
     _recentBars: async (/** @type {string} */ s) => {
       const days = s === "NIFTY 50" ? null : surely(extra.stocks.find((x) => x.symbol === s)).days;
       if (!days) {
@@ -259,7 +259,7 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   const board = svc.board();
   assert.equal(board.days.length, 1);
   assert.ok(board.days[0].h15.n > 500 && board.days[0].h15.dirAcc > 0.5, `the day was tested out of sample on every stock: ${JSON.stringify(board.days[0].h15)}`);
-  assert.equal((await svc.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
+  assert.equal(/** @type {{ days?: number }} */ (await svc.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
   // 30 Dec 2026: with the store saying how far each stock reaches, "nothing new" is known without unpacking a year of bars
   const [record, bars] = [history.record, history.bars];
   let unpacked = 0;
@@ -277,7 +277,7 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
    * @type {{ sym: string; date: string; n: number; targets: any; ok: boolean; }[]}
    */
   const seen = [];
-  const n = await svc.replay([after.lastDate], (sym, date, rows) => seen.push({ sym, date, n: rows.length, targets: rows[0].p.length, ok: rows.every((r) => Number.isFinite(r.p[2]) && Number.isFinite(r.y[2])) }));
+  const n = await svc.replay([after.lastDate], (sym, date, rows) => seen.push({ sym, date, n: rows.length, targets: /** @type {any} */ (rows[0]).p.length, ok: rows.every((r) => Number.isFinite(/** @type {any} */ (r).p[2]) && Number.isFinite(/** @type {any} */ (r).y[2])) }));
   assert.equal(seen.length, 24, "once per stock");
   assert.ok(n > 24 * 55 && seen.every((x) => x.date === after.lastDate && x.targets === H.T && x.ok));
   assert.equal(await svc.replay(["1999-01-04"], () => assert.fail("no such session is stored")), 0);
@@ -431,7 +431,7 @@ test("training and every evening leave a record in the database and write the fi
   assert.equal(docs.items(LEARNING).length, 1);
   assert.equal(docs.items(LEARNING)[0].kind, "training");
   assert.equal(written.length, 1);
-  assert.equal(written[0].title, SECTION);
+  assert.equal(/** @type {import("./helpers/surely").With<typeof written[number], "title">} */ (written[0]).title, SECTION);
   assert.match(written[0].text, /^- Tested on/);
   assert.match(written[0].text, /not promises/);
   // the evening: the new session is learned, the contest and the scales are judged again, and a second record is kept
@@ -482,7 +482,7 @@ test("the researched inputs: read from the sessions BEFORE a day only, and each 
   const a = svc._ctxFor(prof, days, 15, /** @type {any} */ (null));
   const other = days.map((x, i) => (i >= 15 ? mkDay(x[0], -0.02) : x));
   const b = svc._ctxFor(prof, other, 15, /** @type {any} */ (null));
-  assert.deepEqual([Array.from(a.tod), Array.from(a.noise), a.prevHigh, a.prevLow, a.prevClose], [Array.from(b.tod), Array.from(b.noise), b.prevHigh, b.prevLow, b.prevClose]);
+  assert.deepEqual([Array.from(/** @type {Float64Array} */ (a.tod)), Array.from(/** @type {Float64Array} */ (a.noise)), a.prevHigh, a.prevLow, a.prevClose], [Array.from(/** @type {Float64Array} */ (b.tod)), Array.from(/** @type {Float64Array} */ (b.noise)), b.prevHigh, b.prevLow, b.prevClose]);
   assert.ok(Math.abs(surely(a.tod)[10] - 0.004) < 1e-9 && surely(a.prevHigh) > surely(a.prevLow));
 
   // one made-up morning: a first bar on three times its usual volume, then a run above it, above yesterday's high and out of its usual range
@@ -573,7 +573,7 @@ test("30 Dec 2026: a stock's own correction and a reading's tilt are used only o
   const learn = (/** @type {{ id: string; symbol: any; date: any; settled: boolean; sigma: number; horizons: ({ pct: number; } | null)[]; actual: ({ pct: number; } | null)[]; bias: number; tilt: number; evidence: {}; }[]} */ recs) => {
     let saved = null;
     Horizon.prototype._learnLive.call({ _usable: () => ({ W: [[0]] }), _recs: () => new Map(recs.map((/** @type {{ id: any; }} */ r) => [r.id, r])), _saveModel: (/** @type {any} */ m) => (saved = m), now: () => Date.parse("2026-12-30T10:00:00Z") });
-    return surely(saved).live;
+    return /** @type {any} */ (saved).live;
   };
   let seq = 0;
   const rec = (/** @type {string} */ symbol, /** @type {string} */ date, /** @type {number} */ miss, evidence = {}) => ({ id: `r${(seq += 1)}`, symbol, date, settled: true, sigma: 0.15, horizons: [null, { pct: 0 }, null, { pct: 0 }], actual: [null, { pct: miss * 0.15 }, null, { pct: miss * 0.15 }], bias: 0, tilt: 0, evidence });

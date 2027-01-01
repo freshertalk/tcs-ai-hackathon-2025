@@ -8,23 +8,37 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { MorningAI, DOC } = require("../morning-ai");
 const { SpendGuard } = require("../ai/spend");
 const { FileDocs } = require("../docs");
 
 const quiet = { log() {}, error() {} };
 const IST = 5.5 * 3600 * 1000;
-const at = (date, hhmm) => Date.parse(`${date}T${hhmm}:00Z`) - IST;
+const at = (/** @type {string} */ date, /** @type {string} */ hhmm) => Date.parse(`${date}T${hhmm}:00Z`) - IST;
 const TUE = "2026-12-08";
 
-function boot({ mode, keys = ["anthropic"], freeFails = false, paidFails = false } = {}) {
+function boot(/** @type {{ mode?: any, keys?: any, freeFails?: any, paidFails?: any }} */ { mode, keys = ["anthropic"], freeFails = false, paidFails = false } = {}) {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-mai-")));
   if (mode) docs.write(DOC, { mode, runs: [] });
-  const state = { now: at(TUE, "07:30"), asked: [], viewed: [] };
-  const guard = new SpendGuard({ docs, log: quiet, enforce: true });
-  const ai = { guard, _key: (pid) => (keys.includes(pid) ? "k" : ""), _provider: () => "openai" };
+  const state = { now: at(TUE, "07:30"), asked: /** @type {any[]} */ ([]), viewed: /** @type {any[]} */ ([]) };
+  const guard = new SpendGuard({ docs, log: /** @type {any} */ (quiet), enforce: true });
+  const ai = { guard, _key: (/** @type {string} */ pid) => (keys.includes(pid) ? "k" : ""), _provider: () => "openai" };
   const desk = {
-    async review(page, figures, opts = {}) {
+    /**
+     * @param {any} page
+     * @param {any} figures
+     */
+    async review(page, figures, /** @type {any} */ opts = {}) {
       if (opts.provider) {
         guard.check(`the 7:30 AM analysis by ${opts.provider}`); // what the real paid fetch does
         state.asked.push({ page, provider: opts.provider, figures });
@@ -38,15 +52,23 @@ function boot({ mode, keys = ["anthropic"], freeFails = false, paidFails = false
   };
   const review = {
     desk,
+    /**
+     * @param {any} page
+     * @param {any} index
+     */
     async _figures(page, index) {
       return { page, index, tide: "up" };
     },
+    /**
+     * @param {any} page
+     * @param {any} opts
+     */
     async view(page, opts) {
       state.viewed.push([page, opts.index]);
       return {};
     },
   };
-  const m = new MorningAI({ docs, review, ai, ten: () => ({ picks: [{ symbol: "SBIN" }] }), kiteOn: () => true, isTradingDay: (d) => d !== "2026-12-09" && ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()), now: () => state.now, log: quiet });
+  const m = new MorningAI({ docs, review: /** @type {any} */ (review), ai: /** @type {any} */ (ai), ten: () => ({ picks: [{ symbol: "SBIN" }] }), kiteOn: () => true, isTradingDay: (d) => d !== "2026-12-09" && ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()), now: () => state.now, log: /** @type {any} */ (quiet) });
   return { m, docs, state, guard, ai };
 }
 
@@ -67,10 +89,10 @@ test("due once each trading morning from 7:30 to 9:15; not on holidays or once d
 test("mode paid (the default): free first, then one paid request, allowed only inside the morning run", async () => {
   const b = boot();
   const rec = await b.m.run();
-  assert.equal(rec.free.review.summary, "free read");
-  assert.equal(rec.free.by.free, true);
-  assert.equal(rec.paid.review.summary, "paid read");
-  assert.equal(rec.paid.by.company, "anthropic", "the only paid company with a key");
+  assert.equal(must(must(rec.free).review).summary, "free read");
+  assert.equal(must(must(rec.free).by).free, true);
+  assert.equal(must(must(rec.paid).review).summary, "paid read");
+  assert.equal(must(must(rec.paid).by).company, "anthropic", "the only paid company with a key");
   assert.deepEqual(b.state.asked.map((x) => x.provider), ["nvidia", "anthropic"]);
   assert.ok(b.state.asked[0].figures.tenAt8 && b.state.asked[0].figures.zerodha === "connected");
   // outside the run the morning context gives nothing: the exception is the run itself
@@ -88,18 +110,18 @@ test("mode fallback: paid only when the free answer failed; mode off: never; no 
   assert.equal(rec.paid, null);
   b = boot({ mode: "fallback", freeFails: true });
   rec = await b.m.run();
-  assert.match(rec.free.error, /busy/);
-  assert.equal(rec.paid.review.summary, "paid read");
+  assert.match(must(must(rec.free).error), /busy/);
+  assert.equal(must(must(rec.paid).review).summary, "paid read");
   b = boot({ mode: "off", freeFails: true });
   rec = await b.m.run();
   assert.equal(rec.paid, null);
   assert.deepEqual(b.state.asked.map((x) => x.provider), ["nvidia"]);
   b = boot({ keys: [] });
   rec = await b.m.run();
-  assert.match(rec.paid.error, /No paid company has a key/);
+  assert.match(must(must(rec.paid).error), /No paid company has a key/);
   b = boot({ paidFails: true });
   rec = await b.m.run();
-  assert.match(rec.paid.error, /busy/);
+  assert.match(must(must(rec.paid).error), /busy/);
   assert.equal(b.m._paidLeft, false, "the one-request window closes even on a failure");
 });
 
@@ -114,8 +136,8 @@ test("the owner's settings: modes checked, a company only when it has a key; a p
   b.m.setSettings({ provider: "" });
   assert.equal(b.m._paidPick(), "openai", "else the AI page's company when it is a paid one");
   // a press (in a click context) asks the paid company even with the switch off
-  const rec = await b.guard.run({ click: true, by: "owner", route: "POST /api/admin/morning-ai/run" }, () => b.m.run({ trigger: "you asked", press: true }));
-  assert.equal(rec.paid.review.summary, "paid read");
+  const rec = /** @type {any} */ (await b.guard.run({ click: true, by: "owner", route: "POST /api/admin/morning-ai/run" }, () => b.m.run({ trigger: "you asked", press: true })));
+  assert.equal(must(rec.paid).review.summary, "paid read");
   assert.equal(b.m.view().last.trigger, "you asked");
 });
 

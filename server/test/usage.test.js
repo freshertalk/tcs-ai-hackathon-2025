@@ -25,7 +25,7 @@ test("what is counted: private pages to two levels and a tab name, never an id, 
 test("counted in memory, written once, summed over days, most used first, the never-opened named, 90 days kept", () => {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-usage-")));
   let now = Date.parse("2026-12-01T05:00:00Z");
-  const u = new Usage({ docs, now: () => now, log: { error() {} }, flushMs: 0 });
+  const u = new Usage({ docs, now: () => now, log: /** @type {any} */ ({ error() {} }), flushMs: 0 });
   u.open("/vdesk/desk");
   u.open("/vdesk/desk");
   u.open("/vdesk/research", "Stocks of the Day");

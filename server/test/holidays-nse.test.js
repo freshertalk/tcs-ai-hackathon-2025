@@ -197,7 +197,7 @@ test("an unchanged list keeps changedAt; checks closer than a minute use the cop
   const r = rig([{ body: BODY }]);
   const a = (await r.svc.refresh()).years["2026"];
   assert.equal(r.calls(), 1);
-  assert.equal((await r.svc.refresh()).throttled, true);
+  assert.equal(/** @type {any} */ (await r.svc.refresh()).throttled, true);
   assert.equal(r.calls(), 1);
   r.advance(3600 * 1000);
   const b = (await r.svc.refresh()).years["2026"];
@@ -287,7 +287,7 @@ test("a year with no list still closes on the days that never change", () => {
   assert.equal(cal.known("2028-01-26"), false, "and the year is still said to be unlisted");
   // Good Friday, worked out: the years the exchange did list
   assert.deepEqual([2024, 2025, 2026, 2027].map((y) => Object.keys(cal.certainClosures(y))[1]), ["2024-03-29", "2025-04-18", "2026-04-03", "2027-03-26"]);
-  for (const y of [2026, 2027]) for (const d of Object.keys(cal.certainClosures(y))) assert.ok(cal.localClosed(y)[d], `${d} is in the list of ${y}`);
+  for (const y of [2026, 2027]) for (const d of Object.keys(cal.certainClosures(y))) assert.ok(cal.localClosed(y)[/** @type {keyof ReturnType<typeof cal.localClosed>} */ (d)], `${d} is in the list of ${y}`);
 });
 
 test("2027: ten weekday closures, as in NSE's circular of 22 December 2026", () => {

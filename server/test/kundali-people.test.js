@@ -220,11 +220,11 @@ test("what the AI writes is checked: a graha put in the wrong house is sent back
 
 test("a child is written of to the parents, without marriage, debts or trade; an unknown time asks for no houses", () => {
   const child = buildChart(readInput({ ...FORM, date: "2018-05-05" }, NOW), NOW);
-  const f = factsOf(child, readInput({ ...FORM, date: "2018-05-05" }, NOW), [2026, 12, 29]);
+  const f = factsOf(child, /** @type {any} */ (readInput({ ...FORM, date: "2018-05-05" }, NOW)), [2026, 12, 29]);
   const all = PARTS.map((p) => Object.keys(taskOf(p, f).schema.properties)).flat();
   assert.ok(all.includes("bachpan") && !["vivah", "santan", "rin", "vyapar", "rinmukti"].some((t) => all.includes(t)));
   const none = readInput({ ...FORM, time: "", timeKind: "unknown" }, NOW);
-  const g = factsOf(buildChart(none, NOW), none, [2026, 12, 29]);
+  const g = factsOf(buildChart(none, NOW), /** @type {any} */ (none), [2026, 12, 29]);
   assert.deepEqual([g.lagna, g.navansh, "bhav" in taskOf(PARTS[0], g).schema.properties], [undefined, undefined, false]);
 });
 
@@ -351,7 +351,7 @@ test("Claude is asked by stream: the whole answer is read, only the picked model
   assert.equal(b.temperature, undefined);
   // elsewhere in the desk the same model keeps the hand-over it had
   await c.ask({ system: "S", user: "U", schema, stream: true });
-  assert.deepEqual([/** @type {any} */ (sent[1]).body.fallbacks, sent[1].headers.get("anthropic-beta")], ["default", "server-side-fallback-2026-07-01"]);
+  assert.deepEqual([/** @type {import("./helpers/surely").With<typeof sent[number], "body">} */ (sent[1]).body.fallbacks, sent[1].headers.get("anthropic-beta")], ["default", "server-side-fallback-2026-07-01"]);
   // a declined request is reported as declined
   reply = () => sse([stream[0], { type: "message_delta", delta: { stop_reason: "refusal", stop_sequence: null }, usage: { output_tokens: 1 } }, { type: "message_stop" }]);
   await assert.rejects(() => c.ask({ system: "S", user: "U", schema, stream: true, fallback: false }), (/** @type {Error & { code?: string }} */ e) => e.code === "refused");

@@ -66,7 +66,7 @@ const store = (/** @type {boolean} */ p) => (/** @type {any} */ ({ record: p ? (
 const longs = new Map(UNI.map((s, i) => [s, daily(31 + i, 400)]));
 const calls = Array.from({ length: 450 }, (_, i) => ({ id: `c${i}`, at: NOW - 86400000 * (1 + (i % 9)), symbol: "AAA", p0: 100, pUp: 0.6, h: 15 }));
 
-function made({ apart, docs = new FileDocs(tmp()), p = true, log = quiet } = {}) {
+function made(/** @type {{ apart?: any, docs?: InstanceType<typeof FileDocs>, p?: boolean, log?: any }} */ { apart, docs = new FileDocs(tmp()), p = true, log = quiet } = {}) {
   docs.putItems("horizon_forecasts", calls);
   const b = new Bench({ docs, history: () => store(p), universe: () => UNI, long: (s) => longs.get(s) || null, wide: (s) => (s === "WWW" ? daily(77, 400) : null), wideSymbols: () => ["AAA", "WWW", "NONE"], now: () => NOW, log });
   b.lab = new GradeLab({ docs, now: () => NOW, log });
@@ -154,10 +154,10 @@ test("a process that runs out of memory, hangs or cannot start costs only this r
   // one after the other would be slow; they share nothing
   await Promise.all(
     cases.map(async ([file, opts, want]) => {
-      const { b, docs } = made({ apart: (/** @type {any} */ ...a) => runApart(...a, { file, ...opts }), log });
-      await assert.rejects(b.run({ trigger: "test" }), want);
+      const { b, docs } = made({ apart: (/** @type {any} */ ...a) => /** @type {any} */ (runApart)(...a, { file, .../** @type {object} */ (opts) }), log });
+      await assert.rejects(b.run({ trigger: "test" }), /** @type {any} */ (want));
       assert.equal(b.running(), false, "it may run again");
-      assert.match(surely(b.view().job).error, want);
+      assert.match(surely(b.view().job).error, /** @type {any} */ (want));
       assert.equal(docs.read("users.json", null), null, "only the bench's own records are ever written");
     })
   );

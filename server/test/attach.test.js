@@ -121,11 +121,11 @@ test("a question with a picture: the free text model is not sent it (it cannot s
     return json(200, { model: body.model, choices: [{ message: { role: "assistant", content: JSON.stringify({ mood: `by ${new URL(u).host}` }) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-att-"));
-  const store = { data: { settings: {} }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+  const store = { data: { settings: /** @type {Record<string, any>} */ ({}) }, /**
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const SECRETS = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() };
@@ -160,7 +160,7 @@ const makePdf = (/** @type {any[]} */ objs, tail = "") => {
   }
   return Buffer.from(`${out}trailer\n<< /Root 1 0 R ${tail} >>\n%%EOF`, "latin1");
 };
-const base = (/** @type {{ n: number; stream: string; deflate?: boolean; }} */ content, /** @type {{ n: number; dict: string; }} */ font, extra = []) => [
+const base = (/** @type {{ n: number; stream: string; deflate?: boolean; }} */ content, /** @type {{ n: number; dict: string; }} */ font, extra = /** @type {any[]} */ ([])) => [
   { n: 1, dict: "<< /Type /Catalog /Pages 2 0 R >>" },
   { n: 2, dict: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
   { n: 3, dict: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>" },

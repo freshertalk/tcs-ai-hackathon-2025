@@ -13,22 +13,42 @@ const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 const { createApp } = require("../app");
 const { SUPERADMIN_EMAIL } = require("../config");
 
 const DAY = 86400000;
 const TODAY = "2026-11-12"; // a Thursday
+/** @type {Record<string, number>} */
 const TOKENS = { ALPHA: 111, "NIFTY 50": 256265 };
 
 function fakeKite() {
-  const k = {
+  const k = harness({
     // what "Zerodha" says of today: the daily bar it serves (a snapshot of the session so far) and the live quote
     bar: { ALPHA: null, "NIFTY 50": null },
     quote: { ALPHA: null, "NIFTY 50": null },
     asked: { quote: 0, day: 0 },
-  };
+  });
+  /** @type {(sym: string) => [string, ...number[]][]} */
   const series = (sym) => {
+    /** @type {[string, ...number[]][]} */
     const out = [];
     let p = sym === "ALPHA" ? 300 : 20000;
     let i = 0;
@@ -43,12 +63,12 @@ function fakeKite() {
     }
     return out;
   };
-  k.prevClose = (sym) => {
+  k.prevClose = (/** @type {any} */ sym) => {
     const s = series(sym);
     return s[s.length - 1][4];
   };
-  const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
-  k.fetch = async (url) => {
+  const json = (/** @type {number} */ status, /** @type {any} */ body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  k.fetch = async (/** @type {any} */ url) => {
     const u = new URL(url);
     if (u.pathname === "/session/token") return json(200, { status: "success", data: { access_token: "T", user_id: "AB1234", user_name: "Made Up" } });
     if (u.pathname === "/instruments/NSE") {
@@ -61,10 +81,10 @@ function fakeKite() {
     if (/^\/instruments\/[A-Z]+$/.test(u.pathname)) return { ok: true, status: 200, text: async () => "instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange" };
     if (u.pathname === "/quote") {
       k.asked.quote += 1;
-      const data = {};
+      /** @type {Record<string, any>} */ const data = {};
       for (const key of u.searchParams.getAll("i")) {
         const sym = key.replace(/^NSE:/, "");
-        const q = k.quote[sym];
+        const q = /** @type {Record<string, any>} */ (k.quote)[sym];
         if (q) data[key] = { instrument_token: TOKENS[sym], last_price: q.last, volume: q.volume, average_price: q.last, last_trade_time: q.time, ohlc: { open: q.open, high: q.high, low: q.low, close: k.prevClose(sym) } };
       }
       return json(200, { status: "success", data });
@@ -75,10 +95,10 @@ function fakeKite() {
       k.asked.day += 1;
       const sym = Object.keys(TOKENS).find((s) => String(TOKENS[s]) === m[1]);
       if (!sym) return json(200, { status: "success", data: { candles: [] } });
-      const from = u.searchParams.get("from").slice(0, 10);
-      const to = u.searchParams.get("to").slice(0, 10);
+      const from = must(u.searchParams.get("from")).slice(0, 10);
+      const to = must(u.searchParams.get("to")).slice(0, 10);
       const all = series(sym);
-      const b = k.bar[sym];
+      const b = /** @type {Record<string, any>} */ (k.bar)[sym];
       if (b) all.push([`${TODAY}T00:00:00+0530`, b.o, b.h, b.l, b.c, b.v]);
       return json(200, { status: "success", data: { candles: all.filter((c) => c[0].slice(0, 10) >= from && c[0].slice(0, 10) <= to) } });
     }
@@ -88,6 +108,9 @@ function fakeKite() {
   return k;
 }
 
+/**
+ * @param {string} startIst
+ */
 async function boot(startIst) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-one-"));
   const kite = fakeKite();
@@ -120,7 +143,7 @@ async function boot(startIst) {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: any, body?: any }} */ { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -133,7 +156,7 @@ async function boot(startIst) {
       }
       const r = http.request({ host: "127.0.0.1", port, method, path: url, headers: h }, (res) => {
         let text = "";
-        res.on("data", (c) => (text += c));
+        res.on("data", (/** @type {any} */ c) => (text += c));
         res.on("end", () => {
           let json = null;
           try {
@@ -141,7 +164,7 @@ async function boot(startIst) {
           } catch (_) {
             /* not JSON */
           }
-          resolve({ status: res.statusCode, headers: res.headers, json, jar: (res.headers["set-cookie"] || []).map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ") });
+          resolve({ status: res.statusCode, headers: res.headers, json, jar: (res.headers["set-cookie"] || []).map((/** @type {any} */ c) => c.split(";")[0]).filter((/** @type {any} */ c) => !/=$/.test(c)).join("; ") });
         });
       });
       r.on("error", reject);
@@ -154,7 +177,7 @@ async function boot(startIst) {
   const admin = (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(SUPERADMIN_EMAIL)}`, { cookie: start.jar })).jar;
   await request("PUT", "/api/admin/market/kite", { cookie: admin, body: { apiKey: "abcd1234efgh5678", apiSecret: "zyxw9876vuts5432" } });
   const go = await request("GET", "/api/admin/market/kite/login", { cookie: admin });
-  const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+  const st = new URLSearchParams(must(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
   await request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   await request("PUT", "/api/admin/market/watchlist", { cookie: admin, body: { symbols: ["ALPHA"] } });
   const close = () =>
@@ -163,12 +186,12 @@ async function boot(startIst) {
       if (server.closeAllConnections) server.closeAllConnections();
       server.close(r);
     });
-  const get = async (url) => (await request("GET", url, { cookie: admin })).json;
+  const get = async (/** @type {string} */ url) => (await request("GET", url, { cookie: admin })).json;
   /** The Watchlist's row once its daily figures are read (they are read in the background). */
   const row = async () => {
     for (let i = 0; i < 20; i += 1) {
       const b = await get("/api/admin/market/watchboard");
-      const r = b && b.rows && b.rows.find((x) => x.symbol === "ALPHA");
+      const r = b && b.rows && b.rows.find((/** @type {any} */ x) => x.symbol === "ALPHA");
       if (r && r.daily) return r;
       await new Promise((res) => setTimeout(res, 150));
     }
@@ -177,7 +200,7 @@ async function boot(startIst) {
   return { kite, clock, made, get, row, close };
 }
 
-const at = (ist) => `${TODAY} ${ist}`;
+const at = (/** @type {string} */ ist) => `${TODAY} ${ist}`;
 
 test("after the close the Desk and the Watchlist read the same daily score, though the saved bars are an afternoon snapshot and the Desk holds no quote", async () => {
   const t = await boot("14:00");
@@ -186,18 +209,18 @@ test("after the close the Desk and the Watchlist read the same daily score, thou
     const pcA = kite.prevClose("ALPHA");
     const pcN = kite.prevClose("NIFTY 50");
     // 2:00 PM: the stock is down 4% on thin volume; the saved bars are topped up now
-    kite.bar.ALPHA = { o: pcA, h: pcA * 1.002, l: pcA * 0.955, c: pcA * 0.96, v: 40000 };
-    kite.bar["NIFTY 50"] = { o: pcN, h: pcN * 1.002, l: pcN * 0.998, c: pcN, v: 0 };
-    kite.quote.ALPHA = { last: pcA * 0.96, open: pcA, high: pcA * 1.002, low: pcA * 0.955, volume: 40000, time: at("14:00:00") };
-    kite.quote["NIFTY 50"] = { last: pcN, open: pcN, high: pcN * 1.002, low: pcN * 0.998, volume: 0, time: at("14:00:00") };
+    kite.bar.ALPHA = /** @type {any} */ ({ o: pcA, h: pcA * 1.002, l: pcA * 0.955, c: pcA * 0.96, v: 40000 });
+    kite.bar["NIFTY 50"] = /** @type {any} */ ({ o: pcN, h: pcN * 1.002, l: pcN * 0.998, c: pcN, v: 0 });
+    kite.quote.ALPHA = /** @type {any} */ ({ last: pcA * 0.96, open: pcA, high: pcA * 1.002, low: pcA * 0.955, volume: 40000, time: at("14:00:00") });
+    kite.quote["NIFTY 50"] = /** @type {any} */ ({ last: pcN, open: pcN, high: pcN * 1.002, low: pcN * 0.998, volume: 0, time: at("14:00:00") });
     const afternoon = await t.get("/api/admin/market/analysis/ALPHA?bars=260");
     assert.ok(afternoon.enoughData, "the made-up history is long enough to score");
 
     // 4:30 PM: the day ended 5% up on four times the usual volume. The saved bars are 2.5 hours old (kept for 3 hours
     // outside market hours), and the last quote the server held is long out of date.
     clock.ms = Date.parse(`${TODAY}T16:30:00+05:30`);
-    kite.quote.ALPHA = { last: pcA * 1.05, open: pcA, high: pcA * 1.055, low: pcA * 0.955, volume: 420000, time: at("15:29:58") };
-    kite.quote["NIFTY 50"] = { last: pcN * 1.004, open: pcN, high: pcN * 1.006, low: pcN * 0.998, volume: 0, time: at("15:29:59") };
+    kite.quote.ALPHA = /** @type {any} */ ({ last: pcA * 1.05, open: pcA, high: pcA * 1.055, low: pcA * 0.955, volume: 420000, time: at("15:29:58") });
+    kite.quote["NIFTY 50"] = /** @type {any} */ ({ last: pcN * 1.004, open: pcN, high: pcN * 1.006, low: pcN * 0.998, volume: 0, time: at("15:29:59") });
     const dayAsked = kite.asked.day;
 
     const desk = await t.get("/api/admin/market/analysis/ALPHA?bars=260");
@@ -229,19 +252,19 @@ test("the 'vs the index' part of the score stays counted when the index's saved 
     const pcA = kite.prevClose("ALPHA");
     const pcN = kite.prevClose("NIFTY 50");
     // the stock's saved bars have today's; the index's do not yet (its top-up has not come back) — only its quote is live
-    kite.bar.ALPHA = { o: pcA, h: pcA * 1.012, l: pcA * 0.998, c: pcA * 1.01, v: 90000 };
+    kite.bar.ALPHA = /** @type {any} */ ({ o: pcA, h: pcA * 1.012, l: pcA * 0.998, c: pcA * 1.01, v: 90000 });
     kite.bar["NIFTY 50"] = null;
-    kite.quote.ALPHA = { last: pcA * 1.01, open: pcA, high: pcA * 1.012, low: pcA * 0.998, volume: 90000, time: at("10:14:58") };
-    kite.quote["NIFTY 50"] = { last: pcN * 1.003, open: pcN, high: pcN * 1.004, low: pcN * 0.999, volume: 0, time: at("10:14:59") };
+    kite.quote.ALPHA = /** @type {any} */ ({ last: pcA * 1.01, open: pcA, high: pcA * 1.012, low: pcA * 0.998, volume: 90000, time: at("10:14:58") });
+    kite.quote["NIFTY 50"] = /** @type {any} */ ({ last: pcN * 1.003, open: pcN, high: pcN * 1.004, low: pcN * 0.999, volume: 0, time: at("10:14:59") });
 
     const desk = await t.get("/api/admin/market/analysis/ALPHA?bars=260");
-    const groups = desk.score.factors.map((f) => f.group);
+    const groups = desk.score.factors.map((/** @type {any} */ f) => f.group);
     assert.ok(groups.includes("Relative strength"), "the index has a bar for today (its live value), so the factor is counted");
     const row = await t.row();
     assert.deepEqual([row.daily.score, row.daily.label], [desk.score.value, desk.score.label], "and the Watchlist counts it too");
     // the index itself is scored against nothing, as before
     const nifty = await t.get(`/api/admin/market/analysis/${encodeURIComponent("NIFTY 50")}?bars=260`);
-    assert.ok(nifty.enoughData && !nifty.score.factors.some((f) => f.group === "Relative strength"));
+    assert.ok(nifty.enoughData && !nifty.score.factors.some((/** @type {any} */ f) => f.group === "Relative strength"));
   } finally {
     await t.close();
   }
@@ -253,11 +276,11 @@ test("one reading a minute: whichever page asks first, both show the same score 
     const { kite, clock } = t;
     const pcA = kite.prevClose("ALPHA");
     const pcN = kite.prevClose("NIFTY 50");
-    const quoteAt = (mult, vol, time) => ({ last: pcA * mult, open: pcA, high: pcA * Math.max(1.002, mult), low: pcA * Math.min(0.998, mult), volume: vol, time: at(time) });
-    kite.bar.ALPHA = { o: pcA, h: pcA * 1.002, l: pcA * 0.998, c: pcA, v: 20000 };
-    kite.bar["NIFTY 50"] = { o: pcN, h: pcN * 1.002, l: pcN * 0.998, c: pcN, v: 0 };
-    kite.quote["NIFTY 50"] = { last: pcN, open: pcN, high: pcN * 1.002, low: pcN * 0.998, volume: 0, time: at("10:15:00") };
-    kite.quote.ALPHA = quoteAt(0.96, 40000, "10:15:00");
+    const quoteAt = (/** @type {number} */ mult, /** @type {number} */ vol, /** @type {string} */ time) => ({ last: pcA * mult, open: pcA, high: pcA * Math.max(1.002, mult), low: pcA * Math.min(0.998, mult), volume: vol, time: at(time) });
+    kite.bar.ALPHA = /** @type {any} */ ({ o: pcA, h: pcA * 1.002, l: pcA * 0.998, c: pcA, v: 20000 });
+    kite.bar["NIFTY 50"] = /** @type {any} */ ({ o: pcN, h: pcN * 1.002, l: pcN * 0.998, c: pcN, v: 0 });
+    kite.quote["NIFTY 50"] = /** @type {any} */ ({ last: pcN, open: pcN, high: pcN * 1.002, low: pcN * 0.998, volume: 0, time: at("10:15:00") });
+    kite.quote.ALPHA = /** @type {any} */ (quoteAt(0.96, 40000, "10:15:00"));
 
     // 10:15:00 — the Desk asks first; its reading says which minute it belongs to and when the next begins
     const desk = await t.get("/api/admin/market/analysis/ALPHA?bars=260");
@@ -265,7 +288,7 @@ test("one reading a minute: whichever page asks first, both show the same score 
     assert.equal(desk.reading.nextInMs, 60000);
     // 10:15:20 — the price has jumped 9%; the Watchlist asks for the first time, the Desk again
     clock.ms += 20000;
-    kite.quote.ALPHA = quoteAt(1.05, 420000, "10:15:19");
+    kite.quote.ALPHA = /** @type {any} */ (quoteAt(1.05, 420000, "10:15:19"));
     const row = await t.row();
     const desk2 = await t.get("/api/admin/market/analysis/ALPHA?bars=260");
     assert.deepEqual([row.daily.score, row.daily.label], [desk.score.value, desk.score.label], "the Watchlist shows the minute's reading, not its own later one");
@@ -290,7 +313,10 @@ test("the live call: the Watchlist shows the call the Desk made last for the sto
   const today = "2026-11-12";
   let now = Date.parse(`${today}T10:15:00+05:30`);
   let asked = 0;
-  const day = (score) => ({ available: true, state: "long", side: "long", headline: "Long — in play", score, threshold: 35, plan: { side: "long", entry: 100, stop: 99, riskPct: 1, targets: [{ label: "1", price: 101 }] }, movement: { vwap: 99.6, rsi5: 61.4 } });
+  const day = (/** @type {number} */ score) => ({ available: true, state: "long", side: "long", headline: "Long — in play", score, threshold: 35, plan: { side: "long", entry: 100, stop: 99, riskPct: 1, targets: [{ label: "1", price: 101 }] }, movement: { vwap: 99.6, rsi5: 61.4 } });
+  /**
+   * @type {any}
+   */
   let desk = null; // what the Desk's own poll made last
   const market = {
     mode: () => "kite",
@@ -306,25 +332,25 @@ test("the live call: the Watchlist shows the call the Desk made last for the sto
       return { available: true, day: day(60) };
     },
     liveDay: () => desk,
-    _call: async (fn) => fn({ quotes: async () => ({}) }),
+    _call: async (/** @type {any} */ fn) => fn({ quotes: async () => ({}) }),
   };
-  const wb = new WatchBoard({ market, now: () => now, casts: () => ({ rows: [{ symbol: "ALPHA", available: true, asOf: "x", h5: { price: 100.2 }, h15: { price: 100.6 } }] }) });
+  const wb = new WatchBoard({ market: /** @type {any} */ (market), now: () => now, casts: () => ({ rows: [{ symbol: "ALPHA", available: true, asOf: "x", h5: { price: 100.2 }, h15: { price: 100.6 } }] }) });
   const row = async () => (await wb.view({ show: ["ALPHA"] })).rows.find((r) => r.symbol === "ALPHA");
   await row();
-  for (let i = 0; i < 20 && !(await row()).live; i += 1) await new Promise((r) => setTimeout(r, 20));
-  const first = await row();
+  for (let i = 0; i < 20 && !must((await row())).live; i += 1) await new Promise((r) => setTimeout(r, 20));
+  const first = must(await row());
   // its own call, with the prices to act on and the Desk's forecast beside it
-  assert.equal(first.live.score, 60);
-  assert.deepEqual(first.live.plan, { side: "long", entry: 100, stop: 99, riskPct: 1, target: 101, targetLabel: "1" });
-  assert.deepEqual([first.live.vwap, first.live.rsi5], [99.6, 61]);
+  assert.equal(must(first.live).score, 60);
+  assert.deepEqual(must(first.live).plan, { side: "long", entry: 100, stop: 99, riskPct: 1, target: 101, targetLabel: "1" });
+  assert.deepEqual([must(first.live).vwap, must(first.live).rsi5], [99.6, 61]);
   assert.deepEqual(first.cast, { asOf: "x", h5: { price: 100.2 }, h15: { price: 100.6 } });
   // 20 seconds on, the Desk (open on this stock) has made a newer call: the row shows that one, without asking again
   now += 20000;
   desk = { at: now - 2000, day: day(78) };
   const n = asked;
-  assert.equal((await row()).live.score, 78);
+  assert.equal(must(must((await row())).live).score, 78);
   assert.equal(asked, n);
   // a call from yesterday, or one older than the page's own refresh, is not used
   desk = { at: now - 26 * 3600000, day: day(11) };
-  assert.equal((await row()).live.score, 60);
+  assert.equal(must(must((await row())).live).score, 60);
 });

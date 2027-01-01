@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const { bootDay } = require("../perf/day");
 
 const PLAN = "**SBIN** looks firm. Buy above 812 with a stop at 800, target 830.";
-const aiFetch = async (url, init = {}) => {
+const aiFetch = async (/** @type {any} */ url, /** @type {any} */ init = {}) => {
   const body = JSON.parse(init.body);
   const text = JSON.stringify(body.messages).includes("READERS:") ? { calls: [], enough: true } : { answer: PLAN, datapoints: [], actions: [] };
   const msg = { id: "m", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: JSON.stringify(text) }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } };
@@ -21,10 +21,10 @@ test("Zerodha down: the account is 'not read', never empty, and a stock without 
     d.setTime("11:00");
     d.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 50 });
     d.made.ai.tradeai.memoOn = false;
-    await d.req("PUT", "/api/admin/market/watchlist", { cookie: d.admin, body: { symbols: d.symbols } });
+    await d.req("PUT", "/api/admin/market/watchlist", { cookie: d.admin, body: /** @type {any} */ ({ symbols: d.symbols }) });
     await d.req("PUT", "/api/admin/ai/settings", { cookie: d.admin, body: { apiKey: "sk-ant-api03-TESTONLYtestonlyTESTONLY1234567890abcd" } });
-    const ask = async (text) => {
-      const started = (await d.req("POST", "/api/admin/tradeai/ask", { cookie: d.admin, body: { text, mode: "fast", temp: true } })).json;
+    const ask = async (/** @type {string} */ text) => {
+      const started = (await d.req("POST", "/api/admin/tradeai/ask", { cookie: d.admin, body: /** @type {any} */ ({ text: text, mode: "fast", temp: true }) })).json;
       let job = started.job || started;
       const id = started.jobId || job.id;
       for (let i = 0; i < 100 && !job.finishedAt; i += 1) {

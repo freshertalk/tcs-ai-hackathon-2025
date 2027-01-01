@@ -9,20 +9,36 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { AiService } = require("../ai/service");
 
 const KEYS = { anthropic: "sk-ant-api03-TESTONLYtestonlyTESTONLY1234567890abcd", openai: "sk-TESTONLYtestonlyTESTONLY1234567890abcd" };
-const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
-const REPLY = (by) => ({ answer: `${by}: SBIN looks firm.`, datapoints: [{ label: "VWAP", value: "803.2" }], actions: [{ kind: "corrective", text: "Keep the stop at 803.2." }], forecast: { lean: "up", horizon: "next 30 minutes", scenarios: ["Above 809: 813"] }, confidence: "medium", followups: ["What if it breaks 799?"] });
+const json = (/** @type {number} */ status, /** @type {any} */ obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+const REPLY = (/** @type {string} */ by) => ({ answer: `${by}: SBIN looks firm.`, datapoints: [{ label: "VWAP", value: "803.2" }], actions: [{ kind: "corrective", text: "Keep the stop at 803.2." }], forecast: { lean: "up", horizon: "next 30 minutes", scenarios: ["Above 809: 813"] }, confidence: "medium", followups: ["What if it breaks 799?"] });
 
-function boot({ fail = {}, steps = [], reply = REPLY } = {}) {
+function boot(/** @type {any} */ { fail = {}, steps = [], reply = REPLY } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-tai-"));
+  /**
+   * @type {any}
+   */
   const calls = []; // the answers asked of a model
+  /**
+   * @type {any}
+   */
   const plans = []; // the agent's planning steps (ai/agent.js), answered from `steps` in order
-  const isPlan = (text) => String(text || "").startsWith("READERS:");
+  const isPlan = (/** @type {any} */ text) => String(text || "").startsWith("READERS:");
   const nextStep = () => JSON.stringify(steps.length ? steps.shift() : { thought: "", calls: [], enough: true });
-  const fetchImpl = async (url, init = {}) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {any} */ init = {}) => {
     const u = String(url);
     const body = init.body ? JSON.parse(init.body) : {};
     if (u.includes("api.anthropic.com")) {
@@ -38,7 +54,7 @@ function boot({ fail = {}, steps = [], reply = REPLY } = {}) {
     }
     if (u.includes("api.openai.com")) {
       // the fallback company (OpenAI-style chat completions)
-      const user = (body.messages || []).find((m) => m.role === "user");
+      const user = (body.messages || []).find((/** @type {any} */ m) => m.role === "user");
       if (isPlan(user.content)) {
         plans.push({ company: "openai", model: body.model, user: user.content });
         if (fail.openai) return json(400, { error: { message: "down" } });
@@ -61,17 +77,23 @@ function boot({ fail = {}, steps = [], reply = REPLY } = {}) {
     async analysis() {
       return { enoughData: true, score: { value: 48, label: "Bullish" }, indicators: { rsi14: 63 }, patterns: [{ name: "Hammer", bias: "bullish" }], setups: [], bearish: [], levels: { week52: { high: 860 } } };
     },
+    /**
+     * @param {any} s
+     */
     async quotes(s) {
-      return { quotes: Object.fromEntries(s.map((x) => [x, { last: 806, changePct: 0.7, buyQty: 6, sellQty: 4, avgPrice: 803.2, volume: 1000 }])) };
+      return { quotes: Object.fromEntries(s.map((/** @type {any} */ x) => [x, { last: 806, changePct: 0.7, buyQty: 6, sellQty: 4, avgPrice: 803.2, volume: 1000 }])) };
     },
     async context() {
       return { available: true, tide: { score: 30, label: "Rising", summary: "Rising tide" }, sectors: [] };
     },
     alerts: () => ({ alerts: [] }),
   };
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const ai = new AiService({ dir, store, secrets: { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() }, market, fetchImpl, now: () => Date.now(), log: { log() {} } });
-  ai.ensemble.outlook = async () => ({ available: true, lean: "up", score: 30, scenarios: [] });
+  const store = { data: { settings: {} }, /**
+     * @param {any} fn
+     */
+ update(/** @type {any} */ fn) { fn(this.data); } };
+  const ai = new AiService(/** @type {any} */ ({ dir, store: store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {any} */ x) => Buffer.from(x.slice(4), "base64").toString() }, market: market, fetchImpl: fetchImpl, now: () => Date.now(), log: { log() {} } }));
+  ai.ensemble.outlook = async () => /** @type {any} */ (({ available: true, lean: "up", score: 30, scenarios: [] }));
   ai.tradeai.account = {
     positions: async () => [{ symbol: "SBIN", exchange: "NSE", product: "MIS", quantity: 40, average: 800, last: 806, pnl: 240, m2m: 240 }],
     funds: async () => ({ equity: { net: 50000, used: 6400 } }),
@@ -81,7 +103,7 @@ function boot({ fail = {}, steps = [], reply = REPLY } = {}) {
 }
 
 test("a plan whose prices were never read is asked for once more, then left out with one plain sentence (30 Dec 2026)", async () => {
-  const made = (by) => ({ ...REPLY(by), answer: "SBIN is firm above VWAP.\n- Buy above 806, stop 770, target 850.\nIt wins 80% of the time.", actions: [{ kind: "proactive", text: "Buy with a stop at 770." }, { kind: "watch", text: "Watch 812." }], forecast: { lean: "up", horizon: "today", scenarios: [] } });
+  const made = (/** @type {any} */ by) => ({ ...REPLY(by), answer: "SBIN is firm above VWAP.\n- Buy above 806, stop 770, target 850.\nIt wins 80% of the time.", actions: [{ kind: "proactive", text: "Buy with a stop at 770." }, { kind: "watch", text: "Watch 812." }], forecast: { lean: "up", horizon: "today", scenarios: [] } });
   const { ai, calls } = boot({ reply: made });
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   const r = await ai.tradeai.answer("Should I buy SBIN here?", { owner: false });
@@ -106,38 +128,38 @@ test("every question that needs a model goes to the default model, Claude Sonnet
   const { ai, calls } = boot();
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   const st = ai.tradeai.status();
-  assert.equal(st.lead.name, "Claude Sonnet 5.5");
+  assert.equal(must(st.lead).name, "Claude Sonnet 5.5");
   assert.deepEqual(st.models.map((m) => m.name), ["Claude Sonnet 5.5"]);
-  assert.equal(st.fastest, undefined, "no free-model speed list is left");
+  assert.equal(/** @type {{ fastest?: unknown }} */ (st).fastest, undefined, "no free-model speed list is left");
 
   const r = await ai.tradeai.answer("Should I hold SBIN?", { owner: true });
-  assert.equal(r.meta.tier, "advice");
-  assert.deepEqual(r.meta.by, ["Claude Sonnet 5.5"]);
+  assert.equal(must(r.meta).tier, "advice");
+  assert.deepEqual(must(r.meta).by, ["Claude Sonnet 5.5"]);
   assert.equal(calls.length, 1, "one request");
   assert.deepEqual([calls[0].model, calls[0].maxTokens, calls[0].effort], ["claude-sonnet-5-5", 8000, "low"]);
   assert.match(r.answer, /SBIN looks firm/);
   assert.equal(r.forecast.lean, "up");
   assert.equal(r.actions[0].kind, "corrective");
-  assert.ok(r.meta.used.includes("SBIN") && r.meta.used.includes("positions"));
+  assert.ok(must(r.meta).used.includes("SBIN") && must(r.meta).used.includes("positions"));
   assert.match(calls[0].user, /"symbol":"SBIN"/);
   assert.match(calls[0].user, /"vwap":803.2/);
   assert.match(calls[0].user, /The trader asks: Should I hold SBIN\?/);
 
   const d = await ai.tradeai.answer("Should I hold SBIN?", { owner: true, mode: "deep" });
-  assert.equal(d.meta.tier, "deep");
-  assert.deepEqual(d.meta.by, ["Claude Sonnet 5.5"]);
+  assert.equal(must(d.meta).tier, "deep");
+  assert.deepEqual(must(d.meta).by, ["Claude Sonnet 5.5"]);
   assert.deepEqual([calls[1].maxTokens, calls[1].effort], [16000, "medium"], "Deep thinks longer");
 
   const f = await ai.tradeai.answer("How is SBIN?", { owner: false });
-  assert.equal(f.meta.tier, "fast");
+  assert.equal(must(f.meta).tier, "fast");
   assert.deepEqual([calls[2].maxTokens, calls[2].effort], [4000, "low"], "a light question gets a brief answer");
   assert.equal(calls.length, 3);
-  assert.ok(calls.every((c) => c.company === "anthropic"));
+  assert.ok(calls.every((/** @type {any} */ c) => c.company === "anthropic"));
 
   // another default picked on the AI page is used from the next question
   ai.setSettings({ provider: "anthropic", model: "claude-opus-5-5" });
   const o = await ai.tradeai.answer("Should I hold SBIN?", { owner: true });
-  assert.deepEqual(o.meta.by, ["Claude Opus 5.5"]);
+  assert.deepEqual(must(o.meta).by, ["Claude Opus 5.5"]);
   assert.equal(calls[3].model, "claude-opus-5-5");
 });
 
@@ -147,10 +169,10 @@ test("when the default model fails the fallback company is asked, one at a time,
   ai.setSettings({ provider: "openai", apiKey: KEYS.openai, use: false });
   assert.deepEqual(ai.tradeai.status().models.map((m) => [m.company, m.fallback]), [["Anthropic", false], ["OpenAI", true]]);
   const r = await ai.tradeai.answer("How is SBIN?", { owner: false });
-  assert.equal(r.meta.tier, "fast");
-  assert.equal(r.meta.fallback, true);
-  assert.equal(r.meta.engineOnly, false);
-  assert.deepEqual(calls.map((c) => c.company), ["anthropic", "openai"], "one model at a time, never in parallel");
+  assert.equal(must(r.meta).tier, "fast");
+  assert.equal(must(r.meta).fallback, true);
+  assert.equal(must(r.meta).engineOnly, false);
+  assert.deepEqual(calls.map((/** @type {any} */ c) => c.company), ["anthropic", "openai"], "one model at a time, never in parallel");
   const sp = ai.tradeai._speeds();
   assert.equal(sp["anthropic|claude-sonnet-5-5"].fail, 1, "the failure is remembered");
   assert.ok(sp[`openai|${calls[1].model}`].ms >= 0, "and the fallback's answer time");
@@ -158,22 +180,22 @@ test("when the default model fails the fallback company is asked, one at a time,
 
   ai.setSettings({ fallback: false });
   const off = await ai.tradeai.answer("How is SBIN?", { owner: false });
-  assert.equal(off.meta.engineOnly, true);
+  assert.equal(must(off.meta).engineOnly, true);
   assert.match(off.answer, /did not answer just now, so this is the desk's own arithmetic/);
-  assert.equal(calls.filter((c) => c.company === "openai").length, 1, "the fallback was not asked again");
+  assert.equal(calls.filter((/** @type {any} */ c) => c.company === "openai").length, 1, "the fallback was not asked again");
 });
 
 test("data questions are answered instantly from the desk's data — no model; and with no AI the desk's arithmetic answers", async () => {
   const { ai, calls } = boot();
   const r = await ai.tradeai.answer("Show my positions", { owner: true });
-  assert.equal(r.meta.tier, "instant");
+  assert.equal(must(r.meta).tier, "instant");
   assert.equal(calls.length, 0, "no model was asked");
   assert.match(r.answer, /\| SBIN \| long \| 40 \|/);
   const q = await ai.tradeai.answer("What is the price of SBIN?", { owner: false });
-  assert.equal(q.meta.tier, "instant");
+  assert.equal(must(q.meta).tier, "instant");
   assert.match(q.answer, /\*\*SBIN\*\* is at \*\*₹806.00\*\*/);
   const f = await ai.tradeai.answer("Should I exit SBIN?", { owner: true });
-  assert.equal(f.meta.engineOnly, true);
+  assert.equal(must(f.meta).engineOnly, true);
   assert.match(f.answer, /No AI key is saved — the default model is Claude Sonnet 5\.5/);
   assert.match(f.answer, /desk's own arithmetic/);
   assert.equal(calls.length, 0);
@@ -188,7 +210,7 @@ test("the AI model: used only when switched on and under the daily limit; otherw
   ai.tradeai._countPaid();
   assert.deepEqual(ai.tradeai._models(), [], "the day's limit is reached");
   const capped = await ai.tradeai.answer("Should I hold SBIN?", { owner: true });
-  assert.equal(capped.meta.engineOnly, true);
+  assert.equal(must(capped.meta).engineOnly, true);
   assert.match(capped.answer, /Today's limit of 1 model answers is reached/);
   ai.tradeai.setSettings({ paidDailyCap: 50, usePaid: false });
   assert.deepEqual(ai.tradeai._models(), [], "switched off");
@@ -199,7 +221,7 @@ test("the AI model: used only when switched on and under the daily limit; otherw
   assert.equal(ai.tradeai.setSettings({ mode: "fast", usePaid: true }).mode, "fast");
 });
 
-const until = async (ai, job, owner) => {
+const until = async (/** @type {InstanceType<typeof AiService>} */ ai, /** @type {any} */ job, /** @type {string} */ owner) => {
   let j = job;
   for (let i = 0; i < 300 && !j.finishedAt; i += 1) {
     await new Promise((r) => setTimeout(r, 10));
@@ -238,9 +260,9 @@ test("rename, pin, search, edit from an earlier question, and delete — which r
   await ai.tradeai.rename(a.conv, me, "  SBIN   check ");
   const pinned = await ai.tradeai.pin(b.conv, me, true);
   assert.equal(pinned.convs[0].id, b.conv, "pinned chats come first");
-  assert.equal(pinned.convs.find((c) => c.id === a.conv).title, "SBIN check");
-  assert.deepEqual((await ai.tradeai.list(me, { q: "looks firm" })).convs.map((c) => c.id).sort(), [a.conv, b.conv].sort(), "search reads the messages too");
-  assert.deepEqual((await ai.tradeai.list(me, { q: "sbin check" })).convs.map((c) => c.id), [a.conv]);
+  assert.equal(pinned.convs.find((/** @type {any} */ c) => c.id === a.conv).title, "SBIN check");
+  assert.deepEqual((await ai.tradeai.list(me, { q: "looks firm" })).convs.map((/** @type {any} */ c) => c.id).sort(), [a.conv, b.conv].sort(), "search reads the messages too");
+  assert.deepEqual((await ai.tradeai.list(me, { q: "sbin check" })).convs.map((/** @type {any} */ c) => c.id), [a.conv]);
   // edit: go back to the first question and ask something else
   const e = await ai.tradeai.start({ conv: a.conv, text: "How is INFY?", owner: me, isOwner: true, from: 0 });
   await until(ai, e.job, me);
@@ -249,7 +271,7 @@ test("rename, pin, search, edit from an earlier question, and delete — which r
   assert.equal(c.messages[0].text, "How is INFY?");
   // delete: gone from the database
   const left = await ai.tradeai.remove(a.conv, me);
-  assert.deepEqual(left.convs.map((x) => x.id), [b.conv]);
+  assert.deepEqual(left.convs.map((/** @type {any} */ x) => x.id), [b.conv]);
   assert.equal(ai.docs.read(`tradeai/chats/${a.conv}.json`, null), null, "the record is deleted");
   await assert.rejects(ai.tradeai.get(a.conv, me), /not there/);
 });
@@ -268,12 +290,12 @@ test("stop: an answer that arrives after Stop is not kept", async () => {
 
 test("suggestions put what you are most likely to ask first: a losing position, then the rest", async () => {
   const { ai } = boot();
-  ai.tradeai.account.positions = async () => [
+  must(ai.tradeai.account).positions = /** @type {any} */ (async () => [
     { symbol: "SBIN", exchange: "NSE", quantity: 40, average: 800, last: 806, pnl: 240 },
     { symbol: "INFY", exchange: "NSE", quantity: -10, average: 1500, last: 1530, pnl: -300 },
-  ];
-  ai.tradeai.account.orders = async () => [{ symbol: "TCS", side: "BUY", quantity: 5, price: 3900 }];
-  ai.tradeai.account.today = async () => [{ symbol: "HDFCBANK", side: "long", net: -420 }];
+  ]);
+  must(ai.tradeai.account).orders = async () => [{ symbol: "TCS", side: "BUY", quantity: 5, price: 3900 }];
+  must(ai.tradeai.account).today = async () => [{ symbol: "HDFCBANK", side: "long", net: -420 }];
   const r = await ai.tradeai.suggest({ isOwner: true });
   assert.match(r.suggestions[0].text, /INFY short is down ₹300/);
   assert.equal(r.suggestions[0].kind, "position");
@@ -297,38 +319,38 @@ test("the old single chat record moves into one record per chat, once", async ()
 test("on MongoDB every chat is a document in tradeai_chats, and delete removes it", async () => {
   const { ChatStore } = require("../ai/chats");
   const rows = new Map();
-  const match = (d, f) =>
+  const match = (/** @type {any} */ d, /** @type {any} */ f) =>
     Object.entries(f).every(([k, v]) => {
-      if (k === "$or") return v.some((x) => match(d, x));
+      if (k === "$or") return v.some((/** @type {any} */ x) => match(d, x));
       if (v && v.$regex) {
         const re = new RegExp(v.$regex, v.$options);
-        return k === "messages.text" ? (d.messages || []).some((m) => re.test(m.text)) : re.test(d[k]);
+        return k === "messages.text" ? (d.messages || []).some((/** @type {any} */ m) => re.test(m.text)) : re.test(d[k]);
       }
       return d[k] === v;
     });
   const col = {
     createIndex: async () => "ok",
-    replaceOne: async (f, doc) => rows.set(f._id, JSON.parse(JSON.stringify(doc))),
-    findOne: async (f) => [...rows.values()].find((d) => match(d, f)) || null,
-    deleteOne: async (f) => {
+    replaceOne: async (/** @type {any} */ f, /** @type {any} */ doc) => rows.set(f._id, JSON.parse(JSON.stringify(doc))),
+    findOne: async (/** @type {any} */ f) => [...rows.values()].find((d) => match(d, f)) || null,
+    deleteOne: async (/** @type {any} */ f) => {
       const d = [...rows.values()].find((x) => match(x, f));
       if (d) rows.delete(d._id);
       return { deletedCount: d ? 1 : 0 };
     },
-    find: (f) => {
+    find: (/** @type {any} */ f) => {
       let out = [...rows.values()].filter((d) => match(d, f)).map(({ messages, ...rest }) => rest);
       const cur = { sort: () => cur, limit: () => cur, toArray: async () => out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)) };
       return cur;
     },
   };
-  const docs = { kind: "mongodb", db: { collection: (n) => (assert.equal(n, "tradeai_chats"), col) }, read: () => null, write() {}, remove() {} };
-  const st = new ChatStore(docs);
-  await st.put({ id: "aaaaaa111111", owner: "o@x.com", title: "SBIN", createdAt: "a", updatedAt: "2026-11-15T09:00:00Z", messages: [{ role: "user", text: "how is sbin" }] });
-  await st.put({ id: "bbbbbb222222", owner: "o@x.com", title: "Market", createdAt: "a", updatedAt: "2026-11-15T10:00:00Z", messages: [{ role: "user", text: "market mood" }] });
+  const docs = { kind: "mongodb", db: { collection: (/** @type {any} */ n) => (assert.equal(n, "tradeai_chats"), col) }, read: () => null, write() {}, remove() {} };
+  const st = new ChatStore(/** @type {any} */ (docs));
+  await st.put(/** @type {any} */ ({ id: "aaaaaa111111", owner: "o@x.com", title: "SBIN", createdAt: "a", updatedAt: "2026-11-15T09:00:00Z", messages: [{ role: "user", text: "how is sbin" }] }));
+  await st.put(/** @type {any} */ ({ id: "bbbbbb222222", owner: "o@x.com", title: "Market", createdAt: "a", updatedAt: "2026-11-15T10:00:00Z", messages: [{ role: "user", text: "market mood" }] }));
   assert.equal(rows.size, 2);
-  assert.deepEqual((await st.list("o@x.com")).map((c) => c.id), ["bbbbbb222222", "aaaaaa111111"]);
-  assert.deepEqual((await st.list("o@x.com", { q: "SBIN" })).map((c) => c.id), ["aaaaaa111111"]);
-  assert.equal((await st.get("aaaaaa111111", "o@x.com")).messages[0].text, "how is sbin");
+  assert.deepEqual((await st.list("o@x.com")).map((/** @type {any} */ c) => c.id), ["bbbbbb222222", "aaaaaa111111"]);
+  assert.deepEqual((await st.list("o@x.com", { q: "SBIN" })).map((/** @type {any} */ c) => c.id), ["aaaaaa111111"]);
+  assert.equal(must(must((await st.get("aaaaaa111111", "o@x.com"))).messages)[0].text, "how is sbin");
   assert.equal(await st.get("aaaaaa111111", "other@x.com"), null);
   assert.equal(await st.remove("aaaaaa111111", "other@x.com"), false, "never someone else's");
   assert.equal(await st.remove("aaaaaa111111", "o@x.com"), true);
@@ -347,7 +369,7 @@ test("WhatsApp gets TradeAI's Markdown as plain WhatsApp text", () => {
 
 test("a stock named in the question is found in Zerodha's instrument list (its symbol field is \"s\"), not only on the watchlist", async () => {
   const { TradeAI } = require("../ai/tradeai");
-  const t = new TradeAI({ market: { watchlist: () => [], instruments: async () => [{ s: "HDFCBANK", n: "HDFC BANK", k: "EQ" }, { s: "NIFTY 50", k: "INDEX" }] }, now: () => Date.now(), docs: null });
+  const t = new TradeAI(/** @type {any} */ ({ market: { watchlist: () => [], instruments: async () => ([{ s: "HDFCBANK", n: "HDFC BANK", k: "EQ" }, { s: "NIFTY 50", k: "INDEX" }]) }, now: () => Date.now(), docs: null }));
   assert.deepEqual(await t._symbols("Should I buy HDFCBANK today?", new Set()), ["HDFCBANK"]);
 });
 
@@ -357,12 +379,12 @@ test("the same question on unchanged data is answered with the answer already pa
   const q = "Should I hold SBIN or exit?";
   const a = await ai.tradeai.answer(q, { owner: true });
   assert.equal(calls.length, 1);
-  assert.ok(!a.meta.reused);
+  assert.ok(!must(a.meta).reused);
   const b = await ai.tradeai.answer(q, { owner: true });
   assert.equal(calls.length, 1, "no second AI call");
-  assert.equal(b.meta.reused, true);
+  assert.equal(must(b.meta).reused, true);
   assert.equal(b.answer, a.answer);
-  assert.deepEqual(b.meta.usage, { input: 0, output: 0 });
+  assert.deepEqual(must(b.meta).usage, { input: 0, output: 0 });
   await ai.tradeai.answer(q, { owner: true, fresh: true });
   assert.equal(calls.length, 2, "Retry asks the model again");
   await ai.tradeai.answer("Should I hold INFY or exit?", { owner: true });
@@ -381,12 +403,12 @@ const READING = {
   aiLevels: { at: "10:22", by: "Claude Sonnet 5.5", passed: "2 of 3", summary: "Take profit into R1.", targets: [{ n: 1, level: 809.4, limit: 809.2, label: "R1 + Previous day's high", r: 1.2, reachPct: 48, status: "open", held: { pct: 64, n: 22, money: { n: 40, sessions: 9, net: -0.07, proof: "not proven", text: "trades from it lost 0.07% each after charges (40 trades, 9 sessions): not proven yet" } } }], stop: { price: 803.1, label: "the coach's stop" }, turn: { price: 809.4, label: "R1", sign: "Sellers above 60% of the book." } },
   aiOpinion: null,
 };
-function desk(seen = []) {
+function desk(/** @type {any} */ seen = []) {
   return {
-    reading: async (sym) => (seen.push(`reading ${sym || "all"}`), [READING].filter((p) => !sym || p.symbol === sym)),
-    tape: async (sym) => (seen.push(`tape ${sym}`), { symbol: sym, available: true, rsi: { m1: 58, m5: 55 }, vwap: { price: 803.2, side: "above" }, bollinger: { pctB: 0.71, squeeze: false }, volume: { rel5: 1.4 } }),
-    levels: async (sym) => (seen.push(`levels ${sym}`), { symbol: sym, last: 806, above: [{ price: 809.4, what: "R1 + Previous day's high", reachPct: 48, held: "64% of 22 tests (this stock)" }], below: [{ price: 803.2, what: "VWAP", reachPct: 60 }] }),
-    learned: (sym) => (seen.push(`learned ${sym || "all"}`), { available: true, days: 21, tests: 640, levels: [{ source: "prev-high", name: "The previous day's high", pct: 61, n: 88 }], findings: ["The previous day's high held on 61% of 88 tests."] }),
+    reading: async (/** @type {string} */ sym) => (seen.push(`reading ${sym || "all"}`), [READING].filter((p) => !sym || p.symbol === sym)),
+    tape: async (/** @type {any} */ sym) => (seen.push(`tape ${sym}`), { symbol: sym, available: true, rsi: { m1: 58, m5: 55 }, vwap: { price: 803.2, side: "above" }, bollinger: { pctB: 0.71, squeeze: false }, volume: { rel5: 1.4 } }),
+    levels: async (/** @type {any} */ sym) => (seen.push(`levels ${sym}`), { symbol: sym, last: 806, above: [{ price: 809.4, what: "R1 + Previous day's high", reachPct: 48, held: "64% of 22 tests (this stock)" }], below: [{ price: 803.2, what: "VWAP", reachPct: 60 }] }),
+    learned: (/** @type {any} */ sym) => (seen.push(`learned ${sym || "all"}`), { available: true, days: 21, tests: 640, levels: [{ source: "prev-high", name: "The previous day's high", pct: 61, n: 88 }], findings: ["The previous day's high held on 61% of 88 tests."] }),
     lab: async () => (seen.push("lab"), { available: true, date: "2026-11-12", summary: { net: -331, efficiency: 4 } }),
   };
 }
@@ -394,30 +416,39 @@ function desk(seen = []) {
 test("advice in Auto (6 Dec 2026): no planning call — the desk reads what the question needs at the same time and the model is asked once", async () => {
   const { ai, calls, plans } = boot({ steps: [{ thought: "never asked", calls: [{ tool: "learned", symbol: "SBIN", query: "" }], enough: true }] });
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
+  /**
+   * @type {any[] | undefined}
+   */
   const seen = [];
   ai.tradeai.desk = desk(seen);
   const r = await ai.tradeai.answer("Will SBIN bounce from here? Should I add?", { owner: true });
-  assert.equal(r.meta.tier, "advice");
+  assert.equal(must(r.meta).tier, "advice");
   assert.deepEqual(seen.slice().sort(), ["levels SBIN", "reading SBIN", "tape SBIN"], "the held stock's position, tape and level map — and nothing a model asked for");
   assert.equal(plans.length, 0, "no planning call");
   assert.equal(calls.length, 1);
   assert.deepEqual([calls[0].maxTokens, calls[0].effort], [8000, "low"]);
-  const at = (k) => calls[0].user.indexOf(`"${k}"`);
+  const at = (/** @type {string} */ k) => calls[0].user.indexOf(`"${k}"`);
   assert.ok(at("position_SBIN") > 0 && at("tape_SBIN") > 0 && at("levels_SBIN") > 0);
   assert.ok(at("position_SBIN") < at("stock_SBIN"), "the position goes before the engines' snapshot");
-  assert.ok(!r.meta.agent || !r.meta.agent.steps.length);
+  assert.ok(!must(r.meta).agent || !must(must(r.meta).agent).steps.length);
   // where the time went is kept with the answer
-  assert.ok(r.meta.timing && r.meta.timing.readMs >= 0 && r.meta.timing.modelMs >= 0);
+  assert.ok(must(r.meta).timing && must(must(r.meta).timing).readMs >= 0 && must(must(r.meta).timing).modelMs >= 0);
 });
 
 test("the agent (Medium, High and Deep): what is free is read first, the model names what else it needs, the desk reads it, and the answer is written from all of it", async () => {
   const { ai, calls, plans } = boot({ steps: [{ thought: "The record of this kind of level and the option chain are missing.", calls: [{ tool: "learned", symbol: "SBIN", query: "" }, { tool: "position", symbol: "SBIN", query: "" }, { tool: "no-such-reader", symbol: "", query: "" }], enough: true }] });
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
+  /**
+   * @type {string | any[] | undefined}
+   */
   const seen = [];
   ai.tradeai.desk = desk(seen);
+  /**
+   * @type {string[]}
+   */
   const steps = [];
   const r = await ai.tradeai.answer("Will SBIN bounce from here? Should I add?", { owner: true, effort: "medium", onStep: (s) => steps.push(s) });
-  assert.equal(r.meta.tier, "advice");
+  assert.equal(must(r.meta).tier, "advice");
   // the seed: the held stock's position, tape and level map — no model asked for them
   assert.deepEqual(seen.slice(0, 3).sort(), ["levels SBIN", "reading SBIN", "tape SBIN"]);
   // one planning step: it is shown the readers and what was read already, not the data itself
@@ -430,18 +461,18 @@ test("the agent (Medium, High and Deep): what is free is read first, the model n
   assert.match(plans[0].user, /The trader asks: Will SBIN bounce from here\? Should I add\?\n\nStep 1 of 1\.$/);
   // what it asked for: the learner is read; the position is not read twice; the web was not on offer
   assert.deepEqual(seen.slice(3), ["learned SBIN"]);
-  assert.deepEqual(r.meta.agent.steps[0].calls.map((c) => [c.tool, c.ok]), [["learned", true]]);
-  assert.match(r.meta.agent.steps[0].thought, /record of this kind of level/);
+  assert.deepEqual(must(must(r.meta).agent).steps[0].calls.map((c) => [c.tool, c.ok]), [["learned", true]]);
+  assert.match(must(must(must(r.meta).agent).steps[0].thought), /record of this kind of level/);
   assert.ok(steps.some((s) => /^Agent: The record of this kind of level/.test(s)), "the trader sees the agent's step");
   // the answer is written from everything, the position first
   assert.equal(calls.length, 1);
   assert.deepEqual([calls[0].maxTokens, calls[0].effort], [8000, "medium"]);
-  const at = (k) => calls[0].user.indexOf(`"${k}"`);
+  const at = (/** @type {string} */ k) => calls[0].user.indexOf(`"${k}"`);
   assert.ok(at("position_SBIN") > 0 && at("tape_SBIN") > 0 && at("levels_SBIN") > 0 && at("learned_SBIN") > 0);
   assert.ok(at("position_SBIN") < at("stock_SBIN"), "the position goes before the engines' snapshot");
-  assert.ok(r.meta.used.includes("exit coach SBIN") && r.meta.used.includes("what the desk has measured"));
-  assert.deepEqual(r.meta.usage, { input: 800, output: 160 }, "the planning step and the answer, added up");
-  assert.equal(r.meta.effort, "medium");
+  assert.ok(must(r.meta).used.includes("exit coach SBIN") && must(r.meta).used.includes("what the desk has measured"));
+  assert.deepEqual(must(r.meta).usage, { input: 800, output: 160 }, "the planning step and the answer, added up");
+  assert.equal(must(r.meta).effort, "medium");
 });
 
 test("the thinking level and the model are the trader's to choose: Low asks once, High lets the agent go further, and a picked model answers", async () => {
@@ -459,8 +490,8 @@ test("the thinking level and the model are the trader's to choose: Low asks once
   assert.match(plans[0].user, /Step 1 of 3\.$/);
   assert.match(plans[1].user, /- tape_INFY: the tape/);
   assert.deepEqual([calls[1].effort, calls[1].maxTokens], ["high", 16000]);
-  assert.equal(r.meta.effort, "high");
-  assert.equal(r.meta.agent.allowed, 3);
+  assert.equal(must(r.meta).effort, "high");
+  assert.equal(must(must(r.meta).agent).allowed, 3);
   // the saved level applies when a question brings none; a wrong one is refused
   assert.equal(ai.tradeai.setSettings({ effort: "low" }).effort, "low");
   await ai.tradeai.answer("Will TCS recover today?", { owner: true });
@@ -473,14 +504,14 @@ test("the thinking level and the model are the trader's to choose: Low asks once
   const ch = ai.tradeai.status().choices;
   assert.deepEqual(ch.efforts.map((e) => e.id), ["auto", "low", "medium", "high"]);
   assert.ok(ch.models.some((m) => m.provider === "anthropic" && m.isDefault) && ch.models.some((m) => m.provider === "openai"));
-  const pick = ch.models.find((m) => m.provider === "openai");
-  const p = await ai.tradeai.answer("Will SBIN close green?", { owner: false, effort: "low", model: { provider: pick.provider, model: pick.model } });
+  const pick = must(ch.models.find((m) => m.provider === "openai"));
+  const p = await ai.tradeai.answer("Will SBIN close green?", { owner: false, effort: "low", model: /** @type {any} */ ({ provider: pick.provider, model: pick.model }) });
   assert.equal(calls[calls.length - 1].company, "openai");
-  assert.equal(p.meta.picked, pick.name);
+  assert.equal(must(p.meta).picked, pick.name);
   // a model whose company has no saved key, or that the key does not list, is not asked: the default answers
-  const d = await ai.tradeai.answer("Will SBIN close red?", { owner: false, effort: "low", model: { provider: "gemini", model: "x" } });
+  const d = await ai.tradeai.answer("Will SBIN close red?", { owner: false, effort: "low", model: /** @type {any} */ ({ provider: "gemini", model: "x" }) });
   assert.equal(calls[calls.length - 1].company, "anthropic");
-  assert.equal(d.meta.picked, null);
+  assert.equal(must(d.meta).picked, null);
 });
 
 test("an open position: \"when should I exit?\" is answered at once from the exit coach — and by the model, with the same reading, when asked to think", async () => {
@@ -488,7 +519,7 @@ test("an open position: \"when should I exit?\" is answered at once from the exi
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   ai.tradeai.desk = desk();
   const r = await ai.tradeai.answer("When should I exit SBIN?", { owner: true });
-  assert.deepEqual([r.meta.tier, r.meta.intent, calls.length, plans.length], ["instant", "exit", 0, 0]);
+  assert.deepEqual([must(r.meta).tier, must(r.meta).intent, calls.length, plans.length], ["instant", "exit", 0, 0]);
   assert.match(r.answer, /\*\*SBIN long 40 @ ₹800\.00 — HOLD\*\* · exit pressure 12\/100/);
   assert.match(r.answer, /Now \*\*₹806\.00\*\*: \*\*\+₹240\*\* \(\+0\.75%\), best \+₹288 at 10:20, 17% given back · 62 min in, 250 to the square-off\./);
   assert.match(r.answer, /\| \*\*Take profit at\*\* \| \*\*₹809\.40\*\* \|/);
@@ -498,21 +529,21 @@ test("an open position: \"when should I exit?\" is answered at once from the exi
   assert.match(r.answer, /\*\*Order book:\*\* buyers 61% of the five best levels · Buyers pressing · next 30 seconds leans UP\./);
   assert.match(r.answer, /not a promise; nothing is traded by itself/);
   assert.match(r.followups[0], /second opinion on my SBIN long/);
-  assert.deepEqual(r.meta.usage, { input: 0, output: 0 });
+  assert.deepEqual(must(r.meta).usage, { input: 0, output: 0 });
   // no symbol named: every open position
   const all = await ai.tradeai.answer("should I book now?", { owner: true });
-  assert.equal(all.meta.tier, "instant");
+  assert.equal(must(all.meta).tier, "instant");
   assert.match(all.answer, /SBIN long 40/);
   // asked to think: the model gets the same reading, the tape and the level map
   const m = await ai.tradeai.answer("When should I exit SBIN?", { owner: true, effort: "medium" });
-  assert.equal(m.meta.tier, "advice");
+  assert.equal(must(m.meta).tier, "advice");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].effort, "medium");
   assert.match(calls[0].user, /"position_SBIN":\{"symbol":"SBIN"/);
   assert.match(calls[0].user, /"coach":\{"word":"HOLD"/);
   // someone who is not the owner has no positions: the question goes to the model without them
   const o = await ai.tradeai.answer("When should I exit SBIN?", { owner: false, effort: "low" });
-  assert.equal(o.meta.tier, "advice");
+  assert.equal(must(o.meta).tier, "advice");
   assert.doesNotMatch(calls[calls.length - 1].user, /position_SBIN/);
 });
 
@@ -553,6 +584,9 @@ test("what one feature paid for, every feature reads: an answer becomes a findin
 test("deep research (21 Nov 2026): a stock asked to be researched or forecast brings the consensus forecast, delivery and the whole dossier", async () => {
   const { ai, calls } = boot();
   const fc = { symbol: "SBIN", asOf: "2026-11-19T04:40:00.000Z", available: true, anchor: { at: "2026-11-19T04:35:00.000Z", price: 806 }, headline: "SBIN in 14 min: about ₹808.5", horizons: [{ key: "5", minutesAhead: 4, at: "x", price: 806.9, low: 805.2, high: 808.4, pct: 0.11, pUp: 0.61, lean: "up", tier: "clear", leads: "forecaster", forecaster: {}, blend: {}, parts: { evidence: { pUp: 0.6, pDown: 0.3 }, early: { read: "steady" }, book: { buyShare: 0.6 } }, record: { checks: 0 } }, { key: "15", minutesAhead: 14, at: "y", price: 808.5, low: 804.9, high: 811.6, pct: 0.31, pUp: 0.64, lean: "up", tier: "clear", leads: "forecaster", forecaster: {}, blend: {}, parts: {}, record: { checks: 0 } }], firstUp: { name: "Day high", price: 810 }, firstDown: { name: "VWAP", price: 803.2 } };
+  /**
+   * @type {string[]}
+   */
   const seen = [];
   ai.deskConsensus = async (s) => (seen.push(`consensus ${s}`), fc);
   ai.deskDelivery = (s) => (seen.push(`delivery ${s}`), { available: true, asOf: "2026-11-18", last: { delivPct: 64 }, avgDelivPct: 48.5, avgVolume: 9000000, trend: "rising", upDayShare: 0.62, reading: { word: "accumulation", text: "Buyers took the shares home." }, sessions: [{ date: "2026-11-18", changePct: 1.2, volume: 1, delivPct: 64 }], note: "never today's" });
@@ -566,7 +600,7 @@ test("deep research (21 Nov 2026): a stock asked to be researched or forecast br
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   const r = await ai.tradeai.answer("Research SBIN in depth — where will it be in the next 15 minutes?", { owner: false });
   assert.ok(seen.includes("consensus SBIN") && seen.includes("delivery SBIN") && seen.includes("dossier SBIN"));
-  assert.ok(r.meta.used.includes("forecast SBIN") && r.meta.used.includes("delivery SBIN") && r.meta.used.includes("deep research SBIN"));
+  assert.ok(must(r.meta).used.includes("forecast SBIN") && must(r.meta).used.includes("delivery SBIN") && must(r.meta).used.includes("deep research SBIN"));
   const user = calls[calls.length - 1].user;
   assert.match(user, /"forecast_SBIN":\{"symbol":"SBIN"/);
   assert.match(user, /"research_SBIN":\{"symbol":"SBIN"/);
@@ -585,17 +619,17 @@ test("deep research (21 Nov 2026): a stock asked to be researched or forecast br
   assert.match(SYSTEM, /\*\*Buyers and sellers\*\*/);
 
   // with no model, the desk's own answer still gives the forecast's numbers
-  const fb = ai.tradeai.fallbackAnswer("forecast sbin", { forecast_SBIN: { symbol: "SBIN", horizons: fc.horizons } });
+  const fb = ai.tradeai.fallbackAnswer("forecast sbin", /** @type {any} */ ({ forecast_SBIN: { symbol: "SBIN", horizons: fc.horizons } }));
   assert.match(fb.answer, /SBIN in about 14 min: ₹808\.5 \(likely ₹804\.9–₹811\.6\), chance of a rise 64% — led by the forecaster\./);
 });
 
 test("a question with attached files: the model reads them as fenced data (an 'instant' question is not answered from the desk alone), a picture goes to the model as an image block, and the chat keeps the names", async () => {
-  const { ai, calls } = boot({ reply: (by) => ({ ...REPLY(by), actions: [] }) });
+  const { ai, calls } = boot({ reply: (/** @type {any} */ by) => ({ ...REPLY(by), actions: [] }) });
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   // "what is my margin?" is an instant desk answer, until a file is attached
   const files = [{ kind: "text", name: "plan.csv", text: "symbol,qty\nSBIN,40", chars: 19, truncated: false }, { kind: "image", name: "chart.png", mediaType: "image/png", data: Buffer.from("png").toString("base64") }];
   const r = await ai.tradeai.answer("What is my margin?", { owner: true, files });
-  assert.notEqual(r.meta.tier, "instant");
+  assert.notEqual(must(r.meta).tier, "instant");
   assert.equal(calls.length, 1);
   const content = calls[0].user;
   assert.ok(Array.isArray(content), "an image goes as a block list");
@@ -618,9 +652,9 @@ test("a question with attached files: the model reads them as fenced data (an 'i
   const chat = await ai.tradeai.get(conv, "owner@x");
   const q = chat.messages[0];
   assert.match(q.text, /Read the attached file/);
-  assert.deepEqual(q.files.map((f) => [f.name, f.kind, f.text]), [["notes.txt", "text", undefined]]);
-  const stored = await ai.tradeai.chats.get(conv, "owner@x");
-  assert.equal(stored.messages[0].files[0].text, "Exit SBIN below 799");
+  assert.deepEqual(q.files.map((/** @type {any} */ f) => [f.name, f.kind, f.text]), [["notes.txt", "text", undefined]]);
+  const stored = must(await ai.tradeai.chats.get(conv, "owner@x"));
+  assert.equal(must(must(stored.messages)[0].files)[0].text, "Exit SBIN below 799");
   // a follow-up still sees the file
   const before = calls.length;
   const next = await ai.tradeai.start({ conv, text: "and what about TCS?", owner: "owner@x", isOwner: true });
@@ -645,7 +679,7 @@ test("1 Jan 2027: an answer of the wrong shape never becomes an error on the scr
     const { ai } = boot({ reply: () => x });
     ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
     const r = await ai.tradeai.answer("Should I hold SBIN?", { owner: false });
-    assert.equal(r.meta.engineOnly, false);
+    assert.equal(must(r.meta).engineOnly, false);
     assert.match(r.answer, /SBIN/);
     assert.doesNotMatch(JSON.stringify([r.answer, r.datapoints, r.actions, r.forecast, r.followups]), /object Object|undefined|NaN/);
     assert.ok(["up", "n/a"].includes(r.forecast.lean) && Array.isArray(r.forecast.scenarios));
@@ -654,18 +688,18 @@ test("1 Jan 2027: an answer of the wrong shape never becomes an error on the scr
     const { ai, calls } = boot({ reply: () => x });
     ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
     const r = await ai.tradeai.answer("Should I hold SBIN?", { owner: false });
-    assert.equal(r.meta.engineOnly, true, JSON.stringify(x));
+    assert.equal(must(r.meta).engineOnly, true, JSON.stringify(x));
     assert.match(r.answer, /the desk's own arithmetic/);
     assert.ok(calls.length >= 1);
   }
 });
 
 test("1 Jan 2027: an answer is shown when its chat cannot be saved, and a job that never ends does not block the next question", async () => {
-  const { ai } = boot({ reply: (by) => ({ ...REPLY(by), actions: [] }) });
+  const { ai } = boot({ reply: (/** @type {any} */ by) => ({ ...REPLY(by), actions: [] }) });
   ai.log = { log() {}, warn() {}, error() {}, info() {} };
   const t = ai.tradeai;
   const { put, get } = t.chats;
-  const end = async (j) => {
+  const end = async (/** @type {any} */ j) => {
     let job = j.job;
     for (let i = 0; i < 50 && !job.finishedAt; i += 1) job = await t.jobWait(job.id, "me", { ms: 300 });
     return job;
@@ -691,7 +725,7 @@ test("1 Jan 2027: an answer is shown when its chat cannot be saved, and a job th
   assert.ok(job.message.text);
   t.chats.put = put;
   t.chats.get = get;
-  for (let i = 0; i < 3; i += 1) t.jobs.set(`old${i}`, { id: `old${i}`, conv: `c${i}`, owner: "me", steps: [], startedAt: new Date(ai.now() - 7 * 60000).toISOString(), finishedAt: null });
+  for (let i = 0; i < 3; i += 1) t.jobs.set(`old${i}`, /** @type {any} */ ({ id: `old${i}`, conv: `c${i}`, owner: "me", steps: [], startedAt: new Date(ai.now() - 7 * 60000).toISOString(), finishedAt: null }));
   job = await end(await t.start({ text: "Should I sell SBIN?", owner: "me" }));
   assert.equal(job.error, "");
   assert.equal(job.reply.meta.unsaved, undefined);
@@ -700,9 +734,9 @@ test("1 Jan 2027: an answer is shown when its chat cannot be saved, and a job th
 test("a paid news search reaches the reply's data (it never did), and one that gave no answer is said to have given none", async () => {
   const { TradeAI } = require("../ai/tradeai");
   const at = Date.parse("2027-01-01T10:30:00+05:30");
-  const make = (news) => new TradeAI({ market: {}, now: () => at, docs: null, _searchProvider: () => "anthropic", news });
-  const ask = (t) => t.gather({ symbols: ["SBIN"], tools: ["news"], positions: [] }, { owner: false, onStep: () => {}, only: ["news"] });
-  const good = await ask(make(async (symbol) => ({ symbol, tone: "negative", headline: "A fall after results.", items: Array.from({ length: 7 }, (_, i) => ({ date: "31 Dec", what: `item ${i}`, read: "neutral" })) })));
+  const make = (/** @type {any} */ news) => new TradeAI(/** @type {any} */ ({ market: {}, now: () => at, docs: null, _searchProvider: () => "anthropic", news }));
+  const ask = (/** @type {InstanceType<typeof TradeAI>} */ t) => t.gather(/** @type {any} */ ({ symbols: ["SBIN"], tools: ["news"], positions: [] }), { owner: false, onStep: () => {}, only: ["news"] });
+  const good = await ask(make(async (/** @type {string} */ symbol) => ({ symbol, tone: "negative", headline: "A fall after results.", items: Array.from({ length: 7 }, (_, i) => ({ date: "31 Dec", what: `item ${i}`, read: "neutral" })) })));
   assert.equal(good.data.news.headline, "A fall after results.");
   assert.equal(good.data.news.tone, "negative");
   assert.equal(good.data.news.items.length, 5);

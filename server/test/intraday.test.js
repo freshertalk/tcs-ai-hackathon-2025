@@ -23,7 +23,7 @@ function tape(prices, { vol = 1000, spread = 0.3 } = {}) {
     const m = 9 * 60 + 15 + i * 5;
     const t = `2026-11-12T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+0530`;
     const o = i === 0 ? p : prices[i - 1];
-    return { t, o, h: Math.max(o, p) + spread, l: Math.min(o, p) - spread, c: p, v: typeof vol === "function" ? vol(i) : vol };
+    return { t, o, h: Math.max(o, p) + spread, l: Math.min(o, p) - spread, c: p, v: typeof vol === "function" ? /** @type {(i: number) => number} */ (vol)(i) : vol };
   });
 }
 const ramp = (/** @type {number} */ from, /** @type {number} */ step, /** @type {number} */ n) => Array.from({ length: n }, (_, i) => from + i * step);
@@ -283,7 +283,7 @@ test("FUZZ: 500 random tapes and clock times — every call is well-formed and e
     s = (s * 1103515245 + 12345) % 2147483648;
     return s / 2147483648;
   };
-  const states = {};
+  const states = /** @type {Record<string, number>} */ ({});
   for (let k = 0; k < 500; k += 1) {
     const n = 1 + Math.floor(rnd() * 74);
     const base = 5 + rnd() * 3000;
@@ -304,7 +304,7 @@ test("FUZZ: 500 random tapes and clock times — every call is well-formed and e
       atr,
       done: { t: "2026-11-11", o: base, h: base + atr / 2, l: base - atr / 2, c: base, v: 100000 },
       pivots: I.pivots(/** @type {any} */ ({ h: base + atr / 2, l: base - atr / 2, c: base })),
-      circuit,
+      circuit: /** @type {any} */ (circuit),
       nowMs: at(hhmm),
       dailyDirection: ["bullish", "bearish", "neutral"][Math.floor(rnd() * 3)],
       avgVolume: rnd() < 0.8 ? 200000 : null,
@@ -316,7 +316,7 @@ test("FUZZ: 500 random tapes and clock times — every call is well-formed and e
       assert.equal(c.session.open, false, `case ${k}: with bars and a quote, only a closed session gives no call`);
       continue;
     }
-    states[c.state] = (states[c.state] || 0) + 1;
+    states[surely(c.state)] = (states[surely(c.state)] || 0) + 1;
     assert.ok(["long", "short", "wait-long", "wait-short", "wait", "no-trade"].includes(surely(c.state)), `case ${k}`);
     assert.ok(surely(c.score) >= -100 && surely(c.score) <= 100);
     assert.equal(typeof c.headline, "string");
@@ -513,7 +513,7 @@ test("India VIX and a contrary world brief are mentioned — never scored", () =
   assert.ok(surely(c.notes).some((n) => /India VIX is up 9\.5% today/.test(n)));
   const world = surely(c.notes).find((n) => /World cues at 08:55 read risk-off/.test(n));
   assert.match(surely(world), /US fell, crude up/);
-  assert.match(world, /web search/, "it says where it came from");
+  assert.match(surely(world), /web search/, "it says where it came from");
   const agree = call(bars, 101.9, "10:32", /** @type {any} */ ({ market: { ...m, world: { ...m.world, mood: "risk_on" } } }));
   assert.ok(!surely(agree.notes).some((n) => /World cues/.test(n)), "a brief that agrees with the trade needs no warning");
   const calm = call(bars, 101.9, "10:32", /** @type {any} */ ({ market: { ...m, vix: { changePct: 2 }, world: null } }));
@@ -611,7 +611,7 @@ const at1 = (/** @type {number} */ i) => {
   const m = 9 * 60 + 15 + i;
   return `2026-11-12T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+0530`;
 };
-const minuteBars = (/** @type {any[]} */ closes, vol = 1000) => closes.map((/** @type {number} */ c, /** @type {number} */ i) => ({ t: at1(i), o: i ? closes[i - 1] : c, h: Math.max(c, i ? closes[i - 1] : c) + 0.05, l: Math.min(c, i ? closes[i - 1] : c) - 0.05, c, v: typeof vol === "function" ? vol(i) : vol }));
+const minuteBars = (/** @type {any[]} */ closes, vol = 1000) => closes.map((/** @type {number} */ c, /** @type {number} */ i) => ({ t: at1(i), o: i ? closes[i - 1] : c, h: Math.max(c, i ? closes[i - 1] : c) + 0.05, l: Math.min(c, i ? closes[i - 1] : c) - 0.05, c, v: typeof vol === "function" ? /** @type {(i: number) => number} */ (vol)(i) : vol }));
 
 test("1-minute tape: the opening range is every bar before 9:30, whatever the bar size", () => {
   const t1 = buildTape(minuteBars(ramp(100, 0.02, 40)));

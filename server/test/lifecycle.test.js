@@ -77,8 +77,8 @@ test("a stop closes the server — a live stream included — runs the closers, 
     }
     res.end("ok");
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const port = surely(server.address()).port;
+  await new Promise((r) => server.listen(0, "127.0.0.1", /** @type {() => void} */ (r)));
+  const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
   await new Promise((resolve) => {
     http.get(`http://127.0.0.1:${port}/stream`, (res) => res.once("data", resolve));
   });
@@ -134,7 +134,7 @@ test("a blocked event loop is noticed and kept for the health check", async () =
 test("31 Dec 2026: a stall says what it was made of: memory clearing, or a machine busy with something else", async () => {
   let at = 0;
   let used = 0;
-  let tell = null;
+  /** @type {((v?: any) => void) | null | undefined} */ let tell = null;
   class Observer {
     /**
      * @param {(arg0: { getEntries: () => any; }) => any} fn
@@ -148,10 +148,10 @@ test("31 Dec 2026: a stall says what it was made of: memory clearing, or a machi
   const c = stallCause({ perf: { now: () => at }, cpu: () => ({ user: used * 1000, system: 0 }), Observer });
   const beat = (/** @type {number} */ ms, /** @type {number} */ cpuMs) => ((at += ms), (used += cpuMs), c.mark());
   // it worked all the while, and 0.9 s of the 2 s went to clearing memory; one clearing half inside counts for its half
-  tell([{ startTime: 500, duration: 800 }, { startTime: 1900, duration: 200 }, { startTime: 100, duration: 5 }]);
+  /** @type {(v?: any) => void} */ (/** @type {unknown} */ (tell))([{ startTime: 500, duration: 800 }, { startTime: 1900, duration: 200 }, { startTime: 100, duration: 5 }]);
   assert.equal(c.made(beat(2000, 1950)), "0.9 s of it clearing memory");
   // it was given 0.3 s of processor time in 2 s
-  tell([]);
+  /** @type {(v?: any) => void} */ (/** @type {unknown} */ (tell))([]);
   assert.match(c.made(beat(2000, 300)), /^0\.1 s of it clearing memory; only 0\.3 s of processor time in 2\.0 s: the machine was busy with something else$/);
   // its own long work: nothing to add, the function that held it is the answer
   assert.equal(c.made(beat(2000, 2000)), "");
@@ -169,7 +169,7 @@ test("31 Dec 2026: a stall says what it was made of: memory clearing, or a machi
   }
   await wait(60);
   stop();
-  assert.match(said[0], /blocked for \d+\.\d s \(why\)$/);
+  assert.match(/** @type {string} */ (said[0]), /blocked for \d+\.\d s \(why\)$/);
   assert.equal(said[said.length - 1], "stopped");
   const real = stallCause();
   real.mark();
@@ -195,8 +195,8 @@ test("a restart does not wait for the live streams: they end at once, a request 
    */
   /** @type {any[]} */ const left = [];
   const shutdown = makeShutdown(/** @type {any} */ ({ server, log: { log() {}, error() {} }, exit: (/** @type {any} */ c) => left.push(c), graceMs: 3000, deadlineMs: 8000 }));
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const { port } = server.address();
+  await new Promise((r) => server.listen(0, "127.0.0.1", /** @type {() => void} */ (r)));
+  const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
   const agent = new http.Agent({ keepAlive: true });
   const get = (/** @type {string} */ url) => new Promise((resolve, reject) => http.get({ port, host: "127.0.0.1", path: url, agent }, (res) => { let t = ""; res.on("data", (d) => { t += d; if (url === "/live") resolve({ res }); }); res.on("end", () => resolve(t)); }).on("error", reject));
   await get("/live");

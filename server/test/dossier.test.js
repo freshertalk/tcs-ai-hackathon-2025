@@ -36,7 +36,7 @@ const evidence = {
 const delivery = { forSymbol: () => ({ available: true, asOf: "2026-11-18", last: { delivPct: 64 }, avgDelivPct: 48.5, reading: { word: "accumulation" } }) };
 
 test("every reading on one stock, in one read", async () => {
-  const d = await dossier("SBIN", { market, consensus, evidence, delivery, horizon: { async view() { return { available: true, headline: { price: 808 }, horizons: [{ minutes: 15, price: 808, low: 805, high: 811, pUp: 0.62 }], live: { n: 400 } }; } }, ahead: { async view() { return { available: true, move: { dir: "up", on: true }, horizons: [{ key: "15", read: "intact", tone: "up", momentum: { state: "steady" } }] }; } }, now: () => Date.parse("2026-11-19T05:00:00Z") });
+  const d = await dossier("SBIN", /** @type {any} */ ({ market, consensus, evidence, delivery, horizon: { async view() { return { available: true, headline: { price: 808 }, horizons: [{ minutes: 15, price: 808, low: 805, high: 811, pUp: 0.62 }], live: { n: 400 } }; } }, ahead: { async view() { return { available: true, move: { dir: "up", on: true }, horizons: [{ key: "15", read: "intact", tone: "up", momentum: { state: "steady" } }] }; } }, now: () => Date.parse("2026-11-19T05:00:00Z") }));
   assert.equal(d.quote.buyShare, 60);
   assert.equal(d.consensus.horizons[0].price, 808.5);
   assert.equal(d.forecaster.path[0].price, 808);

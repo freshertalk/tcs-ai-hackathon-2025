@@ -250,7 +250,7 @@ test("the clock: phases around 9:15, the entry cut-off, Zerodha's square-off; ho
 
 /* ============================================================================================ the instrument list */
 
-function masterWith({ rows, mis, settings = {}, now = () => T0, fail = false } = {}) {
+function masterWith(/** @type {{ rows?: any, mis?: any, settings?: any, now?: () => number, fail?: boolean }} */ { rows, mis, settings = {}, now = () => T0, fail = false } = {}) {
   let reads = 0;
   const saved = /** @type {Record<string, any>} */ ({});
   const docs = { read: (/** @type {string | number} */ k) => saved[k] || null, write: (/** @type {string | number} */ k, /** @type {any} */ v) => (saved[k] = v) };
@@ -328,7 +328,7 @@ test("the paper book: market fills at the offer, limits and stops wait for the p
    * @type {import("../chattrade/paper").Update[]}
    */
   const ups = [];
-  const book = new PaperBook({ docs: /** @type {any} */ (null), quotes: async (syms) => Object.fromEntries(syms.map((s) => [s, q[/** @type {keyof typeof q} */ (s)]])), leverage: async () => 5, capital: () => 100000, now: () => T0, onUpdate: (u) => ups.push(u) });
+  const book = new PaperBook({ docs: /** @type {any} */ (null), quotes: /** @type {any} */ (async (/** @type {string[]} */ syms) => Object.fromEntries(syms.map((s) => [s, q[/** @type {keyof typeof q} */ (s)]]))), leverage: async () => 5, capital: () => 100000, now: () => T0, onUpdate: (u) => ups.push(u) });
   const a = await book.place({ symbol: "SBIN", side: "BUY", type: "MARKET", quantity: 10, opening: true });
   assert.equal(surely((await book.orders()).find((o) => o.id === a.orderId)).average, 800.05);
   const lim = await book.place({ symbol: "SBIN", side: "BUY", type: "LIMIT", price: 790, quantity: 5, opening: true });
@@ -444,7 +444,7 @@ test("Anthropic: strict tools, adaptive thinking that drops a stale block, the b
   assert.equal(r.stop, "tools");
   assert.deepEqual(r.calls, [{ id: "toolu_1", name: "place_order", input: call() }]);
   assert.equal(r.provider, "anthropic");
-  const b = sent[0].body;
+  const b = /** @type {any} */ (sent[0]).body;
   assert.equal(b.model, "claude-opus-5-5");
   assert.deepEqual(b.tool_choice, { type: "auto" });
   assert.ok(b.tools.every((/** @type {{ strict: boolean; input_schema: { additionalProperties: boolean; }; }} */ t) => t.strict === true && t.input_schema && t.input_schema.additionalProperties === false));
@@ -452,14 +452,14 @@ test("Anthropic: strict tools, adaptive thinking that drops a stale block, the b
   assert.deepEqual(b.output_config, { effort: "medium" });
   assert.deepEqual(b.system, [{ type: "text", text: "S", cache_control: { type: "ephemeral" } }], "the tools and instructions are cached");
   assert.equal(b.betas, undefined, "betas travel as a header");
-  assert.match(sent[0].headers.get("anthropic-beta"), /thinking-binding-controls-2026-08-01/);
+  assert.match(/** @type {any} */ (sent[0]).headers.get("anthropic-beta"), /thinking-binding-controls-2026-08-01/);
   // the next round: the assistant's own content, thinking included, then the tool results in one user message
   const transcript = [{ role: "user", text: "buy 10 sbin" }, { role: "assistant", provider: "anthropic", text: r.text, calls: r.calls, raw: r.raw }, { role: "tool", results: [{ id: "toolu_1", content: "refused", isError: true }] }];
   reply.content = [{ type: "text", text: "Done." }];
   reply.stop_reason = "end_turn";
   const r2 = await c.turn({ system: "S", transcript, tools: TOOLS });
   assert.equal(r2.stop, "text");
-  const m = sent[1].body.messages;
+  const m = /** @type {any} */ (sent[1]).body.messages;
   assert.deepEqual(m[1].content, r.raw);
   assert.equal(m[1].content[0].type, "thinking");
   assert.deepEqual(m[2].content, [{ type: "tool_result", tool_use_id: "toolu_1", content: "refused", is_error: true }]);
@@ -481,8 +481,8 @@ test("Anthropic: without the binding control the round is asked again with plain
   const c = new AiClient({ apiKey: "sk-ant-test", model: "claude-opus-5-5", fetchImpl });
   const r = await c.turn({ system: "S", transcript: [{ role: "user", text: "hi" }], tools: TOOLS });
   assert.equal(r.text, "ok");
-  assert.deepEqual(sent[1].body.thinking, { type: "adaptive" });
-  assert.equal(sent[1].headers.get("anthropic-beta"), null);
+  assert.deepEqual(/** @type {import("./helpers/surely").With<typeof sent[number], "body">} */ (sent[1]).body.thinking, { type: "adaptive" });
+  assert.equal(/** @type {import("./helpers/surely").With<typeof sent[number], "headers">} */ (sent[1]).headers.get("anthropic-beta"), null);
   await assert.rejects(() => c.turn({ system: "S", transcript: [{ role: "user", text: "hi" }], tools: TOOLS }), /declined/);
 });
 
@@ -497,9 +497,9 @@ test("OpenAI: strict functions, one call per round, the conversation in the Chat
   };
   const c = makeClient({ providerId: "openai", apiKey: "sk-test", model: "gpt-5.5", fetchImpl });
   const transcript = [{ role: "user", text: "buy" }, { role: "assistant", provider: "openai", text: "", calls: [{ id: "call_0", name: "get_session", input: {} }] }, { role: "tool", results: [{ id: "call_0", content: "{}" }] }];
-  const r = await c.turn({ system: "S", transcript, tools: TOOLS, effort: "low" });
-  assert.match(sent[0].url, /\/chat\/completions$/);
-  const b = sent[0].body;
+  const r = await /** @type {any} */ (c).turn({ system: "S", transcript, tools: TOOLS, effort: "low" });
+  assert.match(/** @type {any} */ (sent[0]).url, /\/chat\/completions$/);
+  const b = /** @type {any} */ (sent[0]).body;
   assert.equal(b.tool_choice, "auto");
   assert.equal(b.parallel_tool_calls, false);
   assert.ok(b.tools.every((/** @type {{ type: string; function: { strict: boolean; }; }} */ t) => t.type === "function" && t.function.strict === true));
@@ -513,7 +513,7 @@ test("OpenAI: strict functions, one call per round, the conversation in the Chat
   assert.equal(T.checkCall(r.calls[1].name, r.calls[1].input).ok, false);
   const other = PROVIDERS.find((p) => p.kind === "compat" && p.id !== "openai");
   const oc = makeClient({ providerId: surely(other).id, apiKey: "k", model: "m", fetchImpl });
-  await assert.rejects(() => oc.turn({ system: "S", transcript: [], tools: TOOLS }), /not used for chat trading/);
+  await assert.rejects(() => /** @type {any} */ (oc).turn({ system: "S", transcript: [], tools: TOOLS }), /not used for chat trading/);
 });
 
 test("the tool client: only Anthropic or OpenAI, the company in use first, never a stand-in", () => {

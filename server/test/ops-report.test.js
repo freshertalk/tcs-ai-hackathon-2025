@@ -9,7 +9,7 @@ const path = require("node:path");
 const R = require("../ops-report");
 const { createApp } = require("../app");
 
-const tmp = (t) => {
+const tmp = (/** @type {test.TestContext} */ t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ops-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -23,7 +23,7 @@ test("the key: only its fingerprint is stored, a new one replaces it, withdrawn 
   assert.ok(!fs.readFileSync(file, "utf8").includes(a));
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(R.checkKey(dir, `Bearer ${a}`), "yes");
-  for (const h of [undefined, "", a, `Basic ${a}`, `Bearer ${a}x`, `Bearer ${a.slice(0, -1)}`, `Bearer ${a} ${a}`, ["Bearer", a]]) assert.equal(R.checkKey(dir, h), "no", String(h));
+  for (const h of [undefined, "", a, `Basic ${a}`, `Bearer ${a}x`, `Bearer ${a.slice(0, -1)}`, `Bearer ${a} ${a}`, ["Bearer", a]]) assert.equal(R.checkKey(dir, /** @type {any} */ (h)), "no", String(h));
   const b = R.makeKey(dir);
   assert.equal(R.checkKey(dir, `Bearer ${a}`), "no");
   assert.equal(R.checkKey(dir, `Bearer ${b}`), "yes");
@@ -39,7 +39,7 @@ test("clean: people, secrets and sums are taken out; dates, times and percentage
   const ok = "2026-12-28 09:15:02 the 15-minute call was right 49.8% of 1,204 times";
   assert.equal(R.clean(ok), ok);
   assert.equal(R.clean("Connected as Some Person until 6:00 AM"), "Connected as [account] until 6:00 AM");
-  assert.deepEqual(R.cleanAll({ a: ["x@y.in", 5, null], b: { c: true } }), { a: ["[email]", 5, null], b: { c: true } });
+  assert.deepEqual(R.cleanAll(/** @type {any} */ ({ a: ["x@y.in", 5, null], b: { c: true } })), { a: ["[email]", 5, null], b: { c: true } });
 });
 
 test("errors: the same message once with its count, cleaned; no file is not an error", async (t) => {
@@ -55,32 +55,35 @@ test("errors: the same message once with its count, cleaned; no file is not an e
 });
 
 test("a part that fails says so and the others still answer", async () => {
-  const r = await R.buildReport({ good: () => ({ n: 1 }), bad: () => { throw new Error("no a@b.in"); }, none: () => undefined }, 0);
+  const r = await R.buildReport(/** @type {any} */ ({ good: () => ({ n: 1 }), bad: () => { throw new Error("no a@b.in"); }, none: () => undefined }), 0);
   assert.deepEqual(r, { at: "1970-01-01T00:00:00.000Z", good: { n: 1 }, bad: { failed: "no [email]" }, none: null });
 });
 
 test("made once for whoever asks within 20 seconds; between two parts the server does other work", async () => {
   let made = 0;
   let between = 0;
+  /**
+   * @type {(string | number)[][]}
+   */
   const order = [];
-  const now = R.keptReport((t, how) => {
+  const now = /** @type {(now: number, how?: any) => Promise<unknown>} */ (/** @type {any} */ (R.keptReport((t, how) => {
     made += 1;
-    return R.buildReport({ a: () => order.push(["a", between]), b: () => order.push(["b", between]), how: () => how }, t);
-  });
-  const first = now(1000, { host: "x" });
+    return R.buildReport(/** @type {any} */ ({ a: () => order.push(["a", between]), b: () => order.push(["b", between]), how: () => how }), t);
+  })));
+  const first = now(1000, /** @type {any} */ ({ host: "x" }));
   assert.equal(now(1500), first, "asked while it is being made: the same one");
   const id = setImmediate(function again() {
     between += 1;
     if (order.length < 2) setImmediate(again);
   });
-  assert.equal((await first).how.host, "x");
+  assert.equal(/** @type {{ how: { host: string } }} */ (await first).how.host, "x");
   clearImmediate(id);
   assert.ok(order[1][1] > order[0][1], "something else ran between the two parts");
   assert.equal(await now(20999), await first);
   assert.notEqual(await now(21000), await first);
   assert.equal(made, 2);
   let bad = true;
-  const failing = R.keptReport(async () => { if (bad) throw new Error("x"); return 1; });
+  const failing = /** @type {(now: number, how?: any) => Promise<unknown>} */ (/** @type {any} */ (R.keptReport(async () => { if (bad) throw new Error("x"); return 1; })));
   await assert.rejects(failing(0));
   bad = false;
   assert.equal(await failing(1), 1, "a failure is not kept");
@@ -90,8 +93,9 @@ test("through the app: 404 without a key, 401 with a wrong one, every part with 
   const dir = tmp(t);
   const made = createApp({ dataDir: dir, buildDir: path.join(dir, "no-build"), env: { SETUP_TOKEN: "setup-token-123" }, alertWatch: false, socialWatch: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
   const server = await new Promise((res) => { const s = made.app.listen(0, "127.0.0.1", () => res(s)); });
-  t.after(() => { server.closeAllConnections(); server.close(); if (made.stop) made.stop(); if (made.close) made.close(); });
-  const at = (url, key, method = "GET") => fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), "x-requested-with": "x" } });
+  t.after(() => { server.closeAllConnections(); server.close(); const m = /** @type {{ stop?: () => void, close?: () => void }} */ (/** @type {unknown} */ (made)); if (m.stop) m.stop(); if (m.close) m.close(); });
+  /** @param {string | undefined} [key] */
+  const at = (/** @type {string} */ url, key, method = "GET") => fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), "x-requested-with": "x" } });
   assert.equal((await at("/api/ops/report")).status, 404);
   const key = R.makeKey(dir);
   assert.equal((await at("/api/ops/report")).status, 401);
@@ -99,7 +103,7 @@ test("through the app: 404 without a key, 401 with a wrong one, every part with 
   const r = await at("/api/ops/report", key);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("cache-control"), "no-store");
-  const body = await r.json();
+  const body = /** @type {any} */ (await r.json());
   assert.deepEqual(Object.entries(body).filter(([, v]) => v && v.failed), []);
   for (const part of ["health", "process", "forecaster", "bestForecast", "liveUpdate", "opening", "deepHistory", "longHistory", "jobs", "errors"]) assert.ok(body[part], part);
   if (process.env.SHOW_REPORT) console.log(JSON.stringify(body, null, 1));

@@ -43,7 +43,7 @@ async function boot(/** @type {{ env?: any, buildDir?: any, google?: any, holida
   });
   const port = server.address().port;
 
-  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body, headers = {}, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string>, csrf?: boolean }} */ { cookie, body, headers = {}, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = /** @type {any} */ ({ ...headers });
       if (cookie) h.cookie = cookie;
@@ -643,7 +643,7 @@ test("Social Media live: the stream says hello to a signed-in admin, and high-im
   assert.equal(r.status, 200, r.text);
   await new Promise((res) => setTimeout(res, 50));
   assert.equal(sent.length, 1, "one alert for the stock, however many items");
-  assert.equal(sent[0].kind, "alerts");
+  assert.equal(/** @type {import("./helpers/surely").With<typeof sent[number], "kind">} */ (sent[0]).kind, "alerts");
   assert.match(sent[0].text, /📰 .*SBIN — high-impact news/);
   assert.match(sent[0].text, /nothing was traded/);
 });

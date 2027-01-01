@@ -61,8 +61,8 @@ test("the market client and the broker on one API key share one budget, quotes i
       if (url.includes("/quote")) return resp(200, { "NSE:SBIN": { last_price: 800, ohlc: {} } });
       return resp(200, { net: [], day: [] });
     };
-    const client = new KiteClient({ apiKey: "k", accessToken: "t", fetchImpl, governor: g });
-    const broker = new KiteBroker({ apiKey: "k", accessToken: "t", fetchImpl, governor: g });
+    const client = new KiteClient({ apiKey: "k", accessToken: "t", fetchImpl: /** @type {any} */ (fetchImpl), governor: g });
+    const broker = new KiteBroker({ apiKey: "k", accessToken: "t", fetchImpl: /** @type {any} */ (fetchImpl), governor: g });
     await Promise.all([client.quotes(["NSE:SBIN"]), broker.ltp(["NSE:SBIN"]), client.quotes(["NSE:SBIN"]), broker.ltp(["NSE:SBIN"])]);
     const q = seen.filter((x) => x.path.startsWith("/quote")).map((x) => x.t);
     assert.equal(q.length, 4);
@@ -133,7 +133,7 @@ test("switch off: both clients go back to their own throttles, the governor sees
   try {
     const g = new KiteGovernor({ limits: small, metrics: new Metrics() });
     const fetchImpl = async () => resp(200, { net: [], day: [] });
-    const broker = new KiteBroker({ apiKey: "k", accessToken: "t", fetchImpl, governor: g, gapMs: 1 });
+    const broker = new KiteBroker({ apiKey: "k", accessToken: "t", fetchImpl: /** @type {any} */ (fetchImpl), governor: g, gapMs: 1 });
     await broker.positions();
     assert.equal(g.snapshot().buckets.other.sent, 0);
   } finally {
@@ -214,7 +214,7 @@ test("a price already on its way in another request is not reported as skipped w
      */
     const seen = [];
     /**
-     * @type {{ resolve: (arg0: any) => void; }[]}
+     * @type {any[]}
      */
     const jobs = /** @type {any} */ ([]);
     const governor = { run: (/** @type {any} */ bucket, /** @type {any} */ send) => new Promise((resolve, reject) => jobs.push({ send, resolve, reject })) };
@@ -238,7 +238,7 @@ test("the same candles are fetched once, and a page that wants them lifts the re
       seen.push(new URL(url).pathname.split("/")[3]);
       return resp(200, { candles: [["2026-12-07T09:15:00+0530", 1, 2, 1, 2, 5]] });
     };
-    const client = new KiteClient({ apiKey: "h", accessToken: "t", fetchImpl, governor: governorFor("h-test", /** @type {any} */ ({ limits: { ...slow, historical: { perSecond: 2, inFlight: 1 } }, metrics: new Metrics() })) });
+    const client = new KiteClient({ apiKey: "h", accessToken: "t", fetchImpl: /** @type {any} */ (fetchImpl), governor: governorFor("h-test", /** @type {any} */ ({ limits: { ...slow, historical: { perSecond: 2, inFlight: 1 } }, metrics: new Metrics() })) });
     const from = new Date(1765000000000);
     const to = new Date(1765080000000);
     const ask = (/** @type {number} */ token) => client.historical(token, "5minute", from, to);
@@ -247,7 +247,7 @@ test("the same candles are fetched once, and a page that wants them lifts the re
     assert.deepEqual(seen, ["1", "4"], "the page's candles came before the background's second and third");
     const rows = await Promise.all(jobs);
     assert.equal(seen.length, 4, "asked five times, fetched four");
-    page[0].c = 99;
+    /** @type {any} */ (page)[0].c = 99;
     assert.equal(rows[3][0].c, 2, "each caller has its own copy");
   }));
 
@@ -256,7 +256,7 @@ test("shared work: a caller in a better lane lifts what the work asks from then 
    * @type {unknown}
    */
   /** @type {any[]} */ const lanes = [];
-  let go;
+  /** @type {((v?: any) => void) | null | undefined} */ let go;
   const gate = new Promise((r) => (go = r));
   const work = shared(async () => {
     lanes.push(currentPriority());
@@ -267,7 +267,7 @@ test("shared work: a caller in a better lane lifts what the work asks from then 
   work.join();
   assert.equal(await Promise.race([work.promise, sleep(5)]), undefined);
   withPriority("interactive", () => work.join());
-  go();
+  /** @type {(v?: any) => void} */ (/** @type {unknown} */ (go))();
   assert.equal(await work.promise, 7);
   assert.deepEqual(lanes, ["background", "interactive"]);
   assert.equal(currentPriority(), "background");

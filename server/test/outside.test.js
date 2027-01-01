@@ -31,13 +31,16 @@ test("the desk's own figures stay as they are; the parts others wrote are marked
 });
 
 test("the engine adds the one sentence to every request with a marked block, and only to those", async () => {
+  /**
+   * @type {any}
+   */
   const seen = [];
-  const e = new Engine({ now: () => 0 });
-  const c = e.wrap({ model: "m", ask: async (a) => (seen.push(a), { data: {}, usage: {} }), search: async (a) => (seen.push(a), { text: "t" }) }, { brains: false, providerId: "openai", model: "m" });
-  await c.ask({ system: "S", user: "figures only" });
-  await c.ask({ system: "S", user: `with ${JSON.stringify(C.outside({ title: "A" }))}` });
-  await c.ask({ system: DECISION_SYSTEM, user: "u" });
-  await c.search({ system: "W", user: "find" });
+  const e = new Engine(/** @type {any} */ ({ now: () => 0 }));
+  const c = e.wrap({ model: "m", ask: async (a) => (seen.push(a), { data: {}, usage: {} }), search: /** @type {any} */ (async (/** @type {any} */ a) => (seen.push(a), { text: "t" })) }, { brains: false, providerId: "openai", model: "m" });
+  await c.ask(/** @type {any} */ ({ system: "S", user: "figures only" }));
+  await c.ask(/** @type {any} */ ({ system: "S", user: `with ${JSON.stringify(C.outside({ title: "A" }))}` }));
+  await c.ask(/** @type {any} */ ({ system: DECISION_SYSTEM, user: "u" }));
+  await /** @type {NonNullable<typeof c.search>} */ (c.search)({ system: "W", user: "find" });
   assert.equal(seen[0].system, "S");
   assert.equal(seen[1].system, `S\n\n${C.OUTSIDE_RULE}`);
   assert.deepEqual([seen[0].temperature, seen[2].temperature], [undefined, 0.1], "a trading reading asks for a steady answer");
@@ -46,12 +49,15 @@ test("the engine adds the one sentence to every request with a marked block, and
 
 test("a temperature goes only to a company that takes one: never to Claude, a reasoning GPT, Gemini or Kimi", async () => {
   const schema = { type: "object", additionalProperties: false, required: ["a"], properties: { a: { type: "string" } } };
-  const sent = async (providerId, model, { refuse = false } = {}) => {
+  const sent = async (/** @type {string} */ providerId, /** @type {string} */ model, { refuse = false } = {}) => {
+    /**
+     * @type {any[]}
+     */
     const bodies = [];
-    const fetchImpl = async (url, init) => {
+    const fetchImpl = async (/** @type {any} */ url, /** @type {any} */ init) => {
       const body = JSON.parse(init.body);
       bodies.push(body);
-      const reply = (status, o) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+      const reply = (/** @type {number} */ status, /** @type {any} */ o) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
       if (refuse && body.temperature !== undefined) return reply(400, { error: { message: "temperature is not supported with this model" } });
       if (providerId === "anthropic") return reply(200, { id: "m", type: "message", role: "assistant", model, stop_reason: "end_turn", content: [{ type: "text", text: '{"a":"x"}' }], usage: { input_tokens: 1, output_tokens: 1 } });
       if (providerId === "gemini") return reply(200, { candidates: [{ content: { parts: [{ text: '{"a":"x"}' }] }, finishReason: "STOP" }] });

@@ -55,13 +55,13 @@ function world({ list = null, works = null } = {}) {
 /**
  * @param {{ requests?: never[]; nv?: { list: null; works: null; fail: number; answers: number; }; oa?: { calls: number; searches: number; }; fetch?: any; }} w
  */
-function boot(w, settings = {}) {
+function boot(w, /** @type {Record<string, any>} */ settings = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-aifree-"));
   const store = { data: { settings }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: SECRETS, market: {}, fetchImpl: w.fetch, log: { log() {} } }));

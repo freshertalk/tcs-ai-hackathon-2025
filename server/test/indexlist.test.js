@@ -50,7 +50,7 @@ test("a weekly re-read per index from NSE, an honest User-Agent, and the last co
   assert.ok(list.list("nifty50").includes("RELIANCE"), "the bundled copy until NSE has been read");
   await list._busy.get("nifty50");
   assert.equal(asked.length, 1, "only the list that was used is read");
-  assert.equal(asked[0].url, `${BASE}ind_nifty50list.csv`);
+  assert.equal(/** @type {import("./helpers/surely").With<typeof asked[number], "url">} */ (asked[0]).url, `${BASE}ind_nifty50list.csv`);
   assert.doesNotMatch(asked[0].ua, /Mozilla|Chrome|Safari/, "never pretends to be a browser");
   assert.equal(list.status("nifty50").source, "NSE");
   assert.ok(list.list("nifty50").includes("SYM5"));
@@ -76,7 +76,7 @@ test("with no fetch (tests, simulators) it never reaches out, uses the bundled l
   assert.equal(list.symbols().size, SNAP.indices.nifty500.length, "the RSI search: the Nifty 500");
   const all = list.allSymbols();
   for (const c of CATALOG) for (const s of SNAP.indices[/** @type {keyof typeof SNAP.indices} */ (c.id)]) assert.ok(all.has(s), `${s} (${c.id}) is downloaded`);
-  assert.equal((await list.refresh("nifty50")).source, "snapshot");
+  assert.equal(/** @type {any} */ (await list.refresh("nifty50")).source, "snapshot");
   assert.equal(surely(list.catalog().find((c) => c.id === "niftybank")).count, SNAP.indices.niftybank.length);
 });
 

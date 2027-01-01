@@ -25,7 +25,7 @@ const until = async (/** @type {(...args: any[]) => any} */ fn, ms = 2000) => {
 };
 const chatOf = (/** @type {{ ct: { _chats: { get: (arg0: any) => any; }; }; chatId: any; }} */ s) => s.ct._chats.get(s.chatId);
 const serverLines = (/** @type {{ ct: { _chats: { get: (arg0: any) => any; }; }; chatId: any; }} */ s) => chatOf(s).messages.filter((/** @type {{ role: string; }} */ m) => m.role === "server").map((/** @type {{ text: any; }} */ m) => m.text);
-const owner = (/** @type {{ ct: { _cards: { get: (arg0: any) => (...args: any[]) => any; }; }; }} */ s, /** @type {any} */ id) => s.ct._cards.get(id).by;
+const owner = (/** @type {any} */ s, /** @type {any} */ id) => s.ct._cards.get(id).by;
 const press = (/** @type {any} */ s, /** @type {any} */ id) => s.ct.confirm(id, { ack: true }, owner(s, id));
 const RG_STOP = (/** @type {string} */ symbol, /** @type {number} */ qty, /** @type {number} */ trigger) => ({ exchange: "NSE", tradingsymbol: symbol, transaction_type: "SELL", order_type: "SL-M", product: "MIS", quantity: String(qty), trigger_price: String(trigger), validity: "DAY", tag: "RGABC1234" });
 const GATEWAY = { method: "POST", path: /^\/orders\//, status: 504, message: "Gateway timeout", type: "NetworkException" };
@@ -52,13 +52,13 @@ test("1. Zerodha takes the order, then answers 504 Gateway timeout: found by its
     await until(() => Boolean(surely(surely(s.ct._cards.get(c.id)).legs[0].stop).orderId));
     const k = s.ct._cards.get(c.id);
     assert.equal(surely(k).status, "sent");
-    assert.equal(surely(k).legs[0].ok, true);
-    assert.match(surely(surely(k).legs[0].note), /found in the order book by its tag/);
+    assert.equal(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].ok, true);
+    assert.match(surely(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].note), /found in the order book by its tag/);
     assert.equal(s.sim.orders.filter((/** @type {{ tag: any; transaction_type: string; }} */ o) => o.tag === c.tag && o.transaction_type === "BUY").length, 1);
     assert.ok(serverLines(s).every((/** @type {string} */ t) => !/Not sent/.test(t)), serverLines(s).join(" | "));
-    assert.ok(surely(surely(k).legs[0].stop).orderId, `the stop followed the fill: ${JSON.stringify(surely(k).legs[0].stop)}`);
-    assert.equal(s.sim.order(surely(surely(k).legs[0].stop).orderId).order_type, "SL-M");
-    assert.equal(s.sim.order(surely(surely(k).legs[0].stop).orderId).quantity, 10);
+    assert.ok(surely(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].stop).orderId, `the stop followed the fill: ${JSON.stringify(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].stop)}`);
+    assert.equal(s.sim.order(surely(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].stop).orderId).order_type, "SL-M");
+    assert.equal(s.sim.order(surely(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].stop).orderId).quantity, 10);
   } finally {
     await s.close();
   }
@@ -73,10 +73,10 @@ test("1. no answer and nothing in the book: the leg is UNCERTAIN (never 'Not sen
     await press(s, c.id);
     const k = s.ct._cards.get(c.id);
     assert.equal(surely(k).status, "failed");
-    assert.equal(surely(k).legs[0].uncertain, true);
-    assert.equal(surely(k).legs[0].status, "UNCERTAIN");
-    assert.match(surely(surely(k).legs[0].error), /not certain/);
-    assert.match(surely(surely(k).legs[0].error), /Do NOT send it again/);
+    assert.equal(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].uncertain, true);
+    assert.equal(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].status, "UNCERTAIN");
+    assert.match(surely(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].error), /not certain/);
+    assert.match(surely(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].error), /Do NOT send it again/);
     const said = serverLines(s).pop();
     assert.match(said, /NOT CONFIRMED/);
     assert.doesNotMatch(said, /^Not sent/);
@@ -117,9 +117,9 @@ test("1. the book lags behind the write: the exit waits as UNCERTAIN, a second e
     hide = false;
     await s.ct.recover({ force: true });
     const k = s.ct._cards.get(c.id);
-    assert.equal(surely(k).legs[0].ok, true);
+    assert.equal(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].ok, true);
     assert.equal(surely(k).status, "sent");
-    assert.equal(surely(k).legs[0].orderId, s.sim.orders.find((/** @type {{ tag: any; }} */ o) => o.tag === c.tag).order_id);
+    assert.equal(/** @type {import("./helpers/surely").With<typeof k, "legs">} */ (k).legs[0].orderId, s.sim.orders.find((/** @type {{ tag: any; }} */ o) => o.tag === c.tag).order_id);
     assert.ok(serverLines(s).some((/** @type {string} */ t) => /WAS sent/.test(t)), serverLines(s).join(" | "));
     s.sim.price("NSE", "SBIN", 821);
     assert.equal(s.sim.position("SBIN").quantity, 0, "flat, not short");
@@ -209,7 +209,7 @@ test("3. two exit cards (a stop and a target for the same shares) pressed at the
     const refused = res.filter((x) => x.status === "fulfilled" && x.value.refused);
     assert.equal(sent.length, 1, JSON.stringify(res.map((x) => (x.status === "fulfilled" ? x.value.refused || x.value.card.status : x.reason.code))));
     assert.equal(refused.length, 1);
-    assert.match(refused[0].value.refused, /already waiting/);
+    assert.match(/** @type {import("./helpers/surely").With<typeof refused[number], "value">} */ (refused[0]).value.refused, /already waiting/);
     assert.equal(s.placed().length, 1);
     s.sim.price("NSE", "SBIN", 821);
     s.sim.price("NSE", "SBIN", 789);
@@ -272,12 +272,12 @@ test("4. a restart while a card is being sent: the fresh server finds the order 
     s2 = await boot(/** @type {any} */ ({ again: { dir: s1.dir, sim: s1.sim, clock: s1.clock } }));
     await until(() => !surely(s2).ct._recovering);
     await surely(s2).ct.recover({ force: true });
-    await until(() => Boolean(surely(s2).ct._cards.get(c.id).legs[0].stop.orderId));
+    await until(() => Boolean(/** @type {any} */ (s2).ct._cards.get(c.id).legs[0].stop.orderId));
     const k = surely(s2).ct._cards.get(c.id);
     assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof k>, "status">} */ (surely(k)).status, "sent");
-    assert.equal(surely(k).legs[0].orderId, s1.sim.orders.find((/** @type {{ tag: any; transaction_type: string; }} */ o) => o.tag === c.tag && o.transaction_type === "BUY").order_id);
-    assert.match(surely(surely(k).legs[0].note), /restarted/);
-    assert.ok(surely(surely(k).legs[0].stop).orderId, `the stop owed after the fill: ${JSON.stringify(surely(k).legs[0].stop)}`);
+    assert.equal(/** @type {any} */ (k).legs[0].orderId, s1.sim.orders.find((/** @type {{ tag: any; transaction_type: string; }} */ o) => o.tag === c.tag && o.transaction_type === "BUY").order_id);
+    assert.match(surely(/** @type {any} */ (k).legs[0].note), /restarted/);
+    assert.ok(surely(/** @type {any} */ (k).legs[0].stop).orderId, `the stop owed after the fill: ${JSON.stringify(/** @type {any} */ (k).legs[0].stop)}`);
     const again = await surely(s2).ct.confirm(c.id, { ack: true }, /** @type {import("./helpers/surely").With<NonNullable<typeof k>, "by">} */ (surely(k)).by);
     assert.equal(again.repeated, true);
     assert.equal(s1.sim.sent("place").filter((/** @type {{ form: { transaction_type: string; }; }} */ p) => p.form.transaction_type === "BUY").length, 1, "the entry went once");
@@ -306,8 +306,8 @@ test("4. a restart while the entry waits; it fills while the server is down: the
     s2 = await boot(/** @type {any} */ ({ again: { dir: s1.dir, sim: s1.sim, clock: s1.clock } }));
     await until(() => !surely(s2).ct._recovering);
     await surely(s2).ct.recover({ force: true });
-    await until(() => Boolean(surely(s2).ct._cards.get(c.id).legs[0].stop.orderId));
-    const leg = surely(surely(s2).ct._cards.get(c.id)).legs[0];
+    await until(() => Boolean(/** @type {any} */ (s2).ct._cards.get(c.id).legs[0].stop.orderId));
+    const leg = /** @type {any} */ (s2).ct._cards.get(c.id).legs[0];
     assert.equal(leg.status, "COMPLETE");
     assert.ok(surely(leg.stop).orderId, JSON.stringify(leg.stop));
     const st = s1.sim.order(surely(leg.stop).orderId);
@@ -532,7 +532,7 @@ test("8. Edit and Confirm pressed together: exactly one of them goes through, wh
       const c = await cardFor(s, { symbol: "INFY", quantity_value: 10 });
       const by = owner(s, c.id);
       const realPrep = s.ct._prepare.bind(s.ct);
-      let release;
+      /** @type {((v?: unknown) => void) | undefined} */ let release;
       const gate = new Promise((r) => (release = r));
       let slow = true;
       s.ct._prepare = async (/** @type {any} */ ...a) => {
@@ -546,7 +546,7 @@ test("8. Edit and Confirm pressed together: exactly one of them goes through, wh
       await settle(4);
       const two = first === "edit" ? s.ct.confirm(c.id, { ack: true }, by) : s.ct.edit(c.id, { quantity: 12 }, by);
       await assert.rejects(two, (/** @type {Error & { code?: string }} */ e) => e.code === "not_waiting", `${first}: the second press finds the card busy`);
-      release();
+      /** @type {() => void} */ (/** @type {unknown} */ (release))();
       const out = await one;
       if (first === "edit") {
         assert.ok(out.replaced, "the edit made the new card");
@@ -599,7 +599,7 @@ test("9. prices below one tick, sizes that are not whole numbers, and a far limi
 /* ------------------------------------------------------------------ 10. the frame and the saved names */
 
 test("10. the owner's message cannot open or close the frame however the tag is written; saved names are one plain line inside the server's block", async () => {
-  const facts = (aliases = []) => (/** @type {any} */ ({ clock: { nowClock: "10:30 AM", date: "2026-12-07", message: "open" }, mode: "live", defaults: { entryType: "MARKET", exitType: "MARKET" }, aliases, sizes: [] }));
+  const facts = (aliases = /** @type {any[]} */ ([])) => (/** @type {any} */ ({ clock: { nowClock: "10:30 AM", date: "2026-12-07", message: "open" }, mode: "live", defaults: { entryType: "MARKET", exitType: "MARKET" }, aliases, sizes: [] }));
   const zw = String.fromCharCode(0x200b);
   const slash = String.fromCharCode(0x2215);
   const wideL = String.fromCharCode(0xff1c);

@@ -31,12 +31,15 @@ test("the build's .gz copies go to browsers that accept gzip; others get the pla
     const s = made.app.listen(0, "127.0.0.1", () => r(s));
   });
   t.after(() => new Promise((r) => server.close(r)));
-  const get = (p, headers = {}) =>
+  const get = (/** @type {string} */ p, headers = {}) =>
     new Promise((resolve, reject) => {
       http
         .get({ host: "127.0.0.1", port: server.address().port, path: p, headers }, (res) => {
+          /**
+           * @type {any[] | readonly Uint8Array<ArrayBufferLike>[]}
+           */
           const parts = [];
-          res.on("data", (c) => parts.push(c));
+          res.on("data", (c) => /** @type {Extract<typeof parts, { push: unknown }>} */ (parts).push(c));
           res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }));
         })
         .on("error", reject);
@@ -86,7 +89,7 @@ test("pages and fixed-name files are asked for again every time; fingerprinted f
     const s = made.app.listen(0, "127.0.0.1", () => r(s));
   });
   t.after(() => new Promise((r) => server.close(r)));
-  const head = (p) =>
+  const head = (/** @type {string} */ p) =>
     new Promise((resolve, reject) => {
       http
         .get({ host: "127.0.0.1", port: server.address().port, path: p }, (res) => {

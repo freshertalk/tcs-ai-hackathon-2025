@@ -979,7 +979,7 @@ Object.assign(DayAnalysis.prototype, RETRO_METHODS);
 module.exports = { DayAnalysis: /** @type {new (args: ConstructorArgs) => Full} */ (/** @type {unknown} */ (DayAnalysis)), AnalysisError, NAME, retroFigures };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** What the methods below call on each other. @typedef {{ _retroDesk: () => RetroDesk, _retroDoc: () => { items: Record<string, Value> }, _retroPut: (key: string, value: Value) => void, retroRange: (range?: Range) => Promise<Shape3>, replayInfo: (r: Shape3) => object, _replayDoc: () => { tried: Record<string, any> }, _measured: (date: string) => number, replayStatus: () => { job: object | null }, _runReplay: (job: Job, todo: string[]) => Promise<void> }} RetroCalls */
+/** What the methods below call on each other. @typedef {{ _retroDesk: () => RetroDesk, _retroDoc: () => { items: Record<string, Value> }, _retroPut: (key: string, value: Value) => void, retroRange: (range?: Range) => Promise<Shape3>, replayInfo: (r: Shape3) => { missing: number, noPrices: number, job: (Job & { stopping: boolean }) | null }, _replayDoc: () => { tried: Record<string, any> }, _measured: (date: string) => number, replayStatus: () => { job: (Job & { stopping: boolean }) | null }, _runReplay: (job: Job, todo: string[]) => Promise<void> }} RetroCalls */
 /** @typedef {{ from?: string | null, to?: string | null, only?: string | null }} Range */
 /** @typedef {InstanceType<typeof import("../ai/retrodesk").RetroDesk>} RetroDesk */
 /** The class with the Retrospective's methods put on it. @typedef {DayAnalysis & typeof RETRO_METHODS} Full */

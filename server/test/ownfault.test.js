@@ -4,13 +4,20 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 const { isOwnFault, whereOf } = require("../ownfault");
 const { mountTrading } = require("../trading/routes");
 
 test("our own mistakes against the network's", () => {
   const own = (() => {
     try {
-      return undefined.price;
+      return /** @type {any} */ (undefined).price;
     } catch (e) {
       return e;
     }
@@ -22,18 +29,18 @@ test("our own mistakes against the network's", () => {
   assert.equal(isOwnFault(Object.assign(new TypeError("fetch failed"), { cause: new Error("ECONNRESET") })), false);
   assert.equal(isOwnFault(new TypeError("terminated")), false);
   assert.equal(isOwnFault(new Error("connect ETIMEDOUT")), false);
-  assert.equal(isOwnFault(null), false);
+  assert.equal(isOwnFault(/** @type {any} */ (null)), false);
 });
 
 test("the trading routes say which of the two it was, and to check the order book after an order", async () => {
-  const routes = {};
-  const app = new Proxy({}, { get: (_, m) => (p, ...h) => (routes[`${m} ${p}`] = h[h.length - 1]) });
-  const pass = (req, res, next) => next();
-  const trading = { status: () => null.x, summary: () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: new Error("ECONNRESET") })), place: () => null.x, journal: { docs: null } };
-  mountTrading(app, { trading, ai: null, requireSuper: pass, limiter: () => pass, requireTrader: pass });
-  const ask = async (key, method) => {
-    const out = {};
-    const res = { status: (s) => ((out.status = s), res), json: (b) => ((out.body = b), res) };
+  /** @type {Record<string, any>} */ const routes = {};
+  const app = new Proxy({}, { get: (_, m) => (/** @type {any} */ p, /** @type {any[]} */ ...h) => (routes[`${/** @type {string} */ (m)} ${p}`] = h[h.length - 1]) });
+  const pass = (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => next();
+  const trading = { status: () => /** @type {any} */ (null).x, summary: () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: new Error("ECONNRESET") })), place: () => /** @type {any} */ (null).x, journal: { docs: null } };
+  mountTrading(/** @type {any} */ (app), { trading: /** @type {any} */ (trading), ai: /** @type {any} */ (null), requireSuper: pass, limiter: () => pass, requireTrader: pass });
+  const ask = async (/** @type {string} */ key, /** @type {string} */ method) => {
+    const out = harness({});
+    const res = { status: (/** @type {any} */ s) => ((out.status = s), res), json: (/** @type {any} */ b) => ((out.body = b), res) };
     const keep = console.error;
     console.error = () => {};
     try {

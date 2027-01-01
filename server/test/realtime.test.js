@@ -5,6 +5,26 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const express = require("express");
 const http = require("node:http");
 
@@ -15,16 +35,20 @@ const { LiveHub } = require("../live");
 const { Flags } = require("../flags");
 const { Metrics } = require("../metrics");
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (/** @type {number | undefined} */ ms) => new Promise((r) => setTimeout(r, ms));
 const quiet = { log() {}, warn() {}, error() {} };
 const memDocs = () => {
   const m = new Map();
-  return { read: (k, d) => (m.has(k) ? JSON.parse(m.get(k)) : d), write: (k, v) => m.set(k, JSON.stringify(v)), _m: m };
+  return { read: (/** @type {any} */ k, /** @type {any} */ d) => (m.has(k) ? JSON.parse(m.get(k)) : d), write: (/** @type {any} */ k, /** @type {any} */ v) => m.set(k, JSON.stringify(v)), _m: m };
 };
 
 /* ------------------------------------------------------------------------------------------------ warm start */
 
 test("warm-up: foreground steps in order, ready when they end, background after; a step that fails does not stop the rest", async () => {
+  /**
+   * @type {any}
+   */
+  /** @type {any[]} */
   const order = [];
   const w = new Warmup({
     log: quiet,
@@ -65,14 +89,15 @@ test("warm-up: the budget runs out → ready anyway (marked partial), the slow s
   assert.ok(Date.now() - t0 < 140, "did not wait for the slow step");
   assert.equal(st.partial, true);
   assert.equal(finished, false);
-  const rec = await w._running;
+  const rec = present(await w._running);
   assert.equal(finished, true, "the slow step carried on");
-  assert.equal(rec.steps.find((s) => s.id === "stuck").ok, false);
-  assert.match(rec.steps.find((s) => s.id === "stuck").note, /no answer within/);
+  assert.equal(present(rec.steps.find((/** @type {any} */ s) => s.id === "stuck")).ok, false);
+  assert.match(present(rec.steps.find((/** @type {any} */ s) => s.id === "stuck")).note, /no answer within/);
   w.stop();
 });
 
 test("warm-up gate: private requests wait while it runs and go through when ready; past holdMs they get 503 + Retry-After", async () => {
+  /** @type {((v?: any) => void) | undefined} */
   let release;
   const gate = new Promise((r) => (release = r));
   const w = new Warmup({ log: quiet, holdMs: 120, budgetMs: 5000, steps: [{ id: "x", name: "X", limitMs: 5000, run: () => gate }] });
@@ -83,7 +108,7 @@ test("warm-up gate: private requests wait while it runs and go through when read
   const server = await new Promise((r) => {
     const s = app.listen(0, "127.0.0.1", () => r(s));
   });
-  const get = (p) =>
+  const get = (/** @type {string} */ p) =>
     new Promise((resolve) => {
       http.get({ host: "127.0.0.1", port: server.address().port, path: p }, (res) => {
         let t = "";
@@ -100,7 +125,7 @@ test("warm-up gate: private requests wait while it runs and go through when read
     assert.equal(late.body.error, "warming_up");
     const waiting = get("/api/admin/thing");
     await sleep(30);
-    release("ok");
+    must(release)("ok");
     const r = await waiting;
     assert.equal(r.status, 200, "released the moment the warm-up ended");
   } finally {
@@ -113,14 +138,22 @@ test("warm-up: no Zerodha session → the owner is told once a day; a login runs
   let t = Date.parse("2026-12-07T08:00:00+05:30");
   const events = new EventEmitter();
   let connected = false;
+  /**
+   * @type {any[]}
+   */
+  /** @type {any[]} */
   const told = [];
+  /**
+   * @type {any}
+   */
+  /** @type {any[]} */
   const ran = [];
   const w = new Warmup({
     log: quiet,
     now: () => t,
-    events,
+    events: /** @type {any} */ (events),
     kite: () => ({ configured: true, connected }),
-    alert: (a) => told.push(a),
+    alert: /** @type {any} */ ((/** @type {any} */ a) => told.push(a)),
     steps: [
       { id: "local", name: "Local", run: async () => ran.push("local") },
       { id: "kiteonly", name: "Needs Zerodha", needsKite: true, run: async () => ran.push("kite") },
@@ -132,7 +165,7 @@ test("warm-up: no Zerodha session → the owner is told once a day; a login runs
   assert.equal(told.length, 1);
   assert.equal(told[0].kind, "kite-login");
   assert.deepEqual(ran, ["local"], "the Zerodha step waited");
-  assert.equal(w.status().runs[0].steps.find((s) => s.id === "kiteonly").note, "waiting for the Zerodha login");
+  assert.equal(present(w.status().runs[0].steps.find((s) => s.id === "kiteonly")).note, "waiting for the Zerodha login");
   await w.run({ reason: "manual" });
   assert.equal(told.length, 1, "not told twice the same day");
   // the login: the Zerodha steps run (only those)
@@ -155,7 +188,7 @@ test("warm-up: no Zerodha session → the owner is told once a day; a login runs
   assert.equal(told.length, 2, "once per day");
   // a Saturday: nothing
   t = Date.parse("2026-12-12T08:50:00+05:30");
-  w.isTradingDay = (d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+  w.isTradingDay = /** @type {any} */ ((/** @type {any} */ d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()));
   w._clock();
   assert.equal(w.lastPremarket, "2026-12-08");
   w.stop();
@@ -163,7 +196,7 @@ test("warm-up: no Zerodha session → the owner is told once a day; a login runs
 
 test("warm-up switched off: ready at once, nothing run, nothing held", async () => {
   let n = 0;
-  const w = new Warmup({ log: quiet, flags: new Flags({ env: { FLAG_WARMUP: "off" } }), steps: [{ id: "a", name: "A", run: async () => (n += 1) }] });
+  const w = new Warmup({ log: quiet, flags: /** @type {any} */ (new Flags({ env: { FLAG_WARMUP: "off" } })), steps: [{ id: "a", name: "A", run: async () => (n += 1) }] });
   const st = await w.start();
   assert.equal(st.ready, true);
   assert.equal(n, 0);
@@ -174,54 +207,61 @@ test("warm-up switched off: ready at once, nothing run, nothing held", async () 
 
 test("critical alerts: numbered, kept, added once per id, read after a number, seen once across tabs; switch off adds nothing", () => {
   const docs = memDocs();
+  /**
+   * @type {any}
+   */
+  /** @type {any[]} */
   const pokes = [];
-  const c = new CriticalAlerts({ docs, publish: (a) => pokes.push(a.seq), now: () => Date.parse("2026-12-07T10:00:00+05:30") });
-  const a = c.add({ id: "order:1:REJECTED", kind: "rejected", level: "danger", title: "SBIN: order rejected", body: "margin" });
+  const c = new CriticalAlerts({ docs: /** @type {any} */ (docs), publish: (a) => pokes.push(a.seq), now: () => Date.parse("2026-12-07T10:00:00+05:30") });
+  const a = present(c.add({ id: "order:1:REJECTED", kind: "rejected", level: "danger", title: "SBIN: order rejected", body: "margin" }));
   assert.equal(a.seq, 1);
   assert.equal(a.notify, true);
   assert.equal(c.add({ id: "order:1:REJECTED", kind: "rejected", level: "danger", title: "again" }), null, "a repeat is a no-op");
   c.add({ kind: "fill", level: "ok", title: "TCS: bought 5", notify: false });
   assert.deepEqual(pokes, [1, 2]);
-  assert.deepEqual(c.since(1).items.map((x) => x.seq), [2]);
+  assert.deepEqual(c.since(1).items.map((/** @type {any} */ x) => x.seq), [2]);
   assert.equal(c.since(99).reset, true, "a number from a wiped list: re-read everything");
   // kept across a restart (a new object on the same records)
-  const again = new CriticalAlerts({ docs });
+  const again = new CriticalAlerts({ docs: /** @type {any} */ (docs) });
   assert.equal(again.since(0).items.length, 2);
-  assert.equal(again.add({ title: "next" }).seq, 3);
+  assert.equal(present(again.add({ title: "next" })).seq, 3);
   assert.equal(c.markSeen("Owner@x.com", 2), 2);
   assert.equal(c.seen("owner@x.com"), 2);
   assert.equal(c.markSeen("owner@x.com", 1), 2, "never goes backwards");
-  const off = new CriticalAlerts({ docs: memDocs(), flags: new Flags({ env: { FLAG_CRITICAL_ALERTS: "0" } }) });
+  const off = new CriticalAlerts({ docs: /** @type {any} */ (memDocs()), flags: new Flags({ env: { FLAG_CRITICAL_ALERTS: "0" } }) });
   assert.equal(off.add({ title: "x" }), null);
 });
 
 test("critical alerts from Zerodha's order updates: rejected and stop-loss fills alarm, other fills are quiet, the rest are not alerts", () => {
-  assert.equal(alertForOrder({ order_id: "1", status: "OPEN" }), null);
-  assert.equal(alertForOrder({ order_id: "1", status: "TRIGGER PENDING", order_type: "SL" }), null);
-  const rej = alertForOrder({ order_id: "1", status: "REJECTED", tradingsymbol: "SBIN", transaction_type: "BUY", quantity: 10, status_message: "Insufficient funds" });
+  assert.equal(alertForOrder(/** @type {any} */ ({ order_id: "1", status: "OPEN" })), null);
+  assert.equal(alertForOrder(/** @type {any} */ ({ order_id: "1", status: "TRIGGER PENDING", order_type: "SL" })), null);
+  const rej = present(alertForOrder({ order_id: "1", status: "REJECTED", tradingsymbol: "SBIN", transaction_type: "BUY", quantity: 10, status_message: "Insufficient funds" }));
   assert.equal(rej.kind, "rejected");
-  assert.match(rej.body, /Insufficient funds/);
+  assert.match(/** @type {NonNullable<typeof rej.body>} */ (rej.body), /Insufficient funds/);
   const order = { order_id: "2", status: "COMPLETE", order_type: "SL-M", tradingsymbol: "TCS", transaction_type: "SELL", filled_quantity: 5, average_price: 3500 };
-  const sl = alertForOrder(order, "long");
+  const sl = present(alertForOrder(/** @type {any} */ (order), "long"));
   assert.equal(sl.kind, "stop-hit");
   assert.equal(sl.level, "danger");
-  assert.equal(alertForOrder({ ...order, transaction_type: "BUY" }, "short").kind, "stop-hit");
+  assert.equal(present(alertForOrder(/** @type {any} */ ({ ...order, transaction_type: "BUY" }), "short")).kind, "stop-hit");
   // a stop order that OPENS a trade ("sell below the day's low"), or one with nothing held, is no stop-loss
   for (const held of ["", "short"]) {
-    const entry = alertForOrder(order, held);
+    const entry = present(alertForOrder(/** @type {any} */ (order), held));
     assert.equal(entry.kind, "fill");
-    assert.match(entry.title, /TCS: stop order filled, sold 5/);
+    assert.match(/** @type {NonNullable<typeof entry.title>} */ (entry.title), /TCS: stop order filled, sold 5/);
     assert.equal(entry.notify, true, "it is still told");
   }
-  const fill = alertForOrder({ order_id: "3", status: "COMPLETE", order_type: "MARKET", tradingsymbol: "TCS", transaction_type: "BUY", filled_quantity: 5, average_price: 3500 });
+  const fill = present(alertForOrder(/** @type {any} */ ({ order_id: "3", status: "COMPLETE", order_type: "MARKET", tradingsymbol: "TCS", transaction_type: "BUY", filled_quantity: 5, average_price: 3500 })));
   assert.equal(fill.kind, "fill");
   assert.equal(fill.notify, false);
 });
 
 /* ------------------------------------------------------------------------------------------------ once-only actions */
 
+/**
+ * @param {any} handler
+ */
 async function idemApp(handler, opts = {}) {
-  const idem = new Idempotency({ docs: memDocs(), userOf: () => ({ email: "owner@x.com" }), ...opts });
+  const idem = new Idempotency({ docs: /** @type {any} */ (memDocs()), userOf: /** @type {any} */ (() => ({ email: "owner@x.com" })), ...opts });
   const app = express();
   app.use(express.json());
   app.use("/api/admin/trading", idem.middleware());
@@ -229,9 +269,11 @@ async function idemApp(handler, opts = {}) {
   const server = await new Promise((r) => {
     const s = app.listen(0, "127.0.0.1", () => r(s));
   });
-  const post = (body, key) =>
+  /** @param {any} [key] */
+  const post = (/** @type {any} */ body, key) =>
     new Promise((resolve) => {
       const data = JSON.stringify(body);
+      /** @type {Record<string, string | number>} */
       const h = { "content-type": "application/json", "content-length": Buffer.byteLength(data) };
       if (key) h["idempotency-key"] = key;
       const r = http.request({ host: "127.0.0.1", port: server.address().port, method: "POST", path: "/api/admin/trading/exit-all", headers: h }, (res) => {
@@ -246,7 +288,7 @@ async function idemApp(handler, opts = {}) {
 
 test("once-only: the same key twice (two tabs, a double press) runs once; the second gets the first answer; at the same moment it waits", async () => {
   let runs = 0;
-  const s = await idemApp(async (req, res) => {
+  const s = await idemApp(async (/** @type {any} */ req, /** @type {any} */ res) => {
     runs += 1;
     await sleep(60);
     res.json({ closed: 3, run: runs });
@@ -271,7 +313,7 @@ test("once-only: the same key twice (two tabs, a double press) runs once; the se
 
 test("once-only: only successes are kept — a refused request (4xx) or a busy one (429, 503) can be corrected and sent again with the same key; switch off runs every time", async () => {
   let tries = 0;
-  const refuse = await idemApp((req, res) => {
+  const refuse = await idemApp((/** @type {any} */ req, /** @type {any} */ res) => {
     tries += 1;
     if (req.body.quantity !== 10) return res.status(400).json({ error: "invalid", message: "Quantity must be 10." });
     return res.json({ orderId: "1" });
@@ -288,7 +330,7 @@ test("once-only: only successes are kept — a refused request (4xx) or a busy o
     refuse.close();
   }
   let runs = 0;
-  const s = await idemApp((req, res) => {
+  const s = await idemApp((/** @type {any} */ req, /** @type {any} */ res) => {
     runs += 1;
     if (runs === 1) return res.status(503).json({ error: "busy" });
     return res.json({ ok: true });
@@ -302,7 +344,7 @@ test("once-only: only successes are kept — a refused request (4xx) or a busy o
     s.close();
   }
   let n = 0;
-  const off = await idemApp((req, res) => res.json({ n: ++n }), { flags: new Flags({ env: { FLAG_IDEMPOTENCY: "false" } }) });
+  const off = await idemApp((/** @type {any} */ req, /** @type {any} */ res) => res.json({ n: ++n }), { flags: new Flags({ env: { FLAG_IDEMPOTENCY: "false" } }) });
   try {
     await off.post({}, "same-key-0000001");
     await off.post({}, "same-key-0000001");
@@ -316,14 +358,18 @@ test("once-only: only successes are kept — a refused request (4xx) or a busy o
 
 test("hub backpressure: a client that stopped reading is let go (it reconnects and catches up), the others are not held", () => {
   const hub = new LiveHub({ log: quiet });
+  /**
+   * @type {string[]}
+   */
+  /** @type {any[]} */
   const writes = [];
   const slow = { res: { writableLength: 2 * 1024 * 1024, write: () => true, end: () => writes.push("ended") }, at: 0 };
-  const fine = { res: { writableLength: 0, write: (t) => writes.push(t), end() {} }, at: 0 };
-  hub.clients.add(slow);
-  hub.clients.add(fine);
+  const fine = { res: { writableLength: 0, write: (/** @type {any} */ t) => writes.push(t), end() {} }, at: 0 };
+  hub.clients.add(/** @type {any} */ (slow));
+  hub.clients.add(/** @type {any} */ (fine));
   hub.publish("trading");
-  assert.equal(hub.clients.has(slow), false);
-  assert.equal(hub.clients.has(fine), true);
+  assert.equal(hub.clients.has(/** @type {any} */ (slow)), false);
+  assert.equal(hub.clients.has(/** @type {any} */ (fine)), true);
   assert.equal(hub.status().dropped, 1);
   assert.ok(writes.includes("ended"));
   assert.ok(writes.some((w) => String(w).includes('"topic":"trading"')));
@@ -335,14 +381,24 @@ test("hub backpressure: a client that stopped reading is let go (it reconnects a
 
 test("planner: the most important first within Zerodha's 3,000; parked ones come back when room frees; each in the lightest mode it needs", async () => {
   const { KiteTicker } = require("../market/ticker");
+  /**
+   * @type {any[]}
+   */
+  /** @type {any[]} */
   const sockets = [];
   class FakeWS extends EventEmitter {
     constructor() {
       super();
+      /**
+       * @type {any[]}
+       */
       this.sent = [];
       sockets.push(this);
       setImmediate(() => this.emit("open"));
     }
+    /**
+     * @param {string} m
+     */
     send(m) {
       this.sent.push(JSON.parse(m));
     }
@@ -364,7 +420,7 @@ test("planner: the most important first within Zerodha's 3,000; parked ones come
   assert.equal(st.subscribed, 5);
   assert.equal(st.parked, 2);
   assert.deepEqual(st.byMode, { full: 3, quote: 2, ltp: 0 });
-  assert.ok(ws.sent.some((m) => m.a === "unsubscribe"), "parked universe tokens were let go at Zerodha");
+  assert.ok(ws.sent.some((/** @type {any} */ m) => m.a === "unsubscribe"), "parked universe tokens were let go at Zerodha");
   // a full need on a quote token upgrades its mode; when it goes, the token drops back to quote
   ws.sent.length = 0;
   const keptUniverse = [...tk.active.entries()].filter(([, m]) => m === "quote").map(([t]) => t);
@@ -378,7 +434,7 @@ test("planner: the most important first within Zerodha's 3,000; parked ones come
   tk.unsubscribe([20, 21], { mode: "full", priority: "position" });
   assert.equal(tk.status().parked, 0);
   assert.equal(tk.status().subscribed, 5);
-  assert.ok(ws.sent.some((m) => m.a === "subscribe"));
+  assert.ok(ws.sent.some((/** @type {any} */ m) => m.a === "subscribe"));
   tk.close();
 });
 
@@ -388,14 +444,24 @@ test("planner switched off: everything in full mode as before", async () => {
   const prev = getCurrent();
   setCurrent(new Flags({ env: { FLAG_TICK_PLANNER: "0" } }));
   try {
+    /**
+     * @type {any}
+     */
+    /** @type {any[]} */
     const sockets = [];
     class FakeWS extends EventEmitter {
       constructor() {
         super();
+        /**
+         * @type {any[]}
+         */
         this.sent = [];
         sockets.push(this);
         setImmediate(() => this.emit("open"));
       }
+      /**
+       * @param {string} m
+       */
       send(m) {
         this.sent.push(JSON.parse(m));
       }
@@ -420,28 +486,29 @@ test("end to end: hidden, frozen and offline tabs catch up exactly; the trading 
   try {
     // the warm start on the real app: ready, the account read through the simulator, the probe says so. (The background screener
     // step — the NIFTY 500's daily candles at Zerodha's 3 history calls a second — takes minutes; the load test measures it.)
-    s.made.warmup.steps = s.made.warmup.steps.filter((x) => !x.background);
+    s.made.warmup.steps = s.made.warmup.steps.filter((/** @type {any} */ x) => !x.background);
     const st = await s.made.warmup.start();
     assert.equal(st.ready, true);
     const ready = await s.req("GET", "/api/ready");
     assert.equal(ready.status, 200);
     assert.equal(ready.json.ready, true);
     const steps = s.made.warmup.status().runs.length ? s.made.warmup.status().runs[0].steps : [];
-    const acct = steps.find((x) => x.id === "account");
+    const acct = present(steps.find((x) => x.id === "account"));
     assert.equal(acct.ok, true, acct.note);
     // 1 Jan 2027: the held stocks by name (they were read from a field the rows do not have, so none was warmed)
     assert.match(acct.note, /^2 open positions/);
     const held = (await s.made.trading.positions()).net.filter((x) => x.quantity !== 0).map((x) => x.symbol);
-    assert.deepEqual([...s.made.warmup._positions].sort(), held.sort());
+    assert.deepEqual([.../** @type {{ _positions: Set<string> }} */ (/** @type {unknown} */ (s.made.warmup))._positions].sort(), held.sort());
 
     // three tabs on the live hub
-    const tabs = [[], [], []];
-    const open = (i, last) => sse(s.port, "/api/admin/live", s.admin, (ev) => tabs[i].push(ev), last != null ? { lastEventId: last } : {});
+    const tabs = /** @type {any[][]} */ ([[], [], []]);
+    /** @param {number | null | undefined} [last] */
+    const open = (/** @type {number} */ i, last) => sse(s.port, "/api/admin/live", s.admin, (ev) => tabs[i].push(ev), last != null ? { lastEventId: last } : {});
     const conns = [open(0), open(1), open(2)];
     await sleep(150);
     for (let i = 0; i < 5; i += 1) s.made.live.publish("system", "e2e");
     await sleep(100);
-    const lastOf = (i) => Number([...tabs[i]].reverse().find((e) => e.event === "change").id);
+    const lastOf = (/** @type {number} */ i) => Number(present([...tabs[i]].reverse().find((e) => e.event === "change")).id);
     // tab 1 freezes / goes offline for a while (its connection is gone); tab 2 stays (hidden tabs keep the shared connection)
     const frozenAt = lastOf(1);
     conns[1].close();
@@ -463,19 +530,27 @@ test("end to end: hidden, frozen and offline tabs catch up exactly; the trading 
     conns.forEach((c) => c.close());
 
     // the trading stream: a tab that slept is sent the order updates and notices it missed
+    /**
+     * @type {import("../perf/harness").Ev[]}
+     */
+    /** @type {any[]} */
     const ts = [];
     let tconn = sse(s.port, "/api/admin/trading/stream", s.admin, (ev) => ts.push(ev));
     await sleep(150);
-    const ticker = s.made.market.ticker;
-    const upd = (id, status, extra = {}) => ticker.emit("text", { type: "order", data: { order_id: id, status, tradingsymbol: s.names[0], transaction_type: "SELL", quantity: 10, ...extra } });
+    const ticker = present(s.made.market.ticker);
+    const upd = (/** @type {string} */ id, /** @type {string} */ status, extra = {}) => ticker.emit("text", { type: "order", data: { order_id: id, status, tradingsymbol: s.names[0], transaction_type: "SELL", quantity: 10, ...extra } });
     upd("E2E1", "OPEN");
     await sleep(80);
-    const lastId = [...ts].reverse().find((e) => e.event === "order").id;
-    assert.match(lastId, /^[0-9a-f]{8}\.\d+$/);
+    const lastId = present([...ts].reverse().find((e) => e.event === "order")).id;
+    assert.match(/** @type {NonNullable<typeof lastId>} */ (lastId), /^[0-9a-f]{8}\.\d+$/);
     tconn.close();
     upd("E2E1", "COMPLETE", { order_type: "SL-M", filled_quantity: 10, average_price: 101 });
     upd("E2E2", "REJECTED", { status_message: "RMS: margin" });
     s.made.trading.notice({ level: "danger", title: "Risk Guardian: test notice", text: "e2e" });
+    /**
+     * @type {import("../perf/harness").Ev[]}
+     */
+    /** @type {any[]} */
     const ts2 = [];
     tconn = sse(s.port, "/api/admin/trading/stream", s.admin, (ev) => ts2.push(ev), { lastEventId: lastId });
     await sleep(200);
@@ -487,9 +562,9 @@ test("end to end: hidden, frozen and offline tabs catch up exactly; the trading 
     // those became critical alerts: the stop order's fill (nothing was held, so no "stop hit"), rejection, the danger notice — read by number, marked seen once for every tab
     const crit = await s.req("GET", "/api/admin/alerts/critical?after=0", { cookie: s.admin });
     assert.equal(crit.status, 200);
-    const kinds = crit.json.items.map((x) => x.kind);
+    const kinds = crit.json.items.map((/** @type {any} */ x) => x.kind);
     for (const k of ["fill", "rejected", "notice"]) assert.ok(kinds.includes(k), `${k} in ${kinds}`);
-    assert.ok(crit.json.items.some((x) => x.id === "order:E2E1:COMPLETE"));
+    assert.ok(crit.json.items.some((/** @type {any} */ x) => x.id === "order:E2E1:COMPLETE"));
     const top = crit.json.seq;
     const seen = await s.req("POST", "/api/admin/alerts/critical/seen", { cookie: s.admin, body: { seq: top } });
     assert.equal(seen.json.seen, top);
@@ -497,8 +572,8 @@ test("end to end: hidden, frozen and offline tabs catch up exactly; the trading 
 
     // once-only on a real trading route: the same switch press from two tabs
     const k = { "idempotency-key": "switch-e2e-000001" };
-    const p1 = await s.req("PUT", "/api/admin/trading/switch", { cookie: s.admin, body: { on: false }, headers: k });
-    const p2 = await s.req("PUT", "/api/admin/trading/switch", { cookie: s.admin, body: { on: false }, headers: k });
+    const p1 = await s.req("PUT", "/api/admin/trading/switch", /** @type {any} */ ({ cookie: s.admin, body: { on: false }, headers: k }));
+    const p2 = await s.req("PUT", "/api/admin/trading/switch", /** @type {any} */ ({ cookie: s.admin, body: { on: false }, headers: k }));
     assert.equal(p1.status, p2.status);
     assert.equal(p2.headers["idempotent-replay"], "true");
 

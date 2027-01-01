@@ -3,6 +3,16 @@
 // test fails on the code as it was.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const J = require("../trading/journal");
 const L = require("../riskguardian/limits");
 const R = require("../trading/exitguard-rules");
@@ -16,9 +26,9 @@ const nse = require("../market/nse-holidays");
 const { dayShare, exitMinFor } = require("../market/session");
 const gate = require("../risk-gate");
 
-const at = (day, hm) => Date.parse(`${day}T${hm}:00+05:30`);
+const at = (/** @type {string} */ day, /** @type {string} */ hm) => Date.parse(`${day}T${hm}:00+05:30`);
 let n = 0;
-const fill = (day, hm, side, qty, price, product, orderId = `o${(n += 1)}`) => ({ id: `t${(n += 1)}`, orderId, at: at(day, hm), exchange: "NSE", symbol: "SBIN", side, qty, price, product, source: "kite" });
+const fill = (/** @type {string} */ day, /** @type {string} */ hm, /** @type {string} */ side, /** @type {number} */ qty, /** @type {number} */ price, /** @type {string} */ product, orderId = `o${(n += 1)}`) => ({ id: `t${(n += 1)}`, orderId, at: at(day, hm), exchange: "NSE", symbol: "SBIN", side, qty, price, product, source: "kite" });
 
 test("N1: an intraday short beside a delivery holding is its own trade, not a part-sale of the holding", () => {
   const trips = J.roundTrips([fill("2026-12-21", "10:00", "BUY", 100, 800, "CNC"), fill("2026-12-22", "10:00", "SELL", 50, 830, "MIS"), fill("2026-12-22", "11:00", "BUY", 50, 820, "MIS"), fill("2026-12-23", "10:00", "SELL", 100, 810, "CNC")]);
@@ -51,8 +61,8 @@ test("N2: the live scanner keeps enough sessions for the set-up that needs this 
   const seen = bars.filter((b) => b.t < now);
   const last = seen[seen.length - 1];
   Object.assign(last, { o: 500, l: 492, h: 500.2, c: 492.5 });
-  const st = S.newState({ symbol: "SBIN", token: 1 });
-  S.seed(st, seen.map((b) => ({ ...b })), now + 1000);
+  const st = S.newState(/** @type {any} */ ({ symbol: "SBIN", token: 1 }));
+  S.seed(st, /** @type {any} */ (seen.map((b) => ({ ...b }))), now + 1000);
   assert.ok(st.bars.length >= 750, `${st.bars.length} bars kept`);
   assert.ok(S.liveSetups(st, now + 1000).some((x) => x.id === "shock-fade" && x.side === "long"));
 });
@@ -65,7 +75,7 @@ test("N3: at the square-off the trade leaves at that bar's open; what the bar do
   assert.ok(src.indexOf("exitOf(P.day[i])") < src.indexOf("s.stop : z.h >= s.stop"), "the clock is asked before the stop");
   const { walk } = require("../robot/levels");
   {
-    const bar = (hm, o, h, l, c) => ({ t: at(day, hm), o, h, l, c });
+    const bar = (/** @type {string} */ hm, /** @type {number} */ o, /** @type {number} */ h, /** @type {number} */ l, /** @type {number} */ c) => ({ t: at(day, hm), o, h, l, c });
     const r = walk([bar("15:20", 100, 100.2, 99.9, 100.1), bar("15:25", 100.1, 109, 90, 105)], 0, 100, 98, 103, 1);
     assert.deepEqual([r.why, Math.round(r.r * 100)], ["time", 5]);
   }
@@ -78,11 +88,11 @@ test("N4: the break-even price counts the brokerage of every entry order", () =>
   assert.equal(one.charges.brokerage, 40);
   assert.equal(four.charges.brokerage, 100);
   assert.ok(four.net < one.net);
-  assert.ok(R.floorOf({ ...pos, entryBrokerage: 80 }) >= R.floorOf(pos));
+  assert.ok(must(R.floorOf({ ...pos, entryBrokerage: 80 })) >= must(R.floorOf(pos)));
 });
 
 test("N5: shares bought and sold the same day in CNC pay intraday charges; only the rest pays delivery", () => {
-  const t = (side, quantity, product, orderId) => ({ exchange: "NSE", symbol: "SBIN", side, quantity, price: 800, product, orderId });
+  const t = (/** @type {string} */ side, /** @type {number} */ quantity, /** @type {string} */ product, /** @type {string} */ orderId) => ({ exchange: "NSE", symbol: "SBIN", side, quantity, price: 800, product, orderId });
   const mis = L.chargesOf([t("BUY", 100, "MIS", "a"), t("SELL", 100, "MIS", "b")]);
   const cnc = L.chargesOf([t("BUY", 100, "CNC", "a"), t("SELL", 100, "CNC", "b")]);
   assert.equal(cnc.total, mis.total);
@@ -124,19 +134,19 @@ test("N12: a budget that buys exactly 100 shares buys 100", () => {
   let entry = 101;
   while (Math.floor(30 / (entry - (Math.round(entry * 10 - 3) / 10))) !== 99) entry = Math.round(entry * 10 + 1) / 10;
   const stop = Math.round(entry * 10 - 3) / 10;
-  const out = gate.gate({ symbol: "SBIN", side: "long", entry, stop, targets: [entry + 1], settings: { capital: 6000, riskPct: 0.5, maxPositionPct: 1000, maxSectorPct: 1000, maxGrossPct: 1000 }, positions: [], standing: null });
+  const out = gate.gate({ symbol: "SBIN", side: "long", entry, stop, targets: [entry + 1], settings: /** @type {any} */ ({ capital: 6000, riskPct: 0.5, maxPositionPct: 1000, maxSectorPct: 1000, maxGrossPct: 1000 }), positions: [], standing: null });
   assert.equal(out.qty, 100);
 });
 
 test("N13: the plan's risk is measured between the prices that are sent", () => {
-  const p = T.planOf({ day: { state: "long", plan: { entry: 3301.23, stop: 3300.94, targets: [{ price: 3301.9 }] } }, tickSize: 0.1 });
-  assert.equal(p.riskPerShare, Math.round((p.entry - p.stop) * 100) / 100);
-  assert.equal(T.planOf({ day: { state: "long", plan: { entry: 3301.02, stop: 3300.98, targets: [{ price: 3303 }] } }, tickSize: 0.1 }), null, "entry and stop on the same step: no plan");
+  const p = must(T.planOf({ day: /** @type {any} */ ({ state: "long", plan: { entry: 3301.23, stop: 3300.94, targets: [{ price: 3301.9 }] } }), tickSize: 0.1 }));
+  assert.equal(p.riskPerShare, Math.round((/** @type {NonNullable<typeof p.entry>} */ (p.entry) - /** @type {NonNullable<typeof p.stop>} */ (p.stop)) * 100) / 100);
+  assert.equal(T.planOf({ day: /** @type {any} */ ({ state: "long", plan: { entry: 3301.02, stop: 3300.98, targets: [{ price: 3303 }] } }), tickSize: 0.1 }), null, "entry and stop on the same step: no plan");
 });
 
 test("N14: a stop the price gapped through is settled at the open it would have filled at", () => {
   const call = { side: "long", entry: 100, stop: 98, target: 106, riskPerShare: 2, at: 1000 };
-  const out = T.settle(call, [{ t: 1000, o: 100, h: 100.5, l: 99.8, c: 100.2 }, { t: 61000, o: 96, h: 96.5, l: 95, c: 96 }]);
+  const out = must(T.settle(/** @type {any} */ (call), [{ t: 1000, o: 100, h: 100.5, l: 99.8, c: 100.2 }, { t: 61000, o: 96, h: 96.5, l: 95, c: 96 }]));
   assert.equal(out.how, "stop");
   assert.equal(out.price, 95.98, "the open, less the slippage of a market exit");
 });
@@ -144,14 +154,14 @@ test("N14: a stop the price gapped through is settled at the open it would have 
 test("N9: with a bar missing the opening range is still the bars before 9:30, not the first three bars", () => {
   const all = Array.from({ length: 75 }, (_, i) => ({ t: at("2026-12-24", "09:15") + i * 300000, o: 100, h: 101 + (i === 3 ? 5 : 0), l: 99, c: 100, v: 1000 }));
   const gap = all.filter((_, i) => i !== 1); // nothing traded from 9:20 to 9:25
-  const orh = (bars) => require("../market/levelmap").formed(bars).find((x) => x.kind === "orh");
-  assert.deepEqual([orh(all).price, orh(all).from], [101, 3]);
-  assert.deepEqual([orh(gap).price, orh(gap).from], [101, 2], "the 9:30 bar's high of 106 is not part of it");
+  const orh = (/** @type {import("../types/market").Bar[]} */ bars) => require("../market/levelmap").formed(bars).find((x) => x.kind === "orh");
+  assert.deepEqual([must(orh(all)).price, must(orh(all)).from], [101, 3]);
+  assert.deepEqual([must(orh(gap)).price, must(orh(gap)).from], [101, 2], "the 9:30 bar's high of 106 is not part of it");
   assert.equal(orh(all.slice(0, 3)), undefined, "still forming at 9:29");
 });
 
 test("N17: a session whose last bar is 3:10 PM is complete: an F&O stock's trading ends at 3:15 PM", () => {
   const { lastBarIn } = require("../market/replay");
   assert.deepEqual(["15:05", "15:10", "15:25"].map((x) => lastBarIn(`2026-12-24T${x}:00+0530`)), [false, true, true]);
-  assert.equal(lastBarIn(undefined), false);
+  assert.equal(lastBarIn(/** @type {any} */ (undefined)), false);
 });

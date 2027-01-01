@@ -4,6 +4,16 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -12,8 +22,11 @@ const { DayAnalysis } = require("../analysis/service");
 const { FileDocs } = require("../docs");
 
 const IST = 5.5 * 3600 * 1000;
-const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-/** One day's 1-minute bars from 9:15: up 12 by 9:55, back down by 10:10, then flat. */
+const istDay = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(0, 10);
+/**
+ * One day's 1-minute bars from 9:15: up 12 by 9:55, back down by 10:10, then flat.
+ * @param {string} day
+ */
 function barsOf(day) {
   const t0 = Date.parse(`${day}T09:15:00+05:30`);
   const out = [];
@@ -23,6 +36,11 @@ function barsOf(day) {
   }
   return out;
 }
+/**
+ * @param {string} day
+ * @param {string} key
+ * @param {string} symbol
+ */
 function trip(day, key, symbol) {
   const b = barsOf(day);
   const e = b[30].c;
@@ -35,31 +53,31 @@ const TRIPS = [trip("2017-11-08", "a", "SBIN"), trip("2018-01-24", "b", "SBIN"),
 
 function boot({ connected = true } = {}) {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-replay-")));
-  const seen = { stored: [], bars: [] };
+  const seen = { stored: /** @type {any[]} */ ([]), bars: /** @type {any[]} */ ([]) };
   const state = { connected };
   const source = {
-    closedTrips: async (date, opts = {}) => {
+    closedTrips: async (/** @type {string} */ date, /** @type {any} */ opts = {}) => {
       seen.stored.push(Boolean(opts.stored));
       return TRIPS.filter((t) => istDay(t.exitAt) === date);
     },
-    minuteBars: async (sym, from, to) => {
+    minuteBars: async (/** @type {string} */ sym, /** @type {number} */ from, /** @type {number} */ to) => {
       seen.bars.push(sym);
       if (sym !== "SBIN") throw new Error("No instrument found");
       return barsOf(istDay(from)).filter((b) => b.t >= from && b.t <= to);
     },
     connected: () => state.connected,
-    journalDays: async (from, to) => [...new Set(TRIPS.map((t) => istDay(t.exitAt)))].filter((d) => d >= from && d <= to).map((date) => ({ date, net: -100, gross: -80, charges: 20, trades: 1 })),
+    journalDays: async (/** @type {string} */ from, /** @type {string} */ to) => [...new Set(TRIPS.map((t) => istDay(t.exitAt)))].filter((d) => d >= from && d <= to).map((date) => ({ date, net: -100, gross: -80, charges: 20, trades: 1 })),
     events: async () => ({ expiries: [], custom: [] }),
     discipline: () => ({ targetPct: 3, stopPct: 1.5 }),
     daysWithTrips: async () => [],
     flightDay: async () => ({ available: false, flights: [] }),
   };
-  const svc = new DayAnalysis({ docs, source, now: () => Date.parse("2026-12-06T12:00:00+05:30"), log: { log() {} } });
+  const svc = new DayAnalysis({ docs, source: /** @type {any} */ (source), now: () => Date.parse("2026-12-06T12:00:00+05:30"), log: /** @type {any} */ ({ log() {} }) });
   svc.replayPauseMs = 0;
   return { svc, docs, seen, state };
 }
-const done = async (svc) => {
-  for (let i = 0; i < 200 && svc.replayStatus().job && svc.replayStatus().job.running; i += 1) await new Promise((r) => setTimeout(r, 5));
+const done = async (/** @type {import("../analysis/service").Full} */ svc) => {
+  for (let i = 0; i < 200 && svc.replayStatus().job && must(svc.replayStatus().job).running; i += 1) await new Promise((r) => setTimeout(r, 5));
   return svc.replayStatus().job;
 };
 const FY = { from: "2017-04-01", to: "2018-03-31" };
@@ -72,34 +90,34 @@ test("the old days of a period are replayed one after another: measured where Ze
   assert.deepEqual([before.replay.missing, before.replay.noPrices, before.replay.job], [3, 0, null]);
 
   const start = await svc.startReplay(FY);
-  assert.equal(start.job.total, 3);
-  const job = await done(svc);
+  assert.equal(must(start.job).total, 3);
+  const job = must(await done(svc));
   assert.deepEqual([job.running, job.done, job.measured, job.noPrices, job.failed, job.error], [false, 3, 2, 1, 0, ""]);
   assert.ok(seen.stored.every(Boolean), "an old day reads the journal only, never a fresh read of today's trades");
 
   const after = await svc.retro(FY);
   const by = Object.fromEntries(after.days.map((d) => [d.date, d]));
-  assert.ok(by["2017-11-08"].peak > 0 && by["2018-01-24"].peak > 0, "best possible now known");
+  assert.ok(must(by["2017-11-08"].peak) > 0 && must(by["2018-01-24"].peak) > 0, "best possible now known");
   assert.equal(by["2017-09-12"].peak, null, "no prices for that stock: still not replayed");
   assert.deepEqual([after.replay.missing, after.replay.noPrices], [0, 1]);
 
   // a second press has nothing new to do; "try again" retries the day without prices
-  assert.equal((await svc.startReplay(FY)).job.total, 0);
+  assert.equal(must((await svc.startReplay(FY)).job).total, 0);
   const again = await svc.startReplay({ ...FY, retry: true });
-  assert.equal(again.job.total, 1);
+  assert.equal(must(again.job).total, 1);
   await done(svc);
 });
 
 test("without Zerodha it refuses; a stop ends it after the day in hand; the free AI review waits while the figures change", async () => {
   const off = boot({ connected: false });
-  await assert.rejects(() => off.svc.startReplay(FY), (err) => err.code === "not_connected" && /log in to Kite/.test(err.message));
+  await assert.rejects(() => off.svc.startReplay(FY), (/** @type {any} */ err) => err.code === "not_connected" && /log in to Kite/.test(err.message));
 
   const { svc, state } = boot();
   svc.replayPauseMs = 20;
   await svc.startReplay(FY);
   svc.stopReplay();
-  assert.equal(svc.replayStatus().job.stopping, true);
-  const job = await done(svc);
+  assert.equal(must(svc.replayStatus().job).stopping, true);
+  const job = must(await done(svc));
   assert.equal(job.done, 1, "stopped after the first day");
   // the session ends half-way: it stops and says so
   const b = boot();
@@ -107,14 +125,14 @@ test("without Zerodha it refuses; a stop ends it after the day in hand; the free
   await b.svc.startReplay(FY);
   await new Promise((r) => setTimeout(r, 5));
   b.state.connected = false;
-  const j2 = await done(b.svc);
+  const j2 = must(await done(b.svc));
   assert.match(j2.error, /Zerodha session ended/);
   assert.ok(j2.done < 3);
   assert.ok(state.connected);
   // no automatic review is started while a replay runs
-  svc._replay = { running: true };
+  svc._replay = /** @type {any} */ ({ running: true });
   let made = 0;
-  svc._retroDesk = () => ({ choices: () => ({ free: true, companies: [] }), review: async () => ((made += 1), { data: {}, company: "x", model: "y", free: true }) });
+  svc._retroDesk = () => /** @type {any} */ (({ choices: () => (({ free: true, companies: [] })), review: async () => (((made += 1), { data: {}, company: "x", model: "y", free: true })) }));
   const r = await svc.retro(FY);
   assert.equal(r.ai.running, false);
   assert.equal(made, 0);
@@ -125,7 +143,7 @@ test("five days in a row without a single price: it stops, and those days are no
   const days = ["2017-04-03", "2017-04-04", "2017-04-05", "2017-04-06", "2017-04-07", "2017-04-10"];
   const trips = days.map((d) => trip(d, "x", "SBIN"));
   const source = {
-    closedTrips: async (date) => trips.filter((t) => istDay(t.exitAt) === date),
+    closedTrips: async (/** @type {string} */ date) => trips.filter((t) => istDay(t.exitAt) === date),
     minuteBars: async () => [], // the data add-on is missing: Zerodha answers with nothing
     connected: () => true,
     journalDays: async () => days.map((date) => ({ date, net: -100, gross: -80, charges: 20, trades: 1 })),
@@ -133,10 +151,10 @@ test("five days in a row without a single price: it stops, and those days are no
     discipline: () => ({}),
     flightDay: async () => ({ available: false, flights: [] }),
   };
-  const svc = new DayAnalysis({ docs, source, now: () => Date.parse("2026-12-06T12:00:00+05:30"), log: { log() {} } });
+  const svc = new DayAnalysis({ docs, source: /** @type {any} */ (source), now: () => Date.parse("2026-12-06T12:00:00+05:30"), log: /** @type {any} */ ({ log() {} }) });
   svc.replayPauseMs = 0;
   await svc.startReplay(FY);
-  const job = await done(svc);
+  const job = must(await done(svc));
   assert.match(job.error, /no 1-minute prices for 5 days in a row/);
   assert.equal(job.done, 0);
   const r = await svc.retro(FY);

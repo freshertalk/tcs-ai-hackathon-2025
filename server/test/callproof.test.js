@@ -31,7 +31,7 @@ test("calls are found, each with its odds and its result; charges are paid; too 
   const S = sessions();
   const base = C.baseOf(S);
   /**
-   * @type {{ net: number; }[]}
+   * @type {any[]}
    */
   const all = [];
   for (let k = 60; k < 100; k += 1) all.push(...C.callsOf(S, k, { cost: costOf, base }));

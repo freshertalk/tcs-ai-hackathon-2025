@@ -26,7 +26,7 @@ test("the engine fills the marks in on the way out, in the instructions and in t
   const seen = /** @type {any} */ ([]);
   const engine = new Engine(/** @type {any} */ ({ now: () => at("2026-12-30"), docs: { read: (/** @type {any} */ _, /** @type {any} */ d) => d, write() {} } }));
   await engine.wrap({ ask: async (r) => (seen.push(r), { data: {}, usage: {} }) }, { feature: "decision", providerId: "nvidia" }).ask(/** @type {any} */ ({ system: "out by {{square-off}}", user: "touch before {{square-off}}" }));
-  assert.equal(seen[0].system, "out by 3:25 PM");
+  assert.equal(/** @type {import("./helpers/surely").With<typeof seen[number], "system">} */ (seen[0]).system, "out by 3:25 PM");
   assert.equal(seen[0].user, "touch before 3:25 PM");
 });
 

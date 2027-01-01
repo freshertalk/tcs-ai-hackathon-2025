@@ -16,11 +16,11 @@ const { surely } = require("./helpers/surely");
 
 function boot() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-eng-"));
-  const store = { data: { settings: {} }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+  const store = { data: { settings: /** @type {Record<string, any>} */ ({}) }, /**
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${x}`, decrypt: (/** @type {string | any[]} */ x) => x.slice(4) }, market: { watchlist: () => [] }, fetchImpl: async () => new Response("{}"), now: () => Date.now(), log: { log() {}, error() {} } }));
@@ -59,7 +59,7 @@ test("shared lanes: features using the same key at once queue instead of floodin
    * @type {(...args: any[]) => any[]}
    */
   const release = /** @type {any} */ ([]);
-  const fake = { provider: "anthropic", model: "claude-sonnet-5-5", ask: () => new Promise((r) => { inFlight += 1; peak = Math.max(peak, inFlight); release.push(() => { inFlight -= 1; r({ data: {} }); }); }) };
+  const fake = { provider: "anthropic", model: "claude-sonnet-5-5", ask: () => new Promise((r) => { inFlight += 1; peak = Math.max(peak, inFlight); /** @type {any} */ (release).push(() => { inFlight -= 1; r({ data: {} }); }); }) };
   const c = eng.wrap(fake, { providerId: "anthropic" });
   const all = Array.from({ length: 10 }, (_, i) => c.ask(/** @type {any} */ ({ system: "s", user: `question ${i}` })));
   await new Promise((r) => setImmediate(r));
@@ -69,7 +69,7 @@ test("shared lanes: features using the same key at once queue instead of floodin
   assert.equal(st.lanes[0].lane, "anthropic");
   assert.equal(st.lanes[0].waiting, 4);
   while (release.length) {
-    release.shift()();
+    /** @type {any} */ (release).shift()();
     await new Promise((r) => setImmediate(r));
   }
   await Promise.all(all);

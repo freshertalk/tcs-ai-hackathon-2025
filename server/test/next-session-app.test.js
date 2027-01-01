@@ -17,17 +17,17 @@ const cal = require("../market/nse-holidays");
 const CLIENT_ID = "1234567890-abcdefgh.apps.googleusercontent.com";
 const NSE_BODY = fs.readFileSync(path.join(__dirname, "fixtures", "nse-holiday-master.json"), "utf8");
 
-test.afterEach(() => cal.setOfficial(null));
+test.afterEach(() => cal.setOfficial(/** @type {any} */ (null)));
 
-async function boot({ holidayFetch } = {}) {
+async function boot(/** @type {{ holidayFetch?: any }} */ { holidayFetch } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ns-"));
   let lastNonce = "";
   const google = () => ({
-    authUrl: ({ state, nonce }) => {
+    authUrl: (/** @type {any} */ { state, nonce }) => {
       lastNonce = nonce;
       return `https://accounts.google.com/fake?state=${state}`;
     },
-    exchange: async (code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
+    exchange: async (/** @type {any} */ code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
   });
   const made = createApp({
     dataDir: dir,
@@ -42,7 +42,7 @@ async function boot({ holidayFetch } = {}) {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: any, body?: any, csrf?: any }} */ { cookie, body, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -72,7 +72,7 @@ async function boot({ holidayFetch } = {}) {
       r.end();
     });
   await request("POST", "/api/setup", { body: { token: "setup-token-123", googleClientId: CLIENT_ID, googleClientSecret: "GOCSPX-x" } });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
     const cb = await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar });
@@ -116,9 +116,12 @@ test("before NSE's list is read: the built-in table answers, and it says it is n
 });
 
 test("check-now reads NSE's list once; the calendar, the rules and next-session then all say NSE", async (t) => {
+  /**
+   * @type {any}
+   */
   const asked = [];
   const s = await boot({
-    holidayFetch: async (url) => {
+    holidayFetch: async (/** @type {any} */ url) => {
       asked.push(url);
       return { ok: true, status: 200, text: async () => NSE_BODY };
     },

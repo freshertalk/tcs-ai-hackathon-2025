@@ -30,8 +30,8 @@ test("only a superadmin sees or asks for a deploy; the note holds only a date", 
     }),
   });
   const server = await new Promise((res) => { const s = made.app.listen(0, "127.0.0.1", () => res(s)); });
-  t.after(() => { server.closeAllConnections(); server.close(); if (/** @type {import("./helpers/surely").With<typeof made, "stop">} */ (made).stop) made.stop(); if (/** @type {import("./helpers/surely").With<typeof made, "close">} */ (made).close) made.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const call = async (/** @type {string} */ method, /** @type {string} */ url, /** @type {string | undefined} */ cookie = undefined, /** @type {{ token?: string; googleClientId?: string; googleClientSecret?: string; email?: string; cmd?: string; } | undefined} */ body = undefined) => {
+  t.after(() => { server.closeAllConnections(); /** @type {any} */ (server).close(); if (/** @type {import("./helpers/surely").With<typeof made, "stop">} */ (made).stop) /** @type {any} */ (made).stop(); if (/** @type {import("./helpers/surely").With<typeof made, "close">} */ (made).close) /** @type {any} */ (made).close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const call = /** @returns {Promise<any>} */ async (/** @type {string} */ method, /** @type {string} */ url, /** @type {string | undefined} */ cookie = undefined, /** @type {{ token?: string; googleClientId?: string; googleClientSecret?: string; email?: string; cmd?: string; } | undefined} */ body = undefined) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, redirect: "manual", headers: { "x-requested-with": "vpt", ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     return { status: r.status, at: r.headers.get("location"), jar: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; "), json: await r.json().catch(() => null) };
   };

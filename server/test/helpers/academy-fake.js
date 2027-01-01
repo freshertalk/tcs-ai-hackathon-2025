@@ -43,7 +43,7 @@ function sample(system, user) {
     return {
       introduction: LONG(chapter),
       basics: some(4, (/** @type {number} */ i) => `Basic idea ${i + 1} of ${chapter}, explained in simple words.`),
-      sections: subs.map(([, number, title]) => ({ number, explanation: LONG(title), comparison: `Think of ${title} like checking the price of vegetables in two shops before buying.`, why: `It matters because an investor and a trader both read ${title} before they decide how much risk to take.`, example: `Suppose you buy 10 shares at ₹200 each, so you pay ₹2,000. If the price becomes ₹210, the value is ₹2,100, a gain of ₹100 before charges.` })),
+      sections: subs.map((/** @type {any} */ [, number, title]) => ({ number, explanation: LONG(title), comparison: `Think of ${title} like checking the price of vegetables in two shops before buying.`, why: `It matters because an investor and a trader both read ${title} before they decide how much risk to take.`, example: `Suppose you buy 10 shares at ₹200 each, so you pay ₹2,000. If the price becomes ₹210, the value is ₹2,100, a gain of ₹100 before charges.` })),
       examples: some(2, (/** @type {number} */ i) => ({ title: `Sample situation ${i + 1}`, story: LONG(`a hypothetical situation ${i + 1} in ${chapter}`), takeaway: "Read the facts first, then the story people tell about them." })),
       summary: some(4, (/** @type {number} */ i) => `Summary point ${i + 1} about ${chapter}.`),
     };

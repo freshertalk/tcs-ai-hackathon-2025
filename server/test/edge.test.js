@@ -100,7 +100,7 @@ function tape(rows) {
 }
 const run = (/** @type {string} */ kind, /** @type {string} */ side, /** @type {number[][]} */ rows, atr = 2) => {
   const t = tape(rows);
-  return E.outcome(E.KINDS[/** @type {keyof typeof E.KINDS} */ (kind)], side, /** @type {any} */ (t.o), t.h, t.l, t.c, t.n, 0, atr);
+  return E.outcome(E.KINDS[/** @type {keyof typeof E.KINDS} */ (kind)], side, /** @type {any} */ (t.o), /** @type {any} */ (t.h), /** @type {any} */ (t.l), /** @type {any} */ (t.c), /** @type {any} */ (t.n), 0, /** @type {any} */ (atr));
 };
 const near = (/** @type {number | null} */ a, /** @type {number} */ b, /** @type {string | undefined} */ msg = undefined) => assert.ok(Math.abs(surely(a) - b) < 1e-9, `${msg || ""} got ${a}, wanted ${b}`);
 
@@ -187,7 +187,7 @@ test("a planted pattern is found, proved forward, and graded A", () => {
   // calibration: the days it called above 60% did win more often than the days it called under 40%
   const cal = long.oos.calibration;
   assert.ok(cal.length >= 2);
-  assert.ok(cal[cal.length - 1].realisedPct > cal[0].realisedPct + 15, JSON.stringify(cal));
+  assert.ok(/** @type {any} */ (cal[cal.length - 1]).realisedPct > /** @type {any} */ (cal[0]).realisedPct + 15, JSON.stringify(cal));
 });
 
 test("on pure noise it proves nothing — whatever today's odds look like", () => {

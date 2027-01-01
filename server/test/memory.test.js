@@ -4,6 +4,13 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 const { MemoryGovernor } = require("../memory");
 
 const MB = 1048576;
@@ -12,7 +19,7 @@ const quiet = { log() {}, warn() {}, error() {} };
 test("normal: nothing happens; tight: every cache is dropped (at most every two minutes) and heavy jobs wait", () => {
   let t = 0;
   let use = { heapUsed: 300 * MB, rss: 400 * MB };
-  const g = new MemoryGovernor({ rssLimitMB: 1000, heapLimitMB: 800, read: () => use, now: () => t, log: quiet });
+  const g = new MemoryGovernor({ rssLimitMB: 1000, heapLimitMB: /** @type {any} */ (800), read: () => use, now: () => t, log: quiet });
   let a = 0;
   let b = 0;
   g.register("a", () => (a += 1)).register("b", () => {
@@ -44,7 +51,7 @@ test("critical twice in a row: a clean restart outside market hours — but neve
   let session = true;
   let restarts = 0;
   const use = { heapUsed: 100 * MB, rss: 950 * MB }; // 95% of pm2's limit
-  const g = new MemoryGovernor({ rssLimitMB: 1000, heapLimitMB: 800, read: () => use, inSession: () => session, restart: () => (restarts += 1), now: () => 0, log: quiet });
+  const g = new MemoryGovernor({ rssLimitMB: 1000, heapLimitMB: /** @type {any} */ (800), read: () => use, inSession: () => session, restart: /** @type {any} */ (() => (restarts += 1)), now: () => 0, log: quiet });
   assert.equal(g.check(), "critical");
   g.check();
   g.check();
@@ -61,7 +68,7 @@ test("critical twice in a row: a clean restart outside market hours — but neve
 test("the train guard waits while memory is tight (a hand-started training still runs)", () => {
   const { TrainGuard } = require("../train-guard");
   const docs = { read: () => null, write: () => {} };
-  const tg = new TrainGuard({ docs, now: () => 10 * 60 * 60000, log: quiet });
+  const tg = harness(new TrainGuard({ docs: /** @type {any} */ (docs), now: () => 10 * 60 * 60000, log: quiet }));
   tg.startedAt = 0;
   tg.memory = { pressure: () => true };
   assert.match(tg.wait("horizon-train", "itself"), /memory is tight/);

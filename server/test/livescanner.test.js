@@ -23,8 +23,8 @@ function bars(dir, start) {
   for (const d of DATES) {
     for (let m = 555; m < 930; m += 5) {
       const t = `${d}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+0530`;
-      const o = p;
-      const c = p + dir * 0.6 * [1.8, -0.7, 1.5, -0.6][out.length % 4];
+      /** @type {number} */ const o = p;
+      /** @type {number} */ const c = p + dir * 0.6 * [1.8, -0.7, 1.5, -0.6][out.length % 4];
       out.push({ t, o, h: Math.max(o, c) + 0.4, l: Math.min(o, c) - 0.4, c, v: 10000 });
       p = c;
     }
@@ -174,7 +174,7 @@ test("the eligible stocks come first with their plan, the flat one is not eligib
 
 test("31 Dec 2026: a stock no intraday order would be taken for is not called, and the row says why", async () => {
   const r = rig();
-  r.sc.barOf = /** @type {any} */ ((/** @type {string} */ s) => (s === "UPCO" ? { text: "Not on Zerodha's list of stocks for intraday (MIS) today: an intraday order in it would be refused." } : null));
+  /** @type {any} */ (r.sc).barOf = /** @type {any} */ ((/** @type {string} */ s) => (s === "UPCO" ? { text: "Not on Zerodha's list of stocks for intraday (MIS) today: an intraday order in it would be refused." } : null));
   await fill(r);
   const v = r.sc.view();
   assert.deepEqual(v.picks.map((p) => p.symbol), ["DNCO"]);
@@ -194,7 +194,7 @@ test("the AI on need: its order and notes are used, but it cannot add a stock or
   assert.equal(surely(v.ai).by, "Fake model");
   assert.equal(v.picks[0].symbol, "DNCO", "the AI's order for the names it kept");
   assert.equal(surely(v.picks.find((p) => p.symbol === "UPCO")).eligible, true, "a stock the AI would skip stays eligible — with the AI's reason shown");
-  assert.equal(surely(v.picks.find((p) => p.symbol === "UPCO")).ai.keep, false);
+  assert.equal(surely(surely(v.picks.find((p) => p.symbol === "UPCO")).ai).keep, false);
   assert.ok(!v.picks.some((p) => p.symbol === "NOTONLIST"));
   // not again within ten minutes for the same leaders
   r.step(60000);
@@ -251,8 +251,8 @@ test("one stock in detail: every reading and its votes; a stock outside the hund
   await fill(r);
   const d = r.sc.detail("upco");
   assert.equal(d.ready, true);
-  assert.ok(d.votes && d.votes.vwap > 0);
-  assert.ok(d.f.adx !== null && d.f.macdHist !== null);
+  assert.ok(d.votes && /** @type {{ vwap: number }} */ (d.votes).vwap > 0);
+  assert.ok(/** @type {{ adx: unknown }} */ (d.f).adx !== null && /** @type {{ macdHist: unknown }} */ (d.f).macdHist !== null);
   assert.throws(() => r.sc.detail("RELIANCE"), /not in the NIFTY 100 scanner/);
   assert.deepEqual(Object.keys(S.RULES).sort(), Object.keys(r.sc.view().rules).sort());
 });
@@ -372,9 +372,9 @@ test("30 Dec 2026: after a break in the stream the stocks that matter are read a
    */
   /** @type {any[]} */ const asked = [];
   const call = r.market._call.bind(r.market);
-  r.market._call = (/** @type {(arg0: { historical: (token: any, ...a: any) => any; }) => any} */ fn) => call((/** @type {{ historical: (arg0: any, arg1: any) => any; }} */ k) => fn({ historical: (/** @type {any} */ token, /** @type {any} */ ...a) => (asked.push(token), k.historical(token, ...a)) }));
+  r.market._call = (/** @type {(arg0: { historical: (token: any, ...a: any) => any; }) => any} */ fn) => call((/** @type {{ historical: (arg0: any, arg1: any) => any; }} */ k) => fn({ historical: (/** @type {any} */ token, /** @type {any} */ ...a) => (asked.push(token), k.historical(token, .../** @type {[any]} */ (a))) }));
   await fill(r);
-  r.sc.rec.calls = [];
+  surely(r.sc.rec).calls = [];
   for (const row of r.sc.rows.values()) row.eligible = false;
   r.market.watchlist = () => ["FLATCO", "ELSEWHERE"];
   surely(r.sc.rows.get("DNCO")).eligible = true;
@@ -435,8 +435,8 @@ test("the knowledge base's vote is measured in every session, and only finished 
   const r = rig();
   await fill(r);
   assert.equal(r.sc._edges().knowledge.proof, "not proven");
-  const today = r.sc.rec.date;
-  r.sc.rec.kb = { n: 40, sum: 8 };
+  const today = surely(r.sc.rec).date;
+  surely(r.sc.rec).kb = { n: 40, sum: 8 };
   r.sc._save(true);
   assert.deepEqual(r.docs.read("scanner/knowledge.json", null).days, [{ date: today, n: 40, net: 0.2 }]);
   const days = Array.from({ length: 24 }, (_, i) => ({ date: `2026-10-${String(i + 1).padStart(2, "0")}`, n: 50, net: 0.1 + (i % 2) * 0.02 }));
@@ -456,8 +456,8 @@ test("the AI's order holds half an hour and one side: a name it liked in the mor
   r.sc.rows.clear();
   put("A1", "long", 60);
   put("B1", "long", 95);
-  const note = (/** @type {undefined} */ o = undefined) => ({ at: new Date(r.sc.now()).toISOString(), clock: "10:32", by: "x", notes: { A1: { side: "long", keep: true, thesis: "clean", risk: "", confidence: 60 } }, order: ["A1"], symbols: ["A1"], ...o });
-  r.sc.aiNote = note();
+  const note = (/** @type {object | undefined} */ o = undefined) => ({ at: new Date(r.sc.now()).toISOString(), clock: "10:32", by: "x", notes: { A1: { side: "long", keep: true, thesis: "clean", risk: "", confidence: 60 } }, order: ["A1"], symbols: ["A1"], ...o });
+  r.sc.aiNote = /** @type {any} */ (note());
   const names = () => r.sc._ranked().picks.map((p) => p.symbol);
   assert.deepEqual(names(), ["A1", "B1"]);
   put("A1", "short", -60);
@@ -481,12 +481,12 @@ test("yesterday's last leans are not written down at 9 AM and marked on the open
     r.tickAll();
     await r.sc.loop();
   }
-  assert.equal(r.sc.rec.leans.filter((/** @type {{ at: number; }} */ l) => l.at >= at("2026-11-13", "15:16")).length, 0, "their fifteen minutes end after the close");
+  assert.equal(surely(r.sc.rec).leans.filter((/** @type {{ at: number; }} */ l) => l.at >= at("2026-11-13", "15:16")).length, 0, "their fifteen minutes end after the close");
   to("2026-11-16", "09:00");
   r.sc._seedNext = async () => {};
   await r.sc.loop();
-  assert.equal(r.sc.rec.date, "2026-11-16");
-  assert.deepEqual([r.sc.rec.leans.length, (r.sc.rec.kbOpen || []).length], [0, 0]);
+  assert.equal(surely(r.sc.rec).date, "2026-11-16");
+  assert.deepEqual([surely(r.sc.rec).leans.length, (surely(r.sc.rec).kbOpen || []).length], [0, 0]);
   const rec = S.newRecord("2026-11-16");
   rec.leans.push({ s: "X", at: at("2026-11-16", "10:00"), dir: "up", str: "strong", px: 100, atr: 1 });
   S.settleLeans(rec, () => 103, at("2026-11-16", "14:30"));

@@ -304,7 +304,7 @@ test("judge: right only when the move paid for the round trip", () => {
 const KEYS = { openai: "sk-TESTONLYtestonlyTESTONLY1234567890abcd", anthropic: "sk-ant-api03-TESTONLYtestonlyTESTONLY1234567890abcd" };
 const json = (/** @type {number} */ status, /** @type {{ model?: any; choices?: { message: { role: string; content: string; }; finish_reason: string; }[]; usage?: { prompt_tokens: number; completion_tokens: number; } | { input_tokens: number; output_tokens: number; } | { input_tokens: number; output_tokens: number; }; type?: string; error?: { type: string; message: string; } | { type: string; message: string; } | { message: string; } | { message: string; }; id?: string; role?: string; content?: { type: string; text: string; }[] | { type: string; text: string; }[]; stop_reason?: string; stop_sequence?: null; }} */ obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
 
-function boot({ sessionBars, bias = {}, webFails = false, anthropicDown = false } = {}) {
+function boot(/** @type {{ sessionBars?: any, bias?: Record<string, string>, webFails?: boolean, anthropicDown?: boolean }} */ { sessionBars, bias = {}, webFails = false, anthropicDown = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ens-"));
   const clock = { ms: at("10:40") };
   const b = sessionBars || bars5(30, 1000, 0.8);
@@ -365,11 +365,11 @@ function boot({ sessionBars, bias = {}, webFails = false, anthropicDown = false 
     }
     return json(404, { error: { message: `no fake for ${u}` } });
   };
-  const store = { data: { settings: {} }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+  const store = { data: { settings: /** @type {Record<string, any>} */ ({}) }, /**
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() }, market, fetchImpl, now: () => clock.ms, log: { log() {} } }));
@@ -413,7 +413,7 @@ test("a whole AI Live run: the default model does the web research, reads the sa
   assert.deepEqual(job.steps.map((/** @type {{ id: any; }} */ x) => x.id), ["data", "web", "analysts", "combine"]);
   assert.equal(surely(r).web.used, true);
   assert.ok(surely(r).usage.paid.inputTokens >= 1500);
-  assert.equal(surely(r).usage.free, undefined);
+  assert.equal(/** @type {any} */ (surely(r).usage).free, undefined);
   // every request went to the default model's company
   assert.ok(s.calls.length > 0 && s.calls.every((u) => u.includes("api.anthropic.com")));
   // the page can read the last run for free
@@ -477,7 +477,7 @@ test("a model that disagrees is outvoted, not obeyed; when the default fails the
   assert.equal(j2.error, "");
   assert.equal(surely(j2.result).final.mode, "engine-only");
   assert.ok(surely(j2.result).final.notes.some((/** @type {string} */ n) => /Every analyst failed/.test(n)));
-  assert.equal(surely(j2.result).analysts.every((/** @type {{ status: string; }} */ a) => a.status === "failed"), true);
+  assert.equal(surely(j2.result).analysts.every((/** @type {any} */ a) => a.status === "failed"), true);
 });
 
 test("the AI model is optional: switched off, it is never called; a failed web search does not stop the run; runs are capped per day", async () => {
@@ -493,7 +493,7 @@ test("the AI model is optional: switched off, it is never called; a failed web s
   const job = await finish(f.ai, f.ai.ensemble.start("live", "SBIN").id);
   assert.equal(job.error, "");
   assert.equal(surely(job.steps.find((/** @type {{ id: string; }} */ x) => x.id === "web")).status, "failed");
-  assert.equal(surely(job.result).analysts.filter((/** @type {{ status: string; }} */ a) => a.status === "answered").length, 1);
+  assert.equal(surely(job.result).analysts.filter((/** @type {any} */ a) => a.status === "answered").length, 1);
   // a daily limit on AI runs
   f.ai.ensemble.setSettings({ paidDailyCap: 0 });
   const capped = await finish(f.ai, f.ai.ensemble.start("live", "SBIN").id);
@@ -557,7 +557,7 @@ test("outlook plans always pay at least their risk on the first target — a piv
   for (const drift of [0.9, -0.9, 0.05]) {
     const o = buildOutlook({ candles: daily(160, drift) });
     for (const sd of ["long", "short"]) {
-      const p = surely(o.plans)[sd];
+      const p = surely(o.plans)[/** @type {"long" | "short"} */ (sd)];
       assert.ok(Math.abs(p.targets[0] - p.entry) >= Math.abs(p.entry - p.stop) * 1.09, `${sd} at drift ${drift}: ${JSON.stringify(p)}`);
       assert.equal(sanePlan(p, surely(o.last), surely(o.range).atr).ok, true, `${sd} at drift ${drift} passes the plain checks`);
     }

@@ -252,7 +252,7 @@ async function runDay(/** @type {{ boot?: BootDayArgs, times?: string[], log?: (
   if (boot.extra && boot.extra.filingsFetch && d.made.filings) await d.made.filings.poll({ force: true });
   const get = async (/** @type {string} */ url) => (await d.req("GET", url, { cookie: d.admin })).json;
   const post = async (/** @type {string} */ url, /** @type {Body} */ body) => (await d.req("POST", url, { cookie: d.admin, body: body || {} })).json;
-  /** @type {object[]} */ const seen = [];
+  /** @type {{ at: string, symbol: string, grade: string, side?: string, headline: string, caps: string[], event?: unknown, setup: string | null, [k: string]: unknown }[]} */ const seen = [];
   const taken = new Set();
   try {
     for (const hm of times) {
@@ -273,7 +273,7 @@ async function runDay(/** @type {{ boot?: BootDayArgs, times?: string[], log?: (
     const board = await get("/api/admin/market/core?days=5");
     const status = await get("/api/admin/trading/status").catch(() => null);
     const need = await get("/api/admin/ai/need");
-    /** @type {Record<string, unknown>} */ const news = {};
+    /** @type {Record<string, { symbol: string, official: unknown, connected: unknown, ai: unknown, aiState: { ready: boolean }, flag: unknown }>} */ const news = {};
     for (const s of d.symbols) news[s] = await get(`/api/admin/market/news/${s}`);
     return { seen, taken: [...taken], board, status, need, news, orders: d.orders.slice() };
   } finally {

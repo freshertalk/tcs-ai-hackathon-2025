@@ -106,7 +106,7 @@ const make = (/** @type {InstanceType<typeof LoanDesk> | null} */ desk) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-loandocs-"));
   const docs = new FileDocs(dir);
   const loans = new Loans(/** @type {any} */ ({ docs, now: () => AT, log: { error() {} } }));
-  return { docs, loans, intake: new LoanIntake({ loans, desk, docs, now: () => AT }) };
+  return { docs, loans, intake: new LoanIntake({ loans, desk: /** @type {any} */ (desk), docs, now: () => AT }) };
 };
 
 test("a schedule is shown for review, then saved: months follow it, and a tick takes off principal and interest", async () => {
@@ -118,10 +118,10 @@ test("a schedule is shown for review, then saved: months follow it, and a tick t
   assert.equal(done.marked, 2);
   let l = loans.view().loans[0];
   assert.deepEqual([l.method, surely(l.plan).instalments, surely(l.rows).length, surely(l.upcoming).length, l.emiAmount], ["schedule", 12, 11, 1, surely(l.rows)[0].emi]);
-  const [jan, feb, mar] = l.rows;
+  const [jan, feb, mar] = /** @type {any[]} */ (l.rows);
   assert.deepEqual([jan.interest, jan.principal, jan.paid], [1200, r2(jan.emi - 1200), true]);
   assert.equal(surely(l.summary).outstanding, r2(120000 - jan.principal - feb.principal), "principal remaining");
-  const interestAll = r2([...l.rows, ...l.upcoming].reduce((a, x) => a + x.interest, 0));
+  const interestAll = r2(/** @type {any[]} */ ([...surely(l.rows), ...surely(l.upcoming)]).reduce((a, x) => a + x.interest, 0));
   assert.equal(surely(l.summary).interestRemaining, r2(interestAll - jan.interest - feb.interest), "interest remaining");
   assert.equal(surely(l.summary).totalToPay, r2(surely(l.summary).outstanding + surely(surely(l.summary).interestRemaining)));
   loans.setMonth(surely(l.id), mar.month, { paid: true }, "me");
@@ -215,7 +215,7 @@ test("the loan AI asks NVIDIA's free models and nothing else — never a paid co
 test("what the AI reads is blanked on the way out, checked against the document, and saved only after review", async () => {
   const letter = ["SAMPLE BANK LIMITED", "Sanction letter", "Name: Test Person", "Loan Account Number : 123456789012", "Your home loan of 2500000 is approved.", "Disbursed on the 12th of March 2025.", "Prepayment: no charge is levied on floating rate loans."].join("\n");
   const ai = fakeAi({ data: { docType: "sanction", lender: "Sample Bank", loanType: "home", openingDate: "2025-03-12", loanAmount: "2500000", interestRate: "9.9", tenureMonths: "", emiAmount: "", firstEmiDate: "", processingFee: "", outstanding: "", summary: "A sanction letter.", terms: [{ title: "Prepayment", detail: "Free.", quote: "Prepayment: no charge is levied on floating rate loans." }, { title: "Made up", detail: "x", quote: "this line is not in the letter" }], watch: ["Check the rate."] } });
-  const { loans, intake } = make(new LoanDesk({ ai }));
+  const { loans, intake } = make(new LoanDesk({ ai: /** @type {any} */ (ai) }));
   const first = intake.read("me", "letter.txt", Buffer.from(letter));
   const seen = await intake.readWithAi("me", first.token);
   assert.equal(seen.ai.done, true);
@@ -232,11 +232,11 @@ test("what the AI reads is blanked on the way out, checked against the document,
 test("the analysis never names a person, and the what-if is a reducing-balance estimate", async () => {
   let given = null;
   const ai = fakeAi({ data: (/** @type {{ user: any; }} */ req) => ((given = req.user), { summary: "Fine.", points: [], questions: [] }) });
-  const { loans, intake } = make(new LoanDesk({ ai }));
+  const { loans, intake } = make(new LoanDesk({ ai: /** @type {any} */ (ai) }));
   loans.add(/** @type {any} */ ({ type: "cash", name: "Secret Person Name", openingDate: "2026-01-01", totalAmount: 1000 }), "me");
   loans.add(/** @type {any} */ ({ name: "Car loan", kind: "car", openingDate: "2026-05-01", totalAmount: 600000, rate: 9, emiAmount: 12500, firstEmiDate: "2026-06-05" }), "me");
   await intake.insights("", "me");
-  assert.equal(surely(given).includes("Secret Person Name"), false);
+  assert.equal(/** @type {any} */ (given).includes("Secret Person Name"), false);
   assert.match(surely(given), /Cash from person 1/);
   assert.match(surely(given), /interestSavedAbout/);
   assert.equal(loans.view().insight.book.summary, "Fine.");

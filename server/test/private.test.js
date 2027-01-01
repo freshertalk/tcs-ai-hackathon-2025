@@ -6,7 +6,7 @@ const P = require("../ai/private");
 const { DayReview } = require("../ai/dayreview");
 
 test("a position is told by its side, its gain in percent and its share of capital", () => {
-  assert.deepEqual(P.positionView({ quantity: 50, average: 200, last: 210, pnl: 500 }, { capital: 42000 }), { side: "long", average: 200, last: 210, gainPct: 5, size: "25% of capital" });
+  assert.deepEqual(P.positionView(/** @type {any} */ ({ quantity: 50, average: 200, last: 210, pnl: 500 }), { capital: 42000 }), { side: "long", average: 200, last: 210, gainPct: 5, size: "25% of capital" });
   assert.equal(P.positionView({ quantity: -10, average: 200, last: 210 }).gainPct, -5, "a short loses when the price rises");
   assert.equal(P.positionView({ quantity: 0, average: 200, last: 210 }).side, "closed");
   assert.equal(P.capitalOf({ net: 30000, used: { debits: 12000 } }), 42000);
@@ -14,7 +14,7 @@ test("a position is told by its side, its gain in percent and its share of capit
 
 test("a sentence keeps the market's prices and loses the trader's rupees", () => {
   const unit = P.unitOf({ avgLoss: -1000 });
-  const w = (s) => P.words(s, unit, [812, 805.5]);
+  const w = (/** @type {string | undefined} */ s) => P.words(s, unit, [812, 805.5]);
   assert.equal(w("BOOK PART — 50 of 100 near ₹812.00, trail the rest at ₹805.50. It made +₹900."), "BOOK PART — part near ₹812.00, trail the rest at ₹805.50. It made +0.9R.");
   assert.equal(w("Lost ₹2,400 on 300 shares."), "Lost 2.4R on a number of shares.");
   assert.equal(w("A wall of 5,000 shares waits at ₹815.00."), "A wall of 5,000 shares waits at ₹815.00.", "the market's own order book is no secret");
@@ -37,7 +37,7 @@ test("TradeAI's data: no quantity, no cash, no rupees of gain; the desk's own co
     stock_SBIN: { quote: { last: 812, volume: 123456 } },
   };
   const before = JSON.stringify(data);
-  const out = P.outsideView(data);
+  const out = /** @type {{ positions: object[], goal: { bestPct: number }, stock_SBIN: object, position_SBIN: { coach: { headline: string }, numbers: { best: { price: number } } } }} */ (P.outsideView(data));
   const text = JSON.stringify(out);
   assert.equal(JSON.stringify(data), before);
   for (const secret of ["47520", "32480", "80000", "1600", "1,600", '"qty"', '"quantity"', '"pnl":480', "₹480"]) assert.ok(!text.includes(secret), `${secret} left in ${text}`);
@@ -52,9 +52,12 @@ test("TradeAI's data: no quantity, no cash, no rupees of gain; the desk's own co
 });
 
 test("the requests themselves carry neither quantities nor rupees of the account", async () => {
+  /**
+   * @type {any[]}
+   */
   const seen = [];
   const reply = { positions: [], overall: "", headline: "h", why_today: "lost 2R", what_worked: [], what_hurt: [], advice: [], tomorrow: [], caveat: "" };
-  const client = { ask: async (r) => (seen.push(r.user), { data: reply, model: "m", usage: {} }) };
+  const client = { ask: async (/** @type {any} */ r) => (seen.push(r.user), { data: reply, model: "m", usage: {} }) };
   const ai = { now: () => Date.parse("2026-12-30T16:00:00+05:30"), _client: () => client, _provider: () => "x", playbook: { forPrompt: () => "" }, defaultSpec: () => null };
   const day = {
     date: "2026-12-30",
@@ -64,7 +67,7 @@ test("the requests themselves carry neither quantities nor rupees of the account
     practices: { good: [], bad: [{ title: "t", detail: "after two losses, netting −₹1,400", impact: -1400 }] },
     why: ["Net loss of ₹1,235"],
   };
-  const out = await new DayReview(ai).write(day);
+  const out = await new DayReview(/** @type {any} */ (ai)).write(day);
   assert.ok(seen[0].includes('"net":"-1.76R"') && seen[0].includes("−2R") && seen[0].includes('"entryAvg":800'), seen[0]);
   assert.ok(!/777|98765|99999|1,400|1,235|7815/.test(seen[0]), seen[0]);
   assert.equal(out.why, "lost 2R (₹1,400)");

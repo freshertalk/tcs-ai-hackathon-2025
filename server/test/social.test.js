@@ -8,6 +8,16 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { parseFeed, readSource, cleanValue, feedUrl, tidyGoogle, UA } = require("../social/feeds");
 const { buildIndex, enrich, aggregate, readingOf, toneOf, stories, deskBrief } = require("../social/extract");
@@ -18,8 +28,8 @@ const { classify, instantAnswer } = require("../ai/route");
 const { FileDocs } = require("../docs");
 
 const NOW = Date.parse("2026-11-16T03:30:00Z"); // 9:00 AM IST, a Monday
-const iso = (minAgo) => new Date(NOW - minAgo * 60000).toISOString();
-const rfc = (minAgo) => new Date(NOW - minAgo * 60000).toUTCString();
+const iso = (/** @type {number} */ minAgo) => new Date(NOW - minAgo * 60000).toISOString();
+const rfc = (/** @type {number} */ minAgo) => new Date(NOW - minAgo * 60000).toUTCString();
 const INSTRUMENTS = [
   { s: "SBIN", n: "STATE BANK OF INDIA", k: "EQ" },
   { s: "RELIANCE", n: "RELIANCE INDUSTRIES", k: "EQ" },
@@ -28,14 +38,20 @@ const INSTRUMENTS = [
   { s: "NIFTY 50", n: "NIFTY 50", k: "INDEX" },
 ];
 
-const rss = (items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Markets</title>${items
+const rss = (/** @type {any[]} */ items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Markets</title>${items
   .map((x) => `<item><title><![CDATA[${x.title}]]></title><link>${x.link}</link><guid>${x.guid || x.link}</guid><pubDate>${x.pub}</pubDate><description>${x.text || ""}</description></item>`)
   .join("")}</channel></rss>`;
-const atom = (entries) => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${entries.map((e) => `<entry><id>${e.id}</id><title>${e.title}</title><link href="${e.link}"/><published>${e.at}</published><author><name>${e.author}</name></author><content type="html">${e.text}</content></entry>`).join("")}</feed>`;
+const atom = (/** @type {any[]} */ entries) => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${entries.map((e) => `<entry><id>${e.id}</id><title>${e.title}</title><link href="${e.link}"/><published>${e.at}</published><author><name>${e.author}</name></author><content type="html">${e.text}</content></entry>`).join("")}</feed>`;
 
+/**
+ * @param {any} routes
+ */
 function fakeFetch(routes) {
+  /**
+   * @type {any[]}
+   */
   const calls = [];
-  const fn = async (url, opts = {}) => {
+  const fn = async (/** @type {any} */ url, /** @type {any} */ opts = {}) => {
     calls.push({ url: String(url), headers: (opts && opts.headers) || {} });
     for (const [match, answer] of routes) {
       if (String(url).includes(match)) {
@@ -51,25 +67,28 @@ function fakeFetch(routes) {
   return fn;
 }
 
-const secrets = { encrypt: (t) => `enc:${Buffer.from(t).toString("base64")}`, decrypt: (b) => Buffer.from(String(b).slice(4), "base64").toString() };
+const secrets = { encrypt: (/** @type {any} */ t) => `enc:${Buffer.from(t).toString("base64")}`, decrypt: (/** @type {any} */ b) => Buffer.from(String(b).slice(4), "base64").toString() };
 const tmpDocs = () => new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-social-")));
 
 function fakeAi({ ready = true, fail = false } = {}) {
+  /**
+   * @type {any[]}
+   */
   const asked = [];
   return {
     asked,
     modelChain: () => (ready ? [{ name: "Claude Sonnet 5.5", company: "Anthropic" }] : []),
     social: {
       ready: () => ready,
-      organise: async (items) => {
-        asked.push(items.map((x) => x.id));
+      organise: async (/** @type {any} */ items) => {
+        asked.push(items.map((/** @type {any} */ x) => x.id));
         if (fail) return { results: new Map(), used: [{ model: "Claude Sonnet 5.5", ok: false }] };
         return {
-          results: new Map(items.map((x) => [x.id, { relevant: !/cricket/i.test(x.title), summary: `AI: ${x.title}`.slice(0, 80), symbols: /SBI|State Bank/i.test(x.title) ? ["SBIN"] : [], sectors: ["banks"], event: "results", sentiment: /falls|slump/i.test(x.title) ? "bearish" : "bullish", impact: "high", horizon: "days", by: "Claude Sonnet 5.5" }])),
+          results: new Map(items.map((/** @type {any} */ x) => [x.id, { relevant: !/cricket/i.test(x.title), summary: `AI: ${x.title}`.slice(0, 80), symbols: /SBI|State Bank/i.test(x.title) ? ["SBIN"] : [], sectors: ["banks"], event: "results", sentiment: /falls|slump/i.test(x.title) ? "bearish" : "bullish", impact: "high", horizon: "days", by: "Claude Sonnet 5.5" }])),
           used: [{ model: "Claude Sonnet 5.5", items: items.length, ok: true }],
         };
       },
-      brief: async (items) => ({ headline: `Banks lead on results (${items.length} items)`, mood: "risk_on", themes: [{ title: "Bank results", detail: "SBI beat estimates." }], watch: [{ symbol: "SBIN", direction: "up", why: "Q2 profit up 28%." }], sectors: [], risks: ["One X post is unverified."], checklist: ["Check the opening range."], by: "Claude Sonnet 5.5" }),
+      brief: async (/** @type {string | any[]} */ items) => ({ headline: `Banks lead on results (${items.length} items)`, mood: "risk_on", themes: [{ title: "Bank results", detail: "SBI beat estimates." }], watch: [{ symbol: "SBIN", direction: "up", why: "Q2 profit up 28%." }], sectors: [], risks: ["One X post is unverified."], checklist: ["Check the opening range."], by: "Claude Sonnet 5.5" }),
     },
   };
 }
@@ -102,7 +121,7 @@ test("cleanValue checks and tidies each kind; feedUrl builds the official feed a
   assert.throws(() => cleanValue("rss", "not a url"), /full https address/);
   assert.throws(() => cleanValue("youtube", "some channel"), /starts with UC/);
   assert.throws(() => cleanValue("facebook", "x"), /Unknown kind/);
-  assert.match(feedUrl("google", "Nifty"), /^https:\/\/news\.google\.com\/rss\/search\?q=Nifty%20when%3A1d&hl=en-IN&gl=IN&ceid=IN:en$/);
+  assert.match(must(feedUrl("google", "Nifty")), /^https:\/\/news\.google\.com\/rss\/search\?q=Nifty%20when%3A1d&hl=en-IN&gl=IN&ceid=IN:en$/);
   assert.equal(feedUrl("reddit", "IndiaInvestments"), "https://www.reddit.com/r/IndiaInvestments/new/.rss");
 });
 
@@ -123,7 +142,7 @@ test("readSource: an RSS feed with an honest User-Agent; a page that is not a fe
 test("readSource: X through its API with the owner's token — the account id once, then only newer posts", async () => {
   const f = fakeFetch([
     ["/users/by/username/NSEIndia", { json: { data: { id: "42", username: "NSEIndia" } } }],
-    ["/users/42/tweets", (url) => ({ json: url.includes("since_id=900") ? { data: [], meta: {} } : { data: [{ id: "901", text: "NSE: trading holiday notice", created_at: iso(3), public_metrics: { like_count: 5, retweet_count: 2, reply_count: 1 } }, { id: "900", text: "Older post", created_at: iso(20) }] } })],
+    ["/users/42/tweets", (/** @type {string | string[]} */ url) => ({ json: url.includes("since_id=900") ? { data: [], meta: {} } : { data: [{ id: "901", text: "NSE: trading holiday notice", created_at: iso(3), public_metrics: { like_count: 5, retweet_count: 2, reply_count: 1 } }, { id: "900", text: "Older post", created_at: iso(20) }] } })],
   ]);
   const none = await readSource({ type: "x", value: "NSEIndia" }, { fetchImpl: f });
   assert.match(none.error, /Bearer Token/);
@@ -146,32 +165,33 @@ test("readSource: X through its API with the owner's token — the account id on
 
 test("enrich finds NSE stocks by name and ticker, sectors, the event, the tone and how market-related it is", () => {
   const index = buildIndex(INSTRUMENTS);
-  const a = enrich({ title: NEWS[0].title, text: NEWS[0].text }, { index });
+  const a = enrich(/** @type {any} */ ({ title: NEWS[0].title, text: NEWS[0].text }), { index });
   assert.deepEqual(a.symbols, ["SBIN"]);
   assert.ok(a.sectors.includes("banks"));
   assert.equal(a.event, "results");
   assert.ok(a.sentiment > 0);
   assert.ok(a.relevance >= 30);
-  const b = enrich({ title: NEWS[1].title, text: NEWS[1].text }, { index });
+  const b = enrich(/** @type {any} */ ({ title: NEWS[1].title, text: NEWS[1].text }), { index });
   assert.deepEqual(b.symbols, ["RELIANCE"]);
   assert.ok(b.sentiment < 0);
-  const c = enrich({ title: NEWS[2].title, text: NEWS[2].text }, { index });
+  const c = enrich(/** @type {any} */ ({ title: NEWS[2].title, text: NEWS[2].text }), { index });
   assert.deepEqual(c.symbols, []);
   assert.ok(c.relevance < 30, "sport is not market-related");
-  const w = enrich({ title: "Tata Motors launches a new EV", text: "" }, { index, watch: ["TATAMOTORS"] });
-  assert.ok(w.relevance >= enrich({ title: "Tata Motors launches a new EV" }, { index }).relevance + 15, "a tracked stock counts more");
+  const w = enrich(/** @type {any} */ ({ title: "Tata Motors launches a new EV", text: "" }), { index, watch: ["TATAMOTORS"] });
+  assert.ok(w.relevance >= enrich(/** @type {any} */ ({ title: "Tata Motors launches a new EV" }), { index }).relevance + 15, "a tracked stock counts more");
 });
 
 test("aggregate: the mood, a stock radar, sector heat and alerts — the AI's reading preferred where present", () => {
   const index = buildIndex(INSTRUMENTS);
-  const mk = (id, title, minAgo, ai) => ({ id, type: "rss", sourceLabel: "ET", title, link: `https://e.test/${id}`, at: iso(minAgo), rules: enrich({ title }, { index }), ai });
+  /** @param {any} [ai] */
+  const mk = (/** @type {string} */ id, /** @type {string} */ title, /** @type {number} */ minAgo, ai) => ({ id, type: "rss", sourceLabel: "ET", title, link: `https://e.test/${id}`, at: iso(minAgo), rules: enrich(/** @type {any} */ ({ title }), { index }), ai });
   const items = [mk("a", "SBI profit jumps, shares rise on strong results", 10), mk("b", "State Bank of India gains after upgrade", 30), mk("c", "Reliance Industries shares fall on weak margins", 20, { relevant: true, summary: "RIL margins weak", symbols: ["RELIANCE"], sectors: ["energy"], event: "results", sentiment: "bearish", impact: "high" })];
   const g = aggregate(items, { now: NOW, hours: 24, watch: ["SBIN"] });
   assert.equal(g.items, 3);
   assert.equal(g.radar[0].symbol, "SBIN");
   assert.equal(g.radar[0].mentions, 2);
   assert.equal(g.radar[0].watched, true);
-  const ril = g.radar.find((r) => r.symbol === "RELIANCE");
+  const ril = must(g.radar.find((r) => r.symbol === "RELIANCE"));
   assert.equal(ril.tone, "bearish");
   assert.equal(readingOf(items[2]).by, "ai");
   assert.ok(g.alerts.some((x) => x.id === "c"), "the high-impact item is an alert");
@@ -193,15 +213,15 @@ function boot({ ai = fakeAi(), routes = null } = {}) {
       ["/users/by/username/", { json: { data: { id: "7" } } }],
       ["/users/7/tweets", { json: { data: [{ id: "77", text: "RBI keeps the repo rate unchanged at 5.5%", created_at: iso(5) }] } }],
     ]);
-  const social = new SocialService({ docs, secrets, fetchImpl, now: () => now, market: { instruments: async () => INSTRUMENTS }, ai, log: { log() {}, error() {} } });
-  return { social, docs, fetchImpl, ai, tick: (min) => (now += min * 60000) };
+  const social = new SocialService({ docs, secrets, fetchImpl: /** @type {any} */ (fetchImpl), now: () => now, market: /** @type {any} */ ({ instruments: async () => (INSTRUMENTS) }), ai: /** @type {any} */ (ai), log: /** @type {any} */ ({ log() {}, error() {} }) });
+  return { social, docs, fetchImpl, ai, tick: (/** @type {number} */ min) => (now += min * 60000) };
 }
 
 test("the starting sources are the suggested ones marked on; settings never show the X token", () => {
   const { social } = boot();
   const s = social.settings();
   assert.equal(s.sources.length, PRESETS.filter((p) => p.on).length);
-  assert.ok(s.sources.every((x) => x.type !== "x"), "X needs a token, so it is offered, not on");
+  assert.ok(s.sources.every((/** @type {any} */ x) => x.type !== "x"), "X needs a token, so it is offered, not on");
   assert.ok(s.presets.some((p) => p.type === "x" && p.value === "NSEIndia"));
   assert.equal(s.creds.x, false);
   assert.equal(s.aiPerHour, 4);
@@ -220,14 +240,14 @@ test("sources: add (checked, no duplicates), switch off, remove; tracking settin
   const { social } = boot();
   const n = social.settings().sources.length;
   let s = social.addSource({ type: "x", value: "@NSEIndia", everyMin: 1 });
-  const x = s.sources.find((y) => y.type === "x");
+  const x = s.sources.find((/** @type {any} */ y) => y.type === "x");
   assert.equal(x.value, "NSEIndia");
   assert.equal(x.everyMin, 15, "never more often than the kind allows");
   assert.equal(x.needsKey, true);
   assert.throws(() => social.addSource({ type: "x", value: "nseindia" }), /already in the list/);
   assert.throws(() => social.addSource({ type: "rss", value: "ftp://x" }), /web addresses/);
   s = social.updateSource(x.id, { enabled: false });
-  assert.equal(s.sources.find((y) => y.id === x.id).enabled, false);
+  assert.equal(s.sources.find((/** @type {any} */ y) => y.id === x.id).enabled, false);
   s = social.removeSource(x.id);
   assert.equal(s.sources.length, n);
   s = social.setSettings({ sectors: ["banks", "nonsense", "it"], keywords: "capex, buyback ,, ", watch: "sbin, reliance, 12bad!", aiOn: false, aiPerHour: 4 });
@@ -241,12 +261,12 @@ test("sources: add (checked, no duplicates), switch off, remove; tracking settin
 test("poll reads due sources once, keeps each item once (old ones skipped), and gives it the rules' reading", async () => {
   const { social, fetchImpl, tick } = boot();
   const p1 = await social.poll();
-  assert.equal(p1.read, social.settings().sources.filter((x) => x.enabled).length);
+  assert.equal(p1.read, social.settings().sources.filter((/** @type {any} */ x) => x.enabled).length);
   const f = social.feed({ limit: 200 });
   assert.ok(f.items.length >= 3);
-  assert.ok(!f.items.some((x) => x.title === "Old story from last week"), "older than four days: skipped");
-  const sbi = f.items.filter((x) => /SBI Q2/.test(x.title));
-  assert.equal(new Set(sbi.map((x) => x.type)).size, sbi.length, "one per kind of source");
+  assert.ok(!f.items.some((/** @type {any} */ x) => x.title === "Old story from last week"), "older than four days: skipped");
+  const sbi = f.items.filter((/** @type {any} */ x) => /SBI Q2/.test(x.title));
+  assert.equal(new Set(sbi.map((/** @type {any} */ x) => x.type)).size, sbi.length, "one per kind of source");
   assert.deepEqual(sbi[0].reading.symbols, ["SBIN"]);
   const calls = fetchImpl.calls.length;
   assert.deepEqual(await social.poll(), { read: 0, added: 0 }, "nothing is due a minute later");
@@ -255,7 +275,7 @@ test("poll reads due sources once, keeps each item once (old ones skipped), and 
   const p2 = await social.poll();
   assert.ok(p2.read > 0);
   assert.equal(p2.added, 0, "the same items are not kept twice");
-  assert.ok(social.feed({ relevant: true }).items.every((x) => x.reading.relevant));
+  assert.ok(social.feed({ relevant: true }).items.every((/** @type {any} */ x) => x.reading.relevant));
   assert.ok(social.feed({ symbol: "sbin" }).items.length >= 1);
 });
 
@@ -264,23 +284,23 @@ test("a story republished under a new id by the same source is kept once", async
     { title: "SBI Q2 net profit jumps 28%, beats estimates; shares rise", link: "https://e.test/a", guid: "g1", pub: rfc(70) },
     { title: "SBI Q2 net profit jumps 28%, beats estimates: shares rise!", link: "https://e.test/b", guid: "g2", pub: rfc(10) },
   ]);
-  const { social } = boot({ routes: fakeFetch([["news.google.com", { text: twice }], ["economictimes", { text: rss([]) }], ["livemint", { text: rss([]) }]]) });
+  const { social } = boot({ routes: /** @type {any} */ (fakeFetch([["news.google.com", { text: twice }], ["economictimes", { text: rss([]) }], ["livemint", { text: rss([]) }]])) });
   await social.poll();
-  const sbi = social.feed({ limit: 200 }).items.filter((x) => /SBI Q2/.test(x.title));
-  assert.equal(new Set(sbi.map((x) => x.sourceId)).size, sbi.length, "one per source");
+  const sbi = social.feed({ limit: 200 }).items.filter((/** @type {any} */ x) => /SBI Q2/.test(x.title));
+  assert.equal(new Set(sbi.map((/** @type {any} */ x) => x.sourceId)).size, sbi.length, "one per source");
 });
 
 test("X accounts are read only with the token; their posts join the feed", async () => {
   const { social } = boot();
   social.addSource({ type: "x", value: "RBI" });
   await social.poll();
-  let x = social.settings().sources.find((s) => s.type === "x");
+  let x = social.settings().sources.find((/** @type {any} */ s) => s.type === "x");
   assert.match(x.error, /Bearer Token/);
   social.setCreds({ xToken: "TESTONLY-x-bearer-token-0123456789abcdef" });
   await social.poll({ force: true });
-  x = social.settings().sources.find((s) => s.type === "x");
+  x = social.settings().sources.find((/** @type {any} */ s) => s.type === "x");
   assert.equal(x.error, "");
-  assert.ok(social.feed({ type: "x" }).items.some((i) => /repo rate/.test(i.title)));
+  assert.ok(social.feed({ type: "x" }).items.some((/** @type {any} */ i) => /repo rate/.test(i.title)));
 });
 
 test("process, every market item (mode all): the AI reads market-related items in batches within the hourly budget", async () => {
@@ -292,14 +312,14 @@ test("process, every market item (mode all): the AI reads market-related items i
   assert.ok(r.read >= 1);
   assert.equal(r.batches, 1);
   const sent = ai.asked.flat();
-  const titles = social.feed({ limit: 200 }).items.filter((x) => sent.includes(x.id)).map((x) => x.title);
-  assert.ok(!titles.some((t) => /cricket/i.test(t)), "the rules keep sport away from the paid model");
+  const titles = social.feed({ limit: 200 }).items.filter((/** @type {any} */ x) => sent.includes(x.id)).map((/** @type {any} */ x) => x.title);
+  assert.ok(!titles.some((/** @type {string} */ t) => /cricket/i.test(t)), "the rules keep sport away from the paid model");
   assert.equal((await social.process()).read, 0, "the hour's budget is spent");
   tick(61);
   social.setSettings({ aiMode: "off" });
   assert.equal((await social.process()).read, 0, "switched off");
-  const read = social.feed({ limit: 200 }).items.filter((x) => x.ai);
-  assert.ok(read.every((x) => x.ai.at && x.reading.by === "ai"));
+  const read = social.feed({ limit: 200 }).items.filter((/** @type {any} */ x) => x.ai);
+  assert.ok(read.every((/** @type {any} */ x) => x.ai.at && x.reading.by === "ai"));
   assert.equal(social.status().aiToday, 1);
 });
 
@@ -312,17 +332,17 @@ test("process, only when needed (the default): the AI reads only items that matt
     { title: "India win the cricket series", link: "https://e.test/5", pub: rfc(9) }, // not market-related
   ]);
   const ai = fakeAi();
-  const { social } = boot({ ai, routes: fakeFetch([["news.google.com", { text: feed }], ["economictimes", { text: rss([]) }], ["livemint", { text: rss([]) }]]) });
+  const { social } = boot({ ai, routes: /** @type {any} */ (fakeFetch([["news.google.com", { text: feed }], ["economictimes", { text: rss([]) }], ["livemint", { text: rss([]) }]])) });
   social.setSettings({ watch: "SBIN" });
   await social.poll();
-  const byTitle = (re) => social.feed({ limit: 200 }).items.find((x) => re.test(x.title));
+  const byTitle = (/** @type {RegExp} */ re) => social.feed({ limit: 200 }).items.find((/** @type {any} */ x) => re.test(x.title));
   const clear = byTitle(/profit jumps/);
   assert.equal(clear.rules.impact, "high");
   assert.ok(clear.rules.certainty >= 0.5);
   assert.equal(social.needsAi(clear, { focus: new Set(["SBIN"]) }), false, "the rules are sure: no AI");
   await social.process();
   const sent = new Set(ai.asked.flat());
-  const ids = (re) => byTitle(re).id;
+  const ids = (/** @type {RegExp} */ re) => byTitle(re).id;
   assert.equal(sent.has(ids(/profit jumps/)), false);
   assert.equal(sent.has(ids(/State Bank/)), true, "a tracked stock whose news the rules cannot read");
   assert.equal(sent.has(ids(/Reliance/)), false, "not yours, not high impact: the rules' reading is enough");
@@ -351,18 +371,18 @@ test("the brief, the signal for the AI Engine and one stock's news", async () =>
   await social.poll();
   social.setSettings({ aiMode: "all" });
   await social.process();
-  const rulesSig = social.signal();
+  const rulesSig = must(social.signal());
   const b = await social.brief({ refresh: true });
   assert.match(b.headline, /Banks lead/);
   assert.equal((await social.brief()).at, b.at, "kept for 20 minutes");
-  const sig = social.signal();
+  const sig = must(social.signal());
   assert.ok(sig.items >= 3);
   assert.ok(["Positive", "Mixed", "Negative"].includes(sig.mood.label));
-  assert.equal(sig.brief.headline, b.headline);
-  assert.equal(sig.brief.by, "ai");
-  assert.equal(rulesSig.brief.by, "rules", "before any AI brief, the signal carries the desk's brief");
+  assert.equal(must(sig.brief).headline, b.headline);
+  assert.equal(must(sig.brief).by, "ai");
+  assert.equal(must(rulesSig.brief).by, "rules", "before any AI brief, the signal carries the desk's brief");
   assert.ok(sig.stocks.some((s) => s.symbol === "SBIN"));
-  const n = social.forSymbol("sbin");
+  const n = must(social.forSymbol("sbin"));
   assert.equal(n.symbol, "SBIN");
   assert.ok(n.mentions >= 1);
   assert.equal(n.tone, "bullish");
@@ -375,21 +395,24 @@ test("the brief, the signal for the AI Engine and one stock's news", async () =>
 test("the watcher: one round reads and organises; the AI brief by itself only when switched on", async () => {
   const { social } = boot();
   social.setSettings({ aiMode: "all" });
-  const w = new SocialWatch({ social, now: () => NOW, log: { log() {} } });
-  const r = await w.tick();
+  const w = new SocialWatch({ social, now: () => NOW, log: /** @type {any} */ ({ log() {} }) });
+  const r = must(await w.tick());
   assert.ok(r.read > 0 && r.added > 0);
   assert.ok(r.aiRead > 0);
   assert.equal(r.brief, null, "no AI brief by itself: the desk's brief is there for free");
   social.setSettings({ aiBriefAuto: true });
-  const r2 = await w.tick();
+  const r2 = must(await w.tick());
   assert.ok(r2.brief, "switched on: a first AI brief once enough items are organised");
-  const r3 = await w.tick();
+  const r3 = must(await w.tick());
   assert.equal(r3.brief, null, "not again within half an hour");
   assert.equal(w.status().running, false);
 });
 
 test("new items are announced at once (the page's live stream and the news alerts listen)", async () => {
   const { social, tick } = boot();
+  /**
+   * @type {any[]}
+   */
   const heard = [];
   social.on("items", (items) => heard.push(items.length));
   await social.poll();
@@ -401,7 +424,7 @@ test("new items are announced at once (the page's live stream and the news alert
 });
 
 test("the tone from the words: decisive phrases, negation and stated moves", () => {
-  const t = (x) => toneOf(` ${x.toLowerCase()} `);
+  const t = (/** @type {string} */ x) => toneOf(` ${x.toLowerCase()} `);
   const a = t("SBI Q2 net profit jumps 28%, beats estimates");
   assert.ok(a.score > 0.6 && a.strong && a.certainty >= 0.5);
   const b = t("Infosys fails to beat estimates; shares fall 6%");
@@ -415,8 +438,8 @@ test("the tone from the words: decisive phrases, negation and stated moves", () 
 
 test("stories: the same headline from several sources is one story, with its count", () => {
   const index = buildIndex(INSTRUMENTS);
-  const row = (id, title, src, min) => {
-    const it = { id, type: "rss", sourceLabel: src, title, at: iso(min), rules: enrich({ title }, { index }) };
+  const row = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ src, /** @type {number} */ min) => {
+    const it = { id, type: "rss", sourceLabel: src, title, at: iso(min), rules: enrich(/** @type {any} */ ({ title }), { index }) };
     return { it, r: readingOf(it) };
   };
   const out = stories([row("a", "SBI Q2 net profit jumps 28%, beats estimates", "ET", 5), row("b", "SBI's Q2 net profit jumps 28% and beats estimates", "Mint", 8), row("c", "Infosys wins a $1.5 billion deal", "ET", 9)]);
@@ -427,10 +450,10 @@ test("stories: the same headline from several sources is one story, with its cou
 
 test("the desk's brief: headline, themes, stocks, sectors, risks — no AI", () => {
   const index = buildIndex(INSTRUMENTS);
-  const mk = (id, title, min, type = "rss") => ({ id, type, sourceLabel: type === "x" ? "X · @someone" : "ET", title, at: iso(min), rules: enrich({ title }, { index }) });
+  const mk = (/** @type {string} */ id, /** @type {string} */ title, /** @type {number} */ min, type = "rss") => ({ id, type, sourceLabel: type === "x" ? "X · @someone" : "ET", title, at: iso(min), rules: enrich(/** @type {any} */ ({ title }), { index }) });
   const items = [mk("a", "SBI Q2 net profit jumps 28%, beats estimates", 10), mk("b", "State Bank of India shares rise 3% after results", 20), mk("c", "Reliance Industries shares slump on weak margins", 30), mk("d", "Rumour: Tata Motors block deal today", 15, "x")];
   const agg = aggregate(items, { now: NOW, hours: 6 });
-  const b = deskBrief(agg, items, { now: NOW });
+  const b = must(deskBrief(agg, items, { now: NOW }));
   assert.equal(b.ai, false);
   assert.match(b.headline, /news mood/);
   assert.ok(b.themes.some((x) => x.title === "Results"));
@@ -441,20 +464,20 @@ test("the desk's brief: headline, themes, stocks, sectors, risks — no AI", () 
 
 test("feeds: a conditional request — an unchanged feed answers 304 and costs nothing; Google News titles lose their publisher", async () => {
   let sent = null;
-  const f = async (url, opts) => {
+  const f = async (/** @type {any} */ url, /** @type {any} */ opts) => {
     sent = opts.headers;
     if (opts.headers["If-None-Match"] === '"v1"') return { ok: false, status: 304, headers: new Map([["etag", '"v1"']]), text: async () => "" };
     return { ok: true, status: 200, headers: new Map([["etag", '"v1"'], ["last-modified", "Sun, 15 Nov 2026 10:00:00 GMT"]]), text: async () => rss(NEWS.slice(0, 1)) };
   };
-  const first = await readSource({ type: "rss", value: "https://n.test/f", state: {} }, { fetchImpl: f });
+  const first = await readSource({ type: "rss", value: "https://n.test/f", state: {} }, { fetchImpl: /** @type {any} */ (f) });
   assert.equal(first.items.length, 1);
-  assert.equal(first.state.etag, '"v1"');
-  const again = await readSource({ type: "rss", value: "https://n.test/f", state: first.state }, { fetchImpl: f });
-  assert.equal(sent["If-None-Match"], '"v1"');
+  assert.equal(/** @type {{ etag?: string }} */ (first.state).etag, '"v1"');
+  const again = await readSource({ type: "rss", value: "https://n.test/f", state: first.state }, { fetchImpl: /** @type {any} */ (f) });
+  assert.equal(must(sent)["If-None-Match"], '"v1"');
   assert.equal(again.notModified, true);
   assert.equal(again.items.length, 0);
   assert.equal(again.error, "");
-  const g = tidyGoogle({ title: "SBI profit jumps 28% - The Economic Times", text: "SBI profit jumps 28% The Economic Times", author: "" });
+  const g = tidyGoogle(/** @type {any} */ ({ title: "SBI profit jumps 28% - The Economic Times", text: "SBI profit jumps 28% The Economic Times", author: "" }));
   assert.equal(g.title, "SBI profit jumps 28%");
   assert.equal(g.author, "The Economic Times");
   assert.equal(g.text, "");
@@ -472,7 +495,7 @@ test("the NSE forecast counts the social mood as one vote; TradeAI answers news 
   const route = classify("latest news on SBIN", { symbols: ["SBIN"] });
   assert.equal(route.tier, "instant");
   assert.equal(route.intent, "social");
-  const a = instantAnswer("social", { social: { signal: social, stocks: [{ symbol: "SBIN", mentions: 4, sentiment: 0.6, tone: "bullish", high: 1, items: [{ at: iso(5), source: "ET", title: "SBI profit jumps", summary: "SBI Q2 profit up 28%", impact: "high" }] }], latest: [] } }, { symbol: "SBIN" });
+  const a = must(instantAnswer("social", { social: { signal: social, stocks: [{ symbol: "SBIN", mentions: 4, sentiment: 0.6, tone: "bullish", high: 1, items: [{ at: iso(5), source: "ET", title: "SBI profit jumps", summary: "SBI Q2 profit up 28%", impact: "high" }] }], latest: [] } }, { symbol: "SBIN" }));
   assert.match(a.answer, /Positive/);
   assert.match(a.answer, /### SBIN — 4 items/);
   assert.match(a.answer, /unverified/);
@@ -485,8 +508,8 @@ test("routes: everyone signed in reads the feed; only the superadmin changes sou
   const http = require("node:http");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-social-app-"));
   const fetchImpl = fakeFetch([["news.google.com", { text: rss(NEWS) }], ["economictimes", { text: rss([]) }], ["livemint", { text: rss([]) }]]);
-  const made = createApp({ dataDir: dir, buildDir: path.join(dir, "no-build"), env: {}, socialFetch: fetchImpl, socialWatch: false, alertWatch: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
-  const ask = (method, url, body) =>
+  const made = createApp({ dataDir: dir, buildDir: path.join(dir, "no-build"), env: {}, socialFetch: /** @type {any} */ (fetchImpl), socialWatch: false, alertWatch: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
+  const ask = (/** @type {string} */ method, /** @type {string} */ url, /** @type {any} */ body) =>
     new Promise((resolve, reject) => {
       const payload = body === undefined ? undefined : JSON.stringify(body);
       const r = http.request({ host: "127.0.0.1", port: server.address().port, method, path: url, headers: { "x-requested-with": "vpt", ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}) } }, (res) => {

@@ -142,9 +142,9 @@ test("the watcher looks only in NSE hours while Zerodha is connected, and never 
   const { DisciplineWatch } = require("../discipline-watch");
   let asked = 0;
   const trading = { status: () => ({ connected: true }), _discipline: () => ({ enabled: true }), disciplineStatus: async () => (asked += 1, { state: "ok" }) };
-  const night = new DisciplineWatch({ trading, now: () => Date.parse("2026-11-16T20:00:00+05:30") });
+  const night = new DisciplineWatch({ trading: /** @type {any} */ (trading), now: () => Date.parse("2026-11-16T20:00:00+05:30") });
   assert.equal(await night.tick(), null);
-  const day = new DisciplineWatch({ trading, now: () => Date.parse("2026-11-16T11:00:00+05:30") });
+  const day = new DisciplineWatch({ trading: /** @type {any} */ (trading), now: () => Date.parse("2026-11-16T11:00:00+05:30") });
   assert.deepEqual(await day.tick(), { state: "ok" });
   assert.equal(asked, 1);
   const off = new DisciplineWatch(/** @type {any} */ ({ trading: { ...trading, status: () => (/** @type {any} */ ({ connected: false })) }, now: () => Date.parse("2026-11-16T11:00:00+05:30") }));
@@ -247,11 +247,11 @@ test("a P&L that hovers at a line is told of once in ten minutes, not at every l
   /**
    * @type {never[]}
    */
-  const sent = [];
+  /** @type {any[]} */ const sent = [];
   const look = (/** @type {number} */ pnl) => {
     const o = assess(/** @type {any} */ ({ cfg, day: rec, now: t, funds: funds(), positions: { net: [pos("SBIN", 100, 800, pnl)] }, session: true }));
     rec = o.day;
-    sent.push(.../** @type {any} */ (o.fresh.map((e) => e.kind)));
+    sent.push(...o.fresh.map((e) => e.kind));
     t += 15000;
   };
   look(0);

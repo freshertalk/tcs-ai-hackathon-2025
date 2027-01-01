@@ -24,7 +24,7 @@ function weekdays(n, start = "2021-01-04") {
  * One stock.
  * @param mode "none" | "vol" (volatility in bursts) | "dir" (the next open-to-close follows the close's place in
 the range) | "shape" (it follows the last hour's move, which only the 5-minute shape knows)
- * @returns {days} : [{ date, o, h, l, c, v }], shapes: Map(date → [lastHour, vwap, late, first, eff]) }
+ * Returns { days: [{ date, o, h, l, c, v }], shapes: Map(date → [lastHour, vwap, late, first, eff]) }
  * @param {number} n
  * @param {number} seed
  */

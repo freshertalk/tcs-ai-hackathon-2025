@@ -51,8 +51,8 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "news-"));
 
 /* ------------------------------------------------------------------------------------------- the filings */
 test("NSE's own dates are India time; names are compared exactly, never loosely", () => {
-  assert.equal(new Date(nseTime("27-Dec-2026 16:48:47")).toISOString(), "2026-12-27T11:18:47.000Z");
-  assert.equal(new Date(nseTime("24-DEC-2026")).toISOString(), "2026-12-23T18:30:00.000Z");
+  assert.equal(new Date(/** @type {number} */ (nseTime("27-Dec-2026 16:48:47"))).toISOString(), "2026-12-27T11:18:47.000Z");
+  assert.equal(new Date(/** @type {number} */ (nseTime("24-DEC-2026"))).toISOString(), "2026-12-23T18:30:00.000Z");
   assert.equal(nseTime("yesterday"), null);
   assert.equal(normName("Bharat Widgets &amp; Tools Limited"), "bharat widgets and tools");
   assert.equal(sameCompany("ACME STEEL", "Acme Steel Limited"), true);
@@ -260,7 +260,7 @@ function desk({ free = false, facts = null, search = true, shaped = SHAPED } = {
   /**
    * @type {never[]}
    */
-  const bars = [];
+  /** @type {any[]} */ const bars = [];
   const market = { nameOf: async () => "ACME STEEL", quotes: async () => ({ quotes: { ACMESTEEL: { last: 250, changePct: 3.4 } } }), minuteBarsBetween: async () => bars };
   const social = { forSymbol: () => ({ items: [{ title: "Acme Steel bags ₹500 crore order", source: "Mint · Markets", at: "2026-12-28T04:10:00.000Z", link: "https://www.livemint.com/a" }] }), settings: () => ({ sources: [{ enabled: true }, { enabled: false }], creds: { x: false } }) };
   const feed = `<rss><channel><item><title>Acme Steel bags Rs 500 crore order - Moneycontrol</title><link>https://news.google.com/rss/articles/abc</link><pubDate>Mon, 28 Dec 2026 04:20:00 GMT</pubDate></item><item><title>Acme Steel shares jump 3% - Some Blog</title><link>https://news.google.com/rss/articles/def</link><pubDate>Mon, 28 Dec 2026 04:40:00 GMT</pubDate></item></channel></rss>`;
@@ -316,9 +316,9 @@ test("a press reads the news: a search, then a shape; items tied to their pages;
   assert.deepEqual(items.map((/** @type {{ kind: any; auto: any; searches: any; }} */ i) => [i.kind, i.auto, i.searches]), [["news", false, 0], ["news", false, 3]]);
   // the other AI features (the strategist, AI Research, TradeAI) find this read as their "news check": no second search
   assert.equal(s.adopted.length, 1);
-  assert.deepEqual({ tone: s.adopted[0].tone, headline: s.adopted[0].headline, n: s.adopted[0].items.length, searches: s.adopted[0].usage.searches }, { tone: "positive", headline: "An order win this morning; results tomorrow.", n: 2, searches: 3 });
-  assert.equal(s.adopted[0].items[0].what, "Acme won a ₹500 crore order from a state utility (Mint, press)");
-  assert.equal(s.adopted[0].sources[0].url, "https://www.livemint.com/companies/acme");
+  assert.deepEqual({ tone: /** @type {any} */ (s.adopted[0]).tone, headline: /** @type {any} */ (s.adopted[0]).headline, n: /** @type {any} */ (s.adopted[0]).items.length, searches: /** @type {any} */ (s.adopted[0]).usage.searches }, { tone: "positive", headline: "An order win this morning; results tomorrow.", n: 2, searches: 3 });
+  assert.equal(/** @type {any} */ (s.adopted[0]).items[0].what, "Acme won a ₹500 crore order from a state utility (Mint, press)");
+  assert.equal(/** @type {any} */ (s.adopted[0]).sources[0].url, "https://www.livemint.com/companies/acme");
   // again within the window: the stored read, nothing asked
   s.clock.t += 6 * 60000;
   const again = await s.news.ask("ACMESTEEL");
@@ -368,7 +368,7 @@ test("it is graded: the lean of a read is checked against the price 30 minutes l
   await s.guard.run(/** @type {any} */ ({ click: true }), () => s.news.ask("ACMESTEEL"));
   assert.equal(await s.news.scoreDue(), 0, "too early");
   s.clock.t += 33 * 60000;
-  s.bars.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ t: s.clock.t, o: 251, h: 252, l: 251, c: 252 }))));
+  s.bars.push(/** @type {any} */ ({ t: s.clock.t, o: 251, h: 252, l: 251, c: 252 }));
   assert.equal(await s.news.scoreDue(), 1);
   assert.equal(s.news.readOf("ACMESTEEL").scored, "right");
   assert.equal(s.news.readOf("ACMESTEEL").movePct, 0.8);
@@ -385,12 +385,12 @@ test("a price that hardly moved is neither right nor wrong; a read replaced befo
   s.clock.t += 20 * 60000;
   s.news._keep({ ...first, at: new Date(s.clock.t).toISOString(), last: first.last });
   s.clock.t += 13 * 60000;
-  s.bars.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ t: s.clock.t, o: first.last, h: first.last, l: first.last, c: first.last * 1.0002 }))));
+  s.bars.push(/** @type {any} */ ({ t: s.clock.t, o: first.last, h: first.last, l: first.last, c: first.last * 1.0002 }));
   assert.equal(await s.news.scoreDue(), 1, "the first read, 33 minutes on");
   assert.deepEqual({ n: s.news.record().n, right: s.news.record().right }, { n: 0, right: 0 }, "0.02% says nothing");
   assert.ok(!s.news.readOf("ACMESTEEL").scored, "the second one is still waiting");
   s.clock.t += 20 * 60000;
-  s.bars.push(/** @type {any} */ /** @type {any} */ ((/** @type {any} */ ({ t: s.clock.t, o: first.last, h: first.last * 1.01, l: first.last, c: first.last * 1.01 }))));
+  s.bars.push(/** @type {any} */ ({ t: s.clock.t, o: first.last, h: first.last * 1.01, l: first.last, c: first.last * 1.01 }));
   assert.equal(await s.news.scoreDue(), 1);
   assert.equal(s.news.readOf("ACMESTEEL").scored, "right");
   assert.equal(s.news.record().n, 1);

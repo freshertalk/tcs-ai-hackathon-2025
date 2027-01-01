@@ -21,14 +21,14 @@ test("one line an engine, after costs, with its newest part; the shots offered, 
     knowledge: () => ({ calls: 40, sessions: 2, net: -0.05, t: -0.4, proof: "not proven" }),
     scanner: () => ({ sessions: 12, calls: 90, lean: { strong: { n: 500, right: 200, wrong: 220, rightPct: 48 } } }),
   }));
-  assert.deepEqual(surely(a.bench).engines[0].latest, { n: 90, hitPct: 41, avgR: -0.05, t: -0.4, profitFactor: 0.9 });
-  assert.equal(surely(a.bench).engines[0].coinR, -0.2);
-  assert.equal(surely(a.bench).calls.net, -0.02);
-  assert.equal(surely(a.bench).forecasts[0].what, undefined);
-  assert.equal(surely(a.shots).best[0].key, "a", "a kind with a handful of shots is no evidence");
+  assert.deepEqual(surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.bench>, "engines">} */ (a.bench)).engines[0].latest, { n: 90, hitPct: 41, avgR: -0.05, t: -0.4, profitFactor: 0.9 });
+  assert.equal(surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.bench>, "engines">} */ (a.bench)).engines[0].coinR, -0.2);
+  assert.equal(surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.bench>, "calls">} */ (a.bench)).calls.net, -0.02);
+  assert.equal(surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.bench>, "forecasts">} */ (a.bench)).forecasts[0].what, undefined);
+  assert.equal(surely(/** @type {import("./helpers/surely").Having<NonNullable<typeof a.shots>, "best">} */ (a.shots)).best[0].key, "a", "a kind with a handful of shots is no evidence");
   assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof a.grade>, "ideas">} */ (surely(a.grade)).ideas, undefined);
   assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof a.knowledge>, "proof">} */ (surely(a.knowledge)).proof, "not proven");
-  assert.equal(surely(a.scanner).lean.strong.rightPct, 48);
+  assert.equal(/** @type {any} */ (a.scanner).lean.strong.rightPct, 48);
   assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof a.autopilot>, "graded">} */ (surely(a.autopilot)).graded, 4);
   assert.deepEqual(a.sniper, { ready: 4, avgR: -0.1 });
   assert.ok(!JSON.stringify(a).includes("9.99"), "what the owner took is the owner's");

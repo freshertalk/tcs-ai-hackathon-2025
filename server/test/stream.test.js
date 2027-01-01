@@ -3,6 +3,16 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { KiteTicker, parseTicks, encodeTicks } = require("../market/ticker");
 const { tickQuote } = require("../market/service");
@@ -66,7 +76,7 @@ test("index, quote-only, last-price-only and currency packets; several packets i
   const fx = Buffer.alloc(8);
   fx.writeUInt32BE(USDINR, 0);
   fx.writeInt32BE(884025000, 4); // 88.4025 with seven implied decimals
-  const len = (b) => Buffer.from([0, b.length]);
+  const len = (/** @type {string | any[] | Buffer<ArrayBuffer>} */ b) => Buffer.from([0, b.length]);
   const ticks = parseTicks(Buffer.concat([Buffer.from([0, 4]), len(index), index, len(quote), quote, len(ltp), ltp, len(fx), fx]));
   assert.equal(ticks.length, 4);
   assert.deepEqual(ticks[0], { token: NIFTY, index: true, last: 24120.5, high: 24150, low: 23980, open: 24000, prevClose: 23950, exchangeTime: 1794473108000 });
@@ -80,7 +90,7 @@ test("index, quote-only, last-price-only and currency packets; several packets i
 test("heartbeats, empty frames and truncated messages never throw and never invent a tick", () => {
   assert.deepEqual(parseTicks(Buffer.from([0])), []); // the 1-byte heartbeat
   assert.deepEqual(parseTicks(Buffer.alloc(0)), []);
-  assert.deepEqual(parseTicks("not a buffer"), []);
+  assert.deepEqual(parseTicks(/** @type {any} */ ("not a buffer")), []);
   const good = encodeTicks([{ token: INFY, last: 100, prevClose: 99 }, { token: INFY, last: 101, prevClose: 99 }]);
   assert.equal(parseTicks(good).length, 2);
   assert.equal(parseTicks(good.subarray(0, good.length - 10)).length, 1, "the cut-off second packet is dropped");
@@ -94,10 +104,10 @@ test("encode → parse is lossless, and a tick becomes a quote in the same shape
   const q = tickQuote(got);
   assert.equal(q.last, 1520.5);
   assert.equal(q.change, 20.5);
-  assert.ok(Math.abs(q.changePct - 1.36667) < 0.0001);
+  assert.ok(Math.abs(/** @type {NonNullable<typeof q.changePct>} */ (q.changePct) - 1.36667) < 0.0001);
   assert.equal(q.time, "2026-11-12 10:15:07", "IST, in the REST quote's format");
   assert.equal(q.streamed, true);
-  assert.equal(q.upperCircuit, undefined, "circuit limits are not on the stream");
+  assert.equal(/** @type {{ upperCircuit?: unknown }} */ (q).upperCircuit, undefined, "circuit limits are not on the stream");
   // before the first trade of the day the exchange sends zeros: they must not become prices
   const pre = tickQuote({ token: INFY, last: 1500, open: 0, high: 0, low: 0, prevClose: 1500, volume: 0 });
   assert.equal(pre.open, undefined);
@@ -105,16 +115,19 @@ test("encode → parse is lossless, and a tick becomes a quote in the same shape
   assert.equal(pre.volume, 0);
   const idx = tickQuote(parseTicks(encodeTicks([{ token: NIFTY, last: 24120.5, high: 24150, low: 23980, open: 24000, prevClose: 23950 }]))[0]);
   assert.equal(idx.volume, undefined);
-  assert.equal(idx.changePct.toFixed(2), "0.71");
+  assert.equal(present(idx.changePct).toFixed(2), "0.71");
 });
 
 /* ------------------------------------------------------------- connection */
 
-const make = (WS, extra = {}) => new KiteTicker({ WebSocketImpl: WS, retryMs: 5, idleMs: 25, staleMs: 10000, ...extra });
+const make = (/** @type {any} */ WS, extra = {}) => new KiteTicker({ WebSocketImpl: WS, retryMs: 5, idleMs: 25, staleMs: 10000, ...extra });
 
 test("ticker: nothing happens without a session; with one it connects, subscribes in full mode and delivers ticks", async () => {
   const WS = fakeSocket();
   const tk = make(WS);
+  /**
+   * @type {any}
+   */
   const states = [];
   tk.on("state", (s) => states.push(s.state));
   tk.subscribe([INFY]);
@@ -133,7 +146,7 @@ test("ticker: nothing happens without a session; with one it connects, subscribe
   tk.on("tick", (t) => got.push(t));
   sock.push([{ token: INFY, last: 100, prevClose: 99, volume: 10 }, { token: NIFTY, last: 24000, prevClose: 23900 }]);
   assert.equal(got.length, 1, "a tick for something nobody asked for is dropped");
-  assert.equal(tk.get(INFY).last, 100);
+  assert.equal(present(tk.get(INFY)).last, 100);
   // a partial update keeps what it does not mention
   const ltp = Buffer.alloc(12);
   ltp.writeInt16BE(1, 0);
@@ -141,8 +154,8 @@ test("ticker: nothing happens without a session; with one it connects, subscribe
   ltp.writeUInt32BE(INFY, 4);
   ltp.writeInt32BE(10050, 8);
   sock.emit("message", ltp, true);
-  assert.equal(tk.get(INFY).last, 100.5);
-  assert.equal(tk.get(INFY).prevClose, 99);
+  assert.equal(present(tk.get(INFY)).last, 100.5);
+  assert.equal(present(tk.get(INFY)).prevClose, 99);
   // text frames (alerts, postbacks) are not market data
   sock.emit("message", Buffer.from(JSON.stringify({ type: "error", data: "x" })), false);
   assert.equal(got.length, 2);
@@ -159,7 +172,7 @@ test("ticker: subscriptions are counted, so one page leaving does not blind anot
   tk.subscribe([INFY, NIFTY]); // a second listener
   assert.deepEqual(sock.sent.slice(2), [{ a: "subscribe", v: [NIFTY] }, { a: "mode", v: ["full", [NIFTY]] }], "only the new instrument is requested");
   tk.unsubscribe([INFY]);
-  assert.ok(!sock.sent.some((m) => m.a === "unsubscribe"), "INFY is still wanted by the other listener");
+  assert.ok(!sock.sent.some((/** @type {any} */ m) => m.a === "unsubscribe"), "INFY is still wanted by the other listener");
   tk.unsubscribe([INFY, NIFTY]);
   assert.deepEqual(sock.sent[sock.sent.length - 1], { a: "unsubscribe", v: [INFY, NIFTY] });
   // nobody is listening: after a short grace period the socket is closed
@@ -176,7 +189,7 @@ test("ticker: a dropped connection comes back and resubscribes; a stale price is
   const a = await until(() => WS.sockets[0]);
   await until(() => tk.isLive());
   a.push([{ token: INFY, last: 100, prevClose: 99 }]);
-  assert.equal(tk.get(INFY).last, 100);
+  assert.equal(present(tk.get(INFY)).last, 100);
 
   a.terminate(); // the network drops
   await until(() => tk.state === "down");
@@ -236,8 +249,9 @@ test("ticker: other failed handshakes back off and try again", async () => {
 
 /* ---------------------------------------------------------- market context */
 
-const at = (hhmm) => Date.parse(`2026-11-12T${hhmm}:00+05:30`);
-const q = (last, open, high, low, prevClose, volume) => ({ last, open, high, low, prevClose, changePct: ((last - prevClose) / prevClose) * 100, volume });
+const at = (/** @type {string} */ hhmm) => Date.parse(`2026-11-12T${hhmm}:00+05:30`);
+/** @param {number | undefined} [volume] */
+const q = (/** @type {number} */ last, /** @type {number} */ open, /** @type {number} */ high, /** @type {number} */ low, /** @type {number} */ prevClose, volume) => ({ last, open, high, low, prevClose, changePct: ((last - prevClose) / prevClose) * 100, volume });
 const base = () => {
   const plan = contextKeys(at("10:30"));
   const quotes = {
@@ -263,15 +277,15 @@ test("a falling market reads as a falling tide, factor by factor, with VIX and b
   const { plan, quotes } = base();
   const c = buildContext({ quotes, plan, nowMs: at("10:30") });
   assert.equal(c.available, true);
-  assert.equal(c.tide.label, "Falling");
-  assert.ok(c.tide.score <= -60, String(c.tide.score));
-  assert.equal(c.tide.factors.reduce((s, f) => s + f.max, 0), 100);
-  c.tide.factors.forEach((f) => assert.ok(Math.abs(f.pts) <= f.max, f.name));
-  assert.equal(c.tide.score, c.tide.factors.reduce((s, f) => s + f.pts, 0));
-  assert.match(c.tide.summary, /^Falling tide \(-\d+\): Nifty -0\.63% on the day, -0\.83% since the open\.$/);
-  assert.equal(c.nifty.dayPosPct, 8);
-  assert.equal(c.vix.level, "normal");
-  assert.equal(c.vix.changePct, 10);
+  assert.equal(present(c.tide).label, "Falling");
+  assert.ok(present(c.tide).score <= -60, String(present(c.tide).score));
+  assert.equal(present(c.tide).factors.reduce((s, f) => s + f.max, 0), 100);
+  present(c.tide).factors.forEach((f) => assert.ok(Math.abs(f.pts) <= f.max, f.name));
+  assert.equal(present(c.tide).score, present(c.tide).factors.reduce((s, f) => s + f.pts, 0));
+  assert.match(present(c.tide).summary, /^Falling tide \(-\d+\): Nifty -0\.63% on the day, -0\.83% since the open\.$/);
+  assert.equal(present(c.nifty).dayPosPct, 8);
+  assert.equal(present(c.vix).level, "normal");
+  assert.equal(present(c.vix).changePct, 10);
   assert.ok(c.notes.some((n) => /India VIX is up 10\.0% today/.test(n)));
   assert.deepEqual(c.breadth, { up: 0, down: 10, flat: 0, total: 10 });
   assert.ok(c.notes.some((n) => /Almost every sector is down/.test(n)));
@@ -285,12 +299,12 @@ test("a rising market, with the 5-minute trend counted when bars exist", () => {
   plan.sectors.forEach(([key]) => (quotes[key] = q(1012, 1004, 1013, 1003, 1005)));
   const bars = Array.from({ length: 30 }, (_, i) => ({ t: "x", o: 24000 + i * 6, h: 24004 + i * 6, l: 23998 + i * 6, c: 24003 + i * 6, v: 0 }));
   const c = buildContext({ quotes, plan, niftyBars: bars, nowMs: at("11:45") });
-  assert.equal(c.tide.label, "Rising");
-  const trend = c.tide.factors.find((f) => /5-minute trend/.test(f.name));
+  assert.equal(present(c.tide).label, "Rising");
+  const trend = present(present(c.tide).factors.find((f) => /5-minute trend/.test(f.name)));
   assert.equal(trend.pts, 15);
   assert.match(trend.reading, /9 EMA above 21 EMA, price above both/);
   assert.ok(c.notes.some((n) => /Almost every sector is up/.test(n)));
-  assert.ok(c.tide.score >= 90);
+  assert.ok(present(c.tide).score >= 90);
 });
 
 test("overseas-linked instruments: the traded contract is chosen, missing ones are marked missing", () => {
@@ -317,18 +331,18 @@ test("before the open, GIFT Nifty is the early hint — and is described as a fu
   quotes[plan.gift] = q(24210, 24100, 24230, 24080, 24050);
   const c = buildContext({ quotes, plan, nowMs: at("08:40") });
   assert.equal(c.session.open, false);
-  assert.equal(c.tide.live, false);
+  assert.equal(present(c.tide).live, false);
   const note = c.notes.find((n) => /GIFT Nifty/.test(n));
-  assert.match(note, /\+0\.67% from its previous close/);
-  assert.match(note, /firmer open/);
-  assert.match(note, /It is a future/);
+  assert.match(/** @type {NonNullable<typeof note>} */ (note), /\+0\.67% from its previous close/);
+  assert.match(/** @type {NonNullable<typeof note>} */ (note), /firmer open/);
+  assert.match(/** @type {NonNullable<typeof note>} */ (note), /It is a future/);
 });
 
 test("without a Nifty quote there is no reading at all, rather than a guess", () => {
   const plan = contextKeys(at("10:30"));
   const c = buildContext({ quotes: {}, plan, nowMs: at("10:30") });
   assert.equal(c.available, false);
-  assert.match(c.reason, /no Nifty 50 quote/);
+  assert.match(/** @type {NonNullable<typeof c.reason>} */ (c.reason), /no Nifty 50 quote/);
   assert.deepEqual(c.items, []);
 });
 

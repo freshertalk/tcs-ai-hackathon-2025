@@ -85,7 +85,7 @@ test("pivots, CPR, yesterday's high and low: both places that work them out agre
     near(surely(b).pivot, P, 0.0051, "pivot, setup");
     for (const [key, v] of Object.entries(want)) {
       near(a[/** @type {keyof typeof a} */ (key)], v, 1e-6, key);
-      near(surely(b)[key], v, 0.0051, `${key}, setup`);
+      near(surely(b)[/** @type {keyof typeof b} */ (key)], v, 0.0051, `${key}, setup`);
     }
     near(surely(b).prevHigh, h, 0.0051, "yesterday's high");
     near(surely(b).prevLow, l, 0.0051, "yesterday's low");

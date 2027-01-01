@@ -5,6 +5,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { analyze } = require("../market/analyze");
 const { replayDay } = require("../market/replay");
 const { setupId } = require("../paper/service");
@@ -12,13 +22,20 @@ const { setupId } = require("../paper/service");
 const RULES = 1; // ENGINE_RULES of server/paper/service.js
 const ANSWERS = "bebb587b4b27786d"; // what those rules answer below
 
+/**
+ * @param {any} seed
+ */
 function stream(seed) {
   let s = seed;
   return () => ((s = (s * 1103515245 + 12345) % 2147483648), s / 2147483648);
 }
-const day = (i) => new Date(Date.UTC(2020, 0, 1) + i * 86400000).toISOString().slice(0, 10);
+const day = (/** @type {number} */ i) => new Date(Date.UTC(2020, 0, 1) + i * 86400000).toISOString().slice(0, 10);
 
-/** One stock: its daily bars, and a last session of 5-minute bars that starts somewhere and goes `drift` average ranges. */
+/**
+ * One stock: its daily bars, and a last session of 5-minute bars that starts somewhere and goes `drift` average ranges.
+ * @param {number} seed
+ * @param {number} drift
+ */
 function stock(seed, drift) {
   const rnd = stream(seed);
   const candles = [];
@@ -28,7 +45,7 @@ function stock(seed, drift) {
     p *= 1 + ((drift > 0 ? 0.08 : -0.04) + (rnd() - 0.5) * 3) / 100;
     candles.push({ t: day(i), o, h: Math.max(o, p) * 1.008, l: Math.min(o, p) * 0.992, c: p, v: 400000 + rnd() * 90000 });
   }
-  const session = (date, from, move) => {
+  const session = (/** @type {string} */ date, /** @type {number} */ from, /** @type {number} */ move) => {
     const bars = [];
     let c = from;
     for (let i = 0; i < 75; i += 1) {
@@ -49,10 +66,10 @@ test("the engine's rules answer as their number says; when they do not, raise EN
   const sides = new Set();
   for (let seed = 1; seed <= 24; seed += 1) {
     const { candles, prior, bars } = stock(seed, [1.6, -1.6, 0.3, 2.4, -2.4, 0.9][seed % 6]);
-    const r = replayDay({ analysis: analyze(candles, { chartBars: 1 }), candles, bars, prior, costPct: 0.12, circuit: seed % 5 ? null : { upper: bars[0].o * 1.1, lower: bars[0].o * 0.9 } });
+    const r = replayDay({ analysis: /** @type {any} */ (analyze(candles, { chartBars: 1 })), candles, bars, prior, costPct: 0.12, circuit: seed % 5 ? null : { upper: bars[0].o * 1.1, lower: bars[0].o * 0.9 } });
     assert.equal(r.available, true);
-    for (const t of r.trades) sides.add(t.side);
-    trades += r.trades.length;
+    for (const t of must(r.trades)) sides.add(t.side);
+    trades += must(r.trades).length;
     h.update(JSON.stringify(r));
   }
   assert.ok(trades >= 8 && sides.size === 2, `the days show the rules at work: ${trades} trades, ${[...sides]}`);

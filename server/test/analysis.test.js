@@ -84,7 +84,7 @@ test("practices: overtrading, a big loss, losers held longer, entries outside th
   // 7 trades; usual is 3 a day. A first-minute entry that lost, and a loser held far longer than any winner.
   const trips = [trip("SBIN", "long", 100, 1000, 1002, "09:20", "09:25"), trip("SBIN", "long", 100, 1000, 1003, "10:00", "10:08"), trip("INFY", "long", 50, 1500, 1502, "10:20", "10:30"), trip("TCS", "long", 20, 3500, 3250, "10:40", "12:40"), trip("SBIN", "long", 100, 1000, 999, "13:00", "13:10"), trip("INFY", "long", 50, 1500, 1500, "13:20", "13:30"), trip("RELIANCE", "long", 10, 1300, 1295, "14:50", "15:05")];
   const history = Array.from({ length: 8 }, (_, i) => ({ date: `2026-11-0${i + 1}`, summary: { trades: 3, net: i % 2 ? 500 : -400 } }));
-  const day = buildDay({ date: D, trips, history });
+  const day = buildDay({ date: D, trips, history: /** @type {any} */ (history) });
   const bad = Object.fromEntries(day.practices.bad.map((p) => [p.id, p]));
   assert.ok(bad.overtrading && /7 trades today against your usual 3/.test(bad.overtrading.detail), JSON.stringify(bad.overtrading));
   assert.ok(bad["big-loss"] && /TCS lost ₹5,000/.test(bad["big-loss"].detail), JSON.stringify(bad["big-loss"]));
@@ -196,7 +196,7 @@ test("analytics: which bad practices recur, and what those days netted against t
 
 /* ---------------------------------------------------------------------------- the service */
 
-function boot(/** @type {{ trips: any }} */ { trips = [], now = at(D, "15:50"), funds = FUNDS, ai = null, failTrips = false } = /** @type {any} */ ({})) {
+function boot(/** @type {{ trips?: any[], now?: number, funds?: any, ai?: any, failTrips?: boolean }} */ { trips = [], now = at(D, "15:50"), funds = FUNDS, ai = null, failTrips = false } = /** @type {any} */ ({})) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-an-"));
   const docs = new FileDocs(dir);
   const clock = { ms: now };
@@ -208,7 +208,7 @@ function boot(/** @type {{ trips: any }} */ { trips = [], now = at(D, "15:50"), 
     closedTrips: async (/** @type {string} */ date) => {
       calls.push(`trips ${date}`);
       if (failTrips) throw new Error("Zerodha is not connected");
-      return trips.filter((t) => new Date(t.exitAt + IST).toISOString().slice(0, 10) === date);
+      return trips.filter((/** @type {{ exitAt: number }} */ t) => new Date(t.exitAt + IST).toISOString().slice(0, 10) === date);
     },
     funds: async () => ({ available: funds.available, used: funds.used, net: funds.net }),
     positions: async () => [],
@@ -434,14 +434,14 @@ test("the Execution Lab: a day replayed from the journal and that day's 1-minute
 
 test("28 Dec 2026: a note saved while the AI is still writing is kept", async () => {
   const trips = [trip("SBIN", "long", 100, 1000, 1012, "09:45", "10:20")];
-  let finish;
+  /** @type {((v?: unknown) => void) | undefined} */ let finish;
   const ai = { configured: () => true, dayReview: { write: () => new Promise((r) => { finish = () => r({ at: "x", model: "m", headline: "Written", why: "", worked: [], hurt: [], advice: [], tomorrow: [], caveat: "" }); }) } };
   const { svc } = boot({ trips, ai });
   await svc.capture(D, { by: "manual" });
   const writing = svc.writeAi(D);
   await new Promise((r) => setImmediate(r));
   await svc.edit(D, { notes: { text: "Typed while it wrote.", rating: 3 } });
-  finish();
+  /** @type {() => void} */ (/** @type {unknown} */ (finish))();
   const r = await writing;
   assert.equal(r.ai.headline, "Written");
   assert.equal(svc.get(D).notes.text, "Typed while it wrote.");

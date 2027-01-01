@@ -6,26 +6,35 @@ const { tickPipe } = require("../market/tickpipe");
 // a clock and queues moved by hand
 function rig(gapMs = 100) {
   let t = 1000;
+  /**
+   * @type {any[]}
+   */
   let soon = [];
+  /**
+   * @type {any[]}
+   */
   let timers = [];
+  /**
+   * @type {any}
+   */
   const out = [];
   const pipe = tickPipe((list) => out.push({ t, list }), {
     gapMs,
     now: () => t,
-    soon: (fn) => soon.push(fn),
-    later: (fn, ms) => {
+    soon: (/** @type {any} */ fn) => soon.push(fn),
+    later: (/** @type {any} */ fn, /** @type {number} */ ms) => {
       const x = { fn, at: t + ms };
       timers.push(x);
       return x;
     },
-    unlater: (x) => (timers = timers.filter((y) => y !== x)),
+    unlater: (/** @type {any} */ x) => (timers = timers.filter((y) => y !== x)),
   });
   const turn = () => {
     const l = soon;
     soon = [];
     l.forEach((f) => f());
   };
-  const to = (at) => {
+  const to = (/** @type {number} */ at) => {
     for (;;) {
       const x = timers.filter((y) => y.at <= at).sort((a, b) => a.at - b.at)[0];
       if (!x) break;
@@ -59,7 +68,7 @@ test("a fast symbol is held to one message per gap, newest price last, without d
     r.turn();
   }
   r.to(1500);
-  assert.deepEqual(r.out.map((o) => [o.t, o.list.map((x) => `${x.s}:${x.last}`).join()]), [[1000, "TCS:1"], [1040, "SBIN:9"], [1100, "TCS:4"]]);
+  assert.deepEqual(r.out.map((/** @type {any} */ o) => [o.t, o.list.map((/** @type {any} */ x) => `${x.s}:${x.last}`).join()]), [[1000, "TCS:1"], [1040, "SBIN:9"], [1100, "TCS:4"]]);
 });
 
 test("a closed stream sends nothing more and leaves no timer behind", () => {

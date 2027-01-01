@@ -45,7 +45,7 @@ async function boot() {
   });
   const port = server.address().port;
   /** body: an object (sent as JSON) or a Buffer (sent as it is, as a file's bytes are). */
-  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string>, csrf?: boolean }} */ { cookie, body, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -206,8 +206,8 @@ test("the Kundali is for superadmins only: an admin and a visitor are refused on
     ["DELETE", "/api/admin/kundali/people/0123456789abcdef"],
   ];
   for (const [method, url, body] of routes) {
-    assert.equal((await s.request(/** @type {any} */ (method), url, { body })).status, 401, `${method} ${url} without a session`);
-    const asAdmin = await s.request(/** @type {any} */ (method), url, { cookie: helper, body });
+    assert.equal((await s.request(/** @type {any} */ (method), /** @type {string} */ (url), { body })).status, 401, `${method} ${url} without a session`);
+    const asAdmin = await s.request(/** @type {any} */ (method), /** @type {string} */ (url), { cookie: helper, body });
     assert.equal(asAdmin.status, 403, `${method} ${url} as an admin`);
     assert.equal(asAdmin.raw.includes("परीक्षण") || asAdmin.raw.includes("%PDF"), false);
   }

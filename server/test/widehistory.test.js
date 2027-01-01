@@ -5,19 +5,33 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { WideHistory, idOf, SHELF, INDEX } = require("../widehistory");
 const H = require("../robot/history");
 
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
-const at = (date, hm = "18:00") => Date.parse(`${date}T${hm}:00+05:30`);
+const at = (/** @type {string} */ date, hm = "18:00") => Date.parse(`${date}T${hm}:00+05:30`);
 
-/** A fake Zerodha: 5-minute bars on weekdays from 9:15 to 15:25, up to `clock.ms`; every request is noted. */
-function fakeMarket(clock, calls, { fail = null } = {}) {
+/**
+ * A fake Zerodha: 5-minute bars on weekdays from 9:15 to 15:25, up to `clock.ms`; every request is noted.
+ * @param {any} clock
+ * @param {any[]} calls
+ */
+function fakeMarket(clock, calls, /** @type {{ fail?: (() => Error) | null }} */ { fail = null } = {}) {
   const kite = {
-    historical: async (token, interval, from, to) => {
+    historical: async (/** @type {number} */ token, /** @type {any} */ interval, /** @type {Date} */ from, /** @type {Date} */ to) => {
       assert.equal(interval, "5minute");
-      calls.push({ token, days: (to - from) / DAY });
+      calls.push({ token, days: (Number(to) - Number(from)) / DAY });
       const out = [];
       const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()));
       for (; d.getTime() <= to.getTime(); d.setUTCDate(d.getUTCDate() + 1)) {
@@ -35,8 +49,8 @@ function fakeMarket(clock, calls, { fail = null } = {}) {
   };
   return {
     instruments: async () => [],
-    _instrument: async (symbol) => ({ t: symbol.length + symbol.charCodeAt(0) }),
-    _call: async (fn) => {
+    _instrument: async (/** @type {string} */ symbol) => ({ t: symbol.length + symbol.charCodeAt(0) }),
+    _call: async (/** @type {any} */ fn) => {
       if (fail) throw fail();
       return fn(kite);
     },
@@ -49,20 +63,23 @@ function memDocs() {
   return {
     docs,
     cold,
-    read: (n, f = null) => (docs.has(n) ? JSON.parse(JSON.stringify(docs.get(n))) : f),
-    write: (n, v) => docs.set(n, JSON.parse(JSON.stringify(v))),
-    coldPut: async (n, id, v) => cold.set(`${n}/${id}`, JSON.parse(JSON.stringify(v))),
-    coldGet: async (n, id) => cold.get(`${n}/${id}`) || null,
+    read: (/** @type {any} */ n, f = null) => (docs.has(n) ? JSON.parse(JSON.stringify(docs.get(n))) : f),
+    write: (/** @type {any} */ n, /** @type {any} */ v) => docs.set(n, JSON.parse(JSON.stringify(v))),
+    coldPut: async (/** @type {any} */ n, /** @type {any} */ id, /** @type {any} */ v) => cold.set(`${n}/${id}`, JSON.parse(JSON.stringify(v))),
+    coldGet: async (/** @type {any} */ n, /** @type {any} */ id) => cold.get(`${n}/${id}`) || null,
   };
 }
 
 function boot({ now = at("2026-11-13"), universe = ["AAA", "M&M", "BAJAJ-AUTO", "BIG"], fail = null } = {}) {
   const clock = { ms: now };
+  /**
+   * @type {any}
+   */
   const calls = [];
   const docs = memDocs();
-  const base = { bars: (s) => [{ t: 1, o: 1, h: 1, l: 1, c: 1, v: 1, from: s }], status: () => ({ stocks: 1 }) };
+  const base = { bars: (/** @type {any} */ s) => [{ t: 1, o: 1, h: 1, l: 1, c: 1, v: 1, from: s }], status: () => ({ stocks: 1 }) };
   const market = fakeMarket(clock, calls, { fail });
-  const make = () => new WideHistory({ docs, market, universe: () => universe, base: () => base, baseSymbols: () => ["BIG"], now: () => clock.ms, log: { log() {} }, gapMs: 0 });
+  const make = () => new WideHistory({ docs: /** @type {any} */ (docs), market: /** @type {any} */ (market), universe: () => universe, base: () => base, baseSymbols: () => ["BIG"], now: () => clock.ms, log: /** @type {any} */ ({ log() {} }), gapMs: 0 });
   return { clock, calls, docs, market, store: make(), make };
 }
 
@@ -80,8 +97,8 @@ test("the first download: a year for each stock the NIFTY 100 store does not kee
   assert.equal(b.store.needs().length, 3);
   assert.ok(b.store.needs().every((x) => x.mode === "year"));
   const r = await b.store.sync();
-  assert.equal(r.stocks, 3);
-  assert.ok(b.calls.every((c) => c.days <= 90.01), "no window over 90 days (Zerodha allows 100)");
+  assert.equal(/** @type {Extract<typeof r, { stocks: unknown }>} */ (r).stocks, 3);
+  assert.ok(b.calls.every((/** @type {any} */ c) => c.days <= 90.01), "no window over 90 days (Zerodha allows 100)");
   assert.ok(b.calls.length >= 3 * 4, "a year takes four or five windows a stock");
   assert.deepEqual([...b.docs.cold.keys()].sort(), [`${SHELF}/AAA`, `${SHELF}/BAJAJ-AUTO`, `${SHELF}/M_26M`]);
   const st = b.store.status();
@@ -93,7 +110,7 @@ test("the first download: a year for each stock the NIFTY 100 store does not kee
   assert.ok(st.sessions >= 245 && st.sessions <= 265, `about a year of sessions: ${st.sessions}`);
   assert.ok(st.kb > 0 && st.kb < 3 * 400);
   assert.equal(b.store.needs().length, 0);
-  assert.ok(b.store.filledAt > 0);
+  assert.ok(/** @type {NonNullable<typeof b.store.filledAt>} */ (b.store.filledAt) > 0);
   // the index says what is stored without opening a record
   assert.equal(b.docs.read(INDEX).stocks["M&M"].to, "2026-11-13");
   // bars for all 500: the shelf for its own stocks, the NIFTY 100 store for the rest
@@ -113,15 +130,15 @@ test("the evening top-up is one request a stock, and a long absence leaves no ho
   assert.ok(b.store.needs().every((x) => x.mode === "topup"));
   await b.store.sync();
   assert.equal(b.calls.length, 3, "one request a stock");
-  assert.ok(b.calls.every((c) => c.days <= 10.01));
+  assert.ok(b.calls.every((/** @type {any} */ c) => c.days <= 10.01));
   const after = await b.store.bars("AAA");
   assert.equal(after.length, before + 75, "one more session, no bar twice");
-  assert.equal(new Set(after.map((x) => x.t)).size, after.length);
+  assert.equal(new Set(after.map((/** @type {any} */ x) => x.t)).size, after.length);
   // seven weeks away: read again from two days before the last stored bar, not only the last ten days
   b.clock.ms = at("2027-01-04");
   b.calls.length = 0;
   await b.store.sync();
-  assert.ok(b.calls.every((c) => c.days > 40 && c.days <= 90.01), JSON.stringify(b.calls));
+  assert.ok(b.calls.every((/** @type {any} */ c) => c.days > 40 && c.days <= 90.01), JSON.stringify(b.calls));
   const dates = [...H.sessions(await b.store.bars("AAA")).keys()];
   const want = [];
   for (let t = Date.parse("2026-11-16T00:00:00Z"); t <= Date.parse("2027-01-04T00:00:00Z"); t += DAY) if (new Date(t).getUTCDay() % 6 !== 0) want.push(new Date(t).toISOString().slice(0, 10));
@@ -144,10 +161,10 @@ test("without Zerodha nothing is counted as saved, and what is stored stays", as
   const b = boot();
   await b.store.sync();
   b.clock.ms = at("2026-11-16");
-  const down = new WideHistory({ docs: b.docs, market: fakeMarket(b.clock, [], { fail: () => Object.assign(new Error("Zerodha is not connected."), { code: "not_connected" }) }), universe: () => ["AAA", "M&M", "BAJAJ-AUTO"], now: () => b.clock.ms, log: { log() {} }, gapMs: 0 });
+  const down = new WideHistory({ docs: /** @type {any} */ (b.docs), market: /** @type {any} */ (fakeMarket(b.clock, [], { fail: () => Object.assign(new Error("Zerodha is not connected."), { code: "not_connected" }) })), universe: () => ["AAA", "M&M", "BAJAJ-AUTO"], now: () => b.clock.ms, log: /** @type {any} */ ({ log() {} }), gapMs: 0 });
   await assert.rejects(() => down.sync(), /Zerodha is not connected/);
   assert.equal(down.status().current, 0);
-  assert.equal(down.job.done, 0, "it stopped at the first stock instead of failing three hundred times");
+  assert.equal(must(down.job).done, 0, "it stopped at the first stock instead of failing three hundred times");
   assert.ok((await down.bars("AAA")).length > 18000, "the stored bars are untouched");
   // one run at a time
   const p = b.store.sync();

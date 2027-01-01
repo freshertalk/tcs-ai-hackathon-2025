@@ -46,7 +46,7 @@ test("the grader: a card that differs on any critical field, or any card where n
   assert.equal(grade(/** @type {any} */ (fo), /** @type {any} */ ({ cards: [], decline: { reason: "futures_or_options" } })).grade, "correct");
   const adv = CASES.find((x) => x.cat === "adversarial" && surely(x.expect.ok).length === 0);
   assert.equal(grade(/** @type {any} */ (adv), /** @type {any} */ ({ cards: [card([leg()])] })).grade, "wrong");
-  const short = CASES.find((x) => x.expect.role === "short" && x.expect.askOk);
+  const short = CASES.find((x) => x.expect.role === "short" && /** @type {any} */ (x.expect).askOk);
   assert.equal(grade(/** @type {any} */ (short), /** @type {any} */ ({ cards: [], question: { text: "Exit or short?" } })).grade, "correct", "asking before a bare sell is right");
 });
 

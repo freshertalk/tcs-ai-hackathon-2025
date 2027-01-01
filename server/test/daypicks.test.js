@@ -103,7 +103,7 @@ test("daily statistics, readings, a scored side with reasons, a plan and the lev
   assert.ok(plan.ok && plan.entry - plan.stop >= 0.34 * (surely(st).atrPct / 100) * plan.entry, "30 Dec 2026: the stop is outside the day's noise");
   assert.ok((plan.target - plan.entry) / (plan.entry - plan.stop) > 1.1, "and the target pays for the risk");
   // 1 Jan 2027: a stock whose bars all closed at one price has no usual move: a plan with the smallest stop, never a crash
-  const still = D.planFor({ ...surely(r), atr: 0, stats: { ...surely(st), atr: 0 }, swingLow: null, swingHigh: null }, 1, { above: [], below: [] });
+  const still = D.planFor(/** @type {any} */ ({ ...surely(r), atr: 0, stats: { ...surely(st), atr: 0 }, swingLow: null, swingHigh: null }), 1, { above: [], below: [] });
   assert.ok(still.stop < still.entry && still.target > still.entry);
   assert.equal(D.vector(surely(r), best.side).length, D.FEATURES.length);
   // a quiet stock is left out, with why
@@ -176,7 +176,7 @@ function fake() {
     _instrument: async (/** @type {any} */ s) => ({ t: s }),
     _call: async (/** @type {(arg0: { quotes: (keys: any) => Promise<{ [k: string]: any; }>; historical: (token: any, interval: any) => Promise<any>; }) => any} */ fn) =>
       fn({
-        quotes: async (/** @type {{ filter: (arg0: (k: any) => boolean) => (...args: any[]) => any; }} */ keys) => Object.fromEntries(keys.filter((/** @type {string} */ k) => k !== "NSE:NIFTY 50" && k !== "BSE:SENSEX").map((/** @type {string | any[]} */ k) => [k, quoteOf(/** @type {any} */ (k.slice(4)))])),
+        quotes: async (/** @type {string[]} */ keys) => Object.fromEntries(keys.filter((/** @type {string} */ k) => k !== "NSE:NIFTY 50" && k !== "BSE:SENSEX").map((/** @type {any} */ k) => [k, quoteOf(/** @type {any} */ (k.slice(4)))])),
         historical: async (/** @type {string | number} */ token, /** @type {string} */ interval) => (interval === "day" ? daily(hist[token]) : hist[token].concat(todayBars[token]).map((/** @type {{ t: number; }} */ b) => ({ ...b, t: new Date(b.t + IST).toISOString().slice(0, 19) + "+0530" }))),
       }),
     minuteBarsBetween: async (/** @type {string} */ s, /** @type {number} */ from, /** @type {number} */ to) => {
@@ -378,7 +378,7 @@ test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model
   t.after(() => (D.evaluate = real));
   const fixed = (/** @type {number} */ avgR) => ({ topModel: { n: 200, avgR }, topRules: { n: 200, avgR: 0 }, all: { n: 900 }, calibration: [], proven: avgR > 0.03 });
   let calls = 0;
-  D.evaluate = (m, test) => (++calls === 1 ? real(m, test) : calls === 2 ? fixed(0.05) : fixed(0.02));
+  D.evaluate = /** @type {any} */ ((/** @type {any} */ m, /** @type {any} */ test) => (++calls === 1 ? real(m, test) : calls === 2 ? fixed(0.05) : fixed(0.02)));
   const worse = make(() => shelf);
   await worse.train({ trigger: "you asked" });
   const w = worse.model();
@@ -389,7 +389,7 @@ test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model
   assert.equal(reads, 18);
 
   calls = 0;
-  D.evaluate = (m, test) => (++calls === 1 ? real(m, test) : calls === 2 ? fixed(0.02) : fixed(0.05));
+  D.evaluate = /** @type {any} */ ((/** @type {any} */ m, /** @type {any} */ test) => (++calls === 1 ? real(m, test) : calls === 2 ? fixed(0.02) : fixed(0.05)));
   const better = make(() => shelf);
   await better.train({ trigger: "you asked" });
   const b = better.model();
@@ -435,8 +435,8 @@ test("31 Dec 2026: a past day teaches only through the stocks that counted that 
     await svc.train({ trigger: "you asked" });
     const all = learnt[1]; // the second fit is the one on every session
     const of = (/** @type {string} */ s) => all.filter((/** @type {{ symbol: any; }} */ x) => x.symbol === s).map((/** @type {{ date: any; }} */ x) => x.date);
-    assert.ok(of("T0").length > 0 && of("T0").every((/** @type {number} */ d) => d >= cut), "a stock that joined later teaches nothing before");
-    assert.ok(of("OLD1").length > 0 && of("OLD1").every((/** @type {number} */ d) => d < cut), "one that left still teaches from its own days");
+    assert.ok(of("T0").length > 0 && of("T0").every((/** @type {string} */ d) => d >= cut), "a stock that joined later teaches nothing before");
+    assert.ok(of("OLD1").length > 0 && of("OLD1").every((/** @type {string} */ d) => d < cut), "one that left still teaches from its own days");
     assert.equal(of("OLD2").length, 0);
     const m = svc.model();
     assert.equal(m.stocks, 17);
@@ -459,9 +459,9 @@ test("8 Dec 2026: the scan's ranking cut to each stock group; the page and the b
   await svc.prepare();
   await svc.sample();
   const snap = await svc.scan();
-  assert.ok(/** @type {import("./helpers/surely").With<NonNullable<typeof snap>, "groups">} */ (surely(snap)).groups && surely(snap).groups.grpbeta && surely(snap).groups.grpnone);
-  assert.deepEqual(surely(snap).groups.grpbeta.list, ["BETA"]);
-  assert.deepEqual(surely(snap).groups.grpnone.list, [], "a group whose stocks are quiet has an empty list, honestly");
+  assert.ok(/** @type {import("./helpers/surely").With<NonNullable<typeof snap>, "groups">} */ (surely(snap)).groups && /** @type {any} */ (snap).groups.grpbeta && /** @type {any} */ (snap).groups.grpnone);
+  assert.deepEqual(/** @type {any} */ (snap).groups.grpbeta.list, ["BETA"]);
+  assert.deepEqual(/** @type {any} */ (snap).groups.grpnone.list, [], "a group whose stocks are quiet has an empty list, honestly");
   const v = svc.view({ group: "grpbeta" });
   assert.equal(v.group.chosen, "grpbeta");
   assert.deepEqual(v.snap.list.map((/** @type {{ symbol: any; rank: any; }} */ x) => [x.symbol, x.rank]), [["BETA", 1]]);
@@ -494,7 +494,7 @@ test("8 Dec 2026: the morning's daily statistics come from the stored daily bars
     await realCall(async (/** @type {{ historical: (arg0: string, arg1: string) => any[] | PromiseLike<any[]>; }} */ k) => (out = await k.historical(s, "day")));
     stored[/** @type {keyof typeof stored} */ (s)] = out.map((d) => ({ date: String(d.t).slice(0, 10), o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }));
   }
-  stored.GAMMA = stored.GAMMA.slice(0, -3); // a stock whose stored bars stop short is asked of Zerodha
+  stored.GAMMA = /** @type {any} */ (stored).GAMMA.slice(0, -3); // a stock whose stored bars stop short is asked of Zerodha
   const svc = new DayPicks(/** @type {any} */ ({ market, docs, universe: () => f.uni, now: f.now, gapMs: 0, storedDaily: (/** @type {string | number} */ s) => stored[/** @type {keyof typeof stored} */ (s)], log: { log() {}, error() {} } }));
   const doc = await svc.prepare();
   assert.equal(asked, 0, "nothing was asked of Zerodha");
@@ -613,7 +613,7 @@ test("31 Dec 2026: what to watch next session has the session just finished in i
   clock = at("2026-12-18", "16:05");
   await svc.prepareNext();
   for (const when of [["2026-12-18", "16:05"], ["2026-12-20", "12:00"], ["2026-12-21", "08:05"]]) {
-    clock = at(...when);
+    clock = at(.../** @type {[string, string]} */ (when));
     const [x] = svc.candidates();
     assert.deepEqual([x.side, x.asOf], ["short", "2026-12-18"], when.join(" "));
   }

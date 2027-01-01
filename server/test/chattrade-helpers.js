@@ -67,7 +67,7 @@ const placeCall = (o = {}) => ({ name: "place_order", input: { symbol: "SBIN", s
  * @param again      6 Dec 2026, for the restart tests: { dir, sim, clock } of an earlier boot — a fresh server on the same data
  *                   folder, the same mock Zerodha (its orders and positions as they stand) and the same clock.
  */
-async function boot({ stocks = { SBIN: [800, 5], INFY: [1500, 5], TATASTEEL: [150, 5], ILLIQ: [42, null] }, funds = 500000, script = scripted(), clockAt = T0, realModel = false, again = null } = {}) {
+async function boot(/** @type {{ stocks?: any, funds?: number, script?: any, clockAt?: number, realModel?: boolean, again?: any }} */ { stocks = { SBIN: [800, 5], INFY: [1500, 5], TATASTEEL: [150, 5], ILLIQ: [42, null] }, funds = 500000, script = scripted(), clockAt = T0, realModel = false, again = null } = {}) {
   const dir = again ? again.dir : fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ct-"));
   const clock = again ? again.clock : { t: clockAt };
   const sim = again ? again.sim : new KiteMock({ now: () => clock.t });
@@ -106,7 +106,7 @@ async function boot({ stocks = { SBIN: [800, 5], INFY: [1500, 5], TATASTEEL: [15
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string>, csrf?: boolean }} */ { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;

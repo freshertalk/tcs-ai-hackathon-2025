@@ -238,11 +238,15 @@ class SpendGuard {
 
   /**
    * The guarded fetch every model client is built with: only POSTs (the paid requests) are checked.
-   * @param {() => Promise<void>} [inner]
+   * @param {(url?: any, init?: any) => Promise<any>} [inner]
    */
   wrapFetch(inner) {
     const self = this;
-    return async function guardedFetch(/** @type {any} */ url, /** @type {Init} */ init) {
+    /**
+     * @param {any} url
+     * @param {Init} [init]
+     */
+    return async function guardedFetch(url, init) {
       const method = String((init && init.method) || (url && url.method) || "GET").toUpperCase();
       if (method !== "GET" && method !== "HEAD") {
         let host = "";

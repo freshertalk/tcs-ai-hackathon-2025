@@ -4,13 +4,23 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const S = require("../market/session");
 const H = require("../market/horizon");
 const { coach, newMemory, squareOffOf, replay } = require("../trading/exitcoach");
 const { levelMap } = require("../trading/exitlevels");
 
-const at = (date, hm) => Date.parse(`${date}T${hm}:00+05:30`);
+const at = (/** @type {string} */ date, /** @type {string} */ hm) => Date.parse(`${date}T${hm}:00+05:30`);
 
 test("the day by date: the old close, the closing auction from 3 August 2026, and the change of 7 December 2026", () => {
   // until 31 July 2026 everything traded to 3:30 PM and the desk counted to a 3:15 PM square-off
@@ -38,13 +48,13 @@ test("the day by date: the old close, the closing auction from 3 August 2026, an
   assert.match(S.squareOffNote("2026-11-20"), /squares off intraday \(MIS\) positions at 3:12 PM in stocks that have a closing auction \(every stock in the F&O list, whose continuous trading ends at 3:15 PM\) and at 3:25 PM in the rest/);
   assert.equal(S.squareOffNote("2026-03-02"), "Intraday (MIS) positions are squared off by the broker at about 3:15 PM.");
 });
-const pick = (x) => [x.regime, x.closeClock, x.closeSlot, x.squareOffClock, x.auction];
+const pick = (/** @type {any} */ x) => [x.regime, x.closeClock, x.closeSlot, x.squareOffClock, x.auction];
 
 test("today's close for a stock follows its own last session — and the table on the first day of new rules", () => {
   // a stock whose last session ended at 3:15 PM (72 slots) is a closing-auction stock: the same today
   assert.equal(S.liveCloseSlot(72, "2026-11-19", "2026-11-20"), 72);
   assert.equal(S.liveCloseSlot(75, "2026-11-19", "2026-11-20"), 75, "a stock with no auction trades to 3:30 PM");
-  assert.equal(S.liveCloseSlot(NaN, null, "2026-11-20"), 75, "nothing known: the usual close");
+  assert.equal(S.liveCloseSlot(NaN, /** @type {any} */ (null), "2026-11-20"), 75, "nothing known: the usual close");
   // 7 December 2026: continuous trading runs to 3:30 PM again, whatever Friday looked like
   assert.equal(S.liveCloseSlot(72, "2026-12-04", "2026-12-07"), 75);
   assert.equal(S.liveCloseSlot(75, "2026-12-04", "2026-12-07"), 75);
@@ -56,7 +66,7 @@ test("the exit coach counts to the broker's square-off for the stock and the dat
   const day = "2026-11-20";
   const bars = Array.from({ length: 300 }, (_, i) => ({ t: at(day, "09:15") + i * 60000, o: 100, h: 100.1, l: 99.9, c: 100, v: 1000 }));
   const pos = { symbol: "SBIN", side: "long", qty: 10, avg: 100, entryAt: at(day, "10:00"), product: "MIS" };
-  const look = (hm, opts = {}) => coach(pos, bars.filter((b) => b.t <= at(day, hm)), { last: 100 }, { now: at(day, hm), memory: newMemory(pos), ...opts });
+  const look = (/** @type {string} */ hm, opts = {}) => coach(pos, bars.filter((b) => b.t <= at(day, hm)), { last: 100 }, { now: at(day, hm), memory: newMemory(pos), ...opts });
   // a closing-auction stock (assumed when not told otherwise): 3:12 PM
   assert.equal(look("14:42").metrics.minutesToSquareOff, 30);
   assert.equal(look("15:08").state, "exit-now");
@@ -80,9 +90,9 @@ test("the exit coach counts to the broker's square-off for the stock and the dat
 
 test("the forecaster counts back from when continuous trading really ends in the stock", () => {
   const openMs = at("2026-11-20", "09:15");
-  const bars = (n) => Array.from({ length: n }, (_, i) => ({ t: openMs + i * 300000, o: 100 + i * 0.01, h: 100.05 + i * 0.01, l: 99.95 + i * 0.01, c: 100.01 + i * 0.01, v: 1000 }));
+  const bars = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => ({ t: openMs + i * 300000, o: 100 + i * 0.01, h: 100.05 + i * 0.01, l: 99.95 + i * 0.01, c: 100.01 + i * 0.01, v: 1000 }));
   const ctx = { sigma: 0.002, day: 0.015, beta: 1, vol: new Array(75).fill(1000), prevClose: 99.5, prevDayRet: 0.001, trend: 0, mkt: null };
-  const ix = (name) => H.FEATURES.indexOf(name);
+  const ix = (/** @type {string} */ name) => H.FEATURES.indexOf(name);
   // a full session to 3:30 PM: the closing rush starts 85 minutes before it (slot 58) and is full at the last bar
   const full = H.dayRows(bars(75), ctx, { targets: false, stride: 1 });
   assert.equal(full[58].x[ix("tClose")], 0);
@@ -94,9 +104,9 @@ test("the forecaster counts back from when continuous trading really ends in the
   assert.ok(early[58].x[ix("tClose")] > 0 && full[55].x[ix("tClose")] === 0);
   // the first half-hour's move counts in the last hour before the close: from 2:15 PM, not 2:30 PM
   assert.ok(early[60].x[ix("mom30")] !== 0 && full[60].x[ix("mom30")] === 0 && full[63].x[ix("mom30")] !== 0);
-  assert.equal(H.closeOf({ closeSlot: 72 }), 72);
-  assert.equal(H.closeOf({}), 75);
-  assert.equal(H.closeOf({ closeSlot: 20 }), 75, "a half session is not a new closing time");
+  assert.equal(H.closeOf(/** @type {any} */ ({ closeSlot: 72 })), 72);
+  assert.equal(H.closeOf(/** @type {any} */ ({})), 75);
+  assert.equal(H.closeOf(/** @type {any} */ ({ closeSlot: 20 })), 75, "a half session is not a new closing time");
   assert.equal(H.MODEL_VERSION, 4, "the inputs changed meaning for sessions since 3 August 2026: the stored model is retrained by itself");
 });
 
@@ -122,21 +132,21 @@ test("a special session has hours: a Muhurat day is open in the circular's hours
   const { nseOpen } = require("../alert-watch");
   const { buildHealth } = require("../health");
   const day = "2027-10-29";
-  const when = (hm) => Date.parse(`${day}T${hm}:00+05:30`);
+  const when = (/** @type {string} */ hm) => Date.parse(`${day}T${hm}:00+05:30`);
   assert.deepEqual(NH.hoursOf("2026-02-01"), { from: 555, to: 930 }, "the Budget Sunday");
   assert.equal(NH.hoursOf(day), null);
   assert.equal(nseOpen(when("18:30")), false);
   assert.equal(NH.muhuratWithoutHours("2027-10-21"), "");
   assert.equal(NH.muhuratWithoutHours("2027-10-22"), day);
-  const said = async () => (await buildHealth({ now: () => when("10:00") - 3 * 86400000, docs: { kind: "files", write() {}, read: () => null } })).checks.find((c) => c.id === "holidays");
-  assert.match((await said()).detail, /The hours of the Muhurat session on 2027-10-29 are not entered yet/);
+  const said = async () => (await buildHealth(/** @type {any} */ ({ now: () => when("10:00") - 3 * 86400000, docs: { kind: "files", write() {}, read: () => null } }))).checks.find((c) => c.id === "holidays");
+  assert.match(must((await said())).detail, /The hours of the Muhurat session on 2027-10-29 are not entered yet/);
   NH.HOURS[day] = { from: 18 * 60, to: 19 * 60, squareOff: 18 * 60 + 50 };
   try {
     assert.deepEqual([nseOpen(when("11:00")), nseOpen(when("17:59")), nseOpen(when("18:00")), nseOpen(when("18:59")), nseOpen(when("19:00"))], [false, false, true, true, false]);
     assert.equal(NH.isTradingDay(day), false, "it is still no ordinary trading day");
     const s = S.sessionFor(day);
     assert.deepEqual([s.closeClock, s.squareOffClock, s.auction], ["7:00 PM", "6:50 PM", null]);
-    assert.doesNotMatch((await said()).detail, /Muhurat/);
+    assert.doesNotMatch(must((await said())).detail, /Muhurat/);
   } finally {
     delete NH.HOURS[day];
   }

@@ -7,15 +7,15 @@ const { bootDay } = require("../perf/day");
 test("a live call that cannot be read again is dropped, with its entry and stop, and the prices are named as not read", async () => {
   const d = await bootDay();
   try {
-    await d.req("PUT", "/api/admin/market/watchlist", { cookie: d.admin, body: { symbols: d.symbols } });
+    await d.req("PUT", "/api/admin/market/watchlist", { cookie: d.admin, body: /** @type {any} */ ({ symbols: d.symbols }) });
     const board = async () => (await d.req("GET", "/api/admin/market/watchboard", { cookie: d.admin })).json;
     d.setTime("10:30");
     let b = await board();
-    for (let i = 0; i < 20 && !b.rows.every((r) => r.live && r.live.available); i += 1) {
+    for (let i = 0; i < 20 && !b.rows.every((/** @type {any} */ r) => r.live && r.live.available); i += 1) {
       await new Promise((r) => setTimeout(r, 50));
       b = await board();
     }
-    assert.ok(b.rows.some((r) => r.live.state === "long" || r.live.state === "short"), "a trade is in play");
+    assert.ok(b.rows.some((/** @type {any} */ r) => r.live.state === "long" || r.live.state === "short"), "a trade is in play");
     assert.equal(b.failed.quotes, undefined);
     d.made.market._kite().fetch = () => Promise.reject(new TypeError("fetch failed"));
     d.setTime("10:32");

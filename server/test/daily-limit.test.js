@@ -16,9 +16,9 @@ function boot({ stored = null } = {}) {
   const docs = { read: (/** @type {string} */ k, /** @type {any} */ d) => (k in kept ? clone(kept[/** @type {keyof typeof kept} */ (k)]) : d), write: (/** @type {string | number} */ k, /** @type {any} */ v) => (kept[/** @type {keyof typeof kept} */ (k)] = clone(v)), remove: (/** @type {string | number} */ k) => delete kept[/** @type {keyof typeof kept} */ (k)] };
   const clock = { ms: Date.parse("2026-12-30T11:00:00+05:30") };
   const store = {
-    data: { settings: {} },
+    data: { settings: /** @type {Record<string, any>} */ ({}) },
     /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
     update(fn) {
       fn(this.data);
@@ -37,7 +37,7 @@ function boot({ stored = null } = {}) {
     return reply({ choices: [{ message: { content: '{"a":"free"}' }, finish_reason: "stop" }], usage: { prompt_tokens: 100000, completion_tokens: 80000 } });
   };
   const ai = new AiService(/** @type {any} */ ({ dir: "/nonexistent", store, docs, secrets: { encrypt: (/** @type {any} */ x) => `enc:${x}`, decrypt: (/** @type {string | any[]} */ x) => x.slice(4) }, market: {}, fetchImpl, now: () => clock.ms, log: quiet }));
-  const gate = new NeedGate({ docs, spent: () => ai.engine.paidToday(), now: () => clock.ms, log: quiet });
+  const gate = new NeedGate({ docs: /** @type {any} */ (docs), spent: () => ai.engine.paidToday(), now: () => clock.ms, log: quiet });
   ai.paidLimit = () => gate.settings().limitUsd;
   ai.setSettings({ provider: "anthropic", apiKey: `sk-ant-${"x".repeat(40)}` });
   asked.length = 0;
@@ -117,8 +117,8 @@ test("31 Dec 2026: an answer asked for twice and wrong twice carries what both c
   const { AiError } = require("../ai/client");
   const u = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 1 };
   const c = enforce({ ask: async () => ({ data: { b: 1 }, usage: u }) }, { AiError });
-  await assert.rejects(c.ask({ system: "s", user: "u", schema }), (/** @type {Error & { code?: string, usage?: unknown }} */ e) => e.code === "bad_output" && e.usage.inputTokens === 20 && e.usage.outputTokens === 10);
+  await assert.rejects(c.ask({ system: "s", user: "u", schema }), (/** @type {Error & { code?: string, usage?: any }} */ e) => e.code === "bad_output" && e.usage.inputTokens === 20 && e.usage.outputTokens === 10);
   let n = 0;
   const d = enforce({ ask: async () => { if (n++) throw Object.assign(new AiError("cut", "truncated"), { usage: u }); return { data: { b: 1 }, usage: u }; } }, { AiError });
-  await assert.rejects(d.ask({ system: "s", user: "u", schema }), (/** @type {Error & { code?: string, usage?: unknown }} */ e) => e.code === "truncated" && e.usage.inputTokens === 20);
+  await assert.rejects(d.ask({ system: "s", user: "u", schema }), (/** @type {Error & { code?: string, usage?: any }} */ e) => e.code === "truncated" && e.usage.inputTokens === 20);
 });

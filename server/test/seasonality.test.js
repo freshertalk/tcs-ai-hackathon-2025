@@ -1,6 +1,16 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { seasonality } = require("../market/seasonality");
 
 // two years of weekday bars: price rises 1% every January trading day and is flat otherwise
@@ -19,16 +29,16 @@ function bars() {
 test("months: each calendar month's return, year by year, with the average and how often it rose", () => {
   const s = seasonality(bars());
   assert.equal(s.available, true);
-  assert.deepEqual(s.years.map((y) => y.year), [2024, 2025]);
-  assert.equal(s.years[0].months[0], null, "the first month has no month before it");
-  assert.ok(s.years[1].months[0] > 20, "January 2025 rose");
-  assert.equal(s.years[1].months[5], 0, "June was flat");
-  const jan = s.months[0];
+  assert.deepEqual(must(s.years).map((y) => y.year), [2024, 2025]);
+  assert.equal(must(s.years)[0].months[0], null, "the first month has no month before it");
+  assert.ok(must(must(s.years)[1].months[0]) > 20, "January 2025 rose");
+  assert.equal(must(s.years)[1].months[5], 0, "June was flat");
+  const jan = must(s.months)[0];
   assert.equal(jan.up, 100);
-  assert.ok(jan.avg > 20);
-  assert.equal(s.months[6].avg, 0);
-  assert.equal(s.weekdays.length, 5);
-  assert.ok(s.weekdays.every((w) => w.n > 50));
+  assert.ok(/** @type {NonNullable<typeof jan.avg>} */ (jan.avg) > 20);
+  assert.equal(must(s.months)[6].avg, 0);
+  assert.equal(must(s.weekdays).length, 5);
+  assert.ok(must(s.weekdays).every((w) => w.n > 50));
 });
 
 test("too little history says so", () => {

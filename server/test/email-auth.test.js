@@ -209,7 +209,7 @@ test("the mailer reads its settings, hides the password, and turns library error
   await assert.rejects(m.send(/** @type {any} */ ({ to: "a@b.org", subject: "x", text: "t" })), (/** @type {Error & { code?: string }} */ e) => e.code === "send_failed" && /user name or password/.test(e.message) && !/535/.test(e.message));
 
   // from the environment when the database has no host
-  const env = new Mailer(/** @type {any} */ ({ store: { data: { settings: {} } }, secrets, env: { SMTP_HOST: "mail.corp.org", SMTP_USER: "u@corp.org", SMTP_PASS: "pw" }, createTransport: () => ({}) }));
+  const env = new Mailer(/** @type {any} */ ({ store: { data: { settings: /** @type {Record<string, any>} */ ({}) } }, secrets, env: { SMTP_HOST: "mail.corp.org", SMTP_USER: "u@corp.org", SMTP_PASS: "pw" }, createTransport: () => ({}) }));
   assert.equal(env.config().source, "environment");
   assert.equal(env.config().fromEmail, "u@corp.org");
   assert.equal(env.configured(), true);

@@ -4,12 +4,30 @@
 // and GTTs and behaves as Zerodha is documented to, and it records every request — so each test can see exactly what would
 // have reached the broker. Every order goes the real way: the engine → TradingService → KiteBroker → the simulator.
 
+const { surely } = require("./helpers/surely");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 const { createApp } = require("../app");
 const { BrokerSim } = require("../riskguardian/sim");
@@ -24,7 +42,10 @@ const API_SECRET = "zyxw9876vuts5432";
 const T0 = Date.parse("2026-12-07T05:00:00Z"); // Monday 10:30 AM IST: the market is open
 const OPEN = Date.parse("2026-12-07T03:45:00Z"); // 9:15 AM IST
 
-/** A calm morning of 1-minute bars around a price, ending just before T0: enough for an ATR, with nothing after it. */
+/**
+ * A calm morning of 1-minute bars around a price, ending just before T0: enough for an ATR, with nothing after it.
+ * @param {number} price
+ */
 function calmBars(price, { swing = 0.0012, wiggle = null, until = T0 } = {}) {
   const n = Math.floor((until - OPEN) / 60000);
   const closes = Array.from({ length: n }, (_, i) => Math.round(price * (1 + swing * Math.sin(i / 3)) * 20) / 20);
@@ -56,7 +77,7 @@ async function boot({ live = false, stocks = { SBIN: 800, INFY: 1500 }, funds = 
     holidayFetch: async () => {
       throw new Error("no network");
     },
-    marketFetch: sim.fetch,
+    marketFetch: /** @type {any} */ (sim.fetch),
     marketGaps: { quote: 0, historical: 0, other: 0 },
     now: () => clock.t,
     log: quiet,
@@ -69,7 +90,7 @@ async function boot({ live = false, stocks = { SBIN: 800, INFY: 1500 }, funds = 
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: any, body?: any }} */ { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -82,15 +103,16 @@ async function boot({ live = false, stocks = { SBIN: 800, INFY: 1500 }, funds = 
       }
       const r = http.request({ host: "127.0.0.1", port, method, path: url, headers: h }, (res) => {
         let text = "";
-        res.on("data", (c) => (text += c));
+        res.on("data", (/** @type {any} */ c) => (text += c));
         res.on("end", () => {
+          /** @type {any} */
           let j = null;
           try {
             j = JSON.parse(text);
           } catch (_) {
             /* not JSON */
           }
-          const jar = (res.headers["set-cookie"] || []).map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ");
+          const jar = (res.headers["set-cookie"] || []).map((/** @type {any} */ c) => c.split(";")[0]).filter((/** @type {any} */ c) => !/=$/.test(c)).join("; ");
           resolve({ status: res.statusCode, headers: res.headers, json: j, jar });
         });
       });
@@ -99,7 +121,7 @@ async function boot({ live = false, stocks = { SBIN: 800, INFY: 1500 }, funds = 
       r.end();
     });
   await request("POST", "/api/setup", { body: { token: "tok", googleClientId: "1234567890-abcdefgh.apps.googleusercontent.com", googleClientSecret: "GOCSPX-secret-secret" } });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
     return (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar })).jar;
@@ -107,7 +129,7 @@ async function boot({ live = false, stocks = { SBIN: 800, INFY: 1500 }, funds = 
   const admin = await login(SUPERADMIN_EMAIL);
   await request("PUT", "/api/admin/market/kite", { cookie: admin, body: { apiKey: API_KEY, apiSecret: API_SECRET } });
   const go = await request("GET", "/api/admin/market/kite/login", { cookie: admin });
-  const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+  const st = new URLSearchParams(present(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
   await request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   const rg = made.riskGuardian;
   const close = () =>
@@ -118,7 +140,7 @@ async function boot({ live = false, stocks = { SBIN: 800, INFY: 1500 }, funds = 
       server.close(r);
     });
   const RG = "/api/admin/trading/risk-guardian";
-  const s = { dir, sim, made, rg, request, admin, login, close, clock, RG };
+  const s = harness({ dir, sim, made, rg, request, admin, login, close, clock, RG });
   s.switchOn = () => request("PUT", "/api/admin/trading/switch", { cookie: admin, body: { on: true } });
   s.goLive = async () => {
     await s.switchOn();
@@ -130,15 +152,15 @@ async function boot({ live = false, stocks = { SBIN: 800, INFY: 1500 }, funds = 
     clock.t += ms;
     await rg.tick();
   };
-  s.price = async (symbol, px, ms = 3000, exchange = "NSE") => {
+  s.price = async (/** @type {string} */ symbol, /** @type {number} */ px, ms = 3000, exchange = "NSE") => {
     sim.price(exchange, symbol, px);
     await s.tick(ms);
   };
-  s.buy = (symbol, quantity, o = {}) => sim.manual({ symbol, side: "BUY", quantity, ...o });
-  s.sell = (symbol, quantity, o = {}) => sim.manual({ symbol, side: "SELL", quantity, ...o });
-  s.stops = (symbol) => sim.live(symbol).filter((o) => o.status === "TRIGGER PENDING");
-  s.pos = (symbol) => rg.state().positions.find((p) => p.symbol === symbol) || null;
-  s.audit = (kind) => made.store.docs.tail(AUDIT, 2000).filter((a) => !kind || a.kind === kind);
+  s.buy = (/** @type {any} */ symbol, /** @type {any} */ quantity, o = {}) => sim.manual({ symbol, side: "BUY", quantity, ...o });
+  s.sell = (/** @type {any} */ symbol, /** @type {any} */ quantity, o = {}) => sim.manual({ symbol, side: "SELL", quantity, ...o });
+  s.stops = (/** @type {string} */ symbol) => sim.live(symbol).filter((o) => o.status === "TRIGGER PENDING");
+  s.pos = (/** @type {any} */ symbol) => rg.state().positions.find((/** @type {any} */ p) => p.symbol === symbol) || null;
+  s.audit = (/** @type {any} */ kind) => made.store.docs.tail(AUDIT, 2000).filter((a) => !kind || a.kind === kind);
   s.ordersSent = () => sim.writes().filter((w) => /^\/(orders|gtt)\//.test(w.path));
   if (live) await s.goLive();
   return s;
@@ -244,7 +266,7 @@ test("Paper: a position is watched and its stop worked out, trailed and recorded
   assert.ok(p.paper.out.price <= high);
   assert.equal(s.ordersSent().length, before, "not one order, change or cancellation reached the broker");
   assert.equal(s.sim.live("SBIN").length, 0);
-  assert.ok(s.audit("place").every((a) => a.paper && a.would), "every line says it is paper");
+  assert.ok(s.audit("place").every((/** @type {any} */ a) => a.paper && a.would), "every line says it is paper");
   // the owner closes the real position later, lower: the record sets the two exits side by side
   s.sim.price("NSE", "SBIN", 805);
   s.sell("SBIN", 100);
@@ -288,7 +310,7 @@ test("Live: an order filled in Kite's own app gets a stop AT THE BROKER on the n
   await s.tick();
   await s.tick();
   assert.equal(s.ordersSent().length, n);
-  assert.equal(s.audit("place").filter((a) => a.ok && !a.paper).length, 1);
+  assert.equal(s.audit("place").filter((/** @type {any} */ a) => a.ok && !a.paper).length, 1);
   // a short gets a BUY stop above
   s.sell("INFY", 50);
   await s.tick();
@@ -312,7 +334,7 @@ test("Live: an order update from the stream is a cue to look, and duplicates of 
   await new Promise((r) => setTimeout(r, 80));
   await s.tick();
   assert.equal(s.stops("SBIN").length, 1, "two copies of every update, still one stop");
-  assert.equal(s.sim.position("SBIN").quantity, 100);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 100);
 });
 
 test("Live: partial fills, an add and a partial exit — the stop always covers exactly what is held", async (t) => {
@@ -321,7 +343,7 @@ test("Live: partial fills, an add and a partial exit — the stop always covers 
   s.sim.liquidity.set("NSE:SBIN", 40);
   s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 100, type: "LIMIT", price: 800 });
   await s.tick();
-  assert.equal(s.sim.position("SBIN").quantity, 40);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 40);
   assert.equal(s.stops("SBIN")[0].quantity, 40, "the first 40 are covered at once");
   s.sim.price("NSE", "SBIN", 800); // 40 more trade
   await s.tick();
@@ -333,8 +355,8 @@ test("Live: partial fills, an add and a partial exit — the stop always covers 
   assert.equal(s.stops("SBIN")[0].quantity, 100);
   s.sell("SBIN", 30); // the owner takes some off in Kite
   await s.tick();
-  assert.equal(s.sim.position("SBIN").quantity, 70);
-  assert.equal(s.stops("SBIN").reduce((a, o) => a + o.pending_quantity, 0), 70, "never more stop than position");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 70);
+  assert.equal(s.stops("SBIN").reduce((/** @type {any} */ a, /** @type {any} */ o) => a + o.pending_quantity, 0), 70, "never more stop than position");
 });
 
 test("Live: the stop trails up, never back; small steps wait; after 24 changes the order is replaced, not refused", async (t) => {
@@ -382,11 +404,11 @@ test("Live: when the position is closed by hand its stop is cancelled at once �
   s.sell("SBIN", 100);
   await s.tick(0);
   assert.equal(s.sim.live("SBIN").length, 0, "the stop is gone");
-  assert.equal(s.sim.position("SBIN").quantity, 0);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0);
   assert.equal(s.pos("SBIN"), null);
   // the price then falls through where the stop was: nothing happens
   await s.price("SBIN", 700);
-  assert.equal(s.sim.position("SBIN").quantity, 0, "no short was opened");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0, "no short was opened");
   assert.equal(s.audit("closed").length, 1);
   assert.equal(s.made.store.docs.items(TRADES).length, 1);
 });
@@ -404,7 +426,7 @@ test("Live: closed by hand and bought again between two looks — a new trade: t
   s.sim.price("NSE", "SBIN", 790);
   s.buy("SBIN", 40);
   await s.tick();
-  assert.equal(s.sim.position("SBIN").quantity, 40, "the new position was not sold out by the old stop's level");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 40, "the new position was not sold out by the old stop's level");
   const stops = s.stops("SBIN");
   assert.equal(stops.length, 1);
   assert.notEqual(stops[0].order_id, old.order_id, "the old stop was withdrawn");
@@ -431,9 +453,9 @@ test("Live: the stop fires and fills — the engine sells nothing more, and the 
   await s.tick();
   const trig = s.stops("SBIN")[0].trigger_price;
   await s.price("SBIN", trig - 0.1);
-  assert.equal(s.sim.position("SBIN").quantity, 0, "closed by the broker's own stop");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0, "closed by the broker's own stop");
   await s.tick();
-  assert.equal(s.sim.position("SBIN").quantity, 0, "and not sold twice");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0, "and not sold twice");
   assert.equal(s.sim.live("SBIN").length, 0);
   assert.equal(s.sim.sent("place").length, 1, "one order in all: the stop");
   const rec = s.made.store.docs.items(TRADES)[0];
@@ -461,13 +483,13 @@ test("chaos: the stop is refused — retried with back-off, and after the deadli
   await s.tick(1500);
   assert.equal(s.stops("SBIN").length, 0, "still refused");
   await s.tick(2500); // 5.5 s unprotected
-  assert.equal(s.sim.position("SBIN").quantity, 0, "the unprotected position was closed");
-  const exits = s.audit("exit").filter((a) => a.ok);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0, "the unprotected position was closed");
+  const exits = s.audit("exit").filter((/** @type {any} */ a) => a.ok);
   assert.equal(exits.length, 1);
   assert.match(exits[0].why, /could not be placed for 5 seconds/);
-  assert.ok(s.rg.state().alerts.some((a) => a.level === "danger" && /closed by the engine/.test(a.title)));
+  assert.ok(s.rg.state().alerts.some((/** @type {any} */ a) => a.level === "danger" && /closed by the engine/.test(a.title)));
   await s.tick();
-  assert.equal(s.sim.position("SBIN").quantity, 0);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0);
   assert.equal(s.sim.live("SBIN").length, 0);
 });
 
@@ -482,7 +504,7 @@ test("chaos: the refusal clears — the stop goes in on a retry and nobody is so
   await s.tick(1200);
   assert.equal(s.stops("SBIN").length, 1, "placed on a later attempt");
   await s.tick(6000);
-  assert.equal(s.sim.position("SBIN").quantity, 100, "the position is kept");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 100, "the position is kept");
   assert.equal(s.audit("exit").length, 0);
 });
 
@@ -512,15 +534,15 @@ test("chaos: a stop that triggers but does not fill (a gap past its protection) 
   const resting = s.sim.live("SBIN");
   assert.equal(resting.length, 1);
   assert.equal(resting[0].status, "OPEN", "triggered, and resting unfilled as a limit order");
-  assert.equal(s.sim.position("SBIN").quantity, 100);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 100);
   s.sim.locked.delete("NSE:SBIN");
   await s.tick(1000); // 1 s: given its few seconds
-  assert.equal(s.sim.position("SBIN").quantity, 100);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 100);
   await s.tick(2500); // 3.5 s: stuck
   await s.tick(1000);
-  assert.equal(s.sim.position("SBIN").quantity, 0, "closed at the market");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0, "closed at the market");
   assert.equal(s.sim.live("SBIN").length, 0, "and the stuck order is withdrawn, not left to fill later");
-  assert.ok(s.audit("exit").some((a) => a.ok && /did not fill/.test(a.why)));
+  assert.ok(s.audit("exit").some((/** @type {any} */ a) => a.ok && /did not fill/.test(a.why)));
 });
 
 test("chaos: Zerodha stops answering — nothing is sent blind, the owner is told, and everything is checked when it is back", async (t) => {
@@ -535,7 +557,7 @@ test("chaos: Zerodha stops answering — nothing is sent blind, the owner is tol
   const st = s.rg.state();
   assert.equal(st.health.brokerOk, false);
   assert.match(st.why, /keep protecting/);
-  assert.ok(st.alerts.some((a) => a.level === "danger" && /not answering/.test(a.title)));
+  assert.ok(st.alerts.some((/** @type {any} */ a) => a.level === "danger" && /not answering/.test(a.title)));
   assert.equal(s.stops("SBIN").length, 1, "the stop is at the broker all the while");
   s.sim.down = false;
   // while it was away the price ran: the stop is brought up at once
@@ -558,7 +580,7 @@ test("chaos: the server dies mid-trade — a new engine rebuilds from the broker
   s.rg.stop();
   // a new process: nothing in memory, the same disk, the same broker
   const feeds = new Feeds({ market: s.made.market, now: () => s.clock.t });
-  const again = new RiskGuardian({ trading: s.made.trading, feeds, docs: s.made.store.docs, now: () => s.clock.t, log: { log() {}, error() {} } });
+  const again = new RiskGuardian({ trading: s.made.trading, feeds, docs: s.made.store.docs, now: () => s.clock.t, log: /** @type {any} */ ({ log() {}, error() {} }) });
   again.manual();
   t.after(() => again.stop());
   const sent = s.ordersSent().length;
@@ -574,7 +596,7 @@ test("chaos: the server dies mid-trade — a new engine rebuilds from the broker
   assert.equal(p.cover.by, "ours");
   // even with the saved state lost, the order is known by its tag and never loosened
   fs.rmSync(path.join(s.dir, "riskguardian", "state.json"), { force: true });
-  const third = new RiskGuardian({ trading: s.made.trading, feeds: new Feeds({ market: s.made.market, now: () => s.clock.t }), docs: s.made.store.docs, now: () => s.clock.t, log: { log() {}, error() {} } });
+  const third = new RiskGuardian({ trading: s.made.trading, feeds: new Feeds({ market: s.made.market, now: () => s.clock.t }), docs: s.made.store.docs, now: () => s.clock.t, log: /** @type {any} */ ({ log() {}, error() {} }) });
   third.manual();
   t.after(() => third.stop());
   third._recovered = false;
@@ -583,12 +605,12 @@ test("chaos: the server dies mid-trade — a new engine rebuilds from the broker
   await third.tick();
   assert.equal(s.stops("SBIN").length, 1, "still one stop");
   assert.ok(s.stops("SBIN")[0].trigger_price >= trig, "never moved back");
-  assert.ok(third.state().positions[0].stop >= trig);
+  assert.ok(present(third.state().positions[0].stop) >= trig);
 });
 
 test("chaos: many positions at once — the engine's own limiter keeps it far under 10 orders a second, and nobody is refused", async (t) => {
   const names = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`STK${String.fromCharCode(65 + i)}`, 400 + i * 10]));
-  const s = await boot({ live: true, stocks: names });
+  const s = await boot({ live: true, stocks: /** @type {any} */ (names) });
   t.after(s.close);
   for (const sym of Object.keys(names)) s.buy(sym, 10);
   await s.tick(0);
@@ -647,7 +669,7 @@ test("Live: a delivery position is protected by a GTT (a day order would die at 
   // it trails (GTT changes are spaced a minute apart)
   const first = g[0].condition.trigger_values[0];
   for (const px of [805, 810, 816]) await s.price("SBIN", px, 61000);
-  assert.ok(s.sim.gtt.find((x) => x.status === "active").condition.trigger_values[0] > first);
+  assert.ok(present(s.sim.gtt.find((x) => x.status === "active")).condition.trigger_values[0] > first);
   assert.equal(s.sim.gtt.filter((x) => x.status === "active").length, 1);
   s.sell("SBIN", 50, { product: "CNC" });
   await s.tick();
@@ -665,9 +687,9 @@ test("Live: a quantity above the exchange's freeze limit goes out in slices, and
   for (let i = 0; i < 6; i++) await s.tick(700);
   const stops = s.stops("NIFTY26DECFUT");
   assert.ok(stops.length >= 2, "more than one order");
-  assert.ok(stops.every((o) => o.quantity <= 1800));
-  assert.equal(stops.reduce((a, o) => a + o.pending_quantity, 0), 2250);
-  assert.equal(s.sim.position("NIFTY26DECFUT", "MIS", "NFO").quantity, 2250, "nothing was sold while it found the size");
+  assert.ok(stops.every((/** @type {any} */ o) => o.quantity <= 1800));
+  assert.equal(stops.reduce((/** @type {any} */ a, /** @type {any} */ o) => a + o.pending_quantity, 0), 2250);
+  assert.equal(present(s.sim.position("NIFTY26DECFUT", "MIS", "NFO")).quantity, 2250, "nothing was sold while it found the size");
   assert.ok(s.audit("slice").length >= 1);
 });
 
@@ -682,38 +704,38 @@ test("the profit floor: it switches on at +1%, only ratchets up, and when the da
   await s.tick();
   await s.price("SBIN", 801.2);
   let d = s.rg.state().day;
-  assert.equal(d.capital, 200000);
-  assert.equal(d.activated, false, "+1,200 gross is under the 1% (2,000) that switches the floor on");
-  assert.equal(d.lossLimit, -4000);
-  assert.ok(d.net < d.gross, "the day's figure is after charges, the closing order's included");
+  assert.equal(present(d).capital, 200000);
+  assert.equal(present(d).activated, false, "+1,200 gross is under the 1% (2,000) that switches the floor on");
+  assert.equal(present(d).lossLimit, -4000);
+  assert.ok(present(d).net < present(d).gross, "the day's figure is after charges, the closing order's included");
   await s.price("SBIN", 802.6);
   d = s.rg.state().day;
-  assert.equal(d.activated, true);
-  assert.equal(d.keepPct, 50);
-  const floor1 = d.floor;
-  assert.ok(Math.abs(floor1 - d.peak / 2) < 0.01);
+  assert.equal(present(d).activated, true);
+  assert.equal(present(d).keepPct, 50);
+  const floor1 = present(d).floor;
+  assert.ok(Math.abs(surely(floor1) - present(d).peak / 2) < 0.01);
   await s.price("SBIN", 804.6); // past 2%: 70% is kept
   d = s.rg.state().day;
-  assert.equal(d.keepPct, 70);
-  assert.ok(d.floor > floor1);
-  const floor2 = d.floor;
+  assert.equal(present(d).keepPct, 70);
+  assert.ok(surely(present(d).floor) > surely(floor1));
+  const floor2 = present(d).floor;
   await s.price("SBIN", 804.2);
-  assert.equal(s.rg.state().day.floor, floor2, "the floor does not come down with the price");
-  assert.equal(s.rg.state().day.lock, null);
-  assert.equal(s.sim.position("SBIN").quantity, 1000, "the trade's own stop has not been reached");
+  assert.equal(present(s.rg.state().day).floor, floor2, "the floor does not come down with the price");
+  assert.equal(present(s.rg.state().day).lock, null);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 1000, "the trade's own stop has not been reached");
   await s.price("SBIN", 802.9); // the day gives back to its floor while the stop is still under the price
   d = s.rg.state().day;
-  assert.ok(d.lock && d.lock.kind === "floor", JSON.stringify(d.lock));
-  assert.equal(s.sim.position("SBIN").quantity, 0, "every position is closed");
+  assert.ok(present(d).lock && surely(present(d).lock).kind === "floor", JSON.stringify(present(d).lock));
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0, "every position is closed");
   assert.equal(s.sim.live().length, 0, "every pending order is cancelled");
   assert.ok(s.audit("day-lock").length === 1 && s.audit("flatten").length === 1);
   // a new entry through the desk is refused for the rest of the day; an order that closes is not
-  await assert.rejects(() => s.made.trading.place({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500, confirm: true, clientRef: "rg-test-ref-0001" }, "owner@test"), (err) => err.code === "rg_rejected" && /profit floor/.test(err.message));
+  await assert.rejects(() => s.made.trading.place({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500, confirm: true, clientRef: "rg-test-ref-0001" }, "owner@test"), (/** @type {any} */ err) => err.code === "rg_rejected" && /profit floor/.test(err.message));
   // and one opened from Kite's own app is closed again
   s.buy("INFY", 5);
   await s.tick();
   await s.tick();
-  assert.equal(s.sim.position("INFY").quantity, 0, "a locked day stays locked");
+  assert.equal(present(s.sim.position("INFY")).quantity, 0, "a locked day stays locked");
   // the next morning it is a new day
   s.clock.t = Date.parse("2026-12-08T04:30:00Z");
   await s.tick();
@@ -728,22 +750,22 @@ test("the daily loss limit: at −2% of capital everything is closed and the day
   s.buy("SBIN", 100);
   s.buy("INFY", 20);
   await s.tick();
-  for (const o of s.sim.live()) s.sim.order(o.order_id).trigger_price = 100; // the stops are taken out of the picture: the limit must act alone
+  for (const o of s.sim.live()) present(s.sim.order(o.order_id)).trigger_price = 100; // the stops are taken out of the picture: the limit must act alone
   s.sim.price("NSE", "INFY", 1470);
   await s.price("SBIN", 785); // −1,500 − 600 = −2,100 gross
-  const d = s.rg.state().day;
+  const d = present(s.rg.state().day);
   assert.equal(d.lossLimit, -2000);
-  assert.equal(d.lock.kind, "loss");
-  assert.equal(s.sim.position("SBIN").quantity, 0);
-  assert.equal(s.sim.position("INFY").quantity, 0);
+  assert.equal(surely(d.lock).kind, "loss");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0);
+  assert.equal(present(s.sim.position("INFY")).quantity, 0);
   assert.equal(s.sim.live().length, 0);
-  assert.ok(s.rg.state().alerts.some((a) => /Daily loss limit hit/.test(a.title)));
+  assert.ok(s.rg.state().alerts.some((/** @type {any} */ a) => /Daily loss limit hit/.test(a.title)));
   // a locked day stays locked: a position opened afterwards (from Kite's own app) is closed, and the owner is told why
   s.buy("INFY", 5);
   await s.tick();
   await s.tick();
-  assert.equal(s.sim.position("INFY").quantity, 0);
-  assert.ok(s.rg.state().alerts.some((a) => a.title === "INFY: opened on a locked day" && /is being closed/.test(a.text)));
+  assert.equal(present(s.sim.position("INFY")).quantity, 0);
+  assert.ok(s.rg.state().alerts.some((/** @type {any} */ a) => a.title === "INFY: opened on a locked day" && /is being closed/.test(a.text)));
 
   const p = await boot({ funds: 100000 });
   t.after(p.close);
@@ -755,9 +777,9 @@ test("the daily loss limit: at −2% of capital everything is closed and the day
   await p.tick();
   const sent = p.ordersSent().length;
   await p.price("SBIN", 779);
-  assert.equal(p.rg.state().day.lock.kind, "loss");
+  assert.equal(present(present(p.rg.state().day).lock).kind, "loss");
   assert.equal(p.ordersSent().length, sent, "Paper: nothing was sent");
-  assert.equal(p.sim.position("SBIN").quantity, 100, "the real position is untouched");
+  assert.equal(present(p.sim.position("SBIN")).quantity, 100, "the real position is untouched");
   assert.ok(p.audit("day-lock")[0].would);
   // and in Paper an order that breaks a limit is warned about, not refused
   const r = await p.made.trading.place({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500, confirm: true, clientRef: "rg-test-ref-0002" }, "owner@test");
@@ -772,13 +794,13 @@ test("pre-trade: an order whose loss at the adaptive stop would pass the per-tra
   await s.made.trading.setShield({ enabled: false }, "test");
   await s.tick();
   // 1% of 20,000 is ₹200 of risk; 400 SBIN at a stop a few rupees away risks far more
-  const order = (quantity, ref) => s.made.trading.place({ exchange: "NSE", symbol: "SBIN", side: "BUY", type: "LIMIT", product: "MIS", quantity, price: 800, confirm: true, clientRef: ref }, "owner@test");
-  let caught = null;
+  const order = (/** @type {number} */ quantity, /** @type {string} */ ref) => s.made.trading.place({ exchange: "NSE", symbol: "SBIN", side: "BUY", type: "LIMIT", product: "MIS", quantity, price: 800, confirm: true, clientRef: ref }, "owner@test");
+  /** @type {any} filled by a callback below */ let caught = null;
   await order(400, "rg-test-ref-0003").catch((err) => (caught = err));
   assert.ok(caught, "refused");
   assert.equal(caught.code, "rg_rejected");
   assert.match(caught.message, /Risk at the stop/);
-  const risk = caught.checks.find((c) => c.name === "Risk at the stop");
+  const risk = caught.checks.find((/** @type {any} */ c) => c.name === "Risk at the stop");
   assert.equal(risk.ok, false);
   assert.equal(s.sim.sent("place").length, 0, "it never reached the broker");
   const ok = await order(10, "rg-test-ref-0004");
@@ -790,9 +812,9 @@ test("pre-trade: an order whose loss at the adaptive stop would pass the per-tra
   assert.ok(out.orderId);
   // the limit on open positions
   await assert.rejects(() => s.made.trading.place({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500, confirm: true, clientRef: "rg-test-ref-0006" }, "owner@test").then((r) => {
-    if (s.sim.position("SBIN").quantity === 0) throw Object.assign(new Error("flat"), { code: "rg_rejected" });
+    if (present(s.sim.position("SBIN")).quantity === 0) throw Object.assign(new Error("flat"), { code: "rg_rejected" });
     return r;
-  }), (err) => err.code === "rg_rejected");
+  }), (/** @type {any} */ err) => err.code === "rg_rejected");
 });
 
 test("Live: a position larger than the risk limit allows is cut down to size — the stop is never pulled in to fit", async (t) => {
@@ -806,15 +828,15 @@ test("Live: a position larger than the risk limit allows is cut down to size —
   const dist = 800 - first.trigger_price;
   await s.tick();
   await s.tick();
-  const held = s.sim.position("SBIN").quantity;
+  const held = present(s.sim.position("SBIN")).quantity;
   assert.ok(held < 100 && held > 0, `reduced to ${held}`);
   const p = s.pos("SBIN");
   assert.equal(p.risk.maxRisk, 200, "1% of 20,000");
   assert.equal(held, p.risk.allowed);
   assert.ok(dist * held < 200 && (dist + 1) * (held + 1) > 200, "what is left is the most that fits under the limit at the stop, charges included");
-  assert.equal(s.stops("SBIN").reduce((a, o) => a + o.pending_quantity, 0), held, "and the stop matches the smaller position");
+  assert.equal(s.stops("SBIN").reduce((/** @type {any} */ a, /** @type {any} */ o) => a + o.pending_quantity, 0), held, "and the stop matches the smaller position");
   assert.ok(Math.abs(800 - s.stops("SBIN")[0].trigger_price - dist) < 0.01, "at the same distance as before");
-  assert.ok(s.audit("exit").some((a) => /risk limit/.test(a.why)));
+  assert.ok(s.audit("exit").some((/** @type {any} */ a) => /risk limit/.test(a.why)));
 });
 
 test("Live: intraday positions are squared off by the engine five minutes before Zerodha's own time, stop first", async (t) => {
@@ -825,14 +847,14 @@ test("Live: intraday positions are squared off by the engine five minutes before
   await s.tick();
   s.clock.t = Date.parse("2026-12-07T09:49:00Z"); // 3:19 PM
   await s.tick(0);
-  assert.equal(s.sim.position("SBIN").quantity, 100, "not yet");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 100, "not yet");
   s.clock.t = Date.parse("2026-12-07T09:50:30Z"); // 3:20:30 PM: five minutes before 3:25
   await s.tick(0);
   await s.tick(1000);
-  assert.equal(s.sim.position("SBIN").quantity, 0, "squared off");
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0, "squared off");
   assert.equal(s.sim.live("SBIN").length, 0, "its stop was withdrawn first");
-  assert.equal(s.sim.position("INFY", "CNC").quantity, 10, "a delivery position is not touched");
-  assert.ok(s.audit("exit").some((a) => /square-off/.test(a.why)));
+  assert.equal(present(s.sim.position("INFY", "CNC")).quantity, 10, "a delivery position is not touched");
+  assert.ok(s.audit("exit").some((/** @type {any} */ a) => /square-off/.test(a.why)));
 });
 
 /* ------------------------------------------------------- kill switch, leaving Live */
@@ -847,12 +869,12 @@ test("the Kill Switch: confirmed, it cancels everything, closes everything and s
   assert.equal(s.sim.live().length, 3);
   let r = await s.request("POST", `${s.RG}/kill`, { cookie: s.admin, body: {} });
   assert.equal(r.status, 400, "not without the confirmation");
-  assert.equal(s.sim.position("SBIN").quantity, 100);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 100);
   r = await s.request("POST", `${s.RG}/kill`, { cookie: s.admin, body: { confirm: "KILL" } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.sent, true);
-  assert.equal(s.sim.position("SBIN").quantity, 0);
-  assert.equal(s.sim.position("INFY").quantity, 0);
+  assert.equal(present(s.sim.position("SBIN")).quantity, 0);
+  assert.equal(present(s.sim.position("INFY")).quantity, 0);
   assert.equal(s.sim.live().length, 0);
   assert.equal(s.rg.settings().mode, "off");
   // Off means off: a new position is not touched
@@ -873,8 +895,8 @@ test("leaving Live: the stops stay at the broker, the owner is told they are no 
   assert.equal(r.status, 200);
   assert.equal(s.stops("SBIN").length, 1, "the stop still protects");
   let st = s.rg.state();
-  assert.equal(st.left.orders.length, 1);
-  assert.ok(st.alerts.some((a) => /no longer managed/.test(a.title)));
+  assert.equal(surely(st.left).orders.length, 1);
+  assert.ok(st.alerts.some((/** @type {any} */ a) => /no longer managed/.test(a.title)));
   const n = s.ordersSent().length;
   await s.price("SBIN", 815);
   assert.equal(s.ordersSent().length, n, "Paper moves nothing real");
@@ -897,10 +919,10 @@ test("the audit log: every stop placed, moved and cancelled, each with its reaso
   await s.tick();
   const a = (await s.request("GET", `${s.RG}/audit`, { cookie: s.admin })).json;
   assert.equal(a.intact, true);
-  const kinds = a.rows.map((x) => x.kind);
+  const kinds = a.rows.map((/** @type {any} */ x) => x.kind);
   for (const k of ["mode", "watch", "place", "trail", "modify", "cancel", "closed"]) assert.ok(kinds.includes(k), k);
-  assert.ok(a.rows.every((x) => x.why && x.at && x.hash && x.n > 0), "every line has its reason, its time and its hash");
-  assert.ok(a.rows.filter((x) => ["place", "modify", "cancel"].includes(x.kind)).every((x) => x.symbol === "SBIN" && x.id));
+  assert.ok(a.rows.every((/** @type {any} */ x) => x.why && x.at && x.hash && x.n > 0), "every line has its reason, its time and its hash");
+  assert.ok(a.rows.filter((/** @type {any} */ x) => ["place", "modify", "cancel"].includes(x.kind)).every((/** @type {any} */ x) => x.symbol === "SBIN" && x.id));
   // the engine's orders are also in the desk's own trading audit, under its own name
   assert.ok(s.made.trading.audit(200).some((x) => x.by === BY && x.action === "place"));
   // someone edits a line on the disk
@@ -950,14 +972,14 @@ test("Paper with the Trading switch ON: a new position gets a warning that nothi
   assert.equal(s.rg.state().mode, "paper");
   assert.equal(s.stops("SBIN").length, 0, "Paper sends nothing");
   assert.equal(s.ordersSent().length, 0);
-  const warn = s.rg.state().alerts.filter((a) => /no stop at Zerodha/.test(a.title));
+  const warn = s.rg.state().alerts.filter((/** @type {any} */ a) => /no stop at Zerodha/.test(a.title));
   assert.equal(warn.length, 1);
   assert.equal(warn[0].level, "warn");
   assert.match(warn[0].text, /Trading switch is ON, but the Risk Guardian is in Paper/);
   assert.match(warn[0].text, /Live/);
   await s.tick();
   await s.tick();
-  assert.equal(s.rg.state().alerts.filter((a) => /no stop at Zerodha/.test(a.title)).length, 1, "said once, not every look");
+  assert.equal(s.rg.state().alerts.filter((/** @type {any} */ a) => /no stop at Zerodha/.test(a.title)).length, 1, "said once, not every look");
 });
 
 test("Paper with the Trading switch OFF, or a position with your own stop in Kite: no such warning", async (t) => {
@@ -965,14 +987,14 @@ test("Paper with the Trading switch OFF, or a position with your own stop in Kit
   t.after(s.close);
   s.buy("SBIN", 100);
   await s.tick(0);
-  assert.equal(s.rg.state().alerts.filter((a) => /no stop at Zerodha/.test(a.title)).length, 0, "Trading OFF: orders cannot go out anyway");
+  assert.equal(s.rg.state().alerts.filter((/** @type {any} */ a) => /no stop at Zerodha/.test(a.title)).length, 0, "Trading OFF: orders cannot go out anyway");
   await s.switchOn();
   s.buy("INFY", 10);
   s.sim.manual({ symbol: "INFY", side: "SELL", quantity: 10, type: "SL-M", trigger: 1480 });
   await s.tick();
   assert.ok(s.pos("INFY"), "the position is watched");
   assert.equal(s.stops("INFY").length, 1, "your stop rests at Zerodha");
-  assert.equal(s.rg.state().alerts.filter((a) => /INFY: no stop at Zerodha/.test(a.title)).length, 0, "your own stop is resting");
+  assert.equal(s.rg.state().alerts.filter((/** @type {any} */ a) => /INFY: no stop at Zerodha/.test(a.title)).length, 0, "your own stop is resting");
 });
 
 test("Live: Zerodha's static-IP refusal of the stop is explained — protect it in Kite, the exit will be refused too", async (t) => {
@@ -982,7 +1004,7 @@ test("Live: Zerodha's static-IP refusal of the stop is explained — protect it 
   s.sim.fail({ method: "POST", path: /^\/orders\/regular$/, times: 1, status: 403, message: "IP (2001:db8::1) is not allowed to place orders for this app. Update allowed IPs on the Kite developer console.", type: "PermissionException" });
   await s.tick(0);
   assert.equal(s.stops("SBIN").length, 0);
-  const a = s.rg.state().alerts.find((x) => /stop was refused/.test(x.title));
+  const a = s.rg.state().alerts.find((/** @type {any} */ x) => /stop was refused/.test(x.title));
   assert.ok(a, "an alert");
   assert.equal(a.level, "danger");
   assert.match(a.title, /server address not allowed/);

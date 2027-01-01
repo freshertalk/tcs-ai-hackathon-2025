@@ -19,7 +19,7 @@ const C = require("../chattrade/controls");
 const { boot, placeCall } = require("./chattrade-helpers");
 const { surely } = require("./helpers/surely");
 
-const to = (/** @type {string} */ text, /** @type {{ question?: boolean; card?: boolean; } | undefined} */ pending = undefined) => L.desk(text, { pending }).to;
+const to = (/** @type {string} */ text, /** @type {any} */ pending = undefined) => L.desk(text, { pending }).to;
 
 /* ───────────────────────────────────────────────────────────────── the signpost ─────────────────────────────────────── */
 test("a command goes to the order desk and a question to the analyst, in English, Hinglish and Hindi", () => {
@@ -192,7 +192,7 @@ test("the trailing stop: only tighter, standard or looser; refused with its reas
   const same = C.prepareControl("set_trailing_stop", { symbol: "SBIN", tightness: "standard" }, F({ resolved: entry("SBIN"), baseMult: { SBIN: 2 }, ownMult: { SBIN: null } }));
   assert.equal(same.type, "refusal");
   const all = C.prepareControl("set_trailing_stop", { symbol: null, tightness: "looser" }, F({ guardian: { mode: "live", tradingOn: true, positions: [{ symbol: "SBIN", exchange: "NSE", stop: 790, last: 800, distance: { rs: 10 } }, { symbol: "INFY", exchange: "NSE", stop: 1480, last: 1500, distance: { rs: 20 } }] }, baseMult: { SBIN: 1, INFY: 1 }, ownMult: {} }));
-  assert.deepEqual(Object.keys(surely(surely(all.card).control).set).sort(), ["INFY", "SBIN"]);
+  assert.deepEqual(Object.keys(/** @type {object} */ (surely(surely(all.card).control).set)).sort(), ["INFY", "SBIN"]);
   assert.equal(surely(all.card).confirm, "full", "more room for live stops is ticked");
   assert.equal(C.prepareControl("set_trailing_stop", { symbol: "SBIN", tightness: "10 rupees" }, F({ resolved: entry("SBIN") })).type, "refusal");
 });

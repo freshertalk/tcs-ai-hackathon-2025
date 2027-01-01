@@ -7,6 +7,16 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { Temple, youtubeId, sniff, DEFAULT_VIDEO } = require("../temple");
 const { FileDocs } = require("../docs");
@@ -21,7 +31,7 @@ const mp3 = (n = 64) => Buffer.concat([Buffer.from("ID3"), Buffer.alloc(n, 7)]);
 const mp4 = (n = 64) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(n, 3)]);
 let seq = 0;
 const upId = () => (seq++).toString(16).padStart(16, "0");
-const upload = (temple, buf, name, type = "") => temple.part({ id: upId(), part: 0, of: 1, name, type, buf }, "owner@example.com");
+const upload = (/** @type {InstanceType<typeof Temple>} */ temple, /** @type {Buffer<ArrayBuffer>} */ buf, /** @type {string} */ name, type = "") => temple.part({ id: upId(), part: 0, of: 1, name, type, buf }, "owner@example.com");
 
 test("YouTube links of every shape give the video id; other links give nothing", () => {
   assert.equal(youtubeId("https://www.youtube.com/watch?v=AETFvQonfV8&list=RDAETFvQonfV8&start_radio=1"), "AETFvQonfV8");
@@ -77,34 +87,34 @@ test("uploads arrive in parts and are ADDED to the end of the list, one after an
   assert.deepEqual(temple.part({ id, part: 0, of: 2, name: "Hanuman Chalisa.mp3", buf: whole.subarray(0, 2000) }), { received: 1, of: 2 });
   const done = temple.part({ id, part: 1, of: 2, name: "Hanuman Chalisa.mp3", buf: whole.subarray(2000) }, "owner@example.com");
   assert.equal(done.done, true);
-  assert.deepEqual([done.item.label, done.item.kind, done.item.size], ["Hanuman Chalisa", "audio", whole.length]);
+  assert.deepEqual([must(done.item).label, must(done.item).kind, must(done.item).size], ["Hanuman Chalisa", "audio", whole.length]);
   upload(temple, mp4(300), "Sundar Kand.mp4", "video/mp4");
-  const s = upload(temple, mp3(100), "Bajrang Baan.mp3").settings;
+  const s = must(upload(temple, mp3(100), "Bajrang Baan.mp3").settings);
   assert.equal(s.source.kind, "library");
-  assert.deepEqual(s.library.map((x) => [x.label, x.kind]), [["Hanuman Chalisa", "audio"], ["Sundar Kand", "video"], ["Bajrang Baan", "audio"]]);
+  assert.deepEqual(s.library.map((/** @type {any} */ x) => [x.label, x.kind]), [["Hanuman Chalisa", "audio"], ["Sundar Kand", "video"], ["Bajrang Baan", "audio"]]);
   assert.equal(s.usedBytes, whole.length + mp4(300).length + mp3(100).length);
-  const first = temple.mediaPath(s.library[0].id);
+  const first = must(temple.mediaPath(s.library[0].id));
   assert.deepEqual(fs.readFileSync(first.file), whole);
-  assert.equal(temple.mediaPath(s.library[1].id).mime, "video/mp4");
+  assert.equal(must(temple.mediaPath(s.library[1].id)).mime, "video/mp4");
   assert.equal(fs.readdirSync(path.join(dir, "media")).filter((f) => f.startsWith("temple-")).length, 3, "every file is kept");
   assert.equal(temple.mediaPath("../../etc/passwd"), null);
 });
 
 test("the list can be reordered, renamed and trimmed — a removed file leaves the disk too", () => {
   const { temple } = fresh();
-  const a = upload(temple, mp3(10), "a.mp3").item;
-  const b = upload(temple, mp3(20), "b.mp3").item;
-  const c = upload(temple, mp3(30), "c.mp3").item;
+  const a = must(upload(temple, mp3(10), "a.mp3").item);
+  const b = must(upload(temple, mp3(20), "b.mp3").item);
+  const c = must(upload(temple, mp3(30), "c.mp3").item);
   let s = temple.order([c.id, a.id, b.id]);
-  assert.deepEqual(s.library.map((x) => x.label), ["c", "a", "b"]);
+  assert.deepEqual(s.library.map((/** @type {any} */ x) => x.label), ["c", "a", "b"]);
   assert.throws(() => temple.order([a.id, b.id]), /every file of the list once/);
   assert.throws(() => temple.order([a.id, a.id, b.id]), /every file of the list once/);
   s = temple.rename(a.id, "  Shri Ram Stuti  ");
   assert.equal(s.library[1].label, "Shri Ram Stuti");
-  const fileB = temple.mediaPath(b.id).file;
+  const fileB = must(temple.mediaPath(b.id)).file;
   s = temple.remove(b.id);
   assert.equal(fs.existsSync(fileB), false);
-  assert.deepEqual(s.library.map((x) => x.label), ["c", "Shri Ram Stuti"]);
+  assert.deepEqual(s.library.map((/** @type {any} */ x) => x.label), ["c", "Shri Ram Stuti"]);
   temple.remove(a.id);
   s = temple.remove(c.id);
   assert.equal(s.source.kind, "youtube", "an empty list falls back to the default");
@@ -139,15 +149,15 @@ test("the single uploaded file of the first version moves into the list once", (
   docs.write("temple/settings.json", { source: { kind: "file", fileName: "temple-aaaaaaaaaaaa.mp3", mime: "audio/mpeg", size: 53, label: "Old Chalisa" }, volume: 0.1 });
   const s = temple.settings();
   assert.equal(s.source.kind, "library");
-  assert.deepEqual(s.library.map((x) => x.label), ["Old Chalisa"]);
+  assert.deepEqual(s.library.map((/** @type {any} */ x) => x.label), ["Old Chalisa"]);
   assert.equal(s.volume, 0.1);
-  assert.ok(temple.mediaPath(s.library[0].id).file.endsWith("temple-aaaaaaaaaaaa.mp3"));
+  assert.ok(must(temple.mediaPath(s.library[0].id)).file.endsWith("temple-aaaaaaaaaaaa.mp3"));
 });
 
 test("a file missing from the disk drops out of the list; with none left, the default plays", () => {
   const { temple } = fresh();
-  const a = upload(temple, mp3(), "a.mp3").item;
-  fs.unlinkSync(temple.mediaPath(a.id).file);
+  const a = must(upload(temple, mp3(), "a.mp3").item);
+  fs.unlinkSync(must(temple.mediaPath(a.id)).file);
   const s = temple.settings();
   assert.equal(s.source.kind, "youtube");
   assert.equal(s.missing, true);

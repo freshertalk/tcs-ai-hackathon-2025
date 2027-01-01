@@ -41,7 +41,7 @@ test("bars read seconds before a bar ends are not taken as that finished bar; ca
     const m = d.made.market;
     let reads = 0;
     const real = m._call.bind(m);
-    m._call = (fn) => real((k) => fn(new Proxy(k, { get: (o, p) => (p === "historical" ? (/** @type {any} */ ...a) => ((reads += 1), o.historical(...a)) : typeof o[/** @type {keyof typeof o} */ (p)] === "function" ? surely(o[/** @type {keyof typeof o} */ (p)]).bind(o) : o[/** @type {keyof typeof o} */ (p)]) })));
+    m._call = (fn) => real((k) => fn(new Proxy(k, { get: (o, p) => (p === "historical" ? (/** @type {any} */ ...a) => ((reads += 1), /** @type {any} */ (o).historical(...a)) : typeof o[/** @type {keyof typeof o} */ (p)] === "function" ? /** @type {any} */ (o[/** @type {keyof typeof o} */ (p)]).bind(o) : o[/** @type {keyof typeof o} */ (p)]) })));
     d.setTime("10:29");
     d.clock.t = at("10:29:50");
     const before = await m._recentBars("SBIN");

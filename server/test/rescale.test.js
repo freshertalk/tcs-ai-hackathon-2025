@@ -4,6 +4,16 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const R = require("../robot/rescale");
 const H = require("../robot/history");
 const { WideHistory } = require("../widehistory");
@@ -11,15 +21,15 @@ const { DeepHistory } = require("../deephistory");
 
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
-const at = (date, hm = "18:00") => Date.parse(`${date}T${hm}:00+05:30`);
+const at = (/** @type {string} */ date, hm = "18:00") => Date.parse(`${date}T${hm}:00+05:30`);
 const quiet = { log() {}, error() {} };
-const day = (date, price, { move = 0, n = 75 } = {}) =>
+const day = (/** @type {string} */ date, /** @type {number} */ price, { move = 0, n = 75 } = {}) =>
   Array.from({ length: n }, (_, k) => {
     const p = price * (1 + (move * k) / n);
     return { t: at(date, "09:15") + k * 300000, o: p, h: p * 1.002, l: p * 0.998, c: p * 1.001, v: 1000 + k };
   });
 const DATES = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16"];
-const scaled = (bars, q) => bars.map((b) => ({ t: b.t, o: b.o * q, h: b.h * q, l: b.l * q, c: b.c * q, v: Math.round(b.v / q) }));
+const scaled = (/** @type {any[]} */ bars, /** @type {number} */ q) => bars.map((b) => ({ t: b.t, o: b.o * q, h: b.h * q, l: b.l * q, c: b.c * q, v: Math.round(b.v / q) }));
 
 test("a 1:5 split: the stored bars follow the fresh ones, prices divided by five and volume multiplied", async () => {
   const old = DATES.slice(0, 5).flatMap((d) => day(d, 1000));
@@ -57,8 +67,8 @@ test("a 1:1 bonus that Zerodha adjusts a day late: only the sessions before it a
   const a = await R.align(old, fresh);
   assert.ok(Math.abs(a.ratio - 0.5) < 1e-6);
   const by = H.sessions(a.bars);
-  assert.ok(Math.abs(by.get(DATES[0])[0].o - 400) < 1e-6, "the days before");
-  assert.ok(Math.abs(by.get(DATES[4])[0].o - 402) < 1e-6, "the day after it was right already");
+  assert.ok(Math.abs(must(by.get(DATES[0]))[0].o - 400) < 1e-6, "the days before");
+  assert.ok(Math.abs(must(by.get(DATES[4]))[0].o - 402) < 1e-6, "the day after it was right already");
   assert.deepEqual(R.jumpsOf(H.merge(a.bars, fresh, { keepDays: 0 })), []);
 });
 
@@ -84,8 +94,11 @@ test("a real day of -20%, and an ordinary dividend, change nothing", async () =>
 test("no bars in common: the exchange's daily close decides", async () => {
   const old = DATES.slice(0, 3).flatMap((d) => day(d, 1000));
   const fresh = day(DATES[5], 100);
+  /**
+   * @type {any}
+   */
   const asked = [];
-  const dayClose = (v) => async (date) => (asked.push(date), v);
+  const dayClose = (/** @type {number} */ v) => async (/** @type {any} */ date) => (asked.push(date), v);
   const a = await R.align(old, fresh, { dayClose: dayClose(100.3) });
   assert.deepEqual(asked, [DATES[2]], "the last stored session's");
   assert.ok(Math.abs(a.ratio - 0.1002) < 1e-3);
@@ -115,17 +128,22 @@ function memDocs() {
   const docs = new Map();
   return {
     items: () => [...items.values()],
-    putItems: (_, list) => list.forEach((r) => items.set(r.id, r)),
-    read: (n, d) => (docs.has(n) ? docs.get(n) : d),
-    write: (n, v) => docs.set(n, v),
-    coldPut: async (_, id, v) => void cold.set(id, v),
-    coldGet: async (_, id) => cold.get(id) || null,
+    putItems: (/** @type {any} */ _, /** @type {any[]} */ list) => list.forEach((r) => items.set(r.id, r)),
+    read: (/** @type {any} */ n, /** @type {any} */ d) => (docs.has(n) ? docs.get(n) : d),
+    write: (/** @type {any} */ n, /** @type {any} */ v) => docs.set(n, v),
+    coldPut: async (/** @type {any} */ _, /** @type {any} */ id, /** @type {any} */ v) => void cold.set(id, v),
+    coldGet: async (/** @type {any} */ _, /** @type {any} */ id) => cold.get(id) || null,
   };
 }
 
-/** A Zerodha whose history is adjusted for `split` (symbol → { date, by }) once the clock is past it. */
+/**
+ * A Zerodha whose history is adjusted for `split` (symbol → { date, by }) once the clock is past it.
+ * @param {any} clock
+ * @param {any} split
+ * @param {any[]} calls
+ */
 function fakeMarket(clock, split, calls) {
-  const price = (s, date) => {
+  const price = (/** @type {string | number} */ s, /** @type {string | number} */ date) => {
     const x = split[s];
     if (!x) return 500;
     if (x.real) return date >= x.date ? 500 * x.by : 500;
@@ -133,11 +151,11 @@ function fakeMarket(clock, split, calls) {
   };
   return {
     instruments: async () => [],
-    _instrument: async (s) => ({ t: s }),
-    _call: (fn) =>
+    _instrument: async (/** @type {any} */ s) => ({ t: s }),
+    _call: (/** @type {any} */ fn) =>
       fn({
-        historical: async (s, interval, from, to) => {
-          calls.push({ s, interval, days: Math.round((to - from) / DAY) });
+        historical: async (/** @type {any} */ s, /** @type {string} */ interval, /** @type {Date} */ from, /** @type {Date} */ to) => {
+          calls.push({ s, interval, days: Math.round((Number(to) - Number(from)) / DAY) });
           const out = [];
           for (let d = Date.parse(`${H.dateOf(from.getTime())}T00:00:00Z`); d <= to.getTime() + IST; d += DAY) {
             const date = new Date(d).toISOString().slice(0, 10);
@@ -154,6 +172,9 @@ function fakeMarket(clock, split, calls) {
 
 test("both stores: a split between two evenings is put right at the top-up, and the stock is read again from the start, three a day", async () => {
   const clock = { ms: at("2026-11-13") };
+  /**
+   * @type {string | any[]}
+   */
   const calls = [];
   const split = Object.fromEntries(["S1", "S2", "S3", "S4"].map((s) => [s, { date: "2026-11-16", by: 0.2 }]));
   const market = fakeMarket(clock, split, calls);
@@ -163,7 +184,7 @@ test("both stores: a split between two evenings is put right at the top-up, and 
     calls.length = 0;
     const docs = memDocs();
     const opts = { docs, market, universe: () => symbols, now: () => clock.ms, log: quiet, gapMs: 0 };
-    const store = kind === "wide" ? new WideHistory(opts) : new H.HistoryStore(opts);
+    const store = kind === "wide" ? new WideHistory(/** @type {any} */ (opts)) : new H.HistoryStore(/** @type {any} */ (opts));
     await store.sync();
     assert.ok((await store.bars("S1"))[0].o > 499);
     clock.ms = at("2026-11-16");
@@ -194,10 +215,13 @@ test("both stores: a split between two evenings is put right at the top-up, and 
 
 test("a jump left in the store by an old split is read again once; one that is Zerodha's own stays and is told to the learner", async () => {
   const clock = { ms: at("2026-11-13") };
+  /**
+   * @type {any}
+   */
   const calls = [];
   const market = fakeMarket(clock, { REAL: { date: "2026-08-03", by: 0.6, real: true } }, calls);
   const docs = memDocs();
-  const store = new H.HistoryStore({ docs, market, universe: () => ["REAL", "OLD"], now: () => clock.ms, log: quiet, gapMs: 0 });
+  const store = new H.HistoryStore({ docs: /** @type {any} */ (docs), market: /** @type {any} */ (market), universe: () => ["REAL", "OLD"], now: () => clock.ms, log: /** @type {any} */ (quiet), gapMs: 0 });
   await store.sync();
   assert.deepEqual(await store.breaks("REAL"), [{ date: "2026-08-03", pct: -40.1 }]);
   assert.deepEqual(store.needs(), [], "the first read was a full one: nothing more to ask");
@@ -221,11 +245,14 @@ test("a jump left in the store by an old split is read again once; one that is Z
 
 test("a recent listing is not read for a whole year every evening", async () => {
   const clock = { ms: at("2026-11-13") };
+  /**
+   * @type {any}
+   */
   const calls = [];
   const market = fakeMarket(clock, {}, calls);
   const real = market._call;
-  market._call = async (fn) => (await real(fn)).filter((b) => b.t >= at("2026-10-01", "09:15"));
-  const store = new H.HistoryStore({ docs: memDocs(), market, universe: () => ["NEW"], now: () => clock.ms, log: quiet, gapMs: 0 });
+  market._call = async (fn) => (await real(fn)).filter((/** @type {any} */ b) => b.t >= at("2026-10-01", "09:15"));
+  const store = new H.HistoryStore({ docs: /** @type {any} */ (memDocs()), market: /** @type {any} */ (market), universe: () => ["NEW"], now: () => clock.ms, log: /** @type {any} */ (quiet), gapMs: 0 });
   await store.sync();
   clock.ms = at("2026-11-16");
   await store.sync();
@@ -235,9 +262,9 @@ test("a recent listing is not read for a whole year every evening", async () => 
 test("a stock's bars are unpacked once while they are asked for: by record, bounded, let go after two minutes", () => {
   const clock = { ms: at("2026-11-13") };
   const docs = memDocs();
-  const put = (id, price) => docs.putItems("", [{ id, symbol: id, ...H.pack(day(DATES[0], price)) }]);
+  const put = (/** @type {string} */ id, /** @type {number} */ price) => docs.putItems("", [{ id, symbol: id, ...H.pack(day(DATES[0], price)) }]);
   ["A", "B", "C"].forEach((s) => put(s, 100));
-  const store = new H.HistoryStore({ docs, market: null, universe: () => ["A", "B", "C"], now: () => clock.ms, log: quiet });
+  const store = new H.HistoryStore({ docs: /** @type {any} */ (docs), market: /** @type {any} */ (null), universe: () => ["A", "B", "C"], now: () => clock.ms, log: /** @type {any} */ (quiet) });
   const a = store.bars("A");
   assert.equal(store.bars("A"), a, "the same list");
   put("A", 200);
@@ -261,13 +288,13 @@ test("the older bars of the set-up search follow the one-year store's scale", as
     0.5
   );
   const cold = { AAA: { symbol: "AAA", ...H.pack(older) } };
-  const written = {};
+  /** @type {Record<string, any>} */ const written = {};
   const deep = new DeepHistory({
-    docs: { read: () => ({ stocks: { AAA: { done: true, to: "2026-01-01" } } }), write: () => {}, coldGet: async (_, id) => cold[id], coldPut: async (_, id, v) => void (written[id] = v) },
-    market: null,
-    base: () => ({ record: () => ({ from: DATES[0], to: DATES[4] }), bars: () => year }),
+    docs: /** @type {any} */ ({ read: () => ({ stocks: { AAA: { done: true, to: "2026-01-01" } } }), write: () => {}, coldGet: async (/** @type {any} */ _, /** @type {any} */ id) => cold[/** @type {keyof typeof cold} */ (id)], coldPut: async (/** @type {any} */ _, /** @type {any} */ id, /** @type {any} */ v) => void (written[id] = v) }),
+    market: /** @type {any} */ (null),
+    base: () => /** @type {any} */ (({ record: () => ({ from: DATES[0], to: DATES[4] }), bars: () => year })),
     universe: () => ["AAA"],
-    log: quiet,
+    log: /** @type {any} */ (quiet),
   });
   assert.deepEqual(deep.needs(), [{ symbol: "AAA", mode: "extend" }]);
   await deep.sync();

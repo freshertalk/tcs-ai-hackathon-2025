@@ -24,7 +24,7 @@ const until = async (/** @type {(...args: any[]) => any} */ ok, ms = 4000) => {
 const square = (o = {}) => ({ name: "square_off", input: { scope: "symbol", symbol: "SBIN", percent: null, order_type: null, price: null, ...o } });
 const cardFor = async (/** @type {{ say: (arg0: string, arg1: { calls: any[]; }, arg2: { text: string; }) => any; script: { queue: string | any[]; }; }} */ s, /** @type {{ name: string; input: { symbol: string; side: string; purpose: string; quantity_mode: string; quantity_value: number; order_type: string; price: null; trigger_price: null; iceberg_legs: null; stop_loss_trigger: null; inferred_fields: never[]; } | { scope: string; symbol: string; percent: null; order_type: null; price: null; }; }} */ call) => {
   const r = await s.say("words", { calls: [call] }, { text: "told" });
-  s.script.queue.length = 0;
+  /** @type {any[]} */ (s.script.queue).length = 0;
   const c = r.json.reply.cards[0];
   assert.ok(c, `no card: ${JSON.stringify(r.json.reply).slice(0, 300)}`);
   return c;
@@ -318,7 +318,7 @@ async function session(seed) {
       else if (live.some((/** @type {{ transaction_type: string; }} */ o) => o.transaction_type === "BUY") && k < 0.7) call = { name: "cancel_orders", input: { scope: "one", order_id: live.find((/** @type {{ transaction_type: string; }} */ o) => o.transaction_type === "BUY").order_id, symbol: null } };
       if (call) {
         const r = await s.say("words", { calls: [call] }, { text: "told" });
-        s.script.queue.length = 0;
+        /** @type {any[]} */ (s.script.queue).length = 0;
         if (r.status !== 200) bad(`HTTP ${r.status} ${JSON.stringify(r.json)}`);
         const c = r.json.reply.cards[0];
         log.push(`${c ? c.title : `no card: ${r.json.reply.text}`}`);
@@ -373,16 +373,16 @@ test("random sessions: every order pressed once and sent once, no position turne
 });
 
 withBoot("the model says that an order is placed when none is: the server says what is true under it", async (/** @type {{ say: (arg0: string, arg1: any) => any; script: { queue: string | any[]; }; placed: () => (...args: any[]) => any; }} */ s) => {
-  const told = async (/** @type {string} */ words, /** @type {(...args: any[]) => any} */ script) => (await s.say("buy 10 sbin", ...script(words))).json.reply.text;
+  const told = async (/** @type {string} */ words, /** @type {(words: any) => any[]} */ script) => (await /** @type {any} */ (s).say("buy 10 sbin", ...script(words))).json.reply.text;
   const withCard = (/** @type {any} */ words) => [{ calls: [placeCall({ quantity_value: 10 })], text: words }];
   assert.match(await told("Your order for 10 SBIN has been placed.", withCard), /nothing happens before you press Confirm/);
-  s.script.queue.length = 0;
+  /** @type {any[]} */ (s.script.queue).length = 0;
   assert.match(await told("Done, 10 SBIN kharid liya.", withCard), /nothing happens before you press Confirm/);
-  s.script.queue.length = 0;
+  /** @type {any[]} */ (s.script.queue).length = 0;
   assert.equal(await told("The card is ready for your confirmation.", withCard), "The card is ready for your confirmation.");
-  s.script.queue.length = 0;
+  /** @type {any[]} */ (s.script.queue).length = 0;
   assert.equal(await told("Nothing is sent until you confirm.", withCard), "Nothing is sent until you confirm.");
-  s.script.queue.length = 0;
+  /** @type {any[]} */ (s.script.queue).length = 0;
   const plain = (/** @type {any} */ words) => [{ text: words }];
   assert.match(await told("I have placed your order.", plain), /Nothing was prepared or sent by this message\./);
   assert.equal(await told("Which stock do you mean?", plain), "Which stock do you mean?");
@@ -394,12 +394,12 @@ withBoot("the model says that an order is placed when none is: the server says w
 });
 
 withBoot("a model that answers with nothing never leaves an empty bubble: it is asked again, or the server says so", async (/** @type {{ say: (arg0: string, arg1: { calls?: { name: string; input: { about: string; question: any; options: any[]; }; }[] | { name: string; input: { reason: string; message: string; }; }[]; text?: string; }, arg2: { calls?: { name: string; input: { about: string; question: any; options: any[]; }; }[]; text?: string; } | undefined) => any; script: { seen: { transcript: any; }[]; }; placed: () => (...args: any[]) => any; }} */ s) => {
-  const ask = (/** @type {string} */ question, options = []) => ({ calls: [{ name: "ask_user", input: { about: "symbol", question, options } }] });
+  const ask = (/** @type {string} */ question, options = /** @type {any[]} */ ([])) => ({ calls: [{ name: "ask_user", input: { about: "symbol", question, options } }] });
   let r = (await s.say("buy 10", ask("", ["SBIN"]), ask("Which stock?", ["SBIN", "", "SBIN", "INFY"]))).json.reply;
   assert.equal(r.question.text, "Which stock?");
   assert.deepEqual(r.question.options, ["SBIN", "INFY"]);
   assert.match(JSON.stringify(s.script.seen[1].transcript), /is empty, so nothing was shown/);
-  r = (await s.say("hello", { text: "" })).json.reply;
+  r = (await /** @type {any} */ (s).say("hello", { text: "" })).json.reply;
   assert.match(r.text, /gave no answer\. Nothing was prepared/);
   r = (await s.say("hello", { calls: [{ name: "decline", input: { reason: "other", message: " " } }] }, { text: "Not here." })).json.reply;
   assert.equal(r.decline, null);

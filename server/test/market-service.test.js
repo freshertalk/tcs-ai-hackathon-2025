@@ -8,6 +8,23 @@ const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 const { createApp } = require("../app");
 const { tokenExpiry, isMarketHours } = require("../market/service");
@@ -20,21 +37,25 @@ const DAY = 86400000;
 
 /* ------------------------------------------------------------ fake Kite */
 function fakeKite() {
-  const k = {
-    log: [], // every request made to "Zerodha"
-    failWith: null, // { status, body } → every data call fails this way
+  const k = harness({
+    log: /** @type {any[]} */ ([]), // every request made to "Zerodha"
+    failWith: /** @type {Record<string, any> | null} */ (null), // { status, body } → every data call fails this way
     networkDown: false,
     scale: 1, // multiply all historical prices (simulates a split re-adjustment)
     extraBars: 0,
     wick: 0.004, // how far each day reaches past its open and close
     today: "2026-11-12",
-    extra: {}, // "EXCHANGE:SYMBOL" → a raw Kite quote, for instruments a test adds
+    extra: /** @type {Record<string, any>} */ ({}), // "EXCHANGE:SYMBOL" → a raw Kite quote, for instruments a test adds
     failNext: 0, // answer this many data calls with "too many requests"
-  };
-  const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+  });
+  const iso = (/** @type {string | number | Date} */ ms) => new Date(ms).toISOString().slice(0, 10);
 
   // a deterministic daily series: weekdays from 2014 up to "today"
+  /**
+   * @param {string} today
+   */
   function series(today) {
+    /** @type {[string, number, number, number, number, number][]} */
     const out = [];
     let p = 500;
     let i = 0;
@@ -49,9 +70,9 @@ function fakeKite() {
     return out;
   }
 
-  const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  const json = (/** @type {number} */ status, /** @type {any} */ body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 
-  k.fetch = async (url, init = {}) => {
+  k.fetch = async (/** @type {any} */ url, /** @type {any} */ init = {}) => {
     const u = new URL(url);
     k.log.push({ method: init.method || "GET", path: u.pathname, search: u.search, auth: (init.headers || {}).Authorization || "" });
     if (k.networkDown) throw new Error("getaddrinfo ENOTFOUND api.kite.trade");
@@ -85,7 +106,7 @@ function fakeKite() {
     }
 
     if (u.pathname === "/quote") {
-      const data = {};
+      /** @type {Record<string, any>} */ const data = {};
       for (const key of u.searchParams.getAll("i")) {
         if (k.extra[key]) data[key] = k.extra[key];
         if (key === "NSE:INFY") data[key] = { instrument_token: 408065, last_price: 1512.5, volume: 4200000, average_price: 1508.2, buy_quantity: 1000, sell_quantity: 800, net_change: 12.5, lower_circuit_limit: 1350, upper_circuit_limit: 1650, last_trade_time: "2026-11-12 10:15:00", ohlc: { open: 1503, high: 1515, low: 1499, close: 1500 } };
@@ -102,8 +123,8 @@ function fakeKite() {
 
     const m = u.pathname.match(/^\/instruments\/historical\/(\d+)\/(day|5minute|minute)$/);
     if (m) {
-      const from = u.searchParams.get("from").slice(0, 10);
-      const to = u.searchParams.get("to").slice(0, 10);
+      const from = present(u.searchParams.get("from")).slice(0, 10);
+      const to = present(u.searchParams.get("to")).slice(0, 10);
       if (m[2] === "minute") {
         // forty 1-minute bars from 09:15, climbing a little each minute
         const hist = series(to);
@@ -177,7 +198,7 @@ async function boot(extra = {}) {
   });
   const port = server.address().port;
 
-  const request = (method, url, { cookie, body, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: any, body?: any, csrf?: any }} */ { cookie, body, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -190,7 +211,7 @@ async function boot(extra = {}) {
       }
       const r = http.request({ host: "127.0.0.1", port, method, path: url, headers: h }, (res) => {
         let text = "";
-        res.on("data", (c) => (text += c));
+        res.on("data", (/** @type {any} */ c) => (text += c));
         res.on("end", () => {
           let json = null;
           try {
@@ -198,7 +219,7 @@ async function boot(extra = {}) {
           } catch (_) {
             /* not JSON */
           }
-          const jar = (res.headers["set-cookie"] || []).map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ");
+          const jar = (res.headers["set-cookie"] || []).map((/** @type {any} */ c) => c.split(";")[0]).filter((/** @type {any} */ c) => !/=$/.test(c)).join("; ");
           resolve({ status: res.statusCode, headers: res.headers, json, text, jar });
         });
       });
@@ -217,7 +238,7 @@ async function boot(extra = {}) {
   async function connectKite() {
     await request("PUT", "/api/admin/market/kite", { cookie: admin, body: { apiKey: API_KEY, apiSecret: API_SECRET } });
     const go = await request("GET", "/api/admin/market/kite/login", { cookie: admin });
-    const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+    const st = new URLSearchParams(present(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
     return request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${st}`, { cookie: `${admin}; ${go.jar}` });
   }
 
@@ -230,12 +251,12 @@ async function boot(extra = {}) {
   return { dir, kite, clock, made, request, admin, connectKite, port, close };
 }
 
-const dataCalls = (kite) => kite.log.filter((l) => l.path !== "/session/token");
+const dataCalls = (/** @type {any} */ kite) => kite.log.filter((/** @type {any} */ l) => l.path !== "/session/token");
 
 /* ----------------------------------------------------------------- units */
 
 test("a Kite token expires at 6 AM IST on the day after login", () => {
-  const at = (s) => Date.parse(s);
+  const at = (/** @type {string} */ s) => Date.parse(s);
   // logged in Thu 12 Nov 10:00 IST → dies Fri 13 Nov 06:00 IST (00:30 UTC)
   assert.equal(new Date(tokenExpiry(at("2026-11-12T04:30:00Z"))).toISOString(), "2026-11-13T00:30:00.000Z");
   // logged in at 02:00 IST → dies the same morning at 06:00 IST
@@ -304,7 +325,7 @@ test("the daily login: state-checked round trip, checksum-signed exchange, token
   const go = await s.request("GET", "/api/admin/market/kite/login", { cookie: s.admin });
   assert.equal(go.status, 302);
   assert.match(go.headers.location, /^https:\/\/kite\.zerodha\.com\/connect\/login\?/);
-  const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+  const st = new URLSearchParams(present(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
 
   // forged state → refused, nothing exchanged
   let cb = await s.request("GET", "/api/admin/market/kite/callback?request_token=REQTOKEN123&status=success&state=forged", { cookie: `${s.admin}; ${go.jar}` });
@@ -334,7 +355,7 @@ test("a wrong secret is reported, not swallowed", async (t) => {
   t.after(s.close);
   await s.request("PUT", "/api/admin/market/kite", { cookie: s.admin, body: { apiKey: API_KEY, apiSecret: "wrongsecret12345" } });
   const go = await s.request("GET", "/api/admin/market/kite/login", { cookie: s.admin });
-  const st = new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+  const st = new URLSearchParams(present(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
   const cb = await s.request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&status=success&state=${st}`, { cookie: `${s.admin}; ${go.jar}` });
   assert.match(decodeURIComponent(cb.headers.location), /Zerodha said: Invalid checksum/);
   assert.equal((await s.request("GET", "/api/admin/market/status", { cookie: s.admin })).json.mode, "none");
@@ -360,7 +381,7 @@ test("instrument search finds equities and indices, and nothing from other excha
   t.after(s.close);
   await s.connectKite();
   let r = await s.request("GET", "/api/admin/market/search?q=inf", { cookie: s.admin });
-  assert.deepEqual(r.json.results.map((x) => x.symbol), ["INFY"]);
+  assert.deepEqual(r.json.results.map((/** @type {any} */ x) => x.symbol), ["INFY"]);
   r = await s.request("GET", "/api/admin/market/search?q=mahindra", { cookie: s.admin });
   assert.deepEqual(r.json.results[0], { symbol: "M&M", name: "MAHINDRA & MAHINDRA, LTD", kind: "EQ" });
   r = await s.request("GET", "/api/admin/market/search?q=NIFTY", { cookie: s.admin });
@@ -485,7 +506,7 @@ test("a token killed early (403 TokenException) ends the session cleanly", async
   await s.connectKite();
   await s.request("GET", "/api/admin/market/analysis/INFY", { cookie: s.admin });
 
-  s.kite.failWith = { status: 403, body: { status: "error", message: "Token is invalid or has expired.", error_type: "TokenException" } };
+  s.kite.failWith = ({ status: 403, body: { status: "error", message: "Token is invalid or has expired.", error_type: "TokenException" } });
   s.clock.ms += 10 * 60 * 1000;
   const r = await s.request("GET", "/api/admin/market/quotes?symbols=INFY", { cookie: s.admin });
   assert.equal(r.status, 409);
@@ -546,7 +567,7 @@ test("backtests run over the saved history, one strategy or all of them", async 
   await s.connectKite();
   let r = (await s.request("GET", "/api/admin/market/backtest/INFY", { cookie: s.admin })).json;
   assert.equal(r.rows.length, 7);
-  r.rows.forEach((row) => assert.equal(row.stats.enoughData, true));
+  r.rows.forEach((/** @type {any} */ row) => assert.equal(row.stats.enoughData, true));
   r = (await s.request("GET", "/api/admin/market/backtest/INFY?strategy=supertrend_flip&cost=0.5", { cookie: s.admin })).json;
   assert.equal(r.costPct, 0.5);
   assert.ok(r.equity.length > 10 && r.equity.length <= 401);
@@ -572,7 +593,7 @@ test("demo mode: made-up symbols only, clearly labelled, no Zerodha calls at all
   t.after(s.close);
   let r = await s.request("PUT", "/api/admin/market/demo", { cookie: s.admin, body: { on: true } });
   assert.equal(r.json.mode, "demo");
-  assert.ok(r.json.watchlist.every((x) => x.startsWith("DEMO-")));
+  assert.ok(r.json.watchlist.every((/** @type {string} */ x) => x.startsWith("DEMO-")));
 
   const a = (await s.request("GET", "/api/admin/market/analysis/DEMO-UPTREND", { cookie: s.admin })).json;
   assert.equal(a.source, "demo");
@@ -616,7 +637,8 @@ test("READ-ONLY: the market module only ever reads from Zerodha — trading live
   // 2. the code contains no order, GTT, portfolio or funds endpoint at all
   const dir = path.join(__dirname, "..", "market");
   // every file of the folder, its subfolders included (the knowledge base in market/kb is text about markets)
-  const files = (d) => fs.readdirSync(d).flatMap((f) => (fs.statSync(path.join(d, f)).isDirectory() ? files(path.join(d, f)).map((x) => path.join(f, x)) : [f]));
+  /** @type {(d: string) => string[]} */
+  const files = (d) => fs.readdirSync(d).flatMap((f) => (fs.statSync(path.join(d, f)).isDirectory() ? files(path.join(d, f)).map((/** @type {string} */ x) => path.join(f, x)) : [f]));
   for (const f of files(dir)) {
     const src = fs.readFileSync(path.join(dir, f), "utf8").replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
     assert.doesNotMatch(src, /["'`/](orders|gtt|portfolio|margins|mf\/|positions|holdings)\b/i, `${f} must not reference trading endpoints`);
@@ -684,7 +706,7 @@ test("verdict: when Zerodha goes down it degrades to saved data and says so — 
   assert.equal(r.json.available, true);
   assert.equal(r.json.stale, true);
   assert.match(r.json.quoteNote, /unavailable/);
-  assert.ok(r.json.against.some((x) => /saved data/.test(x)));
+  assert.ok(r.json.against.some((/** @type {string} */ x) => /saved data/.test(x)));
   assert.ok(r.json.conviction <= first.conviction);
 });
 
@@ -759,9 +781,12 @@ test("verdict: in market hours it carries a live intraday call from the quote an
   assert.ok(v.circuit.upper > v.last && v.circuit.lower < v.last);
 
   // the 5-minute request reaches back several days, to warm up the intraday averages
+  /**
+   * @type {string | any[]}
+   */
   const five = s.kite.log.filter((l) => /\/519937\/5minute$/.test(l.path));
   assert.equal(five.length, 1);
-  assert.ok(new URLSearchParams(five[0].search).get("from").slice(0, 10) < "2026-11-10");
+  assert.ok(present(new URLSearchParams(five[0].search).get("from")).slice(0, 10) < "2026-11-10");
 
   // polled every 5 seconds: quotes refresh, but nothing heavy is fetched again
   const daily = () => s.kite.log.filter((l) => /\/519937\/day$/.test(l.path)).length;
@@ -817,19 +842,19 @@ test("live stream: ticks reach the page as server-sent events, and every quote u
   assert.equal(sock.url, "wss://ws.kite.trade?api_key=abcd1234efgh5678&access_token=ACCESS-TOKEN-XYZ");
   assert.deepEqual(sock.sent[0], { a: "subscribe", v: [408065, 2953217, 256265] });
   assert.deepEqual(sock.sent[1], { a: "mode", v: ["full", [408065, 2953217, 256265]] });
-  await stream.next((e) => e.event === "status" && e.data.state === "live");
+  await stream.next((/** @type {any} */ e) => e.event === "status" && e.data.state === "live");
 
   sock.push([
     { token: 408065, last: 1520.5, lastQty: 10, avgPrice: 1511.2, volume: 4300000, buyQty: 900, sellQty: 700, open: 1503, high: 1521, low: 1499, prevClose: 1500, lastTradeTime: Date.parse("2026-11-12T04:45:07Z"), bid: 1520.45, bidQty: 50, ask: 1520.55, askQty: 80 },
     { token: 256265, last: 24120.5, high: 24150, low: 23980, open: 24000, prevClose: 23950 },
   ]);
-  const tick = await stream.next((e) => e.event === "tick" && e.data.s === "INFY");
+  const tick = await stream.next((/** @type {any} */ e) => e.event === "tick" && e.data.s === "INFY");
   assert.equal(tick.data.last, 1520.5);
   assert.equal(tick.data.bid, 1520.45);
   assert.equal(tick.data.ask, 1520.55);
   assert.equal(tick.data.time, "2026-11-12 10:15:07");
   assert.ok(Math.abs(tick.data.changePct - 1.36667) < 0.001);
-  const idx = await stream.next((e) => e.event === "tick" && e.data.s === "NIFTY 50");
+  const idx = await stream.next((/** @type {any} */ e) => e.event === "tick" && e.data.s === "NIFTY 50");
   assert.equal(idx.data.last, 24120.5);
   assert.equal(idx.data.volume, undefined, "an index has no volume");
 
@@ -846,14 +871,14 @@ test("live stream: ticks reach the page as server-sent events, and every quote u
   const before = polls();
   s.clock.ms += 5000;
   sock.push([{ token: 408065, last: 1522, prevClose: 1500, open: 1503, high: 1522, low: 1499, avgPrice: 1511.4, volume: 4310000 }]);
-  await stream.next((e) => e.event === "tick" && e.data.last === 1522);
+  await stream.next((/** @type {any} */ e) => e.event === "tick" && e.data.last === 1522);
   const q2 = (await s.request("GET", "/api/admin/market/quotes", { cookie: s.admin })).json;
   assert.equal(q2.quotes.INFY.last, 1522);
   assert.equal(polls(), before, "INFY was not polled again");
 
   // a dropped connection reconnects and resubscribes by itself; meanwhile the polled price is used
   sock.terminate();
-  await stream.next((e) => e.event === "status" && e.data.state === "down");
+  await stream.next((/** @type {any} */ e) => e.event === "status" && e.data.state === "down");
   const sock2 = await until(() => WS.sockets[1]);
   await until(() => sock2.sent.length >= 2);
   assert.deepEqual([...sock2.sent[0].v].sort(), [256265, 2953217, 408065].sort());
@@ -873,14 +898,14 @@ test("the stream needs a signed-in admin, and says plainly when there is nothing
   anon.close();
 
   const idle = await openStream(s.port, "/api/admin/market/stream?symbols=INFY", s.admin);
-  const off = await idle.next((e) => e.event === "status");
+  const off = await idle.next((/** @type {any} */ e) => e.event === "status");
   assert.equal(off.data.state, "off");
   assert.match(off.data.reason, /not connected/);
   idle.close();
 
   await s.request("PUT", "/api/admin/market/demo", { cookie: s.admin, body: { on: true } });
   const demo = await openStream(s.port, "/api/admin/market/stream?symbols=DEMO-UPTREND", s.admin);
-  assert.match((await demo.next((e) => e.event === "status")).data.reason, /Demo prices do not stream/);
+  assert.match((await demo.next((/** @type {any} */ e) => e.event === "status")).data.reason, /Demo prices do not stream/);
   demo.close();
 
   // a server built without a socket (as the other tests are) says so instead of failing
@@ -888,7 +913,7 @@ test("the stream needs a signed-in admin, and says plainly when there is nothing
   t.after(plain.close);
   await plain.connectKite();
   const none = await openStream(plain.port, "/api/admin/market/stream?symbols=INFY", plain.admin);
-  assert.match((await none.next((e) => e.event === "status")).data.reason, /not available on this server/);
+  assert.match((await none.next((/** @type {any} */ e) => e.event === "status")).data.reason, /not available on this server/);
   none.close();
 });
 
@@ -896,6 +921,7 @@ test("market context: the Nifty's tide, VIX, sectors and overseas-linked futures
   const s = await boot();
   t.after(s.close);
   await s.connectKite();
+  /** @type {(last: number, open: number, high: number, low: number, close: number, volume?: number) => { last_price: number, volume: number | undefined, ohlc: Record<string, number> }} */
   const idx = (last, open, high, low, close, volume) => ({ last_price: last, volume, ohlc: { open, high, low, close } });
   Object.assign(s.kite.extra, {
     "NSE:NIFTY 50": idx(24140, 24000, 24150, 23980, 23950),
@@ -915,11 +941,11 @@ test("market context: the Nifty's tide, VIX, sectors and overseas-linked futures
   assert.equal(c.available, true);
   assert.equal(c.tide.label, "Rising");
   assert.equal(c.tide.score, 76);
-  assert.equal(c.tide.factors.reduce((a, f) => a + f.max, 0), 100);
+  assert.equal(c.tide.factors.reduce((/** @type {any} */ a, /** @type {any} */ f) => a + f.max, 0), 100);
   assert.equal(c.nifty.changePct, 0.79);
   assert.equal(c.nifty.fromOpenPct, 0.58);
   assert.equal(c.vix.level, "normal");
-  const by = Object.fromEntries(c.items.map((x) => [x.id, x]));
+  const by = Object.fromEntries(c.items.map((/** @type {any} */ x) => [x.id, x]));
   assert.equal(by.gift.available, true);
   assert.equal(by.usdinr.last, 88.4, "the contract with the volume is the front month");
   assert.equal(by.crude.changePct, 2.46);
@@ -929,9 +955,9 @@ test("market context: the Nifty's tide, VIX, sectors and overseas-linked futures
   assert.equal(by.usdinr.symbol, "USDINR FUT", "the front month's token");
   assert.equal(by.crude.symbol, undefined, "no token in the quote → not streamed, the context's re-read keeps it");
   assert.equal(by.nifty.prevClose, 23950);
-  assert.deepEqual(c.sectors.map((x) => x.name), ["IT", "Auto", "Pharma"]);
+  assert.deepEqual(c.sectors.map((/** @type {any} */ x) => x.name), ["IT", "Auto", "Pharma"]);
   assert.deepEqual(c.breadth, { up: 2, down: 1, flat: 0, total: 3 });
-  assert.ok(c.notes.some((n) => /Crude oil/.test(n)));
+  assert.ok(c.notes.some((/** @type {string} */ n) => /Crude oil/.test(n)));
   assert.equal(c.world, null, "no world brief has been made");
 
   // one upstream call for everything, shared for five seconds
@@ -943,11 +969,11 @@ test("market context: the Nifty's tide, VIX, sectors and overseas-linked futures
   const v = (await s.request("GET", "/api/admin/market/verdict/M%26M", { cookie: s.admin })).json;
   const d = v.day;
   assert.equal(d.available, true);
-  assert.deepEqual(d.marketFactors.map((f) => f.name), ["Market tide (Nifty)", "Strength vs Nifty since the open"]);
+  assert.deepEqual(d.marketFactors.map((/** @type {any} */ f) => f.name), ["Market tide (Nifty)", "Strength vs Nifty since the open"]);
   assert.equal(d.marketFactors[0].pts, 6);
   assert.match(d.marketFactors[0].reading, /^Rising tide \(\+76\)/);
   assert.equal(d.marketAdj, d.marketFactors[0].pts + d.marketFactors[1].pts);
-  assert.equal(d.tapeScore, d.factors.reduce((a, f) => a + f.pts, 0));
+  assert.equal(d.tapeScore, d.factors.reduce((/** @type {any} */ a, /** @type {any} */ f) => a + f.pts, 0));
   assert.equal(d.score, Math.max(-100, Math.min(100, d.tapeScore + d.marketAdj)));
 
   // if Zerodha stops answering, the last reading is served for a while, marked stale — then it is an error
@@ -974,7 +1000,7 @@ test("market context needs an admin and a Zerodha session", async (t) => {
 const Ind = require("../market/indicators");
 
 /** Start the background download and wait for it to end. */
-async function syncUniverse(s, body = {}) {
+async function syncUniverse(/** @type {any} */ s, body = {}) {
   const started = await s.request("POST", "/api/admin/market/screener/sync", { cookie: s.admin, body });
   for (let i = 0; i < 600; i += 1) {
     const st = (await s.request("GET", "/api/admin/market/screener/status", { cookie: s.admin })).json;
@@ -983,12 +1009,12 @@ async function syncUniverse(s, body = {}) {
   }
   throw new Error("the download did not finish");
 }
-const fillerCalls = (s) => s.kite.log.filter((l) => /\/5\d{3}\/day$/.test(l.path)).length;
+const fillerCalls = (/** @type {any} */ s) => s.kite.log.filter((/** @type {any} */ l) => /\/5\d{3}\/day$/.test(l.path)).length;
 
 test("screener: the first use downloads every NSE stock once, in the background, and an interrupted run resumes", async (t) => {
   const s = await boot();
   t.after(s.close);
-  s.made.market.universePauseMs = 5;
+  /** @type {any} */ (s.made.market).universePauseMs = 5;
   // nothing without Zerodha
   assert.equal((await s.request("GET", "/api/admin/market/screener/rsi?max=30", { cookie: s.admin })).status, 409);
   assert.equal((await s.request("POST", "/api/admin/market/screener/sync", { cookie: s.admin, body: {} })).status, 409);
@@ -1041,17 +1067,17 @@ test("screener: RSI for every stock at this moment, filtered — checked against
   // M&M's expected RSI, worked out here from the same history and the same quote
   const res = await s.kite.fetch("https://api.kite.trade/instruments/historical/519937/day?from=2025-06-01+00%3A00%3A00&to=2026-11-12+10%3A15%3A00", { headers: { Authorization: "token abcd1234efgh5678:ACCESS-TOKEN-XYZ" } });
   const candles = (await res.json()).data.candles;
-  const r2 = (x) => Math.round(x * 100) / 100;
-  const closes = candles.filter((c) => c[0].slice(0, 10) <= "2026-11-11").map((c) => r2(c[4])).slice(-259);
+  const r2 = (/** @type {number} */ x) => Math.round(x * 100) / 100;
+  const closes = candles.filter((/** @type {any} */ c) => c[0].slice(0, 10) <= "2026-11-11").map((/** @type {any[]} */ c) => r2(c[4])).slice(-259);
   const pc = candles[candles.length - 2][4];
   const last = Math.round(pc * 1.012 * 20) / 20;
   const series = Ind.rsi([...closes, last], 14);
   const expected = Math.round(series[series.length - 1] * 10) / 10;
   const before = Math.round(series[series.length - 2] * 10) / 10;
-  const last20 = candles.filter((c) => c[0].slice(0, 10) <= "2026-11-11").slice(-20); // finished sessions: today's part of a volume is not one
-  const turnover = r2(last20.reduce((a, c) => a + c[4] * c[5], 0) / 20 / 1e7);
+  const last20 = candles.filter((/** @type {any} */ c) => c[0].slice(0, 10) <= "2026-11-11").slice(-20); // finished sessions: today's part of a volume is not one
+  const turnover = r2(last20.reduce((/** @type {number} */ a, /** @type {number[]} */ c) => a + c[4] * c[5], 0) / 20 / 1e7);
 
-  const scan = async (q) => s.request("GET", `/api/admin/market/screener/rsi?${q}`, { cookie: s.admin });
+  const scan = async (/** @type {string | RegExp} */ q) => s.request("GET", `/api/admin/market/screener/rsi?${q}`, { cookie: s.admin });
   const hit = (await scan(`min=${expected - 1}&max=${expected + 1}`)).json;
   assert.equal(hit.ready, true);
   assert.equal(hit.period, 14);
@@ -1085,7 +1111,7 @@ test("screener: RSI for every stock at this moment, filtered — checked against
   assert.equal(batches().length, 2);
 
   // bad input is refused with a reason
-  for (const [q, why] of [["", /Enter an RSI value/], ["min=120", /0 to 100/], ["max=-1", /0 to 100/], ["min=60&max=40", /lower RSI value is above/], ["max=30&period=1", /between 2 and 50/], ["max=abc", /0 to 100/]]) {
+  for (const [q, why] of /** @type {[string, RegExp][]} */ ([["", /Enter an RSI value/], ["min=120", /0 to 100/], ["max=-1", /0 to 100/], ["min=60&max=40", /lower RSI value is above/], ["max=30&period=1", /between 2 and 50/], ["max=abc", /0 to 100/]])) {
     const bad = await scan(q);
     assert.equal(bad.status, 400, q);
     assert.match(bad.json.message, why);
@@ -1106,8 +1132,8 @@ test("screener: the market board — gainers, losers, RSI, VWAP and the day's ra
   assert.equal(b.ready, true);
   assert.equal(b.live, true);
   assert.equal(b.session, s.kite.today, "the market is trading: today's session");
-  const mm = b.rows.find((r) => r.symbol === "M&M");
-  const scan = (await s.request("GET", "/api/admin/market/screener/rsi?min=0&max=100", { cookie: s.admin })).json.rows.find((r) => r.symbol === "M&M");
+  const mm = b.rows.find((/** @type {any} */ r) => r.symbol === "M&M");
+  const scan = (await s.request("GET", "/api/admin/market/screener/rsi?min=0&max=100", { cookie: s.admin })).json.rows.find((/** @type {any} */ r) => r.symbol === "M&M");
   assert.equal(mm.rsi, scan.rsi, "the same RSI as the RSI search");
   assert.equal(mm.name, "MAHINDRA & MAHINDRA, LTD");
   const pc = mm.prevClose;
@@ -1118,11 +1144,11 @@ test("screener: the market board — gainers, losers, RSI, VWAP and the day's ra
   assert.ok(mm.high52 >= mm.last && mm.low52 <= mm.last);
   assert.ok(mm.relTurnover > 0);
   // a stock with a quote that disagrees with its history still shows its price, with no RSI
-  const infy = b.rows.find((r) => r.symbol === "INFY");
+  const infy = b.rows.find((/** @type {any} */ r) => r.symbol === "INFY");
   assert.equal(infy.last, 1512.5);
   assert.equal(infy.vwap, 1508.2);
   assert.equal(infy.rsi, null);
-  assert.deepEqual(b.breadth, { advances: b.rows.filter((r) => r.changePct > 0).length, declines: b.rows.filter((r) => r.changePct < 0).length, unchanged: b.rows.filter((r) => !(r.changePct > 0) && !(r.changePct < 0)).length });
+  assert.deepEqual(b.breadth, { advances: b.rows.filter((/** @type {any} */ r) => r.changePct > 0).length, declines: b.rows.filter((/** @type {any} */ r) => r.changePct < 0).length, unchanged: b.rows.filter((/** @type {any} */ r) => !(r.changePct > 0) && !(r.changePct < 0)).length });
   assert.equal((await s.request("GET", "/api/admin/market/screener/board?period=1", { cookie: s.admin })).status, 400);
   assert.equal((await s.request("GET", "/api/admin/market/screener/board")).status, 401);
 });
@@ -1178,7 +1204,7 @@ test("the 1-minute tape: bars for the chart, the opening range, and a quick read
   assert.deepEqual([out.tape.bars[0].t, out.tape.bars[39].t], ["09:15", "09:54"]);
   assert.ok(out.tape.orHigh > out.tape.orLow, "the opening range is the first fifteen 1-minute bars");
   const firstFifteen = out.tape.bars.slice(0, 15);
-  assert.equal(out.tape.orHigh, Math.max(...firstFifteen.map((b) => b.h)));
+  assert.equal(out.tape.orHigh, Math.max(...firstFifteen.map((/** @type {any} */ b) => b.h)));
   assert.ok(out.tape.bars[39].w > out.tape.bars[0].w, "VWAP is carried on every bar");
   // the quick read
   assert.equal(out.fast.available, true);
@@ -1212,7 +1238,7 @@ test("order flow: the stock in focus gets its order book and the flow reading wi
   const stream = await openStream(s.port, "/api/admin/market/stream?symbols=INFY,TCS&focus=INFY", s.admin);
   t.after(stream.close);
   const sock = await until(() => WS.sockets[0]);
-  await stream.next((e) => e.event === "status" && e.data.state === "live");
+  await stream.next((/** @type {any} */ e) => e.event === "status" && e.data.state === "live");
   const depth = {
     b: [[1520, 900, 20], [1519.95, 800, 18], [1519.9, 700, 15], [1519.85, 600, 12], [1519.8, 500, 10]],
     a: [[1520.05, 100, 5], [1520.1, 100, 5], [1520.15, 100, 5], [1520.2, 100, 5], [1520.25, 100, 5]],
@@ -1221,7 +1247,7 @@ test("order flow: the stock in focus gets its order book and the flow reading wi
     { token: 408065, last: 1520.05, prevClose: 1500, volume: 1000, buyQty: 90000, sellQty: 20000, depth },
     { token: 2953217, last: 3961, prevClose: 4000, volume: 500, depth: { b: [[3960.95, 10, 1]], a: [[3961, 10, 1]] } },
   ]);
-  const infy = await stream.next((e) => e.event === "tick" && e.data.s === "INFY");
+  const infy = await stream.next((/** @type {any} */ e) => e.event === "tick" && e.data.s === "INFY");
   assert.deepEqual(infy.data.depth, depth);
   assert.equal(infy.data.flow.available, true);
   assert.equal(infy.data.flow.label, "Buyers pressing");
@@ -1229,14 +1255,14 @@ test("order flow: the stock in focus gets its order book and the flow reading wi
   assert.equal(infy.data.flow.imbalanceTotalPct, 64);
   assert.equal(infy.data.flow.lean.dir, "learning");
   assert.equal(infy.data.flow.spreadTicks, 1);
-  const tcs = await stream.next((e) => e.event === "tick" && e.data.s === "TCS");
+  const tcs = await stream.next((/** @type {any} */ e) => e.event === "tick" && e.data.s === "TCS");
   assert.equal(tcs.data.depth, undefined, "only the stock in focus carries the book");
   assert.equal(tcs.data.flow, undefined);
   assert.equal(tcs.data.bid, 3960.95);
 
   // a second tick with more volume traded at the offer: buying
   sock.push([{ token: 408065, last: 1520.05, prevClose: 1500, volume: 1600, buyQty: 90000, sellQty: 20000, depth }]);
-  const next = await stream.next((e) => e.event === "tick" && e.data.s === "INFY" && e.data.flow.delta30 === 600);
+  const next = await stream.next((/** @type {any} */ e) => e.event === "tick" && e.data.s === "INFY" && e.data.flow.delta30 === 600);
   assert.equal(next.data.flow.delta30, 600);
   // when the page leaves, the model for that stock is dropped
   stream.close();
@@ -1328,11 +1354,11 @@ test("day replay and scorecard: the watchlist's session replayed through the liv
   assert.equal(card.date, "2026-11-12");
   assert.equal(card.today, true);
   assert.equal(card.complete, false);
-  assert.deepEqual(card.rows.map((x) => [x.symbol, x.available]), [["INFY", true], ["M&M", true]]);
+  assert.deepEqual(card.rows.map((/** @type {any} */ x) => [x.symbol, x.available]), [["INFY", true], ["M&M", true]]);
   assert.equal(card.totals.stocks, 2);
   assert.equal(card.skipped, 0);
-  assert.equal(card.totals.calls, card.rows.reduce((a, x) => a + x.summary.calls, 0));
-  assert.equal(card.curve.length, card.rows.reduce((a, x) => a + x.summary.finished, 0));
+  assert.equal(card.totals.calls, card.rows.reduce((/** @type {any} */ a, /** @type {any} */ x) => a + x.summary.calls, 0));
+  assert.equal(card.curve.length, card.rows.reduce((/** @type {any} */ a, /** @type {any} */ x) => a + x.summary.finished, 0));
   // asked again inside a minute: nothing is fetched from Zerodha again
   const mid = s.kite.log.length;
   assert.ok(mid > before, "INFY's bars had to be fetched once");
@@ -1343,7 +1369,7 @@ test("day replay and scorecard: the watchlist's session replayed through the liv
   await s.request("PUT", "/api/admin/market/watchlist", { cookie: s.admin, body: { symbols: ["INFY", "NOSUCH"] } });
   const mixed = (await s.request("GET", "/api/admin/market/scorecard", { cookie: s.admin })).json;
   assert.equal(mixed.available, true);
-  assert.deepEqual(mixed.rows.map((x) => [x.symbol, x.available]), [["INFY", true], ["NOSUCH", false]]);
+  assert.deepEqual(mixed.rows.map((/** @type {any} */ x) => [x.symbol, x.available]), [["INFY", true], ["NOSUCH", false]]);
   assert.ok(mixed.rows[1].reason.length > 0);
   assert.equal(mixed.totals.stocks, 1);
 
@@ -1371,7 +1397,7 @@ test("the weekly grouping is remembered between readings and still gives the sam
 test("the evidence desk's routes: the board, a stock's board and the positions' reading are read-only; opening a stock asks the AI only through its own gate", async (t) => {
   const asks = [];
   const s = await boot({
-    evidenceAsk: async (req) => {
+    evidenceAsk: async (/** @type {any} */ req) => {
       asks.push(req);
       return { data: { lean: "none", confidence: "low", why: "w", watch: "x", invalid: 0, risk: "r" }, by: ["Test model"] };
     },
@@ -1387,7 +1413,7 @@ test("the evidence desk's routes: the board, a stock's board and the positions' 
   assert.equal(v.json.available, false);
   assert.match(v.json.reason, /forecaster/i);
   const pos = (await s.request("GET", "/api/admin/market/evidence/positions?list=INFY:long,TCS:short,:long", { cookie: s.admin })).json;
-  assert.deepEqual(pos.rows.map((r) => [r.symbol, r.side, r.available]), [["INFY", "long", false], ["TCS", "short", false]]);
+  assert.deepEqual(pos.rows.map((/** @type {any} */ r) => [r.symbol, r.side, r.available]), [["INFY", "long", false], ["TCS", "short", false]]);
   // the AI page reads the rule for opened stocks with the rest of the credit protection
   const spend = (await s.request("GET", "/api/admin/ai/spend", { cookie: s.admin })).json;
   assert.deepEqual([spend.open.mode, spend.open.usedToday, spend.open.everyone], ["need", 0, false]);
@@ -1408,6 +1434,9 @@ test("the evidence desk's routes: the board, a stock's board and the positions' 
 });
 
 test("AI credit: opening a stock reaches the server as “opened”, never as a click; the button on the board is a click", async (t) => {
+  /**
+   * @type {any}
+   */
   const seen = [];
   const holder = {};
   let mode = "need";
@@ -1452,7 +1481,7 @@ test("the expiry calendar's routes: a stranger sees nothing; under test no netwo
   t.after(s.close);
   assert.equal((await s.request("GET", "/api/admin/market/expiries")).status, 401);
   const v = (await s.request("GET", "/api/admin/market/expiries", { cookie: s.admin })).json;
-  assert.deepEqual(v.exchanges.map((x) => [x.id, x.weekday, x.fromList]), [["NSE", "Tuesday", false], ["BSE", "Thursday", false]]);
+  assert.deepEqual(v.exchanges.map((/** @type {any} */ x) => [x.id, x.weekday, x.fromList]), [["NSE", "Tuesday", false], ["BSE", "Thursday", false]]);
   assert.deepEqual([v.today, v.until, v.source.on, v.source.checkedAt], ["2026-11-12", "2026-12-31", false, null]);
   assert.ok(v.exchanges[0].rows.length === 52 && v.exchanges[0].next.date === "2026-11-17");
   // "Check now" needs the site's header like any button, and with no network says so instead of failing
@@ -1462,25 +1491,28 @@ test("the expiry calendar's routes: a stranger sees nothing; under test no netwo
   assert.equal(s.kite.log.length, 0, "nothing was asked of Zerodha's trading API for it");
 
   // with a fetch: two GETs of the public instrument file, and the calendar is the exchange's own
+  /**
+   * @type {any}
+   */
   const asked = [];
   const head = "instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange";
-  const file = (rows) => [head, ...rows.map(([name, date, type], i) => `${i},${i},X,"${name}",0,${date},0,0.05,50,${type},S,E`)].join("\n");
+  const file = (/** @type {string[][] | [any, any, any][]} */ rows) => [head, ...rows.map(([name, date, type], i) => `${i},${i},X,"${name}",0,${date},0,0.05,50,${type},S,E`)].join("\n");
   const lists = {
     NFO: file([["NIFTY", "2026-11-23", "FUT"], ["NIFTY", "2026-11-17", "CE"], ["NIFTY", "2026-11-23", "CE"], ["NIFTY", "2026-12-01", "CE"], ["NIFTY", "2026-12-08", "CE"], ["NIFTY", "2026-12-29", "FUT"], ["RELIANCE", "2026-11-23", "FUT"], ["RELIANCE", "2026-12-29", "FUT"]]),
     BFO: file([["SENSEX", "2026-11-26", "FUT"], ["SENSEX", "2026-11-19", "CE"], ["SENSEX", "2026-11-26", "CE"], ["SENSEX", "2026-12-03", "CE"], ["BANKEX", "2026-11-26", "FUT"]]),
   };
   const w = await boot({
-    expiryFetch: async (url, init) => {
+    expiryFetch: async (/** @type {string} */ url, /** @type {any} */ init) => {
       asked.push(`${init.method} ${url}`);
-      return { ok: true, status: 200, text: async () => lists[url.slice(-3)] };
+      return { ok: true, status: 200, text: async () => lists[/** @type {"NFO" | "BFO"} */ (url.slice(-3))] };
     },
   });
   t.after(w.close);
   const got = (await w.request("POST", "/api/admin/market/expiries/refresh", { cookie: w.admin })).json;
   assert.deepEqual(asked, ["GET https://api.kite.trade/instruments/NFO", "GET https://api.kite.trade/instruments/BFO"]);
   assert.deepEqual(got.refreshed, { ok: true, changed: 0, error: "" });
-  const nseRows = got.exchanges[0].rows.filter((x) => !x.past);
-  assert.deepEqual(nseRows.slice(0, 4).map((x) => [x.date, x.kind, x.status]), [["2026-11-17", "weekly", "listed"], ["2026-11-23", "monthly", "listed"], ["2026-12-01", "weekly", "listed"], ["2026-12-08", "weekly", "listed"]]);
+  const nseRows = got.exchanges[0].rows.filter((/** @type {any} */ x) => !x.past);
+  assert.deepEqual(nseRows.slice(0, 4).map((/** @type {any} */ x) => [x.date, x.kind, x.status]), [["2026-11-17", "weekly", "listed"], ["2026-11-23", "monthly", "listed"], ["2026-12-01", "weekly", "listed"], ["2026-12-08", "weekly", "listed"]]);
   assert.equal(nseRows[1].what, "Monthly: NIFTY 50 and 1 stock");
   assert.ok(got.source.checkedAt && w.made.expiryCal.status().changes === 0);
 });
@@ -1498,8 +1530,8 @@ test("the daily behaviour refresh is a supervisor duty: it waits out the session
   assert.equal(sup.quiet(), false, "10:15 on a trading day: it waits for the close");
   s.clock.ms = Date.parse("2026-11-12T10:45:00Z"); // 4:15 PM IST
   assert.equal(sup.quiet(), true, "after the close it may run");
-  const r = await duty.run();
-  assert.deepEqual(r.learned.map((x) => x.symbol), ["INFY", "TCS"]);
+  const r = /** @type {any} */ (await duty.run());
+  assert.deepEqual(r.learned.map((/** @type {any} */ x) => x.symbol), ["INFY", "TCS"]);
   assert.deepEqual(Object.keys(s.made.store.docs.read("market/behaviour.json", {})).sort(), ["INFY", "TCS"]);
   assert.equal(duty.due(), "", "both built today: not behind any more");
   s.clock.ms += 86400000;
@@ -1525,7 +1557,7 @@ test("13 Dec 2026 · a Kite login started on the home page comes back to the hom
   const s = await boot();
   t.after(s.close);
   await s.request("PUT", "/api/admin/market/kite", { cookie: s.admin, body: { apiKey: API_KEY, apiSecret: API_SECRET } });
-  const stateOf = (go) => new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+  const stateOf = (/** @type {any} */ go) => new URLSearchParams(present(new URL(go.headers.location).searchParams.get("redirect_params"))).get("state");
 
   // from the home page: a forged state fails back to the home page, and a good one lands there connected
   let go = await s.request("GET", "/api/admin/market/kite/login?from=home", { cookie: s.admin });
@@ -1560,7 +1592,7 @@ test("the instruments list: one read just after midnight is yesterday's, and the
   assert.equal(reads(), n, "kept while it is the newest there is");
   // the token of the morning's login, as after a real one
   market.mode = () => "kite";
-  market._call = async (fn) => fn({ instruments: async () => (s.kite.log.push({ path: "/instruments/NSE" }), Array.from({ length: 120 }, (_, i) => ({ symbol: `S${i}`, token: i + 1 }))) });
+  market._call = async (fn) => fn(/** @type {any} */ ({ instruments: async () => ((s.kite.log.push({ path: "/instruments/NSE" }), Array.from({ length: 120 }, (_, i) => ({ symbol: `S${i}`, token: i + 1 })))) }));
   s.clock.ms = Date.parse("2026-11-13T08:31:00+05:30");
   await market.instruments();
   assert.equal(reads(), n + 1);
@@ -1573,12 +1605,12 @@ test("a second lock on the same day rings again; the same lock rings once (31 De
   const s = await boot();
   t.after(s.close);
   const { trading, critical } = s.made;
-  const seen = () => critical._state().items.filter((x) => x.kind === "risk-lock").length;
-  await trading.onLock({ kind: "loss", reason: "The day's loss limit was reached.", at: "2026-11-12T04:50:00.000Z" });
-  await trading.onLock({ kind: "loss", reason: "The day's loss limit was reached.", at: "2026-11-12T04:50:00.000Z" });
+  const seen = () => critical._state().items.filter((/** @type {any} */ x) => x.kind === "risk-lock").length;
+  await /** @type {NonNullable<typeof trading.onLock>} */ (trading.onLock)({ kind: "loss", reason: "The day's loss limit was reached.", at: "2026-11-12T04:50:00.000Z" });
+  await /** @type {NonNullable<typeof trading.onLock>} */ (trading.onLock)({ kind: "loss", reason: "The day's loss limit was reached.", at: "2026-11-12T04:50:00.000Z" });
   assert.equal(seen(), 1);
   // unlocked by the owner, and locked again an hour later
-  await trading.onLock({ kind: "orders", reason: "The day's number of orders was reached.", at: "2026-11-12T05:50:00.000Z" });
+  await /** @type {NonNullable<typeof trading.onLock>} */ (trading.onLock)({ kind: "orders", reason: "The day's number of orders was reached.", at: "2026-11-12T05:50:00.000Z" });
   assert.equal(seen(), 2);
 });
 

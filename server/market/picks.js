@@ -487,7 +487,7 @@ module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, 
 /** @typedef {NonNullable<ReturnType<typeof liveFeatures>>} LiveFeaturesOut */
 /** @typedef {{ niftyRet20: number, niftyChangePct?: number, world: World, tide: { score: number, label: string } | null, sector: { name: string, vsNiftyPct: number } | null, news: { sentiment: number, high?: boolean, mentions: number, title?: string } | null, live: boolean, minutesIn: number | null }} Ctx */
 /** @typedef {{ score: number, word: string, firm: boolean, headline: string, proven?: boolean }} World */
-/** @typedef {{ kind: string, entry?: number, stop?: number, target?: number, target2?: number, record?: { trades: number, winRate: number, avgR: number }, why: string }} Plan */
+/** @typedef {{ kind: string, entry?: number, stop?: number, target?: number, target2?: number, record?: { trades: number, winRate: number, avgR: number }, why: string, status?: string }} Plan */
 /** @typedef {NonNullable<ReturnType<typeof finish>> & { knowledge?: BriefOut | null, plan?: Plan | null, deep?: boolean }} FinishOut */
 /** @typedef {{ live: boolean, verdict: Verdict, edge: { available: boolean, kinds: Record<string, Record<string, OddsSide>> }, plan: Plan2, pulse?: { available: boolean, score: number } }} Eng */
 /** @typedef {{ available: boolean, direction: string, conviction: number, convictionLabel: string, day: { available: boolean, state: "long" | "short" | "wait", score?: number } }} Verdict */

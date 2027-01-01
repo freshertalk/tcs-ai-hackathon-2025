@@ -176,7 +176,7 @@ test("does not hammer the exchange: checks closer than a minute are answered fro
   await r.svc.refresh(); // first ever check goes out
   assert.equal(r.calls(), 1);
   const again = await r.svc.refresh(); // 0 ms later
-  assert.equal(again.throttled, true);
+  assert.equal(/** @type {import("./helpers/surely").With<typeof again, "throttled">} */ (again).throttled, true);
   assert.equal(r.calls(), 1, "no second request");
   r.advance(61 * 1000);
   await r.svc.refresh();

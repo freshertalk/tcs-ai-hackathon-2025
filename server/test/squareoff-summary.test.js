@@ -15,7 +15,7 @@ const net = [
 
 test("until the F&O list is read every MIS stock gets the earlier time; then each gets its own", async () => {
   const self = { now: () => at, market: { derivatives: async () => [{ n: "RELIANCE", y: "FUT" }] } };
-  const call = () => TradingService.prototype._squareOffs.call(self, net);
+  const call = () => TradingService.prototype._squareOffs.call(self, /** @type {any} */ (net));
   const first = call();
   assert.deepEqual(Object.keys(first), ["RELIANCE", "SMALLCO"], "only open MIS positions in stocks");
   assert.equal(first.SMALLCO.clock, "3:12 PM", "unknown: the earlier time (early is safe)");
@@ -28,5 +28,5 @@ test("until the F&O list is read every MIS stock gets the earlier time; then eac
 
 test("nothing open in MIS: nothing to say, and the list is not even asked for", () => {
   const self = { now: () => at, market: { derivatives: () => assert.fail("not needed") } };
-  assert.deepEqual(TradingService.prototype._squareOffs.call(self, [net[2], net[3]]), {});
+  assert.deepEqual(TradingService.prototype._squareOffs.call(self, [/** @type {any} */ (net[2]), net[3]]), {});
 });

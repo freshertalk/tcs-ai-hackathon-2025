@@ -87,7 +87,7 @@ function days(n, seed, { drift = "none", hold = 150, size = 0.08, sd = 0.015, st
   const d = new Date(`${start}T00:00:00Z`);
   while (out.length < n) {
     if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) {
-      const k = out.length;
+      /** @type {number} */ const k = out.length;
       if (drift === "regime" && r() < 1 / hold) dir = -dir;
       const s = sd * (jumpAt >= 0 && k >= jumpAt ? jump : 1);
       const move = (drift === "regime" ? dir * size * s : 0) + gauss(r) * s + (common ? common[k] : 0);

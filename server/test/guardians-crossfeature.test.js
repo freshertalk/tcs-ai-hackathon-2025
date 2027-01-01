@@ -327,7 +327,7 @@ test("two servers on the same data (a pm2 overlap, a second start by hand): only
 test("soak: 12 positions and 150 looks of moving prices with the Guardian Live — every stop matches its position, no stop loosens, nothing turns short, memory stays bounded", async () => {
   const names = ["SBIN", "INFY", "TATASTEEL"].concat(Array.from({ length: 9 }, (_, i) => `SOAK${i}`));
   const stocks = Object.fromEntries(names.map((n, i) => [n, [100 + i * 37, 5]]));
-  const s = await start({ stocks, funds: 50000000 });
+  const s = await start(/** @type {any} */ ({ stocks, funds: 50000000 }));
   try {
     await s.goLive();
     let seed = 7;

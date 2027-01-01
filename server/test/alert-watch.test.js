@@ -29,10 +29,10 @@ function fakeMarket(alerts, prices, mode = "kite") {
       return { alerts: this.list };
     },
     /**
-     * @param {{ filter: (arg0: (s: any) => any) => (...args: any[]) => any; }} symbols
+     * @param {string[]} symbols
      */
     async quotes(symbols) {
-      return { quotes: Object.fromEntries(symbols.filter((/** @type {string | number} */ s) => prices[s]).map((/** @type {string | number} */ s) => [s, { last: prices[s] }])) };
+      return { quotes: Object.fromEntries(symbols.filter((/** @type {string} */ s) => prices[/** @type {keyof typeof prices} */ (s)]).map((/** @type {string} */ s) => [s, { last: prices[/** @type {keyof typeof prices} */ (s)] }])) };
     },
     /**
      * @param {string} id
@@ -43,7 +43,7 @@ function fakeMarket(alerts, prices, mode = "kite") {
       const first = !surely(a).firedAt;
       if (first) {
         surely(a).firedAt = /** @type {any} */ ("now");
-        surely(a).firedPrice = /** @type {any} */ (price);
+        /** @type {any} */ (a).firedPrice = /** @type {any} */ (price);
       }
       return { alert: a, first };
     },
@@ -84,7 +84,7 @@ test("a crossing fires once on the server, and the owner gets one Telegram messa
     { id: "a3", symbol: "TCS", dir: "above", price: 4000, firedAt: null },
   ]);
   const market = fakeMarket(alerts, { SBIN: 801.5, INFY: 1450, TCS: 3990 });
-  const w = new AlertWatch({ market, notifier: n, now: () => at("2026-11-13T10:30:00") });
+  const w = new AlertWatch({ market: /** @type {any} */ (market), notifier: n, now: () => at("2026-11-13T10:30:00") });
   const fired = await w.tick();
   assert.deepEqual(
     fired.map((a) => a.id),
@@ -126,7 +126,7 @@ test("a touch between two looks is not missed: the day's high and low tell it, a
   ];
   const market = { ...fakeMarket(alerts, {}), quotes: async () => ({ quotes: quote }) };
   let t = at("2026-11-13T10:30:00");
-  const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => t });
+  const w = new AlertWatch({ market: /** @type {any} */ (market), notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => t });
   assert.deepEqual(
     (await w.tick()).map((a) => a.id),
     ["old"],
@@ -154,7 +154,7 @@ test("the stream's own ticks fire an alert at once, and only its stocks are aske
   const market = { ...fakeMarket(alerts, { SBIN: 799 }), ticker, events: new EventEmitter(), _token: (/** @type {string | number} */ s) => ({ SBIN: 1, INFY: 2 })[s] };
   const told = [];
   let t = at("2026-11-13T10:30:00");
-  const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => t, every: 1e6 });
+  const w = new AlertWatch({ market: /** @type {any} */ (market), notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => t, every: 1e6 });
   w.start();
   await w.tick();
   assert.deepEqual([...asked], [1]);
@@ -260,7 +260,7 @@ test("an alert that an open page marks first still reaches the phone, once", asy
    * @type {string[]}
    */
   const told = [];
-  const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => at("2026-11-13T09:08:00") });
+  const w = new AlertWatch({ market: /** @type {any} */ (market), notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => at("2026-11-13T09:08:00") });
   events.on("alerts", w._onAlerts);
   const fire = market.fireAlert.bind(market);
   market.fireAlert = (id, price) => {

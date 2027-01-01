@@ -70,7 +70,7 @@ test("on random walks v2 finds nothing to lead with, and v1 keeps the card", () 
   assert.equal(rep.available, true);
   for (const r of rep.rows) {
     assert.equal(r.leads, false, `${r.id}: ${r.why}`);
-    assert.ok(r.v1 && "rmsePct" in r.v1);
+    assert.ok(r.v1 && "rmsePct" in /** @type {object} */ (r.v1));
     assert.ok(r.strict);
   }
   const now = D2.forecastNow(stocks[0].days, surely(rep.model));
@@ -84,7 +84,7 @@ test("where a short-term reversal is real, v2 finds it, weights it, and misses b
   const push = (/** @type {any[]} */ rets) => (rets.length >= 5 ? -0.3 * rets.slice(-5).reduce((/** @type {any} */ a, /** @type {any} */ x) => a + x, 0) : 0);
   const stocks = Array.from({ length: 40 }, (_, j) => ({ symbol: `R${j}`, days: days(300, 900 + j, /** @type {any} */ (push)) }));
   const rep = D2.bench(stocks);
-  const day = rep.rows.find((r) => r.h === 1);
+  const day = /** @type {any} */ (rep.rows).find((/** @type {any} */ r) => r.h === 1);
   assert.ok(surely(surely(day).weights).rev < -0.05, `rev weight ${surely(surely(day).weights).rev}`);
   assert.ok(surely(surely(day).model).rmsePct < surely(surely(day).v1).rmsePct, `v2 ${surely(surely(day).model).rmsePct} vs v1 ${surely(surely(day).v1).rmsePct}`);
   assert.ok(surely(surely(day).model).hitPct > 52, `hit ${surely(surely(day).model).hitPct}`);

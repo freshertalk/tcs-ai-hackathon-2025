@@ -211,13 +211,13 @@ test("order-flow imbalance: what was added and taken away at the five nearest pr
   // as a live reading: a whole level's worth of net buying in five minutes leans up; on expiry afternoon the heaviest strike pulls
   const chain = { available: true, daysToExpiry: 0.1, spot: 1432.5, rows: [{ strike: 1420, ce: { oi: 1000 }, pe: { oi: 2000 } }, { strike: 1440, ce: { oi: 9000 }, pe: { oi: 4000 } }, { strike: 1500, ce: { oi: 90000 }, pe: { oi: 0 } }] };
   const by = (/** @type {E.Shape4 | undefined} */ L) => Object.fromEntries(E.liveWitnesses(L).rows.map((r) => [r.id, r]));
-  const a = by({ last: 1432.5, minute: 14 * 60, flow: { available: true, ofi300: 1.4, ofi60: -0.2 }, chain });
+  const a = by({ last: 1432.5, minute: 14 * 60, flow: { available: true, ofi300: 1.4, ofi60: -0.2 }, chain: /** @type {any} */ (chain) });
   assert.equal(a.ofi.state, 1);
   assert.match(a.ofi.text, /net buying worth 1\.4 average price levels at the 5 nearest prices in the last 5 minutes \(0\.2 of selling in the last minute\)/);
   assert.equal(a.pin.state, 1);
   assert.match(a.pin.text, /expiry today: the heaviest strike 1,440\.00 is 0\.52% above the price/);
   assert.equal(by({ last: 1432.5, minute: 14 * 60, flow: { available: true, ofi300: -0.4 } }).ofi.state, 0, "less than a level's worth is no lean");
-  assert.equal(by({ last: 1432.5, minute: 11 * 60, chain }).pin, undefined, "not before the afternoon");
+  assert.equal(by({ last: 1432.5, minute: 11 * 60, chain: /** @type {any} */ (chain) }).pin, undefined, "not before the afternoon");
   assert.equal(by(/** @type {any} */ ({ last: 1432.5, minute: 14 * 60, chain: { ...chain, daysToExpiry: 3 } })).pin, undefined, "not on any other day");
 });
 
@@ -487,7 +487,7 @@ async function setup(opts) {
   const docs = mkdocs();
   const clock = { ms: openMs(all[121]) + (11 * 60 + 3 - (9 * 60 + 15)) * 60000 + 10000 }; // 11:03:10 on a session after the history
   const dayOf = (/** @type {string} */ s, /** @type {number} */ i) => surely(full.stocks.find((x) => x.symbol === s)).days[i];
-  const asked = { quotes: [], chain: 0 };
+  const asked = { quotes: /** @type {any[]} */ ([]), chain: 0 };
   const lastOf = (/** @type {any} */ s) => dayOf(s, 121)[1].filter((/** @type {{ t: number; }} */ b) => b.t + 300000 <= clock.ms).slice(-1)[0].c;
   const kite = {
     quotes: async (/** @type {any} */ keys) => {
@@ -529,7 +529,7 @@ async function setup(opts) {
   };
   const horizon = new Horizon(/** @type {any} */ ({ market, docs, history: () => history, universe: () => stocks.map((s) => s.symbol), now: () => clock.ms, log: quiet }));
   const ahead = new Ahead(/** @type {any} */ ({ horizon, docs, now: () => clock.ms, log: quiet }));
-  const ai = { calls: [], answer: { lean: "up", confidence: "medium", why: "Buyers hold 71% of the 5 nearest prices and the tide is rising.", watch: "A hold above VWAP.", invalid: 0, risk: "The market turning." } };
+  const ai = { calls: /** @type {any[]} */ ([]), answer: { lean: "up", confidence: "medium", why: "Buyers hold 71% of the 5 nearest prices and the tide is rising.", watch: "A hold above VWAP.", invalid: 0, risk: "The market turning." } };
   const holding = { list: [] };
   const evidence = new Evidence(/** @type {any} */ ({
     horizon,
@@ -707,7 +707,7 @@ test("the service measures the techniques on the stored history, makes the call,
   assert.equal("openPosition" in brief, false);
   assert.ok(surely(brief.whichComesFirst).withinMinutes === 30 && surely(brief.whichComesFirst).upFirst.toPrice > surely(brief.whichComesFirst).downFirst.toPrice && /^(trend|range) \(efficiency ratio/.test(surely(brief.regimeNow)));
   w.holding.list = /** @type {any} */ ([{ symbol: "T00", side: "long", quantity: 10, average: 100 }]);
-  assert.equal(surely((await ev.brief("T00", { withPosition: true })).openPosition).quantity, 10);
+  assert.equal(/** @type {any} */ (surely((await ev.brief("T00", { withPosition: true })).openPosition)).quantity, 10);
   assert.equal((await ev.brief("T01", { withPosition: true })).openPosition, "none in this stock");
   w.holding.list = [];
 
@@ -732,7 +732,7 @@ test("the service measures the techniques on the stored history, makes the call,
     let reads = 0;
     let atOnce = 0;
     let most = 0;
-    let open = null;
+    /** @type {((v?: any) => void) | null | undefined} */ let open = null;
     const gate = new Promise((r) => (open = r));
     ev._compute = async function slow(s, o) {
       reads += 1;
@@ -759,7 +759,7 @@ test("the service measures the techniques on the stored history, makes the call,
     }
     assert.equal(ev.fingerprint(), rev, "nothing to tell the page yet");
     const job = ev._nowJob;
-    open();
+    /** @type {(v?: any) => void} */ (/** @type {unknown} */ (open))();
     await surely(job).promise;
     clearInterval(awake);
     assert.notEqual(ev.fingerprint(), rev, "the rest is there: the live hub tells the page");
@@ -779,7 +779,7 @@ test("the service measures the techniques on the stored history, makes the call,
   const nBefore = surely(ev.board().techniques.find((t) => t.id === "threeBar")).record[5].n;
   assert.deepEqual(await ev.learnDays({ trigger: "test" }), { days: 1, last: w.all[120] });
   assert.ok(ev.model().hz[3].rows > rowsBefore + 1000 && ev.model().learned.days === 1);
-  assert.equal((await ev.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
+  assert.equal(/** @type {{ days?: number }} */ (await ev.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
   const b2 = ev.board();
   assert.equal(b2.days.length, 1);
   assert.ok(b2.days[0].rows > 1000 && b2.days[0].call15.n > 1000, JSON.stringify(b2.days[0]));

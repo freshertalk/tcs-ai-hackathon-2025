@@ -7,16 +7,26 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const S = require("../market/setup");
 const { TradeSetup, SECTION, BAN_URL, FLOW_URL } = require("../setup");
 const { FileDocs } = require("../docs");
 
 const quiet = { log() {}, error() {} };
 const IST = 5.5 * 3600 * 1000;
-const at = (date, hhmm) => Date.parse(`${date}T${hhmm}:00Z`) - IST;
+const at = (/** @type {string} */ date, /** @type {string} */ hhmm) => Date.parse(`${date}T${hhmm}:00Z`) - IST;
 
 test("pivots and key levels: the floor-trader formulas, the nearest supports and resistances, the option walls", () => {
-  const p = S.pivots({ h: 110, l: 90, c: 100 });
+  const p = must(S.pivots({ h: 110, l: 90, c: 100 }));
   assert.deepEqual([p.pivot, p.r1, p.s1, p.r2, p.s2, p.r3, p.s3], [100, 110, 90, 120, 80, 130, 70]);
   assert.equal(S.pivots({ h: 1, l: 2, c: 1 }), null, "a high below the low is not a session");
   const k = S.keyLevels({ name: "NIFTY 50", prev: { h: 110, l: 90, c: 100 }, spot: 104, chain: { available: true, support: { strike: 95 }, resistance: { strike: 115 }, maxPain: 100 } });
@@ -38,13 +48,13 @@ test("options data: most OI, most added and most shed, for calls and for puts", 
       { strike: 26200, ce: { oi: 2500000, oiChange: 700000 }, pe: { oi: 300000, oiChange: 20000 } },
     ],
   };
-  const c = S.optionSide(chain, "ce");
+  const c = must(S.optionSide(/** @type {any} */ (chain), "ce"));
   assert.deepEqual(c.maxOi.map((x) => x.strike), [26200, 26100, 26000]);
   assert.equal(c.maxOi[0].lots, 33333);
   assert.deepEqual(c.maxAdded.map((x) => x.strike), [26200, 26000]);
   assert.deepEqual(c.maxShed.map((x) => x.strike), [26100]);
   assert.match(c.read, /Most call OI at 26200, 26100, 26000; most call writing \(OI added\) at 26200, 26000; most call unwinding at 26100 — calls written are a ceiling above\./);
-  const p = S.optionSide(chain, "pe");
+  const p = must(S.optionSide(/** @type {any} */ (chain), "pe"));
   assert.equal(p.maxOi[0].strike, 26000);
   assert.match(p.read, /puts written are a floor below/);
   assert.equal(S.optionSide({ available: false }, "ce"), null);
@@ -60,7 +70,7 @@ test("build-ups: price against open interest for every future, the four lists st
     { symbol: "FFF", last: 100, prevClose: 100, oi: 1000, prevOi: 1000 }, // no change: no build-up
     { symbol: "GGG", last: 100, prevClose: 100, oi: 1000, prevOi: null }, // no earlier OI: not known
   ];
-  const b = S.buildups(rows);
+  const b = S.buildups(/** @type {any} */ (rows));
   assert.equal(b.known, 6);
   assert.deepEqual(b.counts, { "long build-up": 2, "long unwinding": 1, "short build-up": 1, "short covering": 1 });
   assert.deepEqual(b.lists["long build-up"].map((x) => x.symbol), ["AAA", "BBB"], "the biggest OI change first");
@@ -72,7 +82,7 @@ test("build-ups: price against open interest for every future, the four lists st
 test("NSE's files: the FII/DII report and the ban list", () => {
   const f = S.flowsOf([{ buyValue: "18,492.63", category: "DII", date: "20-Nov-2026", netValue: "-4859.8", sellValue: "23352.43" }, { buyValue: "23596.4", category: "FII/FPI", date: "20-Nov-2026", netValue: "10308.42", sellValue: "13287.98" }]);
   assert.deepEqual(f, { date: "20-Nov-2026", fii: { buy: 23596.4, sell: 13287.98, net: 10308.42 }, dii: { buy: 18492.63, sell: 23352.43, net: -4859.8 } });
-  assert.equal(S.flowsOf({}), null);
+  assert.equal(S.flowsOf(/** @type {any} */ ({})), null);
   assert.deepEqual(S.banOf("Securities in Ban For Trade Date 23-NOV-2026:\n1,MANAPPURAM\n2,SAIL\n"), { date: "2026-11-23", symbols: ["MANAPPURAM", "SAIL"] });
   assert.deepEqual(S.banOf("Securities in Ban For Trade Date 03-DEC-2026:\n"), { date: "2026-12-03", symbols: [] });
   assert.equal(S.banOf("<html>blocked</html>"), null);
@@ -87,16 +97,16 @@ test("the setup lean: every reading votes, the reasons are given; a stock's tags
   assert.deepEqual(up.votes.map((v) => v.id), ["pivot", "options", "vix", "flows", "breadth"]);
   const down = S.setupLean({ nifty: S.keyLevels({ name: "NIFTY 50", prev: { h: 110, l: 90, c: 100 }, spot: 92 }), vix: { last: 22, changePct: 9 }, flows: { fii: { net: -5000 }, dii: { net: 0 } } });
   assert.ok(down.score <= -30, JSON.stringify(down));
-  assert.match(down.votes.find((v) => v.id === "vix").why, /high: expect wide swings/);
+  assert.match(must(down.votes.find((v) => v.id === "vix")).why, /high: expect wide swings/);
   assert.equal(S.setupLean({}).label, "Too few readings yet");
   // one reading alone cannot make a strong lean
   const one = S.setupLean({ flows: { date: "x", fii: { net: 10000 }, dii: { net: 0 } } });
   assert.equal(one.label, "Too few readings yet");
   assert.ok(one.score <= 25 && one.readings === 1, JSON.stringify(one));
-  const t = S.stockTags("s3", { build, ban: { symbols: ["S3"] }, delivery: [{ symbol: "S3", delivPct: 70 }] });
-  assert.equal(t.live.kind, "long build-up");
+  const t = S.stockTags("s3", { build, ban: /** @type {any} */ ({ symbols: ["S3"] }), delivery: [/** @type {any} */ ({ symbol: "S3", delivPct: 70 })] });
+  assert.equal(must(t.live).kind, "long build-up");
   assert.equal(t.banned, true);
-  assert.equal(t.highDelivery.delivPct, 70);
+  assert.equal(must(t.highDelivery).delivPct, 70);
   assert.equal(t.score, 1, "a 10% OI build-up is a full unit");
   assert.equal(S.stockTags("ZZZ", {}).score, 0);
 });
@@ -104,15 +114,21 @@ test("the setup lean: every reading votes, the reasons are given; a stock's tags
 /** A fake market and NSE: everything the service reads. */
 function world() {
   let now = at("2026-11-23", "10:00");
-  const reads = { daily: 0, chain: 0, board: 0, futDaily: 0, nse: [] };
-  const day = (t, h, l, c) => ({ t, o: c, h, l, c });
+  const reads = { daily: 0, chain: 0, board: 0, futDaily: 0, nse: /** @type {any[]} */ ([]) };
+  const day = (/** @type {string} */ t, /** @type {number} */ h, /** @type {number} */ l, /** @type {number} */ c) => ({ t, o: c, h, l, c });
   const market = {
     mode: () => "kite",
+    /**
+     * @param {string} sym
+     */
     async daily(sym) {
       reads.daily += 1;
       const base = sym === "NIFTY 50" ? 26000 : 58000;
       return { candles: [day("2026-11-19", base * 1.01, base * 0.99, base), day("2026-11-20", base * 1.02, base * 0.99, base * 1.01), day("2026-11-23", base * 1.03, base, base * 1.02)] };
     },
+    /**
+     * @param {string} name
+     */
     async optionChain(name) {
       reads.chain += 1;
       const spot = name === "NIFTY" ? 26300 : 59000;
@@ -126,40 +142,43 @@ function world() {
       reads.board += 1;
       return { available: true, at: new Date(now).toISOString(), expiry: "2026-11-25", rows: ["AAA", "BBB", "CCC", "DDD"].map((s, i) => ({ symbol: s, future: `${s}26NOVFUT`, token: 100 + i, last: [105, 98, 101, 97][i], prevClose: 100, oi: [1300, 1300, 800, 900][i] })) };
     },
+    /**
+     * @param {number} token
+     */
     async futureDaily(token) {
       reads.futDaily += 1;
       // the last two finished sessions of each future, with open interest
       return [{ t: "2026-11-19", c: 99, oi: 900 }, { t: "2026-11-20", c: 100, oi: 1000 + (token % 2) * 50 }, { t: "2026-11-23", c: 104, oi: 1200 }];
     },
   };
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (/** @type {string} */ url) => {
     reads.nse.push(url);
     if (url === BAN_URL) return { ok: true, status: 200, text: async () => "Securities in Ban For Trade Date 23-NOV-2026:\n1,CCC\n" };
     if (url === FLOW_URL) return { ok: true, status: 200, json: async () => [{ category: "FII/FPI", date: "20-Nov-2026", netValue: "2500", buyValue: "9000", sellValue: "6500" }, { category: "DII", date: "20-Nov-2026", netValue: "800", buyValue: "7000", sellValue: "6200" }] };
     return { ok: false, status: 404 };
   };
-  const delivery = { highDelivery: ({ symbols }) => ({ asOf: "2026-11-20", list: symbols && symbols.includes("BBB") ? [{ symbol: "BBB", delivPct: 68.2, avgDelivPct: 40, vsAvg: 1.71, changePct: 1.2 }] : [] }) };
-  return { market, fetchImpl, delivery, reads, setNow: (t) => (now = t), get now() { return now; } };
+  const delivery = { highDelivery: (/** @type {any} */ { symbols }) => ({ asOf: "2026-11-20", list: symbols && symbols.includes("BBB") ? [{ symbol: "BBB", delivPct: 68.2, avgDelivPct: 40, vsAvg: 1.71, changePct: 1.2 }] : [] }) };
+  return { market, fetchImpl, delivery, reads, setNow: (/** @type {number} */ t) => (now = t), get now() { return now; } };
 }
 
 test("the service gathers every reading by itself, shows the fifteen points, and keeps them current on its own schedule", async () => {
   const w = world();
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-setup-")));
-  const written = {};
-  const svc = new TradeSetup({ market: w.market, delivery: w.delivery, docs, playbook: { setSection: (h, b) => (written[h] = b) }, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: () => true });
+  /** @type {Record<string, any>} */ const written = {};
+  const svc = new TradeSetup({ market: /** @type {any} */ (w.market), delivery: /** @type {any} */ (w.delivery), docs, playbook: /** @type {any} */ ({ setSection: (/** @type {any} */ h, /** @type {any} */ b) => (written[h] = b) }), fetchImpl: /** @type {any} */ (w.fetchImpl), now: () => w.now, log: /** @type {any} */ (quiet), isTradingDay: () => true });
   await svc.tickOnce();
   const v = svc.view();
   assert.equal(v.available, true);
   assert.equal(v.sessionOn, true);
   // 1–2 key levels from the last FINISHED session (the 20th: today's candle is still forming)
-  assert.equal(v.nifty.basedOn, "2026-11-20");
-  assert.equal(v.nifty.prevClose, 26260);
-  assert.equal(v.nifty.spot, 26300);
-  assert.equal(v.bank.name, "NIFTY BANK");
+  assert.equal(must(v.nifty).basedOn, "2026-11-20");
+  assert.equal(must(v.nifty).prevClose, 26260);
+  assert.equal(must(v.nifty).spot, 26300);
+  assert.equal(must(v.bank).name, "NIFTY BANK");
   // 3–6 options
-  assert.equal(v.options.niftyCalls.maxOi[0].strike, 26400);
-  assert.equal(v.options.niftyPuts.maxOi[0].strike, 26200);
-  assert.equal(v.options.bankCalls.maxAdded[0].strike, 59200);
+  assert.equal(must(v.options.niftyCalls).maxOi[0].strike, 26400);
+  assert.equal(must(v.options.niftyPuts).maxOi[0].strike, 26200);
+  assert.equal(must(v.options.bankCalls).maxAdded[0].strike, 59200);
   // 7–9
   assert.equal(v.flows.fii.net, 2500);
   assert.equal(v.pcr.nifty, 1.24);
@@ -181,11 +200,11 @@ test("the service gathers every reading by itself, shows the fifteen points, and
   // a stock's tags and the brief for the AI
   const t = svc.forStock("CCC");
   assert.equal(t.banned, true);
-  assert.equal(t.live.kind, "short covering");
+  assert.equal(must(t.live).kind, "short covering");
   const b = svc.brief();
   assert.deepEqual(b.fnoBan, ["CCC"]);
   assert.match(b.highDelivery[0], /^BBB 68.2% \(1.71× avg, \+1.2%\)$/);
-  assert.ok(b.buildNow.top["long build-up"][0].startsWith("AAA +5%"));
+  assert.ok(must(must(b.buildNow).top)["long build-up"][0].startsWith("AAA +5%"));
   // its own schedule: nothing is read again before it is due; the futures' daily OI is read once a day
   const before = { ...w.reads, nse: w.reads.nse.length };
   w.setNow(w.now + 30000);
@@ -200,8 +219,8 @@ test("the service gathers every reading by itself, shows the fifteen points, and
   assert.match(written[SECTION], /Setup lean: /);
   assert.match(written[SECTION], /F&O ban today: CCC/);
   // a restart shows the last readings at once (they are saved)
-  const again = new TradeSetup({ market: w.market, docs, now: () => w.now, log: quiet, isTradingDay: () => true });
-  assert.equal(again.view().nifty.basedOn, "2026-11-20");
+  const again = new TradeSetup({ market: /** @type {any} */ (w.market), docs, now: () => w.now, log: /** @type {any} */ (quiet), isTradingDay: () => true });
+  assert.equal(must(again.view().nifty).basedOn, "2026-11-20");
   // 30 Dec 2026: the next morning, before today's list is read, yesterday's list is no list (CCC may have left the ban overnight)
   w.setNow(at("2026-11-24", "07:30"));
   assert.equal(again.view().ban, null);
@@ -212,7 +231,7 @@ test("the service gathers every reading by itself, shows the fifteen points, and
 test("the lean is written down at 9:14 and scored after the close against NIFTY's day; a failed read keeps the last good one", async () => {
   const w = world();
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-setup-")));
-  const svc = new TradeSetup({ market: w.market, delivery: w.delivery, docs, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: () => true });
+  const svc = new TradeSetup({ market: /** @type {any} */ (w.market), delivery: /** @type {any} */ (w.delivery), docs, fetchImpl: /** @type {any} */ (w.fetchImpl), now: () => w.now, log: /** @type {any} */ (quiet), isTradingDay: () => true });
   w.setNow(at("2026-11-23", "09:14"));
   await svc.tickOnce();
   const day = svc.record().last[0];
@@ -231,8 +250,8 @@ test("the lean is written down at 9:14 and scored after the close against NIFTY'
   assert.deepEqual([d.fromOpenPct, d.niftyOpen], [0, 26520]);
   // NSE refuses: the last good flows stay, and the failure is reported
   const flows = svc.view().flows;
-  svc.fetch = async () => ({ ok: false, status: 403 });
-  svc.due.flows = 0;
+  svc.fetch = /** @type {any} */ (async () => ({ ok: false, status: 403 }));
+  /** @type {{ flows?: number }} */ (svc.due).flows = 0;
   w.setNow(w.now + 31 * 60000);
   await svc.tickOnce();
   assert.deepEqual(svc.view().flows, flows);
@@ -241,13 +260,13 @@ test("the lean is written down at 9:14 and scored after the close against NIFTY'
 
 test("30 Dec 2026: the lean's record is counted from NIFTY's open, the earlier days are filled in, and one first written after the open is not scored", async () => {
   const w = world();
-  const day = (t, o, c) => ({ t, o, h: Math.max(o, c), l: Math.min(o, c), c });
+  const day = (/** @type {string} */ t, /** @type {number} */ o, /** @type {number} */ c) => ({ t, o, h: Math.max(o, c), l: Math.min(o, c), c });
   // the 18th gapped up and fell all day: "right" from the previous close, wrong for whoever bought at the open
   const candles = [day("2026-11-17", 100, 100), day("2026-11-18", 102, 101), day("2026-11-19", 101, 102), day("2026-11-20", 102, 103), day("2026-11-23", 103, 104)];
   let asked = 0;
   w.market.daily = async () => ((asked += 1), { candles });
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-setup-")));
-  const at914 = (d) => new Date(at(d, "09:14")).toISOString();
+  const at914 = (/** @type {string} */ d) => new Date(at(d, "09:14")).toISOString();
   docs.write("market/setup-ledger.json", {
     days: [
       { date: "2026-11-16", score: 40, label: "Bullish", at: at914("2026-11-16") }, // older than the history: stays open
@@ -256,7 +275,7 @@ test("30 Dec 2026: the lean's record is counted from NIFTY's open, the earlier d
       { date: "2026-11-20", score: 40, label: "Bullish", at: new Date(at("2026-11-20", "09:22")).toISOString(), changePct: 0.98, right: true },
     ],
   });
-  const svc = new TradeSetup({ market: w.market, docs, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: () => true });
+  const svc = new TradeSetup({ market: /** @type {any} */ (w.market), docs, fetchImpl: /** @type {any} */ (w.fetchImpl), now: () => w.now, log: /** @type {any} */ (quiet), isTradingDay: () => true });
   w.setNow(at("2026-11-23", "09:20"));
   await svc._recordLean();
   const r = svc.record();
@@ -264,7 +283,7 @@ test("30 Dec 2026: the lean's record is counted from NIFTY's open, the earlier d
   assert.deepEqual(r.fromClose, { called: 3, right: 3 });
   assert.equal(r.avgPct, 0.01, "−0.98% and +0.99%, to two places");
   assert.equal(r.proven, false);
-  assert.ok(!docs.read("market/setup-ledger.json", null).days.some((d) => d.date === "2026-11-23"), "9:20 is too late to write today's lean down");
+  assert.ok(!docs.read("market/setup-ledger.json", null).days.some((/** @type {any} */ d) => d.date === "2026-11-23"), "9:20 is too late to write today's lean down");
   // the day the history does not hold is not asked for again every minute
   const was = asked;
   await svc._recordLean();
@@ -276,13 +295,14 @@ test("30 Dec 2026: a weekend or a holiday writes no lean, and the ones written b
   const w = world();
   w.market.daily = async () => ({ candles: [] });
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-setup-")));
-  const row = (date, more) => ({ date, score: 40, label: "Bullish", at: new Date(at(date, "09:14")).toISOString(), ...more });
+  /** @param {any} [more] */
+  const row = (/** @type {string} */ date, more) => ({ date, score: 40, label: "Bullish", at: new Date(at(date, "09:14")).toISOString(), ...more });
   docs.write("market/setup-ledger.json", { days: [row("2026-11-20", { fromOpenPct: 0.5, rightFromOpen: true }), row("2026-11-21"), row("2026-11-22")] });
   const open = new Set(["2026-11-20", "2026-11-23"]);
-  const svc = new TradeSetup({ market: w.market, docs, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: (d) => open.has(d) });
+  const svc = new TradeSetup({ market: /** @type {any} */ (w.market), docs, fetchImpl: /** @type {any} */ (w.fetchImpl), now: () => w.now, log: /** @type {any} */ (quiet), isTradingDay: (d) => open.has(d) });
   w.setNow(at("2026-11-22", "09:12"));
   await svc._recordLean();
-  const dates = () => docs.read("market/setup-ledger.json", null).days.map((d) => d.date);
+  const dates = () => docs.read("market/setup-ledger.json", null).days.map((/** @type {any} */ d) => d.date);
   assert.deepEqual(dates(), ["2026-11-20"], "Saturday and Sunday are gone, and Sunday is not written again");
   w.setNow(at("2026-11-23", "09:12"));
   await svc._recordLean();
@@ -291,7 +311,7 @@ test("30 Dec 2026: a weekend or a holiday writes no lean, and the ones written b
 
 test("30 Dec 2026: the build-ups are worked out once per reading of the board, however many stocks ask", async () => {
   const w = world();
-  const svc = new TradeSetup({ market: w.market, delivery: w.delivery, docs: null, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: () => true });
+  const svc = new TradeSetup({ market: /** @type {any} */ (w.market), delivery: /** @type {any} */ (w.delivery), docs: /** @type {any} */ (null), fetchImpl: /** @type {any} */ (w.fetchImpl), now: () => w.now, log: /** @type {any} */ (quiet), isTradingDay: () => true });
   await svc.tickOnce();
   const first = svc._builds();
   svc.forStock("AAA");

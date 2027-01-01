@@ -230,8 +230,8 @@ function stubMarket(clock) {
     m.calls.push(`tape ${symbol} ${interval}`);
     if (!m.minute) return { available: false, reason: "none" };
     const tp = buildTape(m.minute, { prevClose: pc });
-    surely(tp).today = /** @type {any} */ (true);
-    surely(tp).step = /** @type {any} */ (1);
+    /** @type {any} */ (tp).today = /** @type {any} */ (true);
+    /** @type {any} */ (tp).step = /** @type {any} */ (1);
     return { available: true, step: 1, tape: tp, fast: fastRead(m.minute, { last: m.last }) };
   };
   m.flow = null;
@@ -311,7 +311,7 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (/** @type {string} */ method, /** @type {string} */ url, { cookie, body } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string>, csrf?: boolean }} */ { cookie, body } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -639,11 +639,11 @@ test("the AI folder cannot trade: no broker, order or portfolio code, and it nev
 
 test("AiService can be built without a market connection and reports honestly", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ai2-"));
-  const store = { data: { settings: {} }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+  const store = { data: { settings: /** @type {Record<string, any>} */ ({}) }, /**
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${x}`, decrypt: (/** @type {string | any[]} */ x) => x.slice(4) }, market: {} }));
@@ -821,7 +821,7 @@ const flowStub = {
   label: "Buyers pressing", delta30: 1200, delta60: 2600, delta300: 9100, volume60: 7400, deltaRatio60Pct: 35,
   lean: { dir: "up", upPct: 61, horizonSec: 30, trained: true, samples: 420, needed: 60, calls: 88, hits: 51, hitRatePct: 58, recentRatePct: 60, reliable: true },
 };
-const snapshotOf = (/** @type {any} */ req) => JSON.parse(req.body.messages[0].content.split("\n\n")[1]);
+const snapshotOf = (/** @type {any} */ req) => JSON.parse(/** @type {string} */ (req.body.messages[0].content).split("\n\n")[1]);
 
 test("live co-pilot: off without a key; a reading is built from the live snapshot, bounded by a gap and a daily limit, and scored ten minutes on", async (t) => {
   const s = await boot();
@@ -913,13 +913,13 @@ test("live co-pilot: off without a key; a reading is built from the live snapsho
 
   /* ---- "Ask now" may be pressed sooner; two tabs asking at once pay once; a made-up answer is made safe */
   s.claude.queue.push(/** @type {any} */ ({ json: liveJson({ bias: "sideways", confidence: "certain", agrees_with_engine: "maybe", watch: "nothing", headline: "x".repeat(400) }) }));
-  let open;
+  /** @type {((v?: unknown) => void) | undefined} */ let open;
   s.claude.gate = new Promise((res) => (open = res));
   const both = Promise.all([live({ reason: "manual" }), live({ reason: "manual" })]);
   await new Promise((res) => setTimeout(res, 120));
   assert.equal(s.claude.requests.length, 2, "one request to Anthropic for the two tabs");
   s.claude.gate = null;
-  open();
+  /** @type {() => void} */ (/** @type {unknown} */ (open))();
   const [a, b] = await both;
   assert.equal(a.status, 200, a.text);
   assert.equal(a.json.read.id, b.json.read.id);
@@ -1229,8 +1229,8 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   assert.equal(q.body.tools, undefined);
   assert.match(q.body.system, /The replay is not a record of what the trader did/);
   assert.match(q.body.system, /Never promise or imply a profit/);
-  assert.match(q.body.messages[0].content, /^Facts for the session of 2026-11-12:/);
-  const facts = JSON.parse(q.body.messages[0].content.split("\n\n")[1]);
+  assert.match(/** @type {string} */ (q.body.messages[0].content), /^Facts for the session of 2026-11-12:/);
+  const facts = JSON.parse(/** @type {string} */ (q.body.messages[0].content).split("\n\n")[1]);
   assert.equal(facts.session, "2026-11-12");
   assert.equal(facts.sessionComplete, true);
   assert.equal(facts.assumedCostPctPerRoundTrip, 0.1);
@@ -1330,7 +1330,7 @@ test("every AI company gets the same instructions, the same brief and the same c
   let seen = [];
   s.made.ai.fetch = async (url, init) => {
     const u = String(url);
-    const body = JSON.parse(surely(init.body));
+    const body = JSON.parse(surely(surely(init).body));
     const ok = (/** @type {{ id?: string; type?: string; role?: string; model?: any; content?: { type: string; text: string; }[]; stop_reason?: string; stop_sequence?: null; usage?: { input_tokens: number; output_tokens: number; } | { prompt_tokens: number; completion_tokens: number; }; candidates?: { content: { parts: { text: string; }[]; }; finishReason: string; }[]; usageMetadata?: { promptTokenCount: number; candidatesTokenCount: number; }; choices?: { message: { role: string; content: string; }; finish_reason: string; }[]; }} */ o) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
     if (u.includes("api.anthropic.com")) {
       seen.push({ system: body.system, user: body.messages[0].content });

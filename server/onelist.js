@@ -36,7 +36,11 @@ class OneList {
   }
 
   /** A list's rows with each stock's status, ranked again. Returns { rows, one } — one: what the page shows above them */
-  mark(/** @type {Row[]} */ rows, /** @type {string} */ session) {
+  /**
+   * @param {Row[]} rows
+   * @param {string} [session]
+   */
+  mark(rows, session) {
     const { stocks, ...one } = this.read(session);
     return { rows: O.mark({ stocks }, rows), one };
   }

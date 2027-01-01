@@ -127,7 +127,7 @@ test("a watcher gets every change pushed; a closed position lets its instrument 
    * @type {any[]}
    */
   const got = [];
-  const off = book.watch((v) => got.push(v));
+  const off = book.watch(/** @type {any} */ ((/** @type {any} */ v) => got.push(v)));
   await wait();
   assert.ok(got.length >= 1, "the first view is pushed at once");
   tick(500);
@@ -233,7 +233,7 @@ test("the first change after a quiet moment is pushed at once; a burst is gather
    * @type {{ positions: any[]; }[]}
    */
   const got = [];
-  const off = book.watch((v) => got.push(/** @type {any} */ (v)));
+  const off = book.watch(/** @type {any} */ ((/** @type {any} */ v) => got.push(v)));
   await wait(140); // quiet for longer than the gap
   const n = got.length;
   tick(1000);

@@ -43,7 +43,7 @@ test("a day replayed: share kept, the move after the exit, the context, what-ifs
     trip({ key: "b", side: "short", in: "10:00", out: "10:20", e: 101.29, x: 101.86 }), // a short against the rise: a loss
     trip({ key: "c", side: "long", in: "10:25", out: "10:40", e: 102.0, x: 102.3 }), // in 5 minutes after the loss: revenge
   ];
-  const lab = labDay({ date: D, trips, bars: { SBIN: bars }, limits: { stop: 1000, target: 3000 } });
+  const lab = labDay({ date: D, trips: /** @type {any} */ (trips), bars: { SBIN: bars }, limits: { stop: 1000, target: 3000 } });
   assert.equal(lab.summary.trades, 3);
   assert.equal(lab.summary.replayed, 3);
   const a = lab.trades.find((t) => t.key === "a");

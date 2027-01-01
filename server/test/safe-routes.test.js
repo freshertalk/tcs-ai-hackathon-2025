@@ -9,6 +9,9 @@ const { Evidence } = require("../evidence");
 const { readXlsx } = require("../xlsx-reader");
 const { createShield } = require("../shield");
 
+/**
+ * @param {express.Application} app
+ */
 async function up(app) {
   const server = await new Promise((res) => {
     const x = app.listen(0, "127.0.0.1", () => res(x));
@@ -20,7 +23,7 @@ test("an async handler that throws is answered by the error handler; one that al
   const app = safeRoutes(express());
   app.set("etag", "strong");
   assert.equal(app.get("etag"), "strong");
-  app.get("/late", [async (req, res, next) => next()], async () => {
+  app.get("/late", [async (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => next()], async () => {
     throw new Error("secret detail");
   });
   app.get("/bad", async () => {
@@ -30,7 +33,7 @@ test("an async handler that throws is answered by the error handler; one that al
     res.write("one");
     throw new Error("after the headers");
   });
-  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: "x" }));
+  app.use((/** @type {any} */ err, /** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => res.status(err.status || 500).json({ error: "x" }));
   const s = await up(app);
   const late = await fetch(`${s.url}/late`);
   assert.equal(late.status, 500);
@@ -54,6 +57,9 @@ test("an AI read made with the owner's position is shown to a superadmin only", 
 test("an archive of many parts that unpack without end is refused", () => {
   const zlib = require("node:zlib");
   const big = zlib.deflateRawSync(Buffer.alloc(60 * 1024 * 1024));
+  /**
+   * @type {Buffer<ArrayBuffer>[]}
+   */
   const parts = [];
   const central = [];
   let at = 0;
@@ -84,12 +90,18 @@ test("an archive of many parts that unpack without end is refused", () => {
 });
 
 test("overloaded: a header claiming to be a live stream does not skip the limit; a real stream address does", () => {
-  const sh = createShield({ lag: () => 5000 });
-  const ask = (path, headers = {}) => {
+  const sh = createShield(/** @type {any} */ ({ lag: () => 5000 }));
+  const ask = (/** @type {string} */ path, headers = {}) => {
     let passed = false;
     let code = 0;
-    const res = { setHeader() {}, set() { return res; }, on() {}, once() {}, status(c) { code = c; return res; }, writeHead(c) { code = c; return res; }, json() {}, send() {}, end() {}, get statusCode() { return code; }, set statusCode(c) { code = c; } };
-    sh.middleware({ method: "GET", url: path, path, headers: { host: "localhost", ...headers }, socket: { remoteAddress: "1.2.3.4" }, on() {}, once() {} }, res, () => (passed = true));
+    const res = { setHeader() {}, set() { return res; }, on() {}, once() {}, /**
+       * @param {number} c
+       */
+ status(/** @type {any} */ c) { code = c; return res; }, /**
+       * @param {number} c
+       */
+ writeHead(/** @type {any} */ c) { code = c; return res; }, json() {}, send() {}, end() {}, get statusCode() { return code; }, set statusCode(c) { code = c; } };
+    sh.middleware(/** @type {any} */ ({ method: "GET", url: path, path, headers: { host: "localhost", ...headers }, socket: { remoteAddress: "1.2.3.4" }, on() {}, once() {} }), /** @type {any} */ (res), () => (passed = true));
     return passed ? "through" : code;
   };
   assert.equal(ask("/api/x"), 503);

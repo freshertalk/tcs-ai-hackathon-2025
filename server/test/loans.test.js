@@ -157,7 +157,7 @@ test("the routes are the superadmins' only, need the request header, and answer 
   const server = await new Promise((res) => {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
-  const request = (/** @type {string | { name: string; kind: string; openingDate: string; totalAmount: string; rate: string; emiAmount: number; firstEmiDate: string; } | { paid: boolean; month?: undefined; } | { month: string; paid?: undefined; }} */ method, /** @type {string | { name: string; kind: string; openingDate: string; totalAmount: string; rate: string; emiAmount: number; firstEmiDate: string; } | { paid: boolean; month?: undefined; } | { month: string; paid?: undefined; }} */ url, { cookie, body, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: string, body?: any, headers?: Record<string, string>, csrf?: boolean }} */ { cookie, body, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -168,7 +168,7 @@ test("the routes are the superadmins' only, need the request header, and answer 
         h["content-type"] = "application/json";
         h["content-length"] = payload.length;
       }
-      const r = http.request({ host: "127.0.0.1", port: server.address().port, method, path: url, headers: h }, (res) => {
+      const r = http.request({ host: "127.0.0.1", port: /** @type {import("node:net").AddressInfo} */ (server.address()).port, method, path: url, headers: h }, (res) => {
         let txt = "";
         res.on("data", (c) => (txt += c));
         res.on("end", () => {

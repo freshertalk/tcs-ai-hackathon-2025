@@ -8,7 +8,7 @@ const { EventEmitter } = require("node:events");
 const { ExchangeClock, sntpQuery, ntpToMs, msToNtp, median } = require("../clock");
 
 /** A pretend time server whose clock is `ahead` ms ahead of ours, answering after `oneWay` ms each way. */
-function fakeServer(/** @type {{ now: number }} */ { ahead = 0, oneWay = 20, stratum = 1, now }) {
+function fakeServer(/** @type {{ ahead?: number, oneWay?: number, stratum?: number, now: any }} */ { ahead = 0, oneWay = 20, stratum = 1, now }) {
   return () => {
     const sock = /** @type {any} */ (new EventEmitter());
     sock.close = () => {};

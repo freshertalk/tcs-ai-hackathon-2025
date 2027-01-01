@@ -42,11 +42,11 @@ function boot({ failAnthropic = false, failOpenai = false } = {}) {
     }
     return json(404, { error: { message: `no fake for ${u}` } });
   };
-  const store = { data: { settings: {} }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+  const store = { data: { settings: /** @type {Record<string, any>} */ ({}) }, /**
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const ai = new AiService(/** @type {any} */ ({ dir, store, secrets: { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() }, market: { mode: () => "kite", now: () => Date.now() }, fetchImpl, now: () => Date.parse("2026-11-15T10:00:00+05:30"), log: { log() {} } }));
@@ -73,7 +73,7 @@ test("a brain is added to exactly the features in its scope; switched off, it is
   assert.equal(ai.brains.compose(coachSystem), coachSystem, "the coach is not in its scope");
   assert.equal(ai.brains.compose("unknown prompt"), "unknown prompt");
   // a wrapped client sends the composed instructions
-  let sent = null;
+  let sent = /** @type {any} */ (null);
   const fake = { ask: async (/** @type {any} */ a) => ((sent = a), { data: {} }), other: () => "kept" };
   const w = ai.brains.wrap(fake);
   await w.ask({ system: copilotSystem, user: "x" });

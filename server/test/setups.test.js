@@ -3,16 +3,30 @@
 // (server/setuplab.js) and how a measured record weighs a set-up in the live score (market/scan.js).
 // Synthetic bars, a fake market: no network, no order.
 
+const { surely } = require("./helpers/surely");
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const COSTS = require("../market/costs");
 const SU = require("../market/setups");
 const KB = require("../market/knowledge");
 const S = require("../market/scan");
 const { SetupLab, SECTION, PROOF } = require("../setuplab");
 
-const at = (date, m) => Date.parse(`${date}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+05:30`);
-/** Quiet sessions: a gentle wave around 100, 1,000 shares a bar. `wave` sizes the day: about twice it, in %. */
+const at = (/** @type {string} */ date, /** @type {number} */ m) => Date.parse(`${date}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+05:30`);
+/**
+ * Quiet sessions: a gentle wave around 100, 1,000 shares a bar. `wave` sizes the day: about twice it, in %.
+ * @param {string[]} dates
+ */
 function quiet(dates, wave = 1) {
   const out = [];
   for (const d of dates) {
@@ -27,7 +41,7 @@ function quiet(dates, wave = 1) {
 }
 const PRIOR = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"];
 const T = "2026-11-13";
-const bar = (m, o, h, l, c, v) => ({ t: at(T, m), o, h, l, c, v });
+const bar = (/** @type {number} */ m, /** @type {number} */ o, /** @type {number} */ h, /** @type {number} */ l, /** @type {number} */ c, /** @type {number} */ v) => ({ t: at(T, m), o, h, l, c, v });
 
 /** A clean opening-range breakout at 9:35 that runs on to its target. */
 function orbDay() {
@@ -79,7 +93,7 @@ test("the backtest: next bar's open, the target, charges taken off, one trade pe
   // a day that turns straight back hits the stop
   const bad = orbDay();
   for (const b of bad) if (b.t > at(T, 575)) Object.assign(b, { o: 101.5, h: 101.55, l: 99.5, c: 99.6 });
-  const lost = SU.backtest(bad, { symbol: "TEST" }).find((t) => t.id === "orb");
+  const lost = present(SU.backtest(bad, { symbol: "TEST" }).find((t) => t.id === "orb"));
   assert.equal(lost.how, "stop");
   assert.ok(lost.R < -1, "a full loss plus costs");
 });
@@ -98,19 +112,19 @@ test("a 2% gap up that falls back under its open and VWAP is a gap-fade short", 
 });
 
 test("the summary by set-up and side; a record moves the score only when it is proven to lose (30 Dec 2026)", () => {
-  const mk = (id, side, R, min = 600) => ({ id, side, R, grossR: R + 0.1, costR: 0.1, how: R > 0 ? "target" : "stop", min });
+  const mk = (/** @type {string} */ id, /** @type {string} */ side, /** @type {number} */ R, min = 600) => ({ id, side, R, grossR: R + 0.1, costR: 0.1, how: R > 0 ? "target" : "stop", min });
   const trades = [...Array.from({ length: 40 }, (_, k) => mk("orb", "long", k % 2 ? 1.4 : -1.1)), ...Array.from({ length: 10 }, () => mk("gap-fade", "short", -1.1, 700))];
   const sum = SU.summarize(trades);
-  const orb = sum.rows.find((r) => r.key === "orb:long");
+  const orb = present(sum.rows.find((r) => r.key === "orb:long"));
   assert.equal(orb.n, 40);
   assert.equal(orb.winPct, 50);
   assert.equal(orb.avgR, 0.15);
   assert.equal(orb.hours[0].n, 40, "by time of day");
-  assert.equal(SU.edgeFactor(orb), 1, "forty good trades are not a proof");
-  assert.equal(SU.edgeFactor({ n: 600, avgR: -0.3 }), 1, "nor is a loss on the sessions that chose it");
-  assert.equal(SU.edgeFactor({ n: 600, avgR: 0.3, proof: "proven" }), 1, "a winner votes; it does not multiply");
-  assert.equal(SU.edgeFactor({ n: 600, avgR: -0.15, proof: "losing" }), 0.7);
-  assert.equal(SU.edgeFactor({ n: 600, avgR: -2, proof: "losing" }), 0.5, "never under half");
+  assert.equal(SU.edgeFactor(/** @type {any} */ (orb)), 1, "forty good trades are not a proof");
+  assert.equal(SU.edgeFactor(/** @type {any} */ ({ n: 600, avgR: -0.3 })), 1, "nor is a loss on the sessions that chose it");
+  assert.equal(SU.edgeFactor(/** @type {any} */ ({ n: 600, avgR: 0.3, proof: "proven" })), 1, "a winner votes; it does not multiply");
+  assert.equal(SU.edgeFactor(/** @type {any} */ ({ n: 600, avgR: -0.15, proof: "losing" })), 0.7);
+  assert.equal(SU.edgeFactor(/** @type {any} */ ({ n: 600, avgR: -2, proof: "losing" })), 0.5, "never under half");
   assert.equal(SU.edgeFactor(null), 1);
 });
 
@@ -136,22 +150,22 @@ test("the knowledge base: the topics that matter now, kept short, and every code
 
 test("nothing unproven moves the live score; proven to pay votes its way, proven to lose only lowers its own side (30 Dec 2026)", () => {
   const f = { last: 101.6, vwap: 101.4, atr5: 0.5, ema9: 101.3, ema21: 101.2, vsVwapPct: 0.2, rsi: 58, setups: [{ id: "orb", name: "Opening-range breakout", side: "long", quality: 0.8, why: "closed above the range" }] };
-  const bare = S.score({ ...f, setups: [] });
+  const bare = S.score(/** @type {any} */ ({ ...f, setups: [] }));
   assert.ok(bare.score > 0);
-  const edge = (x) => ({ "orb:long": { n: 400, days: 60, winPct: 48, ...x } });
+  const edge = (/** @type {any} */ x) => /** @type {any} */ ({ "orb:long": { n: 400, days: 60, winPct: 48, ...x } });
   // unmeasured, or measured but not proven either way: exactly the score without the set-up, digit for digit
-  for (const e of [null, edge({ avgR: 0.4, proof: "not proven" }), edge({ avgR: -0.4, proof: "not proven" }), edge({ avgR: 0.4 })]) assert.deepEqual(S.score(f, null, e), bare);
-  const paid = S.votes(f, null, edge({ avgR: 0.2, proof: "proven" })).find((v) => v.id === "setup");
+  for (const e of [null, edge({ avgR: 0.4, proof: "not proven" }), edge({ avgR: -0.4, proof: "not proven" }), edge({ avgR: 0.4 })]) assert.deepEqual(S.score(/** @type {any} */ (f), null, e), bare);
+  const paid = present(S.votes(/** @type {any} */ (f), null, edge({ avgR: 0.2, proof: "proven" })).find((v) => v.id === "setup"));
   assert.ok(paid.w === 12 && paid.v > 0.8);
   assert.match(paid.why, /has paid here: \+0\.2R a trade after costs, 48% won \(400 trades, 60 later sessions\)/);
   // a proven loser: lower on its own side, with the reason; never a vote for the other side
-  const lost = S.score(f, null, edge({ avgR: -0.2, proof: "losing" }));
+  const lost = S.score(/** @type {any} */ (f), null, edge({ avgR: -0.2, proof: "losing" }));
   assert.ok(Math.abs(lost.score - bare.score * 0.6) <= 1);
   assert.ok(lost.score > 0 && lost.score < bare.score);
-  assert.equal(lost.votes.setup, undefined);
+  assert.equal(/** @type {{ setup?: unknown }} */ (lost.votes).setup, undefined);
   assert.match(lost.against[0].text, /has lost money here.*lowered to 60%/);
   const down = { ...f, last: 101.2, vwap: 101.4, ema9: 101.1, vsVwapPct: -0.2, rsi: 42 };
-  assert.deepEqual(S.score(down, null, edge({ avgR: -0.2, proof: "losing" })), S.score({ ...down, setups: [] }), "against its side it says nothing");
+  assert.deepEqual(S.score(/** @type {any} */ (down), null, edge({ avgR: -0.2, proof: "losing" })), S.score(/** @type {any} */ ({ ...down, setups: [] })), "against its side it says nothing");
 });
 
 test("the set-up lab: reads each stock's history, measures after costs, saves, and writes the lesson into the skills file", async () => {
@@ -162,28 +176,40 @@ test("the set-up lab: reads each stock's history, measures after costs, saves, a
     mode: () => "kite",
     kiteState: () => ({ connected }),
     instruments: async () => ({}),
-    _instrument: async (s) => ({ t: s }),
-    _call: async (fn) => fn({ historical: async (tok) => (calls++, series[tok].map((b) => ({ ...b, t: new Date(b.t).toISOString() }))) }),
+    _instrument: async (/** @type {any} */ s) => ({ t: s }),
+    _call: async (/** @type {any} */ fn) => fn({ historical: async (/** @type {string | number} */ tok) => (calls++, series[/** @type {keyof typeof series} */ (tok)].map((b) => ({ ...b, t: new Date(b.t).toISOString() }))) }),
   };
-  const docs = { m: new Map(), read(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, write(k, v) { this.m.set(k, JSON.stringify(v)); } };
+  const docs = { m: new Map(), /**
+     * @param {string} k
+     * @param {undefined} [d]
+     */
+ /** @param {any} [d] */
+ read(/** @type {any} */ k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, /**
+     * @param {any} k
+     * @param {any} v
+     */
+ write(/** @type {any} */ k, /** @type {any} */ v) { this.m.set(k, JSON.stringify(v)); } };
+  /**
+   * @type {any[][]}
+   */
   const sections = [];
-  const ai = { playbook: { setSection: (h, b) => sections.push([h, b]) } };
+  const ai = { playbook: { setSection: (/** @type {any} */ h, /** @type {any} */ b) => sections.push([h, b]) } };
   let clock = Date.parse("2026-11-13T11:00:00Z"); // 4:30 PM IST, Friday
   // a big enough sample for the lesson: the same day repeated over many symbols
   const uni = Array.from({ length: 24 }, (_, k) => ["A", "B", "C"][k % 3]);
-  const lab = new SetupLab({ market, ai, docs, now: () => clock, log: { log() {}, error() {} }, universe: uni, gapMs: 0 });
+  const lab = new SetupLab({ market: /** @type {any} */ (market), ai: /** @type {any} */ (ai), docs: /** @type {any} */ (docs), now: () => clock, log: /** @type {any} */ ({ log() {}, error() {} }), universe: /** @type {any} */ (uni), gapMs: 0 });
   assert.equal(lab.view().available, false);
   await lab.run({ trigger: "asked" });
   assert.equal(calls, 24, "one history read per stock");
   const v = lab.view();
   assert.equal(v.available, true);
-  assert.ok(v.trades > 0 && v.sessions >= 4 && v.stocks === 24);
-  assert.match(v.basis, /next bar's open/);
+  assert.ok(/** @type {NonNullable<typeof v.trades>} */ (v.trades) > 0 && /** @type {NonNullable<typeof v.sessions>} */ (v.sessions) >= 4 && v.stocks === 24);
+  assert.match(/** @type {NonNullable<typeof v.basis>} */ (v.basis), /next bar's open/);
   assert.equal(lab.edges(), null, "a handful of sessions prove nothing, so nothing reaches the live score");
-  assert.ok(v.summary.rows.every((r) => r.proof === "not proven" && /not yet measured/.test(r.words)));
-  assert.match(v.proof.text, /Nothing is proven yet/);
+  assert.ok(present(v.summary).rows.every((r) => r.proof === "not proven" && /not yet measured/.test(/** @type {NonNullable<typeof r.words>} */ (r.words))));
+  assert.match(surely(v.proof).text, /Nothing is proven yet/);
   assert.equal(lab.brief().available, true);
-  assert.ok(lab.brief().setups.every((x) => x.standing === "not proven"));
+  assert.ok(surely(surely(lab.brief()).setups).every((x) => x.standing === "not proven"));
   // the lesson in the trading-skills file (only set-ups with 30 trades or more are written)
   assert.ok(sections.length <= 1);
   if (sections.length) {
@@ -207,7 +233,7 @@ test("the set-up lab: reads each stock's history, measures after costs, saves, a
   await lab.tick();
   assert.equal(calls, 24);
   assert.deepEqual(docs.read("setups/lab.json"), good);
-  assert.match(lab.job.error, /only 0 of 24 stocks could be read \(Gateway timeout\): the last record stays/);
+  assert.match(present(lab.job).error, /only 0 of 24 stocks could be read \(Gateway timeout\): the last record stays/);
   assert.equal(lab.behind("2026-11-17"), true);
   clock += 10 * 60000;
   await lab.tick();
@@ -231,7 +257,7 @@ test("the lab counts the exact charges: the journal's own intraday calculation (
 });
 
 /* ------------------------------------------------------------------ the set-ups added from published research */
-const idsAt = (bars, m) => {
+const idsAt = (/** @type {any} */ bars, /** @type {number} */ m) => {
   const P = SU.prep(bars);
   const i = P.b.findIndex((b) => b.t === at(T, m));
   return SU.detect(P, i);
@@ -254,7 +280,7 @@ test("orb5: the first 5-minute bar of a stock in play, broken in that candle's o
   const red = [...quiet(PRIOR), bar(555, 100.7, 100.8, 99.9, 100.0, 3000), bar(560, 100.0, 101.3, 99.95, 101.2, 2000)];
   assert.ok(!idsAt(red, 560).some((s) => s.id === "orb5"));
   const redBreak = [...quiet(PRIOR), bar(555, 100.7, 100.8, 99.9, 100.0, 3000), bar(560, 100.0, 100.1, 99.3, 99.4, 2000)];
-  assert.equal(idsAt(redBreak, 560).find((s) => s.id === "orb5").side, "short");
+  assert.equal(present(idsAt(redBreak, 560).find((s) => s.id === "orb5")).side, "short");
   // after 10:30 the opening bar is old news
   const late = [...quiet(PRIOR), bar(555, 100.0, 100.8, 99.9, 100.7, 3000)];
   for (let m = 560; m <= 635; m += 5) late.push(bar(m, 100.5, 100.75, 100.4, 100.6, 900));
@@ -329,7 +355,7 @@ test("the new set-ups are named, described with their source and their limits, a
 /* ---- 27 Dec 2026: two set-ups from research on Indian data, each with a time limit ---- */
 // ten quiet sessions (the shock needs eight earlier ones at the same minute; the slot needs five)
 const TEN = ["2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"];
-const flat = (from, to, p = 100.3) => {
+const flat = (/** @type {number} */ from, /** @type {number} */ to, p = 100.3) => {
   const out = [];
   for (let m = from; m < to; m += 5) out.push(bar(m, p, p + 0.1, p - 0.1, p + 0.02, 1000));
   return out;
@@ -346,7 +372,7 @@ test("shock-fade: a bar three times the stock's usual bar at that minute is fade
   assert.match(hit.why, /a fall of [\d.]+× its usual bar at this time of day/);
   // the mirror: a rise is faded short
   const rise = [...quiet(TEN), ...flat(555, 630), bar(630, 100.3, 101.6, 100.25, 101.5, 6000)];
-  const short = idsAt(rise, 630).find((s) => s.id === "shock-fade");
+  const short = present(idsAt(rise, 630).find((s) => s.id === "shock-fade"));
   assert.equal(short.side, "short");
   assert.ok(short.stop > 101.6);
   // an ordinary bar is not a shock, and three times nothing on a dead-quiet stock is not one either
@@ -403,25 +429,36 @@ test("the two researched NSE set-ups are named and described with their source a
 });
 
 test("the lab counts a stock on the days it was in the index, and says which stocks were measured (30 Dec 2026)", async () => {
+  /**
+   * @type {any}
+   */
   const read = [];
   const joined = { known: false };
   const market = {
     mode: () => "kite",
     kiteState: () => ({ connected: true }),
-    _instrument: async (s) => ({ t: s }),
-    _call: async (fn) => fn({ historical: async (tok) => (read.push(tok), orbDay().map((b) => ({ ...b }))) }),
+    _instrument: async (/** @type {any} */ s) => ({ t: s }),
+    _call: async (/** @type {any} */ fn) => fn({ historical: async (/** @type {any} */ tok) => (read.push(tok), orbDay().map((b) => ({ ...b }))) }),
     indexList: {
       list: () => ["STAYS", "JOINS"],
       dated: () => (joined.known ? [{ from: "2026-01-01", symbols: ["STAYS", "LEFT"] }] : [{ from: "2026-12-30", symbols: ["STAYS", "JOINS"] }]),
     },
   };
-  const docs = { m: new Map(), read(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, write(k, v) { this.m.set(k, JSON.stringify(v)); } };
-  const lab = new SetupLab({ market, docs, now: () => Date.parse("2026-11-13T11:00:00Z"), log: { log() {}, error() {} }, gapMs: 0 });
+  const docs = { m: new Map(), /**
+     * @param {any} k
+     * @param {any} d
+     */
+ read(/** @type {any} */ k, /** @type {any} */ d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, /**
+     * @param {any} k
+     * @param {any} v
+     */
+ write(/** @type {any} */ k, /** @type {any} */ v) { this.m.set(k, JSON.stringify(v)); } };
+  const lab = new SetupLab({ market: /** @type {any} */ (market), docs: /** @type {any} */ (docs), now: () => Date.parse("2026-11-13T11:00:00Z"), log: /** @type {any} */ ({ log() {}, error() {} }), gapMs: 0 });
   await lab.run();
   const all = lab.view();
   assert.deepEqual(read, ["STAYS", "JOINS"]);
   assert.equal(all.membership, "today's list");
-  assert.match(all.caution, /the past looks better than it was/);
+  assert.match(/** @type {NonNullable<typeof all.caution>} */ (all.caution), /the past looks better than it was/);
   joined.known = true;
   await lab.run();
   assert.deepEqual(read.slice(2), ["STAYS", "JOINS", "LEFT"], "the one that has left is read too");
@@ -437,13 +474,24 @@ test("a year of stored bars starts the proof record, a stock only on its days, a
   const day = orbDay().filter((b) => b.t >= at(T, 0));
   const year = dates.flatMap((d, i) => (i % 5 === 4 ? day.map((b) => ({ ...b, t: b.t - at(T, 0) + at(d, 0) })) : quiet([d], 0.8)));
   const last = dates[dates.length - 1];
-  const market = { mode: () => "kite", kiteState: () => ({ connected: true }), _instrument: async (s) => ({ t: s }), _call: async (fn) => fn({ historical: async () => year.slice(-75 * 25) }) };
-  const docs = { m: new Map(), read(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, write(k, v) { this.m.set(k, JSON.stringify(v)); } };
+  const market = { mode: () => "kite", kiteState: () => ({ connected: true }), _instrument: async (/** @type {any} */ s) => ({ t: s }), _call: async (/** @type {any} */ fn) => fn({ historical: async () => year.slice(-75 * 25) }) };
+  const docs = { m: new Map(), /**
+     * @param {string} k
+     * @param {null} d
+     */
+ read(/** @type {any} */ k, /** @type {any} */ d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, /**
+     * @param {any} k
+     * @param {any} v
+     */
+ write(/** @type {any} */ k, /** @type {any} */ v) { this.m.set(k, JSON.stringify(v)); } };
   const A = require("../market/asof");
   const plain = { dated: [{ from: "2026-01-01", symbols: ["AAA", "LEFT"] }, { from: dates[40], symbols: ["AAA", "NEW"] }] };
+  /**
+   * @type {any}
+   */
   const asked = [];
   let nowMs = at(last, 960);
-  const lab = new SetupLab({ market, docs, now: () => nowMs, log: { log() {}, error() {} }, gapMs: 0, members: { refresh: async () => {}, view: () => A.asOf(plain) }, stored: async (s) => (asked.push(s), year.filter((b) => b.t < at(last, 0))) });
+  const lab = new SetupLab({ market: /** @type {any} */ (market), docs: /** @type {any} */ (docs), now: () => nowMs, log: /** @type {any} */ ({ log() {}, error() {} }), gapMs: 0, members: /** @type {any} */ ({ refresh: async () => {}, view: () => A.asOf(plain) }), stored: /** @type {any} */ (async (/** @type {any} */ s) => (asked.push(s), year.filter((b) => b.t < at(last, 0)))) });
   lab.universe = () => ["AAA", "NEW"];
   await lab.run();
   const p = docs.read(PROOF, null);
@@ -460,7 +508,7 @@ test("a year of stored bars starts the proof record, a stock only on its days, a
   assert.equal(docs.read(PROOF, null).answer.look, 1);
   // 31 Dec 2026: sums made at another slippage are not mixed with new ones: a hundredth of a percent away, the year is read again
   assert.equal(docs.read(PROOF, null).slip, 0.02);
-  const sumOf = (d) => Object.values(d.k).reduce((a, x) => a + Object.values(x).filter(Number.isFinite).reduce((b, v) => b + v, 0), 0);
+  const sumOf = (/** @type {any} */ d) => Object.values(d.k).reduce((a, x) => a + Object.values(x).filter(Number.isFinite).reduce((b, v) => b + v, 0), 0);
   const was = sumOf(docs.read(PROOF, null).days[dates[14]]);
   try {
     COSTS.useSlip(0.025);
@@ -484,7 +532,7 @@ test("the measured slippage reaches every measurement: the replay, the bench's r
   const B = require("../market/bench");
   const O = require("../ai/opinions");
   const first = () => SU.backtest(orbDay(), { symbol: "TEST" }).find((t) => t.id === "orb");
-  const before = { R: first().R, cost: O.costPct(500), rule: B.RULES.slipPct };
+  const before = { R: present(first()).R, cost: O.costPct(500), rule: B.RULES.slipPct };
   assert.equal(before.rule, 0.02);
   assert.match(B.RULES.costs, /0\.02% slippage on each market-order leg \(assumed\)/);
   try {
@@ -492,7 +540,7 @@ test("the measured slippage reaches every measurement: the replay, the bench's r
     assert.equal(B.RULES.slipPct, 0.03);
     assert.match(JSON.parse(JSON.stringify(B.RULES)).costs, /0\.03% slippage .*measured on your own orders/, "also in the record the page reads");
     assert.ok(Math.abs(O.costPct(500) - before.cost - 0.02) < 1e-9);
-    assert.ok(first().R < before.R);
+    assert.ok(present(first()).R < before.R);
   } finally {
     COSTS.useSlip(null);
   }

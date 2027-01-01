@@ -3,17 +3,31 @@
 // is read from Zerodha at once, and a stream silent for most stocks is opened again. Fake socket, a clock set by hand.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { KiteTicker } = require("../market/ticker");
 const { fakeSocket, until } = require("./helpers/fake-socket");
 const { bootDay } = require("../perf/day");
 
-const at = (hms, day = "2026-12-30") => Date.parse(`${day}T${hms}+05:30`);
+const at = (/** @type {string} */ hms, day = "2026-12-30") => Date.parse(`${day}T${hms}+05:30`);
 const A = 408065;
 const B = 779521;
 const C = 341249;
 const THIN = 111105;
 const NIFTY = 256265;
 
+/**
+ * @param {number[]} tokens
+ * @param {number} t0
+ */
 async function streamOf(tokens, t0) {
   const WS = fakeSocket();
   const clock = { t: t0 };
@@ -21,10 +35,14 @@ async function streamOf(tokens, t0) {
   tk.setCredentials("K", "T");
   tk.subscribe(tokens);
   await until(() => tk.isLive());
+  /**
+   * @type {any[][]}
+   */
+  /** @type {any[]} */
   const asked = [];
   tk.on("silent", (list) => asked.push([...list]));
   // one tick a second for `who` until `to`; the socket's heartbeat always beats; a look every 5 seconds, as the timer does
-  const run = async (to, who) => {
+  const run = async (/** @type {number} */ to, /** @type {any[]} */ who) => {
     for (; clock.t < to; clock.t += 1000) {
       const sock = WS.sockets[WS.sockets.length - 1];
       sock.emit("message", Buffer.from([0]), true);
@@ -39,9 +57,9 @@ async function streamOf(tokens, t0) {
 test("one quick stock silent while the others go on: it is named, and the stream stays", async () => {
   const s = await streamOf([A, B, C, THIN], at("10:00:00"));
   await s.run(at("10:01:00"), [A, B, C]);
-  assert.deepEqual(s.asked, []);
+  assert.deepEqual(s.asked, /** @type {number[][]} */ ([]));
   await s.run(at("10:01:20"), [B, C]);
-  assert.deepEqual(s.asked, [], "twenty seconds are given");
+  assert.deepEqual(s.asked, /** @type {number[][]} */ ([]), "twenty seconds are given");
   await s.run(at("10:01:35"), [B, C]);
   assert.deepEqual(s.asked[0], [A]);
   assert.ok(
@@ -79,7 +97,7 @@ test("only a stock nobody trades is asked for: a new connection now and then, fu
   await s.run(at("10:30:00"), []);
   const n = s.WS.sockets.length;
   assert.ok(n >= 6 && n <= 11, `${n} connections in half an hour`);
-  assert.deepEqual(s.asked, []);
+  assert.deepEqual(s.asked, /** @type {number[][]} */ ([]));
   s.tk.close();
 });
 
@@ -103,17 +121,17 @@ test("the answer says how old each price is; a silent stock is read from Zerodha
     const m = d.made.market;
     d.setTime("10:30");
     await m.instruments();
-    const tk = m.ticker;
+    const tk = present(m.ticker);
     tk.state = "live";
     tk.openedAt = d.clock.t - 600000;
-    const put = (s, last, ageMs, quick) => {
+    const put = (/** @type {string} */ s, /** @type {number} */ last, /** @type {number} */ ageMs, /** @type {boolean} */ quick) => {
       const token = m._token(s);
-      tk.refs.set(token, 1);
-      tk.ticks.set(token, { token, last, prevClose: 800, at: d.clock.t - ageMs });
-      tk.pace.set(token, { n: 50, gap: quick ? 1000 : 30000, at: d.clock.t - ageMs });
+      tk.refs.set(/** @type {NonNullable<typeof token>} */ (token), 1);
+      tk.ticks.set(/** @type {NonNullable<typeof token>} */ (token), { token: /** @type {any} */ (token), last, prevClose: 800, at: d.clock.t - ageMs });
+      tk.pace.set(/** @type {NonNullable<typeof token>} */ (token), { n: 50, gap: quick ? 1000 : 30000, at: d.clock.t - ageMs });
       return token;
     };
-    const truth = (s) => [...d.sim.inst.values()].find((x) => x.symbol === s).last;
+    const truth = (/** @type {string} */ s) => present([...d.sim.inst.values()].find((x) => x.symbol === s)).last;
     put("SBIN", truth("SBIN"), 1000, true);
     const infy = put("INFY", 1234.5, 26000, true);
     const q = await m.quotes(["SBIN", "INFY"]);
@@ -125,18 +143,22 @@ test("the answer says how old each price is; a silent stock is read from Zerodha
     const later = await m.quotes(["SBIN"]);
     assert.equal(later.at, new Date(d.clock.t - 8000).toISOString(), 'not "now": the oldest price in the answer');
     // the stream's own silence: read again without anybody asking, once in ten seconds, and sent out
+    /**
+     * @type {any}
+     */
+    /** @type {any[]} */
     const sent = [];
     tk.on("tick", (t) => t.token === infy && sent.push([t.last, t.polled, t.at]));
     d.clock.t += 20000;
-    assert.deepEqual(tk.silence().silent.includes(infy), true);
-    await m._reread([infy]);
-    await m._reread([infy]);
+    assert.deepEqual(tk.silence().silent.includes(/** @type {NonNullable<typeof infy>} */ (infy)), true);
+    await m._reread([/** @type {NonNullable<typeof infy>} */ (infy)]);
+    await m._reread([/** @type {NonNullable<typeof infy>} */ (infy)]);
     assert.deepEqual(sent, [[truth("INFY"), true, d.clock.t]]);
     assert.equal((await m.quotes(["INFY"])).quotes.INFY.asOf, new Date(d.clock.t).toISOString());
     // a tick that came in while the quote was on its way is not covered by it
-    tk.ticks.set(infy, { token: infy, last: 1300, prevClose: 1500, at: d.clock.t + 50, polled: false });
-    tk.correct(infy, { last: 1200 }, d.clock.t);
-    assert.equal(tk.get(infy).last, 1300);
+    tk.ticks.set(/** @type {NonNullable<typeof infy>} */ (infy), { token: /** @type {NonNullable<typeof infy>} */ (infy), last: 1300, prevClose: 1500, at: d.clock.t + 50, polled: false });
+    tk.correct(/** @type {NonNullable<typeof infy>} */ (infy), /** @type {any} */ ({ last: 1200 }), d.clock.t);
+    assert.equal(present(tk.get(/** @type {NonNullable<typeof infy>} */ (infy))).last, 1300);
   } finally {
     await d.close();
   }

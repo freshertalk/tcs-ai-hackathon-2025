@@ -140,7 +140,7 @@ test("a set-up today gives entry, stop, invalidation and targets on the right si
   const TE = require("../market/traderedge");
   const bars = bars5(120);
   const real = TE.signals;
-  TE.signals = (_raw, { X }) => {
+  TE.signals = (_raw, /** @type {any} */ { X }) => {
     const i = X.n - 3;
     const c = X.b[i].c;
     return [{ i, side: "short", stop: c * 1.004, rr: 2, id: "value-revert", key: "value-revert", tag: "range·normal", why: ["Made-up reason."] }];
@@ -167,9 +167,9 @@ test("daily-v2 takes a horizon on the card only where the bench says it leads; v
   const bars = bars5(120);
   const bench = benchRecord(bars);
   const stocks = [{ symbol: "AAA", days: DF.dailyOf(bars) }, { symbol: "BBB", days: DF.dailyOf(bars5(120, 11)) }];
-  bench.daily2 = D2.bench(stocks);
+  /** @type {any} */ (bench).daily2 = D2.bench(stocks);
   // pretend the week horizon led (the real decision is the bench's)
-  for (const r of bench.daily2.rows) r.leads = r.h === 5;
+  for (const r of /** @type {any} */ (bench).daily2.rows) r.leads = r.h === 5;
   const card = CC.compose({ symbol: "AAA", bars, bench });
   const by = Object.fromEntries(card.horizons.map((h) => [h.id, h]));
   assert.equal(by.week.layer, "daily-v2");
@@ -186,7 +186,7 @@ test("the card carries the level map and the day's range: drawn without the benc
   assert.equal(surely(bare.levels).forSession, "today");
   assert.equal(surely(bare.levels).measured, false);
   assert.ok(surely(surely(bare.levels).supports).length + surely(surely(bare.levels).resistances).length > 0);
-  assert.ok([...surely(bare.levels).supports, ...surely(bare.levels).resistances].every((z) => !z.proven && z.holdPct === null));
+  assert.ok([...surely(surely(bare.levels).supports), ...surely(surely(bare.levels).resistances)].every((z) => !z.proven && z.holdPct === null));
   assert.equal(surely(bare.range).available, false);
   assert.match(surely(surely(bare.range).reason), /Not measured yet/);
   // with the bench's figures
@@ -194,7 +194,7 @@ test("the card carries the level map and the day's range: drawn without the benc
   LM.benchStock(acc, "AAA", bars);
   LM.benchStock(acc, "BBB", bars5(120, 11));
   const bench = { ...benchRecord(bars), levels: LM.report(acc), range: { model: { leader: "adr", lines: { adr: { up: [0.4, 0.6, 1], down: [0.4, 0.6, 1] } }, har: { har: null, hargap: null } } } };
-  const card = CC.compose({ symbol: "AAA", bars, bench, now });
+  const card = CC.compose({ symbol: "AAA", bars, bench: /** @type {any} */ (bench), now });
   assert.equal(surely(card.levels).measured, true);
   assert.equal(surely(card.range).available, true);
   assert.equal(surely(card.range).methodId, "adr");
@@ -203,7 +203,7 @@ test("the card carries the level map and the day's range: drawn without the benc
   // the horizons are exactly what they were without the new sections
   assert.deepEqual(card.horizons, bare.horizons);
   // the next morning before the open: both are for the next session
-  const next = CC.compose({ symbol: "AAA", bars, bench, now: now + 18 * 3600 * 1000 });
+  const next = CC.compose({ symbol: "AAA", bars, bench: /** @type {any} */ (bench), now: now + 18 * 3600 * 1000 });
   assert.equal(surely(next.levels).forSession, "the next session");
   assert.equal(surely(next.range).forSession, "the next session");
   assert.match(surely(surely(next.range).fromWhat), /last close/);
@@ -214,7 +214,7 @@ test("the trend block: shown from the long daily bars, kept as its own calls, an
   const { days: synthDays, rng: r2, gauss } = require("./helpers/synthbars");
   const rr = r2(99);
   const common = Array.from({ length: 900 }, () => gauss(rr) * 0.008);
-  const long = Array.from({ length: 20 }, (_, j) => ({ symbol: `S${j}`, days: synthDays(900, 1000 + j, { common }) }));
+  const long = Array.from({ length: 20 }, (_, j) => ({ symbol: `S${j}`, days: synthDays(900, 1000 + j, /** @type {any} */ ({ common })) }));
   const trend = await TF.bench(long, { compare: false });
   assert.equal(trend.available, true);
   const bars = bars5(120);
@@ -227,14 +227,14 @@ test("the trend block: shown from the long daily bars, kept as its own calls, an
   assert.equal(surely(before.trend).available, false);
   assert.match(surely(surely(before.trend).reason), /Not measured yet/);
   const bench = { ...plain, trend };
-  const noBars = CC.compose({ symbol: "AAA", bars, bench, now });
+  const noBars = CC.compose({ symbol: "AAA", bars, bench: /** @type {any} */ (bench), now });
   assert.equal(surely(noBars.trend).available, false);
   assert.match(surely(surely(noBars.trend).reason), /could not be read/);
   assert.deepEqual(noBars.horizons, before.horizons);
   assert.match(surely(surely(CC.compose(/** @type {any} */ ({ symbol: "AAA", bars, bench: { ...plain, trend: { available: false, reason: "No long daily history saved yet.", rows: [] } }, days, now })).trend).reason), /No long daily history/);
 
   // with both: the block is there, and (leading nowhere) it changes no horizon
-  const card = CC.compose({ symbol: "AAA", bars, days, bench, now });
+  const card = CC.compose({ symbol: "AAA", bars, days, bench: /** @type {any} */ (bench), now });
   assert.equal(surely(card.trend).available, true);
   assert.equal(surely(card.trend).layer, "trend-v1");
   assert.ok(["up", "down", "sideways"].includes(surely(surely(card.trend).state)));

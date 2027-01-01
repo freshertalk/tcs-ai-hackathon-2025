@@ -8,6 +8,23 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 const { classify, instantAnswer } = require("../ai/route");
 const { deskVerdict, agreement } = require("../ai/verdict");
@@ -32,7 +49,7 @@ const CARD = {
 const FC = { symbol: "SBIN", horizons: [{ key: "5", minutesAhead: 5, price: 806.9, low: 805.2, high: 808.4, pUp: 0.61, tier: "clear", leads: "forecaster", record: { checks: 0 } }, { key: "15", minutesAhead: 15, price: 808.5, low: 804.9, high: 811.6, pUp: 0.64, tier: "clear", leads: "blend", record: { checks: 40, blend: { dirAcc: 0.57 } } }], firstUp: { price: 810, p15: 0.42 }, firstDown: { price: 803.2, p15: 0.3 } };
 
 test("the router: forecast, target and stop questions about a stock get the desk verdict at once; a judgement still goes to the model", () => {
-  const c = (q, symbols = []) => classify(q, { symbols });
+  const c = (/** @type {string} */ q, /** @type {any} */ symbols = []) => classify(q, { symbols });
   assert.deepEqual([c("forecast SBIN today", ["SBIN"]).tier, c("forecast SBIN today", ["SBIN"]).intent], ["instant", "forecast"]);
   assert.equal(c("target and stop loss for TCS", ["TCS"]).intent, "forecast");
   assert.equal(c("where will INFY go today?", ["INFY"]).tier, "instant");
@@ -52,7 +69,7 @@ test("the router: forecast, target and stop questions about a stock get the desk
 
 test("the desk verdict: calls by horizon with the bench's word, the next 15 minutes, the measured levels, the range lines — and a card for the page", () => {
   const d = { card_SBIN: CARD, forecast_SBIN: FC, stock_SBIN: { quote: { last: 806, changePct: 0.7 }, verdict: { stance: "Bullish" } } };
-  const v = deskVerdict("SBIN", d);
+  const v = must(deskVerdict("SBIN", d));
   assert.match(v.answer, /\*\*SBIN ₹806\.00 \(\+0\.70%\): the desk's engines lean \*\*up\*\*/);
   assert.match(v.answer, /\| Rest of today \| ▲ up 58% \| ₹800\.00 – ₹812\.00 \| ₹804\.50 – ₹806\.00 · ₹799\.50 · ₹812\.50 \/ ₹819\.00 \| ✓ proven \|/);
   assert.match(v.answer, /\| Week \| ▲ up 60% .* \| no better than a random walk \|/, "an unproven call says so");
@@ -71,28 +88,28 @@ test("the desk verdict: calls by horizon with the bench's word, the next 15 minu
   assert.ok(v.confidence === "medium" || v.confidence === "low");
   assert.equal(deskVerdict("SBIN", {}), null, "nothing read: no verdict (the model answers instead)");
   // through the router: "levels" uses the measured map when the card is there, the old ladder otherwise
-  assert.match(instantAnswer("levels", d, { symbol: "SBIN" }).answer, /Held when tested/);
-  assert.match(instantAnswer("levels", { stock_SBIN: { quote: { last: 812 }, levels: [{ name: "R1", price: 818, awayPct: 0.74 }] } }, { symbol: "SBIN" }).answer, /\| R1 ▲ \| ₹818\.00/);
+  assert.match(must(instantAnswer("levels", d, { symbol: "SBIN" })).answer, /Held when tested/);
+  assert.match(must(instantAnswer("levels", { stock_SBIN: { quote: { last: 812 }, levels: [{ name: "R1", price: 818, awayPct: 0.74 }] } }, { symbol: "SBIN" })).answer, /\| R1 ▲ \| ₹818\.00/);
 });
 
 test("agreement counts only the engines that lean, never more", () => {
-  const a = agreement({ card: CARD.card, fc: FC, st: { verdict: { stance: "Bearish" } }, play: null, morning: null });
+  const a = agreement(/** @type {any} */ ({ card: CARD.card, fc: FC, st: { verdict: { stance: "Bearish" } }, play: null, morning: null }));
   assert.deepEqual([a.up, a.down, a.of], [2, 1, 3]);
   assert.equal(a.lean, "up");
-  const b = agreement({ card: null, fc: null, st: null, play: null, morning: null });
+  const b = agreement(/** @type {any} */ ({ card: null, fc: null, st: null, play: null, morning: null }));
   assert.equal(b.lean, "none");
 });
 
 test("Stocks of the Day, the Ten at 8 AM and the calendar are answered at once from the desk's own lists", () => {
-  const dp = instantAnswer("daypicks", { daypicks: { phase: "Open", asOf: "2026-12-04T05:00:00.000Z", picks: [{ symbol: "TATASTEEL", side: "long", score: 82, chancePct: 61, changePct: 1.4, entry: 151.2, stop: 149.8, target: 154, reasons: ["Long build-up", "Above VWAP"] }], callsToday: [{ symbol: "TATASTEEL", side: "long", at: "10:05", result: "target", netR: 1.6 }], record: { forecast15RightPct: 58 }, modelProven: false } });
+  const dp = must(instantAnswer("daypicks", { daypicks: { phase: "Open", asOf: "2026-12-04T05:00:00.000Z", picks: [{ symbol: "TATASTEEL", side: "long", score: 82, chancePct: 61, changePct: 1.4, entry: 151.2, stop: 149.8, target: 154, reasons: ["Long build-up", "Above VWAP"] }], callsToday: [{ symbol: "TATASTEEL", side: "long", at: "10:05", result: "target", netR: 1.6 }], record: { forecast15RightPct: 58 }, modelProven: false } }));
   assert.match(dp.answer, /\| 1 \| \*\*TATASTEEL\*\* \+1\.40% \| ▲ long \| 82 · 61% \| ₹151\.20 · ₹149\.80 · ₹154\.00 \| Long build-up; Above VWAP \|/);
   assert.match(dp.answer, /TATASTEEL long 10:05 → target \(\+1\.6R\)/);
-  assert.match(instantAnswer("daypicks", { daypicks: { phase: "Before the open", picks: [], watchBeforeOpen: ["SBIN", "INFY"] } }).answer, /no list for this session yet.*SBIN, INFY/);
-  const ten = instantAnswer("ten", { ten: { session: "2026-12-07", forToday: false, picks: [{ rank: 1, symbol: "ADANIENT", sector: "Metals", expRangePct: 3.1, usualRangePct: 2.2, lean: "up", leanProven: false, upAbove: 2410, downBelow: 2350, expOpen: 2380 }], record: null } });
+  assert.match(must(instantAnswer("daypicks", { daypicks: { phase: "Before the open", picks: [], watchBeforeOpen: ["SBIN", "INFY"] } })).answer, /no list for this session yet.*SBIN, INFY/);
+  const ten = must(instantAnswer("ten", { ten: { session: "2026-12-07", forToday: false, picks: [{ rank: 1, symbol: "ADANIENT", sector: "Metals", expRangePct: 3.1, usualRangePct: 2.2, lean: "up", leanProven: false, upAbove: 2410, downBelow: 2350, expOpen: 2380 }], record: null } }));
   assert.match(ten.answer, /\| 1 \| \*\*ADANIENT\*\* · Metals \| 3\.10% \(usual 2\.20%\) \| up \| ₹2,410\.00 · ₹2,350\.00 \| ₹2,380\.00 \|/);
-  assert.match(instantAnswer("ten", { ten: { session: "2026-12-07", picks: [], why: "Published at 8:00 AM." } }).answer, /no list for 2026-12-07 yet/);
+  assert.match(must(instantAnswer("ten", { ten: { session: "2026-12-07", picks: [], why: "Published at 8:00 AM." } })).answer, /no list for 2026-12-07 yet/);
   const { nextSession } = require("../market/next-session");
-  const s = instantAnswer("session", { session: nextSession({ now: Date.parse("2026-12-05T06:00:00Z") }) });
+  const s = must(instantAnswer("session", { session: nextSession({ now: Date.parse("2026-12-05T06:00:00Z") }) }));
   assert.match(s.answer, /Next trading day: Monday, 7 December 2026\*\* \(in 2 days\)/);
   assert.equal(instantAnswer("session", {}), null);
 });
@@ -110,22 +127,31 @@ function boot() {
     async analysis() {
       return { enoughData: true, score: { value: 48, label: "Bullish" }, indicators: { rsi14: 63 }, patterns: [], setups: [], bearish: [], levels: {} };
     },
+    /**
+     * @param {any} s
+     */
     async quotes(s) {
-      return { quotes: Object.fromEntries(s.map((x) => [x, { last: 806, changePct: 0.7 }])) };
+      return { quotes: Object.fromEntries(s.map((/** @type {any} */ x) => [x, { last: 806, changePct: 0.7 }])) };
     },
     async context() {
       return { available: true, tide: { score: 30, label: "Rising", summary: "Rising tide" }, sectors: [] };
     },
     alerts: () => ({ alerts: [] }),
   };
-  const store = { data: { settings: {} }, update(fn) { fn(this.data); } };
-  const ai = new AiService({ dir, store, secrets: { encrypt: (x) => x, decrypt: (x) => x }, market, fetchImpl: async () => new Response("{}", { status: 404 }), now: () => Date.now(), log: { log() {} } });
-  ai.ensemble.outlook = async () => ({ available: true, lean: "up", score: 30, scenarios: [] });
+  const store = { data: { settings: {} }, /**
+     * @param {any} fn
+     */
+ update(/** @type {any} */ fn) { fn(this.data); } };
+  const ai = new AiService(/** @type {any} */ ({ dir, store: store, secrets: { encrypt: (/** @type {any} */ x) => x, decrypt: (/** @type {any} */ x) => x }, market: market, fetchImpl: async () => new Response("{}", { status: 404 }), now: () => Date.now(), log: { log() {} } }));
+  ai.ensemble.outlook = async () => /** @type {any} */ (({ available: true, lean: "up", score: 30, scenarios: [] }));
+  /**
+   * @type {string[]}
+   */
   const read = [];
   ai.tradeai.desk = {
     callcard: async (s) => (read.push(`card ${s}`), CARD),
-    autopilot: async (s) => (read.push(`playbook ${s}`), { available: true, symbol: s, lean: { call: "long-bias", score: 30 }, scenarios: [{ id: "break-up", label: "Break above 812", kind: "entry", side: "long", plan: { entry: 812.2, stop: 806, targets: [818, 824] }, status: { state: "armed" } }] }),
-    morning: async (s) => (read.push(`morning ${s}`), { morning: { available: false, reason: "The morning call covers 9:00 – 9:45 AM" }, open: null }),
+    autopilot: async (/** @type {any} */ s) => (read.push(`playbook ${s}`), { available: true, symbol: s, lean: { call: "long-bias", score: 30 }, scenarios: [{ id: "break-up", label: "Break above 812", kind: "entry", side: "long", plan: { entry: 812.2, stop: 806, targets: [818, 824] }, status: { state: "armed" } }] }),
+    morning: async (/** @type {any} */ s) => (read.push(`morning ${s}`), { morning: { available: false, reason: "The morning call covers 9:00 – 9:45 AM" }, open: null }),
     daypicks: () => (read.push("daypicks"), { phase: "Open", picks: [{ symbol: "SBIN", side: "long", score: 70, entry: 806, stop: 801, target: 815, reasons: ["Above VWAP"] }], callsToday: [], record: {} }),
     ten: () => ({ session: "2026-12-07", picks: [] }),
     session: () => null,
@@ -137,16 +163,16 @@ function boot() {
 test("TradeAI: a forecast question is answered at once from the engines (no model), with the card for the page; the agent offers the new readers", async () => {
   const { ai, read } = boot();
   const r = await ai.tradeai.answer("forecast SBIN today", { owner: false });
-  assert.equal(r.meta.tier, "instant");
-  assert.equal(r.meta.intent, "forecast");
-  assert.deepEqual(r.meta.models, []);
+  assert.equal(must(r.meta).tier, "instant");
+  assert.equal(must(r.meta).intent, "forecast");
+  assert.deepEqual(must(r.meta).models, []);
   assert.ok(read.includes("card SBIN") && read.includes("playbook SBIN") && read.includes("morning SBIN"));
   assert.match(r.answer, /Calls by horizon/);
   assert.match(r.answer, /Playbook scenarios/);
   assert.match(r.answer, /Break above 812/);
-  assert.equal(r.desk.symbol, "SBIN");
+  assert.equal(must(r.desk).symbol, "SBIN");
   const sod = await ai.tradeai.answer("stocks of the day", { owner: false });
-  assert.equal(sod.meta.tier, "instant");
+  assert.equal(must(sod.meta).tier, "instant");
   assert.match(sod.answer, /\*\*SBIN\*\*/);
   const ids = ai.tradeai.agent.catalogue({ owner: true }).map((x) => x.id);
   for (const id of ["callcard", "morning", "autopilot", "daypicks", "ten", "session"]) assert.ok(ids.includes(id), id);
@@ -155,9 +181,12 @@ test("TradeAI: a forecast question is answered at once from the engines (no mode
 test("the call card is seeded for every stock a question names before any model is asked", async () => {
   const { ai, read } = boot();
   const plan = { symbols: ["SBIN", "INFY"], named: ["SBIN", "INFY"], tools: [], positions: [] };
-  const data = {};
+  const data = harness({});
+  /**
+   * @type {string | string[]}
+   */
   const used = [];
-  await ai.tradeai.agent.seed(plan, data, used, { owner: false, onStep() {} });
+  await ai.tradeai.agent.seed(plan, /** @type {any} */ (data), used, { owner: false, onStep() {} });
   assert.ok(data.card_SBIN && data.card_INFY && data.autopilot_SBIN);
   assert.ok(read.includes("card INFY"));
   assert.ok(used.includes("call card SBIN"));
@@ -168,7 +197,7 @@ test("a private chat is answered and kept for its own thread, but never listed",
   const a = await ai.tradeai.start({ text: "stocks of the day", owner: "o@example.com", temp: true });
   const b = await ai.tradeai.start({ text: "forecast SBIN today", owner: "o@example.com" });
   for (let i = 0; i < 50 && (!ai.tradeai.job(a.job.id).finishedAt || !ai.tradeai.job(b.job.id).finishedAt); i += 1) await new Promise((r) => setTimeout(r, 20));
-  const list = (await ai.tradeai.list("o@example.com")).convs.map((c) => c.id);
+  const list = (await ai.tradeai.list("o@example.com")).convs.map((/** @type {any} */ c) => c.id);
   assert.ok(list.includes(b.conv));
   assert.ok(!list.includes(a.conv), "the private chat is not in the list");
   const got = await ai.tradeai.get(a.conv, "o@example.com");

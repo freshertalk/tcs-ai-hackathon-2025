@@ -99,7 +99,8 @@ class BrokerSim {
   order(/** @type {string} */ id) {
     return this.orders.find((o) => o.order_id === String(id)) || null;
   }
-  live(/** @type {string} */ symbol) {
+  /** @param {string} [symbol] */
+  live(symbol) {
     return this.orders.filter((o) => LIVE.has(o.status) && (!symbol || o.tradingsymbol === symbol));
   }
   position(/** @type {string} */ symbol, /** @type {string} */ product = "MIS", /** @type {string} */ exchange = "NSE") {

@@ -5,22 +5,32 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const TF = require("../market/trendfc");
 const { rng, gauss, days } = require("./helpers/synthbars");
 
-const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
-const mean = (a, from, to) => {
+const near = (/** @type {number} */ a, /** @type {number} */ b, tol = 1e-9) => Math.abs(a - b) <= tol;
+const mean = (/** @type {Float32Array<ArrayBuffer> | number[]} */ a, /** @type {number} */ from, /** @type {number} */ to) => {
   let s = 0;
   for (let i = from; i < to; i += 1) s += a[i];
   return s / (to - from);
 };
-const market = (n, seed = 99) => {
+const market = (/** @type {any} */ n, seed = 99) => {
   const r = rng(seed);
   return Array.from({ length: n }, () => gauss(r) * 0.008);
 };
-const universe = (stocks, n, opts = {}) => {
+const universe = (/** @type {number} */ stocks, /** @type {number} */ n, opts = {}) => {
   const common = market(n);
-  return Array.from({ length: stocks }, (_, j) => ({ symbol: `S${j}`, days: days(n, 1000 + j, { common, ...opts }) }));
+  return Array.from({ length: stocks }, (_, j) => ({ symbol: `S${j}`, days: days(n, 1000 + j, { common: /** @type {any} */ (common), ...opts }) }));
 };
 
 test("log-gamma on known values", () => {
@@ -71,13 +81,13 @@ test("the Kalman drift: its sign follows a real drift, and noise alone stays sma
 test("the two-state hidden Markov model finds the calm and the turbulent stretch", () => {
   const r = rng(3);
   const x = Float64Array.from({ length: 750 }, (_, t) => gauss(r) * (t >= 300 && t < 450 ? 0.03 : 0.008));
-  const par = TF.hmmFit(x);
+  const par = must(TF.hmmFit(x));
   assert.ok(par.va[1] > 5 * par.va[0], JSON.stringify(par.va)); // state 1 is the turbulent one
   assert.ok(par.A[0][0] > 0.9 && par.A[1][1] > 0.8); // both states last
   let post = [0.5, 0.5];
   const turb = [];
   for (let t = 0; t < x.length; t += 1) {
-    post = TF.hmmStep(par, post, x[t]);
+    post = TF.hmmStep(/** @type {NonNullable<typeof par>} */ (par), post, x[t]);
     turb.push(post[1]);
   }
   assert.ok(mean(turb, 330, 450) > 0.85, `in the storm: ${mean(turb, 330, 450)}`);
@@ -97,20 +107,20 @@ test("a stock's readings use nothing from later sessions, and neither do the ran
   let rows = 0;
   for (let s = 0; s < U.length; s += 1) {
     for (let i = TF.WARM; i <= cutAt; i += 1) {
-      assert.equal(a.R[s].ok[i], b.R[s].ok[i]);
-      if (!a.R[s].ok[i]) continue;
+      assert.equal(must(a.R)[s].ok[i], must(b.R)[s].ok[i]);
+      if (!must(a.R)[s].ok[i]) continue;
       rows += 1;
-      for (let j = 0; j < P; j += 1) assert.equal(a.R[s].X[i * P + j], b.R[s].X[i * P + j], `stock ${s} session ${i} ${TF.FEATURES[j][0]}`);
-      assert.equal(a.R[s].state[i], b.R[s].state[i]);
+      for (let j = 0; j < P; j += 1) assert.equal(must(a.R)[s].X[i * P + j], must(b.R)[s].X[i * P + j], `stock ${s} session ${i} ${TF.FEATURES[j][0]}`);
+      assert.equal(must(a.R)[s].state[i], must(b.R)[s].state[i]);
     }
   }
   assert.ok(rows > 8000);
   // and the later sessions did change
-  assert.notEqual(a.R[0].X[(cutAt + 30) * P + 3], b.R[0].X[(cutAt + 30) * P + 3]);
+  assert.notEqual(must(a.R)[0].X[(cutAt + 30) * P + 3], must(b.R)[0].X[(cutAt + 30) * P + 3]);
   // the ranks are centred with unit spread on every date
   const col = TF.FEATURES.findIndex(([id]) => id === "xs12");
   const g = 600;
-  const vals = a.lists[g].map((pk) => a.R[Math.floor(pk / 4096)].X[(pk % 4096) * P + col]);
+  const vals = must(a.lists)[g].map((pk) => must(a.R)[Math.floor(pk / 4096)].X[(pk % 4096) * P + col]);
   assert.equal(vals.length, 20);
   assert.ok(Math.abs(vals.reduce((x, y) => x + y, 0)) < 1e-4);
   assert.ok(near(Math.max(...vals), (19.5 / 20 - 0.5) * Math.sqrt(12), 1e-5));
@@ -121,7 +131,7 @@ test("the plain trend rule: a steady riser is up with every reading agreeing; a 
   const up = TF.readings(rise);
   assert.equal(up.state[399], 1);
   assert.equal(up.votes[399], 5);
-  const t = TF.trendAt(up, 399, { hmm: 0.9, date: "2020-01-01" });
+  const t = TF.trendAt(up, 399, /** @type {any} */ ({ hmm: 0.9, date: "2020-01-01" }));
   assert.equal(t.state, "up");
   assert.equal(t.agree, 5);
   assert.equal(t.age, 400 - TF.WARM); // up for as long as it could be read
@@ -142,20 +152,20 @@ test("random walks: nothing beats the usual drift, so the layer is given no weig
   for (const r of rep.rows) {
     assert.notEqual(r.verdict, TF.BEATS, `${r.id}: ${r.why}`);
     assert.equal(r.leads, false);
-    assert.equal(r.strict.pass, false);
-    assert.match(r.lead, /given no weight/);
-    assert.ok(Math.abs(r.edge.missSkill) < 0.03, `${r.id} miss skill ${r.edge.missSkill}`);
+    assert.equal(must(r.strict).pass, false);
+    assert.match(/** @type {NonNullable<typeof r.lead>} */ (r.lead), /given no weight/);
+    assert.ok(Math.abs(/** @type {NonNullable<typeof r.edge.missSkill>} */ (r.edge.missSkill)) < 0.03, `${r.id} miss skill ${r.edge.missSkill}`);
     // the bands were drawn on the fitted sessions and hold about as often as they say on the ones never seen
-    assert.ok(Math.abs(r.model.band68Pct - 68) < 7 && Math.abs(r.model.band90Pct - 90) < 5, `${r.id} ${r.model.band68Pct} ${r.model.band90Pct}`);
+    assert.ok(Math.abs(/** @type {NonNullable<typeof r.model.band68Pct>} */ (r.model.band68Pct) - 68) < 7 && Math.abs(r.model.band90Pct - 90) < 5, `${r.id} ${r.model.band68Pct} ${r.model.band90Pct}`);
     assert.equal(r.chosen.none + r.chosen.drift + r.chosen.ridge, rep.folds);
   }
   // daily-v1 and daily-v2 were scored on the same forecasts for the horizons they make
-  assert.equal(rep.rows[0].v1.n, rep.rows[0].model.n);
-  assert.equal(rep.rows[2].v2.n, rep.rows[2].model.n);
+  assert.equal(must(rep.rows[0].v1).n, rep.rows[0].model.n);
+  assert.equal(must(rep.rows[2].v2).n, rep.rows[2].model.n);
   assert.equal(rep.rows[3].v1, null);
   // two months has too few separate windows in this short history, and says so
   assert.match(rep.rows[3].why, /Too few: 17 separate dates/);
-  assert.equal(rep.warning.matters, false);
+  assert.equal(must(rep.warning).matters, false);
   assert.ok(JSON.stringify(rep.model).length < 60000);
   assert.ok(JSON.stringify(rep).length < 80000);
 });
@@ -164,31 +174,31 @@ test("a drift that really persists is found, beats the usual drift and both earl
   const U = universe(24, 1500, { drift: "regime", size: 0.25, hold: 120 });
   const rep = await TF.bench(U);
   const week = rep.rows.find((r) => r.id === "trend:week");
-  const month = rep.rows.find((r) => r.id === "trend:month");
+  const month = must(rep.rows.find((r) => r.id === "trend:month"));
   for (const r of [week, month]) {
-    assert.equal(r.verdict, TF.BEATS, `${r.id}: ${r.why}`);
-    assert.ok(r.edge.dHitPct > 4 && r.edge.t > 3 && r.edge.missSkill > 0.01, JSON.stringify(r.edge));
-    assert.equal(r.strict.pass, true);
-    assert.match(r.strict.why, /horizons tried/);
-    assert.equal(r.leads, true, r.lead);
-    assert.ok(r.model.rmsePct < r.v1.rmsePct && r.model.rmsePct < r.v2.rmsePct);
-    assert.equal(r.chosen.ridge, rep.folds);
+    assert.equal(must(r).verdict, TF.BEATS, `${must(r).id}: ${must(r).why}`);
+    assert.ok(must(r).edge.dHitPct > 4 && must(must(r).edge.t) > 3 && must(must(r).edge.missSkill) > 0.01, JSON.stringify(must(r).edge));
+    assert.equal(must(must(r).strict).pass, true);
+    assert.match(must(must(r).strict).why, /horizons tried/);
+    assert.equal(must(r).leads, true, must(r).lead);
+    assert.ok(must(r).model.rmsePct < must(must(r).v1).rmsePct && must(r).model.rmsePct < must(must(r).v2).rmsePct);
+    assert.equal(must(r).chosen.ridge, rep.folds);
   }
   // the plain trend rule sees it too (the model is not the only thing measured)
-  assert.ok(month.rule.dHitPct > 3 && month.rule.t > 2, JSON.stringify(month.rule));
+  assert.ok(month.rule.dHitPct > 3 && /** @type {NonNullable<typeof month.rule.t>} */ (month.rule.t) > 2, JSON.stringify(month.rule));
   // too few separate two-month windows: never called proven on a short history, however good it looks
   assert.equal(rep.rows[3].verdict, "not proven");
   assert.equal(rep.rows[3].leads, false);
 
   // one stock now, from the kept model
-  const now = TF.forecastNow(U[0].days, rep.model);
+  const now = must(TF.forecastNow(U[0].days, /** @type {NonNullable<typeof rep.model>} */ (rep.model)));
   assert.equal(now.horizons.length, 4);
   for (const f of now.horizons) {
-    assert.ok(f.low90 < f.low68 && f.low68 < f.mid && f.mid < f.high68 && f.high68 < f.high90, JSON.stringify(f));
-    assert.ok(f.pUp > 0 && f.pUp < 1);
-    assert.equal(f.from, Math.round(U[0].days[1499].c * 100) / 100);
+    assert.ok(must(f).low90 < must(f).low68 && must(f).low68 < must(f).mid && must(f).mid < must(f).high68 && must(f).high68 < must(f).high90, JSON.stringify(f));
+    assert.ok(must(f).pUp > 0 && must(f).pUp < 1);
+    assert.equal(must(f).from, Math.round(U[0].days[1499].c * 100) / 100);
   }
-  assert.ok(now.horizons[2].pushes.length > 0 && now.horizons[2].pushes.length <= 3);
+  assert.ok(must(now.horizons[2]).pushes.length > 0 && must(now.horizons[2]).pushes.length <= 3);
   assert.ok(["up", "down", "sideways"].includes(now.trend.state));
   assert.ok(now.trend.age >= 1 && now.trend.change.pct >= 0 && now.trend.change.pct <= 100);
   assert.equal(now.asOf, U[0].days[1499].date);
@@ -197,13 +207,13 @@ test("a drift that really persists is found, beats the usual drift and both earl
   assert.deepEqual(again, now);
   // a stronger recent run moves the month's chance of a rise the way the weights say
   const lifted = U[0].days.map((d, i) => (i >= 1440 ? { ...d, c: d.c * (1 + 0.004 * (i - 1439)), h: d.h * (1 + 0.004 * (i - 1439)), l: d.l * (1 + 0.004 * (i - 1439)) } : d));
-  assert.notEqual(TF.forecastNow(lifted, rep.model).horizons[2].pUp, now.horizons[2].pUp);
+  assert.notEqual(must(must(TF.forecastNow(lifted, /** @type {NonNullable<typeof rep.model>} */ (rep.model))).horizons[2]).pUp, must(now.horizons[2]).pUp);
 });
 
 test("the ridge is chosen only when it misses by less on sessions it was not fitted on", () => {
   const P = TF.FEATURES.length;
   const r = rng(42);
-  const stat = (n, signal) => {
+  const stat = (/** @type {number} */ n, /** @type {number} */ signal) => {
     const s = { A: new Float64Array(P * P), v: new Float64Array(P), yy: 0, n: 0 };
     for (let k = 0; k < n; k += 1) {
       const x = Array.from({ length: P }, (_, j) => (j ? gauss(r) : 1));
@@ -230,23 +240,23 @@ test("the ridge is chosen only when it misses by less on sessions it was not fit
 test("too little history, too few stocks or no model: it says so and forecasts nothing", async () => {
   const short = await TF.bench(universe(20, 500));
   assert.equal(short.available, false);
-  assert.match(short.reason, /Too little daily history: 500 sessions \(needs 882/);
+  assert.match(/** @type {NonNullable<typeof short.reason>} */ (short.reason), /Too little daily history: 500 sessions \(needs 882/);
   const few = await TF.bench(universe(5, 1000));
-  assert.match(few.reason, /Too few stocks with a long daily history: 5 \(needs 20\)/);
+  assert.match(/** @type {NonNullable<typeof few.reason>} */ (few.reason), /Too few stocks with a long daily history: 5 \(needs 20\)/);
   assert.equal((await TF.bench([])).available, false);
   const d = days(400, 3);
-  assert.equal(TF.forecastNow(d, null), null);
-  assert.equal(TF.forecastNow(d.slice(0, 200), { beta: {} }), null);
+  assert.equal(TF.forecastNow(d, /** @type {any} */ (null)), null);
+  assert.equal(TF.forecastNow(d.slice(0, 200), /** @type {any} */ ({ beta: {} })), null);
   // where a value stands among the kept cut-offs
   const cuts = Array.from({ length: 41 }, (_, j) => j);
   assert.ok(near(TF.rankIn(cuts, 20), 0));
   assert.ok(TF.rankIn(cuts, 30) > TF.rankIn(cuts, 10));
   assert.ok(near(TF.rankIn(cuts, -5), -Math.sqrt(3)) && near(TF.rankIn(cuts, 99), Math.sqrt(3)));
-  assert.equal(TF.rankIn(null, 3), 0);
-  assert.equal(TF.verdictOf({ windows: 12 }).verdict, "not proven");
-  assert.equal(TF.verdictOf({ windows: 80, dHitPct: 3, t: 2.5, missSkill: 0.01 }).verdict, TF.BEATS);
-  assert.equal(TF.verdictOf({ windows: 80, dHitPct: 3, t: 1.2, missSkill: 0.01 }).verdict, "not proven");
-  assert.equal(TF.verdictOf({ windows: 80, dHitPct: -1, t: -1, missSkill: -0.05 }).verdict, TF.WORSE);
+  assert.equal(TF.rankIn(/** @type {any} */ (null), 3), 0);
+  assert.equal(TF.verdictOf(/** @type {any} */ ({ windows: 12 })).verdict, "not proven");
+  assert.equal(TF.verdictOf(/** @type {any} */ ({ windows: 80, dHitPct: 3, t: 2.5, missSkill: 0.01 })).verdict, TF.BEATS);
+  assert.equal(TF.verdictOf(/** @type {any} */ ({ windows: 80, dHitPct: 3, t: 1.2, missSkill: 0.01 })).verdict, "not proven");
+  assert.equal(TF.verdictOf(/** @type {any} */ ({ windows: 80, dHitPct: -1, t: -1, missSkill: -0.05 })).verdict, TF.WORSE);
 });
 
 test("8 Dec 2026: a rolling window scores the very same sessions; the bench uses a shorter window only when it is at least as good", async () => {
@@ -256,15 +266,15 @@ test("8 Dec 2026: a rolling window scores the very same sessions; the bench uses
   const short = await TF.bench(U, { lookback: 252 });
   assert.equal(short.firstScored, all.firstScored);
   assert.equal(short.to, all.to);
-  assert.equal(short.rules.lookback, 252);
-  assert.equal("lookback" in all.rules, false);
+  assert.equal(must(short.rules).lookback, 252);
+  assert.equal("lookback" in /** @type {NonNullable<typeof all.rules>} */ (all.rules), false);
   assert.equal(short.rows.length, all.rows.length);
   for (let k = 0; k < all.rows.length; k += 1) assert.equal(short.rows[k].model.n, all.rows[k].model.n, "the same forecasts are scored");
 
   // the gate
-  const row = (h, missSkill, verdict = "not proven", leads = false) => ({ h, name: `${h} s`, edge: { missSkill }, verdict, leads });
+  const row = (/** @type {number} */ h, /** @type {number} */ missSkill, verdict = "not proven", leads = false) => ({ h, name: `${h} s`, edge: { missSkill }, verdict, leads });
   const base = { available: true, firstScored: "2020-01-01", to: "2026-12-04", rows: [row(5, 0.02, TF.BEATS, true), row(21, 0.03)] };
-  const like = (rows, extra = {}) => ({ available: true, firstScored: "2020-01-01", to: "2026-12-04", rows, ...extra });
+  const like = (/** @type {any} */ rows, extra = {}) => ({ available: true, firstScored: "2020-01-01", to: "2026-12-04", rows, ...extra });
   assert.equal(trendNotAsGood(like([row(5, 0.02, TF.BEATS, true), row(21, 0.031)]), base), "");
   assert.equal(trendNotAsGood(like([row(5, 0.016, TF.BEATS, true), row(21, 0.04)]), base), "", "rounding is not a loss");
   assert.match(trendNotAsGood(like([row(5, 0.01, TF.BEATS, true), row(21, 0.05)]), base), /5 s: miss skill/);
@@ -274,10 +284,10 @@ test("8 Dec 2026: a rolling window scores the very same sessions; the bench uses
   assert.match(trendNotAsGood(like(base.rows, { firstScored: "2021-01-01" }), base), /other sessions/);
 
   // the bench: the window is tried, and published only when the gate says so
-  const bench = new Bench({ docs: null, history: () => null, universe: () => [], log: { log() {}, error() {} } });
-  bench.job = { current: "" };
+  const bench = new Bench({ docs: /** @type {any} */ (null), history: () => /** @type {any} */ (null), universe: () => [], log: /** @type {any} */ ({ log() {}, error() {} }) });
+  bench.job = /** @type {any} */ ({ current: "" });
   const w = [{ id: "1y", n: 252, label: "1 year" }];
-  const got = await bench._trendWindows(U, all, w);
+  const got = await /** @type {{ _trendWindows: (...a: unknown[]) => Promise<any> }} */ (/** @type {unknown} */ (bench))._trendWindows(U, all, w);
   assert.equal(got.pick.tried.length, 2);
   const why = trendNotAsGood(short, all);
   if (why) {
@@ -289,7 +299,7 @@ test("8 Dec 2026: a rolling window scores the very same sessions; the bench uses
     assert.equal(got.trend.model.version, TF.VERSION);
   }
   // a window as long as the history changes nothing, so it is not tried
-  const none = await bench._trendWindows(U, all, [{ id: "9y", n: 2268, label: "9 years" }]);
+  const none = await /** @type {{ _trendWindows: (...a: unknown[]) => Promise<any> }} */ (/** @type {unknown} */ (bench))._trendWindows(U, all, [{ id: "9y", n: 2268, label: "9 years" }]);
   assert.equal(none.pick.tried.length, 0);
   assert.match(none.pick.why, /not much longer/);
 });

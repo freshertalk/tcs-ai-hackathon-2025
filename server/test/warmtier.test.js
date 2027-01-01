@@ -2,16 +2,34 @@
 // The warm tier (warmtier.js, 6 Dec 2026): step-by-step readings equal the batch ones; ticks become one numbered delta a second;
 // stale rows are marked; switched off it does nothing.
 
+const { surely } = require("./helpers/surely");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 const { WarmTier, IncRsi, IncEma, IncAtr, IncVwap } = require("../warmtier");
 const I = require("../market/indicators");
 const { Flags } = require("../flags");
 
 let seed = 11;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-const series = (n, start = 100) => {
+const series = (/** @type {number} */ n, start = 100) => {
   const out = [];
   let c = start;
   for (let i = 0; i < n; i += 1) {
@@ -20,11 +38,11 @@ const series = (n, start = 100) => {
   }
   return out;
 };
-const candles = (closes) => closes.map((c, i) => {
+const candles = (/** @type {any[]} */ closes) => closes.map((/** @type {number} */ c, /** @type {number} */ i) => {
   const o = i ? closes[i - 1] : c;
   return { o, h: Math.max(o, c) * (1 + rnd() * 0.01), l: Math.min(o, c) * (1 - rnd() * 0.01), c, v: 1000 + Math.floor(rnd() * 9000) };
 });
-const close = (a, b) => (a === null && b === null) || Math.abs(a - b) < 1e-9;
+const close = (/** @type {number | null} */ a, /** @type {number | null} */ b) => (a === null && b === null) || Math.abs(/** @type {NonNullable<typeof a>} */ (a) - /** @type {NonNullable<typeof b>} */ (b)) < 1e-9;
 
 test("step-by-step RSI, EMA, ATR and VWAP equal the batch readings at every step; RSI's peek equals the batch with one more close", () => {
   for (let round = 0; round < 5; round += 1) {
@@ -48,23 +66,28 @@ test("step-by-step RSI, EMA, ATR and VWAP equal the batch readings at every step
     }
     const bv = I.vwap(cs);
     const v = new IncVwap();
-    cs.forEach((c, i) => assert.ok(close(v.push(c), bv[i]), `vwap i=${i}`));
+    cs.forEach((c, /** @type {string | number} */ i) => assert.ok(close(v.push(c), bv[/** @type {number} */ (i)]), `vwap i=${i}`));
   }
 });
 
+/**
+ * @param {string[]} symbols
+ * @param {any} closesBySymbol
+ * @param {string} lastDate
+ */
 function fakeMarket(symbols, closesBySymbol, lastDate) {
-  const ticker = new EventEmitter();
+  const ticker = harness(new EventEmitter());
   ticker.subs = [];
-  ticker.subscribe = (tokens, opts) => ticker.subs.push({ tokens, opts });
+  ticker.subscribe = (/** @type {any} */ tokens, /** @type {any} */ opts) => ticker.subs.push({ tokens, opts });
   ticker.unsubscribe = () => {};
-  const tok = new Map(symbols.map((s, i) => [s, (i + 1) * 256 + 1]));
+  const tok = new Map(symbols.map((s, /** @type {number} */ i) => [s, (i + 1) * 256 + 1]));
   return {
     ticker,
     mode: () => "kite",
     instruments: async () => [],
     indexList: { has: () => true, list: () => symbols },
-    universe: { _load: () => ({ symbols: Object.fromEntries(symbols.map((s) => [s, { c: closesBySymbol[s], d: lastDate }])) }) },
-    _token: (s) => tok.get(s),
+    universe: { _load: () => ({ symbols: Object.fromEntries(symbols.map((/** @type {string | number} */ s) => [s, { c: closesBySymbol[s], d: lastDate }])) }) },
+    _token: (/** @type {any} */ s) => tok.get(s),
     tok,
   };
 }
@@ -73,18 +96,21 @@ test("warm tier: the universe is asked for in quote mode at the lowest priority;
   let t = Date.parse("2026-12-07T10:00:00+05:30");
   const closes = { AAA: series(60, 200), BBB: series(60, 50) };
   const m = fakeMarket(["AAA", "BBB"], closes, "2026-12-04");
-  const weekdays = (d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
-  const w = new WarmTier({ market: m, flags: new Flags({ env: { FLAG_WARM_TIER: "1" } }), now: () => t, everyMs: 1e9, log: { log() {}, warn() {} }, isTradingDay: weekdays });
+  const weekdays = (/** @type {any} */ d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+  const w = new WarmTier({ market: /** @type {any} */ (m), flags: new Flags({ env: { FLAG_WARM_TIER: "1" } }), now: () => t, everyMs: 1e9, log: /** @type {any} */ ({ log() {}, warn() {} }), isTradingDay: weekdays });
   const st = await w.start();
   assert.equal(st.state, "on");
   assert.equal(st.stocks, 2);
   assert.deepEqual(m.ticker.subs[0].opts, { mode: "quote", priority: "universe" });
+  /**
+   * @type {any[]}
+   */
   const got = [];
-  w.watch((d) => got.push(d));
+  w.watch((/** @type {any} */ d) => got.push(d));
   m.ticker.emit("tick", { token: m.tok.get("AAA"), last: 210, prevClose: 200, high: 212, low: 199, volume: 5000, avgPrice: 205, buyQty: 300, sellQty: 100 });
   m.ticker.emit("tick", { token: m.tok.get("AAA"), last: 211, prevClose: 200, avgPrice: 205.5 });
   m.ticker.emit("tick", { token: 999, last: 1 }); // not in the universe
-  const d1 = w._flush();
+  const d1 = must(w._flush());
   assert.equal(d1.seq, 1);
   assert.equal(d1.rows.length, 1, "two ticks of one stock in a second: one row");
   const row = d1.rows[0];
@@ -93,12 +119,12 @@ test("warm tier: the universe is asked for in quote mode at the lowest priority;
   assert.equal(row.vwap, 205.5);
   assert.equal(row.buyShare, 75);
   const want = I.rsi([...closes.AAA, 211], 14);
-  assert.ok(Math.abs(row.rsi - Math.round(want[want.length - 1] * 100) / 100) < 1e-9, "the live RSI equals the batch one with today's price");
+  assert.ok(Math.abs(surely(row.rsi) - Math.round(want[want.length - 1] * 100) / 100) < 1e-9, "the live RSI equals the batch one with today's price");
   assert.equal(w._flush(), null, "nothing changed: nothing sent");
   m.ticker.emit("tick", { token: m.tok.get("BBB"), last: 49, prevClose: 50 });
   w._flush();
   assert.deepEqual(got.map((d) => d.seq), [1, 2]);
-  assert.deepEqual(w.since(1).map((d) => d.seq), [2], "a page that saw 1 gets 2");
+  assert.deepEqual(must(w.since(1)).map((d) => d.seq), [2], "a page that saw 1 gets 2");
   assert.equal(w.since(50), null, "a number from the future: send a snapshot");
   t += 61000;
   const snap = w.snapshot();
@@ -109,22 +135,22 @@ test("warm tier: the universe is asked for in quote mode at the lowest priority;
 
 test("warm tier: today's stored bar is replaced by the live price; a series behind the last session gives no RSI; switched off it does nothing", async () => {
   const t = Date.parse("2026-12-07T10:00:00+05:30"); // a Monday: the last session was Friday 4 Dec
-  const weekdays = (d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+  const weekdays = (/** @type {any} */ d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
   const quiet = { log() {}, warn() {} };
   const closes = { AAA: series(60, 200) };
   const m = fakeMarket(["AAA"], closes, "2026-12-07");
-  const w = new WarmTier({ market: m, flags: new Flags({ env: { FLAG_WARM_TIER: "1" } }), now: () => t, everyMs: 1e9, log: quiet, isTradingDay: weekdays });
+  const w = new WarmTier({ market: /** @type {any} */ (m), flags: new Flags({ env: { FLAG_WARM_TIER: "1" } }), now: () => t, everyMs: 1e9, log: /** @type {any} */ (quiet), isTradingDay: weekdays });
   await w.start();
   m.ticker.emit("tick", { token: m.tok.get("AAA"), last: 210, prevClose: 200 });
   const want = I.rsi([...closes.AAA.slice(0, -1), 210], 14);
-  assert.equal(w._flush().rows[0].rsi, Math.round(want[want.length - 1] * 100) / 100);
+  assert.equal(must(w._flush()).rows[0].rsi, Math.round(want[want.length - 1] * 100) / 100);
   w.stop();
   const behind = fakeMarket(["AAA"], closes, "2026-11-20");
-  const w2 = new WarmTier({ market: behind, flags: new Flags({ env: { FLAG_WARM_TIER: "1" } }), now: () => t, everyMs: 1e9, log: quiet, isTradingDay: weekdays });
+  const w2 = new WarmTier({ market: /** @type {any} */ (behind), flags: new Flags({ env: { FLAG_WARM_TIER: "1" } }), now: () => t, everyMs: 1e9, log: /** @type {any} */ (quiet), isTradingDay: weekdays });
   await w2.start();
   behind.ticker.emit("tick", { token: behind.tok.get("AAA"), last: 210, prevClose: 200 });
-  assert.equal(w2._flush().rows[0].rsi, null, "two weeks behind: no RSI rather than a wrong one");
+  assert.equal(must(w2._flush()).rows[0].rsi, null, "two weeks behind: no RSI rather than a wrong one");
   w2.stop();
-  const off = new WarmTier({ market: fakeMarket(["AAA"], closes, "2026-12-04"), flags: new Flags({ env: {} }), now: () => t, log: quiet });
+  const off = new WarmTier({ market: /** @type {any} */ (fakeMarket(["AAA"], closes, "2026-12-04")), flags: new Flags({ env: {} }), now: () => t, log: /** @type {any} */ (quiet) });
   assert.equal((await off.start()).state, "off");
 });

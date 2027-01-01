@@ -39,7 +39,7 @@ function setup({ items = ITEMS, keys = ["nvidia"] } = {}) {
   let now = Date.parse("2026-11-20T05:00:00Z");
   const ai = { _key: (/** @type {string} */ pid) => (keys.includes(pid) ? "k" : ""), modelsFor: (/** @type {any} */ pid) => [{ id: `${pid}-a`, name: "A" }], _modelOf: (/** @type {any} */ pid) => `${pid}-a`, validModel: (/** @type {string} */ pid, /** @type {any} */ id) => String(id).startsWith(pid), _settings: () => ({}), engine: { client: (/** @type {{ providerId: any; model: any; }} */ cfg, /** @type {{ feature: any; }} */ m) => ({ ask: async (/** @type {{ user: any; system: any; }} */ req) => (asked.push({ pid: cfg.providerId, feature: m.feature, user: req.user, system: req.system }), { data: { summary: `by ${cfg.providerId}` }, model: cfg.model }) }) } };
   const expenses = { list: () => items, meta: () => meta };
-  return { review: new ExpenseReview({ docs, ai, expenses, now: () => now }), asked, later: (/** @type {number} */ ms) => (now += ms) };
+  return { review: new ExpenseReview({ docs: /** @type {any} */ (docs), ai: /** @type {any} */ (ai), expenses: /** @type {any} */ (expenses), now: () => now }), asked, later: (/** @type {number} */ ms) => (now += ms) };
 }
 
 test("a free review starts by itself once a day; a paid model only on a press", async () => {

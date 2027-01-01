@@ -202,8 +202,8 @@ test("the main record survives a restart whole: the named watchlists, the open l
   const lists = [{ id: "main", name: "Main", symbols: ["SBIN", "TCS"] }, { id: "l1", name: "Banks", symbols: ["HDFCBANK"] }];
   s1.update((d) => {
     d.market.watchlist = /** @type {any} */ (["HDFCBANK"]);
-    d.market.lists = /** @type {any} */ (lists);
-    d.market.activeList = /** @type {any} */ ("l1");
+    /** @type {any} */ (d.market).lists = /** @type {any} */ (lists);
+    /** @type {any} */ (d.market).activeList = /** @type {any} */ ("l1");
     d.signedOut = [{ h: "abc", until: 9e12 }];
     d.somethingNew = { a: 1 };
   });

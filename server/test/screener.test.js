@@ -4,6 +4,16 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { membersOf, calendarFrom, resolveSeries, rsiNow } = require("../market/universe");
 const I = require("../market/indicators");
@@ -28,52 +38,52 @@ test("the universe: main-series NSE equities — other series, bonds and indices
   assert.deepEqual(m.filter((x) => x.fund).map((x) => x.s), ["NIFTYBEES", "LIQUIDCASE"]);
 });
 
-const bars = (closes, firstDay = 2) => closes.map((c, i) => ({ t: `2026-11-${String(firstDay + i).padStart(2, "0")}`, c }));
+const bars = (/** @type {any[]} */ closes, firstDay = 2) => closes.map((c, /** @type {number} */ i) => ({ t: `2026-11-${String(firstDay + i).padStart(2, "0")}`, c }));
 // sessions 9, 10, 11 November done; the 12th is today
 const nifty = bars([23800, 23900, 23950, 24100], 9);
 
 test("the calendar: which session the quotes' previous close belongs to", () => {
   // during the session: the Nifty's previous close is the 11th's close; today's bar exists
-  assert.deepEqual(calendarFrom(nifty, { prevClose: 23950 }, "2026-11-12"), { d0: "2026-11-11", before: "2026-11-10", after: true, dates: ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"] });
+  assert.deepEqual(calendarFrom(/** @type {any} */ (nifty), /** @type {any} */ ({ prevClose: 23950 }), "2026-11-12"), { d0: "2026-11-11", before: "2026-11-10", after: true, dates: ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"] });
   // before the open on the 12th: no bar for today yet, and the previous close is still the 11th's
-  const morning = calendarFrom(nifty.slice(0, 3), { prevClose: 23950 }, "2026-11-12");
+  const morning = must(calendarFrom(/** @type {any} */ (nifty.slice(0, 3)), /** @type {any} */ ({ prevClose: 23950 }), "2026-11-12"));
   assert.equal(morning.d0, "2026-11-11");
   assert.equal(morning.after, false, "nothing has traded since: there is no new bar to add");
   // with no index quote it falls back to the bars: a bar dated today means yesterday is the last full session
-  assert.equal(calendarFrom(nifty, null, "2026-11-12").d0, "2026-11-11");
-  assert.equal(calendarFrom(nifty.slice(0, 3), null, "2026-11-14").d0, "2026-11-11", "a weekend: the last bar is the last session");
-  assert.equal(calendarFrom(nifty.slice(0, 1), null, "2026-11-12"), null, "one bar is not a calendar");
+  assert.equal(must(calendarFrom(/** @type {any} */ (nifty), /** @type {any} */ (null), "2026-11-12")).d0, "2026-11-11");
+  assert.equal(must(calendarFrom(/** @type {any} */ (nifty.slice(0, 3)), /** @type {any} */ (null), "2026-11-14")).d0, "2026-11-11", "a weekend: the last bar is the last session");
+  assert.equal(calendarFrom(/** @type {any} */ (nifty.slice(0, 1)), /** @type {any} */ (null), "2026-11-12"), null, "one bar is not a calendar");
 });
 
-const cal = calendarFrom(nifty, { prevClose: 23950 }, "2026-11-12");
-const live = (last, prevClose) => ({ last, prevClose, time: "2026-11-12 10:15:00" });
+const cal = calendarFrom(/** @type {any} */ (nifty), /** @type {any} */ ({ prevClose: 23950 }), "2026-11-12");
+const live = (/** @type {number} */ last, /** @type {number} */ prevClose) => ({ last, prevClose, time: "2026-11-12 10:15:00" });
 
 test("a stored series is brought to the previous close, then the live price is the newest bar", () => {
   // already complete through the 11th
-  let r = resolveSeries({ d: "2026-11-11", c: [98, 99, 100] }, live(101, 100), cal);
+  let r = resolveSeries(/** @type {any} */ ({ d: "2026-11-11", c: [98, 99, 100] }), /** @type {any} */ (live(101, 100)), /** @type {NonNullable<typeof cal>} */ (cal));
   assert.deepEqual(r, { base: [98, 99, 100], live: true, rolled: false });
   // one session behind: the quote's previous close fills the gap — no download needed
-  r = resolveSeries({ d: "2026-11-10", c: [97, 98, 99] }, live(101, 100), cal);
+  r = resolveSeries(/** @type {any} */ ({ d: "2026-11-10", c: [97, 98, 99] }), /** @type {any} */ (live(101, 100)), /** @type {NonNullable<typeof cal>} */ (cal));
   assert.deepEqual(r, { base: [97, 98, 99, 100], live: true, rolled: true });
   // downloaded while today's bar was still forming: that half-made bar is dropped
-  r = resolveSeries({ d: "2026-11-12", c: [98, 99, 100, 100.6] }, live(101, 100), cal);
+  r = resolveSeries(/** @type {any} */ ({ d: "2026-11-12", c: [98, 99, 100, 100.6] }), /** @type {any} */ (live(101, 100)), /** @type {NonNullable<typeof cal>} */ (cal));
   assert.deepEqual(r, { base: [98, 99, 100], live: true, rolled: false });
   // a stock that has not traded since the 11th contributes no new bar
-  r = resolveSeries({ d: "2026-11-11", c: [98, 99, 100] }, { last: 100, prevClose: 100, time: "2026-11-11 15:29:58" }, cal);
+  r = resolveSeries(/** @type {any} */ ({ d: "2026-11-11", c: [98, 99, 100] }), /** @type {any} */ ({ last: 100, prevClose: 100, time: "2026-11-11 15:29:58" }), /** @type {NonNullable<typeof cal>} */ (cal));
   assert.equal(r.live, false);
 });
 
 test("a series that no longer agrees with the exchange is refused, not used", () => {
   // a 1:1 bonus: every past price is halved on the exchange, but the stored ones are not
-  assert.deepEqual(resolveSeries({ d: "2026-11-11", c: [198, 199, 200] }, live(101, 100), cal), { stale: "rebased" });
+  assert.deepEqual(resolveSeries(/** @type {any} */ ({ d: "2026-11-11", c: [198, 199, 200] }), /** @type {any} */ (live(101, 100)), /** @type {NonNullable<typeof cal>} */ (cal)), { stale: "rebased" });
   // the same, discovered while rolling forward: no stock moves 50% in a session
-  assert.deepEqual(resolveSeries({ d: "2026-11-10", c: [197, 198, 199] }, live(101, 100), cal), { stale: "rebased" });
+  assert.deepEqual(resolveSeries(/** @type {any} */ ({ d: "2026-11-10", c: [197, 198, 199] }), /** @type {any} */ (live(101, 100)), /** @type {NonNullable<typeof cal>} */ (cal)), { stale: "rebased" });
   // an ordinary 5% day rolls forward normally
-  assert.equal(resolveSeries({ d: "2026-11-10", c: [97, 98, 99] }, live(105, 104), cal).rolled, true);
+  assert.equal(resolveSeries(/** @type {any} */ ({ d: "2026-11-10", c: [97, 98, 99] }), /** @type {any} */ (live(105, 104)), /** @type {NonNullable<typeof cal>} */ (cal)).rolled, true);
   // several sessions behind: it needs a fresh download
-  assert.deepEqual(resolveSeries({ d: "2026-11-05", c: [97, 98, 99] }, live(101, 100), cal), { stale: "old" });
-  assert.deepEqual(resolveSeries({ d: "2026-11-10", c: [97, 98, 99] }, { last: 101, prevClose: null }, cal), { stale: "no-previous-close" });
-  assert.deepEqual(resolveSeries({ d: "2026-11-11", c: [] }, live(101, 100), cal), { stale: "empty" });
+  assert.deepEqual(resolveSeries(/** @type {any} */ ({ d: "2026-11-05", c: [97, 98, 99] }), /** @type {any} */ (live(101, 100)), /** @type {NonNullable<typeof cal>} */ (cal)), { stale: "old" });
+  assert.deepEqual(resolveSeries(/** @type {any} */ ({ d: "2026-11-10", c: [97, 98, 99] }), /** @type {any} */ ({ last: 101, prevClose: null }), /** @type {NonNullable<typeof cal>} */ (cal)), { stale: "no-previous-close" });
+  assert.deepEqual(resolveSeries(/** @type {any} */ ({ d: "2026-11-11", c: [] }), /** @type {any} */ (live(101, 100)), /** @type {NonNullable<typeof cal>} */ (cal)), { stale: "empty" });
 });
 
 test("RSI now is Wilder's RSI with the live price as the last bar; RSI before is the previous close's", () => {
@@ -82,21 +92,21 @@ test("RSI now is Wilder's RSI with the live price as the last bar; RSI before is
   const base = [];
   let p = 100;
   for (let i = 0; i < 120; i += 1) base.push((p *= 1 + (rnd() - 0.5) * 0.04));
-  const now = rsiNow(base, p * 1.03, true, 14);
+  const now = must(rsiNow(base, p * 1.03, true, 14));
   const full = I.rsi([...base, p * 1.03], 14);
   assert.equal(now.now, full[full.length - 1]);
   assert.equal(now.prev, I.rsi(base, 14)[base.length - 1]);
-  assert.ok(now.now > now.prev, "a 3% jump lifts the RSI");
+  assert.ok(now.now > /** @type {NonNullable<typeof now.prev>} */ (now.prev), "a 3% jump lifts the RSI");
   // nothing traded since the last close: the RSI is simply that close's
-  const flat = rsiNow(base, p, false, 14);
+  const flat = must(rsiNow(base, p, false, 14));
   assert.equal(flat.now, I.rsi(base, 14)[base.length - 1]);
   assert.equal(flat.prev, null);
   // other periods, and too little history
-  assert.notEqual(rsiNow(base, p, false, 7).now, flat.now);
+  assert.notEqual(must(rsiNow(base, p, false, 7)).now, flat.now);
   assert.equal(rsiNow(base.slice(0, 10), p, true, 14), null);
   // an unbroken run of gains is 100, of losses 0
-  assert.equal(rsiNow(Array.from({ length: 40 }, (_, i) => 100 + i), 141, true, 14).now, 100);
-  assert.equal(rsiNow(Array.from({ length: 40 }, (_, i) => 200 - i), 159, true, 14).now, 0);
+  assert.equal(must(rsiNow(Array.from({ length: 40 }, (_, i) => 100 + i), 141, true, 14)).now, 100);
+  assert.equal(must(rsiNow(Array.from({ length: 40 }, (_, i) => 200 - i), 159, true, 14)).now, 0);
 });
 
 test("30 Dec 2026: the download keeps finished bars only, resumes by the session it should end on, and is done only when the stocks were read", async (t) => {
@@ -105,7 +115,7 @@ test("30 Dec 2026: the download keeps finished bars only, resumes by the session
   const os = require("node:os");
   const path = require("node:path");
   const NH = require("../market/nse-holidays");
-  const at = (d, hhmm) => Date.parse(`${d}T${hhmm}:00+05:30`);
+  const at = (/** @type {string} */ d, /** @type {string} */ hhmm) => Date.parse(`${d}T${hhmm}:00+05:30`);
   assert.equal(lastFinished(at("2026-12-30", "14:00")), "2026-12-29", "the session is running: yesterday's is the last finished one");
   assert.equal(lastFinished(at("2026-12-30", "16:05")), "2026-12-30");
   assert.equal(lastFinished(at("2026-12-27", "12:00")), "2026-12-24", "a Sunday after the Christmas holiday");
@@ -119,9 +129,9 @@ test("30 Dec 2026: the download keeps finished bars only, resumes by the session
     mode: () => "kite",
     instruments: async () => members,
     indexList: null,
-    _call: async (fn) =>
+    _call: async (/** @type {any} */ fn) =>
       fn({
-        historical: async (token, _i, _f, to) => {
+        historical: async (/** @type {any} */ token, /** @type {any} */ _i, /** @type {any} */ _f, /** @type {any} */ to) => {
           w.asked += 1;
           if (w.broken.has(token)) throw new Error("no answer");
           const out = [];
@@ -130,25 +140,25 @@ test("30 Dec 2026: the download keeps finished bars only, resumes by the session
         },
       }),
   };
-  const run = async (u) => {
+  const run = async (/** @type {InstanceType<typeof Universe>} */ u) => {
     u.start();
     for (let i = 0; i < 200 && u.job.running; i += 1) await new Promise((r) => setTimeout(r, 5));
     return u.status();
   };
-  const u = new Universe({ dir, market });
+  const u = new Universe({ dir, market: /** @type {any} */ (market) });
   const n = membersOf(members).length;
   assert.ok(n >= 15, `${n} members`);
   // 2 PM: today's bar is still forming (111 at that moment) and is left out
   let st = await run(u);
   assert.deepEqual([st.symbols, st.through, st.wanted], [n, "2026-12-29", "2026-12-29"]);
-  assert.ok(u.data.symbols.ST0.c.every((c) => c === 100), "a midday price was stored as the day's close");
+  assert.ok(u.data.symbols.ST0.c.every((/** @type {number} */ c) => c === 100), "a midday price was stored as the day's close");
   assert.deepEqual([w.asked, st.last.read, st.last.unread], [n, n, 0]);
   await run(u);
   assert.equal(w.asked, n, "nothing is read twice");
   // 4:30 PM the same day: behind again, and read again (it was skipped: "downloaded earlier today")
   w.now = at("2026-12-30", "16:30");
   st = u.status();
-  assert.ok(st.through < st.wanted, "one session behind, so the duty is due");
+  assert.ok(/** @type {NonNullable<typeof st.through>} */ (st.through) < st.wanted, "one session behind, so the duty is due");
   st = await run(u);
   assert.deepEqual([st.through, w.asked], ["2026-12-30", 2 * n]);
   const synced = st.syncedAt;
@@ -158,7 +168,7 @@ test("30 Dec 2026: the download keeps finished bars only, resumes by the session
   st = await run(u);
   assert.equal(st.syncedAt, synced, "a run most stocks failed in used to count as a finished one");
   assert.match(st.last.error, /of \d+ stocks could not be read; it is tried again by itself/);
-  assert.ok(st.through < st.wanted);
+  assert.ok(/** @type {NonNullable<typeof st.through>} */ (st.through) < st.wanted);
   const left = st.last.unread;
   w.broken.clear();
   w.asked = 0;

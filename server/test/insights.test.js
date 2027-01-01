@@ -35,6 +35,6 @@ test("no trades: figures are empty, nothing is invented", () => {
 
 test("the page's filter narrows the days but not the range", () => {
   const days = [{ date: "2026-12-01", net: 100, trades: 1 }, { date: "2026-12-02", net: -50, trades: 1 }];
-  const r = retroDays({ rows: [], days, events: {}, from: "2026-12-01", to: "2026-12-31", dates: new Set(["2026-12-02"]) });
+  const r = retroDays({ rows: [], days: /** @type {any} */ (days), events: {}, from: "2026-12-01", to: "2026-12-31", dates: new Set(["2026-12-02"]) });
   assert.deepEqual(r.days.map((d) => d.date), ["2026-12-02"]);
 });

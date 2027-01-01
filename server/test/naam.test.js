@@ -8,6 +8,16 @@ const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const { createApp } = require("../app");
 const { SUPERADMIN_EMAIL } = require("../config");
@@ -58,15 +68,15 @@ test("two numbers are friends as their lords are: the same both ways, and a numb
 
 test("a compound number is read from 10 to 52, and a larger total is brought within the table", () => {
   assert.equal(A.compound(9), null);
-  assert.equal(A.compound(19).tone, "strong");
-  assert.equal(A.compound(16).tone, "low");
-  assert.equal(A.compound(30).tone, "mid");
-  assert.equal(A.compound(52).text, A.compound(43).text); // the later ones repeat the earlier
-  assert.equal(A.compound(33).text, A.compound(24).text);
-  assert.equal(A.compound(68).n, 14);
+  assert.equal(must(A.compound(19)).tone, "strong");
+  assert.equal(must(A.compound(16)).tone, "low");
+  assert.equal(must(A.compound(30)).tone, "mid");
+  assert.equal(must(A.compound(52)).text, must(A.compound(43)).text); // the later ones repeat the earlier
+  assert.equal(must(A.compound(33)).text, must(A.compound(24)).text);
+  assert.equal(must(A.compound(68)).n, 14);
   assert.equal(A.compound(53), null); // 5 + 3 = 8
-  for (let n = 10; n <= 52; n += 1) assert.ok(A.compound(n).text.length > 20, `no meaning for ${n}`);
-  for (const [n, same] of Object.entries(A.SAME)) assert.ok(A.COMPOUND[same], `${n} points at ${same}`);
+  for (let n = 10; n <= 52; n += 1) assert.ok(must(A.compound(n)).text.length > 20, `no meaning for ${n}`);
+  for (const [n, same] of Object.entries(A.SAME)) assert.ok(A.COMPOUND[/** @type {keyof typeof A.COMPOUND} */ (same)], `${n} points at ${same}`);
 });
 
 test("the whole reading: both numbers, the name letter by letter, the grid, the lucky things and the years", () => {
@@ -75,7 +85,7 @@ test("the whole reading: both numbers, the name letter by letter, the grid, the 
   assert.deepEqual([r.mool.n, r.mool.lord, r.bhagya.n, r.bhagya.lord], [5, "बुध", 2, "चंद्र"]);
   assert.deepEqual(r.naam.words.map((w) => [w.word, w.total]), [["Aarav", 11], ["Sharma", 16]]);
   assert.deepEqual(r.naam.words[0].letters.map((l) => l.v), [1, 1, 2, 1, 6]);
-  assert.deepEqual([r.naam.fit.total, r.naam.fit.n, r.naam.fit.compound.n], [27, 9, 27]);
+  assert.deepEqual([r.naam.fit.total, r.naam.fit.n, must(r.naam.fit.compound).n], [27, 9, 27]);
   assert.equal(r.naam.fit.lines.length, 3);
   assert.equal(r.naam.pytha.total, 40); // 1 1 9 1 4 + 1 8 1 9 4 1
   assert.equal(r.naam.soul.n, 5); // a a a + a a = 5
@@ -88,7 +98,7 @@ test("the whole reading: both numbers, the name letter by letter, the grid, the 
   assert.deepEqual(r.loshu.missing.map((m) => m.n), [3, 6]);
   assert.deepEqual(r.loshu.repeats.map((m) => m.n), [1, 8]);
   assert.equal(r.loshu.lines.length, 8);
-  assert.equal(r.loshu.lines.find((l) => l.name === "संकल्प की रेखा").state, "full"); // 9 5 1
+  assert.equal(must(r.loshu.lines.find((l) => l.name === "संकल्प की रेखा")).state, "full"); // 9 5 1
   // a day of one digit, or a ten, does not put the मूलांक in twice
   assert.deepEqual(A.ankOf({ name: "Tara Devi", date: "2000-01-01" }, TODAY, NOW).loshu.added, [4]);
   assert.deepEqual(A.ankOf({ name: "Tara Devi", date: "2000-01-20" }, TODAY, NOW).loshu.added, [5]);
@@ -107,7 +117,7 @@ test("the whole reading: both numbers, the name letter by letter, the grid, the 
 });
 
 test("what is typed is checked, and the answer to a mistake is a sentence in Hindi", () => {
-  const says = (b, re) => assert.throws(() => A.ankOf(b, TODAY, NOW), (e) => e instanceof A.AnkError && e.status === 400 && re.test(e.message));
+  const says = (/** @type {any} */ b, /** @type {RegExp} */ re) => assert.throws(() => A.ankOf(b, TODAY, NOW), (e) => e instanceof A.AnkError && e.status === 400 && re.test(e.message));
   says({ name: "", date: "1990-01-01" }, /नाम लिखें/);
   says({ name: "आरव", date: "1990-01-01" }, /अंग्रेज़ी अक्षरों में/);
   says({ name: "Aarav2", date: "1990-01-01" }, /केवल अंग्रेज़ी अक्षर/);
@@ -122,9 +132,9 @@ test("what is typed is checked, and the answer to a mistake is a sentence in Hin
 
 /* ------------------------------------------------------------------ नाम सुधार */
 
-const bones = (w) => w.toLowerCase().replace(/(.)\1/g, "$1").replace(/[aeiouy]/g, "").replace(/x/g, "ksh").replace(/f/g, "ph").replace(/w/g, "v").replace(/(.)\1/g, "$1").replace(/h$/, "");
+const bones = (/** @type {string} */ w) => w.toLowerCase().replace(/(.)\1/g, "$1").replace(/[aeiouy]/g, "").replace(/x/g, "ksh").replace(/f/g, "ph").replace(/w/g, "v").replace(/(.)\1/g, "$1").replace(/h$/, "");
 test("a spelling is changed only in ways that keep the sound, and never into something nobody would write", () => {
-  const of = (w) => A.variants(w).map((v) => v.word);
+  const of = (/** @type {string} */ w) => A.variants(w).map((v) => v.word);
   assert.ok(of("Rohit").includes("Rohitt") && of("Rohit").includes("Rohith") && of("Rohit").includes("Roheet"));
   assert.ok(of("Lakshmi").includes("Laxmi") && of("Lakshmi").includes("Laakshmi"));
   assert.ok(of("Raj").includes("Raaj") && of("Raj").includes("Rajj"));
@@ -166,7 +176,7 @@ test("name correction: the present spelling is weighed, and only better spelling
   for (const i of low.initials) assert.equal(i.total, low.now.total + A.CHALDEAN[i.letter]);
   assert.ok(low.best.every((b) => A.pair(b.n, 5) + A.pair(b.n, 4) >= 2));
   // the other word, when it is the one chosen
-  const sur = A.sudharOf({ name: "Ritesh Verma", date: "1995-11-23", part: 1 }, TODAY, NOW);
+  const sur = A.sudharOf(/** @type {any} */ ({ name: "Ritesh Verma", date: "1995-11-23", part: 1 }), TODAY, NOW);
   assert.equal(sur.part, 1);
   for (const o of sur.options) assert.match(o.name, /^Ritesh /);
   // a name that already suits is told so
@@ -198,20 +208,20 @@ test("a name's first sound: the consonant and its vowel's class, by the conventi
   assert.equal(N.CHAKRA.length, 108);
   for (const e of N.CHAKRA) assert.ok(typeof e.c === "string" && e.v, e.akshar);
   assert.equal(N.CHAKRA.filter((e) => e.any).map((e) => e.akshar).join(" "), "घ ङ छ ष ण ठ धा फा ढा थ झ ञ");
-  assert.equal(N.fits(N.soundOf("ध्रुव"), N.CHAKRA.find((e) => e.akshar === "धा")), true); // ध has one syllable: every ध name is its
-  assert.equal(N.fits(N.soundOf("मीरा"), N.CHAKRA.find((e) => e.akshar === "मा")), false);
+  assert.equal(N.fits(must(N.soundOf("ध्रुव")), must(N.CHAKRA.find((e) => e.akshar === "धा"))), true); // ध has one syllable: every ध name is its
+  assert.equal(N.fits(must(N.soundOf("मीरा")), must(N.CHAKRA.find((e) => e.akshar === "मा"))), false);
 });
 
 test("the list of names: each with its English spelling and meaning, each with a syllable of the chakra to stand under", () => {
   assert.ok(L.BOYS.length >= 350 && L.GIRLS.length >= 350);
   const all = [...N.CHAKRA, ...N.ABHIJIT.letters];
   for (const [who, list] of [["boys", L.BOYS], ["girls", L.GIRLS]]) {
-    assert.equal(new Set(list.map((n) => n.hi)).size, list.length, `${who}: a name twice`);
+    assert.equal(new Set(/** @type {Extract<typeof list, { map: unknown }>} */ (list).map((n) => n.hi)).size, list.length, `${who}: a name twice`);
     for (const n of list) {
-      assert.match(n.hi, /^[\u0900-\u097F]+$/, n.hi);
-      assert.match(n.en, /^[A-Z][a-z]+$/, n.en);
-      assert.ok(n.meaning && n.meaning.length >= 2 && n.meaning.length <= 60, n.hi);
-      assert.ok(all.some((e) => N.fits(N.soundOf(n.hi), e)), `${n.hi} has no syllable`);
+      assert.match(/** @type {Extract<typeof n, { hi: unknown }>} */ (n).hi, /^[\u0900-\u097F]+$/, /** @type {Extract<typeof n, { hi: unknown }>} */ (n).hi);
+      assert.match(/** @type {Extract<typeof n, { en: unknown }>} */ (n).en, /^[A-Z][a-z]+$/, /** @type {Extract<typeof n, { en: unknown }>} */ (n).en);
+      assert.ok(/** @type {Extract<typeof n, { meaning: unknown }>} */ (n).meaning && /** @type {Extract<typeof n, { meaning: unknown }>} */ (n).meaning.length >= 2 && /** @type {Extract<typeof n, { meaning: unknown }>} */ (n).meaning.length <= 60, /** @type {Extract<typeof n, { hi: unknown }>} */ (n).hi);
+      assert.ok(all.some((e) => N.fits(must(N.soundOf(/** @type {Extract<typeof n, { hi: unknown }>} */ (n).hi)), e)), `${/** @type {Extract<typeof n, { hi: unknown }>} */ (n).hi} has no syllable`);
     }
   }
   assert.doesNotMatch(JSON.stringify(L), HARM);
@@ -224,7 +234,7 @@ test("the syllable is the one the Kundali gives for the same birth, at many birt
       const r = N.naamkaranOf({ gender: "स्त्री", date, time, timeKind: "exact", place }, NOW);
       const chart = buildChart({ name: "शिशु", gender: "स्त्री", ymd: date.split("-").map(Number), time, timeKnown: true, timeSure: true, place }, NOW);
       const row = Object.fromEntries(chart.avakhada);
-      const mo = chart.planets.find((p) => p.id === "mo");
+      const mo = must(chart.planets.find((p) => p.id === "mo"));
       assert.equal(r.moon.akshar, row["नामाक्षर"], `${date} ${time} ${place.name}`);
       assert.deepEqual([r.moon.nakName, r.moon.pada, r.moon.sign], [mo.nak, mo.pada, mo.sign]);
       assert.equal(r.rings[0].syllables[0].akshar, r.moon.akshar);
@@ -248,18 +258,18 @@ test("नामकरण: the syllable, three rings of names, each name once, th
     for (const n of s.names) {
       assert.equal(n.for, "पुरुष");
       assert.equal(n.total, A.chaldean([n.en, "Sharma"]), `${n.hi}: the surname is counted`);
-      assert.ok(N.fits(N.soundOf(n.hi), N.CHAKRA.find((e) => e.akshar === s.akshar)), `${n.hi} under ${s.akshar}`);
+      assert.ok(N.fits(must(N.soundOf(n.hi)), must(N.CHAKRA.find((e) => e.akshar === s.akshar))), `${n.hi} under ${s.akshar}`);
     }
-    for (let i = 1; i < s.names.length; i += 1) assert.ok(s.names[i - 1].score >= s.names[i].score, "the best number first");
+    for (let i = 1; i < s.names.length; i += 1) assert.ok(must(s.names[i - 1].score) >= must(s.names[i].score), "the best number first");
   }
   assert.deepEqual([r.numbers.mool, r.numbers.bhagya], [3, 6]);
   // the name in mind: not of this birth's letters, and it is said so; its number is weighed all the same
-  assert.equal(r.idea.akshar.tone, "low");
-  assert.match(r.idea.akshar.text, /रोहिणी/);
-  assert.equal(r.idea.number.total, A.chaldean(["Vihaan", "Sharma"]));
+  assert.equal(must(must(r.idea).akshar).tone, "low");
+  assert.match(must(must(r.idea).akshar).text, /रोहिणी/);
+  assert.equal(must(must(r.idea).number).total, A.chaldean(["Vihaan", "Sharma"]));
   const fits = N.naamkaranOf({ gender: "पुरुष", date: "2026-11-03", time: "06:20", timeKind: "exact", place: KASHI, idea: "मयंक" }, NOW);
-  assert.equal(fits.idea.akshar.tone, "strong");
-  assert.equal(fits.idea.number, null);
+  assert.equal(must(must(fits.idea).akshar).tone, "strong");
+  assert.equal(must(fits.idea).number, null);
   // Magha is a gandmool star: said, calmly
   assert.ok(r.cautions.some((c) => c.title === "गंडमूल नक्षत्र" && /चिंता की बात नहीं/.test(c.text)));
   // the ceremony: the eleventh and twelfth day, then days the rules allow
@@ -284,13 +294,13 @@ test("नामकरण: the syllable, three rings of names, each name once, th
 test("a birth near the edge of a quarter is told so, and one in Abhijit gets its syllable too", () => {
   const g = 37; // any quarter: find when the Moon leaves it, and be born five minutes before
   const leave = N.whenAt((g + 1) * (360 / 108), Date.parse("2026-10-10T00:00:00Z"));
-  const at = (ms) => {
+  const at = (/** @type {number} */ ms) => {
     const d = new Date(ms + 330 * 60000);
     return { date: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`, time: `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}` };
   };
   const near = N.naamkaranOf({ gender: "पुरुष", ...at(leave - 6 * 60000), timeKind: "exact", place: KASHI }, NOW);
   assert.equal(near.moon.akshar, N.CHAKRA[g].akshar);
-  assert.ok(near.moon.leftMin >= 4 && near.moon.leftMin <= 8, String(near.moon.leftMin));
+  assert.ok(/** @type {Extract<typeof near.moon, { leftMin: unknown }>} */ (near.moon).leftMin >= 4 && /** @type {Extract<typeof near.moon, { leftMin: unknown }>} */ (near.moon).leftMin <= 8, String(/** @type {Extract<typeof near.moon, { leftMin: unknown }>} */ (near.moon).leftMin));
   assert.ok(near.cautions.some((c) => c.title === "जन्म चरण की सीमा के पास है" && c.text.includes(`“${N.CHAKRA[g + 1].akshar}”`)));
   const far = N.naamkaranOf({ gender: "पुरुष", ...at(leave - 3 * 3600000), timeKind: "about", place: KASHI }, NOW);
   assert.ok(far.cautions.some((c) => c.title === "समय अनुमानित है"));
@@ -306,8 +316,8 @@ test("with no birth time, every quarter the Moon crossed that day is given with 
   assert.equal(r.birth.known, false);
   assert.deepEqual(r.rings.map((g) => g.key), ["day", "rashi"]);
   assert.deepEqual(r.rings[0].syllables.map((s) => s.akshar), ["डो", "मा", "मी", "मू", "मे"]);
-  assert.match(r.rings[0].syllables[0].span, /^दिन के आरंभ से /);
-  assert.match(r.rings[0].syllables[4].span, / से दिन के अंत तक$/);
+  assert.match(must(r.rings[0].syllables[0].span), /^दिन के आरंभ से /);
+  assert.match(must(r.rings[0].syllables[4].span), / से दिन के अंत तक$/);
   assert.equal(r.rings[0].syllables[1].span, "03:46 रात्रि से 09:39 प्रातः तक");
   assert.equal(Object.fromEntries(r.rows)["संभावित अक्षर"], "डो, मा, मी, मू, मे");
   assert.equal(Object.fromEntries(r.rows)["गण"], undefined); // two nakshatras that day: nothing that hangs on one is said
@@ -319,7 +329,7 @@ test("with no birth time, every quarter the Moon crossed that day is given with 
 });
 
 test("नामकरण checks what is typed", () => {
-  const says = (b, re) => assert.throws(() => N.naamkaranOf(b, NOW), (e) => (e instanceof N.NaamError || e instanceof A.AnkError) && e.status === 400 && re.test(e.message));
+  const says = (/** @type {any} */ b, /** @type {RegExp} */ re) => assert.throws(() => N.naamkaranOf(b, NOW), (e) => (e instanceof N.NaamError || e instanceof A.AnkError) && e.status === 400 && re.test(e.message));
   const ok = { gender: "पुरुष", date: "2026-11-03", time: "06:20", timeKind: "exact", place: KASHI };
   says({ ...ok, gender: "x" }, /बालक या बालिका/);
   says({ ...ok, date: "2026-13-03" }, /जन्म तिथि सही नहीं/);
@@ -344,11 +354,11 @@ test("no sentence of these pages foretells harm", () => {
 function fakeGoogle() {
   let lastNonce = "";
   return () => ({
-    authUrl: ({ state, nonce }) => {
+    authUrl: (/** @type {any} */ { state, nonce }) => {
       lastNonce = nonce;
       return `https://accounts.google.com/fake?state=${state}`;
     },
-    exchange: async (code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
+    exchange: async (/** @type {any} */ code) => ({ email: code, emailVerified: true, name: "Test Person", picture: "", nonce: lastNonce }),
   });
 }
 
@@ -359,7 +369,7 @@ async function boot() {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
   const port = server.address().port;
-  const request = (method, url, { cookie, body, csrf = true } = {}) =>
+  const request = (/** @type {string} */ method, /** @type {string} */ url, /** @type {{ cookie?: any, body?: any, csrf?: any }} */ { cookie, body, csrf = true } = {}) =>
     new Promise((resolve, reject) => {
       const h = {};
       if (cookie) h.cookie = cookie;
@@ -367,8 +377,11 @@ async function boot() {
       const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
       if (payload) Object.assign(h, { "content-type": "application/json", "content-length": payload.length });
       const r = http.request({ host: "127.0.0.1", port, method, path: url, headers: h }, (res) => {
+        /**
+         * @type {any[] | readonly Uint8Array<ArrayBufferLike>[]}
+         */
         const parts = [];
-        res.on("data", (c) => parts.push(c));
+        res.on("data", (c) => /** @type {Extract<typeof parts, { push: unknown }>} */ (parts).push(c));
         res.on("end", () => {
           const raw = Buffer.concat(parts).toString("utf8");
           let json = null;
@@ -384,7 +397,7 @@ async function boot() {
       if (payload) r.write(payload);
       r.end();
     });
-  const login = async (email) => {
+  const login = async (/** @type {string | number | boolean} */ email) => {
     const start = await request("GET", "/api/auth/google/start");
     const state = new URL(start.headers.location).searchParams.get("state");
     return (await request("GET", `/api/auth/google/callback?state=${state}&code=${encodeURIComponent(email)}`, { cookie: start.jar })).jar;
@@ -393,7 +406,7 @@ async function boot() {
   return { dir, request, login, close: () => new Promise((r) => server.close(r)) };
 }
 
-const files = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
+const files = (/** @type {fs.PathLike} */ dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
 
 test("the three pages are for superadmins only, answer by rule, and keep nothing", async (t) => {
   const s = await boot();
@@ -406,7 +419,7 @@ test("the three pages are for superadmins only, answer by rule, and keep nothing
 
   for (const [kind, body] of Object.entries(bodies)) {
     const url = `/api/admin/naam/${kind}`;
-    assert.equal((await s.request("POST", url, { body })).status, 401, `${kind} without a session`);
+    assert.equal((await s.request("POST", url, { body: body })).status, 401, `${kind} without a session`);
     const asAdmin = await s.request("POST", url, { cookie: helper, body });
     assert.equal(asAdmin.status, 403, `${kind} as an admin`);
     assert.equal(/मघा|Aarav|Rittesh/.test(asAdmin.raw), false);

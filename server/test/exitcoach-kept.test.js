@@ -58,7 +58,7 @@ test("28 Dec 2026: what the entry minute did BEFORE the entry is not a gain give
   const bars = [];
   for (let i = 20; i > 0; i -= 1) bars.push({ t: T - i * 60000, o: 1000, h: 1001, l: 999, c: 1000, v: 1000 });
   bars.push({ t: T, o: 1000, h: 1009, l: 999, c: 1003, v: 5000 }); // it ran to 1,009 first, and came back
-  const at = (/** @type {string} */ side, /** @type {number} */ avg, /** @type {number} */ last, more = [], qty = 50) => coach({ symbol: "X", side, qty, avg, entryAt: T + 45000, product: "MIS" }, [...bars, ...more], { last, bid: last, ask: last }, { now: T + 70000 + more.length * 60000 });
+  const at = (/** @type {string} */ side, /** @type {number} */ avg, /** @type {number} */ last, more = /** @type {any[]} */ ([]), qty = 50) => coach({ symbol: "X", side, qty, avg, entryAt: T + 45000, product: "MIS" }, [...bars, ...more], { last, bid: last, ask: last }, { now: T + 70000 + more.length * 60000 });
   const long = at("long", 1003, 1003.1);
   assert.notEqual(long.state, "exit-now", long.headline);
   assert.equal(long.metrics.peak.price, 1003.1);

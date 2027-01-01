@@ -856,6 +856,7 @@ class DayPicks {
   }
 
   /** Train on the stored year of the NIFTY 100's 5-minute bars (and the desk's own calls), keeping the newest quarter unseen. */
+  /** @returns {Promise<{ samples: number, proven: boolean, wide?: boolean } | { busy: boolean } | null>} */
   train(/** @type {{ trigger?: string }} */ { trigger = "itself" } = {}) {
     if (this._busy.has("train")) return Promise.resolve({ busy: true });
     const wait = this.guard && typeof this.guard.wait === "function" ? this.guard.wait("daypicks-train", trigger) : "";

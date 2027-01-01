@@ -50,7 +50,7 @@ test("giving the gain back raises the pressure; a hit trailing stop is EXIT NOW 
   const bars = dayBars("11:40");
   let memory = newMemory(POS);
   // first look near the top: the peak and the trail are remembered
-  memory = coach(POS, bars.filter((b) => b.t <= at("11:00")), { last: 103 }, { now: at("11:00", 30), memory }).memory;
+  memory = /** @type {any} */ (coach(POS, bars.filter((b) => b.t <= at("11:00")), { last: 103 }, { now: at("11:00", 30), memory }).memory);
   const a = coach(POS, bars, { last: 102.72, bid: 102.7, ask: 102.75 }, { now: at("11:40", 30), memory });
   assert.equal(a.state, "exit-now");
   assert.equal(a.pressure, 100);
@@ -129,7 +129,7 @@ function num(x) {
 
 /* --------------------------------------------------------------------------- the flight deck */
 
-function deck({ positions, ai = null, connected = true } = {}) {
+function deck(/** @type {{ positions?: any, ai?: any, connected?: boolean }} */ { positions, ai = null, connected = true } = {}) {
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-flight-")));
   const clock = { ms: at("10:30", 30) };
   const state = { positions: positions || [{ exchange: "NSE", symbol: "SBIN", product: "MIS", token: 779521, quantity: 100, average: 100.43, last: 102.1, pnl: 167, sellPrice: 0, buyPrice: 100.43 }] };
@@ -178,7 +178,7 @@ test("31 Dec 2026: the stop named with the entry reaches the coach, for the posi
       };
     }
     const p = (await x.d.sync()).positions[0];
-    return { stop: p.advice.stop, kind: p.advice.stopKind, asked };
+    return { stop: surely(p.advice).stop, kind: surely(p.advice).stopKind, asked };
   };
   const own = await first();
   assert.equal(own.kind, "first stop");
@@ -198,10 +198,10 @@ test("a position that opens is put on the board at once, coached, and recorded",
   const p = b.positions[0];
   assert.equal(p.symbol, "SBIN");
   assert.equal(p.entryClock, "09:30", "the entry time is the journal's first fill, not the moment it was seen");
-  assert.equal(p.advice.state, "hold");
-  assert.equal(p.advice.target, 102.6);
-  assert.ok(p.path.length > 30, "the price path for the chart");
-  assert.equal(p.events[0].kind, "entry");
+  assert.equal(surely(p.advice).state, "hold");
+  assert.equal(surely(p.advice).target, 102.6);
+  assert.ok(surely(p.path).length > 30, "the price path for the chart");
+  assert.equal(surely(p.events)[0].kind, "entry");
   assert.ok(heard.length >= 1);
   assert.equal(b.market.goal, "ok");
   assert.equal(b.settings.aiMode, "change");
@@ -499,7 +499,7 @@ test("a level is marked the moment the price reaches it; after the close each se
   assert.match(record([]).text, /No AI level has been scored yet/);
 });
 
-function levelsAi(log = []) {
+function levelsAi(/** @type {any[]} */ log = []) {
   return {
     modelChain: () => [{ name: "Claude Sonnet 5.5" }],
     exitAdvisor: {

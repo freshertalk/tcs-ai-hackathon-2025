@@ -6,7 +6,10 @@ const assert = require("node:assert/strict");
 const { nameStalls, wordsOf } = require("../stall-watch");
 const { watchStalls } = require("../lifecycle");
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = (/** @type {number | undefined} */ ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * @param {number} ms
+ */
 function holdTheLoop(ms) {
   const until = Date.now() + ms;
   let s = 0;
@@ -14,7 +17,7 @@ function holdTheLoop(ms) {
   return s;
 }
 /** Beat until the second thread is up and waiting. */
-const settle = async (namer) => {
+const settle = async (/** @type {any} */ namer) => {
   for (let i = 0; i < 15; i++) {
     namer.beat();
     await wait(40);
@@ -22,10 +25,13 @@ const settle = async (namer) => {
 };
 
 test("a stall names the function that held the main thread, once in every gap; the main thread runs on", async () => {
+  /**
+   * @type {any}
+   */
   const said = [];
-  const namer = nameStalls({ afterMs: 250, gapMs: 60000, log: { error: (m) => said.push(m) } });
+  const namer = nameStalls({ afterMs: 250, gapMs: 60000, log: /** @type {any} */ ({ error: (/** @type {any} */ m) => said.push(m) }) });
   await settle(namer);
-  const stop = watchStalls({ everyMs: 50, warnMs: 300, namer, log: { error: (m) => said.push(m) }, during: () => "" });
+  const stop = watchStalls({ everyMs: 50, warnMs: 300, namer, log: /** @type {any} */ ({ error: (/** @type {any} */ m) => said.push(m) }), during: () => "" });
   await wait(200);
   holdTheLoop(150); // busy, not a stall: no look, no line
   await wait(150);
@@ -45,7 +51,7 @@ test("a stall names the function that held the main thread, once in every gap; t
 });
 
 test("the words: the app's own frames first, no paths of the machine; other code only when there is nothing of ours", () => {
-  const f = (name, url, line) => ({ name, url, line });
+  const f = (/** @type {string} */ name, /** @type {string} */ url, /** @type {number} */ line) => ({ name, url, line });
   assert.equal(
     wordsOf([f("parse", "/srv/app/server/node_modules/x/lib/a.js", 9), f("rebuild", "file:///srv/app/server/market/universe.js", 120), f("", "/srv/app/server/app.js", 7)]),
     "rebuild (market/universe.js:120) < a callback (app.js:7)",

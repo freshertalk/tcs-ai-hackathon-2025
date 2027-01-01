@@ -4,10 +4,24 @@
 // Every page now scores the same bars. Made-up figures only.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { WatchBoard } = require("../watchboard");
 const { summarize, withToday } = require("../market/analyze");
 
 // a made-up random walk; with seed 77 the Desk's ten-year read says -6 (Neutral) and a 290-day read says -53 (Strongly bearish)
+/**
+ * @param {number} n
+ * @param {string} endDate
+ */
 function history(n, endDate, seed0 = 77) {
   const end = Date.parse(`${endDate}T00:00:00Z`);
   const out = [];
@@ -23,13 +37,13 @@ function history(n, endDate, seed0 = 77) {
 
 test("today's bar: moved to the live price when it is there, added when the session began after the history was read", () => {
   const c = [{ t: "2026-12-10", o: 10, h: 11, l: 9, c: 10, v: 5 }, { t: "2026-12-11", o: 10, h: 10.5, l: 9.8, c: 10.2, v: 7 }];
-  const moved = withToday(c, { last: 10.4, high: 10.6, low: 9.7, volume: 9 }, "2026-12-11");
+  const moved = withToday(c, /** @type {any} */ ({ last: 10.4, high: 10.6, low: 9.7, volume: 9 }), "2026-12-11");
   assert.deepEqual(moved[1], { t: "2026-12-11", o: 10, h: 10.6, l: 9.7, c: 10.4, v: 9 });
   const before = c.slice(0, 1);
-  const added = withToday(before, { last: 10.3, open: 10.1, high: 10.5, low: 10, volume: 4, time: "2026-12-11 10:15:00" }, "2026-12-11");
+  const added = withToday(before, /** @type {any} */ ({ last: 10.3, open: 10.1, high: 10.5, low: 10, volume: 4, time: "2026-12-11 10:15:00" }), "2026-12-11");
   assert.deepEqual(added[1], { t: "2026-12-11", o: 10.1, h: 10.5, l: 10, c: 10.3, v: 4 });
   // yesterday's quote (pre-open) adds nothing; no quote changes nothing
-  assert.equal(withToday(before, { last: 10.3, time: "2026-12-10 15:29:59" }, "2026-12-11"), before);
+  assert.equal(withToday(before, /** @type {any} */ ({ last: 10.3, time: "2026-12-10 15:29:59" }), "2026-12-11"), before);
   assert.equal(withToday(c, null, "2026-12-11"), c);
 });
 
@@ -50,20 +64,20 @@ test("the Watchlist's score and word are the Desk's: the same ten-year history w
       return long.slice(-290);
     },
     derivatives: async () => [],
-    _call: async (fn) => fn({ quotes: async () => ({}) }),
+    _call: async (/** @type {any} */ fn) => fn({ quotes: async () => ({}) }),
   };
-  const wb = new WatchBoard({ market, now: () => Date.parse(`${today}T08:05:00Z`) });
+  const wb = new WatchBoard({ market: /** @type {any} */ (market), now: () => Date.parse(`${today}T08:05:00Z`) });
   const v = await wb.view({ show: ["HINDCOPPER"] });
   const row = v.rows.find((r) => r.symbol === "HINDCOPPER");
   assert.ok(row && row.daily, "the stock was read");
 
-  const desk = summarize(withToday(long, quote, today), { index: null });
+  const desk = summarize(/** @type {any} */ (withToday(long, quote, today)), { index: null });
   assert.equal(row.daily.score, desk.score, "the same score as the Desk");
   assert.equal(row.daily.label, desk.label, "the same word as the Desk");
   assert.equal(liteAsked, 0, "the short read is only a fallback");
 
   // and the short read really would have differed here — the reason for the fix
-  const short = summarize(withToday(long.slice(-290), quote, today), { index: null });
+  const short = summarize(/** @type {any} */ (withToday(long.slice(-290), quote, today)), { index: null });
   assert.notEqual(short.score, desk.score);
 });
 
@@ -81,11 +95,11 @@ test("when the saved history cannot be had, the short read is still used", async
     },
     historyLite: async () => long,
     derivatives: async () => [],
-    _call: async (fn) => fn({ quotes: async () => ({}) }),
+    _call: async (/** @type {any} */ fn) => fn({ quotes: async () => ({}) }),
   };
-  const wb = new WatchBoard({ market, now: () => Date.parse(`${today}T08:05:00Z`) });
+  const wb = new WatchBoard({ market: /** @type {any} */ (market), now: () => Date.parse(`${today}T08:05:00Z`) });
   const v = await wb.view({ show: ["ALPHA"] });
-  assert.ok(v.rows.find((r) => r.symbol === "ALPHA").daily.score !== undefined);
+  assert.ok(must(must(v.rows.find((r) => r.symbol === "ALPHA")).daily).score !== undefined);
 });
 
 test("the Watchlist row carries the Desk's live call (its verdict) for a stock that traded today; not before the open", async () => {
@@ -105,12 +119,12 @@ test("the Watchlist row carries the Desk's live call (its verdict) for a stock t
       return { available: true, day: { available: true, state: "long", side: "long", headline: "Long — in play", score: 78, threshold: 35 } };
     },
     derivatives: async () => [],
-    _call: async (fn) => fn({ quotes: async () => ({}) }),
+    _call: async (/** @type {any} */ fn) => fn({ quotes: async () => ({}) }),
   };
   let t = Date.parse(`${today}T08:24:00Z`);
-  const wb = new WatchBoard({ market, now: () => t });
+  const wb = new WatchBoard({ market: /** @type {any} */ (market), now: () => t });
   const v = await wb.view({ show: ["HINDCOPPER"] });
-  const live = v.rows.find((r) => r.symbol === "HINDCOPPER").live;
+  const live = must(must(v.rows.find((r) => r.symbol === "HINDCOPPER")).live);
   assert.deepEqual([live.state, live.headline, live.score, live.threshold], ["long", "Long — in play", 78, 35]);
   // kept for a minute: the next reads ask nothing new
   t += 20000;
@@ -123,9 +137,9 @@ test("the Watchlist row carries the Desk's live call (its verdict) for a stock t
 
   // before the open (the last trade is yesterday's) nothing is asked and no call is shown
   quote.time = "2026-12-10 15:29:59";
-  const wb2 = new WatchBoard({ market, now: () => Date.parse(`${today}T03:00:00Z`) });
+  const wb2 = new WatchBoard({ market: /** @type {any} */ (market), now: () => Date.parse(`${today}T03:00:00Z`) });
   const v2 = await wb2.view({ show: ["HINDCOPPER"] });
-  assert.equal(v2.rows.find((r) => r.symbol === "HINDCOPPER").live, null);
+  assert.equal(must(v2.rows.find((r) => r.symbol === "HINDCOPPER")).live, null);
   assert.equal(asked, 2);
 });
 

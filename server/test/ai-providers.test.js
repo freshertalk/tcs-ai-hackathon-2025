@@ -43,13 +43,13 @@ function fakeWorld() {
 
 const SECRETS = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() };
 
-function boot(settings = {}) {
+function boot(/** @type {Record<string, any>} */ settings = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-aip-"));
   const store = { data: { settings }, /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  /**
-     * @param {(arg0: { settings: {}; }) => void} fn
+     * @param {(data: { settings: Record<string, any> }) => void} fn
      */
  update(fn) { fn(this.data); } };
   const world = fakeWorld();
@@ -235,7 +235,7 @@ test("Gemini: generateContent with JSON output, and web search by grounding", as
    * @type {{ url: string | string[]; auth: unknown; body: { generationConfig: { responseMimeType: unknown; }; }; }}
    */
   const q = world.requests[0];
-  assert.match(q.url, /\/v1beta\/models\/gemini-pro-latest:generateContent$/);
+  assert.match(/** @type {string} */ (q.url), /\/v1beta\/models\/gemini-pro-latest:generateContent$/);
   assert.equal(q.auth, KEYS.gemini, "the key travels in a header, never in the address");
   assert.ok(!q.url.includes(KEYS.gemini));
   assert.equal(q.body.generationConfig.responseMimeType, "application/json");
@@ -329,7 +329,7 @@ test("once: a record on a free NVIDIA model moves to Anthropic with Sonnet 5.5; 
   for (const k of ["aiKeys", "aiModels", "aiTests", "aiModelLists"]) for (const g of ["nvidia", "nv-mistral", "nv-deepseek", "nv-gemma"]) assert.equal(s[k][g], undefined, `${k}.${g}`);
   assert.ok(s.aiKeys.anthropic, "the Anthropic key stays");
   assert.deepEqual(/** @type {import("./helpers/surely").With<typeof s, "aiEnsemble">} */ (s).aiEnsemble, { usePaid: true, paidDailyCap: 25 }, "the free-model settings are dropped, the rest kept");
-  assert.ok(/** @type {import("./helpers/surely").With<typeof s, "aiVersion">} */ (s).aiVersion > 7, "open pages see the change");
+  assert.ok(/** @type {{ aiVersion: number }} */ (s).aiVersion > 7, "open pages see the change");
   assert.ok(!JSON.stringify(s).includes(nv), "no trace of the NVIDIA key");
   let st = ai.status();
   assert.equal(st.provider, "anthropic");

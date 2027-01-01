@@ -43,12 +43,12 @@ test("a tick that hangs does not stop the service: the next round starts afresh,
 test("the Zerodha queue is bounded: too many waiting are refused at once, and one that waited too long is not sent late", async () => {
   const { Throttle } = require("../market/kite");
   const th = new Throttle(0, { maxQueue: 2, maxWaitMs: 40 });
-  let release;
+  /** @type {((v?: any) => void) | null | undefined} */ let release;
   const slow = th.run(() => new Promise((r) => (release = r)));
   const second = th.run(async () => "sent");
   await assert.rejects(th.run(async () => "x"), (/** @type {Error & { code?: string }} */ e) => e.code === "busy", "the third is refused at once");
   await new Promise((r) => setTimeout(r, 60));
-  release("first");
+  /** @type {(v?: any) => void} */ (/** @type {unknown} */ (release))("first");
   assert.equal(await slow, "first");
   await assert.rejects(second, /waited too long/, "it waited past its limit, so it is not sent late");
   assert.equal(await th.run(async () => "fresh"), "fresh", "the queue carries on");

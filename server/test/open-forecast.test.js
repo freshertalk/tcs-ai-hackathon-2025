@@ -8,6 +8,23 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 const fc = require("../market/openfc");
 const { OpenForecast, targetOf, SECTION } = require("../open-forecast");
@@ -15,6 +32,9 @@ const { FileDocs, COLLECTIONS } = require("../docs");
 const { buildIntradayPlan } = require("../market/intraplan");
 
 /* ------------------------------------------------------------- made-up but repeatable history */
+/**
+ * @param {number} seed
+ */
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -25,8 +45,8 @@ function rng(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const gauss = (r) => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r());
-const dayAfter = (date) => {
+const gauss = (/** @type {any} */ r) => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r());
+const dayAfter = (/** @type {string} */ date) => {
   let t = Date.parse(`${date}T00:00:00Z`) + 86400000;
   while ([0, 6].includes(new Date(t).getUTCDay())) t += 86400000;
   return new Date(t).toISOString().slice(0, 10);
@@ -69,7 +89,7 @@ test("the history is read as one row per session, with what was known the evenin
   const k = 10;
   const i = k + 2;
   assert.ok(Math.abs(rows[k].gap - (stock[i].o / stock[i - 1].c - 1) * 100) < 1e-9);
-  assert.ok(Math.abs(rows[k].nGap - (nifty[i].o / nifty[i - 1].c - 1) * 100) < 1e-9);
+  assert.ok(Math.abs(must(rows[k].nGap) - (nifty[i].o / nifty[i - 1].c - 1) * 100) < 1e-9);
   assert.ok(rows.every((x) => x.closeLoc >= -1 && x.closeLoc <= 1));
   const x = fc.tonight(stock, nifty);
   assert.equal(x.prevClose, stock[stock.length - 1].c);
@@ -99,12 +119,12 @@ test("a forecast: the price follows the index cue, sits on a tick, and carries a
   assert.ok(up.gapPct > 0.45 && up.gapPct < 1.25, `gap ${up.gapPct}`);
   assert.ok(Math.abs(up.predicted / prev - 1 - up.gapPct / 100) < 0.0006);
   assert.equal(Math.round(up.predicted * 100) % 5, 0, "on the 5-paise tick");
-  assert.ok(up.band.low < up.predicted && up.predicted < up.band.high);
-  for (const k of ["flat", "index", "pattern"]) assert.ok(typeof up.experts[k] === "number", k);
+  assert.ok(/** @type {NonNullable<typeof up.band.low>} */ (up.band.low) < up.predicted && up.predicted < /** @type {NonNullable<typeof up.band.high>} */ (up.band.high));
+  for (const k of ["flat", "index", "pattern"]) assert.ok(typeof up.experts[/** @type {keyof typeof up.experts} */ (k)] === "number", k);
   assert.equal(up.experts.flat, 0);
   assert.ok(Math.abs(Object.values(up.weights).reduce((a, b) => a + b, 0) - 1) < 0.001);
 
-  const down = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: { gapPct: -0.5, source: "market forecast" } });
+  const down = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ ({ gapPct: -0.5, source: "market forecast" }) });
   assert.ok(down.gapPct < -0.3 && down.predicted < prev);
 
   // no cue: centred near the last close, and the band is the stock's whole normal spread of opens
@@ -113,16 +133,16 @@ test("a forecast: the price follows the index cue, sits on a tick, and carries a
   assert.ok(blind.band.halfPct > up.band.halfPct * 1.5, "without a cue the band is much wider");
   assert.equal(blind.cue.source, "none");
 
-  assert.equal(fc.forecastOpen({ symbol: "ABC", daily: stock.slice(0, 2), nifty }).available, false);
+  assert.equal(fc.forecastOpen(/** @type {any} */ ({ symbol: "ABC", daily: stock.slice(0, 2), nifty })).available, false);
 });
 
 test("the index itself opens where its cue says, less the cue's own measured bias", () => {
   const { nifty } = history();
-  const plain = fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue: { gapPct: 0.4, source: "market forecast" }, isIndex: true });
+  const plain = fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue: /** @type {any} */ ({ gapPct: 0.4, source: "market forecast" }), isIndex: true });
   assert.ok(Math.abs(plain.gapPct - 0.4 * plain.weights.index) < 0.02, "the blend of the cue and 'flat'");
   const L = { ...fc.emptyLearning(), cueBias: 0.1 };
-  const fixed = fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue: { gapPct: 0.4, source: "market forecast" }, isIndex: true, learned: L });
-  assert.ok(fixed.experts.index > 0.29 && fixed.experts.index < 0.31);
+  const fixed = fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue: /** @type {any} */ ({ gapPct: 0.4, source: "market forecast" }), isIndex: true, learned: L });
+  assert.ok(/** @type {NonNullable<typeof fixed.experts.index>} */ (fixed.experts.index) > 0.29 && /** @type {NonNullable<typeof fixed.experts.index>} */ (fixed.experts.index) < 0.31);
   assert.equal(fixed.cue.gapPct, 0.4);
   assert.equal(fixed.cue.usedPct, 0.3);
 });
@@ -130,12 +150,12 @@ test("the index itself opens where its cue says, less the cue's own measured bia
 test("the soft evidence only tilts: agreement moves the estimate a little, one voice alone hardly at all", () => {
   const { nifty, stock } = history();
   const cue = { gapPct: 0.2, source: "market forecast" };
-  const none = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue });
-  const bull = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, soft: { chart: 80, research: 70, options: 60, news: 50 } });
-  const bear = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, soft: { chart: -80, research: -70, options: -60, news: -50 } });
-  const lone = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, soft: { news: 100 } });
+  const none = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue) });
+  const bull = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue), soft: { chart: 80, research: 70, options: 60, news: 50 } });
+  const bear = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue), soft: { chart: -80, research: -70, options: -60, news: -50 } });
+  const lone = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue), soft: /** @type {any} */ ({ news: 100 }) });
   assert.equal(none.experts.signals, undefined);
-  assert.ok(bull.experts.signals > bull.experts.pattern && bear.experts.signals < bear.experts.pattern);
+  assert.ok(/** @type {NonNullable<typeof bull.experts.signals>} */ (bull.experts.signals) > /** @type {NonNullable<typeof bull.experts.pattern>} */ (bull.experts.pattern) && /** @type {NonNullable<typeof bear.experts.signals>} */ (bear.experts.signals) < /** @type {NonNullable<typeof bear.experts.pattern>} */ (bear.experts.pattern));
   assert.ok(bull.gapPct > none.gapPct && none.gapPct > bear.gapPct);
   assert.ok(bull.gapPct - none.gapPct < 0.15, "a tilt, not a takeover");
   assert.ok(Math.abs(lone.tilt.score) < Math.abs(bull.tilt.score) / 2);
@@ -144,17 +164,17 @@ test("the soft evidence only tilts: agreement moves the estimate a little, one v
 
 test("on its own history the model beats 'it opens at the previous close' once the index's gap is known", () => {
   const { nifty, stock } = history({ beta: 1.6, noise: 0.15 });
-  const b = fc.walkForward(stock, nifty);
+  const b = must(fc.walkForward(stock, nifty));
   assert.ok(b.sessions >= 100);
   assert.ok(b.maePct < b.flatMaePct * 0.6, `${b.maePct} against ${b.flatMaePct}`);
   assert.ok(b.insidePct >= 55 && b.insidePct <= 85, `inside ${b.insidePct}%`);
-  assert.ok(b.directionPct >= 70);
+  assert.ok(/** @type {NonNullable<typeof b.directionPct>} */ (b.directionPct) >= 70);
   assert.equal(fc.walkForward(stock.slice(0, 50), nifty.slice(0, 50)), null);
 });
 
 /* ------------------------------------------------------------- learning from the record */
 
-const scoredRec = (symbol, date, gapPct, actual, extra = {}) => ({ symbol, date, gapPct, bias: 0, experts: { flat: 0, index: gapPct, pattern: gapPct }, band: { halfRaw: 0.3, halfPct: 0.3, v: 2 }, tilt: { score: 0, parts: [] }, fit: { ownSd: 0.5 }, cue: { gapPct: 0.2 }, actual: { gapPct: actual }, ...extra });
+const scoredRec = (/** @type {string} */ symbol, /** @type {string} */ date, /** @type {number} */ gapPct, /** @type {number} */ actual, extra = {}) => ({ symbol, date, gapPct, bias: 0, experts: { flat: 0, index: gapPct, pattern: gapPct }, band: { halfRaw: 0.3, halfPct: 0.3, v: 2 }, tilt: { score: 0, parts: [] }, fit: { ownSd: 0.5 }, cue: { gapPct: 0.2 }, actual: { gapPct: actual }, ...extra });
 
 test("learning: the expert that has been closest gets the weight, and a thin record stays near the start", () => {
   const recs = [];
@@ -169,7 +189,7 @@ test("learning: the expert that has been closest gets the weight, and a thin rec
   assert.ok(L.weights.index > 0.6, JSON.stringify(L.weights));
   assert.ok(L.weights.index > L.weights.pattern && L.weights.pattern > L.weights.flat);
   assert.ok(Math.abs(Object.values(L.weights).reduce((a, b) => a + b, 0) - 1) < 0.001);
-  assert.ok(L.expertMae.index < 0.03 && L.expertMae.pattern > 0.29);
+  assert.ok(must(must(L.expertMae).index) < 0.03 && must(must(L.expertMae).pattern) > 0.29);
 
   const few = fc.learnFrom(recs.slice(0, 6));
   assert.ok(Math.abs(few.weights.index - fc.PRIOR.index) < 0.2, "six forecasts do not overturn the starting weights");
@@ -190,8 +210,8 @@ test("learning: a stock that keeps opening above its forecast gets a bias, and t
   assert.ok(Math.abs(L.bySymbol.XYZ.bias) < 0.01);
   assert.equal(L.bySymbol.ABC.n, 20);
   const cue = { gapPct: 0.2, source: "market forecast" };
-  const before = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue });
-  const after = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, learned: L });
+  const before = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue) });
+  const after = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue), learned: L });
   assert.ok(after.bias > 0.2);
   assert.ok(after.gapPct - (after.gapPct - after.bias) > 0.2 && after.predicted > before.predicted - 0.5);
   // the bias is measured on the blend BEFORE the bias, so it does not chase itself
@@ -211,14 +231,14 @@ test("learning: the band widens when opens keep falling outside it, and the inde
   const L = fc.learnFrom(recs);
   assert.ok(L.bandScale > 1.4, `scale ${L.bandScale}`);
   assert.ok(L.cueBias > 0.07 && L.cueBias <= 0.1);
-  assert.ok(Math.abs(L.cueMae - 0.1) < 0.001);
+  assert.ok(Math.abs(/** @type {NonNullable<typeof L.cueMae>} */ (L.cueMae) - 0.1) < 0.001);
   assert.equal(L.n, 40, "the index's own records are not counted as stock forecasts");
-  assert.equal(L.stats.insidePct, 0);
-  assert.equal(L.stats.days, 40);
+  assert.equal(must(L.stats).insidePct, 0);
+  assert.equal(must(L.stats).days, 40);
 });
 
 test("learning: the soft evidence earns its worth only if it has explained the miss", () => {
-  const mk = (helps) => {
+  const mk = (/** @type {boolean} */ helps) => {
     const recs = [];
     let d = "2026-06-01";
     for (let i = 0; i < 60; i += 1) {
@@ -253,7 +273,7 @@ test("the findings are written in plain sentences, with numbers and no promises"
 
 /* ------------------------------------------------------------- the service */
 
-const istMs = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
+const istMs = (/** @type {string} */ date, /** @type {string} */ hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 
 function desk({ seed = 11 } = {}) {
   const h = history({ seed, start: "2025-08-01", days: 320 });
@@ -264,16 +284,16 @@ function desk({ seed = 11 } = {}) {
   const m = {
     state: "kite",
     cue: 0.3,
-    openOf: {}, // symbol -> today's open, once the market has opened
+    openOf: /** @type {Record<string, any>} */ ({}), // symbol -> today's open, once the market has opened
     mode: () => m.state,
-    daily: async (s) => {
-      if (!data[s]) throw new Error("no such stock");
-      return { candles: data[s], stale: false };
+    daily: async (/** @type {string | number} */ s) => {
+      if (!data[/** @type {keyof typeof data} */ (s)]) throw new Error("no such stock");
+      return { candles: data[/** @type {keyof typeof data} */ (s)], stale: false };
     },
     index: async () => ({ candles: data["NIFTY 50"] }),
-    quotes: async (syms) => {
+    quotes: async (/** @type {any} */ syms) => {
       calls.quotes += 1;
-      return { quotes: Object.fromEntries(syms.filter((s) => data[s]).map((s) => [s, { last: m.openOf[s] || data[s][data[s].length - 1].c * 1.002, open: m.openOf[s] || 0 }])) };
+      return { quotes: Object.fromEntries(syms.filter((/** @type {string | number} */ s) => data[/** @type {keyof typeof data} */ (s)]).map((/** @type {string | number} */ s) => [s, { last: m.openOf[s] || data[/** @type {keyof typeof data} */ (s)][data[/** @type {keyof typeof data} */ (s)].length - 1].c * 1.002, open: m.openOf[s] || 0 }])) };
     },
     marketForecast: async () => {
       calls.forecast += 1;
@@ -288,16 +308,19 @@ function desk({ seed = 11 } = {}) {
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-open-"));
   const docs = new FileDocs(dir);
+  /**
+   * @type {any}
+   */
   const written = [];
-  const playbook = { setSection: (head, body) => written.push({ head, body }) };
-  const of = new OpenForecast({ market: m, docs, playbook, now: () => clock.t, log: { log() {}, error() {} } });
+  const playbook = { setSection: (/** @type {any} */ head, /** @type {any} */ body) => written.push({ head, body }) };
+  const of = new OpenForecast({ market: /** @type {any} */ (m), docs, playbook: /** @type {any} */ (playbook), now: () => clock.t, log: /** @type {any} */ ({ log() {}, error() {} }) });
   // the next session after the made-up history, and a way to "trade" it: add the day's bar
-  const trade = (date, gaps) => {
+  const trade = (/** @type {any} */ date, /** @type {any} */ gaps) => {
     for (const s of Object.keys(data)) {
-      const prev = data[s][data[s].length - 1];
+      const prev = data[/** @type {keyof typeof data} */ (s)][data[/** @type {keyof typeof data} */ (s)].length - 1];
       const o = prev.c * (1 + (gaps[s] ?? 0) / 100);
       m.openOf[s] = o;
-      data[s].push({ t: date, o, h: o * 1.01, l: o * 0.99, c: o * 1.004, v: 1 });
+      data[/** @type {keyof typeof data} */ (s)].push({ t: date, o, h: o * 1.01, l: o * 0.99, c: o * 1.004, v: 1 });
     }
   };
   return { m, docs, dir, of, clock, calls, data, written, next: h.next, trade };
@@ -316,19 +339,19 @@ test("a morning: made before the auction, final at 9:00, the real open beside it
   const s = desk();
   const day = s.next;
   s.clock.t = istMs(day, "08:40");
-  const a = await s.of.forecast("ABC");
+  const a = harness(await s.of.forecast("ABC"));
   assert.equal(a.date, day);
   assert.equal(a.stage, "morning");
   assert.equal(a.revisions, 1);
   assert.ok(a.predicted > 0 && a.band.low < a.band.high);
   assert.equal(a.cue.gapPct, 0.3);
   assert.equal(s.calls.options, 1, "opened by hand: the option chain is read too");
-  assert.equal((await s.of.forecast("ABC")).madeAt, a.madeAt, "not redone within three minutes");
+  assert.equal(/** @type {{ madeAt: string }} */ (await s.of.forecast("ABC")).madeAt, a.madeAt, "not redone within three minutes");
 
   // the cue moves; ten minutes later the forecast follows it
   s.m.cue = 0.8;
   s.clock.t = istMs(day, "08:52");
-  const b = await s.of.forecast("ABC");
+  const b = harness(await s.of.forecast("ABC"));
   assert.equal(b.revisions, 2);
   assert.ok(b.predicted > a.predicted, "a bigger expected index gap, a higher expected open");
   assert.deepEqual(b.first, { gapPct: a.gapPct, predicted: a.predicted }, "the first forecast is remembered");
@@ -336,13 +359,13 @@ test("a morning: made before the auction, final at 9:00, the real open beside it
   // 9:05: the auction is on — final, whatever is asked
   s.m.cue = -2;
   s.clock.t = istMs(day, "09:05");
-  const c = await s.of.forecast("ABC", { force: true });
+  const c = /** @type {{ madeAt: string }} */ (await s.of.forecast("ABC", { force: true }));
   assert.equal(c.madeAt, b.madeAt);
   let v = await s.of.view("ABC");
   assert.equal(v.phase, "auction");
   assert.equal(v.final, true);
-  assert.equal(v.current.predicted, b.predicted);
-  assert.equal(v.current.actual, null);
+  assert.equal(must(v.current).predicted, b.predicted);
+  assert.equal(must(v.current).actual, null);
   assert.ok(v.preopen && v.preopen.price > 0, "the exchange's indicative price is shown, not scored");
   // a stock first opened during the auction gets no forecast: it would not be a forecast
   const late = await s.of.view("XYZ");
@@ -354,18 +377,18 @@ test("a morning: made before the auction, final at 9:00, the real open beside it
   s.clock.t = istMs(day, "09:17");
   v = await s.of.view("ABC");
   assert.equal(v.phase, "open");
-  assert.equal(v.current.actual.open, s.m.openOf.ABC);
-  assert.equal(v.current.actual.source, "quote");
-  assert.ok(Math.abs(v.current.actual.gapPct - 0.5) < 0.01);
-  assert.ok(Math.abs(v.current.errPct - (b.gapPct - 0.5)) < 0.011, "the miss is forecast minus actual");
-  assert.equal(typeof v.current.inBand, "boolean");
-  assert.ok(v.current.experts.index.missPct !== null);
+  assert.equal(must(must(v.current).actual).open, s.m.openOf.ABC);
+  assert.equal(must(must(v.current).actual).source, "quote");
+  assert.ok(Math.abs(must(must(must(v.current).actual).gapPct) - 0.5) < 0.01);
+  assert.ok(Math.abs(must(must(v.current).errPct) - (b.gapPct - 0.5)) < 0.011, "the miss is forecast minus actual");
+  assert.equal(typeof must(v.current).inBand, "boolean");
+  assert.ok(must(v.current).experts.index.missPct !== null);
   assert.equal(v.history.length, 1);
   assert.equal(v.learning.scored, 1);
 
   // kept: a new service on the same store has it
-  const again = new OpenForecast({ market: s.m, docs: new FileDocs(s.dir), now: () => s.clock.t, log: { log() {}, error() {} } });
-  assert.equal(again.peek("ABC").actual, s.m.openOf.ABC);
+  const again = new OpenForecast({ market: /** @type {any} */ (s.m), docs: new FileDocs(s.dir), now: () => s.clock.t, log: /** @type {any} */ ({ log() {}, error() {} }) });
+  assert.equal(must(again.peek("ABC")).actual, s.m.openOf.ABC);
   assert.equal(again.learned().n, 1);
 
   // after the close the page moves on to the next session, and keeps today's result beside it
@@ -374,10 +397,10 @@ test("a morning: made before the auction, final at 9:00, the real open beside it
   v = await s.of.view("ABC");
   assert.equal(v.phase, "next");
   assert.equal(v.target, dayAfter(day));
-  assert.equal(v.current.stage, "evening");
-  assert.equal(v.current.actual, null);
-  assert.equal(v.last.date, day);
-  assert.equal(v.last.actual.open, s.m.openOf.ABC);
+  assert.equal(must(v.current).stage, "evening");
+  assert.equal(must(v.current).actual, null);
+  assert.equal(must(v.last).date, day);
+  assert.equal(must(must(v.last).actual).open, s.m.openOf.ABC);
   assert.ok(v.backtest && v.backtest.sessions >= 100);
 });
 
@@ -395,7 +418,7 @@ test("by itself: the morning sweep forecasts the index and the watchlist, the 9:
     s.trade(day, { "NIFTY 50": g, ABC: 1.6 * g + 0.05, XYZ: 0.8 * g });
     s.clock.t = istMs(day, "09:16");
     await s.of.tick();
-    assert.equal(s.of.peek("ABC").actual, s.m.openOf.ABC);
+    assert.equal(must(s.of.peek("ABC")).actual, s.m.openOf.ABC);
     day = dayAfter(day);
   }
   assert.equal(s.calls.options, 0, "the sweep does not read forty option chains");
@@ -412,11 +435,11 @@ test("by itself: the morning sweep forecasts the index and the watchlist, the 9:
   const board = s.of.board();
   assert.equal(board.learning.scored, 24);
   assert.equal(board.waiting, 0);
-  assert.ok(board.recent.length === 36 && board.recent[0].date >= board.recent[35].date);
+  assert.ok(board.recent.length === 36 && must(board.recent[0]).date >= must(board.recent[35]).date);
   // and the forecast now takes the cue's bias out
   s.m.cue = 0.5;
   s.clock.t = istMs(day, "08:45");
-  const r = await s.of.forecast("NIFTY 50", { force: true });
+  const r = /** @type {{ cue: { usedPct: number } }} */ (await s.of.forecast("NIFTY 50", { force: true }));
   assert.ok(r.cue.usedPct < 0.5 && r.cue.usedPct > 0.35);
 });
 
@@ -430,10 +453,10 @@ test("a morning the server slept through is scored later from the day's bar; a h
   s.m.state = "none";
   s.clock.t = istMs(dayAfter(day), "20:00");
   assert.equal(await s.of.score(), 1);
-  const done = (await s.of.view("ABC")).last;
+  const done = must((await s.of.view("ABC")).last);
   assert.equal(done.date, day);
-  assert.equal(done.actual.source, "day bar");
-  assert.ok(Math.abs(done.actual.gapPct + 0.7) < 0.01);
+  assert.equal(must(done.actual).source, "day bar");
+  assert.ok(Math.abs(must(must(done.actual).gapPct) + 0.7) < 0.01);
 
   // a forecast for a day the market turned out to be shut
   s.m.state = "kite";
@@ -457,7 +480,7 @@ test("no Zerodha, a demo, a bad symbol: it says so instead of guessing", async (
   s.m.state = "none";
   const v = await s.of.view("ABC"); // saved bars are still there: a forecast without an index cue
   assert.equal(v.available, true);
-  assert.equal(v.current.cue.source, "none");
+  assert.equal(must(must(v.current).cue).source, "none");
   assert.equal(s.calls.forecast, 0);
   s.m.state = "demo";
   assert.equal(await s.of.forecast("XYZ"), null);
@@ -472,11 +495,11 @@ test("the intraday plan's expected open follows the learned forecast when there 
   const { nifty, stock } = history();
   const plain = buildIntradayPlan({ daily: stock, nifty });
   const hinted = buildIntradayPlan({ daily: stock, nifty, openHint: { gapPct: 0.62, halfPct: 0.33 } });
-  assert.equal(plain.open.gapPct, 0);
-  assert.equal(hinted.open.gapPct, 0.62);
-  assert.match(hinted.open.basis, /opening-price forecast/);
-  assert.ok(hinted.open.expected > plain.open.expected);
-  assert.ok(Math.abs((hinted.open.high / hinted.open.expected - 1) * 100 - 0.33) < 0.03);
+  assert.equal(must(plain.open).gapPct, 0);
+  assert.equal(must(hinted.open).gapPct, 0.62);
+  assert.match(must(hinted.open).basis, /opening-price forecast/);
+  assert.ok(must(must(hinted.open).expected) > must(must(plain.open).expected));
+  assert.ok(Math.abs((must(must(hinted.open).high) / must(must(hinted.open).expected) - 1) * 100 - 0.33) < 0.03);
 });
 
 test("the band holds what it says when a few mornings are huge, allows for the cue's error, and old records do not rescale it (28 Dec 2026)", () => {
@@ -503,11 +526,11 @@ test("the band holds what it says when a few mornings are huge, allows for the c
   let c = 0;
   for (let k = 300; k < 700; k += 1) {
     const cue = { gapPct: (nifty[k].o / nifty[k - 1].c - 1) * 100, source: "test" };
-    const f = fc.forecastOpen({ symbol: "ABC", daily: stock.slice(k - 270, k), nifty: nifty.slice(k - 270, k), cue, learned });
+    const f = fc.forecastOpen({ symbol: "ABC", daily: stock.slice(k - 270, k), nifty: nifty.slice(k - 270, k), cue: /** @type {any} */ (cue), learned });
     held += Math.abs((stock[k].o / stock[k - 1].c - 1) * 100 - f.gapPct) <= f.band.halfPct ? 1 : 0;
     c += 1;
     if (k === 300) {
-      const shaky = fc.forecastOpen({ symbol: "ABC", daily: stock.slice(30, 300), nifty: nifty.slice(30, 300), cue, learned: { ...learned, cueMae: 0.4 } });
+      const shaky = fc.forecastOpen({ symbol: "ABC", daily: stock.slice(30, 300), nifty: nifty.slice(30, 300), cue: /** @type {any} */ (cue), learned: { ...learned, cueMae: 0.4 } });
       assert.ok(shaky.band.halfPct > f.band.halfPct * 1.2, "a cue that misses more makes a wider band");
       assert.ok(shaky.usualMissPct > f.usualMissPct);
     }
@@ -520,15 +543,15 @@ test("the band holds what it says when a few mornings are huge, allows for the c
 test("an ex-dividend morning: the drop is in the forecast and never learned as a habit", () => {
   const { nifty, stock } = history({ beta: 1.2 });
   const cue = { gapPct: 0.2, source: "market forecast" };
-  const plain = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue });
+  const plain = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue) });
   const prev = plain.prevClose;
-  const ex = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, dividend: prev * 0.02 });
+  const ex = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue), dividend: prev * 0.02 });
   assert.ok(Math.abs(ex.gapPct - (plain.gapPct - 1.7)) < 0.001, `${ex.gapPct} ${plain.gapPct}`);
-  assert.ok(ex.predicted < plain.predicted && ex.band.high < plain.band.high);
+  assert.ok(ex.predicted < plain.predicted && /** @type {NonNullable<typeof ex.band.high>} */ (ex.band.high) < /** @type {NonNullable<typeof plain.band.high>} */ (plain.band.high));
   assert.equal(plain.dividend, undefined);
-  assert.equal(fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, dividend: prev * 0.5 }).gapPct, plain.gapPct, "half its price is a misread notice");
-  assert.equal(fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue, isIndex: true, dividend: 100 }).dividend, undefined);
-  const recs = (div) => Array.from({ length: 12 }, (_, i) => ({ symbol: "ABC", date: `2026-10-${String(i + 1).padStart(2, "0")}`, bias: 0, experts: { flat: 0, index: 0.1 }, gapPct: 0.1 + div, ...(div ? { dividend: { rs: 5, pct: div } } : {}), actual: { gapPct: 0.3 + div }, band: { halfRaw: 0.5, halfPct: 0.5 }, tilt: { score: 0 }, fit: { ownSd: 0.6 } }));
+  assert.equal(fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue), dividend: prev * 0.5 }).gapPct, plain.gapPct, "half its price is a misread notice");
+  assert.equal(fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue: /** @type {any} */ (cue), isIndex: true, dividend: 100 }).dividend, undefined);
+  const recs = (/** @type {number} */ div) => Array.from({ length: 12 }, (_, i) => ({ symbol: "ABC", date: `2026-10-${String(i + 1).padStart(2, "0")}`, bias: 0, experts: { flat: 0, index: 0.1 }, gapPct: 0.1 + div, ...(div ? { dividend: { rs: 5, pct: div } } : {}), actual: { gapPct: 0.3 + div }, band: { halfRaw: 0.5, halfPct: 0.5 }, tilt: { score: 0 }, fit: { ownSd: 0.6 } }));
   const at = { now: Date.parse("2026-11-01T00:00:00Z") };
   const [a, b] = [fc.learnFrom(recs(0), at), fc.learnFrom(recs(-1.7), at)];
   assert.ok(Math.abs(a.bySymbol.ABC.bias - b.bySymbol.ABC.bias) < 0.001);
@@ -548,8 +571,8 @@ test("30 Dec 2026: only the share of the forecast gap that the opens have follow
   const L = fc.learnFrom(recs);
   assert.ok(L.gapSlope > 0.6 && L.gapSlope < 0.72, `half, pulled toward 1 by thirty forecasts' worth (${L.gapSlope})`);
   const cue = { gapPct: 0.6, source: "market forecast" };
-  const before = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue });
-  const after = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, learned: { ...fc.emptyLearning(), gapSlope: L.gapSlope } });
+  const before = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue) });
+  const after = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue: /** @type {any} */ (cue), learned: { ...fc.emptyLearning(), gapSlope: L.gapSlope } });
   assert.equal(before.gapSlope, 1);
   assert.equal(after.blendPct, before.blendPct, "the blend is the same");
   assert.ok(Math.abs(after.gapPct - L.gapSlope * before.gapPct) < 0.001, `${after.gapPct} against ${before.gapPct}`);
@@ -564,7 +587,7 @@ test("30 Dec 2026: only the share of the forecast gap that the opens have follow
   // right-sized forecasts keep all of it; a thin record changes nothing; the index is left to its own cue
   assert.ok(fc.learnFrom(recs.map((r) => ({ ...r, actual: { ...r.actual, gapPct: r.gapPct } }))).gapSlope > 0.99);
   assert.equal(fc.learnFrom(recs.slice(0, 20)).gapSlope, 1);
-  assert.equal(fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue, isIndex: true, learned: { ...fc.emptyLearning(), gapSlope: 0.3 } }).gapSlope, 1);
+  assert.equal(fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue: /** @type {any} */ (cue), isIndex: true, learned: { ...fc.emptyLearning(), gapSlope: 0.3 } }).gapSlope, 1);
 });
 
 test("30 Dec 2026: lessons learned by older rules are read again before the next forecast, not after the next open", async () => {
@@ -576,10 +599,10 @@ test("30 Dec 2026: lessons learned by older rules are read again before the next
   });
   s.docs.putItems("open_forecasts", recs);
   const old = fc.learnFrom(recs);
-  delete old.rules;
-  delete old.gapSlope;
+  delete /** @type {Record<string, unknown>} */ (old).rules;
+  delete /** @type {Record<string, unknown>} */ (old).gapSlope;
   s.docs.write("market/open-learn.json", old);
-  const again = new OpenForecast({ market: s.m, docs: new FileDocs(s.dir), now: () => s.clock.t, log: { log() {}, error() {} } });
+  const again = new OpenForecast({ market: /** @type {any} */ (s.m), docs: new FileDocs(s.dir), now: () => s.clock.t, log: /** @type {any} */ ({ log() {}, error() {} }) });
   const L = again.learned();
   assert.ok(L.gapSlope < 0.8, `the share is known at once (${L.gapSlope})`);
   assert.equal(L.rules, fc.LEARN_RULES);
@@ -587,6 +610,6 @@ test("30 Dec 2026: lessons learned by older rules are read again before the next
   // a lesson of these rules is not read again, and a desk that has learned nothing stays as it is
   const at = L.updatedAt;
   s.clock.t += 3600000;
-  assert.equal(new OpenForecast({ market: s.m, docs: new FileDocs(s.dir), now: () => s.clock.t, log: { log() {}, error() {} } }).learned().updatedAt, at);
+  assert.equal(new OpenForecast({ market: /** @type {any} */ (s.m), docs: new FileDocs(s.dir), now: () => s.clock.t, log: /** @type {any} */ ({ log() {}, error() {} }) }).learned().updatedAt, at);
   assert.equal(desk().of.learned().n, 0);
 });

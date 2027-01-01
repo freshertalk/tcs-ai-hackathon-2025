@@ -22,11 +22,11 @@ test("Holm: a lone t of 2.1 among twenty engines no longer counts; a t of 5 stil
   B.holm(rows);
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.equal(by.lucky.verdict, "passes the bench");
-  assert.equal(by.lucky.strict.pass, false);
-  assert.match(by.lucky.strict.why, /luck/);
-  assert.equal(by.strong.strict.pass, true);
-  assert.equal(by.strong.strict.family, 20);
-  assert.equal(by.e0.strict.pass, false);
+  assert.equal(/** @type {any} */ (by.lucky).strict.pass, false);
+  assert.match(/** @type {any} */ (by.lucky).strict.why, /luck/);
+  assert.equal(/** @type {any} */ (by.strong).strict.pass, true);
+  assert.equal(/** @type {any} */ (by.strong).strict.family, 20);
+  assert.equal(/** @type {any} */ (by.e0).strict.pass, false);
 });
 
 test("the ship gate also needs the stricter pass, no deeper drawdown and no lower profit factor than the old engine", () => {
@@ -58,14 +58,14 @@ test("daily: twenty identical stocks give the same t-sample as one — a day cou
     c *= Math.exp(((s / 4294967296) - 0.5) * 0.03);
     days.push({ date: d.toISOString().slice(0, 10), o: c, h: c, l: c, c, v: 1 });
   }
-  const one = DF.bench([{ symbol: "A", days }]);
+  const one = DF.bench([{ symbol: "A", days: /** @type {any} */ (days) }]);
   const many = DF.bench(/** @type {any} */ (Array.from({ length: 20 }, (_, j) => ({ symbol: `S${j}`, days }))));
   for (const h of [1, 5]) {
     const a = surely(one.rows.find((r) => r.h === h)).model;
     const b = surely(many.rows.find((r) => r.h === h)).model;
     assert.equal(/** @type {import("./helpers/surely").With<NonNullable<typeof b>, "tSample">} */ (surely(b)).tSample, /** @type {import("./helpers/surely").With<NonNullable<typeof a>, "tSample">} */ (surely(a)).tSample, `h ${h}`);
   }
-  for (const r of many.rows) assert.ok(r.strict && /** @type {import("./helpers/surely").With<typeof r.strict, "family">} */ (r.strict).family >= 0);
+  for (const r of many.rows) assert.ok(r.strict && /** @type {{ family: number }} */ (r.strict).family >= 0);
 });
 
 test("the call card: below 1.5× reward-to-risk is watch only; the proven flag needs the stricter pass too", () => {

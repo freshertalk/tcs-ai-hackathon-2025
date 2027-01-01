@@ -2,11 +2,25 @@
 // The trader's-edge layer v1 and the regime ensemble (4 Dec 2026): no look-ahead, the right levels, and honest on noise.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const TE = require("../market/traderedge");
 const B = require("../market/bench");
 
 const IST = 5.5 * 3600 * 1000;
-const at = (date, hm) => Date.parse(`${date}T${hm}:00Z`) - IST;
+const at = (/** @type {string} */ date, /** @type {string} */ hm) => Date.parse(`${date}T${hm}:00Z`) - IST;
+/**
+ * @param {number} seed
+ * @param {number} days
+ */
 function walk(seed, days, { trend = 0 } = {}) {
   const r = B.rng(seed);
   const out = [];
@@ -36,7 +50,7 @@ test("the volume profile: the point of control sits where the volume is, the val
     { t: 3, o: 105, h: 105.5, l: 105, c: 105.1, v: 5000 },
     { t: 4, o: 109, h: 110, l: 109, c: 110, v: 100 },
   ];
-  const p = TE.profile(bars, 20);
+  const p = must(TE.profile(bars, 20));
   assert.ok(p.poc >= 105 && p.poc <= 105.5, `poc ${p.poc}`);
   assert.ok(p.val <= 105 && p.vah >= 105.5 && p.vah - p.val < 6, "a tight value area around the heavy bars");
 });
@@ -64,9 +78,9 @@ test("every call carries a stop on the right side, a reward-to-risk, its regime 
     assert.ok(s.why.length >= 2);
     assert.ok(TE.SETUPS[s.id]);
   }
-  const snap = TE.snapshot(bars);
+  const snap = must(TE.snapshot(bars));
   assert.equal(snap.version, "edge-v1");
-  assert.ok(snap.profile && snap.profile.vah >= snap.profile.val);
+  assert.ok(snap.profile && /** @type {NonNullable<typeof snap.profile.vah>} */ (snap.profile.vah) >= /** @type {NonNullable<typeof snap.profile.val>} */ (snap.profile.val));
   assert.ok(["trend", "range", "mixed"].includes(snap.regime));
 });
 
@@ -88,12 +102,12 @@ test("on noise the new layer is not proven and the report says it gets no weight
   const accs = {};
   const tally = new Map();
   data.forEach((b, i) => {
-    B.benchStock(accs, syms[i], b);
+    B.benchStock(/** @type {any} */ (accs), syms[i], b);
     B.tallyStock(tally, syms[i], b);
   });
   const follow = B.stackWeights(tally);
-  data.forEach((b, i) => B.benchStack(accs, syms[i], b, { follow }));
-  const rep = B.report(accs);
+  data.forEach((b, i) => B.benchStack(/** @type {any} */ (accs), syms[i], b, { follow: /** @type {any} */ (follow) }));
+  const rep = B.report(/** @type {any} */ (accs));
   const edge = rep.rows.find((r) => r.id === "edge:all");
   assert.ok(edge, "the layer is on the bench");
   assert.notEqual(edge.verdict, "passes the bench", edge.why);

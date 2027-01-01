@@ -47,7 +47,7 @@ const TIMES = Array.from({ length: 75 }, (_, i) => {
  * multipliers of the open (point 0 = the open, point 75 = the close). Daily bars are built from the
  * 5-minute bars, so the two always agree.
  */
-function world(/** @type {{ dayFn: any }} */ { n = 230, start = 1000, seed = 1, dayFn }) {
+function world(/** @type {{ dayFn: any, n?: number, start?: number, seed?: number }} */ { n = 230, start = 1000, seed = 1, dayFn }) {
   const r = rng(seed);
   const dates = weekdays(n);
   let pc = start;
@@ -214,8 +214,8 @@ test("a stock that barely moves is AVOID: costs would eat the risk", () => {
 test("the expected open: GIFT Nifty's move times this stock's measured sensitivity, and none while the market trades", () => {
   const r = rng(5);
   const ng = weekdays(230).map(() => (r() - 0.5) * 0.01);
-  const nifty = world(/** @type {any} */ ({ dayFn: (/** @type {any} */ _r, /** @type {any} */ _pc, /** @type {string | number} */ i) => ({ gap: ng[i], path: line(1, 1.001, _r, 0) }), seed: 2, start: 20000 })).daily;
-  const stock = world(/** @type {any} */ ({ dayFn: (/** @type {any} */ rr, /** @type {any} */ _pc, /** @type {string | number} */ i) => ({ gap: 1.5 * ng[i], path: line(1, 1.0005, rr) }), seed: 9 }));
+  const nifty = world(/** @type {any} */ ({ dayFn: (/** @type {any} */ _r, /** @type {any} */ _pc, /** @type {string | number} */ i) => ({ gap: ng[/** @type {number} */ (i)], path: line(1, 1.001, _r, 0) }), seed: 2, start: 20000 })).daily;
+  const stock = world(/** @type {any} */ ({ dayFn: (/** @type {any} */ rr, /** @type {any} */ _pc, /** @type {string | number} */ i) => ({ gap: 1.5 * ng[/** @type {number} */ (i)], path: line(1, 1.0005, rr) }), seed: 9 }));
   const gift = { available: true, last: 26000, changePct: 1 };
   const p = buildIntradayPlan({ daily: stock.daily, nifty, gift });
   assert.ok(Math.abs(surely(surely(p.open).beta) - 1.5) < 0.1, `beta ${surely(p.open).beta}`);
@@ -329,7 +329,7 @@ test("30 Dec 2026: once the session trades, the plan reads the open that happene
   assert.match(surely(live.open).basis, /today's open was ₹/);
   assert.notEqual(surely(live.decision).kind, "long", "a trigger the stock opened far past is not a LONG call");
   assert.ok(surely(live.decision).against.some((x) => /Today's open \(₹[\d,.]+\) was already above the trigger/.test(x)), surely(live.decision).against.join(" | "));
-  assert.ok(surely(live.ladder).some((x) => x[/** @type {keyof typeof x} */ (0)] === "Today's open" || x.label === "Today's open" || /** @type {import("./helpers/surely").With<typeof x, "name">} */ (x).name === "Today's open"), JSON.stringify(surely(live.ladder)[0]));
+  assert.ok(surely(live.ladder).some((x) => /** @type {any} */ (x)[0] === "Today's open" || x.label === "Today's open" || /** @type {import("./helpers/surely").With<typeof x, "name">} */ (x).name === "Today's open"), JSON.stringify(surely(live.ladder)[0]));
   // it opened where it closed: the plan stands as it was, and the open is still the real one
   const flat = buildIntradayPlan({ daily: [...daily, { ...today, o: prev.c, h: prev.c * 1.001, l: prev.c * 0.999, c: prev.c }], forming: true, marketOpen: true, bars5: bars.slice(-120 * 75) });
   assert.equal(surely(flat.decision).kind, "long");

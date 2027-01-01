@@ -77,7 +77,7 @@ test("'done for today' locks new orders until tomorrow; carrying on records the 
   t.livePositions = /** @type {any} */ (async () => ({ net: [{ exchange: "NSE", symbol: "SBIN", product: "MIS", quantity: 10, average: 800, pnl: 1800, m2m: 1800, multiplier: 1 }] }));
   const on = await t.collectChoice({ choice: "continue", pledge: 1200 }, "me");
   assert.deepEqual([on.choice, on.pnl, on.pledge, on.locked], ["continue", 1800, 1200, false]);
-  assert.equal((await t.disciplineStatus()).pledge, 1200);
+  assert.equal(/** @type {any} */ (await t.disciplineStatus()).pledge, 1200);
   const done = await t.collectChoice({ choice: "done" }, "me");
   assert.equal(done.locked, true);
   const s = await t.disciplineStatus();

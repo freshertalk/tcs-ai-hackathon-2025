@@ -116,7 +116,7 @@ test("interest and dividends are part of the net, never of what a trade earns on
 
 test("a winner that became a loser is counted once in what the habit cost", () => {
   const rows = [{ id: "a", date: "2026-12-01", symbol: "X", side: "long", qty: 1, entryAt: 1, exitAt: 2, net: -200, pnl: -180, peakPnl: 300, peakClock: "10:10", leftOnTable: 480, missed: 0, outcome: "winner-to-loser", flags: [], holdMin: 5 }];
-  const v = RD.retroDays({ rows, days: [], from: "2026-12-01", to: "2026-12-31" });
+  const v = RD.retroDays({ rows: /** @type {any} */ (rows), days: [], from: "2026-12-01", to: "2026-12-31" });
   const h = v.habits.find((x) => x.id === "o:winner-to-loser");
   assert.equal(surely(h).cost, 480);
 });

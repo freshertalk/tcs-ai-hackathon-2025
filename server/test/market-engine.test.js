@@ -3,23 +3,39 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const I = require("../market/indicators");
 const { STRATEGIES, WARMUP, buildContext, triggered, bearishEvents, byId } = require("../market/strategies");
 const { runBacktest } = require("../market/backtest");
 const { analyze, summarize } = require("../market/analyze");
 
-const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
+const near = (/** @type {number | null | undefined} */ a, /** @type {number} */ b, tol = 1e-6) => assert.ok(Math.abs(/** @type {NonNullable<typeof a>} */ (a) - b) <= tol, `${a} is not within ${tol} of ${b}`);
 
 /* ----------------------------------------------------------- builders */
-const day = (i) => new Date(Date.UTC(2021, 0, 4) + i * 86400000).toISOString().slice(0, 10);
+const day = (/** @type {number} */ i) => new Date(Date.UTC(2021, 0, 4) + i * 86400000).toISOString().slice(0, 10);
 
-/** n flat bars at `price` with a fixed 1-point range and steady volume. */
+/**
+ * n flat bars at `price` with a fixed 1-point range and steady volume.
+ * @param {number} n
+ */
 function flat(n, price = 100, vol = 100000) {
   return Array.from({ length: n }, (_, i) => ({ t: day(i), o: price, h: price + 0.5, l: price - 0.5, c: price, v: vol }));
 }
 
-/** Deterministic pseudo-random walk with drift (percent per bar). */
+/**
+ * Deterministic pseudo-random walk with drift (percent per bar).
+ * @param {number} n
+ */
 function walk(n, { start = 100, drift = 0.05, noise = 1.2, seed = 42 } = {}) {
   let s = seed;
   const rnd = () => {
@@ -71,7 +87,7 @@ test("MACD of a constant series is zero; histogram = line − signal", () => {
   near(m.hist[59], 0);
   const w = walk(120).map((c) => c.c);
   const mm = I.macd(w);
-  near(mm.hist[119], mm.macd[119] - mm.signal[119], 1e-9);
+  near(mm.hist[119], present(mm.macd[119]) - mm.signal[119], 1e-9);
   assert.equal(mm.macd[24], null);
   assert.notEqual(mm.macd[25], null, "line starts when the 26-EMA exists");
   assert.equal(mm.signal[32], null);
@@ -126,12 +142,12 @@ test("OBV, highest/lowest, ROC, VWAP", () => {
     { c: 10.5, v: 30 },
     { c: 10.5, v: 99 },
   ];
-  assert.deepEqual(I.obv(c), [0, 50, 20, 20]);
+  assert.deepEqual(I.obv(/** @type {any} */ (c)), [0, 50, 20, 20]);
   assert.deepEqual(I.highest([1, 3, 2, 5, 4], 3), [null, null, 3, 5, 5]);
   assert.deepEqual(I.lowest([1, 3, 2, 5, 4], 3), [null, null, 1, 2, 2]);
   assert.deepEqual(I.roc([100, 110, 121], 1).map((x) => (x === null ? null : Math.round(x))), [null, 10, 10]);
   const v = I.vwap([
-    { h: 11, l: 9, c: 10, v: 100 }, // typical 10
+    /** @type {any} */ ({ h: 11, l: 9, c: 10, v: 100 }), // typical 10
     { h: 21, l: 19, c: 20, v: 300 }, // typical 20
   ]);
   near(v[0], 10);
@@ -139,7 +155,7 @@ test("OBV, highest/lowest, ROC, VWAP", () => {
 });
 
 test("Pivot points and the central pivot range", () => {
-  const p = I.pivots({ h: 110, l: 100, c: 105 });
+  const p = I.pivots(/** @type {any} */ ({ h: 110, l: 100, c: 105 }));
   near(p.p, 105);
   near(p.r1, 110);
   near(p.s1, 100);
@@ -147,7 +163,7 @@ test("Pivot points and the central pivot range", () => {
   near(p.s2, 95);
   near(p.r3, 120);
   near(p.s3, 90);
-  const q = I.pivots({ h: 110, l: 100, c: 108 });
+  const q = I.pivots(/** @type {any} */ ({ h: 110, l: 100, c: 108 }));
   assert.ok(q.cprTop > q.cprBottom);
   assert.ok(q.s1 < q.p && q.p < q.r1);
 });
@@ -167,7 +183,7 @@ test("Support/resistance clusters swing points on either side of price", () => {
 });
 
 test("Candlestick patterns", () => {
-  const names = (a, b) => I.candlePatterns([a, b], 1).map((p) => p.name);
+  const names = (/** @type {any} */ a, /** @type {any} */ b) => I.candlePatterns([a, b], 1).map((p) => p.name);
   assert.ok(names({ o: 105, h: 106, l: 99, c: 100 }, { o: 99.5, h: 108, l: 99, c: 107 }).includes("Bullish engulfing"));
   assert.ok(names({ o: 100, h: 106, l: 99, c: 105 }, { o: 105.5, h: 106, l: 97, c: 98 }).includes("Bearish engulfing"));
   assert.ok(names({ o: 100, h: 101, l: 99, c: 100 }, { o: 100, h: 101.2, l: 94, c: 101 }).includes("Hammer"));
@@ -183,14 +199,14 @@ test("NO LOOK-AHEAD: every indicator value on bar i is unchanged by later bars",
   const full = buildContext(all);
   for (const cutAt of [230, 300, 377]) {
     const part = buildContext(all.slice(0, cutAt + 1));
-    const check = (name, a, b) => {
+    const check = (/** @type {string} */ name, /** @type {any[]} */ a, /** @type {any[]} */ b) => {
       const x = a[cutAt];
       const y = b[cutAt];
       if (x === null || y === null) assert.equal(x, y, `${name} @${cutAt}`);
       else near(x, y, 1e-9);
     };
     for (const key of ["ema20", "ema50", "ema200", "sma50", "sma200", "rsi14", "rsi2", "macd", "macdSignal", "macdHist", "atr14", "adx", "plusDI", "minusDI", "stLine", "stDir", "obv", "volAvg20", "hh20", "ll20", "hh55", "roc20"]) {
-      check(key, full[key], part[key]);
+      check(key, /** @type {any} */ (full[/** @type {keyof typeof full} */ (key)]), /** @type {any} */ (part[/** @type {keyof typeof part} */ (key)]));
     }
     check("bb.upper", full.bb.upper, part.bb.upper);
     check("stoch.k", full.stoch.k, part.stoch.k);
@@ -226,7 +242,7 @@ test("55-day breakout fires on a high-volume close above the range — and not w
   }
   for (let i = 240; i < 299; i += 1) bars.push({ t: day(i), o: 160, h: 161, l: 159, c: 160, v: 100000 });
   const breakout = { t: day(299), o: 160.5, h: 166, l: 160.2, c: 165.5, v: 300000 };
-  const s = byId("breakout_55");
+  const s = present(byId("breakout_55"));
 
   const withVolume = buildContext([...bars, breakout]);
   assert.equal(triggered(s, withVolume, 299), true);
@@ -255,8 +271,8 @@ test("RSI-2 dip setup needs an uptrend AND a sharp sell-off", () => {
     bars.push({ t: day(260 + k), o, h: o + 0.2, l: p - 0.3, c: p, v: 150000 });
   }
   const ctx = buildContext(bars);
-  assert.equal(triggered(byId("rsi2_dip"), ctx, 262), true);
-  assert.equal(triggered(byId("rsi2_dip"), ctx, 259), false, "no dip, no signal");
+  assert.equal(triggered(present(byId("rsi2_dip")), ctx, 262), true);
+  assert.equal(triggered(present(byId("rsi2_dip")), ctx, 259), false, "no dip, no signal");
 });
 
 test("bearish events are reported on the day they happen", () => {
@@ -276,19 +292,22 @@ test("bearish events are reported on the day they happen", () => {
 /* ---------------------------------------------------------- backtester */
 
 // A scripted strategy: enter after bar `enterOn`, leave after bar `exitOn`, fixed stop.
-function scripted({ enterOn, exitOn = Infinity, stop, maxHold }) {
+function scripted(/** @type {any} */ { enterOn, exitOn = Infinity, stop, maxHold }) {
   return {
     id: "scripted",
     maxHold,
-    conditions: (ctx, i) => [{ label: "scripted entry", ok: enterOn.includes(i) }],
+    conditions: (/** @type {any} */ ctx, /** @type {any} */ i) => [{ label: "scripted entry", ok: enterOn.includes(i) }],
     stop: () => stop,
-    exit: (ctx, i) => (i >= exitOn ? "scripted exit" : null),
+    exit: (/** @type {any} */ ctx, /** @type {number} */ i) => (i >= exitOn ? "scripted exit" : null),
   };
 }
 
-/** 300 flat bars at 100, then caller-supplied bars from index 300. */
+/**
+ * 300 flat bars at 100, then caller-supplied bars from index 300.
+ * @param {any[]} extra
+ */
 function scenario(extra) {
-  return [...flat(300), ...extra.map((b, k) => ({ t: day(300 + k), v: 100000, ...b }))];
+  return [...flat(300), ...extra.map((b, /** @type {number} */ k) => ({ t: day(300 + k), v: 100000, ...b }))];
 }
 
 test("backtest: a signal is filled at the NEXT bar's open, exits at the open after the exit signal", () => {
@@ -299,7 +318,7 @@ test("backtest: a signal is filled at the NEXT bar's open, exits at the open aft
     { o: 110, h: 111, l: 109, c: 110.5 }, //  303: exits at the open, 110
     { o: 110, h: 111, l: 109, c: 110 }, //    304
   ]);
-  const r = runBacktest(bars, scripted({ enterOn: [300], exitOn: 302, stop: 90 }), { costPct: 0 });
+  const r = runBacktest(bars, /** @type {any} */ (scripted({ enterOn: [300], exitOn: 302, stop: 90 })), { costPct: 0 });
   assert.equal(r.trades.length, 1);
   const t = r.trades[0];
   assert.equal(t.entryDate, day(301));
@@ -320,9 +339,9 @@ test("backtest: costs are charged on every round trip", () => {
     { o: 100, h: 101, l: 99.5, c: 100 },
   ]);
   const s = scripted({ enterOn: [300], exitOn: 302, stop: 90 });
-  near(runBacktest(bars, s, { costPct: 0 }).trades[0].returnPct, 0, 1e-9);
-  near(runBacktest(bars, s, { costPct: 0.3 }).trades[0].returnPct, -0.3, 1e-9);
-  assert.equal(runBacktest(bars, s).costPct, 0.3, "0.3% is the default");
+  near(runBacktest(bars, /** @type {any} */ (s), { costPct: 0 }).trades[0].returnPct, 0, 1e-9);
+  near(runBacktest(bars, /** @type {any} */ (s), { costPct: 0.3 }).trades[0].returnPct, -0.3, 1e-9);
+  assert.equal(runBacktest(bars, /** @type {any} */ (s)).costPct, 0.3, "0.3% is the default");
 });
 
 test("backtest: the stop is honoured at the stop price, and a gap through it fills at the (worse) open", () => {
@@ -332,7 +351,7 @@ test("backtest: the stop is honoured at the stop price, and a gap through it fil
     { o: 99, h: 99.5, l: 94, c: 96 }, //    trades through 95 → out at 95
     { o: 96, h: 97, l: 95.5, c: 96 },
   ]);
-  let t = runBacktest(stopHit, scripted({ enterOn: [300], stop: 95 }), { costPct: 0 }).trades[0];
+  let t = runBacktest(stopHit, /** @type {any} */ (scripted({ enterOn: [300], stop: 95 })), { costPct: 0 }).trades[0];
   assert.equal(t.exit, 95);
   assert.equal(t.reason, "Stop-loss hit");
   assert.equal(t.r, -1, "a clean stop-out is exactly −1R");
@@ -343,7 +362,7 @@ test("backtest: the stop is honoured at the stop price, and a gap through it fil
     { o: 90, h: 91, l: 88, c: 89 }, // opens far below the stop → out at 90, not 95
     { o: 89, h: 90, l: 88, c: 89 },
   ]);
-  t = runBacktest(gap, scripted({ enterOn: [300], stop: 95 }), { costPct: 0 }).trades[0];
+  t = runBacktest(gap, /** @type {any} */ (scripted({ enterOn: [300], stop: 95 })), { costPct: 0 }).trades[0];
   assert.equal(t.exit, 90);
   assert.equal(t.r, -2, "the gap cost twice the planned risk — and the backtest admits it");
 });
@@ -355,7 +374,7 @@ test("backtest: stop and exit rule on the same bar → the stop wins (pessimisti
     { o: 100, h: 106, l: 94, c: 105 }, // hits the stop intraday; the exit rule also fires on the close
     { o: 105, h: 106, l: 104, c: 105 },
   ]);
-  const r = runBacktest(bars, scripted({ enterOn: [300], exitOn: 302, stop: 95 }), { costPct: 0 });
+  const r = runBacktest(bars, /** @type {any} */ (scripted({ enterOn: [300], exitOn: 302, stop: 95 })), { costPct: 0 });
   assert.equal(r.trades.length, 1);
   assert.equal(r.trades[0].reason, "Stop-loss hit");
   assert.equal(r.trades[0].exit, 95);
@@ -367,7 +386,7 @@ test("backtest: a trade is skipped when the open has already gapped below the st
     { o: 94, h: 95, l: 93, c: 94 }, //     opens under the stop → no trade
     { o: 94, h: 95, l: 93, c: 94 },
   ]);
-  const r = runBacktest(bars, scripted({ enterOn: [300], stop: 95 }), { costPct: 0 });
+  const r = runBacktest(bars, /** @type {any} */ (scripted({ enterOn: [300], stop: 95 })), { costPct: 0 });
   assert.equal(r.trades.length, 0);
   assert.equal(r.open, null);
 });
@@ -377,7 +396,7 @@ test("backtest: time stop, one position at a time, and an open trade is reported
   const bars = scenario(rows);
   // signals every day; with a 3-bar time stop the trades must not overlap
   const s = scripted({ enterOn: [300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310], stop: 90, maxHold: 3 });
-  const r = runBacktest(bars, s, { costPct: 0 });
+  const r = runBacktest(bars, /** @type {any} */ (s), { costPct: 0 });
   assert.ok(r.trades.length >= 2);
   for (let k = 1; k < r.trades.length; k += 1) {
     assert.ok(r.trades[k].entryDate >= r.trades[k - 1].exitDate, "no overlapping positions");
@@ -385,10 +404,10 @@ test("backtest: time stop, one position at a time, and an open trade is reported
   assert.match(r.trades[0].reason, /Time stop/);
   assert.equal(r.trades[0].bars, 4, "3 bars held, sold at the next open");
 
-  const stillIn = runBacktest(scenario(rows), scripted({ enterOn: [309], stop: 90 }), { costPct: 0 });
+  const stillIn = runBacktest(scenario(rows), /** @type {any} */ (scripted({ enterOn: [309], stop: 90 })), { costPct: 0 });
   assert.equal(stillIn.trades.length, 0);
-  assert.equal(stillIn.open.entryDate, day(310));
-  assert.equal(stillIn.open.unrealisedPct, 0);
+  assert.equal(present(stillIn.open).entryDate, day(310));
+  assert.equal(present(stillIn.open).unrealisedPct, 0);
 });
 
 test("backtest statistics add up", () => {
@@ -405,11 +424,11 @@ test("backtest statistics add up", () => {
   ]);
   const s = {
     id: "s",
-    conditions: (ctx, i) => [{ label: "x", ok: [300, 302, 304].includes(i) }],
+    conditions: (/** @type {any} */ ctx, /** @type {number} */ i) => [{ label: "x", ok: [300, 302, 304].includes(i) }],
     stop: () => 50,
-    exit: (ctx, i) => ([301, 303, 305].includes(i) ? "x" : null),
+    exit: (/** @type {any} */ ctx, /** @type {number} */ i) => ([301, 303, 305].includes(i) ? "x" : null),
   };
-  const { stats, trades, equity } = runBacktest(bars, s, { costPct: 0 });
+  const { stats, trades, equity } = runBacktest(bars, /** @type {any} */ (s), { costPct: 0 });
   assert.deepEqual(trades.map((t) => t.returnPct), [10, -5, 10]);
   assert.equal(stats.trades, 3);
   assert.equal(stats.wins, 2);
@@ -423,7 +442,7 @@ test("backtest statistics add up", () => {
   near(equity[equity.length - 1].v, 1.1 * 0.95 * 1.1, 1e-9);
   assert.equal(stats.worstLosingStreak, 1);
   assert.equal(stats.reliability, "too few trades to trust");
-  assert.ok(stats.maxDrawdownPct > 0);
+  assert.ok(/** @type {NonNullable<typeof stats.maxDrawdownPct>} */ (stats.maxDrawdownPct) > 0);
 });
 
 test("backtest: every real strategy runs on noisy data without breaking its own invariants", () => {
@@ -434,14 +453,14 @@ test("backtest: every real strategy runs on noisy data without breaking its own 
     assert.equal(r.equity.length, bars.length - WARMUP, s.id);
     r.trades.forEach((t) => {
       assert.ok(t.exitDate >= t.entryDate, `${s.id} exits after it enters`);
-      assert.ok(t.stop < t.entry, `${s.id} stop is below entry`);
+      assert.ok(/** @type {NonNullable<typeof t.stop>} */ (t.stop) < /** @type {NonNullable<typeof t.entry>} */ (t.entry), `${s.id} stop is below entry`);
       assert.ok(Number.isFinite(t.returnPct));
       // no single trade can lose more than a gap-free stop-out… unless it gapped, which r reports
-      if (t.reason === "Stop-loss hit") assert.ok(t.r <= -1 + 1e-9 || t.exit <= t.stop, s.id);
+      if (t.reason === "Stop-loss hit") assert.ok(/** @type {NonNullable<typeof t.r>} */ (t.r) <= -1 + 1e-9 || /** @type {NonNullable<typeof t.exit>} */ (t.exit) <= /** @type {NonNullable<typeof t.stop>} */ (t.stop), s.id);
     });
     for (let k = 1; k < r.trades.length; k += 1) assert.ok(r.trades[k].entryDate >= r.trades[k - 1].exitDate, `${s.id}: one position at a time`);
-    assert.ok(r.stats.maxDrawdownPct >= 0 && r.stats.maxDrawdownPct <= 100);
-    assert.ok(r.stats.exposurePct >= 0 && r.stats.exposurePct <= 100);
+    assert.ok(/** @type {NonNullable<typeof r.stats.maxDrawdownPct>} */ (r.stats.maxDrawdownPct) >= 0 && /** @type {NonNullable<typeof r.stats.maxDrawdownPct>} */ (r.stats.maxDrawdownPct) <= 100);
+    assert.ok(/** @type {NonNullable<typeof r.stats.exposurePct>} */ (r.stats.exposurePct) >= 0 && /** @type {NonNullable<typeof r.stats.exposurePct>} */ (r.stats.exposurePct) <= 100);
   }
 });
 
@@ -456,7 +475,7 @@ test("backtest with too little history says so instead of inventing numbers", ()
 test("analysis refuses to read too little data", () => {
   const a = analyze(flat(10));
   assert.equal(a.enoughData, false);
-  assert.match(a.message, /at least 30/);
+  assert.match(/** @type {NonNullable<typeof a.message>} */ (a.message), /at least 30/);
 });
 
 test("an uptrend reads bullish, a downtrend bearish, and every score line is within its limits", () => {
@@ -471,7 +490,7 @@ test("an uptrend reads bullish, a downtrend bearish, and every score line is wit
     a.score.factors.forEach((f) => assert.ok(Math.abs(f.points) <= f.max, `${f.name}: ${f.points} of ±${f.max}`));
     assert.equal(a.score.points, a.score.factors.reduce((s, f) => s + f.points, 0));
   }
-  assert.ok(down.cautions.some((c) => /below its 200 EMA/.test(c)));
+  assert.ok(present(down.cautions).some((c) => /below its 200 EMA/.test(c)));
 });
 
 test("short history: factors that need 200 bars are left out, not faked", () => {
@@ -480,7 +499,7 @@ test("short history: factors that need 200 bars are left out, not faked", () => 
   assert.equal(a.fullHistory, false);
   assert.equal(a.score.factors.some((f) => /200 EMA/.test(f.name)), false);
   assert.equal(a.setups.every((s) => s.triggered === false), true, "no setups before the warm-up");
-  assert.equal(a.levels.movingAverages.ema200, null);
+  assert.equal(present(a.levels).movingAverages.ema200, null);
 });
 
 test("returns, yearly returns and drawdown are computed from the bars", () => {
@@ -492,27 +511,27 @@ test("returns, yearly returns and drawdown are computed from the bars", () => {
   }
   const a = analyze(bars);
   near(a.price.last, 150, 0.01);
-  near(a.drawdown.maxPct, 25, 0.01);
-  assert.equal(a.drawdown.peakDate, day(399));
-  near(a.drawdown.currentPct, 25, 0.01);
-  near(a.returns.d1, ((150 - 150.5) / 150.5) * 100, 0.01);
-  assert.equal(a.yearly[0].year, 2021);
-  assert.equal(a.yearly[0].partial, true);
-  assert.ok(a.yearly.every((y) => Number.isFinite(y.returnPct)));
-  assert.ok(a.volatilityPct > 0);
+  near(present(a.drawdown).maxPct, 25, 0.01);
+  assert.equal(present(a.drawdown).peakDate, day(399));
+  near(present(a.drawdown).currentPct, 25, 0.01);
+  near(present(a.returns).d1, ((150 - 150.5) / 150.5) * 100, 0.01);
+  assert.equal(present(a.yearly)[0].year, 2021);
+  assert.equal(present(a.yearly)[0].partial, true);
+  assert.ok(present(a.yearly).every((y) => Number.isFinite(y.returnPct)));
+  assert.ok(/** @type {NonNullable<typeof a.volatilityPct>} */ (a.volatilityPct) > 0);
 });
 
 test("relative strength compares like-for-like dates against the index", () => {
   const stock = walk(300, { drift: 0.3, noise: 0.5, seed: 1 });
   const index = walk(300, { drift: 0.05, noise: 0.5, seed: 2 });
-  const a = analyze(stock, { index: { name: "NIFTY 50", candles: index } });
-  assert.equal(a.relative.name, "NIFTY 50");
-  assert.ok(a.relative.m3 > 0, "a faster-rising stock outperforms");
+  const a = analyze(stock, /** @type {any} */ ({ index: { name: "NIFTY 50", candles: index } }));
+  assert.equal(present(a.relative).name, "NIFTY 50");
+  assert.ok(present(present(a.relative).m3) > 0, "a faster-rising stock outperforms");
   assert.ok(a.score.factors.some((f) => f.group === "Relative strength"));
 
   // an index with different dates cannot be compared → the factor is dropped
   const other = index.map((c, i) => ({ ...c, t: day(i + 1000) }));
-  const b = analyze(stock, { index: { name: "X", candles: other } });
+  const b = analyze(stock, /** @type {any} */ ({ index: { name: "X", candles: other } }));
   assert.equal(b.relative, null);
   assert.equal(b.score.factors.some((f) => f.group === "Relative strength"), false);
 });
@@ -527,15 +546,15 @@ test("a triggered setup comes with a complete, self-consistent plan", () => {
   bars.push({ t: day(299), o: 160.5, h: 166, l: 160.2, c: 165.5, v: 300000 });
 
   const a = analyze(bars);
-  const s = a.setups.find((x) => x.id === "breakout_55");
+  const s = present(a.setups.find((x) => x.id === "breakout_55"));
   assert.equal(s.triggered, true);
   assert.equal(s.met, s.total);
   assert.deepEqual(s.lastFired, { date: day(299), barsAgo: 0 });
-  assert.ok(s.plan.stop < s.plan.entryRef);
-  near(s.plan.riskPerShare, s.plan.entryRef - s.plan.stop, 0.011);
-  near(s.plan.targets[1].price, s.plan.entryRef + 2 * s.plan.riskPerShare, 0.03);
-  assert.match(s.plan.exitRule, /20 days/);
-  assert.ok(a.chart.markers.some((m) => m.t === day(299) && m.id === "breakout_55"));
+  assert.ok(present(s.plan).stop < present(s.plan).entryRef);
+  near(present(s.plan).riskPerShare, present(s.plan).entryRef - present(s.plan).stop, 0.011);
+  near(present(s.plan).targets[1].price, present(s.plan).entryRef + 2 * present(s.plan).riskPerShare, 0.03);
+  assert.match(present(s.plan).exitRule, /20 days/);
+  assert.ok(present(a.chart).markers.some((m) => m.t === day(299) && m.id === "breakout_55"));
 
   const sum = summarize(bars);
   assert.ok(sum.triggered.map((t) => t.id).includes("breakout_55"));
@@ -544,10 +563,10 @@ test("a triggered setup comes with a complete, self-consistent plan", () => {
 
 test("chart series are aligned and trimmed to the requested window", () => {
   const a = analyze(walk(400), { chartBars: 120 });
-  const len = a.chart.t.length;
+  const len = present(a.chart).t.length;
   assert.equal(len, 120);
   for (const k of ["o", "h", "l", "c", "v", "ema20", "ema50", "ema200", "bbUpper", "bbLower", "supertrend", "supertrendDir", "rsi", "macdHist"]) {
-    assert.equal(a.chart[k].length, len, k);
+    assert.equal(present(a.chart)[/** @type {keyof NonNullable<typeof a.chart>} */ (k)].length, len, k);
   }
-  assert.equal(a.chart.t[len - 1], a.asOf);
+  assert.equal(present(a.chart).t[len - 1], a.asOf);
 });

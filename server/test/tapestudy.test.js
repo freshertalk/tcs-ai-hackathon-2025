@@ -4,6 +4,16 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const present = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
 const T = require("../market/tapeflow");
 const S = require("../market/tapestudy");
@@ -14,21 +24,23 @@ const { splitOf, sortsOf } = require("../market/standing");
 
 const NAMES = Array.from({ length: 36 }, (_, i) => `S${i}`);
 /** A book `bps` wide around 100, with the same quantity on both sides. */
-const depth = (bps) => ({ b: [[100 - bps / 200, 500, 3]], a: [[100 + bps / 200, 500, 3]] });
+const depth = (/** @type {number} */ bps) => ({ b: [[100 - bps / 200, 500, 3]], a: [[100 + bps / 200, 500, 3]] });
 
 /**
  * A recorded session: every stock's spread through the day, and an auction whose lean `tells` what the first minutes do.
- * @param spread (i, slot) => basis points   @param tells how much of the lean shows in the price from 9:16, % a unit of lean
+ * @param spread (i, slot) => basis points
+ * @param tells how much of the lean shows in the price from 9:16, % a unit of lean
+ * @param {string} date
  */
-function session(date, { spread = () => 4, tells = 0, auction = true } = {}) {
+function session(date, /** @type {{ spread?: (i: number, slot: number) => number, tells?: number, auction?: boolean }} */ { spread = () => 4, tells = 0, auction = true } = {}) {
   const day = T.emptyDay(date, NAMES);
-  const lean = (i) => ((i * 7) % NAMES.length) / (NAMES.length - 1) - 0.5; // −0.5 to 0.5, in no order of the names
+  const lean = (/** @type {number} */ i) => ((i * 7) % NAMES.length) / (NAMES.length - 1) - 0.5; // −0.5 to 0.5, in no order of the names
   if (auction) {
     for (const min of [541, 543, 545, 547, 548]) {
       const eq = Object.fromEntries(NAMES.map((s, i) => [s, { last: 100, volume: 0, buyQty: Math.round(1000 * (1 + lean(i))), sellQty: Math.round(1000 * (1 - lean(i))) }]));
       // at 9:08 the auction is matched: what is left of the book says nothing, and must not be read
       if (min === 548) for (const s of NAMES) Object.assign(eq[s], { buyQty: 10, sellQty: 990, volume: 500 });
-      T.putAuction(day, min, eq);
+      T.putAuction(day, min, /** @type {any} */ (eq));
     }
   }
   for (let slot = 0; slot < T.SLOTS; slot += 1) {
@@ -42,20 +54,20 @@ function session(date, { spread = () => 4, tells = 0, auction = true } = {}) {
   }
   return day;
 }
-const dates = (n, from = Date.parse("2027-01-04")) => Array.from({ length: n }, (_, k) => new Date(from + k * 86400000).toISOString().slice(0, 10));
+const dates = (/** @type {number} */ n, from = Date.parse("2027-01-04")) => Array.from({ length: n }, (_, k) => new Date(from + k * 86400000).toISOString().slice(0, 10));
 
 test("a stock's usual spread is measured in three parts of the day, and used only after three sessions", () => {
   // S0 trades 4 basis points wide, 16 in the first half hour; S1 trades 24 wide all day
-  const spread = (i, slot) => (i === 1 ? 24 : slot < 30 ? 16 : 4);
-  const one = S.spreadsOf(session("2027-01-04", { spread }));
+  const spread = (/** @type {number} */ i, /** @type {number} */ slot) => (i === 1 ? 24 : slot < 30 ? 16 : 4);
+  const one = S.spreadsOf(session("2027-01-04", { spread: spread }));
   assert.deepEqual(one.S0, [16, 4, 4]);
   assert.deepEqual(one.S1, [24, 24, 24]);
   let study = S.empty();
-  for (const d of dates(2)) study = S.addDay(study, session(d, { spread }));
+  for (const d of dates(2)) study = /** @type {any} */ (S.addDay(study, session(d, { spread: spread })));
   assert.deepEqual(S.spreadBook(study), {}, "two sessions are not yet a habit");
   assert.equal(S.report(study).spread.stocks, 0);
   assert.match(S.lessons(study)[0], /2 of 3 recorded sessions carry the bid-ask spread/);
-  study = S.addDay(study, session("2027-01-06", { spread }));
+  study = /** @type {any} */ (S.addDay(study, session("2027-01-06", { spread: spread })));
   const book = S.spreadBook(study);
   assert.deepEqual([book.S0, book.S1], [[16, 4, 4], [24, 24, 24]]);
   // the same session handed in again changes nothing
@@ -87,16 +99,16 @@ test("every cost counts the stock's own spread once it is known, and nothing cha
     assert.equal(COSTS.roundTripPct({ symbol: "WIDE", slip: 0 }), COSTS.roundTripPct({ slip: 0 }), "a figure handed in is used as it is");
     // the one plan engine: the same idea on a wide stock costs more, so its stop may not be as near and it pays less after costs
     const idea = { side: "long", entry: 500, stop: 498.6, atr: 9, min: 600 };
-    const tight = PLAN.planOf({ ...idea, symbol: "TIGHT" });
-    const wide = PLAN.planOf({ ...idea, symbol: "WIDE" });
+    const tight = present(PLAN.planOf({ ...idea, symbol: "TIGHT" }));
+    const wide = present(PLAN.planOf({ ...idea, symbol: "WIDE" }));
     assert.deepEqual(tight, PLAN.planOf(idea), "a stock inside the allowance plans as before");
     assert.ok(wide.costPct > tight.costPct && wide.rrNet < tight.rrNet, `${wide.costPct} against ${tight.costPct}`);
     assert.ok(PLAN.minRisk({ entry: 500, atr: 1, symbol: "WIDE", min: 560 }) > PLAN.minRisk({ entry: 500, atr: 1 }));
     // a scanner call is charged its own stock's cost at the hour it was made
-    const call = (symbol) => ({ symbol, at: Date.parse("2027-01-04T10:00:00+05:30"), side: "long", entry: 100, stop: 99, t1: 102, outcome: "target", moveR: 2 });
-    assert.equal(SCAN.netOf(call("TIGHT")), Math.round((2 - flat) * 1000) / 1000);
-    assert.equal(SCAN.netOf(call("WIDE")), Math.round((2 - COSTS.roundTripPct({ symbol: "WIDE", min: 600 })) * 1000) / 1000);
-    assert.equal(SCAN.netOf(call("WIDE"), 0.1), 1.9);
+    const call = (/** @type {string} */ symbol) => ({ symbol, at: Date.parse("2027-01-04T10:00:00+05:30"), side: "long", entry: 100, stop: 99, t1: 102, outcome: "target", moveR: 2 });
+    assert.equal(SCAN.netOf(/** @type {any} */ (call("TIGHT"))), Math.round((2 - flat) * 1000) / 1000);
+    assert.equal(SCAN.netOf(/** @type {any} */ (call("WIDE"))), Math.round((2 - COSTS.roundTripPct({ symbol: "WIDE", min: 600 })) * 1000) / 1000);
+    assert.equal(SCAN.netOf(/** @type {any} */ (call("WIDE")), 0.1), 1.9);
   } finally {
     COSTS.useSpreads(null);
   }
@@ -105,7 +117,7 @@ test("every cost counts the stock's own spread once it is known, and nothing cha
 
 test("the pre-open auction's lean is set against what the stocks did from 9:16, and says nothing before twenty sessions", () => {
   const day = session("2027-01-04", { tells: 0.6 });
-  const pre = S.preOf(day);
+  const pre = present(S.preOf(day));
   assert.equal(pre.n, 36);
   assert.equal(pre.k, 12);
   assert.ok(pre.lean[0] < -0.3 && pre.lean[1] > 0.3, "the book of 9:07, not what is left after the match at 9:08");
@@ -115,25 +127,25 @@ test("the pre-open auction's lean is set against what the stocks did from 9:16, 
   assert.equal(S.preOf(session("2027-01-04", { auction: false })), null, "a session whose auction was not read counts for nothing");
 
   let study = S.empty();
-  for (const d of dates(19)) study = S.addDay(study, session(d, { tells: 0.6 }));
+  for (const d of dates(19)) study = /** @type {any} */ (S.addDay(study, session(d, { tells: 0.6 })));
   let v = S.preVerdict(study, 15);
   assert.deepEqual([v.word, v.sessions], ["too early", 19]);
   assert.match(v.text, /being measured \(19 of 20 sessions\)/);
   // the sessions differ a little, as real ones do; the lean still shows in every one
-  for (const [k, d] of dates(6, Date.parse("2027-02-01")).entries()) study = S.addDay(study, session(d, { tells: 0.5 + 0.05 * k }));
+  for (const [k, d] of dates(6, Date.parse("2027-02-01")).entries()) study = /** @type {any} */ (S.addDay(study, session(d, { tells: 0.5 + 0.05 * k })));
   v = S.preVerdict(study, 15);
   assert.equal(v.word, "leads");
-  assert.ok(v.t >= 3 && v.hi > 0 && v.lo < 0);
+  assert.ok(/** @type {NonNullable<typeof v.t>} */ (v.t) >= 3 && /** @type {NonNullable<typeof v.hi>} */ (v.hi) > 0 && /** @type {NonNullable<typeof v.lo>} */ (v.lo) < 0);
   assert.match(v.text, /^the auction's lean has carried on: over the 15 minutes from 9:16 the stocks the auction leaned to buy did \+0\.\d\d% against the rest and those it leaned to sell −0\.\d\d% \(25 sessions\)$/);
-  assert.equal(S.report(study).preopen.m45.word, "leads");
+  assert.equal(/** @type {{ m45: { word: string } }} */ (/** @type {unknown} */ (S.report(study).preopen)).m45.word, "leads");
   assert.match(S.lessons(study)[1], /^Pre-open auction: the auction's lean has carried on/);
 
   // an auction that tells nothing is said to tell nothing, however many sessions there are
   let none = S.empty();
-  for (const [k, d] of dates(24).entries()) none = S.addDay(none, session(d, { tells: k % 2 ? 0.3 : -0.3 }));
+  for (const [k, d] of dates(24).entries()) none = /** @type {any} */ (S.addDay(none, session(d, { tells: k % 2 ? 0.3 : -0.3 })));
   assert.equal(S.preVerdict(none).word, "not shown");
   let back = S.empty();
-  for (const [k, d] of dates(24).entries()) back = S.addDay(back, session(d, { tells: -0.5 - 0.02 * k }));
+  for (const [k, d] of dates(24).entries()) back = /** @type {any} */ (S.addDay(back, session(d, { tells: -0.5 - 0.02 * k })));
   assert.equal(S.preVerdict(back).word, "fades");
 });
 

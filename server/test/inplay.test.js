@@ -17,7 +17,7 @@ test("a session's readings use that session and the ones before it only", () => 
   const R = IP.readings(days);
   const k = 150;
   const changed = days.map((/** @type {{ o: number; h: number; l: number; c: number; v: number; }} */ d, /** @type {number} */ i) => (i > k ? { ...d, o: d.o * 1.3, h: d.h * 1.9, l: d.l * 1.1, c: d.c * 1.6, v: d.v * 9 } : d));
-  const R2 = IP.readings(changed);
+  const R2 = IP.readings(/** @type {any} */ (changed));
   const Q = R.f.length / R.n;
   assert.deepEqual(Array.from(R2.f.subarray(k * Q, k * Q + Q)), Array.from(R.f.subarray(k * Q, k * Q + Q)));
   assert.equal(R2.ar20[k], R.ar20[k]);

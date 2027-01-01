@@ -11,12 +11,22 @@ const path = require("node:path");
 
 const { TradingLease } = require("../trading/lease");
 const { boot } = require("./chattrade-helpers");
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 let n = 0;
 const ref = () => `safety-${Date.now().toString(36)}-${(n += 1)}`;
 const quiet = () => {
+  /**
+   * @type {any[]}
+   */
   const warned = [];
-  return { warned, log() {}, error() {}, warn: (m) => warned.push(m) };
+  return { warned, log() {}, error() {}, warn: (/** @type {any} */ m) => warned.push(m) };
 };
 
 /* ------------------------------------------------------------ the lease */
@@ -77,7 +87,7 @@ test("lease: a clean shutdown lets go at once; no file means every caller holds 
 /* ------------------------------------------------------------ reduce-only */
 
 test("reduce-only: a protective order goes only while it still closes what is held; otherwise it is refused before Zerodha", async () => {
-  const s = await boot();
+  const s = harness(await boot());
   const trading = s.made.trading;
   try {
     await s.switchOn();
@@ -86,16 +96,16 @@ test("reduce-only: a protective order goes only while it still closes what is he
     const before = s.placed().length;
 
     const ok = await trading.place({ ...base, side: "SELL", quantity: 100, reduceOnly: true, clientRef: ref() }, "test");
-    assert.ok(ok.orderId || ok.order_id || ok.id, `the closing stop went out: ${JSON.stringify(ok)}`);
+    assert.ok(ok.orderId || /** @type {{ order_id?: string, id?: string }} */ (ok).order_id || /** @type {{ id?: string }} */ (ok).id, `the closing stop went out: ${JSON.stringify(ok)}`);
     assert.equal(s.placed().length, before + 1);
 
-    await assert.rejects(trading.place({ ...base, side: "SELL", quantity: 150, reduceOnly: true, clientRef: ref() }, "test"), (e) => e.code === "would_open" && e.status === 409 && /100 are held long/.test(e.message));
-    await assert.rejects(trading.place({ ...base, side: "BUY", type: "SL-M", trigger: 820, quantity: 10, reduceOnly: true, clientRef: ref() }, "test"), (e) => e.code === "would_open", "a BUY against a long adds, never reduces");
+    await assert.rejects(trading.place({ ...base, side: "SELL", quantity: 150, reduceOnly: true, clientRef: ref() }, "test"), (/** @type {any} */ e) => e.code === "would_open" && e.status === 409 && /100 are held long/.test(e.message));
+    await assert.rejects(trading.place({ ...base, side: "BUY", type: "SL-M", trigger: 820, quantity: 10, reduceOnly: true, clientRef: ref() }, "test"), (/** @type {any} */ e) => e.code === "would_open", "a BUY against a long adds, never reduces");
     assert.equal(s.placed().length, before + 1, "nothing more reached the broker");
 
     // the position is closed (by hand, by an exit): the stop worked out a moment ago must not open a short
     s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 100 });
-    await assert.rejects(trading.place({ ...base, side: "SELL", quantity: 100, reduceOnly: true, clientRef: ref() }, "test"), (e) => e.code === "would_open" && /the position is closed/.test(e.message));
+    await assert.rejects(trading.place({ ...base, side: "SELL", quantity: 100, reduceOnly: true, clientRef: ref() }, "test"), (/** @type {any} */ e) => e.code === "would_open" && /the position is closed/.test(e.message));
     assert.equal(s.placed().length, before + 1);
 
     // without the option the order desk behaves exactly as before
@@ -110,7 +120,7 @@ test("reduce-only: a protective order goes only while it still closes what is he
 /* ------------------------------------------------------------ uncertain */
 
 test("uncertain: a timeout or a Zerodha 5xx after sending is reported as 'may have reached the exchange', a definite refusal still as refused", async () => {
-  const s = await boot();
+  const s = harness(await boot());
   const trading = s.made.trading;
   try {
     await s.switchOn();
@@ -118,16 +128,16 @@ test("uncertain: a timeout or a Zerodha 5xx after sending is reported as 'may ha
 
     // the order is taken by the broker, then the answer is lost
     s.sim.fail({ method: "POST", path: /^\/orders\//, status: 504, message: "Gateway timeout", type: "NetworkException", after: true });
-    await assert.rejects(trading.place({ ...order, clientRef: ref() }, "test"), (e) => e.code === "uncertain" && e.uncertain === true && e.status === 504 && /may or may not have reached the exchange/.test(e.message));
+    await assert.rejects(trading.place({ ...order, clientRef: ref() }, "test"), (/** @type {any} */ e) => e.code === "uncertain" && e.uncertain === true && e.status === 504 && /may or may not have reached the exchange/.test(e.message));
     assert.equal(s.sim.live("INFY").length, 1, "it did reach the (mock) exchange — which is why 'refused' would have been wrong");
 
     // a connection that drops without any answer
     s.sim.fail({ method: "POST", path: /^\/orders\//, thrown: true });
-    await assert.rejects(trading.place({ ...order, quantity: 6, clientRef: ref() }, "test"), (e) => e.code === "uncertain");
+    await assert.rejects(trading.place({ ...order, quantity: 6, clientRef: ref() }, "test"), (/** @type {any} */ e) => e.code === "uncertain");
 
     // a plain refusal (bad input) is definite: refused, as before
     s.sim.fail({ method: "POST", path: /^\/orders\//, status: 400, message: "Invalid price", type: "InputException" });
-    await assert.rejects(trading.place({ ...order, quantity: 7, clientRef: ref() }, "test"), (e) => e.code !== "uncertain" && !e.uncertain);
+    await assert.rejects(trading.place({ ...order, quantity: 7, clientRef: ref() }, "test"), (/** @type {any} */ e) => e.code !== "uncertain" && !e.uncertain);
   } finally {
     await s.close();
   }

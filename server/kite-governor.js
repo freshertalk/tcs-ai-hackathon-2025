@@ -31,7 +31,14 @@ const als = new AsyncLocalStorage();
  * @param extra - { display: true } marks a plain page view (a GET): only such a read may be served a stored answer
  *               (trading/readcache.js). Anything that changes something, or decides on an order, reads fresh.
  */
-function withPriority(/** @type {string} */ priority, /** @type {() => Promise<unknown>} */ fn, /** @type {{ display?: boolean }} */ extra = {}) {
+/**
+ * @template T
+ * @param {string} priority
+ * @param {() => T} fn
+ * @param {{ display?: boolean }} [extra]
+ * @returns {T}
+ */
+function withPriority(priority, fn, extra = {}) {
   return als.run({ priority: PRIORITIES.includes(priority) ? priority : "background", display: extra.display === true }, fn);
 }
 /**

@@ -82,15 +82,15 @@ test("the year's own dasha opens with the graha the rule names, gives each its s
   const nak = Math.floor(surely(chart.planets.find((p) => p.id === "mo")).lon / (360 / 27)) + 1;
   // (birth nakshatra + years completed - 2) / 9: remainder 1 the Sun … 8 Ketu, 0 Venus
   const r = (nak + surely(surely(v).now).n - 2) % 9;
-  assert.equal(surely(surely(v).now).mudda[0].lord, r === 0 ? "ve" : V.MUDDA[r - 1]);
+  assert.equal(/** @type {any} */ (surely(surely(v).now).mudda[0]).lord, r === 0 ? "ve" : V.MUDDA[r - 1]);
   assert.deepEqual(surely(surely(v).now).mudda.map((m) => /** @type {import("./helpers/surely").With<typeof m, "lord">} */ (m).lord).sort(), [...V.MUDDA].sort());
-  assert.equal(surely(surely(v).now).mudda[0].from, surely(surely(v).now).from);
-  assert.equal(surely(surely(v).now).mudda[8].to, surely(surely(v).now).to);
+  assert.equal(/** @type {any} */ (surely(surely(v).now).mudda[0]).from, surely(surely(v).now).from);
+  assert.equal(/** @type {any} */ (surely(surely(v).now).mudda[8]).to, surely(surely(v).now).to);
   const year = day(surely(surely(v).now).to) - day(surely(surely(v).now).from);
   surely(surely(v).now).mudda.forEach((m, i) => {
-    if (i) assert.equal(/** @type {import("./helpers/surely").With<typeof m, "from">} */ (m).from, surely(surely(v).now).mudda[i - 1].to, "one begins where the last ends");
-    assert.ok(Math.abs((day(/** @type {import("./helpers/surely").With<typeof m, "to">} */ (m).to) - day(/** @type {import("./helpers/surely").With<typeof m, "from">} */ (m).from)) / year - T.DASHA_YEARS[/** @type {import("./helpers/surely").With<typeof m, "lord">} */ (m).lord] / 120) < 0.006, `${/** @type {import("./helpers/surely").With<typeof m, "lord">} */ (m).lord} has its share`);
-    assert.match(/** @type {import("./helpers/surely").With<typeof m, "text">} */ (m).text, /^जन्म कुंडली में .+ वर्ष कुंडली में यह .+ भाव में/);
+    if (i) assert.equal(/** @type {import("./helpers/surely").With<typeof m, "from">} */ (m).from, /** @type {any} */ (surely(surely(v).now).mudda[i - 1]).to, "one begins where the last ends");
+    assert.ok(Math.abs((day(/** @type {any} */ (m).to) - day(/** @type {any} */ (m).from)) / year - T.DASHA_YEARS[/** @type {any} */ (m).lord] / 120) < 0.006, `${/** @type {any} */ (m).lord} has its share`);
+    assert.match(/** @type {any} */ (m).text, /^जन्म कुंडली में .+ वर्ष कुंडली में यह .+ भाव में/);
   });
   // the textbook's worked case: Hasta (13) and 27 years completed open with the Moon
   assert.equal(V.MUDDA[((13 + 27 - 2) % 9) - 1], "mo");

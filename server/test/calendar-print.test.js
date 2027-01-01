@@ -10,7 +10,7 @@ test("one year day by day: closures, the session before each, month-ends, expiri
   const y = calendarYear({
     year: 2026,
     today: "2026-11-28",
-    cal,
+    cal: /** @type {any} */ (cal),
     expiries: [
       { date: "2026-12-01", kind: "weekly", exchange: "NSE", status: "listed", what: "NIFTY weekly" },
       { date: "2026-12-29", kind: "monthly", exchange: "NSE", status: "scheduled", what: "NIFTY monthly" },
@@ -51,7 +51,7 @@ test("a new year opens by itself the day NSE publishes its holiday list, and its
   // an empty or nonsensical entry never opens a year
   assert.equal(calendarYears({ thisYear: 2026, nseYears: { 2099: { entries: [{}] }, 2029: { entries: [] } } }).max, 2027);
   // the year's own page carries where its holidays come from
-  const page = calendarYear({ year: 2026, today: "2026-11-28", cal, nseList: { changedAt: "2026-01-02T10:00:00Z" } });
+  const page = calendarYear({ year: 2026, today: "2026-11-28", cal: /** @type {any} */ (cal), nseList: { changedAt: "2026-01-02T10:00:00Z" } });
   assert.ok(["nse", "table"].includes(page.holidaySource));
   assert.equal(page.nseListSince, "2026-01-02T10:00:00Z");
 });

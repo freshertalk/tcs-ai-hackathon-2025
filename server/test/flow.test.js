@@ -98,7 +98,7 @@ test("pressure combines the book and the trades, and is bounded", () => {
  * Drive an engine with a tape whose book either does, or does not, foretell the next move.
  * @param {InstanceType<typeof FlowEngine>} engine
  */
-function run(engine, /** @type {{ informative: any, seconds: any }} */ { seconds, informative, seed = 5, regime = 20 }) {
+function run(engine, /** @type {{ informative: any, seconds: any, seed?: number, regime?: number }} */ { seconds, informative, seed = 5, regime = 20 }) {
   let s = seed;
   const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648), s / 2147483648);
   let price = 500;

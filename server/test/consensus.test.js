@@ -240,7 +240,7 @@ test("the refiner rides on every forecast: the top of the book, today's volatili
   cs._cache.clear();
   const v = await cs.view("S1");
   assert.equal(surely(/** @type {import("./helpers/surely").Having<typeof v, "topOfBook">} */ (v).topOfBook).microprice, 100.03, "the heavy bid queue pulls the fair price up");
-  assert.ok(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility && surely(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility.ratio) > 0 && /session/.test(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility.read), JSON.stringify(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility));
+  assert.ok(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility && surely(surely(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility).ratio) > 0 && /session/.test(surely(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility).read), JSON.stringify(/** @type {import("./helpers/surely").Having<typeof v, "volatility">} */ (v).volatility));
   const h15 = surely(/** @type {import("./helpers/surely").Having<typeof v, "horizons">} */ (v).horizons)[1];
   assert.equal(h15.refined, false, "in trial: nothing changed");
   assert.equal(h15.price, h15.forecaster.price);
@@ -329,7 +329,7 @@ test("30 Dec 2026: a view is never served across a bar's end, and a band that le
     const w = world();
     const cs = new Consensus(/** @type {any} */ ({ horizon: w.horizon, evidence: w.evidence, ahead: w.ahead, market: w.market, now: () => w.now, docs: mkdocs(), log: quiet, isTradingDay: () => true }));
     w.setNow(at("2026-11-19", "10:02"));
-    const before = (await cs.view("S1")).horizons[1];
+    const before = /** @type {any} */ (await cs.view("S1")).horizons[1];
     assert.equal(before.refine.leads.band, false);
     const m3 = cs.model().refine.h[3];
     m3.n = 200;
@@ -339,7 +339,7 @@ test("30 Dec 2026: a view is never served across a bar's end, and a band that le
     m3.conf.scores = Array.from({ length: 200 }, (_, i) => (i + 1) / 280); // its usual miss is half the old band's: a much narrower band
     Object.assign(m3.conf, { n: 200, nC: 200, inC: 140, inO: 120, wC: 100, wO: 200, sC: 400, sO: 600 });
     cs._cache.clear();
-    const after = (await cs.view("S1")).horizons[1];
+    const after = /** @type {any} */ (await cs.view("S1")).horizons[1];
     assert.deepEqual([after.refine.leads.mean, after.refine.leads.band], [false, true]);
     assert.ok(after.high - after.low < (before.high - before.low) * 0.8, "the band shown is the refiner's, narrower");
     assert.equal(after.pUp, before.pUp, "the same centre, the same calibrated chance: a narrower band alone turned 54% into 60%");

@@ -49,7 +49,7 @@ test("the morning report: at 8:50, once; again from 9:05 only when something was
   open = true;
   assert.ok(go("08:50"));
   c.morning();
-  assert.match(told[0], /Not ready yet: 1 to look at\n• Zerodha: not logged in\. Log in\n📌 Expiry today$/);
+  assert.match(/** @type {string} */ (told[0]), /Not ready yet: 1 to look at\n• Zerodha: not logged in\. Log in\n📌 Expiry today$/);
   assert.deepEqual({ ...c.today(), at: 0 }, { at: 0, ready: false, missing: ["Zerodha: not logged in"], notes: ["Expiry today"] });
   assert.equal(go("09:00"), "");
   login = true;
@@ -129,7 +129,7 @@ test("with the real supervisor: both looks are made on time, also while a long d
    * @type {string[]}
    */
   const told = [];
-  let release;
+  /** @type {((v?: unknown) => void) | undefined} */ let release;
   let downloads = 0;
   const c = new DailyCheck({ docs, now: () => now, log: quiet, lastSession: () => "2026-12-28", tell: (x) => told.push(x), checks: () => [{ id: "z", name: "Zerodha", read: () => ({ ok: told.length > 0, text: "x" }) }] });
   const s = new Supervisor({ docs, now: () => now, log: quiet, isTradingDay: () => true, graceMs: 0, duties: [
@@ -144,7 +144,7 @@ test("with the real supervisor: both looks are made on time, also while a long d
   assert.match(told[1], /Now ready/);
   assert.equal(downloads, 1, "no second heavy duty beside the first");
   assert.equal(surely(s.running).id, "long", "the light duty leaves the heavy one's mark alone");
-  release();
+  /** @type {() => void} */ (/** @type {unknown} */ (release))();
   await long;
   assert.equal(s.running, null);
 });

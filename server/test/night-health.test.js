@@ -4,6 +4,16 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const fs = require("fs");
 const path = require("path");
 const E = require("../social/extract");
@@ -16,7 +26,7 @@ test("a headline is read against 9,000 company names in well under a millisecond
   const idx = E.buildIndex(list);
   const text = "Markets were steady on Monday as traders weighed quarterly results. ".repeat(6);
   const t = process.hrtime.bigint();
-  for (let i = 0; i < 120; i += 1) E.enrich({ title: `State Bank of India rises, Tata Motors up ${i}`, text }, { index: idx, watch: [] });
+  for (let i = 0; i < 120; i += 1) E.enrich(/** @type {any} */ ({ title: `State Bank of India rises, Tata Motors up ${i}`, text }), { index: idx, watch: [] });
   const ms = Number(process.hrtime.bigint() - t) / 1e6;
   assert.ok(ms < 1500, `${ms} ms for 120 headlines (it took 2,000 to 10,000)`);
   assert.deepEqual(E.symbolsIn("State Bank of India shares rise as Tata Motors slips", idx).sort(), ["SBIN", "TATAMOTORS"].sort().filter((s) => E.symbolsIn("State Bank of India shares rise as Tata Motors slips", idx).includes(s)));
@@ -43,7 +53,7 @@ test("calls that wait for a check no longer open every stock's year every five m
   await s.barsFor("SBIN", day);
   assert.equal(opened, 3, "read again when the record has changed");
   // a call made on the day's last bar: nothing follows it
-  const late = { id: "x", symbol: "SBIN", date: day, anchorEnd: t0 + 75 * 300000, price: 100, horizons: { 1: { price: 100, low: 99, high: 101, pct: 0 } } };
+  const late = /** @type {any} */ ({ id: "x", symbol: "SBIN", date: day, anchorEnd: t0 + 75 * 300000, price: 100, horizons: { 1: { price: 100, low: 99, high: 101, pct: 0 } } });
   s._recs = () => new Map([["x", late]]);
   s._usable = () => null;
   s._prune = () => {};
@@ -56,7 +66,7 @@ test("no learner hands a large sample to one push as arguments (a stack overflow
   const src = fs.readFileSync(path.join(__dirname, "..", "horizon.js"), "utf8");
   assert.ok(!/push\(\.\.\.\w*[sS]ample/.test(src));
   const rows = new Array(160000).fill({ x: 1 });
-  assert.throws(() => [].push(...rows), /call stack/i);
+  assert.throws(() => /** @type {any[]} */ ([]).push(...rows), /call stack/i);
 });
 
 test("the Guardian's calibration gives the processor back after every few trades", async () => {
@@ -73,14 +83,14 @@ test("the Guardian's calibration gives the processor back after every few trades
 
 test("the server's own memory limit is pm2's, and the heap fits under it", () => {
   const app = require("../../deploy/ecosystem.config.cjs").apps[0];
-  const heap = Number(/max-old-space-size=(\d+)/.exec(app.node_args)[1]);
-  const limit = /^(\d+)G$/.exec(app.max_memory_restart)[1] * 1024;
+  const heap = Number(must(/max-old-space-size=(\d+)/.exec(app.node_args))[1]);
+  const limit = Number(must(/^(\d+)G$/.exec(app.max_memory_restart))[1]) * 1024;
   assert.ok(heap < limit * 0.8, "the heap reaches its limit first, so garbage is collected before pm2 steps in");
   const { MemoryGovernor } = require("../memory");
   const old = process.env.max_memory_restart;
   process.env.max_memory_restart = String(limit * 1048576);
   try {
-    assert.equal(new MemoryGovernor({ log: { warn() {} } }).status().rssLimitMB, limit);
+    assert.equal(new MemoryGovernor({ log: /** @type {any} */ ({ warn() {} }) }).status().rssLimitMB, limit);
   } finally {
     if (old === undefined) delete process.env.max_memory_restart;
     else process.env.max_memory_restart = old;

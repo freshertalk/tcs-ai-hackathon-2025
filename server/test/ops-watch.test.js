@@ -6,49 +6,56 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 const { OpsWatch, NAME } = require("../ops-watch");
 const { AlertWatch } = require("../alert-watch");
 const { Notifier } = require("../notify");
 const { FileDocs } = require("../docs");
 
-const at = (hms, day = "2026-12-30") => Date.parse(`${day}T${hms}+05:30`);
+const at = (/** @type {string} */ hms, day = "2026-12-30") => Date.parse(`${day}T${hms}+05:30`);
 const quiet = { log() {}, error() {} };
 const GB = 1073741824;
 
 function desk(over = {}) {
-  const w = {
+  const w = harness({
     t: at("10:00:00"),
     kite: { configured: true, connected: true },
     ticker: { refs: new Map([[1, 1]]), tickAt: 0, state: "live" },
     rec: { state: "recording", today: { last: null }, error: "" },
     unsaved: null,
     free: 20 * GB,
-    duties: [],
-    told: [],
+    duties: /** @type {any[]} */ ([]),
+    told: /** @type {any[]} */ ([]),
     saved: null,
-    trading: (d) => d !== "2026-12-26",
+    trading: (/** @type {string} */ d) => d !== "2026-12-26",
     ...over,
-  };
-  w.docs = { read: () => (w.saved ? JSON.parse(JSON.stringify(w.saved)) : null), write: (n, v) => (assert.equal(n, NAME), (w.saved = JSON.parse(JSON.stringify(v)))), unsaved: () => w.unsaved };
+  });
+  w.docs = { read: () => (w.saved ? JSON.parse(JSON.stringify(w.saved)) : null), write: (/** @type {any} */ n, /** @type {any} */ v) => (assert.equal(n, NAME), (w.saved = JSON.parse(JSON.stringify(v)))), unsaved: () => w.unsaved };
   w.make = () =>
     new OpsWatch({
       docs: w.docs,
-      market: (w.market = { kiteState: () => w.kite, mode: () => (w.kite.connected ? "kite" : "none"), ticker: w.ticker, ...(w.quotes ? { quotes: w.quotes } : {}) }),
-      recorder: { status: () => w.rec },
-      supervisor: { status: () => ({ duties: w.duties }) },
-      freeBytes: () => w.free,
+      market: /** @type {any} */ ((w.market = { kiteState: () => (w.kite), mode: () => (w.kite.connected ? "kite" : "none"), ticker: w.ticker, ...(w.quotes ? { quotes: w.quotes } : {}) })),
+      recorder: /** @type {any} */ ({ status: () => (w.rec) }),
+      supervisor: /** @type {any} */ ({ status: () => (({ duties: w.duties })) }),
+      freeBytes: /** @type {any} */ (() => w.free),
       isTradingDay: (d) => w.trading(d),
-      tell: (x) => w.told.push(x),
+      tell: /** @type {any} */ ((/** @type {any} */ x) => w.told.push(x)),
       now: () => w.t,
-      log: quiet,
+      log: /** @type {any} */ (quiet),
     });
   w.ops = w.make();
   // every 15 seconds from now to `until`; the stream ticks and the recorder reads unless told otherwise
-  w.run = async (until, { ticks = true, reads = true } = {}) => {
+  w.run = async (/** @type {number} */ until, { ticks = true, reads = true } = {}) => {
     const from = w.told.length;
     for (; w.t <= until; w.t += 15000) {
       if (ticks) w.ticker.tickAt = w.t;
-      if (reads) w.rec.today.last = new Date(w.t).toISOString();
+      if (reads) w.rec.today.last = /** @type {any} */ (new Date(w.t).toISOString());
       w.ops.look();
     }
     await new Promise((r) => setImmediate(r));
@@ -58,7 +65,7 @@ function desk(over = {}) {
 }
 
 test("the missing login is told at 8:30, 8:50 and 9:10, once each, not after the login and not on a holiday", async () => {
-  const w = desk({ t: at("08:00:00"), kite: { configured: true, connected: false } });
+  const w = harness(desk({ t: at("08:00:00"), kite: { configured: true, connected: false } }));
   assert.deepEqual(await w.run(at("08:29:45")), []);
   await w.run(at("08:49:45"));
   assert.equal(w.told.length, 1);
@@ -119,7 +126,7 @@ test("nobody asks for prices, no session, or the bell at 3:30: a quiet stream is
 test("a save the database did not take is told after a minute, and forgotten by a new process that cannot know its end", async () => {
   const w = desk();
   await w.run(at("10:00:30"));
-  w.unsaved = { names: ["a.json", "b.json", "c.json", "d.json"], since: w.t, error: "connection closed" };
+  w.unsaved = /** @type {any} */ ({ names: ["a.json", "b.json", "c.json", "d.json"], since: w.t, error: "connection closed" });
   assert.deepEqual(await w.run(at("10:01:00")), []);
   assert.deepEqual(await w.run(at("10:02:00")), ["danger: A record could not be saved"]);
   assert.match(w.told[0].body, /did not take a\.json, b\.json, c\.json and 1 more \(connection closed\)/);
@@ -137,7 +144,7 @@ test("the disk, the recorder and the evening's work: what is wrong and what to d
   assert.deepEqual(await w.run(at("10:01:00")), ["danger: The server's disk is nearly full"]);
   assert.match(w.told[0].body, /2\.4 GB is free/);
   assert.deepEqual(
-    w.ops.status().map((x) => x.id),
+    w.ops.status().map((/** @type {any} */ x) => x.id),
     ["disk"]
   );
   w.rec.error = "2026-12-30T04:40:00Z Too many requests";
@@ -155,7 +162,7 @@ test("the disk, the recorder and the evening's work: what is wrong and what to d
   assert.deepEqual(await e.run(at("18:10:00")), ["warn: Learning or a backup did not finish"]);
   assert.match(e.told[0].body, /^Market bench: failed \(out of memory\)\./);
   // behind for half a day, across a night and a restart; what waits for the login is not counted
-  const o = desk({ t: at("19:00:00", "2026-12-29") });
+  const o = harness(desk({ t: at("19:00:00", "2026-12-29") }));
   o.duties = [
     { id: "backup", name: "Backup", state: "behind", reason: "the newest backup is old" },
     { id: "history", name: "History", state: "blocked", reason: "no login" },
@@ -168,8 +175,12 @@ test("the disk, the recorder and the evening's work: what is wrong and what to d
 });
 
 test("it looks on the price alerts' own timer, and one that fails holds nothing up", async () => {
+  /**
+   * @type {any[]}
+   */
+  /** @type {any[]} */
   const log = [];
-  const w = new AlertWatch({ market: { mode: () => "none" }, every: 5, log: { log() {}, error: (e) => log.push(e) } });
+  const w = new AlertWatch(/** @type {any} */ ({ market: { mode: () => "none" }, every: 5, log: { log() {}, error: (/** @type {any} */ e) => log.push(e) } }));
   let looks = 0;
   w.beside.push(() => {
     throw new Error("boom");
@@ -184,9 +195,13 @@ test("it looks on the price alerts' own timer, and one that fails holds nothing 
 });
 
 test("the switch for these messages holds for Telegram and WhatsApp, and an older page does not touch it", async () => {
-  const n = new Notifier({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ops-"))), secrets: { encrypt: (x) => x, decrypt: (x) => x }, log: quiet });
+  const n = harness(new Notifier({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ops-"))), secrets: { encrypt: (x) => x, decrypt: (x) => x }, log: /** @type {any} */ (quiet) }));
+  /**
+   * @type {any}
+   */
+  /** @type {any[]} */
   const phone = [];
-  n.also = (text, kind) => phone.push(kind);
+  n.also = (/** @type {any} */ text, /** @type {any} */ kind) => phone.push(kind);
   assert.equal(n.status().kinds.ops, true, "on until it is switched off");
   await n.send("x", "ops");
   await new Promise((r) => setImmediate(r));
@@ -203,7 +218,8 @@ test("a closure no calendar knew is said at 9:20 instead of a broken stream, and
   let time = "2026-12-29 15:30:00";
   const w = desk({ t: at("09:14:00"), quotes: async () => ({ quotes: { "NIFTY 50": { last: 26000, time } } }) });
   w.ticker.tickAt = at("15:29:59", "2026-12-29");
-  const step = async (until, how) => {
+  /** @param {any} [how] */
+  const step = async (/** @type {number} */ until, how) => {
     // one look at a time: the quote's answer comes between two looks
     const from = w.told.length;
     while (w.t <= until) await w.run(w.t, how);

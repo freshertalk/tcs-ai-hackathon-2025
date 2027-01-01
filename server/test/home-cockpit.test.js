@@ -112,8 +112,8 @@ test("in play: the followed stocks with a live trade, the strongest first, then 
   const w = await wb.view({});
   for (const r of [...v.inPlay, ...v.waiting]) {
     const row = w.rows.find((x) => x.symbol === r.symbol);
-    assert.equal(r.daily.score, surely(surely(row).daily).score, r.symbol);
-    assert.equal(r.daily.label, surely(surely(row).daily).label, r.symbol);
+    assert.equal(surely(r.daily).score, surely(surely(row).daily).score, r.symbol);
+    assert.equal(surely(r.daily).label, surely(surely(row).daily).label, r.symbol);
     assert.deepEqual(r.live, surely(row).live, r.symbol);
   }
   // the two pages share one live call a stock: reading both asked the Desk once each
@@ -153,9 +153,9 @@ test("in play, outside the session: nothing is asked of the live call; the daily
   assert.equal(v.session, "daily");
   assert.deepEqual([v.inPlay, v.waiting], [[], []]);
   assert.ok(v.leaders.bullish.length >= 1 && v.leaders.bullish.length <= 2);
-  assert.ok(v.leaders.bullish.every((r) => r.daily.score >= 20));
-  assert.ok(v.leaders.bearish.every((r) => r.daily.score <= -20));
-  for (let i = 1; i < v.leaders.bullish.length; i += 1) assert.ok(v.leaders.bullish[i - 1].daily.score >= v.leaders.bullish[i].daily.score);
+  assert.ok(v.leaders.bullish.every((r) => surely(r.daily).score >= 20));
+  assert.ok(v.leaders.bearish.every((r) => surely(r.daily).score <= -20));
+  for (let i = 1; i < v.leaders.bullish.length; i += 1) assert.ok(surely(v.leaders.bullish[i - 1].daily).score >= surely(v.leaders.bullish[i].daily).score);
 });
 
 test("in play: a part that cannot be read is named, not fatal; an empty list answers at once", async () => {

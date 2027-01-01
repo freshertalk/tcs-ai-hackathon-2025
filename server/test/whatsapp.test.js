@@ -12,24 +12,34 @@ const path = require("node:path");
 const { WhatsAppService, HELP } = require("../whatsapp");
 const { FileDocs } = require("../docs");
 
-const secrets = { encrypt: (x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (x) => Buffer.from(x.slice(4), "base64").toString() };
+const secrets = { encrypt: (/** @type {any} */ x) => `enc:${Buffer.from(x).toString("base64")}`, decrypt: (/** @type {string} */ x) => Buffer.from(x.slice(4), "base64").toString() };
 const OWNER = "919876543210";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";
 const TOKEN = "EAAGtestonlyTESTONLYtestonlyTESTONLYtestonlyTESTONLY1234";
-const at = (s) => Date.parse(`${s}+05:30`);
+const at = (/** @type {string} */ s) => Date.parse(`${s}+05:30`);
 
 function boot({ now = at("2026-11-13T10:30:00") } = {}) {
+  /**
+   * @type {any}
+   */
   const sent = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (/** @type {any} */ url, /** @type {any} */ init) => {
     sent.push({ url: String(url), body: JSON.parse(init.body), auth: init.headers.authorization });
     return new Response(JSON.stringify({ messages: [{ id: "wamid.x" }] }), { status: 200, headers: { "content-type": "application/json" } });
   };
+  /**
+   * @type {any}
+   */
   const orders = [];
   const trading = {
     on: false,
     status() {
       return { connected: true, enabled: this.on, risk: { enabled: true }, riskLock: null };
     },
+    /**
+     * @param {boolean} on
+     * @param {any} by
+     */
     setSwitch(on, by) {
       this.on = on;
       orders.push({ kind: "switch", on, by });
@@ -40,27 +50,48 @@ function boot({ now = at("2026-11-13T10:30:00") } = {}) {
     async funds() {
       return { equity: { net: 54321 } };
     },
+    /**
+     * @param {any} o
+     */
     async preview(o) {
       return { margin: 6400, charges: { total: 21.5 }, checks: [{ id: "switch", ok: this.on, text: this.on ? "on" : "Trading is OFF" }], nudges: [] };
     },
+    /**
+     * @param {any} o
+     * @param {any} by
+     */
     async place(o, by) {
       if (!this.on) throw new Error("Trading is switched OFF.");
       orders.push({ kind: "place", o, by });
       return { orderId: "250101000001" };
     },
+    /**
+     * @param {any} o
+     * @param {any} by
+     */
     async exit(o, by) {
       orders.push({ kind: "exit", o, by });
       return { orderId: "250101000002", side: "SELL", quantity: 40 };
     },
+    /**
+     * @param {any} o
+     * @param {any} by
+     */
     async exitAll(o, by) {
       orders.push({ kind: "exitAll", o, by });
       return { results: [{ kind: "exit", symbol: "SBIN", ok: true, orderId: "3" }] };
     },
   };
+  /**
+   * @type {any}
+   */
   const alerts = [];
   const market = {
+    /**
+     * @param {any} s
+     */
     async quotes(s) {
-      return { quotes: Object.fromEntries(s.map((x) => [x, { last: 806, changePct: 0.75, low: 798, high: 809, avgPrice: 803.2, volume: 12500000, buyQty: 600000, sellQty: 400000, upperCircuit: 880, lowerCircuit: 720 }])) };
+      return { quotes: Object.fromEntries(s.map((/** @type {any} */ x) => [x, { last: 806, changePct: 0.75, low: 798, high: 809, avgPrice: 803.2, volume: 12500000, buyQty: 600000, sellQty: 400000, upperCircuit: 880, lowerCircuit: 720 }])) };
     },
     async verdict() {
       return { available: true, last: 806, summary: "Bullish.", day: { available: true, headline: "LONG — in play", state: "long", score: 52, threshold: 35, movement: { rsi5: 61 }, plan: { side: "long", entry: 806, stop: 799, targets: [813, 820] } }, ladder: [{ label: "VWAP", price: 803.2 }, { label: "R1", price: 812 }] };
@@ -69,6 +100,9 @@ function boot({ now = at("2026-11-13T10:30:00") } = {}) {
       return { available: true, tide: { label: "Rising", score: 42 }, vix: { last: 13.1 } };
     },
     alerts: () => ({ alerts }),
+    /**
+     * @param {any} i
+     */
     async addAlert(i) {
       const a = { symbol: i.symbol, dir: i.dir || "above", price: i.price };
       alerts.push(a);
@@ -77,13 +111,13 @@ function boot({ now = at("2026-11-13T10:30:00") } = {}) {
   };
   const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-wa-")));
   const clock = { ms: now };
-  const wa = new WhatsAppService({ docs, secrets, fetchImpl, now: () => clock.ms, log: { log() {} }, market, trading, ai: null, analysis: { list: () => [] } });
+  const wa = new WhatsAppService({ docs, secrets: /** @type {any} */ (secrets), fetchImpl, now: () => clock.ms, log: /** @type {any} */ ({ log() {} }), market: /** @type {any} */ (market), trading: /** @type {any} */ (trading), ai: /** @type {any} */ (null), analysis: /** @type {any} */ ({ list: () => [] }) });
   wa.set({ phoneNumberId: "123456789012345", token: TOKEN, appSecret: APP_SECRET, verifyToken: "my-verify-token-123", owner: "+91 98765 43210", pin: "4321", enabled: true });
   return { wa, sent, orders, trading, clock, docs };
 }
-const sign = (raw) => `sha256=${crypto.createHmac("sha256", APP_SECRET).update(raw).digest("hex")}`;
-const msg = (from, body, id = String(Math.random())) => ({ entry: [{ changes: [{ value: { messages: [{ id, from, type: "text", text: { body } }] } }] }] });
-const say = async (s, text) => {
+const sign = (/** @type {Buffer<ArrayBuffer> | crypto.BinaryLike} */ raw) => `sha256=${crypto.createHmac("sha256", APP_SECRET).update(raw).digest("hex")}`;
+const msg = (/** @type {string} */ from, /** @type {string} */ body, id = String(Math.random())) => ({ entry: [{ changes: [{ value: { messages: [{ id, from, type: "text", text: { body } }] } }] }] });
+const say = async (/** @type {any} */ s, /** @type {string} */ text) => {
   const r = await s.wa.receive(msg(OWNER, text));
   return r.length ? r[0].reply : null;
 };
@@ -128,7 +162,7 @@ test("only the owner's number is answered, and each message only once", async ()
 test("1 Jan 2027: a price or a P&L that cannot be read now is said so, never ₹0", async () => {
   const s = boot();
   const row = { exchange: "NSE", product: "MIS", average: 800 };
-  s.wa.trading.positions = async () => ({ net: [{ ...row, symbol: "SBIN", quantity: 40, last: 806, pnl: 240 }, { ...row, symbol: "INFY", quantity: 10, last: null, pnl: null }] });
+  s.wa.trading.positions = /** @type {any} */ (async () => ({ net: [{ ...row, symbol: "SBIN", quantity: 40, last: 806, pnl: 240 }, { ...row, symbol: "INFY", quantity: 10, last: null, pnl: null }] }));
   s.wa.trading.trades = async () => [];
   const pos = await say(s, "POS");
   assert.match(pos, /P&L \+₹240 \(1 of 2 not readable now\)/);
@@ -170,9 +204,9 @@ test("trading from WhatsApp needs the switch on the card, then YES <code> <PIN>;
   const o = await say(s, "BUY 10 SBIN @ 805 CNC");
   assert.match(o, /BUY 10 SBIN on NSE at ₹805, CNC · last ₹806 · margin ₹6,400 · charges about ₹22/);
   const c2 = o.match(/YES (\d{6})/)[1];
-  assert.equal(s.orders.filter((x) => x.kind === "place").length, 0);
+  assert.equal(s.orders.filter((/** @type {any} */ x) => x.kind === "place").length, 0);
   assert.match(await say(s, `YES ${c2} 4321`), /Sent to Zerodha: BUY 10 SBIN \(order 250101000001\)/);
-  const placed = s.orders.find((x) => x.kind === "place");
+  const placed = s.orders.find((/** @type {any} */ x) => x.kind === "place");
   assert.deepEqual([placed.o.side, placed.o.quantity, placed.o.type, placed.o.price, placed.o.product, placed.o.confirm, placed.by], ["BUY", 10, "LIMIT", 805, "CNC", true, "whatsapp"]);
   assert.match(placed.o.clientRef, /^[a-f0-9]{24}$/);
   // exits
@@ -199,7 +233,7 @@ test("a wrong PIN three times locks WhatsApp trading; a late YES expires; NO can
   const c3 = (await say(s, "EXIT ALL")).match(/YES (\d{6})/)[1];
   assert.match(await say(s, "NO"), /Cancelled/);
   assert.match(await say(s, `YES ${c3} 4321`), /Nothing is waiting/);
-  assert.equal(s.orders.filter((x) => x.kind !== "switch").length, 0);
+  assert.equal(s.orders.filter((/** @type {any} */ x) => x.kind !== "switch").length, 0);
 });
 
 test("outside WhatsApp's 24-hour window an update needs a template; inside it, plain text", async () => {
@@ -236,19 +270,19 @@ test("PNL (8 Dec 2026): today's P&L, then the day's charges & taxes and the net;
   const before = await say(s, "PNL");
   assert.match(before, /Today's P&L\* \+₹240/);
   assert.doesNotMatch(before, /Charges/);
-  s.trading.trades = async () => [{ exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", quantity: 40, price: 800, orderId: "1" }];
+  /** @type {any} */ (s.trading).trades = async () => [{ exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", quantity: 40, price: 800, orderId: "1" }];
   const after = await say(s, "PNL");
   assert.match(after, /Today's P&L\* \+₹240/);
   // the buy (₹32,000: ₹13.48) and selling 40 at ₹806 (₹32,240: ₹20.67, STT included): ₹34 in all, so the net is ₹206
   assert.match(after, /Charges & taxes ≈ ₹34 · \*Net \+₹206\* if all closed now \(estimate\)/);
-  s.trading.trades = async () => {
+  /** @type {any} */ (s.trading).trades = async () => {
     throw new Error("Zerodha did not answer.");
   };
   assert.doesNotMatch(await say(s, "PNL"), /Charges/, "a failed read leaves the line out");
 });
 
 test("the clock follows the exchange's calendar: silent on a holiday, at work on the Budget Sunday", async () => {
-  for (const [day, open] of [["2026-12-25", false], ["2026-02-01", true]]) {
+  for (const [day, open] of /** @type {[string, boolean][]} */ ([["2026-12-25", false], ["2026-02-01", true]])) {
     const s = boot({ now: at(`${day}T09:00:00`) });
     await say(s, "HI");
     const before = s.sent.length;

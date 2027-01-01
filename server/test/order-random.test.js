@@ -9,10 +9,27 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 const { boot } = require("./chattrade-helpers");
+/**
+ * A test's own harness: what it was built with, and the helpers hung on it below.
+ * @template T
+ * @param {T} x
+ * @returns {T & Record<string, any>}
+ */
+const harness = (x) => /** @type {T & Record<string, any>} */ (x);
 
 const SYMBOL = "SBIN";
-const rng = (a) => () => {
+const rng = (/** @type {number} */ a) => () => {
   a = (a + 0x6d2b79f5) | 0;
   let t = Math.imul(a ^ (a >>> 15), 1 | a);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -24,25 +41,31 @@ const settle = async (k = 30) => {
   for (let i = 0; i < k; i += 1) await new Promise((r) => setImmediate(r));
 };
 
-/** One session. `covered`: every entry leaves its stop to the desk and nothing else touches the stops (rule 3). */
-async function session(seed, { covered }) {
+/**
+ * One session. `covered`: every entry leaves its stop to the desk and nothing else touches the stops (rule 3).
+ * @param {number} seed
+ */
+async function session(seed, /** @type {any} */ { covered }) {
   const R = rng(seed);
-  const pick = (a) => a[Math.floor(R() * a.length)];
-  const s = await boot();
+  const pick = (/** @type {string | any[]} */ a) => a[Math.floor(R() * a.length)];
+  const s = harness(await boot());
   await s.switchOn();
   const T = s.made.trading;
   const sim = s.sim;
+  /**
+   * @type {string[]}
+   */
   const log = [];
   const warned = [];
-  T.watchPush((ev) => ev.type === "notice" && (ev.notice.level === "warn" || ev.notice.level === "danger") && warned.push(ev.notice.title));
+  T.watchPush((/** @type {any} */ ev) => ev.type === "notice" && (must(ev.notice).level === "warn" || must(ev.notice).level === "danger") && warned.push(must(ev.notice).title));
   let n = 0;
   let px = 800;
   let dir = 0;
   const ref = () => `rand-${seed}-${String((n += 1)).padStart(5, "0")}`;
   const qty = () => (sim.position(SYMBOL) || { quantity: 0 }).quantity;
   const live = () => sim.live(SYMBOL);
-  const base = (x) => ({ confirm: true, exchange: "NSE", symbol: SYMBOL, product: "MIS", clientRef: ref(), refPrice: px, ...x });
-  const call = async (name, fn) => {
+  const base = (/** @type {any} */ x) => ({ confirm: true, exchange: "NSE", symbol: SYMBOL, product: "MIS", clientRef: ref(), refPrice: px, ...x });
+  const call = async (/** @type {string} */ name, /** @type {any} */ fn) => {
     try {
       await fn();
       log.push(`${name}: ok`);
@@ -51,18 +74,18 @@ async function session(seed, { covered }) {
       assert.ok(err.code || err.name === "KiteError", `seed ${seed}, ${name}: ${err.stack}`);
     }
   };
-  const check = (what) => {
+  const check = (/** @type {string} */ what) => {
     const q = qty();
-    const closing = live().filter((o) => o.transaction_type === ((Math.sign(q) || dir) > 0 ? "SELL" : "BUY"));
+    const closing = live().filter((/** @type {any} */ o) => o.transaction_type === ((Math.sign(q) || dir) > 0 ? "SELL" : "BUY"));
     const entries = live().length - closing.length;
-    const waiting = closing.reduce((a, o) => a + o.pending_quantity, 0);
-    log.push(`  ${what} → held ${q}, ${live().map((o) => `${o.transaction_type} ${o.order_type} ${o.pending_quantity}@${o.trigger_price || o.price}`).join("; ") || "nothing waits"}, price ${px}`);
-    const say = (why) => `seed ${seed}: ${why}\n${log.slice(-14).join("\n")}`;
+    const waiting = closing.reduce((/** @type {any} */ a, /** @type {any} */ o) => a + o.pending_quantity, 0);
+    log.push(`  ${what} → held ${q}, ${live().map((/** @type {any} */ o) => `${o.transaction_type} ${o.order_type} ${o.pending_quantity}@${o.trigger_price || o.price}`).join("; ") || "nothing waits"}, price ${px}`);
+    const say = (/** @type {string} */ why) => `seed ${seed}: ${why}\n${log.slice(-14).join("\n")}`;
     assert.ok(!(dir && Math.sign(q) === -dir), say("the position was turned the other way"));
     assert.ok(entries > 0 || waiting <= Math.abs(q), say("more waits to close than is held"));
     if (covered) assert.ok(waiting >= Math.abs(q) || warned.length > 0, say("shares are held with no stop and nothing was said"));
   };
-  const sweeps = async (k) => {
+  const sweeps = async (/** @type {number} */ k) => {
     for (let i = 0; i < k; i += 1) {
       s.clock.t += 3100;
       await T.sweep();
@@ -98,14 +121,14 @@ async function session(seed, { covered }) {
         const o = pick(live());
         what = k < 0.62 ? `cancel ${o.order_type}` : `change ${o.order_type}`;
         const change = R() < 0.5 ? { quantity: pick([3, 10, 25]) } : o.status === "TRIGGER PENDING" ? { trigger: px + (o.transaction_type === "BUY" ? 1 : -1) * pick([2, 5]) } : { price: px + pick([-1, 0, 1]) };
-        await call(what, () => (k < 0.62 ? T.cancel("regular", o.order_id, { confirm: true, clientRef: ref() }, "o@t") : T.modify("regular", o.order_id, { confirm: true, clientRef: ref(), ...change }, "o@t")));
+        await call(what, () => (k < 0.62 ? T.cancel("regular", o.order_id, /** @type {any} */ ({ confirm: true, clientRef: ref() }), "o@t") : T.modify("regular", o.order_id, { confirm: true, clientRef: ref(), ...change }, "o@t")));
       } else if (k < 0.76) {
         what = "exit all";
         await call(what, () => T.exitAll({ confirm: "EXIT ALL", cancelOpen: R() < 0.7, clientRef: ref() }, "o@t"));
       } else if (k < 0.82) {
         what = "two exits at once";
         const both = await Promise.allSettled([T.exit(base({}), "o@t"), T.exit(base({}), "o@t")]);
-        for (const r of both) assert.ok(r.status === "fulfilled" || r.reason.code || r.reason.name === "KiteError", `seed ${seed}: ${r.reason && r.reason.stack}`);
+        for (const r of both) assert.ok(r.status === "fulfilled" || r.reason.code || r.reason.name === "KiteError", `seed ${seed}: ${/** @type {Extract<typeof r, { reason: unknown }>} */ (r).reason && /** @type {Extract<typeof r, { reason: unknown }>} */ (r).reason.stack}`);
       } else {
         px += pick([-6, -3, -1, 1, 3, 6]);
         what = `the price goes to ${px}`;

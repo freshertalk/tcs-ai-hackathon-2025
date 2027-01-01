@@ -106,7 +106,7 @@ test("the switches: stops on, calls off until proven or switched on; WhatsApp fo
    * @type {unknown}
    */
   /** @type {any[]} */ const also = [];
-  n.also = /** @type {any} */ ((/** @type {any} */ text, /** @type {any} */ kind) => also.push(kind));
+  /** @type {any} */ (n).also = /** @type {any} */ ((/** @type {any} */ text, /** @type {any} */ kind) => also.push(kind));
   assert.deepEqual([n.on("stops"), n.on("calls")], [true, false]);
   assert.deepEqual(await n.send("x", "calls"), { sent: false, reason: "switched_off" });
   n.callsProven = () => true;
@@ -127,7 +127,7 @@ test("wired into the app: the watchlist's own calls, the stream's prices and the
     d.setTime("10:30");
     await market.instruments();
     const calls = await callWatch.calls();
-    assert.deepEqual(Object.keys(calls), market.watchlist());
+    assert.deepEqual(Object.keys(/** @type {object} */ (calls)), /** @type {any} */ (market.watchlist()));
     assert.ok(Array.isArray(callWatch.positions()));
     assert.equal(callWatch.prices("SBIN", 0), null, "no stream here");
     assert.equal(callWatch.wanted("calls"), false);

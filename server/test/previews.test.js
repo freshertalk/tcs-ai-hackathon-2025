@@ -11,8 +11,18 @@ const http = require("node:http");
 
 const { PAGES, VIEW_PAGE, previewFor, previewTags, injectPreview, START, END } = require("../previews");
 const { createApp } = require("../app");
+/**
+ * The value, which must be there.
+ * @template T
+ * @param {T} x
+ * @returns {NonNullable<T>}
+ */
+const must = (x) => {
+  assert.ok(x !== null && x !== undefined);
+  return /** @type {NonNullable<T>} */ (x);
+};
 
-const tag = (html, attr, name) => {
+const tag = (/** @type {string} */ html, /** @type {string} */ attr, /** @type {string} */ name) => {
   const m = new RegExp(`<meta ${attr}="${name}" content="([^"]*)"`).exec(html);
   return m ? m[1] : null;
 };
@@ -33,8 +43,8 @@ test("each address maps to its page; the desk's workspaces by ?view=; unknown ad
   assert.equal(c.name, "SBIN — Pro Chart");
   assert.equal(c.path, "/vdesk/chart/SBIN");
   assert.equal(previewFor("/vdesk/chart/%3Cscript%3E").name, "Pro Chart", "a symbol that is not a symbol is left out");
-  assert.equal(previewFor("/vdesk/stock-report", { view: "journal", s: "SBIN", token: "x" }).path, "/vdesk/stock-report?view=journal", "nothing else from the query reaches the preview");
-  for (const k of Object.values(VIEW_PAGE)) assert.ok(PAGES[k], k);
+  assert.equal(previewFor("/vdesk/stock-report", /** @type {any} */ ({ view: "journal", s: "SBIN", token: "x" })).path, "/vdesk/stock-report?view=journal", "nothing else from the query reaches the preview");
+  for (const k of Object.values(VIEW_PAGE)) assert.ok(PAGES[/** @type {keyof typeof PAGES} */ (k)], k);
 });
 
 test("the tags: title, description, canonical, Open Graph with a 1200×630 picture, the large X card, noindex — all escaped", () => {
@@ -91,7 +101,7 @@ test("served: each /vdesk address carries its own preview with the private heade
     const s = made.app.listen(0, "127.0.0.1", () => r(s));
   });
   t.after(() => new Promise((r) => server.close(r)));
-  const get = (p, headers = {}) =>
+  const get = (/** @type {string} */ p, headers = {}) =>
     new Promise((resolve, reject) => {
       http
         .get({ host: "127.0.0.1", port: server.address().port, path: p, headers }, (res) => {
@@ -113,7 +123,7 @@ test("served: each /vdesk address carries its own preview with the private heade
 
   r = await get("/vdesk/social");
   assert.equal(tag(r.body, "property", "og:title"), "Social Media — DrishtiAI");
-  assert.match(tag(r.body, "property", "og:image"), /^http:\/\/127\.0\.0\.1:\d+\/img\/og\/social\.png$/, "a development machine keeps http");
+  assert.match(must(tag(r.body, "property", "og:image")), /^http:\/\/127\.0\.0\.1:\d+\/img\/og\/social\.png$/, "a development machine keeps http");
 
   r = await get("/vdesk/somewhere/else");
   assert.equal(tag(r.body, "property", "og:title"), "DrishtiAI");
@@ -127,7 +137,7 @@ test("served: each /vdesk address carries its own preview with the private heade
   const first = await get("/vdesk");
   assert.equal(first.headers["clear-site-data"], '"cache"');
   assert.equal(first.headers.pragma, "no-cache");
-  const cookie = String((first.headers["set-cookie"] || []).find((c) => c.startsWith("vdesk_build=")) || "");
+  const cookie = String((first.headers["set-cookie"] || []).find((/** @type {string} */ c) => c.startsWith("vdesk_build=")) || "");
   assert.match(cookie, /^vdesk_build=\d+;.*Path=\/vdesk/);
   assert.match(cookie, /HttpOnly/);
   const again = await get("/vdesk/stock-report", { cookie: cookie.split(";")[0] });

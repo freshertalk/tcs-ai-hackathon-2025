@@ -37,7 +37,7 @@ for (const [name, hm, fault, says] of SILENT) {
       const c = await card("SBIN");
       assert.equal(c.grade, "none", c.headline);
       assert.ok(!c.ticket && !c.plan, "nothing to press");
-      assert.match(c.headline, says);
+      assert.match(c.headline, /** @type {any} */ (says));
       for (const k of Object.keys(faults)) delete faults[k];
       d.setTime("10:50");
       assert.match((await card("SBIN")).headline, /Buyers are in control|Long/);

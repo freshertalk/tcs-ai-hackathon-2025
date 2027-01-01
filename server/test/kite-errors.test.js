@@ -26,7 +26,7 @@ test("the broker reads last prices by Zerodha's own keys, and places nothing doi
     seen.push([init.method, url]);
     return { ok: true, status: 200, json: async () => ({ status: "success", data: { "NSE:INFY": { instrument_token: 1, last_price: 1512.5 }, "NFO:NIFTY26DECFUT": { instrument_token: 2, last_price: 0 } } }) };
   };
-  const b = new KiteBroker({ apiKey: "k", accessToken: "t", fetchImpl, gapMs: 0 });
+  const b = new KiteBroker({ apiKey: "k", accessToken: "t", fetchImpl: /** @type {any} */ (fetchImpl), gapMs: 0 });
   assert.deepEqual(await b.ltp(["NSE:INFY", "NFO:NIFTY26DECFUT", "NSE:M&M"]), { "NSE:INFY": 1512.5 });
   assert.equal(seen.length, 1);
   assert.equal(seen[0][0], "GET");

@@ -65,7 +65,7 @@ test("vargas, ashtakavarga, arudhas and the panchang agree with a second program
     assert.equal(p["करण"], r.kar === 1 ? "किंस्तुघ्न" : r.kar >= 58 ? ["शकुनि", "चतुष्पद", "नाग"][r.kar - 58] : T.KARANAS[(r.kar - 2) % 7], say);
     assert.equal(p["मास"].startsWith("अधिक"), r.masa[1], say);
     const amanta = (/अमांत ([^)]+)/.exec(p["मास"]) || [0, p["मास"].replace("अधिक ", "")])[1];
-    assert.equal(amanta, T.MONTHS[r.masa[0] - 1], say);
+    assert.equal(amanta, T.MONTHS[/** @type {number} */ (r.masa[0]) - 1], say);
     // that program gives Scorpio and Aquarius a second lord (Ketu, Rahu); this page keeps to one lord a sign
     for (let h = 1; h <= 12; h += 1) if (![8, 11].includes(((c.lagna.sign - 1 + h - 1) % 12) + 1)) assert.equal(arudha(h, c.lagna.sign, signs), r.ar[h - 1], `${say} arudha ${h}`);
   }
@@ -133,7 +133,7 @@ test("the dasha is the page's own: the same dates on the server and in the brows
   const src = fs.readFileSync(path.join(__dirname, "../../src/admin/kundali/jyotish.js"), "utf8").replace(/^export /gm, "");
   const page = new Function(`${src}; return { mahadashas, antardashas, pratyantars, runningOn };`)();
   for (const [lon, birth] of [[42.5, [1985, 3, 14]], [350.02, [1987, 8, 14]], [0.01, [2010, 2, 28]], [199.99, [1961, 12, 31]]]) {
-    const d = D.startOf(/** @type {any} */ (lon), birth);
+    const d = D.startOf(/** @type {any} */ (lon), /** @type {any} */ (birth));
     const strip = (/** @type {any[]} */ rows) => rows.map((/** @type {{ lord: any; from: any; to: any; }} */ r) => [r.lord, r.from, r.to]);
     assert.deepEqual(strip(D.mahadashas(d)), strip(page.mahadashas(d)));
     const [a, b] = [D.antardashas(D.mahadashas(d)[3]), page.antardashas(page.mahadashas(d)[3])];
