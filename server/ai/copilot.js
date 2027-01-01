@@ -334,13 +334,13 @@ class Copilot {
       return { ...this._view(state, symbol, mine), skipped: "too-soon", waitSec: Math.ceil((gapSec * 1000 - (now - Date.parse(prev.at))) / 1000) };
     }
     if (state.count >= s.dailyCap) {
-      throw new AiError(`The co-pilot has used all ${s.dailyCap} of today's readings. Raise the daily limit in the AI settings, or carry on with the rule engine — it does not need the AI.`, "cap_reached", 429);
+      throw new AiError(`Desk AI has used all ${s.dailyCap} of today's readings. Raise the daily limit in the AI settings, or carry on with the rule engine — it does not need the AI.`, "cap_reached", 429);
     }
 
     const v = await market.verdict(symbol);
     const day = /** @type {LiveDay | null} */ (v.available && v.day ? v.day : null);
     if (v.source !== "kite" || !day || !day.available) {
-      throw new AiError(`The co-pilot reads the live session only: it needs the market open and Zerodha connected.${day && day.reason ? ` (${day.reason})` : ""}`, "live_only", 409);
+      throw new AiError(`Desk AI reads the live session only: it needs the market open and Zerodha connected.${day && day.reason ? ` (${day.reason})` : ""}`, "live_only", 409);
     }
 
     // the 1-minute tape: the newest bars for the snapshot, and the prices that score earlier readings
@@ -505,9 +505,16 @@ class Copilot {
         return null; // the look goes on without this part
       }
     };
-    const [dossier, filings] = await Promise.all([quiet(full && this.desk.dossier ? () => /** @type {Function} */ (this.desk.dossier)(symbol) : undefined), quiet(this.desk.filings ? () => /** @type {Function} */ (this.desk.filings)(symbol) : undefined)]);
+    const bars = async () => {
+      const five = await quiet(typeof market.tape === "function" ? () => market.tape(symbol, /** @type {string} */ (/** @type {unknown} */ (5))) : undefined);
+      const days = await quiet(typeof market.candles === "function" ? () => market.candles(symbol, "day") : undefined);
+      const t = /** @type {any} */ (five);
+      return D.chart(t && t.available && t.tape.today ? t.tape.bars : [], (/** @type {any} */ (days) || {}).candles?.slice(-60) || []);
+    };
+    const market = /** @type {any} */ (this.ai.market);
+    const [dossier, filings, pictures] = await Promise.all([quiet(full && this.desk.dossier ? () => /** @type {Function} */ (this.desk.dossier)(symbol) : undefined), quiet(this.desk.filings ? () => /** @type {Function} */ (this.desk.filings)(symbol) : undefined), full ? bars() : {}]);
     const position = pos ? { ...snapshotView(pos.snapshot), restingStop: pos.stop || null } : null;
-    const sent = D.request({ ...snapshot, at: now }, { full, dossier: /** @type {Record<string, any> | null} */ (dossier), filings, position, last });
+    const sent = D.request({ ...snapshot, at: now }, { full, dossier: /** @type {Record<string, any> | null} */ (dossier), filings, bars: pictures, position, last });
     const m = day.movement;
     const ctx = D.contextOf(sent, { last: m.last, atr: m.atr });
     const user = `${G.fitText(markOutside(sent), D.MAX_DATA, D.ORDER)}\n\nYour ${full ? "full look" : "short look"} at ${symbol} now.`;

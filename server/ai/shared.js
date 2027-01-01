@@ -31,7 +31,7 @@ const MAX = 400;
   "ensemble-research": "AI Research",
   decision: "AI decision",
   coach: "Position coach",
-  copilot: "Live co-pilot",
+  copilot: "Desk AI",
   research: "Research note",
   strategist: "AI strategist",
 };

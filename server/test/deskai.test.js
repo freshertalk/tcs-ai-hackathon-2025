@@ -52,6 +52,20 @@ test("the plan, the levels and the stop for the position are checked against wha
   assert.equal(D.shown(reply(), flat, D.contextOf(flat, { last: LAST }), []).position, null);
 });
 
+test("the chart of a full look: where the price turned is a level, a single bar is not", () => {
+  const bar = (/** @type {number} */ c, /** @type {number} */ i) => ({ t: `10:${10 + i}`, o: c, h: c + 1, l: c - 1, c, v: 10 });
+  const five = [800, 803, 808, 804, 801, 797, 802, 805].map(bar);
+  const c = /** @type {Any} */ (D.chart(five, []));
+  assert.deepEqual(c.turningPoints.today, { highs: [809], lows: [796] });
+  assert.equal(c.todayFiveMinuteBars.rows.length, 8);
+  assert.deepEqual(D.chart([], []), {});
+  const sent = { price: { last: 800 }, ...D.chart(five, [{ t: "d", o: 700, h: 705, l: 695, c: 700 }]) };
+  const ctx = D.contextOf(sent, { last: 800 });
+  const level = (/** @type {number} */ price) => D.shown(reply({ levels: [{ price, kind: "support", why: "" }] }), sent, ctx, []).levels.length;
+  assert.equal(level(796), 1);
+  assert.equal(level(705), 0, "a bar of the month is not by itself a level");
+});
+
 test("a full look on switching on, on a press, when the position changes and after half an hour; a short one in between", () => {
   const last = /** @type {Any} */ ({ at: new Date(T0).toISOString(), held: "" });
   assert.equal(D.fullDue("call-change", null, "", T0), true);
@@ -66,7 +80,7 @@ test("the phone: an exit or an urgent word, as an opinion, not the same advice a
   const shown = (/** @type {Any} */ over) => /** @type {Any} */ ({ position: { side: "long", action: "exit-now", stop: null, exitPrice: 800, why: "The reason is gone." }, urgent: "", ...over });
   const a = /** @type {Any} */ (D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 }));
   assert.match(a.title, /DESK AI · EXIT ADVISED · SBIN/);
-  assert.match(a.text, /Open long · price ₹800/);
+  assert.match(a.text, /Open long · price ₹800.00/);
   assert.match(a.note, /no order sent/);
   assert.equal(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 20 * 60000, before: { at: T0, kind: "exit" } }), null);
   assert.ok(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 11 * 60000, before: { at: T0, kind: "tighten" } }), "new advice after ten minutes");

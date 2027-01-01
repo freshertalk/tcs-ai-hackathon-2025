@@ -153,7 +153,10 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
   useEffect(() => {
     const was = posWas.current;
     posWas.current = { symbol, posKey };
-    if (was && was.symbol === symbol && was.posKey !== posKey) propose("position", posKey ? "The position was opened or changed." : "The position was closed.");
+    if (!was || was.symbol !== symbol || was.posKey === posKey) return;
+    propose("position", posKey ? "The position was opened or changed." : "The position was closed.");
+    // it does not wait out the gap of an ordinary reading, only the few seconds in which an order may still be filling in pieces
+    r.current.nextAt = Date.now() + 8000;
   }, [symbol, posKey, propose]);
 
   // switched on (or the session came alive while it was on): one reading to start from

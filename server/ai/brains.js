@@ -31,7 +31,7 @@ const MAX_IN_PROMPT = 9000; // characters of brains added to one request at most
 const FEATURES = [
   { id: "strategist", name: "AI strategist", trigger: "Build strategy button on a stock's AI strategist tab" },
   { id: "learn", name: "Score & learn", trigger: "Score outcomes & learn button (turns scored plans into lessons)" },
-  { id: "copilot", name: "Live co-pilot", trigger: "Ask now, or Go live (call changes, level breaks, early warnings) — only on a click: the automatic part is held back unless AI credit protection is lifted" },
+  { id: "copilot", name: "Desk AI (one stock)", trigger: "The AI button on the Desk, ON for the stock that is open: at once, then on a call change, level break, warning, price jump, position change or quiet timer" },
   { id: "decision", name: "AI decision", trigger: "Get AI decision on the Behaviour & AI tab" },
   { id: "research", name: "Research notes and summary", trigger: "Research N stocks, and the automatic research when AI notes are on — only on a click: the automatic part is held back unless AI credit protection is lifted" },
   { id: "ensemble-live", name: "AI Live analysts", trigger: "AI Live button (next 15–30 minutes)" },
