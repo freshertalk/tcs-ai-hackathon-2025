@@ -259,7 +259,8 @@ function fakeAnthropic() {
     if (f.gate) await f.gate; // lets a test hold an answer back, as a slow model would
     if (f.fail) return json(f.fail.status, { type: "error", error: { type: f.fail.type, message: f.fail.message } });
     const next = f.queue.length ? f.queue.shift() : { text: "ok" };
-    return json(200, {
+    if (surely(next).status) return json(surely(next).status, { type: "error", error: { type: surely(next).type, message: surely(next).message } });
+    const answer = {
       id: "msg_test",
       type: "message",
       role: "assistant",
@@ -268,7 +269,19 @@ function fakeAnthropic() {
       stop_reason: surely(next).stop || "end_turn",
       stop_sequence: null,
       usage: surely(next).usage || { input_tokens: 4200, output_tokens: 650 },
-    });
+    };
+    if (!body.stream) return json(200, answer);
+    // the same answer, as the events of a stream
+    const text = answer.content[0].text;
+    const events = [
+      { type: "message_start", message: { ...answer, content: [], stop_reason: null, usage: { ...answer.usage, output_tokens: 1 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: answer.stop_reason, stop_sequence: null }, usage: { output_tokens: answer.usage.output_tokens } },
+      { type: "message_stop" },
+    ];
+    return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { status: 200, headers: { "content-type": "text/event-stream" } });
   };
   return f;
 }
@@ -306,7 +319,7 @@ async function boot() {
     aiFetch: claude.fetch,
     now: () => clock.ms,
   });
-  made.ai.log = /** @type {any} */ ({ log() {} });
+  made.ai.log = /** @type {any} */ ({ log() {}, error() {} });
   const server = await new Promise((res) => {
     const s = made.app.listen(0, "127.0.0.1", () => res(s));
   });
@@ -1714,4 +1727,40 @@ test("Desk AI over HTTP: ON asks by itself within its limits, with the position 
   assert.equal(other.reads.length, 1);
   assert.equal(other.money, null);
   assert.ok(!JSON.stringify(other).includes("exit-now"));
+});
+
+test("Desk AI asks the default model alone: a failure is asked again of the same model, and its own reason is shown, never another company's", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
+  const ai = /** @type {any} */ (s.made.ai);
+  ai.setSettings({ provider: "nvidia", apiKey: "nvapi-test-key-1234567890abcdef", use: false });
+  assert.ok(ai.modelChain().length > 1, "another company could be asked");
+  s.market.minute = minuteTape(78, s.market.last);
+  s.market.flow = flowStub;
+  Object.assign(ai.copilot.desk, { position: async () => null, filings: async () => ({ filings: [] }), urgent: () => {} });
+  const good = { ...liveJson(), forecast: [], levels: [], plan: { side: "wait", entry: 0, stop: 0, target: 0, target2: 0, why: "Nothing clean." }, news: "", hazards: [], position: { action: "none", stop: 0, exit_price: 0, why: "" }, urgent: { now: false, text: "" } };
+  const live = () => s.request("POST", "/api/admin/ai/live/SBIN", { cookie: s.admin, body: { reason: "manual", desk: true } });
+  const since = (/** @type {number} */ n) => s.claude.requests.slice(n).map((/** @type {any} */ r) => r.body);
+
+  // cut off: asked again with more room; a format refused: asked again in words
+  let n = s.claude.requests.length;
+  s.claude.queue.push({ text: "{", stop: "max_tokens" }, { status: 400, type: "invalid_request_error", message: "schema" }, { json: good });
+  let r = await live();
+  assert.equal(r.status, 200, r.text);
+  let sent = since(n);
+  assert.equal(sent.length, 3);
+  assert.equal(new Set(sent.map((/** @type {any} */ b) => b.model)).size, 1);
+  assert.equal(sent[1].max_tokens, sent[0].max_tokens * 2);
+  assert.ok(sent[0].output_config.format && !sent[2].output_config.format);
+
+  // no credit: asking again cannot help, and the page is told whose reason it is
+  s.clock.ms += 120000;
+  n = s.claude.requests.length;
+  s.claude.fail = { status: 400, type: "invalid_request_error", message: "Your credit balance is too low" };
+  r = await live();
+  sent = since(n);
+  assert.equal(sent.length, 1);
+  assert.match(r.json.message, /^Claude .*no credit left/);
+  assert.doesNotMatch(r.json.message, /NVIDIA|gemma/i);
 });

@@ -5,7 +5,7 @@ import DeskAi from "./DeskAi";
 import { TradeContext } from "../trade/TradeContext";
 
 const read = {
-  id: "a", time: "10:30", reason: "position", price: 800, bias: "down", confidence: "medium", agrees: "partly", headline: "Selling has not stopped", reading: "Below VWAP.", watch: [], caution: "", outcome: null, engine: {},
+  id: "a", heldKey: "long|150", time: "10:30", reason: "position", price: 800, bias: "down", confidence: "medium", agrees: "partly", headline: "Selling has not stopped", reading: "Below VWAP.", watch: [], caution: "", outcome: null, engine: {},
   desk: { full: true, forecast: [{ horizon: "15 min", direction: "down", level: 796, why: "Below VWAP." }], levels: [{ price: 802, kind: "resistance", why: "VWAP" }], plan: { side: "wait", why: "Nothing clean." }, news: "Nothing filed.", hazards: [{ text: "The stop is close.", severity: "high" }], position: { side: "long", action: "exit-now", stop: null, exitPrice: 800, why: "The reason is gone." }, urgent: "Exit now." },
 };
 const view = (reads) => ({ deskModel: { name: "Model One" }, settings: { minGapSec: 120, refreshMin: 10 }, usage: { used: 1, cap: 80 }, record: { today: { scored: 0, right: 0, wrong: 0, flat: 0 }, allTime: { scored: 0 }, rule: "" }, money: { usd: 0.4, limit: 3 }, reads, full: null });
@@ -36,4 +36,21 @@ test("ON with a position in trouble: the urgent word, the advice, and the exit b
   expect(screen.getByText(/802.* resistance/)).toBeTruthy();
   fireEvent.click(screen.getByText("Exit…"));
   expect(trade.openExit).toHaveBeenCalledWith(expect.objectContaining({ symbol: "SBIN", quantity: 150, part: undefined }), 799);
+});
+
+test("advice given on one position is never shown on another: turned, closed or part booked", () => {
+  const trade = { enabled: true, connected: true, openExit: jest.fn(), openTicket: jest.fn() };
+  const show = (held) => (
+    <TradeContext.Provider value={trade}>
+      <DeskAi symbol="SBIN" co={co({ view: view([read]), on: true, ageMs: 5000, pos: held })} px={799} />
+    </TradeContext.Provider>
+  );
+  const { rerender } = render(show({ ...pos, quantity: -150 }));
+  expect(screen.queryByText(/EXIT NOW/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(/not the one this reading was made on/)).toBeTruthy();
+  rerender(show(null));
+  expect(screen.queryByRole("alert")).toBeNull();
+  rerender(show({ ...pos, quantity: 75 }));
+  expect(screen.queryByText("Exit…")).toBeNull();
 });

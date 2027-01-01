@@ -25,7 +25,7 @@ const KC = require("../market/situation");
 const D = require("./deskai");
 const G = require("./grounded");
 const { snapshotView } = require("./private");
-const { askDefault } = require("./mixture");
+const { clientFor } = require("./mixture");
 const { onArrival, gone, goneNote } = require("./arrival");
 
 const IST = 5.5 * 3600 * 1000;
@@ -214,9 +214,8 @@ class Copilot {
 
   _view(/** @type {LoadOut} */ state, /** @type {string} */ symbol, /** @type {boolean} */ mine = true) {
     const s = this.settings();
-    const all = state.reads[symbol] || [];
-    // a reading made with the owner's position in it is for the owner alone
-    const reads = mine ? all : all.filter((/** @type {ReadReadsSBINRow} */ r) => !r.held);
+    // a reading made with the owner's position in it is for the owner alone; one a member asked for does not stand in the owner's place
+    const reads = this._of(state, symbol, mine);
     const full = this._lastFull(reads);
     return {
       configured: this.ai.configured(),
@@ -234,6 +233,11 @@ class Copilot {
     };
   }
 
+  /** The readings of a stock that are for the owner (`mine`), or for a member. */
+  _of(/** @type {LoadOut} */ state, /** @type {string} */ symbol, /** @type {boolean} */ mine) {
+    return (state.reads[symbol] || []).filter((/** @type {ReadReadsSBINRow} */ r) => (mine ? !r.member : !r.held));
+  }
+
   /** The newest full look of Desk AI among these readings. */
   _lastFull(/** @type {ReadReadsSBINRow[]} */ reads) {
     return reads.findLast((r) => r.desk && r.desk.full) || null;
@@ -241,8 +245,8 @@ class Copilot {
 
   /** Who answers Desk AI: the AI Engine's default company and model. */
   _deskModel() {
-    const first = this.ai.modelChain()[0];
-    return first ? { name: first.name, company: first.company || "", free: Boolean(first.free) } : null;
+    const first = this.ai.defaultModel();
+    return first.ready ? { name: first.name, company: first.company || "", free: Boolean(first.free) } : null;
   }
 
   /** Is there a reading whose ten minutes are up? */
@@ -308,7 +312,8 @@ class Copilot {
     const why = Object.prototype.hasOwnProperty.call(REASONS, reason) ? reason : "manual";
     const s = this.settings();
     // fails here, before any data is fetched, when no key is set
-    const client = desk && this.ai.modelChain().length ? null : this.ai._client(s.model || undefined);
+    if (desk && !this._deskModel()) throw new AiError("No key is saved for the default AI model. Add it on the AI page.", "not_configured", 409);
+    const client = desk ? null : this.ai._client(s.model || undefined);
     const key = mine ? symbol : `${symbol}|member`;
     const running = this._busy.get(key);
     if (running) return running;
@@ -324,7 +329,7 @@ class Copilot {
     const market = this.ai.market;
     let state = this._load();
     const now = this.ai.now();
-    const list = (state.reads[symbol] || []).filter((/** @type {ReadReadsSBINRow} */ r) => mine || !r.held);
+    const list = this._of(state, symbol, mine);
     const prev = list[list.length - 1] || null;
     const desk = !client; // Desk AI: the whole dossier and the open position, asked of the AI Engine's default model
     const pos = desk && mine && this.desk.position ? await this.desk.position(symbol).catch(() => null) : null;
@@ -517,23 +522,22 @@ class Copilot {
     const sent = D.request({ ...snapshot, at: now }, { full, dossier: /** @type {Record<string, any> | null} */ (dossier), filings, bars: pictures, position, last });
     const m = day.movement;
     const ctx = D.contextOf(sent, { last: m.last, atr: m.atr });
+    const said = D.contextOf(sent, { last: m.last, atr: m.atr }, true);
     const user = `${G.fitText(markOutside(sent), D.MAX_DATA, D.ORDER)}\n\nYour ${full ? "full look" : "short look"} at ${symbol} now.`;
+    const begun = Date.now();
     const { answer: r, problems } = await G.askTwice(
-      (more) => askDefault(this.ai, { system: D.SYSTEM, user: user + more, schema: D.SCHEMA, maxTokens: full ? 9000 : 5000, effort: full ? "medium" : "low", timeoutSec: full ? 90 : 45, fresh: true, subject: { symbol, last: m.last, own: Boolean(pos) } }),
-      (a) => (a.data ? D.problems(a.data, sent, ctx) : [])
+      // a wrong price is asked about again only while the market still looks as it did; past that the answer stands without its plan
+      async (more) => more && Date.now() - begun > 60000 ? Promise.reject(new AiError("Too late to ask again.", "timeout", 504)) : this._ask({ system: D.SYSTEM, user: user + more, schema: D.SCHEMA, fresh: true, subject: { symbol, last: m.last, own: Boolean(pos) } }, full),
+      (a) => D.problems(a.data, sent, ctx)
     );
-    if (!r.data) {
-      const failed = (r.tried || []).at(-1);
-      throw new AiError(`${failed ? `${failed.name}: ${failed.error || "no answer"}` : "No AI model answered"}. The desk's own readings and its safety engine work as before.`, /not asked for this/.test((failed && failed.error) || "") ? "not_asked" : /limit for paid AI/.test((failed && failed.error) || "") ? "daily_limit" : "upstream", 502);
-    }
     const d = r.data;
-    const text = (/** @type {unknown} */ x, /** @type {number} */ max) => G.markText(str(/** @type {string} */ (x), max), ctx).text;
-    const out = D.shown(d, sent, ctx, problems);
+    const text = (/** @type {unknown} */ x, /** @type {number} */ max) => G.markText(str(/** @type {string} */ (x), max), said).text;
+    const out = D.shown(d, sent, ctx, problems, said);
     const moved = await onArrival(this.ai, { symbol, askedAt: now, last: m.last });
     // an entry the price has run through while the model was thinking is no entry
     const late = moved && out.plan && out.plan.entry ? gone({ side: out.plan.side, entry: out.plan.entry, stop: out.plan.stop }, m.last, moved.last) : "";
     if (late) out.plan = { side: "wait", entry: null, stop: null, target: null, target2: null, rr: null, why: goneNote(late) };
-    const usage = { inputTokens: r.usage.input, outputTokens: r.usage.output };
+    const usage = { inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens };
     /** @type {Read} */ const read = {
       id: crypto.randomBytes(6).toString("hex"),
       at: new Date(now).toISOString(),
@@ -553,18 +557,56 @@ class Copilot {
       caution: text(d.caution, 400),
       sawOrderBook: Boolean(flow),
       sawOneMinute: Boolean(fast),
-      model: r.by[0] || "AI",
+      model: r.name,
       usage,
       outcome: null,
       held: Boolean(pos),
       heldKey,
-      desk: { full, ...out, ...(r.note ? { answeredBy: r.note } : {}) },
+      desk: { full, ...out },
+      ...(mine ? {} : { member: true }),
     };
     this._keep(read, usage);
-    if (mine) this._phone(read, out, moved ? moved.last : m.last);
+    if (mine && (await this._same(symbol, heldKey))) this._phone(read, out, moved ? moved.last : m.last);
     const state = this._load();
     this.ai.log.log(`[ai] Desk AI ${symbol} (${why}, ${full ? "full" : "short"} look) by ${read.model}: ${usage.inputTokens} in / ${usage.outputTokens} out tokens, ${state.count}/${s.dailyCap} today`);
     return { ...this._view(state, symbol, mine), read };
+  }
+
+  /** Is the position still the one the answer is about? It may have been closed while the model was thinking. */
+  async _same(/** @type {string} */ symbol, /** @type {string} */ heldKey) {
+    if (!this.desk.position) return true;
+    return this.desk.position(symbol).then((p) => (p ? p.key : "") === heldKey, () => true);
+  }
+
+  /**
+   * The AI Engine's default model, and no other (1 Jan 2027, the owner: "the paid AI that is selected must work properly"): a failure
+   * is asked again of the same model, in the way that suits the failure (deskai.js again), and what it said last is what the page shows.
+   */
+  async _ask(/** @type {Record<string, any>} */ request, /** @type {boolean} */ full) {
+    const model = this.ai.defaultModel();
+    /** @type {{ maxTokens: number, effort: string, loose: boolean }} */ let how = { maxTokens: full ? 16000 : 8000, effort: full ? "medium" : "low", loose: false };
+    const since = Date.now();
+    for (let n = 1; ; n += 1) {
+      const limitMs = full ? 120000 : 75000;
+      try {
+        const r = await clientFor(this.ai, model, limitMs).ask(/** @type {any} */ ({ ...request, ...how, stream: true, limitMs }));
+        if (!D.whole(r.data)) throw Object.assign(new AiError("The model's answer was not in the expected format. Try again.", "bad_output", 502));
+        this.ai.noteOk(model);
+        return { ...r, name: model.name };
+      } catch (e) {
+        const err = /** @type {{ code?: string, status?: number, message?: string }} */ (e);
+        const code = err.code || "upstream";
+        const next = Date.now() - since < 150000 ? D.again(code, n, how) : null;
+        this.ai.log.error(`[ai] Desk AI: ${model.provider} ${code}${err.status ? ` ${err.status}` : ""}, try ${n}${next ? ", asked again" : ""}${code === "bad_request" ? `: ${String(err.message || "").slice(0, 200)}` : ""}`);
+        if (!next) {
+          this.ai.noteFailure(model, /** @type {any} */ (err));
+          throw new AiError(`${model.name}: ${String(err.message || "no answer").replace(/\.$/, "")}. The desk's own readings and its safety engine work as before.`, code, err.status || 502);
+        }
+        const { pauseMs, ...rest } = next;
+        how = rest;
+        if (pauseMs) await new Promise((res) => AbortSignal.timeout(pauseMs).addEventListener("abort", res, { once: true }));
+      }
+    }
   }
 
   /** What can not wait goes to the phone too. */
@@ -593,7 +635,7 @@ module.exports = { Copilot, LIVE_SYSTEM, LIVE_SCHEMA, REASONS, FLAT_PCT, DEFAULT
 /** @typedef {NonNullable<ReturnType<Copilot["_load"]>>} LoadOut */
 /** @typedef {NonNullable<ReturnType<Copilot["settings"]>>} SettingsOut */
 /** @typedef {{ name: string, reading: string, pts: number, max: number }} Shape */
-/** @typedef {{ id: string, at: string, time: string, symbol: string, reason: string, event: string, price: number, engine: ViewReadEngine, bias: string, confidence: string, agrees: string, headline: string, reading: string, whatChanged: string, watch: string[], caution: string, sawOrderBook: boolean, sawOneMinute: boolean, model?: string, usage: Reply["usage"], outcome: null, held?: boolean, heldKey?: string, desk?: import("./deskai").Shown & { full: boolean, answeredBy?: string } }} Read */
+/** @typedef {{ id: string, at: string, time: string, symbol: string, reason: string, event: string, price: number, engine: ViewReadEngine, bias: string, confidence: string, agrees: string, headline: string, reading: string, whatChanged: string, watch: string[], caution: string, sawOrderBook: boolean, sawOneMinute: boolean, model?: string, usage: Reply["usage"], outcome: null, held?: boolean, heldKey?: string, member?: boolean, desk?: import("./deskai").Shown & { full: boolean, answeredBy?: string } }} Read */
 /** @typedef {NonNullable<NonNullable<NonNullable<ReturnType<Copilot["_view"]>>["reads"]>[number]["engine"]>} ViewReadEngine */
 /** @typedef {{ configured: boolean, now: string, settings: SettingsOut, model: string, usage: UsageOut, record: RecordOut, reads: (ViewRead | ReadReadsSBINRow)[], read?: ViewRead, skipped?: string, waitSec?: number }} ReadResult */
 /** @typedef {NonNullable<ReturnType<Copilot["_usage"]>>} UsageOut */

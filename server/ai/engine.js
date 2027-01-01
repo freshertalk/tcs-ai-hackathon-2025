@@ -25,7 +25,7 @@ const { featureOf, FEATURES } = require("./brains");
 const { withOutsideRule, WEB_RULE } = require("./contract");
 const { withHours } = require("./hours");
 const { AiError } = require("./client");
-const { countedCost } = require("./prices");
+const { countedCost, priceOf } = require("./prices");
 
 const NAME = "ai/engine.json";
 /** @type {Record<string, number>} */ const LANES = { anthropic: 6, nvidia: 3 }; // calls in flight per key; the free NVIDIA models have a low rate limit; every other key: DEFAULT_LANE
@@ -63,6 +63,7 @@ class Engine {
     this.seq = 0;
     const saved = ai.docs ? ai.docs.read(NAME, null) : null;
     this.day = saved && saved.day && saved.day.date ? saved.day : { date: "", by: {} };
+    this._recount();
     this.recent = Array.isArray(saved && saved.recent) ? saved.recent.slice(0, RECENT) : [];
     this.startedAt = new Date(ai.now ? ai.now() : Date.now()).toISOString();
     /** @type {Map<string, { at: number, r: Answer }>} */ this.cache = new Map(); // request key → { at, r }
@@ -91,6 +92,23 @@ class Engine {
     } catch (_) {
       /* the board is a convenience */
     }
+  }
+
+  /**
+   * 1 Jan 2027: requests made while a model's price was not on file counted at the dearest price there is, so the day's limit came early.
+   * Once the price is known the day so far is counted again from its tokens: each feature at its dearest model, and never above the old sum.
+   */
+  _recount() {
+    const p = this.day.paid;
+    if (!p || !(p.assumed > 0)) return;
+    let usd = 0;
+    for (const [feature, g] of Object.entries(this.day.by || {})) {
+      if (!forTrading(feature)) continue;
+      const prices = Object.keys(g.models || {}).filter((m) => !/\//.test(m)).map(priceOf); // "maker/model" is a free one of NVIDIA's
+      if (prices.some((x) => !x)) return; // one still has no price: the careful count stays
+      usd += prices.length ? Math.max(...prices.map((x) => ((g.input || 0) * /** @type {number[]} */ (x)[0] + (g.output || 0) * /** @type {number[]} */ (x)[1]) / 1e6)) : 0;
+    }
+    if (usd > 0 && usd < p.usd) this.day.paid = { ...p, usd: Math.round(usd * 10000) / 10000, assumed: 0 };
   }
 
   /* ------------------------------------------------------------------------------ lanes */

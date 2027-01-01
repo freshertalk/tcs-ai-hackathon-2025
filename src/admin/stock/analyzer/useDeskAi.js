@@ -43,7 +43,8 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
 
   const live = Boolean(active && day && day.available);
   const configured = Boolean(view && view.deskModel);
-  const pos = heldIn(useLiveBook(), symbol).find((p) => p.product === "MIS") || null;
+  const book = useLiveBook();
+  const pos = heldIn(book, symbol).find((p) => p.product === "MIS") || null;
   const gain = pos ? openPnlPct(pos, px) : null;
   const r = useRef({ waiting: null, nextAt: 0, busy: false, stopped: false, fetchedAt: 0, greeted: false, at: null });
   const now = useRef({});
@@ -105,15 +106,21 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
           } else {
             const c = now.current;
             r.current.nextAt = Date.now() + (c.held && d.held ? d.held.gapSec : d.settings.minGapSec) * 1000;
+            // the position changed while it was reading: that is looked at next, not after the gap
+            if (r.current.waiting && r.current.waiting.reason === "position") r.current.nextAt = Date.now() + 5000;
             r.current.at = { px: c.px, gain: c.gain };
+            r.current.failed = 0;
             setNote({ kind: "", text: "" });
           }
         })
         .catch((e) => {
           if (mine !== r.current) return;
-          if (["cap_reached", "daily_limit", "not_configured", "not_asked"].includes(e.code)) r.current.stopped = true; // until it is switched on again
-          r.current.nextAt = Date.now() + 30000; // an error is not a reason to ask faster
-          setNote({ kind: "error", text: e.message });
+          if (["cap_reached", "daily_limit", "not_configured", "not_asked", "no_credit", "bad_key", "forbidden", "bad_model"].includes(e.code)) r.current.stopped = true; // until it is switched on again
+          // an error is not a reason to ask faster: 30 seconds, 2 minutes, 5 minutes, then only on a press (the server has asked the model again by itself)
+          r.current.failed = (r.current.failed || 0) + 1;
+          r.current.nextAt = Date.now() + [30, 120, 300][Math.min(r.current.failed, 3) - 1] * 1000;
+          if (r.current.failed >= 4) r.current.stopped = true;
+          setNote({ kind: "error", text: `${e.message}${r.current.stopped ? " It will not ask by itself again until you press Look now or switch it on again." : ""}`, limit: e.code === "daily_limit" });
         })
         .finally(() => {
           mine.busy = false;
@@ -148,9 +155,11 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
   }, [weakening]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the position in this stock was opened, closed, turned or changed in size
-  const posKey = pos ? `${pos.quantity}` : "";
+  // (a book that cannot be read says nothing about the position)
+  const posKey = book && book.available ? (pos ? `${pos.quantity}` : "") : null;
   const posWas = useRef(null);
   useEffect(() => {
+    if (posKey === null) return;
     const was = posWas.current;
     posWas.current = { symbol, posKey };
     if (!was || was.symbol !== symbol || was.posKey === posKey) return;
@@ -223,13 +232,16 @@ export default function useDeskAi(symbol, { day, log, events, active, px }) {
       } catch (_) {
         /* private mode — the choice lasts for this visit */
       }
-      if (next) Object.assign(r.current, { stopped: false, pressed: true, nextAt: 0 });
+      if (next) Object.assign(r.current, { stopped: false, failed: 0, pressed: true, nextAt: 0 });
       return next;
     });
     setNote({ kind: "", text: "" });
   }, [symbol]);
 
-  const askNow = useCallback(() => ask("manual", ""), [ask]);
+  const askNow = useCallback(() => {
+    Object.assign(r.current, { stopped: false, failed: 0 });
+    ask("manual", "");
+  }, [ask]);
   const ageMs = readAgeMs(view, r.current.fetchedAt, Date.now());
 
   return { view, on, toggle, askNow, busy, note, live, ageMs, pos };

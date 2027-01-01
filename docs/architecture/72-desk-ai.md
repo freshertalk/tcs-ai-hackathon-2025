@@ -13,7 +13,7 @@ holds what is new: the instructions, the answer's shape, and the checks by arith
 |---|---|---|
 | When | switched on, "Look now", the position changed, the last is 30 minutes old | any other event, or the quiet timer |
 | Sent | the whole dossier, filings and headlines, the live snapshot, the position | the live snapshot, the position, its own last full look |
-| Model | the AI Engine's default, then its own fallbacks; the name is shown | the same |
+| Model | the AI Engine's default and no other; a failure is asked again of the same model (`deskai.js again`), then its own reason is shown | the same |
 
 ## Rules
 

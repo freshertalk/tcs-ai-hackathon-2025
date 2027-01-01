@@ -41,6 +41,8 @@ test("the plan, the levels and the stop for the position are checked against wha
   assert.match(bad({ plan: { side: "short", entry: 796, stop: 802, target: 790, target2: 0, why: "" } }), /while the trader holds the stock long/);
   assert.match(bad({ plan: { side: "long", entry: 802, stop: 796, target: 803, target2: 0, why: "" } }), /nearer than the stop/);
   assert.match(bad({ plan: { side: "long", entry: 0, stop: 0, target: 0, target2: 0, why: "" } }), /needs an entry/);
+  const near = { ...sent, position: { .../** @type {Any} */ (sent).position, deskExitCoach: null, restingStop: { at: 797 } } };
+  assert.match(D.problems(reply(), near, ctx).join(), /further away than the stop that rests/, "nor further than the stop that rests");
   const s = D.shown(reply(), sent, ctx, []);
   assert.deepEqual(s.forecast.map((f) => [f.horizon, f.level]), [["5 min", null], ["15 min", 796]], "in order of time; a price nobody sent is left out");
   assert.deepEqual(s.levels.map((l) => l.price), [802]);
@@ -82,9 +84,10 @@ test("the phone: an exit or an urgent word, as an opinion, not the same advice a
   assert.match(a.title, /DESK AI · EXIT ADVISED · SBIN/);
   assert.match(a.text, /Open long · price ₹800.00/);
   assert.match(a.note, /no order sent/);
-  assert.equal(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 20 * 60000, before: { at: T0, kind: "exit" } }), null);
-  assert.ok(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 11 * 60000, before: { at: T0, kind: "tighten" } }), "new advice after ten minutes");
-  assert.equal(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 5 * 60000, before: { at: T0, kind: "tighten" } }), null);
+  assert.equal(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 20 * 60000, before: { at: T0, kind: "long exit-now" } }), null);
+  assert.ok(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 60000, before: { at: T0, kind: "long tighten" } }), "an exit does not wait for a milder word");
+  assert.ok(D.phoneNote("SBIN", shown({}), { last: LAST, now: T0 + 60000, before: { at: T0, kind: "short exit-now" } }), "a turned position is another one");
+  assert.equal(D.phoneNote("SBIN", shown({ position: null, urgent: "Results are out." }), { last: LAST, now: T0 + 5 * 60000, before: { at: T0, kind: "long exit-now" } }), null);
   assert.equal(D.phoneNote("SBIN", shown({ position: null }), { last: LAST, now: T0 }), null, "nothing urgent, nothing sent");
 });
 
@@ -95,4 +98,13 @@ test("spending: a page's own reading is allowed only in the desk context; every 
   assert.equal(guard.allowed().ok, false);
   guard.run({ click: false, desk: true, route: "POST /admin/ai/live/SBIN" }, () => assert.equal(guard.allowed().ok, true));
   guard.run({ click: false, route: "POST /admin/ai/live/SBIN" }, () => assert.equal(guard.allowed().ok, false));
+});
+
+test("the day's paid AI is counted again from its tokens once a model's price is on file, and never upwards", () => {
+  const { Engine } = require("../ai/engine");
+  const saved = (/** @type {Any} */ day) => /** @type {Any} */ ({ now: () => T0, docs: { read: () => ({ day, recent: [] }), write() {} } });
+  const day = (/** @type {string} */ model, usd = 3.1) => ({ date: "2027-01-01", by: { tradeai: { calls: 4, input: 100000, output: 20000, models: { [model]: 3, "google/gemma": 1 } } }, paid: { usd, assumed: usd, calls: 4 } });
+  assert.deepEqual(new Engine(saved(day("claude-opus-5-6"))).day.paid, { usd: 0.8, assumed: 0, calls: 4 });
+  assert.equal(new Engine(saved(day("claude-opus-5-6", 0.5))).day.paid.usd, 0.5);
+  assert.equal(new Engine(saved(day("some-unknown-model"))).day.paid.usd, 3.1, "still no price: the careful count stays");
 });

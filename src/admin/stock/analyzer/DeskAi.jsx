@@ -56,7 +56,9 @@ function Position({ d, pos, last }) {
     try {
       const { orders } = await api("/api/admin/trading/orders");
       const g = protection(pos, orders || null);
+      const looser = g.stop && (long ? d.stop <= g.stop.price : d.stop >= g.stop.price);
       if (g.state === "unknown") snack("Today's orders could not be read, so the stop was not opened. Try again.", { title: "Desk AI" });
+      else if (looser) snack(`Your stop at ${inr(g.stop.price)} is already as close or closer, so it was left as it is.`, { title: "Desk AI" });
       else if (g.stop) setChange({ order: orders.find((o) => o.id === g.stop.id), at: d.stop });
       else trade.openTicket({ symbol: pos.symbol, exchange: pos.exchange, side: long ? "SELL" : "BUY", product: pos.product, type: "SL-M", closes: true, quantity: size, trigger: d.stop || "", ltp: last, note: `Stop-loss for your ${long ? "long" : "short"} of ${size} ${pos.symbol}, at the price Desk AI suggested. Nothing is sent until you confirm.` });
     } catch (e) {
@@ -76,7 +78,7 @@ function Position({ d, pos, last }) {
         <span>{d.why}</span>
       </p>
       <div className="cp__ctl">
-        {d.stop && d.action !== "exit-now" && (
+        {d.stop && d.action !== "exit-now" && !(isNum(last) && (long ? d.stop >= last : d.stop <= last)) && (
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={!can || busy} onClick={tighten} data-tip={tip}>
             Stop to {inr(d.stop)}…
           </button>
@@ -103,10 +105,12 @@ function Position({ d, pos, last }) {
   );
 }
 
-function Plan({ p, symbol, held }) {
+function Plan({ p, symbol, held, last }) {
   const trade = useTrade();
   if (!p) return null;
   const real = p.side !== "wait";
+  // the price has been through the stop or the target since: a record, not an entry
+  const over = real && isNum(last) && (p.side === "long" ? last <= p.stop || last >= p.target : last >= p.stop || last <= p.target);
   const can = Boolean(trade && trade.enabled && trade.connected);
   return (
     <div className={`cp__box is-${p.side}`}>
@@ -119,7 +123,8 @@ function Plan({ p, symbol, held }) {
         </p>
       )}
       <p>{p.why}</p>
-      {real && !held && (
+      {over && <p>The price has already passed this plan.</p>}
+      {real && !held && !over && (
         <button
           type="button"
           className="adm-btn adm-btn--ghost adm-btn--sm"
@@ -144,6 +149,9 @@ export default function DeskAi({ symbol, co, px }) {
   const forecast = d && d.forecast.length ? d.forecast : full ? full.forecast : [];
   const levels = d && d.levels.length ? d.levels : full ? full.levels : [];
   const news = (d && d.news) || (full && full.news);
+  // advice on a position is for the position it was given on: closed, turned or changed since, it is not shown
+  const posKey = pos ? `${pos.quantity > 0 ? "long" : "short"}|${Math.abs(pos.quantity)}` : "";
+  const same = Boolean(r && (r.heldKey || "") === posKey && ageMs !== null && ageMs < 15 * 60000);
   const today = view ? view.record.today : null;
   const all = view ? view.record.allTime : null;
   const older = view ? view.reads.slice(1, 9) : [];
@@ -184,16 +192,17 @@ export default function DeskAi({ symbol, co, px }) {
         )}
       </div>
 
-      {note.text && view && <p className={`adm-alert adm-alert--${note.kind === "error" ? "error" : "info"}`}>{note.text}</p>}
+      {note.text && view && <p className={`adm-alert adm-alert--${note.kind === "error" ? "error" : "info"}`}>{note.text}{note.limit && <> <a href={adminPath("/ai")}>Change the limit</a></>}</p>}
 
       {shown && (
         <div className="cp__body">
-          {d && d.urgent && (
+          {d && d.urgent && same && ageMs < 5 * 60000 && (
             <p className="cp__urgent" role="alert">
               <b>Act now:</b> {d.urgent}
             </p>
           )}
-          {d && <Position d={d.position} pos={pos} last={px} />}
+          {d && same && <Position d={d.position} pos={pos} last={px} />}
+          {d && !same && pos && <p className="cp__foot">Your position is not the one this reading was made on. {on ? "It is looked at again shortly, or press Look now." : "Switch Desk AI on for a fresh look."}</p>}
           <p className="cp__head">
             <span className={`cp__bias is-${r.bias}`}>{BIAS[r.bias]}</span>
             {r.headline}
@@ -203,7 +212,7 @@ export default function DeskAi({ symbol, co, px }) {
           </p>
           <p className="cp__read">{r.reading}</p>
           <div className="cp__grid">
-            <Plan p={plan} symbol={symbol} held={Boolean(pos)} />
+            <Plan p={plan} symbol={symbol} held={Boolean(pos)} last={px} />
             {forecast.length > 0 && (
               <div className="cp__box">
                 <h4>Forecast</h4>
@@ -260,7 +269,6 @@ export default function DeskAi({ symbol, co, px }) {
             </p>
           )}
           {full && d && !d.full && <p className="cp__foot">Forecast, levels and plan are from its full look at {full.time} unless it changed them since.</p>}
-          {d && d.answeredBy && <p className="cp__foot">{d.answeredBy}</p>}
           <details className="cp__hist">
             <summary>
               Record and cost:{" "}

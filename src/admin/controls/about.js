@@ -153,13 +153,13 @@ export const ABOUT = {
     use: "Only in an emergency. In a fast market the closing price can be worse than the one on the screen, and sent does not mean filled: check in Kite. It needs Trading ON.",
   },
   "desk-ai": {
-    what: "An AI that reads everything the Desk holds on the one stock you have open, and keeps watching it while you look. It uses the company and model set as default on the AI page.",
+    what: "An AI that reads everything the Desk holds on the one stock you have open, and keeps watching it while you look. It uses the company and model set as default on the AI page, and no other: if that model fails, it is asked again, and if it still fails the reason is shown.",
     why: "The Desk's own engines measure; they do not weigh one thing against another in words. This gives you a second opinion at the moment you decide, without changing anything the Desk does by itself.",
     lines: [
       ["When OFF", "Nothing is asked of any AI company for this. The live call, levels, forecasts, alerts, trailing stops and automatic exits all work exactly as they do now."],
       ["When ON, it reads", "The live price, the order book on NSE and BSE, the 1-minute tape, volume, indicators, levels, open interest and options, delivery, NIFTY, VIX and the sector, every forecast with its record, filings and headlines, and your open intraday position with its stop."],
       ["What you get", "Its view of the next 5, 15 and 30 minutes and the rest of the day, the levels that matter, one plan or a plain “wait”, the news, what could hurt soon, and for an open position: hold, tighten the stop, book a part or exit, with the price."],
-      ["When it reads again", "When the call changes, a level breaks, a warning appears, the price jumps, or your position changes or loses ground. Otherwise about every 10 minutes, or every 5 with a position open. Never more often than the gap set on the AI page."],
+      ["When it reads again", "When the call changes, a level breaks, a warning appears, the price jumps, or your position changes or loses ground. Otherwise about every 10 minutes, or every 5 with a position open. The shortest gap between two readings is the one set on the AI page, or one minute with a position open; a change of the position is looked at within seconds."],
       ["If a position is in trouble", "It says what to do and puts a button beside it. The button opens the usual box; the order goes only when you confirm. The trailing stop, the circuit guard and the exit before the square-off go on by themselves, as always, whether this is ON or OFF."],
       ["Phone messages", "Only what cannot wait goes to Telegram, such as “exit advised”. At most one in 10 minutes for a stock."],
       ["What it costs", "Paid credit while it is ON and this stock is open. Leave the stock, close the page or press OFF and it stops. In a background tab it goes on only while you hold the stock. Today's spending is shown below it, and the daily limit on the AI page stops it."],

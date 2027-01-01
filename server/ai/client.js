@@ -99,12 +99,15 @@ class AiClient {
    *                  what comes back is still the whole message. `limitMs` bounds the whole answer.
    * @param fallback  false: only this model may answer. A request it declines is reported as declined, never handed to
    *                  another model (the Kundali: the model the owner picked writes it, or nothing does).
+   * @param loose     true: the schema goes in words, not as the company's own enforced format (Desk AI's second try, when that format was
+   *                  refused or could not be met). The caller checks the shape.
    * Returns { data, usage, model, servedBy }
    */
   /** @returns {Promise<Answer>} */
-  async ask(/** @type {AskArgs} */ { system, user, schema, maxTokens = 16000, effort = "high", images, cache = false, stream = false, limitMs = 0, fallback: mayHand = true }) {
+  async ask(/** @type {AskArgs} */ { system, user, schema, maxTokens = 16000, effort = "high", images, cache = false, stream = false, limitMs = 0, fallback: mayHand = true, loose = false }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const fallback = mayHand && WITH_FALLBACK.has(this.model);
+    const asked = loose ? `${user}\n\nAnswer with one JSON object and nothing else, in this shape:\n${JSON.stringify(schema)}` : user;
     /** @type {Message} */ let message;
     try {
       // Thinking is adaptive by default on every model offered here; effort sets its depth.
@@ -116,8 +119,8 @@ class AiClient {
         // `cache`: the instructions are the same on every request of the feature, so one cache breakpoint after them lets each
         // later request read them at a tenth of the price (27 Dec 2026, the need-based trade decision and the news read)
         system: cache ? [{ type: "text", text: String(system || ""), cache_control: { type: "ephemeral" } }] : system,
-        messages: [{ role: "user", content: pics.length ? [...pics.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), { type: "text", text: user }] : user }],
-        output_config: { effort, format: { type: "json_schema", schema } },
+        messages: [{ role: "user", content: pics.length ? [...pics.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), { type: "text", text: asked }] : asked }],
+        output_config: { effort, ...(loose ? {} : { format: { type: "json_schema", schema } }) },
         ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
       };
       // the SDK gathers a stream's events into the same message create() returns
@@ -137,7 +140,7 @@ class AiClient {
     const text = (message.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
     let data = null;
     try {
-      data = JSON.parse(text);
+      data = JSON.parse(loose ? text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1) : text);
     } catch (_) {
       data = null;
     }
@@ -275,7 +278,7 @@ module.exports = { AiClient, AiError, MODELS, DEFAULT_MODEL, explain };
 // ---------------------------------------------------------------- shapes, for the type check only
 /** A JSON schema, as sent to the companies (and checked by contract.js). @typedef {{ type?: any, additionalProperties?: boolean | object, required?: string[], properties?: Record<string, any>, items?: any, enum?: unknown[], anyOf?: any[], description?: string }} Schema */
 /** @typedef {{ mediaType: string, data: string }} Image */
-/** What one request to a model carries, whichever company answers. @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, effort?: string, images?: Image[] | null, maxUses?: number, temperature?: number, cache?: boolean, stream?: boolean, limitMs?: number, fallback?: boolean, fresh?: boolean, subject?: any }} AskRequest */
+/** What one request to a model carries, whichever company answers. @typedef {{ system: string, user: string, schema: Schema, maxTokens?: number, loose?: boolean, effort?: string, images?: Image[] | null, maxUses?: number, temperature?: number, cache?: boolean, stream?: boolean, limitMs?: number, fallback?: boolean, fresh?: boolean, subject?: any }} AskRequest */
 /** @typedef {AskRequest} AskArgs */
 /** Tokens as this desk counts them. A company's own names are read where an older answer still has them. @typedef {{ inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, searches?: number, input_tokens?: number, output_tokens?: number, prompt_tokens?: number, completion_tokens?: number }} Usage */
 /** A model's answer. `data` is the JSON the model wrote: parsed text of an outside service. @typedef {{ data: any, usage?: Usage, model?: string, servedBy?: string, provider?: string, askedOf?: string, contract?: string, cached?: boolean, cachedAt?: string }} Answer */
