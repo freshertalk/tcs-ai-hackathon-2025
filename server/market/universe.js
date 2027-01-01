@@ -31,6 +31,7 @@ const KEEP = 260; // closes kept per stock: about a year
 const HISTORY_DAYS = 420; // calendar days asked for → roughly 285 sessions
 const BATCH = 400; // instruments per quote request: the API allows 500, this keeps the request line comfortably short
 const MAX_ROWS = 600;
+const ORB_READ = 40; // stocks whose 5-minute bars one scan may read for the opening range: the most traded of those that passed the rest
 
 // "-BE", "-SM", "-GS", "-N1" … are other series, bonds and gilts; "BAJAJ-AUTO" is a company.
 const OTHER_SERIES = /-[A-Z0-9]{2}$/;
@@ -552,6 +553,12 @@ class Universe {
     let considered = 0;
     // how much of the session is over (1 once it has closed): "the usual volume by now" is read against it
     const today = conds.some((k) => S.DAY_TYPES.has(k.type));
+    // the rest of point 12 (1 Jan 2027). The opening range needs the stock's own 5-minute bars, so it is read last, and only for
+    // the stocks that passed every other condition; the build-ups and the delivery come from what the server already holds.
+    const first = conds.filter((k) => k.type !== "orb");
+    const orb = conds.filter((k) => k.type === "orb");
+    const extras = typeof this.market.scanExtras === "function" && conds.some((k) => k.type === "oi" || k.type === "delivery") ? this.market.scanExtras() || {} : {};
+    const wantMove = conds.some((k) => k.type === "move" || k.type === "range");
     const share = live ? Math.min(1, Math.max(0, (istMin(this.market.now()) - 555) / 375)) : 1;
     for (const [s, rec] of all) {
       if (rec.fund && !funds) continue;
@@ -574,14 +581,38 @@ class Universe {
       const vwap = num(q.avgPrice) && Number(q.avgPrice) > 0 ? Number(q.avgPrice) : null;
       const doneCr = num(q.volume) && Number(q.volume) > 0 ? (Number(q.volume) * (vwap || q.last)) / 1e7 : null;
       const relVol = doneCr !== null && rec.to > 0 && share > 0 ? doneCr / (rec.to * (dayShare(share, s) || share)) : null;
-      const day = { last: q.last, open: q.open, high: q.high, low: q.low, prevClose: q.prevClose, vwap, relVol };
-      if (!S.passes(series, num(q.changePct) ? q.changePct : NaN, conds, day)) continue;
+      const build = extras.oi && extras.oi[s] ? extras.oi[s].kind : null;
+      const delivery = extras.delivery && extras.delivery[s] ? extras.delivery[s].vsAvg : null;
+      const day = { last: q.last, open: q.open, high: q.high, low: q.low, prevClose: q.prevClose, vwap, relVol, avgMove: wantMove ? S.avgMove(/** @type {number[]} */ (r.base)) : null, build, delivery };
+      if (first.length && !S.passes(series, num(q.changePct) ? q.changePct : NaN, first, day)) continue;
       const rs = S.rsi(series, 14);
-      rows.push({ symbol: s, name: rec.n, last: r2(q.last), changePct: r2(q.changePct), rsi: rs === null ? null : r1(rs), volume: q.volume ?? null, avgTurnoverCr: rec.to, fund: Boolean(rec.fund), ...(relVol !== null && today ? { relVol: r2(relVol) } : {}) });
+      rows.push({ symbol: s, name: rec.n, last: r2(q.last), changePct: r2(q.changePct), rsi: rs === null ? null : r1(rs), volume: q.volume ?? null, avgTurnoverCr: rec.to, fund: Boolean(rec.fund), ...(relVol !== null && today ? { relVol: r2(relVol) } : {}), ...(build ? { build } : {}), ...(delivery ? { delivery: r2(delivery) } : {}) });
     }
     this._heal(mend);
     rows.sort((a, b) => (b.avgTurnoverCr || 0) - (a.avgTurnoverCr || 0));
-    return { ready: true, at: new Date(this.market.now()).toISOString(), session: live ? cal.d0 : figuresOf(cal, this.market.now()), live, considered, matched: rows.length, truncated: rows.length > MAX_ROWS, rows: rows.slice(0, MAX_ROWS), skipped, mending: mend.length, conditions: conds.map(S.describe), status: this.status() };
+    /** @type {{ read: number, unread: number } | null} */ let openingRange = null;
+    if (orb.length) {
+      const reach = rows.slice(0, ORB_READ);
+      openingRange = { read: 0, unread: rows.length - reach.length };
+      const kept = [];
+      for (const row of reach) {
+        let range = null;
+        try {
+          range = typeof this.market.openingRangeOf === "function" ? await this.market.openingRangeOf(row.symbol) : null;
+        } catch (_) {
+          range = null; // its bars could not be read: it does not pass, and is counted as not read
+        }
+        if (!range) {
+          openingRange.unread += 1;
+          continue;
+        }
+        openingRange.read += 1;
+        if (S.passes([Number(row.last)], NaN, orb, { last: row.last, orHigh: range.high, orLow: range.low })) kept.push({ ...row, orHigh: r2(range.high), orLow: r2(range.low) });
+      }
+      rows.length = 0;
+      rows.push(...kept);
+    }
+    return { ready: true, at: new Date(this.market.now()).toISOString(), session: live ? cal.d0 : figuresOf(cal, this.market.now()), live, considered, matched: rows.length, truncated: rows.length > MAX_ROWS, rows: rows.slice(0, MAX_ROWS), ...(openingRange ? { openingRange } : {}), skipped, mending: mend.length, conditions: conds.map(S.describe), status: this.status() };
   }
 }
 

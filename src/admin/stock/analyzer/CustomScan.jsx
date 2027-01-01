@@ -24,8 +24,15 @@ const NEW = {
   dayhigh: { type: "dayhigh", within: 0.5 },
   daylow: { type: "daylow", within: 0.5 },
   relvol: { type: "relvol", value: 1.5 },
+  // the rest: the first 15 minutes' range, how much the stock moves in a day, the futures' build-up, NSE's delivery
+  orb: { type: "orb", dir: "above" },
+  move: { type: "move", op: "above", value: 1.5 },
+  range: { type: "range", value: 1.5 },
+  oi: { type: "oi", kind: "long build-up" },
+  delivery: { type: "delivery", value: 1.3 },
 };
-const LABEL = { rsi: "RSI", ma: "Price vs average", cross: "Average crossing", change: "Change over days", high52: "Near 52-week high", low52: "Near 52-week low", streak: "Up/down streak", today: "Today’s change", vwap: "Side of today’s VWAP", gap: "Gap at the open", dayhigh: "Near today’s high", daylow: "Near today’s low", relvol: "Relative volume" };
+const BUILDS = ["long build-up", "short build-up", "short covering", "long unwinding"].map((k) => [k, k]);
+const LABEL = { rsi: "RSI", ma: "Price vs average", cross: "Average crossing", change: "Change over days", high52: "Near 52-week high", low52: "Near 52-week low", streak: "Up/down streak", today: "Today’s change", vwap: "Side of today’s VWAP", gap: "Gap at the open", dayhigh: "Near today’s high", daylow: "Near today’s low", relvol: "Relative volume", orb: "Opening-range break", move: "Average daily move", range: "Today’s range", oi: "Futures build-up", delivery: "Delivery" };
 
 const PRESETS = [
   { name: "Golden cross this week", conditions: [NEW.cross] },
@@ -36,6 +43,8 @@ const PRESETS = [
   { name: "Momentum: up 10% in a month", conditions: [{ type: "change", days: 21, op: "above", value: 10 }, { ...NEW.ma, period: 50, op: "above" }] },
   { name: "Intraday: strong now (above VWAP, at the day’s high, on volume)", conditions: [{ type: "vwap", op: "above" }, { type: "dayhigh", within: 0.5 }, { type: "relvol", value: 1.5 }] },
   { name: "Intraday: weak now (below VWAP, at the day’s low, on volume)", conditions: [{ type: "vwap", op: "below" }, { type: "daylow", within: 0.5 }, { type: "relvol", value: 1.5 }] },
+  { name: "Intraday: opening-range break up, on volume", conditions: [{ type: "orb", dir: "above" }, { type: "vwap", op: "above" }, { type: "relvol", value: 1.5 }] },
+  { name: "Intraday: opening-range break down, on volume", conditions: [{ type: "orb", dir: "below" }, { type: "vwap", op: "below" }, { type: "relvol", value: 1.5 }] },
   { name: "Weak: below 200-day, near 52-week low", conditions: [{ ...NEW.ma, period: 200, op: "below" }, { type: "low52", within: 5 }] },
 ];
 
@@ -77,6 +86,11 @@ function Cond({ c, onChange, onRemove }) {
   else if (c.type === "dayhigh") body = <>within {small("within", 56, 0.1)}% of today’s high</>;
   else if (c.type === "daylow") body = <>within {small("within", 56, 0.1)}% of today’s low</>;
   else if (c.type === "relvol") body = <>volume at least {small("value", 56, 0.1)} times the usual by this time of day</>;
+  else if (c.type === "orb") body = <>price {sel("dir", [["above", "above"], ["below", "below"]])} the opening range (the first 15 minutes)</>;
+  else if (c.type === "move") body = <>average daily move {sel("op", [["above", "at least"], ["below", "at most"]])} {small("value", 56, 0.1)}%</>;
+  else if (c.type === "range") body = <>today’s range at least {small("value", 56, 0.1)} times its average daily move</>;
+  else if (c.type === "oi") body = <>futures show a {sel("kind", BUILDS)} (F&O stocks, in market hours)</>;
+  else if (c.type === "delivery") body = <>delivery in the last session at least {small("value", 56, 0.1)} times its own average</>;
   else body = <>today’s change {sel("op", [["above", "at least"], ["below", "at most"]])} {small("value", 64, 0.5)}%</>;
   return (
     <li className="cs-cond">
@@ -194,6 +208,7 @@ export default function CustomScan({ onOpen }) {
             <b>{res.matched}</b> of {res.considered} stocks pass: {res.conditions.join(" · ")}. {res.live ? "Live prices" : `Closes of ${res.session}`} · {when(res.at)}
             {res.skipped.outOfDate ? ` · ${res.skipped.outOfDate} left out (history being refreshed)` : ""}
             {res.truncated ? " · showing the first 600" : ""}
+            {res.openingRange ? ` · opening range read for ${res.openingRange.read}${res.openingRange.unread ? `, not read for ${res.openingRange.unread} (most traded first; none before 9:30)` : ""}` : ""}
           </p>
           {res.rows.length > 0 && (
             <div className="bt__scroll">
@@ -215,7 +230,7 @@ export default function CustomScan({ onOpen }) {
                         <button type="button" className="bt__pick" onClick={() => onOpen && onOpen(r.symbol)}>
                           {r.symbol}
                         </button>{" "}
-                        <small>{r.name}</small>
+                        <small>{[r.name, r.build, isNum(r.delivery) ? `delivery ${num(r.delivery, 2)}×` : null, isNum(r.orHigh) ? `opening range ₹${num(r.orLow, 2)}–${num(r.orHigh, 2)}` : null].filter(Boolean).join(" · ")}</small>
                       </th>
                       <td className="is-num">₹{num(r.last, 2)}</td>
                       <td className={`is-num ${r.changePct > 0 ? "is-up" : r.changePct < 0 ? "is-down" : ""}`}>{isNum(r.changePct) ? `${r.changePct > 0 ? "+" : ""}${num(r.changePct, 2)}%` : "—"}</td>

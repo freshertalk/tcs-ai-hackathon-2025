@@ -113,6 +113,7 @@ class DeliveryStore {
     this.base = base;
     this.gapMs = gapMs;
     /** @type {Map<string, Record<string, (number | null)[]>>} */ this._days = new Map(); // date → rows (read from disk on first use)
+    /** @type {{ date: string, days: number, out: Record<string, { delivPct: number, vsAvg: number }> } | null} */ this._vsAvg = null;
     this._busy = null;
     this.lastError = "";
     this.checkedAt = null;
@@ -273,6 +274,30 @@ class DeliveryStore {
       note: "Delivery is published by NSE after the close: the newest session shown is the last one that is over, never today's.",
       rule: "High delivery with a rise is read as accumulation, with a fall as distribution; a big move on low delivery as speculative churn that fades more easily. The share of delivered quantity on up days (last 10 sessions) shows which side has been taking stock home.",
     };
+  }
+
+  /**
+   * Every stock of the newest stored session: its delivered share against its own average over the earlier stored sessions
+   * (the custom scanner, 1 Jan 2027). Worked out once a stored day. Returns { SYMBOL: { delivPct, vsAvg } }, {} with nothing read.
+   * @returns {Record<string, { delivPct: number, vsAvg: number }>}
+   */
+  vsAverage() {
+    const dates = this.have().slice(0, KEEP);
+    if (!dates.length) return {};
+    if (this._vsAvg && this._vsAvg.date === dates[0] && this._vsAvg.days === dates.length) return this._vsAvg.out;
+    const newest = this._rows(dates[0]) || {};
+    const older = dates.slice(1).map((d) => this._rows(d)).filter(Boolean);
+    /** @type {Record<string, { delivPct: number, vsAvg: number }>} */ const out = {};
+    for (const [sym, x] of Object.entries(newest)) {
+      const delivPct = x[4];
+      if (!num(delivPct)) continue;
+      const past = older.map((r) => r[sym] && r[sym][4]).filter(num);
+      if (past.length < 5) continue;
+      const avg = past.reduce((a, b) => a + b, 0) / past.length;
+      if (avg > 0) out[sym] = { delivPct: r2(delivPct), vsAvg: r2(delivPct / avg) };
+    }
+    this._vsAvg = { date: dates[0], days: dates.length, out };
+    return out;
   }
 
   /**

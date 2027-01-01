@@ -27,7 +27,7 @@ export default function Projects() {
   // as many whole cards as are in view
   const move = (way) => () => {
     const el = shelf.current;
-    const card = el.querySelector("li").getBoundingClientRect().width + 20;
+    const card = el.querySelector("li").getBoundingClientRect().width + 16;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollBy({ left: way * card * Math.max(1, Math.floor((el.clientWidth * 0.9) / card)), behavior: calm ? "auto" : "smooth" });
   };

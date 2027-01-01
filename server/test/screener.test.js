@@ -175,3 +175,61 @@ test("30 Dec 2026: the download keeps finished bars only, resumes by the session
   st = await run(u);
   assert.deepEqual([w.asked, st.through, st.last.unread, st.last.error], [left, "2026-12-31", 0, ""]);
 });
+
+test("1 Jan 2027: the custom scan reads the opening range last, for the most traded of those that passed the rest, and says how many it read", async (t) => {
+  const { Universe } = require("../market/universe");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const NH = require("../market/nse-holidays");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-uni-scan-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const now = Date.parse("2026-12-30T10:30:00+05:30");
+  // the Nifty's daily bars up to yesterday, and its quote
+  /** @type {string[]} */ const days = [];
+  for (let d = "2026-12-29"; days.length < 45; d = NH.prevTradingDay(d)) days.push(d);
+  days.reverse();
+  const closes = Array.from({ length: 40 }, (_, i) => (i % 2 ? 101 : 100)); // ends at 101; an average daily move of about 1%
+  /** @type {Record<string, any>} */ const quotes = { "NSE:NIFTY 50": { last: 26010, prevClose: 26000, time: "2026-12-30 10:29:58" } };
+  /** @type {Record<string, any>} */ const symbols = {};
+  /** @type {string[]} */ const asked = [];
+  // 45 stocks above their VWAP, each more traded than the next; ST0 to ST9 are over their opening range, ST3's bars cannot be read
+  for (let i = 0; i < 45; i += 1) {
+    symbols[`ST${i}`] = { n: `Stock ${i}`, d: "2026-12-29", c: closes, to: 500 - i };
+    quotes[`NSE:ST${i}`] = { last: 103, prevClose: 101, open: 101.5, high: 103.4, low: 101.2, avgPrice: 102.4, volume: 1e6, changePct: 1.98, time: "2026-12-30 10:29:58" };
+  }
+  symbols.QUIET = { n: "Below its VWAP", d: "2026-12-29", c: closes, to: 900 };
+  quotes["NSE:QUIET"] = { ...quotes["NSE:ST0"], avgPrice: 104 };
+  const market = {
+    now: () => now,
+    mode: () => "kite",
+    indexList: null,
+    daily: async () => ({ candles: [...days.map((d) => ({ t: d, c: 26000 })), { t: "2026-12-30", c: 26010 }] }), // with today's forming bar
+    _call: async (/** @type {any} */ fn) => fn({ quotes: async (/** @type {string[]} */ keys) => Object.fromEntries(keys.filter((k) => quotes[k]).map((k) => [k, quotes[k]])) }),
+    openingRangeOf: async (/** @type {string} */ s) => {
+      asked.push(s);
+      if (s === "ST3") throw new Error("no answer");
+      return Number(s.slice(2)) < 10 ? { high: 102.5, low: 101.2 } : { high: 103.4, low: 101.2 };
+    },
+    scanExtras: () => ({ oi: { ST0: { kind: "long build-up" }, ST1: { kind: "short covering" } }, delivery: { ST0: { vsAvg: 1.6 }, ST1: { vsAvg: 1.1 } } }),
+  };
+  const u = new Universe({ dir, market: /** @type {any} */ (market) });
+  u.data = /** @type {any} */ ({ version: 1, syncedAt: "2026-12-29T11:00:00.000Z", symbols });
+  u._heal = () => {};
+  const r = /** @type {any} */ (await u.customScan({ conditions: [{ type: "vwap", op: "above" }, { type: "orb", dir: "above" }] }));
+  assert.equal(r.ready, true);
+  assert.equal(r.live, true);
+  // the 40 most traded of the 45 that are above their VWAP were read, in that order; QUIET never was
+  assert.deepEqual(asked, Array.from({ length: 40 }, (_, i) => `ST${i}`));
+  assert.deepEqual(r.openingRange, { read: 39, unread: 6 }, "five beyond the forty, and the one whose bars did not come");
+  assert.deepEqual(r.rows.map((/** @type {any} */ x) => x.symbol), ["ST0", "ST1", "ST2", "ST4", "ST5", "ST6", "ST7", "ST8", "ST9"]);
+  assert.deepEqual([r.rows[0].orHigh, r.rows[0].orLow, r.matched], [102.5, 101.2, 9]);
+  // what the server already holds: the futures' build-up and the delivery; and the move from the stored closes
+  asked.length = 0;
+  const b = /** @type {any} */ (await u.customScan({ conditions: [{ type: "oi", kind: "long build-up" }, { type: "delivery", value: 1.3 }, { type: "move", op: "above", value: 0.8 }, { type: "range", value: 2 }] }));
+  assert.deepEqual(b.rows.map((/** @type {any} */ x) => [x.symbol, x.build, x.delivery]), [["ST0", "long build-up", 1.6]]);
+  assert.equal(b.openingRange, undefined);
+  assert.deepEqual(asked, [], "no bars are read without the opening-range condition");
+  const none = /** @type {any} */ (await u.customScan({ conditions: [{ type: "range", value: 2.5 }] }));
+  assert.equal(none.matched, 0, "a range of 2.2% against a usual move of 1%: under 2.5 times");
+});

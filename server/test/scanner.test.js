@@ -72,3 +72,37 @@ test("1 Jan 2027: conditions on today's own session are read from the live quote
   assert.throws(() => validate(/** @type {any} */ ([{ type: "relvol", value: 0 }])), /number of times/);
   assert.throws(() => validate(/** @type {any} */ ([{ type: "dayhigh", within: -1 }])), /percentage/);
 });
+
+test("1 Jan 2027, the rest: the opening range, the average daily move, the futures' build-up and delivery", () => {
+  const { avgMove } = require("../market/scanner");
+  // closes that move 1% up and 1% down by turns: an average daily move of about 1%
+  const closes = Array.from({ length: 30 }, (_, i) => (i % 2 ? 101 : 100));
+  assert.ok(Math.abs(Number(avgMove(closes)) - 0.995) < 0.01);
+  assert.equal(avgMove(closes.slice(0, 10)), null);
+  const conds = validate(/** @type {any} */ ([{ type: "orb", dir: "above" }, { type: "move", op: "above", value: 0.8 }, { type: "range", value: 1.5 }, { type: "oi", kind: "long build-up" }, { type: "delivery", value: 1.3 }]));
+  assert.deepEqual(conds.map(describe), [
+    "price above the opening range (the first 15 minutes)",
+    "average daily move at least 0.8%",
+    "today's range at least 1.5 times its average daily move",
+    "futures: long build-up",
+    "delivery in the last session at least 1.3 times its own average",
+  ]);
+  const day = { last: 103, high: 103.2, low: 101.4, prevClose: 101, orHigh: 102.5, orLow: 101.4, avgMove: 1, build: "long build-up", delivery: 1.42 };
+  assert.equal(passes(closes, 2, conds, day), true);
+  assert.equal(passes(closes, 2, conds, { ...day, last: 102.5 }), false, "at the range's high is not above it");
+  assert.equal(passes(closes, 2, conds, { ...day, orHigh: null }), false, "before 9:30 there is no opening range");
+  assert.equal(passes(closes, 2, conds, { ...day, avgMove: 0.7 }), false, "a quiet stock");
+  assert.equal(passes(closes, 2, conds, { ...day, high: 102.6 }), false, "a range of 1.2 times the usual");
+  assert.equal(passes(closes, 2, conds, { ...day, build: "short covering" }), false);
+  assert.equal(passes(closes, 2, conds, { ...day, build: null }), false, "not an F&O stock, or out of the session");
+  assert.equal(passes(closes, 2, conds, { ...day, delivery: 1.1 }), false);
+  assert.equal(passes(closes, 2, conds, { ...day, delivery: null }), false);
+  // the other side
+  const down = validate(/** @type {any} */ ([{ type: "orb", dir: "below" }, { type: "move", op: "below", value: 2 }]));
+  assert.equal(passes(closes, -1, down, { last: 101.3, orHigh: 102.5, orLow: 101.4, avgMove: 1 }), true);
+  assert.equal(passes(closes, -1, down, { last: 101.4, orHigh: 102.5, orLow: 101.4, avgMove: 1 }), false);
+  assert.throws(() => validate(/** @type {any} */ ([{ type: "oi", kind: "anything" }])), /Choose the build-up/);
+  assert.throws(() => validate(/** @type {any} */ ([{ type: "range", value: 0 }])), /number of times its usual/);
+  assert.throws(() => validate(/** @type {any} */ ([{ type: "delivery" }])), /number of times its own average/);
+  assert.throws(() => validate(/** @type {any} */ ([{ type: "move", value: 50 }])), /percentage/);
+});

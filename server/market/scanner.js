@@ -4,11 +4,16 @@
 // must hold. Pure functions: no network, no clock, no orders.
 
 const MAX_CONDITIONS = 6;
-const TYPES = ["rsi", "ma", "cross", "change", "high52", "low52", "streak", "today", "vwap", "gap", "dayhigh", "daylow", "relvol"];
+const TYPES = ["rsi", "ma", "cross", "change", "high52", "low52", "streak", "today", "vwap", "gap", "dayhigh", "daylow", "relvol", "orb", "move", "range", "oi", "delivery"];
 // 1 Jan 2027 (docs/architecture/76, point 12): conditions on today's own session, read from the live quote of each stock (no bars
 // are asked for): the side of the day's VWAP, the gap at the open, how near the day's high or low the price is, and the volume so
 // far against the usual by this time of day. A stock whose quote lacks the figure does not pass.
-const DAY_TYPES = new Set(["vwap", "gap", "dayhigh", "daylow", "relvol"]);
+// 1 Jan 2027, the rest of point 12: a break of the opening range (the first 15 minutes, from the stock's own 5-minute bars, which
+// the list reads only for the stocks that passed everything else), the average daily move and today's range against it (from the
+// stored closes: the list keeps no highs and lows, so this is not the ATR of a chart), the futures' build-up (F&O stocks, in the
+// session) and the delivered share of the last finished session against the stock's own average (NSE's file, after the close).
+const DAY_TYPES = new Set(["vwap", "gap", "dayhigh", "daylow", "relvol", "orb", "move", "range", "oi", "delivery"]);
+const BUILDS = ["long build-up", "short build-up", "short covering", "long unwinding"];
 const clamp = (/** @type {number} */ x, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, x));
 const num = /** @param {unknown} [x] */ (x) => (x === "" || x === null || x === undefined ? NaN : Number(x));
 
@@ -90,6 +95,21 @@ function validate(/** @type {ListRow[]} */ list) {
       if (!Number.isFinite(v) || v < 0 || v > 30) throw new Error("“Within” is a percentage.");
       return { type, within: v };
     }
+    if (type === "orb") return { type, dir: c.dir === "below" ? "below" : "above" };
+    if (type === "move") {
+      const v = num(c.value);
+      if (!Number.isFinite(v) || v <= 0 || v > 20) throw new Error("The average daily move is a percentage.");
+      return { type, op: op === "below" ? "below" : "above", value: v };
+    }
+    if (type === "range" || type === "delivery") {
+      const v = num(c.value);
+      if (!Number.isFinite(v) || v <= 0 || v > 20) throw new Error(type === "range" ? "Today's range is a number of times its usual, such as 1.5." : "Delivery is a number of times its own average, such as 1.3.");
+      return { type, value: v };
+    }
+    if (type === "oi") {
+      if (!BUILDS.includes(String(c.kind))) throw new Error("Choose the build-up to look for.");
+      return { type, kind: String(c.kind) };
+    }
     if (type === "relvol") {
       const v = num(c.value);
       if (!Number.isFinite(v) || v <= 0 || v > 50) throw new Error("Relative volume is a number of times, such as 1.5.");
@@ -124,7 +144,20 @@ function passes(/** @type {number[]} */ c, /** @type {number} */ todayPct, /** @
         if (!has(d.high) || !has(d.last) || !(((d.high - d.last) / d.high) * 100 <= k.within)) return false;
       } else if (k.type === "daylow") {
         if (!has(d.low) || !has(d.last) || !(((d.last - d.low) / d.low) * 100 <= k.within)) return false;
-      } else if (!has(d.relVol) || !(d.relVol >= k.value)) return false;
+      } else if (k.type === "relvol") {
+        if (!has(d.relVol) || !(d.relVol >= k.value)) return false;
+      } else if (k.type === "orb") {
+        if (!has(d.orHigh) || !has(d.orLow) || !has(d.last)) return false;
+        if (k.dir === "above" ? !(d.last > d.orHigh) : !(d.last < d.orLow)) return false;
+      } else if (k.type === "move") {
+        if (!has(d.avgMove)) return false;
+        if (k.op === "above" ? !(d.avgMove >= k.value) : !(d.avgMove <= k.value)) return false;
+      } else if (k.type === "range") {
+        if (!has(d.avgMove) || !has(d.high) || !has(d.low) || !has(d.prevClose)) return false;
+        if (!((((d.high - d.low) / d.prevClose) * 100) / d.avgMove >= k.value)) return false;
+      } else if (k.type === "oi") {
+        if (d.build !== k.kind) return false;
+      } else if (!has(d.delivery) || !(d.delivery >= k.value)) return false;
       continue;
     }
     if (k.type === "rsi") {
@@ -194,13 +227,29 @@ function describe(/** @type {ValidateRow} */ k) {
   if (k.type === "gap") return `opened ${k.op === "above" ? "at least" : "at most"} ${k.value}% from the previous close`;
   if (k.type === "dayhigh") return `within ${k.within}% of today's high`;
   if (k.type === "daylow") return `within ${k.within}% of today's low`;
+  if (k.type === "orb") return `price ${k.dir} the opening range (the first 15 minutes)`;
+  if (k.type === "move") return `average daily move ${k.op === "above" ? "at least" : "at most"} ${k.value}%`;
+  if (k.type === "range") return `today's range at least ${k.value} times its average daily move`;
+  if (k.type === "oi") return `futures: ${k.kind}`;
+  if (k.type === "delivery") return `delivery in the last session at least ${k.value} times its own average`;
   if (k.type === "relvol") return `volume at least ${k.value} times the usual by this time of day`;
   return `today's change ${k.op === "above" ? "at least" : "at most"} ${k.value}%`;
 }
 
-module.exports = { validate, passes, describe, rsi, sma, ema, TYPES, DAY_TYPES };
+/** The average daily move: the mean size of the last `n` close-to-close changes, in percent; null with fewer closes. */
+function avgMove(/** @type {number[]} */ c, n = 14) {
+  if (!Array.isArray(c) || c.length < n + 1) return null;
+  let s = 0;
+  for (let i = c.length - n; i < c.length; i += 1) {
+    if (!(c[i - 1] > 0)) return null;
+    s += Math.abs(c[i] / c[i - 1] - 1) * 100;
+  }
+  return s / n;
+}
+
+module.exports = { validate, passes, describe, rsi, sma, ema, avgMove, TYPES, DAY_TYPES, BUILDS };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {{ type: string, a: number, fast?: number, slow?: number, kind: string, period: number, op?: string, within: number, dir?: string, days: number, value: number, b?: number }} ListRow */
 /** @typedef {{ type: string, period: number, op: string, a: number, b: number, kind: string, fast: number, slow: number, within: number, dir: string, days: number, value: number }} ValidateRow  one cleaned condition; which fields are there goes by its type */
-/** @typedef {{ last?: number | null, open?: number | null, high?: number | null, low?: number | null, prevClose?: number | null, vwap?: number | null, relVol?: number | null }} Day  today's session of one stock, from its live quote */
+/** @typedef {{ last?: number | null, open?: number | null, high?: number | null, low?: number | null, prevClose?: number | null, vwap?: number | null, relVol?: number | null, orHigh?: number | null, orLow?: number | null, avgMove?: number | null, build?: string | null, delivery?: number | null }} Day  today's session of one stock, from its live quote */

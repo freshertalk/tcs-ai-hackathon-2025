@@ -158,8 +158,20 @@ Not done, and why (so that none is taken for done):
 - **1, 15, 16, 18** need sessions the recorder has not yet kept (the order book and tape study, filings, results days): a measure
   cannot be taken on an empty book. **13, 27** need bars that were never stored (stocks outside today's NIFTY 100).
   **28** needs the owner's key for the overseas data. **30** waits for the next session's report (`kite.wait_ms`).
-- **26, 29** are open (and of 12: the opening-range break, ATR, open interest and delivery). Point 26 is the order path and is not changed
-  without a live session to prove it; point 29 needs the server's own memory profile.
+- **26, 29** are open. Point 26 is the order path and is not changed without a live session to prove it; point 29 needs the
+  server's own memory profile.
+
+**Done the next evening, the rest of 12 (1 Jan 2027).** Five more conditions in the custom scanner (`server/market/scanner.js`,
+`universe.js`, `CustomScan.jsx`), each from what the server already holds, and a stock without the figure never passes:
+- **Opening-range break** (above the first 15 minutes' high, or below its low). The range needs the stock's own 5-minute bars, so it
+  is read last, and only for the 40 most traded of the stocks that passed every other condition; the answer says for how many it
+  was read and for how many not. Before 9:30 there is no range.
+- **Average daily move** and **today's range against it**: the mean size of the last 14 close-to-close changes, from the stored
+  closes. The list keeps no highs and lows, so this is said as what it is and not called the ATR of a chart.
+- **Futures build-up** (long build-up, short build-up, short covering, long unwinding): the trade setup's own reading of now
+  (`setup._builds().live`), F&O stocks only, in market hours only, and not in the days positions roll over.
+- **Delivery**: the delivered share of the last finished session against the stock's own average over the stored sessions
+  (`DeliveryStore.vsAverage()`, NSE's file after the close; at least five earlier sessions).
 
 ## Faults found the same evening, and put right
 

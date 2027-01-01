@@ -194,3 +194,29 @@ test("a touchpad's small turns stay close to the fingers, and a dialog that open
   tick(16, 50);
   expect(page.scrollTop).toBe(y);
 });
+
+test("1 Jan 2027, softer: a turn comes in over a few frames (no step in the speed), and the page is put on whole screen pixels", () => {
+  off = softScroll({ tau: 420 });
+  const seen = [];
+  const plain = page.scrollTo;
+  page.scrollTo = (o) => {
+    seen.push(o.top);
+    plain(o);
+  };
+  Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+  wheel({ deltaY: 600 });
+  tick(16, 40);
+  const steps = seen.map((y, i) => y - (seen[i - 1] || 0));
+  expect(steps[1]).toBeGreaterThan(steps[0]); // the speed rises first
+  expect(steps[39]).toBeLessThan(steps[3]); // and then falls
+  expect(seen.every((y) => Number.isInteger(y * 2))).toBe(true); // half a CSS pixel is one pixel of this screen
+  tick(16, 400);
+  expect(page.scrollTop).toBe(600);
+  Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
+  // a longer way to a section takes longer, within bounds
+  glideTo(2100);
+  tick(16, 50); // 800 ms: a way of 2000 px takes about a second
+  expect(page.scrollTop).toBeLessThan(2100);
+  tick(16, 20);
+  expect(page.scrollTop).toBe(2100);
+});

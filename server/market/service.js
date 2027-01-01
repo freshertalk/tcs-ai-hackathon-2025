@@ -242,6 +242,7 @@ class MarketService {
     this.indexList = screenerIndex === "all" ? null : new IndexList({ dir: this.dir, fetchImpl: indexFetch, now: this.now, log, docs: () => this.store.docs || null });
     this.universe = new Universe({ dir: this.dir, market: this });
     /** @type {((symbol: string, sources: string[]) => { pct: number | null, n: number, scope: string } | null) | null} */ this.levelHold = null; // app.js: the level learner's record
+    /** @type {(() => { oi?: Record<string, { kind: string }> | null, delivery?: Record<string, { vsAvg: number }> | null }) | null} */ this.scanExtras = null; // app.js: the futures' build-ups and NSE's delivery, for the custom scanner
     /** @type {((symbol: string) => any) | null} */ this.openHint = null; // (symbol) => the learned opening forecast for the next session, when app.js wires one
     /** @type {(() => any) | null} */ this.worldProvider = null; // () => the latest AI world brief in short form, when the AI service is present
     /** @type {string} the day the exchange looks shut (server/ops-watch.js) */ this.looksClosed = "";
@@ -2995,6 +2996,13 @@ class MarketService {
       }
     }
     return { rows, at: new Date(this.now()).toISOString() };
+  }
+
+  /** The first 15 minutes' high and low of today, once that quarter-hour is over (the custom scanner, 1 Jan 2027); else null. */
+  async openingRangeOf(/** @type {string} */ symbol) {
+    if (this.mode() !== "kite") return null;
+    const o = openingRange(await this._todayBars(symbol));
+    return o.set && !o.standIn && isNum(o.high) && isNum(o.low) && o.high > o.low ? { high: o.high, low: o.low } : null;
   }
 
   /**

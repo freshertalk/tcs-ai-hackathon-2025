@@ -1546,6 +1546,11 @@ function createApp(/** @type {Opts} */ opts = {}) {
   // The Desk shows it for the stock that is open; the intraday plan's expected open reads it too.
   const openForecast = opts.openForecast || new OpenForecast({ market, docs: store.docs, ai, playbook: ai.playbook, world: () => (typeof ai.worldSummary === "function" && ai.worldSummary() && typeof ai.world === "function" ? ai.world() : null), now: opts.now, log: opts.log || console });
   market.openHint = (/** @type {string} */ symbol) => openForecast.peek(symbol);
+  // the custom scanner's conditions on what the server already holds (1 Jan 2027): the futures' build-ups of now and NSE's delivery
+  market.scanExtras = () => {
+    const live = typeof setup._builds === "function" && typeof setup._inSession === "function" && setup._inSession((opts.now || Date.now)()) ? setup._builds().live : null;
+    return { oi: live ? live.all : null, delivery: typeof delivery.vsAverage === "function" ? delivery.vsAverage() : null };
+  };
   if (opts.openForecastWatch !== false && opts.alertWatch !== false) openForecast.start();
   // the autopilot (server/autopilot.js): playbooks, the event calendar, the risk gate, order PROPOSALS (never orders),
   // and the grading of the research. It reads the market and the account; it cannot place an order.

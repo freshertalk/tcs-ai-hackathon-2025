@@ -1,6 +1,6 @@
 // src/components/site/Nav.jsx
-// One nav for the one-page site. Links, active-section tracking and the
-// call-to-action pill are all driven by props from the page.
+// One nav for the one-page site. Links and active-section tracking are driven by props from the page.
+// (1 Jan 2027: the call-to-action pill no page has used since 5 Dec 2026 is gone.)
 
 import React, { useEffect, useState } from "react";
 import { scrollToId } from "../../hooks/useSmoothScroll";
@@ -10,19 +10,18 @@ import { ContactIcons, IconLogin } from "./ContactIcons";
 export default function Nav({
   links = [],
   kicker = "",
-  cta = null, // { id, label } — a pill that scrolls to a section
-  contact = {},
   // the icons beside the menu (5 Dec 2026): LinkedIn, call, WhatsApp, e-mail — see ContactIcons.jsx
   contacts = null,
   // the way into the private area (28 Dec 2026): a plain address, because /vdesk is a separate application
   loginHref = "",
   // the width from which the links show in the bar and the full-screen menu closes (site.css: 981px)
   wideAt = 981,
+  // the bar at the bottom of a phone (1 Jan 2027): [{ id, label, icon }], each the id of one of the links; page.css shows it under 760px
+  tabs = null,
 }) {
   const [stuck, setStuck] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("");
-  const ctaId = cta?.id;
 
   useEffect(() => {
     const onScroll = () => setStuck(window.scrollY > 40);
@@ -41,14 +40,12 @@ export default function Nav({
       },
       { rootMargin: "-45% 0px -50% 0px" }
     );
-    // the CTA's section is observed too, so the underline clears once the
-    // reader is past the last link (it matches no link, so nothing is lit)
-    [...links.map((l) => l.id), ctaId].filter(Boolean).forEach((id) => {
+    links.map((l) => l.id).forEach((id) => {
       const el = document.getElementById(id);
       if (el) io.observe(el);
     });
     return () => io.disconnect();
-  }, [links, ctaId]);
+  }, [links]);
 
   useEffect(() => {
     document.body.classList.toggle("is-locked", open);
@@ -73,8 +70,11 @@ export default function Nav({
     const wasOpen = open;
     setOpen(false);
     // the open menu holds the page still: let it close first
-    setTimeout(() => scrollToId(id, id === "top" ? 0 : 52), wasOpen ? 60 : 0);
+    setTimeout(() => scrollToId(id, id === "top" ? 0 : 56), wasOpen ? 60 : 0);
   };
+  // the tab that is lit: the last one at or before the section being read
+  const place = (id) => links.findIndex((l) => l.id === id);
+  const lit = tabs && tabs.length ? ([...tabs].reverse().find((t) => place(t.id) <= Math.max(0, place(active))) || tabs[0]).id : "";
 
   return (
     <>
@@ -108,16 +108,6 @@ export default function Nav({
                 {l.label}
               </a>
             ))}
-            {cta && (
-              <a
-                className="nav__switch"
-                href={`#${cta.id}`}
-                onClick={go(cta.id)}
-              >
-                <i />
-                {cta.label}
-              </a>
-            )}
           </nav>
 
           <div className="nav__end">
@@ -142,6 +132,19 @@ export default function Nav({
         </div>
       </header>
 
+        {tabs && tabs.length > 0 && (
+          <nav className="tabbar" aria-label="Sections">
+            {tabs.map((t) => (
+              <a key={t.id} href={`#${t.id}`} onClick={go(t.id)} className={lit === t.id ? "is-active" : undefined} aria-current={lit === t.id ? "true" : undefined}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  {t.icon}
+                </svg>
+                {t.label}
+              </a>
+            ))}
+          </nav>
+        )}
+
         {open && (
           <div id="site-menu" className="sheet">
             {links.map((l) => (
@@ -151,26 +154,12 @@ export default function Nav({
             ))}
 
             <div className="menu__foot">
-              {cta && (
-                <a
-                  className="go go--ruby"
-                  href={`#${cta.id}`}
-                  onClick={go(cta.id)}
-                >
-                  {cta.label}
-                </a>
-              )}
               {loginHref && (
                 <a className="go go--main menu__login" href={loginHref} rel="nofollow">
                   <IconLogin />
                   Login
                 </a>
               )}
-              {/* with the icon row (which names the same e-mail and number) the plain two are not repeated */}
-              {!contacts?.length && contact.email && (
-                <a href={`mailto:${contact.email}`}>{contact.email}</a>
-              )}
-              {!contacts?.length && contact.phone && <a href={`tel:${String(contact.phone).replace(/[^+\d]/g, "")}`}>{contact.phone}</a>}
               {contacts && contacts.length > 0 && <ContactIcons items={contacts} className="menu__contacts" withLabels />}
             </div>
           </div>

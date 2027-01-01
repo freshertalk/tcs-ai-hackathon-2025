@@ -24,3 +24,16 @@ it("shows no Login where the page names no address", () => {
   render(<Nav links={[]} />);
   expect(screen.queryByRole("link", { name: /Login/ })).toBeNull();
 });
+
+it("the bar at the bottom of a phone: each tab is a real link to its section, and the first is lit at the top of the page", () => {
+  const links = [{ id: "top", label: "Home" }, { id: "about", label: "About" }, { id: "projects", label: "Projects" }];
+  const tabs = [{ id: "top", label: "Home", icon: null }, { id: "projects", label: "Projects", icon: null }];
+  render(<Nav links={links} tabs={tabs} />);
+  const bar = screen.getByRole("navigation", { name: "Sections" });
+  expect([...bar.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([["#top", "true"], ["#projects", null]]);
+});
+
+it("has no such bar where the page names no tabs", () => {
+  render(<Nav links={[]} />);
+  expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
+});

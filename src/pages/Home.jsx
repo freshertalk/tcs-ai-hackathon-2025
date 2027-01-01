@@ -22,7 +22,6 @@ import Faq from "../sections/Faq";
 import Contact from "../sections/Contact";
 
 import useRise from "../hooks/useRise";
-import { PROFILE } from "../data/profile";
 
 const LINKS = [
   // "Home" returns to the very top of the page (21 Nov 2026) — the intro pills and
@@ -37,6 +36,15 @@ const LINKS = [
   // 5 Dec 2026, the owner: "Ask AI" left the navbar (the Ask AI section itself stays on the page, working as before), and
   // "Contact" is an ordinary link like the others instead of a filled pill
   { id: "contact", label: "Contact" },
+];
+
+// the bar at the bottom of a phone: five places, as in an app (1 Jan 2027). Each is one of the links above.
+const TABS = [
+  { id: "top", label: "Home", icon: <path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" /> },
+  { id: "projects", label: "Projects", icon: <path d="M4 5h7v7H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 14h7v5H4z" /> },
+  { id: "work", label: "Experience", icon: <path d="M4 8h16v11H4zM9 8V5.5h6V8M4 13h16" /> },
+  { id: "writer", label: "Writing", icon: <path d="M5 19l1-4L16.5 4.5l3 3L9 18zM14.5 6.5l3 3" /> },
+  { id: "contact", label: "Contact", icon: <path d="M4 6h16v12H4zM4 7l8 6 8-6" /> },
 ];
 
 export default function Home() {
@@ -57,11 +65,11 @@ export default function Home() {
       <Nav
         links={LINKS}
         kicker="SAP BTP Solution Architect"
-        contact={{ email: PROFILE.email, phone: PROFILE.phone }}
         contacts={NAV_CONTACTS}
         // 28 Dec 2026, the owner: no Login here, for privacy; the private area is opened by its own address.
         // loginHref="/vdesk"
-        wideAt={1200}
+        wideAt={1100}
+        tabs={TABS}
       />
 
       <main id="main">

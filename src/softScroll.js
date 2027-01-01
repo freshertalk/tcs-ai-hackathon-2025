@@ -10,12 +10,18 @@
 //   · whoever handles the wheel first (a chart's zoom) keeps it; Ctrl (zoom) and sideways turns are left alone
 //   · "reduce motion", or motion off in Customize: not used at all
 //   · the page must never become heavier by it: when the frames of a glide come slowly, this visit goes back to the plain scroll
+//
+// Softer, solid, smoother (1 Jan 2027, the owner): a notch of the wheel used to put the page at full speed in its first frame. Now
+// the place it is going to is itself reached over two or three frames (ONSET), so the speed rises and falls without a step; the
+// page is put on whole pixels of the screen, so text does not shimmer while it moves; and a way to a section takes longer the
+// further it is.
 
 const LINE = 16; // pixels to a line, for the mice that count in lines (Firefox)
 const SLOW_MS = 42; // a frame slower than this on average (under 24 a second) is not soft any more
 const SLOW_FRAMES = 30;
 const FINE = 50; // turns smaller than this come from a touchpad or a fine wheel, which move softly by themselves
 const FINE_TAU = 120; // so the page stays close to the fingers
+const ONSET = 30; // milliseconds over which a turn of the wheel comes in
 
 const scrolls = /^(auto|scroll|overlay)$/;
 const limit = (el) => Math.max(0, el.scrollHeight - el.clientHeight);
@@ -48,6 +54,8 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
   let el = null; // what is moving, where it is (finer than the browser keeps it) and where it is going
   let at = 0;
   let to = 0;
+  let lead = 0; // where the page is led to: it follows `to` over ONSET, and the page follows it
+  let onset = 0;
   let last = 0;
   let raf = 0;
   let frames = 0;
@@ -62,7 +70,11 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
     raf = 0;
     el = null;
   };
-  const put = (y) => (el.scrollTo ? el.scrollTo({ top: y, behavior: "instant" }) : (el.scrollTop = y));
+  const whole = (y) => {
+    const k = window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    return Math.round(y * k) / k;
+  };
+  const put = (y) => (el.scrollTo ? el.scrollTo({ top: whole(y), behavior: "instant" }) : (el.scrollTop = whole(y)));
   const step = (t) => {
     raf = 0;
     if (!el || !el.isConnected) return stop();
@@ -75,9 +87,12 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
       if (Math.abs(off) > 160) return stop();
       at += off;
       to += off;
+      lead += off;
     }
     to = Math.min(limit(el), Math.max(0, to));
-    at += (to - at) * (1 - Math.exp(-Math.min(ms, 64) / soft));
+    const dt = Math.min(ms, 64);
+    lead = onset ? lead + (to - lead) * (1 - Math.exp(-dt / onset)) : to;
+    at += (lead - at) * (1 - Math.exp(-dt / soft));
     const done = Math.abs(to - at) < 0.5;
     if (done) at = to;
     put(at);
@@ -116,12 +131,18 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
       el = next;
       at = next.scrollTop;
       to = at;
+      lead = at;
       last = window.performance.now();
     }
     // turning back answers at once: what is left of the old way is dropped
-    if ((to - at) * dy < 0) to = at;
+    if ((to - at) * dy < 0) {
+      to = at;
+      lead = at;
+    }
     to = Math.min(max, Math.max(0, to + dy));
-    soft = e.deltaMode === 0 && Math.abs(dy) < FINE ? Math.min(tau, FINE_TAU) : tau;
+    const fine = e.deltaMode === 0 && Math.abs(dy) < FINE;
+    soft = fine ? Math.min(tau, FINE_TAU) : tau;
+    onset = fine ? 0 : ONSET;
     if (!raf) raf = window.requestAnimationFrame(step);
   };
   const own = ["keydown", "pointerdown", "touchstart"];
@@ -134,11 +155,12 @@ export function softScroll({ tau = 300, on = () => true } = {}) {
   };
 }
 
-/** To a place on the page, starting and arriving softly. A wheel, a touch or a key of your own ends it. */
-export function glideTo(top, ms = 1000) {
+/** To a place on the page, starting and arriving softly: longer for a longer way. A wheel, a touch or a key of your own ends it. */
+export function glideTo(top, time = 0) {
   const page = document.scrollingElement || document.documentElement;
   const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const from = page.scrollTop;
+  const ms = time > 0 ? time : Math.min(1500, Math.max(700, 600 + Math.abs(top - from) * 0.22));
   const put = (y) => window.scrollTo({ top: y, behavior: "instant" });
   if (calm || typeof window.requestAnimationFrame !== "function" || Math.abs(top - from) < 2) {
     put(top);

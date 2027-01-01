@@ -1,5 +1,14 @@
 # 19 — Public personal site, static assets, dependencies, build and deployment
 
+> 1 Jan 2027, the compact edition (the owner: medium, compact, enterprise grade, and like an app on a phone). `src/styles/page.css`
+> was written anew: a 1120 px column, a measured type scale (the name 56 px, headings 31 px, text 16 px), ruled boxes instead of
+> large tiles, sections 72 px apart; the page is 6,360 px tall at 1440 (it was 10,350) and 8,530 px on a phone (13,110). `Hero.jsx`
+> is one grid (words, four figures in a ruled row, the plain photograph beside them; on a phone the photograph comes last).
+> `Nav.jsx` takes `tabs`: under 760 px a bar of five places at the bottom (Home, Projects, Experience, Writing, Contact), each
+> section a sheet of its own on a grey ground, and the cards of Expertise and Credentials in a row that moves sideways. Links show
+> in the bar from 1100 px. The unused rules of the earlier designs left `src/styles/site.css` (649 to 271 lines). Words, pictures,
+> colours and the one fade are as they were.
+>
 > 28 Dec 2026, last: the large-type edition. One fade per block (`hooks/useRise.js`), no 3D; `components/ui/motion.jsx` and `Scene3d.jsx` are gone, `components/ui/Head.jsx` holds the section heading and the arrow.
 >
 > **28 December 2026, the public page was redesigned.** Gone: `Preloader`, `Cursor`, `Marquee`, `SapCanvas`, `Kulhad`, `redesign.css`, the

@@ -281,7 +281,7 @@ export default function AdminApp() {
   // when the device asks to save data), so opening one later is instant
   const signedIn = Boolean(value.user);
   // a turn of the wheel glides to rest (src/softScroll.js): shorter than on the public page, a figure further down must not be waited for
-  useEffect(() => softScroll({ tau: 200, on: () => motionOn() }), []);
+  useEffect(() => softScroll({ tau: 240, on: () => motionOn() }), []);
   useEffect(() => slideTabs(), []); // the line under a chosen tab slides to it (motion/flow.js)
   useEffect(() => (signedIn ? preloadQuietly(BACKGROUND) : undefined), [signedIn]);
 

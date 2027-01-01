@@ -57,7 +57,7 @@ export default function PublicSite() {
     loadAnalytics();
   }, []);
   // a turn of the wheel glides to rest (1 Jan 2027); not for a visitor who asks for less motion
-  useEffect(() => softScroll({ tau: 360, on: () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches }), []);
+  useEffect(() => softScroll({ tau: 420, on: () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches }), []);
 
   return (
     <>
