@@ -251,6 +251,15 @@ async function buildHealth(/** @type {Ctx} */ ctx, /** @type {{ secure?: boolean
     });
   }
 
+  // 1 Jan 2027: the 5-minute candles built from live prices, set against Zerodha's own when those are read (server/scanner.js _checkFeed)
+  await check("live-candles", "Market data", "Live candles against Zerodha's own", () => {
+    const f = ctx.scanner && ctx.scanner.feed;
+    if (!f || !f.n) return { status: "ok", detail: "Nothing to compare yet: it starts about twenty minutes into the session." };
+    const pct = (/** @type {number} */ x) => `${Math.round((1 - x / f.n) * 1000) / 10}%`;
+    const worst = Math.max(f.close, f.high, f.low) / f.n;
+    return { status: f.n >= 100 && worst > 0.1 ? "warn" : "ok", detail: `${f.day}: ${f.n} candles compared · right within 0.05%: close ${pct(f.close)}, high ${pct(f.high)}, low ${pct(f.low)} · volume within a tenth ${pct(f.volume)}${f.missing ? ` · ${f.missing} that Zerodha does not have` : ""}. Zerodha's own take their place at each read.` };
+  });
+
   // exchange time (23 Nov 2026): how far this server's clock is from true time, as the time servers say
   await check("clock", "Market data", "Exchange time (IST)", () => {
     const c = ctx.exchangeClock ? ctx.exchangeClock.status() : null;
@@ -474,7 +483,7 @@ module.exports = { buildHealth, ago };
 /** @typedef {import("./types/records").Stored} ReadEveningRow */
 /** @typedef {import("./market/indexlist").CatalogRow} CatalogRow */
 /** @typedef {import("./market/indexlist").StatusOut} StatusOut */
-/** @typedef {{ now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
+/** @typedef {{ scanner?: { feed: { day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null }, now?: () => number, dailyCheck: DailyCheck, docs: Docs, dataDir: string, memory: MemoryGovernor, trainGuard: { troubles?: () => Trouble[] } | null, supervisor: Supervisor, recorder: Recorder, vault: Vault, horizon: Horizon2, openForecast: OpenForecast, autopilot: Autopilot, robot: PaperRobot, market: MarketService & { looksClosed?: string }, ai: AiService, trading: TradingService, analysis: DayAnalysis, paper: PaperService, researchAuto: ResearchAuto, notifier: Notifier, alertWatch: AlertWatch, whatsapp: WhatsAppService, temple: Temple, holidays: HolidayService, nseHolidays: NseHolidayService, exchangeClock: ExchangeClock, filings: Filings, delivery: DeliveryStore, setup: TradeSetup, googleConfigured: () => boolean }} Ctx */
 /** @typedef {{ id: string, name: string, direction: string | null, probability: number | null, range68: { low: number, high: number }, entry: { low: number, high: number } | null, stop: number | null, targets: object[], tradeable: boolean, proven: boolean, verdict: string, h?: number, tradeNote?: string, setup?: string }} Horizon */
 /** @typedef {{ id: string, group: string, name: string, status: string, detail: string, hint?: string }} HealthCheck */
 /** @typedef {{ status: string, detail: string, hint?: string }} Verdict */

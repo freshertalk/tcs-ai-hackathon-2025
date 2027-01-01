@@ -1120,9 +1120,9 @@ class MarketService {
   }
 
   /** Is the newest bar still being built? (Its close is then the live price, not a settled one.) */
-  _forming(/** @type {HistoricalRow[]} */ bars, /** @type {number} */ stepMin) {
+  _forming(/** @type {{ t: string | number }[]} */ bars, /** @type {number} */ stepMin) {
     if (!bars.length || !isMarketHours(this.now())) return false;
-    const start = barStart(bars[bars.length - 1].t);
+    const start = barStart(String(bars[bars.length - 1].t));
     return start !== null && start + stepMin * 60000 > this.now();
   }
 
@@ -1301,7 +1301,7 @@ class MarketService {
         const span = Math.min(/** @type {number} */ (spec.chunk), left);
         const start = end - span * DAY;
         parts.unshift(await this._call((k) => k.historical(it.t, interval, new Date(start), new Date(end))));
-        end = start - 60000;
+        end = start; // 1 Jan 2027: not a minute before it: the candle that began in that minute was in neither part
       }
       /** @type {Set<string>} */ const seen = new Set();
       const candles = parts.flat().filter((b) => (seen.has(b.t) ? false : (seen.add(b.t), true)));
@@ -1332,7 +1332,7 @@ class MarketService {
     if (hit && hit.day === istDate(now) && now - hit.at < (isMarketHours(now) ? 60000 : 600000)) return hit.out;
 
     const rec = await this._recentBars(symbol);
-    const dateOf = (/** @type {HistoricalRow} */ b) => String(b.t).slice(0, 10);
+    const dateOf = (/** @type {{ t: string | number }} */ b) => String(b.t).slice(0, 10);
     let bars = rec.today;
     let prior = rec.prior;
     if (!bars.length) {
@@ -2218,7 +2218,7 @@ class MarketService {
   async _readRecentBars(/** @type {string} */ symbol, /** @type {number} */ now, /** @type {string} */ today) {
     const it = await this._instrument(symbol);
     /** @type {DayBar[]} */ const bars = await this._call((k) => k.historical(it.t, "5minute", new Date(now - 6 * DAY), new Date(now)));
-    const rec = { at: now, day: today, today: bars.filter((/** @type {HistoricalRow} */ b) => String(b.t).slice(0, 10) === today), prior: bars.filter((/** @type {HistoricalRow} */ b) => String(b.t).slice(0, 10) < today).slice(-150) };
+    const rec = { at: now, day: today, today: bars.filter((/** @type {{ t: string | number }} */ b) => String(b.t).slice(0, 10) === today), prior: bars.filter((/** @type {{ t: string | number }} */ b) => String(b.t).slice(0, 10) < today).slice(-150) };
     if (this._barsAt.size > 200) this._barsAt.clear();
     this._barsAt.set(symbol, rec);
     return rec;

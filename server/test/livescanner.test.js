@@ -365,6 +365,27 @@ test("30 Dec 2026: a high or low traded between two ticks is the bar's; when a b
   assert.deepEqual([surely(surely(st).forming).h, surely(surely(st).forming).l], [last, last]);
 });
 
+test("1 Jan 2027: the candles built from the stream are measured against Zerodha's own when those are read", async () => {
+  const r = rig();
+  await fill(r);
+  const st = surely(r.sc.states.get("UPCO"));
+  assert.equal(r.sc.feed, null, "nothing was built here yet");
+  // two whole candles from the stream: one as Zerodha has it, one with its high missed
+  const own = (await r.market._call((/** @type {any} */ k) => (r.step(15 * 60000), k.historical(11)))).slice(-4, -1).map((/** @type {any} */ b) => ({ ...b, t: Date.parse(b.t.replace(/(\d{2})(\d{2})$/, "$1:$2")) }));
+  own[1].h -= 3;
+  st.bars.push(...own.slice(0, 2).filter((/** @type {any} */ b) => b.t > S.bucket(st.seededAt)));
+  const n = st.bars.filter((b) => b.t > S.bucket(st.seededAt)).length;
+  assert.ok(n >= 1);
+  st.holeAt = r.sc.now() - 60000;
+  for (let i = 0; i < 4; i += 1) {
+    r.step(500);
+    await r.sc._seedNext();
+  }
+  assert.equal(/** @type {any} */ (r.sc.feed).n, n);
+  assert.equal(/** @type {any} */ (r.sc.feed).high, 1);
+  assert.equal(/** @type {any} */ (r.sc.feed).close, 0);
+});
+
 test("30 Dec 2026: after a break in the stream the stocks that matter are read again first", async () => {
   const r = rig();
   /**

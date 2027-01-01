@@ -20,6 +20,8 @@
 // MarketService's two reads and the docs. It reads the market only: it cannot place an order.
 
 const zlib = require("zlib");
+const BARS = require("../market/bars");
+const { metrics: processMetrics } = require("../metrics");
 const { align, noteOf, jumpsOf } = require("./rescale");
 
 const IST = 5.5 * 3600 * 1000;
@@ -293,6 +295,24 @@ class HistoryStore {
   }
 
   /**
+   * The sessions just read against the stock's own daily candles, as they are kept (1 Jan 2027; no request): what the robot and the
+   * forecaster learn from is counted as right or not. Counted in the live report, the days that differ are named in the log.
+   */
+  _checkDays(/** @type {string} */ symbol, /** @type {Bar[]} */ bars, /** @type {string} */ from, /** @type {string} */ to) {
+    try {
+      const d = typeof this.market.dailyKept === "function" ? this.market.dailyKept(symbol) : null;
+      if (!d || !Array.isArray(d.candles)) return;
+      const r = BARS.againstDays(bars, d.candles, { from, to });
+      if (r.days) processMetrics.inc("data.stored_days", r.days, { what: "compared" });
+      if (!r.off.length) return;
+      processMetrics.inc("data.stored_days", r.off.length, { what: "off" });
+      this.log.log(`[robot] history: ${symbol}: ${r.off.length} of ${r.days} sessions differ from the daily candles (${r.off.slice(-5).join(", ")})`);
+    } catch (_) {
+      /* a count only: it never stops the history */
+    }
+  }
+
+  /**
    * Read what is missing for every stock that needs it — a year for one never read, ten days for the rest — and
    * save each stock as soon as it is read. One run at a time. Resolves with { stocks, failed } when done.
    */
@@ -327,6 +347,7 @@ class HistoryStore {
         const same = await align(old ? unpack(old) : [], fresh, { dayClose: (/** @type {string} */ date) => dayClose(this.market, x.symbol, date) });
         if (same.ratio !== 1) this.log.log(`[robot] history: ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
         const bars = merge(same.bars, fresh, { now });
+        this._checkDays(x.symbol, bars, dateOf(from + 86400000), expected);
         const sess = sessions(bars);
         const p = pack(bars);
         // a stock that only has a short history (a recent listing) is not asked for a year again

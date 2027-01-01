@@ -30,6 +30,7 @@
 
 const { EventEmitter } = require("node:events");
 const S = require("./market/scan");
+const BARS = require("./market/bars");
 const LP = require("./market/labproof");
 const NH = require("./market/nse-holidays");
 const SNAP = require("./market/index-snapshots.json");
@@ -61,6 +62,7 @@ const MAX_PICKS = 8;
 const MAX_WATCH = 6;
 
 const { num } = require("./figures");
+const { metrics: processMetrics } = require("./metrics");
 const IST = 5.5 * 3600 * 1000;
 const clock = (/** @type {number} */ ms) => new Date(ms + IST).toISOString().slice(11, 19);
 
@@ -91,6 +93,7 @@ class Scanner extends EventEmitter {
     /** @type {ReturnType<typeof S.read> | null} */ this.niftyRow = null;
     /** @type {ReturnType<typeof S.marketLean> | null} */ this.lean = null;
     /** @type {import("./market/scan").NewRecordOut | null} */ this.rec = null;
+    /** @type {{ day: string, n: number, close: number, high: number, low: number, volume: number, missing: number } | null} */ this.feed = null;
     this.state = "off";
     this.reason = "Waiting for Zerodha.";
     /** @type {Set<number>} */ this.held = new Set();
@@ -391,10 +394,12 @@ class Scanner extends EventEmitter {
     this.seeding = true;
     this.lastSeedAt = now;
     st.holeAt = 0;
+    const was = st.seededAt;
     try {
       const to = new Date(now);
       const from = new Date(now - 33 * 86400000); // 21 sessions and the holidays between (the set-ups look back 20 sessions)
       const bars = await this.market._call((/** @type {KiteClient} */ k) => k.historical(/** @type {number} */ (/** @type {State} */ (st).token), "5minute", from, to));
+      if (was) this._checkFeed(st, bars, was, now);
       S.seed(st, bars, this.now(), now);
       // 30 Dec 2026: "yesterday" is read again on every new day. It was read once for the life of the process, so from the second
       // session the server stayed up, every row's previous high, low and close, its pivots, its 20-day volume and its daily trend
@@ -417,6 +422,22 @@ class Scanner extends EventEmitter {
       st.seedError = err && err.message ? err.message : String(err);
     } finally {
       this.seeding = false;
+    }
+  }
+
+  /**
+   * How right the live data is (1 Jan 2027): the finished bars built here from the stream since the last read, set against Zerodha's
+   * own before those take their place. Counted for the day; Site health and the live report say it.
+   */
+  _checkFeed(/** @type {State} */ st, /** @type {DayBar[]} */ theirs, /** @type {number} */ since, /** @type {number} */ now) {
+    const day = S.istDate(now);
+    const own = st.bars.filter((b) => b.t > S.bucket(since) && b.t + 300000 <= now - 5000 && S.istDate(b.t) === day);
+    if (!own.length) return;
+    const r = BARS.compare(own, theirs);
+    if (!this.feed || this.feed.day !== day) this.feed = { day, n: 0, close: 0, high: 0, low: 0, volume: 0, missing: 0 };
+    for (const k of /** @type {("n" | "close" | "high" | "low" | "volume" | "missing")[]} */ (["n", "close", "high", "low", "volume", "missing"])) {
+      this.feed[k] += r[k];
+      if (r[k]) processMetrics.inc("data.live_candles", r[k], { what: k === "n" ? "compared" : `${k}_off` });
     }
   }
 

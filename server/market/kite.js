@@ -15,6 +15,8 @@ const crypto = require("crypto");
 // 6 Dec 2026: one shared budget per API key with priority lanes (kite-governor.js), behind the "kiteGovernor" switch
 const { governorFor, currentPriority, shared, PRIORITIES } = require("../kite-governor");
 const { getCurrent: currentFlags } = require("../flags");
+const { metrics: processMetrics } = require("../metrics");
+const BARS = require("./bars");
 const governed = () => currentFlags().on("kiteGovernor");
 
 const API = "https://api.kite.trade";
@@ -316,7 +318,7 @@ class KiteClient {
     if (continuous) q.set("continuous", "1"); // futures, daily only: the expired front months joined before this contract
     const data = await parse(await this._get("historical", `/instruments/historical/${encodeURIComponent(token)}/${interval}?${q}`, { timeout: 25000 }));
     const rows = (data && data.candles) || [];
-    return rows
+    const bars = rows
       .filter((/** @type {any[]} */ r) => Array.isArray(r) && r.length >= 6 && r.slice(1, 5).every((x) => Number.isFinite(x) && x > 0))
       .map((/** @type {any[]} */ r) => ({
         t: interval === "day" ? String(r[0]).slice(0, 10) : String(r[0]),
@@ -327,6 +329,11 @@ class KiteClient {
         v: Number.isFinite(r[5]) ? r[5] : 0,
         ...(oi && Number.isFinite(r[6]) ? { oi: r[6] } : {}),
       }));
+    // 1 Jan 2027: what cannot be right is put right here, before anything is worked out from it (market/bars.js)
+    const t = BARS.tidy(/** @type {HistoricalRow[]} */ (bars));
+    const p = interval === "day" || oi ? { rows: t.rows, fixed: 0 } : BARS.possible(t.rows);
+    if (t.fixed + p.fixed) processMetrics.inc("data.candles_put_right", t.fixed + p.fixed);
+    return p.rows;
   }
 
   /** The exchange's instrument list (a large CSV), reduced to what the Analyzer needs. */
@@ -387,7 +394,7 @@ class KiteClient {
 module.exports = { KiteClient, KiteError, Throttle, loginUrl, exchangeToken, parseCsv, API };
 
 // ---------------------------------------------------------------- shapes, for the type check only
-/** @typedef {NonNullable<Awaited<ReturnType<KiteClient["_historical"]>>>[number]} HistoricalRow */
+/** @typedef {{ oi?: number, t: string, o: number, h: number, l: number, c: number, v: number }} HistoricalRow */
 /** @typedef {{ ok: boolean, status: number, json: () => Promise<any>, text: () => Promise<string>, headers?: any }} Res */
 /** @typedef {{ apiKey: string, accessToken: string, fetchImpl?: (url: string, init?: any) => Promise<Res>, gaps?: { quote: number, historical: number, other: number }, governor?: Governor | null }} ConstructorArgs */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof parse>>>} ParseOut */

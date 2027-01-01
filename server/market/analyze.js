@@ -282,8 +282,8 @@ function cautions(/** @type {ContextOut} */ ctx, /** @type {number} */ i, /** @t
   const a = ctx.atr14[i];
   if (num(ctx.rsi14[i]) && ctx.rsi14[i] >= 75) out.push(`RSI is ${r1(ctx.rsi14[i])} — overbought. Strong stocks can stay overbought, but new entries here carry more pullback risk.`);
   if (num(ctx.rsi14[i]) && ctx.rsi14[i] <= 25) out.push(`RSI is ${r1(ctx.rsi14[i])} — deeply oversold. That is not a buy signal by itself; falling stocks can stay oversold.`);
-  if (num(a) && num(ctx.ema20[i]) && c.c - ctx.ema20[i] > 2.5 * a) out.push(`Price is ${r1((c.c - ctx.ema20[i]) / a)} ATRs above its 20 EMA — extended. Chasing here usually means a wide stop.`);
-  if (num(a) && (a / c.c) * 100 >= 5) out.push(`Daily range (ATR) is ${r1((a / c.c) * 100)}% of price — very volatile. Size positions smaller.`);
+  if (num(a) && a > 0 && num(ctx.ema20[i]) && c.c - ctx.ema20[i] > 2.5 * a) out.push(`Price is ${r1((c.c - ctx.ema20[i]) / a)} ATRs above its 20 EMA — extended. Chasing here usually means a wide stop.`);
+  if (num(a) && c.c > 0 && (a / c.c) * 100 >= 5) out.push(`Daily range (ATR) is ${r1((a / c.c) * 100)}% of price — very volatile. Size positions smaller.`);
   if (num(liquidityCr) && liquidityCr < 5) out.push(`Average daily turnover is only ₹${r1(liquidityCr)} crore — thin. Entries and exits may slip.`);
   if (num(ctx.ema200[i]) && c.c < ctx.ema200[i]) out.push("Price is below its 200 EMA — the long-term trend is down. Most long setups are switched off here on purpose.");
   if (lv.week52 && num(lv.week52.fromHighPct) && lv.week52.fromHighPct > -3 && lv.week52.fromHighPct < 0) out.push(`Within ${Math.abs(lv.week52.fromHighPct)}% of its 52-week high — a level where sellers have appeared before.`);
