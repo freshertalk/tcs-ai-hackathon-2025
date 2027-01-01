@@ -6,8 +6,8 @@
     "serverRoutes": 562,
     "clientPollers": 96,
     "clientIntervals": 33,
-    "cssFiles": 121,
-    "cssLines": 75500
+    "cssFiles": 122,
+    "cssLines": 75800
   },
   "build": {
     "jsAllKb": 1560,
@@ -15,7 +15,7 @@
     "jsMainKb": 92,
     "cssMainKb": 18.5,
     "jsLargestChunkKb": 184,
-    "cssLargestChunkKb": 172,
+    "cssLargestChunkKb": 173,
     "sourceMaps": 0
   }
 }

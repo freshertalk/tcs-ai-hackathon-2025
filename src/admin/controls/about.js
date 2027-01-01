@@ -146,6 +146,17 @@ export const ABOUT = {
     off: "No plans and no tickets.",
     use: "Use it for ideas, and read its scorecard first: it shows what its past plans really made or lost.",
   },
+  all: {
+    what: "Turns every switch of this section OFF in one press, Trading first.",
+    why: "For a day when you do not want anything here to act: one press instead of going through the list.",
+    lines: [
+      ["When pressed", "It asks once more. Then each switch is turned OFF and read again from the part that obeys it. One that could not be turned off, such as a guard that has locked the day, is named with the reason."],
+      ["Open positions", "They stay open, and nobody here watches them: no trailing, no exit before a circuit limit or the square-off. A stop already resting at Zerodha stays there and still works, but it no longer follows the price."],
+      ["Until when", "Until you turn them on. Trading does not come on by itself the next morning either."],
+      ["Turn back on", "The button then offers the same switches again in one press. Trading is not among them: switch it ON yourself, or its schedule does."],
+    ],
+    use: "It closes nothing. To get out of your positions, press the Kill Switch first: it needs Trading ON.",
+  },
   kill: {
     what: "The emergency button: it gets you out of everything.",
     why: "For a moment when something is wrong and there is no time to close each position.",

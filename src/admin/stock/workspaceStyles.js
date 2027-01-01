@@ -73,6 +73,7 @@ import "../home/retro-days.css";
 import "./trade/retrospective.css";
 import "./trade/day-print.css";
 import "./trade/collect.css";
+import "./trade/greentored.css";
 import "./trade/trading2.css";
 import "./analyzer/dayboard.css";
 import "./now/now.css";

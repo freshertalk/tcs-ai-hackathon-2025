@@ -6,7 +6,7 @@ import { api } from "../api";
 import { URL } from "./guardianFormat";
 import "./guardian.css";
 
-function Dialog({ title, children, onClose }) {
+export function Dialog({ title, children, onClose }) {
   useEffect(() => {
     const k = (e) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", k);

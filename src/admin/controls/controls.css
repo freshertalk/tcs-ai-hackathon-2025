@@ -33,10 +33,13 @@
   font-size: 12px;
   color: var(--ink-2);
 }
+.adm .ctl-alloff,
 .adm .ctl-kill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+.adm .ctl-alloff {
   margin-left: auto;
 }
 .adm .ctl-kill .adm-btn {

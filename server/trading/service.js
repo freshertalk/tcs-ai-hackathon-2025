@@ -37,6 +37,7 @@ const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, 
 const { sectorOf } = require("../market/sectors");
 const { correlation } = require("../risk-gate");
 const { greenDays } = require("./greendays");
+const { greenToRed } = require("./greentored"); // 1 Jan 2027: every day in profit that ended at a loss
 const { TradeJournal, excursion, EXC_V, chargeParts } = require("./journal");
 const { chargesOf } = require("../riskguardian/limits");
 const { dayCharges } = require("./daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L beside the P&L
@@ -595,6 +596,20 @@ class TradingService {
     return { ...out, note: cfg.note, today: mine ? { peak: mine.peak, pnl: mine.pnl, choices: mine.choices || [] } : null };
   }
 
+  /** Every finished day of a period that stood in profit by `min` or more and ended at a loss, and what those days share. */
+  greenToRed(/** @type {{ fromDay?: string | null, toDay?: string, kind?: string, side?: string, setup?: string, min?: number }} */ { fromDay, toDay, kind = "", side = "", setup = "", min = 1 } = {}) {
+    const now = this.now();
+    const today = discipline.istDay(now);
+    const span = { fromDay: fromDay || "2000-01-01", toDay: toDay && toDay < today ? toDay : today };
+    const every = this.journal.days(span);
+    const some = kind || side || setup ? this.journal.days({ ...span, kind, side, setup }) : every;
+    // today counts once the session is over (3:30 PM): until then it has not ended
+    const over = now >= Date.parse(`${today}T15:30:00+05:30`);
+    const out = greenToRed({ ...span, days: some.days, counts: new Map(every.days.map((d) => [d.date, d.trips.length])), records: this._dayHistory(), min, skip: over ? "" : today, whole: !side && !setup && kind !== "delivery" });
+    // days typed in by hand have no trade times: whether one was ever green is not known
+    return { ...out, manual: every.manual.filter((m) => m.net < 0).length, liveSince: this._dayHistory()[0]?.day || null };
+  }
+
   /**
    * Your answer to "collect your profit": "continue" (with the amount you promise to stop at) or "done" (stop for the day:
    * the risk guard locks NEW orders from this app until tomorrow; exits, cancels and stop changes always go through).
@@ -658,6 +673,24 @@ class TradingService {
     this._audit(by, enabled ? "switch-on" : "switch-off", {}, { ok: true });
     this.log.log(`[trading] switch turned ${enabled ? "ON" : "OFF"} by ${by}`);
     return this.status();
+  }
+
+  /** The switches the last "turn all off" switched off (trading/controls.js), or null. */
+  allOffNote() {
+    const n = this._state().allOff;
+    return n && Array.isArray(n.ids) && n.ids.length ? n : null;
+  }
+
+  /** Notes them. A second press on the same day adds to the first; null forgets them. */
+  noteAllOff(/** @type {string[] | null} */ ids, /** @type {string} */ by = "") {
+    const was = this.allOffNote();
+    if (ids && !ids.length) return;
+    const today = risk.istDay(this.now());
+    const kept = ids && was && risk.istDay(Date.parse(was.at)) === today ? was.ids : [];
+    this.store.update((d) => {
+      d.trading = { ...this._state(), allOff: ids ? { at: new Date(this.now()).toISOString(), ids: [...new Set([...kept, ...ids])] } : null };
+    });
+    if (ids) this._audit(by, "all-off", { switches: ids.length }, { ok: true });
   }
 
   setLimits(/** @type {{ maxQty: number | string, maxValue: number | string }} */ { maxQty, maxValue }, /** @type {string} */ by) {
@@ -3391,7 +3424,7 @@ module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, OW
 /** What was thrown, whoever threw it. @typedef {Error & { code?: string, status?: number, type?: string, uncertain?: boolean, busy?: boolean, tokenExpired?: boolean, cause?: any }} Caught */
 
 /* What is kept of trading in the site's store */
-/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, cancelOnClose?: boolean, autoSwitch?: { enabled?: boolean, on?: string, off?: string, v?: number }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
+/** @typedef {{ enabled: boolean, changedAt: string | null, changedBy: string, maxQty: number, maxValue: number, protection: number, cancelOnClose?: boolean, allOff?: { at: string, ids: string[] } | null, autoSwitch?: { enabled?: boolean, on?: string, off?: string, v?: number }, autoDone?: { day: string, on?: string, off?: string, holiday?: string }, risk?: import("./risk").RiskRules, riskLock?: Lock, discipline?: import("./discipline").Settings, disciplineDay?: import("./discipline").Day, dayHistory?: DayBest[], lossShield?: import("./lossshield").Input, lossShieldLock?: Lock, lossShieldDay?: { day: string, base: number }, lossShieldStops?: { day: string, stops: Record<string, NamedStop> }, following?: Following }} TradingState */
 /** What a restart must not forget. @typedef {{ day: string, closers: Record<string, { key: string, side: string, at: number, typed?: boolean }>, opened: Record<string, Opened>, stopping: Record<string, Opened>, autoStops: Record<string, AutoStop>, withdrawn?: string[], exitBacks?: Record<string, ExitBack> }} Following */
 /** One day's best and what was kept of it. @typedef {{ day: string, peak: number, peakAt: number | null, pnl: number, at: number, base?: number | null, pledge?: number, choices?: Choice[] }} DayBest */
 /** @typedef {{ at: string, choice: string, pnl: number, pledge?: number }} Choice */

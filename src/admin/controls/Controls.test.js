@@ -217,3 +217,42 @@ test("the link to the limits opens their group on a phone, where it is folded", 
   expect(screen.getByRole("button", { name: /^Stops and exits/ }).getAttribute("aria-expanded")).toBe("false");
   window.history.pushState({}, "", "/vdesk");
 });
+
+test("Turn all off: asked once with what it turns off and what is held; one press switches all; what stayed ON is named with its reason", async () => {
+  mockAnswers["GET /api/admin/trading/positions"] = { net: [{ symbol: "SBIN", quantity: 20 }, { symbol: "INFY", quantity: 0 }] };
+  await show(view({ trading: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Turn all off" }));
+  await settle();
+  const box = screen.getByRole("dialog", { name: "Turn everything off" });
+  expect(box.textContent).toContain("5 switches");
+  expect(box.textContent).toMatch(/1 open position \(SBIN\)/);
+  expect(sent()).toEqual([]);
+  const off = (rows) => ({ ...view({ trading: false, trail: false, shield: false }), back: { at: "2027-01-01T05:00:00.000Z", labels: ["Trailing stop on every position"] }, all: { on: false, count: 5 - rows.length, missed: rows } });
+  mockAnswers[`PUT ${URL}/all`] = off([{ id: "shield", label: "Loss Shield", why: "It is holding new positions back just now." }]);
+  fireEvent.click(within(box).getByRole("button", { name: "Turn everything off" }));
+  await settle();
+  expect(sent()).toEqual([[`PUT ${URL}/all`, { on: false }]]);
+  expect(screen.getByRole("alert").textContent).toMatch(/1 switch could not be turned OFF/);
+  expect(screen.getByRole("dialog").textContent).toContain("It is holding new positions back just now.");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sw("Trading").getAttribute("aria-checked")).toBe("false");
+});
+
+test("Turn back on: offered only after it, says that Trading is not among them, and a refusal of the server is said", async () => {
+  await show();
+  expect(screen.queryByRole("button", { name: /Turn back on/ })).toBeNull();
+  await show(view({ trail: false }, { back: { at: "2027-01-01T05:00:00.000Z", labels: ["Trailing stop on every position", "Sniper"] } }));
+  fireEvent.click(screen.getByRole("button", { name: "Turn back on (2)" }));
+  const box = screen.getByRole("dialog", { name: "Turn back on" });
+  expect(box.textContent).toMatch(/Trailing stop on every position, Sniper.*Trading is not among them/);
+  mockAnswers[`PUT ${URL}/all`] = new Error("The server is not answering.");
+  fireEvent.click(within(box).getByRole("button", { name: "Turn them on" }));
+  await settle();
+  expect(mockSnack).toHaveBeenCalledWith("The server is not answering.", expect.objectContaining({ tone: "error" }));
+  mockAnswers[`PUT ${URL}/all`] = { ...view(), back: null, all: { on: true, count: 2, missed: [] } };
+  fireEvent.click(within(box).getByRole("button", { name: "Turn them on" }));
+  await settle();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(mockSnack).toHaveBeenLastCalledWith(expect.stringContaining("2 switches turned ON again. Trading is still OFF"), expect.anything());
+});

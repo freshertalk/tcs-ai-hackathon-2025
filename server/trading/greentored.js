@@ -1,0 +1,156 @@
+"use strict";
+// Green to Red (1 Jan 2027, the owner: "list of all trading days on which my Green turned into RED will be displayed with all details like
+// how much profits, how many trades … so that for analysis I can take print of it"). Every finished day that stood in profit and ended at a
+// loss: its best and when, what it ended at, the trades before and after the best, what took it down, and what these days share.
+//
+// The best comes from the two sources of greendays.js: the closed trades in the order they were closed (the whole history; profit on
+// positions still open then is not in it, so the real best was the same or higher), and from 1 Dec 2026 the daily goal's live record (open
+// positions included), with the day's charges taken off it. A best that is not on record is never guessed. Arithmetic only: no AI, no order.
+
+const { num } = require("../figures");
+const IST = 5.5 * 3600 * 1000;
+const r0 = (/** @type {number} */ x) => Math.round(x);
+const clockOf = (/** @type {number | null} */ ms) => (num(ms) ? new Date(Number(ms) + IST).toISOString().slice(11, 16) : null);
+/** @template T @param {T[]} list @param {(x: T) => number} f */
+const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
+const avg = (/** @type {number[]} */ list) => (list.length ? sum(list, (x) => x) / list.length : null);
+const one = (/** @type {number | null} */ x) => (x === null ? null : Math.round(x * 10) / 10);
+const valueOf = (/** @type {Trip} */ t) => Math.abs((t.qty || 0) * (t.entryAvg || 0));
+
+/** What took the day down, the first that fits. Each is a measured fact about the day, not a reading of why it was traded that way. */
+function causeOf(/** @type {{ gross: number, final: number, peak: number, closedBest: number, after: Trip[] }} */ { gross, final, peak, closedBest, after }) {
+  if (gross > 0 && final <= 0) return "charges"; // the trades made money, the charges took more
+  if (closedBest < peak / 2) return "open"; // most of the best was on positions not closed yet
+  const losers = after.filter((t) => t.net < 0).sort((a, b) => a.net - b.net);
+  if (losers.length && -losers[0].net >= 0.6 * (peak - final)) return "one"; // one trade gave back most of it
+  return losers.length >= 3 ? "many" : "few";
+}
+
+/**
+ * One day, read trade by trade in the order they were closed.
+ * day: one of journal.days()'s days, with its trades. record: the daily goal's own record of that day, when it may be used for these trades.
+ */
+function dayOf(/** @type {DayIn} */ day, /** @type {Record_ | null} */ record) {
+  const trips = [...day.trips].sort((a, b) => a.exitAt - b.exitAt);
+  let total = 0;
+  let closedBest = 0;
+  /** @type {number | null} */ let peakAt = null;
+  const rows = trips.map((t) => {
+    total += num(t.net) ? t.net : 0;
+    if (total > closedBest) {
+      closedBest = total;
+      peakAt = t.exitAt;
+    }
+    return { t, total };
+  });
+  const final = total;
+  let peak = closedBest;
+  let live = false;
+  if (record && num(record.peak)) {
+    const off = num(record.pnl) ? Math.max(0, record.pnl - final) : 0; // the record is before charges, the trades after them
+    if (record.peak - off > peak) {
+      peak = record.peak - off;
+      peakAt = record.peakAt || null;
+      live = true;
+    }
+  }
+  const after = num(peakAt) ? trips.filter((t) => t.exitAt > Number(peakAt)) : [];
+  const opened = after.filter((t) => t.entryAt > Number(peakAt));
+  const before = trips.filter((t) => !after.includes(t));
+  const gross = num(day.gross) ? day.gross : sum(trips, (t) => t.gross || 0);
+  // the close after which the running total never came back above zero
+  let redAt = null;
+  for (let i = rows.length - 1; i >= 0 && rows[i].total <= 0; i -= 1) redAt = rows[i].t.exitAt;
+  const worst = [...trips].sort((a, b) => a.net - b.net)[0];
+  const was = avg(before.map(valueOf).filter((x) => x > 0));
+  const then = avg(opened.map(valueOf).filter((x) => x > 0));
+  const lostIn = new Set(trips.filter((t) => t.net < 0).map((t) => t.symbol));
+  return {
+    date: day.date,
+    peak: r0(peak),
+    peakAt,
+    peakClock: clockOf(peakAt),
+    source: live ? "live" : "trades",
+    redClock: clockOf(redAt),
+    final: r0(final),
+    gross: r0(gross),
+    charges: r0(num(day.charges) ? day.charges : sum(trips, (t) => t.charges || 0)),
+    gaveBack: r0(peak - final),
+    trades: trips.length,
+    wins: trips.filter((t) => t.net > 0).length,
+    before: { trades: before.length, net: r0(sum(before, (t) => t.net)) },
+    after: { trades: after.length, losses: after.filter((t) => t.net < 0).length, net: r0(sum(after, (t) => t.net)) },
+    opened: { trades: opened.length, wins: opened.filter((t) => t.net > 0).length, net: r0(sum(opened, (t) => t.net)) },
+    worst: worst && worst.net < 0 ? { symbol: worst.symbol, side: worst.side, net: r0(worst.net), clock: clockOf(worst.exitAt) } : null,
+    cause: causeOf({ gross, final, peak, closedBest, after }),
+    bigger: was !== null && then !== null && then >= 1.5 * was, // what was opened after the best was half as large again
+    again: opened.some((t) => lostIn.has(t.symbol) && trips.some((x) => x.symbol === t.symbol && x.net < 0 && x.exitAt <= t.entryAt)), // back into a stock that had just lost
+    trips: rows.map(({ t, total: at }) => ({ clock: clockOf(t.exitAt), in: clockOf(t.entryAt), symbol: t.symbol, side: t.side, qty: t.qty, entry: t.entryAvg, exit: t.exitAvg, net: r0(t.net), total: r0(at), best: !live && t.exitAt === peakAt, after: after.includes(t) })),
+  };
+}
+
+const CAUSES = ["one", "many", "few", "charges", "open"];
+const HOURS = [9, 10, 11, 12, 13, 14, 15];
+
+/**
+ * days:     journal.days().days for the period and filters asked for, oldest first
+ * counts:   how many trades each day had without the filters: the live record is the whole day's, so it is used only for a day shown whole
+ * records:  the daily goal's records
+ * min:      the smallest best that counts as green, ₹
+ * skip:     a day still running: not counted
+ */
+function greenToRed(/** @type {Args} */ { days, counts, records, min = 1, skip = "", fromDay = "", toDay = "9999", whole = true }) {
+  const rec = new Map(records.map((r) => [r.day, r]));
+  const all = days.filter((d) => d.date !== skip && d.trips.length).map((d) => dayOf(d, counts.get(d.date) === d.trips.length ? rec.get(d.date) || null : null));
+  const green = all.filter((d) => d.peak >= min);
+  const red = green.filter((d) => d.final <= 0);
+  const kept = green.filter((d) => d.final > 0);
+  // a day the daily goal recorded that has no trade in the journal: its best and its end are known, its trades are not
+  const bare = whole ? records.filter((r) => r.day !== skip && r.day >= fromDay && r.day <= toDay && !counts.has(r.day) && num(r.peak) && r.peak >= min && num(r.pnl) && r.pnl <= 0).map((r) => ({ date: r.day, peak: r0(r.peak), peakClock: clockOf(r.peakAt || null), final: r0(Number(r.pnl)), gaveBack: r0(r.peak - Number(r.pnl)) })) : [];
+  /** @type {Map<string, { symbol: string, net: number, trades: number }>} */ const bySymbol = new Map();
+  for (const d of red) {
+    for (const t of d.trips.filter((x) => x.after)) {
+      const g = bySymbol.get(t.symbol) || { symbol: t.symbol, net: 0, trades: 0 };
+      g.net += t.net;
+      g.trades += 1;
+      bySymbol.set(t.symbol, g);
+    }
+  }
+  const weekday = (/** @type {string} */ date) => new Date(`${date}T00:00:00Z`).getUTCDay();
+  const habit = (/** @type {Day[]} */ list) => ({ days: list.length, trades: one(avg(list.map((d) => d.trades))) }); // not "after the best": a kept day has its best late by definition
+  return {
+    min,
+    summary: {
+      days: all.length,
+      green: green.length,
+      red: red.length,
+      atBest: r0(sum(red, (d) => d.peak)),
+      ended: r0(sum(red, (d) => d.final)),
+      gaveBack: r0(sum(red, (d) => d.peak - d.final)),
+      charges: r0(sum(red, (d) => d.charges)),
+      trades: sum(red, (d) => d.trades),
+      after: { trades: sum(red, (d) => d.after.trades), net: r0(sum(red, (d) => d.after.net)) },
+      opened: { days: red.filter((d) => d.opened.trades).length, trades: sum(red, (d) => d.opened.trades), wins: sum(red, (d) => d.opened.wins), net: r0(sum(red, (d) => d.opened.net)) },
+      bigger: red.filter((d) => d.bigger).length,
+      again: red.filter((d) => d.again).length,
+      from: all.length ? all[0].date : null,
+      to: all.length ? all[all.length - 1].date : null,
+    },
+    habits: { red: habit(red), kept: habit(kept) },
+    causes: CAUSES.map((id) => ({ id, days: red.filter((d) => d.cause === id).length, gaveBack: r0(sum(red.filter((d) => d.cause === id), (d) => d.gaveBack)) })).filter((c) => c.days),
+    weekdays: [1, 2, 3, 4, 5].map((n) => ({ day: n, green: green.filter((d) => weekday(d.date) === n).length, red: red.filter((d) => weekday(d.date) === n).length })),
+    hours: HOURS.map((h) => ({ hour: h, days: red.filter((d) => d.peakClock && Number(d.peakClock.slice(0, 2)) === h).length })),
+    symbols: [...bySymbol.values()].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 8),
+    days: red.reverse(), // the newest first
+    bare: bare.reverse(),
+  };
+}
+
+module.exports = { greenToRed, dayOf, causeOf };
+
+// ---------------------------------------------------------------- shapes, for the type check only
+/** @typedef {{ symbol: string, side: string, qty: number, entryAt: number, exitAt: number, entryAvg?: number | null, exitAvg?: number | null, net: number, gross?: number, charges?: number }} Trip */
+/** @typedef {{ date: string, trips: Trip[], gross?: number, charges?: number }} DayIn */
+/** @typedef {{ day: string, peak: number, peakAt?: number | null, pnl?: number }} Record_ */
+/** @typedef {ReturnType<typeof dayOf>} Day */
+/** @typedef {{ days: DayIn[], counts: Map<string, number>, records: Record_[], min?: number, skip?: string, fromDay?: string, toDay?: string, whole?: boolean }} Args */

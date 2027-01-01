@@ -28,6 +28,7 @@ import Fold from "../../home/Fold";
 import TradingDays from "../../home/TradingDays";
 import PageAi, { usePageReview } from "../review/PageAi";
 import GreenDays from "./GreenDays";
+import GreenToRed from "./GreenToRed";
 import { fyWords, periodPart, printName, printPage } from "../../ux/print";
 import Trading2 from "./Trading2";
 import { glide } from "../../motion/flow";
@@ -493,7 +494,7 @@ function TradesJournal() {
       /* remembered for this visit only */
     }
   }, []);
-  // 1–7 switch the tabs (not while typing)
+  // 1–8 switch the tabs (not while typing)
   useEffect(() => {
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -555,11 +556,11 @@ function TradesJournal() {
   // functionalities"): "Save as PDF" offers "DrishtiAI - Journal report - FY 2017-18 (1 Apr 2017 to 31 Mar 2018)". A copy of
   // the report is printed on its own (the rest of the page out of the print, not only invisible, so no blank sheets follow),
   // on the part of the sheet A4 and Letter share (ux/print.js).
-  const reportName = () => {
-    if (!period) return printName("Journal report");
+  const reportName = (title = "Journal report") => {
+    if (!period) return printName(title);
     const fy = /^fy(?:-\d{4})?$/.test(period.id || "") && period.fromDay;
     const what = fy ? fyWords(Number(period.fromDay.slice(0, 4))) : period.id === "custom" ? "" : String(period.label || "").replace(/\s*\(.*\)\s*$/, "");
-    return printName("Journal report", periodPart(what, period.fromDay, period.toDay));
+    return printName(title, periodPart(what, period.fromDay, period.toDay));
   };
   const printReport = () => {
     const src = document.querySelector(".jr-report");
@@ -1111,6 +1112,8 @@ function TradesJournal() {
 
         </>
       )}
+
+      {tab === "red" && <GreenToRed sel={sel} kind={kind} side={side} setup={setup} filters={filterText} reportName={reportName} fileTag={fileTag} />}
 
       {tab === "reports" && (
         <>

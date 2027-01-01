@@ -86,12 +86,23 @@ dialogs. The figures of a feature stay on its page.
 **The "i"** (`InfoButton.jsx`, words in `about.js`): what the control is, why it is there, what ON and OFF do, how to use it. Hover, press or
 keyboard. A server test fails when a control has no description, or a description no control.
 
+**Turn all off / Turn back on** (`PUT …/controls/all { on }`, `src/admin/controls/AllOff.jsx`; asked for by the owner on 1 January 2027).
+
+- OFF takes the schedule first (it must not turn Trading on again), then Trading, by hand even where the schedule had it off, then every other
+  switch through its own setter. A switch that refuses does not stop the rest. The whole list is then read again: the answer (`all.missed`)
+  names whatever still reads ON, with the reason, and the page keeps that on screen. A risk guard that locked the day stays ON.
+- It cancels and closes nothing at Zerodha. The dialog counts the open positions first and says that nothing here looks after them any more.
+- The ids it switched are kept with the account (`trading.allOff`); presses of one day add up. ON brings those back and no other, never
+  Trading, which only the owner or the restored schedule turns on.
+- Every single switch is read back as well: if it did not take, the answer is 409 `not_taken`, and the page shows how it stands.
+
 ## What is not claimed
 
 Built and tested against the simulated Zerodha only. A stop cannot guarantee its price in a gap or a fast market. Trailing stops limit a loss;
 it is not shown that they raise the profit.
 
-Tests: `server/test/trailing-stops.test.js`, `server/test/trading-controls.test.js`, `src/admin/controls/Controls.test.js`.
+Tests: `server/test/trailing-stops.test.js`, `server/test/trading-controls.test.js`, `server/test/controls-all-off.test.js`,
+`src/admin/controls/Controls.test.js`.
 
 ## A position still open keeps its stop (1 Jan 2027, second review)
 

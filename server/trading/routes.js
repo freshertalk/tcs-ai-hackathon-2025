@@ -115,7 +115,14 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   }));
   app.put("/api/admin/trading/discipline", requireTrader, wrap(async (req) => ({ config: T(req).setDiscipline(req.body || {}, by(req)) })));
   // green days that turned red: the whole history, and your answer when asked to collect (it never trades)
-  app.get("/api/admin/trading/greendays", requireTrader, limiter(120, 60 * 1000), wrap(async (req) => T(req).greenDays()));
+  // ?red=1 (1 Jan 2027): only the days that ended at a loss, for the Journal's period and filters, with their trades and what they share
+  app.get("/api/admin/trading/greendays", requireTrader, limiter(120, 60 * 1000), wrap(async (req) => {
+    const q = asked(req);
+    if (q.red !== "1") return T(req).greenDays();
+    const f = filtersOf(q, T(req).journal);
+    const min = Math.round(Number(q.min));
+    return { period: f.period, ...T(req).greenToRed({ fromDay: f.period?.fromDay, toDay: f.period?.toDay, kind: f.kind, side: f.side, setup: f.setup, min: min >= 1 && min <= 1e7 ? min : 1 }) };
+  }));
   app.post("/api/admin/trading/collect", requireTrader, limiter(60, 60 * 1000), wrap(async (req) => T(req).collectChoice(req.body || {}, by(req))));
 
   /* ---- journal: every fill from Zerodha (Kite each day, Console tradebooks for the history) */
@@ -124,13 +131,13 @@ function mountTrading(/** @type {Application} */ app, /** @type {MountTradingArg
   const nowMs = () => (typeof trading.now === "function" ? trading.now() : Date.now()); // the server's clock, like the capture
   /** What the address asks for, each as text (a name given twice, or as an object, is no answer to anything here). */
   const asked = (/** @type {Req2} */ req) => /** @type {Shape} */ (Object.fromEntries(Object.entries(req.query || {}).filter(([, v]) => typeof v === "string")));
-  const filtersOf = (/** @type {Shape} */ q) => {
+  const filtersOf = (/** @type {Shape} */ q, journal = trading.journal) => {
     const range = String(q.range || ""), side = String(q.side || ""), kind = String(q.kind || "");
     const now = nowMs();
     let from = null;
     let to = null;
     let period = null;
-    const p = periodRange(String(q.period || ""), now, { from: q.from, to: q.to, firstAt: trading.journal.firstAt() });
+    const p = periodRange(String(q.period || ""), now, { from: q.from, to: q.to, firstAt: journal.firstAt() });
     if (p) {
       from = p.from;
       to = p.to;

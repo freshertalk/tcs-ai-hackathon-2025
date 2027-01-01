@@ -24,7 +24,7 @@ beforeEach(() => {
 
 test("the tab sits after Reports, with its own key", () => {
   const i = TABS.findIndex((t) => t.id === "reports");
-  expect(TABS[i + 1]).toMatchObject({ id: "v2", label: "Trading 2.0", key: "7" });
+  expect(TABS[i + 1]).toMatchObject({ id: "v2", label: "Trading 2.0", key: "8" });
 });
 
 test("both eras side by side, every measure with its read, the habits in words, the time of day and the health parts", async () => {

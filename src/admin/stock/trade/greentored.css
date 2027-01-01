@@ -1,0 +1,300 @@
+/* Journal → Green to Red: on screen, and the same pieces on A4 (the sheet is a copy under <body>, outside the page's own colours). */
+.g2r {
+  --g-up: var(--up, #1a7f4b);
+  --g-down: var(--down, #c62828);
+  --g-line: var(--line, #ccc);
+  --g-soft: var(--ink-3, #555);
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.g2r > * {
+  min-width: 0;
+}
+.g2r :is(h3, h4, p, ul, dl, dd) {
+  margin: 0;
+}
+.g2r h4 {
+  margin-bottom: 6px;
+  font-size: 0.86rem;
+}
+.g2r small {
+  color: var(--g-soft);
+  font-size: 0.76rem;
+  font-weight: 400;
+}
+.g2r-head,
+.g2r-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+.g2r-head {
+  justify-content: space-between;
+}
+.g2r-head p,
+.g2r-notes,
+.g2r-tools {
+  color: var(--g-soft);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.g2r-notes {
+  display: grid;
+  gap: 6px;
+}
+.g2r-tools select {
+  height: 30px;
+}
+.g2r-none {
+  padding: 18px 0;
+}
+.g2r-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.g2r-tiles > div {
+  padding: 10px 12px;
+  border: 1px solid var(--g-line);
+  border-radius: 6px;
+}
+.g2r-tiles dt {
+  color: var(--g-soft);
+  font-size: 0.76rem;
+}
+.g2r-tiles dd {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.g2r-wrap {
+  overflow-x: auto;
+}
+.g2r table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.g2r :is(th, td) {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.g2r :is(th, td).is-num {
+  text-align: right;
+  white-space: nowrap;
+}
+.g2r thead th {
+  color: var(--g-soft);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.g2r-days > tbody {
+  border-top: 1px solid var(--g-line);
+}
+.g2r-days > tbody > tr > :is(th, td) > small {
+  display: block;
+}
+.g2r-days tbody th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.g2r-days th button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.g2r-days th button::after {
+  content: " ▾";
+  color: var(--g-soft);
+}
+.g2r-days th button[aria-expanded="true"]::after {
+  content: " ▴";
+}
+.g2r-why {
+  min-width: 190px;
+}
+.g2r-swingcol {
+  width: 130px;
+}
+.g2r-swing {
+  position: relative;
+  display: block;
+  height: 14px;
+  margin-top: 3px;
+  background: linear-gradient(var(--g-soft), var(--g-soft)) center / 1px 100% no-repeat;
+}
+.g2r-swing i {
+  position: absolute;
+  top: 2px;
+  height: 10px;
+}
+.g2r-swing .is-up {
+  left: calc(50% + 1px);
+  border-radius: 0 3px 3px 0;
+  background: var(--g-up);
+}
+.g2r-swing .is-down {
+  right: calc(50% + 1px);
+  border-radius: 3px 0 0 3px;
+  background: var(--g-down);
+}
+.g2r-more > td {
+  padding: 0 8px 10px 20px;
+}
+.g2r-trips .is-best > td {
+  font-weight: 700;
+}
+.g2r-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 28px;
+}
+.g2r-bars,
+.g2r-facts {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.84rem;
+}
+.g2r-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 9.4em;
+  gap: 10px;
+  align-items: center;
+}
+.g2r-bars span small {
+  display: block;
+}
+.g2r-bars i b {
+  display: block;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--g-down);
+}
+.g2r-bars i .is-up {
+  background: var(--g-up);
+}
+.g2r-bars em {
+  font-style: normal;
+  text-align: right;
+}
+@media screen and (max-width: 900px) {
+  .g2r-tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .g2r-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* on a phone each day is a small block: nothing is cut off at the side */
+@media screen and (max-width: 700px) {
+  .adm .g2r-days.is-screen,
+  .adm .g2r-days.is-screen > tbody {
+    display: block;
+  }
+  .adm .g2r-days.is-screen > thead,
+  .adm .g2r-days.is-screen .g2r-swingcol {
+    display: none;
+  }
+  .adm .g2r-days.is-screen > tbody > tr:not(.g2r-more) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px 10px;
+    padding: 10px 0;
+  }
+  .adm .g2r-days.is-screen > tbody > tr:not(.g2r-more) > :is(th, td) {
+    padding: 0;
+    border: 0 !important;
+    text-align: left;
+  }
+  .adm .g2r-days.is-screen > tbody > tr:not(.g2r-more) > :is(th, .g2r-why) {
+    grid-column: 1 / -1;
+  }
+  .adm .g2r-days.is-screen [data-l]::before {
+    content: attr(data-l);
+    display: block;
+    color: var(--g-soft);
+    font-size: 0.72rem;
+    font-weight: 400;
+  }
+  .adm .g2r-days.is-screen .g2r-more,
+  .adm .g2r-days.is-screen .g2r-more > td {
+    display: block;
+    padding: 0 0 8px;
+    overflow-x: auto;
+  }
+  .adm .g2r-trips :is(th, td) {
+    padding: 4px 6px;
+  }
+}
+
+/* on paper */
+html.jr-printing,
+html.jr-printing body {
+  background: #fff;
+}
+html.jr-printing .jr-print-root .g2r-sheet {
+  --g-up: #1a7f4b;
+  --g-down: #c62828;
+  --g-line: #bbb;
+  --g-soft: #444;
+  display: grid;
+  gap: 8px;
+  color: #000;
+  print-color-adjust: exact;
+}
+.jr-printing .g2r-sheet :is(td, dd, b).is-up {
+  color: #14693d;
+}
+.jr-printing .g2r-sheet :is(td, dd, b).is-down {
+  color: #a81f1f;
+}
+.jr-printing .g2r-sheet :is(.g2r-tiles, .g2r-grid section, .g2r-days > tbody > tr:first-child) {
+  break-inside: avoid;
+}
+.jr-printing .g2r-sheet .g2r-days > tbody > tr:not(:last-child) {
+  break-after: avoid; /* a day and its trades stay together */
+}
+.jr-printing .jr-print-root .g2r-sheet table {
+  font-size: 8.5pt;
+}
+.jr-printing .jr-print-root .g2r-sheet .g2r-trips {
+  font-size: 8pt;
+}
+.jr-printing .jr-print-root .g2r-sheet .g2r-trips :is(th, td) {
+  padding: 1px 6px;
+  border: 0;
+}
+.jr-printing .jr-print-root .g2r-sheet .g2r-trips thead {
+  display: table-row-group; /* a day's own headings are not repeated on the next sheet */
+}
+.jr-printing .jr-print-root .g2r-sheet .g2r-swingcol {
+  width: 84px;
+  white-space: nowrap;
+}
+.jr-printing .g2r-sheet :is(h2, h3, h4) {
+  font-weight: 700;
+}
+.jr-printing .jr-print-root .g2r-sheet :is(.g2r-bars, .g2r-facts) {
+  gap: 3px;
+  font-size: 8.5pt;
+}
+.jr-printing .jr-print-root .g2r-sheet .g2r-tiles dd {
+  font-size: 13pt;
+}
+.jr-printing .jr-print-root .g2r-sheet .g2r-tiles > div {
+  padding: 6px 8px;
+}
+.jr-printing .jr-print-root .g2r-sheet small {
+  font-size: 7.5pt;
+}
+.jr-printing .jr-print-root .g2r-sheet .g2r-why {
+  min-width: 0;
+}

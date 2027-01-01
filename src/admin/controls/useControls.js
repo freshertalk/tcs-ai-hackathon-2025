@@ -32,7 +32,7 @@ export function useControls(allowed = true) {
     return everyVisible(load, 15000, { topics: TOPICS });
   }, [allowed, load]);
 
-  /** Turns one switch. Resolves when the server has it; what it refuses is thrown, and the switch stays as it stands. */
+  /** Turns one switch, or "all". Resolves with what the server read back after it; what it refuses is thrown, and the switch stays as it stands. */
   const put = useCallback(
     async (id, on) => {
       asked.current += 1;
@@ -42,6 +42,7 @@ export function useControls(allowed = true) {
         asked.current += 1;
         if (v && Array.isArray(v.groups)) setView(v);
         setErr("");
+        return v;
       } catch (e) {
         load();
         throw e;

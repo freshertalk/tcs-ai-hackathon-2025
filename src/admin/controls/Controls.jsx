@@ -3,7 +3,8 @@
 //
 // The list, its words and its state come from the server (server/trading/controls.js), which reads each from the part that obeys it. What
 // a switch does beside on and off (a limit in rupees, minutes, percent) is set on that feature's own page; the day's limit for paid AI is here. Turning Trading ON is asked
-// once more here; going Live and the Kill Switch have their own dialogs (riskguardian/GuardianDialogs.jsx).
+// once more here; going Live and the Kill Switch have their own dialogs (riskguardian/GuardianDialogs.jsx), and so has "Turn all off"
+// (AllOff.jsx), which switches every one of them in one press.
 
 import React, { useEffect, useId, useState } from "react";
 import { api } from "../api";
@@ -12,6 +13,7 @@ import { snack } from "../ux/snack";
 import { KillDialog, LiveDialog } from "../riskguardian/GuardianDialogs";
 import { URL as GUARDIAN } from "../riskguardian/guardianFormat";
 import AiLimit from "./AiLimit";
+import AllOff from "./AllOff";
 import InfoButton from "./InfoButton";
 import { useControls } from "./useControls";
 import "./controls.css";
@@ -193,6 +195,7 @@ export default function Controls() {
         <button type="button" className="ctl-line" aria-expanded={!line} aria-controls="ctl-all" onClick={() => fold(!line)}>
           {line ? "Show all" : "Fold"}
         </button>
+        <AllOff view={view} on={all.filter((c) => c.on)} busy={Object.values(busy).some(Boolean)} put={put} />
         {view.kill && (
           <span className="ctl-kill">
             <InfoButton id="kill" label="Kill Switch" />

@@ -5,6 +5,10 @@
 // Each entry reads its switch from the part that obeys it and writes it through that part's own setter, with that one field: nothing is
 // stored here, so the list cannot disagree with what is obeyed, and a refusal (a locked day, the owner only) is that part's own. The
 // figures beside a switch (a limit in rupees, minutes, percent) stay on the page of that feature.
+//
+// "all" is every switch in one press (the owner, the same day: "one master Turn OFF button … verify that turning the switch off will
+// ensure the switch has been turned off"): each is read again from its own part afterwards, and one that is still ON is named with the
+// reason. What was ON is noted, so that the same switches can be turned on again in one press; Trading itself never is that way.
 
 class ControlError extends Error {
   constructor(/** @type {string} */ message, /** @type {string} */ code = "invalid", /** @type {number} */ status = 400) {
@@ -93,18 +97,73 @@ function view(/** @type {Parts} */ parts) {
     changedBy: st.changedBy,
     kill: Boolean(parts.desk), // the Kill Switch is the site account's
     chatLocked: lock ? { at: lock.at } : null,
+    back: toTurnBack(parts.trading, all),
     groups: GROUPS.map((g) => ({ ...g, items: all.filter((c) => c.group === g.id).map(({ set, group, ...c }) => c) })).filter((g) => g.items.length),
   };
 }
 
-/** One switch, by its id. Its own part decides; what it refuses is said in its own words. */
-async function put(/** @type {Parts} */ parts, /** @type {string} */ id, /** @type {unknown} */ on, /** @type {{ by?: string, owner?: boolean }} */ { by = "", owner = false } = {}) {
+const reason = (/** @type {unknown} */ e) => (e instanceof Error && e.message) || "It did not change.";
+
+/** What "turn all off" switched off and is off still: { at, labels }, or null when there is nothing to turn on again. */
+function toTurnBack(/** @type {TradingService} */ trading, /** @type {Control[]} */ all) {
+  const note = trading.allOffNote();
+  const rest = note ? all.filter((c) => !c.on && note.ids.includes(c.id)) : [];
+  return note && rest.length ? { at: note.at, labels: rest.map((c) => c.label) } : null;
+}
+
+/** Sets each of these switches, then reads the whole list again: what does not stand as asked is returned with its reason. */
+async function setEach(/** @type {Parts} */ parts, /** @type {Control[]} */ which, /** @type {boolean} */ on, /** @type {Who} */ { by = "", owner = false }) {
+  /** @type {Map<string, string>} */ const why = new Map();
+  for (const c of which) {
+    try {
+      if (c.owner && !owner) throw new ControlError("Only the owner can change this switch.", "owner_only", 403);
+      if (on && c.locked) throw new ControlError(c.text || "It has to be set up first.", "not_set_up", 409);
+      await c.set(on, by, owner);
+    } catch (e) {
+      why.set(c.id, reason(e)); // the others are still switched
+    }
+  }
+  const now = list(parts);
+  const ids = which.map((c) => c.id);
+  const missed = now.filter((c) => c.on !== on && ids.includes(c.id)).map((c) => ({ id: c.id, label: c.label, why: why.get(c.id) || "It did not change." }));
+  return { done: ids.filter((id) => !missed.some((m) => m.id === id)), missed };
+}
+
+/** Every switch OFF. The schedule goes first and Trading next, so that nothing is sent, and nothing turns Trading on, from then on. */
+async function allOff(/** @type {Parts} */ parts, /** @type {Who} */ who) {
+  const rank = (/** @type {Control} */ c) => (c.id === "schedule" ? 0 : c.main ? 1 : 2);
+  const all = list(parts);
+  const on = all.filter((c) => c.on).map((c) => c.id);
+  // Trading is set even when it is OFF already: OFF by the schedule still lets the stop of a waiting entry go, OFF by hand sends nothing
+  const { done, missed } = await setEach(parts, all.filter((c) => c.on || c.main).sort((a, b) => rank(a) - rank(b)), false, who);
+  parts.trading.noteAllOff(done.filter((id) => id !== "trading" && on.includes(id)), who.by || "");
+  return { on: false, count: done.filter((id) => on.includes(id)).length, missed };
+}
+
+/** What "turn all off" switched off, ON again: all but Trading, which is asked about by itself. */
+async function allBack(/** @type {Parts} */ parts, /** @type {Who} */ who) {
+  const note = parts.trading.allOffNote();
+  const which = note ? list(parts).filter((c) => !c.on && !c.main && note.ids.includes(c.id)) : [];
+  if (!which.length) throw new ControlError("Nothing was turned off in one press that is still off.", "nothing", 409);
+  const { done, missed } = await setEach(parts, which, true, who);
+  if (!missed.length) parts.trading.noteAllOff(null);
+  return { on: true, count: done.length, missed };
+}
+
+/** One switch, by its id, or "all". Its own part decides; what it refuses is said in its own words. */
+async function put(/** @type {Parts} */ parts, /** @type {string} */ id, /** @type {unknown} */ on, /** @type {Who} */ { by = "", owner = false } = {}) {
   if (typeof on !== "boolean") throw new ControlError("Say on or off.");
+  if (id === "all") {
+    const all = await (on ? allBack : allOff)(parts, { by, owner });
+    return { ...view(parts), all };
+  }
   const c = list(parts).find((x) => x.id === id);
   if (!c) throw new ControlError("There is no such switch here.", "unknown_switch", 404);
   if (c.owner && !owner) throw new ControlError("Only the owner can change this switch.", "owner_only", 403);
   if (on && c.locked) throw new ControlError(c.text || "It has to be set up first.", "not_set_up", 409);
   await c.set(on, by, owner);
+  // read again from the part that obeys it: "switched" is said only when it stands so
+  if (list(parts).some((x) => x.id === id && x.on !== on)) throw new ControlError(`${c.label} is still ${on ? "OFF" : "ON"}: the change did not take. Press it again.`, "not_taken", 409);
   return view(parts);
 }
 
@@ -125,3 +184,4 @@ module.exports = { GROUPS, list, view, put, ControlError };
  * }} Desk
  */
 /** @typedef {{ trading: TradingService, desk: Desk | null }} Parts */
+/** @typedef {{ by?: string, owner?: boolean }} Who */
