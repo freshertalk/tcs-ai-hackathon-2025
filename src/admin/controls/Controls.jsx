@@ -17,7 +17,7 @@ import AllOff from "./AllOff";
 import InfoButton from "./InfoButton";
 import { useControls } from "./useControls";
 import "./controls.css";
-import { reach } from "../motion/flow";
+import { holdHeight, reach } from "../motion/flow";
 
 const MODES = [
   ["trail", "Trailing stops only"],
@@ -66,6 +66,7 @@ export default function Controls() {
   const [shut, setShut] = useState(() => ({ stops: true, limits: !/[?&]open=limits\b/.test(window.location.search), ideas: true })); // on a phone only: which groups are folded
 
   const [line, setLine] = useState(wasFolded);
+  const [hold] = useState(() => holdHeight("controls", 3000, [535, 660, 420])); // its rows come with the answer: their place is kept
   const fold = (on) => {
     setLine(on);
     try {
@@ -84,7 +85,7 @@ export default function Controls() {
   }, [there]);
 
   if (!allowed) return null;
-  if (!view) return err ? <p className="adm-alert adm-alert--info ctl-err">The controls could not be read: {err}</p> : <section className="ctl is-wait" id="controls" aria-label="Controls" aria-busy="true" />;
+  if (!view) return err ? <p className="adm-alert adm-alert--info ctl-err">The controls could not be read: {err}</p> : <section className="ctl" id="controls" aria-label="Controls" aria-busy="true" ref={hold} />;
 
   const turn = async (c, on) => {
     try {
@@ -170,7 +171,7 @@ export default function Controls() {
   const tradingOn = all.some((c) => c.main && c.on);
   const off = others.filter((c) => !c.on);
   return (
-    <section className={`ctl ${line ? "is-line" : ""}`.trim()} id="controls" aria-labelledby="ctl-h">
+    <section className={`ctl ${line ? "is-line" : ""}`.trim()} id="controls" aria-labelledby="ctl-h" ref={hold}>
       <header className="ctl-head">
         <h2 id="ctl-h">Controls</h2>
         {view.chatLocked && (

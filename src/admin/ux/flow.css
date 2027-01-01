@@ -37,6 +37,31 @@
   }
 }
 
+/* a button whose request is on its way (ux/ButtonIcons.jsx): a line along its foot, still where motion is off */
+:where(button[data-work]) {
+  position: relative;
+  overflow: hidden;
+}
+button[data-work]::after {
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 100%;
+  height: 2px;
+  background: currentColor;
+  content: "";
+  opacity: 0.5;
+}
+/* what is wrong with a field, under it (ui.jsx Checked) */
+.adm-wrong.adm-wrong.adm-wrong {
+  display: block;
+  margin-top: 4px;
+  color: var(--down-ink, var(--down));
+  font-size: var(--t-small);
+  font-weight: 500;
+}
+:is(.adm, .gate) :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--down);
+}
 @media (prefers-reduced-motion: no-preference) {
   /* a page and its cards arrive together: one short rise, no staircase */
   .adm .adm-main > *,
@@ -55,6 +80,19 @@
   /* what opens in place comes from the edge it belongs to */
   .adm .sn-open {
     transition: opacity var(--mo-2) var(--mo-ease), translate var(--mo-2) var(--mo-ease);
+  }
+  button[data-work]:not([data-motion="off"] *)::after {
+    width: 40%;
+    opacity: 1;
+    animation: fl-work 1.1s var(--mo-ease, ease-in-out) infinite;
+  }
+  @keyframes fl-work {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
   }
   /* the filled button of a row of choices, while it slides to the one you pressed (motion/flow.js slideTabs) */
   .adm [data-sliding] {

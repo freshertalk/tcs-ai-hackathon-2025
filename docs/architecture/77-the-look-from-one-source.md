@@ -43,3 +43,18 @@ which no page showed, is no longer asked for.
 - **The bar on a phone or tablet stands shorter as the page moves** (`stock/terminal/shubh.css`): the line शुभ लाभ goes with the page,
   and the brand, the Trading pill, the day's P&L, the alerts and your photo stay. It is a negative `top` on a sticky bar, so there is
   no script, nothing to time and nothing that jumps. `--tm-top` is what stays on screen; `--sl-band` is what goes.
+
+## Loading and feedback (Phase 3)
+
+- **A button at work** (`src/admin/ux/ButtonIcons.jsx`, drawn in `ux/flow.css`). A page already writes "Saving…" on its button while
+  the request is on its way. Those words are the signal: the button gets `aria-busy`, a thin line moves along its foot, and it keeps
+  the width it had. There is no timer, so the line ends exactly when the request does. With "reduce motion" the line stands still.
+- **What is wrong is said under the field** (`src/admin/ui.jsx` `Checked`; `Field` is built on it). The rules are the input's own
+  (`required`, `type`, `min`, `max`, `pattern` with its `title`). Words come when you leave a wrong field or send the form, never
+  while you type; an empty field is named only on sending. They are tied to the field (`aria-invalid`, `aria-describedby`), the first
+  wrong field gets the cursor, and a folded part that holds it opens. Words wait while a press is under way, or they would push the
+  button away from under it. Use it for a new field; the order ticket and the trading controls keep their own checks.
+- **Nothing jumps as a page opens.** Loans, Social Media and Kundali open with the outline of what is coming (`ux/Skeleton`), Loans with its
+  real heading and tabs. `holdHeight` (`motion/flow.js`) keeps a part's place until its figures arrive: Controls and the Zerodha
+  line on Home, the status line and the digest in Social Media. A button's icon is set before the button is painted.
+- **Measure it with a slow server.** On a developer's machine answers arrive at once and hide the jump; add about 150 ms to each.

@@ -9,7 +9,7 @@ import "../review.css";
 const KIND_WORDS = { monthly: "Monthly expiry", weekly: "Weekly expiry", normal: "Ordinary session" };
 /** cal: { today, expiries: [{date, kind, exchange, what, daysLeft}], policy: [{date, title, time, what, advice, daysAway}], holidays: [{date, name, daysAway}], stats (owner only) } */
 export default function CalendarInsights({ cal }) {
-  const keep = useState(() => holdHeight("calendar-insights", 1500, [420, 240]))[0];
+  const keep = useState(() => holdHeight("calendar-insights", 1500, [420, 460, 240]))[0];
   if (!cal) return <div ref={keep} />; // its place is kept while it is read, so the page does not jump
   const ex = cal.expiries || [];
   const nextOf = (exchange, kind) => ex.find((x) => x.exchange === exchange && x.kind === kind);

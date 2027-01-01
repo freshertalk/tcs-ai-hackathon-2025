@@ -219,7 +219,8 @@ export default function EmailSettings() {
       )}
       {!s && msg.text && <Alert>{msg.text}</Alert>}
 
-      <section className="adm-card" style={{ marginTop: 16 }}>
+      {/* under the form, so it comes with it: nothing is read and then pushed away */}
+      <section className="adm-card" style={{ marginTop: 16 }} hidden={!s && !msg.text}>
         <h2>Recent sign-in activity</h2>
         {!trail && <Loading />}
         {trail && !trail.length && <p className="adm-small">Nothing recorded yet.</p>}

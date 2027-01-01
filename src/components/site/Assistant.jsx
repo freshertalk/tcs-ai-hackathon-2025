@@ -283,25 +283,12 @@ export default function Assistant() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [log]);
 
-  // Button to progress, and a skeleton that hands over to the answer (2 Jan 2027): the answer is found at once, and shown after
-  // a short beat in which the button fills and a grey outline stands where the words will be. Not for "reduce motion".
-  const [busy, setBusy] = useState(false);
-  const wait = useRef(null);
+  // the answer is found in the page itself, at once, so it is shown at once: no wait is acted out (2 Jan 2027)
   const ask = (q) => {
     const question = String(q || "").trim();
-    if (!question || wait.current) return;
+    if (!question) return;
     setInput("");
-    const answer = { who: "bot", text: retrieve(question) };
-    const still = typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (still) return setLog((l) => [...l, { who: "user", text: question }, answer]);
-    setLog((l) => [...l, { who: "user", text: question }, { who: "bot", wait: true, text: "" }]);
-    setBusy(true);
-    wait.current = setTimeout(() => {
-      wait.current = null;
-      setLog((l) => l.map((m) => (m.wait ? answer : m)));
-      setBusy(false);
-    }, 450);
-    return undefined;
+    setLog((l) => [...l, { who: "user", text: question }, { who: "bot", text: retrieve(question) }]);
   };
   const first = useRef(log[0]);
   const asker = useRef(ask);
@@ -310,10 +297,7 @@ export default function Assistant() {
   useEffect(() => {
     const heard = (e) => asker.current(e.detail);
     window.addEventListener("vt:ask", heard);
-    return () => {
-      window.removeEventListener("vt:ask", heard);
-      clearTimeout(wait.current);
-    };
+    return () => window.removeEventListener("vt:ask", heard);
   }, []);
 
   return (
@@ -323,9 +307,9 @@ export default function Assistant() {
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
         <div className="ai__log" ref={logRef} role="log" aria-live="polite">
           {log.map((m, i) => (
-            <div key={i} className={`ai__msg ai__msg--${m.who} ${m.wait ? "is-wait" : ""}`}>
+            <div key={i} className={`ai__msg ai__msg--${m.who}`}>
               <span className="sr-only">{m.who === "bot" ? "Assistant: " : "You: "}</span>
-              {m.wait ? <span className="sr-only">writing the answer</span> : whole(m.text)}
+              {whole(m.text)}
             </div>
           ))}
         </div>
@@ -352,13 +336,13 @@ export default function Assistant() {
             placeholder={hint}
             aria-label="Ask the assistant"
           />
-          <button className={`go go--main ${busy ? "is-busy" : ""}`} type="submit" aria-busy={busy}>
+          <button className="go go--main" type="submit">
             Ask
           </button>
         </form>
         <p className="ai__note">
           Answers come from this page's own content. Nothing you type leaves your browser.
-          {log.length > 1 && !busy && (
+          {log.length > 1 && (
             <button
               type="button"
               className="ai__clear"

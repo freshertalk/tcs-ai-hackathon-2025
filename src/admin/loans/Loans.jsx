@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, peek } from "../api";
-import { Alert } from "../ui";
+import { Alert, Checked } from "../ui";
 import { DateField } from "../DatePicker";
 import { useDialog } from "../dialog/DialogProvider";
 import { everyVisible } from "../visible";
@@ -426,14 +426,14 @@ function LoanForm({ initial, data, onCancel, onSubmit }) {
     }
   };
   const input = (k, label, { hint, decimal, placeholder, wide, required } = {}) => (
-    <label className={`lo-field ${wide ? "lo-field--wide" : ""}`}>
+    <Checked as="label" className={`lo-field ${wide ? "lo-field--wide" : ""}`}>
       <span>
         {label}
         {required ? <em aria-hidden="true"> *</em> : null}
       </span>
-      <input inputMode={decimal ? "decimal" : undefined} value={f[k]} onChange={set(k)} placeholder={placeholder} autoComplete="off" aria-required={required || undefined} />
+      <input inputMode={decimal ? "decimal" : undefined} value={f[k]} onChange={set(k)} placeholder={placeholder} autoComplete="off" required={required} />
       {hint ? <small>{hint}</small> : null}
-    </label>
+    </Checked>
   );
   const chooser = !f.id && (
     <div className="lo-types" role="group" aria-label="What kind of loan">
@@ -945,37 +945,22 @@ export default function Loans() {
     setTab("schedule");
   };
 
-  if (!data)
-    return (
-      <section className="lo-card">
-        <h1 className="adm-sr">Loans</h1>
-        {state.error ? <p className="adm-alert">{state.error}</p> : <Skeleton label="Reading the loan book…" tiles={4} lines={4} />}
-      </section>
-    );
-
-  const t = data.totals;
-  const picked = data.loans.find((l) => l.id === loanId) || data.loans[0] || null;
-  const banks = bankLoans(data);
-  const people = cashLoans(data);
-  const editLoanRow = editing ? data.loans.find((l) => l.id === editing.loanId) : null;
-  const editRow = editLoanRow ? editLoanRow.rows.find((r) => r.month === editing.month) : null;
-  const onEdit = (l, r) => setEditing({ loanId: l.id, month: r.month });
-  const removed = data.removed || [];
-
-  return (
-    <div className="lo">
+  const t = data ? data.totals : null;
+  const top = (
+    <>
       <PageHead
         as="h1"
         title="Loans"
         text="Upload each loan’s documents together: they are read and filled in for you. Every month then shows its principal and interest, and a tick on “Is paid?” takes them off what remains. Cash from people is kept simply, by hand."
         actions={
           <>
-            <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={() => openUpload()}>
+            <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={!data} onClick={() => openUpload()}>
               Upload loan documents
             </button>
             <button
               type="button"
               className="adm-btn adm-btn--ghost adm-btn--sm"
+              disabled={!data}
               onClick={() => {
                 setUpload(null);
                 setForm({ ...BLANK });
@@ -987,25 +972,46 @@ export default function Loans() {
         }
       />
       <PageBar
-        label={data.loans.length ? `${t.active} active` : "No loan yet"}
+        label={t ? (data.loans.length ? `${t.active} active` : "No loan yet") : ""}
         labelTitle="Loan book"
         kpis={[
-          { label: "Principal left", value: rupees(t.outstanding, false) },
-          { label: "Interest left", value: rupees(t.interestRemaining, false) },
-          { label: "Due this month", value: rupees(t.month.leftAmount, false), more: true },
-          { label: "Overdue", value: t.overdueCount ? rupees(t.overdueAmount, false) : "0", tone: t.overdueCount ? "down" : "", more: true },
+          { label: "Principal left", value: t && rupees(t.outstanding, false) },
+          { label: "Interest left", value: t && rupees(t.interestRemaining, false) },
+          { label: "Due this month", value: t && rupees(t.month.leftAmount, false), more: true },
+          { label: "Overdue", value: t && (t.overdueCount ? rupees(t.overdueAmount, false) : "0"), tone: t && t.overdueCount ? "down" : "", more: true },
         ]}
-        tabs={TABS.map((x) => ({ ...x, count: x.id === "loans" ? data.loans.length : 0 }))}
+        tabs={TABS.map((x) => ({ ...x, count: data && x.id === "loans" ? data.loans.length : 0 }))}
         tab={tab}
         onTab={(id) => {
           setTab(id);
           if (id === "schedule") setScope("loan");
           else if (id === "month") setScope("month");
         }}
-        updatedAt={data.at}
+        updatedAt={data && data.at}
         onRefresh={load}
         tabsLabel="Loan book sections"
       />
+    </>
+  );
+  if (!data)
+    return (
+      <div className="lo">
+        {top}
+        <section className="lo-card">{state.error ? <p className="adm-alert">{state.error}</p> : <Skeleton label="Reading the loan book…" tiles={4} lines={7} />}</section>
+      </div>
+    );
+
+  const picked = data.loans.find((l) => l.id === loanId) || data.loans[0] || null;
+  const banks = bankLoans(data);
+  const people = cashLoans(data);
+  const editLoanRow = editing ? data.loans.find((l) => l.id === editing.loanId) : null;
+  const editRow = editLoanRow ? editLoanRow.rows.find((r) => r.month === editing.month) : null;
+  const onEdit = (l, r) => setEditing({ loanId: l.id, month: r.month });
+  const removed = data.removed || [];
+
+  return (
+    <div className="lo">
+      {top}
       {state.error && <p className="adm-alert">Could not read the newest figures: {state.error}</p>}
 
       {form && <LoanForm key={form.id || "new"} initial={form} data={data} onCancel={() => setForm(null)} onSubmit={submitLoan} />}

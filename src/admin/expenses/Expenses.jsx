@@ -23,7 +23,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom";
 import { api } from "../api";
 import Shell from "../Shell";
-import { Alert, Loading } from "../ui";
+import { Alert, Checked, Loading } from "../ui";
 import { DateField, DateRangeField } from "../DatePicker";
 import { useDialog } from "../dialog/DialogProvider";
 import { addMonths, alignPrev, applyFilters, breakdown, bucketsFor, byCategory, byMethod, byWeekday, dayName, daysSoFar, fairPrev, fixedSplit, groupTotal, heat, money, monthName, movers, pace, periodRange, recurring, sortItems, splitByGroup, stack, toCsv, total, weekday, within, ymOf } from "./ledger";
@@ -108,10 +108,10 @@ function EntryForm({ form, setForm, meta, busy, onSave, onCancel, amountRef }) {
       }}
     >
       <DateField value={form.date} onChange={set("date")} label="Day" id="ex-date" />
-      <div className="adm-field">
+      <Checked className="adm-field">
         <label htmlFor="ex-amount">Amount (₹)</label>
         <input id="ex-amount" ref={amountRef} value={form.amount} onChange={set("amount")} inputMode="decimal" placeholder="0" autoComplete="off" required />
-      </div>
+      </Checked>
       <div className="adm-field">
         <label htmlFor="ex-category">Category</label>
         <select id="ex-category" value={form.category} onChange={set("category")}>

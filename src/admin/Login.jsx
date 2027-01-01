@@ -8,6 +8,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Checked } from "./ui";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import Captcha, { useGate } from "./Captcha";
@@ -47,7 +48,7 @@ export function PasswordInput({ id, value, onChange, label = "Password", autoCom
   const [shown, setShown] = useState(false);
   const [caps, setCaps] = useState(false); // Caps Lock is on while typing: a very common reason for "not right"
   return (
-    <div className="sg-field">
+    <Checked className="sg-field">
       <label htmlFor={id}>{label}</label>
       <div className="sg-pass">
         <input id={id} type={shown ? "text" : "password"} placeholder=" " value={value} onChange={(e) => onChange(e.target.value)} onKeyUp={(e) => typeof e.getModifierState === "function" && setCaps(e.getModifierState("CapsLock"))} onBlur={() => setCaps(false)} autoComplete={autoComplete} required={required} spellCheck="false" aria-describedby={describedBy} autoFocus={autoFocus} />
@@ -60,7 +61,7 @@ export function PasswordInput({ id, value, onChange, label = "Password", autoCom
           Caps Lock is on
         </p>
       )}
-    </div>
+    </Checked>
   );
 }
 
@@ -226,10 +227,10 @@ export default function Login() {
   };
 
   const emailField = (
-    <div className="sg-field">
+    <Checked className="sg-field">
       <label htmlFor="sg-email">Email address</label>
       <input id="sg-email" type="email" placeholder=" " value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" inputMode="email" required spellCheck="false" autoCapitalize="none" autoFocus />
-    </div>
+    </Checked>
   );
   // once the address is known to be on the list it is shown, not asked again
   const who = known && (
@@ -418,10 +419,10 @@ export default function Login() {
           <form className="sg-form" onSubmit={step === "ask" ? ask("/api/auth/email/code", "enter") : signInCode} aria-label="Sign in with an emailed code">
             {who}
             {step === "enter" && (
-              <div className="sg-field">
+              <Checked className="sg-field">
                 <label htmlFor="sg-code">6-digit code</label>
-                <input id="sg-code" className="sg-code" placeholder=" " value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, "").slice(0, 7))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required autoFocus />
-              </div>
+                <input id="sg-code" className="sg-code" placeholder=" " value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, "").slice(0, 7))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" title="The 6 digits from the email." required autoFocus />
+              </Checked>
             )}
             {step === "enter" && remembered}
             <button className="sg-btn" disabled={busy}>
@@ -474,10 +475,10 @@ export default function Login() {
             {step === "ask" ? (
               <>
                 <p className="sg-help">Tell us who you are. If this address already has access, we email you a link to finish setting up. Otherwise your request goes to the owner, who replies by email — nobody gets in by asking alone.</p>
-                <div className="sg-field">
+                <Checked className="sg-field">
                   <label htmlFor="sg-name">Your name</label>
                   <input id="sg-name" placeholder=" " value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} required />
-                </div>
+                </Checked>
                 {emailField}
                 <div className="sg-field">
                   <label htmlFor="sg-why">Why do you need access? (optional)</label>

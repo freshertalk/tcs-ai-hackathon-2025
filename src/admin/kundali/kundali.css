@@ -1082,6 +1082,9 @@
   background: var(--down-bg);
   color: var(--down-ink);
 }
+.kd-main:has(> .ux-skel) {
+  min-height: 100vh; /* while it opens, the foot waits below the screen */
+}
 .kd-foot {
   padding-block: 18px 30px;
   color: var(--ink-3);

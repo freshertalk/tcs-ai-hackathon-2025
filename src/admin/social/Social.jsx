@@ -25,7 +25,8 @@ import Shell from "../Shell";
 import { Alert, GearButton } from "../ui";
 import "./social.css";
 import { PageBar, PageHead } from "../ux/PageKit";
-import { glide } from "../motion/flow";
+import { glide, holdHeight } from "../motion/flow";
+import Skeleton from "../ux/Skeleton";
 
 const FEED_EVERY = 20000;
 const DIGEST_EVERY = 60000;
@@ -686,6 +687,8 @@ export default function Social() {
   const tickerItems = useMemo(() => (feed ? feed.items.filter((x) => x.reading.relevant).slice(0, 14) : []), [feed]);
 
   const st = cfg && cfg.status;
+  const [holdLine] = useState(() => holdHeight("social-line", 2500, [40, 20]));
+  const [holdOrg] = useState(() => holdHeight("social-digest", 2500, [700, 595, 0])); // in one column the feed stands under it
   const pickSymbol = (s) => {
     setSymbol(s);
     setGroup("all");
@@ -723,22 +726,30 @@ export default function Social() {
           ariaLabel="The feed at a glance"
         />
 
-        {st && (
-          <p className="soc-status" role="status">
-            <span className={`soc-dot ${st.on ? "is-on" : ""}`} aria-hidden="true" />
-            <b>{st.on}</b> source{st.on === 1 ? "" : "s"} on{st.failing ? <em className="soc-bad"> · {st.failing} failing</em> : null} · <b>{st.items}</b> items kept · read {st.polledAt ? (ago(st.polledAt, now) === "now" ? "just now" : `${ago(st.polledAt, now)} ago`) : "not yet"} · {live ? <b className="soc-live">● live</b> : "updates every 20 s"} · AI {st.aiOn && st.aiReady ? (
-              <>
-                <b>{st.aiMode === "all" ? "on every market item" : "only when needed"}</b> ({st.model}, {st.aiToday || 0} batch{st.aiToday === 1 ? "" : "es"} today)
-              </>
-            ) : st.aiOn ? "waiting for a key (AI page)" : "off — the rules only"}
-          </p>
-        )}
+        <p className="soc-status" role="status" ref={holdLine}>
+          {st && (
+            <>
+              <span className={`soc-dot ${st.on ? "is-on" : ""}`} aria-hidden="true" />
+              <b>{st.on}</b> source{st.on === 1 ? "" : "s"} on{st.failing ? <em className="soc-bad"> · {st.failing} failing</em> : null} · <b>{st.items}</b> items kept · read {st.polledAt ? (ago(st.polledAt, now) === "now" ? "just now" : `${ago(st.polledAt, now)} ago`) : "not yet"} · {live ? <b className="soc-live">● live</b> : "updates every 20 s"} · AI {st.aiOn && st.aiReady ? (
+                <>
+                  <b>{st.aiMode === "all" ? "on every market item" : "only when needed"}</b> ({st.model}, {st.aiToday || 0} batch{st.aiToday === 1 ? "" : "es"} today)
+                </>
+              ) : st.aiOn ? "waiting for a key (AI page)" : "off — the rules only"}
+            </>
+          )}
+        </p>
         <Alert>{err}</Alert>
         {msg && <p className="soc-msg">{msg}</p>}
 
         {showSet && cfg && isOwner && <SettingsPanel cfg={cfg} onClose={() => setShowSet(false)} onSaved={(s) => setCfg((c) => ({ ...c, settings: s }))} />}
 
-        <Ticker items={tickerItems} />
+        {feed ? (
+          <Ticker items={tickerItems} />
+        ) : (
+          <div className="soc-tick" aria-hidden="true">
+            <span className="soc-tick__it">&nbsp;</span>
+          </div>
+        )}
 
         <div className="soc-grid">
           <section className="soc-feed" aria-labelledby="soc-feed-h">
@@ -776,7 +787,7 @@ export default function Social() {
               )}
             </header>
             {!feed ? (
-              <p className="soc-dim">Loading the feed…</p>
+              <Skeleton label="Loading the feed…" lines={5} />
             ) : !items.length ? (
               <p className="soc-empty">{feed.items.length ? "Nothing matches these filters." : "No items yet. Sources are read within a minute of the server starting; press “Read now” to read them at once."}</p>
             ) : (
@@ -788,10 +799,10 @@ export default function Social() {
             )}
           </section>
 
-          <aside className="soc-org" aria-labelledby="soc-org-h">
+          <aside className="soc-org" aria-labelledby="soc-org-h" ref={holdOrg}>
             <h2 id="soc-org-h">Organized for trading</h2>
             {!digest ? (
-              <p className="soc-dim">Loading…</p>
+              <Skeleton lines={6} />
             ) : (
               <>
                 <Brief ai={digest.brief} desk={digest.deskBrief} busy={busy === "brief"} onRefresh={writeBrief} canRun={Boolean(st && st.aiReady)} now={now} />

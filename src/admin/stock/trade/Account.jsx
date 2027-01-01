@@ -464,7 +464,7 @@ export default function Account({ compact = false, onOpen }) {
               { label: "Open positions", value: d ? tot.open : null },
               { label: "Open orders", value: d && !bookUnread ? openOrders.length : null },
             ]}
-            tabs={d ? PAGE_TABS.map((x) => ({ ...x, count: x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
+            tabs={d || state.loading ? PAGE_TABS.map((x) => ({ ...x, count: !d ? 0 : x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
             tab={tab}
             onTab={setTab}
             updatedAt={d ? d.at : null}

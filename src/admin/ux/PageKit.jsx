@@ -108,12 +108,13 @@ export function PageBar({
   onLabel,
   flat = false,
   clock = !flat,
+  first = 0, // the height to keep on a very first visit, where its figures wrap once they arrive
 }) {
   const at = updatedAt ? new Date(typeof updatedAt === "number" ? updatedAt : Date.parse(updatedAt)) : null;
   const Label = onLabel ? "button" : "div";
   const filled = label !== undefined || kpis.length > 0 || Boolean(tools || onRefresh || at || clock); // nothing to say: only the tabs
   const ref = useRef(null);
-  const hold = useState(() => holdHeight(`bar.${tabsLabel}.${ariaLabel}`))[0]; // its second line of figures comes with the data
+  const hold = useState(() => holdHeight(`bar.${tabsLabel}.${ariaLabel}`, 2500, first))[0]; // its second line of figures comes with the data
   // the bar's height, for what else stays on screen under it (a sticky side rail adds var(--wk-bar-h))
   useLayoutEffect(() => {
     const el = ref.current;

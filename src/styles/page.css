@@ -113,8 +113,8 @@ body:has(> #root .rv) {
 }
 .rv[data-moves] [data-rise] {
   transition:
-    opacity 0.6s var(--calm),
-    transform 0.6s var(--calm);
+    opacity 0.35s var(--calm),
+    transform 0.35s var(--calm);
 }
 /* ------------------------------------------------- a section and its heading */
 .rv .band {
@@ -523,32 +523,17 @@ body:has(> #root .rv) {
     transform: translateY(-2px);
   }
 }
-/* button to progress, and the skeleton that hands over to the answer (components/site/Assistant.jsx) */
-.rv .go.is-busy {
+/* the figures count up in the drawing only: the words under it are the real figure all along (hooks/useFeel.js) */
+.rv [data-n] {
   position: relative;
-  overflow: hidden;
-  color: transparent;
-  pointer-events: none;
+  -webkit-text-fill-color: transparent;
 }
-.rv .go.is-busy::after {
-  content: "";
+.rv [data-n]::after {
   position: absolute;
-  inset: auto 0 0;
-  height: 100%;
-  background: rgba(255, 255, 255, 0.32);
-  transform-origin: left;
-  animation: rvFill 0.45s linear both;
-}
-@keyframes rvFill {
-  from {
-    transform: scaleX(0);
-  }
-}
-.rv .ai__msg.is-wait {
-  width: min(78%, 320px);
-  height: 58px;
-  background: linear-gradient(100deg, var(--stone) 30%, #e9ebee 50%, var(--stone) 70%) 0 0 / 220% 100%;
-  animation: rvSheen 0.9s linear infinite;
+  inset: 0;
+  content: attr(data-n);
+  content: attr(data-n) / "";
+  -webkit-text-fill-color: currentColor;
 }
 .rv .ai__clear {
   min-height: 44px;
@@ -561,11 +546,6 @@ body:has(> #root .rv) {
 .rv .ai__clear:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
-}
-@keyframes rvSheen {
-  to {
-    background-position: -220% 0;
-  }
 }
 /* the tabs at the bottom of a phone: the page's five places, as in an app */
 .rv .tabbar {

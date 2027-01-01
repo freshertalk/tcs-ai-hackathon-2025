@@ -38,7 +38,8 @@ number (they are meant to be public). They are not copied here. Where a file hol
 > words go to the page's own assistant by the `vt:ask` event; on a small phone the field is in the menu), **tab pill glide**
 > (`hooks/useFeel.js` `useGlide`: one marker slides to the lit link, the lit employer and the lit phone tab), **magnetic
 > controls** (`useMagnet`, mouse only, 5 px at most), an **origin-aware menu** (it opens out of its button), **button to
-> progress** and a **skeleton handoff** in the assistant (0.45 s), **hold to confirm** for clearing the conversation (0.8 s,
+> progress** and a **skeleton handoff** in the assistant (taken out the same night: the answer is found at once, so the 0.45 s
+> was an acted wait), **hold to confirm** for clearing the conversation (0.8 s,
 > mouse, finger or key), **velocity tilt** on the project shelf (gone the next day with the shelf) and a **shadow** under a card the pointer
 > is on. Left out on purpose: a like button ("liquid heart": the page keeps nothing about a visitor), and everything that
 > needs a 3D engine (Blender models, PBR, normal maps, instancing, clouds, global illumination, screen-space reflections,
@@ -47,7 +48,8 @@ number (they are meant to be public). They are not copied here. Where a file hol
 >
 > **The same evening, a second list** (the owner asked for what fits of the wider vocabulary; 3D stays out by their word).
 > Added: the search **by key** (Ctrl+K, Cmd+K, or `/` outside a field, as a command palette opens), a **number ticker** on
-> the four figures (`useCount`; the page's words are the full figures, only the drawing starts lower), **copy with its
+> the four figures (`useCount`; the page's words are the full figures throughout, also for a screen reader; what counts is drawn over
+> them from `data-n`, 0.6 s), **copy with its
 > confirmation** beside the e-mail address (a drawn tick and a two-second **toast**, also said to a screen reader), a
 > **progress ring** around the back-to-top arrow, a **spotlight** where the pointer is on a card, a button that gives a
 > little when pressed, an employer's panel that comes in softly, and a felt tap (`tick`, where the device can) on the

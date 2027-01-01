@@ -66,32 +66,50 @@ function tag(scope) {
   }
 }
 
-/** Mounted once (AdminApp). */
+// "Saving…", "Reading today…", "Signing in…": a page writes such words on a button while its request is on its way, and only then
+const BUSY = /^\S*ing\b.*…$/i;
+const width = new WeakMap(); // how wide a button was when it was pressed
+
+/** A button at work says so (aria-busy; ux/flow.css draws the line along its foot) and keeps the width it had. */
+function work(el) {
+  const busy = BUSY.test(el.textContent.trim());
+  if (busy === el.hasAttribute("data-work")) return;
+  el.toggleAttribute("data-work", busy);
+  if (busy) el.setAttribute("aria-busy", "true");
+  else el.removeAttribute("aria-busy");
+  el.style.minWidth = busy && width.get(el) ? `${width.get(el)}px` : "";
+}
+
+/** Mounted once (AdminApp). What a page adds is tagged before it is painted (2 Jan 2027): an icon that came later made the button
+ *  wider, and on a phone pushed the page below it down by a row. */
 export default function ButtonIcons() {
   useEffect(() => {
     if (typeof MutationObserver === "undefined") return undefined;
     const root = document.querySelector(".adm") || document.body;
     tag(root);
-    let pending = new Set();
-    let timer = null;
-    const flush = () => {
-      timer = null;
-      const list = [...pending];
-      pending = new Set();
-      if (list.length > 60) tag(root);
-      else for (const el of list) if (el.isConnected) tag(el);
-    };
     const mo = new MutationObserver((records) => {
+      const seen = new Set();
       for (const r of records) {
         const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
-        if (el) pending.add(el.closest(SELECTOR) || el);
+        const button = el && el.closest("button, a.adm-btn");
+        if (button) seen.add(button);
+        else r.addedNodes.forEach((n) => seen.add(n));
       }
-      if (!timer) timer = setTimeout(flush, 150);
+      seen.forEach((el) => {
+        if (!el.isConnected || el.nodeType !== 1) return;
+        if (el.tagName === "BUTTON") work(el);
+        if (!el.hasAttribute("data-work")) tag(el); // at work it keeps the icon it had
+      });
     });
+    const pressed = (e) => {
+      const el = e.target.closest && e.target.closest("button");
+      if (el && !el.hasAttribute("data-work")) width.set(el, el.offsetWidth);
+    };
     mo.observe(root, { subtree: true, childList: true, characterData: true });
+    document.addEventListener("click", pressed, true); // Enter in a form presses its button too
     return () => {
       mo.disconnect();
-      clearTimeout(timer);
+      document.removeEventListener("click", pressed, true);
     };
   }, []);
   return null;

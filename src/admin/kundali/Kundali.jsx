@@ -15,7 +15,7 @@ import { api } from "../api";
 import { adminPath } from "../paths";
 import { useDeskTheme } from "../stock/analyzer/theme";
 import { useDialog } from "../dialog/DialogProvider";
-import { Loading } from "../ui";
+import Skeleton from "../ux/Skeleton";
 import { useTopics } from "../live";
 import { cleanName, printPage } from "../ux/print";
 import BirthForm, { firstPick } from "./BirthForm";
@@ -455,7 +455,7 @@ export default function Kundali() {
             {msg.text}
           </p>
         )}
-        {!view && !error && <Loading label="कुंडली खुल रही है…" />}
+        {!view && !error && <Skeleton label="कुंडली खुल रही है…" tiles={4} lines={7} />}
 
         {showForm && (
           <>

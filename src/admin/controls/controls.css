@@ -8,8 +8,8 @@
   background: var(--surface);
   scroll-margin-top: 70px;
 }
-.adm .ctl.is-wait {
-  min-height: 210px;
+.adm .ctl.is-line {
+  min-height: 0 !important; /* folded: the place kept for the rows goes at once */
 }
 .adm .ctl-head {
   display: flex;

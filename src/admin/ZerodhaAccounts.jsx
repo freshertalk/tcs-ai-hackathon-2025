@@ -11,6 +11,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Checked } from "./ui";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { adminPath } from "./paths";
@@ -195,14 +196,14 @@ function Mine({ flash }) {
             <li>If your Kite app asks for the static IP that orders will come from, it is this server&rsquo;s address (ask the owner for it): the orders leave from here, not from your computer.</li>
           </ol>
           <div className="za-fields">
-            <label>
+            <Checked as="label">
               <span>API key</span>
               <input value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value.trim() })} autoComplete="off" spellCheck="false" required placeholder={d.apiKeyHint || "your app's key"} />
-            </label>
-            <label>
+            </Checked>
+            <Checked as="label">
               <span>API secret{d.configured ? " (leave empty to keep the saved one)" : ""}</span>
               <input type="password" value={form.apiSecret} onChange={(e) => setForm({ ...form, apiSecret: e.target.value.trim() })} autoComplete="new-password" required={!d.configured} />
-            </label>
+            </Checked>
             <span className="za-acts">
               <button className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy === "save"}>
                 {busy === "save" ? "Saving…" : "Save the key"}

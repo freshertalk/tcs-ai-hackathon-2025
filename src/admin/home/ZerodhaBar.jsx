@@ -12,10 +12,11 @@
 // Zerodha's password and 2FA are typed on Zerodha's own page, never here. This bar reads; it sends no order.
 // It replaces the "Zerodha" and "Trading switch" cells of the old status row and the "Zerodha accounts" card lower down.
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import "./zerodha-bar.css";
+import { holdHeight } from "../motion/flow";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { everyVisible } from "../visible";
@@ -132,6 +133,7 @@ export default function ZerodhaBar() {
 
   const [dlg, setDlg] = useState(""); // "" | "connect" | "setup" | "people"
   const bar = useRef(null);
+  useLayoutEffect(() => holdHeight("zerodha", 2500, window.innerWidth < 1000 ? 77 : 0)(bar.current), []); // on a phone or a tablet its words take a second line
   const from = useRef(null); // the button that opened the dialog: the focus goes back to it
   const [root, setRoot] = useState(null);
   useEffect(() => {

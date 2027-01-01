@@ -44,30 +44,33 @@ export const tick = (ms = 8) => {
 };
 
 /**
- * Number ticker: the figures marked data-count count up to their value once, when the page opens. The words in the page
- * are the full figures (a search engine and a reader without scripts see those); only the drawing starts lower.
+ * Number ticker: the figures marked data-count count up to their value once, when the page opens. The words in the page are the
+ * full figures throughout (a search engine, a screen reader); what counts is drawn over them from data-n (page.css).
  */
 export function useCount(ref) {
   useEffect(() => {
     const root = ref.current;
     if (!root || calm() || typeof window.requestAnimationFrame !== "function") return undefined;
     const rows = [...root.querySelectorAll("[data-count]")]
-      .map((el) => ({ el, full: el.textContent, m: /^(\d+)(.*)$/.exec(el.textContent) }))
+      .map((el) => ({ el, m: /^(\d+)(.*)$/.exec(el.textContent) }))
       .filter((r) => r.m && Number(r.m[1]) > 1);
     if (!rows.length) return undefined;
     let raf = 0;
     let t0 = 0;
+    const done = () => rows.forEach((r) => r.el.removeAttribute("data-n"));
     const step = (t) => {
       t0 = t0 || t;
-      const p = Math.min(1, (t - t0) / 900);
+      const p = Math.min(1, (t - t0) / 600);
       const e = 1 - (1 - p) ** 3;
-      rows.forEach((r) => (r.el.textContent = p === 1 ? r.full : `${Math.max(1, Math.round(Number(r.m[1]) * e))}${r.m[2]}`));
-      if (p < 1) raf = window.requestAnimationFrame(step);
+      if (p === 1) return done();
+      rows.forEach((r) => r.el.setAttribute("data-n", `${Math.max(1, Math.round(Number(r.m[1]) * e))}${r.m[2]}`));
+      raf = window.requestAnimationFrame(step);
+      return undefined;
     };
     raf = window.requestAnimationFrame(step);
     return () => {
       window.cancelAnimationFrame(raf);
-      rows.forEach((r) => (r.el.textContent = r.full));
+      done();
     };
   }, [ref]);
 }
