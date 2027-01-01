@@ -16,6 +16,9 @@ const { surely } = require("./helpers/surely");
 const NOW = Date.parse("2026-12-09T11:00:00+05:30");
 const FORM = { asks: "", kind: "question", stocks: [], ready: "", readers: [], depth: "normal" };
 
+/** A company that never answers its reading, until the request is given up. */
+const SLOW = Symbol("slow");
+
 /** TradeAI with a made company: `read(message)` is the reading, or null for a company that fails. */
 function boot(/** @type {(message: string, prompt: string) => any} */ read, /** @type {any} */ extra = {}) {
   /** @type {{ model: string, user: string, system: string }[]} */ const reads = [];
@@ -29,6 +32,7 @@ function boot(/** @type {(message: string, prompt: string) => any} */ read, /** 
     if (user.startsWith("READY ANSWERS:")) {
       reads.push({ model: body.model, user, system: JSON.stringify(body.system) });
       out = read(user.split("THE MESSAGE:\n")[1], user);
+      if (out === SLOW) return new Promise((_, no) => init.signal.addEventListener("abort", () => no(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true }));
       if (!out) return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "down" } }), { status: 400, headers: { "content-type": "application/json" } });
     } else {
       asks.push({ model: body.model, user });
@@ -89,6 +93,12 @@ test("a company NSE does not have is said to be missing, never replaced by anoth
   assert.match(asks[0].user, /no NSE stock was found for ZZYZX/);
 });
 
+test("two companies and the first is not on NSE: the second keeps its own symbol, and nothing is read for the first", async () => {
+  const { ai, touched } = boot(() => ({ ...FORM, asks: "How have Zzyzx and Infosys done?", stocks: ["ZZYZX", "INFOSYS"], readers: [{ tool: "history", symbol: "ZZYZX", query: "" }, { tool: "history", symbol: "INFOSYS", query: "" }] }), { resolve: async (/** @type {string} */ n) => (n === "INFOSYS" ? "INFY" : "") });
+  await ai.tradeai.answer("those two, over the last while?", { owner: true });
+  assert.deepEqual(touched.filter((x) => x.startsWith("history")), ["history:INFY"]);
+});
+
 test("what the model makes up is not followed: an unknown reader, a ready answer without its stock, a reader that is the owner's", async () => {
   const { ai, asks, touched } = boot(() => ({ ...FORM, asks: "Levels?", ready: "levels", readers: [{ tool: "bank_account", symbol: "", query: "" }, { tool: "guards", symbol: "", query: "" }] }));
   const r = await ai.tradeai.answer("where might it turn around", { owner: false });
@@ -111,6 +121,20 @@ test("a plain request is answered at once and no model is asked to read it; when
   assert.equal(down.reads.length, 1);
   assert.deepEqual(went, ["failed"], "and the live report counts it");
   assert.equal(surely(r.meta).intent, "positions", "the router's own choice, as it was");
+});
+
+test("a reading that is too slow is given up at its limit, and the model is not put behind the others for it", async () => {
+  const { ai, asks } = boot(() => SLOW);
+  ai.tradeai.readLimitMs = 150;
+  const before = ai.tradeai._models(null).map((m) => m.id);
+  const t0 = Date.now();
+  assert.equal(await ai.tradeai.understand("how much rope do I have left", { owner: true }), null);
+  assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+  await new Promise((r) => setTimeout(r, 1200)); // the company's own second try has ended too
+  assert.equal(ai._cool.size, 0);
+  assert.deepEqual(ai.tradeai._models(null).map((m) => m.id), before);
+  await ai.tradeai.answer("how much rope do I have left", { owner: true });
+  assert.equal(asks.length, 1, "and the question is answered all the same");
 });
 
 test("plainly: only when nothing but small words and the stock is left beside the phrase that matched", () => {

@@ -232,6 +232,7 @@ class TradeAI {
     /** @type {Desk | null} */ this.desk = null; // set by app.js: read-only { reading, tape, levels, lab, learned } — the flight deck, the tape, the level learner
     /** How each reading went, for the live report: "read", "failed" or "plain", and its time; never the words. @type {((how: string, ms: number) => void) | null} */
     this.onReading = null;
+    this.readLimitMs = 7000; // how long a question waits for its reading before the words decide
     this.reads = false; // set by app.js: a model reads what is meant (understand.js); without it the words decide
     this.agent = new DeskAgent(this); // decides what else to read, and reads it (agent.js)
   }
@@ -449,19 +450,23 @@ class TradeAI {
       const user = U.promptFor({ text: q, convo, held: held.map((p) => `${p.symbol}${Number(p.quantity) < 0 ? " (short)" : ""}`), readers, waiting, today: now });
       const quick = U.quickOf(lead, typeof this.ai.modelsFor === "function" ? this.ai.modelsFor(lead.provider) : []);
       const offered = new Set(readers.map((r) => r.id));
-      const r = await askOne(this.ai, quick ? [quick] : [], { system: U.SYSTEM, user, schema: U.SCHEMA, maxTokens: 1200, effort: "low", timeoutSec: 7, read: (/** @type {any} */ d) => U.shape(d, { offered }) });
-      went(r.data ? "read" : "failed");
-      if (!r.data) return null;
-      /** @type {import("./understand").Reading} */ const out = r.data;
+      // the whole reading has one limit: the company's own second try must not double the wait
+      const r = await this._within(askOne(this.ai, quick ? [quick] : [], { hasty: true, system: U.SYSTEM, user, schema: U.SCHEMA, maxTokens: 1200, effort: "low", timeoutSec: this.readLimitMs / 1000, read: (/** @type {any} */ d) => U.shape(d, { offered }) }), this.readLimitMs);
+      const got = r.__timeout ? null : r.data;
+      went(got ? "read" : "failed");
+      if (!got) return null;
+      /** @type {import("./understand").Reading} */ const out = got;
       const known = await this._known(held);
       /** @type {string[]} */ const stocks = [];
+      /** @type {Map<string, string>} */ const found = new Map(); // the name the model gave → its NSE symbol, "" when there is none
       for (const name of out.stocks) {
         const sym = await this._stock(name, known);
+        found.set(name, sym);
         if (!sym) out.unknown.push(name);
         else if (!stocks.includes(sym)) stocks.push(sym);
       }
-      const alias = new Map(out.stocks.map((n, i) => [n, out.unknown.includes(n) ? "" : stocks[i] || n]));
-      out.readers = out.readers.map((x) => (alias.get(x.symbol) ? { ...x, symbol: String(alias.get(x.symbol)) } : x));
+      // a reader gets the symbol that was found; one for a company that is not on NSE is not read at all
+      out.readers = out.readers.filter((x) => found.get(x.symbol) !== "").map((x) => ({ ...x, symbol: found.get(x.symbol) || x.symbol }));
       out.stocks = stocks;
       out.usage = { input: r.usage.input, output: r.usage.output };
       return out;

@@ -58,7 +58,8 @@ async function askOne(/** @type {AiService} */ ai, /** @type {Shape[]} */ candid
       tried.push({ id: a.id, name: a.name, ok: true, ms: Date.now() - t0, ...(r.cached ? { cached: true } : {}) });
       return { data, by: [a.name], spec: a, note: typeof ai.whoAnswered === "function" ? ai.whoAnswered(a.provider) : "", mergedBy: null, answers: tried, tried, fallback: i > 0, usage };
     } catch (err) {
-      if (typeof ai.noteFailure === "function") ai.noteFailure(a, err);
+      // hasty: the limit was short on purpose, so running into it says nothing about the model (it would be put behind the others)
+      if (typeof ai.noteFailure === "function" && !(opts.hasty && err && err.code === "timeout")) ai.noteFailure(a, err);
       tried.push({ id: a.id, name: a.name, ok: false, ms: Date.now() - t0, error: err && err.message ? err.message.slice(0, 160) : "failed" });
     }
   }
@@ -83,6 +84,6 @@ module.exports = { askDefault, askOne, team, clientFor };
 /** @typedef {InstanceType<typeof import("./service").AiService>} AiService */
 /** One model to ask. @typedef {{ id: string, provider: string, model: string, name: string, company?: string, lead?: boolean, search?: boolean, free?: boolean }} Shape */
 /** The request, and how to ask it. `read` puts the answer in shape, or throws when it is none.
- * @typedef {import("./client").AskRequest & { timeoutSec?: number, onStep?: (label: string) => void, read?: (data: any) => any }} Opts */
+ * @typedef {import("./client").AskRequest & { timeoutSec?: number, hasty?: boolean, onStep?: (label: string) => void, read?: (data: any) => any }} Opts */
 /** @typedef {{ id: string, name: string, ok: boolean, ms: number, cached?: boolean, error?: string }} TriedRow */
 /** @typedef {{ data: any, by: string[], spec?: Shape, note?: string, mergedBy: null, answers: TriedRow[], tried: TriedRow[], fallback: boolean, usage: { input: number, output: number, cacheRead: number } }} AskOneResult */
