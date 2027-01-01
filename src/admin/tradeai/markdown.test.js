@@ -26,3 +26,9 @@ test("renders tables with coloured signed figures, bold and safe links only", ()
   expect(document.querySelectorAll(".md-down").length).toBeGreaterThanOrEqual(2); // -₹300 in text and table, but not 9:15-9:30
   expect(document.body.textContent).toContain("9:15-9:30");
 });
+
+test("the mark on an amount of the trader's own is not on the page, and the cell is still a number", () => {
+  const { container } = render(<Markdown text={"| Hour | Net |\n|---|---|\n| 10 AM | −₹\u20601,234 |"} />);
+  expect(container.textContent).not.toMatch(/\u2060/);
+  expect(container.querySelector("tbody td:last-child").outerHTML).toMatch(/md-down/);
+});

@@ -19,7 +19,7 @@ const { num, round2: r2 } = require("../figures");
 const QTY = /^(qty|quantity|maxqty|t1|lots|shares|pendingquantity|filledquantity)$/i;
 // amounts of the trader's money, by the names the desk uses for them
 const MONEY = new Set(
-  "pnl pnlnow m2m value cash available availablecash used opening invested turnover gross grossprofit grossloss profit loss net other charges total brokerage taxes taxesandfees chargesandtaxes onorderstoday tocloseopen netpnl daypnl day avgwin avgloss avg average expectancy expectancypertrade largestwin largestloss maxdrawdown drawdown besttrade worsttrade impact atstake cost mae mfe pertrade booked peak leftontable leastlossonoffer lossbeyondleast peakonoffer netofthosetrades best worst left extraloss dailyloss profitlock riskrs valuers vsyours actual".split(
+  "pnl pnlnow m2m value cash available availablecash used opening invested turnover gross grossprofit grossloss profit loss net other charges total brokerage taxes taxesandfees chargesandtaxes onorderstoday tocloseopen netpnl daypnl day avgwin avgloss avg average expectancy expectancypertrade largestwin largestloss maxdrawdown drawdown besttrade worsttrade impact atstake cost mae mfe pertrade booked peak leftontable leastlossonoffer lossbeyondleast peakonoffer netofthosetrades best worst left gaveback ended attheirbest extraloss dailyloss profitlock riskrs valuers vsyours actual".split(
     " "
   )
 );
@@ -57,6 +57,8 @@ function words(text, unit, prices = []) {
       return unit ? `${sign}${inUnit(x, unit)}` : "an amount";
     })
     .replace(/(wall of )?\b\d[\d,]*\s+(shares?|qty)\b/gi, (all, wall) => (wall ? all : "a number of shares"))
+    .replace(/\b(qty|quantity)[:= ]+\d[\d,]*/gi, "$1 left out")
+    .replace(/\b\d[\d,]*(?:\.\d+)?\s?(rupees?|rupaye|inr)\b/gi, "an amount")
     .replace(/\btypical \d[\d,]*/gi, "usual size")
     .replace(/\b\d[\d,]* of \d[\d,]* near\b/gi, "part near");
 }
@@ -184,11 +186,37 @@ function readingView(/** @type {any} */ r, /** @type {{ capital?: number }} */ o
 /** An earlier answer of TradeAI in the conversation: the rupees and quantities of the trader's own book are taken out, prices stay. */
 const spoken = (/** @type {string} */ text) =>
   String(text)
+    .replace(/[+\-−]?₹\u2060[\d,]+/g, "an amount")
     .replace(/([+\-−])₹[+\-−]?[\d,.]*\d/g, "$1an amount")
     .replace(/(P&L|profit|loss|gain|net|margin|cash|funds|risk|budget|charges)([^₹\n|]{0,24})₹[+\-−]?[\d,.]*\d/gi, "$1$2an amount")
     .replace(/(→ ₹[+\-−]?[\d,.]*\d) \([^)\n]*₹[^)\n]*\)/g, "$1")
     .replace(/\b(long|short) \d[\d,]* @/gi, "$1 @")
     .replace(/\b\d[\d,]*\s+(shares?|qty)\b/gi, "a number of shares");
+
+/**
+ * The unit TradeAI's figures of the trader's own record are given in (1 Jan 2027): a hundredth of the average losing trade, "-1,234u".
+ * The model never learns what it is worth; the desk writes the rupees in its place before the trader reads the answer (inRupees).
+ */
+function recordUnit(/** @type {any} */ trader) {
+  const s = trader && (trader.last3Months || trader.sinceTheFirstTrade);
+  const size = s ? (num(s.avgLoss) && s.avgLoss !== 0 ? Math.abs(s.avgLoss) : num(s.avgWin) && s.avgWin > 0 ? s.avgWin : null) : null;
+  return size ? { per: size / 100, as: "u", what: "u is a unit of the trader's own money" } : null;
+}
+const MINE = "\u2060"; // an unseen mark after the ₹ of an amount the desk wrote in: by it `spoken` takes the amount out again in the next question
+
+/** An answer with the rupees of every "1,234u", for the trader's own page. @returns {any} */
+function inRupees(/** @type {any} */ x, /** @type {Unit | null} */ unit) {
+  if (typeof x === "string") {
+return x.replace(/([+\-−]\s?)?(?:₹\s?)?(\d[\d,]*(?:\.\d+)?)\s?u\b/g, (all, sign, n, at) => {
+      if (!unit) return all;
+      const range = sign && /[\du]/.test(x[at - 1] || ""); // "100u-200u" is from one to the other, not a loss
+      return `${!sign ? "" : range ? sign : sign.trim() === "+" ? "+" : "−"}₹${MINE}${Math.round(Number(n.replace(/,/g, "")) * unit.per).toLocaleString("en-IN")}`;
+    });
+  }
+  if (Array.isArray(x)) return x.map((y) => inRupees(y, unit));
+  if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, inRupees(v, unit)]));
+  return x;
+}
 
 /** Everything TradeAI has read, with the trader's own parts as shares: what is sent to the model. The desk's own answers keep the rupees. */
 function outsideView(/** @type {any} */ data) {
@@ -196,12 +224,16 @@ function outsideView(/** @type {any} */ data) {
   const f = data.funds && num(data.funds.available) ? capitalOf({ net: data.funds.available, used: data.funds.used }) : null;
   const capital = f || g;
   const unit = unitOf({ capital });
+  const own = recordUnit(data.trader) || unit;
   /** @type {Record<string, unknown>} */ const out = {};
   for (const [k, v] of Object.entries(data)) {
-    if (k === "positions" && Array.isArray(v)) out[k] = v.map((/** @type {Held} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, ...positionView(p, { capital }) }));
+    if (k === "trader" || k === "practice" || /^trades(_|$)/.test(k)) out[k] = masked(v, { unit: own });
+    else if (k === "holdings" && Array.isArray(v)) out[k] = v.map((/** @type {Held} */ p) => ({ symbol: p.symbol, dayChangePct: p.dayChangePct, ...positionView(p, { capital }) }));
+    else if (k === "positions" && Array.isArray(v)) out[k] = v.map((/** @type {Held} */ p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, ...positionView(p, { capital }) }));
     else if (k === "orders" && Array.isArray(v)) out[k] = v.map((/** @type {unknown} */ o) => masked(o, { unit }));
     else if (k === "goal") out[k] = goalView(v);
-    else if (k === "funds" || k === "dayCharges" || k === "pnl") out[k] = masked(v, { unit, all: k !== "pnl" });
+    else if (k === "pnl") out[k] = masked(v, { unit: own });
+    else if (k === "funds" || k === "dayCharges") out[k] = masked(v, { unit, all: true });
     else if (/^position(_|$)/.test(k)) out[k] = Array.isArray(v) ? v.map((/** @type {unknown} */ x) => readingView(x, { capital })) : readingView(v, { capital });
     else if (/^(lab|autopilot)/.test(k)) out[k] = masked(v, { unit });
     else out[k] = v;
@@ -251,7 +283,7 @@ const unitNote = (/** @type {UnitOfOut | null} */ unit, /** @type {any} */ answe
 
 const PRIVATE_NOTE = "The trader's own money is given as shares of capital, percentages or R, never in rupees or numbers of shares. Speak of it in the same way, and never guess a rupee amount or a quantity.";
 
-module.exports = { unitOf, words, masked, capitalOf, positionView, snapshotView, outsideView, accountView, spoken, withRupees, unitNote, PRIVATE_NOTE };
+module.exports = { unitOf, words, masked, capitalOf, positionView, snapshotView, outsideView, accountView, spoken, withRupees, unitNote, recordUnit, inRupees, PRIVATE_NOTE };
 
 // ---------------------------------------------------------------- shapes, for the type check only
 /** @typedef {NonNullable<ReturnType<typeof unitOf>>} UnitOfOut */

@@ -137,7 +137,7 @@ function planProblems(/** @type {Plan} */ plan, /** @type {ContextOfOut} */ ctx)
 
 /* ------------------------------------------------------------------- prices and claims inside sentences */
 
-const UNIT_AFTER = /^\s*(?:%|per ?cent|x\b|×|r\b|k\b|lakhs?|lacs?|crores?|cr\b|shares?|sessions?|minutes?|mins?\b|bars?\b|am\b|pm\b|a\.m|p\.m|st\b|nd\b|rd\b|th\b|trades?|times|points?\b|pts\b|atr\b|hours?|stocks?|of \d)/i;
+const UNIT_AFTER = /^\s*(?:%|per ?cent|x\b|×|r\b|u\b|k\b|lakhs?|lacs?|crores?|cr\b|shares?|sessions?|minutes?|mins?\b|bars?\b|am\b|pm\b|a\.m|p\.m|st\b|nd\b|rd\b|th\b|trades?|times|points?\b|pts\b|atr\b|hours?|stocks?|of \d)/i;
 const SPAN_AFTER = /^[\s-]?(?:day|week|month|year|minute|min\b|period|dma|ema|sma|bar|session|hour)/i;
 const NAME_BEFORE = /\b(?:ema|sma|dma|rsi|adx|macd|atr|top|grade|nifty|sensex|banknifty|average of|score(?: of)?|vix)[\s(-]*(?:at|of|is|near)?\s*$/i;
 

@@ -153,6 +153,7 @@ const { Sniper } = require("./sniper"); // 28 Dec 2026: watched stocks, ready sh
 const nseCalendar = require("./market/nse-holidays");
 const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
 const { makeDeskReaders } = require("./desk-readers");
+const { makeTraderFile } = require("./trader-file");
 const { IndexHistory, IndexError } = require("./index-history");
 const { WorldLean } = require("./worldlean");
 const { TopPicks, PicksError } = require("./picks");
@@ -2598,6 +2599,31 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return { available: true, symbol: p.symbol, date: p.date, open: p.open, last: p.last, lean: p.lean, regime: p.regime, script: p.script, scenarios: (p.scenarios || []).slice(0, 8).map((s) => ({ id: s.id, label: s.label, kind: s.kind, side: s.side, plan: s.plan, status: s.status, learned: s.learned })), events: p.events };
   };
   ai.tradeai.desk.daypicks = () => daypicks.brief();
+  // 1 Jan 2027 (the owner): everything else DrishtiAI holds, so one question is enough (trader-file.js; the readers' list is in ai/agent.js)
+  const traderFile = makeTraderFile({ trading, analysis, feedback: realFeedback || null, now: opts.now || (() => Date.now()) });
+  ai.tradeai.desk.trader = (/** @type {{ symbol: string }} */ { symbol }) => traderFile.trader(symbol || null);
+  ai.tradeai.desk.trades = (/** @type {{ symbol: string, query: string }} */ x) => traderFile.trades(x);
+  ai.tradeai.desk.guards = () => traderFile.guards();
+  ai.tradeai.desk.holdings = () => traderFile.holdings();
+  ai.tradeai.desk.trust = () => trustNow();
+  ai.tradeai.desk.practice = () => {
+    const a = autopilot.record();
+    const p = paper.status();
+    return { autopilot: { fired: a.fired, graded: a.graded, refusedFor: a.refusedFor, overall: a.overall, byScenario: a.byScenario, onPracticeMoney: a.practice }, paperRobot: { tested: p.tested, on: p.auto } };
+  };
+  ai.tradeai.desk.lists = async () => {
+    const lists = market.lists().lists || [];
+    const all = [...new Set(lists.flatMap((l) => l.symbols))].slice(0, 200);
+    const q = all.length ? (await market.quotes(all)).quotes : {};
+    return lists.map((l) => ({ name: l.name, stocks: l.symbols.slice(0, 60).map((s) => ({ symbol: s, last: q[s] ? q[s].last : null, changePct: q[s] ? q[s].changePct : null })) }));
+  };
+  ai.tradeai.desk.ahead = (/** @type {{ symbol: string }} */ { symbol }) => ahead.view(symbol);
+  ai.tradeai.desk.history = async (/** @type {{ symbol: string }} */ { symbol }) => {
+    const d = await market.daily(symbol);
+    const s = require("./market/seasonality").seasonality(d.candles);
+    return { lastDays: d.candles.slice(-40).map((c) => ({ date: String(c.t).slice(0, 10), open: c.o, high: c.h, low: c.l, close: c.c, volume: c.v })), byMonth: s.months, byWeekday: s.weekdays, since: s.from };
+  };
+  ai.tradeai.desk.events = async (/** @type {{ symbol: string }} */ { symbol }) => (await autopilot.events({ days: 30, symbols: symbol ? [symbol] : [] })).slice(0, 40);
   ai.tradeai.desk.session = () => nextSession({ now: opts.now ? opts.now() : exchangeClock.exchangeNow(), official: nseHolidays.snapshot(), upcomingCount: 4 });
   /* ---------------------------------------------------------------- Vinaypedia: Vinay's own learning (server/learning/service.js) */
   // the desk's knowledge base by area, official updates read from NSE/SEBI/Zerodha/RBI's own feeds every six hours (no AI), lessons the

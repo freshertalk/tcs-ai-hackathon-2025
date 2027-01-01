@@ -19,7 +19,8 @@ const OL = /^(\s*)(\d{1,3})[.)]\s+(.*)$/;
 
 /** Text → blocks: { type, ... }. Exported for the tests. */
 export function parseBlocks(text) {
-  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  // U+2060 marks an amount of the trader's own (server/ai/private.js); it is for the server, not for the page
+  const lines = String(text || "").replace(/\u2060/g, "").replace(/\r\n?/g, "\n").split("\n");
   const out = [];
   let i = 0;
   while (i < lines.length) {

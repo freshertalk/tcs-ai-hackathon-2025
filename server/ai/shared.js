@@ -49,6 +49,7 @@ const { num } = require("../figures");
 const plain = (/** @type {unknown} */ x, /** @type {number} */ n) =>
   String(x == null ? "" : x)
     .replace(/[#*_`>|]/g, " ")
+    .replace(/[+\-−]?\d[\d,]*(?:\.\d+)?\s?u\b/g, "an amount") // the trader's own money, in TradeAI's unit (ai/private.js)
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, n);
@@ -149,6 +150,8 @@ class SharedResearch {
    */
   capture(/** @type {string} */ feature, /** @type {{ system?: string, user?: string } | null} */ sent, /** @type {import("./client").Answer} */ r, /** @type {Subject | null} */ subject = null) {
     if (!LABEL[feature] || OWN.has(feature) || !r || r.data == null) return null;
+    const wants = /** @type {{ needs?: unknown }} */ (r.data).needs;
+    if (Array.isArray(wants) && wants.length) return null; // TradeAI asking the desk for more is not a finding yet (1 Jan 2027)
     if (subject && subject.none) return null; // the caller says this answer is about no single stock
     const user = String((sent && sent.user) || "");
     let symbol = subject && subject.symbol ? String(subject.symbol).toUpperCase() : null;

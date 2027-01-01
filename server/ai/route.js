@@ -43,7 +43,7 @@ const INTENTS = [
   ["ten", /\b(ten at 8|8 ?am (list|ten|picks)|morning ten|stocks? in play|in.?play stocks?|top ten (for )?today)\b/],
   ["session", /\b((when|which|what) is the next trading (day|session)|is (the )?(market|nse|bse|exchange) (open|closed|a holiday)( (today|tomorrow|on \w+))?|market holiday|trading holiday|holiday (today|tomorrow)|next market holiday)\b/],
   ["goal",/\b((daily|today'?s|my) (target|goal|stop)|how am i doing|how is my day|(my )?(p&l|pnl|profit|loss) today|today'?s (p&l|pnl|profit|loss)|giving back|given back)\b/],
-  ["positions", /\b((my|open) positions?|positions? (now|today)|what do i (hold|have)|my holdings?|my portfolio)\b/],
+  ["positions", /\b((my|open) positions?|positions? (now|today)|what do i (hold|have)|my portfolio)\b/],
   ["funds", /\b(margin|funds|available (cash|balance)|buying power|how much (cash|money) (do )?i have)\b/],
   ["orders", /\b((my|pending|open) orders?|orders? (pending|open|today))\b/],
   ["alerts", /\b(my (price )?alerts?|alerts? (set|waiting))\b/],
@@ -847,14 +847,15 @@ function instantAnswer(/** @type {string} */ intent, /** @type {Blocks} */ d, /*
     const h = d.pnl;
     if (!h || h.error || !h.last30) return null;
     const l = h.last30;
-    if (!l.days) return reply("No saved Trade Analysis days in the last 30 days yet, so there are no results to show. They are saved from the 3:45 PM report or the Trade Analysis page.", { confidence: "high", followups: ["Show my positions", "How am I doing against my daily target?"] });
-    const lines = [`**Last 30 days: net ${signed(l.net)}** over ${l.days} saved day${l.days === 1 ? "" : "s"} and ${l.trades || 0} trades (profit ${rs0(l.profit)}, loss ${rs0(Math.abs(l.loss || 0))}, charges ${rs0(l.charges)}).`, ""];
+    const j = h.journal3m;
+    if (!l.days && !(j && j.trades)) return reply("No saved Trade Analysis days in the last 30 days yet, so there are no results to show. They are saved from the 3:45 PM report or the Trade Analysis page.", { confidence: "high", followups: ["Show my positions", "How am I doing against my daily target?"] });
+    // 1 Jan 2027: with no day saved the Journal still has the trades; "no results" was said beside three months of them
+    const lines = l.days ? [`**Last 30 days: net ${signed(l.net)}** over ${l.days} saved day${l.days === 1 ? "" : "s"} and ${l.trades || 0} trades (profit ${rs0(l.profit)}, loss ${rs0(Math.abs(l.loss || 0))}, charges ${rs0(l.charges)}).`, ""] : [];
     if (Array.isArray(h.recentDays) && h.recentDays.length) {
       lines.push("| Day | Net | Trades |", "|---|---:|---:|");
       for (const x of h.recentDays.slice(0, 7)) lines.push(`| ${x.date} | ${signed(x.net)} | ${x.trades ?? "—"} |`);
       lines.push("");
     }
-    const j = h.journal3m;
     if (j && j.trades) lines.push(`**Journal, 3 months:** ${j.trades} trades, win rate ${num(j.winRate) ? `${Math.round(j.winRate)}%` : "—"}, profit factor ${num(j.profitFactor) ? j.profitFactor.toFixed(2) : "—"}, expectancy ${signed(j.expectancy)}, deepest drawdown ${signed(j.maxDrawdown)}.`);
     lines.push("", "_From your saved Trade Analysis days and journal — no model._");
     return reply(lines.join("\n"), { followups: ["What are my biggest mistakes?", "Which hour of the day loses me most?", "How am I doing against my daily target?"] });

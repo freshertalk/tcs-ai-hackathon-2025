@@ -39,7 +39,7 @@ const { canSee } = require("./providers");
 const { deskVerdict } = require("./verdict");
 const G = require("./grounded");
 const { markOutside } = require("./contract");
-const { outsideView, spoken, PRIVATE_NOTE } = require("./private");
+const { outsideView, spoken, recordUnit, inRupees, PRIVATE_NOTE } = require("./private");
 const { fitText } = G;
 const { tell, trackOf } = require("./opinions");
 const { onArrival, gone, goneNote } = require("./arrival");
@@ -101,12 +101,15 @@ How to answer:
 - When the trader asks you to research, analyse or forecast a stock (or DATA.research_SYMBOL is present), write a full research note with these "### " sections, each with the actual numbers: **Verdict** (one line: lean, strength, horizon); **Next 5 and 15 minutes** (the consensus forecast: price, band, chance of a rise, the level likely touched first, which engine leads and its record); **Buyers and sellers** (the order book on NSE and BSE: best bids and offers with quantities, pending totals, imbalance, walls; the quote's buy and sell quantity); **Price, volume and delivery** (VWAP and the distance from it, volume against usual, the recent delivery and what it says); **Indicators** (RSI on 5 minutes and daily, MACD, ADX, Supertrend, Bollinger, EMAs — what they agree on and where they conflict); **Levels and how it behaved there** (the level map with each level's measured record and touch odds); **Market and the world** (NIFTY and SENSEX trend, the sector, India VIX, GIFT NIFTY, Wall Street and Asia — only those that are open or fresh, and whether each has proven itself here); **Options and open interest**; **Risks and what would change the view** (the level that cancels it); **Plan** (entry zone, stop, targets as levels, size by risk — never an instruction to trade). Weigh a reading by its measured record: a proven technique or live reading counts more; an unproven one is context.
 - The call card (DATA.card_SYMBOL): the SAME prediction layer the Desk shows — for the rest of today (an edge-v1 set-up, or none), the next session, the week and the month: direction, chance, the 68% and 90% ranges, the entry zone, the stop and the targets, each labelled with the forecast bench's verdict ("proven" only where it beat its benchmark on unseen sessions); the trend and its outlook; the level map (supports and resistances, each with how often levels of that kind HELD against their mirror price, and the number of tests); the day's high and low lines; the 99% range (wall: how far the price can go by the close on 99 of 100 stock-days, up or down alike: it bounds a loss and says nothing about direction). Anchor every price level, entry, stop and target you give on these engines (and the consensus forecast for minutes ahead) so TradeAI says what the rest of DrishtiAI says; when you differ, say which engine you differ from and why. Say "not proven" where the card says so; never upgrade an unproven call.
 - The morning call (DATA.morning_SYMBOL), the playbook (DATA.autopilot_SYMBOL), Stocks of the Day (DATA.daypicks), the Ten at 8 AM (DATA.ten) and the calendar (DATA.session) are the desk's own lists and calls: quote them with their records, and never present them as orders or promises.
+- The trader's own file (DATA.trader, and DATA.trades_… when shown) is their real record from the Journal. Any question about the trader (behaviour, mistakes, what to improve, results, hours, sizes, discipline) is answered from it, with the counts: say what costs them most first, each point with its figure and the number of trades behind it, then the one or two rules that would have helped most. With few trades say that it is early. When DATA.trader.hasTrades is false, say the Journal holds no closed trade yet and that importing Zerodha Console's tradebook in the Journal fills it. In a question about a stock use the file only where it changes the advice (their record in this stock, at this hour, on this side).
+- Amounts of the trader's record are written like 1,234u. Write each one exactly so, number and u together, with its sign: the desk puts the rupees in its place. Never explain the u and never turn it into rupees yourself.
+- "needs": the desk has more than the DATA. READERS STILL AVAILABLE (before the DATA, when shown) lists it. If the question cannot be answered well without one of them, name it there (up to five; "symbol" in capitals and "query" where the reader takes one, else ""): the desk reads it and asks you again at once, and the trader waits for nothing. Keep "answer" to one sentence then. Never tell the trader that something did not load, or to look on another page, while a reader for it is in the list. When the DATA is enough, which is usual, return an empty "needs".
 - ${PRIVATE_NOTE}`;
 
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["answer", "datapoints", "actions", "forecast", "confidence", "followups"],
+  required: ["answer", "datapoints", "actions", "forecast", "confidence", "followups"], // "needs" may be left out: an answer without it is an answer
   properties: {
     answer: { type: "string", description: "The answer in Markdown: a direct first line, ### headings, **bold**, '- ' bullets, '1. ' steps, and small | tables | when comparing." },
     datapoints: { type: "array", items: { type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: { type: "string" }, value: { type: "string" } } } },
@@ -119,6 +122,7 @@ const SCHEMA = {
     },
     confidence: { type: "string", enum: ["low", "medium", "high"] },
     followups: { type: "array", items: { type: "string" } },
+    needs: { type: "array", items: { type: "object", additionalProperties: false, required: ["tool", "symbol", "query"], properties: { tool: { type: "string" }, symbol: { type: "string" }, query: { type: "string" } } } },
   },
 };
 
@@ -861,6 +865,7 @@ class TradeAI {
       forecast: d.forecast && typeof d.forecast === "object" ? { lean: ["up", "down", "sideways", "n/a"].includes(d.forecast.lean) ? d.forecast.lean : "n/a", horizon: s(d.forecast.horizon, 60), scenarios: (Array.isArray(d.forecast.scenarios) ? d.forecast.scenarios : []).map((/** @type {unknown} */ x) => s(x, 300)).filter(Boolean).slice(0, 5) } : { lean: "n/a", horizon: "", scenarios: [] },
       confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
       followups: (Array.isArray(d.followups) ? d.followups : []).map((/** @type {unknown} */ x) => s(x, 140)).filter(Boolean).slice(0, 4),
+      needs: rows(d.needs).map((x) => ({ tool: s(x.tool, 20), symbol: s(x.symbol, 20).toUpperCase(), query: s(x.query, 240) })).filter((x) => x.tool).slice(0, 5),
     };
   }
 
@@ -1187,6 +1192,10 @@ class TradeAI {
     const sctx = { data: side.data, used: side.used, owner, onStep };
     const named0 = (plan.named || [])[0] || "";
     const also = [this.agent.seed(plan, side.data, side.used, { owner, onStep, exit: route.intent === "exit" || EXITISH.test(rq), shared: false })];
+    // 1 Jan 2027: the owner's own file goes with every question a model answers, whatever its words (it used to wait for "profit",
+    // "loss" or "journal", so "my trade behaviour" was answered without it); beside a named stock, the short one
+    if (owner) also.push(this.agent.read("trader", { symbol: named0 }, sctx));
+    if (owner && has(rq.toLowerCase(), ["holding", "portfolio", "delivery shares"])) also.push(this.agent.read("holdings", {}, sctx));
     // a question about getting into a stock now: its tape and its level map go with it (what the planning step used to ask for)
     if (named0 && route.tier !== "fast" && ENTRYISH.test(rq) && !plan.positions.some((p) => p.symbol === named0)) also.push(this.agent.read("tape", { symbol: named0 }, sctx), this.agent.read("levels", { symbol: named0 }, sctx));
     const [got, seeded] = await Promise.all([this.gather(plan, { owner, own, onStep }), ...also.map((p) => Promise.resolve(p).catch(() => []))]);
@@ -1233,38 +1242,69 @@ class TradeAI {
     const tmod = Date.now();
     const askedAt = this.ai.now();
     // the agent: the model names what else it needs and the desk reads it, as many steps as the level gives
-    const ag = await this.agent.run(q, { data, used, models, level, owner, history, onStep, fresh }).catch(() => ({ steps: [], usage: { input: 0, output: 0 }, tried: [] }));
+    const ag = await this.agent.run(q, { data, used, models, level, owner, history, onStep, fresh }).catch(() => ({ steps: /** @type {import("./agent").Step[]} */ ([]), usage: { input: 0, output: 0 }, tried: [] }));
     // the position, the tape, the levels and the shared research go first: a long answer is cut from the end
-    const first = Object.keys(data).filter((k) => /^(position|forecast|card|tape|levels|shared|research)_/.test(k));
-    /** @type {Record<string, unknown>} */ const ordered = { asOf: data.asOf, plan: data.plan };
-    for (const k of first) ordered[k] = data[k];
-    for (const k of Object.keys(data)) if (ordered[k] === undefined) ordered[k] = data[k];
-    // 30 Dec 2026: data that does not fit loses whole sections, and the model is told which (it used to be cut in mid-number)
-    const json = fitText(markOutside(outsideView(ordered)), Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0)));
-    const user = `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
+    /** @type {Call4[]} */ let asked4 = []; // what the answering step asked for, once read
+    const order = () => {
+      const near = Object.keys(data).filter((k) => /^(position|forecast|card|tape|levels|shared|research)_/.test(k));
+      return [...(named0 || !data.trader ? [] : ["trader"]), ...near, ...asked4.flatMap((c) => c.keys), ...(data.trader ? ["trader"] : [])];
+    };
+    const sheet = () => {
+      /** @type {Record<string, unknown>} */ const ordered = { asOf: data.asOf, plan: data.plan };
+      for (const k of order()) ordered[k] = data[k];
+      for (const k of Object.keys(data)) if (ordered[k] === undefined) ordered[k] = data[k];
+      // 30 Dec 2026: data that does not fit loses whole sections, and the model is told which (it used to be cut in mid-number)
+      const room = tier.data + (data.trader ? 9000 : 0) + asked4.length * 3000; // the trader's file and what was asked for come on top, not in place of the rest
+      return fitText(markOutside(outsideView(ordered)), Math.min(room, Math.max(MAX_DATA, level.tier.data || 0) + 9000));
+    };
+    const ask4 = (/** @type {string} */ json, /** @type {string} */ offer) => `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}${offer ? `READERS STILL AVAILABLE (for "needs"):\n${offer}\n\n` : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
     // what this answer is about, for the shared research: the first stock of the question — or nothing
     const s0 = (plan.named || plan.symbols)[0] || "";
-    const notRead = notReadLine(data, plan);
-    const lastOf = s0 ? (data[`position_${s0}`] && data[`position_${s0}`].numbers ? data[`position_${s0}`].numbers.last : data[`stock_${s0}`] && data[`stock_${s0}`].quote ? data[`stock_${s0}`].quote.last : null) : null;
-    // 30 Dec 2026 (server/ai/grounded.js): the prices of a plan must be ones that were read, and in order; a plan that fails is
-    // asked for once more with the reasons, then taken out of the answer
-    const ctx = G.contextOf([data, q, convo, rules, filesBlock], { last: lastOf });
-    const held = Boolean(s0 && (data[`position_${s0}`] || (Array.isArray(data.positions) && data.positions.some((p) => p.symbol === s0))));
-    // 1 Jan 2027: an answer about several stocks, or none named, is checked too: line by line, its prices among those that were read
-    const one = Boolean(lastOf && (plan.named || plan.symbols).length === 1);
-    const anyHeld = held || (Array.isArray(data.positions) && data.positions.length > 0);
-    /** @type {Record<string, number>} */ const lasts = {};
-    for (const k of Object.keys(data)) {
-      const m = /^stock_(.+)$/.exec(k);
-      if (m && data[k] && data[k].quote && data[k].quote.last > 0) lasts[m[1]] = data[k].quote.last;
+    /** One question to the model on everything read so far. @param offer the readers it may still ask for, or "" on the last round */
+    const round = async (/** @type {string} */ offer) => {
+      const user4 = ask4(sheet(), offer);
+      const notRead = notReadLine(data, plan);
+      const lastOf = s0 ? (data[`position_${s0}`] && data[`position_${s0}`].numbers ? data[`position_${s0}`].numbers.last : data[`stock_${s0}`] && data[`stock_${s0}`].quote ? data[`stock_${s0}`].quote.last : null) : null;
+      // 30 Dec 2026 (server/ai/grounded.js): the prices of a plan must be ones that were read, and in order; a plan that fails is
+      // asked for once more with the reasons, then taken out of the answer
+      const ctx = G.contextOf([data, q, convo, rules, filesBlock], { last: lastOf });
+      const held = Boolean(s0 && (data[`position_${s0}`] || (Array.isArray(data.positions) && data.positions.some((p) => p.symbol === s0))));
+      // 1 Jan 2027: an answer about several stocks, or none named, is checked too: line by line, its prices among those that were read
+      const one = Boolean(lastOf && (plan.named || plan.symbols).length === 1);
+      const anyHeld = held || (Array.isArray(data.positions) && data.positions.length > 0);
+      /** @type {Record<string, number>} */ const lasts = {};
+      for (const k of Object.keys(data)) {
+        const m = /^stock_(.+)$/.exec(k);
+        if (m && data[k] && data[k].quote && data[k].quote.last > 0) lasts[m[1]] = data[k].quote.last;
+      }
+      // a price may stand in the picture the trader attached, where it can not be looked up: only the order of the prices is checked then
+      const seen = images.length && !sightNote ? (/** @type {string} */ x) => !/ is not a price in the data$/.test(x) : () => true;
+      const wrong = (/** @type {Said} */ d) => G.textPlanProblems([d.answer, ...(d.actions || []).map((/** @type {Action} */ a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), one ? ctx : { ...ctx, band: null }, { ordered: one ? !held : !anyHeld, many: !one, lasts }).filter(seen);
+      // a thinking level the trader chose keeps its own time; otherwise a minute while the market trades (AiService.screenLimitMs)
+      const limitSec = typeof this.ai.screenLimitMs === "function" ? this.ai.screenLimitMs() / 1000 : tier.timeoutSec;
+      const ask = (/** @type {string} */ more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user4 + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: level.tier.timeoutSec || Math.min(tier.timeoutSec, limitSec), onStep, fresh, read: (/** @type {string} */ d) => this._clean(d), subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
+      // an answer that only says what it still needs is not checked: it is asked again with that read
+      const got4 = await G.askTwice(ask, (x) => (x.data && !(offer && x.data.needs.length) ? wrong(x.data) : []));
+      return { r: got4.answer, problems: got4.problems, asked: got4.asked, notRead, lastOf, ctx, held, one, anyHeld, wrong };
+    };
+    const silent = { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } };
+    let said = askModels.length ? await round(this.agent.offer(data, { owner })) : null;
+    // 1 Jan 2027: what the model found missing is read and put to it at once, within the same question (once: then it answers)
+    const needs = (said && said.r.data && said.r.data.needs) || [];
+    if (said && needs.length) {
+      asked4 = await this.agent.fetch(needs, { data, used, owner, onStep }).catch(() => []);
+      if (asked4.length) ag.steps.push({ n: ag.steps.length + 1, thought: "Reading what the answer still needed", calls: asked4 });
+      onStep("Writing the answer with what was read");
+      const before = said;
+      const again = await round("").catch(() => null);
+      if (again) {
+        const u0 = before.r.usage || silent.usage;
+        const u1 = again.r.usage || silent.usage;
+        const sum = { usage: { ...u1, input: u0.input + u1.input, output: u0.output + u1.output }, tried: [...(before.r.tried || []), ...(again.r.tried || [])] };
+        said = again.r.data ? { ...again, asked: before.asked + again.asked, r: { ...again.r, ...sum } } : { ...before, asked: before.asked + again.asked, r: { ...before.r, ...sum } };
+      }
     }
-    // a price may stand in the picture the trader attached, where it can not be looked up: only the order of the prices is checked then
-    const seen = images.length && !sightNote ? (/** @type {string} */ x) => !/ is not a price in the data$/.test(x) : () => true;
-    const wrong = (/** @type {Said} */ d) => G.textPlanProblems([d.answer, ...(d.actions || []).map((/** @type {Action} */ a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), one ? ctx : { ...ctx, band: null }, { ordered: one ? !held : !anyHeld, many: !one, lasts }).filter(seen);
-    // a thinking level the trader chose keeps its own time; otherwise a minute while the market trades (AiService.screenLimitMs)
-    const limitSec = typeof this.ai.screenLimitMs === "function" ? this.ai.screenLimitMs() / 1000 : tier.timeoutSec;
-    const ask = (/** @type {string} */ more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: level.tier.timeoutSec || Math.min(tier.timeoutSec, limitSec), onStep, fresh, read: (/** @type {string} */ d) => this._clean(d), subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
-    const { answer: r, problems, asked } = askModels.length ? await G.askTwice(ask, (x) => (x.data ? wrong(x.data) : [])) : { answer: { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } }, problems: [], asked: 0 };
+    const { r, problems, asked, notRead, lastOf, ctx, held, one, anyHeld, wrong } = said || { r: silent, problems: [], asked: 0, notRead: notReadLine(data, plan), lastOf: null, ctx: G.contextOf([data, q]), held: false, one: false, anyHeld: false, wrong: () => [] };
     tm.modelMs = Date.now() - tmod;
     const tried = [...ag.tried, ...(r.tried || [])];
     this._learn(tried);
@@ -1301,7 +1341,11 @@ class TradeAI {
     } catch (_) {
       deskCard = null;
     }
-    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { ...(track && track.helps === false ? { track: track.text } : {}), ...(r.note ? { answeredBy: r.note } : {}), used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
+    // the trader's own amounts: the model wrote units it does not know the worth of, the page gets rupees (ai/private.js)
+    const mine = owner ? recordUnit(data.trader) : null;
+    const shown = (/** @type {any} */ x) => (mine ? inRupees(x, mine) : x);
+    const { needs: _needs, ...told } = /** @type {Cleaned} */ (ai); // eslint-disable-line no-unused-vars
+    const out = { ...shown(told), ...(deskCard ? { desk: deskCard } : {}), related: shown(this.related(q, ai, data, plan)), meta: { ...(track && track.helps === false ? { track: track.text } : {}), ...(r.note ? { answeredBy: r.note } : {}), used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
     if (r.data && !hasFiles) {
       this._reuse.set(ckey, { at: this.ai.now(), dkey, reply: out });
       if (this._reuse.size > 200) this._reuse.delete(/** @type {string} */ (this._reuse.keys().next().value));
@@ -1731,3 +1775,4 @@ module.exports = { TradeAI, SYSTEM, SCHEMA };
 /** @typedef {NonNullable<Meta["agent"]>} AnswerMetaAgent */
 /** @typedef {import("../types/records").Stored} Stored */
 /** One stock in a watchlist scan. @typedef {{ symbol: string, list?: string, last: number | null, changePct: number | null, today?: unknown, next?: unknown, support?: unknown, resistance?: unknown }} ScanRow */
+/** What the answering step asked the desk to read, and what came in. @typedef {Awaited<ReturnType<InstanceType<typeof DeskAgent>["fetch"]>>[number]} Call4 */

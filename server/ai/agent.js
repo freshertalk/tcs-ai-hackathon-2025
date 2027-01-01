@@ -82,10 +82,35 @@ const READERS = [
   { id: "daypicks", about: "Stocks of the Day: the NIFTY 500's most eligible intraday stocks now, long or short, with score, chance, RSI, relative volume, ADX, distance from VWAP, futures build-up, entry, stop, target, reasons and the calls made today with their results, plus the measured record. Free." },
   { id: "ten", about: "The Ten at 8 AM: the ten NIFTY 100 stocks likeliest to move most in the session, each with its expected range against its usual, the lean (proven or not), the trend, the levels for up and down and the expected open, with the list's record. Free." },
   { id: "session", about: "The calendar: today's market status, the next trading day with its times (pre-open, open, close, the F&O closing auction), the days shut before it and the coming holidays, from NSE's own list. Free." },
+  // 1 Jan 2027 (the owner: everything in DrishtiAI within one question): the trader's own file, and the rest of the desk's pages
+  { id: "trader", owner: true, about: "The trader's own file from the Journal: results of three months and since the first trade (win rate, average win against loss, expectancy, drawdown, losing runs), by hour, weekday, side, stock and holding time, what follows a win or a loss, mistakes tagged, green days that turned red, learnings, slippage, today's closed trades. Free." },
+  { id: "trades", needs: "query", owner: true, about: "The trader's single trades with entry, exit, time and result: of a day or a span (query: YYYY-MM-DD, or two dates), of one stock (symbol), or the latest forty. Free." },
+  { id: "guards", owner: true, about: "The guards on the account now: the trading switch, the risk guard and the Loss Shield, whether they are locked and why, and how much of the day's and the week's loss limit is used. Free." },
+  { id: "holdings", owner: true, about: "The shares the trader holds overnight or longer (delivery), with their gain and the day's change. Free." },
+  { id: "trust", about: "How far each of the desk's engines can be trusted: what every forecast, set-up list and call has been worth after charges on past sessions, proven or not. Free." },
+  { id: "practice", owner: true, about: "The autopilot's record on practice money and the paper robot's: trades, win rate and average result, and why calls were refused. Free." },
+  { id: "lists", about: "The desk's watchlists with each stock's live price and the day's change. Free." },
+  { id: "ahead", needs: "symbol", about: "The stock's outlook for the coming days and weeks with its measured record. Free." },
+  { id: "history", needs: "symbol", about: "The stock's past: the last forty daily bars, and how each calendar month and weekday has gone over the years. Free." },
+  { id: "events", needs: "symbol", about: "Events of the next thirty days that can move the market or the stock: expiries, policy days, results and company actions filed with the exchange. Symbol may be empty. Free." },
   { id: "news", needs: "symbol", paid: true, via: ["news"], about: "A web search on the company's news today and whether it explains the move (kept for 30 minutes)." },
   { id: "web", needs: "query", paid: true, about: "An open web search for a fact from outside the desk (results, policy, a global event, a sector story). The query must be specific." },
 ];
 const BY_ID = new Map(READERS.map((r) => [r.id, r]));
+// readers that are one call of app.js's function of the same name: what the trader sees while it is read, the longest wait, and its name under the answer
+/** @type {Record<string, [string, number, string]>} */ const PAGE = {
+  trader: ["Reading your own record: results, habits, mistakes", 8000, "your own record"],
+  trades: ["Reading your trades one by one", 6000, "your trades"],
+  guards: ["Reading the trading switch and your guards", 6000, "your guards"],
+  holdings: ["Reading your holdings", 6000, "your holdings"],
+  trust: ["Reading what each engine has been worth", 6000, "the engines' own record"],
+  practice: ["Reading the practice accounts", 6000, "the practice accounts"],
+  lists: ["Reading your watchlists", 6000, "your watchlists"],
+  ahead: ["Reading the outlook for the days and weeks ahead", 12000, "the days ahead"],
+  history: ["Reading the stock's past months and years", 12000, "past months and years"],
+  events: ["Reading the events ahead", 8000, "events ahead"],
+};
+const PAGES = Object.keys(PAGE);
 const SYMBOL = /^[A-Z][A-Z0-9&-]{1,19}$/;
 /** @type {Record<string, string>} */ const GIST = {
   market: "the market: indices, VIX, sectors, tide",
@@ -110,11 +135,19 @@ const SYMBOL = /^[A-Z][A-Z0-9&-]{1,19}$/;
   daypicks: "Stocks of the Day: ranked intraday stocks, calls today, record",
   ten: "the Ten at 8 AM: stocks likeliest to move, ranges, leans",
   session: "today's market status, the next trading day, holidays",
+  trader: "the trader's own file: results, habits, mistakes, learnings",
+  trades: "the trader's single trades",
+  guards: "the trading switch, the risk guard and the Loss Shield",
+  holdings: "the shares held overnight or longer",
+  trust: "what each engine of the desk has been worth",
+  practice: "the autopilot and the paper robot on practice money",
+  lists: "the watchlists with live prices",
+  events: "events of the next thirty days",
 };
 const gistOf = (/** @type {string} */ key) => {
-  const m = key.match(/^(stock|tape|levels|position|shared|learned|web|card|morning|autopilot)_(.+)$/);
+  const m = key.match(/^(stock|tape|levels|position|shared|learned|web|card|morning|autopilot|trades|events|ahead|history)_(.+)$/);
   if (!m) return GIST[key] || key;
-  const what = { stock: "the engines' snapshot (live call, verdict, ladder, indicators, habits, odds)", tape: "the tape (RSI, VWAP, Bollinger, volume, order book)", levels: "the level map with each level's record", position: "the exit coach's live reading of the open position", shared: "what the desk's AI already found", learned: "the measured record of levels", web: "a web search", card: "the call card: today/next session/week/month calls, measured level map, day range lines", morning: "the morning call and the opening-price forecast", autopilot: "the autopilot playbook: lean, regime, scenarios" }[m[1]];
+  const what = { stock: "the engines' snapshot (live call, verdict, ladder, indicators, habits, odds)", tape: "the tape (RSI, VWAP, Bollinger, volume, order book)", levels: "the level map with each level's record", position: "the exit coach's live reading of the open position", shared: "what the desk's AI already found", learned: "the measured record of levels", web: "a web search", trades: "the trader's trades in the stock", events: "events ahead for the stock", ahead: "the outlook for days and weeks", history: "its past months and years", card: "the call card: today/next session/week/month calls, measured level map, day range lines", morning: "the morning call and the opening-price forecast", autopilot: "the autopilot playbook: lean, regime, scenarios" }[m[1]];
   return `${what} — ${m[2]}`;
 };
 
@@ -131,7 +164,7 @@ class DeskAgent {
       if (r.owner && !owner) return false;
       if (r.paid && !web) return false;
       if (r.id === "shared") return Boolean(this.ai.shared);
-      if (["position", "tape", "levels", "lab", "learned", "indices", "picks", "scanner", "playbook", "callcard", "morning", "autopilot", "daypicks", "ten", "session"].includes(r.id)) return typeof desk[r.id === "position" ? "reading" : r.id] === "function";
+      if (["position", "tape", "levels", "lab", "learned", "indices", "picks", "scanner", "playbook", "callcard", "morning", "autopilot", "daypicks", "ten", "session", ...PAGES].includes(r.id)) return typeof desk[r.id === "position" ? "reading" : r.id] === "function";
       if (r.id === "web" || r.id === "news") return Boolean(this.ai._searchProvider && this.ai._searchProvider());
       // the consensus forecast, delivery and the deep research: offered where app.js handed them in
       if (r.id === "forecast") return typeof this.ai.deskConsensus === "function";
@@ -250,6 +283,17 @@ class DeskAgent {
       onStep({ daypicks: "Reading Stocks of the Day", ten: "Reading the Ten at 8 AM", session: "Reading NSE's calendar" }[r.id]);
       return put(r.id, await within(Promise.resolve(desk[r.id]()), 8000), { daypicks: "Stocks of the Day", ten: "Ten at 8 AM", session: "the calendar" }[r.id]);
     }
+    if (PAGE[r.id]) {
+      if ((r.owner && !owner) || typeof desk[r.id] !== "function") return [];
+      if (r.needs === "symbol" && !sym && r.id !== "events") return [];
+      const [say, ms, label] = PAGE[r.id];
+      onStep(say);
+      const key = sym && r.id !== "trader" ? `${r.id}_${sym}` : r.id;
+      if (data[key] !== undefined && r.id !== "trades") return [];
+      const ask = { symbol: sym, query: String(query || "").slice(0, 60) };
+      const v = await this.t._memo(`page:${key}:${sym}:${ask.query}`, 5000, () => within(Promise.resolve().then(() => desk[r.id](ask)), ms)).catch(() => null);
+      return put(key, v, `${label}${sym && r.id !== "trader" ? ` ${sym}` : ""}`);
+    }
     if (r.id === "web") {
       const q = String(query || "").replace(/\s+/g, " ").trim().slice(0, 240);
       if (q.length < 6 || !this.ai._searchClient) return [];
@@ -261,6 +305,33 @@ class DeskAgent {
       return put(`web_${n}`, { query: q, findings: String(found.text).slice(0, 4000), sources: (found.sources || []).slice(0, 6).map((/** @type {{ title?: string, url?: string }} */ s) => ({ title: s.title, url: s.url })) }, `web: ${q.slice(0, 40)}`);
     }
     return [];
+  }
+
+  /** The readers not yet used, one short line each, for the step that writes the answer: what it lacks it can ask for once. */
+  offer(/** @type {Data} */ data, /** @type {{ owner: boolean }} */ { owner }) {
+    const have = new Set(Object.keys(data));
+    const list = this.catalogue({ owner, web: true }).filter((r) => r.needs || !(r.via || [r.id]).every((k) => have.has(k)));
+    return list.map((r) => `- ${r.id}${r.needs ? ` (${r.needs})` : ""}${r.paid ? " [PAID]" : ""}: ${r.about.split(/(?<=[a-z)])\. /)[0].slice(0, 190)}`).join("\n");
+  }
+
+  /** What the answering step asked for, read at the same time: at most five readers, one of them paid. Returns what came in. */
+  async fetch(/** @type {{ tool: string, symbol: string, query: string }[]} */ calls, /** @type {Ctx} */ ctx) {
+    const may = new Map(this.catalogue({ owner: ctx.owner, web: true }).map((r) => [r.id, r]));
+    /** @type {Set<string>} */ const asked = new Set();
+    let paid = 0;
+    /** @type {Call[]} */ const out = [];
+    await Promise.all(
+      calls.map(async (c) => {
+        const r = may.get(c.tool);
+        const k = `${c.tool}|${c.symbol}|${c.query}`;
+        if (!r || asked.has(k) || asked.size >= 5 || (r.paid && paid >= 1)) return;
+        asked.add(k);
+        if (r.paid) paid += 1;
+        const keys = await this.read(r.id, c, ctx).catch(() => []);
+        out.push({ ...c, ok: keys.length > 0, keys });
+      }),
+    );
+    return out;
   }
 
   /**
