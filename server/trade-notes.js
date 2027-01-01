@@ -17,6 +17,7 @@ const { dayCharges } = require("./trading/daycharges");
 
 const NAME = "notify/trade-notes.json"; // { day, open: { "NSE:SBIN:MIS": Open }, told: { orderId: 1 } }
 const QUIET_MS = 3000;
+const SOON_MS = 1500; // a stop that goes out in two orders is one message
 const TRIES = 5;
 const TRAIL_MS = 15 * 60000;
 const REFUSED_MS = 10 * 60000;
@@ -39,6 +40,8 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
   let done = 0; // shares these orders closed, and what that part made
   let part = /** @type {number | null} */ (0);
   let [value, count, closedFor] = [0, 0, 0];
+  let crossed = false; // one order that closed the position and went on to open the other side
+  let shutBy = ""; // the order that closed the last round trip
   for (const t of trades) {
     const mine = ids.has(t.orderId);
     if (mine && !before) before = { qty, avg };
@@ -63,6 +66,7 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
       qty += Math.sign(left) * n;
       left -= Math.sign(left) * n;
       if (!qty) {
+        shutBy = t.orderId;
         if (mine) trips.push({ qty: shut, price: got / shut, gross, legs, avg, side });
         [shut, got, put, paid] = [0, 0, 0, 0];
         legs = [];
@@ -71,6 +75,7 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
       }
     }
     if (left) {
+      if (mine && trips.length && !qty && legs.length === 0 && shutBy === t.orderId) crossed = true;
       avg = qty === 0 ? t.price : avg === null ? null : (avg * Math.abs(qty) + t.price * Math.abs(left)) / (Math.abs(qty) + Math.abs(left));
       qty += left;
       if (mine) {
@@ -80,7 +85,7 @@ function walk(/** @type {Trade[]} */ trades, /** @type {Set<string>} */ ids, /**
       legs.push({ ...t, quantity: Math.abs(left) });
     }
   }
-  return { before: before || { qty, avg }, after: { qty, avg }, trips, closed: done, closedAt: done ? closedFor / done : 0, opened: put, openedAt: put ? paid / put : 0, part, price: count ? value / count : 0, count };
+  return { before: before || { qty, avg }, after: { qty, avg }, trips, closed: done, closedAt: done ? closedFor / done : 0, opened: put, openedAt: put ? paid / put : 0, part, price: count ? value / count : 0, count, crossed };
 }
 
 /** After charges, by Zerodha's published rates (an estimate); null when the result itself is not known. */
@@ -97,9 +102,10 @@ class TradeNotes {
    * @param wanted    () → would anybody receive it now?
    * @param trades    async () → today's trades
    * @param rows      () → the live book's positions: for what was open before this was listening
+   * @param toldElsewhere  (update) → is the refusal of this order told by the part of the desk that sent it?
    * @param capital   () → the trading capital or null · day () → the day's result after charges, or null
    */
-  constructor(/** @type {ConstructorArgs} */ { voice, send, wanted = () => true, trades, rows = () => [], capital = () => null, day = () => null, docs = null, now = () => Date.now(), log = console, quiet = QUIET_MS }) {
+  constructor(/** @type {ConstructorArgs} */ { voice, send, wanted = () => true, trades, rows = () => [], capital = () => null, day = () => null, toldElsewhere = () => false, docs = null, now = () => Date.now(), log = console, quiet = QUIET_MS, soon = SOON_MS }) {
     this.voice = voice;
     this.send = send;
     this.wanted = wanted;
@@ -107,10 +113,12 @@ class TradeNotes {
     this.rows = rows;
     this.capital = capital;
     this.day = day;
+    this.toldElsewhere = toldElsewhere;
     this.docs = docs;
     this.now = now;
     this.log = log;
     this.quiet = quiet;
+    this.soon = soon;
     /** @type {Promise<unknown>} */ this.last = Promise.resolve();
     /** @type {Kept} */ this.d = (docs && docs.read(NAME, null)) || { day: "", open: {}, told: {} };
     /** @type {Map<string, Group>} */ this.groups = new Map();
@@ -133,6 +141,8 @@ class TradeNotes {
         this.stopIds.set(o.order_id, key);
         return this._stop(key, o);
       }
+      // a stop changed into a limit order, here or in Kite, is no stop any more: it does not guard, and what it fills at is no stop's price
+      if (!OVER.has(st) && this.stopIds.has(o.order_id) && String(o.order_type || "").toUpperCase() === "LIMIT" && o.trigger_price !== undefined && !(Number(o.trigger_price) > 0)) return this._gone(key, o.order_id);
       if (!OVER.has(st) || this.d.told[o.order_id]) return;
       if (!filled) return st === "REJECTED" ? this._refusal(key, o, stop) : this._gone(key, o.order_id);
       this.d.told[o.order_id] = 1;
@@ -158,11 +168,21 @@ class TradeNotes {
   _gone(/** @type {string} */ key, /** @type {string} */ id) {
     if (!this.stopIds.delete(id)) return;
     const w = this.d.wait && this.d.wait[key];
-    if (w && w.id === id) delete /** @type {Record<string, Wait>} */ (this.d.wait)[key];
+    if (w && w.stops) delete w.stops[id];
     const p = this.d.open[key];
-    if (!p || p.stopId !== id) return;
-    Object.assign(p, { stop: null, stopId: null, cover: null, lost: { at: p.stop, t: this.now() } });
+    if (!p || !p.stops || !p.stops[id]) return;
+    delete p.stops[id];
+    const was = p.stop;
+    this._guard(p);
+    if (!num(p.stop)) p.lost = { at: was, t: this.now() };
     this._keep();
+  }
+
+  /** What the resting stops of a position come to: the level nearest the price, and the shares they cover together (null: not known). */
+  _guard(/** @type {Pick<Open, "side" | "stop" | "stops" | "cover">} */ p) {
+    const all = Object.values(p.stops || {});
+    p.stop = all.length ? (p.side === "long" ? Math.max : Math.min)(...all.map((x) => x.at)) : null;
+    p.cover = all.length && all.every((x) => num(x.qty)) ? all.reduce((n, x) => n + Number(x.qty), 0) : null;
   }
 
   /** The fills of one stock have come to rest: read the trades and say what became of the position. */
@@ -181,6 +201,8 @@ class TradeNotes {
     if (!have && (g.tries += 1) < TRIES) return this._later(key, g);
     if (Object.keys(g.want).length !== ids.size) return this._later(key, g); // another order filled while the list was read
     this.groups.delete(key);
+    // an exit refused while the position was closing another way is no news; one refused while it stays open is
+    if (g.refused) setImmediate(() => (g.refused || []).forEach((o) => this.d.open[key] && this._refusal(key, o, /^SL/.test(String(o.order_type || "").toUpperCase()))));
     if (!have) {
       delete this.d.open[key]; // what is open now is read from the live book when it is next needed
       this._keep();
@@ -217,16 +239,20 @@ class TradeNotes {
     const avg = num(w.after.avg) ? w.after.avg : w.price;
     const turned = w.before.qty && Math.sign(w.before.qty) !== Math.sign(w.after.qty);
     const fresh = !w.before.qty || turned || w.trips.length;
-    const kept = !fresh && was ? was : null;
+    // (the rest of an entry that had filled in part is cancelled: the position may be known already, by the stop that rests for it)
+    const known = was && was.side === side && !w.trips.length && Object.keys(was.stops || {}).some((id) => this.stopIds.get(id) === key);
+    const kept = was && (!fresh || known) ? was : null;
     // a stop that came before its entry was told; only the side that closes this position is its stop (a stop order can also open one)
     const seen = this.d.wait && this.d.wait[key];
     const waiting = seen && seen.closes === side ? seen : null;
-    const stop = kept && num(kept.stop) ? kept.stop : waiting ? waiting.at : null;
-    const cover = kept && num(kept.stop) ? kept.cover : waiting ? waiting.qty : null;
-    const stopId = kept && num(kept.stop) ? kept.stopId : waiting ? waiting.id : null;
+    const stops = { ...((kept && kept.stops) || {}), ...((waiting && waiting.stops) || {}) };
+    for (const id of Object.keys(g.want)) delete stops[id]; // one that filled guards nothing more
+    const guard = /** @type {Pick<Open, "side" | "stop" | "stops" | "cover">} */ ({ side, stop: null, stops, cover: null });
+    this._guard(guard);
+    const { stop, cover } = guard;
     if (this.d.wait) delete this.d.wait[key];
-    this.d.open[key] = { side, avg, qty: total, most: Math.max(total, (kept && kept.most) || 0), stop, stopId, cover, first: kept && num(kept.first) ? kept.first : stop, past: Boolean(kept && kept.past), said: (kept && kept.said) || 0, saidStop: kept ? kept.saidStop : null, at: kept ? kept.at : now };
-    if (turned) this._send(this.voice.reversed({ symbol, side, qty: total, price: w.price, avg }));
+    this.d.open[key] = { side, avg, qty: total, most: Math.max(total, (kept && kept.most) || 0), stop, stops, cover, first: kept && num(kept.first) ? kept.first : stop, past: Boolean(kept && kept.past), said: (kept && kept.said) || 0, saidStop: kept ? kept.saidStop : null, at: kept ? kept.at : now };
+    if (turned && w.crossed) this._send(this.voice.reversed({ symbol, side, qty: total, price: w.price, avg }));
     else if (fresh) this._send(this.voice.opened({ symbol, side, qty: total, price: avg, product, stop, cover, limit: g.limit }));
     else if (total > Math.abs(w.before.qty)) this._send(this.voice.opened({ symbol, side, qty: w.opened, price: w.openedAt, total, avg, added: true, product, stop, cover }));
     else {
@@ -247,35 +273,49 @@ class TradeNotes {
     let p = this.groups.has(key) ? null : this.d.open[key];
     if (!p && !this.groups.has(key)) {
       const r = this._row(key);
-      if (r && num(r.average) && r.average > 0) p = this.d.open[key] = { side: r.quantity > 0 ? "long" : "short", avg: r.average, qty: Math.abs(r.quantity), most: Math.abs(r.quantity), stop: null, stopId: null, cover: null, first: null, past: false, said: 0, saidStop: null, at: this.now() };
+      if (r && num(r.average) && r.average > 0) p = this.d.open[key] = { side: r.quantity > 0 ? "long" : "short", avg: r.average, qty: Math.abs(r.quantity), most: Math.abs(r.quantity), stop: null, stops: {}, cover: null, first: null, past: false, said: 0, saidStop: null, at: this.now() };
     }
     if (!p) {
-      this.d.wait = { ...(this.d.wait || {}), [key]: { at, closes, id, qty: covers } }; // its entry is being read: the two go in one message
+      const w = this.d.wait && this.d.wait[key];
+      this.d.wait = { ...(this.d.wait || {}), [key]: { closes, stops: { ...(w && w.closes === closes ? w.stops : {}), [id]: { at, qty: covers } } } }; // its entry is being read: the two go in one message
       return;
     }
     if (p.side !== closes) return;
-    Object.assign(p, { stopId: id, cover: covers });
-    if (p.stop === at) return this._keep();
+    const before = p.stop;
+    p.stops = { ...(p.stops || {}), [id]: { at, qty: covers } };
+    this._guard(p);
+    const level = /** @type {number} */ (p.stop);
+    if (before === level) return this._keep();
     // cancelled and put back at once (a changed quantity, a changed kind) is the same stop: no second message
     const back = p.lost && this.now() - p.lost.t < BACK_MS ? p.lost.at : null;
     p.lost = null;
-    const had = num(p.stop) ? p.stop : back;
-    const past = p.side === "long" ? at > p.avg : at < p.avg;
-    p.stop = at;
-    if (!num(p.first) && !past) p.first = at;
-    const of = { symbol, side: p.side, stop: at, avg: p.avg, qty: p.qty, cover: covers };
+    const had = num(before) ? before : back;
+    const past = p.side === "long" ? level > p.avg : level < p.avg;
+    if (!num(p.first) && !past) p.first = level;
+    const of = { symbol, side: p.side, stop: level, avg: p.avg, qty: p.qty, cover: p.cover };
     const now = this.now();
     const gain = (/** @type {number} */ s) => (p.side === "long" ? s - p.avg : p.avg - s);
     if (past && !p.past) {
       p.past = true;
-      Object.assign(p, { said: now, saidStop: at });
+      Object.assign(p, { said: now, saidStop: level });
       this._send(this.voice.stopMoved({ ...of, first: true }));
-    } else if (!num(had)) this._send(this.voice.stopPlaced(of));
-    else if (past && num(p.saidStop) && now - p.said >= TRAIL_MS && gain(at) >= 1.25 * gain(/** @type {number} */ (p.saidStop))) {
-      Object.assign(p, { said: now, saidStop: at });
+    } else if (!num(had)) this._placed(key, symbol);
+    else if (past && num(p.saidStop) && now - p.said >= TRAIL_MS && gain(level) >= 1.25 * gain(/** @type {number} */ (p.saidStop))) {
+      Object.assign(p, { said: now, saidStop: level });
       this._send(this.voice.stopMoved(of));
     }
     this._keep();
+  }
+
+  /** "Stop-loss placed", a moment later: one that goes out in two orders is told once, with what both cover. */
+  _placed(/** @type {string} */ key, /** @type {string} */ symbol) {
+    const p = this.d.open[key];
+    const t = setTimeout(() => {
+      // told meanwhile with a fill or as a trailing stop, or withdrawn, or the position is over: nothing to add
+      if (this.d.open[key] !== p || !num(p.stop) || p.past) return;
+      this._send(this.voice.stopPlaced({ symbol, side: p.side, stop: p.stop, avg: p.avg, qty: p.qty, cover: p.cover }));
+    }, this.soon);
+    if (t.unref) t.unref();
   }
 
   /** The live book's open position of this stock and product. */
@@ -284,6 +324,13 @@ class TradeNotes {
   }
 
   _refusal(/** @type {string} */ key, /** @type {Update} */ o, /** @type {boolean} */ stop) {
+    if (this.toldElsewhere(o)) return;
+    const open0 = this.d.open[key];
+    const g = this.groups.get(key);
+    if (g && open0 && (open0.side === "long") === (o.transaction_type === "SELL")) {
+      g.refused = [...(g.refused || []), o]; // fills of this stock are being read: is it still open?
+      return;
+    }
     const why = String(o.status_message || "").slice(0, 200);
     const id = `${key}:${o.transaction_type}:${why}`;
     const now = this.now();
@@ -314,10 +361,11 @@ module.exports = { TradeNotes, walk };
 /** @typedef {InstanceType<typeof import("./messages").Voice>} Voice */
 /** @typedef {import("./types/http").Log} Log */
 /** @typedef {import("./types/trading").Trade} Trade */
-/** @typedef {{ side: string, avg: number, qty: number, most: number, stop: number | null, stopId: string | null, cover: number | null, lost?: { at: number | null, t: number } | null, first: number | null, past: boolean, said: number, saidStop: number | null, at: number }} Open */
+/** @typedef {{ side: string, avg: number, qty: number, most: number, stop: number | null, stops: Record<string, Rest>, cover: number | null, lost?: { at: number | null, t: number } | null, first: number | null, past: boolean, said: number, saidStop: number | null, at: number }} Open */
 /** @typedef {{ day: string, open: Record<string, Open>, told: Record<string, number>, wait?: Record<string, Wait> }} Kept */
-/** @typedef {{ at: number, closes: string, id: string, qty: number | null }} Wait */
-/** @typedef {{ want: Record<string, number>, stop: boolean, limit: boolean, tries: number, timer: NodeJS.Timeout | null }} Group */
-/** @typedef {{ order_id: string, status: string, exchange?: string, tradingsymbol: string, product?: string, transaction_type: string, order_type?: string, quantity: number, filled_quantity?: number, trigger_price?: number, status_message?: string | null }} Update */
+/** @typedef {{ at: number, qty: number | null }} Rest */
+/** @typedef {{ closes: string, stops: Record<string, Rest> }} Wait */
+/** @typedef {{ want: Record<string, number>, stop: boolean, limit: boolean, tries: number, timer: NodeJS.Timeout | null, refused?: Update[] }} Group */
+/** @typedef {{ order_id: string, status: string, exchange?: string, tradingsymbol: string, product?: string, transaction_type: string, order_type?: string, quantity: number, filled_quantity?: number, trigger_price?: number, status_message?: string | null, tag?: string | null }} Update */
 /** @typedef {{ exchange: string, symbol: string, product: string, quantity: number, average: number, overnight?: number }} Row */
-/** @typedef {{ voice: Voice, send: (text: string) => unknown, wanted?: () => boolean, trades: () => Promise<Trade[]>, rows?: () => Row[], capital?: () => number | null, day?: () => number | null, docs?: FileDocs | null, now?: () => number, log?: Log, quiet?: number }} ConstructorArgs */
+/** @typedef {{ voice: Voice, send: (text: string) => unknown, wanted?: () => boolean, trades: () => Promise<Trade[]>, rows?: () => Row[], capital?: () => number | null, day?: () => number | null, toldElsewhere?: (o: Update) => boolean, docs?: FileDocs | null, now?: () => number, log?: Log, quiet?: number, soon?: number }} ConstructorArgs */

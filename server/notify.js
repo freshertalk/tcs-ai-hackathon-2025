@@ -139,7 +139,10 @@ class Notifier {
       // an order, a stop or a guard is not lost to one dropped connection (1 Jan 2027). Not after a timeout: that one may have arrived.
       // The price alerts are kept and repeated by their own watch (alert-watch.js).
       if (!err.final && err.name !== "TimeoutError" && kind !== "alerts" && kind !== "test" && tries < this.waits.length) {
-        sleep(this.waits[tries]).then(() => this.send(said, kind, { again: true, tries: tries + 1 })).catch(() => {});
+        const next = sleep(this.waits[tries]).then(() => this.send(said, kind, { again: true, tries: tries + 1 }));
+        // the order messages come one after another: the first second try is waited for, so "opened" does not arrive after "closed"
+        if (kind === "trades" && !tries) return next;
+        next.catch(() => {});
       }
       return { sent: false, reason: d2.lastError };
     }

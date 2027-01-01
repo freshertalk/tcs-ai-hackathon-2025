@@ -51,9 +51,20 @@ Zerodha takes an order and may reject it a moment later, and then no call fails.
 Zerodha's reason, tried again with growing gaps (a stop: about a minute of quick tries, then four a minute; an exit: 1, 2, 5, then 15 seconds)
 and never shown as standing. "Closed by the engine" is said once the position is gone; until then, "an exit was sent".
 
+A third look the same day (1 January 2027) corrected five things in this part:
+
+- Each refusal is counted once by taking the order out of the engine's own. The list of those counted ran over after fifty, and from
+  then on no stop was ever placed for that position.
+- An order the exchange **cancels** with a reason and nothing filled is a refusal like a rejection. An exit or a stop cancelled by
+  DrishtiAI, or a stop cancelled by the owner, is not.
+- A stop seen on its way to the exchange does not set the tries back; only one that rests does.
+- A cut to the risk limit, or a partial booking, that is rejected later is due again, with its own growing gaps. It never delays an exit.
+- "Closed by the engine" is said only when an exit of the engine's filled, with the reason of that exit.
+
 More rules of the same kind:
 
-- A closing order that waits at the circuit limit of a locked stock is left in its place in the queue, the circuit guard's and the owner's own.
+- A closing order that waits at the circuit limit of a locked stock is left in its place in the queue, the circuit guard's and the owner's own. When
+  it is for a part only, the exit goes for the other shares.
 - An order that only closes may be as large as the position, also above the limit of one order, when it is placed and when it is changed.
 - A stop the owner cancelled stays cancelled over a change of the Guardian's mode and over the Kill Switch, for the same position.
 - When the Guardian reduces or cancels a stop order of the owner's own, because the stops came to more than is held, it says so.

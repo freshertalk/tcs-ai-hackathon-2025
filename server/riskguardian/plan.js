@@ -147,9 +147,13 @@ function plan(/** @type {PlanArgs} */ { pos, orders = [], want = null, mem: give
     }
     return done();
   }
-  mem.unprotectedSince = null;
-  mem.failures = 0;
-  mem.retryAt = 0;
+  // 1 Jan 2027: one still on its way to the exchange can yet be rejected: the tries before it count until it really rests. (Seen for a moment
+  // between two rejections it set the count back, and 41 stops went out in 42 seconds.)
+  if (!waiting.some((o) => SETTLING.has(o.status) && !(mem.mods[o.id] > 0))) {
+    mem.unprotectedSince = null;
+    mem.failures = 0;
+    mem.retryAt = 0;
+  }
 
   // 5. covered exactly: trail
   if (!want) return done();

@@ -9,7 +9,7 @@ const T0 = Date.parse("2027-01-04T10:30:00+05:30");
 function desk(over = {}) {
   const x = /** @type {any} */ ({ t: T0, sent: [], trades: [], rows: [], reads: 0, n: 0, wanted: true });
   const now = () => x.t;
-  x.notes = new TradeNotes({ voice: new Voice({ now }), send: (m) => x.sent.push(m), wanted: () => x.wanted, trades: async () => ((x.reads += 1), x.trades), rows: () => x.rows, now, quiet: 1e6, log: /** @type {any} */ ({ error: (/** @type {string} */ m) => assert.fail(m) }), ...over });
+  x.notes = new TradeNotes({ voice: new Voice({ now }), send: (m) => x.sent.push(m), wanted: () => x.wanted, trades: async () => ((x.reads += 1), x.trades), rows: () => x.rows, now, quiet: 1e6, soon: 0, log: /** @type {any} */ ({ error: (/** @type {string} */ m) => assert.fail(m) }), ...over });
   /** an order that filled: in the trades list (unless late), and told */
   x.fill = async (/** @type {string} */ side, /** @type {number} */ qty, /** @type {number} */ price, /** @type {any} */ o = {}) => {
     const id = `o${(x.n += 1)}`;
@@ -25,7 +25,7 @@ function desk(over = {}) {
   };
   x.stop = async (/** @type {string} */ side, /** @type {number} */ at, id = "s1") => {
     x.notes.order({ order_id: id, status: "TRIGGER PENDING", exchange: "NSE", tradingsymbol: "SBIN", product: "MIS", transaction_type: side, order_type: "SL-M", quantity: 10, filled_quantity: 0, trigger_price: at });
-    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setTimeout(r, 4));
   };
   return x;
 }
@@ -186,4 +186,59 @@ test("a refused exit of a position opened before this was listening is urgent to
   await new Promise((r) => setImmediate(r));
   assert.match(d.sent[0], /^🛑 \*EXIT ORDER REJECTED/);
   assert.match(d.sent[1], /^🛑 \*STOP-LOSS ORDER REJECTED/);
+});
+
+/* ── 1 Jan 2027, a second look at the day's messages ─────────────────────────────────────────────────────────────────────────────── */
+const update = (/** @type {any} */ d, /** @type {any} */ o) => d.notes.order({ exchange: "NSE", tradingsymbol: "SBIN", product: "MIS", transaction_type: "SELL", order_type: "SL-M", quantity: 10, filled_quantity: 0, ...o });
+const soon = () => new Promise((r) => setTimeout(r, 8));
+
+test("two stops for one position are one message with what both cover; when one goes, the other still counts", async () => {
+  const d = desk();
+  await d.fill("BUY", 10, 800);
+  update(d, { order_id: "a", status: "TRIGGER PENDING", quantity: 4, trigger_price: 790 });
+  update(d, { order_id: "b", status: "TRIGGER PENDING", quantity: 6, trigger_price: 790 });
+  await soon();
+  assert.equal(d.sent.length, 2);
+  assert.match(d.sent[1], /₹790/);
+  assert.doesNotMatch(d.sent[1], /covers/);
+  update(d, { order_id: "a", status: "CANCELLED", quantity: 4 });
+  await d.fill("BUY", 1, 801);
+  assert.match(d.sent[2], /Stop-loss ₹790 for 6 of 11/);
+});
+
+test("the rest of a part-filled entry is cancelled: its stop already rests, and that is what is said", async () => {
+  const d = desk();
+  d.trades.push({ id: "t", orderId: "e", exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", quantity: 4, price: 800, at: "2027-01-04 10:29:00" });
+  d.rows = [{ exchange: "NSE", symbol: "SBIN", product: "MIS", quantity: 4, average: 800 }];
+  update(d, { order_id: "s", status: "TRIGGER PENDING", quantity: 4, trigger_price: 790 });
+  await soon();
+  update(d, { order_id: "e", status: "CANCELLED", transaction_type: "BUY", order_type: "LIMIT", filled_quantity: 4 });
+  await d.settle();
+  assert.match(d.sent[1], /BUY EXECUTED[\s\S]*Stop-loss ₹790/);
+});
+
+test("a stop changed into a limit exit is no stop; an exit refused while the position closes is not told as still open; two orders are no reversal", async () => {
+  const d = desk();
+  await d.fill("BUY", 10, 800);
+  await d.stop("SELL", 790, "x");
+  update(d, { order_id: "x", status: "OPEN", order_type: "LIMIT", trigger_price: 0 });
+  d.trades.push({ id: "t9", orderId: "x", exchange: "NSE", symbol: "SBIN", product: "MIS", side: "SELL", quantity: 10, price: 830, at: "2027-01-04 10:31:00" });
+  update(d, { order_id: "x", status: "COMPLETE", order_type: "LIMIT", filled_quantity: 10, trigger_price: 0 });
+  update(d, { order_id: "y", status: "REJECTED", order_type: "MARKET", status_message: "no holdings" });
+  await d.settle();
+  await soon();
+  assert.equal(d.sent.length, 3);
+  assert.match(d.sent[2], /POSITION CLOSED/);
+  d.t += 60000;
+  await d.fill("BUY", 10, 800);
+  d.t += 60000;
+  await d.fill("SELL", 10, 805, { hold: true });
+  await d.fill("SELL", 5, 805);
+  const last = d.sent.slice(-2);
+  assert.match(last[0], /POSITION CLOSED/);
+  assert.match(last[1], /SHORT SELL EXECUTED[\s\S]*5 shares/);
+  // one order through zero is one
+  d.t += 60000;
+  await d.fill("BUY", 8, 805);
+  assert.match(d.sent[d.sent.length - 1], /POSITION REVERSED[\s\S]*long 3/);
 });

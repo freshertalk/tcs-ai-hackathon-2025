@@ -19,10 +19,12 @@ assistant routes a request: a language model reads intent and names into a fixed
 
 **Orders.** A clear command still goes to the order desk at once, by its words: nothing waits in front of an exit. What the words miss
 and the reading takes for an instruction goes there too, in the trader's own words. The order desk reads them itself, and a card
-needs the trader's confirmation as always. Nothing is prepared from the reading.
+needs the trader's confirmation as always. Nothing is prepared from the reading. The common ways of asking to close or cancel, misspelt
+or with a question behind them ("exit sbin and tell me why it fell"), are known by their words and never wait.
 
 **What leaves the server**: the message, the last four turns without amounts, the symbols held (and which are short), the list of
-readers. No quantity, price or amount of the trader's account.
+readers. No quantity, price or amount of the trader's account. Of an earlier answer that showed a table of the account, a model is told
+only what the table was about (`saidBefore` in `ai/private.js`); an amount the desk wrote into a follow-up question is taken out.
 
 Tests: `server/test/tradeai-meaning.test.js`. They use a made model: they prove the routing and the checks, not how well a real model
 reads. `tradeai.reading` in the live report counts readings that came, failed, or were not needed, and their time.

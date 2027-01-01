@@ -511,7 +511,7 @@ test("the owner's word about a position outlives a restart of the server", async
 
 /* ── 1 Jan 2027, a second look at the day's own work: each of these went wrong before ─────────────────────────────────────────────── */
 /** From now on the exchange rejects what `when` names, a moment after Zerodha has accepted it. */
-const rejects = (/** @type {any} */ s, /** @type {(form: any) => boolean} */ when, message = "RMS: blocked") => {
+const rejects = (/** @type {any} */ s, /** @type {(form: any) => boolean} */ when, message = "RMS: blocked", status = "REJECTED") => {
   const place = s.sim._place.bind(s.sim);
   const x = { sent: 0, on: true };
   s.sim._place = (/** @type {any} */ v, /** @type {any} */ f, /** @type {any} */ more) => {
@@ -522,7 +522,7 @@ const rejects = (/** @type {any} */ s, /** @type {(form: any) => boolean} */ whe
     const r = place(v, f, more);
     s.sim._try = fills;
     const o = s.sim.order(r.id);
-    Object.assign(o, { status: "REJECTED", status_message: message, pending_quantity: 0 });
+    Object.assign(o, { status, status_message: message, pending_quantity: 0 });
     s.sim._emit(o);
     return r;
   };
@@ -678,4 +678,129 @@ test("Trading switched OFF by hand in the middle of the clean-up: nothing more i
   const book = [row({ id: "0", status: "COMPLETE", filled: 10, placedAt: at, exchangeAt: "2027-01-04T10:30:00+05:30" }), ...["1", "2", "3"].map((id) => row({ id, status: "TRIGGER PENDING", side: "SELL", type: "SL-M", pending: 10, placedAt: at }))];
   let left = 2; // asked once for the look, once before the first cancel
   assert.deepEqual(await cleanUp(book, { mayTidy: () => (left -= 1) >= 0 }), ["1"]);
+});
+
+/* ── the same day, a third look ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+test("rejected for a quarter of an hour, or cancelled by the exchange each time: counted once each, and a stop rests as soon as one is taken", async () => {
+  for (const status of ["REJECTED", "CANCELLED"]) {
+    const s = await start();
+    try {
+      const x = rejects(s, (f) => f.order_type === "SL-M", "17070: out of the range", status);
+      s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+      for (let i = 0; i < 280; i += 1) await s.look(3000);
+      assert.ok(x.sent > 50 && x.sent < 80, `${x.sent} tries in 14 minutes`);
+      assert.match(said(s, new RegExp(`the stop was ${status}`))[0].text, /^17070/);
+      assert.equal(s.rg.trackers.get("NSE:SBIN:MIS").mem.failures, x.sent);
+      x.on = false;
+      for (let i = 0; i < 7; i += 1) await s.look(3000);
+      assert.equal(s.stops("SBIN").length, 1);
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+test("a stop seen on its way to the exchange and rejected after that does not set the tries back", async () => {
+  const s = await start();
+  try {
+    const place = s.sim._place.bind(s.sim);
+    /** @type {any} */ let onWay = null;
+    let sent = 0;
+    s.sim._place = (/** @type {any} */ v, /** @type {any} */ f, /** @type {any} */ more) => {
+      const r = place(v, f, more);
+      if (f.order_type === "SL-M") {
+        sent += 1;
+        onWay = s.sim.order(r.id);
+        onWay.status = "VALIDATION PENDING";
+      }
+      return r;
+    };
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    for (let i = 0; i < 60; i += 1) {
+      const was = onWay;
+      await s.look(700);
+      if (was && was === onWay && was.status === "VALIDATION PENDING") Object.assign(was, { status: "REJECTED", status_message: "RMS: blocked", pending_quantity: 0 });
+    }
+    assert.ok(sent >= 4 && sent <= 20, `${sent} stops in 42 seconds (it was 41)`);
+  } finally {
+    await s.close();
+  }
+});
+
+test("at a locked circuit a limit for a part of the position keeps its place, and the rest gets its exit", async () => {
+  const s = await start();
+  try {
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await s.look();
+    s.sim.locked.add("NSE:SBIN");
+    s.sim.cancelInKite(s.stops("SBIN")[0].order_id, "cancelled by the exchange");
+    s.sim.price("NSE", "SBIN", 720);
+    const own = s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 4, type: "LIMIT", price: 720 });
+    for (let i = 0; i < 20; i += 1) await s.look(2000);
+    const live = s.live("SBIN");
+    assert.deepEqual(live.map((/** @type {any} */ o) => o.quantity).sort(), [4, 6]);
+    assert.ok(own);
+    assert.equal(live.reduce((/** @type {number} */ n, /** @type {any} */ o) => n + o.pending_quantity, 0), 10, "never more than is held");
+  } finally {
+    await s.close();
+  }
+});
+
+test("a second exit, long after the first was rejected, is told with its own reason", async () => {
+  const s = await start();
+  try {
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await s.look();
+    const stops = rejects(s, (f) => f.order_type === "SL-M");
+    const exits = rejects(s, (f) => f.transaction_type === "SELL" && f.order_type !== "SL-M");
+    s.sim.cancelInKite(s.stops("SBIN")[0].order_id, "cancelled by the exchange");
+    await s.price("SBIN", 780);
+    await s.price("SBIN", 805);
+    [stops.on, exits.on] = [false, false];
+    for (let i = 0; i < 8; i += 1) await s.look(5000);
+    assert.equal(s.stops("SBIN").length, 1);
+    stops.on = true;
+    s.clock.t += 30 * 60000;
+    s.sim.cancelInKite(s.stops("SBIN")[0].order_id, "cancelled by the exchange");
+    for (let i = 0; i < 4 && s.qty("SBIN"); i += 1) await s.price("SBIN", 750);
+    await s.look();
+    assert.equal(s.qty("SBIN"), 0);
+    assert.match(said(s, /an exit was sent/).pop().text, /₹750/);
+    assert.match(said(s, /closed by the engine/).pop().text, /₹750/);
+  } finally {
+    await s.close();
+  }
+});
+
+test("Live: a cut to the risk limit that is rejected a moment later is tried again", async () => {
+  const s = await start({ trail: false, funds: 200000 });
+  try {
+    const x = rejects(s, (f) => f.transaction_type === "SELL" && f.order_type === "MARKET");
+    const r = await s.request("PUT", `${RG}/mode`, { cookie: s.admin, body: { mode: "live", confirm: "GO LIVE" } });
+    assert.equal(r.status, 200, JSON.stringify(r.body || r.json || ""));
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 400 });
+    for (let i = 0; i < 5; i += 1) await s.look();
+    assert.equal(s.qty("SBIN"), 400);
+    assert.equal(said(s, /the reduction was REJECTED/).length, 1);
+    x.on = false;
+    for (let i = 0; i < 20; i += 1) await s.look();
+    assert.ok(s.qty("SBIN") < 400);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the chat's kill switch: an exit the exchange cancels is not told as closed, and the stop withdrawn for it is back", async () => {
+  const s = await start({ trail: false });
+  try {
+    s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 10, type: "SL-M", trigger: 790 });
+    rejects(s, (f) => f.transaction_type === "SELL" && f.order_type === "MARKET", "out of the range", "CANCELLED");
+    const r = await s.ct.kill("x", { confirm: "KILL" });
+    assert.match(r.text, /0 positions closed on Zerodha[\s\S]*cancelled the exit/);
+    assert.equal(s.qty("SBIN"), 10);
+    assert.equal(s.stops("SBIN").length, 1);
+  } finally {
+    await s.close();
+  }
 });

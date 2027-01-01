@@ -1983,7 +1983,7 @@ class ChatTrade {
     if (card.shot) return !leg.stop.orderId && !leg.stop.error && !leg.stop.skipped && !leg.stop.uncertain; // the sniper keeps one stop, and moves it itself
     if (stopsOf(leg).some(noMoreStops)) return false;
     // 1 Jan 2027: the owner cancelled this position's stop: no further one is placed for it
-    if (!card.simulated && this.trading.stopWaived && this.trading.stopWaived(`${leg.exchange || "NSE"}:${leg.symbol}:${leg.product || "MIS"}`)) return false;
+    if (!card.simulated && this.trading.stopWaived && this.trading.stopWaived(`${leg.exchange || "NSE"}:${leg.symbol}:${leg.product || "MIS"}`, leg.action === "SELL" ? "short" : "long")) return false;
     const filled = Number(leg.filled) || (leg.status === "COMPLETE" ? leg.quantity : 0);
     return filled > stopsFor(leg);
   }
@@ -2291,9 +2291,10 @@ class ChatTrade {
         const book = await t.orders().catch(() => []);
         for (const x of went) {
           const o = book.find((/** @type {{ id: string }} */ b) => String(b.id) === String(x.orderId));
-          if (!o || o.status !== "REJECTED" || Number(o.filled) > 0) continue;
+          // rejected, or cancelled by the exchange, whole or after a part of it had filled: not closed either way
+          if (!o || (o.status !== "REJECTED" && o.status !== "CANCELLED")) continue;
           kept.add(`${o.exchange}:${o.symbol}`); // a stop put back meanwhile stays
-          note(`exit:${o.exchange}:${o.symbol}`, { kind: "exit", symbol: o.symbol, ok: false, error: `Zerodha rejected the exit: ${o.message || "no reason given"}` });
+          note(`exit:${o.exchange}:${o.symbol}`, { kind: "exit", symbol: o.symbol, ok: false, error: `Zerodha ${o.status === "CANCELLED" ? `cancelled the exit${Number(o.filled) > 0 ? ` after ${o.filled} had filled` : ""}` : "rejected the exit"}: ${o.message || "no reason given"}` });
         }
       }
       // a position tried before and not open now is closed: its exit went after all, or its stop fired
@@ -2305,6 +2306,8 @@ class ChatTrade {
       }
       if (![...done.values()].some((x) => !x.ok)) break;
     }
+    // an exit that did not go in the end: the stop withdrawn for it is put back now, not at the next round of the clean-up (1 Jan 2027)
+    if ([...done.values()].some((x) => x.kind === "exit" && !x.ok) && typeof t.sweep === "function") await t.sweep(by).catch(() => null);
     const out = [...done.values()];
     // 6 Dec 2026 (the in-depth review): a chat order that reached the book while this ran (a stop placed after a fill, a press
     // that was already on its way) is cancelled too, so nothing of chat's is left to fire after everything was closed

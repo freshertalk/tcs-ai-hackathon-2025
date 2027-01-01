@@ -170,6 +170,7 @@ const controls = require("./trading/controls"); // 1 Jan 2027: every switch of t
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
 const { TradingLease } = require("./trading/lease");
 const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
+const { isOurs: isGuardians } = require("./riskguardian/venue");
 const { ChatTrade, ChatTradeError, QUICK_ACTIONS } = require("./chattrade/engine");
 const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
 const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
@@ -3006,7 +3007,7 @@ function createApp(/** @type {Opts} */ opts = {}) {
   // an entry's own stop is left to the Guardian while it is Live: it places its own, and two could both fire (trading/service.js _autoStop)
   /** @type {{ guardianLive?: Function }} */ (trading).guardianLive = () => riskGuardian.settings().mode === "live";
   /** @type {{ guardianTrails?: Function }} */ (trading).guardianTrails = () => ["trail", "live"].includes(riskGuardian.settings().mode);
-  trading.stopWaived = (key) => riskGuardian.waived(key);
+  trading.stopWaived = (key, side) => riskGuardian.waived(key, side);
   riskGuardian.onAct = (what, code) => metrics.inc("guardian.act", 1, { what, ...(code ? { code } : {}) }); // counts only, for the live report
   if (trading.closedTrade) trading.closedTrade.onAct = (/** @type {string} */ what, /** @type {number} */ n) => metrics.inc("trading.closed_trade", n, { what }); // counts only, for the live report
   if (!underTest && typeof riskGuardian.trailAsAsked === "function") riskGuardian.trailAsAsked(); // once: see there
@@ -4260,6 +4261,8 @@ function createApp(/** @type {Opts} */ opts = {}) {
       const v = liveBook.view();
       return v.available && v.charges && v.charges.net !== null ? v.charges.net : null;
     },
+    // a stop or an exit of the Risk Guardian's that Zerodha rejected: it says so itself, with what it does next
+    toldElsewhere: (/** @type {{ tag?: string | null }} */ o) => isGuardians(String(o.tag || "")) && riskGuardian.settings().alerts.telegram !== false,
     docs: store.docs,
     now: opts.now,
     log: opts.log || console,

@@ -181,7 +181,7 @@ class TradingService {
     /** @type {(() => boolean) | null} */ this.guardianLive = null;
     /** Does the Risk Guardian put a trailing stop behind every open intraday position (its "trail" mode, or Live)? @type {(() => boolean) | null} */
     this.guardianTrails = null;
-    /** @type {((key: string) => boolean) | null} */ this.stopWaived = null; // has the owner cancelled this position's stop? (riskguardian/engine.js waived)
+    /** @type {((key: string, side?: string) => boolean) | null} */ this.stopWaived = null; // has the owner cancelled this position's stop? (riskguardian/engine.js waived)
     /** Is a stop that Chat Trade or the sniper places itself still on its way for this stock? @type {((symbol: string) => boolean) | null} */
     this.stopOwed = null;
     this.closedTrade = new ClosedTrade({
@@ -1771,7 +1771,7 @@ class TradingService {
       return;
     }
     // 1 Jan 2027: no stop follows while the owner has cancelled this position's, or has switched Trading off: that is said, not "it is being placed"
-    const barred = e.auto || !this.guardianTrails || this.guardianTrails() !== true ? "" : this.stopWaived && this.stopWaived(`${e.exchange}:${e.symbol}:${e.product}`) ? "You cancelled the stop of this position, so none is placed for these shares either. To have it trailed again: Risk Guardian, on the Positions page." : !this._state().enabled ? "The Trading switch is OFF, so no stop can be placed from here. Protect the position in Kite." : "";
+    const barred = e.auto || !this.guardianTrails || this.guardianTrails() !== true ? "" : this.stopWaived && this.stopWaived(`${e.exchange}:${e.symbol}:${e.product}`, e.side === "SELL" ? "short" : "long") ? "You cancelled the stop of this position, so none is placed for these shares either. To have it trailed again: Risk Guardian, on the Positions page." : !this._state().enabled ? "The Trading switch is OFF, so no stop can be placed from here. Protect the position in Kite." : "";
     if (barred) return this.notice({ level: "warn", symbol: e.symbol, title: `${e.symbol}: filled, no stop is placed`, text: `${quantity} filled${at}. ${barred}` });
     // 1 Jan 2027: a trailing stop follows by itself: no second press is asked for, and no alarm is raised for the second it takes
     if (!e.auto && this.guardianTrails && this.guardianTrails() === true) return this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: filled, its trailing stop is being placed`, text: `${quantity} filled${at}. The server works out the stop from the way this stock moves and sends it now; you are told if it could not be placed.` });
@@ -1840,7 +1840,7 @@ class TradingService {
     const failed = (/** @type {string} */ why) => this.notice({ kind: "stop-due", entry: { ...entry, quantity: Math.max(e.want || 0, quantity) - (more - send) }, level: "warn", symbol: e.symbol, title: `${e.symbol}: the stop was NOT placed`, text: `${send} ${e.symbol} ${send === 1 ? "has" : "have"} no stop at the exchange: ${why} “Place the stop” sends it, or close the position.` });
     const quiet = (/** @type {string} */ title, /** @type {string} */ text) => this.notice({ level: "info", symbol: e.symbol, title: `${e.symbol}: ${title}`, text });
     const order = (/** @type {number} */ n) => this.place({ exchange: e.exchange, symbol: e.symbol, side, product: e.product, type: "SL-M", quantity: send, trigger: stop.price, validity: "DAY", variety: "regular", reduceOnly: true, confirm: true, [OWN_STOP]: true, clientRef: `autostop-${id}-${quantity}${n ? `-${n}` : ""}`.slice(-64) }, e.by || "auto-stop");
-    if (this.stopWaived && this.stopWaived(`${e.exchange}:${e.symbol}:${e.product}`)) return quiet("no further stop is placed", `You cancelled the stop of this position, so none is placed for the ${more} that filled since.`);
+    if (this.stopWaived && this.stopWaived(`${e.exchange}:${e.symbol}:${e.product}`, e.side === "SELL" ? "short" : "long")) return quiet("no further stop is placed", `You cancelled the stop of this position, so none is placed for the ${more} that filled since.`);
     if (this._guardianHolds()) return quiet("the stop is left to the Risk Guardian", `The Risk Guardian (Live) places its own stop for the ${more} that filled. A second one beside it could fire as well and open a position the other way.`);
     // the exchange refuses a stop the price has already passed, and says so only after accepting it: said here, before it is sent
     // 1 Jan 2027: the price on the stream, else Zerodha's within 0.7 s: a stop is never held up for a quote that does not come
